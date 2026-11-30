@@ -1001,12 +1001,12 @@ private:
             const auto file = appfiles::freshChild (appfiles::exports(), "gabber-kick", ".wav");
 
             if (write (file))
-                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Exported",
-                                                             "Saved to " + appfiles::describe (file));
+                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
+                                                             TRANS ("Saved to <place>").replace ("<place>", appfiles::describe (file)));
             return;
         }
 
-        chooser = std::make_unique<juce::FileChooser> ("Export kick", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+        chooser = std::make_unique<juce::FileChooser> (TRANS ("Export kick"), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                                                                           .getChildFile ("gabber-kick.wav"), "*.wav");
 
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles

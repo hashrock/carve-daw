@@ -340,10 +340,10 @@ void PresetBar::showMenu()
     const auto names = presets.getPresetNames();
 
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Presets");
+    menu.addSectionHeader (TRANS ("Presets"));
 
     if (names.isEmpty())
-        menu.addItem (noPresetsId, "No presets saved yet", false, false);
+        menu.addItem (noPresetsId, TRANS ("No presets saved yet"), false, false);
 
     for (int i = 0; i < names.size(); ++i)
         menu.addItem (presetIdBase + i, names[i], true, names[i] == currentPreset);
@@ -355,7 +355,7 @@ void PresetBar::showMenu()
         const int current = presets.getCurrentPluginProgram();
 
         menu.addSeparator();
-        menu.addSectionHeader (presets.hasFactoryPresets() ? "Factory Presets" : "Plugin Presets");
+        menu.addSectionHeader (presets.hasFactoryPresets() ? TRANS ("Factory Presets") : TRANS ("Plugin Presets"));
 
         auto addProgram = [&] (juce::PopupMenu& into, int i)
         {
@@ -384,11 +384,11 @@ void PresetBar::showMenu()
     }
 
     menu.addSeparator();
-    menu.addItem (saveAsId, "Save Preset As...");
-    menu.addItem (overwriteId, "Overwrite \"" + currentPreset + "\"", currentPreset.isNotEmpty());
-    menu.addItem (deleteId, "Delete \"" + currentPreset + "\"", currentPreset.isNotEmpty());
+    menu.addItem (saveAsId, TRANS ("Save Preset As..."));
+    menu.addItem (overwriteId, TRANS ("Overwrite \"<name>\"").replace ("<name>", currentPreset), currentPreset.isNotEmpty());
+    menu.addItem (deleteId, TRANS ("Delete \"<name>\"").replace ("<name>", currentPreset), currentPreset.isNotEmpty());
     menu.addSeparator();
-    menu.addItem (revealId, "Show Presets Folder");
+    menu.addItem (revealId, TRANS ("Show Presets Folder"));
 
     forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuButton),
                         [safe = juce::Component::SafePointer (this), names] (int result)
@@ -441,10 +441,10 @@ void PresetBar::promptForNameAndSave()
 {
     // Held by the ModalComponentManager, which runs the callback before it
     // deletes the window -- so reading the editor back out of it here is safe.
-    auto* prompt = new juce::AlertWindow ("Save Preset", {}, juce::MessageBoxIconType::NoIcon, this);
-    prompt->addTextEditor ("name", currentPreset, "Preset name:");
-    prompt->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    prompt->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto* prompt = new juce::AlertWindow (TRANS ("Save Preset"), {}, juce::MessageBoxIconType::NoIcon, this);
+    prompt->addTextEditor ("name", currentPreset, TRANS ("Preset name:"));
+    prompt->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    prompt->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     prompt->enterModalState (true,
                              juce::ModalCallbackFunction::create (
@@ -467,10 +467,10 @@ void PresetBar::confirmAndDelete()
 
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                                      .withTitle ("Delete Preset")
-                                      .withMessage ("Delete the preset \"" + name + "\"?")
-                                      .withButton ("Delete")
-                                      .withButton ("Cancel")
+                                      .withTitle (TRANS ("Delete Preset"))
+                                      .withMessage (TRANS ("Delete the preset \"<name>\"?").replace ("<name>", name))
+                                      .withButton (TRANS ("Delete"))
+                                      .withButton (TRANS ("Cancel"))
                                       .withAssociatedComponent (this),
                                   [safe = juce::Component::SafePointer (this), name] (int result)
     {

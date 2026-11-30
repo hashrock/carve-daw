@@ -582,7 +582,7 @@ set(CARVE_BUILD_NUMBER "${PROJECT_VERSION}" CACHE STRING "CFBundleVersion of the
 set(CARVE_PLIST_TO_MERGE "<plist><dict>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleLocalizations</key><array><string>en</string></array>")
+<key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>")
 if(APPLE AND NOT CARVE_IOS)
     string(APPEND CARVE_PLIST_TO_MERGE "
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
@@ -619,6 +619,8 @@ target_sources(carve PRIVATE
     src/app/Main.cpp
     src/app/LegalNotices.h
     src/app/LongPress.h
+    src/app/Localisation.h
+    src/app/Translations_ja.h
     src/app/MainComponent.h
     src/app/MainComponent.cpp
     src/app/TransportBar.h

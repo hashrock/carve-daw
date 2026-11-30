@@ -816,7 +816,6 @@ void PlaylistComponent::updateShortcutHelp()
 
     if (rackMode)
     {
-        entries.push_back ({ "click pattern name", "play another pattern" });
         entries.push_back ({ "double click", "edit pattern" });
 
         if (onShortcutHelpChanged)
@@ -2493,8 +2492,8 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
     // Making a pattern from here, rather than only picking one that exists:
     // the timeline is where you can see the gap a new pattern should fill.
     menu.addSeparator();
-    menu.addItem (newPatternId, "New");
-    menu.addItem (clonePatternId, "Clone");
+    menu.addItem (newPatternId, TRANS ("New"));
+    menu.addItem (clonePatternId, TRANS ("Clone"));
 
     // The two directions between a clip's own length and its pattern's. Only
     // a clip that has drifted from its pattern has anything to offer.
@@ -2505,8 +2504,8 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
                                  && std::abs (clip.getLength (patternLength) - patternLength) > beatTolerance;
 
         menu.addSeparator();
-        menu.addItem (patternFromClipId, "Set Pattern Length to This Clip", differs);
-        menu.addItem (clipFromPatternId, "Fit Clip to Pattern Length", differs);
+        menu.addItem (patternFromClipId, TRANS ("Set Pattern Length to This Clip"), differs);
+        menu.addItem (clipFromPatternId, TRANS ("Fit Clip to Pattern Length"), differs);
 
         if (onBounceClip)
         {
@@ -2518,13 +2517,14 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
             const auto lastBar = song.toBarsAndBeats (juce::jmax (start, end - beatTolerance)).bar + 1;
 
             juce::PopupMenu bounceMenu;
-            bounceMenu.addSectionHeader (firstBar == lastBar ? "Bar " + juce::String (firstBar)
-                                                             : "Bars " + juce::String (firstBar) + "-" + juce::String (lastBar));
-            bounceMenu.addItem (bounceToSlicerId, "To New Slicer");
-            bounceMenu.addItem (bounceToFileId, "To File");
+            bounceMenu.addSectionHeader (firstBar == lastBar ? TRANS ("Bar <n>").replace ("<n>", juce::String (firstBar))
+                                                             : TRANS ("Bars <first>-<last>").replace ("<first>", juce::String (firstBar))
+                                                                                             .replace ("<last>", juce::String (lastBar)));
+            bounceMenu.addItem (bounceToSlicerId, TRANS ("To New Slicer"));
+            bounceMenu.addItem (bounceToFileId, TRANS ("To File"));
 
             menu.addSeparator();
-            menu.addSubMenu ("Bounce Clip", bounceMenu);
+            menu.addSubMenu (TRANS ("Bounce Clip"), bounceMenu);
         }
     }
 
@@ -2777,12 +2777,12 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
                                             : song.getTempoAt (beat);
     const auto bars = song.toBarsAndBeats (beat);
 
-    auto* window = new juce::AlertWindow ("Tempo change",
-                                          "Tempo in BPM from bar " + juce::String (bars.bar + 1),
+    auto* window = new juce::AlertWindow (TRANS ("Tempo change"),
+                                          TRANS ("Tempo in BPM from bar <n>").replace ("<n>", juce::String (bars.bar + 1)),
                                           juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("bpm", formatBpm (current), "BPM");
-    window->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->addButton (TRANS ("OK"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     // The dialog is asynchronous, so nothing captured here may be dereferenced
     // without checking that we - and the change - are still around. The window
@@ -2860,8 +2860,8 @@ void PlaylistComponent::chooseTimeSigValue (juce::ValueTree existing, double bea
 void PlaylistComponent::showMarkerMenu (const Marker& marker)
 {
     juce::PopupMenu menu;
-    menu.addItem (1, marker.isTempo() ? "Edit tempo..." : "Change signature...");
-    menu.addItem (2, "Remove");
+    menu.addItem (1, marker.isTempo() ? TRANS ("Edit tempo...") : TRANS ("Change signature..."));
+    menu.addItem (2, TRANS ("Remove"));
 
     const auto options = juce::PopupMenu::Options()
                              .withTargetComponent (this)
@@ -2901,8 +2901,8 @@ void PlaylistComponent::showLaneMenu (double beat, juce::Point<float> position)
         signatures.addItem (10 + i, formatTimeSig (commonTimeSignatures[i]));
 
     juce::PopupMenu menu;
-    menu.addItem (1, "Add tempo change at bar " + juce::String (song.toBarsAndBeats (tempoBeat).bar + 1) + "...");
-    menu.addSubMenu ("Add time signature at bar " + juce::String (song.toBarsAndBeats (sigBeat).bar + 1),
+    menu.addItem (1, TRANS ("Add tempo change at bar <n>...").replace ("<n>", juce::String (song.toBarsAndBeats (tempoBeat).bar + 1)));
+    menu.addSubMenu (TRANS ("Add time signature at bar <n>").replace ("<n>", juce::String (song.toBarsAndBeats (sigBeat).bar + 1)),
                      signatures);
 
     const auto options = juce::PopupMenu::Options()

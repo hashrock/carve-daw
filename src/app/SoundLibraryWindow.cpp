@@ -48,11 +48,11 @@ namespace
     }
 
    #if JUCE_MAC
-    const char* revealName = "Show in Finder";
+    const char* revealName = NEEDS_TRANS ("Show in Finder");
    #elif JUCE_WINDOWS
-    const char* revealName = "Show in Explorer";
+    const char* revealName = NEEDS_TRANS ("Show in Explorer");
    #else
-    const char* revealName = "Show Folder";
+    const char* revealName = NEEDS_TRANS ("Show Folder");
    #endif
 } // namespace
 
@@ -75,8 +75,8 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     style (authorLabel, dimText, fonts::normal);
     style (statusLabel, text, fonts::normal);
     style (noteLabel, dimText, fonts::small);
-    noteLabel.setText ("Downloading means accepting the author's terms, shown below. "
-                       "Each pack is credited here and in its README-Carve.txt.",
+    noteLabel.setText (TRANS ("Downloading means accepting the author's terms, shown below. "
+                              "Each pack is credited here and in its README-Carve.txt."),
                        juce::dontSendNotification);
     noteLabel.setJustificationType (juce::Justification::topLeft);
 
@@ -91,7 +91,7 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     style (redownloadButton);
     style (deleteButton);
     style (revealButton);
-    revealButton.setButtonText (revealName);
+    revealButton.setButtonText (TRANS (revealName));
 
     primaryButton.onClick = [this] { primaryClicked(); };
     redownloadButton.onClick = [this] { library.download (selectedId); };
@@ -157,13 +157,13 @@ void SoundLibraryComponent::rebuild()
     switch (library.getListState())
     {
         case SoundLibrary::ListState::loading:
-            listStateLabel.setText ("Checking the library...", juce::dontSendNotification);
+            listStateLabel.setText (TRANS ("Checking the library..."), juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::online:
             listStateLabel.setText (juce::String (packs.size()) + " packs", juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::offline:
-            listStateLabel.setText ("Offline: " + library.getListError(), juce::dontSendNotification);
+            listStateLabel.setText (TRANS ("Offline: <error>").replace ("<error>", library.getListError()), juce::dontSendNotification);
             break;
     }
 
@@ -256,21 +256,25 @@ juce::String SoundLibraryComponent::describeStatus (const SoundLibrary::Pack& pa
     switch (status.state)
     {
         case SoundLibrary::State::notInstalled:
-            return "Not installed. Download " + SoundLibrary::describeSize (pack.size)
-                   + ", " + SoundLibrary::describeSize (pack.installedSize) + " installed.";
+            return TRANS ("Not installed. Download <size>, <installed> installed.")
+                       .replace ("<size>", SoundLibrary::describeSize (pack.size))
+                       .replace ("<installed>", SoundLibrary::describeSize (pack.installedSize));
         case SoundLibrary::State::downloading:
-            return "Downloading... " + SoundLibrary::describeSize (status.bytesDone)
-                   + " of " + SoundLibrary::describeSize (pack.size);
+            return TRANS ("Downloading... <done> of <size>")
+                       .replace ("<done>", SoundLibrary::describeSize (status.bytesDone))
+                       .replace ("<size>", SoundLibrary::describeSize (pack.size));
         case SoundLibrary::State::verifying:
-            return "Checking the download...";
+            return TRANS ("Checking the download...");
         case SoundLibrary::State::installing:
-            return "Installing... " + juce::String (juce::roundToInt (status.progress * 100.0)) + "%";
+            return TRANS ("Installing... <n>%").replace ("<n>", juce::String (juce::roundToInt (status.progress * 100.0)));
         case SoundLibrary::State::installed:
-            return "Installed, version " + status.installedVersion + ".";
+            return TRANS ("Installed, version <version>.").replace ("<version>", status.installedVersion);
         case SoundLibrary::State::updateAvailable:
-            return "Version " + status.installedVersion + " is installed. Version " + pack.version + " is available.";
+            return TRANS ("Version <installed> is installed. Version <version> is available.")
+                       .replace ("<installed>", status.installedVersion)
+                       .replace ("<version>", pack.version);
         case SoundLibrary::State::failed:
-            return "Failed: " + status.error;
+            return TRANS ("Failed: <error>").replace ("<error>", status.error);
     }
 
     return {};
@@ -320,12 +324,12 @@ void SoundLibraryComponent::updateDetail()
 
     switch (status.state)
     {
-        case SoundLibrary::State::notInstalled:     primaryButton.setButtonText ("Accept Terms & Download"); break;
-        case SoundLibrary::State::updateAvailable:  primaryButton.setButtonText ("Update to " + pack.version); break;
-        case SoundLibrary::State::failed:           primaryButton.setButtonText ("Retry"); break;
+        case SoundLibrary::State::notInstalled:     primaryButton.setButtonText (TRANS ("Accept Terms & Download")); break;
+        case SoundLibrary::State::updateAvailable:  primaryButton.setButtonText (TRANS ("Update to <version>").replace ("<version>", pack.version)); break;
+        case SoundLibrary::State::failed:           primaryButton.setButtonText (TRANS ("Retry")); break;
         case SoundLibrary::State::downloading:
         case SoundLibrary::State::verifying:
-        case SoundLibrary::State::installing:       primaryButton.setButtonText ("Cancel"); break;
+        case SoundLibrary::State::installing:       primaryButton.setButtonText (TRANS ("Cancel")); break;
         case SoundLibrary::State::installed:        break;
     }
 
@@ -359,7 +363,7 @@ void SoundLibraryComponent::loadTerms()
 
     {
         carve::perf::Scope textProbe ("lib.setTermsHeader");
-        terms.setText (header + "Loading the author's full terms...");
+        terms.setText (header + TRANS ("Loading the author's full terms..."));
     }
 
     library.fetchReadme (selectedId, [this, weak = std::weak_ptr<bool> (alive), id = selectedId, header] (const juce::String& readme)
@@ -369,8 +373,8 @@ void SoundLibraryComponent::loadTerms()
 
         carve::perf::Scope perfProbe ("lib.setReadme");
         terms.setText (readme.isNotEmpty() ? readme
-                                           : header + "The full terms could not be loaded. They are at the "
-                                                      "author's site, and in README-Carve.txt once installed.");
+                                           : header + TRANS ("The full terms could not be loaded. They are at the "
+                                                             "author's site, and in README-Carve.txt once installed."));
     });
 }
 
@@ -393,17 +397,17 @@ void SoundLibraryComponent::confirmDelete()
 
     juce::AlertWindow::showOkCancelBox (
         juce::MessageBoxIconType::QuestionIcon,
-        "Delete " + pack->displayName() + "?",
-        "Songs that use it will be missing it until it is downloaded again.",
-        "Delete", "Cancel", this,
+        TRANS ("Delete <name>?").replace ("<name>", pack->displayName()),
+        TRANS ("Songs that use it will be missing it until it is downloaded again."),
+        TRANS ("Delete"), TRANS ("Cancel"), this,
         juce::ModalCallbackFunction::create ([this, weak = std::weak_ptr<bool> (alive), id = pack->id] (int result)
         {
             if (auto a = weak.lock(); a == nullptr || ! *a || result == 0)
                 return;
 
             if (! library.remove (id))
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not delete",
-                                                        "Part of the pack could not be deleted. Is a file in it open?");
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Could not delete"),
+                                                        TRANS ("Part of the pack could not be deleted. Is a file in it open?"));
         }));
 }
 
@@ -467,7 +471,7 @@ void SoundLibraryComponent::resized()
 SoundLibraryWindow::SoundLibraryWindow (SoundLibrary& library,
                                         std::function<void (SoundLibrary::Kind, const juce::File&)> onUse,
                                         std::function<void()> onCloseIn)
-    : juce::DocumentWindow ("Sound Library", background, juce::DocumentWindow::closeButton),
+    : juce::DocumentWindow (TRANS ("Sound Library"), background, juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseIn)),
       content (library, std::move (onUse))
 {

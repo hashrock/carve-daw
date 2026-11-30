@@ -437,8 +437,8 @@ void TransportBar::showFileMenu()
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
-    menu.addItem (newId, "New");
-    menu.addItem (openId, "Open...");
+    menu.addItem (newId, TRANS ("New"));
+    menu.addItem (openId, TRANS ("Open..."));
 
     const auto recent = getRecentSongs != nullptr ? getRecentSongs() : juce::StringArray();
     juce::PopupMenu recentMenu;
@@ -449,13 +449,13 @@ void TransportBar::showFileMenu()
     // At the end, as in every Mac app's Open Recent. No confirmation: what it
     // throws away is a list of shortcuts, not anything that was made.
     recentMenu.addSeparator();
-    recentMenu.addItem (clearRecentId, "Clear Menu");
+    recentMenu.addItem (clearRecentId, TRANS ("Clear Menu"));
 
     // Shown greyed rather than hidden when there is nothing in it: a menu that
     // grows an item is harder to learn than one whose item is dim at first.
-    menu.addSubMenu ("Open Recent", recentMenu, ! recent.isEmpty());
+    menu.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
 
-    menu.addItem (openDemoId, "Open Demo Song");
+    menu.addItem (openDemoId, TRANS ("Open Demo Song"));
 
     // The songs the app ships with, listed the same way the recents are.
     const auto samples = model::sampleSongNames();
@@ -464,25 +464,29 @@ void TransportBar::showFileMenu()
     for (int i = 0; i < samples.size(); ++i)
         sampleMenu.addItem (firstSampleSongId + i, samples[i]);
 
-    menu.addSubMenu ("Open Sample Song", sampleMenu, ! samples.isEmpty());
+    menu.addSubMenu (TRANS ("Open Sample Song"), sampleMenu, ! samples.isEmpty());
     menu.addSeparator();
-    menu.addItem (saveId, "Save");
-    menu.addItem (saveAsId, "Save As...");
+    menu.addItem (saveId, TRANS ("Save"));
+    menu.addItem (saveAsId, TRANS ("Save As..."));
     menu.addSeparator();
-    menu.addItem (exportId, "Export Audio...");
-    menu.addItem (analyzerId, "Analyzer...");
+    menu.addItem (exportId, TRANS ("Export Audio..."));
+    menu.addItem (analyzerId, TRANS ("Analyzer..."));
     menu.addSeparator();
-    menu.addItem (soundLibraryId, "Sound Library...");
+    menu.addItem (soundLibraryId, TRANS ("Sound Library..."));
 
-    // On macOS these three are in the application menu, at the top of the
+    // Here on every system, the application menu notwithstanding: a student
+    // looking for the settings looks in the app's own menu first, not at the
+    // top of the screen.
+    menu.addItem (settingsId, TRANS ("Settings..."));
+
+    // On macOS these two are in the application menu, at the top of the
     // screen. Anywhere else this menu is the only one there is, and About is
     // not optional: it is where the licence terms and the "Powered by
     // Tracktion Engine" line are shown.
    #if ! JUCE_MAC
     menu.addSeparator();
-    menu.addItem (settingsId, "Settings...");
-    menu.addItem (aboutId, "About Carve DAW");
-    menu.addItem (noticesId, "Third-Party Notices...");
+    menu.addItem (aboutId, TRANS ("About <name>").replace ("<name>", "Carve DAW"));
+    menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
    #endif
 
     forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (logoButton),

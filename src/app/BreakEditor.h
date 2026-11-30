@@ -241,7 +241,7 @@ public:
             if (cut >= 0 && cuts.size() > 1)
             {
                 juce::PopupMenu menu;
-                menu.addItem (1, "Remove cut " + juce::String (cut + 1));
+                menu.addItem (1, TRANS ("Remove cut <n>").replace ("<n>", juce::String (cut + 1)));
                 menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
                                                               .withMousePosition(),
                                     [safe = juce::Component::SafePointer<BreakSliceView> (this), cut] (int result)
@@ -325,7 +325,7 @@ private:
         auto kitMenu = [&kits] (int offset)
         {
             juce::PopupMenu menu;
-            menu.addItem (offset + 1, "New Drum Kit");
+            menu.addItem (offset + 1, TRANS ("New Drum Kit"));
 
             if (! kits.empty())
                 menu.addSeparator();
@@ -339,9 +339,9 @@ private:
         juce::PopupMenu menu;
 
         if (slice >= 0)
-            menu.addSubMenu ("Send Slice " + juce::String (slice + 1) + " to", kitMenu (0));
+            menu.addSubMenu (TRANS ("Send Slice <n> to").replace ("<n>", juce::String (slice + 1)), kitMenu (0));
 
-        menu.addSubMenu ("Send All Slices to", kitMenu (allOffset));
+        menu.addSubMenu (TRANS ("Send All Slices to"), kitMenu (allOffset));
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                             [safe = juce::Component::SafePointer<BreakSliceView> (this), slice, kits,

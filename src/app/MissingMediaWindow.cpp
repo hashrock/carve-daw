@@ -57,8 +57,8 @@ MissingMediaComponent::MissingMediaComponent (model::Song s, std::function<void(
     header.setFont (uiFont (fonts::title, juce::Font::bold));
     header.setColour (juce::Label::textColourId, juce::Colours::white);
 
-    note.setText ("Locate each file, or search a folder for all of them by name. "
-                  "The song plays without them until they are found.",
+    note.setText (TRANS ("Locate each file, or search a folder for all of them by name. "
+                         "The song plays without them until they are found."),
                   juce::dontSendNotification);
     note.setFont (uiFont (fonts::small));
     note.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
@@ -93,8 +93,9 @@ void MissingMediaComponent::refresh()
         rows.push_back (std::move (row));
     }
 
-    header.setText (juce::String (missing.size()) + (missing.size() == 1 ? " file" : " files")
-                        + " could not be found",
+    header.setText ((missing.size() == 1 ? TRANS ("<n> file could not be found")
+                                         : TRANS ("<n> files could not be found"))
+                        .replace ("<n>", juce::String (missing.size())),
                     juce::dontSendNotification);
 
     // Sized to the list, up to a screenful: the owner's window wraps this
@@ -109,7 +110,7 @@ void MissingMediaComponent::locate (juce::ValueTree node)
     const auto name = model::FileRef::getFileName (node);
     const auto extension = name.fromLastOccurrenceOf (".", true, false);
 
-    chooser = std::make_shared<juce::FileChooser> ("Locate " + name,
+    chooser = std::make_shared<juce::FileChooser> (TRANS ("Locate <name>").replace ("<name>", name),
                                                    model::FileRef::getFile (node).getParentDirectory(),
                                                    extension.isNotEmpty() ? "*" + extension : "*");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -132,7 +133,7 @@ void MissingMediaComponent::locate (juce::ValueTree node)
 
 void MissingMediaComponent::searchInFolder()
 {
-    chooser = std::make_shared<juce::FileChooser> ("Search for missing files in...", juce::File());
+    chooser = std::make_shared<juce::FileChooser> (TRANS ("Search for missing files in..."), juce::File());
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& fc)
     {
