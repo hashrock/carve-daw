@@ -2722,7 +2722,7 @@ bool PianoRollVelocityLane::isInGutter (juce::Point<float> position) const
 void PianoRollVelocityLane::showKindMenu()
 {
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Lane");
+    menu.addSectionHeader (TRANS ("Lane"));
 
     for (size_t i = 0; i < kinds.size(); ++i)
     {

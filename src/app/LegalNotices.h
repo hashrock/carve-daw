@@ -195,7 +195,7 @@ public:
         styleNoticeEditor (body, noticeBackground);
         body.setText (aboutBody(), false);
 
-        noticesButton.setButtonText ("Third-Party Notices...");
+        noticesButton.setButtonText (TRANS ("Third-Party Notices..."));
         noticesButton.setColour (juce::TextButton::buttonColourId, noticeButton);
         noticesButton.setColour (juce::TextButton::textColourOffId, noticeText);
         noticesButton.onClick = [this]
@@ -213,7 +213,7 @@ public:
 
         // The downloaded voicebanks and SoundFonts are other people's work
         // too; their credits and terms are in the Sound Library window.
-        soundCreditsButton.setButtonText ("Sound Library Credits...");
+        soundCreditsButton.setButtonText (TRANS ("Sound Library Credits..."));
         soundCreditsButton.setColour (juce::TextButton::buttonColourId, noticeButton);
         soundCreditsButton.setColour (juce::TextButton::textColourOffId, noticeText);
         soundCreditsButton.onClick = [this]

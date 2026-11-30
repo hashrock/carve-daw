@@ -244,10 +244,10 @@ private:
         for (size_t i = 0; i < singers.size(); ++i)
         {
             if (i == 0 && libraryCount > 0)
-                menu.addSectionHeader ("Sound Library");
+                menu.addSectionHeader (TRANS ("Sound Library"));
 
             if (i == libraryCount)
-                menu.addSectionHeader ("Recent");
+                menu.addSectionHeader (TRANS ("Recent"));
 
             menu.addItem (id++, singers[i].title, true, singers[i].file == current);
         }
@@ -256,8 +256,8 @@ private:
             menu.addSeparator();
 
         constexpr int chooseFolderId = 10000, libraryId = 10001;
-        menu.addItem (chooseFolderId, "Choose Folder...");
-        menu.addItem (libraryId, "Get More Singers...");
+        menu.addItem (chooseFolderId, TRANS ("Choose Folder..."));
+        menu.addItem (libraryId, TRANS ("Get More Singers..."));
 
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&singerButton),
                             [safe = juce::Component::SafePointer (this), choices = singers] (int result)

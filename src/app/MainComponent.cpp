@@ -706,10 +706,11 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
             const auto sent = safe->generatorController->sendBreakSlicesToKit (slices, kitId);
 
             if (sent < (int) slices.size())
-                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Send to Drum Kit",
-                    sent == 0 ? juce::String ("The kit has no empty pads.")
-                              : juce::String (sent) + " of " + juce::String ((int) slices.size())
-                                    + " slices sent - the kit ran out of empty pads.");
+                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Send to Drum Kit"),
+                    sent == 0 ? TRANS ("The kit has no empty pads.")
+                              : TRANS ("<sent> of <total> slices sent - the kit ran out of empty pads.")
+                                    .replace ("<sent>", juce::String (sent))
+                                    .replace ("<total>", juce::String ((int) slices.size())));
         };
         inst.getBeatsPerBar = [safe = juce::Component::SafePointer (this)]
         {
@@ -792,8 +793,9 @@ namespace
         const auto first = song.toBarsAndBeats (startBeat).bar + 1;
         const auto last = song.toBarsAndBeats (juce::jmax (startBeat, endBeat - 1.0e-9)).bar + 1;
 
-        return first == last ? "Bar " + juce::String (first)
-                             : "Bars " + juce::String (first) + "-" + juce::String (last);
+        return first == last ? TRANS ("Bar <n>").replace ("<n>", juce::String (first))
+                             : TRANS ("Bars <first>-<last>").replace ("<first>", juce::String (first))
+                                                            .replace ("<last>", juce::String (last));
     }
 }
 
@@ -820,15 +822,17 @@ std::optional<MainComponent::BounceRange> MainComponent::bounceRangeFor (const j
                     const auto beatsPerBar = song.getTimeSigAt (0.0).getBeatsPerBar();
                     const auto bars = range.endBeat / beatsPerBar;
                     const auto length = std::abs (bars - std::round (bars)) < 1.0e-6
-                                            ? juce::String ((int) std::round (bars)) + (std::round (bars) == 1.0 ? " bar" : " bars")
-                                            : juce::String (range.endBeat, 2) + " beats";
+                                            ? (std::round (bars) == 1.0 ? TRANS ("<n> bar") : TRANS ("<n> bars"))
+                                                  .replace ("<n>", juce::String ((int) std::round (bars)))
+                                            : TRANS ("<n> beats").replace ("<n>", juce::String (range.endBeat, 2));
 
-                    range.description = "Pattern \"" + pattern->getName() + "\" (" + length + ")";
+                    range.description = TRANS ("Pattern \"<name>\" (<length>)").replace ("<name>", pattern->getName())
+                                                                                .replace ("<length>", length);
                 }
 
         if (range.endBeat <= 0.0)
         {
-            whyNot = "No pattern to bounce";
+            whyNot = TRANS ("No pattern to bounce");
             return std::nullopt;
         }
 
@@ -841,17 +845,17 @@ std::optional<MainComponent::BounceRange> MainComponent::bounceRangeFor (const j
     {
         range.startBeat = song.getLoopStart();
         range.endBeat = song.getLoopEnd();
-        range.description = describeBars (song, range.startBeat, range.endBeat) + " (Loop)";
+        range.description = TRANS ("<bars> (Loop)").replace ("<bars>", describeBars (song, range.startBeat, range.endBeat));
     }
     else
     {
         range.endBeat = song.getLengthBeats();
-        range.description = "Whole Song (" + describeBars (song, 0.0, range.endBeat) + ")";
+        range.description = TRANS ("Whole Song (<bars>)").replace ("<bars>", describeBars (song, 0.0, range.endBeat));
     }
 
     if (range.endBeat <= range.startBeat)
     {
-        whyNot = "The song is empty";
+        whyNot = TRANS ("The song is empty");
         return std::nullopt;
     }
 
@@ -865,7 +869,8 @@ void MainComponent::bounceGenerator (const juce::String& generatorId, bool toSli
     if (const auto range = bounceRangeFor (generatorId, whyNot))
         startBounce (generatorId, *range, toSlicer);
     else if (whyNot.isNotEmpty())
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Bounce", whyNot + ".");
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"),
+                                                     TRANS ("<reason>.").replace ("<reason>", whyNot));
 }
 
 void MainComponent::bounceClip (const model::PlaylistClip& clip, bool toSlicer)
@@ -890,7 +895,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 {
     auto fail = [] (const juce::String& message)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Bounce", message);
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"), message);
     };
 
     const auto generator = song.findGenerator (generatorId);
@@ -899,7 +904,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
         return;
 
     if ((bouncer != nullptr && bouncer->isBouncing()) || exportingSong)
-        return fail ("A render is already running.");
+        return fail (TRANS ("A render is already running."));
 
     // The generator's track: the non-bus tracks are the generators, in order.
     te::AudioTrack* track = nullptr;
@@ -925,7 +930,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     const auto startBeat = bounceRange.startBeat, endBeat = bounceRange.endBeat;
 
     if (endBeat <= startBeat)
-        return fail ("Nothing to bounce.");
+        return fail (TRANS ("Nothing to bounce."));
 
     const auto range = edit->tempoSequence.toTime (te::BeatRange (te::BeatPosition::fromBeats (startBeat),
                                                                   te::BeatPosition::fromBeats (endBeat)));
@@ -969,7 +974,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
             safe->bounceWindow.reset();
 
             if (renderError.isNotEmpty())
-                return fail ("The bounce failed: " + renderError);
+                return fail (TRANS ("The bounce failed: <error>").replace ("<error>", renderError));
 
             safe->generatorController->rememberBounce (file);
 
@@ -1378,7 +1383,7 @@ juce::File MainComponent::songSaveFolder() const
 // user likes by being handed the folder, once, and kept on it.
 void MainComponent::chooseSongFolder (std::function<void()> onChosen)
 {
-    fileChooser = std::make_shared<juce::FileChooser> ("Choose a folder for songs", appfiles::documents());
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Choose a folder for songs"), appfiles::documents());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectDirectories,
                               [safe = juce::Component::SafePointer (this), done = std::move (onChosen)]
@@ -1415,12 +1420,13 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
                           : songSaveFolder();
 
     // Owned by the callback, so it goes when the box is answered.
-    auto prompt = std::make_shared<juce::AlertWindow> ("Save song", "In " + appfiles::describe (folder),
+    auto prompt = std::make_shared<juce::AlertWindow> (TRANS ("Save song"),
+                                                       TRANS ("In <folder>").replace ("<folder>", appfiles::describe (folder)),
                                                        juce::MessageBoxIconType::NoIcon, this);
     prompt->addTextEditor ("name", suggested);
-    prompt->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    prompt->addButton ("Choose Folder...", 2);
-    prompt->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    prompt->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    prompt->addButton (TRANS ("Choose Folder..."), 2);
+    prompt->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     // Above the floating windows, as the look and feel puts its own alerts:
     // under the mixer, nothing could reach its buttons.
@@ -1602,7 +1608,7 @@ void MainComponent::saveSongAs (std::function<void (bool)> onDone)
 
     const auto startAt = currentFile != juce::File() ? currentFile : songBrowseDirectory();
 
-    fileChooser = std::make_shared<juce::FileChooser> ("Save song", startAt, "*.carve");
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Save song"), startAt, "*.carve");
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                   | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -1637,8 +1643,8 @@ bool MainComponent::writeSongTo (const juce::File& file)
     if (! song.saveToFile (file))
     {
         juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     "Save failed",
-                                                     "Could not write " + appfiles::describe (file));
+                                                     TRANS ("Save failed"),
+                                                     TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file)));
         return false;
     }
 
@@ -1668,9 +1674,9 @@ void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved
     // showAsync does not promise.
     juce::AlertWindow::showYesNoCancelBox (
         juce::MessageBoxIconType::WarningIcon,
-        "Unsaved changes",
-        documentName + " has changes that have not been saved.",
-        "Save", "Don't Save", "Cancel",
+        TRANS ("Unsaved changes"),
+        TRANS ("<name> has changes that have not been saved.").replace ("<name>", documentName),
+        TRANS ("Save"), TRANS ("Don't Save"), TRANS ("Cancel"),
         this,
         juce::ModalCallbackFunction::create (
             [safe = juce::Component::SafePointer (this),
@@ -1737,7 +1743,7 @@ void MainComponent::openSong()
         if (safe == nullptr || ! goAhead)
             return;
 
-        safe->fileChooser = std::make_shared<juce::FileChooser> ("Open song", safe->songBrowseDirectory(),
+        safe->fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open song"), safe->songBrowseDirectory(),
                                                                  "*.carve;*.orion");
         safe->fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                             | juce::FileBrowserComponent::canSelectFiles,
@@ -1763,8 +1769,8 @@ void MainComponent::openSongFile (const juce::File& file)
     }
 
     juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                 "Open failed",
-                                                 "Could not read " + file.getFullPathName());
+                                                 TRANS ("Open failed"),
+                                                 TRANS ("Could not read <file>").replace ("<file>", file.getFullPathName()));
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)

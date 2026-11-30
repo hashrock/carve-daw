@@ -57,6 +57,12 @@ jobs:
       # sets the same rewrite for the configure that fetches the submodule, so
       # a local build does not depend on this step; the global config still
       # covers any git command outside that configure.
+      # Seconds, and first: a reworded menu item whose Japanese stopped
+      # matching, or a <marker> lost on one side, fails here rather than
+      # showing up as English (or as "<name>") on a student's screen.
+      - name: Check translations
+        run: python3 scripts/check-translations.py
+
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 

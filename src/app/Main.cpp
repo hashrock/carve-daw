@@ -4,6 +4,7 @@
 #include "FactoryContent.h"
 #include "Fonts.h"
 #include "LegalNotices.h"
+#include "Localisation.h"
 #include "LongPress.h"
 #include "MainComponent.h"
 #include "SandboxAccess.h"
@@ -44,6 +45,10 @@ public:
         juce::ignoreUnused (commandLine);
        #endif
 
+        // Before any window exists, as the look and feel is: menus and
+        // dialogs read the table as they are made (see Localisation.h).
+        localisation::install();
+
         // Before any window exists: it decides how every label, menu and
         // button in them is drawn (see Fonts.h).
         juce::Desktop::getInstance().setDefaultLookAndFeel (&lookAndFeel);
@@ -83,13 +88,13 @@ public:
         // to read it. The same window carries the "Powered by Tracktion Engine"
         // line the Personal licence asks for. Notices are the third-party list.
         juce::PopupMenu appleMenu;
-        appleMenu.addItem (Menu::aboutItemID, "About " + getApplicationName());
-        appleMenu.addItem (Menu::noticesItemID, "Third-Party Notices...");
+        appleMenu.addItem (Menu::aboutItemID, TRANS ("About <name>").replace ("<name>", getApplicationName()));
+        appleMenu.addItem (Menu::noticesItemID, TRANS ("Third-Party Notices..."));
         appleMenu.addSeparator();
 
         // Where macOS users look for it, shortcut and all. It is in the View
         // menu too, because that is where everything else the app opens is.
-        juce::PopupMenu::Item settingsItem ("Settings...");
+        juce::PopupMenu::Item settingsItem (TRANS ("Settings..."));
         settingsItem.itemID = Menu::settingsItemID;
         settingsItem.shortcutKeyDescription = "Cmd+,";
         appleMenu.addItem (std::move (settingsItem));
@@ -213,7 +218,7 @@ private:
     public:
         explicit Menu (Application& app) : owner (app) {}
 
-        juce::StringArray getMenuBarNames() override  { return { "File", "Edit", "View" }; }
+        juce::StringArray getMenuBarNames() override  { return { TRANS ("File"), TRANS ("Edit"), TRANS ("View") }; }
 
         juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
         {
@@ -232,8 +237,8 @@ private:
 
             if (index == 0)
             {
-                add (Action::newSong, "New");
-                add (Action::openSong, "Open...");
+                add (Action::newSong, TRANS ("New"));
+                add (Action::openSong, TRANS ("Open..."));
 
                 // Same list the logo menu shows, asked for as the menu opens.
                 juce::PopupMenu recentMenu;
@@ -246,12 +251,12 @@ private:
                         recentMenu.addItem (firstRecentItemID + i, recent[i]);
 
                     recentMenu.addSeparator();
-                    recentMenu.addItem (clearRecentItemID, "Clear Menu");
+                    recentMenu.addItem (clearRecentItemID, TRANS ("Clear Menu"));
 
-                    m.addSubMenu ("Open Recent", recentMenu, ! recent.isEmpty());
+                    m.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
                 }
 
-                add (Action::openDemoSong, "Open Demo Song");
+                add (Action::openDemoSong, TRANS ("Open Demo Song"));
 
                 // The songs that ship with the app, which the model names.
                 juce::PopupMenu sampleMenu;
@@ -260,34 +265,34 @@ private:
                 for (int i = 0; i < samples.size(); ++i)
                     sampleMenu.addItem (firstSampleSongItemID + i, samples[i]);
 
-                m.addSubMenu ("Open Sample Song", sampleMenu, ! samples.isEmpty());
+                m.addSubMenu (TRANS ("Open Sample Song"), sampleMenu, ! samples.isEmpty());
                 m.addSeparator();
-                add (Action::save, "Save", "Cmd+S");
-                add (Action::saveAs, "Save As...", "Shift+Cmd+S");
+                add (Action::save, TRANS ("Save"), "Cmd+S");
+                add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
                 m.addSeparator();
-                add (Action::exportWav, "Export WAV...", "Cmd+E");
+                add (Action::exportWav, TRANS ("Export WAV..."), "Cmd+E");
             }
             else if (index == 1)
             {
-                add (Action::undo, "Undo", "Cmd+Z");
-                add (Action::redo, "Redo", "Shift+Cmd+Z");
+                add (Action::undo, TRANS ("Undo"), "Cmd+Z");
+                add (Action::redo, TRANS ("Redo"), "Shift+Cmd+Z");
             }
             else if (index == 2)
             {
                 const auto main = owner.getMainComponent();
-                add (Action::toggleBrowser, "Sample Browser", "Cmd+B", main != nullptr && main->isBrowserShown());
-                add (Action::openMixer, "Mixer");
-                add (Action::openPatternEditor, "Pattern Editor");
+                add (Action::toggleBrowser, TRANS ("Sample Browser"), "Cmd+B", main != nullptr && main->isBrowserShown());
+                add (Action::openMixer, TRANS ("Mixer"));
+                add (Action::openPatternEditor, TRANS ("Pattern Editor"));
                 m.addSeparator();
-                add (Action::soundLibrary, "Sound Library...");
+                add (Action::soundLibrary, TRANS ("Sound Library..."));
 
                 // Not in a build that hosts no plugins (the App Store one):
                 // there is nothing to scan for, and the window this opens
                 // would be an empty list with a button that finds nothing.
                #if CARVE_PLUGIN_HOSTING
-                add (Action::pluginManager, "Plugins...");
+                add (Action::pluginManager, TRANS ("Plugins..."));
                #endif
-                add (Action::settings, "Settings...", "Cmd+,");
+                add (Action::settings, TRANS ("Settings..."), "Cmd+,");
             }
 
             return m;

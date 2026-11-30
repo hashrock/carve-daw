@@ -188,19 +188,19 @@ private:
 
     // bitDepthBox and qualityBox share a row: WAV has a depth, Ogg a bitrate.
     juce::ComboBox contentBox, formatBox, rangeBox, sampleRateBox, bitDepthBox, qualityBox;
-    juce::ToggleButton tailButton { "Add a 1 second tail" };
-    juce::ToggleButton masteringButton { "Through the mastering chain" };
+    juce::ToggleButton tailButton { TRANS ("Add a 1 second tail") };
+    juce::ToggleButton masteringButton { TRANS ("Through the mastering chain") };
 
     // Loudness: as mixed, or normalised to a delivery target with its true
     // peak ceiling (mixdowns only: stems are parts of a mix, not finished
     // tracks). Dither: for a 16-bit WAV.
     juce::Label loudnessLabel;
     juce::ComboBox loudnessBox;
-    juce::ToggleButton ditherButton { "Dither (TPDF) at 16 bit" };
+    juce::ToggleButton ditherButton { TRANS ("Dither (TPDF) at 16 bit") };
     std::shared_ptr<sync::RenderReport> lastReport;
     juce::Label summaryLabel, statusLabel;
     juce::ProgressBar progressBar { progressForBar };
-    juce::TextButton exportButton { "Export..." }, closeButton { "Close" };
+    juce::TextButton exportButton { TRANS ("Export...") }, closeButton { TRANS ("Close") };
 
     std::shared_ptr<juce::FileChooser> fileChooser;
 

@@ -630,7 +630,7 @@ void SampleBrowser::refreshFavourites()
 
 void SampleBrowser::chooseFolderToAdd()
 {
-    folderChooser = std::make_unique<juce::FileChooser> ("Add a folder of samples", folder);
+    folderChooser = std::make_unique<juce::FileChooser> (TRANS ("Add a folder of samples"), folder);
 
     folderChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectDirectories,
@@ -656,8 +656,8 @@ void SampleBrowser::showFavouriteMenu (int row, juce::Rectangle<int> screenArea)
 
     juce::PopupMenu menu;
     menu.addSectionHeader (target.getFileName());
-    menu.addItem (1, "Remove from favorites");
-    menu.addItem (2, "Reveal in Finder");
+    menu.addItem (1, TRANS ("Remove from favorites"));
+    menu.addItem (2, TRANS ("Reveal in Finder"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, target] (int result)
@@ -800,11 +800,11 @@ void SampleBrowser::showEntryMenu (int row, juce::Rectangle<int> screenArea)
     menu.addSectionHeader (target.getFileName());
 
     if (isFolder)
-        menu.addItem (1, isFavourite (target) ? "Remove from favorites" : "Add to favorites");
+        menu.addItem (1, isFavourite (target) ? TRANS ("Remove from favorites") : TRANS ("Add to favorites"));
     else
-        menu.addItem (3, "Load into selected generator");
+        menu.addItem (3, TRANS ("Load into selected generator"));
 
-    menu.addItem (2, "Reveal in Finder");
+    menu.addItem (2, TRANS ("Reveal in Finder"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, target, isFolder] (int result)

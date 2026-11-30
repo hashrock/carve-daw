@@ -60,7 +60,7 @@ public:
         // The unit quantising moves notes to is the toolbar's grid, not a
         // setting of its own: the grid is already what the user has been
         // drawing against, and two units to keep in step would be one too many.
-        unitLabel.setText ("to the " + gridName + " grid", juce::dontSendNotification);
+        unitLabel.setText (TRANS ("to the <grid> grid").replace ("<grid>", gridName), juce::dontSendNotification);
         unitLabel.setFont (uiFont (fonts::small));
         unitLabel.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
 
@@ -109,7 +109,7 @@ public:
 private:
     juce::Label strengthHeader, swingHeader, unitLabel;
     juce::Slider strengthSlider, swingSlider;
-    juce::TextButton applyButton { "Apply" };
+    juce::TextButton applyButton { TRANS ("Apply") };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (QuantisePanel)
 };
@@ -291,7 +291,7 @@ private:
 
     juce::Label header, hint, count;
     Editor editor;
-    juce::TextButton applyButton { "Apply" }, cancelButton { "Cancel" };
+    juce::TextButton applyButton { TRANS ("Apply") }, cancelButton { TRANS ("Cancel") };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricsPanel)
 };
@@ -1996,9 +1996,6 @@ private:
 
         const bool hasSelection = pianoRoll.getNumSelectedNotes() > 0;
 
-        // The lane edits the selection when there is one and whatever it
-        // sweeps when there is not, so it is worth saying which is happening.
-        entries.push_back ({ "drag lane", juce::String (hasSelection ? "edit selection's " : "edit ") + juce::String (lanes::nameOf (velocityLane.getKind())).toLowerCase() });
 
         if (! lanes::isPerNote (velocityLane.getKind()))
             entries.push_back ({ "right-drag lane", "erase" });
@@ -2008,7 +2005,6 @@ private:
             entries.push_back ({ "right-click", "delete selected" });
         }
 
-        entries.push_back ({ "drag ruler end", "pattern length" });
         entries.push_back ({ "Q", "quantise pattern" });
 
         // Listed whether or not there is anything to paste: this bar is

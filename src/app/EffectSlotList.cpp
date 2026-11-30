@@ -435,7 +435,7 @@ void EffectSlotList::mouseUp (const juce::MouseEvent&)
 void EffectSlotList::showAddMenu()
 {
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Insert Effect");
+    menu.addSectionHeader (TRANS ("Insert Effect"));
 
     for (int i = 0; i < numInternalEffects; ++i)
         menu.addItem (internalMenuIdBase + i, internalEffects[i].menuName);
@@ -451,7 +451,7 @@ void EffectSlotList::showAddMenu()
                                 plugins[i].name + "  (" + plugins[i].pluginFormatName + ")");
 
         menu.addSeparator();
-        menu.addSubMenu ("Plugins", pluginMenu);
+        menu.addSubMenu (TRANS ("Plugins"), pluginMenu);
     }
 
     forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options()
@@ -483,13 +483,13 @@ void EffectSlotList::showSlotMenu (int row)
 
     juce::PopupMenu menu;
     menu.addSectionHeader (slot.name);
-    menu.addItem (1, "Open Editor");
-    menu.addItem (2, "Bypass", true, ! slot.enabled);
+    menu.addItem (1, TRANS ("Open Editor"));
+    menu.addItem (2, TRANS ("Bypass"), true, ! slot.enabled);
     menu.addSeparator();
-    menu.addItem (3, "Move Up", row > 0);
-    menu.addItem (4, "Move Down", row < (int) slots.size() - 1);
+    menu.addItem (3, TRANS ("Move Up"), row > 0);
+    menu.addItem (4, TRANS ("Move Down"), row < (int) slots.size() - 1);
     menu.addSeparator();
-    menu.addItem (5, "Remove");
+    menu.addItem (5, TRANS ("Remove"));
 
     menu.showMenuAsync (juce::PopupMenu::Options()
                             .withTargetComponent (this)

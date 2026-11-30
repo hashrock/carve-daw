@@ -39,6 +39,16 @@ public:
         if (isTouchUi)
             newEntries = forTouch (std::move (newEntries));
 
+        // Translated here, once for every bar, rather than where each list
+        // is written: the touch rewording above works on the English, and a
+        // key cap ("Cmd+D", "Space") has no entry in the table and stays as
+        // printed. See Localisation.h; the checker knows these lists.
+        for (auto& entry : newEntries)
+        {
+            entry.keys = TRANS (entry.keys);
+            entry.action = TRANS (entry.action);
+        }
+
         if (newEntries == entries)
             return;
 

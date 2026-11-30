@@ -1405,7 +1405,7 @@ void MixerComponent::showGroupMenu (const juce::String& generatorId, juce::Recta
     enum { noneId = 1, newGroupId = 2, firstGroupId = 100 };
 
     juce::PopupMenu menu;
-    menu.addItem (noneId, "No group (straight to the master)", true, current.isEmpty());
+    menu.addItem (noneId, TRANS ("No group (straight to the master)"), true, current.isEmpty());
     menu.addSeparator();
 
     for (int i = 0; i < (int) groups.size(); ++i)
@@ -1413,7 +1413,7 @@ void MixerComponent::showGroupMenu (const juce::String& generatorId, juce::Recta
                       groups[(size_t) i].getId() == current);
 
     menu.addSeparator();
-    menu.addItem (newGroupId, "New Group...");
+    menu.addItem (newGroupId, TRANS ("New Group..."));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [safe = juce::Component::SafePointer (this), generatorId, groups] (int result)

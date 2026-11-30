@@ -8,3 +8,4 @@ build-*/
 .claude/
 dist/
 /build-library/
+__pycache__/

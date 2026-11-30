@@ -56,23 +56,23 @@ struct GeneratorChoice
 
 constexpr GeneratorChoice generatorChoices[]
 {
-    { 1,  "Synth & Keys", "Slate Synth",    "subtractive synth",     model::Generator::synthType,         "Slate",       false },
-    { 14, "Synth & Keys", "Modelled Piano", "acoustic piano",        model::Generator::pianoType,         "Piano",       false },
-    { 12, "Synth & Keys", "Electric Bass",  "resynthesized Jazz Bass", model::Generator::electricBassType,  "Bass",        false },
-    { 17, "Synth & Keys", "Modelled Bass",  "electric bass, strings computed", model::Generator::bassModelType, "Bass Model",  false },
-    { 6,  "Drums",        "Drum Synth",     "analog-style kit",      model::Generator::drumSynthType,     "Drums",       false },
-    { 11, "Drums",        "Acoustic Drums", "resynthesized kit",     model::Generator::acousticDrumsType, "Drums",       false },
-    { 18, "Drums",        "Modelled Drums", "acoustic kit, drums computed", model::Generator::drumModelType, "Drum Model", false },
-    { 4,  "Drums",        "Drum Sampler",   "64 pads",               model::Generator::drumKitType,       "Drum Kit",    false },
-    { 10, "Drums",        "Kick Designer",  "gabber / hard kicks",   model::Generator::gabberKickType,    "Gabber Kick", true },
-    { 15, "Voice",        "Modelled Voice (JP)", "Japanese singer",  model::Generator::vocalModelType,    "Vocal",       false },
-    { 16, "Voice",        "Modelled Voice (EN)", "English singer",   model::Generator::vocalModelEnType,  "Vocal EN",    false },
-    { 8,  "Voice",        "UTAU Singer",    "voicebank",             model::Generator::utauType,          "Singer",      true },
-    { 3,  "Sampler",      "Sampler",        "one sample",            model::Generator::samplerType,       "Sampler",     true },
+    { 1,  NEEDS_TRANS ("Synth & Keys"), "Slate Synth",    NEEDS_TRANS ("subtractive synth"),     model::Generator::synthType,         "Slate",       false },
+    { 14, NEEDS_TRANS ("Synth & Keys"), "Modelled Piano", NEEDS_TRANS ("acoustic piano"),        model::Generator::pianoType,         "Piano",       false },
+    { 12, NEEDS_TRANS ("Synth & Keys"), "Electric Bass",  NEEDS_TRANS ("resynthesized Jazz Bass"), model::Generator::electricBassType,  "Bass",        false },
+    { 17, NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },
+    { 6,  NEEDS_TRANS ("Drums"),        "Drum Synth",     NEEDS_TRANS ("analog-style kit"),      model::Generator::drumSynthType,     "Drums",       false },
+    { 11, NEEDS_TRANS ("Drums"),        "Acoustic Drums", NEEDS_TRANS ("resynthesized kit"),     model::Generator::acousticDrumsType, "Drums",       false },
+    { 18, NEEDS_TRANS ("Drums"),        "Modelled Drums", NEEDS_TRANS ("acoustic kit, drums computed"), model::Generator::drumModelType, "Drum Model", false },
+    { 4,  NEEDS_TRANS ("Drums"),        "Drum Sampler",   NEEDS_TRANS ("64 pads"),               model::Generator::drumKitType,       "Drum Kit",    false },
+    { 10, NEEDS_TRANS ("Drums"),        "Kick Designer",  NEEDS_TRANS ("gabber / hard kicks"),   model::Generator::gabberKickType,    "Gabber Kick", true },
+    { 15, NEEDS_TRANS ("Voice"),        "Modelled Voice (JP)", NEEDS_TRANS ("Japanese singer"),  model::Generator::vocalModelType,    "Vocal",       false },
+    { 16, NEEDS_TRANS ("Voice"),        "Modelled Voice (EN)", NEEDS_TRANS ("English singer"),   model::Generator::vocalModelEnType,  "Vocal EN",    false },
+    { 8,  NEEDS_TRANS ("Voice"),        "UTAU Singer",    NEEDS_TRANS ("voicebank"),             model::Generator::utauType,          "Singer",      true },
+    { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
     { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
-    { 9,  "Sampler",      "Break Slicer",   "chops a drum loop",     model::Generator::breakType,         "Break",       true },
-    { 5,  nullptr,        "Audio track",    "",                      model::Generator::audioType,         "Audio",       false },
-    { 13, nullptr,        "Reference track", "",                     model::Generator::referenceType,     "Reference",   false },
+    { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
+    { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
+    { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
 
 const GeneratorChoice* findChoiceForType (const juce::String& type)
@@ -176,11 +176,15 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
             holdsCurrent = holdsCurrent || current;
             juce::PopupMenu::Item item (choice.name);
             item.setID (choice.menuId).setTicked (current);
-            item.shortcutKeyDescription = choice.hint;   // drawn dimmed on the right
+            item.shortcutKeyDescription = TRANS (choice.hint);   // drawn dimmed on the right
             sub.addItem (std::move (item));
         }
 
-        menu.addSubMenu (group, sub, true, nullptr, holdsCurrent);
+        // "Sampler" by a key of its own: TRANS is one table for the whole
+        // process, and the engine names its own sampler plugin through it.
+        const auto label = group == "Sampler" ? juce::translate ("Sampler (instrument group)", "Sampler")
+                                              : TRANS (group);
+        menu.addSubMenu (label, sub, true, nullptr, holdsCurrent);
     }
 
     if (instruments.isEmpty())
@@ -203,7 +207,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
     for (int i = 0; i < instruments.size(); ++i)
     {
         const auto maker = instruments[i].manufacturerName.trim();
-        byMaker[maker.isEmpty() ? juce::String ("Other") : maker].push_back (i);
+        byMaker[maker.isEmpty() ? TRANS ("Other") : maker].push_back (i);
     }
 
     auto addPlugins = [&] (juce::PopupMenu& to, std::vector<int> indices)
@@ -241,7 +245,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
         }
     }
 
-    menu.addSubMenu ("Plugins", plugins, true, nullptr, holdsCurrent);
+    menu.addSubMenu (TRANS ("Plugins"), plugins, true, nullptr, holdsCurrent);
 }
 } // namespace
 
@@ -278,22 +282,22 @@ void GeneratorController::showAddGeneratorMenu (juce::Rectangle<int> screenArea)
         }
 
         if (libraryItems.empty())
-            library.addItem (-1, "Nothing downloaded yet", false);
+            library.addItem (-1, TRANS ("Nothing downloaded yet"), false);
 
         library.addSeparator();
-        library.addItem (browseLibraryItem, "Browse Sound Library...");
-        menu.addSubMenu ("Sound Library", library);
+        library.addItem (browseLibraryItem, TRANS ("Browse Sound Library..."));
+        menu.addSubMenu (TRANS ("Sound Library"), library);
     }
 
     menu.addSeparator();
 
     for (const auto& choice : generatorChoices)
         if (choice.group == nullptr)
-            menu.addItem (choice.menuId, choice.name);
+            menu.addItem (choice.menuId, TRANS (choice.name));   // these two are not names elsewhere (see above)
 
    #if CARVE_PLUGIN_HOSTING
     menu.addSeparator();
-    menu.addItem (2, "Scan / manage plugins...");
+    menu.addItem (2, TRANS ("Scan / manage plugins..."));
    #endif
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
@@ -387,7 +391,7 @@ void GeneratorController::rememberSampleDirectory (const juce::File& sample)
 void GeneratorController::launchSampleChooser (std::function<void (const juce::File&)> onChosen)
 {
     sampleChooser = std::make_unique<juce::FileChooser> (
-        "Choose a sample",
+        TRANS ("Choose a sample"),
         getSampleBrowseDirectory(),
         engine.getAudioFileFormatManager().readFormatManager.getWildcardForAllFormats());
 
@@ -460,7 +464,7 @@ void GeneratorController::launchSoundFontChooser (std::function<void (const juce
                                      .getValue (lastSoundFontDirectoryKey));
 
     sampleChooser = std::make_unique<juce::FileChooser> (
-        "Choose an SF2 file",
+        TRANS ("Choose an SF2 file"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
         "*.sf2");
 
@@ -554,7 +558,7 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
                      : openUtauSingers.isDirectory()  ? openUtauSingers
                                                       : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 
-    sampleChooser = std::make_unique<juce::FileChooser> ("Choose a voicebank folder", start);
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose a voicebank folder"), start);
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectDirectories,
@@ -634,7 +638,7 @@ void GeneratorController::launchBreakChooser (std::function<void (const juce::Fi
                                      .getValue (lastBreakDirectoryKey));
 
     sampleChooser = std::make_unique<juce::FileChooser> (
-        "Choose a drum loop",
+        TRANS ("Choose a drum loop"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
         engine.getAudioFileFormatManager().readFormatManager.getWildcardForAllFormats());
 
@@ -1027,8 +1031,8 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
     }
 
     juce::PopupMenu menu;
-    menu.addItem (1, "Replace sample...");
-    menu.addItem (2, "Clear pad");
+    menu.addItem (1, TRANS ("Replace sample..."));
+    menu.addItem (2, TRANS ("Clear pad"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, generatorId, pad, chooseSample] (int result)
@@ -1404,21 +1408,21 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
 
     juce::PopupMenu menu;
     menu.addSectionHeader (pattern->getName());
-    menu.addItem (4, "Rename...");
+    menu.addItem (4, TRANS ("Rename..."));
 
     if (copyToMenu.getNumItems() > 0)
-        menu.addSubMenu ("Copy to generator", copyToMenu);
+        menu.addSubMenu (TRANS ("Copy to generator"), copyToMenu);
 
     menu.addSeparator();
-    menu.addItem (2, "Export as MIDI...");
-    menu.addItem (3, pattern->isEmpty() ? juce::String ("Import MIDI...")
-                                        : "Import MIDI (replaces " + pattern->getName() + ")...");
+    menu.addItem (2, TRANS ("Export as MIDI..."));
+    menu.addItem (3, pattern->isEmpty() ? TRANS ("Import MIDI...")
+                                        : TRANS ("Import MIDI (replaces <name>)...").replace ("<name>", pattern->getName()));
 
     // The last pattern stays: the piano roll and the playlist both address one
     // by id, and a generator with none to select would leave both pointing at
     // nothing.
     menu.addSeparator();
-    menu.addItem (5, "Delete", generator->getNumPatterns() > 1);
+    menu.addItem (5, TRANS ("Delete"), generator->getNumPatterns() > 1);
 
     forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options()
                             .withTargetScreenArea (screenArea),
@@ -1473,8 +1477,8 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
 
     juce::PopupMenu menu;
     menu.addSectionHeader (generator->getName());
-    menu.addItem (1, "Rename...");
-    menu.addItem (3, "Duplicate");
+    menu.addItem (1, TRANS ("Rename..."));
+    menu.addItem (3, TRANS ("Duplicate"));
 
     // Every instrument the add menu offers, the one it has now ticked: the
     // patterns, clips, effects and mixer stay, and only what plays the
@@ -1489,7 +1493,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
         addInstrumentMenus (replaceMenu, true, instruments, generator->getType(),
                             current ? &*current : nullptr);
 
-        menu.addSubMenu ("Replace Instrument", replaceMenu);
+        menu.addSubMenu (TRANS ("Replace Instrument"), replaceMenu);
     }
 
     // A part rendered to a loop: to chop up again, or to keep. A reference
@@ -1504,18 +1508,18 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
         if (range.isNotEmpty())
         {
             bounceMenu.addSectionHeader (range);
-            bounceMenu.addItem (4, "To New Slicer");
-            bounceMenu.addItem (5, "To File");
+            bounceMenu.addItem (4, TRANS ("To New Slicer"));
+            bounceMenu.addItem (5, TRANS ("To File"));
         }
         else
-            bounceMenu.addItem (-1, whyNot.isNotEmpty() ? whyNot : juce::String ("Nothing to bounce"), false);
+            bounceMenu.addItem (-1, whyNot.isNotEmpty() ? whyNot : TRANS ("Nothing to bounce"), false);
 
         menu.addSeparator();
-        menu.addSubMenu ("Bounce", bounceMenu);
+        menu.addSubMenu (TRANS ("Bounce"), bounceMenu);
     }
 
     menu.addSeparator();
-    menu.addItem (2, "Delete");
+    menu.addItem (2, TRANS ("Delete"));
 
     // Looked up again inside: the menu is asynchronous, and the song may have
     // been replaced by then.
@@ -1626,11 +1630,11 @@ void GeneratorController::renameGenerator (const juce::String& generatorId)
     if (! generator)
         return;
 
-    renameWindow = std::make_unique<juce::AlertWindow> ("Rename generator", juce::String(),
+    renameWindow = std::make_unique<juce::AlertWindow> (TRANS ("Rename generator"), juce::String(),
                                                         juce::MessageBoxIconType::NoIcon);
-    renameWindow->addTextEditor ("name", generator->getName(), "Name");
-    renameWindow->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    renameWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    renameWindow->addTextEditor ("name", generator->getName(), TRANS ("Name"));
+    renameWindow->addButton (TRANS ("Rename"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    renameWindow->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     renameWindow->enterModalState (true, juce::ModalCallbackFunction::create (
         [this, generatorId] (int result)
@@ -1680,11 +1684,11 @@ void GeneratorController::renamePattern (const juce::String& generatorId,
     if (! pattern)
         return;
 
-    renameWindow = std::make_unique<juce::AlertWindow> ("Rename pattern", juce::String(),
+    renameWindow = std::make_unique<juce::AlertWindow> (TRANS ("Rename pattern"), juce::String(),
                                                         juce::MessageBoxIconType::NoIcon);
-    renameWindow->addTextEditor ("name", pattern->getName(), "Name");
-    renameWindow->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    renameWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    renameWindow->addTextEditor ("name", pattern->getName(), TRANS ("Name"));
+    renameWindow->addButton (TRANS ("Rename"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    renameWindow->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     renameWindow->enterModalState (true, juce::ModalCallbackFunction::create (
         [this, generatorId, patternId] (int result)
@@ -1793,8 +1797,8 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
                                            song.getTimeSigAt (0.0)))
         {
             juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         "Export failed",
-                                                         "Could not write " + appfiles::describe (destination));
+                                                         TRANS ("Export failed"),
+                                                         TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (destination)));
             return false;
         }
 
@@ -1807,13 +1811,13 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         const auto destination = appfiles::freshChild (appfiles::exports(), name, ".mid");
 
         if (write (destination))
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Exported",
-                                                         "Saved to " + appfiles::describe (destination));
+            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
+                                                         TRANS ("Saved to <file>").replace ("<file>", appfiles::describe (destination)));
         return;
     }
 
     midiChooser = std::make_unique<juce::FileChooser> (
-        "Export pattern as MIDI",
+        TRANS ("Export pattern as MIDI"),
         juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (suggested),
         model::midiio::fileWildcard);
 
@@ -1827,7 +1831,7 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
                                                  const juce::String& patternId)
 {
     midiChooser = std::make_unique<juce::FileChooser> (
-        "Import MIDI into pattern",
+        TRANS ("Import MIDI into pattern"),
         juce::File::getSpecialLocation (juce::File::userMusicDirectory),
         model::midiio::fileWildcard);
 
@@ -1845,9 +1849,9 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
         if (! imported)
         {
             juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         "Import failed",
-                                                         "Could not read " + source.getFileName()
-                                                             + " as a MIDI file.");
+                                                         TRANS ("Import failed"),
+                                                         TRANS ("Could not read <file> as a MIDI file.")
+                                                             .replace ("<file>", source.getFileName()));
             return;
         }
 

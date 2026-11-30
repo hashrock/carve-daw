@@ -151,15 +151,15 @@ private:
     juce::String selectedId, termsShownFor;
 
     juce::Label listStateLabel;
-    juce::TextButton refreshButton { "Refresh" };
+    juce::TextButton refreshButton { TRANS ("Refresh") };
     juce::ListBox list;
 
     juce::Label nameLabel, authorLabel, statusLabel, noteLabel;
     juce::HyperlinkButton homepageLink;
     double progressValue = 0.0;
     juce::ProgressBar progressBar { progressValue };
-    juce::TextButton primaryButton, useButton { "Use in New Generator" },
-                     redownloadButton { "Re-download" }, deleteButton { "Delete" }, revealButton;
+    juce::TextButton primaryButton, useButton { TRANS ("Use in New Generator") },
+                     redownloadButton { TRANS ("Re-download") }, deleteButton { TRANS ("Delete") }, revealButton;
     ReadOnlyText terms;
 
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);

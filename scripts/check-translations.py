@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Check src/app/Translations_ja.h against the TRANS() calls in src/app.
+
+  python3 scripts/check-translations.py
+
+Fails (exit 1) on what would quietly break a translation:
+  - a line in the table that does not parse, or an English key given twice;
+  - a <marker> on one side and not the other (the call site's .replace()
+    would leave "<name>" on screen, or the value would vanish);
+  - a key that no TRANS ("...") in src/app uses any more (the English was
+    reworded and the Japanese now does nothing).
+
+Lists, without failing, the TRANS() strings in src/app that the table does
+not have: those show in English, which is allowed, but is usually an
+oversight. JUCE's own keys (OK, Cancel, Hide...) are used inside JUCE, so
+they are exempt from the unused check.
+"""
+
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TABLE = ROOT / "src/app/Translations_ja.h"
+JUCE_KEYS = {"OK", "Cancel", "Yes", "No", "Hide", "Hide Others", "Show All", "Quit"}
+
+# A C++ string literal's contents: anything but an unescaped quote.
+LITERAL = r'"((?:[^"\\]|\\.)*)"'
+
+
+def unescape(s):
+    return (s.replace('\\"', '"').replace("\\'", "'")
+             .replace("\\t", "\t").replace("\\r", "\r").replace("\\n", "\n"))
+
+
+def unescape_cpp(s):
+    return s.replace('\\"', '"').replace("\\\\", "\\").replace("\\n", "\n").replace("\\t", "\t")
+
+
+def markers(s):
+    return sorted(re.findall(r"<[a-z][a-zA-Z0-9]*>", s))
+
+
+def table_entries():
+    text = TABLE.read_text(encoding="utf-8")
+    body = text.split('R"ja(', 1)[1].split(')ja"', 1)[0]
+    entries, problems = {}, []
+
+    for number, line in enumerate(body.splitlines(), 1):
+        line = line.strip()
+
+        if not line.startswith('"'):
+            continue
+
+        m = re.fullmatch(LITERAL + r"\s*=\s*" + LITERAL, line)
+
+        if not m:
+            problems.append(f"table line {number} does not parse: {line}")
+            continue
+
+        english, japanese = unescape(m.group(1)), unescape(m.group(2))
+
+        if english in entries:
+            problems.append(f"table line {number}: {english!r} is given twice")
+
+        if markers(english) != markers(japanese):
+            problems.append(f"table line {number}: markers differ: {english!r} -> {japanese!r}")
+
+        entries[english] = japanese
+
+    return entries, problems
+
+
+def trans_calls():
+    used = {}
+
+    for path in sorted((ROOT / "src/app").glob("*.[hc]*")):
+        if path.name == TABLE.name:
+            continue
+
+        # Comment lines are dropped (their line count kept), so an example
+        # in a comment is not taken for a call.
+        source = "\n".join("" if l.lstrip().startswith("//") else l
+                           for l in path.read_text(encoding="utf-8").split("\n"))
+
+        # TRANS ("a" "b") -- adjacent literals are one string. NEEDS_TRANS
+        # marks a literal that reaches TRANS through a variable.
+        for m in re.finditer(r"\b(?:NEEDS_)?TRANS\s*\(\s*((?:" + LITERAL + r"\s*)+)\)", source):
+            parts = re.findall(LITERAL, m.group(1))
+            key = unescape_cpp("".join(parts))
+            line = source.count("\n", 0, m.start()) + 1
+            used.setdefault(key, f"{path.relative_to(ROOT)}:{line}")
+
+        # juce::translate ("key", "English shown when there is no table"):
+        # a key of its own for a word the engine also translates.
+        for m in re.finditer(r"\btranslate\s*\(\s*" + LITERAL + r"\s*,", source):
+            line = source.count("\n", 0, m.start()) + 1
+            used.setdefault(unescape_cpp(m.group(1)), f"{path.relative_to(ROOT)}:{line}")
+
+    return used
+
+
+# The bottom bar's entries are plain { "keys", "action" } pairs, translated in
+# ShortcutHelpBar::setEntries rather than by a TRANS at each list. Their
+# literals count as used, in the touch wording too (ShortcutHelpBar::forTouch).
+HELP_FILES = ["MainComponent.h", "MixerWindow.h", "PianoRollWindow.h", "SampleBrowser.cpp", "PlaylistComponent.cpp"]
+HELP_LINE = re.compile(r'push_back \(\{|Entry \{|setEntries \(\{|onShortcutHelpChanged \(\{|^\s*\{ "|^\s*return \{ \{')
+
+
+def touch_forms(text):
+    t = text.replace("Alt+drag", "long press").replace("Alt+click", "long press")
+    for a, b in [("right-click", "long press"), ("right click", "long press"), ("double click", "double tap"),
+                 ("double-click", "double tap"), ("dbl-click", "double tap"), ("click", "tap")]:
+        t = re.sub(re.escape(a), b, t, flags=re.I)
+    return t
+
+
+def help_literals():
+    found = set()
+
+    for name in HELP_FILES:
+        for line in (ROOT / "src/app" / name).read_text(encoding="utf-8").split("\n"):
+            if HELP_LINE.search(line):
+                for literal in re.findall(LITERAL, line):
+                    found.add(unescape_cpp(literal))
+                    found.add(touch_forms(unescape_cpp(literal)))
+
+    return found
+
+
+def main():
+    entries, problems = table_entries()
+    used = trans_calls()
+    help_used = help_literals()
+
+    for english in entries:
+        if english not in used and english not in JUCE_KEYS and english not in help_used:
+            problems.append(f"unused key (no TRANS uses it): {english!r}")
+
+    missing = [(where, key) for key, where in used.items() if key not in entries]
+
+    for where, key in sorted(missing):
+        print(f"untranslated: {where}: {key!r}")
+
+    for p in problems:
+        print(f"error: {p}")
+
+    print(f"{len(entries)} translations, {len(used)} TRANS strings in src/app, "
+          f"{len(missing)} untranslated, {len(problems)} errors")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

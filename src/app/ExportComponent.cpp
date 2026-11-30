@@ -91,7 +91,7 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
     {
         // The button says what the chooser is about to ask for: a file for a
         // mixdown, a folder for a set of stems.
-        exportButton.setButtonText (isStemExport() ? "Export stems..." : "Export...");
+        exportButton.setButtonText (isStemExport() ? TRANS ("Export stems...") : TRANS ("Export..."));
         refreshOptions();
     };
 
@@ -209,7 +209,7 @@ void ExportComponent::cancelRender()
         return;
 
     stopRender (true);
-    setStatus ("Cancelled", dimTextColour);
+    setStatus (TRANS ("Cancelled"), dimTextColour);
 }
 
 void ExportComponent::setSong (model::Song newSong)
@@ -258,7 +258,7 @@ void ExportComponent::refreshOptions()
     loudnessBox.setEnabled (! rendering && ! isStemExport());
     ditherButton.setEnabled (! rendering && ! ogg && bitDepthBox.getSelectedId() == 16);
 
-    closeButton.setButtonText (rendering ? "Cancel" : "Close");
+    closeButton.setButtonText (rendering ? TRANS ("Cancel") : TRANS ("Close"));
     progressBar.setVisible (rendering);
 
     updateRangeSummary();
@@ -427,7 +427,7 @@ void ExportComponent::updateRangeSummary()
 
     if (seconds <= 0.0)
     {
-        summaryLabel.setText ("Nothing to render - the song is empty",
+        summaryLabel.setText (TRANS ("Nothing to render - the song is empty"),
                               juce::dontSendNotification);
         return;
     }
@@ -441,10 +441,10 @@ void ExportComponent::updateRangeSummary()
     // Where the loop starts, in the units a game engine's import settings
     // ask for -- and, for a WAV, that the file itself will not say.
     if (const auto loop = getSelectedGameLoop())
-        text += "\nLoop from " + juce::String ((double) loop->loopStart / sampleRateBox.getSelectedId(), 3) + " s"
+        text += "\n" + TRANS ("Loop from <n> s").replace ("<n>", juce::String ((double) loop->loopStart / sampleRateBox.getSelectedId(), 3))
                     + "  (LOOPSTART " + juce::String (loop->loopStart)
                     + ", LOOPLENGTH " + juce::String (loop->loopLength) + ")"
-                    + (isOggExport() ? juce::String() : juce::String ("  -  not written into a WAV"));
+                    + (isOggExport() ? juce::String() : "  -  " + TRANS ("not written into a WAV"));
 
     if (isStemExport())
     {
@@ -454,12 +454,14 @@ void ExportComponent::updateRangeSummary()
         const auto plan = planStems();
         const auto count = (int) plan.stems.size();
 
-        text += "  -  " + juce::String (count);
+        text += "  -  ";
 
         if (count < plan.numStems)
-            text += " of " + juce::String (plan.numStems);
-
-        text += count == 1 ? " stem" : " stems";
+            text += (count == 1 ? TRANS ("<n> of <total> stem") : TRANS ("<n> of <total> stems"))
+                        .replace ("<n>", juce::String (count))
+                        .replace ("<total>", juce::String (plan.numStems));
+        else
+            text += (count == 1 ? TRANS ("<n> stem") : TRANS ("<n> stems")).replace ("<n>", juce::String (count));
     }
 
     summaryLabel.setText (text, juce::dontSendNotification);
@@ -491,7 +493,7 @@ void ExportComponent::chooseDestinationAndRender()
         // A save panel rather than a folder picker, so the user names the
         // folder and we make it. Naming one that is already there is fine:
         // same-named stems are replaced, anything else in it is left alone.
-        fileChooser = std::make_shared<juce::FileChooser> ("Export stems", suggested);
+        fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export stems"), suggested);
         fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                       | juce::FileBrowserComponent::canSelectDirectories,
                                   [safe = juce::Component::SafePointer (this)]
@@ -517,7 +519,7 @@ void ExportComponent::chooseDestinationAndRender()
                                .getChildFile (juce::File::createLegalFileName (song.getName()))
                                .withFileExtension (extension);
 
-    fileChooser = std::make_shared<juce::FileChooser> ("Export audio", suggested, "*" + extension);
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export audio"), suggested, "*" + extension);
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                   | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -564,15 +566,15 @@ void ExportComponent::renderStemsTo (const juce::File& folder)
 
     if (plan.stems.empty())
     {
-        setStatus (plan.numStems == 0 ? "There are no tracks to export"
-                                      : "Everything is silenced - nothing to export",
+        setStatus (plan.numStems == 0 ? TRANS ("There are no tracks to export")
+                                      : TRANS ("Everything is silenced - nothing to export"),
                    errorColour);
         return;
     }
 
     if (! folder.createDirectory())
     {
-        setStatus ("Could not create " + folder.getFullPathName(), errorColour);
+        setStatus (TRANS ("Could not create <folder>").replace ("<folder>", folder.getFullPathName()), errorColour);
         return;
     }
 
@@ -628,13 +630,13 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
 
     if (edit.engine.getAudioFileFormatManager().getDefaultFormat() == nullptr)
     {
-        setStatus ("No audio format available to write with", errorColour);
+        setStatus (TRANS ("No audio format available to write with"), errorColour);
         return;
     }
 
     if (getTimeRange().getLength().inSeconds() <= 0.0)
     {
-        setStatus ("Nothing to render", errorColour);
+        setStatus (TRANS ("Nothing to render"), errorColour);
         return;
     }
 
@@ -651,7 +653,7 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
     // have just asked for a phrase's worth, so this waits for them -- on the
     // message thread, which the workers do not need.
     if (! sync::waitForVoiceRenders (edit, 300000))
-        setStatus ("Some sung notes were still being synthesised", errorColour);
+        setStatus (TRANS ("Some sung notes were still being synthesised"), errorColour);
 
     jobs = std::move (newJobs);
     currentJob = 0;
@@ -708,7 +710,7 @@ bool ExportComponent::startCurrentJob()
     if (renderTask == nullptr)
     {
         sync::discardPreroll (preroll);
-        setStatus ("Could not build a render graph for " + job.label, errorColour);
+        setStatus (TRANS ("Could not build a render graph for <name>").replace ("<name>", job.label), errorColour);
         stopRender (true);
         return false;
     }
@@ -726,9 +728,10 @@ bool ExportComponent::startCurrentJob()
     renderThread->startThread (juce::Thread::Priority::normal);
 
     setStatus (jobs.size() > 1
-                   ? "Rendering " + job.label + "  (" + juce::String ((int) currentJob + 1)
-                         + " of " + juce::String ((int) jobs.size()) + ")..."
-                   : "Rendering " + job.label + "...",
+                   ? TRANS ("Rendering <name>  (<n> of <total>)...").replace ("<name>", job.label)
+                         .replace ("<n>", juce::String ((int) currentJob + 1))
+                         .replace ("<total>", juce::String ((int) jobs.size()))
+                   : TRANS ("Rendering <name>...").replace ("<name>", job.label),
                dimTextColour);
     return true;
 }
@@ -785,14 +788,14 @@ void ExportComponent::renderFinished()
     if (error.isNotEmpty())
     {
         stopRender (true);
-        setStatus ("Render failed: " + error, errorColour);
+        setStatus (TRANS ("Render failed: <error>").replace ("<error>", error), errorColour);
         return;
     }
 
     if (! file.existsAsFile())
     {
         stopRender (false);
-        setStatus ("Render produced no file for " + label, errorColour);
+        setStatus (TRANS ("Render produced no file for <name>").replace ("<name>", label), errorColour);
         return;
     }
 
@@ -818,8 +821,9 @@ void ExportComponent::renderFinished()
     stopRender (false);
 
     if (folder != juce::File())
-        setStatus ("Exported " + juce::String (count) + (count == 1 ? " stem to " : " stems to ")
-                       + appfiles::describe (folder) + "  (" + total + ")",
+        setStatus ((count == 1 ? TRANS ("Exported <n> stem to <folder>") : TRANS ("Exported <n> stems to <folder>"))
+                       .replace ("<n>", juce::String (count))
+                       .replace ("<folder>", appfiles::describe (folder)) + "  (" + total + ")",
                    okColour);
     else
     {
@@ -833,10 +837,10 @@ void ExportComponent::renderFinished()
 
             if (std::abs (lastReport->gainDb) > 0.05)
                 loudness << "  (" << (lastReport->gainDb > 0 ? "+" : "") << juce::String (lastReport->gainDb, 1) << " dB"
-                         << (lastReport->heldByCeiling ? ", held at the peak ceiling" : "") << ")";
+                         << (lastReport->heldByCeiling ? ", " + TRANS ("held at the peak ceiling") : juce::String()) << ")";
         }
 
-        setStatus ("Exported " + appfiles::describe (file) + "  (" + total + ")" + loudness, okColour);
+        setStatus (TRANS ("Exported <file>").replace ("<file>", appfiles::describe (file)) + "  (" + total + ")" + loudness, okColour);
     }
 }
 

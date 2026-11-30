@@ -45,7 +45,7 @@ private:
 
         juce::ValueTree node;
         juce::Label nameLabel, pathLabel;
-        juce::TextButton locateButton { "Locate..." };
+        juce::TextButton locateButton { TRANS ("Locate...") };
     };
 
     void locate (juce::ValueTree node);
@@ -58,7 +58,7 @@ private:
     juce::Viewport viewport;
     juce::Component rowHolder;
     std::vector<std::unique_ptr<Row>> rows;
-    juce::TextButton searchButton { "Search in folder..." }, ignoreButton { "Ignore" };
+    juce::TextButton searchButton { TRANS ("Search in folder...") }, ignoreButton { TRANS ("Ignore") };
 
     // Kept alive across the async chooser callback, as MainComponent does.
     std::shared_ptr<juce::FileChooser> chooser;
@@ -70,7 +70,7 @@ class MissingMediaWindow : public juce::DocumentWindow
 {
 public:
     MissingMediaWindow (model::Song song, std::function<void()> onCloseCallback)
-        : juce::DocumentWindow ("Missing files",
+        : juce::DocumentWindow (TRANS ("Missing files"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),

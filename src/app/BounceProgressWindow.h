@@ -20,7 +20,7 @@ class BounceProgressWindow : public juce::DocumentWindow
 public:
     BounceProgressWindow (const juce::String& what, std::function<float()> getProgress,
                           std::function<void()> onCancelCallback)
-        : juce::DocumentWindow ("Bounce", juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
+        : juce::DocumentWindow (TRANS ("Bounce"), juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
           content (what, std::move (getProgress))
     {
         onCancel = std::move (onCancelCallback);
@@ -49,7 +49,7 @@ private:
         Content (const juce::String& what, std::function<float()> getProgressToUse)
             : getProgress (std::move (getProgressToUse))
         {
-            label.setText ("Bouncing " + what + "...", juce::dontSendNotification);
+            label.setText (TRANS ("Bouncing <name>...").replace ("<name>", what), juce::dontSendNotification);
             label.setFont (uiFont (fonts::small));
             label.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8dc));
 
@@ -81,7 +81,7 @@ private:
         double progress = 0.0;   // before the bar, which keeps a reference to it
         juce::Label label;
         juce::ProgressBar bar { progress };
-        juce::TextButton cancelButton { "Cancel" };
+        juce::TextButton cancelButton { TRANS ("Cancel") };
     };
 
     std::function<void()> onCancel;
