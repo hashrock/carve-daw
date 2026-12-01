@@ -72,7 +72,7 @@ private:
                 addAndMakeVisible (*presetBar);
             }
 
-            editor.reset (instance.createEditorIfNeeded());
+            editor.reset (instance.createEditorAndMakeActive());
 
             if (editor == nullptr)
                 editor = std::make_unique<juce::GenericAudioProcessorEditor> (instance);

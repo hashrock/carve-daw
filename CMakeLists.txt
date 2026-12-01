@@ -117,18 +117,24 @@ unset(_carve_git_config_next)
 #   * an audio clip already at the output rate skips the sinc resampler,
 #     so it plays bit-for-bit rather than band-limited
 #   * a constant-power pan law whose centre is unity
-# and of the JUCE it carries (applied inside modules/juce):
-#   * the UIScene lifecycle on iOS, backported from JUCE 8.0.9 -- iPadOS 27
-#     stops an app that launches without a scene
+#   * the JUCE API changes since 8.0.6 it does not build without (below)
+#
+# JUCE is not the one tracktion v3.2.0 pins (8.0.6, February 2025) but a
+# later 8.0 release, checked out in place of it: 8.0.9 moved iOS apps to the
+# UIScene lifecycle, which iPadOS 27 requires, and the releases since carry
+# fixes to it. JUCE 9 would need tracktion's develop branch.
+# CARVE_JUCE_PATCHES, applied inside modules/juce after that checkout, is
+# for fixes to JUCE itself; there are none at the moment.
 set(CARVE_TRACKTION_TAG v3.2.0)
+set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
     tracktion-deterministic-osc-phase.patch
     tracktion-live-midi-survives-note-edit-rebuild.patch
     tracktion-soundtouch-optional.patch
     tracktion-wave-clip-sinc-only-when-resampling.patch
-    tracktion-pan-law-3db-unity-centre.patch)
-set(CARVE_JUCE_PATCHES
-    juce-ios-uiscene-lifecycle.patch)
+    tracktion-pan-law-3db-unity-centre.patch
+    tracktion-juce-8.0.17-api.patch)
+set(CARVE_JUCE_PATCHES)
 
 # The checkout (~500MB with JUCE) is kept outside any one build directory, in
 # a directory every checkout of this repository shares: a new worktree or
@@ -164,7 +170,7 @@ endif()
 unset(_carve_shared_at)
 
 if(NOT FETCHCONTENT_SOURCE_DIR_TRACKTION)
-    set(_carve_key "${CARVE_TRACKTION_TAG}")
+    set(_carve_key "${CARVE_TRACKTION_TAG} juce=${CARVE_JUCE_TAG}")
     foreach(_carve_patch IN LISTS CARVE_TRACKTION_PATCHES CARVE_JUCE_PATCHES)
         file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/patches/${_carve_patch}" _carve_hash)
         string(APPEND _carve_key " ${_carve_patch}=${_carve_hash}")
@@ -190,6 +196,22 @@ if(NOT FETCHCONTENT_SOURCE_DIR_TRACKTION)
         if(NOT _carve_result EQUAL 0)
             file(REMOVE_RECURSE "${_carve_partial}")
             message(FATAL_ERROR "Cloning tracktion_engine ${CARVE_TRACKTION_TAG} failed")
+        endif()
+        # The submodule is a shallow clone of the commit tracktion pins, so
+        # the tag is fetched on its own before it can be checked out.
+        foreach(_carve_git_args IN ITEMS "fetch;--quiet;--depth;1;origin;tag;${CARVE_JUCE_TAG}"
+                                         "checkout;--quiet;${CARVE_JUCE_TAG}")
+            if(_carve_result EQUAL 0)
+                execute_process(
+                    COMMAND git ${_carve_git_args}
+                    WORKING_DIRECTORY "${_carve_partial}/modules/juce"
+                    RESULT_VARIABLE _carve_result)
+            endif()
+        endforeach()
+        unset(_carve_git_args)
+        if(NOT _carve_result EQUAL 0)
+            file(REMOVE_RECURSE "${_carve_partial}")
+            message(FATAL_ERROR "Could not check out JUCE ${CARVE_JUCE_TAG} in tracktion_engine ${CARVE_TRACKTION_TAG}")
         endif()
         foreach(_carve_patch IN LISTS CARVE_TRACKTION_PATCHES)
             execute_process(
@@ -609,9 +631,9 @@ set(CARVE_PLIST_TO_MERGE "<plist><dict>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>")
-# One scene, whose delegate JUCE names when the app asks for its
-# configuration (patches/juce-ios-uiscene-lifecycle.patch): iPadOS 27 stops an
-# app at launch whose Info.plist declares no scene manifest.
+# One scene, whose delegate JUCE (8.0.9 on) names when the app asks for its
+# configuration: iPadOS 27 stops an app at launch whose Info.plist declares no
+# scene manifest.
 if(CARVE_IOS)
     string(APPEND CARVE_PLIST_TO_MERGE "
 <key>UIApplicationSceneManifest</key><dict>

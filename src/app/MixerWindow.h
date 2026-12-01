@@ -136,7 +136,7 @@ private:
     {
         if (auto* display = juce::Desktop::getInstance().getDisplays()
                                 .getDisplayForRect (getScreenBounds()))
-            return display->userArea;
+            return display->userBounds.toNearestInt();
 
         return { 1280, 800 };
     }
@@ -188,7 +188,7 @@ private:
         const auto titleStrip = getScreenBounds().withHeight (24);
 
         for (const auto& display : juce::Desktop::getInstance().getDisplays().displays)
-            if (display.userArea.getIntersection (titleStrip).getWidth() >= 80)
+            if (display.userBounds.toNearestInt().getIntersection (titleStrip).getWidth() >= 80)
                 return;
 
         centreWithSize (getWidth(), getHeight());

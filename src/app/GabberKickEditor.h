@@ -978,18 +978,18 @@ private:
                 return false;
 
             file.deleteFile();
-            auto stream = file.createOutputStream();
+            std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
 
             if (stream == nullptr)
                 return false;
 
             juce::WavAudioFormat format;
-            std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (stream.get(), kick->sampleRate, 1, 16, {}, 0));
+            auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (kick->sampleRate)
+                                                                                      .withNumChannels (1)
+                                                                                      .withBitsPerSample (16));
 
             if (writer == nullptr)
                 return false;
-
-            stream.release();   // the writer owns it now
 
             const float* channels[] { kick->samples.data() };
             return writer->writeFromFloatArrays (channels, 1, (int) kick->samples.size());

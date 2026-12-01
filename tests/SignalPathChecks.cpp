@@ -42,12 +42,13 @@ bool writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer, d
     if (out == nullptr)
         return false;
 
-    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (out.get(), sampleRate, 2, 32, {}, 0));
+    auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate)
+                                                                          .withNumChannels (2)
+                                                                          .withBitsPerSample (32));
 
     if (writer == nullptr)
         return false;
 
-    out.release();
     return writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
 }
 
