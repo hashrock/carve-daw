@@ -188,30 +188,26 @@ if(NOT FETCHCONTENT_SOURCE_DIR_TRACKTION)
         set(_carve_partial "${_carve_tracktion_dir}.partial-${_carve_suffix}")
         message(STATUS "Fetching tracktion_engine ${CARVE_TRACKTION_TAG} into ${_carve_tracktion_dir}")
         file(MAKE_DIRECTORY "${CARVE_DEPS_DIR}")
+        # Without its submodule, which is JUCE and nothing else: JUCE is
+        # cloned on its own at CARVE_JUCE_TAG into the same place. (Fetching
+        # the tag into the shallow submodule clone instead failed on CI with
+        # "shallow file has changed since we read it".)
         execute_process(
             COMMAND git clone --quiet --depth 1 --branch ${CARVE_TRACKTION_TAG}
-                    --recurse-submodules --shallow-submodules
                     https://github.com/Tracktion/tracktion_engine.git "${_carve_partial}"
             RESULT_VARIABLE _carve_result)
         if(NOT _carve_result EQUAL 0)
             file(REMOVE_RECURSE "${_carve_partial}")
             message(FATAL_ERROR "Cloning tracktion_engine ${CARVE_TRACKTION_TAG} failed")
         endif()
-        # The submodule is a shallow clone of the commit tracktion pins, so
-        # the tag is fetched on its own before it can be checked out.
-        foreach(_carve_git_args IN ITEMS "fetch;--quiet;--depth;1;origin;tag;${CARVE_JUCE_TAG}"
-                                         "checkout;--quiet;${CARVE_JUCE_TAG}")
-            if(_carve_result EQUAL 0)
-                execute_process(
-                    COMMAND git ${_carve_git_args}
-                    WORKING_DIRECTORY "${_carve_partial}/modules/juce"
-                    RESULT_VARIABLE _carve_result)
-            endif()
-        endforeach()
-        unset(_carve_git_args)
+        file(REMOVE_RECURSE "${_carve_partial}/modules/juce")
+        execute_process(
+            COMMAND git clone --quiet --depth 1 --branch ${CARVE_JUCE_TAG}
+                    https://github.com/juce-framework/JUCE.git "${_carve_partial}/modules/juce"
+            RESULT_VARIABLE _carve_result)
         if(NOT _carve_result EQUAL 0)
             file(REMOVE_RECURSE "${_carve_partial}")
-            message(FATAL_ERROR "Could not check out JUCE ${CARVE_JUCE_TAG} in tracktion_engine ${CARVE_TRACKTION_TAG}")
+            message(FATAL_ERROR "Cloning JUCE ${CARVE_JUCE_TAG} failed")
         endif()
         foreach(_carve_patch IN LISTS CARVE_TRACKTION_PATCHES)
             execute_process(
