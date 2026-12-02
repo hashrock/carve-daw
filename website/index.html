@@ -171,6 +171,24 @@ nav a:hover,
   gap: 12px;
 }
 
+.hero-guide {
+  margin: 18px 0 0;
+  font-size: 0.875rem;
+}
+
+.hero-guide a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(26, 36, 54, 0.25);
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+
+.hero-guide a:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
 .dl-btn {
   display: inline-flex;
   align-items: center;
@@ -743,6 +761,10 @@ footer .powered img {
     font-size: 0.8125rem;
   }
 
+  nav .manual-link {
+    display: none;
+  }
+
   .hero-icon {
     width: 64px;
     height: 64px;
@@ -791,6 +813,7 @@ footer .powered img {
       Carve DAW
     </a>
     <nav aria-label="Main navigation">
+      <a class="manual-link" href="manual-en.html" data-i18n="linkManual">Quick Start</a>
       <a href="#try" data-i18n="navTry">Try it</a>
       <a href="#specs" data-i18n="navSpecs">Specs</a>
       <a href="https://github.com/hashrock/carve-daw">GitHub ↗</a>
@@ -811,6 +834,7 @@ footer .powered img {
         <img src="img/app-store.svg" width="132" height="44" alt="Download on the App Store">
       </a>
     </div>
+    <p class="hero-guide"><a class="manual-link" href="manual-en.html" data-i18n="heroGuide">New to Carve? Read the Quick Start →</a></p>
   </section>
 
   <div class="hero-stage">
@@ -959,7 +983,7 @@ footer .powered img {
       </a>
       <div class="footer-links">
         <span>Built with JUCE</span>
-        <a id="link-manual" href="manual-en.html" data-i18n="linkManual">Quick Start</a>
+        <a class="manual-link" href="manual-en.html" data-i18n="linkManual">Quick Start</a>
         <a id="link-support" href="support.html#en" data-i18n="linkSupport">Support</a>
         <a id="link-privacy" href="privacy.html#en" data-i18n="linkPrivacy">Privacy</a>
         <a href="https://github.com/hashrock/carve-daw/blob/main/LICENSING.md" data-i18n="linkLicensing">Licensing</a>
@@ -979,6 +1003,7 @@ footer .powered img {
       toggleLabel: "日本語に切り替え",
       navSpecs: "Specs",
       navTry: "Try it",
+      heroGuide: "New to Carve? Read the Quick Start →",
       fTryTitle: "Try it in your browser",
       fTryDesc: "The playlist and piano roll, with the Neon Streets sample song. Paint clips, edit a pattern, and every copy of it changes.",
       tryNote: "A mock for getting the feel of it. The sounds are simple stand-ins for the app's instruments.",
@@ -1032,6 +1057,7 @@ footer .powered img {
       toggleLabel: "Switch to English",
       navSpecs: "仕様",
       navTry: "触ってみる",
+      heroGuide: "はじめての方はクイックスタートへ →",
       fTryTitle: "ブラウザで触ってみる",
       fTryDesc: "プレイリストとピアノロールを、サンプル曲 Neon Streets で。クリップを描き、パターンを直すと、すべての配置が一緒に変わります。",
       tryNote: "操作感を試すためのモックです。音はアプリの音源を簡易に置き換えたものです。",
@@ -1092,7 +1118,7 @@ footer .powered img {
   };
 
   const toggle = document.getElementById("lang-toggle");
-  const manualLink = document.getElementById("link-manual");
+  const manualLinks = document.querySelectorAll(".manual-link");
   const supportLink = document.getElementById("link-support");
   const privacyLink = document.getElementById("link-privacy");
   const descMeta = document.querySelector('meta[name="description"]');
@@ -1110,7 +1136,7 @@ footer .powered img {
     }
     toggle.textContent = t.toggle;
     toggle.setAttribute("aria-label", t.toggleLabel);
-    manualLink.href = t.manualHref;
+    for (const a of manualLinks) a.href = t.manualHref;
     supportLink.href = t.supportHref;
     privacyLink.href = t.privacyHref;
   };
