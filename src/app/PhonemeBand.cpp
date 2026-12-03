@@ -1,6 +1,7 @@
 #include "PhonemeBand.h"
 
 #include "Fonts.h"
+#include "PhonemeTimingEditor.h"
 #include "model/Singing.h"
 
 namespace carve::app
@@ -9,8 +10,6 @@ namespace carve::app
 namespace
 {
     using SingParam = model::Note::SingParam;
-
-    constexpr float grabSlop = 4.0f;   // px either side of an edge
 
     const juce::Colour cvColour (0xff8fd6ff);   // the sung pitch's blue
     const juce::Colour vcColour (0xffe0a860);
@@ -237,37 +236,32 @@ std::optional<int> PhonemeBand::valueFor (const model::Note& note, Edge edge, do
     return best;
 }
 
-std::optional<PhonemeBand::Grab> PhonemeBand::grabAt (juce::Point<float> position) const
+std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> PhonemeBand::soundAt (juce::Point<float> position) const
 {
     if (position.x < originX())
         return std::nullopt;
 
-    std::optional<Grab> found;
-    auto nearest = grabSlop;
+    const auto height = (float) getHeight();
+    const auto lowerRow = position.y >= height - 16.0f;
+    std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> found;
 
     for (const auto& s : layOut())
     {
-        if (! s.editable)
-            continue;   // a VC is placed by the next note, an English step by its word
+        const auto x0 = xForMs (s.noteStartBeat, s.part.startMs());
+        const auto x1 = xForMs (s.noteStartBeat, juce::jmax (s.part.startMs(), s.part.endMs));
 
-        auto consider = [&] (Edge edge, double ms)
-        {
-            const auto d = std::abs (xForMs (s.noteStartBeat, ms) - position.x);
+        if (position.x < x0 || position.x > x1)
+            continue;
 
-            if (d <= nearest)
-            {
-                nearest = d;
-                found = Grab { s.note.state, edge };
-            }
-        };
+        const auto area = s.lower ? juce::Rectangle<float>::leftTopRightBottom (x0, height - 15.0f, x1, height - 3.0f)
+                                  : juce::Rectangle<float>::leftTopRightBottom (x0, 5.0f, x1, height - 17.0f);
 
-        consider (Edge::start, s.part.startMs());
-        consider (Edge::consonant, s.part.consonantEndMs());
-
-        // The ramp's top sits in the upper half, so it can be told from the
-        // start when the overlap is small.
-        if (position.y < (float) (getHeight() - 17) * 0.5f + 2.5f)
-            consider (Edge::overlap, s.part.startMs() + juce::jmax (0.0, s.part.overlapMs));
+        // The row under the pointer first; the note's own sound wins its
+        // lead-in, where the sound before still fades out.
+        if (s.lower == lowerRow && (! found || s.editable))
+            found = std::pair { s.note.state, area };
+        else if (! found)
+            found = std::pair { s.note.state, area };
     }
 
     return found;
@@ -337,22 +331,11 @@ void PhonemeBand::paint (juce::Graphics& g)
         g.setColour (colour.withAlpha (0.8f));
         g.strokePath (envelope, juce::PathStrokeType (1.0f));
 
-        // The edges that can be taken hold of, brighter under the pointer.
-        if (s.editable)
+        // The note under the pointer: a click opens its timing.
+        if (hovered.isValid() && s.note.state == hovered)
         {
-            auto edgeLine = [&] (Edge edge, float x, float y0, float y1)
-            {
-                const auto active = (dragging && dragging->note == s.note.state && dragging->edge == edge)
-                                    || (! dragging && hovered && hovered->note == s.note.state && hovered->edge == edge);
-                g.setColour (active ? juce::Colours::white : colour.withAlpha (0.6f));
-                g.drawLine (x, y0, x, y1, active ? 2.0f : 1.0f);
-            };
-
-            edgeLine (Edge::consonant, consonantEnd, top, bottom);
-            edgeLine (Edge::start, x0, top + (bottom - top) * 0.5f, bottom);
-
-            if (rampEnd > x0 + 1.0f)
-                edgeLine (Edge::overlap, rampEnd, top, top + (bottom - top) * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.strokePath (envelope, juce::PathStrokeType (1.5f));
         }
 
         // The alias it sings, where there is room for it: from the note's
@@ -376,101 +359,47 @@ void PhonemeBand::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff9a9aa2));
     g.setFont (uiFont (fonts::small));
 
-    juce::String label ("Phon"), value;
-
-    if (const auto grab = dragging ? dragging : hovered)
-    {
-        const model::Note note (grab->note);
-        const auto param = paramOf (grab->edge);
-        const auto v = note.getSingParam (param);
-        label = grab->edge == Edge::start ? "Pre" : grab->edge == Edge::overlap ? "Ovl" : "Cons";
-        value = param == SingParam::consonant ? lanes::describe (lanes::Kind::singConsonant, v)
-                                              : (v > 0 ? "+" : "") + juce::String (v) + " ms";
-    }
-
     if (origin > 8.0f)
-    {
-        auto area = juce::Rectangle<float> (4.0f, 0.0f, origin - 8.0f, height);
-
-        if (value.isNotEmpty())
-        {
-            g.drawText (label, area.removeFromTop (height * 0.5f).toNearestInt(), juce::Justification::bottomLeft, true);
-            g.setColour (juce::Colours::white);
-            g.drawText (value, area.toNearestInt(), juce::Justification::topLeft, true);
-        }
-        else
-        {
-            g.drawText (label, area.toNearestInt(), juce::Justification::centredLeft, true);
-        }
-    }
+        g.drawText ("Phon", juce::Rectangle<float> (4.0f, 0.0f, origin - 8.0f, height).toNearestInt(),
+                    juce::Justification::centredLeft, true);
 }
 
 void PhonemeBand::mouseMove (const juce::MouseEvent& e)
 {
-    const auto grab = grabAt (e.position);
-    const auto changed = grab.has_value() != hovered.has_value()
-                         || (grab && (grab->note != hovered->note || grab->edge != hovered->edge));
-    hovered = grab;
-    setMouseCursor (grab ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    const auto sound = soundAt (e.position);
+    const auto noteUnder = sound ? sound->first : juce::ValueTree();
+    setMouseCursor (sound ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 
-    if (changed)
+    if (noteUnder != hovered)
+    {
+        hovered = noteUnder;
         repaint();
+    }
 }
 
 void PhonemeBand::mouseExit (const juce::MouseEvent&)
 {
-    if (hovered && ! dragging)
+    if (hovered.isValid())
     {
-        hovered.reset();
+        hovered = {};
         repaint();
     }
-}
-
-void PhonemeBand::mouseDown (const juce::MouseEvent& e)
-{
-    dragging = grabAt (e.position);
-
-    if (dragging)
-        roll.getUndoManager().beginNewTransaction();
-}
-
-void PhonemeBand::mouseDrag (const juce::MouseEvent& e)
-{
-    if (! dragging)
-        return;
-
-    model::Note note (dragging->note);
-
-    if (! note.state.getParent().isValid())
-    {
-        dragging.reset();
-        return;
-    }
-
-    const auto param = paramOf (dragging->edge);
-    const auto current = note.getSingParam (param);
-
-    if (const auto value = valueFor (note, dragging->edge, msAtX (note.getStart(), e.position.x), current);
-        value && *value != current)
-        note.setSingParam (param, *value, &roll.getUndoManager());
-
-    repaint();
 }
 
 void PhonemeBand::mouseUp (const juce::MouseEvent& e)
 {
-    dragging.reset();
-    mouseMove (e);
-}
+    if (e.mouseWasDraggedSinceMouseDown() || e.mods.isPopupMenu())
+        return;
 
-void PhonemeBand::mouseDoubleClick (const juce::MouseEvent& e)
-{
-    if (const auto grab = grabAt (e.position))
-    {
-        roll.getUndoManager().beginNewTransaction();
-        model::Note (grab->note).setSingParam (paramOf (grab->edge), 0, &roll.getUndoManager());
-        repaint();
-    }
+    const auto sound = soundAt (e.position);
+
+    if (! sound)
+        return;
+
+    roll.selectOnly (model::Note (sound->first));
+
+    auto editor = std::make_unique<PhonemeTimingEditor> (*this, roll, sound->first);
+    juce::CallOutBox::launchAsynchronously (std::move (editor), localAreaToGlobal (sound->second.toNearestInt()), nullptr);
 }
 
 } // namespace carve::app

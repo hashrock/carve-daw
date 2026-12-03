@@ -707,6 +707,8 @@ target_sources(carve PRIVATE
     src/app/PianoRollComponent.cpp
     src/app/PhonemeBand.h
     src/app/PhonemeBand.cpp
+    src/app/PhonemeTimingEditor.h
+    src/app/PhonemeTimingEditor.cpp
     src/app/PianoRollWindow.h
     src/app/PluginWindows.h
     src/app/PresetManager.h

@@ -20,19 +20,17 @@ namespace carve::app
 // CVVC bank's VC parts show in a colour of their own. The placing is
 // voice::utau's, the singer's own, so what is drawn is what is sung.
 //
-// Three edges can be dragged, each writing the note's own offset
-// (model::Note::SingParam) that puts the edge under the pointer:
-//
-//   - the start of the sound: Preutterance
-//   - the top of the ramp: Overlap
-//   - the line between consonant and vowel: Consonant Length
+// A click on a note's sound selects the note and opens its timing close up
+// (PhonemeTimingEditor): the note and the sounds either side, where its
+// Preutterance, Overlap and Consonant can be dragged a row each. At the
+// roll's zoom the edges sit a few pixels apart, too close to take hold of
+// one and not another; the band itself only shows.
 //
 // An English (ARPAsing) bank sings a word as several recordings, a step from
 // one sound into the next; they alternate between the rows, and only a
-// note's first one has edges to drag (the note's offsets are its).
-//
-// A double-click on one puts it back where the voicebank has it.
-class PhonemeBand : public juce::Component
+// note's first one is the note's to adjust (the note's offsets are its).
+class PhonemeBand : public juce::Component,
+                   public juce::SettableTooltipClient
 {
 public:
     explicit PhonemeBand (PianoRollComponent& rollToEdit);
@@ -50,10 +48,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     // One recording around one note, placed.
     struct Shown
@@ -77,24 +72,20 @@ public:
     // cannot sing. Ties go to the value nearest `current`.
     std::optional<int> valueFor (const model::Note& note, Edge edge, double targetMs, int current) const;
 
+    static model::Note::SingParam paramOf (Edge);
+
 private:
     PianoRollComponent& roll;
     std::function<std::shared_ptr<const voice::Voicebank>()> getBank;
     int scrollOffset = 0;
 
-    struct Grab
-    {
-        juce::ValueTree note;
-        Edge edge;
-    };
-
-    std::optional<Grab> hovered, dragging;
+    juce::ValueTree hovered;   // the note whose sound is under the pointer
 
     float xForMs (double noteStartBeat, double ms) const;
     double msAtX (double noteStartBeat, float x) const;
     float originX() const;
-    std::optional<Grab> grabAt (juce::Point<float>) const;
-    static model::Note::SingParam paramOf (Edge);
+    // The note whose sound is at a point, and where that sound is drawn.
+    std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> soundAt (juce::Point<float>) const;
     // An English bank's recordings for every note (voice::arpasing), as
     // EditSync places them; empty for any other bank.
     std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered) const;

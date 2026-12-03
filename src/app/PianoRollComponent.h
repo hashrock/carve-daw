@@ -382,6 +382,9 @@ public:
     // The song's opening tempo as ms a beat, which the singer's line and
     // phoneme band are drawn at; the undo manager edits go through.
     double getMsPerBeat() const  { return msPerBeat(); }
+
+    // Selects that note and nothing else, as a click on it would.
+    void selectOnly (const model::Note& note)  { setSelection ({ note.state }); }
     juce::UndoManager& getUndoManager()  { return undoManager; }
 
     // Vertical zoom: how tall a row is, as a multiple of the desktop's size,
