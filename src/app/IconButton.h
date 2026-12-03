@@ -21,7 +21,8 @@ enum class Icon
     zoomIn, zoomOut, rowsTaller, rowsShorter,
     folder, audioFile, star, arrowUp, speaker,
     capture, keyboard,
-    trash, magnet
+    trash, magnet,
+    pitchCurve
 };
 
 namespace icons
@@ -369,6 +370,24 @@ namespace icons
                     p.addTriangle (0.5f, 0.6f, 0.28f, 0.82f, 0.72f, 0.82f);
                 }
                 break;
+
+            case Icon::pitchCurve:
+            {
+                // A sung line: a scoop up into a held note that wavers.
+                juce::Path line;
+                line.startNewSubPath (0.04f, 0.86f);
+                line.cubicTo (0.22f, 0.86f, 0.24f, 0.42f, 0.4f, 0.42f);
+
+                for (int i = 0; i < 3; ++i)
+                {
+                    const auto x = 0.4f + (float) i * 0.18f;
+                    line.quadraticTo (x + 0.045f, 0.28f, x + 0.09f, 0.42f);
+                    line.quadraticTo (x + 0.135f, 0.56f, x + 0.18f, 0.42f);
+                }
+
+                p = stroked (line, 0.12f);
+                break;
+            }
 
             case Icon::magnet:
             {

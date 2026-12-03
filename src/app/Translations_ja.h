@@ -162,7 +162,11 @@ countries: jp
 "Could not delete" = "削除できませんでした"
 "Part of the pack could not be deleted. Is a file in it open?" = "パックの一部を削除できませんでした。中のファイルが開いていませんか？"
 "Sound Library" = "サウンドライブラリ"
-
+)ja"
+// MSVC refuses a single string literal over 16KB, so the table is split here;
+// adjacent literals join into one string. scripts/check-translations.py reads
+// every piece.
+R"ja(
 // SoundLibraryWindow.h
 "Refresh" = "更新"
 "Use in New Generator" = "新しいジェネレーターで使う"
@@ -180,6 +184,7 @@ countries: jp
 "Reference track" = "リファレンストラック"
 "subtractive synth" = "減算式シンセ"
 "acoustic piano" = "アコースティックピアノ"
+"wavetable synth" = "ウェーブテーブルシンセ"
 "resynthesized Jazz Bass" = "ジャズベースを再合成"
 "electric bass, strings computed" = "エレキベース（弦を計算で再現）"
 "analog-style kit" = "アナログ風キット"
@@ -224,6 +229,15 @@ countries: jp
 "Import MIDI into pattern" = "パターンに MIDI を読み込む"
 "Import failed" = "読み込めませんでした"
 "Could not read <file> as a MIDI file." = "<file> を MIDI ファイルとして読み込めませんでした。"
+"Import UST..." = "UST を読み込む..."
+"Import UST (replaces <name>)..." = "UST を読み込む（<name> を置き換え）..."
+"Import UST into pattern" = "パターンに UST を読み込む"
+"Could not read <file> as a UTAU sequence." = "<file> を UTAU のシーケンス（UST）として読み込めませんでした。"
+"The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats." = "UST のテンポは <ust> BPM、曲は <song> BPM です。ノートは拍の位置のまま読み込みました。"
+"Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
+"The old-style (Mode1) pitch on <n> notes was not read." = "<n> 個のノートの旧形式（Mode1）のピッチは読み込んでいません。"
+"No voicebank is loaded, so the UST's preutterance and overlap were not read." = "音源が読み込まれていないため、UST の先行発声とオーバーラップは読み込んでいません。"
+"Imported" = "読み込みました"
 
 // PresetManager.cpp
 "Presets" = "プリセット"
@@ -277,6 +291,13 @@ countries: jp
 "to the <grid> grid" = "<grid> グリッドに合わせる"
 "Apply" = "適用"
 
+// WavetableEditor.h / WavetablePlugin.cpp
+"Import from audio file..." = "オーディオファイルから読み込む..."
+"Import a wavetable" = "ウェーブテーブルを読み込む"
+"Could not read the file as audio." = "ファイルをオーディオとして読めませんでした。"
+"The file is too short to be a wavetable." = "ウェーブテーブルにするには短すぎるファイルです。"
+"No single cycles found in the file." = "ファイルから 1 周期の波形が見つかりませんでした。"
+
 // UtauEditor.h
 "Recent" = "最近使ったもの"
 "Get More Singers..." = "歌い手をさらに入手..."
@@ -305,6 +326,7 @@ countries: jp
 "click clip" = "クリップをクリック"
 "drag clip" = "クリップをドラッグ"
 "Cmd+drag clip" = "Cmd+クリップをドラッグ"
+"drag clip edge" = "クリップの端をドラッグ"
 "Cmd+drag clip edge" = "Cmd+クリップの端をドラッグ"
 "drop audio" = "オーディオをドロップ"
 "right-click label" = "名前を右クリック"
@@ -339,6 +361,7 @@ countries: jp
 "paint tool" = "ペイントツール"
 "draw tool" = "描画ツール"
 "pattern length" = "パターンの長さ"
+"clip length" = "クリップの長さ"
 "delete selected" = "選択したものを削除"
 "paste at pointer" = "ポインタの位置にペースト"
 "place on a track" = "トラックに置く"

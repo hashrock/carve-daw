@@ -15,6 +15,7 @@
 #include "AcousticDrumsEditor.h"
 #include "ElectricBassEditor.h"
 #include "PianoEditor.h"
+#include "WavetableEditor.h"
 #include "BassModelEditor.h"
 #include "DrumModelEditor.h"
 #include "SlateEditor.h"
@@ -27,6 +28,9 @@
 #include "PresetManager.h"
 #include "model/SongModel.h"
 #include "TouchUi.h"
+#include "plugins/InstrumentData.h"
+#include "voice/Arpasing.h"
+#include "voice/VocalScore.h"
 
 namespace carve::app
 {
@@ -246,6 +250,9 @@ public:
 
         if (pianoEditor != nullptr)
             return juce::Point<int> (pianoEditor->getWidth(), pianoEditor->getHeight());
+
+        if (wavetableEditor != nullptr)
+            return juce::Point<int> (wavetableEditor->getWidth(), wavetableEditor->getHeight());
 
         if (bassModel != nullptr)
             return juce::Point<int> (bassModel->getWidth(), bassModel->getHeight());
@@ -493,6 +500,18 @@ public:
                         onPreviewNote (note, velocity);
                 };
                 viewport.setViewedComponent (electricBass.get(), false);
+                viewport.setScrollBarsShown (true, true);
+                addAndMakeVisible (viewport);
+            }
+            else if (auto wavetable = dynamic_cast<plugins::WavetablePlugin*> (instrument))
+            {
+                wavetableEditor = std::make_unique<WavetableEditor> (*wavetable);
+                wavetableEditor->onPreviewNote = [this] (int note, int velocity)
+                {
+                    if (onPreviewNote)
+                        onPreviewNote (note, velocity);
+                };
+                viewport.setViewedComponent (wavetableEditor.get(), false);
                 viewport.setScrollBarsShown (true, true);
                 addAndMakeVisible (viewport);
             }
@@ -848,7 +867,7 @@ public:
 
         if (slate != nullptr || drumSynth != nullptr || gabberKick != nullptr || soundFont != nullptr || utau != nullptr
              || breakEditor != nullptr || acousticDrums != nullptr || electricBass != nullptr
-             || pianoEditor != nullptr || bassModel != nullptr || drumModel != nullptr || vocalModel != nullptr)
+             || pianoEditor != nullptr || wavetableEditor != nullptr || bassModel != nullptr || drumModel != nullptr || vocalModel != nullptr)
             viewport.setBounds (area);   // the editor sized itself
 
         // ...except this one, which fills the window it is given.
@@ -859,6 +878,27 @@ public:
 
             gabberKick->setSize (juce::jmax (minWidth, area.getWidth() - (area.getHeight() < minHeight ? bar : 0)),
                                  juce::jmax (minHeight, area.getHeight() - (area.getWidth() < minWidth ? bar : 0)));
+        }
+
+        // ...and the singer's, down to its knobs.
+        if (utau != nullptr)
+        {
+            const auto bar = viewport.getScrollBarThickness();
+            const auto width = juce::jmax (utau->getMinWidth(), area.getWidth());
+            auto minHeight = utau->getMinHeightFor (width);
+
+            // A scroll bar along the bottom takes from the height, one down
+            // the side from the width (which may then stack the sections).
+            const auto across = width > area.getWidth();
+            auto fitWidth = width;
+
+            if (minHeight > area.getHeight() - (across ? bar : 0))
+            {
+                fitWidth = juce::jmax (utau->getMinWidth(), area.getWidth() - bar);
+                minHeight = utau->getMinHeightFor (fitWidth);
+            }
+
+            utau->setSize (fitWidth, juce::jmax (minHeight, area.getHeight() - (fitWidth > area.getWidth() ? bar : 0)));
         }
 
         if (externalEditor != nullptr || presetBar != nullptr)
@@ -923,6 +963,7 @@ private:
         acousticDrums.reset();
         electricBass.reset();
         pianoEditor.reset();
+        wavetableEditor.reset();
         bassModel.reset();
         drumModel.reset();
         soundFont.reset();
@@ -996,6 +1037,7 @@ private:
     std::unique_ptr<AcousticDrumsEditor> acousticDrums;
     std::unique_ptr<ElectricBassEditor> electricBass;
     std::unique_ptr<PianoEditor> pianoEditor;
+    std::unique_ptr<WavetableEditor> wavetableEditor;
     std::unique_ptr<BassModelEditor> bassModel;
     std::unique_ptr<DrumModelEditor> drumModel;
     std::unique_ptr<SoundFontEditor> soundFont;
@@ -1125,13 +1167,65 @@ public:
         instrumentView.refresh (generator, selectedPatternId);
         rollContent.setDrumMap (buildDrumMap (generator));
         rollContent.setShowsLyrics (generator && generator->singsLyrics());
-        rollContent.setLyricReading (generator && generator->isEnglishVocalModel() ? voice::lyrics::Reading::english
+        // A singer on an English (ARPAsing) bank reads lyrics as words too.
+        const auto englishBank = generator && generator->isUtau()
+                                 && voicebankWithDictionary (generator->getVoicebankFolder()) != nullptr
+                                 && voicebankAt (generator->getVoicebankFolder())->isArpasing();
+        rollContent.setLyricReading (generator && (generator->isEnglishVocalModel() || englishBank) ? voice::lyrics::Reading::english
                                      : generator && generator->isVocalModel()      ? voice::lyrics::Reading::modelled
                                                                                     : voice::lyrics::Reading::voicebank);
         rollContent.setShowsPlayModes (generator && generator->isBreak());
         rollContent.setShowsTechniques (generator && generator->isElectricBass());
         rollContent.setLaneKinds (generator ? lanes::kindsFor (*generator) : std::vector<lanes::Kind> { lanes::Kind::velocity });
         rollContent.setLyricCheck (lyricCheckFor (generator));
+
+        // The phoneme band reads the same voicebank, through the cache below,
+        // as it paints: a bank loaded while the window is open shows at once.
+        if (generator && generator->isUtau())
+            rollContent.setPhonemeBank ([this, singer = *generator]
+            {
+                return voicebankAt (singer.getVoicebankFolder());
+            });
+        else
+            rollContent.setPhonemeBank (nullptr);
+
+        // Read as the roll paints, so the line follows the Inst tab's knobs.
+        if (generator && generator->isUtau())
+            rollContent.setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
+            {
+                const auto style = singer.getVoiceStyle();
+                return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap,
+                                                             style.overshoot, style.scoop };
+            });
+        else
+            rollContent.setSingingVoice (nullptr);
+    }
+
+    // The same, with the pronouncing dictionary handed to voice::vocal when
+    // it is an English bank: what its words are read with, in the roll as
+    // by the singer.
+    std::shared_ptr<const voice::Voicebank> voicebankWithDictionary (const juce::File& folder)
+    {
+        auto bank = voicebankAt (folder);
+
+        if (bank != nullptr && bank->isArpasing() && ! voice::vocal::hasEnglishDictionary())
+            if (const auto dict = plugins::findInstrumentData ("en-dict.txt"); dict.data != nullptr)
+                voice::vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+
+        return bank;
+    }
+
+    // The voicebank in a folder, parsed again only when the folder changes.
+    std::shared_ptr<const voice::Voicebank> voicebankAt (const juce::File& folder)
+    {
+        if (folder != checkedVoicebankFolder)
+        {
+            checkedVoicebankFolder = folder;
+            juce::String error;
+            checkedVoicebank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr;
+        }
+
+        return checkedVoicebank;
     }
 
     // What the roll marks silent notes by: the generator's voicebank, read
@@ -1157,14 +1251,17 @@ public:
         if (! generator || ! generator->isUtau())
             return {};
 
-        if (const auto folder = generator->getVoicebankFolder(); folder != checkedVoicebankFolder)
-        {
-            checkedVoicebankFolder = folder;
-            juce::String error;
-            checkedVoicebank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr;
-        }
+        const auto bank = voicebankWithDictionary (generator->getVoicebankFolder());
 
-        return [bank = checkedVoicebank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
+        // An English bank's words: whatever the dictionary has, or "+".
+        if (bank != nullptr && bank->isArpasing())
+            return [] (const juce::String& lyric, const juce::String&, int)
+            {
+                const auto text = lyric == model::Note::getDefaultLyric() ? juce::String() : lyric;
+                return voice::arpasing::isExtender (text) || ! voice::arpasing::symbolsOf (text).isEmpty();
+            };
+
+        return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
         {
             return bank != nullptr && bank->resolve (lyric, previousLyric, pitch) != nullptr;
         };

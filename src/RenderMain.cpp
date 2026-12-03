@@ -9,7 +9,9 @@
 #include "sync/RenderPreroll.h"
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
+#include "WavetableAnalysis.h"
 #include "PresetAudition.h"
+#include "UtauResynthesis.h"
 
 namespace
 {
@@ -54,11 +56,17 @@ void printUsage()
                  "        render the demo song using the named (substring-matched) instrument plugin\n"
                  "  carve-render --check-note-offs         play a song and delete what is sounding;\n"
                  "        exits with the number of notes left ringing (see tests/NoteOffPlayback.cpp)\n"
+                 "  carve-render --check-utau-resynthesis <voicebank folder>\n"
+                 "        edit a sung part note by note and count what is synthesised again;\n"
+                 "        exits with the number of unexpected counts (see tests/UtauResynthesis.cpp)\n"
                  "  carve-render --check-signal-path       render test signals through the mixer, resamplers\n"
                  "        and effects; exits with the number of failed checks (see tests/SignalPathChecks.cpp)\n"
                  "  carve-render --audition-presets <folder> [filter]\n"
                  "        render every built-in instrument's factory presets, one WAV each, and print\n"
                  "        their peak, RMS, low end and CPU time (see tests/PresetAudition.cpp)\n"
+                 "  carve-render --analyse-wavetables <folder>\n"
+                 "        measure how each factory wavetable changes along Position, and render a sweep\n"
+                 "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
                  "\n"
                  "Options:\n"
                  "  --rate <hz>    sample rate of the rendered file (default 44100)\n"
@@ -415,7 +423,13 @@ int renderPluginDemo (te::Engine& engine, const juce::String& nameSubstring,
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    juce::StringArray args (argv + 1, argc - 1);
+    // As UTF-8: StringArray's own char* constructor reads bytes as Latin-1,
+    // and a path with Japanese in it -- a song, a voicebank -- arrived as
+    // mojibake and was not found.
+    juce::StringArray args;
+
+    for (int i = 1; i < argc; ++i)
+        args.add (juce::String::fromUTF8 (argv[i]));
 
     if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args))
         return 1;
@@ -423,6 +437,8 @@ int main (int argc, char* argv[])
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--check-signal-path"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
+                           : args[0] == "--check-utau-resynthesis"                  ? 2
+                           : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
 
@@ -455,6 +471,9 @@ int main (int argc, char* argv[])
     if (args[0] == "--check-note-offs")
         return carve::test::runNoteOffPlaybackChecks (engine);
 
+    if (args[0] == "--check-utau-resynthesis")
+        return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));
+
     if (args[0] == "--check-signal-path")
         return carve::test::runSignalPathChecks ([&engine] (const carve::model::Song& song, const juce::File& file,
                                                             double sampleRate)
@@ -476,6 +495,9 @@ int main (int argc, char* argv[])
             return renderSongToWav (engine, song, file) == 0;
         }, resolveFile (args[1]), args[2]);
     }
+
+    if (args[0] == "--analyse-wavetables")
+        return carve::test::runWavetableAnalysis (resolveFile (args[1]));
 
     if (args[0] == "--plugin-demo")
         return renderPluginDemo (engine, args[1], resolveFile (args[2]));

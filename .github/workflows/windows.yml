@@ -1,0 +1,82 @@
+name: Windows
+
+# The Windows build, as a downloadable artifact. Run by hand from the Actions
+# tab, and on a pushed version tag (and on a PR that changes this file). x64 only: tracktion's bundled crill has no
+# MSVC ARM64 path ("Platform not supported!"), and the x64 binary runs on
+# Windows on ARM under emulation anyway.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  # A change to this file is tried on its PR: workflow_dispatch only offers a
+  # workflow that is already on the default branch.
+  pull_request:
+    paths: [.github/workflows/windows.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same reasoning as test.yml: tracktion plus its JUCE submodule is the
+      # slow half of a cold run, and the key carries the repository name
+      # because FetchContent bakes the checkout path into its cache.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
+
+      # tracktion's JUCE submodule has an SSH URL; a runner has no key.
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # cl.exe, link.exe and the SDK on PATH, for the Ninja generator.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # Release, with a PDB beside it: a crash report from a user's machine
+      # gives an offset into the exe, and only the PDB of that same build
+      # turns it into a function and a line. /OPT:REF,ICF keep the exe the
+      # size Release makes it, which /DEBUG alone would undo. Spelled with a
+      # dash, which MSVC takes too: Git Bash rewrites a leading slash into a
+      # path ("C:/Program Files/Git/Zi").
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS=-Zi -DCMAKE_CXX_FLAGS=-Zi \
+            "-DCMAKE_EXE_LINKER_FLAGS=-DEBUG -OPT:REF -OPT:ICF" \
+            -DCARVE_DEPS_DIR="$PWD/build/_deps/shared"
+
+      - name: Build
+        run: cmake --build build --target carve carve-render --parallel
+
+      # The GUI cannot be looked at here, but the engine can: a render of the
+      # demo song proves the binary starts, loads its plugins and writes audio.
+      - name: Smoke test
+        shell: bash
+        run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carve-daw-windows-x64
+          path: |
+            build/carve_artefacts/Release/
+            !build/carve_artefacts/Release/*.pdb
+
+      # Kept apart from the app: it is large and no user needs it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carve-daw-windows-x64-pdb
+          path: build/carve_artefacts/Release/*.pdb

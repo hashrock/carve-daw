@@ -1,0 +1,201 @@
+// A UTAU sequence (.ust) read into a singer's pattern (src/voice/UstImport.h):
+// the notes, their timing offsets, and the Mode2 pitch and vibrato turned into
+// a drawn pitch that, added to the singer's own line, is the UST's line.
+//
+// Kana are spelled out in UTF-8 bytes, so the file compiles the same whatever
+// the compiler's source encoding.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include "model/Singing.h"
+#include "voice/UstImport.h"
+
+using namespace carve;
+using Catch::Matchers::WithinAbs;
+using Controller = model::Pattern::Controller;
+
+namespace
+{
+juce::String u8 (const char* utf8)  { return juce::String (juce::CharPointer_UTF8 (utf8)); }
+
+const auto a  = u8 ("\xe3\x81\x82");   // あ
+const auto ka = u8 ("\xe3\x81\x8b");   // か
+
+struct Fixture
+{
+    model::Song song = model::Song::create ("Ust");
+    juce::UndoManager um;
+    model::Generator singer = song.addGenerator ("V", model::Generator::utauType, &um);
+    model::Pattern pattern = singer.createPattern (&um, 4.0);
+};
+
+// Two notes straight after each other, a rest, then one more.
+juce::String ust (const juce::String& secondNoteExtra = {})
+{
+    return "[#VERSION]\nUST Version1.2\n"
+           "[#SETTING]\nTempo=120.00\nProjectName=Test\n"
+           "[#0000]\nLength=480\nLyric=" + a + "\nNoteNum=60\nIntensity=80\nVelocity=150\n"
+           "[#0001]\nLength=960\nLyric=" + ka + "\nNoteNum=62\nPreUtterance=\nVoiceOverlap=\n" + secondNoteExtra +
+           "[#0002]\nLength=480\nLyric=R\nNoteNum=60\n"
+           "[#0003]\nLength=240\nLyric=" + a + "\nNoteNum=64\nFlags=g-5\n"
+           "[#TRACKEND]\n";
+}
+
+// The line the imported pattern sings at a beat: the singer's own, plus what
+// was drawn.
+double sungAt (const model::Pattern& pattern, const voice::ust::ApplyOptions& options, double beat)
+{
+    const auto ordered = model::singing::inSingingOrder (pattern.getNotes());
+    const auto segments = model::singing::lineSegments (ordered, options.voice, options.songMsPerBeat);
+    const auto own = model::singing::linePitchAt (segments, beat, options.songMsPerBeat, true);
+    REQUIRE (own);
+    return *own + pattern.getControllerValue (Controller::singPitch, beat);
+}
+} // namespace
+
+TEST_CASE ("A UST's notes, lyrics and rests", "[ust]")
+{
+    const auto parsed = voice::ust::parse (ust());
+    REQUIRE (parsed);
+
+    REQUIRE (parsed->notes.size() == 3);
+    CHECK (parsed->name == "Test");
+    CHECK (parsed->numRests == 1);
+    CHECK (parsed->numWithFlags == 1);
+    CHECK_THAT (parsed->lengthBeats, WithinAbs (4.5, 1e-9));
+
+    const auto& first = parsed->notes[0];
+    CHECK (first.lyric == a);
+    CHECK (first.pitch == 60);
+    CHECK (first.velocity == 80);
+    CHECK (first.consonant == -50);   // Velocity 150: a shorter consonant
+    CHECK_THAT (first.length, WithinAbs (1.0, 1e-9));
+
+    CHECK_THAT (parsed->notes[1].start, WithinAbs (1.0, 1e-9));
+    CHECK (! parsed->notes[1].preutterMs);   // empty: the oto.ini's
+    CHECK_THAT (parsed->notes[2].start, WithinAbs (4.0, 1e-9));
+    CHECK (parsed->notes[2].pitchPoints.empty());
+
+    CHECK (! voice::ust::parse ("[#SETTING]\nTempo=120\n"));
+    CHECK (! voice::ust::parse ("not a ust"));
+}
+
+TEST_CASE ("A UST's tempo turns its milliseconds into beats", "[ust]")
+{
+    const auto parsed = voice::ust::parse ("[#SETTING]\nTempo=120\n"
+                                           "[#0000]\nLength=960\nLyric=a\nNoteNum=60\n"
+                                           "[#0001]\nLength=480\nLyric=a\nNoteNum=60\nTempo=60\n");
+    REQUIRE (parsed);
+    REQUIRE (parsed->tempos.size() == 2);
+    CHECK_THAT (parsed->msAt (2.0), WithinAbs (1000.0, 1e-6));
+    CHECK_THAT (parsed->msAt (3.0), WithinAbs (2000.0, 1e-6));
+    CHECK_THAT (parsed->beatAt (1500.0), WithinAbs (2.5, 1e-9));
+    CHECK_THAT (parsed->beatAt (500.0), WithinAbs (1.0, 1e-9));
+}
+
+TEST_CASE ("A UST with no pitch of its own sings the singer's own line", "[ust]")
+{
+    Fixture f;
+    const auto parsed = voice::ust::parse (ust());
+    REQUIRE (parsed);
+
+    voice::ust::ApplyOptions options;
+    options.voice = { 30.0, 5.5, 40.0 };
+    const auto result = voice::ust::applyToPattern (*parsed, f.pattern, options, &f.um);
+
+    CHECK (result.numNotes == 3);
+    CHECK (result.numWithPitch == 0);
+    CHECK (! f.pattern.hasControllerPoints (Controller::singPitch));
+
+    const auto notes = model::singing::inSingingOrder (f.pattern.getNotes());
+    REQUIRE (notes.size() == 3);
+    CHECK (notes[0].getLyric() == a);
+    CHECK (notes[0].getVelocity() == 80);
+    CHECK (notes[0].getSingParam (model::Note::SingParam::consonant) == -50);
+    CHECK (notes[1].getLyric() == ka);
+    CHECK_THAT (f.pattern.getLengthBeats(), WithinAbs (8.0, 1e-9));   // grown to whole bars
+}
+
+TEST_CASE ("A UST's Mode2 pitch and vibrato are what the pattern sings", "[ust]")
+{
+    // The second note: from the first one's pitch 40 ms before its start, up
+    // to its own by 60 ms after, a quarter tone over at 200 ms, back by 400;
+    // a vibrato over its last half.
+    const auto parsed = voice::ust::parse (ust ("PBS=-40;0\nPBW=100,140,200\nPBY=0,5,0\nPBM=,s,\n"
+                                                "VBR=50,200,40,20,20,0,0\n"));
+    REQUIRE (parsed);
+    const auto& note = parsed->notes[1];
+    REQUIRE (note.pitchPoints.size() == 4);
+    CHECK_THAT (note.pitchPoints[0].semitones, WithinAbs (-2.0, 1e-9));   // from the note before
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 60.0), WithinAbs (0.0, 1e-9));
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 200.0), WithinAbs (0.5, 1e-9));
+    CHECK_THAT (voice::ust::pitchOffsetAt (note, 130.0), WithinAbs (0.25, 1e-9));   // straight
+    REQUIRE (note.vibrato);
+    CHECK_THAT (voice::ust::vibratoAt (note, 1000.0, 400.0), WithinAbs (0.0, 1e-9));   // not yet
+
+    Fixture f;
+    voice::ust::ApplyOptions options;
+    options.voice = { 30.0, 5.5, 40.0 };
+    const auto result = voice::ust::applyToPattern (*parsed, f.pattern, options, &f.um);
+    CHECK (result.numWithPitch == 1);
+    CHECK (result.numWithVibrato == 1);
+
+    const auto notes = model::singing::inSingingOrder (f.pattern.getNotes());
+    CHECK (notes[1].getSingParam (model::Note::SingParam::vibrato)
+           == model::Note::minSingParam (model::Note::SingParam::vibrato));
+
+    // Tempo 120 here and in the song: 500 ms a beat. The second note
+    // starts at beat 1 (500 ms).
+    const auto beatOf = [] (double msIntoSecond) { return 1.0 + msIntoSecond / 500.0; };
+    const auto tolerance = 0.03;   // drawn points 1/64 beat apart
+
+    for (const auto ms : { 60.0, 130.0, 200.0, 300.0, 450.0, 520.0, 600.0, 700.0, 850.0, 950.0 })
+    {
+        INFO ("ms into the note: " << ms);
+        const auto expected = 62.0 + voice::ust::pitchOffsetAt (note, ms) + voice::ust::vibratoAt (note, 1000.0, ms);
+        CHECK_THAT (sungAt (f.pattern, options, beatOf (ms)), WithinAbs (expected, tolerance));
+    }
+
+    // The first note, before the second's line reaches back, and the last,
+    // after the rest: untouched.
+    CHECK_THAT (f.pattern.getControllerValue (Controller::singPitch, 0.5), WithinAbs (0.0, 1e-6));
+    CHECK_THAT (f.pattern.getControllerValue (Controller::singPitch, 4.2), WithinAbs (0.0, 1e-6));
+
+    // One undo step takes it all back.
+    f.um.undo();
+    CHECK (f.pattern.getNotes().empty());
+    CHECK (! f.pattern.hasControllerPoints (Controller::singPitch));
+}
+
+TEST_CASE ("A UST's preutterance and overlap, against the oto.ini's", "[ust]")
+{
+    const auto parsed = voice::ust::parse ("[#SETTING]\nTempo=120\n"
+                                           "[#0000]\nLength=480\nLyric=a\nNoteNum=60\nPreUtterance=80\nVoiceOverlap=10\nVelocity=0\n"
+                                           "[#0001]\nLength=480\nLyric=ka\nNoteNum=60\nPreUtterance=50\n");
+    REQUIRE (parsed);
+
+    Fixture f;
+    voice::ust::ApplyOptions options;
+    juce::StringArray asked;
+    options.otoTiming = [&asked] (const juce::String& lyric, const juce::String& before, int)
+        -> std::optional<std::pair<double, double>>
+    {
+        asked.add (before + "|" + lyric);
+        return std::pair { 50.0, 20.0 };
+    };
+
+    const auto result = voice::ust::applyToPattern (*parsed, f.pattern, options, &f.um);
+    CHECK (asked.joinIntoString (",") == "|a,a|ka");
+    CHECK (result.numWithTiming == 1);
+
+    const auto notes = model::singing::inSingingOrder (f.pattern.getNotes());
+    using P = model::Note::SingParam;
+    // Velocity 0: consonant twice as long, which UTAU applies to the UST's
+    // preutterance (80 -> 160) as Carve does to the oto.ini's (50 -> 100).
+    CHECK (notes[0].getSingParam (P::consonant) == 100);
+    CHECK (notes[0].getSingParam (P::preutter) == 60);
+    CHECK (notes[0].getSingParam (P::overlap) == -20);
+    CHECK (notes[1].getSingParam (P::preutter) == 0);   // the same as the oto.ini
+    CHECK (notes[1].getSingParam (P::overlap) == 0);    // not in the UST
+}

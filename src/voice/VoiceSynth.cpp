@@ -1,5 +1,7 @@
 #include "VoiceSynth.h"
 
+#include "SungPitch.h"
+
 #include <algorithm>
 #include <list>
 #include <mutex>
@@ -8,8 +10,7 @@
 
 #include <world/cheaptrick.h>
 #include <world/d4c.h>
-#include <world/dio.h>
-#include <world/stonemask.h>
+#include <world/harvest.h>
 #include <world/synthesis.h>
 
 namespace carve::voice
@@ -74,10 +75,8 @@ namespace
     // Where an entry's sound ends, in ms from the start of the file.
     double cutoffEndMs (const OtoEntry& entry, double fileLengthMs)
     {
-        if (entry.cutoffMs < 0.0)
-            return entry.offsetMs - entry.cutoffMs;
-
-        return fileLengthMs - entry.cutoffMs;
+        const auto end = entry.cutoffMs < 0.0 ? entry.offsetMs - entry.cutoffMs : fileLengthMs - entry.cutoffMs;
+        return entry.endLimitMs > 0.0 ? juce::jmin (end, entry.endLimitMs) : end;
     }
 
     double fileLengthMsOf (const juce::File& file)
@@ -100,22 +99,24 @@ namespace
         int getNumFrames() const  { return (int) f0.size(); }
     };
 
+    // The pitch, frame by frame, 0 where the recording is unvoiced. Harvest,
+    // not DIO: on a short stretch that is all consonant -- "ng k", "l l", "t w"
+    // of an English bank -- DIO calls the voiced ng, l and w unvoiced, and
+    // they were sung as a breath of noise with a pop where the voice cut in.
     std::vector<double> estimateF0 (const std::vector<double>& x, int fs, std::vector<double>& times)
     {
-        DioOption option;
-        InitializeDioOption (&option);
+        HarvestOption option;
+        InitializeHarvestOption (&option);
         option.frame_period = framePeriodMs;
         option.f0_floor = f0FloorHz;
         option.f0_ceil = f0CeilHz;
-        option.speed = 1;
 
-        const auto frames = GetSamplesForDIO (fs, (int) x.size(), framePeriodMs);
+        const auto frames = GetSamplesForHarvest (fs, (int) x.size(), framePeriodMs);
         times.assign ((size_t) frames, 0.0);
-        std::vector<double> raw ((size_t) frames, 0.0), refined ((size_t) frames, 0.0);
+        std::vector<double> f0 ((size_t) frames, 0.0);
 
-        Dio (x.data(), (int) x.size(), fs, &option, times.data(), raw.data());
-        StoneMask (x.data(), (int) x.size(), fs, times.data(), raw.data(), frames, refined.data());
-        return refined;
+        Harvest (x.data(), (int) x.size(), fs, &option, times.data(), f0.data());
+        return f0;
     }
 
     std::shared_ptr<const Analysis> analyse (const std::vector<double>& x, int fs)
@@ -223,10 +224,12 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // A shortened preutterance enters the recording later by the same amount,
     // and takes that much off the fixed (consonant) part, so the note still
     // lands on the same point of the recording.
-    const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs);
+    const auto stretch = juce::jlimit (0.25, 4.0, request.consonantStretch);
+    const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs / stretch);
     const auto startMs = entry.offsetMs + shift;
     const auto endMs = juce::jmax (startMs + 2.0 * framePeriodMs, cutoffEndMs (entry, fileLengthMs));
-    const auto consonantMs = juce::jmax (0.0, entry.consonantMs - shift);
+    const auto consonantMs = juce::jmax (0.0, entry.consonantMs - shift);   // in the recording
+    const auto consonantOutMs = consonantMs * stretch;                      // as sung
 
     int fs = 44100;
     double unusedLength = 0.0;
@@ -252,11 +255,11 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
 
     auto sourceTimeFor = [&] (double outMs)
     {
-        if (outMs <= consonantMs)
-            return outMs;
+        if (outMs <= consonantOutMs)
+            return outMs / stretch;
 
-        const auto vowelOutMs = juce::jmax (framePeriodMs, request.lengthMs - consonantMs);
-        const auto into = outMs - consonantMs;
+        const auto vowelOutMs = juce::jmax (framePeriodMs, request.lengthMs - consonantOutMs);
+        const auto into = outMs - consonantOutMs;
 
         if (vowelOutMs <= vowelSourceMs)
             return consonantMs + into;
@@ -265,44 +268,64 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     };
 
     // The pitch the note is sung at: its own, and when it follows straight on
-    // from another, a glide from that one across the note's start -- the
-    // portamento either side (40 ms unless the voice says otherwise), eased,
-    // in log frequency.
-    const auto noteStartMs = request.preutterMs;
-    const auto glideMs = juce::jlimit (0.0, 200.0, request.portamentoMs);
+    // from another, a glide from that one across the note's start, and the
+    // vibrato -- voice::sung, which the piano roll draws the same line by --
+    // and whatever pitch was drawn on top of that.
+    const auto noteStartMs = request.preutterMs - request.anchorMs;
 
-    // A vibrato, when asked for, that waits for the note to settle and then
-    // grows in -- a held note sung, not a siren. 100 is half a semitone
-    // either way at its widest.
-    constexpr double vibratoDelayMs = 180.0, vibratoGrowMs = 250.0;
-    const auto vibratoCents = juce::jlimit (0.0, 100.0, request.vibrato) * 0.5;
-    const auto vibratoHz = juce::jlimit (3.0, 8.0, request.vibratoRate);
+    sung::Shape shape;
+    shape.midi = sung::midiForHz (request.targetHz);
+
+    if (request.fromHz && *request.fromHz > 0.0)
+        shape.fromMidi = sung::midiForHz (*request.fromHz);
+
+    shape.glideMs = request.portamentoMs;
+    shape.vibrato = request.vibrato;
+    shape.vibratoHz = request.vibratoRate;
+    shape.overshoot = request.overshoot;
+    shape.scoop = request.scoop;
+    shape.lengthMs = request.noteLengthMs;
+    shape.beforeMidi = request.beforeMidi;
+    shape.afterMidi = request.afterMidi;
+
+    auto drawnCentsAt = [&] (double outMs)
+    {
+        const auto& cents = request.pitchCents;
+
+        if (cents.empty() || outMs < 0.0)
+            return 0.0;
+
+        const auto position = outMs / NoteRender::pitchStepMs;
+        const auto i0 = (size_t) position;
+
+        if (i0 + 1 >= cents.size())
+            return i0 < cents.size() ? (double) cents[i0] : 0.0;
+
+        const auto a = position - (double) i0;
+        return cents[i0] * (1.0 - a) + cents[i0 + 1] * a;
+    };
+
+    // From where the next note's glide begins, its line: the line the roll
+    // draws hands over to the next note there too (model::singing).
+    sung::Shape next;
+
+    if (request.nextHz)
+    {
+        next.midi = sung::midiForHz (*request.nextHz);
+        next.fromMidi = shape.midi;
+        next.glideMs = request.nextGlideMs;
+        next.overshoot = request.overshoot;
+        next.beforeMidi = shape.midi;
+        shape.handoverMs = request.nextStartMs - sung::leadMsOf (next);
+    }
 
     auto targetHzAt = [&] (double outMs)
     {
-        auto hz = request.targetHz;
-
-        if (request.fromHz && *request.fromHz > 0.0)
-        {
-            const auto a = glideMs <= 0.0 ? (outMs >= noteStartMs ? 1.0 : 0.0)
-                                           : juce::jlimit (0.0, 1.0, (outMs - (noteStartMs - glideMs)) / (2.0 * glideMs));
-            const auto eased = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a);
-            hz = std::exp (std::log (*request.fromHz) * (1.0 - eased) + std::log (request.targetHz) * eased);
-        }
-
-        if (vibratoCents > 0.0)
-        {
-            const auto held = outMs - noteStartMs - vibratoDelayMs;
-
-            if (held > 0.0)
-            {
-                const auto grown = juce::jmin (1.0, held / vibratoGrowMs);
-                const auto phase = juce::MathConstants<double>::twoPi * vibratoHz * held / 1000.0;
-                hz *= std::pow (2.0, vibratoCents * grown * std::sin (phase) / 1200.0);
-            }
-        }
-
-        return hz;
+        const auto ms = outMs - noteStartMs;
+        const auto line = request.nextHz && ms >= request.nextStartMs - sung::leadMsOf (next)
+                            ? sung::pitchAt (next, ms - request.nextStartMs)
+                            : sung::pitchAt (shape, ms);
+        return hzForMidiNote (line + drawnCentsAt (outMs) / 100.0);
     };
 
     const auto outFrames = juce::jmax (2, (int) std::ceil (request.lengthMs / framePeriodMs) + 1);
@@ -413,6 +436,9 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         if (hz > 0.0 && sourceMedianHz > 0.0)
             hz *= std::pow (sourceHz / sourceMedianHz, modulation);
 
+        if (hz > 0.0 && request.snap > 0.0)
+            hz = hzForMidiNote (sung::snapped (sung::midiForHz (hz), request.snap));
+
         f0[(size_t) k] = hz;
     }
 
@@ -441,8 +467,69 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     auto* out = rendered.audio.getWritePointer (0);
     const auto copied = juce::jmin (wanted, outSamples);
 
+    // Its level evened out: a recording made a little quiet or loud is
+    // moved most of the way to the rest. A step that is nearly all consonant
+    // ("ng k") has little to bring up, and is brought up no further than a
+    // limit, so it is not made a vowel's equal.
+    auto headGain = (double) request.gain, ownGain = (double) request.gain;
+    int rampFrom = 0, rampTo = 0;   // where the one gives way to the other
+
+    if (request.normalize > 0.0)
+    {
+        // How loud it is: the level of its loudest 50 ms, which is how loud
+        // it sounds -- a peak is a click or a plosive as often as a vowel.
+        const auto length = juce::jmin (outSamples, wanted);
+        const auto window = juce::jmax (1, juce::jmin (length, (int) std::llround (0.05 * fs)));
+
+        auto loudestFrom = [&] (int from)
+        {
+            double sum = 0.0, loudest = 0.0;
+
+            for (int i = from; i < length; ++i)
+            {
+                sum += y[(size_t) i] * y[(size_t) i];
+
+                if (i >= from + window)
+                    sum -= y[(size_t) (i - window)] * y[(size_t) (i - window)];
+
+                if (i >= from + window - 1)
+                    loudest = juce::jmax (loudest, sum / window);
+            }
+
+            return std::sqrt (juce::jmax (0.0, loudest));
+        };
+
+        auto gainFor = [&] (double level)
+        {
+            if (level <= 1.0e-6)
+                return 1.0;
+
+            const auto byDb = (NoteRender::normalizeTargetDb - juce::Decibels::gainToDecibels (level)) * request.normalize / 100.0;
+            return (double) juce::Decibels::decibelsToGain (juce::jlimit (-NoteRender::normalizeMaxCutDb, NoteRender::normalizeMaxBoostDb, byDb));
+        };
+
+        // The note's own sound, from its preutterance point on, is leveled
+        // by itself; what comes before -- in a VCV recording ("o う") the
+        // vowel before, often far louder than its own -- by the whole, as
+        // it was. Leveled all by the whole, a quiet own vowel stayed quiet
+        // and the next recording, its own vowel leveled, came in 15 dB up:
+        // a crescendo across the join. Leveled all by its own, the vowel
+        // before was boosted as much, a burst. The two gains meet over the
+        // 40 ms before the point, where the recording turns to its own vowel.
+        // Too little after the point to measure (a step that ends there):
+        // the whole of it throughout.
+        const auto ownFrom = juce::jlimit (0, length, (int) std::llround (request.preutterMs * 0.001 * fs));
+        headGain *= gainFor (loudestFrom (0));
+        ownGain = length - ownFrom >= window ? (double) request.gain * gainFor (loudestFrom (ownFrom)) : headGain;
+        rampTo = ownFrom;
+        rampFrom = juce::jmax (0, ownFrom - (int) std::llround (0.04 * fs));
+    }
+
     for (int i = 0; i < copied; ++i)
-        out[i] = (float) y[(size_t) i] * request.gain;
+    {
+        const auto a = i >= rampTo ? 1.0 : i < rampFrom ? 0.0 : (double) (i - rampFrom) / (double) juce::jmax (1, rampTo - rampFrom);
+        out[i] = (float) (y[(size_t) i] * (headGain + (ownGain - headGain) * a));
+    }
 
     // The crossfades with the notes either side: in over this one's overlap,
     // out under the next one's. Equal-gain: the two sides are the same voice

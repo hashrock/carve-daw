@@ -293,9 +293,16 @@ void ElectricBassPlugin::restorePluginStateFromValueTree (const juce::ValueTree&
     te::copyPropertiesToCachedValues (v, pickValue, muteValue, attackValue, attackEqValue,
                                       toneValue, bodyValue, buzzValue, sustainValue,
                                       slideTimeValue, tapValue, slideHoldValue, outFretsValue, tuneValue, levelValue,
-                                      techniqueValue, monoValue, fretlessValue,
+                                      monoValue, fretlessValue,
                                       ampDriveValue, ampBlendValue, ampBassValue, ampMidValue, ampMidFreqValue,
                                       ampTrebleValue, ampLevelValue, ampOnValue);
+
+    // Not through copyPropertiesToCachedValues: its String (var) cast is
+    // ambiguous under MSVC, which stops the Windows build.
+    if (auto p = v.getPropertyPointer (techniqueValue.getPropertyID()))
+        techniqueValue = p->toString();
+    else
+        techniqueValue.resetToDefault();
 
     for (auto parameter : getAutomatableParameters())
         parameter->updateFromAttachedValue();

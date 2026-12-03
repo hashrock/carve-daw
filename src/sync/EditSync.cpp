@@ -88,6 +88,7 @@ namespace
                      || dynamic_cast<const plugins::AcousticDrumsPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::ElectricBassPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::PianoPlugin*> (&plugin) != nullptr
+                     || dynamic_cast<const plugins::WavetablePlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::BassModelPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::DrumModelPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::SoundFontPlugin*> (&plugin) != nullptr
@@ -224,6 +225,7 @@ namespace
                  : generator.isAcousticDrums() ? dynamic_cast<plugins::AcousticDrumsPlugin*> (existing) != nullptr
                  : generator.isElectricBass() ? dynamic_cast<plugins::ElectricBassPlugin*> (existing) != nullptr
                  : generator.isPiano() ? dynamic_cast<plugins::PianoPlugin*> (existing) != nullptr
+                 : generator.isWavetable() ? dynamic_cast<plugins::WavetablePlugin*> (existing) != nullptr
                  : generator.isBassModel() ? dynamic_cast<plugins::BassModelPlugin*> (existing) != nullptr
                  : generator.isDrumModel() ? dynamic_cast<plugins::DrumModelPlugin*> (existing) != nullptr
                  : generator.isVocalModel() ? (dynamic_cast<plugins::VocalModelPlugin*> (existing) != nullptr
@@ -238,6 +240,7 @@ namespace
                                : generator.isAcousticDrums() ? plugins::AcousticDrumsPlugin::xmlTypeName
                                : generator.isElectricBass() ? plugins::ElectricBassPlugin::xmlTypeName
                                : generator.isPiano() ? plugins::PianoPlugin::xmlTypeName
+                               : generator.isWavetable() ? plugins::WavetablePlugin::xmlTypeName
                                : generator.isBassModel() ? plugins::BassModelPlugin::xmlTypeName
                                : generator.isDrumModel() ? plugins::DrumModelPlugin::xmlTypeName
                                : generator.isVocalModel() ? plugins::VocalModelPlugin::xmlTypeName
@@ -1576,13 +1579,26 @@ namespace
 
     int controllerType (model::Pattern::Controller controller)
     {
-        return controller == model::Pattern::Controller::pitchBend ? te::MidiControllerEvent::pitchWheelType : 1;
+        switch (controller)
+        {
+            case model::Pattern::Controller::pitchBend:     return te::MidiControllerEvent::pitchWheelType;
+            case model::Pattern::Controller::singDynamics:  return 11;   // Expression
+            case model::Pattern::Controller::modWheel:
+            case model::Pattern::Controller::singPitch:     return 1;
+        }
+
+        return 1;
     }
 
     int controllerValue (model::Pattern::Controller controller, float value)
     {
         if (controller == model::Pattern::Controller::pitchBend)
             return juce::jlimit (0, 16383, 8192 + juce::roundToInt (value * 8191.0f));
+
+        // Whole CC steps (the engine sends the top 7 bits), so what the
+        // singer reads back is exactly dynamicsFromStep's.
+        if (controller == model::Pattern::Controller::singDynamics)
+            return model::Pattern::dynamicsToStep (value) << 7;
 
         return juce::jlimit (0, 16383, juce::roundToInt (value * 16383.0f));
     }
@@ -1593,7 +1609,8 @@ namespace
         std::vector<WantedController> wanted;
         constexpr int maxRepeats = 512;
 
-        for (auto controller : { model::Pattern::Controller::pitchBend, model::Pattern::Controller::modWheel })
+        for (auto controller : { model::Pattern::Controller::pitchBend, model::Pattern::Controller::modWheel,
+                                 model::Pattern::Controller::singDynamics })
         {
             if (! generator.readsController (controller))
                 continue;
@@ -1699,6 +1716,10 @@ namespace
         std::vector<WantedTrigger> wanted;
         const auto notes = model::singing::inSingingOrder (pattern.getNotes());
 
+        // The pitch drawn over the notes, read through for every note that
+        // sounds near it (UtauPlugin::NoteContext::drawnPitch).
+        const auto drawnPitch = pattern.getControllerPoints (model::Pattern::Controller::singPitch);
+
         auto secondsAt = [&] (double clipBeat)
         {
             return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
@@ -1709,7 +1730,11 @@ namespace
             double start, length;
             int pitch, velocity;
             juce::String lyric;
+            plugins::UtauPlugin::Timing timing;
+            int vibrato, portamentoMs;
         };
+
+        using SingParam = model::Note::SingParam;
 
         // Which notes follow on from which: model::singing, shared with the
         // piano roll's marking of notes the voicebank cannot sing.
@@ -1736,7 +1761,30 @@ namespace
 
                 placed.push_back ({ start, std::min (note.getLength(), clipLength - start),
                                     model::Note::clampPitch (note.getPitch() + transpose),
-                                    note.getVelocity(), note.getLyric() });
+                                    note.getVelocity(), note.getLyric(),
+                                    { note.getSingParam (SingParam::consonant), note.getSingParam (SingParam::preutter),
+                                      note.getSingParam (SingParam::overlap) },
+                                    note.getSingParam (SingParam::vibrato), note.getSingParam (SingParam::portamento) });
+            }
+
+            // An English bank sings words a recording at a time, and where
+            // each goes depends on the notes around it: placed for the whole
+            // repeat at once (voice::arpasing).
+            std::vector<voice::arpasing::NotePhones> phones;
+
+            if (const auto bank = singer.getVoicebank(); bank != nullptr && bank->isArpasing())
+            {
+                std::vector<voice::arpasing::SungNote> sung;
+
+                for (size_t i = 0; i < placed.size(); ++i)
+                {
+                    const auto& note = placed[i];
+                    const auto startMs = secondsAt (note.start) * 1000.0;
+                    sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs,
+                                      i > 0 && model::singing::followsOn (placed[i - 1].start, placed[i - 1].length, note.start) });
+                }
+
+                phones = voice::arpasing::phonesFor (sung);
             }
 
             for (size_t i = 0; i < placed.size(); ++i)
@@ -1749,6 +1797,23 @@ namespace
                 context.pitch = note.pitch;
                 context.velocity = note.velocity;
                 context.lengthSec = secondsAt (note.start + note.length) - startSec;
+                context.timing = note.timing;
+                context.vibrato = note.vibrato;
+                context.portamentoMs = note.portamentoMs;
+
+                if (! phones.empty())
+                {
+                    if (phones[i].phones.empty())
+                        continue;
+
+                    context.phones = phones[i];
+                }
+
+                if (i > 0)
+                    context.pitchBefore = placed[i - 1].pitch;
+
+                if (i + 1 < placed.size())
+                    context.pitchAfter = placed[i + 1].pitch;
 
                 if (i > 0)
                 {
@@ -1773,7 +1838,44 @@ namespace
                         context.nextLyric = next.lyric;
                         context.nextPitch = next.pitch;
                         context.nextStartSec = secondsAt (next.start) - startSec;
+                        context.nextTiming = next.timing;
+                        context.nextPortamentoMs = next.portamentoMs;
                     }
+                }
+
+                if (! drawnPitch.empty())
+                {
+                    const auto patternBeatAt = [&tempo, clipStartBeat, offset] (double sec)
+                    {
+                        return tempo.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() - clipStartBeat - offset;
+                    };
+
+                    context.drawnPitch = [&drawnPitch, patternBeatAt, startSec] (double secFromStart)
+                    {
+                        return (double) model::Pattern::valueOn (drawnPitch, patternBeatAt (startSec + secFromStart));
+                    };
+
+                    // What the curve is within the note's window: its ends,
+                    // and every point between them.
+                    const auto from = patternBeatAt (startSec - plugins::UtauPlugin::pitchLookBehindSec);
+                    const auto to = patternBeatAt (startSec + plugins::UtauPlugin::pitchWindowEndSec (context));
+                    std::uint64_t h = 1469598103934665603ull;
+                    auto mix = [&h] (double v) { h = (h ^ (std::uint64_t) std::llround (v * 1.0e6)) * 1099511628211ull; };
+
+                    mix (model::Pattern::valueOn (drawnPitch, from));
+                    mix (model::Pattern::valueOn (drawnPitch, to));
+
+                    // In beat order, so only the window's own points are looked at.
+                    auto point = std::upper_bound (drawnPitch.begin(), drawnPitch.end(), from,
+                                                   [] (double b, const model::Pattern::ControllerPoint& p) { return b < p.beat; });
+
+                    for (; point != drawnPitch.end() && point->beat < to; ++point)
+                    {
+                        mix (point->beat - from);   // where it is in the window, so a moved note is a new one
+                        mix (point->value);
+                    }
+
+                    context.pitchFingerprint = h;
                 }
 
                 const auto prepared = singer.prepare (context);
@@ -1781,21 +1883,28 @@ namespace
                 if (prepared.id < 0)
                     continue;
 
-                // Where its sound starts, in the clip's beats. A lead-in that
+                // Where a sound starts, in the clip's beats. A lead-in that
                 // would start before the clip does starts with the clip
                 // instead, that far into the note's sound.
-                const auto soundStartSec = startSec - prepared.leadSec;
-                const auto clipStartSec = secondsAt (0.0);
-                double triggerBeat = 0.0, skipSec = 0.0;
+                auto trigger = [&] (int id, double soundStartSec)
+                {
+                    const auto clipStartSec = secondsAt (0.0);
+                    double triggerBeat = 0.0, skipSec = 0.0;
 
-                if (soundStartSec < clipStartSec)
-                    skipSec = clipStartSec - soundStartSec;
-                else
-                    triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
+                    if (soundStartSec < clipStartSec)
+                        skipSec = clipStartSec - soundStartSec;
+                    else
+                        triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
 
-                const auto message = plugins::UtauPlugin::createTrigger (prepared.id, skipSec);
-                wanted.push_back ({ juce::jmax (0.0, triggerBeat),
-                                    juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
+                    const auto message = plugins::UtauPlugin::createTrigger (id, skipSec);
+                    wanted.push_back ({ juce::jmax (0.0, triggerBeat),
+                                        juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
+                };
+
+                trigger (prepared.id, startSec - prepared.leadSec);
+
+                for (const auto& piece : prepared.more)
+                    trigger (piece.id, startSec + piece.atSec);
             }
         }
 

@@ -55,9 +55,9 @@
 // │     │        whose `file` is the voicebank's folder rather than a file.
 // │     │        Its voice settings are on the GENERATOR itself, so they
 // │     │        survive a change of voicebank: voiceGender, voiceBreath,
-// │     │        voiceBrightness, voiceModulation, and how it moves between
+// │     │        voiceBrightness, voiceModulation, voiceNormalize, voiceGain, and how it moves between
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
-// │     │        voicePortamento (see VoiceStyle). Each is stored only when
+// │     │        voicePortamento, voiceSnap, voiceOvershoot, voiceScoop (see VoiceStyle). Each is stored only when
 // │     │        it differs from its default.
 // │     ├─ SLICES                           "break" generators only
 // │     │  └─ SLICE {start}                 seconds into the loop (its one SOUND).
@@ -94,7 +94,9 @@
 // │           │        too; Song::fromXml drops it.
 // │           ├─ CTRL {kind, beat, value}   a controller curve's points, kept in
 // │           │        beat order per kind. kind: "bend" (value -1..1, the
-// │           │        pitch wheel) | "mod" (0..1, the mod wheel, CC 1).
+// │           │        pitch wheel) | "mod" (0..1, the mod wheel, CC 1) |
+// │           │        "pitch" (-12..12 semitones: a "utau" singer's pitch
+// │           │        drawn away from the one it would sing, never MIDI).
 // │           │        Nothing before a kind's first point (the wheel at
 // │           │        rest), a straight line between points, the last
 // │           │        value held after the last. Absent = no curve.
@@ -121,6 +123,9 @@
 // │                    retrig: restart the slice every 1/retrig of a beat,
 // │                    absent = once. Both optional, both carried by any
 // │                    generator (see Note::getPlayMode)
+// │                    singVib, singPorta, singCons, singPre, singOvl: how a
+// │                    "utau" generator sings the note, as offsets from the
+// │                    voice and the oto.ini (see Note::SingParam); absent = 0
 // ├─ PLAYLIST
 // │  ├─ CLIP {generatorId, patternId, start, length, transpose}
 // │  │                               length and transpose are per-placement
@@ -240,9 +245,14 @@ CARVE_DECLARE_ID (voiceGender)
 CARVE_DECLARE_ID (voiceBreath)
 CARVE_DECLARE_ID (voiceBrightness)
 CARVE_DECLARE_ID (voiceModulation)
+CARVE_DECLARE_ID (voiceNormalize)
+CARVE_DECLARE_ID (voiceGain)
 CARVE_DECLARE_ID (voiceVibrato)
 CARVE_DECLARE_ID (voiceVibratoRate)
 CARVE_DECLARE_ID (voicePortamento)
+CARVE_DECLARE_ID (voiceSnap)
+CARVE_DECLARE_ID (voiceOvershoot)
+CARVE_DECLARE_ID (voiceScoop)
 CARVE_DECLARE_ID (minNote)
 CARVE_DECLARE_ID (maxNote)
 CARVE_DECLARE_ID (breakBars)
@@ -256,6 +266,11 @@ CARVE_DECLARE_ID (rollDyn)
 CARVE_DECLARE_ID (tech)
 CARVE_DECLARE_ID (slideLen)
 CARVE_DECLARE_ID (slideOut)
+CARVE_DECLARE_ID (singVib)
+CARVE_DECLARE_ID (singPorta)
+CARVE_DECLARE_ID (singCons)
+CARVE_DECLARE_ID (singPre)
+CARVE_DECLARE_ID (singOvl)
 CARVE_DECLARE_ID (matchLevel)
 
 #undef CARVE_DECLARE_ID

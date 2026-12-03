@@ -5,6 +5,12 @@ project(CarveDAW VERSION 0.25.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The sources are UTF-8 (the Japanese table, the punctuation in TRANS()
+# strings). MSVC otherwise reads them in the system code page -- CP932 on a
+# Japanese Windows -- and the literals that reach juce::String::fromUTF8 are
+# no longer UTF-8: the app corrupted its heap at startup loading the table.
+add_compile_options("$<$<C_COMPILER_ID:MSVC>:/utf-8>" "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+
 # The iPad build. scripts/appstore-ios.sh makes the store's .ipa; for the
 # simulator, configure it with the Xcode generator:
 #
@@ -312,6 +318,12 @@ set(CARVE_CORE_SOURCES
     src/model/SongModel.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
+    src/voice/UstImport.h
+    src/voice/UstImport.cpp
+    src/voice/UtauLayout.h
+    src/voice/UtauLayout.cpp
+    src/voice/Arpasing.h
+    src/voice/Arpasing.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/DemoSong.h
@@ -370,6 +382,10 @@ set(CARVE_CORE_SOURCES
     src/plugins/PianoModel.cpp
     src/plugins/PianoPlugin.h
     src/plugins/PianoPlugin.cpp
+    src/plugins/WavetableDsp.h
+    src/plugins/WavetableDsp.cpp
+    src/plugins/WavetablePlugin.h
+    src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
     src/plugins/BassModel.cpp
     src/plugins/BassModelPlugin.h
@@ -699,6 +715,10 @@ target_sources(carve PRIVATE
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
     src/app/PianoRollComponent.cpp
+    src/app/PhonemeBand.h
+    src/app/PhonemeBand.cpp
+    src/app/PhonemeTimingEditor.h
+    src/app/PhonemeTimingEditor.cpp
     src/app/PianoRollWindow.h
     src/app/PluginWindows.h
     src/app/PresetManager.h
@@ -809,7 +829,7 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp
-    tests/PresetAudition.cpp)
+    tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/WavetableAnalysis.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 carve_configure_target(carve-render)
 endif()
@@ -879,9 +899,13 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
+        src/voice/UstImport.cpp
+        src/voice/UtauLayout.cpp
+        src/voice/Arpasing.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
+        src/plugins/WavetableDsp.cpp
         src/plugins/BassModel.cpp
         src/plugins/DrumModelModal.cpp
         src/plugins/DrumModelSnare.cpp
@@ -893,12 +917,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/GabberKickTests.cpp
         tests/GeneratorEditTests.cpp
         tests/PianoTests.cpp
+        tests/WavetableTests.cpp
         tests/BassModelTests.cpp
         tests/DrumModelTests.cpp
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/ArpasingTests.cpp
         tests/LyricTextTests.cpp
+        tests/UstImportTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp

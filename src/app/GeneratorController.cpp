@@ -5,6 +5,7 @@
 
 #include "DrumPadGrid.h"
 #include "model/MidiPatternIO.h"
+#include "voice/UstImport.h"
 #include "voice/Voicebank.h"
 #include "SandboxAccess.h"
 #include "AppFiles.h"
@@ -57,6 +58,7 @@ struct GeneratorChoice
 constexpr GeneratorChoice generatorChoices[]
 {
     { 1,  NEEDS_TRANS ("Synth & Keys"), "Slate Synth",    NEEDS_TRANS ("subtractive synth"),     model::Generator::synthType,         "Slate",       false },
+    { 19, NEEDS_TRANS ("Synth & Keys"), "Wavetable Synth", NEEDS_TRANS ("wavetable synth"),      model::Generator::wavetableType,     "Wavetable",   false },
     { 14, NEEDS_TRANS ("Synth & Keys"), "Modelled Piano", NEEDS_TRANS ("acoustic piano"),        model::Generator::pianoType,         "Piano",       false },
     { 12, NEEDS_TRANS ("Synth & Keys"), "Electric Bass",  NEEDS_TRANS ("resynthesized Jazz Bass"), model::Generator::electricBassType,  "Bass",        false },
     { 17, NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },
@@ -1418,6 +1420,10 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
     menu.addItem (3, pattern->isEmpty() ? TRANS ("Import MIDI...")
                                         : TRANS ("Import MIDI (replaces <name>)...").replace ("<name>", pattern->getName()));
 
+    if (generator->isUtau())
+        menu.addItem (6, pattern->isEmpty() ? TRANS ("Import UST...")
+                                            : TRANS ("Import UST (replaces <name>)...").replace ("<name>", pattern->getName()));
+
     // The last pattern stays: the piano roll and the playlist both address one
     // by id, and a generator with none to select would leave both pointing at
     // nothing.
@@ -1432,6 +1438,8 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
             exportPatternToMidi (generatorId, patternId);
         else if (result == 3)
             importMidiIntoPattern (generatorId, patternId);
+        else if (result == 6)
+            importUstIntoPattern (generatorId, patternId);
         else if (result == 4)
             renamePattern (generatorId, patternId);
         else if (result == 5)
@@ -1878,6 +1886,102 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
         selectedPatternId = pattern->getId();
         refresh();
         fireSelectionChanged();
+    });
+}
+
+void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
+                                                const juce::String& patternId)
+{
+    midiChooser = std::make_unique<juce::FileChooser> (
+        TRANS ("Import UST into pattern"),
+        juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+        voice::ust::fileWildcard);
+
+    midiChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                  | juce::FileBrowserComponent::canSelectFiles,
+                              [this, generatorId, patternId] (const juce::FileChooser& chooser)
+    {
+        const auto source = sandbox::claimChosen (chooser.getURLResult());
+
+        if (! source.existsAsFile())
+            return;
+
+        const auto imported = voice::ust::readFile (source);
+
+        if (! imported)
+        {
+            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                         TRANS ("Import failed"),
+                                                         TRANS ("Could not read <file> as a UTAU sequence.")
+                                                             .replace ("<file>", source.getFileName()));
+            return;
+        }
+
+        auto generator = song.findGenerator (generatorId);
+
+        if (! generator || ! generator->isUtau())
+            return;
+
+        auto pattern = generator->findPattern (patternId);
+
+        if (! pattern)
+            return;
+
+        const auto style = generator->getVoiceStyle();
+        voice::ust::ApplyOptions options;
+        options.voice = { style.vibrato, style.vibratoRate, style.portamento };
+        options.songMsPerBeat = 60000.0 / song.getTempoAt (0.0);
+        options.beatsPerBar = newPatternLengthBeats();
+
+        // The UST's preutterance and overlap are read against the singer's
+        // own oto.ini; without a voicebank loaded there is nothing to read
+        // them against, and they are left to the oto.ini.
+        juce::String error;
+        const auto folder = generator->getVoicebankFolder();
+
+        if (auto bank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr)
+            options.otoTiming = [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
+                -> std::optional<std::pair<double, double>>
+            {
+                if (const auto* entry = bank->resolve (lyric, previousLyric, pitch))
+                    return std::pair { entry->preutterMs, entry->overlapMs };
+
+                return std::nullopt;
+            };
+
+        undoManager.beginNewTransaction();
+
+        if (imported->name.isNotEmpty() && pattern->isEmpty())
+            pattern->setName (imported->name, &undoManager);
+
+        voice::ust::applyToPattern (*imported, *pattern, options, &undoManager);
+
+        selectedPatternId = pattern->getId();
+        refresh();
+        fireSelectionChanged();
+
+        // What it did not carry over: said once, not in the way.
+        juce::StringArray notes;
+
+        if (std::abs (imported->getTempo() - song.getTempoAt (0.0)) > 0.01)
+            notes.add (TRANS ("The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats.")
+                           .replace ("<ust>", juce::String (imported->getTempo(), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."))
+                           .replace ("<song>", juce::String (song.getTempoAt (0.0), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")));
+
+        if (imported->numWithFlags > 0)
+            notes.add (TRANS ("Flags on <n> notes were not read.").replace ("<n>", juce::String (imported->numWithFlags)));
+
+        if (imported->numWithMode1Pitch > 0)
+            notes.add (TRANS ("The old-style (Mode1) pitch on <n> notes was not read.").replace ("<n>", juce::String (imported->numWithMode1Pitch)));
+
+        if (! options.otoTiming
+            && std::any_of (imported->notes.begin(), imported->notes.end(),
+                            [] (const auto& n) { return n.preutterMs.has_value() || n.overlapMs.has_value(); }))
+            notes.add (TRANS ("No voicebank is loaded, so the UST's preutterance and overlap were not read."));
+
+        if (! notes.isEmpty())
+            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"),
+                                                         notes.joinIntoString ("\n"));
     });
 }
 
