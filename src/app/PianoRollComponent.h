@@ -12,6 +12,7 @@
 #include "TimeSigSupport.h"
 #include "model/SongModel.h"
 #include "voice/LyricText.h"
+#include "voice/SungPitch.h"
 #include "NoteLanes.h"
 
 namespace carve::app
@@ -50,7 +51,8 @@ public:
     enum class Tool
     {
         draw,
-        select
+        select,
+        pitch     // a UTAU singer's: draws the pitch it sings over the notes
     };
 
     // Horizontal geometry. Public because the ruler above the roll has to line
@@ -186,6 +188,22 @@ public:
     // velocity lane draws one bar per note and needs them all.
     std::vector<model::Note> getNotes() const;
     bool isNoteSelected (const model::Note& note) const  { return isSelected (note.state); }
+
+    // For a UTAU singer: what its voice does to the pitch by itself (the
+    // Inst tab's Vibrato, its Rate and Portamento), asked for as the roll
+    // paints so a knob turned elsewhere is drawn next time round. Set, the
+    // roll draws the line the singer sings over the notes -- the notes,
+    // glided into and vibrated (voice::sung), plus the pitch drawn by hand
+    // (Pattern::Controller::singPitch) -- and offers the pitch tool, which
+    // draws that line where the pointer goes. Unset for every other
+    // generator.
+    struct SingingVoice
+    {
+        double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
+    };
+
+    void setSingingVoice (std::function<std::optional<SingingVoice>()>);
+    bool singsPitch() const  { return getSingingVoice != nullptr; }
 
     // The song, wanted only for its time signature map. A pattern is not a
     // position in the song, so the roll cannot work out its signature from
@@ -568,12 +586,33 @@ private:
     std::optional<double> playheadBeat;
     Tool tool = Tool::draw;
 
-    enum class DragMode { none, move, resize, erase, rubberBand };
+    enum class DragMode { none, move, resize, erase, rubberBand, pitch };
     DragMode dragMode = DragMode::none;
     std::optional<model::Note> draggedNote;
     double grabOffsetBeats = 0.0;
     juce::Point<float> dragStartPosition;    // where the press landed, which a move measures from
     juce::Point<float> lastErasePosition;
+
+    // The pitch tool. A segment is the stretch of time one note's line
+    // governs: from the start of its glide in to the start of the next one's.
+    struct PitchSegment
+    {
+        double from, to;         // beats
+        double start;            // the note's start, beats
+        voice::sung::Shape shape;
+    };
+
+    std::function<std::optional<SingingVoice>()> getSingingVoice;
+    juce::Point<float> lastPitchPosition;
+    bool pitchResetting = false;
+
+    std::vector<PitchSegment> pitchSegments() const;
+    double msPerBeat() const;
+    static std::optional<double> autoPitchAt (const std::vector<PitchSegment>&, double beat, double msPerBeat, bool withVibrato);
+    double midiAtY (float y) const;
+    float yForMidi (double midi) const;
+    void drawPitchStroke (juce::Point<float> from, juce::Point<float> to);
+    void paintSungPitch (juce::Graphics&) const;
 
     // New notes are drawn at the length of the last resize. Static, because
     // the editor window is destroyed on close and built again on the next

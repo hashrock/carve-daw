@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cmath>
+#include <optional>
+
+#include <juce_core/juce_core.h>
+
+// The pitch a UTAU singer sings a note at by itself: the note's own, glided
+// into from the note before when it follows straight on, and a vibrato that
+// waits for the note to settle and then grows in. One definition, because
+// two places need the same line -- the synthesis (VoiceSynth), which sings
+// it, and the piano roll, which draws it over the notes and measures a
+// hand-drawn pitch (Pattern::Controller::singPitch) away from it. Had they
+// each had their own, the drawn line would one day not be what was heard.
+//
+// Pitches are MIDI note numbers with a fraction (60.5 is a quarter tone
+// above middle C); times are ms from the note's start, negative before it.
+namespace carve::voice::sung
+{
+
+constexpr double vibratoDelayMs = 180.0;   // held this long before it starts
+constexpr double vibratoGrowMs = 250.0;    // and this long to grow to its depth
+
+struct Shape
+{
+    double midi = 60.0;
+    std::optional<double> fromMidi;   // the note before, when this one follows straight on
+    double glideMs = 40.0;            // the glide either side of the start (0..200)
+    double vibrato = 0.0;             // 0..100: 100 is half a semitone either way
+    double vibratoHz = 5.5;           // 3..8
+};
+
+// The line without the vibrato: what a drawn pitch is measured from, so
+// that drawing does not iron the vibrato out.
+inline double glidedPitchAt (const Shape& shape, double ms)
+{
+    if (! shape.fromMidi)
+        return shape.midi;
+
+    const auto glideMs = juce::jlimit (0.0, 200.0, shape.glideMs);
+    const auto a = glideMs <= 0.0 ? (ms >= 0.0 ? 1.0 : 0.0)
+                                  : juce::jlimit (0.0, 1.0, (ms + glideMs) / (2.0 * glideMs));
+    const auto eased = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a);
+    return *shape.fromMidi + (shape.midi - *shape.fromMidi) * eased;
+}
+
+// The vibrato alone, in semitones.
+inline double vibratoAt (const Shape& shape, double ms)
+{
+    const auto depth = juce::jlimit (0.0, 100.0, shape.vibrato) * 0.005;   // semitones at its widest
+    const auto held = ms - vibratoDelayMs;
+
+    if (depth <= 0.0 || held <= 0.0)
+        return 0.0;
+
+    const auto grown = juce::jmin (1.0, held / vibratoGrowMs);
+    const auto hz = juce::jlimit (3.0, 8.0, shape.vibratoHz);
+    return depth * grown * std::sin (juce::MathConstants<double>::twoPi * hz * held / 1000.0);
+}
+
+inline double pitchAt (const Shape& shape, double ms)
+{
+    return glidedPitchAt (shape, ms) + vibratoAt (shape, ms);
+}
+
+inline double midiForHz (double hz)  { return 69.0 + 12.0 * std::log2 (hz / 440.0); }
+
+} // namespace carve::voice::sung

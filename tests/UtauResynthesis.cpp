@@ -155,6 +155,30 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
                      total / passes, most, spent.synthesised, spent.skipped);
     }
 
+    // With a pitch drawn over the whole part: every note reads it, and an
+    // edit elsewhere must still find its neighbours unchanged.
+    {
+        std::vector<model::Pattern::ControllerPoint> points;
+
+        for (double beat = 0.0; beat <= pattern.getLengthBeats(); beat += 1.0 / 32.0)
+            points.push_back ({ beat, 0.3f * (float) std::sin (beat * 3.0) });
+
+        um.beginNewTransaction();
+        pattern.replaceControllerSpan (model::Pattern::Controller::singPitch, 0.0, pattern.getLengthBeats(), points, &um);
+        settle (*singer);
+
+        const auto before = Counts::of (*singer);
+        um.beginNewTransaction();
+        notes[300].setSingParam (SingParam::vibrato, 30, &um);
+        settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        std::printf ("  With %d points of pitch drawn over it: vibrato on note 300, %d synthesised (expected 1); "
+                     "pass %.2f ms\n", (int) points.size(), spent.synthesised, singer->getLastPassMillis());
+
+        if (spent.synthesised != 1)
+            ++failures;
+    }
+
     return failures;
 }
 
@@ -234,6 +258,19 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
 
     const auto numFollowing = 10;    // notes with a note straight before them
 
+    // A bump of pitch drawn from one beat to another, as the roll's pen does.
+    using Controller = model::Pattern::Controller;
+
+    auto pitchStroke = [&] (double from, double to, float semitones)
+    {
+        std::vector<model::Pattern::ControllerPoint> points;
+
+        for (auto beat = from; beat <= to + 1.0e-9; beat += 1.0 / 32.0)
+            points.push_back ({ beat, semitones * (float) std::sin (juce::MathConstants<double>::pi * (beat - from) / (to - from)) });
+
+        pattern.replaceControllerSpan (Controller::singPitch, from, to, points, &um);
+    };
+
     const Case edits[] = {
         { "Vibrato +40 on note 3 (mid-phrase)",              [&] { setParam (3, SingParam::vibrato, 40); }, 1 },
         { "Portamento +60 ms on note 6 (starts a phrase)",   [&] { setParam (6, SingParam::portamento, 60); }, 0 },
@@ -250,6 +287,11 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
         // At least the note itself. The note before only when the new recording's preutterance or
         // overlap differ from the old one's; the note after for its new
         // connected sound ("a ら" for "o ら").
+        // The bump sits inside note 4; note 5's consonant may start under
+        // its end, nothing else sounds there.
+        { "Pitch drawn in note 4 (beats 4.3-4.7)",             [&] { um.beginNewTransaction(); pitchStroke (4.3, 4.7, 1.0f); }, 2, true },
+        { "Undo it (the notes' audio is kept)",                [&] { um.undo(); }, 0 },
+        { "Pitch drawn over notes 9-10 (beats 9.2-10.8)",      [&] { um.beginNewTransaction(); pitchStroke (9.2, 10.8, -2.0f); }, 3, true },
         { "Lyric of note 10: it, the next, perhaps the one before", [&] { um.beginNewTransaction(); notes[10].setLyric (juce::String::fromUTF8 ("た"), &um); }, 3, true },
     };
 
@@ -307,6 +349,39 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
     };
 
     drag ("Drag: vibrato of note 4 from 0 to +80", { 4 }, SingParam::vibrato, 0, 80, 40);
+
+    // The pen drawn through a pitch: each pointer move replaces the curve
+    // under the last stretch of the stroke.
+    {
+        um.beginNewTransaction();
+        const auto before = Counts::of (*singer);
+        constexpr int moves = 40;
+        const double from = 1.1, to = 3.9;
+
+        for (int m = 0; m < moves; ++m)
+        {
+            const auto a = from + (to - from) * m / moves, b = from + (to - from) * (m + 1) / moves;
+            std::vector<model::Pattern::ControllerPoint> points;
+
+            for (auto beat = a; beat <= b + 1.0e-9; beat += (b - a) / 4.0)
+                points.push_back ({ beat, 0.6f * (float) std::sin (beat * 6.0) });
+
+            pattern.replaceControllerSpan (Controller::singPitch, a, b, points, &um);
+            pump (16);
+        }
+
+        const auto wall = settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        std::printf ("\nPen: pitch drawn through notes 1-3 in %d moves\n  %d sent, %d synthesised, %d dropped unstarted, "
+                     "%.0f ms worker CPU, last note ready %.2f s after\n",
+                     moves, spent.submitted, spent.synthesised, spent.skipped, spent.cpuSeconds * 1000.0, wall);
+
+        if (spent.synthesised > 3 * 6)
+        {
+            std::printf ("  <-- FAIL: more than a few passes' worth of the 4 notes it reaches\n");
+            ++failures;
+        }
+    }
     drag ("Drag: consonant of notes 1..5 together from 0 to -60", { 1, 2, 3, 4, 5 }, SingParam::consonant, 0, -60, 30);
 
     failures += checkLongPart (engine, voicebankFolder);

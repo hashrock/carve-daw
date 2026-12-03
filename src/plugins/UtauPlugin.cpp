@@ -257,6 +257,7 @@ std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
         mixTiming (c.nextTiming);
     }
 
+    mix (c.drawnPitch ? c.pitchFingerprint : 0u);
     return h;
 }
 
@@ -377,6 +378,37 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
 
     // Everything the audio depends on, so the same note in the same place
     // finds the snippet it already has.
+    // The drawn pitch, read every pitchStepMs of the output: none at all when
+    // nothing is drawn near the note, so it keeps its snippet.
+    std::uint64_t pitchHash = 0;
+
+    if (note.drawnPitch)
+    {
+        const auto steps = (size_t) std::ceil (request.lengthMs / voice::NoteRender::pitchStepMs) + 1;
+        const auto windowEnd = pitchWindowEndSec (note);
+        bool any = false;
+        request.pitchCents.resize (steps);
+
+        for (size_t i = 0; i < steps; ++i)
+        {
+            const auto sec = ((double) i * voice::NoteRender::pitchStepMs - preutterMs) / 1000.0;
+            const auto inWindow = sec >= -pitchLookBehindSec && sec <= windowEnd;
+            const auto cents = inWindow ? (float) (note.drawnPitch (sec) * 100.0) : 0.0f;
+            request.pitchCents[i] = cents;
+
+            // To the cent in the key: closer than that is not heard.
+            const auto rounded = (std::int64_t) std::lround (cents);
+            any = any || rounded != 0;
+            pitchHash = (pitchHash ^ (std::uint64_t) rounded) * 1099511628211ull;
+        }
+
+        if (! any)
+        {
+            request.pitchCents.clear();
+            pitchHash = 0;
+        }
+    }
+
     // The glide only happens from a note before, and the vibrato rate only
     // matters with a vibrato: a note without them keeps its snippet when they
     // change.
@@ -394,7 +426,8 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
                      + "|" + juce::String (style.brightness, 1) + "|" + juce::String (style.modulation, 1)
                      + "|" + juce::String (request.vibrato, 1)
                      + "|" + (vibrates ? juce::String (style.vibratoRate, 2) : juce::String ("-"))
-                     + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"));
+                     + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))
+                     + "|" + (pitchHash != 0 ? juce::String::toHexString ((juce::int64) pitchHash) : juce::String ("-"));
 
     if (const auto it = idsByKey.find (key); it != idsByKey.end())
     {

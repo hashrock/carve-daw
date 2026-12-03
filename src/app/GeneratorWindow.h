@@ -1132,6 +1132,16 @@ public:
         rollContent.setShowsTechniques (generator && generator->isElectricBass());
         rollContent.setLaneKinds (generator ? lanes::kindsFor (*generator) : std::vector<lanes::Kind> { lanes::Kind::velocity });
         rollContent.setLyricCheck (lyricCheckFor (generator));
+
+        // Read as the roll paints, so the line follows the Inst tab's knobs.
+        if (generator && generator->isUtau())
+            rollContent.setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
+            {
+                const auto style = singer.getVoiceStyle();
+                return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento };
+            });
+        else
+            rollContent.setSingingVoice (nullptr);
     }
 
     // What the roll marks silent notes by: the generator's voicebank, read

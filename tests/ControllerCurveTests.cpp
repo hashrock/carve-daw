@@ -9,6 +9,7 @@
 
 #include "app/NoteLanes.h"
 #include "model/SongModel.h"
+#include "voice/SungPitch.h"
 
 using namespace carve::model;
 using Catch::Matchers::WithinAbs;
@@ -202,4 +203,82 @@ TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and cop
 
     note.setSingParam (Note::SingParam::consonant, 0, &f.um);
     CHECK (! note.state.hasProperty (ids::singCons));
+}
+
+//==============================================================================
+// A UTAU singer's drawn pitch: semitones away from the line it sings by
+// itself, 0 wherever nothing has been drawn.
+
+TEST_CASE ("A drawn pitch keeps what is either side of a stroke", "[song][controllers]")
+{
+    Fixture f;
+    const auto pitch = Controller::singPitch;
+
+    // Two strokes with a gap between them: the gap stays at rest, rather
+    // than being joined across by a straight line.
+    f.pattern.replaceControllerSpan (pitch, 0.5, 1.0, { { 0.5, 2.0f }, { 1.0, 2.0f } }, &f.um);
+    f.pattern.replaceControllerSpan (pitch, 2.5, 3.0, { { 2.5, -3.0f }, { 3.0, -3.0f } }, &f.um);
+
+    CHECK (f.pattern.getControllerValue (pitch, 0.25) == 0.0f);
+    CHECK (f.pattern.getControllerValue (pitch, 0.75) == 2.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 1.75), WithinAbs (0.0, 1.0e-6));
+    CHECK (f.pattern.getControllerValue (pitch, 2.75) == -3.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 3.5), WithinAbs (0.0, 1.0e-6));
+
+    // A stroke over the middle of one keeps its ends.
+    f.pattern.replaceControllerSpan (pitch, 0.7, 0.8, { { 0.7, 5.0f }, { 0.8, 5.0f } }, &f.um);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 0.6), WithinAbs (2.0, 1.0e-6));
+    CHECK (f.pattern.getControllerValue (pitch, 0.75) == 5.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 0.9), WithinAbs (2.0, 1.0e-6));
+
+    // An octave either way at most; and it is not a wheel the other curves see.
+    f.pattern.replaceControllerSpan (pitch, 3.5, 3.6, { { 3.5, 40.0f } }, &f.um);
+    CHECK (f.pattern.getControllerValue (pitch, 3.5) == Pattern::maxSungPitchOffset);
+    CHECK (! f.pattern.hasControllerPoints (Controller::pitchBend));
+
+    // Drawn back to nothing, the curve goes altogether.
+    f.pattern.replaceControllerSpan (pitch, 0.0, 4.0, { { 0.0, 0.0f }, { 4.0, 0.0f } }, &f.um);
+    f.pattern.removeControllerIfResting (pitch, &f.um);
+    CHECK (! f.pattern.hasControllerPoints (pitch));
+}
+
+TEST_CASE ("valueOn reads a curve the way getControllerValue does", "[song][controllers]")
+{
+    Fixture f;
+    f.pattern.replaceControllerPoints (Controller::pitchBend, 0.0, 4.0,
+                                       { { 0.5, -1.0f }, { 1.0, 0.25f }, { 1.0, 0.5f }, { 3.0, -0.5f } }, &f.um);
+    const auto points = f.pattern.getControllerPoints (Controller::pitchBend);
+
+    for (double beat = 0.0; beat <= 4.0; beat += 1.0 / 16.0)
+    {
+        INFO ("beat " << beat);
+        CHECK (Pattern::valueOn (points, beat) == f.pattern.getControllerValue (Controller::pitchBend, beat));
+    }
+
+    CHECK (Pattern::valueOn ({}, 1.0) == 0.0f);
+}
+
+TEST_CASE ("The sung line glides across a note's start and vibrates once it is held", "[song][controllers]")
+{
+    namespace sung = carve::voice::sung;
+    sung::Shape shape;
+    shape.midi = 64.0;
+    shape.fromMidi = 60.0;
+    shape.glideMs = 50.0;
+    shape.vibrato = 100.0;
+
+    CHECK (sung::glidedPitchAt (shape, -50.0) == 60.0);
+    CHECK_THAT (sung::glidedPitchAt (shape, 0.0), WithinAbs (62.0, 1.0e-9));   // halfway on the beat
+    CHECK (sung::glidedPitchAt (shape, 50.0) == 64.0);
+
+    CHECK (sung::vibratoAt (shape, sung::vibratoDelayMs) == 0.0);              // not before it settles
+    double widest = 0.0;
+
+    for (double ms = 0.0; ms < 2000.0; ms += 1.0)
+        widest = std::max (widest, std::abs (sung::vibratoAt (shape, ms)));
+
+    CHECK_THAT (widest, WithinAbs (0.5, 0.01));                                // half a semitone at 100
+
+    shape.fromMidi.reset();
+    CHECK (sung::glidedPitchAt (shape, -50.0) == 64.0);                        // nothing to glide from
 }

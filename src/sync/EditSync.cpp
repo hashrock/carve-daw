@@ -1699,6 +1699,10 @@ namespace
         std::vector<WantedTrigger> wanted;
         const auto notes = model::singing::inSingingOrder (pattern.getNotes());
 
+        // The pitch drawn over the notes, read through for every note that
+        // sounds near it (UtauPlugin::NoteContext::drawnPitch).
+        const auto drawnPitch = pattern.getControllerPoints (model::Pattern::Controller::singPitch);
+
         auto secondsAt = [&] (double clipBeat)
         {
             return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
@@ -1785,6 +1789,41 @@ namespace
                         context.nextStartSec = secondsAt (next.start) - startSec;
                         context.nextTiming = next.timing;
                     }
+                }
+
+                if (! drawnPitch.empty())
+                {
+                    const auto patternBeatAt = [&tempo, clipStartBeat, offset] (double sec)
+                    {
+                        return tempo.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() - clipStartBeat - offset;
+                    };
+
+                    context.drawnPitch = [&drawnPitch, patternBeatAt, startSec] (double secFromStart)
+                    {
+                        return (double) model::Pattern::valueOn (drawnPitch, patternBeatAt (startSec + secFromStart));
+                    };
+
+                    // What the curve is within the note's window: its ends,
+                    // and every point between them.
+                    const auto from = patternBeatAt (startSec - plugins::UtauPlugin::pitchLookBehindSec);
+                    const auto to = patternBeatAt (startSec + plugins::UtauPlugin::pitchWindowEndSec (context));
+                    std::uint64_t h = 1469598103934665603ull;
+                    auto mix = [&h] (double v) { h = (h ^ (std::uint64_t) std::llround (v * 1.0e6)) * 1099511628211ull; };
+
+                    mix (model::Pattern::valueOn (drawnPitch, from));
+                    mix (model::Pattern::valueOn (drawnPitch, to));
+
+                    // In beat order, so only the window's own points are looked at.
+                    auto point = std::upper_bound (drawnPitch.begin(), drawnPitch.end(), from,
+                                                   [] (double b, const model::Pattern::ControllerPoint& p) { return b < p.beat; });
+
+                    for (; point != drawnPitch.end() && point->beat < to; ++point)
+                    {
+                        mix (point->beat - from);   // where it is in the window, so a moved note is a new one
+                        mix (point->value);
+                    }
+
+                    context.pitchFingerprint = h;
                 }
 
                 const auto prepared = singer.prepare (context);

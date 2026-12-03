@@ -47,6 +47,12 @@ struct NoteRender
     // (depth 0..100, rate in Hz), and how long the glide from the note before
     // takes either side of this one's start.
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
+
+    // The pitch drawn by hand away from that (Pattern::Controller::singPitch),
+    // in cents, every pitchStepMs from the start of the output. Empty for
+    // none; past its end, none.
+    std::vector<float> pitchCents;
+    static constexpr double pitchStepMs = 5.0;
 };
 
 struct RenderedNote

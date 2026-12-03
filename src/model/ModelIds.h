@@ -94,7 +94,9 @@
 // │           │        too; Song::fromXml drops it.
 // │           ├─ CTRL {kind, beat, value}   a controller curve's points, kept in
 // │           │        beat order per kind. kind: "bend" (value -1..1, the
-// │           │        pitch wheel) | "mod" (0..1, the mod wheel, CC 1).
+// │           │        pitch wheel) | "mod" (0..1, the mod wheel, CC 1) |
+// │           │        "pitch" (-12..12 semitones: a "utau" singer's pitch
+// │           │        drawn away from the one it would sing, never MIDI).
 // │           │        Nothing before a kind's first point (the wheel at
 // │           │        rest), a straight line between points, the last
 // │           │        value held after the last. Absent = no curve.

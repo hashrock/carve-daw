@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <map>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 
@@ -129,7 +130,25 @@ public:
         int nextPitch = 60;
         double nextStartSec = 0.0;           // from this note's start
         Timing nextTiming;
+
+        // The pitch drawn by hand (Pattern::Controller::singPitch), in
+        // semitones, at a time in seconds from this note's start; unset for
+        // none. Read only within pitchWindow of the note, and
+        // pitchFingerprint says what the curve is there: the same
+        // fingerprint is taken to be the same drawn pitch.
+        std::function<double (double secFromStart)> drawnPitch;
+        std::uint64_t pitchFingerprint = 0;
     };
+
+    // Where around a note its drawn pitch can matter: from this long before
+    // its start (its consonant's lead-in) to this long after the later of
+    // its end and the next note's start (its tail under the next one).
+    static constexpr double pitchLookBehindSec = 3.0, pitchLookAheadSec = 1.0;
+
+    static double pitchWindowEndSec (const NoteContext& c)
+    {
+        return std::max (c.lengthSec, c.hasNext ? c.nextStartSec : 0.0) + pitchLookAheadSec;
+    }
 
     // What to put in the clip: a trigger for snippet `id`, leadSec before
     // the note. id is negative when the bank has nothing to sing the lyric

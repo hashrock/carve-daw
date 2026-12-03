@@ -1097,6 +1097,8 @@ public:
 
         drawToolButton.setTooltip ("Draw (D): click empty grid to add a note");
         selectToolButton.setTooltip ("Select (E): rubber-band notes, then move or delete them");
+        pitchToolButton.setTooltip ("Pitch (P): draw the line the singer sings over the notes; "
+                                    "alt-drag or right-drag puts it back to the singer's own");
         zoomOutButton.setTooltip ("Zoom out (- key, or cmd-scroll)");
         zoomInButton.setTooltip ("Zoom in (= key, or cmd-scroll)");
         rowsShorterButton.setTooltip ("Shorter rows");
@@ -1109,7 +1111,7 @@ public:
         lyricsBar.onEdit = [this] { showLyricsPanel(); };
         pianoRoll.onLyricsRequested = [this] { showLyricsPanel(); };
 
-        for (auto* b : { &drawToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
+        for (auto* b : { &drawToolButton, &selectToolButton, &pitchToolButton, &zoomOutButton, &zoomInButton,
                          &rowsShorterButton, &rowsTallerButton })
         {
             b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
@@ -1128,6 +1130,9 @@ public:
 
         drawToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::draw); };
         selectToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::select); };
+        pitchToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::pitch); };
+        pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        addChildComponent (pitchToolButton);
         zoomOutButton.onClick = [this] { pianoRoll.zoomBy (1.0 / 1.5); };
         zoomInButton.onClick = [this] { pianoRoll.zoomBy (1.5); };
 
@@ -1332,6 +1337,23 @@ public:
         timeSigWatcher.setSong (song->state);
         pianoRoll.setSong (std::move (newSong));
         refreshFromPattern();
+    }
+
+    // The sung pitch over the notes and the tool that draws it, for a UTAU
+    // singer (see PianoRollComponent::setSingingVoice); null for any other.
+    void setSingingVoice (std::function<std::optional<PianoRollComponent::SingingVoice>()> getter)
+    {
+        const bool shows = getter != nullptr;
+        pianoRoll.setSingingVoice (std::move (getter));
+
+        if (pitchToolButton.isVisible() != shows)
+        {
+            pitchToolButton.setVisible (shows);
+            selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
+            resized();
+        }
+
+        updateToolStrip();
     }
 
     // Lyrics on the notes, for a singing generator.
@@ -1627,7 +1649,11 @@ private:
         if (toolbarLead != nullptr)
             groups.push_back ({ { toolbarLead, toolbarLeadWidth, separatorGap } });
 
-        groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
+        if (pitchToolButton.isVisible())
+            groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, 0 },
+                                { &pitchToolButton, iconToolWidth, separatorGap } });
+        else
+            groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
         groups.push_back ({ { &gridHeader, 32, 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
         groups.push_back ({ { &quantiseButton, 78, 6 } });
 
@@ -1937,6 +1963,7 @@ private:
         const auto tool = pianoRoll.getTool();
         drawToolButton.setToggleState (tool == PianoRollComponent::Tool::draw, juce::dontSendNotification);
         selectToolButton.setToggleState (tool == PianoRollComponent::Tool::select, juce::dontSendNotification);
+        pitchToolButton.setToggleState (tool == PianoRollComponent::Tool::pitch, juce::dontSendNotification);
     }
 
     // The help bar describes what works *here, now*: the entries change with
@@ -1960,7 +1987,13 @@ private:
 
         std::vector<ShortcutHelpBar::Entry> entries;
 
-        if (mods.isAltDown())
+        if (pianoRoll.singsPitch() && pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::pitch)
+        {
+            entries.push_back ({ "drag", mods.isAltDown() ? "back to the singer's own pitch" : "draw the sung pitch" });
+            entries.push_back ({ "alt/right-drag", "reset" });
+            entries.push_back ({ "D / E", "draw / select notes" });
+        }
+        else if (mods.isAltDown())
         {
             // alt beats the tool: whichever one is active, the drag erases
             entries.push_back ({ "drag", "erase notes" });
@@ -2080,6 +2113,7 @@ private:
     juce::ComboBox gridBox;
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
+    IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
     juce::TextButton quantiseButton { "Quantise" };

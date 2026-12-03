@@ -266,17 +266,33 @@ public:
     // wheel is at rest (restingValue), between two it moves in a straight
     // line, and after the last it stays. An instrument that does not read
     // the wheel ignores its curve.
-    enum class Controller { pitchBend, modWheel };
+    //
+    // singPitch is not a wheel: it is how far a UTAU singer's pitch is drawn
+    // away from the line it would sing by itself (the notes, glided into and
+    // vibrated), in semitones -- the pitch drawn over the notes in the piano
+    // roll. Only the singer reads it; it is never sent as MIDI.
+    enum class Controller { pitchBend, modWheel, singPitch };
 
     struct ControllerPoint
     {
         double beat;
-        float value;   // pitch bend -1..1, mod wheel 0..1
+        float value;   // pitch bend -1..1, mod wheel 0..1, sung pitch -12..12 semitones
     };
 
+    static constexpr float maxSungPitchOffset = 12.0f;
+
     static float restingValue (Controller)              { return 0.0f; }
-    static float minValue (Controller c)                { return c == Controller::pitchBend ? -1.0f : 0.0f; }
-    static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), 1.0f, value); }
+    static float minValue (Controller c)
+    {
+        return c == Controller::pitchBend ? -1.0f : c == Controller::singPitch ? -maxSungPitchOffset : 0.0f;
+    }
+    static float maxValue (Controller c)                { return c == Controller::singPitch ? maxSungPitchOffset : 1.0f; }
+    static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), maxValue (c), value); }
+
+    // A curve's value at a beat, from its points (in beat order, as
+    // getControllerPoints gives them) -- for reading one many times over
+    // without going back to the tree each time.
+    static float valueOn (const std::vector<ControllerPoint>& points, double beat);
 
     std::vector<ControllerPoint> getControllerPoints (Controller) const;
     bool hasControllerPoints (Controller) const;
@@ -289,6 +305,18 @@ public:
     // between those beats.
     void replaceControllerPoints (Controller, double from, double to,
                                   const std::vector<ControllerPoint>& points, juce::UndoManager*);
+
+    // The same, but the curve either side keeps the shape it had: a point
+    // just outside each end holds what the curve was there. Without them a
+    // stroke drawn between two others would be joined to both by straight
+    // lines across what was never drawn -- which for a drawn pitch, 0 where
+    // nothing is drawn, would bend notes nobody touched.
+    void replaceControllerSpan (Controller, double from, double to,
+                                const std::vector<ControllerPoint>& points, juce::UndoManager*);
+
+    // A curve that is at rest everywhere, gone: what a drawn pitch drawn
+    // back to nothing leaves behind.
+    void removeControllerIfResting (Controller, juce::UndoManager*);
 
     // The points between two beats, gone. Both ends included.
     void removeControllerPoints (Controller, double from, double to, juce::UndoManager*);

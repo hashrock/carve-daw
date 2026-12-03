@@ -177,7 +177,14 @@ namespace
 {
     const char* controllerKey (Pattern::Controller controller)
     {
-        return controller == Pattern::Controller::pitchBend ? "bend" : "mod";
+        switch (controller)
+        {
+            case Pattern::Controller::pitchBend:  return "bend";
+            case Pattern::Controller::modWheel:   return "mod";
+            case Pattern::Controller::singPitch:  return "pitch";
+        }
+
+        return "mod";
     }
 
     bool isPointOf (const juce::ValueTree& child, Pattern::Controller controller)
@@ -212,25 +219,27 @@ bool Pattern::hasControllerPoints (Controller controller) const
 
 float Pattern::getControllerValue (Controller controller, double beat) const
 {
-    const auto points = getControllerPoints (controller);
+    return valueOn (getControllerPoints (controller), beat);
+}
 
+float Pattern::valueOn (const std::vector<ControllerPoint>& points, double beat)
+{
+    // Every kind rests at 0 before its first point.
     if (points.empty() || beat < points.front().beat)
-        return restingValue (controller);
+        return 0.0f;
 
-    for (size_t i = 1; i < points.size(); ++i)
-    {
-        const auto& a = points[i - 1];
-        const auto& b = points[i];
+    // The first point after the beat; the line from the one before it.
+    const auto after = std::upper_bound (points.begin(), points.end(), beat,
+                                         [] (double b, const ControllerPoint& p) { return b < p.beat; });
 
-        if (beat < b.beat)
-        {
-            const auto span = b.beat - a.beat;
-            const auto t = span > 0.0 ? (float) ((beat - a.beat) / span) : 1.0f;
-            return a.value + (b.value - a.value) * t;
-        }
-    }
+    if (after == points.end())
+        return points.back().value;
 
-    return points.back().value;
+    const auto& a = *(after - 1);
+    const auto& b = *after;
+    const auto span = b.beat - a.beat;
+    const auto t = span > 0.0 ? (float) ((beat - a.beat) / span) : 1.0f;
+    return a.value + (b.value - a.value) * t;
 }
 
 void Pattern::removeControllerPoints (Controller controller, double from, double to, juce::UndoManager* um)
@@ -287,6 +296,39 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
 
         state.addChild (node, index, um);
     }
+}
+
+void Pattern::replaceControllerSpan (Controller controller, double from, double to,
+                                     const std::vector<ControllerPoint>& points, juce::UndoManager* um)
+{
+    if (from > to)
+        std::swap (from, to);
+
+    constexpr double pin = 1.0 / 512.0;
+    const auto existing = getControllerPoints (controller);
+    const auto length = getLengthBeats();
+    const auto before = from - pin, after = to + pin;
+
+    std::vector<ControllerPoint> withPins;
+
+    if (before >= 0.0)
+        withPins.push_back ({ before, valueOn (existing, before) });
+
+    withPins.insert (withPins.end(), points.begin(), points.end());
+
+    if (after <= length)
+        withPins.push_back ({ after, valueOn (existing, after) });
+
+    replaceControllerPoints (controller, juce::jmax (0.0, before), juce::jmin (length, after), withPins, um);
+}
+
+void Pattern::removeControllerIfResting (Controller controller, juce::UndoManager* um)
+{
+    const auto points = getControllerPoints (controller);
+
+    if (! points.empty()
+         && std::all_of (points.begin(), points.end(), [] (const ControllerPoint& p) { return std::abs (p.value) < 1.0e-4f; }))
+        removeControllerPoints (controller, points.front().beat, points.back().beat, um);
 }
 
 void Pattern::copyControllersFrom (const Pattern& source, juce::UndoManager* um)
