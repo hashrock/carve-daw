@@ -77,6 +77,24 @@ struct Part
     double consonantEndMs() const;
 };
 
+// Where a recording's edges fall as the note asks for them -- the oto.ini's
+// values, the consonant stretched, the note's own offsets added -- before
+// UTAU's at-most-half rule shortens anything against the note before. Each
+// moves with its own offset alone: what the timing editor's handles show
+// and are dragged along. In ms from the note's start.
+struct AskedEdges
+{
+    double startMs = 0.0;          // the sound's start: the anchor less the preutterance
+    double overlapEndMs = 0.0;     // the top of its fade in over the sound before
+    double consonantEndMs = 0.0;   // where its consonant gives way to its vowel
+};
+
+AskedEdges askedEdges (const OtoEntry&, double anchorMs, const Timing&);
+
+// How much longer the consonant is sung for a consonant offset (-100..100):
+// 0.5x to 2x, UTAU's consonant velocity.
+double consonantStretchFor (int consonant);
+
 struct Layout
 {
     std::optional<Part> main;            // nothing: the bank cannot sing the lyric

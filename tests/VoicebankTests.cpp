@@ -360,3 +360,35 @@ TEST_CASE ("a note's recordings are placed as UTAU places them, a CVVC bank's VC
     note.lyric = "zzz";
     CHECK (! utau::layoutNote (*bank, note).main);
 }
+
+TEST_CASE ("each timing offset moves only its own edge, as the note asks for it", "[voicebank]")
+{
+    namespace utau = carve::voice::utau;
+    carve::voice::OtoEntry entry;
+    entry.preutterMs = 120.0;
+    entry.overlapMs = 40.0;
+    entry.consonantMs = 90.0;
+
+    const auto plain = utau::askedEdges (entry, 0.0, {});
+    CHECK (plain.startMs == -120.0);
+    CHECK (plain.overlapEndMs == -80.0);
+    CHECK (plain.consonantEndMs == -30.0);
+
+    // The overlap moves only its own edge.
+    const auto overlap = utau::askedEdges (entry, 0.0, { 0, 0, 25 });
+    CHECK (overlap.startMs == plain.startMs);
+    CHECK (overlap.consonantEndMs == plain.consonantEndMs);
+    CHECK (overlap.overlapEndMs == plain.overlapEndMs + 25.0);
+
+    // The preutterance moves the start, a millisecond for a millisecond,
+    // and the other two with it, as they are measured from it.
+    const auto pre = utau::askedEdges (entry, 0.0, { 0, 30, 0 });
+    CHECK (pre.startMs == plain.startMs - 30.0);
+    CHECK (pre.overlapEndMs - pre.startMs == plain.overlapEndMs - plain.startMs);
+    CHECK (pre.consonantEndMs - pre.startMs == plain.consonantEndMs - plain.startMs);
+
+    // The consonant twice as long: the stretched part is preutterance too.
+    const auto twice = utau::askedEdges (entry, 0.0, { 100, 0, 0 });
+    CHECK (twice.startMs == -240.0);
+    CHECK (twice.consonantEndMs == -60.0);
+}

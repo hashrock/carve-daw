@@ -67,11 +67,6 @@ public:
 
     enum class Edge { start, overlap, consonant };
 
-    // The offset that puts `edge` of `note`'s own recording nearest
-    // `targetMs` (from the note's start), or nothing for a note the bank
-    // cannot sing. Ties go to the value nearest `current`.
-    std::optional<int> valueFor (const model::Note& note, Edge edge, double targetMs, int current) const;
-
     static model::Note::SingParam paramOf (Edge);
 
 private:
@@ -82,7 +77,6 @@ private:
     juce::ValueTree hovered;   // the note whose sound is under the pointer
 
     float xForMs (double noteStartBeat, double ms) const;
-    double msAtX (double noteStartBeat, float x) const;
     float originX() const;
     // The note whose sound is at a point, and where that sound is drawn.
     std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> soundAt (juce::Point<float>) const;

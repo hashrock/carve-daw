@@ -20,6 +20,7 @@ namespace
     const juce::Colour cvColour (0xff8fd6ff);   // the band's
     const juce::Colour vcColour (0xffe0a860);
     const juce::Colour background (0xff222227);
+    const juce::Colour shortenedColour (0xffe0a24f);
 
     constexpr Edge edges[] = { Edge::start, Edge::overlap, Edge::consonant };
 
@@ -59,8 +60,27 @@ PhonemeTimingEditor::PhonemeTimingEditor (PhonemeBand& bandToEdit, PianoRollComp
 
     if (const auto* own = ownOf (sounds))
     {
-        fromMs = juce::jmin (-250.0, own->part.startMs() - 150.0);
-        toMs = juce::jmax (250.0, own->part.consonantEndMs() + 200.0);
+        // Wide enough for every place a handle can be dragged to: the
+        // offsets' whole ranges, as asked, and the sound as it is sung.
+        const auto& entry = own->part.entry;
+        const auto timing = timingOf();
+        auto earliest = own->part.startMs(), latest = own->part.consonantEndMs();
+
+        for (const auto pre : { model::Note::minSingParam (SingParam::preutter), model::Note::maxSingParam (SingParam::preutter) })
+            for (const auto consonant : { model::Note::minSingParam (SingParam::consonant), timing.consonant, model::Note::maxSingParam (SingParam::consonant) })
+            {
+                auto t = timing;
+                t.preutterMs = pre;
+                t.consonant = consonant;
+                const auto e = voice::utau::askedEdges (entry, own->part.anchorMs, t);
+                earliest = juce::jmin (earliest, e.startMs);
+                const auto widestOverlap = entry.overlapMs * voice::utau::consonantStretchFor (consonant)
+                                         + (double) model::Note::maxSingParam (SingParam::overlap);
+                latest = juce::jmax (latest, e.consonantEndMs, e.startMs + widestOverlap);
+            }
+
+        fromMs = juce::jmin (-250.0, earliest - 30.0);
+        toMs = juce::jmax (250.0, latest + 30.0);
         readRecording (own->part.entry);
     }
 
@@ -131,7 +151,30 @@ double PhonemeTimingEditor::msAtX (float x) const
     return fromMs + (double) ((x - area.getX()) / area.getWidth()) * (toMs - fromMs);
 }
 
-double PhonemeTimingEditor::edgeMs (const voice::utau::Part& part, Edge edge) const
+voice::utau::Timing PhonemeTimingEditor::timingOf() const
+{
+    const model::Note n (note);
+    return { n.getSingParam (SingParam::consonant), n.getSingParam (SingParam::preutter), n.getSingParam (SingParam::overlap) };
+}
+
+voice::utau::AskedEdges PhonemeTimingEditor::askedOf (const voice::utau::Part& part) const
+{
+    return voice::utau::askedEdges (part.entry, part.anchorMs, timingOf());
+}
+
+double PhonemeTimingEditor::askedMs (const voice::utau::AskedEdges& asked, Edge edge)
+{
+    switch (edge)
+    {
+        case Edge::start:      return asked.startMs;
+        case Edge::overlap:    return asked.overlapEndMs;
+        case Edge::consonant:  return asked.consonantEndMs;
+    }
+
+    return 0.0;
+}
+
+double PhonemeTimingEditor::sungMs (const voice::utau::Part& part, Edge edge)
 {
     switch (edge)
     {
@@ -334,16 +377,28 @@ void PhonemeTimingEditor::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (0.35f));
         g.drawDashedLine (line, dashes, 2, 1.0f);
         g.setColour (juce::Colours::white.withAlpha (0.5f));
-        g.drawText ("note", juce::Rectangle<float> (noteX + 3.0f, (float) headerHeight - 14.0f, 40.0f, 14.0f).toNearestInt(),
+        g.drawText ("note", juce::Rectangle<float> (noteX + 3.0f, waveArea().getBottom() - 15.0f, 40.0f, 14.0f).toNearestInt(),
                     juce::Justification::bottomLeft, false);
     }
 
-    // A row an edge: a guide down to the waveform, a handle, and its value.
+    // A row an edge: a guide from where it is sung up to the waveform, a
+    // handle where the note asks for it, and its value.
+    const auto asked = askedOf (own->part);
+
+    if (std::abs (asked.startMs - own->part.startMs()) > 0.5 || std::abs (asked.overlapEndMs - sungMs (own->part, Edge::overlap)) > 0.5)
+    {
+        g.setColour (shortenedColour);
+        g.setFont (uiFont (fonts::small));
+        g.drawText ("Shortened to fit the short note before (UTAU's rule)",
+                    juce::Rectangle<int> (padding, 0, width - padding * 2 - 72, headerHeight), juce::Justification::centredRight, true);
+    }
+
     for (const auto edge : edges)
     {
         const auto area = rowArea (edge);
         const auto active = dragging == edge || (! dragging && hovered == edge);
-        const auto x = juce::jlimit (area.getX(), area.getRight(), xForMs (edgeMs (own->part, edge)));
+        const auto x = juce::jlimit (area.getX(), area.getRight(), xForMs (askedMs (asked, edge)));
+        const auto sungX = juce::jlimit (area.getX(), area.getRight(), xForMs (sungMs (own->part, edge)));
         const auto param = PhonemeBand::paramOf (edge);
         const auto value = shownNote.getSingParam (param);
 
@@ -352,8 +407,18 @@ void PhonemeTimingEditor::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xff2c2c33));
         g.fillRoundedRectangle (area.reduced (0.0f, 9.0f), 2.0f);
 
+        // Shortened by the rule: where the edge is sung, joined to the handle.
+        if (std::abs (sungX - x) > 1.5f)
+        {
+            g.setColour (shortenedColour.withAlpha (0.55f));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (x, sungX), area.getCentreY() - 1.0f,
+                                                                    juce::jmax (x, sungX), area.getCentreY() + 1.0f));
+            g.setColour (shortenedColour);
+            g.drawRoundedRectangle (juce::Rectangle<float> (8.0f, 12.0f).withCentre ({ sungX, area.getCentreY() }), 2.0f, 1.2f);
+        }
+
         g.setColour ((active ? juce::Colours::white : cvColour).withAlpha (active ? 0.6f : 0.25f));
-        g.drawVerticalLine ((int) x, waveArea().getY(), area.getY() + 4.0f);
+        g.drawVerticalLine ((int) sungX, waveArea().getY(), area.getY() + 4.0f);
 
         const auto handle = juce::Rectangle<float> (12.0f, 16.0f).withCentre ({ x, area.getCentreY() });
         g.setColour (active ? juce::Colours::white : (value != 0 ? cvColour : cvColour.withAlpha (0.7f)));
@@ -390,16 +455,60 @@ std::optional<PhonemeTimingEditor::Edge> PhonemeTimingEditor::edgeAt (juce::Poin
 void PhonemeTimingEditor::edit (Edge edge, double targetMs)
 {
     model::Note n (note);
+    const auto sounds = placedSounds();
+    const auto* own = ownOf (sounds);
 
-    if (! note.getParent().isValid())
+    if (own == nullptr)
         return;
 
     const auto param = PhonemeBand::paramOf (edge);
+    const auto low = model::Note::minSingParam (param), high = model::Note::maxSingParam (param);
     const auto current = n.getSingParam (param);
+    const auto& entry = own->part.entry;
+    const auto timing = timingOf();
+    const auto stretch = voice::utau::consonantStretchFor (timing.consonant);
+    auto value = current;
 
-    if (const auto value = band.valueFor (n, edge, targetMs, current); value && *value != current)
+    // The offset that puts the edge, as asked, under the pointer: the other
+    // two offsets stay as they are.
+    switch (edge)
     {
-        n.setSingParam (param, *value, &roll.getUndoManager());
+        case Edge::start:
+            value = juce::roundToInt ((own->part.anchorMs - targetMs) - entry.preutterMs * stretch);
+            break;
+
+        case Edge::overlap:
+            value = juce::roundToInt ((targetMs - askedOf (own->part).startMs) - entry.overlapMs * stretch);
+            break;
+
+        case Edge::consonant:
+        {
+            // The stretch moves the start too (the preutterance is stretched
+            // with it): the value whose end lands nearest.
+            auto bestDistance = std::numeric_limits<double>::max();
+
+            for (int v = low; v <= high; ++v)
+            {
+                auto t = timing;
+                t.consonant = v;
+                const auto distance = std::abs (voice::utau::askedEdges (entry, own->part.anchorMs, t).consonantEndMs - targetMs);
+
+                if (distance < bestDistance - 1.0e-6 || (distance < bestDistance + 1.0e-6 && std::abs (v - current) < std::abs (value - current)))
+                {
+                    bestDistance = juce::jmin (bestDistance, distance);
+                    value = v;
+                }
+            }
+
+            break;
+        }
+    }
+
+    value = juce::jlimit (low, high, value);
+
+    if (value != current)
+    {
+        n.setSingParam (param, value, &roll.getUndoManager());
         band.repaint();
     }
 
@@ -458,7 +567,7 @@ void PhonemeTimingEditor::mouseDown (const juce::MouseEvent& e)
     // else along its row, it comes to the pointer.
     if (const auto* own = ownOf (sounds))
     {
-        const auto handleMs = edgeMs (own->part, *dragging);
+        const auto handleMs = askedMs (askedOf (own->part), *dragging);
 
         if (std::abs (xForMs (handleMs) - e.position.x) <= handleSlop)
         {

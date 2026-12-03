@@ -32,12 +32,30 @@ namespace
     {
         Part part;
         part.entry = entry;
-        part.stretch = std::pow (2.0, juce::jlimit (-100, 100, timing.consonant) / 100.0);
+        part.stretch = consonantStretchFor (timing.consonant);
         part.preutterMs = juce::jmax (0.0, entry.preutterMs * part.stretch + timing.preutterMs);
         part.askedPreutterMs = part.preutterMs;
         part.overlapMs = entry.overlapMs * part.stretch + timing.overlapMs;
         return part;
     }
+}
+
+double consonantStretchFor (int consonant)
+{
+    return std::pow (2.0, juce::jlimit (-100, 100, consonant) / 100.0);
+}
+
+AskedEdges askedEdges (const OtoEntry& entry, double anchorMs, const Timing& timing)
+{
+    // As placed() asks for them, before scaleToPrevious.
+    const auto stretch = consonantStretchFor (timing.consonant);
+    const auto preutterMs = juce::jmax (0.0, entry.preutterMs * stretch + timing.preutterMs);
+
+    AskedEdges edges;
+    edges.startMs = anchorMs - preutterMs;
+    edges.overlapEndMs = edges.startMs + juce::jmax (0.0, entry.overlapMs * stretch + timing.overlapMs);
+    edges.consonantEndMs = edges.startMs + entry.consonantMs * stretch;
+    return edges;
 }
 
 juce::String lyricOrDefault (const juce::String& lyric)

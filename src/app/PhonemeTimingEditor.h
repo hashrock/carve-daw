@@ -19,10 +19,15 @@ namespace carve::app
 //   Overlap        how far it fades in over the sound before
 //   Consonant      where its consonant gives way to its vowel
 //
-// Dragging a handle writes the note's own offset (model::Note::SingParam)
-// that puts the edge under the pointer, as the band's placing has it
-// (PhonemeBand::valueFor); a double-click on a handle, or Reset, puts it back
-// where the voicebank has it. Each drag is one undo step.
+// A handle is its offset (model::Note::SingParam), placed where the edge
+// falls as the note asks for it (voice::utau::askedEdges): dragging it
+// changes that offset alone, a millisecond for a millisecond, and nothing
+// else moves. UTAU's at-most-half rule may then shorten the preutterance and
+// overlap against a short note before -- the two together, so that moving
+// one moves where the other sounds -- and where that happens, the edge as
+// sung is marked on the handle's row beside it, and the header says so.
+// A double-click on a handle, or Reset, puts it back where the voicebank has
+// it. Each drag is one undo step.
 class PhonemeTimingEditor : public juce::Component,
                             private juce::ValueTree::Listener
 {
@@ -84,7 +89,10 @@ private:
     juce::Rectangle<float> rowArea (Edge) const;
     float xForMs (double ms) const;
     double msAtX (float x) const;
-    double edgeMs (const voice::utau::Part&, Edge) const;
+    voice::utau::Timing timingOf() const;
+    voice::utau::AskedEdges askedOf (const voice::utau::Part&) const;
+    static double askedMs (const voice::utau::AskedEdges&, Edge);
+    static double sungMs (const voice::utau::Part&, Edge);
     std::optional<Edge> edgeAt (juce::Point<float>) const;
 
     void readRecording (const voice::OtoEntry&);

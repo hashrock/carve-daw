@@ -46,11 +46,6 @@ float PhonemeBand::xForMs (double noteStartBeat, double ms) const
     return roll.beatToX (noteStartBeat + ms / roll.getMsPerBeat()) - (float) scrollOffset;
 }
 
-double PhonemeBand::msAtX (double noteStartBeat, float x) const
-{
-    return (roll.xToBeat (x + (float) scrollOffset) - noteStartBeat) * roll.getMsPerBeat();
-}
-
 model::Note::SingParam PhonemeBand::paramOf (Edge edge)
 {
     switch (edge)
@@ -176,113 +171,6 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
     }
 
     return shown;
-}
-
-std::optional<int> PhonemeBand::valueFor (const model::Note& note, Edge edge, double targetMs, int current) const
-{
-    const auto bank = getBank ? getBank() : nullptr;
-
-    if (bank == nullptr)
-        return std::nullopt;
-
-    const auto ordered = model::singing::inSingingOrder (roll.getNotes());
-    const auto it = std::find_if (ordered.begin(), ordered.end(),
-                                  [&] (const model::Note& n) { return n.state == note.state; });
-
-    if (it == ordered.end())
-        return std::nullopt;
-
-    auto input = inputFor (ordered, (size_t) (it - ordered.begin()), phonesFor (*bank, ordered));
-    const auto param = paramOf (edge);
-    const auto low = model::Note::minSingParam (param), high = model::Note::maxSingParam (param);
-    std::vector<double> edgeAt;
-
-    // Every value the offset can take, laid out: cheap (a few map lookups
-    // each), and right whatever the at-most-half rule does to the edge.
-    for (int value = low; value <= high; ++value)
-    {
-        switch (param)
-        {
-            case SingParam::preutter:   input.timing.preutterMs = value; break;
-            case SingParam::overlap:    input.timing.overlapMs = value; break;
-            case SingParam::consonant:  input.timing.consonant = value; break;
-            case SingParam::vibrato:
-            case SingParam::portamento: break;
-        }
-
-        const auto layout = voice::utau::layoutNote (*bank, input);
-
-        if (! layout.main)
-            return std::nullopt;
-
-        const auto& part = *layout.main;
-        edgeAt.push_back (edge == Edge::start   ? part.startMs()
-                          : edge == Edge::overlap ? part.startMs() + juce::jmax (0.0, part.overlapMs)
-                                                  : part.consonantEndMs());
-    }
-
-    // Only the values the edge reaches by moving one way from where it is.
-    // Past where the at-most-half rule takes hold, a longer preutterance
-    // moves the sound's start back later again, so a place before that is
-    // reached by two values far apart -- and the nearest of them would leap
-    // from one to the other mid-drag, pulling the overlap and the consonant
-    // with it. The edge stops at the turn instead.
-    const auto at = [&] (int value) { return edgeAt[(size_t) (value - low)]; };
-    const auto signOf = [] (double d) { return d > 1.0e-6 ? 1 : d < -1.0e-6 ? -1 : 0; };
-    const auto from = juce::jlimit (low, high, current);
-
-    auto runEnd = [&] (int step)
-    {
-        auto value = from;
-        auto direction = 0;
-
-        while (value + step >= low && value + step <= high)
-        {
-            const auto sign = signOf (at (value + step) - at (value)) * step;
-
-            if (sign != 0 && direction != 0 && sign != direction)
-                break;
-
-            direction = direction != 0 ? direction : sign;
-            value += step;
-        }
-
-        return std::pair { value, direction };
-    };
-
-    auto [first, downward] = runEnd (-1);
-    auto [last, upward] = runEnd (1);
-
-    // At the turn itself the two sides run opposite ways: the side the
-    // target lies towards.
-    if (downward != 0 && upward != 0 && downward != upward)
-    {
-        if (std::abs (at (first) - targetMs) < std::abs (at (last) - targetMs))
-            last = from;
-        else
-            first = from;
-    }
-
-    std::optional<int> best;
-    double bestDistance = 0.0;
-
-    for (int value = first; value <= last; ++value)
-    {
-        const auto distance = std::abs (at (value) - targetMs);
-
-        if (! best || distance < bestDistance - 0.25)
-        {
-            best = value;
-            bestDistance = distance;
-        }
-        else if (distance < bestDistance + 0.25 && std::abs (value - current) < std::abs (*best - current))
-        {
-            best = value;
-            bestDistance = juce::jmin (bestDistance, distance);
-        }
-    }
-
-    return best;
 }
 
 std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> PhonemeBand::soundAt (juce::Point<float> position) const
