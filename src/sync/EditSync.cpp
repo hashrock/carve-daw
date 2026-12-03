@@ -1709,7 +1709,11 @@ namespace
             double start, length;
             int pitch, velocity;
             juce::String lyric;
+            plugins::UtauPlugin::Timing timing;
+            int vibrato, portamentoMs;
         };
+
+        using SingParam = model::Note::SingParam;
 
         // Which notes follow on from which: model::singing, shared with the
         // piano roll's marking of notes the voicebank cannot sing.
@@ -1736,7 +1740,10 @@ namespace
 
                 placed.push_back ({ start, std::min (note.getLength(), clipLength - start),
                                     model::Note::clampPitch (note.getPitch() + transpose),
-                                    note.getVelocity(), note.getLyric() });
+                                    note.getVelocity(), note.getLyric(),
+                                    { note.getSingParam (SingParam::consonant), note.getSingParam (SingParam::preutter),
+                                      note.getSingParam (SingParam::overlap) },
+                                    note.getSingParam (SingParam::vibrato), note.getSingParam (SingParam::portamento) });
             }
 
             for (size_t i = 0; i < placed.size(); ++i)
@@ -1749,6 +1756,9 @@ namespace
                 context.pitch = note.pitch;
                 context.velocity = note.velocity;
                 context.lengthSec = secondsAt (note.start + note.length) - startSec;
+                context.timing = note.timing;
+                context.vibrato = note.vibrato;
+                context.portamentoMs = note.portamentoMs;
 
                 if (i > 0)
                 {
@@ -1773,6 +1783,7 @@ namespace
                         context.nextLyric = next.lyric;
                         context.nextPitch = next.pitch;
                         context.nextStartSec = secondsAt (next.start) - startSec;
+                        context.nextTiming = next.timing;
                     }
                 }
 

@@ -46,6 +46,22 @@ namespace
         }
     }
 
+    // Where a note's recording sits, with the note's own adjustments: the
+    // preutterance and overlap as the note is sung (the consonant's stretch
+    // included), before scaleToPrevious.
+    struct Placement
+    {
+        double preutterMs, overlapMs, stretch;
+    };
+
+    Placement placementOf (const voice::OtoEntry& entry, const UtauPlugin::Timing& timing)
+    {
+        const auto stretch = std::pow (2.0, juce::jlimit (-100, 100, timing.consonant) / 100.0);
+        return { juce::jmax (0.0, entry.preutterMs * stretch + timing.preutterMs),
+                 entry.overlapMs * stretch + timing.overlapMs,
+                 stretch };
+    }
+
     juce::String lyricOrDefault (const juce::String& lyric)
     {
         return lyric.trim().isNotEmpty() ? lyric.trim() : model::Note::getDefaultLyric();
@@ -66,6 +82,8 @@ UtauPlugin::~UtauPlugin()
 {
     notifyListenersOfDeletion();
     stopTimer();
+    flushTimer.stopTimer();
+    renderState->pending -= (int) queued.size();
 }
 
 //==============================================================================
@@ -83,8 +101,11 @@ namespace
     }
 }
 
-bool UtauPlugin::waitForRenders (int timeoutMs) const
+bool UtauPlugin::waitForRenders (int timeoutMs)
 {
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        flushQueued();
+
     const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
 
     while (renderState->pending.load() > 0)
@@ -181,12 +202,14 @@ void UtauPlugin::retire (int id)
         return;
 
     table[(size_t) id].store (nullptr);
+    it->second.snippet->wanted.store (false);   // not synthesised if it has not started yet
     retired.push_back ({ it->second.snippet, nowMs() });
 }
 
 void UtauPlugin::beginPreparing()
 {
     ++generation;
+    lastPassMs = nowMs();
 }
 
 UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
@@ -203,11 +226,19 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
     if (entry == nullptr)
         return {};
 
+    const auto placement = placementOf (*entry, note.timing);
+
     voice::NoteRender request;
     request.entry = *entry;
+    request.consonantStretch = placement.stretch;
 
-    auto preutterMs = entry->preutterMs;
-    auto overlapMs = entry->overlapMs;
+    // The preutterance the note asks for, in the recording's time: where in
+    // it the note begins. A scaleToPrevious shortening below enters the
+    // recording later rather than moving that point.
+    request.entry.preutterMs = placement.preutterMs / placement.stretch;
+
+    auto preutterMs = placement.preutterMs;
+    auto overlapMs = placement.overlapMs;
 
     if (note.hasPrevious)
         scaleToPrevious (preutterMs, overlapMs, note.previousLengthSec * 1000.0);
@@ -225,8 +256,9 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
     {
         if (const auto* next = bank->resolve (lyricOrDefault (note.nextLyric), lyric, note.nextPitch))
         {
-            auto nextPreutterMs = next->preutterMs;
-            auto nextOverlapMs = next->overlapMs;
+            const auto nextPlacement = placementOf (*next, note.nextTiming);
+            auto nextPreutterMs = nextPlacement.preutterMs;
+            auto nextOverlapMs = nextPlacement.overlapMs;
             scaleToPrevious (nextPreutterMs, nextOverlapMs, lengthMs);
 
             endMs = note.nextStartSec * 1000.0 - nextPreutterMs + nextOverlapMs;
@@ -251,22 +283,30 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
     request.breath = style.breath;
     request.brightness = style.brightness;
     request.modulation = style.modulation;
-    request.vibrato = style.vibrato;
+    request.vibrato = juce::jlimit (0.0, 100.0, style.vibrato + note.vibrato);
     request.vibratoRate = style.vibratoRate;
-    request.portamentoMs = style.portamento;
+    request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
 
     // Everything the audio depends on, so the same note in the same place
     // finds the snippet it already has.
+    // The glide only happens from a note before, and the vibrato rate only
+    // matters with a vibrato: a note without them keeps its snippet when they
+    // change.
+    const auto glides = request.fromHz.has_value();
+    const auto vibrates = request.vibrato > 0.0;
+
     const auto key = entry->file.getFullPathName() + "|" + entry->alias
                      + "|" + juce::String (preutterMs, 2) + "|" + juce::String (request.lengthMs, 2)
+                     + "|" + juce::String (request.entry.preutterMs, 2) + "|" + juce::String (request.consonantStretch, 4)
                      + "|" + juce::String (note.pitch)
                      + "|" + (request.fromHz ? juce::String (note.previousPitch) : juce::String ("-"))
                      + "|" + juce::String (note.velocity)
                      + "|" + juce::String (request.fadeInMs, 2) + "|" + juce::String (request.fadeOutMs, 2)
                      + "|" + juce::String (style.gender, 1) + "|" + juce::String (style.breath, 1)
                      + "|" + juce::String (style.brightness, 1) + "|" + juce::String (style.modulation, 1)
-                     + "|" + juce::String (style.vibrato, 1) + "|" + juce::String (style.vibratoRate, 2)
-                     + "|" + juce::String (style.portamento, 1);
+                     + "|" + juce::String (request.vibrato, 1)
+                     + "|" + (vibrates ? juce::String (style.vibratoRate, 2) : juce::String ("-"))
+                     + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"));
 
     if (const auto it = idsByKey.find (key); it != idsByKey.end())
     {
@@ -312,8 +352,51 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
 
 void UtauPlugin::submit (std::shared_ptr<Snippet> snippet, const voice::NoteRender& request)
 {
+    // Pending from here, so a render waiting for the notes waits for these.
+    ++renderState->pending;
+    ++renderState->submitted;
+
+    if (queued.empty())
+        firstQueuedMs = nowMs();
+
+    queued.push_back ({ std::move (snippet), request });
+
+    if (! flushTimer.isTimerRunning())
+        flushTimer.startTimer (15);
+}
+
+void UtauPlugin::FlushTimer::timerCallback()
+{
+    const auto now = nowMs();
+
+    if (now - plugin.lastPassMs >= settleMs || now - plugin.firstQueuedMs >= maxHoldMs)
+        plugin.flushQueued();
+}
+
+void UtauPlugin::flushQueued()
+{
+    flushTimer.stopTimer();
     auto jobState = renderState;
-    ++jobState->pending;
+
+    for (auto& [snippet, request] : std::exchange (queued, {}))
+    {
+        // Out of the song by now: marked skipped, which is what makes
+        // prepare() send it again should the song want it back.
+        if (! snippet->wanted.load())
+        {
+            snippet->skipped.store (true);
+            ++jobState->skippedCount;
+            --jobState->pending;
+            continue;
+        }
+
+        addJob (snippet, request);
+    }
+}
+
+void UtauPlugin::addJob (std::shared_ptr<Snippet> snippet, const voice::NoteRender& request)
+{
+    auto jobState = renderState;
 
     renderPool().addJob ([snippet, request, jobState]
     {
@@ -327,6 +410,7 @@ void UtauPlugin::submit (std::shared_ptr<Snippet> snippet, const voice::NoteRend
 
             if (! snippet->wanted.load() || ! snippet->skipped.exchange (false))
             {
+                ++jobState->skippedCount;
                 --jobState->pending;
                 return;
             }
@@ -334,6 +418,7 @@ void UtauPlugin::submit (std::shared_ptr<Snippet> snippet, const voice::NoteRend
 
         juce::String error;
         const BackgroundTime::Scope timed (jobState->renderTime);
+        ++jobState->synthesised;
 
         if (auto rendered = voice::renderNote (request, error))
         {

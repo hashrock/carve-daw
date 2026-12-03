@@ -475,6 +475,69 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
     setTechnique (from.getTechnique(), um);
     setSlideLength (from.getSlideLength(), um);
     setSlideOut (from.getSlideOut(), um);
+
+    for (int i = 0; i < numSingParams; ++i)
+        setSingParam ((SingParam) i, from.getSingParam ((SingParam) i), um);
+}
+
+namespace
+{
+    const juce::Identifier& singParamId (Note::SingParam param)
+    {
+        switch (param)
+        {
+            case Note::SingParam::vibrato:     return ids::singVib;
+            case Note::SingParam::portamento:  return ids::singPorta;
+            case Note::SingParam::consonant:   return ids::singCons;
+            case Note::SingParam::preutter:    return ids::singPre;
+            case Note::SingParam::overlap:     return ids::singOvl;
+        }
+
+        return ids::singVib;
+    }
+}
+
+int Note::minSingParam (SingParam param)
+{
+    switch (param)
+    {
+        case SingParam::vibrato:     return -100;
+        case SingParam::portamento:  return -200;
+        case SingParam::consonant:   return -100;
+        case SingParam::preutter:
+        case SingParam::overlap:     return -150;
+    }
+
+    return 0;
+}
+
+int Note::maxSingParam (SingParam param)
+{
+    switch (param)
+    {
+        case SingParam::vibrato:     return 100;
+        case SingParam::portamento:  return 200;
+        case SingParam::consonant:   return 100;
+        case SingParam::preutter:
+        case SingParam::overlap:     return 150;
+    }
+
+    return 0;
+}
+
+int Note::getSingParam (SingParam param) const
+{
+    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (singParamId (param), 0));
+}
+
+void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
+{
+    const auto clamped = juce::jlimit (minSingParam (param), maxSingParam (param), value);
+
+    if (clamped == 0)
+        state.removeProperty (singParamId (param), um);
+    else
+        state.setProperty (singParamId (param), clamped, um);
 }
 
 double Note::getSlideOut() const

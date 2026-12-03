@@ -123,7 +123,8 @@ TEST_CASE ("Every lane step writes a value that reads back as the same step", "[
     Fixture f;
     auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
 
-    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::buzzPitch, Kind::slideOut })
+    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::buzzPitch, Kind::slideOut,
+                       Kind::singVibrato, Kind::singPortamento, Kind::singConsonant, Kind::singPreutter, Kind::singOverlap })
     {
         for (int step = lanes::minOf (kind); step <= lanes::maxOf (kind); ++step)
         {
@@ -167,4 +168,38 @@ TEST_CASE ("A generator's lanes are the values its instrument plays", "[song][co
 
     const auto bass = lanes::kindsFor (f.song.addGenerator ("E", Generator::electricBassType, &f.um));
     CHECK (has (bass, Kind::slideOut));
+}
+
+TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and copied with the note", "[song][controllers][lanes]")
+{
+    using carve::app::lanes::Kind;
+    namespace lanes = carve::app::lanes;
+
+    Fixture f;
+    auto has = [] (const std::vector<Kind>& kinds, Kind kind) { return std::find (kinds.begin(), kinds.end(), kind) != kinds.end(); };
+
+    const auto singer = lanes::kindsFor (f.song.addGenerator ("V", Generator::utauType, &f.um));
+    CHECK (singer.front() == Kind::velocity);
+
+    for (auto kind : { Kind::singVibrato, Kind::singPortamento, Kind::singConsonant, Kind::singPreutter, Kind::singOverlap })
+    {
+        CHECK (has (singer, kind));
+        CHECK (lanes::isPerNote (kind));
+        CHECK (lanes::isBipolar (kind));    // 0 is "as the voice says", in the middle
+        CHECK (! has (lanes::kindsFor (f.generator), kind));
+    }
+
+    auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
+    note.setSingParam (Note::SingParam::consonant, 40, &f.um);
+    note.setSingParam (Note::SingParam::preutter, -20, &f.um);
+    CHECK (note.state.hasProperty (ids::singCons));
+
+    auto copy = f.pattern.addNote (2.0, 1.0, 62, 100, &f.um);
+    copy.copyExtrasFrom (note.state, &f.um);
+    CHECK (copy.getSingParam (Note::SingParam::consonant) == 40);
+    CHECK (copy.getSingParam (Note::SingParam::preutter) == -20);
+    CHECK (copy.getSingParam (Note::SingParam::vibrato) == 0);
+
+    note.setSingParam (Note::SingParam::consonant, 0, &f.um);
+    CHECK (! note.state.hasProperty (ids::singCons));
 }

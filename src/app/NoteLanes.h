@@ -10,13 +10,38 @@
 namespace carve::app::lanes
 {
 
-// What the lane under the piano roll shows and edits. The first five are a
-// value per note, drawn as a bar under each one the way velocity always was;
-// the last two are a pattern's controller curves (model::Pattern::Controller),
-// drawn as a line across it.
-enum class Kind { velocity, tune, retrigger, buzzPitch, slideOut, pitchBend, modWheel };
+// What the lane under the piano roll shows and edits. All but pitchBend and
+// modWheel are a value per note, drawn as a bar under each one the way
+// velocity always was; those two are a pattern's controller curves
+// (model::Pattern::Controller), drawn as a line across it. The sing* kinds
+// are a UTAU singer's per-note offsets (model::Note::SingParam). New kinds
+// go at the end: the lane last shown is remembered by number.
+enum class Kind { velocity, tune, retrigger, buzzPitch, slideOut, pitchBend, modWheel,
+                  singVibrato, singPortamento, singConsonant, singPreutter, singOverlap };
 
 inline bool isPerNote (Kind kind)  { return kind != Kind::pitchBend && kind != Kind::modWheel; }
+
+inline std::optional<model::Note::SingParam> singParamOf (Kind kind)
+{
+    switch (kind)
+    {
+        case Kind::singVibrato:     return model::Note::SingParam::vibrato;
+        case Kind::singPortamento:  return model::Note::SingParam::portamento;
+        case Kind::singConsonant:   return model::Note::SingParam::consonant;
+        case Kind::singPreutter:    return model::Note::SingParam::preutter;
+        case Kind::singOverlap:     return model::Note::SingParam::overlap;
+
+        case Kind::velocity:
+        case Kind::tune:
+        case Kind::retrigger:
+        case Kind::buzzPitch:
+        case Kind::slideOut:
+        case Kind::pitchBend:
+        case Kind::modWheel:        return std::nullopt;
+    }
+
+    return std::nullopt;
+}
 
 inline model::Pattern::Controller controllerOf (Kind kind)
 {
@@ -34,6 +59,11 @@ inline const char* nameOf (Kind kind)
         case Kind::slideOut:   return "Slide Out";
         case Kind::pitchBend:  return "Pitch Bend";
         case Kind::modWheel:   return "Mod Wheel";
+        case Kind::singVibrato:     return "Vibrato";
+        case Kind::singPortamento:  return "Portamento";
+        case Kind::singConsonant:   return "Consonant Length";
+        case Kind::singPreutter:    return "Preutterance";
+        case Kind::singOverlap:     return "Overlap";
     }
 
     return "";
@@ -51,6 +81,11 @@ inline const char* shortNameOf (Kind kind)
         case Kind::slideOut:   return "Slide";
         case Kind::pitchBend:  return "Bend";
         case Kind::modWheel:   return "Mod";
+        case Kind::singVibrato:     return "Vib";
+        case Kind::singPortamento:  return "Port";
+        case Kind::singConsonant:   return "Cons";
+        case Kind::singPreutter:    return "Pre";
+        case Kind::singOverlap:     return "Ovl";
     }
 
     return "";
@@ -62,6 +97,10 @@ inline const char* shortNameOf (Kind kind)
 inline std::vector<Kind> kindsFor (const model::Generator& generator)
 {
     std::vector<Kind> kinds { Kind::velocity };
+
+    if (generator.isUtau())
+        kinds.insert (kinds.end(), { Kind::singVibrato, Kind::singPortamento, Kind::singConsonant,
+                                     Kind::singPreutter, Kind::singOverlap });
 
     if (generator.isBreak())
         kinds.insert (kinds.end(), { Kind::tune, Kind::retrigger, Kind::buzzPitch });
@@ -93,6 +132,12 @@ inline int minOf (Kind kind)
         case Kind::slideOut:   return -(int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
         case Kind::modWheel:   return 0;
+        case Kind::singVibrato:
+        case Kind::singPortamento:
+        case Kind::singConsonant:
+        case Kind::singPreutter:
+        case Kind::singOverlap:
+            return model::Note::minSingParam (*singParamOf (kind));
     }
 }
 
@@ -107,10 +152,19 @@ inline int maxOf (Kind kind)
         case Kind::slideOut:   return (int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
         case Kind::modWheel:   return 1;
+        case Kind::singVibrato:
+        case Kind::singPortamento:
+        case Kind::singConsonant:
+        case Kind::singPreutter:
+        case Kind::singOverlap:
+            return model::Note::maxSingParam (*singParamOf (kind));
     }
 }
 
-inline bool isBipolar (Kind kind)  { return kind == Kind::tune || kind == Kind::slideOut || kind == Kind::pitchBend; }
+inline bool isBipolar (Kind kind)
+{
+    return kind == Kind::tune || kind == Kind::slideOut || kind == Kind::pitchBend || singParamOf (kind).has_value();
+}
 
 inline int valueOf (Kind kind, const model::Note& note)
 {
@@ -153,6 +207,13 @@ inline int valueOf (Kind kind, const model::Note& note)
         case Kind::pitchBend:
         case Kind::modWheel:
             return 0;
+
+        case Kind::singVibrato:
+        case Kind::singPortamento:
+        case Kind::singConsonant:
+        case Kind::singPreutter:
+        case Kind::singOverlap:
+            return note.getSingParam (*singParamOf (kind));
     }
 }
 
@@ -179,6 +240,14 @@ inline void setValue (Kind kind, model::Note note, int value, juce::UndoManager*
 
         case Kind::pitchBend:
         case Kind::modWheel:
+            break;
+
+        case Kind::singVibrato:
+        case Kind::singPortamento:
+        case Kind::singConsonant:
+        case Kind::singPreutter:
+        case Kind::singOverlap:
+            note.setSingParam (*singParamOf (kind), value, um);
             break;
     }
 }
@@ -211,7 +280,22 @@ inline juce::String describe (Kind kind, int value)
         case Kind::pitchBend:
         case Kind::modWheel:
             return juce::String (value);
+
+        case Kind::singConsonant:
+            // The length it is sung at, against the recording's.
+            return value == 0 ? juce::String ("as recorded")
+                              : juce::String (std::pow (2.0, value / 100.0), 2) + "x";
+
+        case Kind::singVibrato:
+            return value == 0 ? juce::String ("voice") : (value > 0 ? "+" : "") + juce::String (value);
+
+        case Kind::singPortamento:
+        case Kind::singPreutter:
+        case Kind::singOverlap:
+            return value == 0 ? juce::String ("as set") : (value > 0 ? "+" : "") + juce::String (value) + " ms";
     }
+
+    return juce::String (value);
 }
 
 // A controller value as the gutter shows it.

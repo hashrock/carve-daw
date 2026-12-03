@@ -25,6 +25,12 @@ struct NoteRender
     // difference, so the note still begins at the same point of it.
     double preutterMs = 0.0;
 
+    // How much longer the consonant -- the part of the recording up to
+    // entry.consonantMs -- is sung than it was recorded: 2 twice as long, 0.5
+    // half. UTAU's consonant velocity. preutterMs is in the output's time,
+    // so already stretched; entry.preutterMs is in the recording's.
+    double consonantStretch = 1.0;
+
     double lengthMs = 0.0;      // the whole output, preutterance included
     double targetHz = 440.0;
     std::optional<double> fromHz;   // the note before's pitch, when it leads straight in

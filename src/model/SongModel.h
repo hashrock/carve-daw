@@ -163,11 +163,31 @@ public:
     double getSlideOut() const;
     void setSlideOut (double signedBeats, juce::UndoManager*);
 
+    // How a UTAU singer sings this note, as offsets from the voice's own
+    // settings (Generator::VoiceStyle) and the voicebank's oto.ini: 0 is as
+    // they say, and is not stored. Others carry them along.
+    //
+    //   vibrato      added to the voice's Vibrato depth (0..100 after it)
+    //   portamento   ms added to the voice's Portamento, the glide in
+    //   consonant    the consonant's length: +100 twice as long, -100 half
+    //                (UTAU's consonant velocity, the other way up)
+    //   preutter     ms added to the preutterance: the consonant starts
+    //                that much earlier before the beat
+    //   overlap      ms added to the overlap: the cross-fade with the note
+    //                before is that much longer
+    enum class SingParam { vibrato, portamento, consonant, preutter, overlap };
+    static constexpr int numSingParams = 5;
+
+    static int minSingParam (SingParam);
+    static int maxSingParam (SingParam);
+    int getSingParam (SingParam) const;
+    void setSingParam (SingParam, int value, juce::UndoManager*);
+
     // How loud restart `index` of `count` of this note's roll is.
     static int rollVelocity (int velocity, RollDynamics, int index, int count);
 
     // The lyric, the play mode, the retrigger, the buzz, the tune, the
-    // roll's dynamics and the bass technique -- everything about a note
+    // roll's dynamics, the bass technique and the singing offsets -- everything about a note
     // beyond where it is and how loud -- taken from another one. What every
     // copy of a note goes through, so a duplicated roll stays a roll.
     void copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager*);

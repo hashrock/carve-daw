@@ -82,12 +82,28 @@ public:
     // A note of a vocal part, with what it needs to know about its
     // neighbours. "Straight before/after" means touching or overlapping: a
     // gap between two notes is a breath, and the next one starts a phrase.
+    // A note's own adjustments to where its recording is placed
+    // (model::Note::SingParam's consonant, preutter and overlap): needed for
+    // the note itself and for the one before it, whose sound ends under this
+    // one's head.
+    struct Timing
+    {
+        int consonant = 0;                   // -100..100: the consonant 0.5x..2x as long
+        int preutterMs = 0, overlapMs = 0;   // added to the oto.ini's
+
+        bool operator== (const Timing&) const = default;
+    };
+
     struct NoteContext
     {
         juce::String lyric;                  // empty: Note::getDefaultLyric()
         int pitch = 60;
         int velocity = 100;
         double lengthSec = 0.5;
+
+        Timing timing;
+        int vibrato = 0;                     // added to the voice's Vibrato
+        int portamentoMs = 0;                // added to the voice's Portamento
 
         bool hasPrevious = false;            // a note straight before
         juce::String previousLyric;
@@ -98,6 +114,7 @@ public:
         juce::String nextLyric;
         int nextPitch = 60;
         double nextStartSec = 0.0;           // from this note's start
+        Timing nextTiming;
     };
 
     // What to put in the clip: a trigger for snippet `id`, leadSec before
@@ -119,12 +136,22 @@ public:
     // Notes still being synthesised. A render of the song has to wait for
     // these, or it would have holes where they go.
     int getNumPending() const   { return renderState->pending.load(); }
+
+    // How much synthesis the edits have cost: notes sent to the workers, and
+    // of those, the ones dropped unstarted because the song no longer wanted
+    // them by their turn (a value dragged past them). Counted since the
+    // plugin was made; for the checks that keep re-synthesis in bounds.
+    int getNumSubmitted() const  { return renderState->submitted.load(); }
+    int getNumSynthesised() const  { return renderState->synthesised.load(); }
+    int getNumSkipped() const    { return renderState->skippedCount.load(); }
     int getNumFailed() const    { return renderState->failed.load(); }
     double getBackgroundSeconds() const noexcept override   { return renderState->renderTime.getSeconds(); }   // synthesising notes
     juce::String getLastRenderError() const;
 
-    // Blocks until nothing is pending, or the timeout passes. Any thread.
-    bool waitForRenders (int timeoutMs) const;
+    // Blocks until nothing is pending, or the timeout passes. On the message
+    // thread it first sends what is being held back (see flushQueued);
+    // elsewhere it waits for that too.
+    bool waitForRenders (int timeoutMs);
 
     // The trigger SysEx: plays snippet `id`, starting skipSec into it -- for
     // a note whose lead-in would start before its clip does.
@@ -152,6 +179,7 @@ public:
     struct RenderState
     {
         std::atomic<int> pending { 0 }, failed { 0 };
+        std::atomic<int> submitted { 0 }, synthesised { 0 }, skippedCount { 0 };
         BackgroundTime renderTime;   // this singer's share of the shared pool
         juce::CriticalSection errorLock;
         juce::String lastError;
@@ -160,6 +188,35 @@ public:
 private:
     void timerCallback() override;
     void submit (std::shared_ptr<Snippet>, const voice::NoteRender&);
+
+    // A note is not sent to the workers the moment a pass asks for it: a drag
+    // through a lane or a knob makes a pass on every pointer move, and each
+    // move's notes would be synthesised only to be thrown away by the next.
+    // So they are held until the passes stop for settleMs -- or for at most
+    // maxHoldMs while they do not, so a long drag during playback is still
+    // heard changing -- and whatever the song no longer wants by then is
+    // dropped unstarted (and sent again should it come back).
+    static constexpr double settleMs = 60.0, maxHoldMs = 300.0;
+    void flushQueued();
+    void addJob (std::shared_ptr<Snippet>, const voice::NoteRender&);
+
+    struct Queued
+    {
+        std::shared_ptr<Snippet> snippet;
+        voice::NoteRender request;
+    };
+
+    std::vector<Queued> queued;
+    double lastPassMs = 0.0, firstQueuedMs = 0.0;
+
+    struct FlushTimer : juce::Timer
+    {
+        explicit FlushTimer (UtauPlugin& p) : plugin (p) {}
+        void timerCallback() override;
+        UtauPlugin& plugin;
+    };
+
+    FlushTimer flushTimer { *this };
     void dropAllSnippets();
     void retire (int id);
 

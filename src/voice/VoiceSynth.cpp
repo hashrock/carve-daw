@@ -223,10 +223,12 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // A shortened preutterance enters the recording later by the same amount,
     // and takes that much off the fixed (consonant) part, so the note still
     // lands on the same point of the recording.
-    const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs);
+    const auto stretch = juce::jlimit (0.25, 4.0, request.consonantStretch);
+    const auto shift = juce::jmax (0.0, entry.preutterMs - request.preutterMs / stretch);
     const auto startMs = entry.offsetMs + shift;
     const auto endMs = juce::jmax (startMs + 2.0 * framePeriodMs, cutoffEndMs (entry, fileLengthMs));
-    const auto consonantMs = juce::jmax (0.0, entry.consonantMs - shift);
+    const auto consonantMs = juce::jmax (0.0, entry.consonantMs - shift);   // in the recording
+    const auto consonantOutMs = consonantMs * stretch;                      // as sung
 
     int fs = 44100;
     double unusedLength = 0.0;
@@ -252,11 +254,11 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
 
     auto sourceTimeFor = [&] (double outMs)
     {
-        if (outMs <= consonantMs)
-            return outMs;
+        if (outMs <= consonantOutMs)
+            return outMs / stretch;
 
-        const auto vowelOutMs = juce::jmax (framePeriodMs, request.lengthMs - consonantMs);
-        const auto into = outMs - consonantMs;
+        const auto vowelOutMs = juce::jmax (framePeriodMs, request.lengthMs - consonantOutMs);
+        const auto into = outMs - consonantOutMs;
 
         if (vowelOutMs <= vowelSourceMs)
             return consonantMs + into;

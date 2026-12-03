@@ -1,0 +1,234 @@
+// See UtauResynthesis.h. Counts, not audio: what is checked is that an edit
+// to one note re-synthesises the notes it touched and no others, and how a
+// drag through a lane loads the synthesis workers.
+
+#include "UtauResynthesis.h"
+
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+#include "model/SongModel.h"
+#include "plugins/UtauPlugin.h"
+#include "sync/EditSync.h"
+
+namespace te = tracktion;
+
+namespace carve::test
+{
+namespace
+{
+
+using SingParam = model::Note::SingParam;
+
+void pump (int ms)
+{
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
+}
+
+plugins::UtauPlugin* findSinger (te::Edit& edit)
+{
+    for (auto* track : te::getAudioTracks (edit))
+        if (auto* singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
+            return singer;
+
+    return nullptr;
+}
+
+struct Counts
+{
+    int submitted = 0, synthesised = 0, skipped = 0;
+    double cpuSeconds = 0.0;
+
+    static Counts of (const plugins::UtauPlugin& singer)
+    {
+        return { singer.getNumSubmitted(), singer.getNumSynthesised(), singer.getNumSkipped(),
+                 singer.getBackgroundSeconds() };
+    }
+
+    Counts operator- (const Counts& o) const
+    {
+        return { submitted - o.submitted, synthesised - o.synthesised, skipped - o.skipped, cpuSeconds - o.cpuSeconds };
+    }
+};
+
+// Lets EditSync's resync run, then waits for the workers. A sync can be held
+// back behind a timer, so the loop is pumped until nothing new has been sent
+// for a while and nothing is pending.
+double settle (plugins::UtauPlugin& singer)
+{
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    int lastSubmitted = -1, quiet = 0;
+
+    while (quiet < 5 && juce::Time::getMillisecondCounterHiRes() - start < 60000.0)
+    {
+        pump (20);
+        const auto submitted = singer.getNumSubmitted();
+
+        if (submitted == lastSubmitted && singer.getNumPending() == 0)
+            ++quiet;
+        else
+            quiet = 0;
+
+        lastSubmitted = submitted;
+    }
+
+    return (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+}
+
+} // namespace
+
+int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFolder)
+{
+    if (! voicebankFolder.isDirectory())
+    {
+        std::printf ("No voicebank folder: %s\n", voicebankFolder.getFullPathName().toRawUTF8());
+        return 1;
+    }
+
+    juce::UndoManager um;
+    auto song = model::Song::create ("utau-resynthesis");
+    auto generator = song.addGenerator ("Vocal", model::Generator::utauType, nullptr);
+    generator.setVoicebankFolder (voicebankFolder, nullptr);
+    auto pattern = generator.addPattern ("P", 16.0, nullptr);
+
+    // Two phrases of six quarter notes, a breath between them: notes 0 and 6
+    // start a phrase, the rest follow on.
+    const char* lyrics[] = { "さ", "く", "ら", "さ", "く", "ら", "や", "よ", "い", "の", "そ", "ら" };
+    const int pitches[] = { 69, 69, 71, 69, 69, 71, 69, 71, 72, 71, 69, 65 };
+    std::vector<model::Note> notes;
+
+    for (int i = 0; i < 12; ++i)
+    {
+        const auto start = (i < 6 ? 0.0 : 8.0) + (i % 6);
+        auto note = pattern.addNote (start, 1.0, pitches[i], 100, nullptr);
+        note.setLyric (juce::String::fromUTF8 (lyrics[i]), nullptr);
+        notes.push_back (note);
+    }
+
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+
+    auto edit = te::Edit::createSingleTrackEdit (engine);
+    sync::EditSync editSync (song, *edit);
+    pump (50);
+
+    auto* singer = findSinger (*edit);
+
+    if (singer == nullptr || singer->getVoicebank() == nullptr)
+    {
+        std::printf ("The voicebank did not load: %s\n",
+                     singer != nullptr ? singer->getLoadError().toRawUTF8() : "no singer on the track");
+        return 1;
+    }
+
+    int failures = 0;
+
+    {
+        const Counts before;    // from the plugin's first pass, made during the pump above
+        const auto wall = settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        std::printf ("Voicebank: %s (%d aliases)\n", singer->getVoicebank()->getName().toRawUTF8(),
+                     singer->getVoicebank()->getNumAliases());
+        std::printf ("First sing: %d notes synthesised, %.2f s of worker CPU (%.1f ms a note), %.2f s to wait\n\n",
+                     spent.synthesised, spent.cpuSeconds, 1000.0 * spent.cpuSeconds / juce::jmax (1, spent.synthesised), wall);
+
+        if (singer->getNumFailed() > 0)
+            std::printf ("  %d failed: %s\n", singer->getNumFailed(), singer->getLastRenderError().toRawUTF8());
+    }
+
+    struct Case
+    {
+        const char* title;
+        std::function<void()> make;
+        int expected;    // notes re-synthesised; -1 to only report
+        bool atMost = false;
+    };
+
+    auto setParam = [&] (int index, SingParam param, int value)
+    {
+        um.beginNewTransaction();
+        notes[(size_t) index].setSingParam (param, value, &um);
+    };
+
+    const auto numFollowing = 10;    // notes with a note straight before them
+
+    const Case edits[] = {
+        { "Vibrato +40 on note 3 (mid-phrase)",              [&] { setParam (3, SingParam::vibrato, 40); }, 1 },
+        { "Portamento +60 ms on note 6 (starts a phrase)",   [&] { setParam (6, SingParam::portamento, 60); }, 0 },
+        { "Portamento +60 ms on note 7 (follows on)",        [&] { setParam (7, SingParam::portamento, 60); }, 1 },
+        { "Preutterance +30 ms on note 4: it and note 3",    [&] { setParam (4, SingParam::preutter, 30); }, 2 },
+        { "Overlap +20 ms on note 8: it and note 7",         [&] { setParam (8, SingParam::overlap, 20); }, 2 },
+        { "Consonant +50 on note 9: it and note 8",          [&] { setParam (9, SingParam::consonant, 50); }, 2 },
+        { "Consonant +50 on note 0 (starts the song)",       [&] { setParam (0, SingParam::consonant, 50); }, 1 },
+        { "Velocity 80 on note 2",                           [&] { um.beginNewTransaction(); notes[2].setVelocity (80, &um); }, 1 },
+        { "Undo the velocity (its audio is kept)",           [&] { um.undo(); }, 0 },
+        { "Redo it",                                         [&] { um.redo(); }, 0 },
+        { "Voice Portamento knob 40 -> 80 ms",               [&] { generator.setVoiceStyleValue (model::ids::voicePortamento, 80.0, &um); }, numFollowing },
+        { "Voice Vibrato Rate knob, no note vibrates but 3", [&] { generator.setVoiceStyleValue (model::ids::voiceVibratoRate, 6.5, &um); }, 1 },
+        // At least the note itself. The note before only when the new recording's preutterance or
+        // overlap differ from the old one's; the note after for its new
+        // connected sound ("a ら" for "o ら").
+        { "Lyric of note 10: it, the next, perhaps the one before", [&] { um.beginNewTransaction(); notes[10].setLyric (juce::String::fromUTF8 ("た"), &um); }, 3, true },
+    };
+
+    std::printf ("%-52s %8s %8s %8s %9s\n", "Edit", "expected", "synth", "skipped", "CPU ms");
+
+    for (const auto& e : edits)
+    {
+        const auto before = Counts::of (*singer);
+        e.make();
+        settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        const bool ok = e.expected < 0 || (e.atMost ? spent.synthesised <= e.expected && spent.synthesised >= 1
+                                                     : spent.synthesised == e.expected);
+
+        if (! ok)
+            ++failures;
+
+        std::printf ("%-52s %8s %8d %8d %9.1f%s\n", e.title,
+                     e.expected < 0 ? "-" : ((e.atMost ? "<=" : "") + juce::String (e.expected)).toRawUTF8(),
+                     spent.synthesised, spent.skipped, spent.cpuSeconds * 1000.0, ok ? "" : "   <-- FAIL");
+    }
+
+    // A drag through a lane: every pointer move writes the value, and each
+    // value is a resync. Played at 60 moves a second, as a hand would.
+    auto drag = [&] (const char* title, std::vector<int> indices, SingParam param, int from, int to, int steps)
+    {
+        um.beginNewTransaction();
+        const auto before = Counts::of (*singer);
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+
+        for (int s = 0; s <= steps; ++s)
+        {
+            const auto value = from + (to - from) * s / steps;
+
+            for (auto i : indices)
+                notes[(size_t) i].setSingParam (param, value, &um);
+
+            pump (16);
+        }
+
+        const auto dragSeconds = (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+        const auto wall = settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+
+        std::printf ("\n%s\n  %d moves in %.2f s: %d sent, %d synthesised, %d dropped unstarted, "
+                     "%.0f ms worker CPU, last note ready %.2f s after the drag\n",
+                     title, steps + 1, dragSeconds, spent.submitted, spent.synthesised, spent.skipped,
+                     spent.cpuSeconds * 1000.0, wall);
+
+        if (spent.synthesised + spent.skipped != spent.submitted)
+        {
+            std::printf ("  <-- FAIL: sent and done do not add up\n");
+            ++failures;
+        }
+    };
+
+    drag ("Drag: vibrato of note 4 from 0 to +80", { 4 }, SingParam::vibrato, 0, 80, 40);
+    drag ("Drag: consonant of notes 1..5 together from 0 to -60", { 1, 2, 3, 4, 5 }, SingParam::consonant, 0, -60, 30);
+
+    std::printf ("\n%d unexpected\n", failures);
+    return failures;
+}
+
+} // namespace carve::test
