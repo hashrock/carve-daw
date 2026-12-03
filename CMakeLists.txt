@@ -376,6 +376,10 @@ set(CARVE_CORE_SOURCES
     src/plugins/PianoModel.cpp
     src/plugins/PianoPlugin.h
     src/plugins/PianoPlugin.cpp
+    src/plugins/WavetableDsp.h
+    src/plugins/WavetableDsp.cpp
+    src/plugins/WavetablePlugin.h
+    src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
     src/plugins/BassModel.cpp
     src/plugins/BassModelPlugin.h
@@ -819,7 +823,7 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp
-    tests/PresetAudition.cpp tests/UtauResynthesis.cpp)
+    tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/WavetableAnalysis.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 carve_configure_target(carve-render)
 endif()
@@ -895,6 +899,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
+        src/plugins/WavetableDsp.cpp
         src/plugins/BassModel.cpp
         src/plugins/DrumModelModal.cpp
         src/plugins/DrumModelSnare.cpp
@@ -906,6 +911,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/GabberKickTests.cpp
         tests/GeneratorEditTests.cpp
         tests/PianoTests.cpp
+        tests/WavetableTests.cpp
         tests/BassModelTests.cpp
         tests/DrumModelTests.cpp
         tests/CaptureProperties.cpp

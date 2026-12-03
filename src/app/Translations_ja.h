@@ -180,6 +180,7 @@ countries: jp
 "Reference track" = "リファレンストラック"
 "subtractive synth" = "減算式シンセ"
 "acoustic piano" = "アコースティックピアノ"
+"wavetable synth" = "ウェーブテーブルシンセ"
 "resynthesized Jazz Bass" = "ジャズベースを再合成"
 "electric bass, strings computed" = "エレキベース（弦を計算で再現）"
 "analog-style kit" = "アナログ風キット"
@@ -285,6 +286,13 @@ countries: jp
 // PianoRollWindow.h
 "to the <grid> grid" = "<grid> グリッドに合わせる"
 "Apply" = "適用"
+
+// WavetableEditor.h / WavetablePlugin.cpp
+"Import from audio file..." = "オーディオファイルから読み込む..."
+"Import a wavetable" = "ウェーブテーブルを読み込む"
+"Could not read the file as audio." = "ファイルをオーディオとして読めませんでした。"
+"The file is too short to be a wavetable." = "ウェーブテーブルにするには短すぎるファイルです。"
+"No single cycles found in the file." = "ファイルから 1 周期の波形が見つかりませんでした。"
 
 // UtauEditor.h
 "Recent" = "最近使ったもの"

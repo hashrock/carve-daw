@@ -9,6 +9,7 @@
 #include "sync/RenderPreroll.h"
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
+#include "WavetableAnalysis.h"
 #include "PresetAudition.h"
 #include "UtauResynthesis.h"
 
@@ -63,6 +64,9 @@ void printUsage()
                  "  carve-render --audition-presets <folder> [filter]\n"
                  "        render every built-in instrument's factory presets, one WAV each, and print\n"
                  "        their peak, RMS, low end and CPU time (see tests/PresetAudition.cpp)\n"
+                 "  carve-render --analyse-wavetables <folder>\n"
+                 "        measure how each factory wavetable changes along Position, and render a sweep\n"
+                 "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
                  "\n"
                  "Options:\n"
                  "  --rate <hz>    sample rate of the rendered file (default 44100)\n"
@@ -434,6 +438,7 @@ int main (int argc, char* argv[])
                               || args[0] == "--check-signal-path"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
+                           : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
 
@@ -490,6 +495,9 @@ int main (int argc, char* argv[])
             return renderSongToWav (engine, song, file) == 0;
         }, resolveFile (args[1]), args[2]);
     }
+
+    if (args[0] == "--analyse-wavetables")
+        return carve::test::runWavetableAnalysis (resolveFile (args[1]));
 
     if (args[0] == "--plugin-demo")
         return renderPluginDemo (engine, args[1], resolveFile (args[2]));

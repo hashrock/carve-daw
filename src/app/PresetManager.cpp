@@ -4,6 +4,8 @@
 #include "plugins/FactoryPresets.h"
 #include "TouchUi.h"
 
+#include <algorithm>
+
 namespace carve::app
 {
 
@@ -362,7 +364,36 @@ void PresetBar::showMenu()
             into.addItem (programIdBase + i, programs[i], true, i == current);
         };
 
-        if (programs.size() <= programsPerPage)
+        // A factory list named "Category: Name" throughout goes in a submenu
+        // per category, in the order the categories first come.
+        const bool categorised = std::all_of (programs.begin(), programs.end(),
+                                              [] (const juce::String& n) { return n.contains (": "); });
+
+        if (categorised)
+        {
+            juce::StringArray categories;
+
+            for (const auto& name : programs)
+                categories.addIfNotAlreadyThere (name.upToFirstOccurrenceOf (": ", false, false));
+
+            for (const auto& category : categories)
+            {
+                juce::PopupMenu sub;
+                bool holdsCurrent = false;
+
+                for (int i = 0; i < programs.size(); ++i)
+                {
+                    if (programs[i].upToFirstOccurrenceOf (": ", false, false) != category)
+                        continue;
+
+                    sub.addItem (programIdBase + i, programs[i].fromFirstOccurrenceOf (": ", false, false), true, i == current);
+                    holdsCurrent = holdsCurrent || i == current;
+                }
+
+                menu.addSubMenu (category, sub, true, nullptr, holdsCurrent);
+            }
+        }
+        else if (programs.size() <= programsPerPage)
         {
             for (int i = 0; i < programs.size(); ++i)
                 addProgram (menu, i);

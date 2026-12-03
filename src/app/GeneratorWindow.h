@@ -15,6 +15,7 @@
 #include "AcousticDrumsEditor.h"
 #include "ElectricBassEditor.h"
 #include "PianoEditor.h"
+#include "WavetableEditor.h"
 #include "BassModelEditor.h"
 #include "DrumModelEditor.h"
 #include "SlateEditor.h"
@@ -249,6 +250,9 @@ public:
 
         if (pianoEditor != nullptr)
             return juce::Point<int> (pianoEditor->getWidth(), pianoEditor->getHeight());
+
+        if (wavetableEditor != nullptr)
+            return juce::Point<int> (wavetableEditor->getWidth(), wavetableEditor->getHeight());
 
         if (bassModel != nullptr)
             return juce::Point<int> (bassModel->getWidth(), bassModel->getHeight());
@@ -496,6 +500,18 @@ public:
                         onPreviewNote (note, velocity);
                 };
                 viewport.setViewedComponent (electricBass.get(), false);
+                viewport.setScrollBarsShown (true, true);
+                addAndMakeVisible (viewport);
+            }
+            else if (auto wavetable = dynamic_cast<plugins::WavetablePlugin*> (instrument))
+            {
+                wavetableEditor = std::make_unique<WavetableEditor> (*wavetable);
+                wavetableEditor->onPreviewNote = [this] (int note, int velocity)
+                {
+                    if (onPreviewNote)
+                        onPreviewNote (note, velocity);
+                };
+                viewport.setViewedComponent (wavetableEditor.get(), false);
                 viewport.setScrollBarsShown (true, true);
                 addAndMakeVisible (viewport);
             }
@@ -851,7 +867,7 @@ public:
 
         if (slate != nullptr || drumSynth != nullptr || gabberKick != nullptr || soundFont != nullptr || utau != nullptr
              || breakEditor != nullptr || acousticDrums != nullptr || electricBass != nullptr
-             || pianoEditor != nullptr || bassModel != nullptr || drumModel != nullptr || vocalModel != nullptr)
+             || pianoEditor != nullptr || wavetableEditor != nullptr || bassModel != nullptr || drumModel != nullptr || vocalModel != nullptr)
             viewport.setBounds (area);   // the editor sized itself
 
         // ...except this one, which fills the window it is given.
@@ -947,6 +963,7 @@ private:
         acousticDrums.reset();
         electricBass.reset();
         pianoEditor.reset();
+        wavetableEditor.reset();
         bassModel.reset();
         drumModel.reset();
         soundFont.reset();
@@ -1020,6 +1037,7 @@ private:
     std::unique_ptr<AcousticDrumsEditor> acousticDrums;
     std::unique_ptr<ElectricBassEditor> electricBass;
     std::unique_ptr<PianoEditor> pianoEditor;
+    std::unique_ptr<WavetableEditor> wavetableEditor;
     std::unique_ptr<BassModelEditor> bassModel;
     std::unique_ptr<DrumModelEditor> drumModel;
     std::unique_ptr<SoundFontEditor> soundFont;

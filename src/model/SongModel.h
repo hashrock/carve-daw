@@ -709,6 +709,10 @@ public:
     // load either, and its knobs kept the same way.
     static constexpr const char* pianoType = "piano";
 
+    // A wavetable synth: its tables are computed (or imported into its own
+    // tree), so nothing to load, and its knobs kept the same way.
+    static constexpr const char* wavetableType = "wavetable";
+
     // A modelled electric bass, the same way: strings, hands, pickups and amp
     // computed, nothing to load, its knobs its plugin's own tree.
     static constexpr const char* bassModelType = "bass-model";
@@ -749,12 +753,13 @@ public:
     bool isAcousticDrums() const { return getType() == acousticDrumsType; }
     bool isElectricBass() const  { return getType() == electricBassType; }
     bool isPiano() const         { return getType() == pianoType; }
+    bool isWavetable() const     { return getType() == wavetableType; }
     bool isBassModel() const     { return getType() == bassModelType; }
     bool isDrumModel() const     { return getType() == drumModelType; }
     bool isVocalModel() const    { return getType() == vocalModelType || getType() == vocalModelEnType; }
     bool isEnglishVocalModel() const  { return getType() == vocalModelEnType; }
     bool isInternalInstrument() const  { return getType() == synthType || isDrumSynth() || isGabberKick()
-                                                 || isAcousticDrums() || isElectricBass() || isPiano()
+                                                 || isAcousticDrums() || isElectricBass() || isPiano() || isWavetable()
                                                  || isBassModel() || isDrumModel() || isVocalModel(); }
     bool isSampler() const  { return getType() == samplerType || isDrumKit(); }
     bool isAudio() const    { return getType() == audioType || isReference(); }
