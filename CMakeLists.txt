@@ -316,6 +316,8 @@ set(CARVE_CORE_SOURCES
     src/voice/UstImport.cpp
     src/voice/UtauLayout.h
     src/voice/UtauLayout.cpp
+    src/voice/Arpasing.h
+    src/voice/Arpasing.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/DemoSong.h
@@ -887,6 +889,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
         src/voice/UtauLayout.cpp
+        src/voice/Arpasing.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
@@ -906,6 +909,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/ArpasingTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/VocalModelTests.cpp

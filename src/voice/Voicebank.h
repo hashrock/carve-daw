@@ -98,6 +98,18 @@ public:
     // consonant -- or no VC for it, or the next lyric starts on a vowel.
     const OtoEntry* resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote) const;
 
+    // An English bank of ARPAsing diphones ("- hh", "hh ah", "ow -"), which
+    // sings words through voice::arpasing rather than a recording a lyric:
+    // what its character.yaml says (OpenUtau's default_phonemizer), or, for
+    // one without, whether it has the diphones.
+    bool isArpasing() const   { return arpasing; }
+
+    // The recording for the step from `previous` into `symbol` (ARPAbet;
+    // "-" for silence either side): "previous symbol", then the same with a
+    // vowel close to either one in its place, then "- symbol" -- for a step
+    // the bank did not record, the sound alone.
+    const OtoEntry* resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const;
+
     // The recording live notes (a keyboard, the piano roll's previews) are
     // played from: the bank's plain "あ", or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
@@ -116,6 +128,7 @@ private:
     static juce::String signatureOf (const juce::Array<juce::File>& otoFiles);
 
     juce::String signature;   // every oto.ini's path and time, to tell a changed bank
+    bool arpasing = false;
 };
 
 // Hiragana for a lyric typed in romaji ("ka" -> か, "kya" -> きゃ, "nn" ->

@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "TestDictionary.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
 
@@ -533,21 +534,7 @@ TEST_CASE ("speed quickens the move into a note and leaves the rest of it alone"
 
 namespace
 {
-    // A few words of the CMU Pronouncing Dictionary, in the form
-    // tools/build-en-dict.mjs writes it (the app compiles in the whole).
-    const char* const testDictionary =
-        "hello hh ah0 l ow1\n"
-        "friends f r eh1 n d z\n"
-        "little l ih1 t ah0 l\n"
-        "star s t aa1 r\n"
-        "twinkle t w ih1 ng k ah0 l\n"
-        "my m ay1\n";
-
-    void useTestDictionary()
-    {
-        static const std::string text (testDictionary);
-        setEnglishDictionary (text.data(), text.size());
-    }
+    using carve::tests::useTestDictionary;
 }
 
 TEST_CASE ("English lyrics read as syllables, from words or ARPAbet", "[voice]")

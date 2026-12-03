@@ -27,6 +27,10 @@ namespace carve::app
 //   - the top of the ramp: Overlap
 //   - the line between consonant and vowel: Consonant Length
 //
+// An English (ARPAsing) bank sings a word as several recordings, a step from
+// one sound into the next; they alternate between the rows, and only a
+// note's first one has edges to drag (the note's offsets are its).
+//
 // A double-click on one puts it back where the voicebank has it.
 class PhonemeBand : public juce::Component
 {
@@ -56,8 +60,11 @@ public:
     {
         model::Note note;
         double noteStartBeat = 0.0;
-        bool isVC = false;
+        bool isVC = false;               // a CVVC bank's VC: drawn in its own colour
+        bool lower = false;              // in the lower row: a VC, or every other step of an English word
+        bool editable = true;            // a note's first recording, whose edges move the note's offsets
         voice::utau::Part part;
+        juce::String label;              // what it sings: its alias, an English one without its pitch's suffix
     };
 
     // Every note's recordings, in singing order.
@@ -88,7 +95,11 @@ private:
     float originX() const;
     std::optional<Grab> grabAt (juce::Point<float>) const;
     static model::Note::SingParam paramOf (Edge);
-    voice::utau::NoteInput inputFor (const std::vector<model::Note>& ordered, size_t index) const;
+    // An English bank's recordings for every note (voice::arpasing), as
+    // EditSync places them; empty for any other bank.
+    std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered) const;
+    voice::utau::NoteInput inputFor (const std::vector<model::Note>& ordered, size_t index,
+                                     const std::vector<voice::arpasing::NotePhones>& phones) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhonemeBand)
 };

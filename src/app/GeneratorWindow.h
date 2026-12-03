@@ -27,6 +27,9 @@
 #include "PresetManager.h"
 #include "model/SongModel.h"
 #include "TouchUi.h"
+#include "plugins/InstrumentData.h"
+#include "voice/Arpasing.h"
+#include "voice/VocalScore.h"
 
 namespace carve::app
 {
@@ -1125,7 +1128,11 @@ public:
         instrumentView.refresh (generator, selectedPatternId);
         rollContent.setDrumMap (buildDrumMap (generator));
         rollContent.setShowsLyrics (generator && generator->singsLyrics());
-        rollContent.setLyricReading (generator && generator->isEnglishVocalModel() ? voice::lyrics::Reading::english
+        // A singer on an English (ARPAsing) bank reads lyrics as words too.
+        const auto englishBank = generator && generator->isUtau()
+                                 && voicebankWithDictionary (generator->getVoicebankFolder()) != nullptr
+                                 && voicebankAt (generator->getVoicebankFolder())->isArpasing();
+        rollContent.setLyricReading (generator && (generator->isEnglishVocalModel() || englishBank) ? voice::lyrics::Reading::english
                                      : generator && generator->isVocalModel()      ? voice::lyrics::Reading::modelled
                                                                                     : voice::lyrics::Reading::voicebank);
         rollContent.setShowsPlayModes (generator && generator->isBreak());
@@ -1152,6 +1159,20 @@ public:
             });
         else
             rollContent.setSingingVoice (nullptr);
+    }
+
+    // The same, with the pronouncing dictionary handed to voice::vocal when
+    // it is an English bank: what its words are read with, in the roll as
+    // by the singer.
+    std::shared_ptr<const voice::Voicebank> voicebankWithDictionary (const juce::File& folder)
+    {
+        auto bank = voicebankAt (folder);
+
+        if (bank != nullptr && bank->isArpasing() && ! voice::vocal::hasEnglishDictionary())
+            if (const auto dict = plugins::findInstrumentData ("en-dict.txt"); dict.data != nullptr)
+                voice::vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+
+        return bank;
     }
 
     // The voicebank in a folder, parsed again only when the folder changes.
@@ -1190,7 +1211,17 @@ public:
         if (! generator || ! generator->isUtau())
             return {};
 
-        return [bank = voicebankAt (generator->getVoicebankFolder())] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
+        const auto bank = voicebankWithDictionary (generator->getVoicebankFolder());
+
+        // An English bank's words: whatever the dictionary has, or "+".
+        if (bank != nullptr && bank->isArpasing())
+            return [] (const juce::String& lyric, const juce::String&, int)
+            {
+                const auto text = lyric == model::Note::getDefaultLyric() ? juce::String() : lyric;
+                return voice::arpasing::isExtender (text) || ! voice::arpasing::symbolsOf (text).isEmpty();
+            };
+
+        return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
         {
             return bank != nullptr && bank->resolve (lyric, previousLyric, pitch) != nullptr;
         };

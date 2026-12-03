@@ -66,7 +66,27 @@ model::Note::SingParam PhonemeBand::paramOf (Edge edge)
 
 // What the singer is told about a note (EditSync builds the same from the
 // song): its neighbours straight before and after, and every offset.
-voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered, size_t i) const
+std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Voicebank& bank,
+                                                                  const std::vector<model::Note>& ordered) const
+{
+    if (! bank.isArpasing())
+        return {};
+
+    const auto mpb = roll.getMsPerBeat();
+    std::vector<voice::arpasing::SungNote> sung;
+
+    for (size_t i = 0; i < ordered.size(); ++i)
+    {
+        const auto& note = ordered[i];
+        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb,
+                          i > 0 && model::singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()) });
+    }
+
+    return voice::arpasing::phonesFor (sung);
+}
+
+voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered, size_t i,
+                                              const std::vector<voice::arpasing::NotePhones>& phones) const
 {
     const auto mpb = roll.getMsPerBeat();
     const auto& note = ordered[i];
@@ -109,6 +129,9 @@ voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& or
         }
     }
 
+    if (i < phones.size())
+        input.phones = phones[i];
+
     return input;
 }
 
@@ -121,16 +144,36 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
         return shown;
 
     const auto ordered = model::singing::inSingingOrder (roll.getNotes());
+    const auto phones = phonesFor (*bank, ordered);
 
     for (size_t i = 0; i < ordered.size(); ++i)
     {
-        const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, i));
+        const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, i, phones));
+        const auto start = ordered[i].getStart();
+
+        // An English step's alias is its two sounds and the register's
+        // suffix from prefix.map ("hh ahA3"): the sounds are what is shown.
+        auto labelOf = [english = bank->isArpasing()] (const voice::utau::Part& part)
+        {
+            auto alias = part.entry.alias;
+
+            if (english)
+                for (int length = 3; length >= 2; --length)
+                    if (alias.length() > length && juce::CharacterFunctions::isUpperCase (alias[alias.length() - length])
+                         && voice::midiNoteFromName (alias.getLastCharacters (length)) >= 0)
+                        return alias.dropLastCharacters (length);
+
+            return alias;
+        };
 
         if (layout.main)
-            shown.push_back ({ ordered[i], ordered[i].getStart(), false, *layout.main });
+            shown.push_back ({ ordered[i], start, false, false, true, *layout.main, labelOf (*layout.main) });
 
         if (layout.vc)
-            shown.push_back ({ ordered[i], ordered[i].getStart(), true, *layout.vc });
+            shown.push_back ({ ordered[i], start, true, true, false, *layout.vc, labelOf (*layout.vc) });
+
+        for (size_t k = 0; k < layout.more.size(); ++k)
+            shown.push_back ({ ordered[i], start, false, k % 2 == 0, false, layout.more[k], labelOf (layout.more[k]) });
     }
 
     return shown;
@@ -150,7 +193,7 @@ std::optional<int> PhonemeBand::valueFor (const model::Note& note, Edge edge, do
     if (it == ordered.end())
         return std::nullopt;
 
-    auto input = inputFor (ordered, (size_t) (it - ordered.begin()));
+    auto input = inputFor (ordered, (size_t) (it - ordered.begin()), phonesFor (*bank, ordered));
     const auto param = paramOf (edge);
     std::optional<int> best;
     double bestDistance = 0.0;
@@ -204,8 +247,8 @@ std::optional<PhonemeBand::Grab> PhonemeBand::grabAt (juce::Point<float> positio
 
     for (const auto& s : layOut())
     {
-        if (s.isVC)
-            continue;   // placed by the next note: edit that one
+        if (! s.editable)
+            continue;   // a VC is placed by the next note, an English step by its word
 
         auto consider = [&] (Edge edge, double ms)
         {
@@ -250,7 +293,7 @@ void PhonemeBand::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff34343b));
 
     for (const auto& s : shown)
-        if (! s.isVC)
+        if (s.editable)
             if (const auto x = xForMs (s.noteStartBeat, 0.0); x >= origin && x <= width)
                 g.drawVerticalLine ((int) x, 1.0f, height);
 
@@ -269,7 +312,7 @@ void PhonemeBand::paint (juce::Graphics& g)
         const auto fadeStart = xForMs (s.noteStartBeat, part.endMs - juce::jmax (0.0, part.fadeOutMs));
         const auto consonantEnd = juce::jlimit (x0, x1, xForMs (s.noteStartBeat, part.consonantEndMs()));
         const auto colour = s.isVC ? vcColour : cvColour;
-        const auto top = s.isVC ? vcTop : cvTop, bottom = s.isVC ? vcBottom : cvBottom;
+        const auto top = s.lower ? vcTop : cvTop, bottom = s.lower ? vcBottom : cvBottom;
 
         // Its level: in over the overlap, out under the next sound's head.
         juce::Path envelope;
@@ -295,7 +338,7 @@ void PhonemeBand::paint (juce::Graphics& g)
         g.strokePath (envelope, juce::PathStrokeType (1.0f));
 
         // The edges that can be taken hold of, brighter under the pointer.
-        if (! s.isVC)
+        if (s.editable)
         {
             auto edgeLine = [&] (Edge edge, float x, float y0, float y1)
             {
@@ -313,14 +356,16 @@ void PhonemeBand::paint (juce::Graphics& g)
         }
 
         // The alias it sings, where there is room for it: from the note's
-        // start for a note's own (its lead-in is crowded by the sound before),
-        // from its own start for a VC.
-        const auto anchorX = juce::jmax (origin, s.isVC ? x0 : xForMs (s.noteStartBeat, part.anchorMs));
+        // start for a note's own recording that starts on it (its lead-in is
+        // crowded by the sound before), from its own start for the rest --
+        // a VC, an English word's steps.
+        const auto fromAnchor = ! s.lower && juce::exactlyEqual (part.anchorMs, 0.0);
+        const auto anchorX = juce::jmax (origin, fromAnchor ? xForMs (s.noteStartBeat, part.anchorMs) : x0);
 
         if (const auto room = (int) (x1 - anchorX) - 4; room > 14)
         {
-            g.setColour (juce::Colours::white.withAlpha (s.isVC ? 0.75f : 0.9f));
-            g.drawText (part.entry.alias, juce::Rectangle<float> (anchorX + 3.0f, top, (float) room, bottom - top).toNearestInt(),
+            g.setColour (juce::Colours::white.withAlpha (s.lower ? 0.75f : 0.9f));
+            g.drawText (s.label, juce::Rectangle<float> (anchorX + 3.0f, top, (float) room, bottom - top).toNearestInt(),
                         juce::Justification::centredLeft, true);
         }
     }

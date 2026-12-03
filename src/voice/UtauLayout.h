@@ -1,9 +1,11 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include <juce_core/juce_core.h>
 
+#include "Arpasing.h"
 #include "Voicebank.h"
 
 // Where a UTAU singer's recordings sit around one of its notes: which oto.ini
@@ -44,6 +46,11 @@ struct NoteInput
     int nextPitch = 60;
     double nextStartMs = 0.0;
     Timing nextTiming;
+
+    // For an ARPAsing bank, the note's recordings as arpasing::phonesFor
+    // places them -- which takes the place of the lyrics above. The note's
+    // own timing adjusts the first; the consonant's length, all of them.
+    std::optional<arpasing::NotePhones> phones;
 };
 
 // One recording, placed.
@@ -74,6 +81,7 @@ struct Layout
 {
     std::optional<Part> main;            // nothing: the bank cannot sing the lyric
     std::optional<Part> vc;              // a CVVC bank's VC into the next note's consonant
+    std::vector<Part> more;              // an ARPAsing bank's: the note's recordings after main
 };
 
 // The lyric a note sings: its own, or the default for one left blank.

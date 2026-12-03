@@ -1,4 +1,6 @@
 #include "UtauPlugin.h"
+#include "InstrumentData.h"
+#include "voice/VocalScore.h"
 
 #include "model/SongModel.h"
 #include "voice/SungPitch.h"
@@ -124,6 +126,12 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
     loadError = error;
     dropAllSnippets();
 
+    // An English bank's words are looked up in the pronouncing dictionary,
+    // compiled in; read into a table the first time a word is.
+    if (bank != nullptr && bank->isArpasing() && ! voice::vocal::hasEnglishDictionary())
+        if (const auto dict = findInstrumentData ("en-dict.txt"); dict.data != nullptr)
+            voice::vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+
     // The live-note recording, read now rather than on the first key press.
     std::shared_ptr<voice::RawSample> sample;
 
@@ -218,6 +226,32 @@ std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
         mix ((std::uint64_t) (c.nextPortamentoMs + 1000));
     }
 
+    mix (c.phones ? 1u : 0u);
+
+    if (c.phones)
+    {
+        auto mixPhone = [&] (const voice::arpasing::Phone& p)
+        {
+            mix ((std::uint64_t) p.previous.hashCode64());
+            mix ((std::uint64_t) p.symbol.hashCode64());
+            mixTime (p.anchorMs / 1000.0);
+            mix (p.holds ? 1u : 0u);
+        };
+
+        mix ((std::uint64_t) c.phones->phones.size());
+
+        for (const auto& p : c.phones->phones)
+            mixPhone (p);
+
+        for (const auto* p : { &c.phones->before, &c.phones->after })
+        {
+            mix (p->has_value() ? 1u : 0u);
+
+            if (*p)
+                mixPhone (**p);
+        }
+    }
+
     mix (c.drawnPitch ? c.pitchFingerprint : 0u);
     return h;
 }
@@ -302,6 +336,7 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
     input.nextPitch = note.nextPitch;
     input.nextStartMs = note.nextStartSec * 1000.0;
     input.nextTiming = note.nextTiming;
+    input.phones = note.phones;
 
     // Where each recording sits: voice::utau, which the piano roll's phoneme
     // band draws from too.
@@ -341,11 +376,11 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
 
     auto request = requestFor (*layout.main);
     std::uint64_t pitchHash = 0;
-    fillDrawnPitch (request, note, 0.0, pitchHash);
+    fillDrawnPitch (request, note, layout.main->anchorMs / 1000.0, pitchHash);
 
     Prepared prepared;
     prepared.id = snippetFor (keyOf (request, pitchHash), request);
-    prepared.leadSec = layout.main->preutterMs / 1000.0;
+    prepared.leadSec = -layout.main->startMs() / 1000.0;
 
     if (prepared.id < 0)
         return {};
@@ -364,6 +399,18 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
 
         if (const auto id = snippetFor (keyOf (part, partHash), part); id >= 0)
             prepared.more.push_back ({ id, layout.vc->startMs() / 1000.0 });
+    }
+
+    // An ARPAsing bank's further steps through the word, each on the
+    // note's line where it falls.
+    for (const auto& piece : layout.more)
+    {
+        auto part = requestFor (piece);
+        std::uint64_t partHash = 0;
+        fillDrawnPitch (part, note, piece.anchorMs / 1000.0, partHash);
+
+        if (const auto id = snippetFor (keyOf (part, partHash), part); id >= 0)
+            prepared.more.push_back ({ id, piece.startMs() / 1000.0 });
     }
 
     return prepared;
@@ -428,6 +475,11 @@ juce::String UtauPlugin::keyOf (const voice::NoteRender& request, std::uint64_t 
                + "|" + (vibrates ? juce::String (request.vibratoRate, 2) : juce::String ("-"))
                + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))
                + "|" + (pitchHash != 0 ? juce::String::toHexString ((juce::int64) pitchHash) : juce::String ("-"));
+
+    // A recording placed away from the note's start (an ARPAsing step) is
+    // sung differently there: the glide and the drawn pitch fall elsewhere in it.
+    if (! request.nextHz && ! juce::exactlyEqual (request.anchorMs, 0.0))
+        key << "|at " << juce::String (request.anchorMs, 2);
 
     if (request.nextHz)
         key << "|vc " << juce::String (request.anchorMs, 2) << " " << midi (*request.nextHz)

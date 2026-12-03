@@ -125,6 +125,10 @@ public:
         Timing nextTiming;
         int nextPortamentoMs = 0;            // its own Portamento offset
 
+        // An ARPAsing bank's recordings for the note (voice::arpasing),
+        // in place of the lyrics: EditSync places them over the whole part.
+        std::optional<voice::arpasing::NotePhones> phones;
+
         // The pitch drawn by hand (Pattern::Controller::singPitch), in
         // semitones, at a time in seconds from this note's start; unset for
         // none. Read only within pitchWindow of the note, and

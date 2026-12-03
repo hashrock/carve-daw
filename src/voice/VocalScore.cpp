@@ -851,6 +851,14 @@ void setEnglishDictionary (const char* text, std::size_t size)
 
 bool hasEnglishDictionary()  { return dictionary().text != nullptr; }
 
+std::optional<std::string> lookUpPronunciation (const std::string& word)
+{
+    if (const auto* pron = lookUp (word))
+        return *pron;
+
+    return std::nullopt;
+}
+
 std::vector<Mora> parseEnglish (const std::string& utf8)
 {
     std::string body;

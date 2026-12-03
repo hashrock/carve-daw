@@ -570,6 +570,18 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
         return {};
     }
 
+    // OpenUtau's word for how the bank is sung, or, without it, the bank's
+    // own aliases: diphones only an ARPAsing bank names so.
+    if (const auto yaml = folderToLoad.getChildFile ("character.yaml"); yaml.existsAsFile())
+        for (const auto& line : juce::StringArray::fromLines (yaml.loadFileAsString()))
+            if (line.trimStart().startsWith ("default_phonemizer:"))
+                bank->arpasing = line.containsIgnoreCase ("Arpasing");
+
+    if (! bank->arpasing)
+        for (const auto midi : { 48, 55, 60, 67, 72 })
+            if (bank->lookupAt ("hh ah", midi) != nullptr || bank->lookupAt ("- hh", midi) != nullptr)
+                bank->arpasing = true;
+
     error = {};
     return bank;
 }
@@ -717,6 +729,43 @@ const OtoEntry* Voicebank::lookupAt (const juce::String& alias, int midiNote) co
             return entry;
 
     return find (alias);
+}
+
+const OtoEntry* Voicebank::resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const
+{
+    // OpenUtau's ARPAsing stand-ins, for vowels a bank may not have
+    // recorded every step into or out of.
+    auto closeTo = [] (const juce::String& s) -> juce::StringArray
+    {
+        static const std::map<juce::String, juce::StringArray> close {
+            { "aa", { "ah", "ae" } }, { "ae", { "ah", "aa" } }, { "ah", { "aa", "ae" } }, { "ax", { "ah", "aa" } },
+            { "ao", { "ow", "aa" } }, { "ow", { "ao" } }, { "eh", { "ae", "ey" } }, { "ih", { "iy" } }, { "iy", { "ih" } },
+            { "ix", { "ih", "iy" } }, { "uh", { "uw" } }, { "uw", { "uh" } }, { "ux", { "uw" } },
+            { "er", { "ah" } }, { "axr", { "er", "ah" } }, { "dx", { "d", "t" } }
+        };
+
+        const auto it = close.find (s);
+        return it != close.end() ? it->second : juce::StringArray();
+    };
+
+    juce::StringArray befores { previous }, afters { symbol };
+    befores.addArray (closeTo (previous));
+    afters.addArray (closeTo (symbol));
+
+    for (const auto& to : afters)
+        for (const auto& from : befores)
+            if (auto* entry = lookupAt (from + " " + to, midiNote))
+                return entry;
+
+    if (symbol == "-")
+        return nullptr;
+
+    for (const auto& to : afters)
+        for (const auto& alias : { "- " + to, to })
+            if (auto* entry = lookupAt (alias, midiNote))
+                return entry;
+
+    return nullptr;
 }
 
 const OtoEntry* Voicebank::resolveVC (const juce::String& lyricIn, const juce::String& nextLyricIn, int midiNote) const

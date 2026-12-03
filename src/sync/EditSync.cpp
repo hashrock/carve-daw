@@ -1764,6 +1764,26 @@ namespace
                                     note.getSingParam (SingParam::vibrato), note.getSingParam (SingParam::portamento) });
             }
 
+            // An English bank sings words a recording at a time, and where
+            // each goes depends on the notes around it: placed for the whole
+            // repeat at once (voice::arpasing).
+            std::vector<voice::arpasing::NotePhones> phones;
+
+            if (const auto bank = singer.getVoicebank(); bank != nullptr && bank->isArpasing())
+            {
+                std::vector<voice::arpasing::SungNote> sung;
+
+                for (size_t i = 0; i < placed.size(); ++i)
+                {
+                    const auto& note = placed[i];
+                    const auto startMs = secondsAt (note.start) * 1000.0;
+                    sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs,
+                                      i > 0 && model::singing::followsOn (placed[i - 1].start, placed[i - 1].length, note.start) });
+                }
+
+                phones = voice::arpasing::phonesFor (sung);
+            }
+
             for (size_t i = 0; i < placed.size(); ++i)
             {
                 const auto& note = placed[i];
@@ -1777,6 +1797,14 @@ namespace
                 context.timing = note.timing;
                 context.vibrato = note.vibrato;
                 context.portamentoMs = note.portamentoMs;
+
+                if (! phones.empty())
+                {
+                    if (phones[i].phones.empty())
+                        continue;
+
+                    context.phones = phones[i];
+                }
 
                 if (i > 0)
                 {
