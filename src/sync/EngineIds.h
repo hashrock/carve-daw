@@ -7,6 +7,7 @@
 #include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
+#include "plugins/WavetablePlugin.h"
 #include "plugins/BassModelPlugin.h"
 #include "plugins/DrumModelPlugin.h"
 #include "plugins/NoteMonitorPlugin.h"
@@ -47,6 +48,7 @@ inline te::Plugin* findInstrumentPlugin (te::AudioTrack& track)
                   || dynamic_cast<plugins::AcousticDrumsPlugin*> (plugin) != nullptr
                   || dynamic_cast<plugins::ElectricBassPlugin*> (plugin) != nullptr
                   || dynamic_cast<plugins::PianoPlugin*> (plugin) != nullptr
+                  || dynamic_cast<plugins::WavetablePlugin*> (plugin) != nullptr
                   || dynamic_cast<plugins::BassModelPlugin*> (plugin) != nullptr
                   || dynamic_cast<plugins::DrumModelPlugin*> (plugin) != nullptr
                   || dynamic_cast<plugins::SoundFontPlugin*> (plugin) != nullptr

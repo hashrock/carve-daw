@@ -9,7 +9,7 @@ Synapse Audio の **Orion** を参考にした、Generator 中心・パターン
 
 ## 機能
 
-- **楽器**: Slate Synth (内蔵シンセ) / Drum Synth / Kick Designer (ガバキック) / **Acoustic Drums** (実録キットの再合成) /
+- **楽器**: Slate Synth (内蔵シンセ) / **Wavetable Synth** (2 オシレーター + サブ + ノイズのウェーブテーブルシンセ。64 テーブル・52 プリセット、WAV 読み込み) / Drum Synth / Kick Designer (ガバキック) / **Acoustic Drums** (実録キットの再合成) /
   **Electric Bass** (実録ベースの再合成、ハンマリング・スライド) / **Modelled Piano** (物理モデルのアコースティックピアノ) /
   **Modelled Bass** (物理モデルのエレキベース。弦・両手・ピックアップ・アンプを計算) /
   **Modelled Drums** (物理モデルのドラムキット。キック・スネア・タムの膜・空気・胴・スナッピーを計算し、一打ごとにとっておいて再生) /

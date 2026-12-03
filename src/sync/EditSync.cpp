@@ -88,6 +88,7 @@ namespace
                      || dynamic_cast<const plugins::AcousticDrumsPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::ElectricBassPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::PianoPlugin*> (&plugin) != nullptr
+                     || dynamic_cast<const plugins::WavetablePlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::BassModelPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::DrumModelPlugin*> (&plugin) != nullptr
                      || dynamic_cast<const plugins::SoundFontPlugin*> (&plugin) != nullptr
@@ -224,6 +225,7 @@ namespace
                  : generator.isAcousticDrums() ? dynamic_cast<plugins::AcousticDrumsPlugin*> (existing) != nullptr
                  : generator.isElectricBass() ? dynamic_cast<plugins::ElectricBassPlugin*> (existing) != nullptr
                  : generator.isPiano() ? dynamic_cast<plugins::PianoPlugin*> (existing) != nullptr
+                 : generator.isWavetable() ? dynamic_cast<plugins::WavetablePlugin*> (existing) != nullptr
                  : generator.isBassModel() ? dynamic_cast<plugins::BassModelPlugin*> (existing) != nullptr
                  : generator.isDrumModel() ? dynamic_cast<plugins::DrumModelPlugin*> (existing) != nullptr
                  : generator.isVocalModel() ? (dynamic_cast<plugins::VocalModelPlugin*> (existing) != nullptr
@@ -238,6 +240,7 @@ namespace
                                : generator.isAcousticDrums() ? plugins::AcousticDrumsPlugin::xmlTypeName
                                : generator.isElectricBass() ? plugins::ElectricBassPlugin::xmlTypeName
                                : generator.isPiano() ? plugins::PianoPlugin::xmlTypeName
+                               : generator.isWavetable() ? plugins::WavetablePlugin::xmlTypeName
                                : generator.isBassModel() ? plugins::BassModelPlugin::xmlTypeName
                                : generator.isDrumModel() ? plugins::DrumModelPlugin::xmlTypeName
                                : generator.isVocalModel() ? plugins::VocalModelPlugin::xmlTypeName

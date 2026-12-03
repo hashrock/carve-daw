@@ -65,7 +65,7 @@ te::Engine& testEngine()
 // nothing here is about them.
 enum class Op
 {
-    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, removeGenerator,
+    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, removeGenerator,
     addReturn, removeReturn,
     addGroup, removeGroup, setGroup,
     addGeneratorEffect, addReturnEffect, addGroupEffect, addMasterEffect, addMasteringEffect,
@@ -171,6 +171,10 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
         case Op::addPiano:
             song.addGenerator ("Piano", Generator::pianoType, &um);
+            break;
+
+        case Op::addWavetable:
+            song.addGenerator ("Wavetable", Generator::wavetableType, &um);
             break;
 
         case Op::addBassModel:
@@ -757,7 +761,8 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
 
     for (const auto* type : { Generator::synthType, Generator::drumSynthType, Generator::gabberKickType,
                               Generator::acousticDrumsType, Generator::electricBassType, Generator::pianoType,
-                              Generator::bassModelType, Generator::drumModelType, Generator::vocalModelType })
+                              Generator::bassModelType, Generator::drumModelType, Generator::vocalModelType,
+                              Generator::wavetableType })
     {
         auto song = Song::create ("Presets");
         song.addGenerator ("G", type, nullptr);

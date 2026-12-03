@@ -58,6 +58,7 @@ struct GeneratorChoice
 constexpr GeneratorChoice generatorChoices[]
 {
     { 1,  NEEDS_TRANS ("Synth & Keys"), "Slate Synth",    NEEDS_TRANS ("subtractive synth"),     model::Generator::synthType,         "Slate",       false },
+    { 19, NEEDS_TRANS ("Synth & Keys"), "Wavetable Synth", NEEDS_TRANS ("wavetable synth"),      model::Generator::wavetableType,     "Wavetable",   false },
     { 14, NEEDS_TRANS ("Synth & Keys"), "Modelled Piano", NEEDS_TRANS ("acoustic piano"),        model::Generator::pianoType,         "Piano",       false },
     { 12, NEEDS_TRANS ("Synth & Keys"), "Electric Bass",  NEEDS_TRANS ("resynthesized Jazz Bass"), model::Generator::electricBassType,  "Bass",        false },
     { 17, NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },

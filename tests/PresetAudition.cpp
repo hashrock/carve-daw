@@ -33,19 +33,22 @@ namespace
         { "Electric Bass",  model::Generator::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName,   Phrase::bass },
         { "Modelled Bass",  model::Generator::bassModelType,     plugins::BassModelPlugin::xmlTypeName,      Phrase::bass },
         { "Piano",          model::Generator::pianoType,         plugins::PianoPlugin::xmlTypeName,          Phrase::keys },
+        { "Wavetable",      model::Generator::wavetableType,     plugins::WavetablePlugin::xmlTypeName,      Phrase::keys },
         { "Modelled Voice", model::Generator::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName,     Phrase::voice },
     };
 
-    // Slate is one instrument with every role; its presets say which by name.
+    // Slate and Wavetable are instruments with every role; their presets say
+    // which by name ("Bass: Reese").
     Phrase phraseFor (const Instrument& instrument, const juce::String& presetName)
     {
-        if (instrument.phrase != Phrase::keys || juce::String (instrument.label) != "Slate")
+        if (instrument.phrase != Phrase::keys
+             || (juce::String (instrument.label) != "Slate" && juce::String (instrument.label) != "Wavetable"))
             return instrument.phrase;
 
         if (presetName.containsIgnoreCase ("Bass"))
             return Phrase::bass;
 
-        if (presetName.containsIgnoreCase ("Lead"))
+        if (presetName.containsIgnoreCase ("Lead") || presetName.startsWith ("Pluck"))
             return Phrase::lead;
 
         return Phrase::keys;
