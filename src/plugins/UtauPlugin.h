@@ -4,6 +4,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <unordered_map>
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -76,7 +77,20 @@ public:
     // How the voice is coloured. Every note sung from here on is synthesised
     // with it; a change is a change to every note's key, so the next prepare
     // pass re-synthesises the lot.
-    void setVoiceStyle (const model::Generator::VoiceStyle& newStyle)  { style = newStyle; }
+    void setVoiceStyle (const model::Generator::VoiceStyle& newStyle)
+    {
+        const auto same = juce::exactlyEqual (newStyle.gender, style.gender) && juce::exactlyEqual (newStyle.breath, style.breath)
+                           && juce::exactlyEqual (newStyle.brightness, style.brightness)
+                           && juce::exactlyEqual (newStyle.modulation, style.modulation)
+                           && juce::exactlyEqual (newStyle.vibrato, style.vibrato)
+                           && juce::exactlyEqual (newStyle.vibratoRate, style.vibratoRate)
+                           && juce::exactlyEqual (newStyle.portamento, style.portamento);
+
+        if (! same)
+            lastPassResults.clear();
+
+        style = newStyle;
+    }
     juce::String getLoadError() const                            { return loadError; }
 
     // A note of a vocal part, with what it needs to know about its
@@ -144,6 +158,12 @@ public:
     int getNumSubmitted() const  { return renderState->submitted.load(); }
     int getNumSynthesised() const  { return renderState->synthesised.load(); }
     int getNumSkipped() const    { return renderState->skippedCount.load(); }
+
+    // The last prepare pass: how many notes it went through and how long it
+    // took on the message thread. A pass covers every note of the part, the
+    // ones whose audio it keeps as well as the ones it sends.
+    int getLastPassNotes() const     { return lastPassNotes; }
+    double getLastPassMillis() const { return lastPassMillis; }
     int getNumFailed() const    { return renderState->failed.load(); }
     double getBackgroundSeconds() const noexcept override   { return renderState->renderTime.getSeconds(); }   // synthesising notes
     juce::String getLastRenderError() const;
@@ -208,6 +228,8 @@ private:
 
     std::vector<Queued> queued;
     double lastPassMs = 0.0, firstQueuedMs = 0.0;
+    int passNotes = 0, lastPassNotes = 0;
+    double lastPassMillis = 0.0;
 
     struct FlushTimer : juce::Timer
     {
@@ -266,6 +288,23 @@ private:
     };
 
     std::map<juce::String, int> idsByKey;
+
+    // What each note's context came to in the last pass, by a fingerprint of
+    // the context: a pass covers the whole part on every pointer move of a
+    // drag, and almost every note in it is as it was. Resolving the alias and
+    // building the key cost ~17 us a note (8 ms for a 480-note part on the
+    // message thread); this skips both for the notes nothing touched. Cleared
+    // when the bank or the voice changes, which change every note.
+    struct PassResult
+    {
+        int id;
+        double leadSec;
+    };
+
+    static std::uint64_t fingerprintOf (const NoteContext&);
+    bool reuse (const PassResult&);
+    Prepared prepareAfresh (const NoteContext&);
+    std::unordered_map<std::uint64_t, PassResult> lastPassResults, thisPassResults;
     std::map<int, Slot> slots;
     int nextId = 0;
     juce::uint32 generation = 0;

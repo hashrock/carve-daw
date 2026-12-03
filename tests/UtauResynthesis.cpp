@@ -60,7 +60,7 @@ double settle (plugins::UtauPlugin& singer)
     const auto start = juce::Time::getMillisecondCounterHiRes();
     int lastSubmitted = -1, quiet = 0;
 
-    while (quiet < 5 && juce::Time::getMillisecondCounterHiRes() - start < 60000.0)
+    while (quiet < 5 && juce::Time::getMillisecondCounterHiRes() - start < 600000.0)
     {
         pump (20);
         const auto submitted = singer.getNumSubmitted();
@@ -74,6 +74,88 @@ double settle (plugins::UtauPlugin& singer)
     }
 
     return (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+}
+
+// A long part -- forty phrases, 480 notes -- edited one note at a time. Every
+// edit makes a pass over the whole part (EditSync cannot know which notes
+// the edit reached without asking each of them), so what is measured is
+// what that pass costs on the message thread, and that it still sends only
+// the note that changed.
+int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
+{
+    constexpr int numPhrases = 40, perPhrase = 12;
+    const char* lyrics[] = { "さ", "く", "ら", "さ", "く", "ら", "や", "よ", "い", "の", "そ", "ら" };
+
+    juce::UndoManager um;
+    auto song = model::Song::create ("utau-long");
+    auto generator = song.addGenerator ("Vocal", model::Generator::utauType, nullptr);
+    generator.setVoicebankFolder (voicebankFolder, nullptr);
+    auto pattern = generator.addPattern ("P", numPhrases * 16.0, nullptr);
+    std::vector<model::Note> notes;
+
+    for (int p = 0; p < numPhrases; ++p)
+        for (int i = 0; i < perPhrase; ++i)
+        {
+            auto note = pattern.addNote (p * 16.0 + i, 1.0, 60 + (p * 5 + i * 7) % 12, 100, nullptr);
+            note.setLyric (juce::String::fromUTF8 (lyrics[i]), nullptr);
+            notes.push_back (note);
+        }
+
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+
+    auto edit = te::Edit::createSingleTrackEdit (engine);
+    sync::EditSync editSync (song, *edit);
+    pump (50);
+
+    auto* singer = findSinger (*edit);
+
+    if (singer == nullptr || singer->getVoicebank() == nullptr)
+        return 1;
+
+    const auto wall = settle (*singer);
+    const auto first = Counts::of (*singer);
+    std::printf ("\nLong part: %d notes, first sing %d synthesised, %.1f s worker CPU, %.1f s to wait\n",
+                 (int) notes.size(), first.synthesised, first.cpuSeconds, wall);
+
+    int failures = 0;
+
+    // One edit, settled.
+    {
+        const auto before = Counts::of (*singer);
+        um.beginNewTransaction();
+        notes[200].setSingParam (SingParam::vibrato, 50, &um);
+        settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        std::printf ("  Vibrato on note 200: %d synthesised (expected 1); the pass went through %d notes in %.2f ms\n",
+                     spent.synthesised, singer->getLastPassNotes(), singer->getLastPassMillis());
+
+        if (spent.synthesised != 1)
+            ++failures;
+    }
+
+    // A drag on it: a pass per pointer move, each timed.
+    {
+        const auto before = Counts::of (*singer);
+        double total = 0.0, most = 0.0;
+        int passes = 0;
+        um.beginNewTransaction();
+
+        for (int step = 0; step <= 30; ++step)
+        {
+            notes[200].setSingParam (SingParam::vibrato, 50 + step, &um);
+            pump (16);
+            total += singer->getLastPassMillis();
+            most = juce::jmax (most, singer->getLastPassMillis());
+            ++passes;
+        }
+
+        settle (*singer);
+        const auto spent = Counts::of (*singer) - before;
+        std::printf ("  Drag of it, 31 moves: passes avg %.2f ms, max %.2f ms; %d synthesised, %d dropped\n",
+                     total / passes, most, spent.synthesised, spent.skipped);
+    }
+
+    return failures;
 }
 
 } // namespace
@@ -226,6 +308,8 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
 
     drag ("Drag: vibrato of note 4 from 0 to +80", { 4 }, SingParam::vibrato, 0, 80, 40);
     drag ("Drag: consonant of notes 1..5 together from 0 to -60", { 1, 2, 3, 4, 5 }, SingParam::consonant, 0, -60, 30);
+
+    failures += checkLongPart (engine, voicebankFolder);
 
     std::printf ("\n%d unexpected\n", failures);
     return failures;

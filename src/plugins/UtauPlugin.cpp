@@ -187,6 +187,9 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
 
 void UtauPlugin::dropAllSnippets()
 {
+    lastPassResults.clear();
+    thisPassResults.clear();
+
     for (auto& [id, slot] : slots)
         retire (id);
 
@@ -210,15 +213,100 @@ void UtauPlugin::beginPreparing()
 {
     ++generation;
     lastPassMs = nowMs();
+    passNotes = 0;
+    thisPassResults.clear();
+}
+
+std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
+{
+    std::uint64_t h = 1469598103934665603ull;
+
+    auto mix = [&h] (std::uint64_t v)
+    {
+        h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    };
+
+    auto mixTime = [&] (double sec) { mix ((std::uint64_t) std::llround (sec * 1.0e6)); };   // to the microsecond
+    auto mixTiming = [&] (const Timing& t) { mix ((std::uint64_t) (t.consonant + 1000)); mix ((std::uint64_t) (t.preutterMs + 1000));
+                                             mix ((std::uint64_t) (t.overlapMs + 1000)); };
+
+    mix ((std::uint64_t) c.lyric.hashCode64());
+    mix ((std::uint64_t) c.pitch);
+    mix ((std::uint64_t) c.velocity);
+    mixTime (c.lengthSec);
+    mixTiming (c.timing);
+    mix ((std::uint64_t) (c.vibrato + 1000));
+    mix ((std::uint64_t) (c.portamentoMs + 1000));
+
+    mix (c.hasPrevious ? 1u : 0u);
+
+    if (c.hasPrevious)
+    {
+        mix ((std::uint64_t) c.previousLyric.hashCode64());
+        mix ((std::uint64_t) c.previousPitch);
+        mixTime (c.previousLengthSec);
+    }
+
+    mix (c.hasNext ? 1u : 0u);
+
+    if (c.hasNext)
+    {
+        mix ((std::uint64_t) c.nextLyric.hashCode64());
+        mix ((std::uint64_t) c.nextPitch);
+        mixTime (c.nextStartSec);
+        mixTiming (c.nextTiming);
+    }
+
+    return h;
+}
+
+// The slot a context had last pass, kept for this one -- what prepare() does
+// when it finds the key, without having to build the key.
+bool UtauPlugin::reuse (const PassResult& result)
+{
+    const auto it = slots.find (result.id);
+
+    if (it == slots.end())
+        return false;
+
+    auto& slot = it->second;
+    slot.generation = generation;
+    slot.unwantedSinceMs = 0.0;
+    slot.snippet->wanted.store (true);
+
+    if (slot.snippet->skipped.exchange (false))
+        submit (slot.snippet, slot.request);
+
+    return true;
 }
 
 UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
 {
     JUCE_ASSERT_MESSAGE_THREAD
+    ++passNotes;
 
     if (bank == nullptr)
         return {};
 
+    const auto fingerprint = fingerprintOf (note);
+
+    for (auto* results : { &thisPassResults, &lastPassResults })
+        if (const auto it = results->find (fingerprint); it != results->end() && reuse (it->second))
+        {
+            thisPassResults[fingerprint] = it->second;
+            return { it->second.id, it->second.leadSec };
+        }
+
+    const auto prepared = prepareAfresh (note);
+
+    if (prepared.id >= 0)
+        thisPassResults[fingerprint] = { prepared.id, prepared.leadSec };
+
+    return prepared;
+}
+
+UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
+{
     const auto lyric = lyricOrDefault (note.lyric);
     const auto previousLyric = note.hasPrevious ? lyricOrDefault (note.previousLyric) : juce::String();
     const auto* entry = bank->resolve (lyric, previousLyric, note.pitch);
@@ -440,6 +528,10 @@ void UtauPlugin::addJob (std::shared_ptr<Snippet> snippet, const voice::NoteRend
 void UtauPlugin::endPreparing()
 {
     const auto now = nowMs();
+    lastPassNotes = passNotes;
+    lastPassMillis = now - lastPassMs;
+    lastPassResults = std::move (thisPassResults);
+    thisPassResults.clear();
 
     for (auto& [id, slot] : slots)
         if (slot.generation != generation && juce::exactlyEqual (slot.unwantedSinceMs, 0.0))

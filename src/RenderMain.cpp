@@ -419,7 +419,13 @@ int renderPluginDemo (te::Engine& engine, const juce::String& nameSubstring,
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    juce::StringArray args (argv + 1, argc - 1);
+    // As UTF-8: StringArray's own char* constructor reads bytes as Latin-1,
+    // and a path with Japanese in it -- a song, a voicebank -- arrived as
+    // mojibake and was not found.
+    juce::StringArray args;
+
+    for (int i = 1; i < argc; ++i)
+        args.add (juce::String::fromUTF8 (argv[i]));
 
     if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args))
         return 1;
