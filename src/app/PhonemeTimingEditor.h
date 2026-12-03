@@ -61,6 +61,7 @@ private:
     } recording;
 
     std::optional<Edge> hovered, dragging;
+    double grabOffsetMs = 0.0;   // where on the handle it was taken hold of, so it does not jump to the pointer
 
     // This note's own recording and every sound on show, placed from the
     // note's start; nothing once the note is gone or the bank cannot sing it.

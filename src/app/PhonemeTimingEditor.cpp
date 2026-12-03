@@ -446,18 +446,34 @@ void PhonemeTimingEditor::mouseExit (const juce::MouseEvent&)
 void PhonemeTimingEditor::mouseDown (const juce::MouseEvent& e)
 {
     dragging = edgeAt (e.position);
+    grabOffsetMs = 0.0;
 
-    if (dragging)
+    if (! dragging)
+        return;
+
+    roll.getUndoManager().beginNewTransaction();
+    const auto sounds = placedSounds();
+
+    // Taken by the handle, it moves with the pointer from there; anywhere
+    // else along its row, it comes to the pointer.
+    if (const auto* own = ownOf (sounds))
     {
-        roll.getUndoManager().beginNewTransaction();
-        edit (*dragging, msAtX (e.position.x));
+        const auto handleMs = edgeMs (own->part, *dragging);
+
+        if (std::abs (xForMs (handleMs) - e.position.x) <= handleSlop)
+        {
+            grabOffsetMs = handleMs - msAtX (e.position.x);
+            return;
+        }
     }
+
+    edit (*dragging, msAtX (e.position.x));
 }
 
 void PhonemeTimingEditor::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging)
-        edit (*dragging, msAtX (e.position.x));
+        edit (*dragging, msAtX (e.position.x) + grabOffsetMs);
 }
 
 void PhonemeTimingEditor::mouseUp (const juce::MouseEvent& e)
