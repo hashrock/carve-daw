@@ -1,13 +1,17 @@
 name: Windows
 
 # The Windows build, as a downloadable artifact. Run by hand from the Actions
-# tab, and on a pushed version tag. x64 only: tracktion's bundled crill has no
+# tab, and on a pushed version tag (and on a PR that changes this file). x64 only: tracktion's bundled crill has no
 # MSVC ARM64 path ("Platform not supported!"), and the x64 binary runs on
 # Windows on ARM under emulation anyway.
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  # A change to this file is tried on its PR: workflow_dispatch only offers a
+  # workflow that is already on the default branch.
+  pull_request:
+    paths: [.github/workflows/windows.yml]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
