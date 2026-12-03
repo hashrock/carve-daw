@@ -1,11 +1,12 @@
 # Carve DAW
 
-曲を彫刻のように、盛ったり削ったりしながら作る macOS 用の DAW。
+曲を彫刻のように、盛ったり削ったりしながら作る macOS / Linux 用の DAW。
 Synapse Audio の **Orion** を参考にした、Generator 中心・パターンベースの作り。
 **パターンが第一級**で、パターンを直せば曲中の全配置に反映される。
 
 **[ダウンロード (macOS 12 以降、署名・公証済み)](https://github.com/hashrock/carve-daw/releases/latest)**
 ・ [紹介ページ](https://hashrock.github.io/carve-daw/)
+・ [Linux ビルド (CI Artifacts)](https://github.com/hashrock/carve-daw/actions/workflows/build-linux.yml)
 
 ## 機能
 
@@ -61,12 +62,39 @@ Synapse Audio の **Orion** を参考にした、Generator 中心・パターン
 
 ## ビルド
 
+### macOS
+
 ```sh
 ./run.sh            # ビルドして起動 (初回は tracktion + JUCE の取得で ~500MB)
 ./run.sh --test     # テスト (モデル層)
 ```
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`。
+
+### Linux (Ubuntu 22.04/24.04)
+
+Linux でのビルドには ALSA / JACK / X11 / FreeType などの依存パッケージが必要:
+
+```sh
+# 依存関係のインストール (Ubuntu/Debian)
+sudo apt-get install -y \
+  libasound2-dev libfreetype-dev libfontconfig1-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+  libxcomposite-dev libxrender-dev mesa-common-dev libglu1-mesa-dev \
+  libjack-jackd2-dev ladspa-sdk
+
+# ビルド
+cmake -B build-linux -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux --target carve carve-render --parallel
+
+# 実行
+./build-linux/carve_artefacts/Release/Carve\ DAW
+```
+
+ビルド成果物は `build-linux/carve_artefacts/Release/` に生成される。
+`Content/` フォルダ、`THIRD_PARTY_NOTICES.txt`、`powered-by-tracktion-engine.png` も
+同じフォルダにコピーされる。
+
 テスト・ヘッドレスレンダラ (`carve-render`)・配布の手順と実装メモは
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
