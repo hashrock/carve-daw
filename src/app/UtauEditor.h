@@ -79,6 +79,10 @@ public:
                  "How long the glide into a note that follows straight on takes, either side of its start.");
         addKnob (expression, model::ids::voiceSnap, "Snap", 0.0, 100.0, 1.0, defaults.snap, {},
                  "Pulls the pitch onto the semitones, as a hard-tuned voice: at 100 glides jump a semitone at a time and the vibrato goes flat. 0 leaves it free.");
+        addKnob (expression, model::ids::voiceScoop, "Scoop", 0.0, 100.0, 1.0, defaults.scoop, {},
+                 "Comes into each note from below and rises onto it (shakuri): after a rest from up to a semitone under, and on a step up by lagging behind the glide. 0 starts on the note.");
+        addKnob (expression, model::ids::voiceOvershoot, "Overshoot", 0.0, 100.0, 1.0, defaults.overshoot, {},
+                 "A leap lands past the note and settles back: at 100 a quarter of the leap, a semitone at most. 0 lands right on it.");
 
         for (auto* section : { &voice, &expression })
         {
@@ -115,7 +119,8 @@ public:
             { model::ids::voiceGender, style.gender }, { model::ids::voiceBreath, style.breath },
             { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation }, { model::ids::voiceNormalize, style.normalize }, { model::ids::voiceGain, style.gain },
             { model::ids::voiceVibrato, style.vibrato }, { model::ids::voiceVibratoRate, style.vibratoRate },
-            { model::ids::voicePortamento, style.portamento }, { model::ids::voiceSnap, style.snap } };
+            { model::ids::voicePortamento, style.portamento }, { model::ids::voiceSnap, style.snap },
+            { model::ids::voiceScoop, style.scoop }, { model::ids::voiceOvershoot, style.overshoot } };
 
         for (const auto& [id, value] : values)
             for (auto& entry : knobs)
@@ -554,6 +559,8 @@ private:
                 shape.vibrato = value (model::ids::voiceVibrato, defaults.vibrato);
                 shape.vibratoHz = value (model::ids::voiceVibratoRate, defaults.vibratoRate);
                 shape.snap = value (model::ids::voiceSnap, defaults.snap);
+                shape.scoop = value (model::ids::voiceScoop, defaults.scoop);
+                shape.overshoot = value (model::ids::voiceOvershoot, defaults.overshoot);
 
                 if (i > 0)
                     shape.fromMidi = notes[i - 1].midi;

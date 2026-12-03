@@ -316,6 +316,71 @@ TEST_CASE ("Snap pulls the sung line onto the semitones: a glide becomes steps",
     CHECK (! tree.hasProperty (ids::voiceSnap));
 }
 
+TEST_CASE ("Scoop comes into a note from below; Overshoot lands a leap past it", "[sing]")
+{
+    namespace sung = carve::voice::sung;
+
+    // Off, the line is as it was.
+    sung::Shape plain;
+    plain.midi = 64.0;
+    plain.fromMidi = 60.0;
+    plain.glideMs = 40.0;
+
+    for (double ms = -100.0; ms <= 300.0; ms += 5.0)
+        CHECK (sung::scoopAt (plain, ms) == 0.0);
+
+    // After a rest: a semitone under at 100, rising onto the note.
+    sung::Shape alone;
+    alone.midi = 60.0;
+    alone.scoop = 100.0;
+    CHECK_THAT (sung::glidedPitchAt (alone, -20.0), WithinAbs (59.0, 1.0e-9));
+    CHECK_THAT (sung::glidedPitchAt (alone, 0.0), WithinAbs (59.0, 1.0e-9));
+    CHECK (sung::glidedPitchAt (alone, 75.0) > 59.0);
+    CHECK (sung::glidedPitchAt (alone, 75.0) < 60.0);
+    CHECK_THAT (sung::glidedPitchAt (alone, 150.0), WithinAbs (60.0, 1.0e-9));
+
+    // On a step up, the glide lags below its path; a step down is left alone.
+    auto up = plain;
+    up.scoop = 100.0;
+    CHECK (sung::glidedPitchAt (up, 0.0) < sung::glidedPitchAt (plain, 0.0));
+    CHECK_THAT (sung::glidedPitchAt (up, 400.0), WithinAbs (64.0, 1.0e-9));
+
+    auto down = up;
+    down.midi = 60.0;
+    down.fromMidi = 64.0;
+    CHECK (sung::scoopAt (down, 0.0) == 0.0);
+
+    // A leap up lands above the note and settles; a leap down, below.
+    auto leap = plain;
+    leap.overshoot = 100.0;
+    double highest = 0.0;
+
+    for (double ms = 0.0; ms <= 300.0; ms += 1.0)
+        highest = std::max (highest, sung::glidedPitchAt (leap, ms));
+
+    CHECK (highest > 64.5);
+    CHECK (highest <= 65.0 + 1.0e-9);   // a quarter of the leap
+    CHECK_THAT (sung::glidedPitchAt (leap, 250.0), WithinAbs (64.0, 1.0e-9));
+
+    auto fall = leap;
+    fall.midi = 60.0;
+    fall.fromMidi = 64.0;
+    CHECK (sung::overshootAt (fall, 95.0) < 0.0);
+
+    // Never in a note that does not follow on.
+    alone.overshoot = 100.0;
+    CHECK (sung::overshootAt (alone, 50.0) == 0.0);
+
+    juce::ValueTree tree (ids::GENERATOR);
+    Generator generator (tree);
+    generator.setVoiceStyleValue (ids::voiceScoop, 40.0, nullptr);
+    generator.setVoiceStyleValue (ids::voiceOvershoot, 150.0, nullptr);
+    CHECK (generator.getVoiceStyle().scoop == 40.0);
+    CHECK (generator.getVoiceStyle().overshoot == 100.0);
+    generator.setVoiceStyleValue (ids::voiceScoop, 0.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceScoop));
+}
+
 namespace lanes = carve::app::lanes;
 
 TEST_CASE ("A singer's dynamics: a lane of its own, in dB, and CC 11 steps that come back exactly", "[song][controllers]")

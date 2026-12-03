@@ -62,11 +62,12 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
 // What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
-// Portamento and Snap: Generator::VoiceStyle).
+// Portamento, Snap, Scoop and Overshoot: Generator::VoiceStyle).
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
     double snap = 0.0;
+    double scoop = 0.0, overshoot = 0.0;
 };
 
 // The stretch of time one note's line governs: from the start of its glide
@@ -94,6 +95,8 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
         shape.vibratoHz = voice.vibratoRate;
         shape.snap = voice.snap;
+        shape.scoop = voice.scoop;
+        shape.overshoot = voice.overshoot;
 
         double glideBeats = 0.0;
 

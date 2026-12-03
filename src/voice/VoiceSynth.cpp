@@ -282,6 +282,8 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     shape.glideMs = request.portamentoMs;
     shape.vibrato = request.vibrato;
     shape.vibratoHz = request.vibratoRate;
+    shape.scoop = request.scoop;
+    shape.overshoot = request.overshoot;
 
     auto drawnCentsAt = [&] (double outMs)
     {
@@ -309,6 +311,8 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         next.midi = sung::midiForHz (*request.nextHz);
         next.fromMidi = shape.midi;
         next.glideMs = request.nextGlideMs;
+        next.scoop = request.scoop;
+        next.overshoot = request.overshoot;
     }
 
     auto targetHzAt = [&] (double outMs)
