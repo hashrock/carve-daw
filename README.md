@@ -1,12 +1,15 @@
 # Carve DAW
 
-曲を彫刻のように、盛ったり削ったりしながら作る macOS / Linux 用の DAW。
+曲を彫刻のように、盛ったり削ったりしながら作る macOS / Windows / Linux 用の DAW。
 Synapse Audio の **Orion** を参考にした、Generator 中心・パターンベースの作り。
 **パターンが第一級**で、パターンを直せば曲中の全配置に反映される。
 
 **[ダウンロード (macOS 12 以降、署名・公証済み)](https://github.com/hashrock/carve-daw/releases/latest)**
 ・ [紹介ページ](https://hashrock.github.io/carve-daw/)
-・ [Linux ビルド (CI Artifacts)](https://github.com/hashrock/carve-daw/actions/workflows/build-linux.yml)
+
+Windows 版 (x64、`.zip`) と Linux 版 (x86_64、`.tar.gz`) も同じリリースページにある。
+Windows 版はコード署名をしていないので、初回起動で SmartScreen の
+「Windows によって PC が保護されました」が出る。「詳細情報」→「実行」で起動できる。
 
 ## 機能
 

@@ -89,3 +89,35 @@ jobs:
           name: carve-daw-linux-x86_64
           path: dist/*.tar.gz
           if-no-files-found: error
+
+  # On a version tag, the archive goes onto that tag's GitHub Release beside
+  # the Mac DMG. Shares its concurrency group with windows.yml's release job:
+  # whichever finishes first makes the (draft) release, and the other never
+  # makes a second one.
+  release:
+    needs: build-linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: carve-daw-linux-x86_64
+          path: dist
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Listing, not `gh release view`: a draft is not found by its tag.
+          if ! gh release list --limit 100 --json tagName -q '.[].tagName' | grep -qx "$TAG"; then
+            gh release create "$TAG" --draft --verify-tag --title "Carve DAW ${TAG#v}" --notes ""
+          fi
+          gh release upload "$TAG" dist/*.tar.gz --clobber
