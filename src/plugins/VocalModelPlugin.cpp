@@ -192,8 +192,15 @@ void VocalModelPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v
                                       registerValue, throatValue, twangValue, nasalValue, clarityValue);
     te::copyPropertiesToCachedValues (v, vowelPresetValue, vibratoValue, vibratoRateValue, driftValue,
                                       brightnessValue, bodyValue, ringValue, airValue, reverbValue, volumeValue);
-    te::copyPropertiesToCachedValues (v, strengthValue, speedValue, liveLyric);
+    te::copyPropertiesToCachedValues (v, strengthValue, speedValue);
     te::copyPropertiesToCachedValues (v, pharynxValue, jitterValue, shimmerValue, englishValue);
+
+    // Not through copyPropertiesToCachedValues: its String (var) cast is
+    // ambiguous under MSVC, which stops the Windows build.
+    if (auto p = v.getPropertyPointer (liveLyric.getPropertyID()))
+        liveLyric = p->toString();
+    else
+        liveLyric.resetToDefault();
 
     for (auto parameter : getAutomatableParameters())
         parameter->updateFromAttachedValue();

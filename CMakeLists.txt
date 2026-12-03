@@ -5,6 +5,12 @@ project(CarveDAW VERSION 0.25.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The sources are UTF-8 (the Japanese table, the punctuation in TRANS()
+# strings). MSVC otherwise reads them in the system code page -- CP932 on a
+# Japanese Windows -- and the literals that reach juce::String::fromUTF8 are
+# no longer UTF-8: the app corrupted its heap at startup loading the table.
+add_compile_options("$<$<C_COMPILER_ID:MSVC>:/utf-8>" "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+
 # The iPad build. scripts/appstore-ios.sh makes the store's .ipa; for the
 # simulator, configure it with the Xcode generator:
 #

@@ -43,7 +43,8 @@ def markers(s):
 
 def table_entries():
     text = TABLE.read_text(encoding="utf-8")
-    body = text.split('R"ja(', 1)[1].split(')ja"', 1)[0]
+    # Several adjacent literals (MSVC's per-literal limit), joined as C++ does.
+    body = "".join(re.findall(r'R"ja\((.*?)\)ja"', text, re.S))
     entries, problems = {}, []
 
     for number, line in enumerate(body.splitlines(), 1):
