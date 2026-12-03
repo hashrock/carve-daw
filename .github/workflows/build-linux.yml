@@ -1,9 +1,17 @@
 name: Build Linux
 
+# The Linux build, as a downloadable tar.gz. Like the Windows workflow: run by
+# hand from the Actions tab, on a pushed version tag, and on a PR that changes
+# the packaging -- a full build is too slow to add to every PR, and test.yml
+# already checks the code itself on each one.
 on:
-  pull_request:
+  workflow_dispatch:
   push:
-    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/build-linux.yml
+      - scripts/package-linux.sh
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -66,26 +74,18 @@ jobs:
       - name: Build
         run: cmake --build build-linux --target carve carve-render --parallel $(nproc)
 
-      - name: Verify binary
-        run: |
-          file "build-linux/carve_artefacts/Release/Carve DAW"
-          ./build-linux/carve-render_artefacts/Release/carve-render --help || true
+      # The GUI cannot be looked at here, but the engine can: a render of the
+      # demo song proves the binary starts, loads its plugins and writes audio.
+      - name: Smoke test
+        run: ./build-linux/carve-render_artefacts/Release/carve-render --demo demo.wav && test -s demo.wav
 
+      # The same script a local package is made with, so the two cannot drift.
       - name: Package Linux release
-        run: |
-          mkdir -p dist/carve-daw-linux
-          cp "build-linux/carve_artefacts/Release/Carve DAW" dist/carve-daw-linux/
-          cp -r build-linux/carve_artefacts/Release/Content dist/carve-daw-linux/
-          cp build-linux/carve_artefacts/Release/THIRD_PARTY_NOTICES.txt dist/carve-daw-linux/
-          cp build-linux/carve_artefacts/Release/powered-by-tracktion-engine.png dist/carve-daw-linux/
-          cp build-linux/carve-render_artefacts/Release/carve-render dist/carve-daw-linux/
-          cp README.md dist/carve-daw-linux/
-          cp LICENSE dist/carve-daw-linux/
-          cd dist && tar -czvf carve-daw-linux-x86_64.tar.gz carve-daw-linux
+        run: ./scripts/package-linux.sh build-linux Release
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
           name: carve-daw-linux-x86_64
-          path: dist/carve-daw-linux-x86_64.tar.gz
+          path: dist/*.tar.gz
           if-no-files-found: error
