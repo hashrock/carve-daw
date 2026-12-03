@@ -776,16 +776,18 @@ public:
     bool singsLyrics() const  { return isUtau() || isVocalModel(); }
 
     // Whether its instrument reads a wheel, so a pattern's curve for it
-    // (Pattern::Controller) means something. The pitch wheel: the built-in
-    // synth, the SF2 player and a hosted plugin. The mod wheel: a hosted
-    // plugin only -- the synth has no route from it in its editor, and the
-    // SF2 player's engine ignores it. Everything else is sent neither.
+    // (Pattern::Controller) means something. Both wheels: the wavetable synth
+    // (bend by its Bend Range, the mod wheel a source in its matrix, so a
+    // curve can sweep a table's position) and a hosted plugin. The pitch
+    // wheel only: the built-in synth and the SF2 player -- the synth has no
+    // route from the mod wheel in its editor, and the SF2 player's engine
+    // ignores it. Everything else is sent neither.
     bool readsController (Pattern::Controller controller) const
     {
         if (controller == Pattern::Controller::singDynamics)
             return isUtau();
 
-        if (getType() == "plugin")
+        if (getType() == "plugin" || isWavetable())
             return true;
 
         return controller == Pattern::Controller::pitchBend && (getType() == synthType || isSoundFont());
