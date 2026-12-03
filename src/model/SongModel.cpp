@@ -177,7 +177,15 @@ namespace
 {
     const char* controllerKey (Pattern::Controller controller)
     {
-        return controller == Pattern::Controller::pitchBend ? "bend" : "mod";
+        switch (controller)
+        {
+            case Pattern::Controller::pitchBend:  return "bend";
+            case Pattern::Controller::modWheel:   return "mod";
+            case Pattern::Controller::singPitch:  return "pitch";
+            case Pattern::Controller::singDynamics:  return "dyn";
+        }
+
+        return "mod";
     }
 
     bool isPointOf (const juce::ValueTree& child, Pattern::Controller controller)
@@ -212,25 +220,27 @@ bool Pattern::hasControllerPoints (Controller controller) const
 
 float Pattern::getControllerValue (Controller controller, double beat) const
 {
-    const auto points = getControllerPoints (controller);
+    return valueOn (getControllerPoints (controller), beat);
+}
 
+float Pattern::valueOn (const std::vector<ControllerPoint>& points, double beat)
+{
+    // Every kind rests at 0 before its first point.
     if (points.empty() || beat < points.front().beat)
-        return restingValue (controller);
+        return 0.0f;
 
-    for (size_t i = 1; i < points.size(); ++i)
-    {
-        const auto& a = points[i - 1];
-        const auto& b = points[i];
+    // The first point after the beat; the line from the one before it.
+    const auto after = std::upper_bound (points.begin(), points.end(), beat,
+                                         [] (double b, const ControllerPoint& p) { return b < p.beat; });
 
-        if (beat < b.beat)
-        {
-            const auto span = b.beat - a.beat;
-            const auto t = span > 0.0 ? (float) ((beat - a.beat) / span) : 1.0f;
-            return a.value + (b.value - a.value) * t;
-        }
-    }
+    if (after == points.end())
+        return points.back().value;
 
-    return points.back().value;
+    const auto& a = *(after - 1);
+    const auto& b = *after;
+    const auto span = b.beat - a.beat;
+    const auto t = span > 0.0 ? (float) ((beat - a.beat) / span) : 1.0f;
+    return a.value + (b.value - a.value) * t;
 }
 
 void Pattern::removeControllerPoints (Controller controller, double from, double to, juce::UndoManager* um)
@@ -287,6 +297,39 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
 
         state.addChild (node, index, um);
     }
+}
+
+void Pattern::replaceControllerSpan (Controller controller, double from, double to,
+                                     const std::vector<ControllerPoint>& points, juce::UndoManager* um)
+{
+    if (from > to)
+        std::swap (from, to);
+
+    constexpr double pin = 1.0 / 512.0;
+    const auto existing = getControllerPoints (controller);
+    const auto length = getLengthBeats();
+    const auto before = from - pin, after = to + pin;
+
+    std::vector<ControllerPoint> withPins;
+
+    if (before >= 0.0)
+        withPins.push_back ({ before, valueOn (existing, before) });
+
+    withPins.insert (withPins.end(), points.begin(), points.end());
+
+    if (after <= length)
+        withPins.push_back ({ after, valueOn (existing, after) });
+
+    replaceControllerPoints (controller, juce::jmax (0.0, before), juce::jmin (length, after), withPins, um);
+}
+
+void Pattern::removeControllerIfResting (Controller controller, juce::UndoManager* um)
+{
+    const auto points = getControllerPoints (controller);
+
+    if (! points.empty()
+         && std::all_of (points.begin(), points.end(), [] (const ControllerPoint& p) { return std::abs (p.value) < 1.0e-4f; }))
+        removeControllerPoints (controller, points.front().beat, points.back().beat, um);
 }
 
 void Pattern::copyControllersFrom (const Pattern& source, juce::UndoManager* um)
@@ -475,6 +518,69 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
     setTechnique (from.getTechnique(), um);
     setSlideLength (from.getSlideLength(), um);
     setSlideOut (from.getSlideOut(), um);
+
+    for (int i = 0; i < numSingParams; ++i)
+        setSingParam ((SingParam) i, from.getSingParam ((SingParam) i), um);
+}
+
+namespace
+{
+    const juce::Identifier& singParamId (Note::SingParam param)
+    {
+        switch (param)
+        {
+            case Note::SingParam::vibrato:     return ids::singVib;
+            case Note::SingParam::portamento:  return ids::singPorta;
+            case Note::SingParam::consonant:   return ids::singCons;
+            case Note::SingParam::preutter:    return ids::singPre;
+            case Note::SingParam::overlap:     return ids::singOvl;
+        }
+
+        return ids::singVib;
+    }
+}
+
+int Note::minSingParam (SingParam param)
+{
+    switch (param)
+    {
+        case SingParam::vibrato:     return -100;
+        case SingParam::portamento:  return -200;
+        case SingParam::consonant:   return -100;
+        case SingParam::preutter:
+        case SingParam::overlap:     return -150;
+    }
+
+    return 0;
+}
+
+int Note::maxSingParam (SingParam param)
+{
+    switch (param)
+    {
+        case SingParam::vibrato:     return 100;
+        case SingParam::portamento:  return 200;
+        case SingParam::consonant:   return 100;
+        case SingParam::preutter:
+        case SingParam::overlap:     return 150;
+    }
+
+    return 0;
+}
+
+int Note::getSingParam (SingParam param) const
+{
+    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (singParamId (param), 0));
+}
+
+void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
+{
+    const auto clamped = juce::jlimit (minSingParam (param), maxSingParam (param), value);
+
+    if (clamped == 0)
+        state.removeProperty (singParamId (param), um);
+    else
+        state.setProperty (singParamId (param), clamped, um);
 }
 
 double Note::getSlideOut() const
@@ -721,9 +827,14 @@ Generator::VoiceStyle Generator::getVoiceStyle() const
     style.breath = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceBreath, style.breath));
     style.brightness = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceBrightness, style.brightness));
     style.modulation = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceModulation, style.modulation));
+    style.normalize = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceNormalize, style.normalize));
+    style.gain = juce::jlimit (-24.0, 24.0, (double) state.getProperty (ids::voiceGain, style.gain));
     style.vibrato = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceVibrato, style.vibrato));
     style.vibratoRate = juce::jlimit (3.0, 8.0, (double) state.getProperty (ids::voiceVibratoRate, style.vibratoRate));
     style.portamento = juce::jlimit (0.0, 200.0, (double) state.getProperty (ids::voicePortamento, style.portamento));
+    style.snap = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceSnap, style.snap));
+    style.overshoot = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceOvershoot, style.overshoot));
+    style.scoop = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceScoop, style.scoop));
     return style;
 }
 
@@ -736,9 +847,14 @@ void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, ju
     else if (id == ids::voiceBreath)      { fallback = defaults.breath; }
     else if (id == ids::voiceBrightness)  { low = -100.0; fallback = defaults.brightness; }
     else if (id == ids::voiceModulation)  { fallback = defaults.modulation; }
+    else if (id == ids::voiceNormalize)   { fallback = defaults.normalize; }
+    else if (id == ids::voiceGain)        { low = -24.0; high = 24.0; fallback = defaults.gain; }
     else if (id == ids::voiceVibrato)     { fallback = defaults.vibrato; }
     else if (id == ids::voiceVibratoRate) { low = 3.0; high = 8.0; fallback = defaults.vibratoRate; }
     else if (id == ids::voicePortamento)  { high = 200.0; fallback = defaults.portamento; }
+    else if (id == ids::voiceSnap)        { fallback = defaults.snap; }
+    else if (id == ids::voiceOvershoot)   { fallback = defaults.overshoot; }
+    else if (id == ids::voiceScoop)       { fallback = defaults.scoop; }
     else { jassertfalse; return; }
 
     const auto clamped = juce::jlimit (low, high, value);
@@ -1298,7 +1414,7 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
         if (auto child = state.getChildWithName (node); child.isValid())
             state.removeChild (child, um);
 
-    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation,
+    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation, ids::voiceNormalize, ids::voiceGain,
                                   ids::breakBars, ids::breakRepitch })
         state.removeProperty (property, um);
 

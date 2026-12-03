@@ -163,11 +163,31 @@ public:
     double getSlideOut() const;
     void setSlideOut (double signedBeats, juce::UndoManager*);
 
+    // How a UTAU singer sings this note, as offsets from the voice's own
+    // settings (Generator::VoiceStyle) and the voicebank's oto.ini: 0 is as
+    // they say, and is not stored. Others carry them along.
+    //
+    //   vibrato      added to the voice's Vibrato depth (0..100 after it)
+    //   portamento   ms added to the voice's Portamento, the glide in
+    //   consonant    the consonant's length: +100 twice as long, -100 half
+    //                (UTAU's consonant velocity, the other way up)
+    //   preutter     ms added to the preutterance: the consonant starts
+    //                that much earlier before the beat
+    //   overlap      ms added to the overlap: the cross-fade with the note
+    //                before is that much longer
+    enum class SingParam { vibrato, portamento, consonant, preutter, overlap };
+    static constexpr int numSingParams = 5;
+
+    static int minSingParam (SingParam);
+    static int maxSingParam (SingParam);
+    int getSingParam (SingParam) const;
+    void setSingParam (SingParam, int value, juce::UndoManager*);
+
     // How loud restart `index` of `count` of this note's roll is.
     static int rollVelocity (int velocity, RollDynamics, int index, int count);
 
     // The lyric, the play mode, the retrigger, the buzz, the tune, the
-    // roll's dynamics and the bass technique -- everything about a note
+    // roll's dynamics, the bass technique and the singing offsets -- everything about a note
     // beyond where it is and how loud -- taken from another one. What every
     // copy of a note goes through, so a duplicated roll stays a roll.
     void copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager*);
@@ -246,17 +266,78 @@ public:
     // wheel is at rest (restingValue), between two it moves in a straight
     // line, and after the last it stays. An instrument that does not read
     // the wheel ignores its curve.
-    enum class Controller { pitchBend, modWheel };
+    //
+    // singPitch is not a wheel: it is how far a UTAU singer's pitch is drawn
+    // away from the line it would sing by itself (the notes, glided into and
+    // vibrated), in semitones -- the pitch drawn over the notes in the piano
+    // roll. Only the singer reads it; it is never sent as MIDI.
+    //
+    // singDynamics is a UTAU singer's dynamics: how much louder or quieter it
+    // sings than its notes' velocities say, in dB, apart from the track's
+    // volume. It goes out as MIDI CC 11 (Expression), the controller made for
+    // exactly that, and is applied as the singer plays -- nothing is
+    // synthesised again for it.
+    enum class Controller { pitchBend, modWheel, singPitch, singDynamics };
 
     struct ControllerPoint
     {
         double beat;
-        float value;   // pitch bend -1..1, mod wheel 0..1
+        float value;   // pitch bend -1..1, mod wheel 0..1, sung pitch -12..12 semitones, dynamics -24..12 dB
     };
 
+    static constexpr float maxSungPitchOffset = 12.0f;
+
     static float restingValue (Controller)              { return 0.0f; }
-    static float minValue (Controller c)                { return c == Controller::pitchBend ? -1.0f : 0.0f; }
-    static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), 1.0f, value); }
+    static constexpr float minDynamicsDb = -24.0f, maxDynamicsDb = 12.0f;
+
+    static float minValue (Controller c)
+    {
+        switch (c)
+        {
+            case Controller::pitchBend:     return -1.0f;
+            case Controller::modWheel:      return 0.0f;
+            case Controller::singPitch:     return -maxSungPitchOffset;
+            case Controller::singDynamics:  return minDynamicsDb;
+        }
+
+        return 0.0f;
+    }
+    static float maxValue (Controller c)
+    {
+        switch (c)
+        {
+            case Controller::pitchBend:
+            case Controller::modWheel:      return 1.0f;
+            case Controller::singPitch:     return maxSungPitchOffset;
+            case Controller::singDynamics:  return maxDynamicsDb;
+        }
+
+        return 1.0f;
+    }
+
+    // The dynamics as CC 11 and back. 0 dB is step 96, so the resting value
+    // goes out and comes back exactly: a quarter dB a step below it, and the
+    // 12 dB above spread over the 31 steps left.
+    static constexpr int dynamicsRestStep = 96;
+    static int dynamicsToStep (float db)
+    {
+        db = juce::jlimit (minDynamicsDb, maxDynamicsDb, db);
+        const auto step = db <= 0.0f ? dynamicsRestStep * (1.0f - db / minDynamicsDb)
+                                     : dynamicsRestStep + (127 - dynamicsRestStep) * db / maxDynamicsDb;
+        return juce::jlimit (0, 127, juce::roundToInt (step));
+    }
+    static float dynamicsFromStep (int step)
+    {
+        step = juce::jlimit (0, 127, step);
+        return step <= dynamicsRestStep ? minDynamicsDb * (1.0f - (float) step / (float) dynamicsRestStep)
+                                        : maxDynamicsDb * (float) (step - dynamicsRestStep) / (float) (127 - dynamicsRestStep);
+    }
+    static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), maxValue (c), value); }
+
+    // A curve's value at a beat, from its points (in beat order, as
+    // getControllerPoints gives them) -- for reading one many times over
+    // without going back to the tree each time.
+    static float valueOn (const std::vector<ControllerPoint>& points, double beat);
 
     std::vector<ControllerPoint> getControllerPoints (Controller) const;
     bool hasControllerPoints (Controller) const;
@@ -269,6 +350,18 @@ public:
     // between those beats.
     void replaceControllerPoints (Controller, double from, double to,
                                   const std::vector<ControllerPoint>& points, juce::UndoManager*);
+
+    // The same, but the curve either side keeps the shape it had: a point
+    // just outside each end holds what the curve was there. Without them a
+    // stroke drawn between two others would be joined to both by straight
+    // lines across what was never drawn -- which for a drawn pitch, 0 where
+    // nothing is drawn, would bend notes nobody touched.
+    void replaceControllerSpan (Controller, double from, double to,
+                                const std::vector<ControllerPoint>& points, juce::UndoManager*);
+
+    // A curve that is at rest everywhere, gone: what a drawn pitch drawn
+    // back to nothing leaves behind.
+    void removeControllerIfResting (Controller, juce::UndoManager*);
 
     // The points between two beats, gone. Both ends included.
     void removeControllerPoints (Controller, double from, double to, juce::UndoManager*);
@@ -684,6 +777,9 @@ public:
     // SF2 player's engine ignores it. Everything else is sent neither.
     bool readsController (Pattern::Controller controller) const
     {
+        if (controller == Pattern::Controller::singDynamics)
+            return isUtau();
+
         if (getType() == "plugin")
             return true;
 
@@ -792,23 +888,29 @@ public:
     void setVoicebankFolder (const juce::File&, juce::UndoManager*);
 
     // For type "utau": how the voice is coloured on top of the recordings.
-    // The defaults sing the recordings as they are.
+    // The defaults sing the recordings as they are, but for their levels,
+    // which are evened out as UTAU's resamplers do.
     struct VoiceStyle
     {
         double gender = 0.0;        // -100..100: + a longer vocal tract (deeper, older), - shorter
         double breath = 50.0;       //    0..100: how much breath, 50 as recorded
         double brightness = 0.0;    // -100..100: tilt of the spectrum, 0 as recorded
         double modulation = 0.0;    //    0..100: how much of the recording's own pitch wobble is kept
+        double normalize = 86.0;    //    0..100: how far each recording is brought to one level (UTAU's P flag)
+        double gain = 0.0;          //  -24..24 dB: the singer's level, for a bank recorded quiet or loud
         double vibrato = 0.0;       //    0..100: depth of a vibrato that grows in on a held note
         double vibratoRate = 5.5;   //    3..8 Hz: its speed
         double portamento = 40.0;   //    0..200 ms: the glide into a note that follows on, either side of its start
+        double snap = 0.0;          //    0..100: how far the pitch is pulled onto the semitones (voice::sung::snapped)
+        double overshoot = 0.0;     //    0..100: how far past a note a leap lands (voice::sung::overshootAt)
+        double scoop = 0.0;         //    0..100: how deep a high, long note is scooped into from below (voice::sung::scoopAt)
 
         bool operator== (const VoiceStyle&) const = default;
     };
 
     VoiceStyle getVoiceStyle() const;
 
-    // One of the four, by its id (ids::voiceGender etc.), clamped to its range.
+    // One of them, by its id (ids::voiceGender etc.), clamped to its range.
     void setVoiceStyleValue (const juce::Identifier&, double value, juce::UndoManager*);
 
     // For type "soundfont": the .sf2 it plays (an empty File for none yet),

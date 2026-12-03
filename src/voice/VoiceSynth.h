@@ -25,6 +25,12 @@ struct NoteRender
     // difference, so the note still begins at the same point of it.
     double preutterMs = 0.0;
 
+    // How much longer the consonant -- the part of the recording up to
+    // entry.consonantMs -- is sung than it was recorded: 2 twice as long, 0.5
+    // half. UTAU's consonant velocity. preutterMs is in the output's time,
+    // so already stretched; entry.preutterMs is in the recording's.
+    double consonantStretch = 1.0;
+
     double lengthMs = 0.0;      // the whole output, preutterance included
     double targetHz = 440.0;
     std::optional<double> fromHz;   // the note before's pitch, when it leads straight in
@@ -37,10 +43,46 @@ struct NoteRender
     // defaults change nothing.
     double gender = 0.0, breath = 50.0, brightness = 0.0, modulation = 0.0;
 
+    // How far the recording is brought to one level, 0..100: the level of
+    // its loudest 50 ms moved that far (in dB) to normalizeTargetDb. Banks record some sounds far
+    // quieter than others, and UTAU's resamplers even them out a note at a
+    // time (their P flag, 86 by default); so does this.
+    double normalize = 0.0;
+    static constexpr double normalizeTargetDb = -16.0, normalizeMaxBoostDb = 18.0, normalizeMaxCutDb = 12.0;
+
     // How the pitch moves: a vibrato that grows in once the note is held
     // (depth 0..100, rate in Hz), and how long the glide from the note before
     // takes either side of this one's start.
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
+
+    // How far what is sung is pulled onto the semitones, 0..100
+    // (voice::sung::snapped): 100 the hard-tuned "kero kero" voice.
+    double snap = 0.0;
+
+    // The line's ornaments (voice::sung): how far past it a leap lands and
+    // how far it dips first, how deep a scoop into it, 0..100; and what they depend on: the note's
+    // length and the notes either side.
+    double overshoot = 0.0, scoop = 0.0;
+    double noteLengthMs = 0.0;
+    std::optional<double> beforeMidi, afterMidi;
+
+    // Where the output's preutterance point falls, in ms from the note's
+    // own start: 0 for the note's sound, later for a part sung inside the
+    // note -- a CVVC bank's VC, which takes the vowel into the next note's
+    // consonant. The glide and vibrato are timed from the note's start.
+    double anchorMs = 0.0;
+
+    // For such a part: the next note, which the line glides into across
+    // its start (nextStartMs from this note's start) as the next note's own
+    // sound does, so the two meet on the same pitch.
+    std::optional<double> nextHz;
+    double nextStartMs = 0.0, nextGlideMs = 40.0;
+
+    // The pitch drawn by hand away from that (Pattern::Controller::singPitch),
+    // in cents, every pitchStepMs from the start of the output. Empty for
+    // none; past its end, none.
+    std::vector<float> pitchCents;
+    static constexpr double pitchStepMs = 5.0;
 };
 
 struct RenderedNote

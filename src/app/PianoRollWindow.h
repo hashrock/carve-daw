@@ -14,6 +14,7 @@
 #include "Fonts.h"
 #include "IconButton.h"
 #include "PianoRollComponent.h"
+#include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
 
@@ -1097,6 +1098,8 @@ public:
 
         drawToolButton.setTooltip ("Draw (D): click empty grid to add a note");
         selectToolButton.setTooltip ("Select (E): rubber-band notes, then move or delete them");
+        pitchToolButton.setTooltip ("Pitch (P): draw the line the singer sings over the notes; "
+                                    "alt-drag or right-drag puts it back to the singer's own");
         zoomOutButton.setTooltip ("Zoom out (- key, or cmd-scroll)");
         zoomInButton.setTooltip ("Zoom in (= key, or cmd-scroll)");
         rowsShorterButton.setTooltip ("Shorter rows");
@@ -1109,7 +1112,7 @@ public:
         lyricsBar.onEdit = [this] { showLyricsPanel(); };
         pianoRoll.onLyricsRequested = [this] { showLyricsPanel(); };
 
-        for (auto* b : { &drawToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
+        for (auto* b : { &drawToolButton, &selectToolButton, &pitchToolButton, &zoomOutButton, &zoomInButton,
                          &rowsShorterButton, &rowsTallerButton })
         {
             b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
@@ -1128,6 +1131,9 @@ public:
 
         drawToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::draw); };
         selectToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::select); };
+        pitchToolButton.onClick = [this] { pianoRoll.setTool (PianoRollComponent::Tool::pitch); };
+        pitchToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        addChildComponent (pitchToolButton);
         zoomOutButton.onClick = [this] { pianoRoll.zoomBy (1.0 / 1.5); };
         zoomInButton.onClick = [this] { pianoRoll.zoomBy (1.5); };
 
@@ -1161,7 +1167,7 @@ public:
         // Zooming rescales the roll under the ruler and the lane, and nothing
         // else tells them that the arithmetic they copy has changed. The roll
         // fires this for a signature change too, for the same reason.
-        pianoRoll.onViewChanged = [this] { updateStrips(); ruler.repaint(); velocityLane.repaint(); updateNoteBar(); };
+        pianoRoll.onViewChanged = [this] { updateStrips(); ruler.repaint(); velocityLane.repaint(); phonemeBand.repaint(); updateNoteBar(); };
 
         // What the lane shows is remembered, as the grid is: a hand bending
         // notes in one pattern is likely to want the bend lane in the next.
@@ -1179,7 +1185,7 @@ public:
 
         // The lane is a sibling of the roll rather than a child of it, so the
         // roll's own repaint does not reach it.
-        pianoRoll.onNotesChanged = [this] { carve::perf::Scope perfProbe ("content.notesChanged"); velocityLane.repaint(); refreshPlayModeBar(); refreshLyricsBar(); updateNoteBar(); };
+        pianoRoll.onNotesChanged = [this] { carve::perf::Scope perfProbe ("content.notesChanged"); velocityLane.repaint(); phonemeBand.repaint(); refreshPlayModeBar(); refreshLyricsBar(); updateNoteBar(); };
 
         techniqueBar.onTechniqueChosen = [this] (model::Note::Technique technique)
         {
@@ -1265,6 +1271,8 @@ public:
                  &snapButton, &quantiseButton, &ruler, &viewport, &velocityLane, &shortcutBar })
             addAndMakeVisible (c);
 
+        addChildComponent (phonemeBand);   // a UTAU singer's only: setPhonemeBank
+
         // Zoom is a corner of the roll rather than a place in the toolbar:
         // it is reached for now and then, and Cmd-scroll does it anyway.
         for (auto* b : { &zoomOutButton, &zoomInButton, &rowsShorterButton, &rowsTallerButton })
@@ -1334,6 +1342,23 @@ public:
         refreshFromPattern();
     }
 
+    // The sung pitch over the notes and the tool that draws it, for a UTAU
+    // singer (see PianoRollComponent::setSingingVoice); null for any other.
+    void setSingingVoice (std::function<std::optional<PianoRollComponent::SingingVoice>()> getter)
+    {
+        const bool shows = getter != nullptr;
+        pianoRoll.setSingingVoice (std::move (getter));
+
+        if (pitchToolButton.isVisible() != shows)
+        {
+            pitchToolButton.setVisible (shows);
+            selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft | (shows ? juce::Button::ConnectedOnRight : 0));
+            resized();
+        }
+
+        updateToolStrip();
+    }
+
     // Lyrics on the notes, for a singing generator.
     void setShowsLyrics (bool shouldShow)
     {
@@ -1355,6 +1380,20 @@ public:
     void setLyricCheck (PianoRollComponent::LyricCheck check)
     {
         pianoRoll.setLyricCheck (std::move (check));
+    }
+
+    // A UTAU singer's voicebank, for the phoneme band under the roll; null
+    // for any other generator, which has no band.
+    void setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source)
+    {
+        const auto shows = source != nullptr;
+        phonemeBand.setBankSource (std::move (source));
+
+        if (phonemeBand.isVisible() != shows)
+        {
+            phonemeBand.setVisible (shows);
+            resized();
+        }
     }
 
     // What the lane under the roll can show for this generator (see
@@ -1545,6 +1584,10 @@ public:
         // keep them to the viewport's *visible* width; here they only reserve
         // their strips above and below it.
         area.removeFromBottom (PianoRollVelocityLane::preferredHeight);
+
+        if (phonemeBand.isVisible())
+            area.removeFromBottom (PhonemeBand::preferredHeight);
+
         area.removeFromTop (PianoRollRuler::preferredHeight);
         viewport.setBounds (area);
         updateStrips();
@@ -1627,7 +1670,11 @@ private:
         if (toolbarLead != nullptr)
             groups.push_back ({ { toolbarLead, toolbarLeadWidth, separatorGap } });
 
-        groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
+        if (pitchToolButton.isVisible())
+            groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, 0 },
+                                { &pitchToolButton, iconToolWidth, separatorGap } });
+        else
+            groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
         groups.push_back ({ { &gridHeader, 32, 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
         groups.push_back ({ { &quantiseButton, 78, 6 } });
 
@@ -1728,12 +1775,15 @@ private:
 
         ruler.setBounds (viewport.getX(), viewport.getY() - PianoRollRuler::preferredHeight,
                          visibleWidth, PianoRollRuler::preferredHeight);
-        velocityLane.setBounds (viewport.getX(), viewport.getBottom(),
+        const auto bandHeight = phonemeBand.isVisible() ? PhonemeBand::preferredHeight : 0;
+        phonemeBand.setBounds (viewport.getX(), viewport.getBottom(), visibleWidth, bandHeight);
+        velocityLane.setBounds (viewport.getX(), viewport.getBottom() + bandHeight,
                                 visibleWidth, PianoRollVelocityLane::preferredHeight);
 
         const auto offsetX = viewport.getViewPositionX();
         ruler.setScrollOffset (offsetX);
         velocityLane.setScrollOffset (offsetX);
+        phonemeBand.setScrollOffset (offsetX);
     }
 
     // Opened from the toolbar button. The roll keeps the settings, so this is
@@ -1937,6 +1987,7 @@ private:
         const auto tool = pianoRoll.getTool();
         drawToolButton.setToggleState (tool == PianoRollComponent::Tool::draw, juce::dontSendNotification);
         selectToolButton.setToggleState (tool == PianoRollComponent::Tool::select, juce::dontSendNotification);
+        pitchToolButton.setToggleState (tool == PianoRollComponent::Tool::pitch, juce::dontSendNotification);
     }
 
     // The help bar describes what works *here, now*: the entries change with
@@ -1959,6 +2010,25 @@ private:
         const bool selectTool = pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::select;
 
         std::vector<ShortcutHelpBar::Entry> entries;
+
+        // The pitch tool has gestures of its own: alt resets the line rather
+        // than erasing notes, and nothing here selects, snaps or pastes.
+        if (pianoRoll.singsPitch() && pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::pitch)
+        {
+            if (mods.isAltDown())
+                entries.push_back ({ "drag", "back to the singer's own pitch" });
+            else
+                entries.push_back ({ "drag", "draw the sung pitch" });
+
+            if (! mods.isAltDown())
+                entries.push_back ({ "Alt/right-drag", "back to the singer's own" });
+
+            entries.push_back ({ "Shift", "select tool" });
+            entries.push_back ({ "D / E", "draw / select tool" });
+            entries.push_back ({ "Cmd+scroll", "zoom" });
+            shortcutBar.setEntries (std::move (entries));
+            return;
+        }
 
         if (mods.isAltDown())
         {
@@ -2080,6 +2150,7 @@ private:
     juce::ComboBox gridBox;
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
+    IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
     juce::TextButton quantiseButton { "Quantise" };
@@ -2088,6 +2159,7 @@ private:
     PianoRollComponent pianoRoll;
     PianoRollRuler ruler { pianoRoll };
     PianoRollVelocityLane velocityLane { pianoRoll };
+    PhonemeBand phonemeBand { pianoRoll };
     ShortcutHelpBar shortcutBar;
     PlayModeBar playModeBar;
     TechniqueBar techniqueBar;

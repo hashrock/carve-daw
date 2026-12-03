@@ -224,6 +224,15 @@ countries: jp
 "Import MIDI into pattern" = "パターンに MIDI を読み込む"
 "Import failed" = "読み込めませんでした"
 "Could not read <file> as a MIDI file." = "<file> を MIDI ファイルとして読み込めませんでした。"
+"Import UST..." = "UST を読み込む..."
+"Import UST (replaces <name>)..." = "UST を読み込む（<name> を置き換え）..."
+"Import UST into pattern" = "パターンに UST を読み込む"
+"Could not read <file> as a UTAU sequence." = "<file> を UTAU のシーケンス（UST）として読み込めませんでした。"
+"The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats." = "UST のテンポは <ust> BPM、曲は <song> BPM です。ノートは拍の位置のまま読み込みました。"
+"Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
+"The old-style (Mode1) pitch on <n> notes was not read." = "<n> 個のノートの旧形式（Mode1）のピッチは読み込んでいません。"
+"No voicebank is loaded, so the UST's preutterance and overlap were not read." = "音源が読み込まれていないため、UST の先行発声とオーバーラップは読み込んでいません。"
+"Imported" = "読み込みました"
 
 // PresetManager.cpp
 "Presets" = "プリセット"
