@@ -111,7 +111,15 @@ scripts/release.sh --no-notarize   # 署名だけ試す
 
 必要なものは Developer ID Application 証明書 (Apple Developer Program) と、
 `xcrun notarytool store-credentials carve-notary ...` で保存した公証用の資格情報。
-手順はスクリプト冒頭のコメントにある。Hardened Runtime で動かすので、他社の
+手順はスクリプト冒頭のコメントにある。
+
+CI でも同じスクリプトが動く (`.github/workflows/macos.yml`)。`v*` タグを push
+すると公証済み dmg を作り、Windows / Linux のビルドと一緒にそのタグの
+GitHub Release (draft) に添付する。証明書 (.p12 を base64) と公証用の資格情報
+(App Store Connect API キー、または Apple ID + App 用パスワード) を
+リポジトリの Secrets に置く。名前はワークフロー冒頭のコメントにある。
+
+Hardened Runtime で動かすので、他社の
 AU / VST3 を読み込むための `disable-library-validation` だけを
 `scripts/Carve.entitlements` で許可している。
 

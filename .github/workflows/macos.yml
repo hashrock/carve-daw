@@ -1,0 +1,177 @@
+name: macOS
+
+# The signed and notarised DMG, built by scripts/release.sh as it is on a desk.
+# Run by hand from the Actions tab, on a pushed version tag (where the DMG goes
+# onto the tag's GitHub Release beside the Windows and Linux builds), and on a
+# PR that changes this file or the script -- there signed only, not notarised,
+# since a submission per push would be slow and is not what such a PR tests.
+#
+# Repository secrets it needs:
+#
+#   MACOS_CERTIFICATE           the "Developer ID Application" certificate with
+#                               its private key, exported from Keychain Access
+#                               as .p12 and base64-encoded:
+#                                 base64 -i cert.p12 | pbcopy
+#   MACOS_CERTIFICATE_PASSWORD  the password the .p12 was exported with
+#
+# and one of two sets for notarytool (release.sh's header has the details):
+#
+#   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
+#       an App Store Connect API key: the .p8 file's text, its key id, and
+#       the issuer id. Preferred -- it is not tied to a person's Apple ID.
+#   NOTARY_APPLE_ID, NOTARY_PASSWORD, NOTARY_TEAM_ID
+#       an Apple ID, an app-specific password for it, and the team id.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - scripts/release.sh
+      - scripts/Carve.entitlements
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Apple Silicon, as the DMG built on a desk has been: arm64 only.
+    runs-on: macos-latest
+    # A first notarisation can sit in Apple's queue for a long while, and
+    # release.sh waits for both the app and the DMG.
+    timeout-minutes: 150
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # As in test.yml: the fetched sources are the slow half of a cold run,
+      # and the key carries the repository name because FetchContent bakes the
+      # checkout path into its cache.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-release-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-${{ runner.os }}-release-${{ github.repository }}-
+
+      # tracktion's JUCE submodule has an SSH URL; a runner has no key.
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: ${{ runner.os }}-release
+          max-size: 1G
+
+      # Configured here rather than by release.sh, which configures only when
+      # build/ is missing -- and the restored cache above has made it.
+      - name: Configure
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCARVE_DEPS_DIR="$PWD/build/_deps/shared" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # Before the signing secrets are anywhere on the machine: the build runs
+      # code fetched from elsewhere (CMake scripts, compilers on them).
+      - name: Build
+        run: cmake --build build --target carve --parallel $(sysctl -n hw.ncpu)
+
+      # A keychain of its own, made for this run and on the search list so
+      # codesign and release.sh's find-identity see the certificate. The
+      # partition list lets codesign use the key without a prompt no one
+      # could answer.
+      - name: Import the signing certificate
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          [[ -n $MACOS_CERTIFICATE ]] || { echo "::error::the MACOS_CERTIFICATE secret is not set (see the top of macos.yml)"; exit 1; }
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+
+      - name: Sign, notarise and package
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          CARVE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          CARVE_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          CARVE_NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          CARVE_NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          CARVE_NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            scripts/release.sh --no-notarize
+            exit
+          fi
+          if [[ -n $NOTARY_KEY ]]; then
+            export CARVE_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+            printf '%s\n' "$NOTARY_KEY" > "$CARVE_NOTARY_KEY"
+          elif [[ -z $CARVE_NOTARY_APPLE_ID ]]; then
+            echo "::error::no notarisation credentials: set NOTARY_KEY* or NOTARY_APPLE_ID* (see the top of macos.yml)"
+            exit 1
+          fi
+          scripts/release.sh
+
+      - name: Remove the signing keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carve-daw-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  # On a version tag, the DMG goes onto that tag's GitHub Release. Shares its
+  # concurrency group with the Windows and Linux release jobs: whichever
+  # finishes first makes the (draft) release, and the others never make a
+  # second one.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: carve-daw-macos
+          path: dist
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The DMG is named from the version in CMakeLists.txt; a tag that
+          # does not match it was pushed before the version was bumped.
+          dmg="dist/CarveDAW-${TAG#v}.dmg"
+          [[ -f $dmg ]] || { echo "::error::expected $dmg, got: $(ls dist)"; exit 1; }
+          # Listing, not `gh release view`: a draft is not found by its tag.
+          if ! gh release list --limit 100 --json tagName -q '.[].tagName' | grep -qx "$TAG"; then
+            gh release create "$TAG" --draft --verify-tag --title "Carve DAW ${TAG#v}" --notes ""
+          fi
+          gh release upload "$TAG" "$dmg" --clobber

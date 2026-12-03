@@ -23,6 +23,20 @@
 #                           "Developer ID Application: Your Name (TEAMID)".
 #                           Default: the first Developer ID Application found.
 #   CARVE_NOTARY_PROFILE    the notarytool profile name. Default: carve-notary.
+#
+#   Instead of a stored profile, notarytool's credentials can come straight
+#   from the environment -- what the macOS workflow does, since a runner has
+#   no profile and a fresh keychain each time. Checked in this order:
+#
+#   CARVE_NOTARY_KEY        path to an App Store Connect API key (.p8), with
+#   CARVE_NOTARY_KEY_ID     its key id and
+#   CARVE_NOTARY_ISSUER     its issuer id (App Store Connect > Users and Access
+#                           > Integrations). A team key, "Developer" role.
+#
+#   CARVE_NOTARY_APPLE_ID   an Apple ID, with
+#   CARVE_NOTARY_PASSWORD   an app-specific password for it and
+#   CARVE_NOTARY_TEAM_ID    the team id.
+#
 #   CARVE_NOTARY_SUBMISSION a submission id from an earlier run of this
 #                           script, to pick up where a wait was cut short
 #                           rather than submit the app again. The app in
@@ -46,7 +60,7 @@ notarize_file()
     local file=$1 id=${2:-}
 
     if [[ -z $id ]]; then
-        id=$(xcrun notarytool submit "$file" --keychain-profile "$profile"                  | sed -nE 's/^ *id: ([0-9a-f-]+)$/\1/p' | head -1)
+        id=$(xcrun notarytool submit "$file" "${notary_auth[@]}"                  | sed -nE 's/^ *id: ([0-9a-f-]+)$/\1/p' | head -1)
         [[ -n $id ]] || die "submission of $file returned no id"
         echo "release: submitted $file as $id"
     else
@@ -55,15 +69,15 @@ notarize_file()
 
     local status="" attempt
     for attempt in 1 2 3 4 5 6; do
-        xcrun notarytool wait "$id" --keychain-profile "$profile" && break
+        xcrun notarytool wait "$id" "${notary_auth[@]}" && break
         echo "release: wait dropped (attempt $attempt); asking again"
         sleep 30
     done
 
-    status=$(xcrun notarytool info "$id" --keychain-profile "$profile"                  | sed -nE 's/^ *status: (.*)$/\1/p')
+    status=$(xcrun notarytool info "$id" "${notary_auth[@]}"                  | sed -nE 's/^ *status: (.*)$/\1/p')
 
     if [[ $status != Accepted ]]; then
-        xcrun notarytool log "$id" --keychain-profile "$profile" || true
+        xcrun notarytool log "$id" "${notary_auth[@]}" || true
         die "notarisation of $file ended as: ${status:-unknown}"
     fi
 }
@@ -85,7 +99,16 @@ identity=${CARVE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
 
 [[ -n $identity ]] || die "no Developer ID Application certificate in the keychain (see the setup notes at the top of this script)"
 
-profile=${CARVE_NOTARY_PROFILE:-carve-notary}
+if [[ -n ${CARVE_NOTARY_KEY:-} ]]; then
+    notary_auth=(--key "$CARVE_NOTARY_KEY" --key-id "${CARVE_NOTARY_KEY_ID:?}"
+                 --issuer "${CARVE_NOTARY_ISSUER:?}")
+elif [[ -n ${CARVE_NOTARY_APPLE_ID:-} ]]; then
+    notary_auth=(--apple-id "$CARVE_NOTARY_APPLE_ID"
+                 --password "${CARVE_NOTARY_PASSWORD:?}"
+                 --team-id "${CARVE_NOTARY_TEAM_ID:?}")
+else
+    notary_auth=(--keychain-profile "${CARVE_NOTARY_PROFILE:-carve-notary}")
+fi
 
 echo "release: signing as $identity"
 
@@ -146,7 +169,15 @@ cp NOTICE.md "$staging/NOTICE.txt"
 cp THIRD_PARTY_NOTICES.txt "$staging/THIRD_PARTY_NOTICES.txt"
 
 rm -f "$dmg"
-hdiutil create -volname "Carve DAW" -srcfolder "$staging" -ov -format UDZO -quiet "$dmg"
+# hdiutil now and then fails with "Resource busy" when something (Spotlight,
+# XProtect) still has the freshly copied files open -- on a CI runner more
+# than on a desk -- and the same command a moment later goes through.
+for attempt in 1 2 3 4 5; do
+    hdiutil create -volname "Carve DAW" -srcfolder "$staging" -ov -format UDZO -quiet "$dmg" && break
+    (( attempt < 5 )) || die "hdiutil create failed $attempt times"
+    echo "release: hdiutil create failed (attempt $attempt); trying again"
+    sleep 10
+done
 rm -rf "$staging"
 
 codesign --force --timestamp --sign "$identity" "$dmg"
