@@ -72,6 +72,9 @@ namespace
         held.offsetMs += shift;
         held.cutoffMs = vowel.cutoffMs < 0.0 ? vowel.cutoffMs + shift : vowel.cutoffMs;
         held.consonantMs = held.preutterMs = held.overlapMs = crossfadeMs;
+
+        if (held.endLimitMs > 0.0 && held.endLimitMs - held.offsetMs < crossfadeMs * 3.0)
+            return vowel;
         return held;
     }
 

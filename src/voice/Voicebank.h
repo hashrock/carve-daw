@@ -37,6 +37,12 @@ struct OtoEntry
     juce::String alias;
     juce::File file;
     double offsetMs = 0.0, consonantMs = 0.0, cutoffMs = 0.0, preutterMs = 0.0, overlapMs = 0.0;
+
+    // Where in the file its sound has to stop, in ms from the file's start,
+    // if before its cutoff: 0 for nowhere. An ARPAsing bank records a string
+    // of sounds to a file, and an entry whose cutoff runs on into the next
+    // one ("y uw" on into the d of "uw d") would sing that too.
+    double endLimitMs = 0.0;
 };
 
 // The vowel a lyric ends on, as connected (VCV) voicebanks name it: "a", "i",
@@ -119,6 +125,7 @@ private:
     const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
     void addOto (const juce::File& otoFile);
     void readPrefixMap (const juce::File&);
+    void limitDiphonesToTheirSounds();
 
     juce::File folder;
     juce::String name;

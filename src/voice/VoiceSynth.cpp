@@ -76,10 +76,8 @@ namespace
     // Where an entry's sound ends, in ms from the start of the file.
     double cutoffEndMs (const OtoEntry& entry, double fileLengthMs)
     {
-        if (entry.cutoffMs < 0.0)
-            return entry.offsetMs - entry.cutoffMs;
-
-        return fileLengthMs - entry.cutoffMs;
+        const auto end = entry.cutoffMs < 0.0 ? entry.offsetMs - entry.cutoffMs : fileLengthMs - entry.cutoffMs;
+        return entry.endLimitMs > 0.0 ? juce::jmin (end, entry.endLimitMs) : end;
     }
 
     double fileLengthMsOf (const juce::File& file)

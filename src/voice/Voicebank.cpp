@@ -1,5 +1,7 @@
 #include "Voicebank.h"
 
+#include <optional>
+
 #include <cstring>
 #include <mutex>
 
@@ -492,6 +494,79 @@ void Voicebank::addOto (const juce::File& otoFile)
     }
 }
 
+// A step "x y" sings y on to its cutoff; in the same recording, the step out
+// of y ("y d") starts where y gives way to the next sound. A cutoff set past
+// that (Milk English's "y uw" runs 240 ms on into "uw d"'s d) would have a
+// note sing the next sound too, so the step is stopped where the one out of
+// it starts to cross into it: that one's start and overlap.
+void Voicebank::limitDiphonesToTheirSounds()
+{
+    // An alias's two sounds, without the register's prefix and suffix or a
+    // take's number ("uw l5A3" -> uw, l).
+    juce::StringArray affixes;
+
+    for (const auto& [prefix, suffix] : prefixMap)
+        for (const auto& affix : { prefix, suffix })
+            if (affix.isNotEmpty())
+                affixes.addIfNotAlreadyThere (affix);
+
+    auto soundsOf = [&affixes] (juce::String alias) -> std::pair<juce::String, juce::String>
+    {
+        for (const auto& affix : affixes)
+        {
+            if (alias.endsWith (affix))
+                alias = alias.dropLastCharacters (affix.length());
+
+            if (alias.startsWith (affix))
+                alias = alias.substring (affix.length());
+        }
+
+        const auto tokens = juce::StringArray::fromTokens (alias, " ", {});
+
+        if (tokens.size() != 2)
+            return {};
+
+        auto bare = [] (const juce::String& s) { return s.trimCharactersAtEnd ("0123456789"); };
+        return { bare (tokens[0]), bare (tokens[1]) };
+    };
+
+    std::map<juce::String, std::vector<OtoEntry*>> byFile;
+
+    for (auto& [alias, entry] : entries)
+        byFile[entry.file.getFullPathName()].push_back (&entry);
+
+    for (auto& [file, inFile] : byFile)
+    {
+        for (auto* entry : inFile)
+        {
+            const auto [from, to] = soundsOf (entry->alias);
+
+            if (to.isEmpty() || to == "-")
+                continue;
+
+            const auto anchor = entry->offsetMs + entry->preutterMs;
+            std::optional<double> limit;
+
+            for (const auto* other : inFile)
+            {
+                const auto [otherFrom, otherTo] = soundsOf (other->alias);
+
+                if (otherFrom != to || otherTo.isEmpty() || otherTo == to || other->offsetMs + other->preutterMs <= anchor)
+                    continue;
+
+                const auto stop = other->offsetMs + juce::jmax (0.0, other->overlapMs);
+
+                if (! limit || stop < *limit)
+                    limit = stop;
+            }
+
+            // Only where it leaves the sound something to sing.
+            if (limit && *limit > entry->offsetMs + entry->consonantMs + 30.0)
+                entry->endLimitMs = *limit;
+        }
+    }
+}
+
 void Voicebank::readPrefixMap (const juce::File& file)
 {
     for (const auto& line : juce::StringArray::fromLines (readVoicebankText (file)))
@@ -581,6 +656,9 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
         for (const auto midi : { 48, 55, 60, 67, 72 })
             if (bank->lookupAt ("hh ah", midi) != nullptr || bank->lookupAt ("- hh", midi) != nullptr)
                 bank->arpasing = true;
+
+    if (bank->arpasing)
+        bank->limitDiphonesToTheirSounds();
 
     error = {};
     return bank;

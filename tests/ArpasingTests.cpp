@@ -175,3 +175,38 @@ TEST_CASE ("ARPAsing: a bank's diphones placed around a note", "[arpasing]")
     CHECK_THAT (end.anchorMs, WithinAbs (500.0, 1.0e-9));
     CHECK (end.endMs >= 500.0 + arpasing::consonantMs);
 }
+
+TEST_CASE ("ARPAsing: a step stops where the step out of its sound starts", "[arpasing]")
+{
+    struct Bank
+    {
+        Bank()
+        {
+            folder.createDirectory();
+            // One recording of "- y uw d": "y uw"'s cutoff runs on past
+            // where "uw d" starts to cross into the d.
+            folder.getChildFile ("oto.ini").replaceWithText ("1.wav=- yA3,0,60,-200,50,0\n"
+                                                             "1.wav=y uwA3,100,80,-700,60,20\n"
+                                                             "1.wav=uw dA3,400,90,-300,70,30\n"
+                                                             "1.wav=uw3A3,300,40,-500,20,20\n",
+                                                             false, false, "\n");
+            folder.getChildFile ("prefix.map").replaceWithText ("C4\t\tA3\n");
+            folder.getChildFile ("character.yaml")
+                .replaceWithText ("default_phonemizer: OpenUtau.Plugin.Builtin.ArpasingPhonemizer\n");
+        }
+
+        ~Bank()  { folder.deleteRecursively(); }
+
+        juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getNonexistentChildFile ("carve-arpasing-test", "", false);
+    } files;
+
+    juce::String error;
+    const auto bank = Voicebank::load (files.folder, error);
+    REQUIRE (bank != nullptr);
+
+    // At "uw d"'s start and overlap; a held "uw" (no step out) is no limit.
+    CHECK_THAT (bank->find ("y uwA3")->endLimitMs, WithinAbs (430.0, 1.0e-9));
+    CHECK_THAT (bank->find ("- yA3")->endLimitMs, WithinAbs (120.0, 1.0e-9));  // its y gives way to "y uw"
+    CHECK_THAT (bank->find ("uw dA3")->endLimitMs, WithinAbs (0.0, 1.0e-9));
+}

@@ -363,8 +363,9 @@ private:
         }
         else if (const auto silent = countSilentNotes (bank.get()); silent > 0)
         {
-            status = juce::String (silent) + (silent == 1 ? " note has" : " notes have")
-                     + " no recording for its lyric and stays silent (struck through in the Pianoroll)";
+            status = juce::String (silent) + (silent == 1 ? " note has no recording for its lyric and stays silent"
+                                                          : " notes have no recording for their lyrics and stay silent")
+                     + " (struck through in the Pianoroll)";
             colour = juce::Colour (0xffe0604f);
         }
 
@@ -384,6 +385,25 @@ private:
 
         const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
         int silent = 0;
+
+        // An English bank sings words, not recordings named by the lyric: a
+        // note is silent when voice::arpasing gives it nothing to sing -- a
+        // word the dictionary lacks, or a "+" with no word before it.
+        if (bank->isArpasing())
+        {
+            std::vector<voice::arpasing::SungNote> sung;
+
+            for (size_t i = 0; i < ordered.size(); ++i)
+                sung.push_back ({ ordered[i].getLyric(), ordered[i].getStart(), ordered[i].getLength(),
+                                  i > 0 && model::singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(),
+                                                                      ordered[i].getStart()) });
+
+            for (const auto& phones : voice::arpasing::phonesFor (sung))
+                if (phones.phones.empty())
+                    ++silent;
+
+            return silent;
+        }
 
         for (size_t i = 0; i < ordered.size(); ++i)
         {
