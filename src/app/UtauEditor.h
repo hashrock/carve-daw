@@ -89,9 +89,7 @@ public:
 
         // Last: setSize lays the children out, and the knobs only exist once
         // addKnob has made them. Sized first, they kept no bounds at all.
-        setSize (margin * 2 + voice.getPreferredWidth() + sectionGap + expression.getPreferredWidth(),
-                 margin * 2 + singerHeight + 4 + statusHeight + 6
-                     + juce::jmax (voice.getPreferredHeight(), expression.getPreferredHeight()));
+        setSize (getMinWidth() * 2, getMinHeightFor (getMinWidth() * 2));
 
         refreshFromPlugin();
         startTimerHz (4);
@@ -131,23 +129,45 @@ public:
         }
     }
 
+    // It fills the window it is given (GeneratorWindow sizes it), down to
+    // the widest of its sections; narrower than the two side by side, the
+    // sections stack, and it needs the height for that.
+    int getMinWidth() const
+    {
+        return margin * 2 + juce::jmax (voice.getPreferredWidth(), expression.getPreferredWidth());
+    }
+
+    int getMinHeightFor (int width) const
+    {
+        const auto top = margin * 2 + singerHeight + 4 + statusHeight + 6;
+        const auto sections = sideBySide (width) ? juce::jmax (voice.getPreferredHeight(), expression.getPreferredHeight())
+                                                 : voice.getPreferredHeight() + sectionGap + expression.getPreferredHeight();
+        return top + sections;
+    }
+
     void resized() override
     {
         auto area = getLocalBounds().reduced (margin);
 
-        singerButton.setBounds (area.removeFromTop (singerHeight));
+        // The singer menu and what is going on with it run along the top, as
+        // wide as there is room for and no wider than reads well.
+        singerButton.setBounds (area.removeFromTop (singerHeight).withWidth (juce::jmin (area.getWidth(), maxSingerWidth)));
         area.removeFromTop (4);
         statusLabel.setBounds (area.removeFromTop (statusHeight));
         area.removeFromTop (6);
 
         // Without a voicebank there is nothing to colour: the singers on
-        // offer take the knobs' place.
-        recent.setBounds (area);
+        // offer take the knobs' place, and all the room there is.
+        recent.setBounds (area.withWidth (juce::jmin (area.getWidth(), maxSingerWidth)));
 
-        voice.setBounds (area.removeFromLeft (voice.getPreferredWidth()).withHeight (voice.getPreferredHeight()));
-        area.removeFromLeft (sectionGap);
-        expression.setBounds (area.removeFromLeft (expression.getPreferredWidth())
-                                  .withHeight (expression.getPreferredHeight()));
+        voice.setBounds (area.getX(), area.getY(), voice.getPreferredWidth(), voice.getPreferredHeight());
+
+        if (sideBySide (getWidth()))
+            expression.setBounds (voice.getRight() + sectionGap, area.getY(),
+                                  expression.getPreferredWidth(), expression.getPreferredHeight());
+        else
+            expression.setBounds (area.getX(), voice.getBottom() + sectionGap,
+                                  expression.getPreferredWidth(), expression.getPreferredHeight());
     }
 
     // A folder: a voicebank is one. Whether it holds an oto.ini is the
@@ -169,7 +189,12 @@ public:
     }
 
 private:
-    static constexpr int margin = 12, singerHeight = 44, statusHeight = 18, sectionGap = 10;
+    static constexpr int margin = 12, singerHeight = 44, statusHeight = 18, sectionGap = 10, maxSingerWidth = 560;
+
+    bool sideBySide (int width) const
+    {
+        return width - margin * 2 >= voice.getPreferredWidth() + sectionGap + expression.getPreferredWidth();
+    }
 
     void timerCallback() override  { refreshFromPlugin(); }
 

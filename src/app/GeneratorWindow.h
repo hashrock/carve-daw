@@ -864,6 +864,27 @@ public:
                                  juce::jmax (minHeight, area.getHeight() - (area.getWidth() < minWidth ? bar : 0)));
         }
 
+        // ...and the singer's, down to its knobs.
+        if (utau != nullptr)
+        {
+            const auto bar = viewport.getScrollBarThickness();
+            const auto width = juce::jmax (utau->getMinWidth(), area.getWidth());
+            auto minHeight = utau->getMinHeightFor (width);
+
+            // A scroll bar along the bottom takes from the height, one down
+            // the side from the width (which may then stack the sections).
+            const auto across = width > area.getWidth();
+            auto fitWidth = width;
+
+            if (minHeight > area.getHeight() - (across ? bar : 0))
+            {
+                fitWidth = juce::jmax (utau->getMinWidth(), area.getWidth() - bar);
+                minHeight = utau->getMinHeightFor (fitWidth);
+            }
+
+            utau->setSize (fitWidth, juce::jmax (minHeight, area.getHeight() - (fitWidth > area.getWidth() ? bar : 0)));
+        }
+
         if (externalEditor != nullptr || presetBar != nullptr)
         {
             if (presetBar != nullptr)
