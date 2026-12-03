@@ -831,6 +831,7 @@ Generator::VoiceStyle Generator::getVoiceStyle() const
     style.vibrato = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceVibrato, style.vibrato));
     style.vibratoRate = juce::jlimit (3.0, 8.0, (double) state.getProperty (ids::voiceVibratoRate, style.vibratoRate));
     style.portamento = juce::jlimit (0.0, 200.0, (double) state.getProperty (ids::voicePortamento, style.portamento));
+    style.snap = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceSnap, style.snap));
     return style;
 }
 
@@ -847,6 +848,7 @@ void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, ju
     else if (id == ids::voiceVibrato)     { fallback = defaults.vibrato; }
     else if (id == ids::voiceVibratoRate) { low = 3.0; high = 8.0; fallback = defaults.vibratoRate; }
     else if (id == ids::voicePortamento)  { high = 200.0; fallback = defaults.portamento; }
+    else if (id == ids::voiceSnap)        { fallback = defaults.snap; }
     else { jassertfalse; return; }
 
     const auto clamped = juce::jlimit (low, high, value);

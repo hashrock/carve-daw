@@ -72,6 +72,8 @@ public:
                  "How fast the vibrato goes.");
         addKnob (expression, model::ids::voicePortamento, "Portamento", 0.0, 200.0, 1.0, defaults.portamento, " ms",
                  "How long the glide into a note that follows straight on takes, either side of its start.");
+        addKnob (expression, model::ids::voiceSnap, "Snap", 0.0, 100.0, 1.0, defaults.snap, {},
+                 "Pulls the pitch onto the semitones, as a hard-tuned voice: at 100 glides jump a semitone at a time and the vibrato goes flat. 0 leaves it free.");
 
         for (auto* section : { &voice, &expression })
         {
@@ -104,7 +106,7 @@ public:
             { model::ids::voiceGender, style.gender }, { model::ids::voiceBreath, style.breath },
             { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation }, { model::ids::voiceNormalize, style.normalize },
             { model::ids::voiceVibrato, style.vibrato }, { model::ids::voiceVibratoRate, style.vibratoRate },
-            { model::ids::voicePortamento, style.portamento } };
+            { model::ids::voicePortamento, style.portamento }, { model::ids::voiceSnap, style.snap } };
 
         for (const auto& [id, value] : values)
             for (auto& entry : knobs)

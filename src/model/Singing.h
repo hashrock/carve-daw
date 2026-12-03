@@ -61,11 +61,12 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 // piano roll draws, what a drawn pitch (Pattern::Controller::singPitch) is
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
-// What the voice does to the pitch (the Inst tab's Vibrato, its Rate and
-// Portamento: Generator::VoiceStyle).
+// What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
+// Portamento and Snap: Generator::VoiceStyle).
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
+    double snap = 0.0;
 };
 
 // The stretch of time one note's line governs: from the start of its glide
@@ -92,6 +93,7 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.glideMs = juce::jlimit (0.0, 200.0, voice.portamentoMs + note.getSingParam (Note::SingParam::portamento));
         shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
         shape.vibratoHz = voice.vibratoRate;
+        shape.snap = voice.snap;
 
         double glideBeats = 0.0;
 

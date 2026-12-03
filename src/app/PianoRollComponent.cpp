@@ -233,6 +233,8 @@ void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
                 if (withDrawn)
                     midi += model::Pattern::valueOn (drawn, beat);
 
+                midi = voice::sung::snapped (midi, segment.shape.snap);
+
                 const auto y = yForMidi (midi);
 
                 if (! started)

@@ -55,6 +55,10 @@ struct NoteRender
     // takes either side of this one's start.
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
 
+    // How far what is sung is pulled onto the semitones, 0..100
+    // (voice::sung::snapped): 100 the hard-tuned "kero kero" voice.
+    double snap = 0.0;
+
     // Where the output's preutterance point falls, in ms from the note's
     // own start: 0 for the note's sound, later for a part sung inside the
     // note -- a CVVC bank's VC, which takes the vowel into the next note's

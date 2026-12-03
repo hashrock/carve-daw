@@ -87,7 +87,8 @@ public:
                            && juce::exactlyEqual (newStyle.normalize, style.normalize)
                            && juce::exactlyEqual (newStyle.vibrato, style.vibrato)
                            && juce::exactlyEqual (newStyle.vibratoRate, style.vibratoRate)
-                           && juce::exactlyEqual (newStyle.portamento, style.portamento);
+                           && juce::exactlyEqual (newStyle.portamento, style.portamento)
+                           && juce::exactlyEqual (newStyle.snap, style.snap);
 
         if (! same)
             lastPassResults.clear();

@@ -900,6 +900,7 @@ public:
         double vibrato = 0.0;       //    0..100: depth of a vibrato that grows in on a held note
         double vibratoRate = 5.5;   //    3..8 Hz: its speed
         double portamento = 40.0;   //    0..200 ms: the glide into a note that follows on, either side of its start
+        double snap = 0.0;          //    0..100: how far the pitch is pulled onto the semitones (voice::sung::snapped)
 
         bool operator== (const VoiceStyle&) const = default;
     };

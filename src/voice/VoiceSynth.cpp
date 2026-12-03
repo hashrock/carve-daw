@@ -428,6 +428,9 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         if (hz > 0.0 && sourceMedianHz > 0.0)
             hz *= std::pow (sourceHz / sourceMedianHz, modulation);
 
+        if (hz > 0.0 && request.snap > 0.0)
+            hz = hzForMidiNote (sung::snapped (sung::midiForHz (hz), request.snap));
+
         f0[(size_t) k] = hz;
     }
 

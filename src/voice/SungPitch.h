@@ -28,6 +28,7 @@ struct Shape
     double glideMs = 40.0;            // the glide either side of the start (0..200)
     double vibrato = 0.0;             // 0..100: 100 is half a semitone either way
     double vibratoHz = 5.5;           // 3..8
+    double snap = 0.0;                // 0..100: how far the line is pulled onto the semitones (snapped)
 };
 
 // The line without the vibrato: what a drawn pitch is measured from, so
@@ -61,6 +62,18 @@ inline double vibratoAt (const Shape& shape, double ms)
 inline double pitchAt (const Shape& shape, double ms)
 {
     return glidedPitchAt (shape, ms) + vibratoAt (shape, ms);
+}
+
+// The line pulled `snap` (0..100) of the way onto the nearest semitone, as a
+// hard-tuned voice's is: at 100 a glide is a staircase, the pitch jumping
+// from one semitone to the next -- the "kero kero" voice -- and a vibrato,
+// never wider than half a semitone, is ironed flat.
+// Applied last, to what is sung: drawn pitch and the recording's own wobble
+// (Modulation) included.
+inline double snapped (double midi, double snap)
+{
+    const auto amount = juce::jlimit (0.0, 100.0, snap) / 100.0;
+    return midi + (std::round (midi) - midi) * amount;
 }
 
 inline double midiForHz (double hz)  { return 69.0 + 12.0 * std::log2 (hz / 440.0); }

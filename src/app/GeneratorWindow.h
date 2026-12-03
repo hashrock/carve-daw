@@ -1176,7 +1176,7 @@ public:
             rollContent.setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
             {
                 const auto style = singer.getVoiceStyle();
-                return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento };
+                return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap };
             });
         else
             rollContent.setSingingVoice (nullptr);

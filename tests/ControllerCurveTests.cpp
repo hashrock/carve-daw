@@ -283,6 +283,39 @@ TEST_CASE ("The sung line glides across a note's start and vibrates once it is h
     CHECK (sung::glidedPitchAt (shape, -50.0) == 64.0);                        // nothing to glide from
 }
 
+TEST_CASE ("Snap pulls the sung line onto the semitones: a glide becomes steps", "[song][voice]")
+{
+    namespace sung = carve::voice::sung;
+
+    CHECK (sung::snapped (60.3, 0.0) == 60.3);                                   // off: as it was
+    CHECK (sung::snapped (60.3, 100.0) == 60.0);
+    CHECK (sung::snapped (60.7, 100.0) == 61.0);
+    CHECK_THAT (sung::snapped (60.4, 50.0), WithinAbs (60.2, 1.0e-9));           // half way there
+
+    // A glide from C to E at 100: only whole semitones, every one of them.
+    sung::Shape shape;
+    shape.midi = 64.0;
+    shape.fromMidi = 60.0;
+    shape.glideMs = 100.0;
+    shape.snap = 100.0;
+    std::vector<double> heard;
+
+    for (double ms = -100.0; ms <= 100.0; ms += 1.0)
+        if (const auto midi = sung::snapped (sung::pitchAt (shape, ms), shape.snap); heard.empty() || heard.back() != midi)
+            heard.push_back (midi);
+
+    CHECK (heard == std::vector<double> { 60.0, 61.0, 62.0, 63.0, 64.0 });
+
+    // Kept on the generator, from the Inst tab's knob; stored only when set.
+    juce::ValueTree tree (ids::GENERATOR);
+    Generator generator (tree);
+    CHECK (generator.getVoiceStyle().snap == 0.0);
+    generator.setVoiceStyleValue (ids::voiceSnap, 150.0, nullptr);
+    CHECK (generator.getVoiceStyle().snap == 100.0);
+    generator.setVoiceStyleValue (ids::voiceSnap, 0.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceSnap));
+}
+
 namespace lanes = carve::app::lanes;
 
 TEST_CASE ("A singer's dynamics: a lane of its own, in dB, and CC 11 steps that come back exactly", "[song][controllers]")
