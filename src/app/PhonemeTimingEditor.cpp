@@ -24,16 +24,38 @@ namespace
 
     constexpr Edge edges[] = { Edge::start, Edge::overlap, Edge::consonant };
 
+    // Whether Details is on: kept from one opening to the next.
+    bool detailsShown = false;
+
     const char* nameOf (Edge edge)
     {
         switch (edge)
         {
-            case Edge::start:      return "Preutterance";
+            case Edge::start:      return "Timing";
             case Edge::overlap:    return "Overlap";
             case Edge::consonant:  return "Consonant";
         }
 
         return "";
+    }
+
+    juce::String describe (Edge edge, int value)
+    {
+        switch (edge)
+        {
+            case Edge::start:
+                return value == 0 ? juce::String ("as recorded")
+                                  : juce::String (std::abs (value)) + (value > 0 ? " ms earlier" : " ms later");
+
+            case Edge::overlap:
+                return value == 0 ? juce::String ("as recorded")
+                                  : juce::String (std::abs (value)) + (value > 0 ? " ms more" : " ms less");
+
+            case Edge::consonant:
+                return lanes::describe (lanes::Kind::singConsonant, value);
+        }
+
+        return {};
     }
 
     // Where a recording's region ends, as the synthesis reads it
@@ -50,9 +72,19 @@ PhonemeTimingEditor::PhonemeTimingEditor (PhonemeBand& bandToEdit, PianoRollComp
 {
     note.addListener (this);
 
-    resetButton.setTooltip ("Put all three back where the voicebank has them");
+    resetButton.setTooltip ("Put the note's timing back as the voicebank has it");
     resetButton.onClick = [this] { reset (std::nullopt); };
     addAndMakeVisible (resetButton);
+
+    detailsButton.setTooltip ("Also show Overlap: how far the sound fades in over the one before");
+    detailsButton.setClickingTogglesState (true);
+    detailsButton.setToggleState (detailsShown, juce::dontSendNotification);
+    detailsButton.onClick = [this]
+    {
+        detailsShown = detailsButton.getToggleState();
+        layOutRows();
+    };
+    addAndMakeVisible (detailsButton);
 
     // The time on show: the sound before and this note's own, with room to
     // move its edges, the same every time the editor opens on it.
@@ -84,7 +116,7 @@ PhonemeTimingEditor::PhonemeTimingEditor (PhonemeBand& bandToEdit, PianoRollComp
         readRecording (own->part.entry);
     }
 
-    setSize (width, headerHeight + soundsHeight + gap + waveHeight + gap + rowHeight * 3 + padding);
+    layOutRows();
 }
 
 PhonemeTimingEditor::~PhonemeTimingEditor()
@@ -132,9 +164,27 @@ juce::Rectangle<float> PhonemeTimingEditor::waveArea() const
     return timeline().withY ((float) (headerHeight + soundsHeight + gap)).withHeight ((float) waveHeight);
 }
 
+std::vector<PhonemeTimingEditor::Edge> PhonemeTimingEditor::shownEdges() const
+{
+    const model::Note n (note);
+
+    if (detailsShown || (note.getParent().isValid() && n.getSingParam (SingParam::overlap) != 0))
+        return { Edge::start, Edge::overlap, Edge::consonant };
+
+    return { Edge::start, Edge::consonant };
+}
+
+void PhonemeTimingEditor::layOutRows()
+{
+    // A CallOutBox follows its content's size.
+    setSize (width, headerHeight + soundsHeight + gap + waveHeight + gap + rowHeight * (int) shownEdges().size() + padding);
+    repaint();
+}
+
 juce::Rectangle<float> PhonemeTimingEditor::rowArea (Edge edge) const
 {
-    const auto index = edge == Edge::start ? 0 : edge == Edge::overlap ? 1 : 2;
+    const auto shown = shownEdges();
+    const auto index = (int) (std::find (shown.begin(), shown.end(), edge) - shown.begin());
     return timeline().withY ((float) (headerHeight + soundsHeight + gap + waveHeight + gap + rowHeight * index))
                      .withHeight ((float) rowHeight);
 }
@@ -216,6 +266,7 @@ void PhonemeTimingEditor::readRecording (const voice::OtoEntry& entry)
 void PhonemeTimingEditor::resized()
 {
     resetButton.setBounds (getWidth() - padding - 64, 5, 64, 22);
+    detailsButton.setBounds (resetButton.getX() - 72, 5, 66, 22);
 }
 
 void PhonemeTimingEditor::paint (juce::Graphics& g)
@@ -230,7 +281,7 @@ void PhonemeTimingEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white);
     g.setFont (uiFont (fonts::normal, juce::Font::bold));
     const auto lyric = shownNote.getLyric().isNotEmpty() ? shownNote.getLyric() : model::Note::getDefaultLyric();
-    auto header = juce::Rectangle<int> (padding, 0, width - padding * 2 - 72, headerHeight);
+    auto header = juce::Rectangle<int> (padding, 0, width - padding * 2 - 144, headerHeight);
     g.drawText (lyric, header, juce::Justification::centredLeft, true);
 
     if (own == nullptr)
@@ -389,11 +440,11 @@ void PhonemeTimingEditor::paint (juce::Graphics& g)
     {
         g.setColour (shortenedColour);
         g.setFont (uiFont (fonts::small));
-        g.drawText ("Shortened to fit the short note before (UTAU's rule)",
-                    juce::Rectangle<int> (padding, 0, width - padding * 2 - 72, headerHeight), juce::Justification::centredRight, true);
+        g.drawText ("Squeezed: the note before is short",
+                    juce::Rectangle<int> (padding, 0, width - padding * 2 - 148, headerHeight), juce::Justification::centredRight, true);
     }
 
-    for (const auto edge : edges)
+    for (const auto edge : shownEdges())
     {
         const auto area = rowArea (edge);
         const auto active = dragging == edge || (! dragging && hovered == edge);
@@ -424,8 +475,7 @@ void PhonemeTimingEditor::paint (juce::Graphics& g)
         g.setColour (active ? juce::Colours::white : (value != 0 ? cvColour : cvColour.withAlpha (0.7f)));
         g.fillRoundedRectangle (handle, 3.0f);
 
-        const auto text = param == SingParam::consonant ? lanes::describe (lanes::Kind::singConsonant, value)
-                                                         : (value > 0 ? "+" : "") + juce::String (value) + " ms";
+        const auto text = describe (edge, value);
         g.setColour (juce::Colours::white.withAlpha (value != 0 ? 0.95f : 0.45f));
         g.drawText (text, juce::Rectangle<float> (area.getRight() + 8.0f, area.getY(), (float) valueWidth - 8.0f, area.getHeight()).toNearestInt(),
                     juce::Justification::centredLeft, true);
@@ -440,7 +490,7 @@ std::optional<PhonemeTimingEditor::Edge> PhonemeTimingEditor::edgeAt (juce::Poin
     if (own == nullptr)
         return std::nullopt;
 
-    for (const auto edge : edges)
+    for (const auto edge : shownEdges())
     {
         const auto area = rowArea (edge);
 

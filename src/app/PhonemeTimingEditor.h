@@ -13,11 +13,15 @@ namespace carve::app
 // the note and the sounds either side of it, a few hundred milliseconds
 // across the whole width, over the note's own recording drawn as a waveform.
 //
-// Each edge has a row of its own, so none is ever on top of another:
+// Each edge has a row of its own, so none is ever on top of another. Two
+// are what a singer means by timing, and are all that show at first:
 //
-//   Preutterance   where the note's sound starts, ahead of the note
-//   Overlap        how far it fades in over the sound before
-//   Consonant      where its consonant gives way to its vowel
+//   Timing      how early the note's sound comes in (its Preutterance)
+//   Consonant   how long its consonant lasts before the vowel
+//
+// The third, Overlap -- how far it fades in over the sound before -- is
+// there to mend a join that sounds wrong; Details shows it (and it shows
+// anyway once it has been changed).
 //
 // A handle is its offset (model::Note::SingParam), placed where the edge
 // falls as the note asks for it (voice::utau::askedEdges): dragging it
@@ -50,7 +54,10 @@ private:
     PhonemeBand& band;
     PianoRollComponent& roll;
     juce::ValueTree note;
-    juce::TextButton resetButton { "Reset" };
+    juce::TextButton resetButton { "Reset" }, detailsButton { "Details" };
+
+    std::vector<Edge> shownEdges() const;
+    void layOutRows();
 
     // The stretch of time on show, in ms from the note's start: fixed when
     // the editor opens, so the scale never moves under a drag.
@@ -99,7 +106,7 @@ private:
     void edit (Edge, double targetMs);
     void reset (std::optional<Edge>);
 
-    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { repaint(); }
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { layOutRows(); }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhonemeTimingEditor)
 };
