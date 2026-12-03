@@ -379,6 +379,11 @@ public:
     void zoomBy (double factor);
     double getPixelsPerBeat() const  { return pixelsPerBeat; }
 
+    // The song's opening tempo as ms a beat, which the singer's line and
+    // phoneme band are drawn at; the undo manager edits go through.
+    double getMsPerBeat() const  { return msPerBeat(); }
+    juce::UndoManager& getUndoManager()  { return undoManager; }
+
     // Vertical zoom: how tall a row is, as a multiple of the desktop's size,
     // keeping the pitch in the middle of the view where it was. A finger needs
     // a taller row than a pointer does, so the touch build starts at twice the

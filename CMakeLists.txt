@@ -314,6 +314,8 @@ set(CARVE_CORE_SOURCES
     src/model/MidiPatternIO.cpp
     src/voice/UstImport.h
     src/voice/UstImport.cpp
+    src/voice/UtauLayout.h
+    src/voice/UtauLayout.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/DemoSong.h
@@ -701,6 +703,8 @@ target_sources(carve PRIVATE
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
     src/app/PianoRollComponent.cpp
+    src/app/PhonemeBand.h
+    src/app/PhonemeBand.cpp
     src/app/PianoRollWindow.h
     src/app/PluginWindows.h
     src/app/PresetManager.h
@@ -882,6 +886,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
+        src/voice/UtauLayout.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp

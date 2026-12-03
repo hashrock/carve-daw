@@ -19,54 +19,13 @@ namespace
     // and this is what makes that window harmless.
     constexpr double retireGraceMs = 5000.0;
 
-    // Where a phrase ends with nothing after it, the voice fades out over the
-    // last of the note rather than stopping on a sample.
-    constexpr double releaseMs = 30.0;
-
-    // The fade-in a note gets when nothing before it overlaps it, against a
-    // click from a recording that does not start on silence.
-    constexpr double attackMs = 5.0;
+    // A live note let go of fades out over this long.
+    constexpr double releaseMs = voice::utau::releaseMs;
 
     constexpr juce::uint8 triggerHeader[] = { 0x7d, 0x43, 0x55 };   // non-commercial id, "CU"
 
     double nowMs()  { return juce::Time::getMillisecondCounterHiRes(); }
 
-    // UTAU's own rule for a note that follows a short one: the preutterance
-    // and overlap together may take at most half the note before, and are
-    // shrunk in proportion to fit.
-    void scaleToPrevious (double& preutterMs, double& overlapMs, double previousLengthMs)
-    {
-        const auto taken = preutterMs - overlapMs;
-        const auto allowed = previousLengthMs * 0.5;
-
-        if (taken > allowed && taken > 0.0)
-        {
-            const auto factor = juce::jmax (0.0, allowed / taken);
-            preutterMs *= factor;
-            overlapMs *= factor;
-        }
-    }
-
-    // Where a note's recording sits, with the note's own adjustments: the
-    // preutterance and overlap as the note is sung (the consonant's stretch
-    // included), before scaleToPrevious.
-    struct Placement
-    {
-        double preutterMs, overlapMs, stretch;
-    };
-
-    Placement placementOf (const voice::OtoEntry& entry, const UtauPlugin::Timing& timing)
-    {
-        const auto stretch = std::pow (2.0, juce::jlimit (-100, 100, timing.consonant) / 100.0);
-        return { juce::jmax (0.0, entry.preutterMs * stretch + timing.preutterMs),
-                 entry.overlapMs * stretch + timing.overlapMs,
-                 stretch };
-    }
-
-    juce::String lyricOrDefault (const juce::String& lyric)
-    {
-        return lyric.trim().isNotEmpty() ? lyric.trim() : model::Note::getDefaultLyric();
-    }
 }
 
 UtauPlugin::UtauPlugin (te::PluginCreationInfo info)
@@ -330,141 +289,81 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
 
 UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
 {
-    const auto lyric = lyricOrDefault (note.lyric);
-    const auto previousLyric = note.hasPrevious ? lyricOrDefault (note.previousLyric) : juce::String();
-    const auto* entry = bank->resolve (lyric, previousLyric, note.pitch);
+    voice::utau::NoteInput input;
+    input.lyric = note.lyric;
+    input.pitch = note.pitch;
+    input.lengthMs = note.lengthSec * 1000.0;
+    input.timing = note.timing;
+    input.hasPrevious = note.hasPrevious;
+    input.previousLyric = note.previousLyric;
+    input.previousLengthMs = note.previousLengthSec * 1000.0;
+    input.hasNext = note.hasNext;
+    input.nextLyric = note.nextLyric;
+    input.nextPitch = note.nextPitch;
+    input.nextStartMs = note.nextStartSec * 1000.0;
+    input.nextTiming = note.nextTiming;
 
-    if (entry == nullptr)
+    // Where each recording sits: voice::utau, which the piano roll's phoneme
+    // band draws from too.
+    const auto layout = voice::utau::layoutNote (*bank, input);
+
+    if (! layout.main)
         return {};
 
-    const auto placement = placementOf (*entry, note.timing);
-
-    voice::NoteRender request;
-    request.entry = *entry;
-    request.consonantStretch = placement.stretch;
-
-    // The preutterance the note asks for, in the recording's time: where in
-    // it the note begins. A scaleToPrevious shortening below enters the
-    // recording later rather than moving that point.
-    request.entry.preutterMs = placement.preutterMs / placement.stretch;
-
-    auto preutterMs = placement.preutterMs;
-    auto overlapMs = placement.overlapMs;
-
-    if (note.hasPrevious)
-        scaleToPrevious (preutterMs, overlapMs, note.previousLengthSec * 1000.0);
-
-    const auto lengthMs = note.lengthSec * 1000.0;
-
-    // Where this note's sound ends, from its start: under the next note's
-    // head when one follows straight on -- that note's own sound starts its
-    // preutterance before it, and the two overlap by its overlap -- or at its
-    // own end, fading.
-    auto endMs = lengthMs;
-    auto fadeOutMs = juce::jmin (releaseMs, lengthMs * 0.5);
-
-    // A CVVC bank's VC part, between this note's vowel and the next one's
-    // consonant: where its own preutterance point falls (the next note's
-    // sound's start, so its consonant runs into the next one's), and its
-    // request. This note's sound then ends under the VC's head instead.
-    std::optional<voice::NoteRender> vc;
-    double vcAnchorMs = 0.0, vcPreutterMs = 0.0;
-
-    if (note.hasNext)
+    // A part as a request: its recording, entered where the note asks, and
+    // sung on the note's line by the voice.
+    auto requestFor = [&] (const voice::utau::Part& part)
     {
-        const auto nextLyric = lyricOrDefault (note.nextLyric);
+        voice::NoteRender request;
+        request.entry = part.entry;
+        request.entry.preutterMs = part.askedPreutterMs / part.stretch;
+        request.consonantStretch = part.stretch;
+        request.preutterMs = part.preutterMs;
+        request.anchorMs = part.anchorMs;
+        request.lengthMs = juce::jmax (10.0, part.preutterMs + part.endMs - part.anchorMs);
+        request.fadeInMs = part.fadeInMs;
+        request.fadeOutMs = juce::jmin (part.fadeOutMs, request.lengthMs);
+        request.targetHz = voice::hzForMidiNote (note.pitch);
 
-        if (const auto* next = bank->resolve (nextLyric, lyric, note.nextPitch))
-        {
-            const auto nextPlacement = placementOf (*next, note.nextTiming);
-            auto nextPreutterMs = nextPlacement.preutterMs;
-            auto nextOverlapMs = nextPlacement.overlapMs;
-            scaleToPrevious (nextPreutterMs, nextOverlapMs, lengthMs);
+        if (note.hasPrevious)
+            request.fromHz = voice::hzForMidiNote (note.previousPitch);
 
-            const auto nextSoundStartMs = note.nextStartSec * 1000.0 - nextPreutterMs;
-            endMs = nextSoundStartMs + nextOverlapMs;
-            fadeOutMs = juce::jmax (0.0, nextOverlapMs);
+        request.gain = (float) note.velocity / 100.0f;
+        request.gender = style.gender;
+        request.breath = style.breath;
+        request.brightness = style.brightness;
+        request.modulation = style.modulation;
+        request.vibrato = juce::jlimit (0.0, 100.0, style.vibrato + note.vibrato);
+        request.vibratoRate = style.vibratoRate;
+        request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
+        return request;
+    };
 
-            if (const auto* vcEntry = bank->resolveVC (lyric, nextLyric, note.pitch))
-            {
-                // Never in the first half of the note, which is its vowel's.
-                vcAnchorMs = juce::jmax (nextSoundStartMs, lengthMs * 0.5);
-                vcPreutterMs = juce::jmax (0.0, vcEntry->preutterMs);
-                auto vcOverlapMs = vcEntry->overlapMs;
-                // UTAU's rule against the note's own CV, which is what
-                // comes before it: at most half of it is taken.
-                scaleToPrevious (vcPreutterMs, vcOverlapMs, vcAnchorMs);
-
-                voice::NoteRender part;
-                part.entry = *vcEntry;   // its own preutterance: a shortened one enters the recording later
-                part.consonantStretch = 1.0;
-                part.preutterMs = vcPreutterMs;
-                part.anchorMs = vcAnchorMs;
-                part.lengthMs = juce::jmax (10.0, vcPreutterMs + juce::jmax (0.0, nextSoundStartMs + nextOverlapMs - vcAnchorMs));
-                part.fadeInMs = juce::jmax (attackMs, vcOverlapMs);
-                part.fadeOutMs = juce::jmin (juce::jmax (attackMs, nextOverlapMs), part.lengthMs);
-                part.nextHz = voice::hzForMidiNote (note.nextPitch);
-                part.nextStartMs = note.nextStartSec * 1000.0;
-                part.nextGlideMs = juce::jlimit (0.0, 200.0, style.portamento + note.nextPortamentoMs);
-                vc = part;
-
-                endMs = vcAnchorMs - vcPreutterMs + vcOverlapMs;
-                fadeOutMs = juce::jmax (0.0, vcOverlapMs);
-            }
-        }
-    }
-
-    endMs = juce::jmax (endMs, 10.0);
-
-    request.preutterMs = preutterMs;
-    request.lengthMs = preutterMs + endMs;
-    request.targetHz = voice::hzForMidiNote (note.pitch);
-
-    if (note.hasPrevious)
-        request.fromHz = voice::hzForMidiNote (note.previousPitch);
-
-    request.gain = (float) note.velocity / 100.0f;
-    request.fadeInMs = note.hasPrevious ? juce::jmax (attackMs, overlapMs) : attackMs;
-    request.fadeOutMs = juce::jmin (fadeOutMs, request.lengthMs);
-
-    request.gender = style.gender;
-    request.breath = style.breath;
-    request.brightness = style.brightness;
-    request.modulation = style.modulation;
-    request.vibrato = juce::jlimit (0.0, 100.0, style.vibrato + note.vibrato);
-    request.vibratoRate = style.vibratoRate;
-    request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
-
+    auto request = requestFor (*layout.main);
     std::uint64_t pitchHash = 0;
     fillDrawnPitch (request, note, 0.0, pitchHash);
 
     Prepared prepared;
     prepared.id = snippetFor (keyOf (request, pitchHash), request);
-    prepared.leadSec = preutterMs / 1000.0;
+    prepared.leadSec = layout.main->preutterMs / 1000.0;
 
     if (prepared.id < 0)
         return {};
 
-    if (vc)
+    if (layout.vc)
     {
-        // Sung on this note's line, by the same voice.
-        auto& part = *vc;
-        part.targetHz = request.targetHz;
-        part.fromHz = request.fromHz;
-        part.gain = request.gain;
-        part.gender = request.gender;
-        part.breath = request.breath;
-        part.brightness = request.brightness;
-        part.modulation = request.modulation;
-        part.vibrato = request.vibrato;
-        part.vibratoRate = request.vibratoRate;
-        part.portamentoMs = request.portamentoMs;
+        // It glides into the next note as the line does (and as the next
+        // note's own sound does, so the two meet on the same pitch).
+        auto part = requestFor (*layout.vc);
+        part.nextHz = voice::hzForMidiNote (note.nextPitch);
+        part.nextStartMs = input.nextStartMs;
+        part.nextGlideMs = juce::jlimit (0.0, 200.0, style.portamento + note.nextPortamentoMs);
 
         std::uint64_t partHash = 0;
-        fillDrawnPitch (part, note, vcAnchorMs / 1000.0, partHash);
+        fillDrawnPitch (part, note, layout.vc->anchorMs / 1000.0, partHash);
 
         if (const auto id = snippetFor (keyOf (part, partHash), part); id >= 0)
-            prepared.more.push_back ({ id, (vcAnchorMs - vcPreutterMs) / 1000.0 });
+            prepared.more.push_back ({ id, layout.vc->startMs() / 1000.0 });
     }
 
     return prepared;

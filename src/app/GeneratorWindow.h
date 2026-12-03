@@ -1133,6 +1133,16 @@ public:
         rollContent.setLaneKinds (generator ? lanes::kindsFor (*generator) : std::vector<lanes::Kind> { lanes::Kind::velocity });
         rollContent.setLyricCheck (lyricCheckFor (generator));
 
+        // The phoneme band reads the same voicebank, through the cache below,
+        // as it paints: a bank loaded while the window is open shows at once.
+        if (generator && generator->isUtau())
+            rollContent.setPhonemeBank ([this, singer = *generator]
+            {
+                return voicebankAt (singer.getVoicebankFolder());
+            });
+        else
+            rollContent.setPhonemeBank (nullptr);
+
         // Read as the roll paints, so the line follows the Inst tab's knobs.
         if (generator && generator->isUtau())
             rollContent.setSingingVoice ([singer = *generator]() -> std::optional<PianoRollComponent::SingingVoice>
@@ -1142,6 +1152,19 @@ public:
             });
         else
             rollContent.setSingingVoice (nullptr);
+    }
+
+    // The voicebank in a folder, parsed again only when the folder changes.
+    std::shared_ptr<const voice::Voicebank> voicebankAt (const juce::File& folder)
+    {
+        if (folder != checkedVoicebankFolder)
+        {
+            checkedVoicebankFolder = folder;
+            juce::String error;
+            checkedVoicebank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr;
+        }
+
+        return checkedVoicebank;
     }
 
     // What the roll marks silent notes by: the generator's voicebank, read
@@ -1167,14 +1190,7 @@ public:
         if (! generator || ! generator->isUtau())
             return {};
 
-        if (const auto folder = generator->getVoicebankFolder(); folder != checkedVoicebankFolder)
-        {
-            checkedVoicebankFolder = folder;
-            juce::String error;
-            checkedVoicebank = folder.isDirectory() ? voice::Voicebank::loadShared (folder, error) : nullptr;
-        }
-
-        return [bank = checkedVoicebank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
+        return [bank = voicebankAt (generator->getVoicebankFolder())] (const juce::String& lyric, const juce::String& previousLyric, int pitch)
         {
             return bank != nullptr && bank->resolve (lyric, previousLyric, pitch) != nullptr;
         };

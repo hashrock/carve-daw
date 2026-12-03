@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "model/SongModel.h"
+#include "voice/UtauLayout.h"
 #include "voice/Voicebank.h"
 
 namespace
@@ -290,4 +291,57 @@ TEST_CASE ("a CVVC bank's VC part ends a note that runs into a consonant", "[voi
     const auto vcv = Voicebank::load (both.folder, error);
     REQUIRE (vcv != nullptr);
     CHECK (vcv->resolveVC (a, ka, 60) == nullptr);
+}
+
+TEST_CASE ("a note's recordings are placed as UTAU places them, a CVVC bank's VC included", "[voicebank][cvvc]")
+{
+    namespace utau = carve::voice::utau;
+
+    // offset, consonant, cutoff, preutterance, overlap
+    TempBank cvvc ("ka.wav=" + ka + ",0,120,0,80,20\n"
+                   "a.wav=" + a + ",0,60,0,40,10\n"
+                   "a_k.wav=a k,0,150,0,100,30\n");
+    juce::String error;
+    const auto bank = Voicebank::load (cvvc.folder, error);
+    REQUIRE (bank != nullptr);
+
+    utau::NoteInput note;
+    note.lyric = a;
+    note.lengthMs = 500.0;
+    note.hasNext = true;
+    note.nextLyric = ka;
+    note.nextStartMs = 500.0;
+
+    const auto layout = utau::layoutNote (*bank, note);
+    REQUIRE (layout.main);
+    REQUIRE (layout.vc);
+    CHECK (layout.vc->entry.alias == "a k");
+
+    // The VC's consonant starts with the next note's sound (500 - 80).
+    CHECK (layout.vc->anchorMs == 420.0);
+    CHECK (layout.vc->startMs() == 320.0);
+    CHECK (layout.vc->endMs == 440.0);                       // into the next one's overlap
+    CHECK (layout.main->endMs == 320.0 + 30.0);              // under the VC's head
+    CHECK (layout.main->startMs() == -40.0);
+    CHECK (layout.main->consonantEndMs() == 20.0);           // 60 ms of consonant from -40
+
+    // A short note: the VC takes at most half of the CV before it.
+    note.lengthMs = note.nextStartMs = 200.0;
+    const auto shortLayout = utau::layoutNote (*bank, note);
+    REQUIRE (shortLayout.vc);
+    CHECK (shortLayout.vc->anchorMs == 120.0);
+    CHECK (shortLayout.vc->preutterMs - shortLayout.vc->overlapMs <= 60.0 + 1.0e-9);
+
+    // The note's own offsets: the consonant twice as long stretches its
+    // preutterance and consonant alike, and the preutterance offset adds on.
+    note.lengthMs = note.nextStartMs = 500.0;
+    note.timing = { 100, 10, 0 };
+    const auto stretched = utau::layoutNote (*bank, note);
+    REQUIRE (stretched.main);
+    CHECK (stretched.main->startMs() == -(40.0 * 2.0 + 10.0));
+    CHECK (stretched.main->consonantEndMs() == -90.0 + 120.0);
+
+    // Nothing for a lyric the bank cannot sing.
+    note.lyric = "zzz";
+    CHECK (! utau::layoutNote (*bank, note).main);
 }

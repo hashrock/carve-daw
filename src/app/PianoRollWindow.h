@@ -14,6 +14,7 @@
 #include "Fonts.h"
 #include "IconButton.h"
 #include "PianoRollComponent.h"
+#include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
 
@@ -1166,7 +1167,7 @@ public:
         // Zooming rescales the roll under the ruler and the lane, and nothing
         // else tells them that the arithmetic they copy has changed. The roll
         // fires this for a signature change too, for the same reason.
-        pianoRoll.onViewChanged = [this] { updateStrips(); ruler.repaint(); velocityLane.repaint(); updateNoteBar(); };
+        pianoRoll.onViewChanged = [this] { updateStrips(); ruler.repaint(); velocityLane.repaint(); phonemeBand.repaint(); updateNoteBar(); };
 
         // What the lane shows is remembered, as the grid is: a hand bending
         // notes in one pattern is likely to want the bend lane in the next.
@@ -1184,7 +1185,7 @@ public:
 
         // The lane is a sibling of the roll rather than a child of it, so the
         // roll's own repaint does not reach it.
-        pianoRoll.onNotesChanged = [this] { carve::perf::Scope perfProbe ("content.notesChanged"); velocityLane.repaint(); refreshPlayModeBar(); refreshLyricsBar(); updateNoteBar(); };
+        pianoRoll.onNotesChanged = [this] { carve::perf::Scope perfProbe ("content.notesChanged"); velocityLane.repaint(); phonemeBand.repaint(); refreshPlayModeBar(); refreshLyricsBar(); updateNoteBar(); };
 
         techniqueBar.onTechniqueChosen = [this] (model::Note::Technique technique)
         {
@@ -1269,6 +1270,8 @@ public:
                  &drawToolButton, &selectToolButton, &gridHeader, &gridBox,
                  &snapButton, &quantiseButton, &ruler, &viewport, &velocityLane, &shortcutBar })
             addAndMakeVisible (c);
+
+        addChildComponent (phonemeBand);   // a UTAU singer's only: setPhonemeBank
 
         // Zoom is a corner of the roll rather than a place in the toolbar:
         // it is reached for now and then, and Cmd-scroll does it anyway.
@@ -1377,6 +1380,20 @@ public:
     void setLyricCheck (PianoRollComponent::LyricCheck check)
     {
         pianoRoll.setLyricCheck (std::move (check));
+    }
+
+    // A UTAU singer's voicebank, for the phoneme band under the roll; null
+    // for any other generator, which has no band.
+    void setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source)
+    {
+        const auto shows = source != nullptr;
+        phonemeBand.setBankSource (std::move (source));
+
+        if (phonemeBand.isVisible() != shows)
+        {
+            phonemeBand.setVisible (shows);
+            resized();
+        }
     }
 
     // What the lane under the roll can show for this generator (see
@@ -1567,6 +1584,10 @@ public:
         // keep them to the viewport's *visible* width; here they only reserve
         // their strips above and below it.
         area.removeFromBottom (PianoRollVelocityLane::preferredHeight);
+
+        if (phonemeBand.isVisible())
+            area.removeFromBottom (PhonemeBand::preferredHeight);
+
         area.removeFromTop (PianoRollRuler::preferredHeight);
         viewport.setBounds (area);
         updateStrips();
@@ -1754,12 +1775,15 @@ private:
 
         ruler.setBounds (viewport.getX(), viewport.getY() - PianoRollRuler::preferredHeight,
                          visibleWidth, PianoRollRuler::preferredHeight);
-        velocityLane.setBounds (viewport.getX(), viewport.getBottom(),
+        const auto bandHeight = phonemeBand.isVisible() ? PhonemeBand::preferredHeight : 0;
+        phonemeBand.setBounds (viewport.getX(), viewport.getBottom(), visibleWidth, bandHeight);
+        velocityLane.setBounds (viewport.getX(), viewport.getBottom() + bandHeight,
                                 visibleWidth, PianoRollVelocityLane::preferredHeight);
 
         const auto offsetX = viewport.getViewPositionX();
         ruler.setScrollOffset (offsetX);
         velocityLane.setScrollOffset (offsetX);
+        phonemeBand.setScrollOffset (offsetX);
     }
 
     // Opened from the toolbar button. The roll keeps the settings, so this is
@@ -2135,6 +2159,7 @@ private:
     PianoRollComponent pianoRoll;
     PianoRollRuler ruler { pianoRoll };
     PianoRollVelocityLane velocityLane { pianoRoll };
+    PhonemeBand phonemeBand { pianoRoll };
     ShortcutHelpBar shortcutBar;
     PlayModeBar playModeBar;
     TechniqueBar techniqueBar;

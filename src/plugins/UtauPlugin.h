@@ -12,6 +12,7 @@
 #include "BackgroundLoad.h"
 #include "model/SongModel.h"
 #include "voice/Voicebank.h"
+#include "voice/UtauLayout.h"
 #include "voice/VoiceSynth.h"
 
 namespace te = tracktion;
@@ -97,17 +98,9 @@ public:
     // A note of a vocal part, with what it needs to know about its
     // neighbours. "Straight before/after" means touching or overlapping: a
     // gap between two notes is a breath, and the next one starts a phrase.
-    // A note's own adjustments to where its recording is placed
-    // (model::Note::SingParam's consonant, preutter and overlap): needed for
-    // the note itself and for the one before it, whose sound ends under this
-    // one's head.
-    struct Timing
-    {
-        int consonant = 0;                   // -100..100: the consonant 0.5x..2x as long
-        int preutterMs = 0, overlapMs = 0;   // added to the oto.ini's
-
-        bool operator== (const Timing&) const = default;
-    };
+    // A note's own adjustments to where its recording is placed (see
+    // voice::utau::Timing).
+    using Timing = voice::utau::Timing;
 
     struct NoteContext
     {
