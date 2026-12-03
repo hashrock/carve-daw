@@ -1,0 +1,62 @@
+name: Windows
+
+# The Windows build, as a downloadable artifact. Run by hand from the Actions
+# tab, and on a pushed version tag. x64 only: tracktion's bundled crill has no
+# MSVC ARM64 path ("Platform not supported!"), and the x64 binary runs on
+# Windows on ARM under emulation anyway.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same reasoning as test.yml: tracktion plus its JUCE submodule is the
+      # slow half of a cold run, and the key carries the repository name
+      # because FetchContent bakes the checkout path into its cache.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
+
+      # tracktion's JUCE submodule has an SSH URL; a runner has no key.
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # cl.exe, link.exe and the SDK on PATH, for the Ninja generator.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCARVE_DEPS_DIR="$PWD/build/_deps/shared"
+
+      - name: Build
+        run: cmake --build build --target carve carve-render --parallel
+
+      # The GUI cannot be looked at here, but the engine can: a render of the
+      # demo song proves the binary starts, loads its plugins and writes audio.
+      - name: Smoke test
+        shell: bash
+        run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carve-daw-windows-x64
+          path: build/carve_artefacts/Release/

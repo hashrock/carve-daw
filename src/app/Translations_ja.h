@@ -162,7 +162,11 @@ countries: jp
 "Could not delete" = "削除できませんでした"
 "Part of the pack could not be deleted. Is a file in it open?" = "パックの一部を削除できませんでした。中のファイルが開いていませんか？"
 "Sound Library" = "サウンドライブラリ"
-
+)ja"
+// MSVC refuses a single string literal over 16KB, so the table is split here;
+// adjacent literals join into one string. scripts/check-translations.py reads
+// every piece.
+R"ja(
 // SoundLibraryWindow.h
 "Refresh" = "更新"
 "Use in New Generator" = "新しいジェネレーターで使う"
