@@ -882,7 +882,8 @@ void PlaylistComponent::updateShortcutHelp()
 
     if (! hoverMarkerLane && hoverLaneRow < 0 && ! mods.isAltDown())
     {
-        entries.push_back ({ "Cmd+drag clip edge", "pattern length" });
+        entries.push_back ({ "drag clip edge", "pattern length" });
+        entries.push_back ({ "Cmd+drag clip edge", "clip length" });
     }
 
     if (! selectedClips.empty())
@@ -3628,8 +3629,9 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         const auto bounds = slotBounds (row, placement->start, placement->length);
         const auto extend = selection::isExtendModifier (e.mods);
 
-        // The grip on the right edge resizes the placement: an audio clip by
-        // the beat, a pattern clip by the bar. Select it too, so the resize
+        // The grip on the right edge resizes: an audio clip's placement by
+        // the beat, a pattern clip's pattern (or with ⌘ its placement) by the
+        // bar. Select it too, so the resize
         // reads as happening to the clip it highlights -- but never take it
         // out of the selection: the edge of a selected clip resizes every
         // selected clip of the same kind (see trimSelectionTo), so the clip
@@ -3637,10 +3639,13 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         // by a few pixels at the corner.
         if (trimHandleBounds (bounds).contains (e.position))
         {
-            // ⌘ on a pattern clip's grip resizes the pattern, not the clip. ⌘
-            // on a clip is a duplicate drag, but nothing duplicates from a
-            // grip, so the key is free here.
-            if (! placement->isAudio() && selection::isDuplicateModifier (e.mods))
+            // A pattern clip's grip resizes the pattern itself, not the clip:
+            // repeating a pattern is just painting it again, which a paint
+            // drag already does. ⌘ is left to resize the placement on its own
+            // (cutting the pattern short or repeating it) -- ⌘ on a clip is a
+            // duplicate drag, but nothing duplicates from a grip, so the key
+            // is free here.
+            if (! placement->isAudio() && ! selection::isDuplicateModifier (e.mods))
             {
                 const model::PlaylistClip clip (placement->state);
 
