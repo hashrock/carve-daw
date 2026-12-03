@@ -2994,12 +2994,16 @@ int PianoRollVelocityLane::valueAtY (float y) const
 float PianoRollVelocityLane::controllerValueAtY (float y) const
 {
     const auto controller = lanes::controllerOf (kind);
-    const auto lo = model::Pattern::minValue (controller);
-    auto value = lo + proportionAtY (y) * (1.0f - lo);
+    const auto lo = model::Pattern::minValue (controller), hi = model::Pattern::maxValue (controller);
+    auto value = lo + proportionAtY (y) * (hi - lo);
 
     // The pitch wheel's rest is a line to snap to: a bend drawn back to
-    // "nearly zero" would leave the note a few cents out.
+    // "nearly zero" would leave the note a few cents out. The dynamics'
+    // 0 dB likewise.
     if (controller == model::Pattern::Controller::pitchBend && std::abs (value) < 0.04f)
+        value = 0.0f;
+
+    if (controller == model::Pattern::Controller::singDynamics && std::abs (value) < 0.75f)
         value = 0.0f;
 
     return model::Pattern::clampValue (controller, value);
@@ -3007,8 +3011,9 @@ float PianoRollVelocityLane::controllerValueAtY (float y) const
 
 float PianoRollVelocityLane::yForControllerValue (float value) const
 {
-    const auto lo = model::Pattern::minValue (lanes::controllerOf (kind));
-    return yForProportion ((value - lo) / (1.0f - lo));
+    const auto controller = lanes::controllerOf (kind);
+    const auto lo = model::Pattern::minValue (controller), hi = model::Pattern::maxValue (controller);
+    return yForProportion ((value - lo) / (hi - lo));
 }
 
 bool PianoRollVelocityLane::isOverEditableBar (juce::Point<float> position) const

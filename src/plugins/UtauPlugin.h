@@ -280,6 +280,18 @@ private:
     void renderVoices (juce::AudioBuffer<float>&, int start, int numSamples);
     void finish (Voice&);
 
+    // The dynamics (Pattern::Controller::singDynamics), as CC 11 brings
+    // them: a gain on everything the singer sings, eased towards over a few
+    // ms so the curve's steps do not click. Audio thread only.
+    float expressionTarget = 1.0f, expressionGain = 1.0f;
+    void applyExpression (juce::AudioBuffer<float>&, int start, int numSamples);
+
+public:
+    // CC 11's step as the gain it stands for.
+    static float gainForExpressionStep (int step);
+
+private:
+
     std::shared_ptr<const voice::Voicebank> bank;
     juce::String loadError;
     juce::File bankFolder;           // what bank was loaded from, and when that was last checked

@@ -1576,13 +1576,26 @@ namespace
 
     int controllerType (model::Pattern::Controller controller)
     {
-        return controller == model::Pattern::Controller::pitchBend ? te::MidiControllerEvent::pitchWheelType : 1;
+        switch (controller)
+        {
+            case model::Pattern::Controller::pitchBend:     return te::MidiControllerEvent::pitchWheelType;
+            case model::Pattern::Controller::singDynamics:  return 11;   // Expression
+            case model::Pattern::Controller::modWheel:
+            case model::Pattern::Controller::singPitch:     return 1;
+        }
+
+        return 1;
     }
 
     int controllerValue (model::Pattern::Controller controller, float value)
     {
         if (controller == model::Pattern::Controller::pitchBend)
             return juce::jlimit (0, 16383, 8192 + juce::roundToInt (value * 8191.0f));
+
+        // Whole CC steps (the engine sends the top 7 bits), so what the
+        // singer reads back is exactly dynamicsFromStep's.
+        if (controller == model::Pattern::Controller::singDynamics)
+            return model::Pattern::dynamicsToStep (value) << 7;
 
         return juce::jlimit (0, 16383, juce::roundToInt (value * 16383.0f));
     }
@@ -1593,7 +1606,8 @@ namespace
         std::vector<WantedController> wanted;
         constexpr int maxRepeats = 512;
 
-        for (auto controller : { model::Pattern::Controller::pitchBend, model::Pattern::Controller::modWheel })
+        for (auto controller : { model::Pattern::Controller::pitchBend, model::Pattern::Controller::modWheel,
+                                 model::Pattern::Controller::singDynamics })
         {
             if (! generator.readsController (controller))
                 continue;

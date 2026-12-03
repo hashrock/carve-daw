@@ -182,6 +182,7 @@ namespace
             case Pattern::Controller::pitchBend:  return "bend";
             case Pattern::Controller::modWheel:   return "mod";
             case Pattern::Controller::singPitch:  return "pitch";
+            case Pattern::Controller::singDynamics:  return "dyn";
         }
 
         return "mod";

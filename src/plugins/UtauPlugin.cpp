@@ -771,6 +771,37 @@ void UtauPlugin::renderVoices (juce::AudioBuffer<float>& buffer, int start, int 
     }
 }
 
+float UtauPlugin::gainForExpressionStep (int step)
+{
+    return juce::Decibels::decibelsToGain (model::Pattern::dynamicsFromStep (step), -100.0f);
+}
+
+void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, int numSamples)
+{
+    // A one-pole glide with a 5 ms time constant.
+    const auto coefficient = (float) std::exp (-1.0 / (0.005 * sampleRate));
+    const auto channels = juce::jmin (2, buffer.getNumChannels());
+
+    if (std::abs (expressionGain - expressionTarget) < 1.0e-4f)
+    {
+        expressionGain = expressionTarget;
+
+        if (std::abs (expressionGain - 1.0f) > 1.0e-6f)
+            for (int ch = 0; ch < channels; ++ch)
+                buffer.applyGain (ch, start, numSamples, expressionGain);
+
+        return;
+    }
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        expressionGain = expressionTarget + (expressionGain - expressionTarget) * coefficient;
+
+        for (int ch = 0; ch < channels; ++ch)
+            buffer.getWritePointer (ch, start)[i] *= expressionGain;
+    }
+}
+
 void UtauPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
     if (fc.destBuffer == nullptr)
@@ -799,6 +830,7 @@ void UtauPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             if (at > pos)
             {
                 renderVoices (buffer, fc.bufferStartSample + pos, at - pos);
+                applyExpression (buffer, fc.bufferStartSample + pos, at - pos);
                 pos = at;
             }
 
@@ -813,11 +845,16 @@ void UtauPlugin::applyToBuffer (const te::PluginRenderContext& fc)
                 releaseLiveNote (m.getNoteNumber());
             else if (m.isAllNotesOff() || m.isAllSoundOff())
                 stopAll ((int) (0.005 * sampleRate));
+            else if (m.isController() && m.getControllerNumber() == 11)
+                expressionTarget = gainForExpressionStep (m.getControllerValue());
         }
     }
 
     if (pos < fc.bufferNumSamples)
+    {
         renderVoices (buffer, fc.bufferStartSample + pos, fc.bufferNumSamples - pos);
+        applyExpression (buffer, fc.bufferStartSample + pos, fc.bufferNumSamples - pos);
+    }
 
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.clear (ch, fc.bufferStartSample, fc.bufferNumSamples);

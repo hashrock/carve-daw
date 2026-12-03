@@ -10,16 +10,16 @@
 namespace carve::app::lanes
 {
 
-// What the lane under the piano roll shows and edits. All but pitchBend and
-// modWheel are a value per note, drawn as a bar under each one the way
+// What the lane under the piano roll shows and edits. All but pitchBend,
+// modWheel and singDynamics are a value per note, drawn as a bar under each one the way
 // velocity always was; those two are a pattern's controller curves
 // (model::Pattern::Controller), drawn as a line across it. The sing* kinds
 // are a UTAU singer's per-note offsets (model::Note::SingParam). New kinds
 // go at the end: the lane last shown is remembered by number.
 enum class Kind { velocity, tune, retrigger, buzzPitch, slideOut, pitchBend, modWheel,
-                  singVibrato, singPortamento, singConsonant, singPreutter, singOverlap };
+                  singVibrato, singPortamento, singConsonant, singPreutter, singOverlap, singDynamics };
 
-inline bool isPerNote (Kind kind)  { return kind != Kind::pitchBend && kind != Kind::modWheel; }
+inline bool isPerNote (Kind kind)  { return kind != Kind::pitchBend && kind != Kind::modWheel && kind != Kind::singDynamics; }
 
 inline std::optional<model::Note::SingParam> singParamOf (Kind kind)
 {
@@ -37,7 +37,8 @@ inline std::optional<model::Note::SingParam> singParamOf (Kind kind)
         case Kind::buzzPitch:
         case Kind::slideOut:
         case Kind::pitchBend:
-        case Kind::modWheel:        return std::nullopt;
+        case Kind::modWheel:
+        case Kind::singDynamics:    return std::nullopt;
     }
 
     return std::nullopt;
@@ -45,6 +46,9 @@ inline std::optional<model::Note::SingParam> singParamOf (Kind kind)
 
 inline model::Pattern::Controller controllerOf (Kind kind)
 {
+    if (kind == Kind::singDynamics)
+        return model::Pattern::Controller::singDynamics;
+
     return kind == Kind::pitchBend ? model::Pattern::Controller::pitchBend : model::Pattern::Controller::modWheel;
 }
 
@@ -64,6 +68,7 @@ inline const char* nameOf (Kind kind)
         case Kind::singConsonant:   return "Consonant Length";
         case Kind::singPreutter:    return "Preutterance";
         case Kind::singOverlap:     return "Overlap";
+        case Kind::singDynamics:    return "Dynamics";
     }
 
     return "";
@@ -86,6 +91,7 @@ inline const char* shortNameOf (Kind kind)
         case Kind::singConsonant:   return "Cons";
         case Kind::singPreutter:    return "Pre";
         case Kind::singOverlap:     return "Ovl";
+        case Kind::singDynamics:    return "Dyn";
     }
 
     return "";
@@ -114,6 +120,9 @@ inline std::vector<Kind> kindsFor (const model::Generator& generator)
     if (generator.readsController (model::Pattern::Controller::modWheel))
         kinds.push_back (Kind::modWheel);
 
+    if (generator.readsController (model::Pattern::Controller::singDynamics))
+        kinds.push_back (Kind::singDynamics);
+
     return kinds;
 }
 
@@ -131,7 +140,8 @@ inline int minOf (Kind kind)
         case Kind::buzzPitch:  return model::Note::lowestBuzzPitch;
         case Kind::slideOut:   return -(int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
-        case Kind::modWheel:   return 0;
+        case Kind::modWheel:
+        case Kind::singDynamics:   return 0;
         case Kind::singVibrato:
         case Kind::singPortamento:
         case Kind::singConsonant:
@@ -151,7 +161,8 @@ inline int maxOf (Kind kind)
         case Kind::buzzPitch:  return model::Note::highestBuzzPitch;
         case Kind::slideOut:   return (int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
-        case Kind::modWheel:   return 1;
+        case Kind::modWheel:
+        case Kind::singDynamics:   return 1;
         case Kind::singVibrato:
         case Kind::singPortamento:
         case Kind::singConsonant:
@@ -163,7 +174,8 @@ inline int maxOf (Kind kind)
 
 inline bool isBipolar (Kind kind)
 {
-    return kind == Kind::tune || kind == Kind::slideOut || kind == Kind::pitchBend || singParamOf (kind).has_value();
+    return kind == Kind::tune || kind == Kind::slideOut || kind == Kind::pitchBend || kind == Kind::singDynamics
+           || singParamOf (kind).has_value();
 }
 
 inline int valueOf (Kind kind, const model::Note& note)
@@ -206,6 +218,7 @@ inline int valueOf (Kind kind, const model::Note& note)
 
         case Kind::pitchBend:
         case Kind::modWheel:
+        case Kind::singDynamics:
             return 0;
 
         case Kind::singVibrato:
@@ -240,6 +253,7 @@ inline void setValue (Kind kind, model::Note note, int value, juce::UndoManager*
 
         case Kind::pitchBend:
         case Kind::modWheel:
+        case Kind::singDynamics:
             break;
 
         case Kind::singVibrato:
@@ -279,6 +293,7 @@ inline juce::String describe (Kind kind, int value)
         case Kind::velocity:
         case Kind::pitchBend:
         case Kind::modWheel:
+        case Kind::singDynamics:
             return juce::String (value);
 
         case Kind::singConsonant:
@@ -303,6 +318,9 @@ inline juce::String describe (Kind kind, float value)
 {
     if (kind == Kind::pitchBend)
         return (value > 0.0f ? "+" : "") + juce::String (value * 2.0f, 2) + " st";
+
+    if (kind == Kind::singDynamics)
+        return std::abs (value) < 0.05f ? juce::String ("0 dB") : (value > 0.0f ? "+" : "") + juce::String (value, 1) + " dB";
 
     return juce::String (juce::roundToInt (value * 127.0f));
 }

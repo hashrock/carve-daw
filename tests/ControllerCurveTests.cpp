@@ -282,3 +282,38 @@ TEST_CASE ("The sung line glides across a note's start and vibrates once it is h
     shape.fromMidi.reset();
     CHECK (sung::glidedPitchAt (shape, -50.0) == 64.0);                        // nothing to glide from
 }
+
+namespace lanes = carve::app::lanes;
+
+TEST_CASE ("A singer's dynamics: a lane of its own, in dB, and CC 11 steps that come back exactly", "[song][controllers]")
+{
+    Fixture f;
+    const auto singer = lanes::kindsFor (f.song.addGenerator ("V", Generator::utauType, &f.um));
+    CHECK (std::find (singer.begin(), singer.end(), lanes::Kind::singDynamics) != singer.end());
+    CHECK (! lanes::isPerNote (lanes::Kind::singDynamics));
+    CHECK (lanes::controllerOf (lanes::Kind::singDynamics) == Controller::singDynamics);
+
+    const auto synth = lanes::kindsFor (f.generator);
+    CHECK (std::find (synth.begin(), synth.end(), lanes::Kind::singDynamics) == synth.end());
+
+    CHECK (Pattern::clampValue (Controller::singDynamics, -40.0f) == Pattern::minDynamicsDb);
+    CHECK (Pattern::clampValue (Controller::singDynamics, 40.0f) == Pattern::maxDynamicsDb);
+
+    CHECK (Pattern::dynamicsToStep (0.0f) == Pattern::dynamicsRestStep);
+    CHECK (Pattern::dynamicsFromStep (Pattern::dynamicsRestStep) == 0.0f);
+    CHECK (Pattern::dynamicsToStep (Pattern::minDynamicsDb) == 0);
+    CHECK (Pattern::dynamicsToStep (Pattern::maxDynamicsDb) == 127);
+
+    for (int step = 0; step <= 127; ++step)
+        CHECK (Pattern::dynamicsToStep (Pattern::dynamicsFromStep (step)) == step);
+
+    for (float db = Pattern::minDynamicsDb; db <= Pattern::maxDynamicsDb; db += 0.1f)
+        CHECK_THAT (Pattern::dynamicsFromStep (Pattern::dynamicsToStep (db)), WithinAbs (db, 0.2));
+
+    // Kept apart from the other curves.
+    f.pattern.replaceControllerPoints (Controller::singDynamics, 0.0, 2.0, { { 1.0, -6.0f } }, &f.um);
+    CHECK (f.pattern.getControllerPoints (Controller::singDynamics).size() == 1);
+    CHECK (! f.pattern.hasControllerPoints (Controller::singPitch));
+    CHECK (! f.pattern.hasControllerPoints (Controller::modWheel));
+    CHECK (lanes::describe (lanes::Kind::singDynamics, -6.0f) == "-6.0 dB");
+}

@@ -271,22 +271,67 @@ public:
     // away from the line it would sing by itself (the notes, glided into and
     // vibrated), in semitones -- the pitch drawn over the notes in the piano
     // roll. Only the singer reads it; it is never sent as MIDI.
-    enum class Controller { pitchBend, modWheel, singPitch };
+    //
+    // singDynamics is a UTAU singer's dynamics: how much louder or quieter it
+    // sings than its notes' velocities say, in dB, apart from the track's
+    // volume. It goes out as MIDI CC 11 (Expression), the controller made for
+    // exactly that, and is applied as the singer plays -- nothing is
+    // synthesised again for it.
+    enum class Controller { pitchBend, modWheel, singPitch, singDynamics };
 
     struct ControllerPoint
     {
         double beat;
-        float value;   // pitch bend -1..1, mod wheel 0..1, sung pitch -12..12 semitones
+        float value;   // pitch bend -1..1, mod wheel 0..1, sung pitch -12..12 semitones, dynamics -24..12 dB
     };
 
     static constexpr float maxSungPitchOffset = 12.0f;
 
     static float restingValue (Controller)              { return 0.0f; }
+    static constexpr float minDynamicsDb = -24.0f, maxDynamicsDb = 12.0f;
+
     static float minValue (Controller c)
     {
-        return c == Controller::pitchBend ? -1.0f : c == Controller::singPitch ? -maxSungPitchOffset : 0.0f;
+        switch (c)
+        {
+            case Controller::pitchBend:     return -1.0f;
+            case Controller::modWheel:      return 0.0f;
+            case Controller::singPitch:     return -maxSungPitchOffset;
+            case Controller::singDynamics:  return minDynamicsDb;
+        }
+
+        return 0.0f;
     }
-    static float maxValue (Controller c)                { return c == Controller::singPitch ? maxSungPitchOffset : 1.0f; }
+    static float maxValue (Controller c)
+    {
+        switch (c)
+        {
+            case Controller::pitchBend:
+            case Controller::modWheel:      return 1.0f;
+            case Controller::singPitch:     return maxSungPitchOffset;
+            case Controller::singDynamics:  return maxDynamicsDb;
+        }
+
+        return 1.0f;
+    }
+
+    // The dynamics as CC 11 and back. 0 dB is step 96, so the resting value
+    // goes out and comes back exactly: a quarter dB a step below it, and the
+    // 12 dB above spread over the 31 steps left.
+    static constexpr int dynamicsRestStep = 96;
+    static int dynamicsToStep (float db)
+    {
+        db = juce::jlimit (minDynamicsDb, maxDynamicsDb, db);
+        const auto step = db <= 0.0f ? dynamicsRestStep * (1.0f - db / minDynamicsDb)
+                                     : dynamicsRestStep + (127 - dynamicsRestStep) * db / maxDynamicsDb;
+        return juce::jlimit (0, 127, juce::roundToInt (step));
+    }
+    static float dynamicsFromStep (int step)
+    {
+        step = juce::jlimit (0, 127, step);
+        return step <= dynamicsRestStep ? minDynamicsDb * (1.0f - (float) step / (float) dynamicsRestStep)
+                                        : maxDynamicsDb * (float) (step - dynamicsRestStep) / (float) (127 - dynamicsRestStep);
+    }
     static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), maxValue (c), value); }
 
     // A curve's value at a beat, from its points (in beat order, as
@@ -732,6 +777,9 @@ public:
     // SF2 player's engine ignores it. Everything else is sent neither.
     bool readsController (Pattern::Controller controller) const
     {
+        if (controller == Pattern::Controller::singDynamics)
+            return isUtau();
+
         if (getType() == "plugin")
             return true;
 
