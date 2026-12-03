@@ -34,12 +34,14 @@ namespace carve::app
 //
 // A clip carries two handles: the chevron in its top-right corner swaps which
 // of the generator's patterns it plays, and the grip on its right edge resizes
-// the placement in whole bars (the whole selection, when the clip is part of
-// it). A clip shorter than its pattern is cut off, a longer one repeats it, and
-// the repeats are drawn as dividers. ⌘-dragging the same grip resizes the
-// pattern itself instead, and every clip that was playing it at its full
-// length follows (see patternLengthFollowers); the chevron's menu offers the
-// same thing as a one-off, plus putting a clip back to its pattern's length.
+// the pattern itself in whole bars, and every clip that was playing it at its
+// full length follows (see patternLengthFollowers). Repeating a pattern is
+// just painting it again, so that is not what the edge is for. ⌘-dragging the
+// same grip resizes the placement instead (the whole selection, when the clip
+// is part of it): a clip shorter than its pattern is cut off, a longer one
+// repeats it, and the repeats are drawn as dividers. The chevron's menu offers
+// the pattern resize as a one-off, plus putting a clip back to its pattern's
+// length.
 //
 // An "audio" generator's row holds files rather than patterns. Those are drawn
 // as their waveform, they have no pattern to swap and no transpose (that would
