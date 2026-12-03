@@ -57,7 +57,7 @@
 // │     │        survive a change of voicebank: voiceGender, voiceBreath,
 // │     │        voiceBrightness, voiceModulation, voiceNormalize, voiceGain, and how it moves between
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
-// │     │        voicePortamento, voiceSnap, voiceOvershoot (see VoiceStyle). Each is stored only when
+// │     │        voicePortamento, voiceSnap, voiceOvershoot, voiceScoop, voiceFall (see VoiceStyle). Each is stored only when
 // │     │        it differs from its default.
 // │     ├─ SLICES                           "break" generators only
 // │     │  └─ SLICE {start}                 seconds into the loop (its one SOUND).
@@ -252,6 +252,8 @@ CARVE_DECLARE_ID (voiceVibratoRate)
 CARVE_DECLARE_ID (voicePortamento)
 CARVE_DECLARE_ID (voiceSnap)
 CARVE_DECLARE_ID (voiceOvershoot)
+CARVE_DECLARE_ID (voiceScoop)
+CARVE_DECLARE_ID (voiceFall)
 CARVE_DECLARE_ID (minNote)
 CARVE_DECLARE_ID (maxNote)
 CARVE_DECLARE_ID (breakBars)

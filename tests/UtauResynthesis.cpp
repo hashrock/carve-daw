@@ -268,7 +268,7 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
         notes[(size_t) index].setSingParam (param, value, &um);
     };
 
-    const auto numFollowing = 10;    // notes with a note straight before them
+    const auto numJoined = 12;       // notes with one straight before or after: every one of the two phrases'
 
     // A CVVC bank sings a note that runs into a consonant as two snippets:
     // its CV, and the VC into the next one (UtauPlugin::Prepared::more).
@@ -304,7 +304,8 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
     const Case edits[] = {
         { "Vibrato +40 on note 3 (mid-phrase)",              [&] { setParam (3, SingParam::vibrato, 40); }, pieces (3) },
         { "Portamento +60 ms on note 6 (starts a phrase)",   [&] { setParam (6, SingParam::portamento, 60); }, 0 },
-        { "Portamento +60 ms on note 7 (follows on)",        [&] { setParam (7, SingParam::portamento, 60); }, 1 + hasVC (6) },
+        // Note 6's tail glides into it too, the line handing over there.
+        { "Portamento +60 ms on note 7 (follows on)",        [&] { setParam (7, SingParam::portamento, 60); }, 1 + pieces (6) },
         { "Preutterance +30 ms on note 4: it and note 3",    [&] { setParam (4, SingParam::preutter, 30); }, pieces (3) + 1 },
         { "Overlap +20 ms on note 8: it and note 7",         [&] { setParam (8, SingParam::overlap, 20); }, 2 },
         { "Consonant +50 on note 9: it and note 8",          [&] { setParam (9, SingParam::consonant, 50); }, pieces (8) + 1 },
@@ -312,9 +313,10 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
         { "Velocity 80 on note 2",                           [&] { um.beginNewTransaction(); notes[2].setVelocity (80, &um); }, pieces (2) },
         { "Undo the velocity (its audio is kept)",           [&] { um.undo(); }, 0 },
         { "Redo it",                                         [&] { um.redo(); }, 0 },
-        // Every glide, and every VC (it glides into the next note): at most,
-        // as two VCs sung in the same place share a snippet.
-        { "Voice Portamento knob 40 -> 80 ms",               [&] { generator.setVoiceStyleValue (model::ids::voicePortamento, 80.0, &um); }, numFollowing + numVC, numVC > 0 },
+        // Every note gliding in or out (a tail hands over to the next note's
+        // glide), and every VC: at most, as two VCs sung in the same place
+        // share a snippet.
+        { "Voice Portamento knob 40 -> 80 ms",               [&] { generator.setVoiceStyleValue (model::ids::voicePortamento, 80.0, &um); }, numJoined + numVC, numVC > 0 },
         { "Voice Vibrato Rate knob, no note vibrates but 3", [&] { generator.setVoiceStyleValue (model::ids::voiceVibratoRate, 6.5, &um); }, pieces (3) },
         // At least the note itself. The note before only when the new recording's preutterance or
         // overlap differ from the old one's; the note after for its new

@@ -29,26 +29,90 @@ struct Shape
     double vibrato = 0.0;             // 0..100: 100 is half a semitone either way
     double vibratoHz = 5.5;           // 3..8
     double snap = 0.0;                // 0..100: how far the line is pulled onto the semitones (snapped)
-    double overshoot = 0.0;           // 0..100: how far past it a leap lands (overshootAt)
+    double overshoot = 0.0;           // 0..100: how far past it a leap lands, and how far it dips first (overshootAt, preparationAt)
+    double scoop = 0.0;               // 0..100: how deep a high, long note is scooped into (scoopAt)
+    double fall = 0.0;                // 0..100: how far a phrase's last note falls away (fallAt)
+
+    // What is around the note, for what depends on it; unknown leaves each
+    // out. Its length (ms); the notes either side, whether or not they
+    // follow on; and, when the next one follows on, where its line takes
+    // over from this one's (ms from this note's start).
+    double lengthMs = 0.0;
+    std::optional<double> beforeMidi, afterMidi;
+    std::optional<double> handoverMs;
 };
 
-// A step down is sung lighter than a step up: a voice reaches up for a
-// note and drops onto one. Down, the glide takes this share of its time and
-// the overshoot this share of its size.
-constexpr double downwardGlideShare = 0.6, downwardOvershootShare = 0.4;
+// The numbers below are from measurements of singers where there are any:
+//
+//   Saitou et al. (Interspeech 2004; Speech Communication 2005) model a
+//   sung F0 as the score's steps through a damped second-order system:
+//   past the note after a leap (overshoot) and away from it just before
+//   (preparation), overshoot mattering most to how natural it sounds.
+//   Saitou & Goto (Interspeech 2009) measured professionals' overshoot at
+//   11% of the leap, settled in 126 ms, and their preparation at 10%,
+//   119 ms.
+//   Xu & Sun (JASA 2002): the fastest a pitch change can be made is
+//   89.6 + 8.7 d ms up and 100.4 + 5.8 d ms down (d semitones) -- the two
+//   nearly alike; a big leap up only a little slower.
+//   Yamamoto et al. (IPSJ MUS 2021; ISMIR 2022): scooping (shakuri) is the
+//   commonest technique in J-pop, on notes higher than their neighbours,
+//   long, and high in the song; ~0.24 s. A fall, ~0.23 s. Vibrato is
+//   shallower and faster on high notes, shallower and slower when long.
+//   Vibrato speeds up towards a note's end (Prame, 1990s), and a step up
+//   leaves it on the vibrato's rise (d'Alessandro & Castellengo 1991).
 
-// The glide into the note as sung, either side of its start (ms): shorter
-// on the way down. Where the note before's line hands over to this one.
+// A step down is sung a little lighter than a step up: a voice reaches up
+// for a note and drops onto one. Down, the glide takes this share of its
+// time and the overshoot this share of its size; there is no preparation.
+constexpr double downwardGlideShare = 0.9, downwardOvershootShare = 0.4;
+
+constexpr double overshootShare = 0.14;      // of the leap, at 100 (a semitone at most)
+constexpr double preparationShare = 0.10;    // of the leap up, at 100
+constexpr double preparationMs = 120.0;      // the dip before a step up, ending as the glide starts
+constexpr double scoopMs = 240.0;
+constexpr double fallMs = 230.0;
+constexpr double ornamentMinLengthMs = 300.0; // a shorter note has no room for a scoop or a fall
+
+// The glide into the note as sung, either side of its start (ms): a little
+// shorter on the way down.
 inline double glideMsOf (const Shape& shape)
 {
     const auto glideMs = juce::jlimit (0.0, 200.0, shape.glideMs);
     return shape.fromMidi && shape.midi < *shape.fromMidi ? glideMs * downwardGlideShare : glideMs;
 }
 
-// An overshoot: a leap lands past the note and springs back, up past it on
-// the way up, down past it on the way down -- a quarter of the leap at 100,
-// a semitone at most. Quick, as a voice's is: it peaks as the glide arrives
-// and is settled 60 ms later.
+inline bool preparesFor (const Shape& shape)
+{
+    return shape.fromMidi && shape.midi > *shape.fromMidi && shape.overshoot > 0.0;
+}
+
+// How long before its start a note's line takes over from the one before:
+// its glide, and the dip before a step up.
+inline double leadMsOf (const Shape& shape)
+{
+    return glideMsOf (shape) + (preparesFor (shape) ? preparationMs : 0.0);
+}
+
+// How deep a scoop the note has (semitones, 0 for none): only a note long
+// enough, higher than the note before it and not lower than the one after.
+inline double scoopDepthOf (const Shape& shape)
+{
+    const auto amount = juce::jlimit (0.0, 100.0, shape.scoop) / 100.0;
+
+    if (amount <= 0.0 || shape.lengthMs < ornamentMinLengthMs || ! shape.beforeMidi || shape.midi <= *shape.beforeMidi
+        || (shape.afterMidi && *shape.afterMidi > shape.midi))
+        return 0.0;
+
+    const auto depth = amount;   // a semitone at 100
+
+    // Followed on from below: no deeper than half the step.
+    return shape.fromMidi ? juce::jmin (depth, (shape.midi - *shape.fromMidi) * 0.5) : depth;
+}
+
+// The overshoot: a leap lands past the note and springs back, up past it on
+// the way up and (smaller) down past it on the way down. It peaks 25 ms
+// after the glide arrives and is settled as long again later. A scooped
+// note reaches up from below instead, and overshoots that much less.
 inline double overshootAt (const Shape& shape, double ms)
 {
     const auto amount = juce::jlimit (0.0, 100.0, shape.overshoot) / 100.0;
@@ -57,15 +121,71 @@ inline double overshootAt (const Shape& shape, double ms)
         return 0.0;
 
     const auto leap = shape.midi - *shape.fromMidi;
-    const auto share = leap < 0.0 ? downwardOvershootShare : 1.0;
-    const auto size = juce::jmin (std::abs (leap) * 0.25 * amount, 1.0) * share;
-    const auto lengthMs = glideMsOf (shape) + 60.0;
+    const auto share = leap < 0.0 ? downwardOvershootShare : 1.0 - juce::jlimit (0.0, 100.0, shape.scoop) / 100.0 * (scoopDepthOf (shape) > 0.0 ? 1.0 : 0.0);
+    const auto size = juce::jmin (std::abs (leap) * overshootShare * amount, 1.0) * share;
+    const auto lengthMs = 2.0 * (glideMsOf (shape) + 25.0);
 
     if (size <= 0.0 || ms <= 0.0 || ms >= lengthMs)
         return 0.0;
 
     const auto bump = std::sin (juce::MathConstants<double>::pi * ms / lengthMs);
     return (leap > 0.0 ? size : -size) * bump * bump;
+}
+
+// The preparation: before a step up the voice first dips away from it, and
+// comes back up into the glide. With the overshoot, the same movement.
+inline double preparationAt (const Shape& shape, double ms)
+{
+    if (! preparesFor (shape))
+        return 0.0;
+
+    const auto amount = juce::jlimit (0.0, 100.0, shape.overshoot) / 100.0;
+    const auto size = juce::jmin ((shape.midi - *shape.fromMidi) * preparationShare * amount, 0.6);
+    const auto glideMs = glideMsOf (shape);
+    const auto from = -glideMs - preparationMs, to = -glideMs + 20.0;
+
+    if (ms <= from || ms >= to)
+        return 0.0;
+
+    const auto bump = std::sin (juce::MathConstants<double>::pi * (ms - from) / (to - from));
+    return -size * bump * bump;
+}
+
+// The scoop (shakuri): a high, long note reached for from below. After a
+// rest it starts under the note and rises onto it; followed on from below,
+// its glide lags beneath its path and catches up.
+inline double scoopAt (const Shape& shape, double ms)
+{
+    const auto depth = scoopDepthOf (shape);
+
+    if (depth <= 0.0)
+        return 0.0;
+
+    const auto pi = juce::MathConstants<double>::pi;
+
+    if (! shape.fromMidi)
+    {
+        // A little ahead of the note, as singers do.
+        const auto u = juce::jlimit (0.0, 1.0, (ms + 40.0) / scoopMs);
+        return -depth * (0.5 + 0.5 * std::cos (pi * u));
+    }
+
+    const auto glideMs = glideMsOf (shape);
+    const auto u = juce::jlimit (0.0, 1.0, (ms + glideMs) / (glideMs + scoopMs));
+    return -depth * std::sin (pi * u);
+}
+
+// The fall: a phrase's last note -- nothing follows on -- drops away over
+// its last 230 ms, two semitones at 100, gathering speed.
+inline double fallAt (const Shape& shape, double ms)
+{
+    const auto amount = juce::jlimit (0.0, 100.0, shape.fall) / 100.0;
+
+    if (amount <= 0.0 || shape.handoverMs || shape.lengthMs < ornamentMinLengthMs)
+        return 0.0;
+
+    const auto u = juce::jlimit (0.0, 1.0, (ms - (shape.lengthMs - fallMs)) / fallMs);
+    return -2.0 * amount * u * u;
 }
 
 // The line without the vibrato: what a drawn pitch is measured from, so
@@ -83,21 +203,67 @@ inline double glidedPitchAt (const Shape& shape, double ms)
         line = *shape.fromMidi + (shape.midi - *shape.fromMidi) * eased;
     }
 
-    return line + overshootAt (shape, ms);
+    return line + preparationAt (shape, ms) + overshootAt (shape, ms) + scoopAt (shape, ms) + fallAt (shape, ms);
 }
 
-// The vibrato alone, in semitones.
+// The vibrato alone, in semitones. Its depth and speed as set, for a note
+// around the middle of a voice and a second long: shallower and faster
+// higher up, shallower and slower held longer, and quickening by up to 12%
+// over a note's last 400 ms. Into a step up, its speed is evened so that
+// the line is on the vibrato's rise as the next note's takes over.
 inline double vibratoAt (const Shape& shape, double ms)
 {
-    const auto depth = juce::jlimit (0.0, 100.0, shape.vibrato) * 0.005;   // semitones at its widest
+    auto depth = juce::jlimit (0.0, 100.0, shape.vibrato) * 0.005;   // semitones at its widest
     const auto held = ms - vibratoDelayMs;
 
     if (depth <= 0.0 || held <= 0.0)
         return 0.0;
 
+    auto hz = juce::jlimit (3.0, 8.0, shape.vibratoHz);
+    const auto above = shape.midi - 65.0;
+    depth *= juce::jlimit (0.8, 1.2, 1.0 - 0.01 * above);
+    hz *= juce::jlimit (0.92, 1.08, 1.0 + 0.004 * above);
+
+    if (shape.lengthMs > 0.0)
+    {
+        const auto seconds = shape.lengthMs / 1000.0;
+        depth *= juce::jlimit (0.85, 1.1, 1.1 - 0.1 * seconds);
+        hz *= juce::jlimit (0.94, 1.03, 1.03 - 0.03 * seconds);
+    }
+
+    // Cycles gone by a held time, the quickening counted in.
+    constexpr double quickenMs = 400.0, quickenShare = 0.12;
+    const auto endHeld = shape.lengthMs > 0.0 ? shape.lengthMs - vibratoDelayMs : -1.0;
+
+    auto cyclesAt = [&] (double h, double rate)
+    {
+        auto extra = 0.0;
+
+        if (endHeld > 0.0)
+        {
+            const auto from = endHeld - quickenMs;
+
+            if (h > from)
+            {
+                const auto inside = juce::jmin (h, endHeld) - from;
+                extra = quickenShare * (inside * inside / (2.0 * quickenMs) + juce::jmax (0.0, h - endHeld));
+            }
+        }
+
+        return rate * (h + extra) / 1000.0;
+    };
+
+    if (shape.handoverMs && shape.afterMidi && *shape.afterMidi > shape.midi)
+    {
+        const auto atHandover = cyclesAt (*shape.handoverMs - vibratoDelayMs, hz);
+        const auto whole = std::round (atHandover);
+
+        if (atHandover > 1.0 && whole >= 1.0)
+            hz *= juce::jlimit (0.85, 1.15, whole / atHandover);
+    }
+
     const auto grown = juce::jmin (1.0, held / vibratoGrowMs);
-    const auto hz = juce::jlimit (3.0, 8.0, shape.vibratoHz);
-    return depth * grown * std::sin (juce::MathConstants<double>::twoPi * hz * held / 1000.0);
+    return depth * grown * std::sin (juce::MathConstants<double>::twoPi * cyclesAt (held, hz));
 }
 
 inline double pitchAt (const Shape& shape, double ms)

@@ -252,6 +252,8 @@ std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
         }
     }
 
+    mix (c.pitchBefore ? (std::uint64_t) (*c.pitchBefore + 1) : 0u);
+    mix (c.pitchAfter ? (std::uint64_t) (*c.pitchAfter + 1) : 0u);
     mix (c.drawnPitch ? c.pitchFingerprint : 0u);
     return h;
 }
@@ -374,6 +376,25 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
         request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
         request.snap = style.snap;
         request.overshoot = style.overshoot;
+        request.scoop = style.scoop;
+        request.fall = style.fall;
+        request.noteLengthMs = input.lengthMs;
+
+        if (note.pitchBefore)
+            request.beforeMidi = (double) *note.pitchBefore;
+
+        if (note.pitchAfter)
+            request.afterMidi = (double) *note.pitchAfter;
+
+        // Into the next note when it follows on: the line hands over to its
+        // glide (and the dip before a step up) where the roll's does.
+        if (note.hasNext)
+        {
+            request.nextHz = voice::hzForMidiNote (note.nextPitch);
+            request.nextStartMs = input.nextStartMs;
+            request.nextGlideMs = juce::jlimit (0.0, 200.0, style.portamento + note.nextPortamentoMs);
+        }
+
         return request;
     };
 
@@ -393,9 +414,6 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
         // It glides into the next note as the line does (and as the next
         // note's own sound does, so the two meet on the same pitch).
         auto part = requestFor (*layout.vc);
-        part.nextHz = voice::hzForMidiNote (note.nextPitch);
-        part.nextStartMs = input.nextStartMs;
-        part.nextGlideMs = juce::jlimit (0.0, 200.0, style.portamento + note.nextPortamentoMs);
 
         std::uint64_t partHash = 0;
         fillDrawnPitch (part, note, layout.vc->anchorMs / 1000.0, partHash);
@@ -475,7 +493,10 @@ juce::String UtauPlugin::keyOf (const voice::NoteRender& request, std::uint64_t 
                + "|" + juce::String (request.gender, 1) + "|" + juce::String (request.breath, 1)
                + "|" + juce::String (request.brightness, 1) + "|" + juce::String (request.modulation, 1)
                + "|" + juce::String (request.normalize, 1) + "|" + juce::String (request.snap, 1)
-               + "|" + juce::String (request.overshoot, 1)
+               + "|" + juce::String (request.overshoot, 1) + "|" + juce::String (request.scoop, 1)
+               + "|" + juce::String (request.fall, 1) + "|" + juce::String (request.noteLengthMs, 1)
+               + "|" + (request.beforeMidi ? juce::String (*request.beforeMidi, 1) : juce::String ("-"))
+               + "|" + (request.afterMidi ? juce::String (*request.afterMidi, 1) : juce::String ("-"))
                + "|" + juce::String (request.vibrato, 1)
                + "|" + (vibrates ? juce::String (request.vibratoRate, 2) : juce::String ("-"))
                + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))

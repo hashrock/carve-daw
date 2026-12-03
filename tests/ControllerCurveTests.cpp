@@ -316,60 +316,125 @@ TEST_CASE ("Snap pulls the sung line onto the semitones: a glide becomes steps",
     CHECK (! tree.hasProperty (ids::voiceSnap));
 }
 
-TEST_CASE ("Overshoot lands a leap past the note and springs back", "[sing]")
+TEST_CASE ("the sung line's ornaments: overshoot and preparation, scoop, fall", "[sing]")
 {
     namespace sung = carve::voice::sung;
 
     sung::Shape plain;
     plain.midi = 64.0;
-    plain.fromMidi = 60.0;
+    plain.fromMidi = plain.beforeMidi = 60.0;
     plain.glideMs = 40.0;
+    plain.lengthMs = 1000.0;
 
-    for (double ms = -100.0; ms <= 300.0; ms += 5.0)
-        CHECK (sung::overshootAt (plain, ms) == 0.0);   // off: the line as it was
+    // All off: the eased glide alone, as it was.
+    for (double ms = -300.0; ms <= 1200.0; ms += 5.0)
+    {
+        const auto a = juce::jlimit (0.0, 1.0, (ms + 40.0) / 80.0);
+        CHECK_THAT (sung::glidedPitchAt (plain, ms), WithinAbs (60.0 + 4.0 * (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a)), 1.0e-9));
+    }
 
-    // A leap up lands above the note, quickly, and is settled soon after.
+    // A leap up lands above the note by 14% of it, peaks after the glide
+    // arrives, and is settled about a hundred ms later.
     auto leap = plain;
     leap.overshoot = 100.0;
     double highest = 0.0, highestAt = 0.0;
 
-    for (double ms = 0.0; ms <= 300.0; ms += 1.0)
+    for (double ms = 0.0; ms <= 400.0; ms += 1.0)
         if (const auto midi = sung::glidedPitchAt (leap, ms); midi > highest)
         {
             highest = midi;
             highestAt = ms;
         }
 
-    CHECK (highest > 64.5);
-    CHECK (highest <= 65.0 + 1.0e-9);   // a quarter of the leap
-    CHECK (highestAt <= 60.0);
-    CHECK_THAT (sung::glidedPitchAt (leap, 100.0), WithinAbs (64.0, 1.0e-9));
+    CHECK_THAT (highest, WithinAbs (64.56, 0.01));
+    CHECK (highestAt > 40.0);
+    CHECK (highestAt < 90.0);
+    CHECK_THAT (sung::glidedPitchAt (leap, 130.0), WithinAbs (64.0, 1.0e-9));
 
-    // A leap down lands below.
+    // ... and first dips away from it, 10% of the leap, before its glide.
+    double lowest = 60.0;
+
+    for (double ms = -200.0; ms <= -40.0; ms += 1.0)
+        lowest = std::min (lowest, sung::glidedPitchAt (leap, ms));
+
+    CHECK_THAT (lowest, WithinAbs (59.6, 0.02));
+    CHECK (sung::leadMsOf (leap) == 40.0 + sung::preparationMs);
+    CHECK_THAT (sung::glidedPitchAt (leap, -sung::leadMsOf (leap)), WithinAbs (60.0, 1.0e-9));
+
+    // A leap down: a smaller overshoot below, a slightly shorter glide, no dip.
     auto fall = leap;
     fall.midi = 60.0;
-    fall.fromMidi = 64.0;
-    CHECK (sung::overshootAt (fall, 40.0) < 0.0);
-
-    // ... and lighter than a leap up: a smaller overshoot, a shorter glide.
-    double lowest = 64.0;
+    fall.fromMidi = fall.beforeMidi = 64.0;
+    double deepest = 64.0;
 
     for (double ms = 0.0; ms <= 300.0; ms += 1.0)
-        lowest = std::min (lowest, sung::glidedPitchAt (fall, ms));
+        deepest = std::min (deepest, sung::glidedPitchAt (fall, ms));
 
-    CHECK (60.0 - lowest < (highest - 64.0) * 0.5);
-    CHECK (sung::glideMsOf (fall) < sung::glideMsOf (leap));
-    CHECK_THAT (sung::glidedPitchAt (fall, -sung::glideMsOf (fall)), WithinAbs (64.0, 1.0e-9));
+    CHECK (60.0 - deepest < (highest - 64.0) * 0.5);
+    CHECK (60.0 - deepest > 0.0);
+    CHECK (sung::glideMsOf (fall) == 36.0);
+    CHECK (sung::preparationAt (fall, -100.0) == 0.0);
+    CHECK (sung::leadMsOf (fall) == 36.0);
 
-    // Never in a note that does not follow on.
-    sung::Shape alone;
-    alone.overshoot = 100.0;
-    CHECK (sung::overshootAt (alone, 50.0) == 0.0);
+    // A scoop: only into a long note higher than the one before and not
+    // lower than the one after.
+    sung::Shape high;
+    high.midi = 67.0;
+    high.beforeMidi = 64.0;
+    high.lengthMs = 800.0;
+    high.scoop = 100.0;
+    CHECK_THAT (sung::glidedPitchAt (high, -60.0), WithinAbs (66.0, 1.0e-9));   // a semitone under, a little ahead
+    CHECK (sung::glidedPitchAt (high, 60.0) < 67.0);
+    CHECK_THAT (sung::glidedPitchAt (high, 250.0), WithinAbs (67.0, 1.0e-9));
+
+    auto lower = high;
+    lower.beforeMidi = 69.0;
+    CHECK (sung::scoopAt (lower, 0.0) == 0.0);
+    auto beforeHigher = high;
+    beforeHigher.afterMidi = 69.0;
+    CHECK (sung::scoopAt (beforeHigher, 0.0) == 0.0);
+    auto brief = high;
+    brief.lengthMs = 200.0;
+    CHECK (sung::scoopAt (brief, 0.0) == 0.0);
+
+    // Followed on from below, a scooped note lags beneath its glide, and
+    // overshoots that much less.
+    auto scooped = leap;
+    scooped.scoop = 100.0;
+    CHECK (sung::glidedPitchAt (scooped, 40.0) < sung::glidedPitchAt (leap, 40.0));
+    CHECK (sung::overshootAt (scooped, 65.0) == 0.0);
+
+    // A fall: a phrase's last note drops over its last 230 ms; a note the
+    // next follows on from does not.
+    sung::Shape last;
+    last.midi = 62.0;
+    last.lengthMs = 600.0;
+    last.fall = 100.0;
+    CHECK (sung::glidedPitchAt (last, 370.0) == 62.0);
+    CHECK_THAT (sung::glidedPitchAt (last, 600.0), WithinAbs (60.0, 1.0e-9));
+    auto followed = last;
+    followed.handoverMs = 560.0;
+    CHECK (sung::fallAt (followed, 600.0) == 0.0);
+
+    // The vibrato is evened into a step up: on its rise as the next takes over.
+    sung::Shape held;
+    held.midi = 64.0;
+    held.vibrato = 100.0;
+    held.lengthMs = 1000.0;
+    held.afterMidi = 67.0;
+    held.handoverMs = 800.0;
+    const auto at = sung::vibratoAt (held, 800.0), after = sung::vibratoAt (held, 801.0);
+    CHECK (std::abs (at) < 0.03);
+    CHECK (after > at);
 
     juce::ValueTree tree (ids::GENERATOR);
     Generator generator (tree);
     generator.setVoiceStyleValue (ids::voiceOvershoot, 150.0, nullptr);
+    generator.setVoiceStyleValue (ids::voiceScoop, 40.0, nullptr);
+    generator.setVoiceStyleValue (ids::voiceFall, 30.0, nullptr);
     CHECK (generator.getVoiceStyle().overshoot == 100.0);
+    CHECK (generator.getVoiceStyle().scoop == 40.0);
+    CHECK (generator.getVoiceStyle().fall == 30.0);
     generator.setVoiceStyleValue (ids::voiceOvershoot, 0.0, nullptr);
     CHECK (! tree.hasProperty (ids::voiceOvershoot));
 }

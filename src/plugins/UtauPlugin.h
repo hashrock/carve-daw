@@ -89,7 +89,9 @@ public:
                            && juce::exactlyEqual (newStyle.vibratoRate, style.vibratoRate)
                            && juce::exactlyEqual (newStyle.portamento, style.portamento)
                            && juce::exactlyEqual (newStyle.snap, style.snap)
-                           && juce::exactlyEqual (newStyle.overshoot, style.overshoot);
+                           && juce::exactlyEqual (newStyle.overshoot, style.overshoot)
+                           && juce::exactlyEqual (newStyle.scoop, style.scoop)
+                           && juce::exactlyEqual (newStyle.fall, style.fall);
 
         if (! same)
             lastPassResults.clear();
@@ -136,6 +138,10 @@ public:
         double nextStartSec = 0.0;           // from this note's start
         Timing nextTiming;
         int nextPortamentoMs = 0;            // its own Portamento offset
+
+        // The notes either side, whether or not they follow on: a scoop is
+        // sung into a note higher than the one before.
+        std::optional<int> pitchBefore, pitchAfter;
 
         // An ARPAsing bank's recordings for the note (voice::arpasing),
         // in place of the lyrics: EditSync places them over the whole part.

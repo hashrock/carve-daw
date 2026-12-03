@@ -62,12 +62,12 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
 // What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
-// Portamento, Snap and Overshoot: Generator::VoiceStyle).
+// Portamento, Snap, Overshoot, Scoop and Fall: Generator::VoiceStyle).
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
     double snap = 0.0;
-    double overshoot = 0.0;
+    double overshoot = 0.0, scoop = 0.0, fall = 0.0;
 };
 
 // The stretch of time one note's line governs: from the start of its glide
@@ -96,17 +96,32 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.vibratoHz = voice.vibratoRate;
         shape.snap = voice.snap;
         shape.overshoot = voice.overshoot;
+        shape.scoop = voice.scoop;
+        shape.fall = voice.fall;
+        shape.lengthMs = note.getLength() * msPerBeat;
 
-        double glideBeats = 0.0;
+        if (i > 0)
+            shape.beforeMidi = ordered[i - 1].getPitch();
+
+        if (i + 1 < ordered.size())
+            shape.afterMidi = ordered[i + 1].getPitch();
+
+        double leadBeats = 0.0;
 
         if (i > 0 && followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()))
         {
             shape.fromMidi = ordered[i - 1].getPitch();
-            glideBeats = voice::sung::glideMsOf (shape) / msPerBeat;
+            leadBeats = voice::sung::leadMsOf (shape) / msPerBeat;
         }
 
-        segments.push_back ({ note.getStart() - glideBeats, note.getStart() + note.getLength(), note.getStart(), shape });
+        segments.push_back ({ note.getStart() - leadBeats, note.getStart() + note.getLength(), note.getStart(), shape });
     }
+
+    // Where the next note's line takes over, for what in a note depends on
+    // it (the vibrato evened into a step up; no fall).
+    for (size_t i = 0; i + 1 < segments.size(); ++i)
+        if (segments[i + 1].shape.fromMidi)
+            segments[i].shape.handoverMs = (segments[i + 1].from - segments[i].start) * msPerBeat;
 
     // A note's line gives way where the next one's glide begins.
     for (size_t i = 0; i + 1 < segments.size(); ++i)

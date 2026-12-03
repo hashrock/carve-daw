@@ -59,8 +59,13 @@ struct NoteRender
     // (voice::sung::snapped): 100 the hard-tuned "kero kero" voice.
     double snap = 0.0;
 
-    // How far past it a leap lands (voice::sung::overshootAt), 0..100.
-    double overshoot = 0.0;
+    // The line's ornaments (voice::sung): how far past it a leap lands and
+    // how far it dips first, how deep a scoop into it, how far a phrase's
+    // last note falls away, 0..100; and what they depend on: the note's
+    // length and the notes either side.
+    double overshoot = 0.0, scoop = 0.0, fall = 0.0;
+    double noteLengthMs = 0.0;
+    std::optional<double> beforeMidi, afterMidi;
 
     // Where the output's preutterance point falls, in ms from the note's
     // own start: 0 for the note's sound, later for a part sung inside the

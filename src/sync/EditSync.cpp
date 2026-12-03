@@ -1807,6 +1807,12 @@ namespace
                 }
 
                 if (i > 0)
+                    context.pitchBefore = placed[i - 1].pitch;
+
+                if (i + 1 < placed.size())
+                    context.pitchAfter = placed[i + 1].pitch;
+
+                if (i > 0)
                 {
                     const auto& previous = placed[i - 1];
 
