@@ -10,8 +10,7 @@
 
 #include <world/cheaptrick.h>
 #include <world/d4c.h>
-#include <world/dio.h>
-#include <world/stonemask.h>
+#include <world/harvest.h>
 #include <world/synthesis.h>
 
 namespace carve::voice
@@ -100,22 +99,24 @@ namespace
         int getNumFrames() const  { return (int) f0.size(); }
     };
 
+    // The pitch, frame by frame, 0 where the recording is unvoiced. Harvest,
+    // not DIO: on a short stretch that is all consonant -- "ng k", "l l", "t w"
+    // of an English bank -- DIO calls the voiced ng, l and w unvoiced, and
+    // they were sung as a breath of noise with a pop where the voice cut in.
     std::vector<double> estimateF0 (const std::vector<double>& x, int fs, std::vector<double>& times)
     {
-        DioOption option;
-        InitializeDioOption (&option);
+        HarvestOption option;
+        InitializeHarvestOption (&option);
         option.frame_period = framePeriodMs;
         option.f0_floor = f0FloorHz;
         option.f0_ceil = f0CeilHz;
-        option.speed = 1;
 
-        const auto frames = GetSamplesForDIO (fs, (int) x.size(), framePeriodMs);
+        const auto frames = GetSamplesForHarvest (fs, (int) x.size(), framePeriodMs);
         times.assign ((size_t) frames, 0.0);
-        std::vector<double> raw ((size_t) frames, 0.0), refined ((size_t) frames, 0.0);
+        std::vector<double> f0 ((size_t) frames, 0.0);
 
-        Dio (x.data(), (int) x.size(), fs, &option, times.data(), raw.data());
-        StoneMask (x.data(), (int) x.size(), fs, times.data(), raw.data(), frames, refined.data());
-        return refined;
+        Harvest (x.data(), (int) x.size(), fs, &option, times.data(), f0.data());
+        return f0;
     }
 
     std::shared_ptr<const Analysis> analyse (const std::vector<double>& x, int fs)
