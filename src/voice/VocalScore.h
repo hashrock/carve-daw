@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,11 @@ std::vector<Mora> parseEnglish (const std::string& utf8);
 // words read as nothing (ARPAbet still reads).
 void setEnglishDictionary (const char* text, std::size_t size);
 bool hasEnglishDictionary();
+
+// A word's line in that dictionary, as it has it ("hh ah0 l ow1" for
+// "hello"): lower case, punctuation-free words only. Nothing for a word it
+// does not have, or before it is handed one.
+std::optional<std::string> lookUpPronunciation (const std::string& word);
 
 // How a note is sung, beyond its pitch (autoExpress's result): a scoop up
 // from below and an overshoot past the pitch [semitones], an accent, how the

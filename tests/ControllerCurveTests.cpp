@@ -9,6 +9,7 @@
 
 #include "app/NoteLanes.h"
 #include "model/SongModel.h"
+#include "voice/SungPitch.h"
 
 using namespace carve::model;
 using Catch::Matchers::WithinAbs;
@@ -123,7 +124,8 @@ TEST_CASE ("Every lane step writes a value that reads back as the same step", "[
     Fixture f;
     auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
 
-    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::buzzPitch, Kind::slideOut })
+    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::buzzPitch, Kind::slideOut,
+                       Kind::singVibrato, Kind::singPortamento, Kind::singConsonant, Kind::singPreutter, Kind::singOverlap })
     {
         for (int step = lanes::minOf (kind); step <= lanes::maxOf (kind); ++step)
         {
@@ -167,4 +169,300 @@ TEST_CASE ("A generator's lanes are the values its instrument plays", "[song][co
 
     const auto bass = lanes::kindsFor (f.song.addGenerator ("E", Generator::electricBassType, &f.um));
     CHECK (has (bass, Kind::slideOut));
+}
+
+TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and copied with the note", "[song][controllers][lanes]")
+{
+    using carve::app::lanes::Kind;
+    namespace lanes = carve::app::lanes;
+
+    Fixture f;
+    auto has = [] (const std::vector<Kind>& kinds, Kind kind) { return std::find (kinds.begin(), kinds.end(), kind) != kinds.end(); };
+
+    const auto singer = lanes::kindsFor (f.song.addGenerator ("V", Generator::utauType, &f.um));
+    CHECK (singer.front() == Kind::velocity);
+
+    for (auto kind : { Kind::singVibrato, Kind::singPortamento, Kind::singConsonant, Kind::singPreutter, Kind::singOverlap })
+    {
+        CHECK (has (singer, kind));
+        CHECK (lanes::isPerNote (kind));
+        CHECK (lanes::isBipolar (kind));    // 0 is "as the voice says", in the middle
+        CHECK (! has (lanes::kindsFor (f.generator), kind));
+    }
+
+    auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
+    note.setSingParam (Note::SingParam::consonant, 40, &f.um);
+    note.setSingParam (Note::SingParam::preutter, -20, &f.um);
+    CHECK (note.state.hasProperty (ids::singCons));
+
+    auto copy = f.pattern.addNote (2.0, 1.0, 62, 100, &f.um);
+    copy.copyExtrasFrom (note.state, &f.um);
+    CHECK (copy.getSingParam (Note::SingParam::consonant) == 40);
+    CHECK (copy.getSingParam (Note::SingParam::preutter) == -20);
+    CHECK (copy.getSingParam (Note::SingParam::vibrato) == 0);
+
+    note.setSingParam (Note::SingParam::consonant, 0, &f.um);
+    CHECK (! note.state.hasProperty (ids::singCons));
+}
+
+//==============================================================================
+// A UTAU singer's drawn pitch: semitones away from the line it sings by
+// itself, 0 wherever nothing has been drawn.
+
+TEST_CASE ("A drawn pitch keeps what is either side of a stroke", "[song][controllers]")
+{
+    Fixture f;
+    const auto pitch = Controller::singPitch;
+
+    // Two strokes with a gap between them: the gap stays at rest, rather
+    // than being joined across by a straight line.
+    f.pattern.replaceControllerSpan (pitch, 0.5, 1.0, { { 0.5, 2.0f }, { 1.0, 2.0f } }, &f.um);
+    f.pattern.replaceControllerSpan (pitch, 2.5, 3.0, { { 2.5, -3.0f }, { 3.0, -3.0f } }, &f.um);
+
+    CHECK (f.pattern.getControllerValue (pitch, 0.25) == 0.0f);
+    CHECK (f.pattern.getControllerValue (pitch, 0.75) == 2.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 1.75), WithinAbs (0.0, 1.0e-6));
+    CHECK (f.pattern.getControllerValue (pitch, 2.75) == -3.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 3.5), WithinAbs (0.0, 1.0e-6));
+
+    // A stroke over the middle of one keeps its ends.
+    f.pattern.replaceControllerSpan (pitch, 0.7, 0.8, { { 0.7, 5.0f }, { 0.8, 5.0f } }, &f.um);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 0.6), WithinAbs (2.0, 1.0e-6));
+    CHECK (f.pattern.getControllerValue (pitch, 0.75) == 5.0f);
+    CHECK_THAT (f.pattern.getControllerValue (pitch, 0.9), WithinAbs (2.0, 1.0e-6));
+
+    // An octave either way at most; and it is not a wheel the other curves see.
+    f.pattern.replaceControllerSpan (pitch, 3.5, 3.6, { { 3.5, 40.0f } }, &f.um);
+    CHECK (f.pattern.getControllerValue (pitch, 3.5) == Pattern::maxSungPitchOffset);
+    CHECK (! f.pattern.hasControllerPoints (Controller::pitchBend));
+
+    // Drawn back to nothing, the curve goes altogether.
+    f.pattern.replaceControllerSpan (pitch, 0.0, 4.0, { { 0.0, 0.0f }, { 4.0, 0.0f } }, &f.um);
+    f.pattern.removeControllerIfResting (pitch, &f.um);
+    CHECK (! f.pattern.hasControllerPoints (pitch));
+}
+
+TEST_CASE ("valueOn reads a curve the way getControllerValue does", "[song][controllers]")
+{
+    Fixture f;
+    f.pattern.replaceControllerPoints (Controller::pitchBend, 0.0, 4.0,
+                                       { { 0.5, -1.0f }, { 1.0, 0.25f }, { 1.0, 0.5f }, { 3.0, -0.5f } }, &f.um);
+    const auto points = f.pattern.getControllerPoints (Controller::pitchBend);
+
+    for (double beat = 0.0; beat <= 4.0; beat += 1.0 / 16.0)
+    {
+        INFO ("beat " << beat);
+        CHECK (Pattern::valueOn (points, beat) == f.pattern.getControllerValue (Controller::pitchBend, beat));
+    }
+
+    CHECK (Pattern::valueOn ({}, 1.0) == 0.0f);
+}
+
+TEST_CASE ("The sung line glides across a note's start and vibrates once it is held", "[song][controllers]")
+{
+    namespace sung = carve::voice::sung;
+    sung::Shape shape;
+    shape.midi = 64.0;
+    shape.fromMidi = 60.0;
+    shape.glideMs = 50.0;
+    shape.vibrato = 100.0;
+
+    CHECK (sung::glidedPitchAt (shape, -50.0) == 60.0);
+    CHECK_THAT (sung::glidedPitchAt (shape, 0.0), WithinAbs (62.0, 1.0e-9));   // halfway on the beat
+    CHECK (sung::glidedPitchAt (shape, 50.0) == 64.0);
+
+    CHECK (sung::vibratoAt (shape, sung::vibratoDelayMs) == 0.0);              // not before it settles
+    double widest = 0.0;
+
+    for (double ms = 0.0; ms < 2000.0; ms += 1.0)
+        widest = std::max (widest, std::abs (sung::vibratoAt (shape, ms)));
+
+    CHECK_THAT (widest, WithinAbs (0.5, 0.01));                                // half a semitone at 100
+
+    shape.fromMidi.reset();
+    CHECK (sung::glidedPitchAt (shape, -50.0) == 64.0);                        // nothing to glide from
+}
+
+TEST_CASE ("Snap pulls the sung line onto the semitones: a glide becomes steps", "[song][voice]")
+{
+    namespace sung = carve::voice::sung;
+
+    CHECK (sung::snapped (60.3, 0.0) == 60.3);                                   // off: as it was
+    CHECK (sung::snapped (60.3, 100.0) == 60.0);
+    CHECK (sung::snapped (60.7, 100.0) == 61.0);
+    CHECK_THAT (sung::snapped (60.4, 50.0), WithinAbs (60.2, 1.0e-9));           // half way there
+
+    // A glide from C to E at 100: only whole semitones, every one of them.
+    sung::Shape shape;
+    shape.midi = 64.0;
+    shape.fromMidi = 60.0;
+    shape.glideMs = 100.0;
+    shape.snap = 100.0;
+    std::vector<double> heard;
+
+    for (double ms = -100.0; ms <= 100.0; ms += 1.0)
+        if (const auto midi = sung::snapped (sung::pitchAt (shape, ms), shape.snap); heard.empty() || heard.back() != midi)
+            heard.push_back (midi);
+
+    CHECK (heard == std::vector<double> { 60.0, 61.0, 62.0, 63.0, 64.0 });
+
+    // Kept on the generator, from the Inst tab's knob; stored only when set.
+    juce::ValueTree tree (ids::GENERATOR);
+    Generator generator (tree);
+    CHECK (generator.getVoiceStyle().snap == 0.0);
+    generator.setVoiceStyleValue (ids::voiceSnap, 150.0, nullptr);
+    CHECK (generator.getVoiceStyle().snap == 100.0);
+    generator.setVoiceStyleValue (ids::voiceSnap, 0.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceSnap));
+}
+
+TEST_CASE ("the sung line's ornaments: overshoot and preparation, scoop", "[sing]")
+{
+    namespace sung = carve::voice::sung;
+
+    sung::Shape plain;
+    plain.midi = 64.0;
+    plain.fromMidi = plain.beforeMidi = 60.0;
+    plain.glideMs = 40.0;
+    plain.lengthMs = 1000.0;
+
+    // All off: the eased glide alone, as it was.
+    for (double ms = -300.0; ms <= 1200.0; ms += 5.0)
+    {
+        const auto a = juce::jlimit (0.0, 1.0, (ms + 40.0) / 80.0);
+        CHECK_THAT (sung::glidedPitchAt (plain, ms), WithinAbs (60.0 + 4.0 * (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a)), 1.0e-9));
+    }
+
+    // A leap up lands above the note by 14% of it, peaks after the glide
+    // arrives, and is settled about a hundred ms later.
+    auto leap = plain;
+    leap.overshoot = 100.0;
+    double highest = 0.0, highestAt = 0.0;
+
+    for (double ms = 0.0; ms <= 400.0; ms += 1.0)
+        if (const auto midi = sung::glidedPitchAt (leap, ms); midi > highest)
+        {
+            highest = midi;
+            highestAt = ms;
+        }
+
+    CHECK_THAT (highest, WithinAbs (64.56, 0.01));
+    CHECK (highestAt > 40.0);
+    CHECK (highestAt < 90.0);
+    CHECK_THAT (sung::glidedPitchAt (leap, 130.0), WithinAbs (64.0, 1.0e-9));
+
+    // ... and first dips away from it, 5% of the leap, before its glide.
+    double lowest = 60.0;
+
+    for (double ms = -200.0; ms <= -40.0; ms += 1.0)
+        lowest = std::min (lowest, sung::glidedPitchAt (leap, ms));
+
+    CHECK_THAT (lowest, WithinAbs (59.8, 0.02));
+    CHECK (sung::leadMsOf (leap) == 40.0 + sung::preparationMs);
+    CHECK_THAT (sung::glidedPitchAt (leap, -sung::leadMsOf (leap)), WithinAbs (60.0, 1.0e-9));
+
+    // A leap down: a smaller overshoot below, a slightly shorter glide, no dip.
+    auto fall = leap;
+    fall.midi = 60.0;
+    fall.fromMidi = fall.beforeMidi = 64.0;
+    double deepest = 64.0;
+
+    for (double ms = 0.0; ms <= 300.0; ms += 1.0)
+        deepest = std::min (deepest, sung::glidedPitchAt (fall, ms));
+
+    CHECK (60.0 - deepest < (highest - 64.0) * 0.5);
+    CHECK (60.0 - deepest > 0.0);
+    CHECK (sung::glideMsOf (fall) == 36.0);
+    CHECK (sung::preparationAt (fall, -100.0) == 0.0);
+    CHECK (sung::leadMsOf (fall) == 36.0);
+
+    // A scoop: only into a long note higher than the one before and not
+    // lower than the one after.
+    sung::Shape high;
+    high.midi = 67.0;
+    high.beforeMidi = 64.0;
+    high.lengthMs = 800.0;
+    high.scoop = 100.0;
+    CHECK_THAT (sung::glidedPitchAt (high, -30.0), WithinAbs (65.8, 1.0e-9));   // 1.2 under, a little ahead
+    CHECK (sung::glidedPitchAt (high, 0.0) > 66.3);                             // up fast
+    CHECK (sung::glidedPitchAt (high, 40.0) < 67.0);
+    CHECK_THAT (sung::glidedPitchAt (high, 60.0), WithinAbs (67.0, 1.0e-9));
+
+    auto lower = high;
+    lower.beforeMidi = 69.0;
+    CHECK (sung::scoopAt (lower, 0.0) == 0.0);
+    auto beforeHigher = high;
+    beforeHigher.afterMidi = 69.0;
+    CHECK (sung::scoopAt (beforeHigher, 0.0) == 0.0);
+    auto brief = high;
+    brief.lengthMs = 200.0;
+    CHECK (sung::scoopAt (brief, 0.0) == 0.0);
+
+    // Followed on from below, a scooped note lags beneath its glide, and
+    // overshoots that much less.
+    auto scooped = leap;
+    scooped.scoop = 100.0;
+    CHECK (sung::glidedPitchAt (scooped, 40.0) < sung::glidedPitchAt (leap, 40.0));
+    CHECK (sung::overshootAt (scooped, 65.0) == 0.0);
+
+    // The vibrato is evened into a step up: on its rise as the next takes over.
+    sung::Shape held;
+    held.midi = 64.0;
+    held.vibrato = 100.0;
+    held.lengthMs = 1000.0;
+    held.afterMidi = 67.0;
+    held.handoverMs = 800.0;
+    const auto at = sung::vibratoAt (held, 790.0), after = sung::vibratoAt (held, 791.0);
+    CHECK (std::abs (at) < 0.03);
+    CHECK (after > at);
+
+    // ... and fades out as the next note's line takes over, up or down.
+    CHECK (sung::vibratoAt (held, 800.0) == 0.0);
+    held.afterMidi = 60.0;
+    CHECK (sung::vibratoAt (held, 800.0) == 0.0);
+    CHECK (sung::vibratoAt (held, 700.0) != 0.0);
+
+    juce::ValueTree tree (ids::GENERATOR);
+    Generator generator (tree);
+    generator.setVoiceStyleValue (ids::voiceOvershoot, 150.0, nullptr);
+    generator.setVoiceStyleValue (ids::voiceScoop, 40.0, nullptr);
+    CHECK (generator.getVoiceStyle().overshoot == 100.0);
+    CHECK (generator.getVoiceStyle().scoop == 40.0);
+    generator.setVoiceStyleValue (ids::voiceOvershoot, 0.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceOvershoot));
+}
+
+namespace lanes = carve::app::lanes;
+
+TEST_CASE ("A singer's dynamics: a lane of its own, in dB, and CC 11 steps that come back exactly", "[song][controllers]")
+{
+    Fixture f;
+    const auto singer = lanes::kindsFor (f.song.addGenerator ("V", Generator::utauType, &f.um));
+    CHECK (std::find (singer.begin(), singer.end(), lanes::Kind::singDynamics) != singer.end());
+    CHECK (! lanes::isPerNote (lanes::Kind::singDynamics));
+    CHECK (lanes::controllerOf (lanes::Kind::singDynamics) == Controller::singDynamics);
+
+    const auto synth = lanes::kindsFor (f.generator);
+    CHECK (std::find (synth.begin(), synth.end(), lanes::Kind::singDynamics) == synth.end());
+
+    CHECK (Pattern::clampValue (Controller::singDynamics, -40.0f) == Pattern::minDynamicsDb);
+    CHECK (Pattern::clampValue (Controller::singDynamics, 40.0f) == Pattern::maxDynamicsDb);
+
+    CHECK (Pattern::dynamicsToStep (0.0f) == Pattern::dynamicsRestStep);
+    CHECK (Pattern::dynamicsFromStep (Pattern::dynamicsRestStep) == 0.0f);
+    CHECK (Pattern::dynamicsToStep (Pattern::minDynamicsDb) == 0);
+    CHECK (Pattern::dynamicsToStep (Pattern::maxDynamicsDb) == 127);
+
+    for (int step = 0; step <= 127; ++step)
+        CHECK (Pattern::dynamicsToStep (Pattern::dynamicsFromStep (step)) == step);
+
+    for (float db = Pattern::minDynamicsDb; db <= Pattern::maxDynamicsDb; db += 0.1f)
+        CHECK_THAT (Pattern::dynamicsFromStep (Pattern::dynamicsToStep (db)), WithinAbs (db, 0.2));
+
+    // Kept apart from the other curves.
+    f.pattern.replaceControllerPoints (Controller::singDynamics, 0.0, 2.0, { { 1.0, -6.0f } }, &f.um);
+    CHECK (f.pattern.getControllerPoints (Controller::singDynamics).size() == 1);
+    CHECK (! f.pattern.hasControllerPoints (Controller::singPitch));
+    CHECK (! f.pattern.hasControllerPoints (Controller::modWheel));
+    CHECK (lanes::describe (lanes::Kind::singDynamics, -6.0f) == "-6.0 dB");
 }

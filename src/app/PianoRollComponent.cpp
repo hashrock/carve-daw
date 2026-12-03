@@ -109,6 +109,162 @@ model::TimeSignature PianoRollComponent::getGridTimeSig() const
     return song ? song->getTimeSigAt (0.0) : model::TimeSignature();
 }
 
+//==============================================================================
+// The sung pitch
+
+void PianoRollComponent::setSingingVoice (std::function<std::optional<SingingVoice>()> getter)
+{
+    getSingingVoice = std::move (getter);
+
+    if (! getSingingVoice && tool == Tool::pitch)
+        setTool (Tool::draw);
+
+    repaint();
+}
+
+double PianoRollComponent::msPerBeat() const
+{
+    // The song's opening tempo, as the bar lines take its opening signature:
+    // a pattern is at no particular point in the song.
+    return 60000.0 / (song ? juce::jmax (1.0, song->getTempoAt (0.0)) : 120.0);
+}
+
+std::vector<PianoRollComponent::PitchSegment> PianoRollComponent::pitchSegments() const
+{
+    if (! pattern || ! getSingingVoice)
+        return {};
+
+    const auto voice = getSingingVoice();
+
+    if (! voice)
+        return {};
+
+    return model::singing::lineSegments (model::singing::inSingingOrder (pattern->getNotes()), *voice, msPerBeat());
+}
+
+double PianoRollComponent::midiAtY (float y) const
+{
+    return highestPitch + 0.5 - (double) y / getRowHeight();
+}
+
+float PianoRollComponent::yForMidi (double midi) const
+{
+    return (float) ((highestPitch + 0.5 - midi) * getRowHeight());
+}
+
+void PianoRollComponent::drawPitchStroke (juce::Point<float> from, juce::Point<float> to)
+{
+    if (! pattern)
+        return;
+
+    if (from.x > to.x)
+        std::swap (from, to);
+
+    const auto length = pattern->getLengthBeats();
+    const auto a = juce::jlimit (0.0, length, xToBeat (from.x));
+    const auto b = juce::jlimit (0.0, length, xToBeat (to.x));
+    const auto fromMidi = midiAtY (from.y), toMidi = midiAtY (to.y);
+    const auto segments = pitchSegments();
+    const auto mpb = msPerBeat();
+
+    // The drawn pitch is what the pointer's line is away from the singer's
+    // own, vibrato left out so that drawing does not iron it flat. Where no
+    // note sings there is nothing to bend, and the curve stays at rest.
+    auto valueAt = [&] (double beat)
+    {
+        if (pitchResetting)
+            return 0.0f;
+
+        const auto base = autoPitchAt (segments, beat, mpb, false);
+
+        if (! base)
+            return 0.0f;
+
+        const auto t = b > a ? (beat - a) / (b - a) : 1.0;
+        const auto target = fromMidi + (toMidi - fromMidi) * t;
+        return model::Pattern::clampValue (model::Pattern::Controller::singPitch, (float) (target - *base));
+    };
+
+    // A point every 1/64 of a beat: a sung line moves faster than a wheel.
+    constexpr double spacing = 1.0 / 64.0;
+    std::vector<model::Pattern::ControllerPoint> points { { a, valueAt (a) } };
+
+    for (auto beat = std::floor (a / spacing + 1.0) * spacing; beat < b - 1.0e-9; beat += spacing)
+        points.push_back ({ beat, valueAt (beat) });
+
+    if (b > a)
+        points.push_back ({ b, valueAt (b) });
+
+    pattern->replaceControllerSpan (model::Pattern::Controller::singPitch, a, b, points, &undoManager);
+}
+
+void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
+{
+    const auto segments = pitchSegments();
+
+    if (segments.empty())
+        return;
+
+    const auto drawn = pattern->getControllerPoints (model::Pattern::Controller::singPitch);
+    const auto mpb = msPerBeat();
+    const auto clip = g.getClipBounds().toFloat();
+    const bool editing = tool == Tool::pitch;
+
+    auto lineFor = [&] (bool withDrawn)
+    {
+        juce::Path path;
+
+        for (const auto& segment : segments)
+        {
+            const auto x0 = juce::jmax (beatToX (segment.from), clip.getX() - 2.0f);
+            const auto x1 = juce::jmin (beatToX (segment.to), clip.getRight() + 2.0f);
+
+            if (x1 <= x0)
+                continue;
+
+            bool started = false;
+
+            for (auto x = x0;; x += 2.0f)
+            {
+                const auto atX = juce::jmin (x, x1);
+                const auto beat = xToBeat (atX);
+                auto midi = voice::sung::pitchAt (segment.shape, (beat - segment.start) * mpb);
+
+                if (withDrawn)
+                    midi += model::Pattern::valueOn (drawn, beat);
+
+                midi = voice::sung::snapped (midi, segment.shape.snap);
+
+                const auto y = yForMidi (midi);
+
+                if (! started)
+                    path.startNewSubPath (atX, y);
+                else
+                    path.lineTo (atX, y);
+
+                started = true;
+
+                if (atX >= x1)
+                    break;
+            }
+        }
+
+        return path;
+    };
+
+    // While drawing, the singer's own line underneath, for what the drawn
+    // one is measured from.
+    if (editing && ! drawn.empty())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.strokePath (lineFor (false), juce::PathStrokeType (1.0f));
+    }
+
+    g.setColour (juce::Colour (0xff8fd6ff).withAlpha (editing ? 0.95f : 0.55f));
+    g.strokePath (lineFor (true), juce::PathStrokeType (editing ? 2.0f : 1.4f, juce::PathStrokeType::curved,
+                                                        juce::PathStrokeType::rounded));
+}
+
 void PianoRollComponent::setDrumMap (std::map<int, DrumRow> newMap)
 {
     if (drumMap == newMap)
@@ -1939,6 +2095,8 @@ void PianoRollComponent::paint (juce::Graphics& g)
     if (showsTechniquesFlag)
         paintTechniques (g);
 
+    paintSungPitch (g);
+
     if (dragMode == DragMode::rubberBand && ! rubberBand.isEmpty())
     {
         g.setColour (noteColour.withAlpha (0.15f));
@@ -1998,6 +2156,9 @@ juce::MouseCursor PianoRollComponent::cursorFor (juce::Point<float> position,
     // the keyboard column is not editable, and neither is an empty editor
     if (! pattern || position.x < (float) getKeyboardWidth())
         return juce::MouseCursor::NormalCursor;
+
+    if (singsPitch() && getEffectiveTool (mods) == Tool::pitch)
+        return juce::MouseCursor::CrosshairCursor;
 
     if (isEraseGesture (mods))
         return juce::MouseCursor::CrosshairCursor;
@@ -2099,6 +2260,17 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& e)
     // One transaction per gesture: everything mouseDrag does afterwards is
     // appended to it, so a whole move or erase sweep undoes in a single step.
     undoManager.beginNewTransaction();
+
+    // The pitch tool draws the sung line wherever the pointer goes, over
+    // notes or not; alt or a right drag puts it back to the singer's own.
+    if (singsPitch() && getEffectiveTool (e.mods) == Tool::pitch)
+    {
+        dragMode = DragMode::pitch;
+        pitchResetting = isEraseGesture (e.mods) || e.mods.isRightButtonDown();
+        lastPitchPosition = e.position;
+        drawPitchStroke (e.position, e.position);
+        return;
+    }
 
     // A right click on a note that is part of the selection takes the whole
     // selection away. Sweeping notes out one by one is what the erase gesture
@@ -2273,6 +2445,13 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& e)
     if (! pattern)
         return;
 
+    if (dragMode == DragMode::pitch)
+    {
+        drawPitchStroke (lastPitchPosition, e.position);
+        lastPitchPosition = e.position;
+        return;
+    }
+
     if (dragMode == DragMode::erase)
     {
         // A press that has not yet travelled past JUCE's drag threshold is
@@ -2353,6 +2532,11 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& e)
     if (draggedNote && dragMode == DragMode::resize)
         lastNoteLength = draggedNote->getLength();
 
+    // Drawn back to nothing everywhere: no curve at all, rather than one
+    // that says nothing.
+    if (dragMode == DragMode::pitch && pattern)
+        pattern->removeControllerIfResting (model::Pattern::Controller::singPitch, &undoManager);
+
     // An armed duplicate that never became a drag was a plain Cmd click, and
     // those toggle the note out of the selection.
     if (pendingToggleNote)
@@ -2391,6 +2575,12 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('e'))
     {
         setTool (Tool::select);
+        return true;
+    }
+
+    if (key == juce::KeyPress ('p') && singsPitch())
+    {
+        setTool (Tool::pitch);
         return true;
     }
 
@@ -2806,12 +2996,16 @@ int PianoRollVelocityLane::valueAtY (float y) const
 float PianoRollVelocityLane::controllerValueAtY (float y) const
 {
     const auto controller = lanes::controllerOf (kind);
-    const auto lo = model::Pattern::minValue (controller);
-    auto value = lo + proportionAtY (y) * (1.0f - lo);
+    const auto lo = model::Pattern::minValue (controller), hi = model::Pattern::maxValue (controller);
+    auto value = lo + proportionAtY (y) * (hi - lo);
 
     // The pitch wheel's rest is a line to snap to: a bend drawn back to
-    // "nearly zero" would leave the note a few cents out.
+    // "nearly zero" would leave the note a few cents out. The dynamics'
+    // 0 dB likewise.
     if (controller == model::Pattern::Controller::pitchBend && std::abs (value) < 0.04f)
+        value = 0.0f;
+
+    if (controller == model::Pattern::Controller::singDynamics && std::abs (value) < 0.75f)
         value = 0.0f;
 
     return model::Pattern::clampValue (controller, value);
@@ -2819,8 +3013,9 @@ float PianoRollVelocityLane::controllerValueAtY (float y) const
 
 float PianoRollVelocityLane::yForControllerValue (float value) const
 {
-    const auto lo = model::Pattern::minValue (lanes::controllerOf (kind));
-    return yForProportion ((value - lo) / (1.0f - lo));
+    const auto controller = lanes::controllerOf (kind);
+    const auto lo = model::Pattern::minValue (controller), hi = model::Pattern::maxValue (controller);
+    return yForProportion ((value - lo) / (hi - lo));
 }
 
 bool PianoRollVelocityLane::isOverEditableBar (juce::Point<float> position) const

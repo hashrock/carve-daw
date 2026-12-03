@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
+#include "TestDictionary.h"
 #include "voice/LyricText.h"
 #include "voice/VocalScore.h"
 
@@ -38,21 +39,7 @@ const auto u    = u8 ("\xe3\x81\x86");              // う
 const auto comma = u8 ("\xe3\x80\x81");             // 、
 const auto hoshi = u8 ("\xe6\x98\x9f");             // 星
 
-// The words VocalModelTests reads English with: the dictionary is set once a
-// process, so both suites hand in the same one.
-const char* const testDictionary =
-    "hello hh ah0 l ow1\n"
-    "friends f r eh1 n d z\n"
-    "little l ih1 t ah0 l\n"
-    "star s t aa1 r\n"
-    "twinkle t w ih1 ng k ah0 l\n"
-    "my m ay1\n";
-
-void useTestDictionary()
-{
-    static const std::string text (testDictionary);
-    carve::voice::vocal::setEnglishDictionary (text.data(), text.size());
-}
+using carve::tests::useTestDictionary;
 
 std::vector<Sung> sung (const Lyrics& lyrics)
 {

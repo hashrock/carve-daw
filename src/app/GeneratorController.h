@@ -302,6 +302,9 @@ private:
     void deletePattern (const juce::String& generatorId, const juce::String& patternId);
     void exportPatternToMidi (const juce::String& generatorId, const juce::String& patternId);
     void importMidiIntoPattern (const juce::String& generatorId, const juce::String& patternId);
+    // A UTAU singer's pattern from a .ust: its notes, lyrics, timing and
+    // pitch (voice/UstImport.h).
+    void importUstIntoPattern (const juce::String& generatorId, const juce::String& patternId);
 
     te::Engine& engine;
     const SoundLibrary* soundLibrary = nullptr;

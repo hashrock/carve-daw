@@ -692,6 +692,61 @@ TEST_CASE ("A drawn bend is played as the pitch wheel", "[sync][controllers]")
 }
 
 //==============================================================================
+// A singer's drawn dynamics reach its clips as CC 11 (Expression), in whole
+// steps, back at 0 dB by the end; nothing else is sent them.
+TEST_CASE ("A singer's drawn dynamics are played as Expression", "[sync][controllers]")
+{
+    auto song = Song::create ("Dynamics");
+    juce::UndoManager um;
+    auto singer = song.addGenerator ("Vocal", Generator::utauType, &um);
+    auto synth = song.addGenerator ("Lead", Generator::synthType, &um);
+
+    for (auto generator : { singer, synth })
+    {
+        auto pattern = generator.createPattern (&um, 4.0);
+        pattern.addNote (0.0, 4.0, 60, 100, &um);
+        pattern.replaceControllerPoints (Pattern::Controller::singDynamics, 1.0, 3.0,
+                                         { { 1.0, 0.0f }, { 2.0, -24.0f }, { 3.0, -12.0f } }, &um);
+        song.getPlaylist().addClip (generator, pattern, 0.0, &um);
+    }
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+    sync::syncSongToEdit (song, *edit);
+
+    const auto tracks = generatorTracks (*edit);
+    REQUIRE (tracks.size() == 2);
+
+    auto expressionOn = [] (te::AudioTrack& track)
+    {
+        std::vector<std::pair<double, int>> events;
+
+        for (auto clip : track.getClips())
+            if (auto midi = dynamic_cast<te::MidiClip*> (clip))
+                for (auto* event : midi->getSequence().getControllerEvents())
+                {
+                    CHECK (event->getType() == 11);
+                    events.emplace_back (event->getBeatPosition().inBeats(), event->getControllerValue());
+                }
+
+        std::sort (events.begin(), events.end());
+        return events;
+    };
+
+    const auto rest = Pattern::dynamicsRestStep << 7;
+    const auto expression = expressionOn (*tracks[0]);
+    REQUIRE (expression.size() > 10);
+    CHECK (expression.front().second == rest);
+    CHECK (std::any_of (expression.begin(), expression.end(), [] (const auto& e) { return e.second == 0; }));
+    CHECK (expression.back().second == rest);
+
+    for (const auto& [beat, value] : expression)
+        CHECK ((value & 127) == 0);   // whole steps: the engine sends value >> 7
+
+    CHECK (expressionOn (*tracks[1]).empty());
+    CHECK (sync::findSyncProblems (song, *edit).empty());
+}
+
+//==============================================================================
 // A factory preset is the plugin's tree like any other setting, so it has to
 // survive what every setting does: the capture into the song, a save, a
 // reload into a new Edit -- and still be recognised as the preset it was. And

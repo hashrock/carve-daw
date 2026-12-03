@@ -37,6 +37,12 @@ struct OtoEntry
     juce::String alias;
     juce::File file;
     double offsetMs = 0.0, consonantMs = 0.0, cutoffMs = 0.0, preutterMs = 0.0, overlapMs = 0.0;
+
+    // Where in the file its sound has to stop, in ms from the file's start,
+    // if before its cutoff: 0 for nowhere. An ARPAsing bank records a string
+    // of sounds to a file, and an entry whose cutoff runs on into the next
+    // one ("y uw" on into the d of "uw d") would sing that too.
+    double endLimitMs = 0.0;
 };
 
 // The vowel a lyric ends on, as connected (VCV) voicebanks name it: "a", "i",
@@ -44,6 +50,11 @@ struct OtoEntry
 // included) and romaji both work. Empty for anything else -- a rest, a breath,
 // an alias the table does not know.
 juce::String vowelOf (const juce::String& lyric);
+
+// The names a lyric's first consonant goes by in a CVVC bank's VC aliases,
+// most likely first: "k" for か, "sh" then "s" for し, "ky" then "k" for
+// きゃ, "n" for ん. Empty for a lyric that starts on a vowel.
+juce::StringArray consonantsOf (const juce::String& lyric);
 
 // A voicebank: every oto.ini under its folder, merged. A singer's folder
 // usually holds several banks -- single-sound (CV), connected (VCV), extras
@@ -86,14 +97,35 @@ public:
     // none of them is there.
     const OtoEntry* resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
 
+    // A CVVC bank's VC part: the recording that takes `lyric`'s vowel into
+    // the consonant `nextLyric` starts with ("a k" before か), sung at the
+    // end of a note that runs straight into the next. Nothing when the bank
+    // has a connected (VCV) recording of the pair -- that already sings the
+    // consonant -- or no VC for it, or the next lyric starts on a vowel.
+    const OtoEntry* resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote) const;
+
+    // An English bank of ARPAsing diphones ("- hh", "hh ah", "ow -"), which
+    // sings words through voice::arpasing rather than a recording a lyric:
+    // what its character.yaml says (OpenUtau's default_phonemizer), or, for
+    // one without, whether it has the diphones.
+    bool isArpasing() const   { return arpasing; }
+
+    // The recording for the step from `previous` into `symbol` (ARPAbet;
+    // "-" for silence either side): "previous symbol", then the same with a
+    // vowel close to either one in its place, then "- symbol" -- for a step
+    // the bank did not record, the sound alone.
+    const OtoEntry* resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const;
+
     // The recording live notes (a keyboard, the piano roll's previews) are
     // played from: the bank's plain "あ", or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
 
 private:
+    const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
     const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
     void addOto (const juce::File& otoFile);
     void readPrefixMap (const juce::File&);
+    void limitDiphonesToTheirSounds();
 
     juce::File folder;
     juce::String name;
@@ -103,6 +135,7 @@ private:
     static juce::String signatureOf (const juce::Array<juce::File>& otoFiles);
 
     juce::String signature;   // every oto.ini's path and time, to tell a changed bank
+    bool arpasing = false;
 };
 
 // Hiragana for a lyric typed in romaji ("ka" -> か, "kya" -> きゃ, "nn" ->
