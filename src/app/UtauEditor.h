@@ -82,7 +82,7 @@ public:
         addKnob (expression, model::ids::voiceOvershoot, "Overshoot", 0.0, 100.0, 1.0, defaults.overshoot, {},
                  "A leap lands past the note and springs back, and a step up first dips away from it, as singers do: at 100 by 14% of the leap (a semitone at most), and 10% for the dip. Lighter on the way down. 0 lands right on it.");
         addKnob (expression, model::ids::voiceScoop, "Scoop", 0.0, 100.0, 1.0, defaults.scoop, {},
-                 "Reaches up into a high, long note from below (shakuri): only a note higher than the one before, not lower than the one after, and long enough. Up to 0.4 semitone, over about 150 ms. 0 for none.");
+                 "Reaches up into a high, long note from below (shakuri): only a note higher than the one before, not lower than the one after, and long enough. A quick flick up from as much as 1.2 semitones under, over about 80 ms. 0 for none.");
 
         for (auto* section : { &voice, &expression })
         {

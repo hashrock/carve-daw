@@ -72,11 +72,11 @@ constexpr double overshootShare = 0.14;      // of the leap, at 100 (a semitone 
 constexpr double preparationShare = 0.05;    // of the leap up, at 100
 constexpr double preparationMs = 80.0;
 constexpr double vibratoHandoverMs = 80.0;   // the vibrato fades out over this, into the next note's line
-// The scoop: shallower and quicker than the 0.24 s measured on J-pop singers
-// copying songs, which on a synthetic voice sounded out of tune rather than
-// sung into.
-constexpr double scoopMs = 150.0;
-constexpr double scoopMaxSemitones = 0.4;
+// The scoop: deep and quick, the idol-pop flick up into a note, rather than
+// the 0.24 s measured on J-pop singers copying songs -- slow and shallow,
+// that sounded out of tune on a synthetic voice rather than sung into.
+constexpr double scoopMs = 80.0;
+constexpr double scoopMaxSemitones = 1.2;
 constexpr double ornamentMinLengthMs = 300.0; // a shorter note has no room for a scoop
 
 // The glide into the note as sung, either side of its start (ms): a little
@@ -171,9 +171,10 @@ inline double scoopAt (const Shape& shape, double ms)
 
     if (! shape.fromMidi)
     {
-        // A little ahead of the note, as singers do.
-        const auto u = juce::jlimit (0.0, 1.0, (ms + 40.0) / scoopMs);
-        return -depth * (0.5 + 0.5 * std::cos (pi * u));
+        // A little ahead of the note, as singers do; flicked up fast and
+        // landing softly.
+        const auto u = juce::jlimit (0.0, 1.0, (ms + 20.0) / scoopMs);
+        return -depth * (1.0 - u) * (1.0 - u);
     }
 
     const auto glideMs = glideMsOf (shape);

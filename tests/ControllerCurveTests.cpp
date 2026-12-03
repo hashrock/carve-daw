@@ -383,9 +383,10 @@ TEST_CASE ("the sung line's ornaments: overshoot and preparation, scoop", "[sing
     high.beforeMidi = 64.0;
     high.lengthMs = 800.0;
     high.scoop = 100.0;
-    CHECK_THAT (sung::glidedPitchAt (high, -60.0), WithinAbs (66.6, 1.0e-9));   // 0.4 under, a little ahead
-    CHECK (sung::glidedPitchAt (high, 60.0) < 67.0);
-    CHECK_THAT (sung::glidedPitchAt (high, 150.0), WithinAbs (67.0, 1.0e-9));
+    CHECK_THAT (sung::glidedPitchAt (high, -30.0), WithinAbs (65.8, 1.0e-9));   // 1.2 under, a little ahead
+    CHECK (sung::glidedPitchAt (high, 0.0) > 66.3);                             // up fast
+    CHECK (sung::glidedPitchAt (high, 40.0) < 67.0);
+    CHECK_THAT (sung::glidedPitchAt (high, 60.0), WithinAbs (67.0, 1.0e-9));
 
     auto lower = high;
     lower.beforeMidi = 69.0;
