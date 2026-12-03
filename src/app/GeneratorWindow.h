@@ -1177,7 +1177,7 @@ public:
             {
                 const auto style = singer.getVoiceStyle();
                 return PianoRollComponent::SingingVoice { style.vibrato, style.vibratoRate, style.portamento, style.snap,
-                                                             style.scoop, style.overshoot };
+                                                             style.overshoot };
             });
         else
             rollContent.setSingingVoice (nullptr);

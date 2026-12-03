@@ -62,12 +62,12 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
 // What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
-// Portamento, Snap, Scoop and Overshoot: Generator::VoiceStyle).
+// Portamento, Snap and Overshoot: Generator::VoiceStyle).
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
     double snap = 0.0;
-    double scoop = 0.0, overshoot = 0.0;
+    double overshoot = 0.0;
 };
 
 // The stretch of time one note's line governs: from the start of its glide
@@ -95,7 +95,6 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
         shape.vibratoHz = voice.vibratoRate;
         shape.snap = voice.snap;
-        shape.scoop = voice.scoop;
         shape.overshoot = voice.overshoot;
 
         double glideBeats = 0.0;
@@ -103,7 +102,7 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         if (i > 0 && followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()))
         {
             shape.fromMidi = ordered[i - 1].getPitch();
-            glideBeats = shape.glideMs / msPerBeat;
+            glideBeats = voice::sung::glideMsOf (shape) / msPerBeat;
         }
 
         segments.push_back ({ note.getStart() - glideBeats, note.getStart() + note.getLength(), note.getStart(), shape });

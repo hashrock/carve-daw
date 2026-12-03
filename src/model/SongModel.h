@@ -902,7 +902,6 @@ public:
         double vibratoRate = 5.5;   //    3..8 Hz: its speed
         double portamento = 40.0;   //    0..200 ms: the glide into a note that follows on, either side of its start
         double snap = 0.0;          //    0..100: how far the pitch is pulled onto the semitones (voice::sung::snapped)
-        double scoop = 0.0;         //    0..100: how far below a note it is come into (voice::sung::scoopAt)
         double overshoot = 0.0;     //    0..100: how far past a note a leap lands (voice::sung::overshootAt)
 
         bool operator== (const VoiceStyle&) const = default;

@@ -59,9 +59,8 @@ struct NoteRender
     // (voice::sung::snapped): 100 the hard-tuned "kero kero" voice.
     double snap = 0.0;
 
-    // Into the note from below, and past it on a leap (voice::sung::scoopAt,
-    // overshootAt), 0..100.
-    double scoop = 0.0, overshoot = 0.0;
+    // How far past it a leap lands (voice::sung::overshootAt), 0..100.
+    double overshoot = 0.0;
 
     // Where the output's preutterance point falls, in ms from the note's
     // own start: 0 for the note's sound, later for a part sung inside the

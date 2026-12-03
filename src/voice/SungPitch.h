@@ -29,44 +29,26 @@ struct Shape
     double vibrato = 0.0;             // 0..100: 100 is half a semitone either way
     double vibratoHz = 5.5;           // 3..8
     double snap = 0.0;                // 0..100: how far the line is pulled onto the semitones (snapped)
-    double scoop = 0.0;               // 0..100: how far below it the note is come into (scoopAt)
     double overshoot = 0.0;           // 0..100: how far past it a leap lands (overshootAt)
 };
 
-// A scoop (shakuri): the note sung into from below, the way a singer reaches
-// up for it. Into a note after a rest, the sound starts up to a semitone
-// under and rises onto the note over its first 50..150 ms; into a note that
-// follows on upwards, the glide lags as far below its path, and catches up.
-// A note that follows on downwards is not scooped. In semitones, never above 0.
-inline double scoopAt (const Shape& shape, double ms)
+// A step down is sung lighter than a step up: a voice reaches up for a
+// note and drops onto one. Down, the glide takes this share of its time and
+// the overshoot this share of its size.
+constexpr double downwardGlideShare = 0.6, downwardOvershootShare = 0.4;
+
+// The glide into the note as sung, either side of its start (ms): shorter
+// on the way down. Where the note before's line hands over to this one.
+inline double glideMsOf (const Shape& shape)
 {
-    const auto amount = juce::jlimit (0.0, 100.0, shape.scoop) / 100.0;
-
-    if (amount <= 0.0)
-        return 0.0;
-
-    const auto pi = juce::MathConstants<double>::pi;
-    const auto lengthMs = 50.0 + 100.0 * amount;
-
-    if (! shape.fromMidi)
-    {
-        const auto u = juce::jlimit (0.0, 1.0, ms / lengthMs);
-        return -amount * (0.5 + 0.5 * std::cos (pi * u));
-    }
-
-    const auto rise = shape.midi - *shape.fromMidi;
-
-    if (rise <= 0.0)
-        return 0.0;
-
     const auto glideMs = juce::jlimit (0.0, 200.0, shape.glideMs);
-    const auto u = juce::jlimit (0.0, 1.0, (ms + glideMs) / (glideMs + lengthMs));
-    return -juce::jmin (amount, rise * 0.5) * std::sin (pi * u);
+    return shape.fromMidi && shape.midi < *shape.fromMidi ? glideMs * downwardGlideShare : glideMs;
 }
 
-// An overshoot: a leap lands past the note and comes back, up past it on the
-// way up, down past it on the way down -- a quarter of the leap at 100, a
-// semitone at most -- over the glide's second half and 150 ms after it.
+// An overshoot: a leap lands past the note and springs back, up past it on
+// the way up, down past it on the way down -- a quarter of the leap at 100,
+// a semitone at most. Quick, as a voice's is: it peaks as the glide arrives
+// and is settled 60 ms later.
 inline double overshootAt (const Shape& shape, double ms)
 {
     const auto amount = juce::jlimit (0.0, 100.0, shape.overshoot) / 100.0;
@@ -75,8 +57,9 @@ inline double overshootAt (const Shape& shape, double ms)
         return 0.0;
 
     const auto leap = shape.midi - *shape.fromMidi;
-    const auto size = juce::jmin (std::abs (leap) * 0.25 * amount, 1.0);
-    const auto lengthMs = juce::jlimit (0.0, 200.0, shape.glideMs) + 150.0;
+    const auto share = leap < 0.0 ? downwardOvershootShare : 1.0;
+    const auto size = juce::jmin (std::abs (leap) * 0.25 * amount, 1.0) * share;
+    const auto lengthMs = glideMsOf (shape) + 60.0;
 
     if (size <= 0.0 || ms <= 0.0 || ms >= lengthMs)
         return 0.0;
@@ -93,14 +76,14 @@ inline double glidedPitchAt (const Shape& shape, double ms)
 
     if (shape.fromMidi)
     {
-        const auto glideMs = juce::jlimit (0.0, 200.0, shape.glideMs);
+        const auto glideMs = glideMsOf (shape);
         const auto a = glideMs <= 0.0 ? (ms >= 0.0 ? 1.0 : 0.0)
                                       : juce::jlimit (0.0, 1.0, (ms + glideMs) / (2.0 * glideMs));
         const auto eased = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * a);
         line = *shape.fromMidi + (shape.midi - *shape.fromMidi) * eased;
     }
 
-    return line + scoopAt (shape, ms) + overshootAt (shape, ms);
+    return line + overshootAt (shape, ms);
 }
 
 // The vibrato alone, in semitones.
