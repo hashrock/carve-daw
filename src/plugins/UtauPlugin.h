@@ -130,6 +130,7 @@ public:
         int nextPitch = 60;
         double nextStartSec = 0.0;           // from this note's start
         Timing nextTiming;
+        int nextPortamentoMs = 0;            // its own Portamento offset
 
         // The pitch drawn by hand (Pattern::Controller::singPitch), in
         // semitones, at a time in seconds from this note's start; unset for
@@ -153,10 +154,22 @@ public:
     // What to put in the clip: a trigger for snippet `id`, leadSec before
     // the note. id is negative when the bank has nothing to sing the lyric
     // with (or no bank is loaded) -- the note is silent.
+    //
+    // A note may sing more than its one recording: a CVVC bank ends a note
+    // that runs into a consonant with a VC part ("a k" before か). Each is
+    // a snippet of its own, triggered atSec from the note's start.
     struct Prepared
     {
         int id = -1;
         double leadSec = 0.0;
+
+        struct Piece
+        {
+            int id;
+            double atSec;
+        };
+
+        std::vector<Piece> more;
     };
 
     // One pass of EditSync over this generator's parts: begin, prepare each
@@ -326,16 +339,18 @@ private:
     // building the key cost ~17 us a note (8 ms for a 480-note part on the
     // message thread); this skips both for the notes nothing touched. Cleared
     // when the bank or the voice changes, which change every note.
-    struct PassResult
-    {
-        int id;
-        double leadSec;
-    };
-
     static std::uint64_t fingerprintOf (const NoteContext&);
-    bool reuse (const PassResult&);
+    bool reuse (const Prepared&);
+    bool reuseSlot (int id);
     Prepared prepareAfresh (const NoteContext&);
-    std::unordered_map<std::uint64_t, PassResult> lastPassResults, thisPassResults;
+    std::unordered_map<std::uint64_t, Prepared> lastPassResults, thisPassResults;
+
+    // The drawn pitch and the key for a request, and the snippet for a key
+    // -- the one it already has, or a new one sent to be synthesised. -1
+    // when every slot is taken.
+    void fillDrawnPitch (voice::NoteRender&, const NoteContext&, double anchorSec, std::uint64_t& hash) const;
+    juce::String keyOf (const voice::NoteRender&, std::uint64_t pitchHash) const;
+    int snippetFor (const juce::String& key, const voice::NoteRender&);
     std::map<int, Slot> slots;
     int nextId = 0;
     juce::uint32 generation = 0;

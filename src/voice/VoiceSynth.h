@@ -48,6 +48,18 @@ struct NoteRender
     // takes either side of this one's start.
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
 
+    // Where the output's preutterance point falls, in ms from the note's
+    // own start: 0 for the note's sound, later for a part sung inside the
+    // note -- a CVVC bank's VC, which takes the vowel into the next note's
+    // consonant. The glide and vibrato are timed from the note's start.
+    double anchorMs = 0.0;
+
+    // For such a part: the next note, which the line glides into across
+    // its start (nextStartMs from this note's start) as the next note's own
+    // sound does, so the two meet on the same pitch.
+    std::optional<double> nextHz;
+    double nextStartMs = 0.0, nextGlideMs = 40.0;
+
     // The pitch drawn by hand away from that (Pattern::Controller::singPitch),
     // in cents, every pitchStepMs from the start of the output. Empty for
     // none; past its end, none.

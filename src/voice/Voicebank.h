@@ -45,6 +45,11 @@ struct OtoEntry
 // an alias the table does not know.
 juce::String vowelOf (const juce::String& lyric);
 
+// The names a lyric's first consonant goes by in a CVVC bank's VC aliases,
+// most likely first: "k" for か, "sh" then "s" for し, "ky" then "k" for
+// きゃ, "n" for ん. Empty for a lyric that starts on a vowel.
+juce::StringArray consonantsOf (const juce::String& lyric);
+
 // A voicebank: every oto.ini under its folder, merged. A singer's folder
 // usually holds several banks -- single-sound (CV), connected (VCV), extras
 // -- each in a subfolder with its own oto.ini, and a lyric is sung from
@@ -86,11 +91,19 @@ public:
     // none of them is there.
     const OtoEntry* resolve (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
 
+    // A CVVC bank's VC part: the recording that takes `lyric`'s vowel into
+    // the consonant `nextLyric` starts with ("a k" before か), sung at the
+    // end of a note that runs straight into the next. Nothing when the bank
+    // has a connected (VCV) recording of the pair -- that already sings the
+    // consonant -- or no VC for it, or the next lyric starts on a vowel.
+    const OtoEntry* resolveVC (const juce::String& lyric, const juce::String& nextLyric, int midiNote) const;
+
     // The recording live notes (a keyboard, the piano roll's previews) are
     // played from: the bank's plain "あ", or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
 
 private:
+    const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
     const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
     void addOto (const juce::File& otoFile);
     void readPrefixMap (const juce::File&);

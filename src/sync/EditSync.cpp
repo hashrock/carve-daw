@@ -1802,6 +1802,7 @@ namespace
                         context.nextPitch = next.pitch;
                         context.nextStartSec = secondsAt (next.start) - startSec;
                         context.nextTiming = next.timing;
+                        context.nextPortamentoMs = next.portamentoMs;
                     }
                 }
 
@@ -1845,21 +1846,28 @@ namespace
                 if (prepared.id < 0)
                     continue;
 
-                // Where its sound starts, in the clip's beats. A lead-in that
+                // Where a sound starts, in the clip's beats. A lead-in that
                 // would start before the clip does starts with the clip
                 // instead, that far into the note's sound.
-                const auto soundStartSec = startSec - prepared.leadSec;
-                const auto clipStartSec = secondsAt (0.0);
-                double triggerBeat = 0.0, skipSec = 0.0;
+                auto trigger = [&] (int id, double soundStartSec)
+                {
+                    const auto clipStartSec = secondsAt (0.0);
+                    double triggerBeat = 0.0, skipSec = 0.0;
 
-                if (soundStartSec < clipStartSec)
-                    skipSec = clipStartSec - soundStartSec;
-                else
-                    triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
+                    if (soundStartSec < clipStartSec)
+                        skipSec = clipStartSec - soundStartSec;
+                    else
+                        triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
 
-                const auto message = plugins::UtauPlugin::createTrigger (prepared.id, skipSec);
-                wanted.push_back ({ juce::jmax (0.0, triggerBeat),
-                                    juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
+                    const auto message = plugins::UtauPlugin::createTrigger (id, skipSec);
+                    wanted.push_back ({ juce::jmax (0.0, triggerBeat),
+                                        juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
+                };
+
+                trigger (prepared.id, startSec - prepared.leadSec);
+
+                for (const auto& piece : prepared.more)
+                    trigger (piece.id, startSec + piece.atSec);
             }
         }
 

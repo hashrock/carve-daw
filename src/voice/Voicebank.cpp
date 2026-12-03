@@ -182,174 +182,179 @@ juce::String vowelOf (const juce::String& lyric)
     return {};
 }
 
+namespace
+{
+struct Syllable { const char* romaji; const char* kana; };
+
+// Longest first, so "kya" is tried before "ky" can go wrong. Generated:
+// the five vowels on every consonant row, the y-combinations, and the
+// spellings a romaji typist reaches for (shi, chi, tsu, fu, ji, ...).
+const Syllable romajiSyllables[] =
+{
+        { "bya", "\xe3\x81\xb3\xe3\x82\x83" },
+        { "bye", "\xe3\x81\xb3\xe3\x81\x87" },
+        { "byo", "\xe3\x81\xb3\xe3\x82\x87" },
+        { "byu", "\xe3\x81\xb3\xe3\x82\x85" },
+        { "cha", "\xe3\x81\xa1\xe3\x82\x83" },
+        { "che", "\xe3\x81\xa1\xe3\x81\x87" },
+        { "chi", "\xe3\x81\xa1" },
+        { "cho", "\xe3\x81\xa1\xe3\x82\x87" },
+        { "chu", "\xe3\x81\xa1\xe3\x82\x85" },
+        { "cya", "\xe3\x81\xa1\xe3\x82\x83" },
+        { "cyo", "\xe3\x81\xa1\xe3\x82\x87" },
+        { "cyu", "\xe3\x81\xa1\xe3\x82\x85" },
+        { "dhi", "\xe3\x81\xa7\xe3\x81\x83" },
+        { "dwu", "\xe3\x81\xa9\xe3\x81\x85" },
+        { "dya", "\xe3\x81\xa2\xe3\x82\x83" },
+        { "dyo", "\xe3\x81\xa2\xe3\x82\x87" },
+        { "dyu", "\xe3\x81\xa2\xe3\x82\x85" },
+        { "gya", "\xe3\x81\x8e\xe3\x82\x83" },
+        { "gye", "\xe3\x81\x8e\xe3\x81\x87" },
+        { "gyo", "\xe3\x81\x8e\xe3\x82\x87" },
+        { "gyu", "\xe3\x81\x8e\xe3\x82\x85" },
+        { "hya", "\xe3\x81\xb2\xe3\x82\x83" },
+        { "hye", "\xe3\x81\xb2\xe3\x81\x87" },
+        { "hyo", "\xe3\x81\xb2\xe3\x82\x87" },
+        { "hyu", "\xe3\x81\xb2\xe3\x82\x85" },
+        { "jya", "\xe3\x81\x98\xe3\x82\x83" },
+        { "jyo", "\xe3\x81\x98\xe3\x82\x87" },
+        { "jyu", "\xe3\x81\x98\xe3\x82\x85" },
+        { "kya", "\xe3\x81\x8d\xe3\x82\x83" },
+        { "kye", "\xe3\x81\x8d\xe3\x81\x87" },
+        { "kyo", "\xe3\x81\x8d\xe3\x82\x87" },
+        { "kyu", "\xe3\x81\x8d\xe3\x82\x85" },
+        { "mya", "\xe3\x81\xbf\xe3\x82\x83" },
+        { "mye", "\xe3\x81\xbf\xe3\x81\x87" },
+        { "myo", "\xe3\x81\xbf\xe3\x82\x87" },
+        { "myu", "\xe3\x81\xbf\xe3\x82\x85" },
+        { "nya", "\xe3\x81\xab\xe3\x82\x83" },
+        { "nye", "\xe3\x81\xab\xe3\x81\x87" },
+        { "nyo", "\xe3\x81\xab\xe3\x82\x87" },
+        { "nyu", "\xe3\x81\xab\xe3\x82\x85" },
+        { "pya", "\xe3\x81\xb4\xe3\x82\x83" },
+        { "pye", "\xe3\x81\xb4\xe3\x81\x87" },
+        { "pyo", "\xe3\x81\xb4\xe3\x82\x87" },
+        { "pyu", "\xe3\x81\xb4\xe3\x82\x85" },
+        { "rya", "\xe3\x82\x8a\xe3\x82\x83" },
+        { "rye", "\xe3\x82\x8a\xe3\x81\x87" },
+        { "ryo", "\xe3\x82\x8a\xe3\x82\x87" },
+        { "ryu", "\xe3\x82\x8a\xe3\x82\x85" },
+        { "sha", "\xe3\x81\x97\xe3\x82\x83" },
+        { "she", "\xe3\x81\x97\xe3\x81\x87" },
+        { "shi", "\xe3\x81\x97" },
+        { "sho", "\xe3\x81\x97\xe3\x82\x87" },
+        { "shu", "\xe3\x81\x97\xe3\x82\x85" },
+        { "sya", "\xe3\x81\x97\xe3\x82\x83" },
+        { "syo", "\xe3\x81\x97\xe3\x82\x87" },
+        { "syu", "\xe3\x81\x97\xe3\x82\x85" },
+        { "thi", "\xe3\x81\xa6\xe3\x81\x83" },
+        { "tsa", "\xe3\x81\xa4\xe3\x81\x81" },
+        { "tse", "\xe3\x81\xa4\xe3\x81\x87" },
+        { "tsi", "\xe3\x81\xa4\xe3\x81\x83" },
+        { "tso", "\xe3\x81\xa4\xe3\x81\x89" },
+        { "tsu", "\xe3\x81\xa4" },
+        { "twu", "\xe3\x81\xa8\xe3\x81\x85" },
+        { "tya", "\xe3\x81\xa1\xe3\x82\x83" },
+        { "tyo", "\xe3\x81\xa1\xe3\x82\x87" },
+        { "tyu", "\xe3\x81\xa1\xe3\x82\x85" },
+        { "zya", "\xe3\x81\x98\xe3\x82\x83" },
+        { "zyo", "\xe3\x81\x98\xe3\x82\x87" },
+        { "zyu", "\xe3\x81\x98\xe3\x82\x85" },
+        { "ba", "\xe3\x81\xb0" },
+        { "be", "\xe3\x81\xb9" },
+        { "bi", "\xe3\x81\xb3" },
+        { "bo", "\xe3\x81\xbc" },
+        { "bu", "\xe3\x81\xb6" },
+        { "da", "\xe3\x81\xa0" },
+        { "de", "\xe3\x81\xa7" },
+        { "di", "\xe3\x81\xa2" },
+        { "do", "\xe3\x81\xa9" },
+        { "du", "\xe3\x81\xa5" },
+        { "fa", "\xe3\x81\xb5\xe3\x81\x81" },
+        { "fe", "\xe3\x81\xb5\xe3\x81\x87" },
+        { "fi", "\xe3\x81\xb5\xe3\x81\x83" },
+        { "fo", "\xe3\x81\xb5\xe3\x81\x89" },
+        { "fu", "\xe3\x81\xb5" },
+        { "ga", "\xe3\x81\x8c" },
+        { "ge", "\xe3\x81\x92" },
+        { "gi", "\xe3\x81\x8e" },
+        { "go", "\xe3\x81\x94" },
+        { "gu", "\xe3\x81\x90" },
+        { "ha", "\xe3\x81\xaf" },
+        { "he", "\xe3\x81\xb8" },
+        { "hi", "\xe3\x81\xb2" },
+        { "ho", "\xe3\x81\xbb" },
+        { "hu", "\xe3\x81\xb5" },
+        { "ja", "\xe3\x81\x98\xe3\x82\x83" },
+        { "je", "\xe3\x81\x98\xe3\x81\x87" },
+        { "ji", "\xe3\x81\x98" },
+        { "jo", "\xe3\x81\x98\xe3\x82\x87" },
+        { "ju", "\xe3\x81\x98\xe3\x82\x85" },
+        { "ka", "\xe3\x81\x8b" },
+        { "ke", "\xe3\x81\x91" },
+        { "ki", "\xe3\x81\x8d" },
+        { "ko", "\xe3\x81\x93" },
+        { "ku", "\xe3\x81\x8f" },
+        { "ma", "\xe3\x81\xbe" },
+        { "me", "\xe3\x82\x81" },
+        { "mi", "\xe3\x81\xbf" },
+        { "mo", "\xe3\x82\x82" },
+        { "mu", "\xe3\x82\x80" },
+        { "na", "\xe3\x81\xaa" },
+        { "ne", "\xe3\x81\xad" },
+        { "ni", "\xe3\x81\xab" },
+        { "no", "\xe3\x81\xae" },
+        { "nu", "\xe3\x81\xac" },
+        { "pa", "\xe3\x81\xb1" },
+        { "pe", "\xe3\x81\xba" },
+        { "pi", "\xe3\x81\xb4" },
+        { "po", "\xe3\x81\xbd" },
+        { "pu", "\xe3\x81\xb7" },
+        { "ra", "\xe3\x82\x89" },
+        { "re", "\xe3\x82\x8c" },
+        { "ri", "\xe3\x82\x8a" },
+        { "ro", "\xe3\x82\x8d" },
+        { "ru", "\xe3\x82\x8b" },
+        { "sa", "\xe3\x81\x95" },
+        { "se", "\xe3\x81\x9b" },
+        { "si", "\xe3\x81\x97" },
+        { "so", "\xe3\x81\x9d" },
+        { "su", "\xe3\x81\x99" },
+        { "ta", "\xe3\x81\x9f" },
+        { "te", "\xe3\x81\xa6" },
+        { "ti", "\xe3\x81\xa1" },
+        { "to", "\xe3\x81\xa8" },
+        { "tu", "\xe3\x81\xa4" },
+        { "va", "\xe3\x82\x94\xe3\x81\x81" },
+        { "ve", "\xe3\x82\x94\xe3\x81\x87" },
+        { "vi", "\xe3\x82\x94\xe3\x81\x83" },
+        { "vo", "\xe3\x82\x94\xe3\x81\x89" },
+        { "vu", "\xe3\x82\x94" },
+        { "wa", "\xe3\x82\x8f" },
+        { "we", "\xe3\x81\x86\xe3\x81\x87" },
+        { "wi", "\xe3\x81\x86\xe3\x81\x83" },
+        { "wo", "\xe3\x82\x92" },
+        { "ya", "\xe3\x82\x84" },
+        { "ye", "\xe3\x81\x84\xe3\x81\x87" },
+        { "yo", "\xe3\x82\x88" },
+        { "yu", "\xe3\x82\x86" },
+        { "za", "\xe3\x81\x96" },
+        { "ze", "\xe3\x81\x9c" },
+        { "zi", "\xe3\x81\x98" },
+        { "zo", "\xe3\x81\x9e" },
+        { "zu", "\xe3\x81\x9a" },
+        { "a", "\xe3\x81\x82" },
+        { "e", "\xe3\x81\x88" },
+        { "i", "\xe3\x81\x84" },
+        { "o", "\xe3\x81\x8a" },
+        { "u", "\xe3\x81\x86" },
+};
+} // namespace
+
 juce::String romajiToKana (const juce::String& romajiIn)
 {
-    struct Syllable { const char* romaji; const char* kana; };
 
-    // Longest first, so "kya" is tried before "ky" can go wrong. Generated:
-    // the five vowels on every consonant row, the y-combinations, and the
-    // spellings a romaji typist reaches for (shi, chi, tsu, fu, ji, ...).
-    static const Syllable table[] =
-    {
-            { "bya", "\xe3\x81\xb3\xe3\x82\x83" },
-            { "bye", "\xe3\x81\xb3\xe3\x81\x87" },
-            { "byo", "\xe3\x81\xb3\xe3\x82\x87" },
-            { "byu", "\xe3\x81\xb3\xe3\x82\x85" },
-            { "cha", "\xe3\x81\xa1\xe3\x82\x83" },
-            { "che", "\xe3\x81\xa1\xe3\x81\x87" },
-            { "chi", "\xe3\x81\xa1" },
-            { "cho", "\xe3\x81\xa1\xe3\x82\x87" },
-            { "chu", "\xe3\x81\xa1\xe3\x82\x85" },
-            { "cya", "\xe3\x81\xa1\xe3\x82\x83" },
-            { "cyo", "\xe3\x81\xa1\xe3\x82\x87" },
-            { "cyu", "\xe3\x81\xa1\xe3\x82\x85" },
-            { "dhi", "\xe3\x81\xa7\xe3\x81\x83" },
-            { "dwu", "\xe3\x81\xa9\xe3\x81\x85" },
-            { "dya", "\xe3\x81\xa2\xe3\x82\x83" },
-            { "dyo", "\xe3\x81\xa2\xe3\x82\x87" },
-            { "dyu", "\xe3\x81\xa2\xe3\x82\x85" },
-            { "gya", "\xe3\x81\x8e\xe3\x82\x83" },
-            { "gye", "\xe3\x81\x8e\xe3\x81\x87" },
-            { "gyo", "\xe3\x81\x8e\xe3\x82\x87" },
-            { "gyu", "\xe3\x81\x8e\xe3\x82\x85" },
-            { "hya", "\xe3\x81\xb2\xe3\x82\x83" },
-            { "hye", "\xe3\x81\xb2\xe3\x81\x87" },
-            { "hyo", "\xe3\x81\xb2\xe3\x82\x87" },
-            { "hyu", "\xe3\x81\xb2\xe3\x82\x85" },
-            { "jya", "\xe3\x81\x98\xe3\x82\x83" },
-            { "jyo", "\xe3\x81\x98\xe3\x82\x87" },
-            { "jyu", "\xe3\x81\x98\xe3\x82\x85" },
-            { "kya", "\xe3\x81\x8d\xe3\x82\x83" },
-            { "kye", "\xe3\x81\x8d\xe3\x81\x87" },
-            { "kyo", "\xe3\x81\x8d\xe3\x82\x87" },
-            { "kyu", "\xe3\x81\x8d\xe3\x82\x85" },
-            { "mya", "\xe3\x81\xbf\xe3\x82\x83" },
-            { "mye", "\xe3\x81\xbf\xe3\x81\x87" },
-            { "myo", "\xe3\x81\xbf\xe3\x82\x87" },
-            { "myu", "\xe3\x81\xbf\xe3\x82\x85" },
-            { "nya", "\xe3\x81\xab\xe3\x82\x83" },
-            { "nye", "\xe3\x81\xab\xe3\x81\x87" },
-            { "nyo", "\xe3\x81\xab\xe3\x82\x87" },
-            { "nyu", "\xe3\x81\xab\xe3\x82\x85" },
-            { "pya", "\xe3\x81\xb4\xe3\x82\x83" },
-            { "pye", "\xe3\x81\xb4\xe3\x81\x87" },
-            { "pyo", "\xe3\x81\xb4\xe3\x82\x87" },
-            { "pyu", "\xe3\x81\xb4\xe3\x82\x85" },
-            { "rya", "\xe3\x82\x8a\xe3\x82\x83" },
-            { "rye", "\xe3\x82\x8a\xe3\x81\x87" },
-            { "ryo", "\xe3\x82\x8a\xe3\x82\x87" },
-            { "ryu", "\xe3\x82\x8a\xe3\x82\x85" },
-            { "sha", "\xe3\x81\x97\xe3\x82\x83" },
-            { "she", "\xe3\x81\x97\xe3\x81\x87" },
-            { "shi", "\xe3\x81\x97" },
-            { "sho", "\xe3\x81\x97\xe3\x82\x87" },
-            { "shu", "\xe3\x81\x97\xe3\x82\x85" },
-            { "sya", "\xe3\x81\x97\xe3\x82\x83" },
-            { "syo", "\xe3\x81\x97\xe3\x82\x87" },
-            { "syu", "\xe3\x81\x97\xe3\x82\x85" },
-            { "thi", "\xe3\x81\xa6\xe3\x81\x83" },
-            { "tsa", "\xe3\x81\xa4\xe3\x81\x81" },
-            { "tse", "\xe3\x81\xa4\xe3\x81\x87" },
-            { "tsi", "\xe3\x81\xa4\xe3\x81\x83" },
-            { "tso", "\xe3\x81\xa4\xe3\x81\x89" },
-            { "tsu", "\xe3\x81\xa4" },
-            { "twu", "\xe3\x81\xa8\xe3\x81\x85" },
-            { "tya", "\xe3\x81\xa1\xe3\x82\x83" },
-            { "tyo", "\xe3\x81\xa1\xe3\x82\x87" },
-            { "tyu", "\xe3\x81\xa1\xe3\x82\x85" },
-            { "zya", "\xe3\x81\x98\xe3\x82\x83" },
-            { "zyo", "\xe3\x81\x98\xe3\x82\x87" },
-            { "zyu", "\xe3\x81\x98\xe3\x82\x85" },
-            { "ba", "\xe3\x81\xb0" },
-            { "be", "\xe3\x81\xb9" },
-            { "bi", "\xe3\x81\xb3" },
-            { "bo", "\xe3\x81\xbc" },
-            { "bu", "\xe3\x81\xb6" },
-            { "da", "\xe3\x81\xa0" },
-            { "de", "\xe3\x81\xa7" },
-            { "di", "\xe3\x81\xa2" },
-            { "do", "\xe3\x81\xa9" },
-            { "du", "\xe3\x81\xa5" },
-            { "fa", "\xe3\x81\xb5\xe3\x81\x81" },
-            { "fe", "\xe3\x81\xb5\xe3\x81\x87" },
-            { "fi", "\xe3\x81\xb5\xe3\x81\x83" },
-            { "fo", "\xe3\x81\xb5\xe3\x81\x89" },
-            { "fu", "\xe3\x81\xb5" },
-            { "ga", "\xe3\x81\x8c" },
-            { "ge", "\xe3\x81\x92" },
-            { "gi", "\xe3\x81\x8e" },
-            { "go", "\xe3\x81\x94" },
-            { "gu", "\xe3\x81\x90" },
-            { "ha", "\xe3\x81\xaf" },
-            { "he", "\xe3\x81\xb8" },
-            { "hi", "\xe3\x81\xb2" },
-            { "ho", "\xe3\x81\xbb" },
-            { "hu", "\xe3\x81\xb5" },
-            { "ja", "\xe3\x81\x98\xe3\x82\x83" },
-            { "je", "\xe3\x81\x98\xe3\x81\x87" },
-            { "ji", "\xe3\x81\x98" },
-            { "jo", "\xe3\x81\x98\xe3\x82\x87" },
-            { "ju", "\xe3\x81\x98\xe3\x82\x85" },
-            { "ka", "\xe3\x81\x8b" },
-            { "ke", "\xe3\x81\x91" },
-            { "ki", "\xe3\x81\x8d" },
-            { "ko", "\xe3\x81\x93" },
-            { "ku", "\xe3\x81\x8f" },
-            { "ma", "\xe3\x81\xbe" },
-            { "me", "\xe3\x82\x81" },
-            { "mi", "\xe3\x81\xbf" },
-            { "mo", "\xe3\x82\x82" },
-            { "mu", "\xe3\x82\x80" },
-            { "na", "\xe3\x81\xaa" },
-            { "ne", "\xe3\x81\xad" },
-            { "ni", "\xe3\x81\xab" },
-            { "no", "\xe3\x81\xae" },
-            { "nu", "\xe3\x81\xac" },
-            { "pa", "\xe3\x81\xb1" },
-            { "pe", "\xe3\x81\xba" },
-            { "pi", "\xe3\x81\xb4" },
-            { "po", "\xe3\x81\xbd" },
-            { "pu", "\xe3\x81\xb7" },
-            { "ra", "\xe3\x82\x89" },
-            { "re", "\xe3\x82\x8c" },
-            { "ri", "\xe3\x82\x8a" },
-            { "ro", "\xe3\x82\x8d" },
-            { "ru", "\xe3\x82\x8b" },
-            { "sa", "\xe3\x81\x95" },
-            { "se", "\xe3\x81\x9b" },
-            { "si", "\xe3\x81\x97" },
-            { "so", "\xe3\x81\x9d" },
-            { "su", "\xe3\x81\x99" },
-            { "ta", "\xe3\x81\x9f" },
-            { "te", "\xe3\x81\xa6" },
-            { "ti", "\xe3\x81\xa1" },
-            { "to", "\xe3\x81\xa8" },
-            { "tu", "\xe3\x81\xa4" },
-            { "va", "\xe3\x82\x94\xe3\x81\x81" },
-            { "ve", "\xe3\x82\x94\xe3\x81\x87" },
-            { "vi", "\xe3\x82\x94\xe3\x81\x83" },
-            { "vo", "\xe3\x82\x94\xe3\x81\x89" },
-            { "vu", "\xe3\x82\x94" },
-            { "wa", "\xe3\x82\x8f" },
-            { "we", "\xe3\x81\x86\xe3\x81\x87" },
-            { "wi", "\xe3\x81\x86\xe3\x81\x83" },
-            { "wo", "\xe3\x82\x92" },
-            { "ya", "\xe3\x82\x84" },
-            { "ye", "\xe3\x81\x84\xe3\x81\x87" },
-            { "yo", "\xe3\x82\x88" },
-            { "yu", "\xe3\x82\x86" },
-            { "za", "\xe3\x81\x96" },
-            { "ze", "\xe3\x81\x9c" },
-            { "zi", "\xe3\x81\x98" },
-            { "zo", "\xe3\x81\x9e" },
-            { "zu", "\xe3\x81\x9a" },
-            { "a", "\xe3\x81\x82" },
-            { "e", "\xe3\x81\x88" },
-            { "i", "\xe3\x81\x84" },
-            { "o", "\xe3\x81\x8a" },
-            { "u", "\xe3\x81\x86" },
-    };
-
+    const auto& table = romajiSyllables;
     const auto text = romajiIn.trim().toLowerCase();
 
     if (text.isEmpty() || ! text.containsOnly ("abcdefghijklmnopqrstuvwxyz'-"))
@@ -631,16 +636,7 @@ const OtoEntry* Voicebank::resolve (const juce::String& lyricIn, const juce::Str
 
 const OtoEntry* Voicebank::resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const
 {
-    const auto& [prefix, suffix] = prefixMap[(size_t) juce::jlimit (0, 127, midiNote)];
-
-    auto lookup = [&] (const juce::String& alias) -> const OtoEntry*
-    {
-        if (prefix.isNotEmpty() || suffix.isNotEmpty())
-            if (auto* entry = find (prefix + alias + suffix))
-                return entry;
-
-        return find (alias);
-    };
+    auto lookup = [&] (const juce::String& alias) { return lookupAt (alias, midiNote); };
 
     if (lyric.containsChar (' '))
         if (auto* entry = lookup (lyric))
@@ -659,6 +655,95 @@ const OtoEntry* Voicebank::resolveAsWritten (const juce::String& lyric, const ju
 
     for (const auto& alias : { lyric, "- " + lyric, "* " + lyric })
         if (auto* entry = lookup (alias))
+            return entry;
+
+    return nullptr;
+}
+
+juce::StringArray consonantsOf (const juce::String& lyricIn)
+{
+    auto lyric = lyricIn.trim();
+
+    if (lyric.containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'-"))
+        lyric = romajiToKana (lyric);
+
+    if (lyric.isEmpty())
+        return {};
+
+    // The syllable it starts with: a kana and the small ones after it.
+    const juce::String smallKana (juce::CharPointer_UTF8 ("\xe3\x82\x83\xe3\x82\x85\xe3\x82\x87"
+                                                          "\xe3\x81\x81\xe3\x81\x83\xe3\x81\x85\xe3\x81\x87\xe3\x81\x89"));   // ゃゅょぁぃぅぇぉ
+    juce::String syllable = juce::String::charToString (toHiragana (lyric[0]));
+
+    for (int i = 1; i < lyric.length() && smallKana.containsChar (toHiragana (lyric[i])); ++i)
+        syllable += juce::String::charToString (toHiragana (lyric[i]));
+
+    if (syllable == juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))   // ん
+        return { "n" };
+
+    // Every romaji that spells it, less its vowel: the consonant's names.
+    // The Hepburn ones first (sh, ch, ts, j, f -- what CVVC banks name their
+    // VC parts by), then longer before shorter.
+    static const juce::StringArray preferred { "sh", "ch", "ts", "j", "f" };
+    juce::StringArray found;
+
+    for (const auto& s : romajiSyllables)
+        if (juce::String (juce::CharPointer_UTF8 (s.kana)) == syllable)
+            if (const auto consonant = juce::String (s.romaji).dropLastCharacters (1); consonant.isNotEmpty())
+                found.addIfNotAlreadyThere (consonant);
+
+    std::stable_sort (found.begin(), found.end(), [] (const juce::String& a, const juce::String& b)
+    {
+        const auto pa = preferred.contains (a), pb = preferred.contains (b);
+        return pa != pb ? pa : a.length() > b.length();
+    });
+
+    // A palatal one (ky) may be recorded as its plain consonant (k).
+    juce::StringArray names (found);
+
+    for (const auto& consonant : found)
+        if (consonant.length() > 1 && consonant.endsWithChar ('y'))
+            names.addIfNotAlreadyThere (consonant.dropLastCharacters (1));
+
+    return names;
+}
+
+const OtoEntry* Voicebank::lookupAt (const juce::String& alias, int midiNote) const
+{
+    const auto& [prefix, suffix] = prefixMap[(size_t) juce::jlimit (0, 127, midiNote)];
+
+    if (prefix.isNotEmpty() || suffix.isNotEmpty())
+        if (auto* entry = find (prefix + alias + suffix))
+            return entry;
+
+    return find (alias);
+}
+
+const OtoEntry* Voicebank::resolveVC (const juce::String& lyricIn, const juce::String& nextLyricIn, int midiNote) const
+{
+    const auto lyric = lyricIn.trim(), nextLyric = nextLyricIn.trim();
+
+    // An alias typed out is sung as typed, with nothing added.
+    if (lyric.isEmpty() || nextLyric.isEmpty() || nextLyric.containsChar (' ') || lyric.containsChar (' '))
+        return nullptr;
+
+    const auto vowel = vowelOf (lyric);
+
+    if (vowel.isEmpty())
+        return nullptr;
+
+    // A connected recording of the two carries the consonant already.
+    auto nextKana = nextLyric;
+
+    if (nextKana.containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'-"))
+        nextKana = romajiToKana (nextKana);
+
+    if (lookupAt (vowel + " " + nextLyric, midiNote) != nullptr
+        || (nextKana.isNotEmpty() && lookupAt (vowel + " " + nextKana, midiNote) != nullptr))
+        return nullptr;
+
+    for (const auto& consonant : consonantsOf (nextLyric))
+        if (auto* entry = lookupAt (vowel + " " + consonant, midiNote))
             return entry;
 
     return nullptr;

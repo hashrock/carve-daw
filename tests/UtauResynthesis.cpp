@@ -119,6 +119,18 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
 
     int failures = 0;
 
+    // A note with a VC part after it is two snippets (see the checks above).
+    auto piecesOf = [&] (int index)
+    {
+        const auto i = index % perPhrase;
+
+        if (i + 1 >= perPhrase)
+            return 1;
+
+        return singer->getVoicebank()->resolveVC (juce::String::fromUTF8 (lyrics[i]), juce::String::fromUTF8 (lyrics[i + 1]),
+                                                  notes[(size_t) index].getPitch()) != nullptr ? 2 : 1;
+    };
+
     // One edit, settled.
     {
         const auto before = Counts::of (*singer);
@@ -126,10 +138,10 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
         notes[200].setSingParam (SingParam::vibrato, 50, &um);
         settle (*singer);
         const auto spent = Counts::of (*singer) - before;
-        std::printf ("  Vibrato on note 200: %d synthesised (expected 1); the pass went through %d notes in %.2f ms\n",
-                     spent.synthesised, singer->getLastPassNotes(), singer->getLastPassMillis());
+        std::printf ("  Vibrato on note 200: %d synthesised (expected %d); the pass went through %d notes in %.2f ms\n",
+                     spent.synthesised, piecesOf (200), singer->getLastPassNotes(), singer->getLastPassMillis());
 
-        if (spent.synthesised != 1)
+        if (spent.synthesised != piecesOf (200))
             ++failures;
     }
 
@@ -172,10 +184,10 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
         notes[300].setSingParam (SingParam::vibrato, 30, &um);
         settle (*singer);
         const auto spent = Counts::of (*singer) - before;
-        std::printf ("  With %d points of pitch drawn over it: vibrato on note 300, %d synthesised (expected 1); "
-                     "pass %.2f ms\n", (int) points.size(), spent.synthesised, singer->getLastPassMillis());
+        std::printf ("  With %d points of pitch drawn over it: vibrato on note 300, %d synthesised (expected %d); "
+                     "pass %.2f ms\n", (int) points.size(), spent.synthesised, piecesOf (300), singer->getLastPassMillis());
 
-        if (spent.synthesised != 1)
+        if (spent.synthesised != piecesOf (300))
             ++failures;
     }
 
@@ -258,6 +270,24 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
 
     const auto numFollowing = 10;    // notes with a note straight before them
 
+    // A CVVC bank sings a note that runs into a consonant as two snippets:
+    // its CV, and the VC into the next one (UtauPlugin::Prepared::more).
+    // What an edit synthesises again counts both.
+    auto hasVC = [&] (int i, const char* lyric = nullptr)
+    {
+        if (i % 6 == 5 || i + 1 >= 12)
+            return 0;   // the end of a phrase: nothing runs on
+
+        return singer->getVoicebank()->resolveVC (juce::String::fromUTF8 (lyric != nullptr ? lyric : lyrics[i]),
+                                                  juce::String::fromUTF8 (lyrics[i + 1]), pitches[i]) != nullptr ? 1 : 0;
+    };
+
+    auto pieces = [&] (int i) { return 1 + hasVC (i); };
+    int numVC = 0;
+
+    for (int i = 0; i < 12; ++i)
+        numVC += hasVC (i);
+
     // A bump of pitch drawn from one beat to another, as the roll's pen does.
     using Controller = model::Pattern::Controller;
 
@@ -272,27 +302,29 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
     };
 
     const Case edits[] = {
-        { "Vibrato +40 on note 3 (mid-phrase)",              [&] { setParam (3, SingParam::vibrato, 40); }, 1 },
+        { "Vibrato +40 on note 3 (mid-phrase)",              [&] { setParam (3, SingParam::vibrato, 40); }, pieces (3) },
         { "Portamento +60 ms on note 6 (starts a phrase)",   [&] { setParam (6, SingParam::portamento, 60); }, 0 },
-        { "Portamento +60 ms on note 7 (follows on)",        [&] { setParam (7, SingParam::portamento, 60); }, 1 },
-        { "Preutterance +30 ms on note 4: it and note 3",    [&] { setParam (4, SingParam::preutter, 30); }, 2 },
+        { "Portamento +60 ms on note 7 (follows on)",        [&] { setParam (7, SingParam::portamento, 60); }, 1 + hasVC (6) },
+        { "Preutterance +30 ms on note 4: it and note 3",    [&] { setParam (4, SingParam::preutter, 30); }, pieces (3) + 1 },
         { "Overlap +20 ms on note 8: it and note 7",         [&] { setParam (8, SingParam::overlap, 20); }, 2 },
-        { "Consonant +50 on note 9: it and note 8",          [&] { setParam (9, SingParam::consonant, 50); }, 2 },
+        { "Consonant +50 on note 9: it and note 8",          [&] { setParam (9, SingParam::consonant, 50); }, pieces (8) + 1 },
         { "Consonant +50 on note 0 (starts the song)",       [&] { setParam (0, SingParam::consonant, 50); }, 1 },
-        { "Velocity 80 on note 2",                           [&] { um.beginNewTransaction(); notes[2].setVelocity (80, &um); }, 1 },
+        { "Velocity 80 on note 2",                           [&] { um.beginNewTransaction(); notes[2].setVelocity (80, &um); }, pieces (2) },
         { "Undo the velocity (its audio is kept)",           [&] { um.undo(); }, 0 },
         { "Redo it",                                         [&] { um.redo(); }, 0 },
-        { "Voice Portamento knob 40 -> 80 ms",               [&] { generator.setVoiceStyleValue (model::ids::voicePortamento, 80.0, &um); }, numFollowing },
-        { "Voice Vibrato Rate knob, no note vibrates but 3", [&] { generator.setVoiceStyleValue (model::ids::voiceVibratoRate, 6.5, &um); }, 1 },
+        // Every glide, and every VC (it glides into the next note): at most,
+        // as two VCs sung in the same place share a snippet.
+        { "Voice Portamento knob 40 -> 80 ms",               [&] { generator.setVoiceStyleValue (model::ids::voicePortamento, 80.0, &um); }, numFollowing + numVC, numVC > 0 },
+        { "Voice Vibrato Rate knob, no note vibrates but 3", [&] { generator.setVoiceStyleValue (model::ids::voiceVibratoRate, 6.5, &um); }, pieces (3) },
         // At least the note itself. The note before only when the new recording's preutterance or
         // overlap differ from the old one's; the note after for its new
         // connected sound ("a ら" for "o ら").
-        // The bump sits inside note 4; note 5's consonant may start under
-        // its end, nothing else sounds there.
-        { "Pitch drawn in note 4 (beats 4.3-4.7)",             [&] { um.beginNewTransaction(); pitchStroke (4.3, 4.7, 1.0f); }, 2, true },
+        // The bump sits inside note 4 (and its VC, on a CVVC bank); note 5's
+        // consonant may start under its end, nothing else sounds there.
+        { "Pitch drawn in note 4 (beats 4.3-4.7)",             [&] { um.beginNewTransaction(); pitchStroke (4.3, 4.7, 1.0f); }, pieces (4) + 1, true },
         { "Undo it (the notes' audio is kept)",                [&] { um.undo(); }, 0 },
-        { "Pitch drawn over notes 9-10 (beats 9.2-10.8)",      [&] { um.beginNewTransaction(); pitchStroke (9.2, 10.8, -2.0f); }, 3, true },
-        { "Lyric of note 10: it, the next, perhaps the one before", [&] { um.beginNewTransaction(); notes[10].setLyric (juce::String::fromUTF8 ("た"), &um); }, 3, true },
+        { "Pitch drawn over notes 9-10 (beats 9.2-10.8)",      [&] { um.beginNewTransaction(); pitchStroke (9.2, 10.8, -2.0f); }, pieces (9) + pieces (10) + 1, true },
+        { "Lyric of note 10: it, the next, perhaps the one before", [&] { um.beginNewTransaction(); notes[10].setLyric (juce::String::fromUTF8 ("た"), &um); }, pieces (9) + 1 + hasVC (10, "た") + 1, true },
     };
 
     std::printf ("%-52s %8s %8s %8s %9s\n", "Edit", "expected", "synth", "skipped", "CPU ms");

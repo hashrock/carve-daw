@@ -1,6 +1,7 @@
 #include "UtauPlugin.h"
 
 #include "model/SongModel.h"
+#include "voice/SungPitch.h"
 
 namespace carve::plugins
 {
@@ -255,6 +256,7 @@ std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
         mix ((std::uint64_t) c.nextPitch);
         mixTime (c.nextStartSec);
         mixTiming (c.nextTiming);
+        mix ((std::uint64_t) (c.nextPortamentoMs + 1000));
     }
 
     mix (c.drawnPitch ? c.pitchFingerprint : 0u);
@@ -263,9 +265,9 @@ std::uint64_t UtauPlugin::fingerprintOf (const NoteContext& c)
 
 // The slot a context had last pass, kept for this one -- what prepare() does
 // when it finds the key, without having to build the key.
-bool UtauPlugin::reuse (const PassResult& result)
+bool UtauPlugin::reuseSlot (int id)
 {
-    const auto it = slots.find (result.id);
+    const auto it = slots.find (id);
 
     if (it == slots.end())
         return false;
@@ -277,6 +279,25 @@ bool UtauPlugin::reuse (const PassResult& result)
 
     if (slot.snippet->skipped.exchange (false))
         submit (slot.snippet, slot.request);
+
+    return true;
+}
+
+// Every snippet a note had last pass, kept for this one, or nothing kept:
+// a note half there would sing without its VC.
+bool UtauPlugin::reuse (const Prepared& result)
+{
+    if (slots.find (result.id) == slots.end())
+        return false;
+
+    for (const auto& piece : result.more)
+        if (slots.find (piece.id) == slots.end())
+            return false;
+
+    reuseSlot (result.id);
+
+    for (const auto& piece : result.more)
+        reuseSlot (piece.id);
 
     return true;
 }
@@ -294,14 +315,15 @@ UtauPlugin::Prepared UtauPlugin::prepare (const NoteContext& note)
     for (auto* results : { &thisPassResults, &lastPassResults })
         if (const auto it = results->find (fingerprint); it != results->end() && reuse (it->second))
         {
-            thisPassResults[fingerprint] = it->second;
-            return { it->second.id, it->second.leadSec };
+            const auto kept = it->second;
+            thisPassResults[fingerprint] = kept;
+            return kept;
         }
 
     const auto prepared = prepareAfresh (note);
 
     if (prepared.id >= 0)
-        thisPassResults[fingerprint] = { prepared.id, prepared.leadSec };
+        thisPassResults[fingerprint] = prepared;
 
     return prepared;
 }
@@ -341,17 +363,54 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
     auto endMs = lengthMs;
     auto fadeOutMs = juce::jmin (releaseMs, lengthMs * 0.5);
 
+    // A CVVC bank's VC part, between this note's vowel and the next one's
+    // consonant: where its own preutterance point falls (the next note's
+    // sound's start, so its consonant runs into the next one's), and its
+    // request. This note's sound then ends under the VC's head instead.
+    std::optional<voice::NoteRender> vc;
+    double vcAnchorMs = 0.0, vcPreutterMs = 0.0;
+
     if (note.hasNext)
     {
-        if (const auto* next = bank->resolve (lyricOrDefault (note.nextLyric), lyric, note.nextPitch))
+        const auto nextLyric = lyricOrDefault (note.nextLyric);
+
+        if (const auto* next = bank->resolve (nextLyric, lyric, note.nextPitch))
         {
             const auto nextPlacement = placementOf (*next, note.nextTiming);
             auto nextPreutterMs = nextPlacement.preutterMs;
             auto nextOverlapMs = nextPlacement.overlapMs;
             scaleToPrevious (nextPreutterMs, nextOverlapMs, lengthMs);
 
-            endMs = note.nextStartSec * 1000.0 - nextPreutterMs + nextOverlapMs;
+            const auto nextSoundStartMs = note.nextStartSec * 1000.0 - nextPreutterMs;
+            endMs = nextSoundStartMs + nextOverlapMs;
             fadeOutMs = juce::jmax (0.0, nextOverlapMs);
+
+            if (const auto* vcEntry = bank->resolveVC (lyric, nextLyric, note.pitch))
+            {
+                // Never in the first half of the note, which is its vowel's.
+                vcAnchorMs = juce::jmax (nextSoundStartMs, lengthMs * 0.5);
+                vcPreutterMs = juce::jmax (0.0, vcEntry->preutterMs);
+                auto vcOverlapMs = vcEntry->overlapMs;
+                // UTAU's rule against the note's own CV, which is what
+                // comes before it: at most half of it is taken.
+                scaleToPrevious (vcPreutterMs, vcOverlapMs, vcAnchorMs);
+
+                voice::NoteRender part;
+                part.entry = *vcEntry;   // its own preutterance: a shortened one enters the recording later
+                part.consonantStretch = 1.0;
+                part.preutterMs = vcPreutterMs;
+                part.anchorMs = vcAnchorMs;
+                part.lengthMs = juce::jmax (10.0, vcPreutterMs + juce::jmax (0.0, nextSoundStartMs + nextOverlapMs - vcAnchorMs));
+                part.fadeInMs = juce::jmax (attackMs, vcOverlapMs);
+                part.fadeOutMs = juce::jmin (juce::jmax (attackMs, nextOverlapMs), part.lengthMs);
+                part.nextHz = voice::hzForMidiNote (note.nextPitch);
+                part.nextStartMs = note.nextStartSec * 1000.0;
+                part.nextGlideMs = juce::jlimit (0.0, 200.0, style.portamento + note.nextPortamentoMs);
+                vc = part;
+
+                endMs = vcAnchorMs - vcPreutterMs + vcOverlapMs;
+                fadeOutMs = juce::jmax (0.0, vcOverlapMs);
+            }
         }
     }
 
@@ -376,59 +435,110 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
     request.vibratoRate = style.vibratoRate;
     request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
 
-    // Everything the audio depends on, so the same note in the same place
-    // finds the snippet it already has.
-    // The drawn pitch, read every pitchStepMs of the output: none at all when
-    // nothing is drawn near the note, so it keeps its snippet.
     std::uint64_t pitchHash = 0;
+    fillDrawnPitch (request, note, 0.0, pitchHash);
 
-    if (note.drawnPitch)
+    Prepared prepared;
+    prepared.id = snippetFor (keyOf (request, pitchHash), request);
+    prepared.leadSec = preutterMs / 1000.0;
+
+    if (prepared.id < 0)
+        return {};
+
+    if (vc)
     {
-        const auto steps = (size_t) std::ceil (request.lengthMs / voice::NoteRender::pitchStepMs) + 1;
-        const auto windowEnd = pitchWindowEndSec (note);
-        bool any = false;
-        request.pitchCents.resize (steps);
+        // Sung on this note's line, by the same voice.
+        auto& part = *vc;
+        part.targetHz = request.targetHz;
+        part.fromHz = request.fromHz;
+        part.gain = request.gain;
+        part.gender = request.gender;
+        part.breath = request.breath;
+        part.brightness = request.brightness;
+        part.modulation = request.modulation;
+        part.vibrato = request.vibrato;
+        part.vibratoRate = request.vibratoRate;
+        part.portamentoMs = request.portamentoMs;
 
-        for (size_t i = 0; i < steps; ++i)
-        {
-            const auto sec = ((double) i * voice::NoteRender::pitchStepMs - preutterMs) / 1000.0;
-            const auto inWindow = sec >= -pitchLookBehindSec && sec <= windowEnd;
-            const auto cents = inWindow ? (float) (note.drawnPitch (sec) * 100.0) : 0.0f;
-            request.pitchCents[i] = cents;
+        std::uint64_t partHash = 0;
+        fillDrawnPitch (part, note, vcAnchorMs / 1000.0, partHash);
 
-            // To the cent in the key: closer than that is not heard.
-            const auto rounded = (std::int64_t) std::lround (cents);
-            any = any || rounded != 0;
-            pitchHash = (pitchHash ^ (std::uint64_t) rounded) * 1099511628211ull;
-        }
-
-        if (! any)
-        {
-            request.pitchCents.clear();
-            pitchHash = 0;
-        }
+        if (const auto id = snippetFor (keyOf (part, partHash), part); id >= 0)
+            prepared.more.push_back ({ id, (vcAnchorMs - vcPreutterMs) / 1000.0 });
     }
 
-    // The glide only happens from a note before, and the vibrato rate only
-    // matters with a vibrato: a note without them keeps its snippet when they
-    // change.
+    return prepared;
+}
+
+// The drawn pitch, read every pitchStepMs of the output: none at all when
+// nothing is drawn near the note, so it keeps its snippet. anchorSec is
+// where the output's preutterance point falls from the note's start.
+void UtauPlugin::fillDrawnPitch (voice::NoteRender& request, const NoteContext& note, double anchorSec,
+                                 std::uint64_t& pitchHash) const
+{
+    pitchHash = 0;
+
+    if (! note.drawnPitch)
+        return;
+
+    const auto steps = (size_t) std::ceil (request.lengthMs / voice::NoteRender::pitchStepMs) + 1;
+    const auto windowEnd = pitchWindowEndSec (note);
+    bool any = false;
+    request.pitchCents.resize (steps);
+
+    for (size_t i = 0; i < steps; ++i)
+    {
+        const auto sec = ((double) i * voice::NoteRender::pitchStepMs - request.preutterMs) / 1000.0 + anchorSec;
+        const auto inWindow = sec >= -pitchLookBehindSec && sec <= windowEnd;
+        const auto cents = inWindow ? (float) (note.drawnPitch (sec) * 100.0) : 0.0f;
+        request.pitchCents[i] = cents;
+
+        // To the cent in the key: closer than that is not heard.
+        const auto rounded = (std::int64_t) std::lround (cents);
+        any = any || rounded != 0;
+        pitchHash = (pitchHash ^ (std::uint64_t) rounded) * 1099511628211ull;
+    }
+
+    if (! any)
+    {
+        request.pitchCents.clear();
+        pitchHash = 0;
+    }
+}
+
+// Everything the audio depends on, so the same note in the same place finds
+// the snippet it already has. The glide only happens from a note before,
+// and the vibrato rate only matters with a vibrato: a note without them
+// keeps its snippet when they change.
+juce::String UtauPlugin::keyOf (const voice::NoteRender& request, std::uint64_t pitchHash) const
+{
     const auto glides = request.fromHz.has_value();
     const auto vibrates = request.vibrato > 0.0;
+    const auto midi = [] (double hz) { return juce::String (voice::sung::midiForHz (hz), 3); };
 
-    const auto key = entry->file.getFullPathName() + "|" + entry->alias
-                     + "|" + juce::String (preutterMs, 2) + "|" + juce::String (request.lengthMs, 2)
-                     + "|" + juce::String (request.entry.preutterMs, 2) + "|" + juce::String (request.consonantStretch, 4)
-                     + "|" + juce::String (note.pitch)
-                     + "|" + (request.fromHz ? juce::String (note.previousPitch) : juce::String ("-"))
-                     + "|" + juce::String (note.velocity)
-                     + "|" + juce::String (request.fadeInMs, 2) + "|" + juce::String (request.fadeOutMs, 2)
-                     + "|" + juce::String (style.gender, 1) + "|" + juce::String (style.breath, 1)
-                     + "|" + juce::String (style.brightness, 1) + "|" + juce::String (style.modulation, 1)
-                     + "|" + juce::String (request.vibrato, 1)
-                     + "|" + (vibrates ? juce::String (style.vibratoRate, 2) : juce::String ("-"))
-                     + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))
-                     + "|" + (pitchHash != 0 ? juce::String::toHexString ((juce::int64) pitchHash) : juce::String ("-"));
+    auto key = request.entry.file.getFullPathName() + "|" + request.entry.alias
+               + "|" + juce::String (request.preutterMs, 2) + "|" + juce::String (request.lengthMs, 2)
+               + "|" + juce::String (request.entry.preutterMs, 2) + "|" + juce::String (request.consonantStretch, 4)
+               + "|" + midi (request.targetHz)
+               + "|" + (glides ? midi (*request.fromHz) : juce::String ("-"))
+               + "|" + juce::String (request.gain, 3)
+               + "|" + juce::String (request.fadeInMs, 2) + "|" + juce::String (request.fadeOutMs, 2)
+               + "|" + juce::String (request.gender, 1) + "|" + juce::String (request.breath, 1)
+               + "|" + juce::String (request.brightness, 1) + "|" + juce::String (request.modulation, 1)
+               + "|" + juce::String (request.vibrato, 1)
+               + "|" + (vibrates ? juce::String (request.vibratoRate, 2) : juce::String ("-"))
+               + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))
+               + "|" + (pitchHash != 0 ? juce::String::toHexString ((juce::int64) pitchHash) : juce::String ("-"));
 
+    if (request.nextHz)
+        key << "|vc " << juce::String (request.anchorMs, 2) << " " << midi (*request.nextHz)
+            << " " << juce::String (request.nextStartMs, 2) << " " << juce::String (request.nextGlideMs, 1);
+
+    return key;
+}
+
+int UtauPlugin::snippetFor (const juce::String& key, const voice::NoteRender& request)
+{
     if (const auto it = idsByKey.find (key); it != idsByKey.end())
     {
         auto& slot = slots[it->second];
@@ -440,7 +550,7 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
         if (slot.snippet->skipped.exchange (false))
             submit (slot.snippet, slot.request);
 
-        return { it->second, preutterMs / 1000.0 };
+        return it->second;
     }
 
     // The next id whose slot is free. One that is still in use is skipped,
@@ -460,7 +570,7 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
     }
 
     if (id < 0)
-        return {};
+        return -1;
 
     auto snippet = std::make_shared<Snippet>();
     slots[id] = { key, snippet, generation, 0.0, request };
@@ -468,7 +578,7 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
     table[(size_t) id].store (snippet.get());
 
     submit (snippet, request);
-    return { id, preutterMs / 1000.0 };
+    return id;
 }
 
 void UtauPlugin::submit (std::shared_ptr<Snippet> snippet, const voice::NoteRender& request)

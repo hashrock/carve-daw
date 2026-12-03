@@ -272,7 +272,7 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // from another, a glide from that one across the note's start, and the
     // vibrato -- voice::sung, which the piano roll draws the same line by --
     // and whatever pitch was drawn on top of that.
-    const auto noteStartMs = request.preutterMs;
+    const auto noteStartMs = request.preutterMs - request.anchorMs;
 
     sung::Shape shape;
     shape.midi = sung::midiForHz (request.targetHz);
@@ -301,9 +301,24 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         return cents[i0] * (1.0 - a) + cents[i0 + 1] * a;
     };
 
+    // From where the next note's glide begins, its line: the line the roll
+    // draws hands over to the next note there too (model::singing).
+    sung::Shape next;
+
+    if (request.nextHz)
+    {
+        next.midi = sung::midiForHz (*request.nextHz);
+        next.fromMidi = shape.midi;
+        next.glideMs = request.nextGlideMs;
+    }
+
     auto targetHzAt = [&] (double outMs)
     {
-        return hzForMidiNote (sung::pitchAt (shape, outMs - noteStartMs) + drawnCentsAt (outMs) / 100.0);
+        const auto ms = outMs - noteStartMs;
+        const auto line = request.nextHz && ms >= request.nextStartMs - juce::jlimit (0.0, 200.0, request.nextGlideMs)
+                            ? sung::pitchAt (next, ms - request.nextStartMs)
+                            : sung::pitchAt (shape, ms);
+        return hzForMidiNote (line + drawnCentsAt (outMs) / 100.0);
     };
 
     const auto outFrames = juce::jmax (2, (int) std::ceil (request.lengthMs / framePeriodMs) + 1);

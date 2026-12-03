@@ -230,3 +230,64 @@ TEST_CASE ("a singer's voice settings are clamped and stored only when not the d
     um.undo();
     CHECK (generator.getVoiceStyle().modulation == 0.0);
 }
+
+TEST_CASE ("consonantsOf names a lyric's first consonant the way VC aliases do", "[voicebank][cvvc]")
+{
+    using carve::voice::consonantsOf;
+
+    const auto shi = u8 ("\xe3\x81\x97");              // し
+    const auto tsu = u8 ("\xe3\x81\xa4");              // つ
+    const auto ji  = u8 ("\xe3\x81\x98");              // じ
+    const auto fu  = u8 ("\xe3\x81\xb5");              // ふ
+    const auto SHI = u8 ("\xe3\x82\xb7");              // シ
+
+    CHECK (consonantsOf (ka)[0] == "k");
+    CHECK (consonantsOf (shi)[0] == "sh");
+    CHECK (consonantsOf (shi).contains ("s"));
+    CHECK (consonantsOf (SHI)[0] == "sh");             // katakana
+    CHECK (consonantsOf (tsu)[0] == "ts");
+    CHECK (consonantsOf (ji)[0] == "j");
+    CHECK (consonantsOf (fu)[0] == "f");
+    CHECK (consonantsOf (kya)[0] == "ky");
+    CHECK (consonantsOf (kya).contains ("k"));         // or its plain consonant
+    CHECK (consonantsOf (n) == juce::StringArray { "n" });
+    CHECK (consonantsOf ("ka")[0] == "k");             // romaji
+    CHECK (consonantsOf (a).isEmpty());                // a vowel has none
+    CHECK (consonantsOf ({}).isEmpty());
+}
+
+TEST_CASE ("a CVVC bank's VC part ends a note that runs into a consonant", "[voicebank][cvvc]")
+{
+    const auto shi = u8 ("\xe3\x81\x97");              // し
+
+    TempBank cvvc ("ka.wav=" + ka + ",0,0,0,0,0\n"
+                   "a.wav=" + a + ",0,0,0,0,0\n"
+                   "a_k.wav=a k,0,0,0,0,0\n"
+                   "a_s.wav=a s,0,0,0,0,0\n"
+                   "a_n.wav=a n,0,0,0,0,0\n");
+    juce::String error;
+    const auto bank = Voicebank::load (cvvc.folder, error);
+    REQUIRE (bank != nullptr);
+
+    auto vcFor = [&] (const juce::String& lyric, const juce::String& next)
+    {
+        const auto* entry = bank->resolveVC (lyric, next, 60);
+        return entry != nullptr ? entry->alias : juce::String ("(none)");
+    };
+
+    CHECK (vcFor (a, ka) == "a k");
+    CHECK (vcFor (ka, ka) == "a k");                   // the vowel of か
+    CHECK (vcFor ("ka", "ka") == "a k");               // romaji both sides
+    CHECK (vcFor (a, shi) == "a s");                   // no "a sh": the next name for it
+    CHECK (vcFor (a, n) == "a n");
+    CHECK (vcFor (a, a) == "(none)");                  // a vowel next: nothing between
+    CHECK (vcFor (n, ka) == "(none)");                 // no "n k" recorded
+    CHECK (vcFor (a, "a " + ka) == "(none)");          // typed as an alias: as typed
+
+    // With the connected recording as well, that is what sings the pair.
+    TempBank both ("a_k.wav=a k,0,0,0,0,0\n"
+                   "a_ka.wav=a " + ka + ",0,0,0,0,0\n");
+    const auto vcv = Voicebank::load (both.folder, error);
+    REQUIRE (vcv != nullptr);
+    CHECK (vcv->resolveVC (a, ka, 60) == nullptr);
+}
