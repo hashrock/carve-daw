@@ -471,7 +471,8 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     // moved most of the way to the rest. A step that is nearly all consonant
     // ("ng k") has little to bring up, and is brought up no further than a
     // limit, so it is not made a vowel's equal.
-    auto gain = (double) request.gain;
+    auto headGain = (double) request.gain, ownGain = (double) request.gain;
+    int rampFrom = 0, rampTo = 0;   // where the one gives way to the other
 
     if (request.normalize > 0.0)
     {
@@ -479,28 +480,56 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
         // it sounds -- a peak is a click or a plosive as often as a vowel.
         const auto length = juce::jmin (outSamples, wanted);
         const auto window = juce::jmax (1, juce::jmin (length, (int) std::llround (0.05 * fs)));
-        double sum = 0.0, loudest = 0.0;
 
-        for (int i = 0; i < length; ++i)
+        auto loudestFrom = [&] (int from)
         {
-            sum += y[(size_t) i] * y[(size_t) i];
+            double sum = 0.0, loudest = 0.0;
 
-            if (i >= window)
-                sum -= y[(size_t) (i - window)] * y[(size_t) (i - window)];
+            for (int i = from; i < length; ++i)
+            {
+                sum += y[(size_t) i] * y[(size_t) i];
 
-            if (i >= window - 1)
-                loudest = juce::jmax (loudest, sum / window);
-        }
+                if (i >= from + window)
+                    sum -= y[(size_t) (i - window)] * y[(size_t) (i - window)];
 
-        if (const auto level = std::sqrt (juce::jmax (0.0, loudest)); level > 1.0e-6)
+                if (i >= from + window - 1)
+                    loudest = juce::jmax (loudest, sum / window);
+            }
+
+            return std::sqrt (juce::jmax (0.0, loudest));
+        };
+
+        auto gainFor = [&] (double level)
         {
+            if (level <= 1.0e-6)
+                return 1.0;
+
             const auto byDb = (NoteRender::normalizeTargetDb - juce::Decibels::gainToDecibels (level)) * request.normalize / 100.0;
-            gain *= juce::Decibels::decibelsToGain (juce::jlimit (-NoteRender::normalizeMaxCutDb, NoteRender::normalizeMaxBoostDb, byDb));
-        }
+            return (double) juce::Decibels::decibelsToGain (juce::jlimit (-NoteRender::normalizeMaxCutDb, NoteRender::normalizeMaxBoostDb, byDb));
+        };
+
+        // The note's own sound, from its preutterance point on, is leveled
+        // by itself; what comes before -- in a VCV recording ("o う") the
+        // vowel before, often far louder than its own -- by the whole, as
+        // it was. Leveled all by the whole, a quiet own vowel stayed quiet
+        // and the next recording, its own vowel leveled, came in 15 dB up:
+        // a crescendo across the join. Leveled all by its own, the vowel
+        // before was boosted as much, a burst. The two gains meet over the
+        // 40 ms before the point, where the recording turns to its own vowel.
+        // Too little after the point to measure (a step that ends there):
+        // the whole of it throughout.
+        const auto ownFrom = juce::jlimit (0, length, (int) std::llround (request.preutterMs * 0.001 * fs));
+        headGain *= gainFor (loudestFrom (0));
+        ownGain = length - ownFrom >= window ? (double) request.gain * gainFor (loudestFrom (ownFrom)) : headGain;
+        rampTo = ownFrom;
+        rampFrom = juce::jmax (0, ownFrom - (int) std::llround (0.04 * fs));
     }
 
     for (int i = 0; i < copied; ++i)
-        out[i] = (float) (y[(size_t) i] * gain);
+    {
+        const auto a = i >= rampTo ? 1.0 : i < rampFrom ? 0.0 : (double) (i - rampFrom) / (double) juce::jmax (1, rampTo - rampFrom);
+        out[i] = (float) (y[(size_t) i] * (headGain + (ownGain - headGain) * a));
+    }
 
     // The crossfades with the notes either side: in over this one's overlap,
     // out under the next one's. Equal-gain: the two sides are the same voice
