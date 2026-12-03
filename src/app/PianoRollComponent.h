@@ -11,6 +11,7 @@
 #include "SelectionModifiers.h"
 #include "TimeSigSupport.h"
 #include "model/SongModel.h"
+#include "model/Singing.h"
 #include "voice/LyricText.h"
 #include "voice/SungPitch.h"
 #include "NoteLanes.h"
@@ -197,10 +198,7 @@ public:
     // (Pattern::Controller::singPitch) -- and offers the pitch tool, which
     // draws that line where the pointer goes. Unset for every other
     // generator.
-    struct SingingVoice
-    {
-        double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
-    };
+    using SingingVoice = model::singing::LineVoice;
 
     void setSingingVoice (std::function<std::optional<SingingVoice>()>);
     bool singsPitch() const  { return getSingingVoice != nullptr; }
@@ -593,14 +591,8 @@ private:
     juce::Point<float> dragStartPosition;    // where the press landed, which a move measures from
     juce::Point<float> lastErasePosition;
 
-    // The pitch tool. A segment is the stretch of time one note's line
-    // governs: from the start of its glide in to the start of the next one's.
-    struct PitchSegment
-    {
-        double from, to;         // beats
-        double start;            // the note's start, beats
-        voice::sung::Shape shape;
-    };
+    // The pitch tool.
+    using PitchSegment = model::singing::LineSegment;
 
     std::function<std::optional<SingingVoice>()> getSingingVoice;
     juce::Point<float> lastPitchPosition;
@@ -608,7 +600,10 @@ private:
 
     std::vector<PitchSegment> pitchSegments() const;
     double msPerBeat() const;
-    static std::optional<double> autoPitchAt (const std::vector<PitchSegment>&, double beat, double msPerBeat, bool withVibrato);
+    static std::optional<double> autoPitchAt (const std::vector<PitchSegment>& segments, double beat, double mpb, bool withVibrato)
+    {
+        return model::singing::linePitchAt (segments, beat, mpb, withVibrato);
+    }
     double midiAtY (float y) const;
     float yForMidi (double midi) const;
     void drawPitchStroke (juce::Point<float> from, juce::Point<float> to);

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 #include <tuple>
 #include <vector>
 
 #include "SongModel.h"
+#include "voice/SungPitch.h"
 
 // How a singing generator reads a pattern: in what order its notes are sung,
 // and which of them carry straight on from the one before. One definition,
@@ -52,6 +54,79 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 
     const auto lyric = previous.getLyric();
     return lyric.isNotEmpty() ? lyric : Note::getDefaultLyric();
+}
+
+//==============================================================================
+// The line a UTAU singer sings a part at by itself, note by note: what the
+// piano roll draws, what a drawn pitch (Pattern::Controller::singPitch) is
+// measured from, and what a UST's pitch is turned into a drawn one against.
+
+// What the voice does to the pitch (the Inst tab's Vibrato, its Rate and
+// Portamento: Generator::VoiceStyle).
+struct LineVoice
+{
+    double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
+};
+
+// The stretch of time one note's line governs: from the start of its glide
+// in to the start of the next one's, in beats.
+struct LineSegment
+{
+    double from, to;
+    double start;    // the note's own start
+    voice::sung::Shape shape;
+};
+
+// `ordered` is inSingingOrder's. msPerBeat turns the glide's milliseconds
+// into beats.
+inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, const LineVoice& voice, double msPerBeat)
+{
+    std::vector<LineSegment> segments;
+    segments.reserve (ordered.size());
+
+    for (size_t i = 0; i < ordered.size(); ++i)
+    {
+        const auto& note = ordered[i];
+        voice::sung::Shape shape;
+        shape.midi = note.getPitch();
+        shape.glideMs = juce::jlimit (0.0, 200.0, voice.portamentoMs + note.getSingParam (Note::SingParam::portamento));
+        shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
+        shape.vibratoHz = voice.vibratoRate;
+
+        double glideBeats = 0.0;
+
+        if (i > 0 && followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()))
+        {
+            shape.fromMidi = ordered[i - 1].getPitch();
+            glideBeats = shape.glideMs / msPerBeat;
+        }
+
+        segments.push_back ({ note.getStart() - glideBeats, note.getStart() + note.getLength(), note.getStart(), shape });
+    }
+
+    // A note's line gives way where the next one's glide begins.
+    for (size_t i = 0; i + 1 < segments.size(); ++i)
+        segments[i].to = juce::jmax (segments[i].from, juce::jmin (segments[i].to, segments[i + 1].from));
+
+    return segments;
+}
+
+// The line's pitch at a beat (MIDI, with a fraction), or nothing where no
+// note sings. A note's own end still counts as the note.
+inline std::optional<double> linePitchAt (const std::vector<LineSegment>& segments, double beat, double msPerBeat,
+                                          bool withVibrato)
+{
+    auto it = std::upper_bound (segments.begin(), segments.end(), beat,
+                                [] (double b, const LineSegment& s) { return b < s.to; });
+
+    if ((it == segments.end() || beat < it->from) && it != segments.begin() && beat <= std::prev (it)->to + 1.0e-9)
+        it = std::prev (it);
+
+    if (it == segments.end() || beat < it->from)
+        return std::nullopt;
+
+    const auto ms = (beat - it->start) * msPerBeat;
+    return withVibrato ? voice::sung::pitchAt (it->shape, ms) : voice::sung::glidedPitchAt (it->shape, ms);
 }
 
 } // namespace carve::model::singing

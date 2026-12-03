@@ -312,6 +312,8 @@ set(CARVE_CORE_SOURCES
     src/model/SongModel.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
+    src/voice/UstImport.h
+    src/voice/UstImport.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/DemoSong.h
@@ -879,6 +881,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
+        src/voice/UstImport.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
@@ -899,6 +902,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
         tests/LyricTextTests.cpp
+        tests/UstImportTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp

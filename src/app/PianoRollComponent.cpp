@@ -139,55 +139,7 @@ std::vector<PianoRollComponent::PitchSegment> PianoRollComponent::pitchSegments(
     if (! voice)
         return {};
 
-    const auto notes = model::singing::inSingingOrder (pattern->getNotes());
-    const auto mpb = msPerBeat();
-    std::vector<PitchSegment> segments;
-    segments.reserve (notes.size());
-
-    for (size_t i = 0; i < notes.size(); ++i)
-    {
-        const auto& note = notes[i];
-        voice::sung::Shape shape;
-        shape.midi = note.getPitch();
-        shape.glideMs = juce::jlimit (0.0, 200.0, voice->portamentoMs + note.getSingParam (model::Note::SingParam::portamento));
-        shape.vibrato = juce::jlimit (0.0, 100.0, voice->vibrato + note.getSingParam (model::Note::SingParam::vibrato));
-        shape.vibratoHz = voice->vibratoRate;
-
-        double glideBeats = 0.0;
-
-        if (i > 0 && model::singing::followsOn (notes[i - 1].getStart(), notes[i - 1].getLength(), note.getStart()))
-        {
-            shape.fromMidi = notes[i - 1].getPitch();
-            glideBeats = shape.glideMs / mpb;
-        }
-
-        segments.push_back ({ note.getStart() - glideBeats, note.getStart() + note.getLength(), note.getStart(), shape });
-    }
-
-    // A note's line gives way where the next one's glide begins.
-    for (size_t i = 0; i + 1 < segments.size(); ++i)
-        segments[i].to = juce::jmax (segments[i].from, juce::jmin (segments[i].to, segments[i + 1].from));
-
-    return segments;
-}
-
-std::optional<double> PianoRollComponent::autoPitchAt (const std::vector<PitchSegment>& segments, double beat,
-                                                       double mpb, bool withVibrato)
-{
-    // In order, end to end: the first that ends after the beat.
-    auto it = std::upper_bound (segments.begin(), segments.end(), beat,
-                                [] (double b, const PitchSegment& s) { return b < s.to; });
-
-    // A note's own end is still the note: a stroke drawn to it would
-    // otherwise drop back to nothing on its last point.
-    if ((it == segments.end() || beat < it->from) && it != segments.begin() && beat <= std::prev (it)->to + 1.0e-9)
-        it = std::prev (it);
-
-    if (it == segments.end() || beat < it->from)
-        return std::nullopt;
-
-    const auto ms = (beat - it->start) * mpb;
-    return withVibrato ? voice::sung::pitchAt (it->shape, ms) : voice::sung::glidedPitchAt (it->shape, ms);
+    return model::singing::lineSegments (model::singing::inSingingOrder (pattern->getNotes()), *voice, msPerBeat());
 }
 
 double PianoRollComponent::midiAtY (float y) const
