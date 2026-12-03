@@ -695,7 +695,7 @@ public:
                 if (auto instance = external->getAudioPluginInstance())
                 {
                     presetBar = std::make_unique<PresetBar> (*external);
-                    externalEditor.reset (instance->createEditorIfNeeded());
+                    externalEditor.reset (instance->createEditorAndMakeActive());
                     addAndMakeVisible (presetBar.get());
 
                     if (externalEditor != nullptr)
@@ -1404,7 +1404,7 @@ private:
         auto screen = juce::Rectangle<int> (1280, 800);
 
         if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds()))
-            screen = display->userArea;
+            screen = display->userBounds.toNearestInt();
 
         const auto border = getContentComponentBorder();
         const auto width = juce::jmin (size.x, screen.getWidth() - border.getLeftAndRight());

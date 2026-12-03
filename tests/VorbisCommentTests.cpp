@@ -32,10 +32,16 @@ struct TempOgg
         std::unique_ptr<juce::OutputStream> out (file.getFile().createOutputStream());
         REQUIRE (out != nullptr);
 
-        std::unique_ptr<juce::AudioFormatWriter> writer (
-            format.createWriterFor (out.get(), 44100.0, 2, 16, metadata, 6));
+        auto options = juce::AudioFormatWriterOptions{}.withSampleRate (44100.0)
+                                                       .withNumChannels (2)
+                                                       .withBitsPerSample (16)
+                                                       .withQualityOptionIndex (6);
+
+        for (int i = 0; i < metadata.size(); ++i)
+            options = options.withMetadata (metadata.getAllKeys()[i], metadata.getAllValues()[i]);
+
+        auto writer = format.createWriterFor (out, options);
         REQUIRE (writer != nullptr);
-        out.release();
 
         REQUIRE (writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples()));
     }

@@ -18,15 +18,18 @@ binary under the AGPL. It hosts no third-party plugins.
 | --- | --- | --- |
 | Carve DAW | AGPL-3.0-or-later | Not AGPL. App Store terms, built with the commercial licences below |
 | tracktion_engine 3.2.0 | GPL-3.0-or-later | Tracktion Engine Personal (free, individual) |
-| JUCE 8.0.6 (inside tracktion_engine) | AGPL-3.0 | JUCE 8 Starter (free, individual) |
+| JUCE 8.0.17-security (in place of the one inside tracktion_engine) | AGPL-3.0 | JUCE 8 Starter (free, individual) |
 | Third-party plugins | VST3 and Audio Unit hosting | None |
 | Configure | default | `-DCARVE_APP_STORE=ON` |
 
-JUCE arrives only as the submodule pin inside tracktion_engine 3.2.0, which is
-JUCE 8.0.6. The Starter seat is the JUCE 8 licence described at
-<https://juce.com/legal/juce-8-licence/>. This tree does not contain JUCE 9.
-If a later engine pin moves JUCE forward, read that version's licence again
-before shipping another App Store build.
+JUCE arrives as the submodule inside tracktion_engine 3.2.0, which pins JUCE
+8.0.6; the build checks out the 8.0.17-security release in its place
+(`CARVE_JUCE_TAG` in CMakeLists.txt). Both are JUCE 8, under the same JUCE 8
+licence (their LICENSE.md files differ only in where some bundled SDKs live
+and in the VST3 SDK's licence, below). The Starter seat is the JUCE 8 licence
+described at <https://juce.com/legal/juce-8-licence/>. This tree does not
+contain JUCE 9. If JUCE moves to another major version, read that version's
+licence again before shipping another App Store build.
 
 ## What has to be visible
 
@@ -62,7 +65,7 @@ to that binary.
 
 ### JUCE Starter
 
-JUCE 8 removed the splash screen. In the 8.0.6 sources,
+JUCE 8 removed the splash screen. In the 8.0.17 sources (as in 8.0.6),
 `JUCE_DISPLAY_SPLASH_SCREEN` and `JUCE_USE_DARK_SPLASH_SCREEN` are ignored,
 and defining either one only produces a compiler warning
 (`juce_gui_basics.cpp`). `JUCE_REPORT_APP_USAGE` is not a macro in this JUCE.
@@ -149,12 +152,12 @@ cmake --build build-appstore --target carve --parallel
    `JUCE_PLUGINHOST_AU=0`, and `CARVE_PLUGIN_HOSTING=0`, which takes the
    plugin lists and "Scan / manage plugins..." out of the menus and stops
    the app relaunching itself as a scanner process.
-   - VST3: JUCE 8.0.6 carries the VST3 SDK under Steinberg's proprietary
-     licence or GPL-3.0
-     (`modules/juce_audio_processors/format_types/VST3_SDK/LICENSE.txt`).
-     The App Store binary is not GPL, and this repository has no signed
-     Steinberg proprietary SDK agreement, so that binary does not link the
-     SDK.
+   - VST3: the App Sandbox does not load other vendors' code (below), so a
+     VST3 host has nothing it could load. The SDK's licence is no longer a
+     reason on its own: JUCE 8.0.17 carries it under the MIT licence
+     (`modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt`),
+     where JUCE 8.0.6 carried it under Steinberg's proprietary licence or
+     GPL-3.0.
    - Audio Units: no licence problem, but the App Sandbox does not load
      other vendors' code into the process, and the entitlement that would
      allow it (`com.apple.security.cs.disable-library-validation`) is not
@@ -164,7 +167,7 @@ cmake --build build-appstore --target carve --parallel
    plugin's slot is there and makes no sound. The default (AGPL) build is
    unchanged and hosts both formats.
 3. Leaves `JUCE_DISPLAY_SPLASH_SCREEN` and `JUCE_REPORT_APP_USAGE` unset.
-   See above: the first is ignored in JUCE 8.0.6, and the second is not a
+   See above: the first is ignored in JUCE 8, and the second is not a
    macro here.
 
 ### The iPad build
@@ -285,6 +288,7 @@ not a lawyer's.
 copy has no licence text. Leave it unset for both builds until there is one.
 
 **Plugins on the store** are off altogether in the App Store configuration:
-VST3 for the licence reason above, Audio Units because of the sandbox. If
+for both formats because of the sandbox (the VST3 SDK's own licence, MIT
+since JUCE 8.0.17, no longer stands in the way). If
 hosting ever comes back to that build it will be Audio Units loaded out of
 process (AUv3), which is a different piece of work.

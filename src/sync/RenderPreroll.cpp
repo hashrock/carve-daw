@@ -81,9 +81,16 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
 
     metadata.addArray (output.metadata);
 
-    std::unique_ptr<juce::AudioFormatWriter> writer (
-        format->createWriterFor (out.get(), sampleRate, (unsigned int) numChannels,
-                                 output.bitDepth, metadata, output.qualityIndex));
+    auto options = juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate)
+                                                   .withNumChannels (numChannels)
+                                                   .withBitsPerSample (output.bitDepth)
+                                                   .withQualityOptionIndex (output.qualityIndex);
+
+    for (int i = 0; i < metadata.size(); ++i)
+        options = options.withMetadata (metadata.getAllKeys()[i], metadata.getAllValues()[i]);
+
+    // Takes the stream on success and leaves it with `out` on failure.
+    auto writer = format->createWriterFor (out, options);
 
     if (writer == nullptr)
     {
@@ -92,8 +99,6 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
         render.destination.deleteFile();
         return "could not write " + format->getFormatName() + " at these settings";
     }
-
-    out.release();   // the writer owns it now
 
     constexpr int chunk = 65536;
     juce::AudioBuffer<float> buffer (numChannels, chunk);

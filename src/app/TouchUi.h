@@ -34,7 +34,7 @@ constexpr int scrollBarThickness (int onDesktop)
 inline juce::Rectangle<int> usableScreenArea()
 {
     if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        return display->safeAreaInsets.subtractedFrom (display->userArea).reduced (isTouchUi ? 4 : 0);
+        return display->safeAreaInsets.subtractedFrom (display->userBounds.toNearestInt()).reduced (isTouchUi ? 4 : 0);
 
     return {};
 }

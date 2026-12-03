@@ -116,6 +116,9 @@ public:
         aboutWindow.reset();
         noticesWindow.reset();
 
+       #if JUCE_IOS
+        juce::Desktop::getInstance().setKioskModeComponent (nullptr);   // before its window goes
+       #endif
         mainWindow.reset();   // destroys the Edit before the Engine
         engine.reset();
 
@@ -371,6 +374,15 @@ private:
            #endif
 
             setVisible (true);
+
+           #if JUCE_IOS
+            // Without the status bar, as Info.plist's UIStatusBarHidden used to
+            // say. JUCE (8.0.11 on) no longer reads that key and hides the bar
+            // only for the kiosk-mode component, so the window is that. On iOS
+            // kiosk mode is the full screen it already has, plus a home
+            // indicator that fades when it is not being used.
+            juce::Desktop::getInstance().setKioskModeComponent (this, false);
+           #endif
         }
 
         void closeButtonPressed() override

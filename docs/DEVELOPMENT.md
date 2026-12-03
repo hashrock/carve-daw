@@ -142,7 +142,7 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 別のドライバなのでこの話とは無関係で、`MidiInputController` が初めて見た物理 MIDI
 入力を 1 度だけ有効にし、以後は設定画面のチェックに従う。
 
-オーディオ入力を開かないのは、JUCE 8.0.6 の CoreAudio バックエンドにある
+オーディオ入力を開かないのは、JUCE 8.0.6 の CoreAudio バックエンドにある (8.0.17 でも同じ書き方のまま)
 境界外書き込みを避けるためでもある:
 
 `CoreAudioInternal::reopen()` はデインターリーブ用 temp バッファをデバイスの
@@ -162,8 +162,8 @@ Tracktion Engine Personal、売上の上限、`-DCARVE_APP_STORE=ON`) は
 [LICENSING.md](LICENSING.md)。アプリが表示する第三者表記は
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
-土台はデュアルライセンスのまま: tracktion_engine 3.2.0 が GPL3 / 商用、その中の
-JUCE 8.0.6 が AGPL3 / 商用。ソースと公証済み dmg はコピーレフト側で、いちばん強い
+土台はデュアルライセンスのまま: tracktion_engine 3.2.0 が GPL3 / 商用、
+JUCE 8.0.17-security (tracktion が持つ 8.0.6 と差し替えて使う) が AGPL3 / 商用。ソースと公証済み dmg はコピーレフト側で、いちばん強い
 AGPL に揃う。App Store のバイナリだけ商用側で組む。リポジトリの LICENSE は変えない。
 
 AGPL のネットワーク条項 (13条) はネットワーク越しに使わせるソフトの話で、本アプリは
