@@ -380,6 +380,10 @@ class ValueKnob : public Knob
 public:
     std::function<void (double)> onCommit;
 
+    // Every value the dial passes through, drag included: for what can follow
+    // a drag cheaply (a level, a preview) while the edit waits for onCommit.
+    std::function<void (double)> onLiveChange;
+
     ValueKnob (const juce::String& displayName, KnobSize knobSize,
                double minimum, double maximum, double interval, double defaultValue, bool isBipolar)
         : Knob (displayName, knobSize)
@@ -400,6 +404,9 @@ public:
         {
             updateLabel();
 
+            if (onLiveChange && ! isRefreshing)
+                onLiveChange (dial.getValue());
+
             // A drag commits once, at its end; anything else -- the
             // double-click reset -- is a whole gesture already.
             if (! dragging && ! isRefreshing)
@@ -417,6 +424,8 @@ public:
         dial.setValue (value, juce::dontSendNotification);
         lastCommitted = value;
     }
+
+    double getValue() const  { return dial.getValue(); }
 
     void setDialTooltip (const juce::String& tip)  { dial.setTooltip (tip); }
 

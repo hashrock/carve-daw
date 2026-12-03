@@ -845,10 +845,11 @@ void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, i
     // A one-pole glide with a 5 ms time constant.
     const auto coefficient = (float) std::exp (-1.0 / (0.005 * sampleRate));
     const auto channels = juce::jmin (2, buffer.getNumChannels());
+    const auto target = expressionTarget * outputGain.load (std::memory_order_relaxed);
 
-    if (std::abs (expressionGain - expressionTarget) < 1.0e-4f)
+    if (std::abs (expressionGain - target) < 1.0e-4f)
     {
-        expressionGain = expressionTarget;
+        expressionGain = target;
 
         if (std::abs (expressionGain - 1.0f) > 1.0e-6f)
             for (int ch = 0; ch < channels; ++ch)
@@ -859,7 +860,7 @@ void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, i
 
     for (int i = 0; i < numSamples; ++i)
     {
-        expressionGain = expressionTarget + (expressionGain - expressionTarget) * coefficient;
+        expressionGain = target + (expressionGain - target) * coefficient;
 
         for (int ch = 0; ch < channels; ++ch)
             buffer.getWritePointer (ch, start)[i] *= expressionGain;

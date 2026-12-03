@@ -8,6 +8,7 @@
 #include "KnobPanel.h"
 #include "RecentMediaList.h"
 #include "model/Singing.h"
+#include "voice/SungPitch.h"
 #include "plugins/UtauPlugin.h"
 
 namespace carve::app
@@ -18,9 +19,11 @@ namespace carve::app
 //   the singer   a menu of the voicebanks at hand -- the sound library's and
 //                the ones sung with lately -- with a folder of one's own and
 //                the library itself at its foot
-//   Voice        the singer's colour: Gender, Breath, Brightness, Modulation
-//   Expression   how the pitch moves: Vibrato and its Rate, and Portamento,
-//                the glide into a note that follows on
+//   Voice        the singer's colour: Gender, Breath, Brightness, Modulation,
+//                Normalize, and its level, Gain
+//   Expression   how the pitch moves: Vibrato and its Rate, Portamento, the
+//                glide into a note that follows on, and Snap
+//   Pitch        a short phrase sung with those, drawn as the knobs turn
 //
 // Nothing else is shown unless it needs doing something about: notes being
 // synthesised, notes that could not be, notes with nothing to sing their
@@ -65,6 +68,8 @@ public:
                  "How much of the recording's own pitch wobble is kept. 0 sings dead on the note.");
         addKnob (voice, model::ids::voiceNormalize, "Normalize", 0.0, 100.0, 1.0, defaults.normalize, {},
                  "Evens out the recordings' levels, as UTAU's resamplers do: each is brought this far to one level. 0 sings them as recorded.");
+        addKnob (voice, model::ids::voiceGain, "Gain", -24.0, 24.0, 0.1, defaults.gain, " dB",
+                 "The singer's level, for a voicebank recorded quiet or loud. Changes nothing but the volume, at once.");
 
         addKnob (expression, model::ids::voiceVibrato, "Vibrato", 0.0, 100.0, 1.0, defaults.vibrato, {},
                  "A vibrato that grows in once a note is held. 100 is half a semitone either way.");
@@ -80,6 +85,10 @@ public:
             section->setDrawsBackground (true);
             addAndMakeVisible (*section);
         }
+
+        pitchPreview.valueOf = [this] (const juce::Identifier& id, double fallback) { return knobValue (id, fallback); };
+        pitchPreview.setTooltip ("A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps.");
+        addAndMakeVisible (pitchPreview);
 
         singerButton.onClick = [this] { showSingerMenu(); };
         addAndMakeVisible (singerButton);
@@ -104,7 +113,7 @@ public:
     {
         const std::pair<juce::Identifier, double> values[] = {
             { model::ids::voiceGender, style.gender }, { model::ids::voiceBreath, style.breath },
-            { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation }, { model::ids::voiceNormalize, style.normalize },
+            { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation }, { model::ids::voiceNormalize, style.normalize }, { model::ids::voiceGain, style.gain },
             { model::ids::voiceVibrato, style.vibrato }, { model::ids::voiceVibratoRate, style.vibratoRate },
             { model::ids::voicePortamento, style.portamento }, { model::ids::voiceSnap, style.snap } };
 
@@ -112,6 +121,8 @@ public:
             for (auto& entry : knobs)
                 if (entry.id == id)
                     entry.knob->setValue (value);
+
+        pitchPreview.repaint();
     }
 
     // The pattern on screen, whose notes without a recording are counted
@@ -146,7 +157,7 @@ public:
         const auto top = margin * 2 + singerHeight + 4 + statusHeight + 6;
         const auto sections = sideBySide (width) ? juce::jmax (voice.getPreferredHeight(), expression.getPreferredHeight())
                                                  : voice.getPreferredHeight() + sectionGap + expression.getPreferredHeight();
-        return top + sections;
+        return top + sections + sectionGap + previewHeight;
     }
 
     void resized() override
@@ -172,6 +183,11 @@ public:
         else
             expression.setBounds (area.getX(), voice.getBottom() + sectionGap,
                                   expression.getPreferredWidth(), expression.getPreferredHeight());
+
+        // Under the knobs, as wide as they run.
+        const auto right = juce::jmax (voice.getRight(), expression.getRight());
+        pitchPreview.setBounds (area.getX(), juce::jmax (voice.getBottom(), expression.getBottom()) + sectionGap,
+                                right - area.getX(), previewHeight);
     }
 
     // A folder: a voicebank is one. Whether it holds an oto.ini is the
@@ -193,7 +209,7 @@ public:
     }
 
 private:
-    static constexpr int margin = 12, singerHeight = 44, statusHeight = 18, sectionGap = 10, maxSingerWidth = 560;
+    static constexpr int margin = 12, singerHeight = 44, statusHeight = 18, sectionGap = 10, maxSingerWidth = 560, previewHeight = 120;
 
     bool sideBySide (int width) const
     {
@@ -378,6 +394,7 @@ private:
         recent.setVisible (empty);
         voice.setVisible (! empty);
         expression.setVisible (! empty);
+        pitchPreview.setVisible (! empty);
     }
 
     int countSilentNotes (const voice::Voicebank* bank) const
@@ -451,11 +468,125 @@ private:
                 onVoiceStyleChanged (id, value);
         };
 
+        // What can follow the drag does: the level is heard, the line drawn.
+        knob->onLiveChange = [this, id] (double value)
+        {
+            if (id == model::ids::voiceGain)
+            {
+                if (auto* singer = dynamic_cast<plugins::UtauPlugin*> (plugin.get()))
+                    singer->setOutputGainDb (value);
+            }
+            else
+            {
+                pitchPreview.repaint();
+            }
+        };
+
         knobs.push_back ({ id, knob.get() });
         section.addKnob (std::move (knob));
     }
 
     KnobSection voice { "Voice" }, expression { "Expression" };
+
+    // The knobs' value as they stand, mid-drag included.
+    double knobValue (const juce::Identifier& id, double fallback) const
+    {
+        for (const auto& entry : knobs)
+            if (entry.id == id)
+                return entry.knob->getValue();
+
+        return fallback;
+    }
+
+    // A short phrase -- a note, one a third up following straight on, and
+    // one back down -- sung with the Expression knobs as they stand: the
+    // glides, the vibrato on the held note, Snap's steps. The line the piano
+    // roll draws over a part, here before there is a part to draw it over.
+    struct PitchPreview : juce::Component, juce::SettableTooltipClient
+    {
+        std::function<double (const juce::Identifier&, double)> valueOf;
+
+        void paint (juce::Graphics& g) override
+        {
+            const model::Generator::VoiceStyle defaults;
+            auto value = [this] (const juce::Identifier& id, double fallback) { return valueOf ? valueOf (id, fallback) : fallback; };
+
+            g.setColour (juce::Colour (0xff2a2a31));
+            g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
+
+            auto area = getLocalBounds().reduced (8, 0);
+            g.setColour (juce::Colour (0xffe0a24f));
+            g.setFont (juce::Font (uiFont (EditorRow::rowFontHeight, juce::Font::bold)));
+            g.drawText ("Pitch", area.removeFromTop (24), juce::Justification::centredLeft);
+            area.removeFromBottom (8);
+
+            struct DemoNote { double startMs, lengthMs; int midi; };
+            static constexpr DemoNote notes[] = { { 0.0, 500.0, 60 }, { 500.0, 1300.0, 64 }, { 1800.0, 600.0, 62 } };
+            constexpr double totalMs = 2400.0, lowMidi = 58.5, highMidi = 65.5;
+
+            const auto plot = area.toFloat();
+            auto xFor = [&] (double ms) { return plot.getX() + (float) (ms / totalMs) * plot.getWidth(); };
+            auto yFor = [&] (double midi) { return plot.getBottom() - (float) ((midi - lowMidi) / (highMidi - lowMidi)) * plot.getHeight(); };
+            const auto rowHeight = plot.getHeight() / (float) (highMidi - lowMidi);
+
+            // A line a semitone, faint: what Snap pulls onto.
+            g.setColour (juce::Colours::white.withAlpha (0.05f));
+
+            for (int midi = (int) std::ceil (lowMidi); midi <= (int) highMidi; ++midi)
+                g.drawHorizontalLine ((int) yFor (midi), plot.getX(), plot.getRight());
+
+            g.setColour (juce::Colour (0xff45454f));
+
+            for (const auto& note : notes)
+                g.fillRoundedRectangle (xFor (note.startMs), yFor (note.midi) - rowHeight * 0.5f,
+                                        xFor (note.startMs + note.lengthMs) - xFor (note.startMs) - 1.0f, rowHeight, 2.0f);
+
+            // The line, note by note: each gives way where the next one's
+            // glide begins, as model::singing::lineSegments has it.
+            std::vector<voice::sung::Shape> shapes;
+            const auto glideMs = juce::jlimit (0.0, 200.0, value (model::ids::voicePortamento, defaults.portamento));
+
+            for (size_t i = 0; i < std::size (notes); ++i)
+            {
+                voice::sung::Shape shape;
+                shape.midi = notes[i].midi;
+                shape.glideMs = glideMs;
+                shape.vibrato = value (model::ids::voiceVibrato, defaults.vibrato);
+                shape.vibratoHz = value (model::ids::voiceVibratoRate, defaults.vibratoRate);
+                shape.snap = value (model::ids::voiceSnap, defaults.snap);
+
+                if (i > 0)
+                    shape.fromMidi = notes[i - 1].midi;
+
+                shapes.push_back (shape);
+            }
+
+            juce::Path line;
+            bool started = false;
+
+            for (auto x = plot.getX(); x <= plot.getRight(); x += 1.0f)
+            {
+                const auto ms = (double) ((x - plot.getX()) / plot.getWidth()) * totalMs;
+                size_t i = 0;
+
+                while (i + 1 < std::size (notes) && ms >= notes[i + 1].startMs - glideMs)
+                    ++i;
+
+                const auto& shape = shapes[i];
+                const auto midi = voice::sung::snapped (voice::sung::pitchAt (shape, ms - notes[i].startMs), shape.snap);
+
+                if (! started)
+                    line.startNewSubPath (x, yFor (midi));
+                else
+                    line.lineTo (x, yFor (midi));
+
+                started = true;
+            }
+
+            g.setColour (juce::Colour (0xffe0a24f));
+            g.strokePath (line, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
+        }
+    } pitchPreview;
     std::vector<VoiceKnob> knobs;
     RecentMediaList recent;
 

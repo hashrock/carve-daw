@@ -93,7 +93,16 @@ public:
         if (! same)
             lastPassResults.clear();
 
+        // The level is the audio thread's to apply as it plays: turning it
+        // re-synthesises nothing.
+        setOutputGainDb (newStyle.gain);
         style = newStyle;
+    }
+
+    // The level alone, as the Gain knob turns (setVoiceStyle sets it too).
+    void setOutputGainDb (double db)
+    {
+        outputGain.store (juce::Decibels::decibelsToGain ((float) db), std::memory_order_relaxed);
     }
     juce::String getLoadError() const                            { return loadError; }
 
@@ -296,6 +305,7 @@ private:
     // them: a gain on everything the singer sings, eased towards over a few
     // ms so the curve's steps do not click. Audio thread only.
     float expressionTarget = 1.0f, expressionGain = 1.0f;
+    std::atomic<float> outputGain { 1.0f };   // the Inst tab's Gain, on top of the expression
     void applyExpression (juce::AudioBuffer<float>&, int start, int numSamples);
 
 public:

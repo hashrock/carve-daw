@@ -233,6 +233,14 @@ TEST_CASE ("a singer's voice settings are clamped and stored only when not the d
     generator.setVoiceStyleValue (ids::voiceNormalize, 86.0, nullptr);
     CHECK (! tree.hasProperty (ids::voiceNormalize));
 
+    // The level, in dB, either way.
+    generator.setVoiceStyleValue (ids::voiceGain, 40.0, nullptr);
+    CHECK (generator.getVoiceStyle().gain == 24.0);
+    generator.setVoiceStyleValue (ids::voiceGain, -6.0, nullptr);
+    CHECK (generator.getVoiceStyle().gain == -6.0);
+    generator.setVoiceStyleValue (ids::voiceGain, 0.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceGain));
+
     juce::UndoManager um;
     generator.setVoiceStyleValue (ids::voiceModulation, 40.0, &um);
     um.undo();
