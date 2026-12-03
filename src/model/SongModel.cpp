@@ -835,7 +835,6 @@ Generator::VoiceStyle Generator::getVoiceStyle() const
     style.snap = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceSnap, style.snap));
     style.overshoot = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceOvershoot, style.overshoot));
     style.scoop = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceScoop, style.scoop));
-    style.fall = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceFall, style.fall));
     return style;
 }
 
@@ -856,7 +855,6 @@ void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, ju
     else if (id == ids::voiceSnap)        { fallback = defaults.snap; }
     else if (id == ids::voiceOvershoot)   { fallback = defaults.overshoot; }
     else if (id == ids::voiceScoop)       { fallback = defaults.scoop; }
-    else if (id == ids::voiceFall)        { fallback = defaults.fall; }
     else { jassertfalse; return; }
 
     const auto clamped = juce::jlimit (low, high, value);

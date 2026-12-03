@@ -284,7 +284,6 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     shape.vibratoHz = request.vibratoRate;
     shape.overshoot = request.overshoot;
     shape.scoop = request.scoop;
-    shape.fall = request.fall;
     shape.lengthMs = request.noteLengthMs;
     shape.beforeMidi = request.beforeMidi;
     shape.afterMidi = request.afterMidi;

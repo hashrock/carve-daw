@@ -31,7 +31,6 @@ struct Shape
     double snap = 0.0;                // 0..100: how far the line is pulled onto the semitones (snapped)
     double overshoot = 0.0;           // 0..100: how far past it a leap lands, and how far it dips first (overshootAt, preparationAt)
     double scoop = 0.0;               // 0..100: how deep a high, long note is scooped into (scoopAt)
-    double fall = 0.0;                // 0..100: how far a phrase's last note falls away (fallAt)
 
     // What is around the note, for what depends on it; unknown leaves each
     // out. Its length (ms); the notes either side, whether or not they
@@ -56,7 +55,7 @@ struct Shape
 //   nearly alike; a big leap up only a little slower.
 //   Yamamoto et al. (IPSJ MUS 2021; ISMIR 2022): scooping (shakuri) is the
 //   commonest technique in J-pop, on notes higher than their neighbours,
-//   long, and high in the song; ~0.24 s. A fall, ~0.23 s. Vibrato is
+//   long, and high in the song; ~0.24 s. Vibrato is
 //   shallower and faster on high notes, shallower and slower when long.
 //   Vibrato speeds up towards a note's end (Prame, 1990s), and a step up
 //   leaves it on the vibrato's rise (d'Alessandro & Castellengo 1991).
@@ -67,11 +66,18 @@ struct Shape
 constexpr double downwardGlideShare = 0.9, downwardOvershootShare = 0.4;
 
 constexpr double overshootShare = 0.14;      // of the leap, at 100 (a semitone at most)
-constexpr double preparationShare = 0.10;    // of the leap up, at 100
-constexpr double preparationMs = 120.0;      // the dip before a step up, ending as the glide starts
-constexpr double scoopMs = 240.0;
-constexpr double fallMs = 230.0;
-constexpr double ornamentMinLengthMs = 300.0; // a shorter note has no room for a scoop or a fall
+// The dip before a step up, ending as the glide starts: half what Saitou &
+// Goto measured (10%, ~120 ms), which on a drawn line reads as the pitch
+// sagging before the leap rather than as a run-up to it.
+constexpr double preparationShare = 0.05;    // of the leap up, at 100
+constexpr double preparationMs = 80.0;
+constexpr double vibratoHandoverMs = 80.0;   // the vibrato fades out over this, into the next note's line
+// The scoop: shallower and quicker than the 0.24 s measured on J-pop singers
+// copying songs, which on a synthetic voice sounded out of tune rather than
+// sung into.
+constexpr double scoopMs = 150.0;
+constexpr double scoopMaxSemitones = 0.4;
+constexpr double ornamentMinLengthMs = 300.0; // a shorter note has no room for a scoop
 
 // The glide into the note as sung, either side of its start (ms): a little
 // shorter on the way down.
@@ -103,7 +109,7 @@ inline double scoopDepthOf (const Shape& shape)
         || (shape.afterMidi && *shape.afterMidi > shape.midi))
         return 0.0;
 
-    const auto depth = amount;   // a semitone at 100
+    const auto depth = amount * scoopMaxSemitones;
 
     // Followed on from below: no deeper than half the step.
     return shape.fromMidi ? juce::jmin (depth, (shape.midi - *shape.fromMidi) * 0.5) : depth;
@@ -175,19 +181,6 @@ inline double scoopAt (const Shape& shape, double ms)
     return -depth * std::sin (pi * u);
 }
 
-// The fall: a phrase's last note -- nothing follows on -- drops away over
-// its last 230 ms, two semitones at 100, gathering speed.
-inline double fallAt (const Shape& shape, double ms)
-{
-    const auto amount = juce::jlimit (0.0, 100.0, shape.fall) / 100.0;
-
-    if (amount <= 0.0 || shape.handoverMs || shape.lengthMs < ornamentMinLengthMs)
-        return 0.0;
-
-    const auto u = juce::jlimit (0.0, 1.0, (ms - (shape.lengthMs - fallMs)) / fallMs);
-    return -2.0 * amount * u * u;
-}
-
 // The line without the vibrato: what a drawn pitch is measured from, so
 // that drawing does not iron the vibrato out.
 inline double glidedPitchAt (const Shape& shape, double ms)
@@ -203,14 +196,15 @@ inline double glidedPitchAt (const Shape& shape, double ms)
         line = *shape.fromMidi + (shape.midi - *shape.fromMidi) * eased;
     }
 
-    return line + preparationAt (shape, ms) + overshootAt (shape, ms) + scoopAt (shape, ms) + fallAt (shape, ms);
+    return line + preparationAt (shape, ms) + overshootAt (shape, ms) + scoopAt (shape, ms);
 }
 
 // The vibrato alone, in semitones. Its depth and speed as set, for a note
 // around the middle of a voice and a second long: shallower and faster
 // higher up, shallower and slower held longer, and quickening by up to 12%
 // over a note's last 400 ms. Into a step up, its speed is evened so that
-// the line is on the vibrato's rise as the next note's takes over.
+// the line is on the vibrato's rise as the next note's takes over; into any
+// next note, it fades out as that one's line takes over.
 inline double vibratoAt (const Shape& shape, double ms)
 {
     auto depth = juce::jlimit (0.0, 100.0, shape.vibrato) * 0.005;   // semitones at its widest
@@ -261,6 +255,11 @@ inline double vibratoAt (const Shape& shape, double ms)
         if (atHandover > 1.0 && whole >= 1.0)
             hz *= juce::jlimit (0.85, 1.15, whole / atHandover);
     }
+
+    // Out to nothing where the next note's line takes over, so the two meet
+    // without a step whatever the phase.
+    if (shape.handoverMs)
+        depth *= juce::jlimit (0.0, 1.0, (*shape.handoverMs - ms) / vibratoHandoverMs);
 
     const auto grown = juce::jmin (1.0, held / vibratoGrowMs);
     return depth * grown * std::sin (juce::MathConstants<double>::twoPi * cyclesAt (held, hz));

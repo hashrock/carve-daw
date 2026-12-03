@@ -62,12 +62,12 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
 // measured from, and what a UST's pitch is turned into a drawn one against.
 
 // What the voice does to the pitch (the Inst tab's Vibrato, its Rate,
-// Portamento, Snap, Overshoot, Scoop and Fall: Generator::VoiceStyle).
+// Portamento, Snap, Overshoot and Scoop: Generator::VoiceStyle).
 struct LineVoice
 {
     double vibrato = 0.0, vibratoRate = 5.5, portamentoMs = 40.0;
     double snap = 0.0;
-    double overshoot = 0.0, scoop = 0.0, fall = 0.0;
+    double overshoot = 0.0, scoop = 0.0;
 };
 
 // The stretch of time one note's line governs: from the start of its glide
@@ -97,7 +97,6 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.snap = voice.snap;
         shape.overshoot = voice.overshoot;
         shape.scoop = voice.scoop;
-        shape.fall = voice.fall;
         shape.lengthMs = note.getLength() * msPerBeat;
 
         if (i > 0)
@@ -118,7 +117,7 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
     }
 
     // Where the next note's line takes over, for what in a note depends on
-    // it (the vibrato evened into a step up; no fall).
+    // it (the vibrato evened into a step up, and faded out).
     for (size_t i = 0; i + 1 < segments.size(); ++i)
         if (segments[i + 1].shape.fromMidi)
             segments[i].shape.handoverMs = (segments[i + 1].from - segments[i].start) * msPerBeat;

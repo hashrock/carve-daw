@@ -82,9 +82,7 @@ public:
         addKnob (expression, model::ids::voiceOvershoot, "Overshoot", 0.0, 100.0, 1.0, defaults.overshoot, {},
                  "A leap lands past the note and springs back, and a step up first dips away from it, as singers do: at 100 by 14% of the leap (a semitone at most), and 10% for the dip. Lighter on the way down. 0 lands right on it.");
         addKnob (expression, model::ids::voiceScoop, "Scoop", 0.0, 100.0, 1.0, defaults.scoop, {},
-                 "Reaches up into a high, long note from below (shakuri): only a note higher than the one before, not lower than the one after, and long enough. Up to a semitone, over about 240 ms. 0 for none.");
-        addKnob (expression, model::ids::voiceFall, "Fall", 0.0, 100.0, 1.0, defaults.fall, {},
-                 "Lets a phrase's last note fall away over its last 230 ms: up to two semitones. 0 holds it to the end.");
+                 "Reaches up into a high, long note from below (shakuri): only a note higher than the one before, not lower than the one after, and long enough. Up to 0.4 semitone, over about 150 ms. 0 for none.");
 
         for (auto* section : { &voice, &expression })
         {
@@ -123,7 +121,7 @@ public:
             { model::ids::voiceVibrato, style.vibrato }, { model::ids::voiceVibratoRate, style.vibratoRate },
             { model::ids::voicePortamento, style.portamento }, { model::ids::voiceSnap, style.snap },
             { model::ids::voiceOvershoot, style.overshoot },
-            { model::ids::voiceScoop, style.scoop }, { model::ids::voiceFall, style.fall } };
+            { model::ids::voiceScoop, style.scoop } };
 
         for (const auto& [id, value] : values)
             for (auto& entry : knobs)
@@ -564,7 +562,6 @@ private:
                 shape.snap = value (model::ids::voiceSnap, defaults.snap);
                 shape.overshoot = value (model::ids::voiceOvershoot, defaults.overshoot);
                 shape.scoop = value (model::ids::voiceScoop, defaults.scoop);
-                shape.fall = value (model::ids::voiceFall, defaults.fall);
                 shape.lengthMs = notes[i].lengthMs;
 
                 if (i > 0)

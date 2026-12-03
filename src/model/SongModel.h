@@ -904,7 +904,6 @@ public:
         double snap = 0.0;          //    0..100: how far the pitch is pulled onto the semitones (voice::sung::snapped)
         double overshoot = 0.0;     //    0..100: how far past a note a leap lands (voice::sung::overshootAt)
         double scoop = 0.0;         //    0..100: how deep a high, long note is scooped into from below (voice::sung::scoopAt)
-        double fall = 0.0;          //    0..100: how far a phrase's last note falls away (voice::sung::fallAt)
 
         bool operator== (const VoiceStyle&) const = default;
     };

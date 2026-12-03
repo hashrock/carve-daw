@@ -90,8 +90,7 @@ public:
                            && juce::exactlyEqual (newStyle.portamento, style.portamento)
                            && juce::exactlyEqual (newStyle.snap, style.snap)
                            && juce::exactlyEqual (newStyle.overshoot, style.overshoot)
-                           && juce::exactlyEqual (newStyle.scoop, style.scoop)
-                           && juce::exactlyEqual (newStyle.fall, style.fall);
+                           && juce::exactlyEqual (newStyle.scoop, style.scoop);
 
         if (! same)
             lastPassResults.clear();

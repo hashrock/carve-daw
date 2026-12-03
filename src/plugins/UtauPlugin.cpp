@@ -377,7 +377,6 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
         request.snap = style.snap;
         request.overshoot = style.overshoot;
         request.scoop = style.scoop;
-        request.fall = style.fall;
         request.noteLengthMs = input.lengthMs;
 
         if (note.pitchBefore)
@@ -494,7 +493,7 @@ juce::String UtauPlugin::keyOf (const voice::NoteRender& request, std::uint64_t 
                + "|" + juce::String (request.brightness, 1) + "|" + juce::String (request.modulation, 1)
                + "|" + juce::String (request.normalize, 1) + "|" + juce::String (request.snap, 1)
                + "|" + juce::String (request.overshoot, 1) + "|" + juce::String (request.scoop, 1)
-               + "|" + juce::String (request.fall, 1) + "|" + juce::String (request.noteLengthMs, 1)
+               + "|" + juce::String (request.noteLengthMs, 1)
                + "|" + (request.beforeMidi ? juce::String (*request.beforeMidi, 1) : juce::String ("-"))
                + "|" + (request.afterMidi ? juce::String (*request.afterMidi, 1) : juce::String ("-"))
                + "|" + juce::String (request.vibrato, 1)
