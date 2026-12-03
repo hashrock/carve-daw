@@ -1,9 +1,14 @@
 name: Test
 
+# Not for a change that cannot touch what the tests build: the docs, the
+# website, the Markdown at the top. A release PR only bumps the version in
+# CMakeLists.txt, so it still runs -- the cost of keeping the filter simple.
 on:
   pull_request:
+    paths-ignore: [docs/**, website/**, '*.md']
   push:
     branches: [main]
+    paths-ignore: [docs/**, website/**, '*.md']
 
 # A push to a PR makes the run already in flight pointless, and this one is too
 # expensive to leave both going.
@@ -72,10 +77,18 @@ jobs:
           key: ${{ runner.os }}
           max-size: 1G
 
+      # Optimised a little rather than Debug's -O0: the DSP tests ran three
+      # times slower without it (97 s against 32 s on a desk). A build type
+      # JUCE does not count as Debug, so its -O0 is not added, with
+      # JUCE_FORCE_DEBUG keeping jassert and the rest of JUCE_DEBUG on.
       - name: Configure
         run: |
           cmake -B build-tests \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCMAKE_C_FLAGS=-DJUCE_FORCE_DEBUG=1 \
+            -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1 \
             -DCARVE_DEPS_DIR="$PWD/build-tests/_deps/shared" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -90,4 +103,4 @@ jobs:
       # declares for its bundled examples, which this build excludes, so every
       # one of them would report as not run. See the comment in CMakeLists.txt.
       - name: Test
-        run: ./build-tests/carve-tests_artefacts/Debug/carve-tests
+        run: ./build-tests/carve-tests_artefacts/RelWithDebInfo/carve-tests
