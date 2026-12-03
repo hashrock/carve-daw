@@ -55,7 +55,7 @@
 // │     │        whose `file` is the voicebank's folder rather than a file.
 // │     │        Its voice settings are on the GENERATOR itself, so they
 // │     │        survive a change of voicebank: voiceGender, voiceBreath,
-// │     │        voiceBrightness, voiceModulation, and how it moves between
+// │     │        voiceBrightness, voiceModulation, voiceNormalize, and how it moves between
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
 // │     │        voicePortamento (see VoiceStyle). Each is stored only when
 // │     │        it differs from its default.
@@ -245,6 +245,7 @@ CARVE_DECLARE_ID (voiceGender)
 CARVE_DECLARE_ID (voiceBreath)
 CARVE_DECLARE_ID (voiceBrightness)
 CARVE_DECLARE_ID (voiceModulation)
+CARVE_DECLARE_ID (voiceNormalize)
 CARVE_DECLARE_ID (voiceVibrato)
 CARVE_DECLARE_ID (voiceVibratoRate)
 CARVE_DECLARE_ID (voicePortamento)

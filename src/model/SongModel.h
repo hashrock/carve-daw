@@ -888,13 +888,15 @@ public:
     void setVoicebankFolder (const juce::File&, juce::UndoManager*);
 
     // For type "utau": how the voice is coloured on top of the recordings.
-    // The defaults sing the recordings as they are.
+    // The defaults sing the recordings as they are, but for their levels,
+    // which are evened out as UTAU's resamplers do.
     struct VoiceStyle
     {
         double gender = 0.0;        // -100..100: + a longer vocal tract (deeper, older), - shorter
         double breath = 50.0;       //    0..100: how much breath, 50 as recorded
         double brightness = 0.0;    // -100..100: tilt of the spectrum, 0 as recorded
         double modulation = 0.0;    //    0..100: how much of the recording's own pitch wobble is kept
+        double normalize = 86.0;    //    0..100: how far each recording is brought to one level (UTAU's P flag)
         double vibrato = 0.0;       //    0..100: depth of a vibrato that grows in on a held note
         double vibratoRate = 5.5;   //    3..8 Hz: its speed
         double portamento = 40.0;   //    0..200 ms: the glide into a note that follows on, either side of its start
@@ -904,7 +906,7 @@ public:
 
     VoiceStyle getVoiceStyle() const;
 
-    // One of the four, by its id (ids::voiceGender etc.), clamped to its range.
+    // One of them, by its id (ids::voiceGender etc.), clamped to its range.
     void setVoiceStyleValue (const juce::Identifier&, double value, juce::UndoManager*);
 
     // For type "soundfont": the .sf2 it plays (an empty File for none yet),

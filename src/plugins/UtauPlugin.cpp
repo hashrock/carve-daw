@@ -368,6 +368,7 @@ UtauPlugin::Prepared UtauPlugin::prepareAfresh (const NoteContext& note)
         request.breath = style.breath;
         request.brightness = style.brightness;
         request.modulation = style.modulation;
+        request.normalize = style.normalize;
         request.vibrato = juce::jlimit (0.0, 100.0, style.vibrato + note.vibrato);
         request.vibratoRate = style.vibratoRate;
         request.portamentoMs = juce::jlimit (0.0, 200.0, style.portamento + note.portamentoMs);
@@ -471,6 +472,7 @@ juce::String UtauPlugin::keyOf (const voice::NoteRender& request, std::uint64_t 
                + "|" + juce::String (request.fadeInMs, 2) + "|" + juce::String (request.fadeOutMs, 2)
                + "|" + juce::String (request.gender, 1) + "|" + juce::String (request.breath, 1)
                + "|" + juce::String (request.brightness, 1) + "|" + juce::String (request.modulation, 1)
+               + "|" + juce::String (request.normalize, 1)
                + "|" + juce::String (request.vibrato, 1)
                + "|" + (vibrates ? juce::String (request.vibratoRate, 2) : juce::String ("-"))
                + "|" + (glides ? juce::String (request.portamentoMs, 1) : juce::String ("-"))

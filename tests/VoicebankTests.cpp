@@ -226,6 +226,13 @@ TEST_CASE ("a singer's voice settings are clamped and stored only when not the d
     generator.setVoiceStyleValue (ids::voiceBreath, 50.0, nullptr);   // back to as recorded
     CHECK (! tree.hasProperty (ids::voiceBreath));
 
+    // Levels are evened out unless asked not to, as UTAU's P86.
+    CHECK (generator.getVoiceStyle().normalize == 86.0);
+    generator.setVoiceStyleValue (ids::voiceNormalize, 0.0, nullptr);
+    CHECK (generator.getVoiceStyle().normalize == 0.0);
+    generator.setVoiceStyleValue (ids::voiceNormalize, 86.0, nullptr);
+    CHECK (! tree.hasProperty (ids::voiceNormalize));
+
     juce::UndoManager um;
     generator.setVoiceStyleValue (ids::voiceModulation, 40.0, &um);
     um.undo();

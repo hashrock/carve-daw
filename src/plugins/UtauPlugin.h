@@ -84,6 +84,7 @@ public:
         const auto same = juce::exactlyEqual (newStyle.gender, style.gender) && juce::exactlyEqual (newStyle.breath, style.breath)
                            && juce::exactlyEqual (newStyle.brightness, style.brightness)
                            && juce::exactlyEqual (newStyle.modulation, style.modulation)
+                           && juce::exactlyEqual (newStyle.normalize, style.normalize)
                            && juce::exactlyEqual (newStyle.vibrato, style.vibrato)
                            && juce::exactlyEqual (newStyle.vibratoRate, style.vibratoRate)
                            && juce::exactlyEqual (newStyle.portamento, style.portamento);

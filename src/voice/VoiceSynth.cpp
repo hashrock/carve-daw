@@ -457,8 +457,40 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
     auto* out = rendered.audio.getWritePointer (0);
     const auto copied = juce::jmin (wanted, outSamples);
 
+    // Its level evened out: a recording made a little quiet or loud is
+    // moved most of the way to the rest. A step that is nearly all consonant
+    // ("ng k") has little to bring up, and is brought up no further than a
+    // limit, so it is not made a vowel's equal.
+    auto gain = (double) request.gain;
+
+    if (request.normalize > 0.0)
+    {
+        // How loud it is: the level of its loudest 50 ms, which is how loud
+        // it sounds -- a peak is a click or a plosive as often as a vowel.
+        const auto length = juce::jmin (outSamples, wanted);
+        const auto window = juce::jmax (1, juce::jmin (length, (int) std::llround (0.05 * fs)));
+        double sum = 0.0, loudest = 0.0;
+
+        for (int i = 0; i < length; ++i)
+        {
+            sum += y[(size_t) i] * y[(size_t) i];
+
+            if (i >= window)
+                sum -= y[(size_t) (i - window)] * y[(size_t) (i - window)];
+
+            if (i >= window - 1)
+                loudest = juce::jmax (loudest, sum / window);
+        }
+
+        if (const auto level = std::sqrt (juce::jmax (0.0, loudest)); level > 1.0e-6)
+        {
+            const auto byDb = (NoteRender::normalizeTargetDb - juce::Decibels::gainToDecibels (level)) * request.normalize / 100.0;
+            gain *= juce::Decibels::decibelsToGain (juce::jlimit (-NoteRender::normalizeMaxCutDb, NoteRender::normalizeMaxBoostDb, byDb));
+        }
+    }
+
     for (int i = 0; i < copied; ++i)
-        out[i] = (float) y[(size_t) i] * request.gain;
+        out[i] = (float) (y[(size_t) i] * gain);
 
     // The crossfades with the notes either side: in over this one's overlap,
     // out under the next one's. Equal-gain: the two sides are the same voice

@@ -63,6 +63,8 @@ public:
                  "Tilts the tone: + brighter and more forward, - darker and softer.");
         addKnob (voice, model::ids::voiceModulation, "Modulation", 0.0, 100.0, 1.0, defaults.modulation, {},
                  "How much of the recording's own pitch wobble is kept. 0 sings dead on the note.");
+        addKnob (voice, model::ids::voiceNormalize, "Normalize", 0.0, 100.0, 1.0, defaults.normalize, {},
+                 "Evens out the recordings' levels, as UTAU's resamplers do: each is brought this far to one level. 0 sings them as recorded.");
 
         addKnob (expression, model::ids::voiceVibrato, "Vibrato", 0.0, 100.0, 1.0, defaults.vibrato, {},
                  "A vibrato that grows in once a note is held. 100 is half a semitone either way.");
@@ -100,7 +102,7 @@ public:
     {
         const std::pair<juce::Identifier, double> values[] = {
             { model::ids::voiceGender, style.gender }, { model::ids::voiceBreath, style.breath },
-            { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation },
+            { model::ids::voiceBrightness, style.brightness }, { model::ids::voiceModulation, style.modulation }, { model::ids::voiceNormalize, style.normalize },
             { model::ids::voiceVibrato, style.vibrato }, { model::ids::voiceVibratoRate, style.vibratoRate },
             { model::ids::voicePortamento, style.portamento } };
 

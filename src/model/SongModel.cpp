@@ -827,6 +827,7 @@ Generator::VoiceStyle Generator::getVoiceStyle() const
     style.breath = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceBreath, style.breath));
     style.brightness = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceBrightness, style.brightness));
     style.modulation = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceModulation, style.modulation));
+    style.normalize = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceNormalize, style.normalize));
     style.vibrato = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceVibrato, style.vibrato));
     style.vibratoRate = juce::jlimit (3.0, 8.0, (double) state.getProperty (ids::voiceVibratoRate, style.vibratoRate));
     style.portamento = juce::jlimit (0.0, 200.0, (double) state.getProperty (ids::voicePortamento, style.portamento));
@@ -842,6 +843,7 @@ void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, ju
     else if (id == ids::voiceBreath)      { fallback = defaults.breath; }
     else if (id == ids::voiceBrightness)  { low = -100.0; fallback = defaults.brightness; }
     else if (id == ids::voiceModulation)  { fallback = defaults.modulation; }
+    else if (id == ids::voiceNormalize)   { fallback = defaults.normalize; }
     else if (id == ids::voiceVibrato)     { fallback = defaults.vibrato; }
     else if (id == ids::voiceVibratoRate) { low = 3.0; high = 8.0; fallback = defaults.vibratoRate; }
     else if (id == ids::voicePortamento)  { high = 200.0; fallback = defaults.portamento; }
@@ -1404,7 +1406,7 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
         if (auto child = state.getChildWithName (node); child.isValid())
             state.removeChild (child, um);
 
-    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation,
+    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation, ids::voiceNormalize,
                                   ids::breakBars, ids::breakRepitch })
         state.removeProperty (property, um);
 
