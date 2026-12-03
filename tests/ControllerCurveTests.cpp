@@ -105,6 +105,10 @@ TEST_CASE ("Only the instruments that read a wheel are said to", "[song][control
     CHECK (plugin.readsController (bend));
     CHECK (plugin.readsController (mod));
 
+    const auto wavetable = f.song.addGenerator ("W", Generator::wavetableType, &f.um);
+    CHECK (wavetable.readsController (bend));
+    CHECK (wavetable.readsController (mod));
+
     for (const auto* type : { Generator::drumKitType, Generator::vocalModelType, Generator::pianoType })
     {
         const auto other = f.song.addGenerator ("X", type, &f.um);
