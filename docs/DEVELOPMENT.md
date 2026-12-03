@@ -15,6 +15,32 @@
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`。
 
+### Linux (Ubuntu 22.04/24.04)
+
+Linux でビルドするには JUCE の依存パッケージが必要。以下のコマンドでインストールできる:
+
+```sh
+sudo apt-get install -y \
+  libasound2-dev libfreetype-dev libfontconfig1-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+  libxcomposite-dev libxrender-dev mesa-common-dev libglu1-mesa-dev \
+  libjack-jackd2-dev ladspa-sdk
+```
+
+ビルドは macOS と同じコマンドで行える。`./run.sh` は Linux と macOS の両方で動作する。
+
+Linux 配布物は `tar.gz` として CI でビルドされ、GitHub Actions の Artifacts からダウンロードできる。
+配布物には以下が含まれる:
+- `Carve DAW` (GUI アプリ)
+- `carve-render` (ヘッドレスレンダラ)
+- `Content/` (ファクトリードラムキット)
+- `THIRD_PARTY_NOTICES.txt` / `powered-by-tracktion-engine.png`
+
+**Linux での既知の制限:**
+- VST3 プラグインのホスティングは有効だが、Audio Units (AU) は macOS のみ
+- ALSA または JACK を通じてオーディオを再生する
+- サンドボックスアクセス関連の機能は不要（macOS 専用）
+
 ロゴを変更するときは `carve.svg` を編集して `python3 scripts/generate-icons.py` を実行する。
 アプリ内ロゴ・アプリアイコン・Web 用ロゴと favicon を一括更新する（librsvg が必要。
 macOS では `brew install librsvg`）。その後のビルドで macOS の `.icns` にも反映される。

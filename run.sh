@@ -73,7 +73,11 @@ cmake --build "$build_dir" --target "$target" --parallel
 if [[ $target == carve-sync-tests ]]; then
     binary="$build_dir/carve-sync-tests_artefacts/$config/carve-sync-tests"
 elif [[ $target == carve ]]; then
-    binary="$build_dir/carve_artefacts/$config/Carve DAW.app/Contents/MacOS/Carve DAW"
+    if [[ "$(uname)" == "Darwin" ]]; then
+        binary="$build_dir/carve_artefacts/$config/Carve DAW.app/Contents/MacOS/Carve DAW"
+    else
+        binary="$build_dir/carve_artefacts/$config/Carve DAW"
+    fi
 elif [[ $target == carve-tests ]]; then
     binary="$build_dir/carve-tests_artefacts/$config/carve-tests"
 else

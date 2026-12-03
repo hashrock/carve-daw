@@ -72,10 +72,10 @@ def table_entries():
     return entries, problems
 
 
-def trans_calls():
+def trans_calls(folder="src/app"):
     used = {}
 
-    for path in sorted((ROOT / "src/app").glob("*.[hc]*")):
+    for path in sorted((ROOT / folder).glob("*.[hc]*")):
         if path.name == TABLE.name:
             continue
 
@@ -134,8 +134,15 @@ def main():
     used = trans_calls()
     help_used = help_literals()
 
+    # The plugins TRANS a few messages of their own (WavetablePlugin's load
+    # errors, which the editor shows): a key they use is not unused. They
+    # count for that only; what they leave untranslated (parameter names,
+    # mostly) is not listed as missing below, which stays about src/app.
+    plugin_used = trans_calls("src/plugins")
+
     for english in entries:
-        if english not in used and english not in JUCE_KEYS and english not in help_used:
+        if (english not in used and english not in plugin_used
+                and english not in JUCE_KEYS and english not in help_used):
             problems.append(f"unused key (no TRANS uses it): {english!r}")
 
     missing = [(where, key) for key, where in used.items() if key not in entries]
