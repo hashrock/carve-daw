@@ -286,7 +286,8 @@ private:
     {
         Snippet* snippet = nullptr;          // a sung note, or
         const juce::AudioBuffer<float>* raw = nullptr;   // the live-note recording
-        double position = 0.0, step = 1.0;
+        double position = 0.0, step = 1.0;   // position below 0: still waiting to start
+        std::uint64_t startedAt = 0;         // order the sung notes started in
         int note = -1;                       // live notes only, for their note-off
         float gain = 1.0f;
         int releaseLeft = -1;                // counting down a fade-out; -1 while held
@@ -295,6 +296,16 @@ private:
     };
 
     void startSnippet (int id, double skipSec);
+
+    // How long to hold back a note's sound, in host samples, so that it comes
+    // in on the same phase as the sound it crossfades with: each note is
+    // synthesised on its own, and two waves half a period apart cancel
+    // where they overlap -- a dip in the level at the join. UTAU's wavtool
+    // has its crossfade optimisation and OpenUtau's convergence for this; the
+    // delay is at most one period of the voice, a few ms. 0 when nothing is
+    // sounding to join.
+    int alignmentDelay (const Snippet& next, double nextPosition, double nextStep) const;
+    std::uint64_t voicesStarted = 0;
     void startLiveNote (int note, float velocity);
     void releaseLiveNote (int note);
     void stopAll (int fadeSamples);

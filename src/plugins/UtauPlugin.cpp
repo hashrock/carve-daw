@@ -743,14 +743,103 @@ void UtauPlugin::startSnippet (int id, double skipSec)
         if (voice.active)
             continue;
 
+        const auto step = snippet->sampleRate / sampleRate;
+        const auto position = skipSec * snippet->sampleRate;
+        const auto delay = alignmentDelay (*snippet, position, step);
+
         snippet->playing.fetch_add (1);
         voice.active = true;
         voice.snippet = snippet;
-        voice.step = snippet->sampleRate / sampleRate;
-        voice.position = skipSec * snippet->sampleRate;
+        voice.step = step;
+        voice.position = position - delay * step;
+        voice.startedAt = ++voicesStarted;
         voice.gain = 1.0f;
         return;
     }
+}
+
+int UtauPlugin::alignmentDelay (const Snippet& next, double nextPosition, double nextStep) const
+{
+    // The sound it joins: the sung note that started last and still plays.
+    const Voice* previous = nullptr;
+
+    for (const auto& voice : voices)
+        if (voice.active && voice.snippet != nullptr && voice.releaseLeft < 0 && voice.position >= 0.0
+            && (previous == nullptr || voice.startedAt > previous->startedAt))
+            previous = &voice;
+
+    if (previous == nullptr)
+        return 0;
+
+    // The new sound's head -- its fade in, over the other's fade out -- and
+    // the other's sound from now, compared at every delay up to the longest
+    // period sung (a 70 Hz voice); every second sample is plenty.
+    const auto window = (int) (0.025 * sampleRate);
+    std::array<double, 4096> score {};   // the audio thread allocates nothing
+    const auto maxDelay = juce::jmin ((int) score.size() - 1, (int) (sampleRate / 70.0));
+    const auto& nextAudio = next.audio;
+    const auto& previousAudio = previous->snippet->audio;
+    const auto* a = nextAudio.getReadPointer (0);
+    const auto* b = previousAudio.getReadPointer (0);
+    const auto aLength = nextAudio.getNumSamples(), bLength = previousAudio.getNumSamples();
+
+    auto nextAt = [&] (int j) -> float
+    {
+        const auto i = (int) (nextPosition + j * nextStep);
+        return i >= 0 && i < aLength ? a[i] : 0.0f;
+    };
+
+    auto previousAt = [&] (int k) -> float
+    {
+        const auto i = (int) (previous->position + k * previous->step);
+        return i >= 0 && i < bLength ? b[i] : 0.0f;
+    };
+
+    // Too little of the other left to join: no crossfade worth aligning.
+    if ((bLength - previous->position) / previous->step < window + maxDelay)
+        return 0;
+
+    std::array<float, 2048> head {};
+    const auto count = juce::jmin ((int) head.size(), window / 2);
+    double headEnergy = 0.0;
+
+    for (int j = 0; j < count; ++j)
+    {
+        head[(size_t) j] = nextAt (j * 2);
+        headEnergy += head[(size_t) j] * head[(size_t) j];
+    }
+
+    if (headEnergy < 1.0e-8)
+        return 0;
+
+    double best = -1.0;
+
+    for (int d = 0; d <= maxDelay; ++d)
+    {
+        double dot = 0.0, energy = 0.0;
+
+        for (int j = 0; j < count; ++j)
+        {
+            const auto p = previousAt (d + j * 2);
+            dot += head[(size_t) j] * p;
+            energy += p * p;
+        }
+
+        score[(size_t) d] = energy > 1.0e-8 ? dot / std::sqrt (headEnergy * energy) : 0.0;
+        best = juce::jmax (best, score[(size_t) d]);
+    }
+
+    // Already in phase, or nothing alike to line up: as it is.
+    if (best < 0.3 || score[0] >= best - 0.05)
+        return 0;
+
+    // The shortest delay that does nearly as well as the best: within the
+    // first period, not one further on.
+    for (int d = 0; d <= maxDelay; ++d)
+        if (score[(size_t) d] >= best - 0.05)
+            return d;
+
+    return 0;
 }
 
 void UtauPlugin::startLiveNote (int note, float velocity)
@@ -803,6 +892,13 @@ void UtauPlugin::renderVoices (juce::AudioBuffer<float>& buffer, int start, int 
 
         for (int i = 0; i < numSamples; ++i)
         {
+            // Held back to come in on the phase of the sound it joins.
+            if (voice.position < 0.0)
+            {
+                voice.position += voice.step;
+                continue;
+            }
+
             const auto index = (int) voice.position;
 
             if (index + 1 >= length)
