@@ -1987,13 +1987,26 @@ private:
 
         std::vector<ShortcutHelpBar::Entry> entries;
 
+        // The pitch tool has gestures of its own: alt resets the line rather
+        // than erasing notes, and nothing here selects, snaps or pastes.
         if (pianoRoll.singsPitch() && pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::pitch)
         {
-            entries.push_back ({ "drag", mods.isAltDown() ? "back to the singer's own pitch" : "draw the sung pitch" });
-            entries.push_back ({ "alt/right-drag", "reset" });
-            entries.push_back ({ "D / E", "draw / select notes" });
+            if (mods.isAltDown())
+                entries.push_back ({ "drag", "back to the singer's own pitch" });
+            else
+                entries.push_back ({ "drag", "draw the sung pitch" });
+
+            if (! mods.isAltDown())
+                entries.push_back ({ "Alt/right-drag", "back to the singer's own" });
+
+            entries.push_back ({ "Shift", "select tool" });
+            entries.push_back ({ "D / E", "draw / select tool" });
+            entries.push_back ({ "Cmd+scroll", "zoom" });
+            shortcutBar.setEntries (std::move (entries));
+            return;
         }
-        else if (mods.isAltDown())
+
+        if (mods.isAltDown())
         {
             // alt beats the tool: whichever one is active, the drag erases
             entries.push_back ({ "drag", "erase notes" });

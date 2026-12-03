@@ -175,8 +175,13 @@ std::optional<double> PianoRollComponent::autoPitchAt (const std::vector<PitchSe
                                                        double mpb, bool withVibrato)
 {
     // In order, end to end: the first that ends after the beat.
-    const auto it = std::upper_bound (segments.begin(), segments.end(), beat,
-                                      [] (double b, const PitchSegment& s) { return b < s.to; });
+    auto it = std::upper_bound (segments.begin(), segments.end(), beat,
+                                [] (double b, const PitchSegment& s) { return b < s.to; });
+
+    // A note's own end is still the note: a stroke drawn to it would
+    // otherwise drop back to nothing on its last point.
+    if ((it == segments.end() || beat < it->from) && it != segments.begin() && beat <= std::prev (it)->to + 1.0e-9)
+        it = std::prev (it);
 
     if (it == segments.end() || beat < it->from)
         return std::nullopt;
