@@ -97,6 +97,14 @@ struct RenderedNote
 // the recording cannot be read.
 std::optional<RenderedNote> renderNote (const NoteRender&, juce::String& error);
 
+// What the kept analyses (see renderNote) hold right now: for measuring.
+struct AnalysisCacheStats
+{
+    size_t entries = 0, frames = 0, bytes = 0;
+};
+
+AnalysisCacheStats getAnalysisCacheStats();
+
 // The recording an entry names, as it was recorded: from offset to cutoff,
 // mono, untouched -- for playing notes live, where WORLD is too slow to wait
 // for. Also its pitch, for the live notes to be transposed from.

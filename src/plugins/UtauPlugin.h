@@ -214,6 +214,16 @@ public:
     double getBackgroundSeconds() const noexcept override   { return renderState->renderTime.getSeconds(); }   // synthesising notes
     juce::String getLastRenderError() const;
 
+    // The synthesised audio held for the song's notes right now, retired
+    // snippets included: for measuring.
+    struct SnippetStats
+    {
+        int snippets = 0;
+        size_t samples = 0, bytes = 0;
+        double longestSec = 0.0;
+    };
+    SnippetStats getSnippetStats() const;
+
     // Blocks until nothing is pending, or the timeout passes. On the message
     // thread it first sends what is being held back (see flushQueued);
     // elsewhere it waits for that too.

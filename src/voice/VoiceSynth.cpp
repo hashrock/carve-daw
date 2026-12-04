@@ -161,11 +161,14 @@ namespace
     // syllables, and a pattern is re-sung whole whenever one note of it
     // changes, so most of a re-render is syllables analysed a moment ago. An
     // analysis is a couple of MB, so the list is short.
+    std::mutex recentMutex;
+    std::list<std::pair<juce::String, std::shared_ptr<const Analysis>>> recentAnalyses;
+
     std::shared_ptr<const Analysis> analyseCached (const juce::File& file, double startMs, double endMs,
                                                   const std::vector<double>& x, int fs)
     {
-        static std::mutex mutex;
-        static std::list<std::pair<juce::String, std::shared_ptr<const Analysis>>> recent;
+        auto& mutex = recentMutex;
+        auto& recent = recentAnalyses;
         constexpr size_t capacity = 48;
 
         const auto key = file.getFullPathName() + "|" + juce::String (file.getLastModificationTime().toMilliseconds())
@@ -208,6 +211,27 @@ namespace
         for (size_t b = 0; b < r0.size(); ++b)
             out[b] = r0[b] * (1.0 - a) + r1[b] * a;
     }
+}
+
+AnalysisCacheStats getAnalysisCacheStats()
+{
+    const std::lock_guard<std::mutex> lock (recentMutex);
+    AnalysisCacheStats stats;
+
+    for (const auto& [key, analysis] : recentAnalyses)
+    {
+        ++stats.entries;
+        stats.frames += (size_t) analysis->getNumFrames();
+        stats.bytes += analysis->f0.size() * sizeof (double);
+
+        for (const auto& row : analysis->spectrum)
+            stats.bytes += row.size() * sizeof (double);
+
+        for (const auto& row : analysis->aperiodicity)
+            stats.bytes += row.size() * sizeof (double);
+    }
+
+    return stats;
 }
 
 std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String& error)
