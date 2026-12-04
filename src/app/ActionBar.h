@@ -217,40 +217,26 @@ private:
 };
 
 //==============================================================================
-// Two toolbar toggles for a touch screen, which has no keys to hold: the
-// eraser latches Alt -- every drag erases what it sweeps, as an Alt-drag
-// does -- and "add" latches Shift, so a tap adds an item to the selection or
-// takes it out, and a drag rubber-bands (see SelectionModifiers.h). At most
-// one is on. The editor passes its mouse events through withModifiers
-// (TouchUi.h) with what these say. Neither is shown on the desktop.
+// A toolbar toggle for a touch screen, which has no keys to hold: the eraser
+// latches Alt, so every drag erases what it sweeps, as an Alt-drag does. The
+// editor passes its mouse events through withModifiers (TouchUi.h) with what
+// it says. It is not shown on the desktop.
 class LatchedKeyButtons
 {
 public:
     LatchedKeyButtons()
     {
         erase.setTooltip ("Eraser: drag over items to delete them");
-        add.setTooltip ("Add to selection: tap items to select several");
         erase.setTitle ("Eraser");
-        add.setTitle ("Add to selection");
-
-        for (auto* b : { &erase, &add })
+        erase.setClickingTogglesState (true);
+        erase.setWantsKeyboardFocus (false);
+        erase.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
+        erase.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        erase.onClick = [this]
         {
-            b->setClickingTogglesState (true);
-            b->setWantsKeyboardFocus (false);
-            b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-            b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-            b->onClick = [this, b]
-            {
-                if (b->getToggleState())
-                    (b == &erase ? add : erase).setToggleState (false, juce::dontSendNotification);
-
-                if (onChanged)
-                    onChanged (getModifiers());
-            };
-        }
-
-        erase.setConnectedEdges (juce::Button::ConnectedOnRight);
-        add.setConnectedEdges (juce::Button::ConnectedOnLeft);
+            if (onChanged)
+                onChanged (getModifiers());
+        };
     }
 
     std::function<void (juce::ModifierKeys)> onChanged;
@@ -258,14 +244,12 @@ public:
     juce::ModifierKeys getModifiers() const
     {
         return erase.getToggleState() ? juce::ModifierKeys (juce::ModifierKeys::altModifier)
-             : add.getToggleState()   ? juce::ModifierKeys (juce::ModifierKeys::shiftModifier)
                                       : juce::ModifierKeys();
     }
 
     void addTo (juce::Component& parent)
     {
         parent.addChildComponent (erase);
-        parent.addChildComponent (add);
         setVisible (true);
     }
 
@@ -273,12 +257,11 @@ public:
     void setVisible (bool shouldShow)
     {
         erase.setVisible (isTouchUi && shouldShow);
-        add.setVisible (isTouchUi && shouldShow);
     }
 
     bool isVisible() const  { return erase.isVisible(); }
 
-    IconButton erase { "", Icon::eraser }, add { "", Icon::plus };
+    IconButton erase { "", Icon::eraser };
 };
 
 } // namespace carve::app

@@ -513,8 +513,7 @@ void PlaylistComponent::layOutToolStrip()
     if (latchedKeys.isVisible())
     {
         latchedKeys.erase.setBounds (toolsRight + 8, y, iconToolWidth, h);
-        latchedKeys.add.setBounds (latchedKeys.erase.getRight(), y, iconToolWidth, h);
-        toolsRight = latchedKeys.add.getRight();
+        toolsRight = latchedKeys.erase.getRight();
     }
 
     zoomOutButton.setBounds (rackMode ? origin.x + toolbarInset + 6 : toolsRight + 12, y, toolStrip::zoomWidth, h);
