@@ -77,32 +77,10 @@ namespace
 
     bool isEffect (const te::Plugin& plugin)  { return sync::isEffectPlugin (plugin); }
 
-    // An insert effect can be an ExternalPlugin too, so the instrument is
-    // whichever unstamped one comes first.
-    bool isInstrument (const te::Plugin& plugin)
-    {
-        return ! isEffect (plugin)
-                && (dynamic_cast<const te::FourOscPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::DrumSynthPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::GabberKickPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::AcousticDrumsPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::ElectricBassPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::PianoPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::WavetablePlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::BassModelPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::DrumModelPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::SoundFontPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::UtauPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::VocalModelPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const plugins::BreakPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const te::ExternalPlugin*> (&plugin) != nullptr
-                     || dynamic_cast<const te::SamplerPlugin*> (&plugin) != nullptr);
-    }
-
     void removeInstruments (te::AudioTrack& track)
     {
         for (auto plugin : track.pluginList.getPlugins())
-            if (isInstrument (*plugin))
+            if (sync::isInstrumentPlugin (*plugin))
                 plugin->deleteFromParent();
     }
 
@@ -209,42 +187,32 @@ namespace
                 parameter->updateFromAttachedValue();
     }
 
-    // The 4OSC and the drum synth. Both are internal plugins whose settings are
-    // their own ValueTree, which the song keeps under the generator (see
-    // Generator::getInternalState) -- so a loaded song hands that tree back to
-    // the plugin cache and gets its sounds back, and only a generator with no
-    // stored state gets a factory-fresh one.
+    // The built-in instruments whose settings are their own ValueTree, which
+    // the song keeps under the generator (see Generator::getInternalState) --
+    // so a loaded song hands that tree back to the plugin cache and gets its
+    // sounds back, and only a generator with no stored state gets a
+    // factory-fresh one. Which plugin each type is comes from the table in
+    // EngineIds.h.
     void ensureInternalInstrument (te::Edit& edit, te::AudioTrack& track,
                                    const model::Generator& generator)
     {
-        auto* existing = findInstrument (track);
+        const char* typeName = sync::findInstrumentPluginType (generator.getType());
 
-        if (existing != nullptr
-             && (generator.isDrumSynth()   ? dynamic_cast<plugins::DrumSynthPlugin*> (existing) != nullptr
-                 : generator.isGabberKick() ? dynamic_cast<plugins::GabberKickPlugin*> (existing) != nullptr
-                 : generator.isAcousticDrums() ? dynamic_cast<plugins::AcousticDrumsPlugin*> (existing) != nullptr
-                 : generator.isElectricBass() ? dynamic_cast<plugins::ElectricBassPlugin*> (existing) != nullptr
-                 : generator.isPiano() ? dynamic_cast<plugins::PianoPlugin*> (existing) != nullptr
-                 : generator.isWavetable() ? dynamic_cast<plugins::WavetablePlugin*> (existing) != nullptr
-                 : generator.isBassModel() ? dynamic_cast<plugins::BassModelPlugin*> (existing) != nullptr
-                 : generator.isDrumModel() ? dynamic_cast<plugins::DrumModelPlugin*> (existing) != nullptr
-                 : generator.isVocalModel() ? (dynamic_cast<plugins::VocalModelPlugin*> (existing) != nullptr
-                                               && dynamic_cast<plugins::VocalModelPlugin*> (existing)->isEnglish() == generator.isEnglishVocalModel())
-                                            : dynamic_cast<te::FourOscPlugin*> (existing) != nullptr))
+        // A type this build does not know: nothing to play it with.
+        if (typeName == nullptr)
+        {
+            removeInstruments (track);
+            return;
+        }
+
+        auto* existing = findInstrument (track);
+        auto* existingSinger = dynamic_cast<plugins::VocalModelPlugin*> (existing);
+
+        if (existing != nullptr && existing->getPluginType() == typeName
+             && (existingSinger == nullptr || existingSinger->isEnglish() == generator.isEnglishVocalModel()))
             return;
 
         removeInstruments (track);
-
-        const char* typeName = generator.isDrumSynth()   ? plugins::DrumSynthPlugin::xmlTypeName
-                               : generator.isGabberKick() ? plugins::GabberKickPlugin::xmlTypeName
-                               : generator.isAcousticDrums() ? plugins::AcousticDrumsPlugin::xmlTypeName
-                               : generator.isElectricBass() ? plugins::ElectricBassPlugin::xmlTypeName
-                               : generator.isPiano() ? plugins::PianoPlugin::xmlTypeName
-                               : generator.isWavetable() ? plugins::WavetablePlugin::xmlTypeName
-                               : generator.isBassModel() ? plugins::BassModelPlugin::xmlTypeName
-                               : generator.isDrumModel() ? plugins::DrumModelPlugin::xmlTypeName
-                               : generator.isVocalModel() ? plugins::VocalModelPlugin::xmlTypeName
-                                                          : te::FourOscPlugin::xmlTypeName;
 
         te::Plugin::Ptr plugin;
 
@@ -524,7 +492,7 @@ namespace
             // "audio" doesn't leave the old synth sitting in the chain.
             removeInstruments (track);
         }
-        else if (generator.isSampler())
+        else if (generator.playsSamplerSounds())
         {
             perf::Scope p ("sync.instrument.sampler");
             ensureSamplerInstrument (edit, track, generator);
@@ -542,7 +510,7 @@ namespace
         {
             ensureBreakInstrument (edit, track, song, generator);
         }
-        else if (generator.getType() == "plugin")
+        else if (generator.isPlugin())
         {
             if (auto description = generator.getPluginDescription())
                 ensureExternalInstrument (edit, track, generator, *description);
@@ -942,7 +910,7 @@ namespace
     void syncSidechains (const model::Song& song,
                          const juce::Array<te::AudioTrack*>& tracks)
     {
-        const auto generators = song.getGenerators();
+        const auto generators = song.getSoundingGenerators();
 
         auto trackIdFor = [&] (const juce::String& generatorId) -> te::EditItemID
         {
@@ -1279,7 +1247,7 @@ namespace
     {
         struct WantedPoint { double seconds; float value, curve; };
 
-        const auto generators = song.getGenerators();
+        const auto generators = song.getSoundingGenerators();
         juce::ignoreUnused (edit);
 
         for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
@@ -1398,7 +1366,7 @@ namespace
         static const juce::Identifier modifierIdProperty ("carveModifierId");
         static const juce::Identifier lfoType ("LFO");
 
-        const auto generators = song.getGenerators();
+        const auto generators = song.getSoundingGenerators();
 
         for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
         {
@@ -2596,7 +2564,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     { perf::Scope p ("sync.tempo"); syncTempoSequence (song, edit); }
     { perf::Scope p ("sync.master"); syncMasterBus (song, edit); }
 
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     const auto groups = song.getGroups();
     const auto returns = song.getReturns();
 
@@ -2604,7 +2572,8 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     // generators are walked one at a time below.
     const auto auditionLoopBeats = audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0;
 
-    // Track layout: generator tracks first, in generator order, then one track
+    // Track layout: generator tracks first -- one per generator that makes
+    // sound (a visual sampler has none), in generator order -- then one track
     // per group bus, then one per return bus. Bus tracks are told apart by a
     // stamp, never by position -- an index shift must not point the generator
     // sync at a track full of shared reverb, which is how the first attempt at
@@ -2844,7 +2813,7 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
                 captureEffectState (effect, *plugin);
 
     // The instruments, which belong to a generator rather than to a chain.
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     const auto tracks = te::getAudioTracks (edit);
 
     for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
@@ -2854,7 +2823,7 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
         // The built-in instruments keep their knobs in their own tree, and
         // until this copied it into the song every 4OSC came back at its
         // defaults on reload.
-        if (generator.isInternalInstrument())
+        if (generator.keepsPluginState())
         {
             if (auto instrument = findInstrument (*tracks[i]))
                 if (dynamic_cast<te::ExternalPlugin*> (instrument) == nullptr)
@@ -2863,7 +2832,7 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
             continue;
         }
 
-        if (generator.getType() != "plugin")
+        if (! generator.isPlugin())
             continue;
 
         if (auto external = tracks[i]->pluginList.findFirstPluginOfType<te::ExternalPlugin>())
@@ -2977,7 +2946,7 @@ void EditSync::applyTempoOnly()
 {
     syncTempoSequence (song, edit);
 
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     const auto tracks = te::getAudioTracks (edit);
 
     for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
@@ -3018,7 +2987,7 @@ void EditSync::applySendsAndReturnsOnly()
 {
     syncReturns (song, edit);
 
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     juce::Array<te::AudioTrack*> generatorTracks;
 
     for (auto track : te::getAudioTracks (edit))
@@ -3042,7 +3011,7 @@ void EditSync::applyAutomationOnly()
 
 void EditSync::applyMixerStateOnly()
 {
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
 
     juce::Array<te::AudioTrack*> generatorTracks;
 

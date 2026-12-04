@@ -266,6 +266,11 @@ private:
     void assignPadSample (model::Generator, int pad, const juce::File& sample);
     void clearPad (model::Generator, int pad);
 
+    // A visual sampler's pad, copied whole onto the next empty pad: the way
+    // a variation of a shot is made -- the same picture with another effect.
+    void duplicatePad (model::Generator, int pad);
+    void launchImageChooser (std::function<void (const juce::File&)> onChosen);
+
     // The model half of the above, without a transaction or a refresh, so a
     // multi-file drop lands as one undoable gesture.
     void setPadSound (model::Generator&, int pad, const juce::File& sample);

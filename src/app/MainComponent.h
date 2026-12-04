@@ -6,6 +6,7 @@
 #include "GeneratorController.h"
 #include "GeneratorWindow.h"
 #include "MixerWindow.h"
+#include "VideoWindow.h"
 #include "ClipPropertiesPanel.h"
 #include "MissingMediaWindow.h"
 #include "ExportWindow.h"
@@ -94,10 +95,11 @@ private:
     void selectionChanged (const juce::String& generatorId, const juce::String& patternId);
 
     // Any edit at all reaches the song tree, so that is what "dirty" watches.
-    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { markDirty(); }
-    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override              { markDirty(); }
-    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override       { markDirty(); }
-    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override               { markDirty(); }
+    // The video is drawn from the song too, so it is told the same way.
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { markDirty(); videoChanged(); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override              { markDirty(); videoChanged(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override       { markDirty(); videoChanged(); }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override               { markDirty(); videoChanged(); }
     void valueTreeParentChanged (juce::ValueTree&) override                             {}
 
     void markDirty();
@@ -154,6 +156,16 @@ private:
     void retargetGeneratorWindow();
     void openMixer();
     void openExport();
+
+    // The Video window, and keeping it (and the button that opens it) in
+    // step with the song and with what plays.
+    void openVideo();
+    void videoChanged();
+
+    // The song's visual samplers as the Video window draws them and their
+    // pads light, rebuilt on first use after videoChanged().
+    const visual::VisualScene& getVisualScene();
+    double getPlayheadSeconds() const;
 
     // Bounce: one generator's track rendered on its own into
     // Exports/Bounces, then made a new slicer of (toSlicer) or shown in the
@@ -277,6 +289,9 @@ private:
     std::unique_ptr<PluginScanWindow> pluginScanWindow;
     std::unique_ptr<GeneratorWindow> generatorWindow;
     std::unique_ptr<MixerWindow> mixerWindow;
+    std::unique_ptr<VideoWindow> videoWindow;
+    visual::VisualScene visualScene;
+    bool visualSceneIsStale = true;
     std::unique_ptr<ExportWindow> exportWindow;
     std::unique_ptr<TrackBouncer> bouncer;   // after the Edit it renders, so it goes first
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs

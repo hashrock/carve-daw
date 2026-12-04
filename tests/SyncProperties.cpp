@@ -65,7 +65,7 @@ te::Engine& testEngine()
 // nothing here is about them.
 enum class Op
 {
-    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, removeGenerator,
+    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, addVisualSampler, removeGenerator,
     addReturn, removeReturn,
     addGroup, removeGroup, setGroup,
     addGeneratorEffect, addReturnEffect, addGroupEffect, addMasterEffect, addMasteringEffect,
@@ -214,6 +214,13 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
         case Op::addAudioGenerator:
             song.addGenerator ("Audio", Generator::audioType, &um);
+            break;
+
+        case Op::addVisualSampler:
+            // No track at all: every generator after it must still find its
+            // own, and the effects, sends and groups the other ops give it
+            // must reach nothing.
+            song.addGenerator ("Visual", Generator::visualSamplerType, &um);
             break;
 
         case Op::removeGenerator:
@@ -836,6 +843,87 @@ TEST_CASE ("A singer's character reads back as itself", "[sync][presets]")
 // The engine and JUCE's own state are owned here rather than by a static
 // inside testEngine(), and the difference is not tidiness.
 //
+//==============================================================================
+// A visual sampler has no track: the generators either side of it keep
+// theirs, found by id, and nothing in the engine plays its notes.
+TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
+{
+    auto song = Song::create ("Video");
+    juce::UndoManager um;
+    auto lead = song.addGenerator ("Lead", Generator::synthType, &um);
+    auto visual = song.addGenerator ("Visual", Generator::visualSamplerType, &um);
+    auto kit = song.addGenerator ("Kit", Generator::drumKitType, &um);
+
+    auto pattern = visual.createPattern (&um, 4.0);
+    pattern.addNote (0.0, 1.0, 36, 100, &um);
+    song.getPlaylist().addClip (visual, pattern, 0.0, &um);
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+    sync::syncSongToEdit (song, *edit);
+
+    const auto tracks = generatorTracks (*edit);
+    REQUIRE (tracks.size() == 2);
+    CHECK (sync::getGeneratorTrackId (*tracks[0]) == lead.getId());
+    CHECK (sync::getGeneratorTrackId (*tracks[1]) == kit.getId());
+    CHECK (sync::findGeneratorTrack (*edit, visual.getId()) == nullptr);
+    CHECK (sync::findGeneratorTrack (*edit, kit.getId()) == tracks[1]);
+    CHECK (sync::findSyncProblems (song, *edit).empty());
+
+    CHECK (song.getSoundingGenerators().size() == 2);
+    CHECK (! visual.makesSound());
+    CHECK (visual.playsPatterns());
+
+    // Taking it away moves nothing.
+    song.removeGenerator (visual, &um);
+    sync::syncSongToEdit (song, *edit);
+    CHECK (generatorTracks (*edit) == tracks);
+    CHECK (sync::findSyncProblems (song, *edit).empty());
+}
+
+// The engine's table of instrument plugins and the model's type table agree:
+// every instrument type has a plugin to be played by, and nothing else does.
+// A type added to one and forgotten in the other would sync to silence.
+TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
+{
+    const juce::StringArray types { Generator::synthType, Generator::wavetableType, Generator::drumSynthType,
+                                    Generator::gabberKickType, Generator::acousticDrumsType, Generator::drumModelType,
+                                    Generator::electricBassType, Generator::pianoType, Generator::bassModelType,
+                                    Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
+                                    Generator::drumKitType, Generator::soundFontType, Generator::utauType,
+                                    Generator::breakType, Generator::pluginType, Generator::audioType,
+                                    Generator::referenceType, Generator::visualSamplerType };
+
+    for (const auto& type : types)
+    {
+        INFO (type);
+        const bool instrument = getGeneratorTypeInfo (type).family == GeneratorFamily::instrument;
+        CHECK ((sync::findInstrumentPluginType (type) != nullptr) == instrument);
+    }
+
+    // And each built-in one is a plugin the engine can make and then find
+    // again as the track's instrument.
+    auto song = Song::create ("Types");
+    juce::UndoManager um;
+
+    for (const auto& type : types)
+        if (getGeneratorTypeInfo (type).family == GeneratorFamily::instrument && type != Generator::pluginType)
+            song.addGenerator (type, type, &um);
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+    sync::syncSongToEdit (song, *edit);
+
+    const auto generators = song.getSoundingGenerators();
+    for (const auto& generator : generators)
+    {
+        INFO (generator.getType());
+        auto* track = sync::findGeneratorTrack (*edit, generator.getId());
+        REQUIRE (track != nullptr);
+        auto* instrument = sync::findInstrumentPlugin (*track);
+        REQUIRE (instrument != nullptr);
+        CHECK (instrument->getPluginType() == sync::findInstrumentPluginType (generator.getType()));
+    }
+}
+
 // A function-local static is destroyed by atexit, after main has returned,
 // among every other static in the program -- Catch2's included. Torn down
 // there, a run where every property passed still ended in SIGABRT: the engine

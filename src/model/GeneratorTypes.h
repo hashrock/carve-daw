@@ -1,0 +1,68 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+namespace carve::model
+{
+
+// What a generator's playlist row holds, and so how far it reaches: the one
+// distinction the playlist, the mixer and the engine sync make between rows.
+enum class GeneratorFamily
+{
+    // Patterns, played by an instrument on a track of its own: a channel
+    // strip in the mixer, sound in the export.
+    instrument,
+
+    // Files placed on the row, played from a track of its own. No patterns,
+    // no instrument.
+    audio,
+
+    // Patterns shown as pictures in the Video window. No track, no channel
+    // strip, nothing in the audio at all: the video is drawn from the model.
+    visual
+};
+
+// Everything the app asks of a generator type that is not the type itself:
+// what each type can do, declared once, here, rather than worked out from a
+// list of types at every place that needs to know. A type added to the app
+// is a row in this table (GeneratorTypes.cpp), a menu entry (the generator
+// menu's table), and -- for one with an instrument -- a row in the engine's
+// table of instrument plugins (sync/InstrumentPlugins.h). Everything else
+// reads the answers from here.
+struct GeneratorTypeInfo
+{
+    const char* type = "";
+    GeneratorFamily family = GeneratorFamily::instrument;
+
+    // Laid out as the drum sampler's sixty-four pads, on notes 36..99: the
+    // pad grid on its Inst tab, the pads' names down the piano roll's keys.
+    bool pads = false;
+
+    // Where the typing keyboard's A key starts: on the kick for anything
+    // played like a drum kit, low for a bass, middle C otherwise.
+    int typingHomeNote = 60;
+
+    // Its knobs are its instrument plugin's own tree, kept under the
+    // generator (Generator::getInternalState) and captured back before a save.
+    bool keepsPluginState = false;
+
+    // Its SOUND nodes are played by the engine's sampler plugin.
+    bool playsSamplerSounds = false;
+
+    // Its notes are sung: lyrics on them, and a lyric lane in the roll.
+    bool singsLyrics = false;
+
+    // Which of a pattern's controller curves its instrument reads (see
+    // Pattern::Controller). A curve it does not read is not drawn in the roll
+    // and not sent.
+    bool readsPitchBend = false;
+    bool readsModWheel = false;
+    bool readsSingDynamics = false;
+};
+
+// The row for `type`. A type this build does not know -- a song from a newer
+// version -- gets an instrument row with no abilities, which plays nothing
+// and offers nothing, rather than a crash or a guess.
+const GeneratorTypeInfo& getGeneratorTypeInfo (const juce::String& type);
+
+} // namespace carve::model

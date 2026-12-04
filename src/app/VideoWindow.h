@@ -1,0 +1,106 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "TouchUi.h"
+#include "visual/VisualRenderer.h"
+
+namespace carve::app
+{
+
+// The picture the song's visual samplers make, at the playhead: the only
+// place a song's video is seen before it is exported. Every visual sampler
+// is a layer, the playlist's top row furthest back; there is no mixer of its
+// own -- muting and soloing a row is how a layer is taken out.
+//
+// It reads no engine state but the transport's position. What is on screen
+// is worked out from the model (VisualScene), so it shows the same frame
+// whether the song is playing, stopped or being scrubbed, and the same frame
+// the export will write.
+class VideoView final : public juce::Component,
+                        private juce::Timer
+{
+public:
+    std::function<double()> getPositionSeconds;
+
+    // The scene as it stands: the owner keeps it, and rebuilds it when the
+    // song or what plays changes.
+    std::function<const visual::VisualScene&()> getScene;
+
+    VideoView()
+    {
+        setOpaque (true);
+        startTimerHz (visual::videoFps);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto seconds = getPositionSeconds ? getPositionSeconds() : 0.0;
+
+        if (getScene)
+            visual::renderFrame (g, getLocalBounds().toFloat(), getScene(), seconds, visual::getSharedMediaCache());
+        else
+            g.fillAll (juce::Colours::black);
+    }
+
+private:
+    void timerCallback() override
+    {
+        repaint();
+    }
+};
+
+class VideoWindow final : public juce::DocumentWindow
+{
+public:
+    VideoWindow (std::function<void()> onCloseCallback,
+                 std::function<bool (const juce::KeyPress&)> keyHandler)
+        : juce::DocumentWindow ("Video", juce::Colours::black, juce::DocumentWindow::closeButton),
+          onClose (std::move (onCloseCallback)),
+          onKey (std::move (keyHandler))
+    {
+        view.setSize (visual::videoWidth / 2, visual::videoHeight / 2);
+        setContentNonOwned (&view, true);
+        useSystemTitleBar (*this);
+        setResizable (true, false);
+        setResizeLimits (240, 135, 3840, 2160);
+
+        // Beside the main window rather than over the middle of it, which
+        // is where the playlist being worked on is.
+        if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        {
+            const auto area = display->userBounds.toNearestInt();
+            setTopLeftPosition (area.getRight() - getWidth() - 40, area.getY() + 80);
+        }
+
+        setVisible (true);
+        toFront (true);
+    }
+
+    VideoView& getView()  { return view; }
+
+    void closeButtonPressed() override
+    {
+        if (onClose)
+            onClose();   // the owner destroys this window (deferred)
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (onKey != nullptr && onKey (key))
+            return true;
+
+        return juce::DocumentWindow::keyPressed (key);
+    }
+
+private:
+    std::function<void()> onClose;
+    std::function<bool (const juce::KeyPress&)> onKey;
+    VideoView view;
+};
+
+} // namespace carve::app

@@ -31,6 +31,7 @@
 // │  └─ GENERATOR {id, name, type, volumeDb, pan, mute, solo, groupId}
 // │     │                          type: "internal-synth" | "drum-synth" | "gabber-kick" | "plugin" | "sampler"
 // │     │                                | "drum-sampler" | "soundfont" | "utau" | "vocal-model" | "break" | "audio"
+// │     │                                | "visual-sampler"
 // │     │                                  mixer properties are optional; see
 // │     │                                  Generator for their defaults
 // │     ├─ PLUGIN {desc, state}             desc: PluginDescription XML, state: base64 blob
@@ -59,6 +60,17 @@
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
 // │     │        voicePortamento, voiceSnap, voiceOvershoot, voiceScoop (see VoiceStyle). Each is stored only when
 // │     │        it differs from its default.
+// │     │        A "visual-sampler" generator keeps one SOUND per pad, as a
+// │     │        drum sampler does, but its file is a picture (PNG, JPEG, GIF)
+// │     │        rather than a sample. The look of a pad is on its SOUND too,
+// │     │        each stored only once it differs from the default:
+// │     │        visualEffect (none | shake | bounce | zoom | flash | spin |
+// │     │        strobe | wobble), amount (0..1, how strongly; 0.5), opacity
+// │     │        (0..1; 1), oneShot (play on past the note-off; false),
+// │     │        playMode (loop | once | pingpong; loop) and rate (an
+// │     │        animation's frame rate: "1/16", "1/8", "1/4" of a beat, or
+// │     │        "8fps", "12fps", or "source" for a GIF's own timing; "1/8").
+// │     │        See VisualPad.
 // │     ├─ SLICES                           "break" generators only
 // │     │  └─ SLICE {start}                 seconds into the loop (its one SOUND).
 // │     │        Kept in order. Slice i plays from its start up to the next
@@ -275,6 +287,10 @@ CARVE_DECLARE_ID (singCons)
 CARVE_DECLARE_ID (singPre)
 CARVE_DECLARE_ID (singOvl)
 CARVE_DECLARE_ID (matchLevel)
+CARVE_DECLARE_ID (visualEffect)
+CARVE_DECLARE_ID (opacity)
+CARVE_DECLARE_ID (oneShot)
+CARVE_DECLARE_ID (playMode)
 
 #undef CARVE_DECLARE_ID
 

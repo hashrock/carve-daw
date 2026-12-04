@@ -158,7 +158,11 @@ public:
     TransportBar (te::Edit& editToControl, model::Song songModel, juce::UndoManager& um);
 
     std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport,
-                          onOpenMixer, onToggleBrowser;
+                          onOpenMixer, onToggleBrowser, onOpenVideo;
+
+    // Whether the song has anything to watch: the Video button is there only
+    // while it has a visual sampler.
+    void setVideoAvailable (bool available);
 
     // In the logo menu wherever there is no macOS application menu to hold
     // them.
@@ -333,6 +337,7 @@ private:
     bool songLoopChecked = true;
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton mixerButton { "Mixer", Icon::mixer };
+    IconButton videoButton { "Video", Icon::video };
 
     IconButton saveButton { "Save", Icon::save };
     IconButton browserButton { "Browser", Icon::folder };

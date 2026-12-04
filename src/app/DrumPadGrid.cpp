@@ -96,9 +96,19 @@ void DrumPadGrid::setPadState (int pad, const PadInfo& info)
         pads[(size_t) pad].info = info;
 }
 
+void DrumPadGrid::setActivitySource (std::function<std::vector<int>()> shown)
+{
+    setActivitySource (nullptr);
+    getShownNotes = std::move (shown);
+
+    if (getShownNotes)
+        startTimerHz (activityPollHz);
+}
+
 void DrumPadGrid::setActivitySource (plugins::NoteMonitorPlugin* source)
 {
     monitor = source;
+    getShownNotes = nullptr;
 
     // Start from the monitor's current counts rather than from zero, or every
     // pad that was ever hit would flash the moment the window opened.
@@ -120,6 +130,32 @@ void DrumPadGrid::setActivitySource (plugins::NoteMonitorPlugin* source)
 
 void DrumPadGrid::timerCallback()
 {
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+
+    if (getShownNotes)
+    {
+        const auto shown = getShownNotes();
+        bool changed = false;
+
+        for (int pad = 0; pad < drumkit::numPads; ++pad)
+        {
+            auto& state = pads[(size_t) pad];
+            const bool flashing = state.lastHitMs > 0.0 && (now - state.lastHitMs) / 1000.0 < minimumFlashSeconds;
+            const bool lit = flashing || std::find (shown.begin(), shown.end(), drumkit::getNoteForPad (pad)) != shown.end();
+
+            if (lit != state.lit)
+            {
+                state.lit = lit;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            repaint();
+
+        return;
+    }
+
     auto source = monitor.get();
 
     if (source == nullptr)
@@ -129,7 +165,6 @@ void DrumPadGrid::timerCallback()
         return;
     }
 
-    const auto now = juce::Time::getMillisecondCounterHiRes();
     bool changed = false;
 
     for (int pad = 0; pad < drumkit::numPads; ++pad)
@@ -297,6 +332,18 @@ void DrumPadGrid::paint (juce::Graphics& g)
         g.drawText (drumkit::getNoteName (drumkit::getNoteForPad (pad)),
                     text.removeFromTop (15), juce::Justification::centredLeft);
 
+        // A picture pad: its first frame, 16:9 at the left of what is left,
+        // on a dark plate so a transparent sprite still reads as a picture.
+        if (isFilled && state.info.thumbnail.isValid())
+        {
+            const int plateWidth = juce::jmin (text.getWidth() / 2, text.getHeight() * 16 / 9);
+            const auto plate = text.removeFromLeft (plateWidth).toFloat();
+            g.setColour (state.lit ? juce::Colour (0xff1b1b1f) : juce::Colour (0xff1c1c20));
+            g.fillRoundedRectangle (plate, 2.0f);
+            g.drawImage (state.info.thumbnail, plate.reduced (1.0f), juce::RectanglePlacement::centred);
+            text.removeFromLeft (4);
+        }
+
         // An empty pad says what to do with it rather than showing nothing,
         // because a grid of blank squares doesn't look clickable.
         g.setFont (uiFont (fonts::small));
@@ -329,6 +376,10 @@ void DrumPadGrid::mouseDown (const juce::MouseEvent& e)
 
     if (hasSample && ! e.mods.isPopupMenu())
     {
+        // With no monitor to see the hit, the click is the hit.
+        if (getShownNotes)
+            pads[(size_t) *pad].lastHitMs = juce::Time::getMillisecondCounterHiRes();
+
         if (onPadTriggered)
             onPadTriggered (*pad);
 

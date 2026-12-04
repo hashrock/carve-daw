@@ -22,7 +22,8 @@ enum class Icon
     folder, audioFile, star, arrowUp, speaker,
     capture, keyboard,
     trash, magnet,
-    pitchCurve
+    pitchCurve,
+    video
 };
 
 namespace icons
@@ -138,6 +139,16 @@ namespace icons
                 p.addRoundedRectangle (0.02f, 0.5f, 0.32f, 0.2f, 0.04f);
                 p.addRoundedRectangle (0.34f, 0.22f, 0.32f, 0.2f, 0.04f);
                 p.addRoundedRectangle (0.66f, 0.6f, 0.32f, 0.2f, 0.04f);
+                break;
+            }
+
+            case Icon::video:
+            {
+                // A screen with a play triangle on it.
+                juce::Path frame;
+                frame.addRoundedRectangle (0.06f, 0.16f, 0.88f, 0.68f, 0.1f);
+                p = stroked (frame, 0.1f);
+                p.addTriangle (0.4f, 0.34f, 0.4f, 0.66f, 0.68f, 0.5f);
                 break;
             }
 

@@ -2508,7 +2508,8 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
         menu.addItem (patternFromClipId, TRANS ("Set Pattern Length to This Clip"), differs);
         menu.addItem (clipFromPatternId, TRANS ("Fit Clip to Pattern Length"), differs);
 
-        if (onBounceClip)
+        // A visual sampler's clip makes no sound to bounce.
+        if (onBounceClip && generator->makesSound())
         {
             // Headed by the bars it covers, so what goes into the file is
             // never a guess.

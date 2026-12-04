@@ -108,10 +108,11 @@ std::vector<EffectChainSite> getEffectChainSites (const model::Song& song, te::E
 {
     std::vector<EffectChainSite> sites;
 
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     const auto tracks = te::getAudioTracks (edit);
 
-    // Generator order == generator-track order, and the bus tracks (groups,
+    // Sounding-generator order == generator-track order (a visual sampler
+    // has no track), and the bus tracks (groups,
     // then returns) are appended after them: the same invariant the sync
     // itself runs on.
     juce::Array<te::AudioTrack*> generatorTracks;
@@ -299,7 +300,7 @@ std::vector<juce::String> findSyncProblems (const model::Song& song, te::Edit& e
     }
 
     // The mapping every one of those sites was built on.
-    const auto generators = song.getGenerators();
+    const auto generators = song.getSoundingGenerators();
     const auto tracks = te::getAudioTracks (edit);
 
     for (int i = 0; i < (int) generators.size(); ++i)
@@ -313,6 +314,27 @@ std::vector<juce::String> findSyncProblems (const model::Song& song, te::Edit& e
         if (isBusTrack (*tracks[i]))
             problems.push_back ("track " + juce::String (i) + " belongs to a bus, but generator "
                                  + generators[(size_t) i].getName() + " expects to be there");
+    }
+
+    // And nothing more: the generator tracks are the sounding generators,
+    // one each, in order, each stamped with its own -- a generator that
+    // makes no sound has none.
+    {
+        int index = 0;
+
+        for (auto track : tracks)
+        {
+            if (isBusTrack (*track))
+                continue;
+
+            if (index >= (int) generators.size())
+                problems.push_back ("track " + juce::String (index) + " belongs to no generator that makes sound");
+            else if (getGeneratorTrackId (*track) != generators[(size_t) index].getId())
+                problems.push_back ("track " + juce::String (index) + " is not stamped with generator "
+                                     + generators[(size_t) index].getName());
+
+            ++index;
+        }
     }
 
     for (const auto& group : song.getGroups())

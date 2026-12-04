@@ -63,12 +63,10 @@ void MidiInputController::setTarget (const juce::String& generatorId, const juce
 {
     if (generatorId != targetGeneratorId)
     {
-        // The A key on the kick for a drum generator, on middle C otherwise.
+        // The A key on the kick for a drum generator, on middle C otherwise
+        // (the type table says which).
         const auto generator = song.findGenerator (generatorId);
-        const bool drums = generator && (generator->isDrumKit() || generator->isDrumSynth() || generator->isGabberKick()
-                                          || generator->isAcousticDrums() || generator->isDrumModel() || generator->isBreak());
-        const bool bass = generator && generator->isElectricBass();
-        typing.setHomeNote (drums ? drumkit::firstNote : bass ? 36 : 60);
+        typing.setHomeNote (generator ? generator->getTypeInfo().typingHomeNote : 60);
     }
 
     targetGeneratorId = generatorId;
@@ -303,24 +301,7 @@ void MidiInputController::timerCallback()
 //==============================================================================
 te::AudioTrack* MidiInputController::targetTrack() const
 {
-    if (targetGeneratorId.isEmpty())
-        return nullptr;
-
-    const auto generators = song.getGenerators();
-
-    // Generator order == track order, returns after them (the EditSync
-    // invariant the note preview leans on too).
-    juce::Array<te::AudioTrack*> tracks;
-
-    for (auto track : te::getAudioTracks (edit))
-        if (! sync::isReturnTrack (*track))
-            tracks.add (track);
-
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
-        if (generators[(size_t) i].getId() == targetGeneratorId)
-            return tracks[i];
-
-    return nullptr;
+    return sync::findGeneratorTrack (edit, targetGeneratorId);
 }
 
 void MidiInputController::sound (int pitch, int velocity, bool noteOn)
