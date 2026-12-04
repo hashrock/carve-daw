@@ -60,7 +60,7 @@ void printUsage()
                  "  carve-render --check-utau-resynthesis <voicebank folder>\n"
                  "        edit a sung part note by note and count what is synthesised again;\n"
                  "        exits with the number of unexpected counts (see tests/UtauResynthesis.cpp)\n"
-                 "  carve-render --bench-utau-memory <voicebank folder> [phrases] [beats a note]\n"
+                 "  carve-render --bench-utau-memory <voicebank folder> [phrases] [beats a note] [analysis cache MB]\n"
                  "        sing a part and print how much memory the singer holds (see tests/UtauMemoryBench.cpp)\n"
                  "  carve-render --check-signal-path       render test signals through the mixer, resamplers\n"
                  "        and effects; exits with the number of failed checks (see tests/SignalPathChecks.cpp)\n"
@@ -442,7 +442,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--analyse-wavetables"                      ? 2
-                           : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 4, args.size())
+                           : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
 
@@ -481,7 +481,8 @@ int main (int argc, char* argv[])
     if (args[0] == "--bench-utau-memory")
         return carve::test::runUtauMemoryBench (engine, resolveFile (args[1]),
                                                 args.size() > 2 ? args[2].getIntValue() : 20,
-                                                args.size() > 3 ? args[3].getDoubleValue() : 1.0);
+                                                args.size() > 3 ? args[3].getDoubleValue() : 1.0,
+                                                args.size() > 4 ? args[4].getIntValue() : 0);
 
     if (args[0] == "--check-signal-path")
         return carve::test::runSignalPathChecks ([&engine] (const carve::model::Song& song, const juce::File& file,
