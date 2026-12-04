@@ -691,9 +691,10 @@ juce_add_gui_app(carve
     # in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
     TARGETED_DEVICE_FAMILY "2"
-    IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+    IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
+                             UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
-    STATUS_BAR_HIDDEN TRUE
+    STATUS_BAR_HIDDEN FALSE
     FILE_SHARING_ENABLED ${CARVE_IOS}
     DOCUMENT_BROWSER_ENABLED ${CARVE_IOS}
     BACKGROUND_AUDIO_ENABLED TRUE)
@@ -701,6 +702,7 @@ target_sources(carve PRIVATE
     src/app/Main.cpp
     src/app/LegalNotices.h
     src/app/LongPress.h
+    src/app/Haptics.h
     src/app/Localisation.h
     src/app/Translations_ja.h
     src/app/MainComponent.h
@@ -748,9 +750,9 @@ target_sources(carve PRIVATE
     src/app/PianoRollComponent.cpp
     src/app/PhonemeBand.h
     src/app/PhonemeBand.cpp
-    src/app/PhonemeTimingEditor.h
-    src/app/PhonemeTimingEditor.cpp
+    src/app/SingBar.h
     src/app/PianoRollWindow.h
+    src/app/ActionBar.h
     src/app/PluginWindows.h
     src/app/PresetManager.h
     src/app/PresetManager.cpp
@@ -765,6 +767,7 @@ target_sources(carve PRIVATE
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
+    src/app/OnScreenKeyboard.h
     src/app/TypingKeyboard.cpp
     src/app/TimeSigSupport.h
     src/app/TouchUi.h
@@ -791,7 +794,20 @@ if(APPLE)
 else()
     target_sources(carve PRIVATE src/app/VideoEncoder.cpp)
 endif()
+
+# The long press's tap (see Haptics.h): UIKit, so the iPad only.
+if(CARVE_IOS)
+    target_sources(carve PRIVATE src/app/Haptics.mm)
+endif()
 carve_configure_target(carve)
+
+# The touch (iPad) layout in the desktop build, for looking at it without a
+# simulator: see isTouchUi in src/app/TouchUi.h. A development aid only;
+# nothing that ships sets it.
+option(CARVE_FORCE_TOUCH_UI "Build the desktop app with the iPad's touch layout" OFF)
+if(CARVE_FORCE_TOUCH_UI)
+    target_compile_definitions(carve PRIVATE CARVE_FORCE_TOUCH_UI=1)
+endif()
 
 # --- Factory content ---
 #
@@ -947,6 +963,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/UstImport.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
+        src/voice/VoiceSynth.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
@@ -968,6 +985,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
         tests/VisualSamplerTests.cpp
         tests/SongBundleTests.cpp
@@ -1002,6 +1020,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_link_libraries(carve-tests PRIVATE
         carve-instrument-data
         carve-tests-juce
+        world
         Catch2::Catch2WithMain
         rapidcheck
         juce::juce_recommended_config_flags)

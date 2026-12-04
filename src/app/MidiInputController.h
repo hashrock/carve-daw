@@ -74,7 +74,11 @@ public:
 
     // Whether anything can be played: a MIDI input, or the computer keyboard
     // switched on. What the record button greys itself out on.
-    bool hasMidiInput() const  { return ! listeningTo.empty() || typing.isEnabled(); }
+    bool hasMidiInput() const  { return ! listeningTo.empty() || typing.isEnabled() || screenKeyboardShown; }
+
+    // The touch build's on-screen keyboard plays into the typing keyboard's
+    // state (see OnScreenKeyboard.h), and counts as an input while it is up.
+    void setScreenKeyboardShown (bool shown)  { screenKeyboardShown = shown; }
 
     // Fired when recording turns itself off, so the button can follow.
     std::function<void (bool recording)> onRecordingChanged;
@@ -171,6 +175,7 @@ private:
     double captureWallClockMs = -1.0;
 
     TypingKeyboard typing;
+    bool screenKeyboardShown = false;
 
     // Where the playhead was the last time it was looked at, so a note still
     // down when the transport stops has an end to be given.

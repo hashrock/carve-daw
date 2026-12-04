@@ -12,11 +12,13 @@
 
 #include "TouchUi.h"
 #include "Fonts.h"
+#include "ActionBar.h"
 #include "IconButton.h"
 #include "PianoRollComponent.h"
 #include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
+#include "SingBar.h"
 
 namespace carve::app
 {
@@ -923,6 +925,16 @@ public:
         }
 
         duplicateButton.onTap = [this] { roll.duplicateSelection(); };
+
+        // Dragged instead of tapped, the copy follows the finger and the
+        // originals stay where they were, as a ⌘-drag does with a mouse.
+        duplicateButton.onDragStart = [this]
+        {
+            roll.beginHandleGesture();
+            roll.duplicateSelectionForHandle();
+        };
+        duplicateButton.onDrag = moveHandle.onDrag;
+        duplicateButton.onEnd = [this] { roll.endHandleGesture(); };
         deleteButton.onTap = [this] { roll.deleteSelectedNotes(); };
         doneButton.onTap = [this] { roll.deselectAll(); };
 
@@ -952,119 +964,9 @@ public:
     }
 
 private:
-    enum class Glyph { move, stretch, duplicate, remove, done };
-
-    // One square of the bar: a glyph, lit while the finger is on it. A handle
-    // reports how far the finger has gone since it came down, in screen
-    // pixels -- the bar follows the notes while they move, so its own
-    // coordinates would slide out from under the finger. A tap button fires
-    // when the finger lifts still over it.
-    class Pad : public juce::Component
-    {
-    public:
-        Pad (Glyph g, juce::Colour c) : glyph (g), colour (c) {}
-
-        std::function<void()> onBegin, onEnd, onTap;
-        std::function<void (juce::Point<float>)> onDrag;
-
-        void mouseDown (const juce::MouseEvent& e) override
-        {
-            pressed = true;
-            origin = e.getScreenPosition().toFloat();
-            repaint();
-
-            if (onBegin)
-                onBegin();
-        }
-
-        void mouseDrag (const juce::MouseEvent& e) override
-        {
-            if (onDrag)
-                onDrag (e.getScreenPosition().toFloat() - origin);
-        }
-
-        void mouseUp (const juce::MouseEvent& e) override
-        {
-            pressed = false;
-            repaint();
-
-            if (onEnd)
-                onEnd();
-
-            if (onTap && getScreenBounds().contains (e.getScreenPosition()))
-                onTap();
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            auto area = getLocalBounds().toFloat().reduced (2.0f);
-
-            if (pressed)
-            {
-                g.setColour (juce::Colour (0xff3d4a5c));
-                g.fillRoundedRectangle (area, 6.0f);
-            }
-
-            const auto r = area.withSizeKeepingCentre (18.0f, 18.0f);
-            const auto c = r.getCentre();
-            juce::Path p;
-
-            switch (glyph)
-            {
-                case Glyph::move:
-                {
-                    p.startNewSubPath (r.getX(), c.y);      p.lineTo (r.getRight(), c.y);
-                    p.startNewSubPath (c.x, r.getY());      p.lineTo (c.x, r.getBottom());
-
-                    auto head = [&p] (juce::Point<float> tip, juce::Point<float> back)
-                    {
-                        const auto side = juce::Point<float> (back.y - tip.y, tip.x - back.x) * 0.8f;
-                        p.startNewSubPath (back + side);
-                        p.lineTo (tip);
-                        p.lineTo (back - side);
-                    };
-
-                    head ({ r.getX(), c.y }, { r.getX() + 4.0f, c.y });
-                    head ({ r.getRight(), c.y }, { r.getRight() - 4.0f, c.y });
-                    head ({ c.x, r.getY() }, { c.x, r.getY() + 4.0f });
-                    head ({ c.x, r.getBottom() }, { c.x, r.getBottom() - 4.0f });
-                    break;
-                }
-
-                case Glyph::stretch:
-                    p.startNewSubPath (r.getX(), r.getY() + 3.0f);       p.lineTo (r.getX(), r.getBottom() - 3.0f);
-                    p.startNewSubPath (r.getX() + 3.0f, c.y);            p.lineTo (r.getRight(), c.y);
-                    p.startNewSubPath (r.getRight() - 5.0f, c.y - 5.0f); p.lineTo (r.getRight(), c.y);
-                    p.lineTo (r.getRight() - 5.0f, c.y + 5.0f);
-                    break;
-
-                case Glyph::duplicate:
-                    p.addRoundedRectangle (r.getX(), r.getY() + 5.0f, 12.0f, 12.0f, 2.0f);
-                    p.addRoundedRectangle (r.getX() + 6.0f, r.getY(), 12.0f, 12.0f, 2.0f);
-                    break;
-
-                case Glyph::remove:
-                    p.startNewSubPath (r.getX() + 2.0f, r.getY() + 2.0f);       p.lineTo (r.getRight() - 2.0f, r.getBottom() - 2.0f);
-                    p.startNewSubPath (r.getRight() - 2.0f, r.getY() + 2.0f);   p.lineTo (r.getX() + 2.0f, r.getBottom() - 2.0f);
-                    break;
-
-                case Glyph::done:   // a tick: finished with these, let them go
-                    p.startNewSubPath (r.getX() + 1.0f, c.y + 1.0f);
-                    p.lineTo (r.getX() + 6.5f, r.getBottom() - 2.0f);
-                    p.lineTo (r.getRight() - 1.0f, r.getY() + 3.0f);
-                    break;
-            }
-
-            g.setColour (colour);
-            g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-    private:
-        Glyph glyph;
-        juce::Colour colour;
-        bool pressed = false;
-        juce::Point<float> origin;
-    };
+    // The squares are shared with the playlist's clip bar (see ActionBar.h).
+    using Glyph = ActionPad::Glyph;
+    using Pad = ActionPad;
 
     PianoRollComponent& roll;
     Pad moveHandle { Glyph::move, juce::Colour (0xffe8e8ee) };
@@ -1150,6 +1052,15 @@ public:
 
         drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
         selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+
+        // The touch build's eraser, beside the tools.
+        latchedKeys.addTo (*this);
+        latchedKeys.onChanged = [this] (juce::ModifierKeys mods)
+        {
+            pianoRoll.setTouchModifiers (mods);
+            pianoRoll.grabKeyboardFocus();
+        };
+
         zoomOutButton.setConnectedEdges (juce::Button::ConnectedOnRight);
         zoomInButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
         rowsShorterButton.setConnectedEdges (juce::Button::ConnectedOnRight);
@@ -1173,6 +1084,7 @@ public:
             settings->setValue (rowZoomKey, pianoRoll.getRowZoom());
         };
 
+        pianoRoll.onRowZoomChanged = [this] { settings->setValue (rowZoomKey, pianoRoll.getRowZoom()); };
         rowsShorterButton.onClick = [zoomRows] { zoomRows (1.0 / 1.25); };
         rowsTallerButton.onClick = [zoomRows] { zoomRows (1.25); };
 
@@ -1282,6 +1194,25 @@ public:
             pianoRoll.grabKeyboardFocus();
         };
         addChildComponent (playModeBar);
+
+        singBar.onGestureStart = [this] { undoManager.beginNewTransaction(); };
+        singBar.onValueChosen = [this] (model::Note::SingParam param, int value)
+        {
+            pianoRoll.setSingParam (param, value);
+            phonemeBand.repaint();
+        };
+        singBar.onReset = [this]
+        {
+            undoManager.beginNewTransaction();
+
+            for (const auto param : { model::Note::SingParam::preutter, model::Note::SingParam::consonant,
+                                      model::Note::SingParam::overlap })
+                pianoRoll.setSingParam (param, 0);
+
+            phonemeBand.repaint();
+            pianoRoll.grabKeyboardFocus();
+        };
+        addChildComponent (singBar);   // a UTAU singer's only: setPhonemeBank
 
         // A signature change moves what a bar means, so the spinner's value,
         // its unit and the beat count beside it all have to be rewritten.
@@ -1424,6 +1355,8 @@ public:
         if (phonemeBand.isVisible() != shows)
         {
             phonemeBand.setVisible (shows);
+            singBar.setVisible (shows);
+            refreshPlayModeBar();
             resized();
         }
     }
@@ -1612,6 +1545,9 @@ public:
         if (techniqueBar.isVisible())
             techniqueBar.setBounds (area.removeFromTop (TechniqueBar::preferredHeight));
 
+        if (singBar.isVisible())
+            singBar.setBounds (area.removeFromTop (SingBar::preferredHeight));
+
         // The ruler and the lane are placed by updateStrips(), which has to
         // keep them to the viewport's *visible* width; here they only reserve
         // their strips above and below it.
@@ -1646,7 +1582,7 @@ private:
     int toolbarHeight() const  { return toolbarRows * toolStrip::height; }
 
     static constexpr int separatorGap = 17;   // room for a divider between groups
-    static constexpr int iconToolWidth = 30;  // a tool that is only a symbol
+    static constexpr int iconToolWidth = forTouch (30, touchTarget::button);  // a tool that is only a symbol
     juce::Array<juce::Rectangle<float>> toolbarSeparators;
     juce::Component* toolbarLead = nullptr;
     int toolbarLeadWidth = 0;
@@ -1707,6 +1643,7 @@ private:
                                 { &pitchToolButton, iconToolWidth, separatorGap } });
         else
             groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
+        groups.push_back ({ { &latchedKeys.erase, iconToolWidth, separatorGap } });
         groups.push_back ({ { &gridHeader, 32, 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
         groups.push_back ({ { &quantiseButton, 78, 6 } });
 
@@ -2170,6 +2107,41 @@ private:
                               pianoRoll.getShownBuzzPitch(), pianoRoll.getShownBuzzRamped(),
                               pianoRoll.getShownTune(), pianoRoll.getShownRollDynamics(),
                               pianoRoll.getShownRollStep(), pianoRoll.getNumSelectedNotes());
+
+        if (singBar.isVisible())
+            refreshSingBar();
+    }
+
+    // The selection's timing, and for a single note the sound it sings and
+    // whether UTAU had to squeeze it against the note before -- read from the
+    // band's own layout, so the bar says what the band shows.
+    void refreshSingBar()
+    {
+        using P = model::Note::SingParam;
+        SingBar::Shown shown;
+        shown.timing = pianoRoll.getShownSingParam (P::preutter);
+        shown.consonant = pianoRoll.getShownSingParam (P::consonant);
+        shown.overlap = pianoRoll.getShownSingParam (P::overlap);
+        shown.numSelected = pianoRoll.getNumSelectedNotes();
+
+        if (const auto sole = pianoRoll.getSoleSelectedNote())
+        {
+            for (const auto& s : phonemeBand.layOut())
+            {
+                if (! s.editable || s.note.state != sole->state)
+                    continue;
+
+                shown.sings = s.label;
+                const voice::utau::Timing timing { sole->getSingParam (P::consonant), sole->getSingParam (P::preutter),
+                                                   sole->getSingParam (P::overlap) };
+                const auto asked = voice::utau::askedEdges (s.part.entry, s.part.anchorMs, timing);
+                shown.squeezed = std::abs (asked.startMs - s.part.startMs()) > 0.5
+                              || std::abs (asked.overlapEndMs - (s.part.startMs() + juce::jmax (0.0, s.part.overlapMs))) > 0.5;
+                break;
+            }
+        }
+
+        singBar.show (shown);
     }
 
     juce::UndoManager& undoManager;
@@ -2182,6 +2154,7 @@ private:
     juce::ComboBox gridBox;
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
+    LatchedKeyButtons latchedKeys;   // the touch build's eraser
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
@@ -2195,6 +2168,7 @@ private:
     ShortcutHelpBar shortcutBar;
     PlayModeBar playModeBar;
     TechniqueBar techniqueBar;
+    SingBar singBar;
     std::unique_ptr<NoteActionBar> noteBar;   // the touch build only
     bool autoScrollPending = true;            // see scrollToContent
     std::optional<juce::Point<int>> autoScrolledTo;

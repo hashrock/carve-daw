@@ -40,6 +40,7 @@ public:
     // Where the A key sits before any Z/X: middle C for an instrument, the
     // kick for a drum generator, so the first key pressed is a sound either way.
     void setHomeNote (int midiNote);
+    int getHomeNote() const  { return homeNote; }
 
     // Also the fallback for when nothing has focus and the key went straight
     // to a window, which forwards it to MainComponent's global keys.

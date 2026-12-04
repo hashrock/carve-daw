@@ -73,6 +73,22 @@ PianoRollComponent::PianoRollComponent (juce::UndoManager& um)
     // the tool keys, the zoom keys and Backspace are ours once the roll is clicked
     setWantsKeyboardFocus (true);
 
+    // Two fingers spread or closed zoom about the point between them: apart
+    // sideways stretches time, apart up and down makes the rows taller.
+    twoFingerScroll.onPinch = [this] (const TwoFingerScroll::Pinch& pinch)
+    {
+        if (pinch.scaleX != 1.0)
+            setPixelsPerBeat (pixelsPerBeat * pinch.scaleX, getLocalPoint (nullptr, pinch.centre).toFloat().x);
+
+        if (pinch.scaleY != 1.0)
+        {
+            setRowZoom (rowZoom * pinch.scaleY);
+
+            if (onRowZoomChanged)
+                onRowZoomChanged();
+        }
+    };
+
     timeSigWatcher.onChanged = [this] { gridTimeSigChanged(); };
 
     updateSize();
@@ -608,6 +624,33 @@ std::optional<int> PianoRollComponent::getShownTune() const
     return shownSetting (0, [] (const model::Note& n) { return n.getTune(); });
 }
 
+void PianoRollComponent::setSingParam (model::Note::SingParam param, int value)
+{
+    if (! pattern)
+        return;
+
+    for (const auto& state : selectedNotes)
+    {
+        model::Note note (state);
+
+        if (note.getSingParam (param) != value)
+            note.setSingParam (param, value, &undoManager);
+    }
+}
+
+std::optional<int> PianoRollComponent::getShownSingParam (model::Note::SingParam param) const
+{
+    return shownSetting (0, [param] (const model::Note& n) { return n.getSingParam (param); });
+}
+
+std::optional<model::Note> PianoRollComponent::getSoleSelectedNote() const
+{
+    if (selectedNotes.size() != 1)
+        return std::nullopt;
+
+    return model::Note (selectedNotes.front());
+}
+
 std::optional<model::Note::RollDynamics> PianoRollComponent::getShownRollDynamics() const
 {
     return shownSetting (model::Note::RollDynamics::flat, [] (const model::Note& n) { return n.getRollDynamics(); });
@@ -886,8 +929,9 @@ void PianoRollComponent::updateLyricEditorColour()
     lyricEditor->repaint();
 }
 
-void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& e)
+void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (! showsLyrics)
         return;
 
@@ -2216,8 +2260,9 @@ void PianoRollComponent::modifierKeysChanged (const juce::ModifierKeys& modifier
     notifyShortcutContext();
 }
 
-void PianoRollComponent::mouseMove (const juce::MouseEvent& e)
+void PianoRollComponent::mouseMove (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     updateCursor (e);
 }
 
@@ -2264,8 +2309,9 @@ void PianoRollComponent::eraseAlong (juce::Point<float> from, juce::Point<float>
         eraseAt (from + (to - from) * ((float) i / (float) steps));
 }
 
-void PianoRollComponent::mouseDown (const juce::MouseEvent& e)
+void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseDown (e, getViewport(), [this, &e] { cancelGesture (e); }))
         return;
 
@@ -2457,8 +2503,9 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& e)
     updateCursor (e);
 }
 
-void PianoRollComponent::mouseDrag (const juce::MouseEvent& e)
+void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     carve::perf::interval ("roll.dragGap");
     carve::perf::Scope perfProbe ("roll.drag");
     if (twoFingerScroll.mouseDrag (e, getViewport()))
@@ -2546,8 +2593,9 @@ void PianoRollComponent::cancelGesture (const juce::MouseEvent& e)
     mouseUp (e);
 }
 
-void PianoRollComponent::mouseUp (const juce::MouseEvent& e)
+void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseUp (e))
         return;
 

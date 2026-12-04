@@ -10,6 +10,7 @@
 #include "EffectSlotList.h"
 #include "FaderLookAndFeel.h"
 #include "PluginWindows.h"
+#include "TouchUi.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -69,7 +70,7 @@ private:
 
     // As slim as the fader, its scale and the M / S keys allow; an effect's
     // name in an insert slot is cut short before the strip grows for it.
-    static constexpr int stripWidth = 96;
+    static constexpr int stripWidth = forTouch (96, 128);   // wider for a finger on a touch screen
     static constexpr int minHeight = 300;
 
     // The gap that sets the master apart from the generators it sums.

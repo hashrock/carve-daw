@@ -21,6 +21,7 @@
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
 #include "TransportBar.h"
+#include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
 #include "sync/EditSync.h"
 #include "plugins/ReferencePlayerPlugin.h"
@@ -194,6 +195,18 @@ private:
     // choice is remembered between sessions by the browser itself.
     void toggleBrowser();
     void setBrowserShown (bool shown);
+
+    // On a touch screen the clip panel and the browser are drawers that slide
+    // over the playlist rather than columns that take its width -- on an iPad
+    // held upright the two together left the playlist a strip. The panel is
+    // put away until asked for; on the desktop it is always there.
+    void toggleProperties();
+    void setPropertiesShown (bool shown);
+    bool propertiesShown = ! isTouchUi;
+
+    // The touch build's piano along the bottom (see OnScreenKeyboard.h).
+    void setScreenKeyboardShown (bool shown);
+    std::unique_ptr<OnScreenKeyboard> screenKeyboard;
 
     // Shortcuts that work from anywhere, appended after whatever the focused
     // view contributes.

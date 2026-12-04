@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "TouchUi.h"
+
 namespace carve::app
 {
 
@@ -25,7 +27,7 @@ enum class Icon
     pitchCurve,
     video,
     eraser, fill, onionSkin, eye, eyeClosed,
-    fullScreen
+    fullScreen, sidePanel
 };
 
 namespace icons
@@ -324,6 +326,17 @@ namespace icons
                 break;
             }
 
+            case Icon::sidePanel:
+            {
+                // A window with its right-hand column filled: the panel that
+                // slides out from that side.
+                juce::Path frame;
+                frame.addRoundedRectangle (0.06f, 0.14f, 0.88f, 0.72f, 0.08f);
+                p = stroked (frame, 0.1f);
+                p.addRectangle (0.58f, 0.14f, 0.36f, 0.72f);
+                break;
+            }
+
             case Icon::menu:
                 for (float x : { 0.16f, 0.5f, 0.84f })
                     p.addEllipse (x - 0.11f, 0.39f, 0.22f, 0.22f);
@@ -560,6 +573,15 @@ public:
         repaint();
     }
 
+    // For a flat button that is a switch -- a panel shown or hidden -- the
+    // on colour behind it while on, as a bordered button has. Flat buttons
+    // whose symbol already says it (play turning to pause) leave it off.
+    void setFilledWhenOn (bool shouldFill)
+    {
+        filledWhenOn = shouldFill;
+        repaint();
+    }
+
     // A symbol this big rather than one sized from the button: for buttons
     // that are only their symbol and are aimed at all the time -- play, stop.
     void setIconSize (float size)
@@ -574,10 +596,19 @@ public:
 
         if (flat)
         {
+            const auto box = getLocalBounds().toFloat().reduced (1.0f);
+
+            // A switch that is on keeps its colour, as a bordered one does.
+            if (filledWhenOn && getToggleState())
+            {
+                g.setColour (findColour (buttonOnColourId));
+                g.fillRoundedRectangle (box, 4.0f);
+            }
+
             if (highlighted || down)
             {
                 g.setColour (juce::Colours::white.withAlpha (down ? 0.16f : 0.08f));
-                g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f);
+                g.fillRoundedRectangle (box, 4.0f);
             }
         }
         else
@@ -623,6 +654,7 @@ private:
 
     Icon icon;
     bool flat = false;
+    bool filledWhenOn = false;
     float fixedIconSize = 0.0f;   // 0: sized from the button
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IconButton)
@@ -642,12 +674,14 @@ private:
 // the numbers live here, once.
 namespace toolStrip
 {
-    constexpr int height = 34;         // the strip itself
+    // On a touch screen the strip is the height of a finger's target, and
+    // its buttons as near to that as the padding allows.
+    constexpr int height = forTouch (34, touchTarget::minimum + 4);  // the strip itself
     constexpr int verticalPadding = 5; // above and below the buttons
     constexpr int buttonHeight = height - verticalPadding * 2;
 
     constexpr int toolWidth = 70;      // "Paint" / "Draw", "Select"
-    constexpr int zoomWidth = 24;      // the two magnifiers, which carry no word
+    constexpr int zoomWidth = forTouch (24, touchTarget::button);  // the two magnifiers, which carry no word
 } // namespace toolStrip
 
 } // namespace carve::app

@@ -22,6 +22,13 @@ namespace
     // it from the slot names. So on the iPad the bar is doubled, not more.
     constexpr int mixerSlotScrollBarThickness = isTouchUi ? 12 : 6;
 
+    // A strip's rows, as tall as a finger needs on a touch screen: mute and
+    // solo, the group picker, a send's slider, the pan.
+    constexpr int keyRowHeight = forTouch (22, 36);
+    constexpr int groupRowHeight = forTouch (16, touchTarget::smallRow);
+    constexpr int sendRowHeight = forTouch (14, touchTarget::smallRow);
+    constexpr int panRowHeight = forTouch (18, touchTarget::smallRow);
+
     // Stamped on to the tracktion plugin by EditSync, and the only way back
     // from a model Effect to the live plugin that plays it. EditSync keeps its
     // own copy of the name; there is no shared header to put it in yet.
@@ -311,10 +318,10 @@ public:
         nameLabel.setBounds (area.removeFromTop (18));
         loadLabel.setBounds (area.removeFromTop (14));
         area.removeFromTop (2);
-        panSlider.setBounds (area.removeFromTop (18));
+        panSlider.setBounds (area.removeFromTop (panRowHeight));
         area.removeFromTop (4);
 
-        auto buttons = area.removeFromBottom (22);
+        auto buttons = area.removeFromBottom (keyRowHeight);
 
         if (generator.isReference())
         {
@@ -334,12 +341,12 @@ public:
         soloButton.setBounds (buttons);
 
         area.removeFromBottom (3);
-        groupButton.setBounds (area.removeFromBottom (16));
+        groupButton.setBounds (area.removeFromBottom (groupRowHeight));
         area.removeFromBottom (3);
 
         for (auto it = sendRows.rbegin(); it != sendRows.rend(); ++it)
         {
-            auto row = area.removeFromBottom (14);
+            auto row = area.removeFromBottom (sendRowHeight);
             (*it)->label.setBounds (row.removeFromLeft (30));
             (*it)->slider.setBounds (row);
         }
@@ -639,7 +646,7 @@ public:
         area.removeFromTop (4);
 
         // ...and the same again for the mute/solo row.
-        area.removeFromBottom (22);
+        area.removeFromBottom (keyRowHeight);
 
         dbLabel.setBounds (area.removeFromBottom (16));
         area.removeFromBottom (4);
@@ -647,7 +654,7 @@ public:
         // Two chains above the fader now, the master's and then the mastering
         // one under its header. Each gets what it asks for while both fit;
         // past that they share what is left, half each at least, and scroll.
-        constexpr int masteringHeaderHeight = 18;
+        constexpr int masteringHeaderHeight = forTouch (18, touchTarget::smallRow);
         const auto spare = juce::jmax (0, area.getHeight() - minFaderHeight - masteringHeaderHeight - 8);
         const auto wantedMaster = effectSlots.getPreferredHeight();
         const auto wantedMastering = masteringSlots.getPreferredHeight();
@@ -839,7 +846,7 @@ public:
         nameLabel.setBounds (area.removeFromTop (18));
         area.removeFromTop (2);
 
-        auto buttons = area.removeFromBottom (22);
+        auto buttons = area.removeFromBottom (keyRowHeight);
         muteButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 2));
         buttons.removeFromLeft (4);
         removeButton.setBounds (buttons);
@@ -1018,10 +1025,10 @@ public:
 
         nameLabel.setBounds (area.removeFromTop (18));
         area.removeFromTop (2);
-        panSlider.setBounds (area.removeFromTop (18));
+        panSlider.setBounds (area.removeFromTop (panRowHeight));
         area.removeFromTop (4);
 
-        auto buttons = area.removeFromBottom (22);
+        auto buttons = area.removeFromBottom (keyRowHeight);
         const auto third = buttons.getWidth() / 3;
         muteButton.setBounds (buttons.removeFromLeft (third - 2));
         buttons.removeFromLeft (3);
@@ -1635,7 +1642,7 @@ void MixerComponent::resized()
     // The add button lives in the gap that already separates the busses from
     // the master.
     addReturnButton.setBounds (returnsLeft + (int) returnStrips.size() * stripWidth + 2, 4,
-                               masterGap - 6, 22);
+                               masterGap - 6, keyRowHeight);
 
     masterStrip->setBounds (getWidth() - stripWidth, 0, stripWidth, getHeight());
 }

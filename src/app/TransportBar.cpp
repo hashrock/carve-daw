@@ -76,7 +76,7 @@ NumberDisplay::NumberDisplay (int digits)
     value.addMouseListener (this, false);
     value.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
 
-    setSize (digits * 9 + 8 + arrowsWidth, 20);
+    setSize (digits * forTouch (9, 10) + 8 + arrowsWidth, preferredHeight);
 }
 
 void NumberDisplay::setText (const juce::String& text)
@@ -148,11 +148,87 @@ void NumberDisplay::mouseDown (const juce::MouseEvent& event)
     startTimer (holdDelayMs);
 }
 
-void NumberDisplay::mouseUp (const juce::MouseEvent&)
+void NumberDisplay::mouseUp (const juce::MouseEvent& e)
 {
+    // A tap on the number, not a scrub: the stepper, which has its own way
+    // to type a value (a double tap would only reach the stepper's box).
+    const bool tapped = isTouchUi && scrubbing && scrubStepsDone == 0 && e.mouseWasClicked()
+                        && ! value.isBeingEdited() && onStep;
+
     heldDirection = 0;
     scrubbing = false;
     stopTimer();
+
+    if (tapped)
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<NumberDisplay> (this)]
+        {
+            if (safe != nullptr && ! safe->isBeingEdited())
+                safe->showStepper();
+        });
+}
+
+void NumberDisplay::showStepper()
+{
+    constexpr int buttonWidth = 56;
+    constexpr int gap = 6;
+
+    // Steps of one and of ten either way, each held to repeat, and a way to
+    // type the number outright.
+    struct Stepper : juce::Component
+    {
+        explicit Stepper (NumberDisplay& d) : display (&d)
+        {
+            for (auto [text, step] : { std::pair { "-10", -10 }, { "-1", -1 }, { "+1", 1 }, { "+10", 10 } })
+            {
+                auto& b = steps.emplace_back (std::make_unique<juce::TextButton> (text));
+                b->setRepeatSpeed (holdDelayMs, firstRepeatMs, fastestRepeatMs);
+                b->onClick = [this, amount = step]
+                {
+                    if (display == nullptr || ! display->onStep)
+                        return;
+
+                    for (int i = 0; i < std::abs (amount); ++i)
+                        display->onStep (amount > 0 ? 1 : -1);
+                };
+                addAndMakeVisible (*b);
+            }
+
+            typeButton.onClick = [this]
+            {
+                auto target = display;
+
+                if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                    box->dismiss();
+
+                if (target != nullptr)
+                    target->value.showEditor();
+            };
+            addAndMakeVisible (typeButton);
+
+            setSize (4 * buttonWidth + 3 * gap, 2 * touchTarget::minimum + gap);
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds();
+            auto top = area.removeFromTop (touchTarget::minimum);
+
+            for (auto& b : steps)
+            {
+                b->setBounds (top.removeFromLeft (buttonWidth));
+                top.removeFromLeft (gap);
+            }
+
+            area.removeFromTop (gap);
+            typeButton.setBounds (area);
+        }
+
+        juce::Component::SafePointer<NumberDisplay> display;
+        std::vector<std::unique_ptr<juce::TextButton>> steps;
+        juce::TextButton typeButton { "Type a value" };
+    };
+
+    juce::CallOutBox::launchAsynchronously (std::make_unique<Stepper> (*this), getScreenBounds(), nullptr);
 }
 
 void NumberDisplay::mouseDrag (const juce::MouseEvent& event)
@@ -329,6 +405,22 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     browserButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
     browserButton.setTooltip ("Sample browser (cmd-B)");
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
+
+    propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
+    propertiesButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
+    propertiesButton.setTooltip ("Clip properties");
+    propertiesButton.setTitle ("Clip properties");
+    propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
+    addChildComponent (propertiesButton);
+    propertiesButton.setVisible (isTouchUi);
+
+    keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
+    keyboardButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
+    keyboardButton.setTooltip ("On-screen keyboard");
+    keyboardButton.setTitle ("On-screen keyboard");
+    keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };
+    addChildComponent (keyboardButton);
+    keyboardButton.setVisible (isTouchUi);
     rewindButton.setTooltip ("Back a bar");
     forwardButton.setTooltip ("Forward a bar");
     playButton.setTooltip ("Play / pause (Space)");
@@ -336,9 +428,15 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     captureButton.setTooltip ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)");
     stopButton.setTooltip ("Stop and return to the start");
 
+    // The top bar's buttons too: next to the document name and each other,
+    // a box round every one was more frame than content.
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton,
-                     &undoButton, &redoButton })
+                     &undoButton, &redoButton, &saveButton, &keyboardButton, &propertiesButton,
+                     &browserButton, &mixerButton, &videoButton })
         b->setFlat (true);
+
+    for (auto* b : { &keyboardButton, &propertiesButton, &browserButton })
+        b->setFilledWhenOn (true);
 
     // The transport is what the hand goes to most: symbols to match, rather
     // than the toolbar size the button height would give them.
@@ -492,7 +590,7 @@ void TransportBar::showFileMenu()
     menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
    #endif
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (logoButton),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (logoButton),
                         [safe = juce::Component::SafePointer (this)] (int result)
     {
         if (safe == nullptr)
@@ -547,6 +645,16 @@ void TransportBar::setSong (model::Song newSong)
 void TransportBar::setBrowserShown (bool shown)
 {
     browserButton.setToggleState (shown, juce::dontSendNotification);
+}
+
+void TransportBar::setPropertiesShown (bool shown)
+{
+    propertiesButton.setToggleState (shown, juce::dontSendNotification);
+}
+
+void TransportBar::setKeyboardShown (bool shown)
+{
+    keyboardButton.setToggleState (shown, juce::dontSendNotification);
 }
 
 void TransportBar::setDocumentState (const juce::String& documentName, bool hasUnsavedChanges)
@@ -796,7 +904,7 @@ namespace
     constexpr int stripHeight = toolStrip::height;
     constexpr int stripButtonHeight = toolStrip::buttonHeight;
     constexpr int playModeWidth = 116;
-    constexpr int transportButtonWidth = 38;   // room for a finger: a stop pressed for a record is a lost take
+    constexpr int transportButtonWidth = forTouch (38, touchTarget::minimum);   // room for a finger: a stop pressed for a record is a lost take
     constexpr int numTransportButtons = 6;
     constexpr int stripGap = 10;
     constexpr int captionWidth = 34;    // "BPM", "BAR"
@@ -839,12 +947,26 @@ void TransportBar::Strip::paint (juce::Graphics& g)
 void TransportBar::resized()
 {
     constexpr int meterWidth = 96;
-    constexpr int saveWidth = 70;
+    constexpr int saveWidth = forTouch (70, 80);
 
-    auto area = getLocalBounds().reduced (6, 5);
+    // A finger's targets on a touch screen; a pointer's on the desktop.
+    constexpr int buttonHeight = forTouch (28, touchTarget::button);
+    constexpr int undoSize = forTouch (28, touchTarget::button);
+    constexpr int knobSize = forTouch (34, touchTarget::button);
+    // Too narrow for the words -- an iPad held upright -- the switches on
+    // the right keep only their icons, so the document and undo keep room.
+    const bool compact = isTouchUi && getWidth() < 1000;
+    const int mixerWidth = compact ? undoSize : forTouch (76, 88);
+    const int browserWidth = compact ? undoSize : forTouch (90, 104);
+
+    for (auto [button, text] : { std::pair { &mixerButton, "Mixer" }, std::pair { &videoButton, "Video" },
+                                 std::pair { &browserButton, "Browser" }, std::pair { &propertiesButton, "Clip" } })
+        button->setButtonText (compact ? juce::String() : juce::String (text));
+
+    auto area = getLocalBounds().reduced (6, forTouch (5, 4));
     const int h = area.getHeight();
 
-    logoButton.setBounds (area.removeFromLeft (52).withSizeKeepingCentre (52, h));
+    logoButton.setBounds (area.removeFromLeft (forTouch (52, 60)).withSizeKeepingCentre (forTouch (52, 60), h));
     area.removeFromLeft (10);
 
     // The right-hand group first, so whatever is left is the document's.
@@ -856,36 +978,59 @@ void TransportBar::resized()
         area.removeFromRight (6);
     }
 
-    masterKnob.setBounds (area.removeFromRight (34).withSizeKeepingCentre (34, 34));
+    masterKnob.setBounds (area.removeFromRight (knobSize).withSizeKeepingCentre (knobSize, knobSize));
     area.removeFromRight (12);
 
     if (videoButton.isVisible())
     {
-        videoButton.setBounds (area.removeFromRight (76).withSizeKeepingCentre (76, 28));
+        videoButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
         area.removeFromRight (6);
     }
 
-    mixerButton.setBounds (area.removeFromRight (76).withSizeKeepingCentre (76, 28));
+    mixerButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
     area.removeFromRight (6);
-    browserButton.setBounds (area.removeFromRight (90).withSizeKeepingCentre (90, 28));
-    area.removeFromRight (16);
+
+    // The clip panel's switch, on a touch screen only: there the panel is a
+    // drawer over the playlist rather than a column beside it (see
+    // MainComponent::resized), and this is what pulls it out. The panel
+    // comes in from the right and the browser from the left, so their
+    // switches sit the same way round.
+    if (propertiesButton.isVisible())
+    {
+        propertiesButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
+        area.removeFromRight (6);
+    }
+
+    browserButton.setBounds (area.removeFromRight (browserWidth).withSizeKeepingCentre (browserWidth, buttonHeight));
+    area.removeFromRight (forTouch (16, 10));
+
+    if (keyboardButton.isVisible())
+    {
+        keyboardButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
+        area.removeFromRight (forTouch (16, 10));
+    }
 
     // Undo and redo stay by the document they undo.
     auto left = area;
-    const int docWidth = juce::jlimit (160, 460, left.getWidth() - 2 * 28 - 12);
-    documentPanel = left.removeFromLeft (docWidth).withSizeKeepingCentre (docWidth, 32);
+    const int docWidth = juce::jlimit (160, 460, left.getWidth() - 2 * undoSize - 12);
+    documentPanel = left.removeFromLeft (docWidth).withSizeKeepingCentre (docWidth, forTouch (32, touchTarget::button));
     left.removeFromLeft (8);
-    undoButton.setBounds (left.removeFromLeft (28).withSizeKeepingCentre (28, 28));
-    left.removeFromLeft (2);
-    redoButton.setBounds (left.removeFromLeft (28).withSizeKeepingCentre (28, 28));
+    undoButton.setBounds (left.removeFromLeft (undoSize).withSizeKeepingCentre (undoSize, undoSize));
+    left.removeFromLeft (forTouch (2, 4));
+    redoButton.setBounds (left.removeFromLeft (undoSize).withSizeKeepingCentre (undoSize, undoSize));
 
     auto doc = documentPanel.reduced (4, 2);
     doc.removeFromLeft (16);   // the unsaved lamp
-    saveButton.setBounds (doc.removeFromRight (saveWidth).withSizeKeepingCentre (saveWidth, 26));
+    saveButton.setBounds (doc.removeFromRight (saveWidth).withSizeKeepingCentre (saveWidth, forTouch (26, 32)));
     doc.removeFromRight (6);
     documentLabel.setBounds (doc);
 
     repaint();
+}
+
+int TransportBar::getTransportStripHeight (int width) const
+{
+    return width >= getTransportStripWidth() ? stripHeight : 2 * stripHeight;
 }
 
 int TransportBar::getTransportStripWidth() const
@@ -905,7 +1050,8 @@ void TransportBar::layOutStrip()
     panels.clear();
     captions.clear();
 
-    auto area = strip.getLocalBounds().withSizeKeepingCentre (strip.getWidth(), stripHeight).withTrimmedLeft (6);
+    const bool folded = strip.getWidth() < getTransportStripWidth();
+    auto area = strip.getLocalBounds().withHeight (stripHeight).withTrimmedLeft (6);
     const auto row = [&area] (int width) { return area.removeFromLeft (width); };
     const auto centred = [] (juce::Rectangle<int> r, int w, int h) { return r.withSizeKeepingCentre (w, h); };
 
@@ -915,7 +1061,10 @@ void TransportBar::layOutStrip()
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton })
         b->setBounds (centred (row (transportButtonWidth), transportButtonWidth, stripButtonHeight + 2));
 
-    area.removeFromLeft (stripGap);
+    if (folded)
+        area = strip.getLocalBounds().withTrimmedTop (stripHeight).withHeight (stripHeight).withTrimmedLeft (6);
+    else
+        area.removeFromLeft (stripGap);
 
     auto panel = [&] (int width)
     {
@@ -928,22 +1077,22 @@ void TransportBar::layOutStrip()
     {
         auto p = panel (6 + captionWidth + barDisplay.getWidth() + 6);
         captions.emplace_back (p.removeFromLeft (captionWidth), "BAR");
-        barDisplay.setBounds (centred (p, barDisplay.getWidth(), 20));
+        barDisplay.setBounds (centred (p, barDisplay.getWidth(), barDisplay.getHeight()));
     }
 
     {
         auto p = panel (6 + captionWidth + bpmDisplay.getWidth() + 6);
         captions.emplace_back (p.removeFromLeft (captionWidth), "BPM");
-        bpmDisplay.setBounds (centred (p, bpmDisplay.getWidth(), 20));
+        bpmDisplay.setBounds (centred (p, bpmDisplay.getWidth(), bpmDisplay.getHeight()));
     }
 
     // LOOP 001 for 002: from bar 1, two bars long.
     {
         auto p = panel (6 + loopCheckWidth + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6);
         loopCheck.setBounds (p.removeFromLeft (loopCheckWidth));
-        loopStartDisplay.setBounds (centred (p.removeFromLeft (loopStartDisplay.getWidth()), loopStartDisplay.getWidth(), 20));
+        loopStartDisplay.setBounds (centred (p.removeFromLeft (loopStartDisplay.getWidth()), loopStartDisplay.getWidth(), loopStartDisplay.getHeight()));
         captions.emplace_back (p.removeFromLeft (forWidth()).withTrimmedLeft (4), "for");
-        loopLengthDisplay.setBounds (centred (p.removeFromLeft (loopLengthDisplay.getWidth()), loopLengthDisplay.getWidth(), 20));
+        loopLengthDisplay.setBounds (centred (p.removeFromLeft (loopLengthDisplay.getWidth()), loopLengthDisplay.getWidth(), loopLengthDisplay.getHeight()));
     }
 
     strip.repaint();

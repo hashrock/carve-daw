@@ -116,9 +116,6 @@ public:
         aboutWindow.reset();
         noticesWindow.reset();
 
-       #if JUCE_IOS
-        juce::Desktop::getInstance().setKioskModeComponent (nullptr);   // before its window goes
-       #endif
         mainWindow.reset();   // destroys the Edit before the Engine
         engine.reset();
 
@@ -377,12 +374,24 @@ private:
             setVisible (true);
 
            #if JUCE_IOS
-            // Without the status bar, as Info.plist's UIStatusBarHidden used to
-            // say. JUCE (8.0.11 on) no longer reads that key and hides the bar
-            // only for the kiosk-mode component, so the window is that. On iOS
-            // kiosk mode is the full screen it already has, plus a home
-            // indicator that fades when it is not being used.
-            juce::Desktop::getInstance().setKioskModeComponent (this, false);
+            // The status bar stays, as in most iPad apps: the time and the
+            // battery are worth a strip at the top during a long session.
+            // Its text light, on the dark strip the window leaves for it (see
+            // getContentComponentBorder).
+            if (auto* peer = getPeer())
+                peer->setAppStyle (juce::ComponentPeer::Style::dark);
+
+            // JUCE read the display's safe area before this window was on
+            // screen, when there was no status bar to keep clear of, and only
+            // reads it again when the screen turns. Read once more now it
+            // is up, and lay the content out inside it.
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainWindow> (this)]
+            {
+                const_cast<juce::Displays&> (juce::Desktop::getInstance().getDisplays()).refresh();
+
+                if (safe != nullptr)
+                    safe->resized();
+            });
            #endif
         }
 
@@ -416,16 +425,18 @@ private:
             {
                 const auto safe = display->safeAreaInsets;
 
-                // The same margin all round, which is about what the round
-                // corners need. The top and bottom insets the system reports
-                // are for the status bar, which this app hides, and the home
-                // indicator, which is a short line in the middle of the
-                // bottom edge and fits inside the margin; reserving a whole
-                // strip for either left the bottom visibly emptier than the
-                // sides.
+                // About the same margin all round, which is what the round
+                // corners need. The top is kept clear of the status bar, with
+                // a little room under it so the bar's text does not sit on
+                // the header's buttons. The bottom inset the system reports
+                // is for the home indicator, a short line in the middle of
+                // the bottom edge that fits inside the margin; reserving a
+                // whole strip for it left the bottom visibly emptier than
+                // the sides.
                 constexpr int margin = 14;
+                constexpr int underStatusBar = 4;
 
-                border = { border.getTop() + margin,
+                border = { border.getTop() + juce::jmax (safe.getTop() + underStatusBar, margin),
                            border.getLeft() + juce::jmax (safe.getLeft(), margin),
                            border.getBottom() + margin,
                            border.getRight() + juce::jmax (safe.getRight(), margin) };

@@ -152,6 +152,11 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onExport = [this] { openExport(); };
     transportBar->onExportBundle = [this] { exportSongBundle(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
+    transportBar->onToggleProperties = [this] { toggleProperties(); };
+    transportBar->onToggleKeyboard = [this]
+    {
+        setScreenKeyboardShown (screenKeyboard == nullptr || ! screenKeyboard->isVisible());
+    };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
@@ -312,8 +317,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
 
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
-    addAndMakeVisible (clipProperties);
+    addChildComponent (clipProperties);
     addChildComponent (browser);
+    setPropertiesShown (propertiesShown);
     addAndMakeVisible (helpBar);
 
     helpBar.setEntries (globalShortcutHelp());
@@ -1402,6 +1408,42 @@ void MainComponent::setBrowserShown (bool shown)
     resized();
 }
 
+void MainComponent::setScreenKeyboardShown (bool shown)
+{
+    if (! isTouchUi)
+        return;
+
+    if (screenKeyboard == nullptr)
+    {
+        screenKeyboard = std::make_unique<OnScreenKeyboard> (midiInput->getTypingKeyboard().state);
+        screenKeyboard->onFold = [this] { setScreenKeyboardShown (false); };
+        addChildComponent (*screenKeyboard);
+    }
+
+    // Where the selected generator's home note is: middle C, or a kit's kick.
+    if (shown && ! screenKeyboard->isVisible())
+        screenKeyboard->showAround (midiInput->getTypingKeyboard().getHomeNote());
+
+    screenKeyboard->setVisible (shown);
+    midiInput->setScreenKeyboardShown (shown);
+    transportBar->setKeyboardShown (shown);
+    transportBar->setRecordAvailable (midiInput->hasMidiInput());
+    resized();
+}
+
+void MainComponent::toggleProperties()
+{
+    setPropertiesShown (! propertiesShown);
+}
+
+void MainComponent::setPropertiesShown (bool shown)
+{
+    propertiesShown = shown || ! isTouchUi;
+    clipProperties.setVisible (propertiesShown);
+    transportBar->setPropertiesShown (propertiesShown);
+    resized();
+}
+
 void MainComponent::openPluginManager()
 {
     // Every way in is compiled out of a build that hosts no plugins; this is
@@ -1503,6 +1545,7 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
     // Above the floating windows, as the look and feel puts its own alerts:
     // under the mixer, nothing could reach its buttons.
     prompt->setAlwaysOnTop (true);
+    keepAboveOtherWindows (*prompt);
 
     prompt->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer (this), prompt, folder, done = std::move (onDone)] (int result) mutable
@@ -2155,9 +2198,16 @@ void MainComponent::timerCallback()
 
 void MainComponent::resized()
 {
+    // The main window changes size when the iPad is turned; the others are
+    // brought along.
+    keepWindowsOnScreen();
+
     auto area = getLocalBounds();
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
+
+    if (screenKeyboard != nullptr && screenKeyboard->isVisible())
+        screenKeyboard->setBounds (area.removeFromBottom (OnScreenKeyboard::preferredHeight));
 
     // The transport strip goes at the head of the playlist's toolbar, over
     // the view it plays. Where the playlist is too narrow for both -- an iPad
@@ -2165,14 +2215,42 @@ void MainComponent::resized()
     // its own across the window instead, above the browser and the panel.
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
-    constexpr int clipPanelWidth = 210;
-    constexpr int playlistToolsWidth = 140;   // Paint, Select and zoom
-    const auto playlistWidth = area.getWidth() - clipPanelWidth
-                               - (browser.isVisible() ? SampleBrowser::preferredWidth : 0);
+    constexpr int clipPanelWidth = forTouch (210, 260);
+    constexpr int playlistToolsWidth = forTouch (140, 290);   // Paint, Select (and Erase, Add) and zoom
+
+    // On a touch screen the panel and the browser are drawers over the
+    // playlist (see setPropertiesShown), so it keeps its width under them.
+    const bool drawers = isTouchUi;
+    const auto playlistWidth = area.getWidth()
+                               - (drawers ? 0 : clipPanelWidth
+                                                + (browser.isVisible() ? SampleBrowser::preferredWidth : 0));
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
-        strip.setBounds (area.removeFromTop (toolStrip::height));
+        strip.setBounds (area.removeFromTop (transportBar->getTransportStripHeight (area.getWidth())));
+
+    if (drawers)
+    {
+        playlistViewport.setBounds (area);
+
+        if (inToolbar)
+            strip.setBounds (area.getX(), area.getY(), stripWidth, toolStrip::height);
+
+        // Under the toolbar, so the tools and the transport stay in reach
+        // while a drawer is out.
+        const auto under = area.withTrimmedTop (toolStrip::height);
+        clipProperties.setBounds (under.withLeft (under.getRight() - clipPanelWidth));
+
+        if (browser.isVisible())
+            browser.setBounds (under.withWidth (juce::jmin (SampleBrowser::preferredWidth, under.getWidth() - clipPanelWidth)));
+
+        playlist.setToolbarInset (inToolbar ? stripWidth : 0);
+        strip.toFront (false);
+        clipProperties.toFront (false);
+        browser.toFront (false);
+        playlist.hostViewportResized();
+        return;
+    }
 
     clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
 

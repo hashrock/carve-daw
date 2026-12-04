@@ -178,6 +178,15 @@ public:
     std::optional<model::Note::RollDynamics> getShownRollDynamics() const;
     std::optional<int> getShownRollStep() const;
 
+    // A UTAU singer's per-note timing (model::Note::SingParam), set from the
+    // roll's sing bar. Unlike the play modes this begins no undo step of its
+    // own: a knob drag writes many values, and the bar begins one step when
+    // the drag does, so the whole turn undoes at once.
+    void setSingParam (model::Note::SingParam, int value);
+    std::optional<int> getShownSingParam (model::Note::SingParam) const;
+    // The selection's only note, if exactly one is selected.
+    std::optional<model::Note> getSoleSelectedNote() const;
+
     // The rows worth looking at: the span of the drum map, or nothing at all
     // when there is no map and one row is as good as another.
     std::optional<juce::Range<int>> getDrumPitchRange() const;
@@ -308,6 +317,11 @@ public:
     // extending the phrase. What does not fit in the pattern is left out.
     void duplicateSelection();
 
+    // Inside a handle gesture: copies of the selection in its place, selected
+    // instead of it, so the rest of the gesture moves the copies and leaves
+    // the originals behind.
+    void duplicateSelectionForHandle()  { duplicateSelectionForDrag(); }
+
     void deleteSelectedNotes()  { deleteSelection(); }
 
     // A drum pattern's rows are instruments, not pitches: moving a hit up a row
@@ -395,6 +409,15 @@ public:
     // height (see defaultRowZoom). Drum and lyric rows, which carry text, never
     // go below their own size.
     void setRowZoom (double zoom);
+
+    // Modifier keys held down for every press, from toggles in the touch
+    // build's toolbar: Alt is the eraser, Shift adds a tapped note to the
+    // selection (see SelectionModifiers.h). None on the desktop.
+    void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
+
+    // The rows were made taller or shorter by a pinch, which the window
+    // remembers the way it remembers its own buttons' zoom.
+    std::function<void()> onRowZoomChanged;
     void rowZoomBy (double factor)  { setRowZoom (rowZoom * factor); }
     double getRowZoom() const  { return rowZoom; }
     static constexpr double defaultRowZoom = isTouchUi ? 2.0 : 1.0;
@@ -435,7 +458,7 @@ private:
 
     static constexpr int lowestPitch = 24;    // C1
     static constexpr int highestPitch = 96;   // C7
-    static constexpr float resizeZoneWidth = 6.0f;
+    static constexpr float resizeZoneWidth = isTouchUi ? 14.0f : 6.0f;   // a fingertip is wider than a pointer
 
     // How far outside a selected note's bounds a right click still counts as
     // on it: the width of the selection outline, and a little more, since the
@@ -532,6 +555,7 @@ private:
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
+    juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
 
@@ -703,7 +727,7 @@ class PianoRollRuler : public juce::Component
 public:
     explicit PianoRollRuler (const PianoRollComponent& rollToFollow);
 
-    static constexpr int preferredHeight = 20;
+    static constexpr int preferredHeight = forTouch (20, 28);
 
     // A press (or a scrub drag) landed on this pattern beat: the owner moves
     // the transport there. The ruler itself has no idea where in the song the

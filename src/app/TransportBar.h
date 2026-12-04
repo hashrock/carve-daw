@@ -9,6 +9,7 @@
 #include "IconButton.h"
 #include "KnobPanel.h"
 #include "LevelMeterView.h"
+#include "TouchUi.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -86,7 +87,15 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
 
     // The arrows' column, so callers can size the whole thing from a digit count.
-    static constexpr int arrowsWidth = 12;
+    // Wider and taller for a finger, though the stepper below is the real
+    // way in on a touch screen.
+    static constexpr int arrowsWidth = forTouch (12, 20);
+    static constexpr int preferredHeight = forTouch (20, 30);
+
+    // On a touch screen a tap on the number opens a popover of steps big
+    // enough to press -- -10, -1, +1, +10 -- and a button to type a value,
+    // in place of arrows a finger covers whole.
+    void showStepper();
 
 private:
     // Held down, an arrow repeats: a pause to prove it was a hold rather than
@@ -159,6 +168,15 @@ public:
 
     std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
+
+    // The clip properties drawer, on a touch screen (see
+    // MainComponent::setPropertiesShown). The button is not there otherwise.
+    std::function<void()> onToggleProperties;
+    void setPropertiesShown (bool shown);
+
+    // The on-screen keyboard (OnScreenKeyboard.h), likewise touch-only.
+    std::function<void()> onToggleKeyboard;
+    void setKeyboardShown (bool shown);
 
     // Whether the song has anything to watch: the Video button is there only
     // while it has a visual sampler.
@@ -234,12 +252,17 @@ public:
 
     bool isPatternMode() const  { return playMode.isPatternMode(); }
 
-    static constexpr int preferredHeight = 44;
+    static constexpr int preferredHeight = forTouch (44, touchTarget::minimum + 8);
 
     // The transport strip, for the owner to place (see the class comment),
     // and the width it wants; its height is the playlist toolbar's.
     juce::Component& getTransportStrip()  { return strip; }
     int getTransportStripWidth() const;
+
+    // Narrower than getTransportStripWidth, the strip folds onto two lines:
+    // the play mode and the buttons, then the bar, tempo and loop readouts.
+    // An iPad held upright is that narrow.
+    int getTransportStripHeight (int width) const;
 
     void setSong (model::Song newSong);
 
@@ -341,6 +364,8 @@ private:
 
     IconButton saveButton { "Save", Icon::save };
     IconButton browserButton { "Browser", Icon::folder };
+    IconButton propertiesButton { "Clip", Icon::sidePanel };
+    IconButton keyboardButton { "", Icon::keyboard };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so
     // it outlives it.
