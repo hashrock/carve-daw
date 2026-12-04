@@ -2158,10 +2158,6 @@ void PlaylistComponent::trimSelectionTo (double targetEnd)
     // work from our own copy for the whole gesture.
     const auto targets = trimTargets;
 
-    // The next picture painted is as long as this one has just been made.
-    if (trimClip.hasType (model::ids::VISUALCLIP) && length > 0.0)
-        visualPaintLength = model::VisualClip::clampLength (length);
-
     for (const auto& state : targets)
     {
         if (state.hasType (model::ids::VISUALCLIP))
@@ -2211,6 +2207,11 @@ void PlaylistComponent::trimSelectionTo (double targetEnd)
         if (std::abs (seconds - clip.getLengthSeconds()) > 1.0e-9)
             clip.setLengthSeconds (seconds, &undoManager);
     }
+
+    // The next picture painted is as long as the one just trimmed -- as it
+    // came out, so a trim the neighbour refused leaves the length alone.
+    if (trimClip.hasType (model::ids::VISUALCLIP))
+        visualPaintLength = model::VisualClip (trimClip).getLength();
 }
 
 std::vector<juce::ValueTree> PlaylistComponent::patternLengthFollowers (const model::Generator& generator,

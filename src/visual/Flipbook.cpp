@@ -364,7 +364,7 @@ bool Flipbook::isFrameEmpty (int frame) const
 bool Flipbook::save (const juce::File& file) const
 {
     juce::XmlElement description ("FLIPBOOK");
-    description.setAttribute ("version", 1);
+    description.setAttribute ("version", formatVersion);
     description.setAttribute ("width", width);
     description.setAttribute ("height", height);
     description.setAttribute ("frames", numFrames);
@@ -397,8 +397,11 @@ bool Flipbook::save (const juce::File& file) const
     return temp.overwriteTargetFileWithTemporary();
 }
 
-std::optional<Flipbook> Flipbook::load (const juce::File& file)
+std::optional<Flipbook> Flipbook::load (const juce::File& file, bool* damaged)
 {
+    if (damaged != nullptr)
+        *damaged = false;
+
     juce::ZipFile zip (file);
     const auto* entry = zip.getEntry ("flipbook.xml");
 
@@ -413,6 +416,7 @@ std::optional<Flipbook> Flipbook::load (const juce::File& file)
     const auto description = juce::parseXML (stream->readEntireStreamAsString());
 
     if (description == nullptr || ! description->hasTagName ("FLIPBOOK")
+         || description->getIntAttribute ("version", 1) > formatVersion
          || description->getIntAttribute ("width") != width || description->getIntAttribute ("height") != height)
         return std::nullopt;
 
@@ -445,8 +449,15 @@ std::optional<Flipbook> Flipbook::load (const juce::File& file)
             std::unique_ptr<juce::InputStream> cellStream (zip.createStreamForEntry (*cellEntry));
             std::vector<std::uint8_t> pixels ((size_t) numPixels, clear);
 
+            // A cell the file lists but cannot give back is damage, not an
+            // empty cell: an empty one is simply not in the file.
             if (cellStream == nullptr || cellStream->read (pixels.data(), numPixels) != numPixels)
+            {
+                if (damaged != nullptr)
+                    *damaged = true;
+
                 continue;
+            }
 
             // A colour this build does not have is no paint at all.
             for (auto& p : pixels)

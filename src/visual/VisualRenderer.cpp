@@ -47,8 +47,13 @@ namespace
                 // one under way.
                 const auto total = media.getTotalSeconds();
 
+                // No timings of its own (a flipbook): a dozen a second, as
+                // its editor plays it.
                 if (total <= 0.0)
+                {
+                    step = (long long) std::floor (seconds * 12.0);
                     break;
+                }
 
                 const auto loops = std::floor (seconds / total);
                 auto t = seconds - loops * total;

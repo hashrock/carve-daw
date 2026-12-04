@@ -108,8 +108,12 @@ public:
     bool isFrameEmpty (int frame) const;
 
     // The file: a zip of a short description and each cell that has
-    // anything in it, compressed. Nothing on failure.
-    static std::optional<Flipbook> load (const juce::File&);
+    // anything in it, compressed. Nothing when it is not a flipbook, or one
+    // from a newer version. `damaged`, when given, is set when the file is a
+    // flipbook but some of its cells could not be read: what loaded is not
+    // the whole drawing, and must not be saved back over it.
+    static constexpr int formatVersion = 1;
+    static std::optional<Flipbook> load (const juce::File&, bool* damaged = nullptr);
     bool save (const juce::File&) const;
 
     static constexpr const char* fileExtension = ".flip";

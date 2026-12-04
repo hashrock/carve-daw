@@ -184,3 +184,58 @@ TEST_CASE ("A file that is not a flipbook is not read as one", "[flipbook]")
     temp.getFile().replaceWithText ("not a zip");
     CHECK (! Flipbook::load (temp.getFile()));
 }
+
+namespace
+{
+// A flipbook file written by hand: its description, and cells as given.
+void writeFlipbook (const juce::File& file, const juce::String& description,
+                    const std::vector<std::pair<juce::String, juce::MemoryBlock>>& cells)
+{
+    juce::ZipFile::Builder zip;
+    const auto now = juce::Time::getCurrentTime();
+    zip.addEntry (std::make_unique<juce::MemoryInputStream> (description.toRawUTF8(), description.getNumBytesAsUTF8(), true),
+                  9, "flipbook.xml", now);
+
+    for (const auto& [path, data] : cells)
+        zip.addEntry (std::make_unique<juce::MemoryInputStream> (data, true), 9, path, now);
+
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    zip.writeToStream (out, nullptr);
+}
+} // namespace
+
+TEST_CASE ("A flipbook from a newer version is not read", "[flipbook]")
+{
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    writeFlipbook (temp.getFile(),
+                   "<FLIPBOOK version=\"2\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {});
+    CHECK (! Flipbook::load (temp.getFile()));
+}
+
+TEST_CASE ("A cell that cannot be read marks the flipbook damaged", "[flipbook]")
+{
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    const juce::String description ("<FLIPBOOK version=\"1\" width=\"640\" height=\"360\" frames=\"2\"><LAYER/></FLIPBOOK>");
+
+    SECTION ("a cell cut short")
+    {
+        writeFlipbook (temp.getFile(), description, { { "cells/L0F1", juce::MemoryBlock (100, true) } });
+
+        bool damaged = false;
+        const auto book = Flipbook::load (temp.getFile(), &damaged);
+        REQUIRE (book);
+        CHECK (damaged);
+    }
+
+    SECTION ("cells not in the file are simply empty")
+    {
+        writeFlipbook (temp.getFile(), description, {});
+
+        bool damaged = true;
+        const auto book = Flipbook::load (temp.getFile(), &damaged);
+        REQUIRE (book);
+        CHECK (! damaged);
+        CHECK (book->getNumFrames() == 2);
+    }
+}

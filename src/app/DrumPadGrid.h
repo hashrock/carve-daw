@@ -144,6 +144,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
@@ -175,6 +177,12 @@ private:
     std::optional<int> dragTargetPad;
     te::SafeSelectable<plugins::NoteMonitorPlugin> monitor;
     std::function<std::vector<int>()> getShownNotes;
+
+    // A filled pad held still for a moment opens its menu, as a right click
+    // does: the only way to it with a finger. Each press is numbered so a
+    // timer left over from an earlier one does nothing.
+    int pressNumber = 0;
+    bool pressHeld = false;
 };
 
 } // namespace carve::app

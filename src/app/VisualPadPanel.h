@@ -87,6 +87,9 @@ public:
         const bool animated = media != nullptr && media->isAnimated();
         loop.box.setEnabled (animated);
         speed.box.setEnabled (animated);
+
+        // A GIF's own timing is only there in a GIF.
+        speed.box.setItemEnabled ((int) model::VisualPad::Rate::source + 1, pad->getFile().hasFileExtension ("gif"));
     }
 
     void paint (juce::Graphics& g) override

@@ -383,11 +383,35 @@ void DrumPadGrid::mouseDown (const juce::MouseEvent& e)
         if (onPadTriggered)
             onPadTriggered (*pad);
 
+        const auto press = ++pressNumber;
+        pressHeld = true;
+
+        juce::Timer::callAfterDelay (500, [safe = juce::Component::SafePointer (this), press, index = *pad]
+        {
+            if (safe != nullptr && safe->pressHeld && safe->pressNumber == press && safe->onPadClicked)
+            {
+                safe->pressHeld = false;
+                safe->onPadClicked (index);
+            }
+        });
+
         return;
     }
 
     if (onPadClicked)
         onPadClicked (*pad);
+}
+
+void DrumPadGrid::mouseDrag (const juce::MouseEvent& e)
+{
+    // Moving off the spot is not holding still.
+    if (e.getDistanceFromDragStart() > 8)
+        pressHeld = false;
+}
+
+void DrumPadGrid::mouseUp (const juce::MouseEvent&)
+{
+    pressHeld = false;
 }
 
 bool DrumPadGrid::isInterestedInFileDrag (const juce::StringArray& files)

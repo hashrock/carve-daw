@@ -1165,6 +1165,28 @@ void GeneratorController::duplicatePad (model::Generator generator, int pad)
         auto copy = source->state.createCopy();
         copy.setProperty (model::ids::id, juce::Uuid().toString(), nullptr);
         model::SamplerSound sound (copy);
+
+        // A flipbook is drawn on, so a copy that shared its file would
+        // change the original with every stroke: it gets a file of its own.
+        // A picture file is never edited here and stays shared.
+        if (const auto file = source->getFile(); file.hasFileExtension ("flip"))
+        {
+            if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
+                flipbookWindow->closeQuietly();   // the copy has what is on screen
+
+            const auto own = appfiles::freshChild (appfiles::flipbooks(), file.getFileNameWithoutExtension(),
+                                                   visual::Flipbook::fileExtension);
+
+            if (! file.copyFileTo (own))
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                        TRANS ("Duplicate to Next Empty Pad"),
+                                                        TRANS ("Could not write") + " " + appfiles::describe (own));
+                return;
+            }
+
+            sound.setFile (own, nullptr);
+        }
         const int note = drumkit::getNoteForPad (target);
         sound.setRootNote (note, nullptr);
         sound.setKeyRange (note, note, nullptr);
@@ -1204,12 +1226,40 @@ void GeneratorController::editFlipbook (model::Generator generator, int pad)
         return;
 
     const auto file = sound->getFile();
-    auto book = visual::Flipbook::load (file);
 
-    if (! book)
+    // Open already: brought forward, never loaded a second time -- the copy
+    // on disk may be a moment behind the one in the window.
+    if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
     {
+        flipbookWindow->toFront (true);
+        return;
+    }
+
+    // Another one open: saved before this one is read, and left open (with
+    // the user told) if it cannot be.
+    if (flipbookWindow != nullptr)
+    {
+        if (! flipbookWindow->closeQuietly())
+        {
+            flipbookWindow->toFront (true);
+            flipbookWindow->closeButtonPressed();
+            return;
+        }
+
+        flipbookWindow.reset();
+    }
+
+    bool damaged = false;
+    auto book = visual::Flipbook::load (file, &damaged);
+
+    if (! book || damaged)
+    {
+        // A damaged one still plays what could be read, but is not opened:
+        // saving that over the file would make the damage permanent.
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
-                                                TRANS ("Could not read") + " " + appfiles::describe (file));
+                                                TRANS ("Could not read") + " " + appfiles::describe (file)
+                                                    + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
+                                                               : juce::String()));
         return;
     }
 
@@ -1228,16 +1278,12 @@ void GeneratorController::editFlipbook (model::Generator generator, int pad)
         case model::VisualPad::Rate::source:     break;
     }
 
-    // The window open on another flipbook is closed (and so saved) first.
-    flipbookWindow.reset();
-
     auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file, frameSeconds);
 
     editor->onSaved = [this] (const juce::File& saved)
     {
         visual::getSharedMediaCache().invalidate (saved);
         refresh();
-
     };
 
     flipbookWindow = std::make_unique<FlipbookWindow> (

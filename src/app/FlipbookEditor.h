@@ -44,7 +44,8 @@ public:
 
         // The tools: one of three, by their icons alone.
         // Flat, the one in use lit in the accent: icons alone, no boxes.
-        for (auto* button : { &penButton, &eraserButton, &fillButton, &playButton, &onionButton })
+        for (auto* button : { &penButton, &eraserButton, &fillButton, &playButton, &onionButton,
+                              &undoButton, &redoButton })
         {
             button->setFlat (true);
             button->setIconSize (18.0f);
@@ -70,6 +71,13 @@ public:
         onionButton.setToggleState (true, juce::dontSendNotification);
         onionButton.onClick = [this] { canvasChanged(); };
 
+        // Undo and redo as buttons too: a finger has no keyboard.
+        undoButton.setTooltip (TRANS ("Undo"));
+        redoButton.setTooltip (TRANS ("Redo"));
+        undoButton.onClick = [this] { undo(); };
+        redoButton.onClick = [this] { redo(); };
+        updateUndoButtons();
+
         saveLater.callback = [this] { saveNow(); };
 
         setTool (Flipbook::Tool::pen);
@@ -81,22 +89,34 @@ public:
         saveNow();
     }
 
-    // Saves now if anything is unsaved.
-    void saveNow()
+    // Saves now if anything is unsaved. False when that failed: the drawing
+    // is still here, still unsaved, and the bar says so.
+    bool saveNow()
     {
         saveLater.stopTimer();
 
         if (! dirty)
-            return;
+            return true;
 
-        if (book.save (file))
+        saveFailed = ! book.save (file);
+        repaint (barBounds);
+
+        if (saveFailed)
         {
-            dirty = false;
-
-            if (onSaved)
-                onSaved (file);
+            // Tried again shortly: a full disk may be cleared meanwhile.
+            saveLater.startTimer (5000);
+            return false;
         }
+
+        dirty = false;
+
+        if (onSaved)
+            onSaved (file);
+
+        return true;
     }
+
+    const juce::File& getFile() const  { return file; }
 
     //==============================================================================
     void paint (juce::Graphics& g) override
@@ -113,6 +133,13 @@ public:
         paintLayers (g);
         paintCanvas (g);
         paintFrames (g);
+
+        if (saveFailed)
+        {
+            g.setColour (juce::Colour (0xffe5383b));
+            g.setFont (uiFont (fonts::small, juce::Font::bold));
+            g.drawText (TRANS ("Not saved"), statusBounds, juce::Justification::centredRight);
+        }
     }
 
     void resized() override
@@ -145,6 +172,9 @@ public:
         auto bar = barBounds.reduced (8, 8);
         playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (36, 36));
         onionButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+        redoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+        undoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+        statusBounds = barBounds.withTrimmedRight (8).withHeight (16);
         bar.reduce (8, 0);
         framesBounds = bar;
         keepCurrentFrameInView();
@@ -173,6 +203,11 @@ public:
         if (dragKind == DragKind::stroke)
         {
             continueStroke (toCanvas (e.getPosition()));
+        }
+        else if (dragKind == DragKind::frames)
+        {
+            // The strip follows a finger (or a mouse) dragged along it.
+            setFramesScroll (framesScrollAtPress - e.getDistanceFromDragStartX());
         }
         else if (dragKind == DragKind::layer)
         {
@@ -240,12 +275,20 @@ public:
     }
 
 private:
-    enum class DragKind { none, stroke, layer };
+    enum class DragKind { none, stroke, layer, frames };
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static inline const juce::Colour accent { 0xffe0a24f };
     static constexpr int swatchSize = 30, swatchGap = 6;
-    static constexpr int layerRowHeight = 40, layerHeaderHeight = 26;
+    static constexpr int layerHeaderHeight = 26;
+
+    // As tall as there is room for, so eight layers and the paper fit in
+    // whatever height the window has: forty pixels while they fit.
+    int layerRowHeight() const
+    {
+        const auto room = layersBounds.getHeight() - layerHeaderHeight - 4;
+        return juce::jlimit (22, 40, room / (book.getNumLayers() + 1));
+    }
     static constexpr int thumbWidth = 96, thumbHeight = 54, thumbGap = 6;
 
     //==============================================================================
@@ -393,16 +436,16 @@ private:
 
     juce::Rectangle<int> paperRowBounds() const
     {
-        return layersBounds.withTrimmedTop (layerHeaderHeight + 4 + book.getNumLayers() * layerRowHeight)
-                           .withHeight (layerRowHeight);
+        return layersBounds.withTrimmedTop (layerHeaderHeight + 4 + book.getNumLayers() * layerRowHeight())
+                           .withHeight (layerRowHeight());
     }
 
     // The row of layer `index` (0 = the bottom one), drawn top first.
     juce::Rectangle<int> layerRowBounds (int index) const
     {
         const int fromTop = book.getNumLayers() - 1 - index;
-        return { layersBounds.getX(), layersBounds.getY() + layerHeaderHeight + 4 + fromTop * layerRowHeight,
-                 layersBounds.getWidth(), layerRowHeight - 2 };
+        return { layersBounds.getX(), layersBounds.getY() + layerHeaderHeight + 4 + fromTop * layerRowHeight(),
+                 layersBounds.getWidth(), layerRowHeight() - 2 };
     }
 
     juce::Rectangle<int> eyeBounds (int index) const
@@ -763,8 +806,13 @@ private:
             pushUndo();
             book.insertFrame (book.getNumFrames());
             selectFrame (book.getNumFrames() - 1);
+            canvasChanged();
             return;
         }
+
+        // A drag anywhere along the strip scrolls it.
+        dragKind = DragKind::frames;
+        framesScrollAtPress = framesScroll;
 
         const auto frame = frameAt (pos);
 
@@ -806,11 +854,13 @@ private:
                     safe->pushUndo();
                     safe->book.insertFrameCopy (frame + 1, frame);
                     safe->selectFrame (frame + 1);
+                    safe->canvasChanged();
                     break;
                 case 4:
                     safe->pushUndo();
                     safe->book.insertFrame (frame);
                     safe->selectFrame (frame);
+                    safe->canvasChanged();
                     break;
                 case 5: safe->deleteFrame(); break;
                 default: break;
@@ -926,6 +976,14 @@ private:
 
         if (undoStack.size() > 100)
             undoStack.erase (undoStack.begin());
+
+        updateUndoButtons();
+    }
+
+    void updateUndoButtons()
+    {
+        undoButton.setEnabled (! undoStack.empty());
+        redoButton.setEnabled (! redoStack.empty());
     }
 
     void undo()
@@ -953,6 +1011,7 @@ private:
     // After an undo: frames and layers may have come or gone.
     void structureChanged()
     {
+        updateUndoButtons();
         frameThumbnails.clear();
         currentLayer = juce::jlimit (0, book.getNumLayers() - 1, currentLayer);
         currentFrame = juce::jlimit (0, book.getNumFrames() - 1, currentFrame);
@@ -1005,7 +1064,7 @@ private:
     Flipbook book;
     juce::File file;
     double frameSeconds;
-    bool dirty = false;
+    bool dirty = false, saveFailed = false;
 
     Flipbook::Brush brush;
     int currentFrame = 0, currentLayer = 0;
@@ -1020,13 +1079,14 @@ private:
 
     juce::Image currentImage, onionImage;
     std::map<int, juce::Image> frameThumbnails;
-    int framesScroll = 0;
+    int framesScroll = 0, framesScrollAtPress = 0;
 
     juce::Rectangle<int> panelBounds, barBounds, canvasBounds, brushRowBounds, paletteBounds,
-                         layersBounds, framesBounds;
+                         layersBounds, framesBounds, statusBounds;
 
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
+    IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
 
     CallbackTimer saveLater, longPress;
     std::function<void()> longPressAction;
@@ -1048,7 +1108,7 @@ public:
         setContentNonOwned (editor.get(), true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (720, 480, 4000, 3000);
+        setResizeLimits (720, 560, 4000, 3000);
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
@@ -1059,10 +1119,34 @@ public:
 
     void closeButtonPressed() override
     {
-        editor->saveNow();
+        if (editor->saveNow())
+        {
+            if (onClose)
+                onClose();   // the owner destroys this window (deferred)
 
-        if (onClose)
-            onClose();   // the owner destroys this window (deferred)
+            return;
+        }
+
+        // Closing now would lose the drawing: say so, and let the user keep
+        // it open (to try again, or free some space) or let it go.
+        auto options = juce::MessageBoxOptions::makeOptionsOkCancel (
+            juce::MessageBoxIconType::WarningIcon, TRANS ("The flipbook could not be saved"),
+            TRANS ("Could not write") + " " + editor->getFile().getFullPathName()
+                + "\n\n" + TRANS ("Close it anyway and lose what was drawn since the last save?"),
+            TRANS ("Close Without Saving"), TRANS ("Keep Open"), this);
+
+        juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer (this)] (int result)
+        {
+            if (safe != nullptr && result == 1 && safe->onClose)
+                safe->onClose();
+        });
+    }
+
+    // Whether the window can go without losing anything: false, and the
+    // user told, when the last save failed.
+    bool closeQuietly()
+    {
+        return editor->saveNow();
     }
 
 private:
