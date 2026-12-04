@@ -446,6 +446,15 @@ public:
         else
             pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
 
+        // A visual sampler opens on the pad the playlist paints with.
+        if (kind == Kind::visualSampler && generator)
+            if (const auto note = model::getCurrentPadNote (*generator))
+                if (const auto pad = drumkit::getPadForNote (*note))
+                {
+                    selectedPad = *pad;
+                    pads.setSelectedPad (*pad);
+                }
+
         pads.setVisible (hasPads);
         visualPanel.setVisible (kind == Kind::visualSampler);
         padTitle.setVisible (kind == Kind::drumKit);
@@ -920,6 +929,11 @@ private:
     {
         selectedPad = pad;
         pads.setSelectedPad (pad);
+
+        // What the playlist paints a visual sampler's row with.
+        if (shownKind == Kind::visualSampler && currentGenerator)
+            model::setCurrentPadNote (*currentGenerator, drumkit::getNoteForPad (pad));
+
         refreshPadControls();
 
         if (shownKind == Kind::visualSampler && currentGenerator)

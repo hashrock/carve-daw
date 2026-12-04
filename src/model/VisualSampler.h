@@ -77,6 +77,10 @@ struct VisualHit
     double startBeat = 0.0, endBeat = 0.0;
     int velocity = 100;
 
+    // Placed on the playlist as a picture clip rather than played from a
+    // note: shown for exactly its length, one-shot or not.
+    bool placed = false;
+
     bool operator== (const VisualHit&) const = default;
 };
 
@@ -96,6 +100,13 @@ std::vector<VisualHit> getVisualHits (const Pattern& auditioned, double loopBeat
 // note first, so the higher one is drawn over it.
 std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, double beat,
                                            const std::vector<VisualPad>& pads);
+
+// The pad the playlist paints with: the one last picked in the Inst tab, as
+// long as it still has a picture, otherwise the first that does. Nothing
+// when no pad has one. Kept on the generator, out of the undo history: it
+// is where the user's hand is, not part of the song.
+std::optional<int> getCurrentPadNote (const Generator&);
+void setCurrentPadNote (Generator&, int note);
 
 // The pads of a visual sampler, each a picture on one note.
 std::vector<VisualPad> getVisualPads (const Generator&);

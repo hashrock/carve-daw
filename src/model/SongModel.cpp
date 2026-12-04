@@ -1583,6 +1583,29 @@ void Playlist::removeAudioClip (const AudioClip& clip, juce::UndoManager* um)
     state.removeChild (clip.state, um);
 }
 
+std::vector<VisualClip> Playlist::getVisualClips() const
+{
+    return collectChildren<VisualClip> (state, ids::VISUALCLIP);
+}
+
+VisualClip Playlist::addVisualClip (const Generator& generator, int note, double startBeats,
+                                    double lengthBeats, juce::UndoManager* um)
+{
+    juce::ValueTree clip (ids::VISUALCLIP);
+    clip.setProperty (ids::id, newId(), nullptr);
+    clip.setProperty (ids::generatorId, generator.getId(), nullptr);
+    clip.setProperty (ids::pitch, juce::jlimit (0, 127, note), nullptr);
+    clip.setProperty (ids::start, VisualClip::clampStart (startBeats), nullptr);
+    clip.setProperty (ids::length, VisualClip::clampLength (lengthBeats), nullptr);
+    state.appendChild (clip, um);
+    return VisualClip (clip);
+}
+
+void Playlist::removeVisualClip (const VisualClip& clip, juce::UndoManager* um)
+{
+    state.removeChild (clip.state, um);
+}
+
 //==============================================================================
 // Song
 
@@ -1659,6 +1682,10 @@ void Song::ensureClipIds() const
     // By value: the wrapper is a handle onto shared state, and writing needs a
     // non-const one -- the same shape resolveMediaPaths uses below.
     for (auto clip : getPlaylist().getClips())
+        if (clip.getId().isEmpty())
+            clip.state.setProperty (ids::id, newId(), nullptr);
+
+    for (auto clip : getPlaylist().getVisualClips())
         if (clip.getId().isEmpty())
             clip.state.setProperty (ids::id, newId(), nullptr);
 
@@ -1745,6 +1772,13 @@ void Song::clampValues() const
     {
         clamp (clip.state, ids::start,  [] (const juce::var& v) { return PlaylistClip::clampStart (v); });
         clamp (clip.state, ids::length, [] (const juce::var& v) { return PlaylistClip::clampLength (v); });
+    }
+
+    for (const auto& clip : playlist.getVisualClips())
+    {
+        clamp (clip.state, ids::start,  [] (const juce::var& v) { return VisualClip::clampStart (v); });
+        clamp (clip.state, ids::length, [] (const juce::var& v) { return VisualClip::clampLength (v); });
+        clamp (clip.state, ids::pitch,  [] (const juce::var& v) { return juce::jlimit (0, 127, (int) v); });
     }
 
     for (const auto& clip : playlist.getAudioClips())
@@ -1940,6 +1974,10 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
         if (clip.getGeneratorId() == id)
             playlist.removeAudioClip (clip, um);
 
+    for (const auto& clip : playlist.getVisualClips())
+        if (clip.getGeneratorId() == id)
+            playlist.removeVisualClip (clip, um);
+
     // A compressor keyed from this generator would keep naming it; the sync
     // rebuilds sidechains from these ids, so a stale one is a broken bus.
     auto clearSidechains = [&id, um] (std::vector<Effect> effects)
@@ -2051,6 +2089,17 @@ Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* 
         playlist.state.appendChild (placed, um);
     }
 
+    for (const auto& clip : playlist.getVisualClips())
+    {
+        if (clip.getGeneratorId() != sourceId)
+            continue;
+
+        auto placed = clip.state.createCopy();
+        placed.setProperty (ids::id, newId(), nullptr);
+        placed.setProperty (ids::generatorId, duplicate.getId(), nullptr);
+        playlist.state.appendChild (placed, um);
+    }
+
     return duplicate;
 }
 
@@ -2071,6 +2120,9 @@ double Song::getLengthBeats() const
 
     // An audio clip's length is in seconds, so where it ends in beats depends
     // on the tempo it plays through.
+    for (const auto& clip : playlist.getVisualClips())
+        length = std::max (length, clip.getEnd());
+
     for (const auto& clip : playlist.getAudioClips())
         length = std::max (length,
                            beatsFromSeconds (secondsFromBeats (clip.getStart())

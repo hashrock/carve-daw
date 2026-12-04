@@ -145,3 +145,67 @@ TEST_CASE ("A gated pad shows while held, a one-shot until the next hit", "[visu
     CHECK (notesAt (4.0) == std::vector<int> { 36 });
     CHECK (gated.getNote() == 36);
 }
+
+TEST_CASE ("A picture clip shows its pad for exactly its length", "[visual]")
+{
+    Fixture f;
+    auto pad = f.addPad (36, "a.png");
+    pad.setOneShot (true, &f.um);   // ignored by a placed clip
+    f.addPad (37, "b.png");
+
+    auto playlist = f.song.getPlaylist();
+    playlist.addVisualClip (f.visual, 36, 1.0, 0.75, &f.um);
+    playlist.addVisualClip (f.visual, 37, 4.0, 2.0, &f.um);
+
+    const auto hits = getVisualHits (f.song, f.visual);
+    REQUIRE (hits.size() == 2);
+    CHECK (hits[0].placed);
+    CHECK (hits[0].startBeat == 1.0);
+    CHECK (hits[0].endBeat == 1.75);
+
+    const auto pads = getVisualPads (f.visual);
+    auto notesAt = [&] (double beat)
+    {
+        std::vector<int> notes;
+        for (const auto& hit : getShownVisualHits (hits, beat, pads))
+            notes.push_back (hit.note);
+        return notes;
+    };
+
+    CHECK (notesAt (0.5).empty());
+    CHECK (notesAt (1.5) == std::vector<int> { 36 });
+    CHECK (notesAt (2.0).empty());                         // one-shot or not, the clip ends it
+    CHECK (notesAt (5.9) == std::vector<int> { 37 });
+    CHECK (f.song.getLengthBeats() >= 6.0);
+}
+
+TEST_CASE ("Picture clips go with their generator, and come with its duplicate", "[visual]")
+{
+    Fixture f;
+    f.addPad (36, "a.png");
+    auto playlist = f.song.getPlaylist();
+    playlist.addVisualClip (f.visual, 36, 0.0, 1.0, &f.um);
+
+    const auto copy = f.song.duplicateGenerator (f.visual, &f.um);
+    CHECK (playlist.getVisualClips().size() == 2);
+
+    f.song.removeGenerator (f.visual, &f.um);
+    REQUIRE (playlist.getVisualClips().size() == 1);
+    CHECK (playlist.getVisualClips()[0].getGeneratorId() == copy.getId());
+}
+
+TEST_CASE ("The pad painted with is the one picked, while it has a picture", "[visual]")
+{
+    Fixture f;
+    CHECK (! getCurrentPadNote (f.visual));
+
+    f.addPad (40, "a.png");
+    f.addPad (38, "b.png");
+    CHECK (getCurrentPadNote (f.visual) == 38);   // the first pad of the grid
+
+    setCurrentPadNote (f.visual, 40);
+    CHECK (getCurrentPadNote (f.visual) == 40);
+
+    setCurrentPadNote (f.visual, 50);             // an empty pad
+    CHECK (getCurrentPadNote (f.visual) == 38);
+}

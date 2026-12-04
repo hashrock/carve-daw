@@ -307,7 +307,9 @@ private:
         double start = 0.0;
         double length = 0.0;
 
-        bool isAudio() const  { return state.hasType (model::ids::AUDIOCLIP); }
+        bool isAudio() const    { return state.hasType (model::ids::AUDIOCLIP); }
+        bool isVisual() const   { return state.hasType (model::ids::VISUALCLIP); }
+        bool isPattern() const  { return state.hasType (model::ids::CLIP); }
         double getEnd() const  { return start + length; }
     };
 
@@ -343,6 +345,20 @@ private:
     // a file drop land on; nearestBar is for the gestures that have to follow
     // the pointer in both directions, a clip move among them.
     double snapToBar (double beat) const;
+
+    // The finer grid picture clips live on: a beat, half of one or a
+    // sixteenth, whichever the zoom leaves room to aim at. Pictures are cut
+    // to the music far more finely than patterns are arranged, and a bar
+    // grid made a picture clip impossible to place where the cut belongs.
+    double fineStep() const;
+    double snapFine (double beat) const;
+    double nearestFine (double beat) const;
+
+    // How long a click of the paint tool on this row would make a clip, or
+    // nothing when it makes none: the pattern's length on a pattern row,
+    // the last picture length on a visual sampler's row that has a pad.
+    std::optional<double> paintLengthForRow (const model::Generator&) const;
+    double snapForRow (const model::Generator&, double beat) const;
     double nextBarAfter (double beat) const;
     double barLengthAt (double beat) const;
 
@@ -605,6 +621,18 @@ private:
     void fitRackToView();
     void paintRuler (juce::Graphics&);
     void paintRowLabels (juce::Graphics&);
+    void paintVisualClip (juce::Graphics&, const model::Generator&, const model::VisualClip&,
+                          juce::Rectangle<float>, juce::Colour, bool selected);
+
+    // A pad's picture, shrunk to a clip's height once and kept until the
+    // file is decoded again (a flipbook saved, a picture replaced).
+    juce::Image clipThumbnailFor (const juce::File&);
+    struct ClipThumbnail { std::shared_ptr<const void> source; juce::Image image; };
+    std::map<juce::String, ClipThumbnail> clipThumbnails;
+
+    // The chevron on a picture clip: which pad it shows.
+    void showPadMenu (const model::VisualClip&, juce::Rectangle<float> buttonBounds);
+
     void paintAudioClip (juce::Graphics&, const model::AudioClip&, juce::Rectangle<float>,
                          juce::Colour, bool selected);
 
@@ -664,6 +692,15 @@ private:
 
     DragMode dragMode = DragMode::none;
     double dragGrabOffsetBeats = 0.0;    // where in the grabbed clip the pointer went down
+
+    // Whether the move under way is of picture clips alone, which follow the
+    // fine grid; anything with a pattern or audio clip in it keeps to bars.
+    bool dragFine = false;
+
+    // How long the paint tool makes a picture clip: a beat to start with,
+    // then whatever a picture clip was last trimmed to, so a run of cuts of
+    // one length is painted rather than each trimmed.
+    double visualPaintLength = 1.0;
     double dragAnchorOriginStart = 0.0;  // that clip's start when the drag began
     double dragLastStart = 0.0;          // last start we wrote, so a drag only writes on a change
     std::vector<double> dragOriginStarts;   // parallel to selectedClips

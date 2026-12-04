@@ -144,6 +144,12 @@
 // │  ├─ CLIP {generatorId, patternId, start, length, transpose}
 // │  │                               length and transpose are per-placement
 // │  │                               and optional; see PlaylistClip
+// │  ├─ VISUALCLIP {id, generatorId, pitch, start, length}
+// │  │                               a visual sampler's pad shown for a stretch
+// │  │                               of the song: pitch is the pad's note,
+// │  │                               start and length are in beats. Placed on
+// │  │                               the playlist directly, the way pictures
+// │  │                               are cut in a video editor; see VisualClip
 // │  └─ AUDIOCLIP {id, generatorId, file, relPath, start, length, offset}
 // │                                  start is in beats; length and offset are in
 // │                                  SECONDS -- see AudioClip for why
@@ -182,6 +188,7 @@ CARVE_DECLARE_ID (EFFECT)
 CARVE_DECLARE_ID (PLAYLIST)
 CARVE_DECLARE_ID (CLIP)
 CARVE_DECLARE_ID (AUDIOCLIP)
+CARVE_DECLARE_ID (VISUALCLIP)
 CARVE_DECLARE_ID (RETURNS)
 CARVE_DECLARE_ID (RETURN)
 CARVE_DECLARE_ID (GROUPS)
@@ -228,6 +235,7 @@ CARVE_DECLARE_ID (groupId)
 CARVE_DECLARE_ID (target)
 CARVE_DECLARE_ID (kind)
 CARVE_DECLARE_ID (rate)
+CARVE_DECLARE_ID (currentPad)
 CARVE_DECLARE_ID (rateType)
 CARVE_DECLARE_ID (depth)
 CARVE_DECLARE_ID (wave)

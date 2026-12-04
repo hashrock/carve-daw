@@ -3,6 +3,10 @@
 #include "Fonts.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
+#include "DrumPadGrid.h"
+#include "model/VisualSampler.h"
+#include "visual/MediaCache.h"
+#include "visual/VisualRenderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -507,6 +511,45 @@ double PlaylistComponent::snapToBar (double beat) const
     return song.beatOfBar (song.toBarsAndBeats (beat).bar);
 }
 
+double PlaylistComponent::fineStep() const
+{
+    // About a dozen pixels between lines at the finest: closer than that and
+    // the grid is aimed at by luck rather than by eye.
+    for (const auto step : { 0.25, 0.5 })
+        if (step * pixelsPerBeat >= 12.0)
+            return step;
+
+    return 1.0;
+}
+
+double PlaylistComponent::snapFine (double beat) const
+{
+    const auto step = fineStep();
+    return std::max (0.0, std::floor (beat / step + 1.0e-9) * step);
+}
+
+double PlaylistComponent::nearestFine (double beat) const
+{
+    const auto step = fineStep();
+    return std::max (0.0, std::round (beat / step) * step);
+}
+
+std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generator& generator) const
+{
+    if (generator.isVisualSampler())
+        return model::getCurrentPadNote (generator) ? std::optional (visualPaintLength) : std::nullopt;
+
+    if (auto pattern = patternForRow (generator); pattern && pattern->getLengthBeats() > 0.0)
+        return pattern->getLengthBeats();
+
+    return std::nullopt;
+}
+
+double PlaylistComponent::snapForRow (const model::Generator& generator, double beat) const
+{
+    return generator.isVisualSampler() ? snapFine (beat) : snapToBar (beat);
+}
+
 double PlaylistComponent::nextBarAfter (double beat) const
 {
     // beatOfBar of the following bar is always past this beat, wherever in its
@@ -621,6 +664,12 @@ std::optional<PlaylistComponent::Placement> PlaylistComponent::placementFor (con
     {
         const model::AudioClip clip (state);
         return Placement { state, clip.getStart(), audioLengthBeats (clip) };
+    }
+
+    if (state.hasType (model::ids::VISUALCLIP))
+    {
+        const model::VisualClip clip (state);
+        return Placement { state, clip.getStart(), clip.getLength() };
     }
 
     if (! state.hasType (model::ids::CLIP))
@@ -960,6 +1009,127 @@ const PlaylistComponent::WaveformPeaks& PlaylistComponent::peaksFor (const juce:
     }
 
     return peaks;
+}
+
+juce::Image PlaylistComponent::clipThumbnailFor (const juce::File& file)
+{
+    const auto media = visual::getSharedMediaCache().get (file);
+
+    if (media == nullptr || media->frames.empty())
+        return {};
+
+    auto& entry = clipThumbnails[file.getFullPathName()];
+
+    if (entry.source != media || ! entry.image.isValid())
+    {
+        const auto& frame = media->frames.front();
+        const auto height = 64;
+        const auto width = juce::jmax (1, frame.getWidth() * height / juce::jmax (1, frame.getHeight()));
+        entry = { media, frame.rescaled (width, height, juce::Graphics::mediumResamplingQuality) };
+    }
+
+    return entry.image;
+}
+
+void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generator& generator,
+                                         const model::VisualClip& clip, juce::Rectangle<float> r,
+                                         juce::Colour colour, bool selected)
+{
+    // Darker than a pattern clip, so the picture on it reads.
+    const auto fill = colour.darker (0.55f);
+    g.setColour (selected ? fill.brighter (0.35f) : fill);
+    g.fillRoundedRectangle (r, 3.0f);
+
+    const auto sound = drumkit::getPadForNote (clip.getNote())
+                           ? drumkit::findSoundForPad (generator, *drumkit::getPadForNote (clip.getNote()))
+                           : std::nullopt;
+    auto inner = r.reduced (2.0f);
+
+    // The picture at the clip's start, as tall as the clip, cut off by its
+    // end when the clip is shorter than the picture is wide.
+    if (sound)
+    {
+        if (const auto thumb = clipThumbnailFor (sound->getFile()); thumb.isValid() && inner.getWidth() > 4.0f)
+        {
+            const auto h = inner.getHeight();
+            const auto w = h * (float) thumb.getWidth() / (float) thumb.getHeight();
+            juce::Graphics::ScopedSaveState saved (g);
+            g.reduceClipRegion (inner.toNearestInt());
+            g.drawImage (thumb, { inner.getX(), inner.getY(), w, h }, juce::RectanglePlacement::stretchToFit);
+            inner.removeFromLeft (w + 4.0f);
+        }
+    }
+
+    g.setColour (selected ? juce::Colours::white : juce::Colours::black.withAlpha (0.5f));
+    g.drawRoundedRectangle (r, 3.0f, selected ? 1.6f : 1.0f);
+
+    const auto grip = trimHandleBounds (r);
+
+    if (! grip.isEmpty())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.25f));
+        g.fillRect (grip.reduced (1.0f, 4.0f));
+    }
+
+    // The chevron that picks the pad, as a pattern clip's picks its pattern.
+    const auto chevron = patternMenuBounds (r);
+
+    if (! chevron.isEmpty())
+    {
+        juce::Path arrow;
+        const auto c = chevron.getCentre();
+        arrow.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.fillPath (arrow);
+    }
+
+    const auto name = drumkit::getNoteName (clip.getNote())
+                      + (sound ? " " + sound->getFile().getFileNameWithoutExtension() : juce::String (" (empty)"));
+    g.setColour (juce::Colours::white.withAlpha (sound ? 0.9f : 0.5f));
+    g.setFont (uiFont (timelineTextHeight));
+    g.drawText (name, inner.withRight (juce::jmin (inner.getRight(), chevron.isEmpty() ? grip.getX() : chevron.getX()))
+                          .reduced (2.0f, 0.0f).toNearestInt(),
+                juce::Justification::centredLeft);
+}
+
+void PlaylistComponent::showPadMenu (const model::VisualClip& clip, juce::Rectangle<float> buttonBounds)
+{
+    auto generator = song.findGenerator (clip.getGeneratorId());
+
+    if (! generator)
+        return;
+
+    juce::PopupMenu menu;
+
+    for (const auto& pad : model::getVisualPads (*generator))
+    {
+        const auto note = pad.getNote();
+        const auto file = pad.getFile();
+        auto thumb = clipThumbnailFor (file);
+        menu.addItem (juce::PopupMenu::Item (drumkit::getNoteName (note) + "  " + file.getFileNameWithoutExtension())
+                          .setID (note + 1)
+                          .setTicked (note == clip.getNote())
+                          .setImage (thumb.isValid() ? std::make_unique<juce::DrawableImage> (thumb) : nullptr));
+    }
+
+    if (menu.getNumItems() == 0)
+        menu.addItem (-1, TRANS ("No pads have a picture yet"), false);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
+                            .withTargetScreenArea (localAreaToGlobal (buttonBounds.toNearestInt())),
+                        [safe = juce::Component::SafePointer (this), state = clip.state] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+
+        model::VisualClip target (state);
+        safe->undoManager.beginNewTransaction();
+        target.setNote (result - 1, &safe->undoManager);
+
+        // Picking a pad here is picking what to paint with next, too.
+        if (auto owner = safe->song.findGenerator (target.getGeneratorId()))
+            model::setCurrentPadNote (*owner, result - 1);
+    });
 }
 
 void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioClip& clip,
@@ -1423,6 +1593,12 @@ void PlaylistComponent::paint (juce::Graphics& g)
                 continue;
             }
 
+            if (placement.isVisual())
+            {
+                paintVisualClip (g, generator, model::VisualClip (placement.state), r, rowColour, selected);
+                continue;
+            }
+
             const model::PlaylistClip clip (placement.state);
             auto pattern = generator.findPattern (clip.getPatternId());
             if (! pattern)
@@ -1494,10 +1670,10 @@ void PlaylistComponent::paint (juce::Graphics& g)
             && hoverRow >= 0 && hoverRow < numRows)
     {
         auto generator = song.getGenerator (hoverRow);
-        if (auto pattern = patternForRow (generator))
-            if (isRangeFree (generator, hoverStartBeats, pattern->getLengthBeats()))
+        if (const auto length = paintLengthForRow (generator))
+            if (isRangeFree (generator, hoverStartBeats, *length))
             {
-                const auto r = slotBounds (hoverRow, hoverStartBeats, pattern->getLengthBeats());
+                const auto r = slotBounds (hoverRow, hoverStartBeats, *length);
                 g.setColour (juce::Colours::white.withAlpha (0.12f));
                 g.fillRoundedRectangle (r, 3.0f);
                 g.setColour (juce::Colours::white.withAlpha (0.35f));
@@ -1659,7 +1835,8 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
             g.setColour (juce::Colour (0xff6e6e78));
             g.setFont (uiFont (timelineTextHeight));
             g.drawText (generator.isReference() ? "Reference: solo it to hear it from its start"
-                        : generator.isAudio() ? "Audio track: plays in Song mode" : "No pattern",
+                        : generator.isAudio() ? "Audio track: plays in Song mode"
+                        : generator.isVisualSampler() ? "Pictures: show in Song mode" : "No pattern",
                         band.withLeft (juce::jmax (band.getX(), labelBandRight()) + 8.0f).toNearestInt(),
                         juce::Justification::centredLeft);
             continue;
@@ -1855,6 +2032,24 @@ void PlaylistComponent::showRackPatternMenu (const model::Generator& generator, 
 juce::ValueTree PlaylistComponent::paintClip (int row, double beat)
 {
     auto generator = song.getGenerator (row);
+
+    // A visual sampler's row takes pictures, on the fine grid, the pad the
+    // Inst tab last picked.
+    if (generator.isVisualSampler())
+    {
+        const auto note = model::getCurrentPadNote (generator);
+
+        if (! note)
+            return {};
+
+        const auto start = snapFine (beat);
+
+        if (! isRangeFree (generator, start, visualPaintLength))
+            return {};
+
+        return song.getPlaylist().addVisualClip (generator, *note, start, visualPaintLength, &undoManager).state;
+    }
+
     auto pattern = patternForRow (generator);
     if (! pattern || pattern->getLengthBeats() <= 0.0)
         return {};
@@ -1886,6 +2081,8 @@ void PlaylistComponent::removePlacement (const juce::ValueTree& state)
 
     if (state.hasType (model::ids::AUDIOCLIP))
         playlist.removeAudioClip (model::AudioClip (state), &undoManager);
+    else if (state.hasType (model::ids::VISUALCLIP))
+        playlist.removeVisualClip (model::VisualClip (state), &undoManager);
     else
         playlist.removeClip (model::PlaylistClip (state), &undoManager);
 }
@@ -1894,6 +2091,8 @@ void PlaylistComponent::setPlacementStart (const juce::ValueTree& state, double 
 {
     if (state.hasType (model::ids::AUDIOCLIP))
         model::AudioClip (state).setStart (startBeats, &undoManager);
+    else if (state.hasType (model::ids::VISUALCLIP))
+        model::VisualClip (state).setStart (startBeats, &undoManager);
     else
         model::PlaylistClip (state).setStart (startBeats, &undoManager);
 }
@@ -1918,6 +2117,13 @@ juce::ValueTree PlaylistComponent::copyPlacement (const juce::ValueTree& state, 
             copy.setOffsetSeconds (source.getOffsetSeconds(), &undoManager);
 
         return copy.state;
+    }
+
+    if (state.hasType (model::ids::VISUALCLIP))
+    {
+        const model::VisualClip source (state);
+        return playlist.addVisualClip (*generator, source.getNote(), startBeats, source.getLength(),
+                                       &undoManager).state;
     }
 
     const model::PlaylistClip clip (state);
@@ -1952,8 +2158,25 @@ void PlaylistComponent::trimSelectionTo (double targetEnd)
     // work from our own copy for the whole gesture.
     const auto targets = trimTargets;
 
+    // The next picture painted is as long as this one has just been made.
+    if (trimClip.hasType (model::ids::VISUALCLIP) && length > 0.0)
+        visualPaintLength = model::VisualClip::clampLength (length);
+
     for (const auto& state : targets)
     {
+        if (state.hasType (model::ids::VISUALCLIP))
+        {
+            model::VisualClip clip (state);
+            auto generator = song.findGenerator (clip.getGeneratorId());
+
+            if (generator && length > 0.0
+                    && isRangeFree (*generator, clip.getStart(), length, false, state)
+                    && std::abs (clip.getLength() - length) > beatTolerance)
+                clip.setLength (length, &undoManager);
+
+            continue;
+        }
+
         if (state.hasType (model::ids::CLIP))
         {
             model::PlaylistClip clip (state);
@@ -2206,7 +2429,11 @@ void PlaylistComponent::duplicateSelection()
     while (to < spanEnd - beatTolerance)
         to = nextBarAfter (to);
 
-    const auto offset = to - from;
+    // Pictures alone chain end to end: a cut is repeated right after itself,
+    // not at the next bar.
+    const bool allPictures = std::all_of (clips.begin(), clips.end(),
+                                          [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+    const auto offset = allPictures ? spanEnd - spanStart : to - from;
 
     undoManager.beginNewTransaction();
 
@@ -2398,6 +2625,18 @@ void PlaylistComponent::pasteClips()
             continue;
 
         const auto start = std::max (0.0, target + (double) entry[model::ids::start]);
+
+        if (entry.hasType (model::ids::VISUALCLIP))
+        {
+            const model::VisualClip source (entry);
+
+            if (! generator->isVisualSampler() || ! isRangeFree (*generator, start, source.getLength()))
+                continue;
+
+            pasted.push_back (playlist.addVisualClip (*generator, source.getNote(), start, source.getLength(),
+                                                      &undoManager).state);
+            continue;
+        }
 
         if (entry.hasType (model::ids::AUDIOCLIP))
         {
@@ -3305,6 +3544,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
             return juce::MouseCursor::PointingHandCursor;
         }
 
+
         // ⇧ with the paint tool starts a band from the clip rather than
         // grabbing it, so the clip is aimed at like the empty grid is.
         if (bandStartsOnClips (mods))
@@ -3318,7 +3558,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     if (getEffectiveTool (mods) == Tool::select)
         return juce::MouseCursor::CrosshairCursor;
 
-    if (patternForRow (generator))
+    if (paintLengthForRow (generator))
         return juce::MouseCursor::CrosshairCursor;
 
     return juce::MouseCursor::NormalCursor;
@@ -3349,7 +3589,9 @@ void PlaylistComponent::updateHover (juce::Point<float> position)
 
     const int row = ! inLabelBand (position) && ! headerBounds().contains (position)
                         ? clipRowAt (position.y) : -1;
-    const auto start = snapToBar (xToBeat (position.x));
+    const auto start = row >= 0 && row < song.getNumGenerators()
+                           ? snapForRow (song.getGenerator (row), xToBeat (position.x))
+                           : snapToBar (xToBeat (position.x));
 
     if (row != hoverRow || std::abs (start - hoverStartBeats) > beatTolerance)
     {
@@ -3646,7 +3888,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
             // (cutting the pattern short or repeating it) -- ⌘ on a clip is a
             // duplicate drag, but nothing duplicates from a grip, so the key
             // is free here.
-            if (! placement->isAudio() && ! selection::isDuplicateModifier (e.mods))
+            if (placement->isPattern() && ! selection::isDuplicateModifier (e.mods))
             {
                 const model::PlaylistClip clip (placement->state);
 
@@ -3683,7 +3925,11 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         // select the clip or start a move.
         if (! placement->isAudio() && patternMenuBounds (bounds).contains (e.position))
         {
-            showPatternMenu (model::PlaylistClip (placement->state), patternMenuBounds (bounds));
+            if (placement->isVisual())
+                showPadMenu (model::VisualClip (placement->state), patternMenuBounds (bounds));
+            else
+                showPatternMenu (model::PlaylistClip (placement->state), patternMenuBounds (bounds));
+
             return;
         }
 
@@ -3744,6 +3990,9 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         for (const auto& state : selectedClips)
             if (auto selected = placementFor (state))
                 dragOriginStarts.push_back (selected->start);
+
+        dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
+                                [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
         return;
     }
 
@@ -3825,11 +4074,17 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& e)
             // two directions alike, with half a bar of slack around standing
             // still. The grab offset is already taken off, so this measures
             // from where the clip is rather than from the pointer.
-            dragSelectionTo (nearestBar (beat - dragGrabOffsetBeats), e.mods);
+            dragSelectionTo (dragFine ? nearestFine (beat - dragGrabOffsetBeats)
+                                      : nearestBar (beat - dragGrabOffsetBeats), e.mods);
             break;
 
         case DragMode::trim:
-            if (trimClip.hasType (model::ids::AUDIOCLIP))
+            if (trimClip.hasType (model::ids::VISUALCLIP))
+            {
+                const auto start = (double) trimClip[model::ids::start];
+                trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
+            }
+            else if (trimClip.hasType (model::ids::AUDIOCLIP))
             {
                 // Beats, not bars: a dropped file is almost never a whole number
                 // of bars long, so bar-snapping a trim would only ever be in the way.
@@ -4056,7 +4311,7 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& e)
     // Only a pattern clip has an editor to open; an audio placement is its
     // file, and there is nothing behind it to show.
     if (auto placement = placementAt (generator, xToBeat (e.position.x)))
-        if (! placement->isAudio() && onEditPattern)
+        if (placement->isPattern() && onEditPattern)
         {
             const model::PlaylistClip clip (placement->state);
             onEditPattern (clip.getGeneratorId(), clip.getPatternId());

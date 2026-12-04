@@ -169,6 +169,10 @@ std::vector<VisualHit> getVisualHits (const Song& song, const Generator& generat
         addPatternHits (hits, *pattern, patternLength, placement.getStart(), clipLength, placement.getTranspose());
     }
 
+    for (const auto& clip : song.getPlaylist().getVisualClips())
+        if (clip.getGeneratorId() == generator.getId())
+            hits.push_back ({ clip.getNote(), clip.getStart(), clip.getEnd(), 100, true });
+
     sortHits (hits);
     return hits;
 }
@@ -194,6 +198,28 @@ std::vector<VisualPad> getVisualPads (const Generator& generator)
             pads.emplace_back (sound.state);
 
     return pads;
+}
+
+std::optional<int> getCurrentPadNote (const Generator& generator)
+{
+    const auto pads = getVisualPads (generator);
+
+    if (pads.empty())
+        return std::nullopt;
+
+    if (generator.state.hasProperty (ids::currentPad))
+        if (const auto pad = findVisualPad (pads, generator.state[ids::currentPad]))
+            return pad->getNote();
+
+    // The lowest note, which is the first pad of the grid.
+    return std::min_element (pads.begin(), pads.end(),
+                             [] (const VisualPad& a, const VisualPad& b) { return a.getNote() < b.getNote(); })
+        ->getNote();
+}
+
+void setCurrentPadNote (Generator& generator, int note)
+{
+    generator.state.setProperty (ids::currentPad, note, nullptr);
 }
 
 std::optional<VisualPad> findVisualPad (const std::vector<VisualPad>& pads, int note)
@@ -226,7 +252,7 @@ std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, d
 
         double end = hit.endBeat;
 
-        if (pad->isOneShot())
+        if (pad->isOneShot() && ! hit.placed)
         {
             end = std::numeric_limits<double>::infinity();
 

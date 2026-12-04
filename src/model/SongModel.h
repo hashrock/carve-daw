@@ -1285,6 +1285,37 @@ public:
     juce::ValueTree state;
 };
 
+// A visual sampler's pad placed on its row of the playlist: that picture,
+// with the pad's effect and speed, shown from `start` for `length` beats.
+// It names the pad by its note, so changing the pad's picture or effect
+// changes every placement of it, as a sampler sound does every note.
+//
+// Pictures are cut far finer than patterns are arranged, so these snap to
+// beats and sixteenths where pattern clips snap to bars.
+class VisualClip
+{
+public:
+    explicit VisualClip (juce::ValueTree v) : state (std::move (v)) {}
+
+    static constexpr double minLengthBeats = 1.0 / 16.0;
+
+    static double clampStart (double beats)    { return juce::jmax (0.0, beats); }
+    static double clampLength (double beats)   { return juce::jmax (minLengthBeats, beats); }
+
+    juce::String getId() const           { return state[ids::id]; }
+    juce::String getGeneratorId() const  { return state[ids::generatorId]; }
+    int getNote() const                  { return state[ids::pitch]; }
+    double getStart() const              { return state[ids::start]; }
+    double getLength() const             { return clampLength (state[ids::length]); }
+    double getEnd() const                { return getStart() + getLength(); }
+
+    void setNote (int note, juce::UndoManager* um)        { state.setProperty (ids::pitch, juce::jlimit (0, 127, note), um); }
+    void setStart (double beats, juce::UndoManager* um)   { state.setProperty (ids::start, clampStart (beats), um); }
+    void setLength (double beats, juce::UndoManager* um)  { state.setProperty (ids::length, clampLength (beats), um); }
+
+    juce::ValueTree state;
+};
+
 class Playlist
 {
 public:
@@ -1318,6 +1349,13 @@ public:
     AudioClip addAudioClip (const Generator& generator, const juce::File& file,
                             double startBeats, double lengthSeconds, juce::UndoManager* um);
     void removeAudioClip (const AudioClip& clip, juce::UndoManager* um);
+
+    // Picture placements, a node type of their own like the audio ones.
+    std::vector<VisualClip> getVisualClips() const;
+
+    VisualClip addVisualClip (const Generator& generator, int note, double startBeats,
+                              double lengthBeats, juce::UndoManager* um);
+    void removeVisualClip (const VisualClip& clip, juce::UndoManager* um);
 
     juce::ValueTree state;
 };
