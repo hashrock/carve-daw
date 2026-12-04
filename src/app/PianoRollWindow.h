@@ -1043,7 +1043,7 @@ public:
         drawToolButton.setConnectedEdges (juce::Button::ConnectedOnRight);
         selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
-        // The touch build's eraser and add-to-selection, beside the tools.
+        // The touch build's eraser, beside the tools.
         latchedKeys.addTo (*this);
         latchedKeys.onChanged = [this] (juce::ModifierKeys mods)
         {
@@ -1633,7 +1633,7 @@ private:
                                 { &pitchToolButton, iconToolWidth, separatorGap } });
         else
             groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
-        groups.push_back ({ { &latchedKeys.erase, iconToolWidth, 0 }, { &latchedKeys.add, iconToolWidth, separatorGap } });
+        groups.push_back ({ { &latchedKeys.erase, iconToolWidth, separatorGap } });
         groups.push_back ({ { &gridHeader, 32, 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
         groups.push_back ({ { &quantiseButton, 78, 6 } });
 
@@ -2144,7 +2144,7 @@ private:
     juce::ComboBox gridBox;
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
-    LatchedKeyButtons latchedKeys;   // the touch build's eraser and add-to-selection
+    LatchedKeyButtons latchedKeys;   // the touch build's eraser
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };

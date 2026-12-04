@@ -195,8 +195,8 @@ public:
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
 
-    // Modifier keys held down for every press, from the touch build's erase
-    // and add-to-selection toggles (see TouchUi.h's withModifiers).
+    // Modifier keys held down for every press, from the touch build's eraser
+    // toggle (see TouchUi.h's withModifiers).
     void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
 
     // Holding shift is the select tool for as long as it is held, whatever the
@@ -350,6 +350,7 @@ private:
     // automation lane under its clip band, pushing everything below it down.
     // Everything that maps y to a row has to say which band it means, so the
     // clip gestures and the lane gestures cannot claim each other's pixels.
+    int contentHeight() const;   // the header, the rows and the "+ Generator" band
     int rowTotalHeight (int row) const;
     float rowY (int row) const;    // top of the row's clip band
     int rowAt (float y) const;     // clip band or lane; numRows below the last row, -1 above
@@ -716,7 +717,7 @@ private:
     // Symbols alone, as in the piano roll: the toolbar shares its line with
     // the transport, and the tooltips and the help bar name them.
     IconButton paintToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
-    LatchedKeyButtons latchedKeys;   // the touch build's eraser and add-to-selection
+    LatchedKeyButtons latchedKeys;   // the touch build's eraser
     static constexpr int iconToolWidth = forTouch (30, touchTarget::button);
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton addTrackButton { "Generator", Icon::plus };

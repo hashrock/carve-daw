@@ -984,7 +984,7 @@ void TransportBar::resized()
     // MainComponent::resized), and this is what pulls it out.
     if (propertiesButton.isVisible())
     {
-        propertiesButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
+        propertiesButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
         area.removeFromRight (6);
         keyboardButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
         area.removeFromRight (forTouch (16, 10));
