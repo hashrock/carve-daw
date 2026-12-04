@@ -374,22 +374,36 @@ double PlaylistComponent::getContentLengthBeats() const
 void PlaylistComponent::updateSize()
 {
     auto width = labelWidth + juce::roundToInt (getContentLengthBeats() * pixelsPerBeat);
-
-    // Zoomed far enough out the song is narrower than the viewport; stay at
-    // least as wide as it so the header band still spans the window.
-    if (auto* viewport = getViewport())
-        width = juce::jmax (width, viewport->getMaximumVisibleWidth());
-
     auto height = contentHeight();
 
-    // On a touch screen the clip bar goes under the selection, and it can
-    // only be seen inside this component: with a row or two the song ends
-    // just under them, so the bar had no room below and fell back over the
-    // clips it acts on. Reaching down to the viewport's bottom gives it that
-    // room.
-    if (isTouchUi)
-        if (auto* viewport = getViewport())
-            height = juce::jmax (height, viewport->getMaximumVisibleHeight());
+    if (auto* viewport = getViewport())
+    {
+        if (isTouchUi)
+        {
+            // On a touch screen the clip bar goes under the selection, and it
+            // can only be seen inside this component: with a row or two the
+            // song ends just under them, so the bar had no room below and fell
+            // back over the clips it acts on. Reaching down to the viewport's
+            // bottom gives it that room.
+            //
+            // Both measured from the viewport's own size, not from what it
+            // shows now: when it has just shrunk -- the iPad turned, the
+            // status bar found -- it is still showing a scroll bar for this
+            // component's old height, and a width taken beside that bar left
+            // a strip of nothing down the right once the bar went.
+            const auto bar = viewport->getScrollBarThickness();
+            const auto across = viewport->getWidth() - (height > viewport->getHeight() ? bar : 0);
+            width = juce::jmax (width, across);
+            height = juce::jmax (height, viewport->getHeight() - (width > across ? bar : 0));
+        }
+        else
+        {
+            // Zoomed far enough out the song is narrower than the viewport;
+            // stay at least as wide as it so the header band still spans the
+            // window.
+            width = juce::jmax (width, viewport->getMaximumVisibleWidth());
+        }
+    }
 
     setSize (width, height);
 

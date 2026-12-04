@@ -694,7 +694,7 @@ juce_add_gui_app(carve
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
                              UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
-    STATUS_BAR_HIDDEN TRUE
+    STATUS_BAR_HIDDEN FALSE
     FILE_SHARING_ENABLED ${CARVE_IOS}
     DOCUMENT_BROWSER_ENABLED ${CARVE_IOS}
     BACKGROUND_AUDIO_ENABLED TRUE)

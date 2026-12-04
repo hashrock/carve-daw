@@ -361,8 +361,7 @@ inline void keepWindowsOnScreen()
 
         for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
             if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i)))
-                if (window->isOnDesktop() && window->isAlwaysOnTop() && ! window->isFullScreen()
-                    && window != juce::Desktop::getInstance().getKioskModeComponent())
+                if (window->isOnDesktop() && window->isAlwaysOnTop() && ! window->isFullScreen())
                     window->setBounds (window->getBounds().constrainedWithin (area));
     });
 }
