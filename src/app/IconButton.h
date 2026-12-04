@@ -24,7 +24,8 @@ enum class Icon
     trash, magnet,
     pitchCurve,
     video,
-    eraser, fill, onionSkin, eye, eyeClosed
+    eraser, fill, onionSkin, eye, eyeClosed,
+    fullScreen
 };
 
 namespace icons
@@ -202,6 +203,23 @@ namespace icons
                     slash.lineTo (0.88f, 0.12f);
                     p.addPath (stroked (slash, 0.08f));
                 }
+                break;
+            }
+
+            case Icon::fullScreen:
+            {
+                // Four corners, pointing out.
+                juce::Path corners;
+                for (const auto& [x, y, dx, dy] : { std::array<float, 4> { 0.1f, 0.1f, 1.0f, 1.0f },
+                                                    std::array<float, 4> { 0.9f, 0.1f, -1.0f, 1.0f },
+                                                    std::array<float, 4> { 0.1f, 0.9f, 1.0f, -1.0f },
+                                                    std::array<float, 4> { 0.9f, 0.9f, -1.0f, -1.0f } })
+                {
+                    corners.startNewSubPath (x, y + dy * 0.3f);
+                    corners.lineTo (x, y);
+                    corners.lineTo (x + dx * 0.3f, y);
+                }
+                p = stroked (corners, 0.1f);
                 break;
             }
 

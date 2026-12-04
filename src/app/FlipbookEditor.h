@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -45,7 +46,7 @@ public:
         // The tools: one of three, by their icons alone.
         // Flat, the one in use lit in the accent: icons alone, no boxes.
         for (auto* button : { &penButton, &eraserButton, &fillButton, &playButton, &onionButton,
-                              &undoButton, &redoButton })
+                              &undoButton, &redoButton, &fullScreenButton })
         {
             button->setFlat (true);
             button->setIconSize (18.0f);
@@ -72,6 +73,9 @@ public:
         onionButton.onClick = [this] { canvasChanged(); };
 
         // Undo and redo as buttons too: a finger has no keyboard.
+        fullScreenButton.setTooltip (TRANS ("Full screen"));
+        fullScreenButton.onClick = [this] { toggleFullScreen(); };
+
         undoButton.setTooltip (TRANS ("Undo"));
         redoButton.setTooltip (TRANS ("Redo"));
         undoButton.onClick = [this] { undo(); };
@@ -148,10 +152,10 @@ public:
         barBounds = area.removeFromBottom (barHeight);
         panelBounds = area.removeFromLeft (panelWidth);
 
-        // Canvas: 16:9, as large as fits, centred in what is left.
-        canvasBounds = juce::RectanglePlacement (juce::RectanglePlacement::centred)
-                           .appliedTo (juce::Rectangle<int> (Flipbook::width, Flipbook::height), area.reduced (16))
-                           .toNearestInt();
+        // Canvas: 16:9 in what is left, as large as fits at zoom 1, then
+        // zoomed and panned (see placeCanvas).
+        viewBounds = area.reduced (16);
+        placeCanvas();
 
         // The panel, top down.
         auto panel = panelBounds.reduced (10);
@@ -172,6 +176,7 @@ public:
         auto bar = barBounds.reduced (8, 8);
         playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (36, 36));
         onionButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+        fullScreenButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
         redoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
         undoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
         statusBounds = barBounds.withTrimmedRight (8).withHeight (16);
@@ -184,11 +189,47 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         const auto pos = e.getPosition();
+
+        // A second finger on the canvas: the two of them zoom and pan, and
+        // what the first one just drew was the start of that, not a line.
+        if (e.source.isTouch() && viewBounds.contains (pos) && touches.size() == 1
+             && touches.begin()->first != e.source.getIndex())
+        {
+            if (touchEdited)
+                cancelEdit();
+
+            touches[e.source.getIndex()] = e.position;
+            startPinch();
+            return;
+        }
+
         dragKind = DragKind::none;
 
-        if (canvasBounds.contains (pos) && ! e.mods.isPopupMenu())
+        if (viewBounds.contains (pos))
         {
-            beginStroke (toCanvas (pos));
+            if (e.source.isTouch())
+                touches[e.source.getIndex()] = e.position;
+
+            if (zoomLabelBounds().contains (pos))
+            {
+                fitCanvas();
+                return;
+            }
+
+            // The middle button drags the view about.
+            if (e.mods.isMiddleButtonDown())
+            {
+                dragKind = DragKind::pan;
+                panAtPress = pan;
+                return;
+            }
+
+            if (canvasBounds.contains (pos) && ! e.mods.isPopupMenu())
+            {
+                beginStroke (toCanvas (pos));
+                touchEdited = e.source.isTouch();
+            }
+
             return;
         }
 
@@ -200,6 +241,24 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (dragKind == DragKind::pinch)
+        {
+            if (touches.count (e.source.getIndex()) > 0)
+            {
+                touches[e.source.getIndex()] = e.position;
+                updatePinch();
+            }
+
+            return;
+        }
+
+        if (dragKind == DragKind::pan)
+        {
+            pan = panAtPress + e.getOffsetFromDragStart().toFloat();
+            placeCanvas();
+            return;
+        }
+
         if (dragKind == DragKind::stroke)
         {
             continueStroke (toCanvas (e.getPosition()));
@@ -222,16 +281,52 @@ public:
         }
     }
 
-    void mouseUp (const juce::MouseEvent&) override
+    void mouseUp (const juce::MouseEvent& e) override
     {
+        touches.erase (e.source.getIndex());
+
+        // The pinch goes on until both fingers are up, and the one left on
+        // the glass does not start drawing.
+        if (dragKind == DragKind::pinch)
+        {
+            if (touches.empty())
+                dragKind = DragKind::none;
+
+            return;
+        }
+
         if (dragKind == DragKind::stroke)
             endStroke();
 
         dragKind = DragKind::none;
+        touchEdited = false;
+    }
+
+    void mouseMagnify (const juce::MouseEvent& e, float scaleFactor) override
+    {
+        if (viewBounds.contains (e.getPosition()))
+            zoomAround (e.position, zoom * scaleFactor);
     }
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
     {
+        // Over the canvas: ⌘ (or ctrl) and the wheel zoom about the pointer;
+        // the wheel alone, or two fingers on a trackpad, pan.
+        if (viewBounds.contains (e.getPosition()))
+        {
+            if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+            {
+                zoomAround (e.position, zoom * std::pow (2.0f, wheel.deltaY * 2.0f));
+            }
+            else
+            {
+                pan += juce::Point<float> (wheel.deltaX, wheel.deltaY) * 400.0f;
+                placeCanvas();
+            }
+
+            return;
+        }
+
         // The strip scrolls sideways under the wheel, either way it is turned.
         if (framesBounds.contains (e.getPosition()))
         {
@@ -247,14 +342,14 @@ public:
         if (hover != hoverPoint)
         {
             hoverPoint = hover;
-            repaint (canvasBounds);
+            repaint (viewBounds);
         }
     }
 
     void mouseExit (const juce::MouseEvent&) override
     {
         hoverPoint.reset();
-        repaint (canvasBounds);
+        repaint (viewBounds);
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -270,12 +365,17 @@ public:
         if (key == juce::KeyPress::leftKey)                                        { selectFrame (currentFrame - 1); return true; }
         if (key == juce::KeyPress::rightKey)                                       { selectFrame (currentFrame + 1); return true; }
         if (key == juce::KeyPress::spaceKey)                                       { setPlaying (! playing); return true; }
+        if (key == juce::KeyPress ('=', cmd, 0) || key == juce::KeyPress ('+', cmd, 0)
+             || key == juce::KeyPress (';', cmd, 0))                               { zoomAround (viewBounds.getCentre().toFloat(), zoom * 2.0f); return true; }
+        if (key == juce::KeyPress ('-', cmd, 0))                                   { zoomAround (viewBounds.getCentre().toFloat(), zoom * 0.5f); return true; }
+        if (key == juce::KeyPress ('0', cmd, 0))                                   { fitCanvas(); return true; }
+        if (key == juce::KeyPress ('f', cmd | juce::ModifierKeys::ctrlModifier, 0)) { toggleFullScreen(); return true; }
 
         return false;
     }
 
 private:
-    enum class DragKind { none, stroke, layer, frames };
+    enum class DragKind { none, stroke, layer, frames, pan, pinch };
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static inline const juce::Colour accent { 0xffe0a24f };
@@ -632,23 +732,149 @@ private:
 
     juce::Point<int> toCanvas (juce::Point<int> pos) const
     {
-        const auto scale = (float) canvasBounds.getWidth() / (float) Flipbook::width;
-        return { (int) std::floor ((float) (pos.x - canvasBounds.getX()) / scale),
-                 (int) std::floor ((float) (pos.y - canvasBounds.getY()) / scale) };
+        const auto scale = canvasScale();
+        return { (int) std::floor (((float) pos.x - canvasRect.getX()) / scale),
+                 (int) std::floor (((float) pos.y - canvasRect.getY()) / scale) };
+    }
+
+    // Screen pixels per canvas pixel.
+    float canvasScale() const  { return canvasRect.getWidth() / (float) Flipbook::width; }
+
+    // Zoom 1 is the canvas as large as fits; pan moves its centre from the
+    // view's. It may be pushed partly out of view, never all the way.
+    void placeCanvas()
+    {
+        const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred)
+                                .appliedTo (juce::Rectangle<float> ((float) Flipbook::width, (float) Flipbook::height),
+                                            viewBounds.toFloat());
+        const auto size = fitted.getWidth() * zoom;
+        const auto w = size, h = size * (float) Flipbook::height / (float) Flipbook::width;
+        const auto view = viewBounds.toFloat();
+        constexpr float keep = 48.0f;
+
+        pan.x = juce::jlimit (-(view.getWidth() + w) / 2.0f + keep, (view.getWidth() + w) / 2.0f - keep, pan.x);
+        pan.y = juce::jlimit (-(view.getHeight() + h) / 2.0f + keep, (view.getHeight() + h) / 2.0f - keep, pan.y);
+
+        canvasRect = juce::Rectangle<float> (w, h).withCentre (view.getCentre() + pan);
+        canvasBounds = canvasRect.getSmallestIntegerContainer().getIntersection (viewBounds);
+        repaint (viewBounds);
+    }
+
+    // To `newZoom`, the canvas pixel under `at` staying under it.
+    void zoomAround (juce::Point<float> at, float newZoom)
+    {
+        newZoom = juce::jlimit (0.5f, 16.0f, newZoom);
+        const auto canvasPoint = (at - canvasRect.getPosition()) / canvasScale();
+        const auto oldZoom = zoom;
+        zoom = newZoom;
+        placeCanvas();
+
+        const auto newScale = canvasScale();
+        const auto topLeft = at - canvasPoint * newScale;
+        pan += topLeft - canvasRect.getPosition();
+        juce::ignoreUnused (oldZoom);
+        placeCanvas();
+    }
+
+    void fitCanvas()
+    {
+        zoom = 1.0f;
+        pan = {};
+        placeCanvas();
+    }
+
+    // Two fingers: the canvas point between them stays between them, and
+    // their spread is the zoom.
+    void startPinch()
+    {
+        dragKind = DragKind::pinch;
+        const auto a = touches.begin()->second, b = std::next (touches.begin())->second;
+        pinchDistance = juce::jmax (1.0f, a.getDistanceFrom (b));
+        pinchZoom = zoom;
+        pinchCanvasPoint = ((a + b) / 2.0f - canvasRect.getPosition()) / canvasScale();
+    }
+
+    void updatePinch()
+    {
+        if (touches.size() < 2)
+            return;
+
+        const auto a = touches.begin()->second, b = std::next (touches.begin())->second;
+        zoom = juce::jlimit (0.5f, 16.0f, pinchZoom * a.getDistanceFrom (b) / pinchDistance);
+        placeCanvas();
+
+        const auto topLeft = (a + b) / 2.0f - pinchCanvasPoint * canvasScale();
+        pan += topLeft - canvasRect.getPosition();
+        placeCanvas();
+    }
+
+    // What the first finger did before the second came down.
+    void cancelEdit()
+    {
+        touchEdited = false;
+
+        if (undoStack.empty())
+            return;
+
+        book = undoStack.back();
+        undoStack.pop_back();
+        canvasChanged();
+    }
+
+    // The zoom, in the view's corner, once it is not the fitted one; a tap
+    // on it fits the canvas again.
+    juce::Rectangle<int> zoomLabelBounds() const
+    {
+        if (zoom == 1.0f && pan == juce::Point<float>())
+            return {};
+
+        return viewBounds.withSizeKeepingCentre (viewBounds.getWidth() - 12, viewBounds.getHeight() - 12)
+                         .removeFromTop (22).removeFromRight (64);
+    }
+
+    void toggleFullScreen()
+    {
+        auto* window = findParentComponentOfClass<juce::ResizableWindow>();
+
+        if (window == nullptr)
+            return;
+
+        if (isTouchUi)
+        {
+            // No system full screen for a window of ours there: it is made
+            // as large as the screen, and back.
+            if (boundsBeforeFullScreen.isEmpty())
+            {
+                boundsBeforeFullScreen = window->getBounds();
+                window->setBounds (usableScreenArea());
+            }
+            else
+            {
+                window->setBounds (boundsBeforeFullScreen);
+                boundsBeforeFullScreen = {};
+            }
+
+            return;
+        }
+
+        window->setFullScreen (! window->isFullScreen());
     }
 
     void paintCanvas (juce::Graphics& g)
     {
+        juce::Graphics::ScopedSaveState saved (g);
+        g.reduceClipRegion (viewBounds);
+
         // What is under the paper, if there is none: what will show through.
         if (book.getPaper() == Flipbook::clear)
-            g.fillCheckerBoard (canvasBounds.toFloat(), 16.0f, 16.0f, juce::Colour (0xff4a4a52), juce::Colour (0xff3a3a42));
+            g.fillCheckerBoard (canvasRect, 16.0f, 16.0f, juce::Colour (0xff4a4a52), juce::Colour (0xff3a3a42));
 
         g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
 
         if (! currentImage.isValid())
             currentImage = book.render (currentFrame);
 
-        g.drawImage (currentImage, canvasBounds.toFloat());
+        g.drawImage (currentImage, canvasRect);
 
         // The frame before, faintly over this one: where the drawing was.
         if (onionButton.getToggleState() && currentFrame > 0 && ! playing)
@@ -657,23 +883,33 @@ private:
                 onionImage = renderOnion (currentFrame - 1);
 
             g.setOpacity (0.3f);
-            g.drawImage (onionImage, canvasBounds.toFloat());
+            g.drawImage (onionImage, canvasRect);
             g.setOpacity (1.0f);
         }
 
         // The brush's footprint under the pointer.
         if (hoverPoint && brush.tool != Flipbook::Tool::fill && ! playing)
         {
-            const auto scale = (float) canvasBounds.getWidth() / (float) Flipbook::width;
+            const auto scale = canvasScale();
             const auto d = (float) brush.size * scale;
-            const auto centre = canvasBounds.getPosition().toFloat()
+            const auto centre = canvasRect.getPosition()
                                 + (hoverPoint->toFloat() + juce::Point<float> (0.5f, 0.5f)) * scale;
             g.setColour (juce::Colours::white.withAlpha (0.6f));
             g.drawEllipse (juce::Rectangle<float> (d, d).withCentre (centre), 1.0f);
         }
 
         g.setColour (juce::Colour (0xff3a3a42));
-        g.drawRect (canvasBounds.expanded (1));
+        g.drawRect (canvasRect.expanded (1.0f), 1.0f);
+
+        if (const auto label = zoomLabelBounds(); ! label.isEmpty())
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.fillRoundedRectangle (label.toFloat(), 4.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.85f));
+            g.setFont (uiFont (fonts::small));
+            g.drawText (juce::String (juce::roundToInt (canvasScale() * 100.0f)) + " %", label,
+                        juce::Justification::centred);
+        }
     }
 
     // The layers of a frame without their paper, tinted, for the onion skin.
@@ -1087,6 +1323,22 @@ private:
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
+    IconButton fullScreenButton { "", Icon::fullScreen };
+
+    // The view of the canvas: where it may be seen, how far zoomed, how far
+    // moved, and where that puts it.
+    juce::Rectangle<int> viewBounds;
+    juce::Rectangle<float> canvasRect;
+    float zoom = 1.0f;
+    juce::Point<float> pan, panAtPress;
+
+    // Fingers on the canvas, by touch index, for the two-finger pinch.
+    std::map<int, juce::Point<float>> touches;
+    float pinchDistance = 1.0f, pinchZoom = 1.0f;
+    juce::Point<float> pinchCanvasPoint;
+    bool touchEdited = false;
+
+    juce::Rectangle<int> boundsBeforeFullScreen;
 
     CallbackTimer saveLater, longPress;
     std::function<void()> longPressAction;
@@ -1102,7 +1354,7 @@ class FlipbookWindow final : public juce::DocumentWindow
 public:
     FlipbookWindow (const juce::String& title, std::unique_ptr<FlipbookEditor> editorToShow,
                     std::function<void()> onCloseCallback)
-        : juce::DocumentWindow (title, juce::Colour (0xff1e1e22), juce::DocumentWindow::closeButton),
+        : juce::DocumentWindow (title, juce::Colour (0xff1e1e22), juce::DocumentWindow::allButtons),
           editor (std::move (editorToShow)), onClose (std::move (onCloseCallback))
     {
         setContentNonOwned (editor.get(), true);

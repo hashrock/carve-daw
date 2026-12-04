@@ -216,6 +216,8 @@ R"ja(
 "Edit Flipbook..." = "パラパラ漫画を編集..."
 "New Flipbook" = "新規パラパラ漫画"
 "Edit Flipbook" = "パラパラ漫画を編集"
+"Flipbook" = "パラパラ漫画"
+"Full screen" = "全画面"
 "Could not write" = "書き込めませんでした:"
 "Could not read" = "読み込めませんでした:"
 "Pen" = "ペン"
