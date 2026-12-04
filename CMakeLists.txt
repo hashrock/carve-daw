@@ -785,6 +785,16 @@ if(APPLE)
 else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
+
+# MP4 export: AVFoundation's encoders where there are any, none elsewhere
+# (see src/app/VideoEncoder.h).
+if(APPLE)
+    target_sources(carve PRIVATE src/app/VideoEncoderApple.mm)
+    target_link_libraries(carve PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+else()
+    target_sources(carve PRIVATE src/app/VideoEncoder.cpp)
+endif()
+
 # The long press's tap (see Haptics.h): UIKit, so the iPad only.
 if(CARVE_IOS)
     target_sources(carve PRIVATE src/app/Haptics.mm)

@@ -10,6 +10,7 @@
 
 #include "model/SongModel.h"
 #include "RenderThread.h"
+#include "VideoEncoder.h"
 #include "sync/RenderPreroll.h"
 
 namespace te = tracktion;
@@ -51,7 +52,7 @@ public:
     // the Edit only knows about seconds.
     void setSong (model::Song);
 
-    bool isRendering() const  { return renderThread != nullptr; }
+    bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
     // Renders the current options as one mixdown to this file, replacing
     // whatever is there. Returns immediately; the render runs on its own
@@ -91,7 +92,9 @@ public:
 
 private:
     enum class Content { mixdown = 1, stems = 2 };
-    enum class Format { wav = 1, ogg = 2 };
+    // MP4: the mixdown rendered to a temporary WAV as usual, then encoded
+    // with the video tracks' pictures (see VideoEncoder.h).
+    enum class Format { wav = 1, ogg = 2, mp4 = 3 };
 
     // gameLoop: from the start of the song to the end of the loop range, cut
     // there, with the loop's start written into the file for a game to
@@ -125,6 +128,8 @@ private:
 
     bool isStemExport() const;
     bool isOggExport() const;
+    bool isMp4Export() const;
+    bool songHasVideo() const;
     bool isGameLoopExport() const;
 
     // The chosen format, and its extension with the dot.
@@ -224,6 +229,32 @@ private:
     // destination once done (see RenderPreroll.h); this is that render's
     // temporary file and how much of it to cut.
     sync::PrerollRender preroll;
+
+    // The second half of an MP4 export: the encode, on a thread of its own,
+    // from the WAV the render left in `videoAudio` to `videoDestination`.
+    class VideoThread : public juce::Thread
+    {
+    public:
+        explicit VideoThread (VideoEncodeJob j) : juce::Thread ("Carve Video"), job (std::move (j)) {}
+        ~VideoThread() override  { stopThread (10000); }
+
+        void run() override
+        {
+            error = encodeVideo (job, progress, [this] { return threadShouldExit(); });
+            finished = true;
+        }
+
+        VideoEncodeJob job;
+        std::atomic<float> progress { 0.0f };
+        std::atomic<bool> finished { false };
+        juce::String error;
+    };
+
+    juce::File videoDestination, videoAudio;
+    std::unique_ptr<VideoThread> videoThread;
+    void startVideo();
+    void videoFinished();
+    void stopVideo (bool deletePartialFile);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportComponent)
 };
