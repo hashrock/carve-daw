@@ -382,7 +382,7 @@ private:
             menu.addSeparator();
             menu.addItem (importId, TRANS ("Import from audio file..."));
 
-            forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (nameArea)),
+            showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (nameArea)),
                                                   [safe = juce::Component::SafePointer<WaveView> (this)] (int result)
             {
                 if (safe == nullptr || result == 0)

@@ -1545,6 +1545,7 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
     // Above the floating windows, as the look and feel puts its own alerts:
     // under the mixer, nothing could reach its buttons.
     prompt->setAlwaysOnTop (true);
+    keepAboveOtherWindows (*prompt);
 
     prompt->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer (this), prompt, folder, done = std::move (onDone)] (int result) mutable
@@ -2197,6 +2198,10 @@ void MainComponent::timerCallback()
 
 void MainComponent::resized()
 {
+    // The main window changes size when the iPad is turned; the others are
+    // brought along.
+    keepWindowsOnScreen();
+
     auto area = getLocalBounds();
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
@@ -2222,7 +2227,7 @@ void MainComponent::resized()
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
-        strip.setBounds (area.removeFromTop (toolStrip::height));
+        strip.setBounds (area.removeFromTop (transportBar->getTransportStripHeight (area.getWidth())));
 
     if (drawers)
     {

@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
+#include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -308,17 +310,67 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     });
 }
 
-// A menu as it should be shown on this platform.
-//
-// JUCE opens a submenu once the pointer has rested on its item for a moment,
-// and a finger tap is over before that: on the iPad a tap on "Open Recent >"
-// does nothing, and only pressing and holding opens it. So there each submenu
-// is laid out in place instead, under a header carrying its name -- a longer
-// menu, but every item one tap away. Item IDs are kept, so the callback that
-// handles the result needs no change. Elsewhere the menu is returned as is.
-inline juce::PopupMenu forThisPlatform (const juce::PopupMenu& menu)
+// A dialog brought up over everything else. On a touch screen the windows
+// from useSystemTitleBar stay above the main one, and a dialog that did not
+// would come up underneath them: modal, so nothing else answers, and out of
+// reach under a mixer or a piano roll that cannot be closed either. The look
+// and feel does this for the alerts JUCE makes; an AlertWindow constructed
+// directly has to ask.
+inline void keepAboveOtherWindows (juce::Component& dialog)
 {
-   #if JUCE_IOS
+    if (! isTouchUi)
+        return;
+
+    // When it is shown rather than now: JUCE's own alerts set always-on-top
+    // again after they are made, to whether the system reports any such
+    // windows, which iOS never does.
+    struct KeepOnTop : juce::ComponentListener
+    {
+        void componentVisibilityChanged (juce::Component& c) override
+        {
+            if (c.isVisible())
+            {
+                c.setAlwaysOnTop (true);
+                c.toFront (true);
+            }
+        }
+    };
+
+    static KeepOnTop keepOnTop;
+    dialog.addComponentListener (&keepOnTop);
+    dialog.setAlwaysOnTop (true);
+}
+
+// After the screen turns, every window from useSystemTitleBar brought back
+// inside it. iOS moves such a window so its centre keeps its place but keeps
+// its size, so one laid out for the screen held sideways can hang off the
+// edge of the screen held upright, with nothing to drag it back by. The main
+// window, which is the whole screen, follows the turn by itself.
+inline void keepWindowsOnScreen()
+{
+    if (! isTouchUi)
+        return;
+
+    // After iOS has moved them, whichever of us hears of the turn first.
+    juce::MessageManager::callAsync ([]
+    {
+        const auto area = usableScreenArea();
+
+        if (area.isEmpty())
+            return;
+
+        for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+            if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i)))
+                if (window->isOnDesktop() && window->isAlwaysOnTop() && ! window->isFullScreen())
+                    window->setBounds (window->getBounds().constrainedWithin (area));
+    });
+}
+
+// A menu's submenus laid out in place, each under a header carrying its
+// name. Item IDs are kept, so the callback that handles the result needs no
+// change.
+inline juce::PopupMenu flattenSubmenus (const juce::PopupMenu& menu)
+{
     juce::PopupMenu flat;
     bool separatorDue = false; // added before the next item, so none trails
 
@@ -347,7 +399,7 @@ inline juce::PopupMenu forThisPlatform (const juce::PopupMenu& menu)
             continue;
         }
 
-        const auto inner = forThisPlatform (*item.subMenu);
+        const auto inner = flattenSubmenus (*item.subMenu);
 
         // An empty or disabled submenu stays a single dim line, as the
         // desktop shows it.
@@ -376,9 +428,184 @@ inline juce::PopupMenu forThisPlatform (const juce::PopupMenu& menu)
     }
 
     return flat;
-   #else
-    return menu;
-   #endif
+}
+
+// A menu line's chevron, drawn rather than set as text so it can be sized
+// for a finger: pointing right on a line that opens a submenu, left on the
+// header that goes back. As tall as `box`, half as wide.
+inline void drawMenuChevron (juce::Graphics& g, juce::Rectangle<float> box, bool pointsRight)
+{
+    const auto b = box.withSizeKeepingCentre (box.getHeight() * 0.5f, box.getHeight());
+    const auto tipX = pointsRight ? b.getRight() : b.getX();
+    const auto tailX = pointsRight ? b.getX() : b.getRight();
+
+    juce::Path p;
+    p.startNewSubPath (tailX, b.getY());
+    p.lineTo (tipX, b.getCentreY());
+    p.lineTo (tailX, b.getBottom());
+    g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+// What a walked menu (showMenuForThisPlatform) puts in a line's shortcut
+// text to say it opens a submenu; the look and feel draws a chevron for it.
+inline juce::String submenuMarker()
+{
+    return juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xba"));   // a single right-pointing angle quote
+}
+
+namespace detail
+{
+    // The top line of a submenu being walked: the submenu's name, as a
+    // header, behind a chevron pointing back. Tapping anywhere on it goes
+    // back a level. The chevron sits in the column the items' ticks use, so
+    // the name lines up with the items under it.
+    struct MenuBackHeader : juce::PopupMenu::CustomComponent
+    {
+        explicit MenuBackHeader (juce::String titleToShow) : title (std::move (titleToShow)) {}
+
+        void getIdealSize (int& idealWidth, int& idealHeight) override
+        {
+            idealWidth = textLeft + juce::GlyphArrangement::getStringWidthInt (font(), title) + 24;
+            idealHeight = touchTarget::minimum;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto& lf = getLookAndFeel();
+            auto r = getLocalBounds().toFloat();
+
+            g.setColour (isItemHighlighted() ? lf.findColour (juce::PopupMenu::highlightedBackgroundColourId)
+                                             : lf.findColour (juce::PopupMenu::backgroundColourId).darker (0.35f));
+            g.fillRect (r.reduced (1.0f, 0.0f));
+
+            g.setColour (lf.findColour (juce::PopupMenu::textColourId).withAlpha (0.25f));
+            g.fillRect (r.removeFromBottom (1.0f).reduced (1.0f, 0.0f));
+
+            g.setColour (isItemHighlighted() ? lf.findColour (juce::PopupMenu::highlightedTextColourId)
+                                             : lf.findColour (juce::PopupMenu::headerTextColourId));
+            drawMenuChevron (g, juce::Rectangle<float> (chevronLeft, 0.0f, chevronWidth, r.getHeight())
+                                    .withSizeKeepingCentre (chevronWidth, chevronHeight), false);
+
+            g.setFont (font());
+            g.drawFittedText (title, getLocalBounds().withTrimmedLeft (textLeft).withTrimmedRight (12),
+                              juce::Justification::centredLeft, 1);
+        }
+
+    private:
+        juce::Font font() { return getLookAndFeel().getPopupMenuFont().boldened(); }
+
+        static constexpr float chevronLeft = 8.0f, chevronWidth = 18.0f, chevronHeight = 16.0f;
+        static constexpr int textLeft = 35;   // where the items' text starts, past the tick column
+
+        juce::String title;
+    };
+
+    // IDs of the lines a walked menu adds, well above any the app gives its
+    // own items.
+    inline constexpr int menuBackId = 0x7ffe0000;
+    inline constexpr int menuDimId = 0x7ffe0001;
+    inline constexpr int menuFirstSubmenuId = 0x7ffe0100;
+
+    struct MenuLevel
+    {
+        juce::PopupMenu menu;
+        juce::String title;
+    };
+
+    // The last menu in the trail, its submenus turned into lines that show
+    // them in its place.
+    inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
+                               juce::PopupMenu::Options options,
+                               std::function<void (int)> callback)
+    {
+        const auto level = trail->back();
+        juce::PopupMenu shown;
+        std::vector<MenuLevel> submenus;
+
+        if (trail->size() > 1)
+        {
+            juce::PopupMenu::Item back (TRANS ("Back") + ": " + level.title);   // what a screen reader says
+            back.itemID = menuBackId;
+            back.customComponent = new MenuBackHeader (level.title);
+            shown.addItem (std::move (back));
+        }
+
+        for (juce::PopupMenu::MenuItemIterator it (level.menu); it.next();)
+        {
+            auto item = it.getItem();
+
+            if (item.subMenu != nullptr)
+            {
+                if (! item.isEnabled || item.subMenu->getNumItems() == 0)
+                {
+                    item.itemID = menuDimId;
+                    item.isEnabled = false;
+                }
+                else
+                {
+                    submenus.push_back ({ *item.subMenu, item.text });
+                    item.itemID = menuFirstSubmenuId + (int) submenus.size() - 1;
+                    item.shortcutKeyDescription = submenuMarker();
+                }
+
+                item.subMenu.reset();
+            }
+
+            shown.addItem (std::move (item));
+        }
+
+        shown.showMenuAsync (options, [trail, options, callback, submenus] (int result)
+        {
+            if (result == menuBackId)
+            {
+                trail->pop_back();
+                showMenuLevel (trail, options, callback);
+            }
+            else if (result >= menuFirstSubmenuId && result < menuFirstSubmenuId + (int) submenus.size())
+            {
+                trail->push_back (submenus[(size_t) (result - menuFirstSubmenuId)]);
+                showMenuLevel (trail, options, callback);
+            }
+            else if (callback)
+            {
+                callback (result);
+            }
+        });
+    }
+} // namespace detail
+
+// A menu with submenus, shown as this platform can use it.
+//
+// JUCE opens a submenu once the pointer has rested on its item for a moment,
+// and a finger tap is over before that: on the iPad a tap on "Open Recent >"
+// does nothing, and only pressing and holding opens it. So on a touch screen
+// a short menu has its submenus laid out in place (flattenSubmenus), every
+// item one tap away. A long one -- "+ Generator", with every instrument --
+// would not fit the screen that way, so it is walked instead: tapping a
+// submenu's line shows that submenu in the menu's place, under a header
+// with its name that goes back when tapped. Either way the callback gets the chosen item's own ID,
+// or 0 when nothing was chosen. On the desktop the menu is shown as it is.
+inline void showMenuForThisPlatform (const juce::PopupMenu& menu,
+                                     const juce::PopupMenu::Options& options,
+                                     std::function<void (int)> callback)
+{
+    if (! isTouchUi)
+    {
+        juce::PopupMenu (menu).showMenuAsync (options, std::move (callback));
+        return;
+    }
+
+    constexpr int mostLinesLaidFlat = 16;   // about what an upright iPad mini shows at a finger's line height
+
+    if (auto flat = flattenSubmenus (menu); flat.getNumItems() <= mostLinesLaidFlat)
+    {
+        flat.showMenuAsync (options, std::move (callback));
+        return;
+    }
+
+    auto trail = std::make_shared<std::vector<detail::MenuLevel>>();
+    trail->push_back ({ menu, {} });
+    detail::showMenuLevel (trail, options, std::move (callback));
 }
 
 } // namespace carve::app

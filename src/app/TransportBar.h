@@ -259,6 +259,11 @@ public:
     juce::Component& getTransportStrip()  { return strip; }
     int getTransportStripWidth() const;
 
+    // Narrower than getTransportStripWidth, the strip folds onto two lines:
+    // the play mode and the buttons, then the bar, tempo and loop readouts.
+    // An iPad held upright is that narrow.
+    int getTransportStripHeight (int width) const;
+
     void setSong (model::Song newSong);
 
     // The window title is the authoritative place for this, but the title bar

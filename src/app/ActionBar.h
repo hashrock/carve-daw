@@ -37,9 +37,16 @@ public:
     std::function<void()> onBegin, onEnd, onTap;
     std::function<void (juce::Point<float>)> onDrag;
 
+    // For a pad that is both a tap and a drag (duplicate: a tap lays the copy
+    // after the selection, a drag carries it to where the finger goes). Called
+    // once the finger has moved far enough to be a drag; with it set, onDrag
+    // waits for it, and a press that became a drag is no longer a tap.
+    std::function<void()> onDragStart;
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         pressed = true;
+        dragging = false;
         origin = e.getScreenPosition().toFloat();
         repaint();
 
@@ -49,8 +56,19 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (onDrag)
-            onDrag (e.getScreenPosition().toFloat() - origin);
+        const auto moved = e.getScreenPosition().toFloat() - origin;
+        constexpr float dragThreshold = 8.0f;   // a finger's wobble on a tap
+
+        if (! dragging && moved.getDistanceFromOrigin() >= dragThreshold)
+        {
+            dragging = true;
+
+            if (onDragStart)
+                onDragStart();
+        }
+
+        if (onDrag && (dragging || onDragStart == nullptr))
+            onDrag (moved);
     }
 
     void mouseUp (const juce::MouseEvent& e) override
@@ -61,8 +79,10 @@ public:
         if (onEnd)
             onEnd();
 
-        if (onTap && getScreenBounds().contains (e.getScreenPosition()))
+        if (onTap && ! dragging && getScreenBounds().contains (e.getScreenPosition()))
             onTap();
+
+        dragging = false;
     }
 
     void paint (juce::Graphics& g) override
@@ -145,14 +165,16 @@ public:
 private:
     Glyph glyph;
     juce::Colour colour;
-    bool pressed = false;
+    bool pressed = false, dragging = false;
     juce::Point<float> origin;
 };
 
 //==============================================================================
 // The playlist's bar under the selected clips, on a touch screen: open the
 // clip's pattern (or flipbook) in its editor, a handle that lengthens or
-// shortens every selected clip as it is dragged sideways, duplicate, delete,
+// shortens the clips as it is dragged sideways (a pattern clip's pattern
+// itself, as the grip on its edge does), duplicate -- tapped, or dragged to
+// carry the copy -- delete,
 // and a tick that lets go of the selection. Moving needs no handle here: a
 // clip is dragged by itself, as with a mouse. The playlist wires the
 // callbacks; the bar only says what was asked.
@@ -166,6 +188,9 @@ public:
         lengthHandle.onDrag = [this] (juce::Point<float> moved) { if (onLengthDrag) onLengthDrag (moved.x); };
         lengthHandle.onEnd = [this] { if (onLengthEnd) onLengthEnd(); };
         duplicateButton.onTap = [this] { if (onDuplicate) onDuplicate(); };
+        duplicateButton.onDragStart = [this] { if (onDuplicateDragBegin) onDuplicateDragBegin(); };
+        duplicateButton.onDrag = [this] (juce::Point<float> moved) { if (onDuplicateDrag) onDuplicateDrag (moved.x); };
+        duplicateButton.onEnd = [this] { if (onDuplicateDragEnd) onDuplicateDragEnd(); };
         deleteButton.onTap = [this] { if (onDelete) onDelete(); };
         doneButton.onTap = [this] { if (onDone) onDone(); };
 
@@ -181,6 +206,12 @@ public:
 
     std::function<void()> onOpen, onLengthBegin, onLengthEnd, onDuplicate, onDelete, onDone;
     std::function<void (float pixelsMoved)> onLengthDrag;
+
+    // Dragging the duplicate pad: copies stay where the clips were and the
+    // clips follow the finger, as a ⌘-drag does with a mouse. End comes on
+    // every release, dragged or not.
+    std::function<void()> onDuplicateDragBegin, onDuplicateDragEnd;
+    std::function<void (float pixelsMoved)> onDuplicateDrag;
 
     // Only a single pattern or flipbook clip has an editor to open.
     void setCanOpen (bool canOpen)  { openButton.setEnabled (canOpen); }

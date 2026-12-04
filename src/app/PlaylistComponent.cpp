@@ -169,6 +169,9 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         clipBar->onLengthDrag = [this] (float pixels) { dragLengthBy (pixels); };
         clipBar->onLengthEnd = [this] { endLengthGesture(); };
         clipBar->onDuplicate = [this] { duplicateSelection(); };
+        clipBar->onDuplicateDragBegin = [this] { beginDuplicateDrag(); };
+        clipBar->onDuplicateDrag = [this] (float pixels) { dragDuplicateBy (pixels); };
+        clipBar->onDuplicateDragEnd = [this] { endDuplicateDrag(); };
         clipBar->onDelete = [this] { deleteSelection(); };
         clipBar->onDone = [this] { clearSelection(); };
         addChildComponent (*clipBar);
@@ -374,22 +377,36 @@ double PlaylistComponent::getContentLengthBeats() const
 void PlaylistComponent::updateSize()
 {
     auto width = labelWidth + juce::roundToInt (getContentLengthBeats() * pixelsPerBeat);
-
-    // Zoomed far enough out the song is narrower than the viewport; stay at
-    // least as wide as it so the header band still spans the window.
-    if (auto* viewport = getViewport())
-        width = juce::jmax (width, viewport->getMaximumVisibleWidth());
-
     auto height = contentHeight();
 
-    // On a touch screen the clip bar goes under the selection, and it can
-    // only be seen inside this component: with a row or two the song ends
-    // just under them, so the bar had no room below and fell back over the
-    // clips it acts on. Reaching down to the viewport's bottom gives it that
-    // room.
-    if (isTouchUi)
-        if (auto* viewport = getViewport())
-            height = juce::jmax (height, viewport->getMaximumVisibleHeight());
+    if (auto* viewport = getViewport())
+    {
+        if (isTouchUi)
+        {
+            // On a touch screen the clip bar goes under the selection, and it
+            // can only be seen inside this component: with a row or two the
+            // song ends just under them, so the bar had no room below and fell
+            // back over the clips it acts on. Reaching down to the viewport's
+            // bottom gives it that room.
+            //
+            // Both measured from the viewport's own size, not from what it
+            // shows now: when it has just shrunk -- the iPad turned, the
+            // status bar found -- it is still showing a scroll bar for this
+            // component's old height, and a width taken beside that bar left
+            // a strip of nothing down the right once the bar went.
+            const auto bar = viewport->getScrollBarThickness();
+            const auto across = viewport->getWidth() - (height > viewport->getHeight() ? bar : 0);
+            width = juce::jmax (width, across);
+            height = juce::jmax (height, viewport->getHeight() - (width > across ? bar : 0));
+        }
+        else
+        {
+            // Zoomed far enough out the song is narrower than the viewport;
+            // stay at least as wide as it so the header band still spans the
+            // window.
+            width = juce::jmax (width, viewport->getMaximumVisibleWidth());
+        }
+    }
 
     setSize (width, height);
 
@@ -645,12 +662,15 @@ void PlaylistComponent::openSelectedClip()
 void PlaylistComponent::beginLengthGesture()
 {
     // The clip that ends last is the one the handle holds, as the edge a
-    // mouse would grab; the others of its kind take the same length (see
-    // trimSelectionTo). A pattern clip's length here is the placement's
-    // own, cut short or repeated, as ⌘ on its grip does: the handle is for
-    // this clip, not every clip that plays the pattern.
+    // mouse would grab. A pattern clip's handle resizes the pattern itself,
+    // as the grip on its edge does without ⌘: the bars it lasts are the
+    // pattern's, and every clip playing it at full length follows (see
+    // patternLengthFollowers). Other clips take the same length as the
+    // grabbed one, kind by kind (see trimSelectionTo).
     trimClip = {};
     trimTargets.clear();
+    patternFollowers.clear();
+    lengthGestureIsPattern = false;
 
     for (const auto& state : selectedClips)
         if (const auto placement = placementFor (state);
@@ -663,12 +683,25 @@ void PlaylistComponent::beginLengthGesture()
     if (! trimClip.isValid())
         return;
 
+    undoManager.beginNewTransaction();
+    trimLastEnd = lengthGestureEnd;
+
+    if (trimClip.hasType (model::ids::CLIP))
+    {
+        const model::PlaylistClip clip (trimClip);
+
+        if (auto generator = song.findGenerator (clip.getGeneratorId()))
+            if (auto pattern = generator->findPattern (clip.getPatternId()))
+            {
+                lengthGestureIsPattern = true;
+                patternFollowers = patternLengthFollowers (*generator, *pattern);
+                return;
+            }
+    }
+
     for (const auto& state : selectedClips)
         if (state.getType() == trimClip.getType())
             trimTargets.push_back (state);
-
-    undoManager.beginNewTransaction();
-    trimLastEnd = lengthGestureEnd;
 }
 
 void PlaylistComponent::dragLengthBy (float pixels)
@@ -680,7 +713,9 @@ void PlaylistComponent::dragLengthBy (float pixels)
     const auto beat = lengthGestureEnd + (double) pixels / pixelsPerBeat;
     const auto start = (double) trimClip[model::ids::start];
 
-    if (trimClip.hasType (model::ids::VISUALCLIP))
+    if (lengthGestureIsPattern)
+        dragPatternLengthTo (std::max (nearestBar (beat), start + barLengthAt (start)));
+    else if (trimClip.hasType (model::ids::VISUALCLIP))
         trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else if (trimClip.hasType (model::ids::AUDIOCLIP))
         trimSelectionTo (std::max (start + 1.0, std::round (beat)));
@@ -692,6 +727,65 @@ void PlaylistComponent::endLengthGesture()
 {
     trimClip = {};
     trimTargets.clear();
+    patternFollowers.clear();
+    lengthGestureIsPattern = false;
+    updateClipBar();
+}
+
+// The duplicate pad dragged rather than tapped: the ⌘-drag of a mouse, with
+// the pad standing in for the clip under the pointer. The selection is moved
+// by the drag, and copies are put down where it started as soon as it has
+// cleared that place (see syncDragDuplicate), so the clips left behind are
+// the copies and the ones under the finger are the selection.
+void PlaylistComponent::beginDuplicateDrag()
+{
+    if (selectedClips.empty())
+        return;
+
+    // The earliest clip anchors the move: it is the one that lands on the grid.
+    std::optional<double> anchor;
+    dragOriginStarts.clear();
+
+    for (const auto& state : selectedClips)
+        if (auto placement = placementFor (state))
+        {
+            dragOriginStarts.push_back (placement->start);
+            anchor = anchor ? std::min (*anchor, placement->start) : placement->start;
+        }
+
+    if (! anchor || dragOriginStarts.size() != selectedClips.size())
+    {
+        dragOriginStarts.clear();
+        return;
+    }
+
+    undoManager.beginNewTransaction();
+    dragMode = DragMode::move;
+    dragAnchorOriginStart = *anchor;
+    dragLastStart = *anchor;
+    originCopies.clear();
+    dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
+                            [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+}
+
+void PlaylistComponent::dragDuplicateBy (float pixels)
+{
+    if (dragMode != DragMode::move)
+        return;
+
+    const auto target = dragAnchorOriginStart + (double) pixels / pixelsPerBeat;
+    dragSelectionTo (dragFine ? nearestFine (target) : nearestBar (target),
+                     juce::ModifierKeys (juce::ModifierKeys::commandModifier));
+}
+
+void PlaylistComponent::endDuplicateDrag()
+{
+    if (dragMode != DragMode::move)
+        return;
+
+    originCopies.clear();   // they stay in the song; only the handle on them goes
+    dragOriginStarts.clear();
+    dragMode = DragMode::none;
     updateClipBar();
 }
 
@@ -2982,7 +3076,7 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
     const auto clipState = clip.state;
 
-    menu.showMenuAsync (options, [safeThis, clipState, patterns] (int result)
+    showMenuForThisPlatform (menu, options, [safeThis, clipState, patterns] (int result)
     {
         if (safeThis == nullptr || result <= 0)
             return;
@@ -3228,6 +3322,7 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
     window->addTextEditor ("bpm", formatBpm (current), "BPM");
     window->addButton (TRANS ("OK"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*window);
 
     // The dialog is asynchronous, so nothing captured here may be dereferenced
     // without checking that we - and the change - are still around. The window
@@ -3358,7 +3453,7 @@ void PlaylistComponent::showLaneMenu (double beat, juce::Point<float> position)
 
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
 
-    forThisPlatform (menu).showMenuAsync (options, [safeThis, tempoBeat, sigBeat] (int result)
+    showMenuForThisPlatform (menu, options, [safeThis, tempoBeat, sigBeat] (int result)
     {
         if (safeThis == nullptr || result <= 0)
             return;

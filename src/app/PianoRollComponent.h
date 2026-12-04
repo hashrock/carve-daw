@@ -317,6 +317,11 @@ public:
     // extending the phrase. What does not fit in the pattern is left out.
     void duplicateSelection();
 
+    // Inside a handle gesture: copies of the selection in its place, selected
+    // instead of it, so the rest of the gesture moves the copies and leaves
+    // the originals behind.
+    void duplicateSelectionForHandle()  { duplicateSelectionForDrag(); }
+
     void deleteSelectedNotes()  { deleteSelection(); }
 
     // A drum pattern's rows are instruments, not pitches: moving a hit up a row

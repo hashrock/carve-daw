@@ -421,6 +421,10 @@ private:
     void dragLengthBy (float pixels);
     void endLengthGesture();
     double lengthGestureEnd = 0.0;   // where the grabbed clip ended when the handle came down
+    bool lengthGestureIsPattern = false;   // the handle holds a pattern clip: it resizes the pattern
+    void beginDuplicateDrag();
+    void dragDuplicateBy (float pixels);
+    void endDuplicateDrag();
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
     void zoomBy (double factor);
 

@@ -421,7 +421,7 @@ void PresetBar::showMenu()
     menu.addSeparator();
     menu.addItem (revealId, TRANS ("Show Presets Folder"));
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuButton),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (menuButton),
                         [safe = juce::Component::SafePointer (this), names] (int result)
     {
         if (safe == nullptr || result == 0 || ! safe->presets.isAlive())
@@ -476,6 +476,7 @@ void PresetBar::promptForNameAndSave()
     prompt->addTextEditor ("name", currentPreset, TRANS ("Preset name:"));
     prompt->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     prompt->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*prompt);
 
     prompt->enterModalState (true,
                              juce::ModalCallbackFunction::create (

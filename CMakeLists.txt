@@ -691,9 +691,10 @@ juce_add_gui_app(carve
     # in Files so songs can get in and out. The two that would otherwise
     # write a UI... key into the Mac's Info.plist are switched by platform.
     TARGETED_DEVICE_FAMILY "2"
-    IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+    IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
+                             UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     REQUIRES_FULL_SCREEN TRUE
-    STATUS_BAR_HIDDEN TRUE
+    STATUS_BAR_HIDDEN FALSE
     FILE_SHARING_ENABLED ${CARVE_IOS}
     DOCUMENT_BROWSER_ENABLED ${CARVE_IOS}
     BACKGROUND_AUDIO_ENABLED TRUE)

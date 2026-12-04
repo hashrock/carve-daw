@@ -343,7 +343,7 @@ private:
 
         menu.addSubMenu (TRANS ("Send All Slices to"), kitMenu (allOffset));
 
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+        showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                             [safe = juce::Component::SafePointer<BreakSliceView> (this), slice, kits,
                              count = (int) cuts.size()] (int result)
         {
