@@ -120,12 +120,16 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
     auto pattern = generator.addPattern ("P", numPhrases * phraseBeats, nullptr);
     int n = 0;
 
+    // Not a repeating pattern: a note with the same lyric, pitch and
+    // neighbours as another is the same snippet, and would not be counted.
+    juce::Random random (1);
+
     for (int p = 0; p < numPhrases; ++p)
         for (int i = 0; i < perPhrase; ++i, ++n)
         {
             auto note = pattern.addNote (p * phraseBeats + i * beatsPerNote, beatsPerNote,
-                                         57 + (p * 5 + i * 7) % 15, 100, nullptr);
-            note.setLyric (juce::String::fromUTF8 (lyrics[(n * 7) % numLyrics]), nullptr);
+                                         55 + random.nextInt (20), 100, nullptr);
+            note.setLyric (juce::String::fromUTF8 (lyrics[random.nextInt (numLyrics)]), nullptr);
         }
 
     song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
