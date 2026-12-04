@@ -25,13 +25,28 @@ namespace
     constexpr double f0FloorHz = 70.0;
     constexpr double f0CeilHz = 1100.0;
 
+    // A reader for a WAV file, or nothing. The stream is checked first:
+    // WavAudioFormat reads from whatever it is given, and a file that cannot
+    // be opened -- an oto.ini naming a recording that is not there, or one
+    // whose name is spelled in another Unicode normalisation than the file
+    // system's -- crashed the synthesis worker.
+    std::unique_ptr<juce::AudioFormatReader> openWav (const juce::File& file)
+    {
+        auto stream = file.createInputStream();
+
+        if (stream == nullptr)
+            return {};
+
+        juce::WavAudioFormat wav;
+        return std::unique_ptr<juce::AudioFormatReader> (wav.createReaderFor (stream.release(), true));
+    }
+
     // Reads a stretch of a WAV file as mono doubles: [startMs, endMs), with
     // endMs <= 0 meaning the end of the file. Empty on failure.
     std::vector<double> readRegion (const juce::File& file, double startMs, double endMs, int& sampleRate,
                                     double& fileLengthMs, juce::String& error)
     {
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+        auto reader = openWav (file);
 
         if (reader == nullptr)
         {
@@ -81,8 +96,7 @@ namespace
 
     double fileLengthMsOf (const juce::File& file)
     {
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+        auto reader = openWav (file);
         return reader != nullptr ? 1000.0 * (double) reader->lengthInSamples / reader->sampleRate : 0.0;
     }
 

@@ -238,8 +238,13 @@ double PhonemeTimingEditor::sungMs (const voice::utau::Part& part, Edge edge)
 
 void PhonemeTimingEditor::readRecording (const voice::OtoEntry& entry)
 {
+    auto stream = entry.file.createInputStream();
+
+    if (stream == nullptr)
+        return;   // WavAudioFormat would read from the null stream
+
     juce::WavAudioFormat wav;
-    std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (entry.file.createInputStream().release(), true));
+    std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (stream.release(), true));
 
     if (reader == nullptr || reader->sampleRate <= 0.0)
         return;
