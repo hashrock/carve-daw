@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <functional>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -10,7 +11,12 @@ namespace carve::app
 // What differs on a screen that is touched rather than pointed at. Today that
 // is the iPad build, which is a prototype: one full-screen window, no window
 // manager, no menu bar, and no right mouse button.
-#if JUCE_IOS
+//
+// CARVE_FORCE_TOUCH_UI (cmake -DCARVE_FORCE_TOUCH_UI=ON) builds the desktop
+// app with the touch layout, for looking at it -- and clicking through it,
+// a long mouse press standing in for a held finger -- without a simulator.
+// Release builds never set it.
+#if JUCE_IOS || CARVE_FORCE_TOUCH_UI
 inline constexpr bool isTouchUi = true;
 #else
 inline constexpr bool isTouchUi = false;
@@ -29,6 +35,25 @@ constexpr int scrollBarThickness (int onDesktop)
     return isTouchUi ? touchScrollBarThickness : onDesktop;
 }
 
+// A size, as this platform wants it: the desktop's, or the touch build's.
+constexpr int forTouch (int onDesktop, int onTouch)
+{
+    return isTouchUi ? onTouch : onDesktop;
+}
+
+// What a finger can hit, in one place, so the bars, lists and strips that
+// grow for it grow alike. Apple's guidance is 44pt for anything tapped; a
+// button inside a bar that is itself that tall gets a little less, and a row
+// in a list gets the same, since a list's rows sit edge to edge and the edge
+// is where a finger misses.
+namespace touchTarget
+{
+    constexpr int minimum = 44;     // anything standing on its own
+    constexpr int button = 40;      // a button in a bar or a strip
+    constexpr int listRow = 40;     // a row of a list
+    constexpr int smallRow = 30;    // a row packed into a narrow strip (an effect slot, a send)
+} // namespace touchTarget
+
 // The part of the display a window may use: inside the status bar, the home
 // indicator and the rounded corners.
 inline juce::Rectangle<int> usableScreenArea()
@@ -39,7 +64,7 @@ inline juce::Rectangle<int> usableScreenArea()
     return {};
 }
 
-// Two fingers scroll, one finger edits.
+// Two fingers scroll and zoom, one finger edits.
 //
 // An editor inside a viewport -- the piano roll, the playlist -- uses a
 // one-finger drag for everything a mouse drag does there: moving a note,
@@ -47,13 +72,27 @@ inline juce::Rectangle<int> usableScreenArea()
 // dragging finger (see leaveDragsToContent), and the editor passes its mouse
 // events through one of these first. When a second finger comes down the
 // gesture the first one began is called off, and from there the two fingers
-// move the viewport until both are lifted.
+// move the viewport until both are lifted: the point between them drags the
+// view, and -- if the editor gave an onPinch -- spreading or closing them
+// zooms it, each axis on its own, about that same point.
 //
 // Each of mouseDown / mouseDrag / mouseUp returns true when the event was
 // part of a scroll and the editor should do nothing with it.
 class TwoFingerScroll
 {
 public:
+    // How far the fingers have spread (above 1) or closed since the last
+    // call, along each axis, and the point between them in screen
+    // coordinates, which the zoom should hold still. An axis the fingers lie
+    // across too little to measure, or have not yet pinched along, is 1.
+    struct Pinch
+    {
+        double scaleX = 1.0, scaleY = 1.0;
+        juce::Point<int> centre;
+    };
+
+    std::function<void (const Pinch&)> onPinch;
+
     // cancelGesture undoes whatever the first finger's press started.
     bool mouseDown (const juce::MouseEvent& e, juce::Viewport* viewport,
                     const std::function<void()>& cancelGesture)
@@ -66,7 +105,7 @@ public:
         if (finger > 1)
             return true;   // a third finger is nobody's
 
-        start[finger] = current[finger] = e.getScreenPosition();
+        current[finger] = e.getScreenPosition();
 
         if (finger == 0)
         {
@@ -84,12 +123,11 @@ public:
 
         // Measured from where both fingers are now, not from where the
         // first one landed.
-        start[0] = current[0];
         swallowing = true;
         scrolling = viewport != nullptr;
-
-        if (viewport != nullptr)
-            origin = viewport->getViewPosition();
+        lastCentre = centre();
+        startSpan = lastSpan = span();
+        pinchingX = pinchingY = false;
 
         return true;
     }
@@ -111,7 +149,32 @@ public:
             return false;
 
         if (scrolling && viewport != nullptr)
-            viewport->setViewPosition (origin - ((current[0] - start[0]) + (current[1] - start[1])) / 2);
+        {
+            const auto nowCentre = centre();
+            const auto nowSpan = span();
+
+            // A two-finger scroll is never perfectly rigid, so a zoom waits
+            // until the fingers have clearly spread or closed along its axis.
+            pinchingX = pinchingX || pinchedAlong (startSpan.x, nowSpan.x);
+            pinchingY = pinchingY || pinchedAlong (startSpan.y, nowSpan.y);
+
+            if (onPinch && (pinchingX || pinchingY))
+            {
+                Pinch pinch;
+                pinch.centre = nowCentre;
+                pinch.scaleX = pinchingX ? ratio (lastSpan.x, nowSpan.x) : 1.0;
+                pinch.scaleY = pinchingY ? ratio (lastSpan.y, nowSpan.y) : 1.0;
+
+                if (pinch.scaleX != 1.0 || pinch.scaleY != 1.0)
+                    onPinch (pinch);
+            }
+
+            // Then the view follows the point between the fingers.
+            viewport->setViewPosition (viewport->getViewPosition() - (nowCentre - lastCentre));
+
+            lastCentre = nowCentre;
+            lastSpan = nowSpan;
+        }
 
         return true;
     }
@@ -139,10 +202,52 @@ public:
     }
 
 private:
+    // Fingers closer than this along an axis are not measuring it.
+    static constexpr int minimumSpan = 40;
+    static constexpr int pinchThreshold = 24;
+
+    juce::Point<int> centre() const  { return (current[0] + current[1]) / 2; }
+
+    juce::Point<int> span() const
+    {
+        const auto d = current[1] - current[0];
+        return { std::abs (d.x), std::abs (d.y) };
+    }
+
+    static bool pinchedAlong (int from, int to)
+    {
+        return juce::jmax (from, to) >= minimumSpan && std::abs (to - from) > pinchThreshold;
+    }
+
+    static double ratio (int before, int now)
+    {
+        if (before < minimumSpan / 2 || now < minimumSpan / 2)
+            return 1.0;
+
+        return juce::jlimit (0.8, 1.25, (double) now / (double) before);
+    }
+
     bool down[2] = { false, false };
-    juce::Point<int> start[2], current[2], origin;
+    juce::Point<int> current[2], lastCentre, startSpan, lastSpan;
     bool swallowing = false, scrolling = false;
+    bool pinchingX = false, pinchingY = false;
 };
+
+// The same mouse event with some modifier keys held as well. A touch screen
+// has no keys to hold, so the editors that read Alt (erase) or Shift (add to
+// the selection) from every press give it toolbar toggles that latch the key
+// instead, and pass each event through this before reading it.
+inline juce::MouseEvent withModifiers (const juce::MouseEvent& e, juce::ModifierKeys extra)
+{
+    if (extra.getRawFlags() == 0)
+        return e;
+
+    return juce::MouseEvent (e.source, e.position, e.mods.withFlags (extra.getRawFlags()),
+                             e.pressure, e.orientation, e.rotation, e.tiltX, e.tiltY,
+                             e.eventComponent, e.originalComponent, e.eventTime,
+                             e.mouseDownPosition, e.mouseDownTime, e.getNumberOfClicks(),
+                             e.mouseWasDraggedSinceMouseDown());
+}
 
 // For a viewport whose content takes drags itself. JUCE scrolls a viewport
 // under a dragging finger unless told not to, which turns every note moved
@@ -187,7 +292,7 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     }
 
     window.setUsingNativeTitleBar (false);
-    window.setTitleBarHeight (30);
+    window.setTitleBarHeight (touchTarget::minimum);   // a close button a finger can hit
     window.setTitleBarButtonsRequired (juce::DocumentWindow::closeButton, true);
     window.setAlwaysOnTop (true);
 

@@ -2,12 +2,14 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "TouchUi.h"
+#include "ActionBar.h"
 #include "IconButton.h"
 #include "SelectionModifiers.h"
 #include "ShortcutHelpBar.h"
@@ -192,6 +194,10 @@ public:
 
     void setTool (Tool newTool);
     Tool getTool() const  { return tool; }
+
+    // Modifier keys held down for every press, from the touch build's erase
+    // and add-to-selection toggles (see TouchUi.h's withModifiers).
+    void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
 
     // Holding shift is the select tool for as long as it is held, whatever the
     // toolbar says (see SelectionModifiers.h). Every gesture that asks "which
@@ -401,7 +407,19 @@ private:
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
+    juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+
+    // The touch build's bar under the selected clips (see ActionBar.h), and
+    // what its buttons do. Null on the desktop.
+    std::unique_ptr<ClipActionBar> clipBar;
+    void updateClipBar();
+    juce::Rectangle<float> selectionBounds() const;   // empty when nothing is selected
+    void openSelectedClip();
+    void beginLengthGesture();
+    void dragLengthBy (float pixels);
+    void endLengthGesture();
+    double lengthGestureEnd = 0.0;   // where the grabbed clip ended when the handle came down
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
     void zoomBy (double factor);
 
@@ -698,7 +716,8 @@ private:
     // Symbols alone, as in the piano roll: the toolbar shares its line with
     // the transport, and the tooltips and the help bar name them.
     IconButton paintToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
-    static constexpr int iconToolWidth = 30;
+    LatchedKeyButtons latchedKeys;   // the touch build's eraser and add-to-selection
+    static constexpr int iconToolWidth = forTouch (30, touchTarget::button);
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton addTrackButton { "Generator", Icon::plus };
 

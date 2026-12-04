@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "TouchUi.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -69,7 +70,7 @@ class EffectSlotList : public juce::Component
 public:
     EffectSlotList (EffectChain, te::Engine&);
 
-    static constexpr int rowHeight = 18;
+    static constexpr int rowHeight = forTouch (18, touchTarget::smallRow);   // a finger's row on a touch screen
 
     // Height at which every row, including the add row, is visible.
     int getPreferredHeight() const;

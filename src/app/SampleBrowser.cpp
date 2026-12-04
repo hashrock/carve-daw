@@ -502,7 +502,21 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
     favouritesList.onRowMenu = [this] (int row, juce::Rectangle<int> area) { showFavouriteMenu (row, area); };
 
     folderList.draggable = true;
-    folderList.onRowFocused = [this] (int row) { previewRow (row); };
+    folderList.onRowFocused = [this] (int row)
+    {
+        previewRow (row);
+        updateLoadButton();
+    };
+
+    loadButton.setButtonText (TRANS ("Load into selected generator"));
+    loadButton.onClick = [this]
+    {
+        if (auto* entry = folderList.getEntry (folderList.getFocusedRow()); entry != nullptr && ! entry->isFolder && onFileActivated)
+            onFileActivated (entry->file);
+    };
+    addChildComponent (loadButton);
+    loadButton.setVisible (isTouchUi);
+    updateLoadButton();
     folderList.onRowActivated = [this] (int row)
     {
         auto* entry = folderList.getEntry (row);
@@ -789,6 +803,7 @@ void SampleBrowser::refreshFolder (bool force)
     folderList.setEntries (std::move (entries));
     updatePathRow();
     layoutLists();
+    updateLoadButton();
 }
 
 void SampleBrowser::updatePathRow()
@@ -913,14 +928,23 @@ void SampleBrowser::layoutLists()
     fit (folderViewport, folderList);
 }
 
+void SampleBrowser::updateLoadButton()
+{
+    const auto* entry = folderList.getEntry (folderList.getFocusedRow());
+    loadButton.setEnabled (entry != nullptr && ! entry->isFolder);
+}
+
 void SampleBrowser::resized()
 {
     auto area = getLocalBounds();
     area.removeFromRight (1);   // the divider
 
+    if (loadButton.isVisible())
+        loadButton.setBounds (area.removeFromBottom (touchTarget::listRow + 8).reduced (6, 4));
+
     auto header = area.removeFromTop (headerHeight).reduced (4, 2);
-    addButton.setBounds (header.removeFromRight (24));
-    previewButton.setBounds (header.removeFromRight (24));
+    addButton.setBounds (header.removeFromRight (headerButtonWidth));
+    previewButton.setBounds (header.removeFromRight (headerButtonWidth));
     favouritesTitle.setBounds (header.withTrimmedLeft (4));
 
     // The favourites pane is as tall as its rows, up to a handful, so a
@@ -931,8 +955,8 @@ void SampleBrowser::resized()
     area.removeFromTop (1);   // divider
 
     auto pathRow = area.removeFromTop (headerHeight).reduced (4, 2);
-    upButton.setBounds (pathRow.removeFromLeft (24));
-    starButton.setBounds (pathRow.removeFromRight (24));
+    upButton.setBounds (pathRow.removeFromLeft (headerButtonWidth));
+    starButton.setBounds (pathRow.removeFromRight (headerButtonWidth));
     folderLabel.setBounds (pathRow.withTrimmedLeft (2));
 
     folderViewport.setBounds (area);
