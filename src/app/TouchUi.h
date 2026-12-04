@@ -292,7 +292,7 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     }
 
     window.setUsingNativeTitleBar (false);
-    window.setTitleBarHeight (30);
+    window.setTitleBarHeight (touchTarget::minimum);   // a close button a finger can hit
     window.setTitleBarButtonsRequired (juce::DocumentWindow::closeButton, true);
     window.setAlwaysOnTop (true);
 

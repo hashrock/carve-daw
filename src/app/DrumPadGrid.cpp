@@ -3,6 +3,7 @@
 #include "DrumPadGrid.h"
 #include "Fonts.h"
 #include "LongPress.h"
+#include "TouchUi.h"
 
 namespace carve::app
 {
@@ -16,8 +17,9 @@ namespace
     constexpr int padGap = 3;
 
     // The A-D tabs above the pads, and the gap under them.
-    constexpr int bankRowHeight = 20;
-    constexpr int bankTabWidth = 34;
+    // A finger's size on a touch screen, where they are picked by hand.
+    constexpr int bankRowHeight = forTouch (20, 36);
+    constexpr int bankTabWidth = forTouch (34, 52);
     constexpr int bankRowGap = 5;
     constexpr int padsTop = bankRowHeight + bankRowGap;
 

@@ -174,6 +174,10 @@ public:
     std::function<void()> onToggleProperties;
     void setPropertiesShown (bool shown);
 
+    // The on-screen keyboard (OnScreenKeyboard.h), likewise touch-only.
+    std::function<void()> onToggleKeyboard;
+    void setKeyboardShown (bool shown);
+
     // Whether the song has anything to watch: the Video button is there only
     // while it has a visual sampler.
     void setVideoAvailable (bool available);
@@ -356,6 +360,7 @@ private:
     IconButton saveButton { "Save", Icon::save };
     IconButton browserButton { "Browser", Icon::folder };
     IconButton propertiesButton { "", Icon::menu };
+    IconButton keyboardButton { "", Icon::keyboard };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so
     // it outlives it.

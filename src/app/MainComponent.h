@@ -21,6 +21,7 @@
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
 #include "TransportBar.h"
+#include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
 #include "sync/EditSync.h"
 #include "plugins/ReferencePlayerPlugin.h"
@@ -202,6 +203,10 @@ private:
     void toggleProperties();
     void setPropertiesShown (bool shown);
     bool propertiesShown = ! isTouchUi;
+
+    // The touch build's piano along the bottom (see OnScreenKeyboard.h).
+    void setScreenKeyboardShown (bool shown);
+    std::unique_ptr<OnScreenKeyboard> screenKeyboard;
 
     // Shortcuts that work from anywhere, appended after whatever the focused
     // view contributes.

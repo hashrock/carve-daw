@@ -767,6 +767,7 @@ target_sources(carve PRIVATE
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
+    src/app/OnScreenKeyboard.h
     src/app/TypingKeyboard.cpp
     src/app/TimeSigSupport.h
     src/app/TouchUi.h

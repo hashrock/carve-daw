@@ -153,6 +153,10 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onExportBundle = [this] { exportSongBundle(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
     transportBar->onToggleProperties = [this] { toggleProperties(); };
+    transportBar->onToggleKeyboard = [this]
+    {
+        setScreenKeyboardShown (screenKeyboard == nullptr || ! screenKeyboard->isVisible());
+    };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
@@ -1404,6 +1408,29 @@ void MainComponent::setBrowserShown (bool shown)
     resized();
 }
 
+void MainComponent::setScreenKeyboardShown (bool shown)
+{
+    if (! isTouchUi)
+        return;
+
+    if (screenKeyboard == nullptr)
+    {
+        screenKeyboard = std::make_unique<OnScreenKeyboard> (midiInput->getTypingKeyboard().state);
+        screenKeyboard->onFold = [this] { setScreenKeyboardShown (false); };
+        addChildComponent (*screenKeyboard);
+    }
+
+    // Where the selected generator's home note is: middle C, or a kit's kick.
+    if (shown && ! screenKeyboard->isVisible())
+        screenKeyboard->showAround (midiInput->getTypingKeyboard().getHomeNote());
+
+    screenKeyboard->setVisible (shown);
+    midiInput->setScreenKeyboardShown (shown);
+    transportBar->setKeyboardShown (shown);
+    transportBar->setRecordAvailable (midiInput->hasMidiInput());
+    resized();
+}
+
 void MainComponent::toggleProperties()
 {
     setPropertiesShown (! propertiesShown);
@@ -2173,6 +2200,9 @@ void MainComponent::resized()
     auto area = getLocalBounds();
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
+
+    if (screenKeyboard != nullptr && screenKeyboard->isVisible())
+        screenKeyboard->setBounds (area.removeFromBottom (OnScreenKeyboard::preferredHeight));
 
     // The transport strip goes at the head of the playlist's toolbar, over
     // the view it plays. Where the playlist is too narrow for both -- an iPad

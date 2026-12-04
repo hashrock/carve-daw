@@ -413,6 +413,14 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
     addChildComponent (propertiesButton);
     propertiesButton.setVisible (isTouchUi);
+
+    keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
+    keyboardButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
+    keyboardButton.setTooltip ("On-screen keyboard");
+    keyboardButton.setTitle ("On-screen keyboard");
+    keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };
+    addChildComponent (keyboardButton);
+    keyboardButton.setVisible (isTouchUi);
     rewindButton.setTooltip ("Back a bar");
     forwardButton.setTooltip ("Forward a bar");
     playButton.setTooltip ("Play / pause (Space)");
@@ -636,6 +644,11 @@ void TransportBar::setBrowserShown (bool shown)
 void TransportBar::setPropertiesShown (bool shown)
 {
     propertiesButton.setToggleState (shown, juce::dontSendNotification);
+}
+
+void TransportBar::setKeyboardShown (bool shown)
+{
+    keyboardButton.setToggleState (shown, juce::dontSendNotification);
 }
 
 void TransportBar::setDocumentState (const juce::String& documentName, bool hasUnsavedChanges)
@@ -972,6 +985,8 @@ void TransportBar::resized()
     if (propertiesButton.isVisible())
     {
         propertiesButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
+        area.removeFromRight (6);
+        keyboardButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
         area.removeFromRight (forTouch (16, 10));
     }
 
