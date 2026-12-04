@@ -3,6 +3,7 @@
 #include "sync/EditSync.h"
 #include "Fonts.h"
 #include "sync/EngineIds.h"
+#include "visual/VisualRenderer.h"
 
 namespace carve::app
 {
@@ -99,6 +100,11 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     if (edit.engine.getAudioFileFormatManager().getOggFormat() != nullptr)
         formatBox.addItem ("Ogg Vorbis", (int) Format::ogg);
+
+    // Where there is an encoder; offered only while the song has something
+    // to watch (see refreshOptions).
+    if (canEncodeVideo())
+        formatBox.addItem ("MP4 video (H.264 / AAC)", (int) Format::mp4);
 
     formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
     formatBox.onChange = [this] { refreshOptions(); };
@@ -200,6 +206,8 @@ ExportComponent::~ExportComponent()
 
     // Leaves any half-written file behind rather than deleting something the
     // user may have been watching appear; the cancel button is the tidy path.
+    // An unfinished MP4 is the exception: half of one does not play at all.
+    stopVideo (true);
     stopRender (false);
 }
 
@@ -208,7 +216,11 @@ void ExportComponent::cancelRender()
     if (! isRendering())
         return;
 
-    stopRender (true);
+    stopVideo (true);
+
+    if (renderThread != nullptr)
+        stopRender (true);
+
     setStatus (TRANS ("Cancelled"), dimTextColour);
 }
 
@@ -233,11 +245,33 @@ void ExportComponent::refreshOptions()
     rangeBox.setItemEnabled ((int) Range::loopRange, hasLoop);
     rangeBox.setItemEnabled ((int) Range::gameLoop, hasLoop);
 
-    // Ogg has no bit depth to choose, and a bitrate instead.
+    // A video needs a video track to show, is one file, and its AAC goes no
+    // higher than 48 kHz.
+    formatBox.setItemEnabled ((int) Format::mp4, songHasVideo());
+
+    if (isMp4Export() && ! songHasVideo())
+        formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
+
+    const bool mp4 = isMp4Export();
+    contentBox.setItemEnabled ((int) Content::stems, ! mp4);
+
+    if (mp4 && isStemExport())
+        contentBox.setSelectedId ((int) Content::mixdown, juce::dontSendNotification);
+
+    for (const auto rate : candidateSampleRates)
+        sampleRateBox.setItemEnabled (rate, ! mp4 || rate <= 48000);
+
+    if (mp4 && sampleRateBox.getSelectedId() > 48000)
+        sampleRateBox.setSelectedId (48000, juce::dontSendNotification);
+
+    exportButton.setButtonText (isStemExport() ? TRANS ("Export stems...") : TRANS ("Export..."));
+
+    // Ogg has no bit depth to choose, and a bitrate instead; an MP4's sound
+    // is AAC, which has neither to choose.
     const bool ogg = isOggExport();
-    bitDepthBox.setVisible (! ogg);
+    bitDepthBox.setVisible (! ogg && ! mp4);
     qualityBox.setVisible (ogg);
-    bitDepthLabel.setText (ogg ? "Quality" : "Bit depth", juce::dontSendNotification);
+    bitDepthLabel.setText (ogg ? "Quality" : (mp4 ? "" : "Bit depth"), juce::dontSendNotification);
 
     // A game loop ends exactly at the end of its loop: a tail would put the
     // loop's last note's release past the point the game jumps back from.
@@ -256,7 +290,7 @@ void ExportComponent::refreshOptions()
 
     // Normalising is for a finished track; dither for the one depth that needs it.
     loudnessBox.setEnabled (! rendering && ! isStemExport());
-    ditherButton.setEnabled (! rendering && ! ogg && bitDepthBox.getSelectedId() == 16);
+    ditherButton.setEnabled (! rendering && ! ogg && ! mp4 && bitDepthBox.getSelectedId() == 16);
 
     closeButton.setButtonText (rendering ? TRANS ("Cancel") : TRANS ("Close"));
     progressBar.setVisible (rendering);
@@ -338,6 +372,20 @@ bool ExportComponent::isOggExport() const
     return formatBox.getSelectedId() == (int) Format::ogg;
 }
 
+bool ExportComponent::isMp4Export() const
+{
+    return formatBox.getSelectedId() == (int) Format::mp4;
+}
+
+bool ExportComponent::songHasVideo() const
+{
+    for (const auto& generator : song.getGenerators())
+        if (generator.isVisualSampler())
+            return true;
+
+    return false;
+}
+
 bool ExportComponent::isGameLoopExport() const
 {
     return rangeBox.getSelectedId() == (int) Range::gameLoop;
@@ -345,12 +393,16 @@ bool ExportComponent::isGameLoopExport() const
 
 juce::AudioFormat* ExportComponent::getSelectedFormat() const
 {
+    // An MP4's sound is rendered to a WAV first.
     auto& formats = edit.engine.getAudioFileFormatManager();
     return isOggExport() ? formats.getOggFormat() : formats.getWavFormat();
 }
 
 juce::String ExportComponent::getSelectedExtension() const
 {
+    if (isMp4Export())
+        return ".mp4";
+
     const auto* format = getSelectedFormat();
     const auto extension = format != nullptr && ! format->getFileExtensions().isEmpty()
                                ? format->getFileExtensions()[0]
@@ -371,7 +423,7 @@ sync::RenderOutput ExportComponent::getRenderOutput() const
 {
     sync::RenderOutput output;
     output.format = getSelectedFormat();
-    output.bitDepth = bitDepthBox.getSelectedId();
+    output.bitDepth = isMp4Export() ? 24 : bitDepthBox.getSelectedId();
     output.qualityIndex = juce::jmax (0, qualityBox.getSelectedId() - 1);
 
     static const double targets[] { std::numeric_limits<double>::quiet_NaN(), -14.0, -16.0, -9.0, -23.0 };
@@ -379,7 +431,7 @@ sync::RenderOutput ExportComponent::getRenderOutput() const
     const auto choice = isStemExport() ? 0 : juce::jlimit (0, 4, loudnessBox.getSelectedId() - 1);
     output.loudnessTarget = targets[choice];
     output.truePeakCeilingDb = ceilings[choice];
-    output.dither = ditherButton.getToggleState() && ! isOggExport() && output.bitDepth == 16;
+    output.dither = ditherButton.getToggleState() && ! isOggExport() && ! isMp4Export() && output.bitDepth == 16;
 
     if (const auto loop = getSelectedGameLoop())
     {
@@ -435,7 +487,8 @@ void ExportComponent::updateRangeSummary()
     auto text = formatDuration (range.getStart().inSeconds())
                     + " - " + formatDuration (range.getEnd().inSeconds())
                     + "  (" + juce::String (seconds, 1) + " s, "
-                    + (isOggExport() ? qualityBox.getText() : juce::String (bitDepthBox.getSelectedId()) + " bit")
+                    + (isMp4Export() ? juce::String ("1280x720, 30 fps")
+                                     : isOggExport() ? qualityBox.getText() : juce::String (bitDepthBox.getSelectedId()) + " bit")
                     + " / " + juce::String (sampleRateBox.getSelectedId() / 1000.0, 1) + " kHz)";
 
     // Where the loop starts, in the units a game engine's import settings
@@ -543,6 +596,17 @@ void ExportComponent::renderTo (const juce::File& destination)
     Job job;
     job.destination = destination;
     job.label = destination.getFileName();
+
+    // An MP4 renders its sound somewhere temporary first; the encode that
+    // follows writes the real destination.
+    videoDestination = juce::File();
+
+    if (isMp4Export())
+    {
+        videoDestination = destination;
+        videoAudio = juce::File::createTempFile (".wav");
+        job.destination = videoAudio;
+    }
 
     // Every track, spelled out. Not the renderToFile overload that takes a
     // track array: that one wraps the render in a ScopedTrackSoloIsolator,
@@ -685,7 +749,7 @@ bool ExportComponent::startCurrentJob()
     te::Renderer::Parameters params (edit);
     params.destFile = job.destination;
     params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
-    params.bitDepth = bitDepthBox.getSelectedId();
+    params.bitDepth = isMp4Export() ? 24 : bitDepthBox.getSelectedId();
     params.sampleRateForAudio = (double) sampleRateBox.getSelectedId();
     // The device's, so a render lands on the same block boundaries playback
     // did -- but not its zero: a device that never opened would otherwise
@@ -759,12 +823,31 @@ void ExportComponent::stopRender (bool deletePartialFile)
     // Gone already after a finished trim; this is for a cancel or a failure.
     sync::discardPreroll (preroll);
 
+    // An MP4's sound, when the render stopped before the encode could use it.
+    if (deletePartialFile && videoDestination != juce::File())
+    {
+        videoAudio.deleteFile();
+        videoAudio = juce::File();
+        videoDestination = juce::File();
+    }
+
     progressForBar = 0.0;
     refreshOptions();
 }
 
 void ExportComponent::timerCallback()
 {
+    if (videoThread != nullptr)
+    {
+        progressForBar = (double) videoThread->progress.load();
+        progressBar.repaint();
+
+        if (videoThread->finished)
+            videoFinished();
+
+        return;
+    }
+
     // One bar for the batch: the files already written, plus how far into
     // this one the render has got.
     const auto total = (double) juce::jmax ((size_t) 1, jobs.size());
@@ -820,6 +903,12 @@ void ExportComponent::renderFinished()
 
     stopRender (false);
 
+    if (videoDestination != juce::File())
+    {
+        startVideo();
+        return;
+    }
+
     if (folder != juce::File())
         setStatus ((count == 1 ? TRANS ("Exported <n> stem to <folder>") : TRANS ("Exported <n> stems to <folder>"))
                        .replace ("<n>", juce::String (count))
@@ -842,6 +931,56 @@ void ExportComponent::renderFinished()
 
         setStatus (TRANS ("Exported <file>").replace ("<file>", appfiles::describe (file)) + "  (" + total + ")" + loudness, okColour);
     }
+}
+
+void ExportComponent::startVideo()
+{
+    const auto range = getTimeRange();
+
+    VideoEncodeJob job;
+    job.audioFile = videoAudio;
+    job.destination = videoDestination;
+    job.scene = visual::VisualScene::build (song, nullptr);
+    job.startSeconds = range.getStart().inSeconds();
+    job.lengthSeconds = range.getLength().inSeconds();
+
+    videoThread = std::make_unique<VideoThread> (std::move (job));
+    videoThread->startThread (juce::Thread::Priority::normal);
+
+    setStatus (TRANS ("Encoding <name>...").replace ("<name>", videoDestination.getFileName()), dimTextColour);
+    refreshOptions();
+    startTimerHz (20);
+}
+
+void ExportComponent::videoFinished()
+{
+    const auto error = videoThread->error;
+    const auto file = videoDestination;
+
+    stopVideo (error.isNotEmpty());
+
+    if (error.isNotEmpty())
+        setStatus (TRANS ("Render failed: <error>").replace ("<error>", error), errorColour);
+    else
+        setStatus (TRANS ("Exported <file>").replace ("<file>", appfiles::describe (file))
+                       + "  (" + juce::File::descriptionOfSizeInBytes (file.getSize()) + ")",
+                   okColour);
+}
+
+void ExportComponent::stopVideo (bool deletePartialFile)
+{
+    stopTimer();
+    videoThread.reset();   // waits for the encode to see the stop
+
+    videoAudio.deleteFile();
+
+    if (deletePartialFile && videoDestination != juce::File())
+        videoDestination.deleteFile();
+
+    videoAudio = juce::File();
+    videoDestination = juce::File();
+    progressForBar = 0.0;
+    refreshOptions();
 }
 
 void ExportComponent::setToldRendering (bool rendering)

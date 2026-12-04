@@ -131,6 +131,7 @@ countries: jp
 "Exported <n> stems to <folder>" = "<n> 個のステムを <folder> に書き出しました"
 "held at the peak ceiling" = "ピークの上限で止めました"
 "Exported <file>" = "<file> を書き出しました"
+"Encoding <name>..." = "<name> をエンコード中..."
 
 // ExportComponent.h
 "Add a 1 second tail" = "最後に 1 秒の余韻を足す"
