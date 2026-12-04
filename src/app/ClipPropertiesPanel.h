@@ -120,7 +120,7 @@ private:
     std::vector<model::VisualClip> visualSelection;
 
     VisualClipPanel visualPanel { visual::getSharedMediaCache() };
-    juce::TextButton editFlipbookButton { "Edit Flipbook..." };
+    juce::TextButton editFlipbookButton { TRANS ("Edit Flipbook...") };
 
     // The pattern's name, the audio file's name, or "No clip selected".
     juce::Label titleLabel;

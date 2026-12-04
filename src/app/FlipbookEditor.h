@@ -476,7 +476,9 @@ private:
 
     juce::String getBrushRowTip (juce::Point<int> pos) const
     {
-        static const char* names[] { "Thin", "Medium", "Thick", "Solid", "Dither 50%", "Dither 25%", "Stripes" };
+        static const char* names[] { NEEDS_TRANS ("Thin"), NEEDS_TRANS ("Medium"), NEEDS_TRANS ("Thick"),
+                                     NEEDS_TRANS ("Solid"), NEEDS_TRANS ("Dither 50%"), NEEDS_TRANS ("Dither 25%"),
+                                     NEEDS_TRANS ("Stripes") };
 
         for (int i = 0; i < 7; ++i)
             if (brushRowCell (i).contains (pos))
