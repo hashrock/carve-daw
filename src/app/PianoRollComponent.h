@@ -178,6 +178,15 @@ public:
     std::optional<model::Note::RollDynamics> getShownRollDynamics() const;
     std::optional<int> getShownRollStep() const;
 
+    // A UTAU singer's per-note timing (model::Note::SingParam), set from the
+    // roll's sing bar. Unlike the play modes this begins no undo step of its
+    // own: a knob drag writes many values, and the bar begins one step when
+    // the drag does, so the whole turn undoes at once.
+    void setSingParam (model::Note::SingParam, int value);
+    std::optional<int> getShownSingParam (model::Note::SingParam) const;
+    // The selection's only note, if exactly one is selected.
+    std::optional<model::Note> getSoleSelectedNote() const;
+
     // The rows worth looking at: the span of the drum map, or nothing at all
     // when there is no map and one row is as good as another.
     std::optional<juce::Range<int>> getDrumPitchRange() const;

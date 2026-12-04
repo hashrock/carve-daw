@@ -1,0 +1,290 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <functional>
+#include <optional>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "Fonts.h"
+#include "KnobPanel.h"
+#include "NoteLanes.h"
+#include "TouchUi.h"
+#include "model/SongModel.h"
+
+namespace carve::app
+{
+
+// A UTAU singer's strip under the piano roll's toolbar, beside the lyrics:
+// how the selected notes' sounds are timed, a knob each, the way a slicer's
+// play modes and a bass's techniques have a strip of their own. Left to
+// right:
+//
+//   the sound the note sings (its oto.ini alias), with one note selected
+//   Timing     how early the note's sound comes in (its Preutterance)
+//   Consonant  how long its consonant lasts before the vowel
+//   Overlap    how far it fades in over the sound before
+//
+// and at the right what that applies to, and a reset back to the
+// voicebank's own timing. A knob's double-click puts that one back.
+//
+// It used to be a call-out from the phoneme band, a waveform with handles to
+// drag; on the iPad that opened behind the roll's own window, and on any
+// screen it covered the notes it was about. A knob sits where the other
+// note settings are and is as big for a finger as for a mouse. The band
+// under the roll still shows where the edges fall, and moves as a knob
+// turns.
+//
+// Reports choices; the roll applies them. A knob turn is one undo step: the
+// bar asks for it to begin (onGestureStart) and every value after belongs
+// to it.
+class SingBar : public juce::Component
+{
+public:
+    static constexpr int preferredHeight = isTouchUi ? 44 : 34;
+
+    using Param = model::Note::SingParam;
+
+    std::function<void()> onGestureStart;
+    std::function<void (Param, int)> onValueChosen;
+    std::function<void()> onReset;
+
+    struct Shown
+    {
+        std::optional<int> timing, consonant, overlap;   // nothing where the selection differs
+        int numSelected = 0;
+        juce::String sings;     // the alias sung, for a single note the bank can sing
+        bool squeezed = false;  // UTAU shortened its preutterance against a short note before
+    };
+
+    SingBar()
+    {
+        for (size_t i = 0; i < knobs.size(); ++i)
+        {
+            auto& k = knobs[i];
+            k.param = params[i];
+
+            k.name.setText (nameOf (k.param), juce::dontSendNotification);
+            k.name.setFont (uiFont (fonts::small));
+            k.name.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
+            k.name.setJustificationType (juce::Justification::centredRight);
+            k.name.setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (k.name);
+
+            k.value.setFont (uiFont (fonts::small));
+            k.value.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8de));
+            k.value.setJustificationType (juce::Justification::centredLeft);
+            k.value.setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (k.value);
+
+            k.dial.setRange (model::Note::minSingParam (k.param), model::Note::maxSingParam (k.param), 1.0);
+            k.dial.setBipolar (true);
+            k.dial.setDoubleClickReturnValue (true, 0.0);
+            k.dial.setMouseDragSensitivity (isTouchUi ? 300 : 200);
+            k.dial.setTooltip (tipOf (k.param));
+            k.dial.onDragStart = [this] { if (onGestureStart) onGestureStart(); };
+            k.dial.onValueChange = [this, &k]
+            {
+                const auto v = juce::roundToInt (k.dial.getValue());
+                k.value.setText (describe (k.param, v), juce::dontSendNotification);
+
+                if (! updating && onValueChosen)
+                    onValueChosen (k.param, v);
+            };
+            addAndMakeVisible (k.dial);
+        }
+
+        for (auto* label : { &sings, &squeezed, &target })
+        {
+            label->setFont (uiFont (fonts::small));
+            label->setInterceptsMouseClicks (label == &squeezed, false);
+            addAndMakeVisible (label);
+        }
+
+        sings.setColour (juce::Label::textColourId, juce::Colour (0xff8fd6ff));   // the band's colour
+        sings.setJustificationType (juce::Justification::centredLeft);
+        sings.setTooltip ("The recording this note sings");
+
+        squeezed.setText ("squeezed", juce::dontSendNotification);
+        squeezed.setColour (juce::Label::textColourId, juce::Colour (0xffe0a24f));
+        squeezed.setJustificationType (juce::Justification::centredLeft);
+        squeezed.setTooltip ("The note before is short, so UTAU brings this sound in later and with less overlap "
+                             "than Timing and Overlap ask for (at most half the note before)");
+
+        target.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
+        target.setJustificationType (juce::Justification::centredRight);
+
+        resetButton.setTooltip ("Put the selected notes' timing back as the voicebank has it");
+        resetButton.setWantsKeyboardFocus (false);
+        resetButton.onClick = [this] { if (onReset) onReset(); };
+        addAndMakeVisible (resetButton);
+
+        show ({});
+    }
+
+    void show (const Shown& shown)
+    {
+        const juce::ScopedValueSetter<bool> guard (updating, true);
+        const auto any = shown.numSelected > 0;
+
+        for (auto& k : knobs)
+        {
+            const auto value = k.param == Param::preutter ? shown.timing
+                             : k.param == Param::consonant ? shown.consonant : shown.overlap;
+
+            // Not while it is being turned: the value that comes back is the
+            // one it is turning to, and setting it would fight the drag.
+            if (! k.dial.isMouseButtonDown())
+                k.dial.setValue (value.value_or (0), juce::dontSendNotification);
+
+            k.dial.setEnabled (any);
+            k.dial.setAlpha (any && ! value ? 0.5f : 1.0f);   // differs across the selection
+            k.value.setText (! any ? juce::String ("--") : value ? describe (k.param, *value) : juce::String ("mixed"),
+                             juce::dontSendNotification);
+            k.value.setColour (juce::Label::textColourId,
+                               juce::Colour (0xffd8d8de).withAlpha (any && value && *value != 0 ? 1.0f : 0.5f));
+        }
+
+        resetButton.setEnabled (any);
+        sings.setText (shown.sings, juce::dontSendNotification);
+        squeezed.setVisible (shown.squeezed);
+        target.setText (shown.numSelected == 0 ? "select a note"
+                                               : shown.numSelected == 1 ? "1 note" : juce::String (shown.numSelected) + " notes",
+                        juce::dontSendNotification);
+
+        resized();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff26262b));
+        g.setColour (juce::Colour (0xff3a3a40));
+
+        for (auto x : dividers)
+            g.drawVerticalLine (x, 6.0f, (float) getHeight() - 6.0f);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8, 2);
+        dividers.clear();
+
+        const auto dial = area.getHeight();
+        resetButton.setBounds (area.removeFromRight (52).withSizeKeepingCentre (52, juce::jmin (area.getHeight(), isTouchUi ? 34 : 24)));
+        area.removeFromRight (6);
+        target.setBounds (area.removeFromRight (80));
+
+        // The sound sung, when there is one to name.
+        const auto singsWidth = sings.getText().isEmpty() ? 0
+                              : juce::jmin (120, juce::GlyphArrangement::getStringWidthInt (sings.getFont(), sings.getText()) + 10);
+        sings.setBounds (area.removeFromLeft (singsWidth));
+
+        if (squeezed.isVisible())
+            squeezed.setBounds (area.removeFromLeft (64));
+
+        // The knobs share what is left, the values giving way first: a
+        // narrow window keeps every knob and its name, and the value is still
+        // in the band under the roll.
+        const auto nameWidth = isTouchUi ? 74 : 64;
+        const auto perKnob = juce::jmax (0, area.getWidth()) / (int) knobs.size();
+        const auto valueWidth = juce::jlimit (0, isTouchUi ? 104 : 96, perKnob - nameWidth - dial - 16);
+
+        const auto left = area.getX();
+
+        for (auto& k : knobs)
+        {
+            area.removeFromLeft (4);
+
+            if (area.getX() > left + 4)   // a rule only between things
+                dividers.push_back (area.getX());
+
+            area.removeFromLeft (4);
+            k.name.setBounds (area.removeFromLeft (nameWidth));
+            area.removeFromLeft (4);
+            k.dial.setBounds (area.removeFromLeft (dial));
+            area.removeFromLeft (4);
+            k.value.setBounds (area.removeFromLeft (valueWidth));
+            k.value.setVisible (valueWidth >= 40);
+        }
+
+        repaint();
+    }
+
+    static const char* nameOf (Param param)
+    {
+        switch (param)
+        {
+            case Param::preutter:    return "Timing";
+            case Param::consonant:   return "Consonant";
+            case Param::overlap:     return "Overlap";
+            case Param::vibrato:     return "Vibrato";
+            case Param::portamento:  return "Portamento";
+        }
+
+        return "";
+    }
+
+    // A value as the knob's readout says it.
+    static juce::String describe (Param param, int value)
+    {
+        switch (param)
+        {
+            case Param::preutter:
+                return value == 0 ? juce::String ("as recorded")
+                                  : juce::String (std::abs (value)) + (value > 0 ? " ms earlier" : " ms later");
+
+            case Param::overlap:
+                return value == 0 ? juce::String ("as recorded")
+                                  : juce::String (std::abs (value)) + (value > 0 ? " ms more" : " ms less");
+
+            case Param::consonant:
+                return lanes::describe (lanes::Kind::singConsonant, value);
+
+            case Param::vibrato:
+            case Param::portamento:
+                break;
+        }
+
+        return juce::String (value);
+    }
+
+private:
+    static const char* tipOf (Param param)
+    {
+        switch (param)
+        {
+            case Param::preutter:
+                return "Timing (Preutterance): how early the note's sound comes in ahead of its start. "
+                       "Double-click for the voicebank's own";
+            case Param::consonant:
+                return "Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. "
+                       "Double-click for as recorded";
+            case Param::overlap:
+                return "Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own";
+            case Param::vibrato:
+            case Param::portamento:
+                break;
+        }
+
+        return "";
+    }
+
+    struct KnobRow
+    {
+        Param param = Param::preutter;
+        juce::Label name, value;
+        RotaryDial dial;
+    };
+
+    static constexpr std::array<Param, 3> params { Param::preutter, Param::consonant, Param::overlap };
+    std::array<KnobRow, 3> knobs;
+    juce::Label sings, squeezed, target;
+    juce::TextButton resetButton { "Reset" };
+    std::vector<int> dividers;
+    bool updating = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SingBar)
+};
+
+} // namespace carve::app
