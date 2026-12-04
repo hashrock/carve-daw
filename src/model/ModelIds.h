@@ -113,7 +113,7 @@
 // │           │        rest), a straight line between points, the last
 // │           │        value held after the last. Absent = no curve.
 // │           └─ NOTE {start, length, pitch, velocity, lyric, play, retrig, buzz, buzzRamp,
-// │                    tune, rollDyn, tech}   times in beats
+// │                    tune, rollDyn, rollStep, tech}   times in beats
 // │                    lyric: what a singing ("utau", "vocal-model") generator sings on
 // │                    the note -- a kana, or a voicebank alias. Optional;
 // │                    absent is the generator's default (see Note::getDefaultLyric)
@@ -123,6 +123,8 @@
 // │                    (absent = 48), buzzRamp: speed up into it from a
 // │                    sixteenth roll. tune: -12..12 semitones, absent = 0.
 // │                    rollDyn: "cresc" | "decresc", absent = flat.
+// │                    rollStep: semitones each restart of a roll adds to
+// │                    the tune, -12..12, absent = 0.
 // │                    tech: how an "electric-bass" generator gets to the
 // │                    note -- "pluck" | "hammer" | "slide", absent = as the
 // │                    generator's own setting says for overlapping notes.
@@ -275,6 +277,7 @@ CARVE_DECLARE_ID (buzz)
 CARVE_DECLARE_ID (buzzRamp)
 CARVE_DECLARE_ID (tune)
 CARVE_DECLARE_ID (rollDyn)
+CARVE_DECLARE_ID (rollStep)
 CARVE_DECLARE_ID (tech)
 CARVE_DECLARE_ID (slideLen)
 CARVE_DECLARE_ID (slideOut)

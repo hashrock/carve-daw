@@ -128,7 +128,7 @@ TEST_CASE ("Every lane step writes a value that reads back as the same step", "[
     Fixture f;
     auto note = f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
 
-    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::buzzPitch, Kind::slideOut,
+    for (auto kind : { Kind::velocity, Kind::tune, Kind::retrigger, Kind::rollStep, Kind::buzzPitch, Kind::slideOut,
                        Kind::singVibrato, Kind::singPortamento, Kind::singConsonant, Kind::singPreutter, Kind::singOverlap })
     {
         for (int step = lanes::minOf (kind); step <= lanes::maxOf (kind); ++step)
@@ -169,6 +169,7 @@ TEST_CASE ("A generator's lanes are the values its instrument plays", "[song][co
     const auto slicer = lanes::kindsFor (f.song.addGenerator ("B", Generator::breakType, &f.um));
     CHECK (has (slicer, Kind::tune));
     CHECK (has (slicer, Kind::retrigger));
+    CHECK (has (slicer, Kind::rollStep));
     CHECK (! has (slicer, Kind::pitchBend));
 
     const auto bass = lanes::kindsFor (f.song.addGenerator ("E", Generator::electricBassType, &f.um));

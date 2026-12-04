@@ -439,8 +439,9 @@ private:
 //   Play  how the slice sounds -- one button per mode, each showing the
 //         mark the note will carry; a buzz's note and ramp beside it,
 //         shown only while a buzz is what is chosen
-//   Roll  restarting it -- the rate, and the hairpin, shown only when
-//         there is a roll to shape
+//   Roll  restarting it -- the rate, then the hairpin and the climb (how
+//         many semitones each restart moves on), shown only when there is
+//         a roll to shape
 //   Tune  up or down, in semitones
 //
 // and at the right, what all of it applies to: the selected notes, or with
@@ -460,6 +461,7 @@ public:
     std::function<void (bool)> onBuzzRampChosen;
     std::function<void (int semitones)> onTuneChosen;
     std::function<void (Dynamics)> onRollDynamicsChosen;
+    std::function<void (int semitones)> onRollStepChosen;
     std::function<void()> onReset;
 
     PlayModeBar()
@@ -551,20 +553,19 @@ public:
             dynamicsButtons.push_back (std::move (button));
         }
 
-        // Tune: a stepper, double-click for none.
-        tuneSlider.setSliderStyle (juce::Slider::IncDecButtons);
-        tuneSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
-        tuneSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 22);
-        tuneSlider.setRange (-model::Note::maxTune, model::Note::maxTune, 1.0);
-        tuneSlider.setDoubleClickReturnValue (true, 0.0);
-        tuneSlider.textFromValueFunction = [] (double value)
+        // The climb: a stepper like the tune's, in semitones per restart.
+        styleSemitoneStepper (rollStepSlider, model::Note::maxRollStep);
+        rollStepSlider.setTooltip ("Each restart this many semitones higher (or lower) than the one before, "
+                                   "so the roll climbs as it goes. Double-click for none");
+        rollStepSlider.onValueChange = [this]
         {
-            const auto semitones = juce::roundToInt (value);
-            return (semitones > 0 ? "+" : "") + juce::String (semitones);
+            if (! updating && onRollStepChosen)
+                onRollStepChosen (juce::roundToInt (rollStepSlider.getValue()));
         };
-        tuneSlider.valueFromTextFunction = [] (const juce::String& text) { return text.getDoubleValue(); };
-        tuneSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff2c2c31));
-        tuneSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff3a3a40));
+        addChildComponent (rollStepSlider);
+
+        // Tune: a stepper, double-click for none.
+        styleSemitoneStepper (tuneSlider, model::Note::maxTune);
         tuneSlider.setTooltip ("This note's slice higher or lower, in semitones -- faster or slower, as a sampler "
                                "would. Double-click for none");
         tuneSlider.onValueChange = [this]
@@ -590,7 +591,7 @@ public:
     // notes differ on.
     void show (std::optional<Mode> mode, std::optional<int> retrigger, std::optional<int> buzzPitch,
                std::optional<bool> buzzRamped, std::optional<int> tune, std::optional<Dynamics> shape,
-               int numSelected)
+               std::optional<int> rollStep, int numSelected)
     {
         const juce::ScopedValueSetter<bool> guard (updating, true);
 
@@ -607,6 +608,8 @@ public:
 
         tuneSlider.setValue (tune.value_or (0), juce::dontSendNotification);
         tuneSlider.setAlpha (tune ? 1.0f : 0.5f);   // differs across the selection
+        rollStepSlider.setValue (rollStep.value_or (0), juce::dontSendNotification);
+        rollStepSlider.setAlpha (rollStep ? 1.0f : 0.5f);
 
         target.setText (numSelected == 0 ? "next note"
                                          : numSelected == 1 ? "1 note" : juce::String (numSelected) + " notes",
@@ -676,12 +679,17 @@ public:
         for (auto& button : dynamicsButtons)
             button->setVisible (showsDynamics);
 
+        rollStepSlider.setVisible (showsDynamics);
+
         if (showsDynamics)
         {
             area.removeFromLeft (6);
 
             for (auto& button : dynamicsButtons)
                 button->setBounds (area.removeFromLeft (28));
+
+            area.removeFromLeft (6);
+            rollStepSlider.setBounds (area.removeFromLeft (84));
         }
 
         divide();
@@ -694,6 +702,24 @@ public:
 
 private:
     static int rollIdFor (int divisionsPerBeat)  { return divisionsPerBeat + 1; }
+
+    // A whole number of semitones, -range..range, signed on screen.
+    static void styleSemitoneStepper (juce::Slider& slider, int range)
+    {
+        slider.setSliderStyle (juce::Slider::IncDecButtons);
+        slider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
+        slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 22);
+        slider.setRange (-range, range, 1.0);
+        slider.setDoubleClickReturnValue (true, 0.0);
+        slider.textFromValueFunction = [] (double value)
+        {
+            const auto semitones = juce::roundToInt (value);
+            return (semitones > 0 ? "+" : "") + juce::String (semitones);
+        };
+        slider.valueFromTextFunction = [] (const juce::String& text) { return text.getDoubleValue(); };
+        slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff2c2c31));
+        slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff3a3a40));
+    }
 
     static void styleSegment (juce::Button& button, size_t index, size_t count)
     {
@@ -711,7 +737,7 @@ private:
     std::vector<std::unique_ptr<playmode::GlyphButton>> modeButtons, dynamicsButtons;
     juce::ComboBox buzzPitchBox, rollBox;
     juce::ToggleButton buzzRampToggle { "Ramp" };
-    juce::Slider tuneSlider;
+    juce::Slider tuneSlider, rollStepSlider;
     juce::TextButton resetButton { "Reset" };
 
     bool showsBuzzOptions = false, showsDynamics = false, updating = false;
@@ -1240,6 +1266,12 @@ public:
         playModeBar.onRollDynamicsChosen = [this] (model::Note::RollDynamics dynamics)
         {
             pianoRoll.setRollDynamics (dynamics);
+            refreshPlayModeBar();
+            pianoRoll.grabKeyboardFocus();
+        };
+        playModeBar.onRollStepChosen = [this] (int semitones)
+        {
+            pianoRoll.setRollStep (semitones);
             refreshPlayModeBar();
             pianoRoll.grabKeyboardFocus();
         };
@@ -2137,7 +2169,7 @@ private:
             playModeBar.show (pianoRoll.getShownPlayMode(), pianoRoll.getShownRetrigger(),
                               pianoRoll.getShownBuzzPitch(), pianoRoll.getShownBuzzRamped(),
                               pianoRoll.getShownTune(), pianoRoll.getShownRollDynamics(),
-                              pianoRoll.getNumSelectedNotes());
+                              pianoRoll.getShownRollStep(), pianoRoll.getNumSelectedNotes());
     }
 
     juce::UndoManager& undoManager;

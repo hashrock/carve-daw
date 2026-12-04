@@ -1964,7 +1964,8 @@ namespace
     }
 
     // A break slicer's clips: its notes, with every roll (Note::getRetrigger)
-    // written out as the notes it plays, louder or softer along a crescendo -- so a roll lands on the song's
+    // written out as the notes it plays, louder or softer along a crescendo
+    // and higher or lower along a climb (Note::getRollStep) -- so a roll lands on the song's
     // beats at any tempo, exactly as drawn ones would -- and a trigger in
     // front of each note that plays its slice some way other than forwards,
     // or tuned up or down.
@@ -2007,6 +2008,7 @@ namespace
                 const auto division = note.getRetrigger();
                 const auto step = division > 0 ? 1.0 / division : noteEnd - noteStart;
                 const auto tune = note.getTune();
+                const auto climb = division > 0 ? note.getRollStep() : 0;
 
                 // How many restarts the roll makes, for its dynamics.
                 const auto count = juce::jmax (1, (int) std::ceil ((noteEnd - noteStart) / step - 1.0e-9));
@@ -2018,7 +2020,9 @@ namespace
                     notes.push_back ({ pitch, start, length,
                                        model::Note::rollVelocity (note.getVelocity(), note.getRollDynamics(), index, count) });
 
-                    if (mode != model::Note::PlayMode::forward || tune != 0)
+                    const auto restartTune = model::Note::rollTune (tune, climb, index);
+
+                    if (mode != model::Note::PlayMode::forward || restartTune != 0)
                     {
                         const auto ms = juce::jlimit (1, (1 << 21) - 1,
                                                       juce::roundToInt ((secondsAt (start + length) - secondsAt (start)) * 1000.0));
@@ -2028,7 +2032,7 @@ namespace
                                            plugins::BreakPlugin::sysexId[2],
                                            (uint8_t) mode, (uint8_t) pitch,
                                            (uint8_t) ((ms >> 14) & 0x7f), (uint8_t) ((ms >> 7) & 0x7f),
-                                           (uint8_t) (ms & 0x7f), (uint8_t) (64 + tune) })
+                                           (uint8_t) (ms & 0x7f), (uint8_t) (64 + restartTune) })
                             payload.append (&byte, 1);
 
                         // A buzz says what it sounds and where it starts

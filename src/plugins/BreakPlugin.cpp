@@ -270,7 +270,7 @@ void BreakPlugin::handleTrigger (const juce::MidiMessage& m)
     trigger.set = true;
     trigger.mode = (Mode) juce::jlimit (0, 6, (int) data[3]);
     trigger.seconds = threeBytes (5) / 1000.0;
-    trigger.tune = juce::jlimit (-12, 12, (data[8] & 0x7f) - 64);
+    trigger.tune = juce::jlimit (-maxTune, maxTune, (data[8] & 0x7f) - 64);
 
     // Gone from the modes since: such a trigger plays forward.
     if ((int) data[3] == 3)

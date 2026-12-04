@@ -60,6 +60,11 @@ public:
     // hertz, three bytes the same way.
     static constexpr uint8_t sysexId[3] = { 0x7d, 0x43, 0x42 };
 
+    // The furthest a trigger tunes a slice, either way: a note's own tune
+    // is at most an octave, but a roll that climbs (model::Note::getRollStep)
+    // goes on up to model::Note::maxRolledTune.
+    static constexpr int maxTune = 36;
+
     enum class Mode { forward = 0, reverse = 1, tapeStop = 2, fadeIn = 4, fadeOut = 5, buzz = 6 };
 
     juce::String getName() const override             { return "Break Slicer"; }

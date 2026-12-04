@@ -505,6 +505,26 @@ int Note::rollVelocity (int velocity, RollDynamics dynamics, int index, int coun
     return clampVelocity (juce::roundToInt (velocity * (floor + (1.0 - floor) * t)));
 }
 
+int Note::getRollStep() const
+{
+    return juce::jlimit (-maxRollStep, maxRollStep, (int) state.getProperty (ids::rollStep, 0));
+}
+
+void Note::setRollStep (int semitones, juce::UndoManager* um)
+{
+    const auto clamped = juce::jlimit (-maxRollStep, maxRollStep, semitones);
+
+    if (clamped == 0)
+        state.removeProperty (ids::rollStep, um);
+    else
+        state.setProperty (ids::rollStep, clamped, um);
+}
+
+int Note::rollTune (int tune, int step, int index)
+{
+    return juce::jlimit (-maxRolledTune, maxRolledTune, tune + step * juce::jmax (0, index));
+}
+
 void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
 {
     const Note from (source);
@@ -515,6 +535,7 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
     setBuzzRamped (from.isBuzzRamped(), um);
     setTune (from.getTune(), um);
     setRollDynamics (from.getRollDynamics(), um);
+    setRollStep (from.getRollStep(), um);
     setTechnique (from.getTechnique(), um);
     setSlideLength (from.getSlideLength(), um);
     setSlideOut (from.getSlideOut(), um);
