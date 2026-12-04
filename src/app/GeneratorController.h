@@ -208,6 +208,9 @@ public:
     // before the window opens, so it plays while it is drawn. One window at
     // a time.
     void newFlipbook (model::Generator, double startBeat);
+
+    // Where New Flipbook in a video track's menu puts it.
+    std::function<double()> getPlayheadBeat;
     void editFlipbook (const juce::File&);
 
 private:

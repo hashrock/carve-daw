@@ -174,9 +174,6 @@ public:
     std::function<void()> onLoadSample;
     std::function<void (int pad, int parameter, double value)> onPadParameterChanged;
 
-    // New Flipbook on a video track's page: the host knows where the
-    // playhead is to put it.
-    std::function<void (const juce::String& generatorId)> onNewFlipbook;
 
     // Files dropped on a plain sampler: the first readable one replaces its
     // sample.
@@ -238,7 +235,7 @@ public:
             return juce::Point<int> (640, 384);
 
         if (shownKind == Kind::visualSampler)
-            return juce::Point<int> (560, 200);
+            return juce::Point<int> (560, 160);
 
         // The built-in editors size themselves -- but for the kick designer,
         // which fills the window it is given, from this size up.
@@ -327,12 +324,6 @@ public:
         padControls[2].setTooltip ("Percentage of the sample to play. 100% plays all of it (the whole slice, for one sent from the Break Slicer). Double-click to reset.");
         addChildComponent (padTitle);
 
-        newFlipbookButton.onClick = [this]
-        {
-            if (onNewFlipbook && currentGenerator)
-                onNewFlipbook (currentGenerator->getId());
-        };
-        addChildComponent (newFlipbookButton);
 
         loadSampleButton.onClick = [this]
         {
@@ -435,7 +426,6 @@ public:
         pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
 
         pads.setVisible (hasPads);
-        newFlipbookButton.setVisible (kind == Kind::visualSampler);
         padTitle.setVisible (kind == Kind::drumKit);
         for (int i = 0; i < 3; ++i)
         {
@@ -484,8 +474,8 @@ public:
         }
         else if (kind == Kind::visualSampler)
         {
-            // Its clips are on the playlist and set up in the clip panel;
-            // all there is to do here is start a drawing.
+            // Never opened for one (see MainComponent::openGeneratorWindow),
+            // but an open window follows the selection onto it.
             showInfo (TRANS ("Video track: drag pictures from the browser or Finder onto its row. "
                              "Select a picture clip to set how it looks."));
         }
@@ -604,12 +594,7 @@ public:
         auto area = getLocalBounds();
         info.setBounds (area);
 
-        if (newFlipbookButton.isVisible())
-        {
-            info.setBounds (area.withTrimmedBottom (56));
-            newFlipbookButton.setBounds (area.removeFromBottom (56).withSizeKeepingCentre (180, 28));
-        }
-        else if (pads.isVisible())
+        if (pads.isVisible())
         {
             auto kit = area.reduced (16);
             auto panel = kit.removeFromRight (200);
@@ -960,7 +945,6 @@ private:
     juce::Rectangle<int> lastEditorSize;
     juce::Label info;
     DrumPadGrid pads;
-    juce::TextButton newFlipbookButton { TRANS ("New Flipbook...") };
     juce::TextButton loadSampleButton { "Load Sample..." };
     RecentMediaList recentSamples;
     juce::Label sampleName, dropHint;

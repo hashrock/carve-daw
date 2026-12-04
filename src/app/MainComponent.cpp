@@ -169,6 +169,8 @@ MainComponent::MainComponent (te::Engine& engineToUse)
         generatorController->showAddGeneratorMenu (screenArea);
     };
 
+    generatorController->getPlayheadBeat = [this] { return song.beatsFromSeconds (getPlayheadSeconds()); };
+
     playlist.onGeneratorMenu = [this] (const juce::String& generatorId, juce::Rectangle<int> screenArea)
     {
         generatorController->showGeneratorMenu (generatorId, screenArea);
@@ -532,6 +534,11 @@ void MainComponent::openPatternEditor()
 
 void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
 {
+    // A video track has no instrument and no patterns: everything about it
+    // is on the playlist and in the clip panel, so there is no window to open.
+    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
+        return;
+
     if (generatorWindow == nullptr)
     {
         auto onClose = [safe = juce::Component::SafePointer (this)]
@@ -613,11 +620,6 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
                     if (parameter == 1) sound->setRootNote (drumkit::getNoteForPad (pad) - (int) value, &undoManager);
                     if (parameter == 2) sound->setLengthSeconds (value, &undoManager);
                 }
-        };
-        inst.onNewFlipbook = [this] (const juce::String& generatorId)
-        {
-            if (auto generator = song.findGenerator (generatorId))
-                generatorController->newFlipbook (*generator, song.beatsFromSeconds (getPlayheadSeconds()));
         };
         inst.onPadFilesDropped = [safe = juce::Component::SafePointer (this)] (int startPad,
                                                                                const juce::StringArray& files)

@@ -75,7 +75,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
     { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
     { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
-    { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      true },
+    { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      false },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -1615,6 +1615,11 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     menu.addItem (1, TRANS ("Rename..."));
     menu.addItem (3, TRANS ("Duplicate"));
 
+    // A video track's one thing to make here: its pictures come from the
+    // browser, but a flipbook is drawn from nothing.
+    if (generator->isVisualSampler())
+        menu.addItem (6, TRANS ("New Flipbook..."));
+
     // Every instrument the add menu offers, the one it has now ticked: the
     // patterns, clips, effects and mixer stay, and only what plays the
     // notes changes. An audio row plays files, not notes, so it has none.
@@ -1670,6 +1675,11 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
             deleteGenerator (generatorId);
         else if (result == 3)
             duplicateGenerator (generatorId);
+        else if (result == 6)
+        {
+            if (auto target = song.findGenerator (generatorId))
+                newFlipbook (*target, getPlayheadBeat ? getPlayheadBeat() : 0.0);
+        }
         else if (const auto* choice = findChoice (result); choice != nullptr && isInstrument (*choice))
             replaceInstrument (generatorId, choice->type, newNameStem (*choice), nullptr, choice->opensSetup);
         else if (result >= firstPluginItem && result < firstPluginItem + instruments.size())
