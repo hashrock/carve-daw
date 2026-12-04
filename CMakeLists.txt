@@ -11,6 +11,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # no longer UTF-8: the app corrupted its heap at startup loading the table.
 add_compile_options("$<$<C_COMPILER_ID:MSVC>:/utf-8>" "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 
+# A large translation unit (MainComponent.cpp, with every template it pulls
+# in) passes the 2^16 sections a COFF object holds by default, and MSVC
+# stops with C1128. /bigobj raises the limit; clang and GCC have none.
+add_compile_options("$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
+
 # The iPad build. scripts/appstore-ios.sh makes the store's .ipa; for the
 # simulator, configure it with the Xcode generator:
 #
