@@ -584,7 +584,7 @@ void TransportBar::showFileMenu()
     menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
    #endif
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (logoButton),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (logoButton),
                         [safe = juce::Component::SafePointer (this)] (int result)
     {
         if (safe == nullptr)

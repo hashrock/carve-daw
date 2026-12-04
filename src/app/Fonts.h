@@ -73,6 +73,18 @@ public:
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getPopupMenuFont());
     }
 
+    // A menu line a finger can pick out from the next: on a touch screen as
+    // tall as a row of a list (TouchUi.h). Separators stay thin.
+    void getIdealPopupMenuItemSize (const juce::String& text, bool isSeparator, int standardMenuItemHeight,
+                                    int& idealWidth, int& idealHeight) override
+    {
+        juce::LookAndFeel_V4::getIdealPopupMenuItemSize (text, isSeparator, standardMenuItemHeight,
+                                                         idealWidth, idealHeight);
+
+        if (isTouchUi && ! isSeparator)
+            idealHeight = juce::jmax (idealHeight, touchTarget::listRow);
+    }
+
     juce::Font getTextButtonFont (juce::TextButton& button, int buttonHeight) override
     {
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getTextButtonFont (button, buttonHeight));

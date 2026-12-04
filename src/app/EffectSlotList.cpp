@@ -454,7 +454,7 @@ void EffectSlotList::showAddMenu()
         menu.addSubMenu (TRANS ("Plugins"), pluginMenu);
     }
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options()
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options()
                             .withTargetComponent (this)
                             .withTargetScreenArea (localAreaToGlobal (getRowBounds ((int) slots.size()))),
                         [safe = juce::Component::SafePointer (this), plugins] (int result)

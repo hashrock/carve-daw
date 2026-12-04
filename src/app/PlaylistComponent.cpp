@@ -2982,7 +2982,7 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
     const auto clipState = clip.state;
 
-    menu.showMenuAsync (options, [safeThis, clipState, patterns] (int result)
+    showMenuForThisPlatform (menu, options, [safeThis, clipState, patterns] (int result)
     {
         if (safeThis == nullptr || result <= 0)
             return;
@@ -3359,7 +3359,7 @@ void PlaylistComponent::showLaneMenu (double beat, juce::Point<float> position)
 
     juce::Component::SafePointer<PlaylistComponent> safeThis (this);
 
-    forThisPlatform (menu).showMenuAsync (options, [safeThis, tempoBeat, sigBeat] (int result)
+    showMenuForThisPlatform (menu, options, [safeThis, tempoBeat, sigBeat] (int result)
     {
         if (safeThis == nullptr || result <= 0)
             return;

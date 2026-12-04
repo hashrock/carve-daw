@@ -14,6 +14,7 @@ countries: jp
 
 // JUCE's own: the alerts' buttons, the Apple menu.
 "OK" = "OK"
+"Back" = "戻る"
 "Cancel" = "キャンセル"
 "Yes" = "はい"
 "No" = "いいえ"

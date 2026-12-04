@@ -305,7 +305,7 @@ void GeneratorController::showAddGeneratorMenu (juce::Rectangle<int> screenArea)
     menu.addItem (2, TRANS ("Scan / manage plugins..."));
    #endif
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, instruments, libraryItems] (int result)
     {
         if (result == 2)
@@ -1579,7 +1579,7 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
     menu.addSeparator();
     menu.addItem (5, TRANS ("Delete"), generator->getNumPatterns() > 1);
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options()
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options()
                             .withTargetScreenArea (screenArea),
                         [this, generatorId, patternId, otherGeneratorIds] (int result)
     {
@@ -1686,7 +1686,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
 
     // Looked up again inside: the menu is asynchronous, and the song may have
     // been replaced by then.
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, generatorId, instruments] (int result)
     {
         if ((result == 4 || result == 5) && onBounceRequested)

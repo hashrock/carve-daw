@@ -421,7 +421,7 @@ void PresetBar::showMenu()
     menu.addSeparator();
     menu.addItem (revealId, TRANS ("Show Presets Folder"));
 
-    forThisPlatform (menu).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuButton),
+    showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (menuButton),
                         [safe = juce::Component::SafePointer (this), names] (int result)
     {
         if (safe == nullptr || result == 0 || ! safe->presets.isAlive())
