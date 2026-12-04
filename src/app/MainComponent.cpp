@@ -244,9 +244,22 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
 
     playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistClip>& clips,
-                                              const std::vector<model::AudioClip>& audioClips)
+                                              const std::vector<model::AudioClip>& audioClips,
+                                              const std::vector<model::VisualClip>& visualClips)
     {
-        clipProperties.setSelection (clips, audioClips);
+        clipProperties.setSelection (clips, audioClips, visualClips);
+    };
+
+    // A flipbook clip opens its editor; any other picture has nothing to open.
+    playlist.onEditVisualClip = [this] (const model::VisualClip& clip)
+    {
+        if (clip.getFile().hasFileExtension ("flip"))
+            generatorController->editFlipbook (clip.getFile());
+    };
+
+    clipProperties.onEditFlipbook = [this] (const juce::File& file)
+    {
+        generatorController->editFlipbook (file);
     };
 
     clipProperties.onReloadAudioClip = [this] (const juce::String& placementId)
@@ -601,21 +614,10 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
                     if (parameter == 2) sound->setLengthSeconds (value, &undoManager);
                 }
         };
-        inst.getShownVisualNotes = [this] (const juce::String& generatorId)
+        inst.onNewFlipbook = [this] (const juce::String& generatorId)
         {
-            return getVisualScene().getShownNotes (generatorId, getPlayheadSeconds());
-        };
-        inst.onVisualPadEdited = [this] (int pad, VisualPadPanel::Edit change, bool newTransaction)
-        {
-            if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
-                if (auto sound = drumkit::findSoundForPad (*generator, pad))
-                {
-                    if (newTransaction)
-                        undoManager.beginNewTransaction();
-
-                    model::VisualPad visualPad (sound->state);
-                    change (visualPad, &undoManager);
-                }
+            if (auto generator = song.findGenerator (generatorId))
+                generatorController->newFlipbook (*generator, song.beatsFromSeconds (getPlayheadSeconds()));
         };
         inst.onPadFilesDropped = [safe = juce::Component::SafePointer (this)] (int startPad,
                                                                                const juce::StringArray& files)
@@ -1159,7 +1161,12 @@ const visual::VisualScene& MainComponent::getVisualScene()
         // Pattern mode shows what it plays: the auditioned patterns, looped.
         const auto& audition = editSync->getAudition();
         visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
-        visual::getSharedMediaCache().retainOnly (visualScene.getFiles());
+        // Every picture on the playlist stays decoded, shown or not: the
+        // clip panel's preview and the clips' thumbnails read them too.
+        std::vector<juce::File> files;
+        for (const auto& clip : song.getPlaylist().getVisualClips())
+            files.push_back (clip.getFile());
+        visual::getSharedMediaCache().retainOnly (files);
         visualSceneIsStale = false;
     }
 

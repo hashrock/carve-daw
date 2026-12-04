@@ -7,9 +7,9 @@ namespace carve::visual
 
 namespace
 {
-    using Effect = model::VisualPad::Effect;
-    using PlayMode = model::VisualPad::PlayMode;
-    using Rate = model::VisualPad::Rate;
+    using Effect = model::VisualLook::Effect;
+    using PlayMode = model::VisualLook::PlayMode;
+    using Rate = model::VisualLook::Rate;
 
     // A repeatable pseudo-random number in -1..1 for a whole number: what a
     // shake jitters by, so the same frame of the same song always shakes the
@@ -25,7 +25,7 @@ namespace
     }
 
     // Which frame of an animation is up, `beats`/`seconds` after its hit.
-    size_t frameFor (const Media& media, const model::VisualPad& pad, double beats, double seconds)
+    size_t frameFor (const Media& media, const model::VisualLook& look, double beats, double seconds)
     {
         const auto count = media.frames.size();
 
@@ -34,7 +34,7 @@ namespace
 
         long long step = 0;
 
-        switch (pad.getRate())
+        switch (look.getRate())
         {
             case Rate::sixteenth:  step = (long long) std::floor (beats * 4.0); break;
             case Rate::eighth:     step = (long long) std::floor (beats * 2.0); break;
@@ -70,7 +70,7 @@ namespace
         step = std::max (0LL, step);
         const auto n = (long long) count;
 
-        switch (pad.getPlayMode())
+        switch (look.getPlayMode())
         {
             case PlayMode::loop:  return (size_t) (step % n);
             case PlayMode::once:  return (size_t) std::min (step, n - 1);
@@ -85,23 +85,23 @@ namespace
         return 0;
     }
 
-    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, const model::VisualPad& pad,
-                  const model::VisualHit& hit, double beat, double seconds, double hitSeconds,
-                  MediaCache& cache)
+    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, const model::VisualHit& hit,
+                  double beat, double seconds, double hitSeconds, MediaCache& cache)
     {
-        const auto media = cache.get (pad.getFile());
+        const auto& look = hit.look;
+        const auto media = cache.get (look.getFile());
 
         if (media == nullptr || media->frames.empty())
             return;
 
         const auto sinceBeats = std::max (0.0, beat - hit.startBeat);
         const auto sinceSeconds = std::max (0.0, seconds - hitSeconds);
-        const auto& image = media->frames[frameFor (*media, pad, sinceBeats, sinceSeconds)];
+        const auto& image = media->frames[frameFor (*media, look, sinceBeats, sinceSeconds)];
 
         // Laid out in video pixels, then scaled to the area.
         const auto scale = area.getWidth() / (float) videoWidth;
-        const auto amount = pad.getAmount();
-        auto opacity = pad.getOpacity();
+        const auto amount = look.getAmount();
+        auto opacity = look.getOpacity();
 
         // Fitted whole into the frame, centred, never enlarged past its own
         // size times the frame's scale: a small sprite stays a sprite. A
@@ -116,7 +116,7 @@ namespace
         float flash = 0.0f;
         const auto frameIndex = (uint32_t) std::floor (seconds * videoFps);
 
-        switch (pad.getEffect())
+        switch (look.getEffect())
         {
             case Effect::none:
                 break;
@@ -124,7 +124,8 @@ namespace
             case Effect::shake:
             {
                 const auto reach = 6.0f + 60.0f * amount;
-                const auto seed = frameIndex * 2654435761u + (uint32_t) hit.note * 97u;
+                // Two clips up at once shake apart, not in step.
+                const auto seed = frameIndex * 2654435761u + (uint32_t) (hit.startBeat * 97.0);
                 transform = transform.translated (jitter (seed) * reach, jitter (seed ^ 0x9e3779b9u) * reach);
                 break;
             }
@@ -223,7 +224,6 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
         Layer layer;
         layer.generatorId = generator.getId();
         layer.drawn = ! generator.isMuted() && ! (anySolo && ! generator.isSoloed());
-        layer.pads = model::getVisualPads (generator);
 
         // Pictures are placed on the playlist, so they show in Song mode;
         // auditioning patterns shows none.
@@ -239,34 +239,6 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
 bool VisualScene::isEmpty() const
 {
     return std::none_of (layers.begin(), layers.end(), [] (const Layer& l) { return l.drawn; });
-}
-
-std::vector<int> VisualScene::getShownNotes (const juce::String& generatorId, double seconds) const
-{
-    std::vector<int> notes;
-
-    if (! songCopy.isValid())
-        return notes;
-
-    const auto beat = model::Song (songCopy).beatsFromSeconds (seconds);
-
-    for (const auto& layer : layers)
-        if (layer.generatorId == generatorId)
-            for (const auto& hit : model::getShownVisualHits (layer.hits, beat, layer.pads))
-                notes.push_back (hit.note);
-
-    return notes;
-}
-
-std::vector<juce::File> VisualScene::getFiles() const
-{
-    std::vector<juce::File> files;
-
-    for (const auto& layer : layers)
-        for (const auto& pad : layer.pads)
-            files.push_back (pad.getFile());
-
-    return files;
 }
 
 void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const VisualScene& scene,
@@ -291,9 +263,8 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
 
     for (const auto& layer : scene.layers)
         if (layer.drawn)
-            for (const auto& hit : model::getShownVisualHits (layer.hits, beat, layer.pads))
-            if (const auto pad = model::findVisualPad (layer.pads, hit.note))
-                    drawHit (g, area, *pad, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
+            for (const auto& hit : model::getShownVisualHits (layer.hits, beat))
+                drawHit (g, area, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
 }
 
 juce::Image getThumbnail (MediaCache& cache, const juce::File& file)

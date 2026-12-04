@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "TimeSigSupport.h"
+#include "VisualClipPanel.h"
 #include "model/SongModel.h"
 
 namespace carve::app
@@ -36,6 +37,10 @@ namespace carve::app
 // the two things that can go wrong with a file on disk -- it changed (Reload)
 // or it moved (Relocate). A selection holding both kinds shows the pattern
 // clips; the audio ones still move, copy and delete with the rest.
+//
+// A picture clip shows its picture playing, and how it looks: effect,
+// opacity, speed. A change there is made to every selected picture clip at
+// once, which is how a run of cuts is given one look.
 class ClipPropertiesPanel : public juce::Component,
                             private juce::ValueTree::Listener,
                             private juce::AsyncUpdater
@@ -46,7 +51,11 @@ public:
 
     void setSong (model::Song newSong);
     void setSelection (const std::vector<model::PlaylistClip>& clips,
-                       const std::vector<model::AudioClip>& audioClips);
+                       const std::vector<model::AudioClip>& audioClips,
+                       const std::vector<model::VisualClip>& visualClips);
+
+    // Edit Flipbook: the host owns the editor window.
+    std::function<void (const juce::File&)> onEditFlipbook;
 
     // The Reload button: the host owns the engine sync, which is what has to
     // re-read the file. Nothing in the model changes, so this is a request
@@ -83,6 +92,8 @@ private:
     // Drops clips that have since been deleted or whose pattern has gone.
     std::vector<model::PlaylistClip> liveSelection() const;
     std::vector<model::AudioClip> liveAudioSelection() const;
+    std::vector<model::VisualClip> liveVisualSelection() const;
+    void refreshVisualClip (const std::vector<model::VisualClip>&);
     std::optional<model::Pattern> patternFor (const model::PlaylistClip&) const;
     int countPlacementsOfSelectedPattern() const;
 
@@ -106,6 +117,10 @@ private:
     model::Song song { model::Song::create ("Untitled") };
     std::vector<model::PlaylistClip> selection;
     std::vector<model::AudioClip> audioSelection;
+    std::vector<model::VisualClip> visualSelection;
+
+    VisualClipPanel visualPanel { visual::getSharedMediaCache() };
+    juce::TextButton editFlipbookButton { "Edit Flipbook..." };
 
     // The pattern's name, the audio file's name, or "No clip selected".
     juce::Label titleLabel;

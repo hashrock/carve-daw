@@ -9,8 +9,6 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "DrumPadGrid.h"
-#include "VisualPadPanel.h"
-#include "visual/MediaCache.h"
 #include "sync/EngineIds.h"
 #include "DrumSynthEditor.h"
 #include "GabberKickEditor.h"
@@ -176,13 +174,9 @@ public:
     std::function<void()> onLoadSample;
     std::function<void (int pad, int parameter, double value)> onPadParameterChanged;
 
-    // A visual sampler's pad settings, as a function to run on the pad's
-    // model inside an undo transaction (see VisualPadPanel).
-    std::function<void (int pad, VisualPadPanel::Edit, bool newTransaction)> onVisualPadEdited;
-
-    // The notes of a visual sampler on screen at the playhead: what lights
-    // its pads, since it has no track for a note monitor to sit on.
-    std::function<std::vector<int> (const juce::String& generatorId)> getShownVisualNotes;
+    // New Flipbook on a video track's page: the host knows where the
+    // playhead is to put it.
+    std::function<void (const juce::String& generatorId)> onNewFlipbook;
 
     // Files dropped on a plain sampler: the first readable one replaces its
     // sample.
@@ -244,7 +238,7 @@ public:
             return juce::Point<int> (640, 384);
 
         if (shownKind == Kind::visualSampler)
-            return juce::Point<int> (720, juce::jmax (384, VisualPadPanel::getPreferredHeight() + 32));
+            return juce::Point<int> (560, 200);
 
         // The built-in editors size themselves -- but for the kick designer,
         // which fills the window it is given, from this size up.
@@ -333,12 +327,12 @@ public:
         padControls[2].setTooltip ("Percentage of the sample to play. 100% plays all of it (the whole slice, for one sent from the Break Slicer). Double-click to reset.");
         addChildComponent (padTitle);
 
-        visualPanel.onEdit = [this] (VisualPadPanel::Edit edit, bool newTransaction)
+        newFlipbookButton.onClick = [this]
         {
-            if (onVisualPadEdited)
-                onVisualPadEdited (selectedPad, std::move (edit), newTransaction);
+            if (onNewFlipbook && currentGenerator)
+                onNewFlipbook (currentGenerator->getId());
         };
-        addChildComponent (visualPanel);
+        addChildComponent (newFlipbookButton);
 
         loadSampleButton.onClick = [this]
         {
@@ -432,32 +426,16 @@ public:
         shownGeneratorId = generatorId;
 
         // A drum kit's pads light from the note monitor on its track (see
-        // NoteMonitorPlugin.h); a visual sampler's, which has no track, from
-        // the model at the playhead. Anything else has no pads to light.
-        const bool hasPads = kind == Kind::drumKit || kind == Kind::visualSampler;
+        // NoteMonitorPlugin.h). Anything else has no pads to light.
+        const bool hasPads = kind == Kind::drumKit;
         auto kitTrack = kind == Kind::drumKit && instrument != nullptr
                             ? dynamic_cast<te::AudioTrack*> (instrument->getOwnerTrack())
                             : nullptr;
 
-        if (kind == Kind::visualSampler && generator)
-            pads.setActivitySource ([this, id = generator->getId()]
-            {
-                return getShownVisualNotes ? getShownVisualNotes (id) : std::vector<int>();
-            });
-        else
-            pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
-
-        // A visual sampler opens on the pad the playlist paints with.
-        if (kind == Kind::visualSampler && generator)
-            if (const auto note = model::getCurrentPadNote (*generator))
-                if (const auto pad = drumkit::getPadForNote (*note))
-                {
-                    selectedPad = *pad;
-                    pads.setSelectedPad (*pad);
-                }
+        pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
 
         pads.setVisible (hasPads);
-        visualPanel.setVisible (kind == Kind::visualSampler);
+        newFlipbookButton.setVisible (kind == Kind::visualSampler);
         padTitle.setVisible (kind == Kind::drumKit);
         for (int i = 0; i < 3; ++i)
         {
@@ -503,6 +481,13 @@ public:
         else if (kind == Kind::audio)
         {
             showInfo ("Audio track: its clips are the files placed on the playlist");
+        }
+        else if (kind == Kind::visualSampler)
+        {
+            // Its clips are on the playlist and set up in the clip panel;
+            // all there is to do here is start a drawing.
+            showInfo (TRANS ("Video track: drag pictures from the browser or Finder onto its row. "
+                             "Select a picture clip to set how it looks."));
         }
         else if (kind == Kind::none)
         {
@@ -564,9 +549,6 @@ public:
         }
         refreshPadControls();
 
-        if (shownKind == Kind::visualSampler && generator)
-            refreshVisualPads (*generator, selectedPatternId);
-
         if (shownKind == Kind::drumKit && generator)
         {
             // Which pads the pattern being edited plays, so the kit and the
@@ -622,13 +604,10 @@ public:
         auto area = getLocalBounds();
         info.setBounds (area);
 
-        if (visualPanel.isVisible())
+        if (newFlipbookButton.isVisible())
         {
-            auto kit = area.reduced (16);
-            visualPanel.setBounds (kit.removeFromRight (VisualPadPanel::preferredWidth)
-                                       .withHeight (juce::jmin (kit.getHeight(), VisualPadPanel::getPreferredHeight())));
-            kit.removeFromRight (16);
-            pads.setBounds (kit.withHeight (DrumPadGrid::getPreferredHeight()));
+            info.setBounds (area.withTrimmedBottom (56));
+            newFlipbookButton.setBounds (area.removeFromBottom (56).withSizeKeepingCentre (180, 28));
         }
         else if (pads.isVisible())
         {
@@ -931,56 +910,7 @@ private:
         selectedPad = pad;
         pads.setSelectedPad (pad);
 
-        // What the playlist paints a visual sampler's row with.
-        if (shownKind == Kind::visualSampler && currentGenerator)
-            model::setCurrentPadNote (*currentGenerator, drumkit::getNoteForPad (pad));
-
         refreshPadControls();
-
-        if (shownKind == Kind::visualSampler && currentGenerator)
-            refreshVisualPanel (*currentGenerator);
-    }
-
-    // A visual sampler's pads: names, thumbnails and which the pattern plays,
-    // as a drum kit's are filled, then the panel for the selected one. The
-    // pads light from the note monitor alone -- with no sound to run out,
-    // a pad is lit for as long as its note is held.
-    void refreshVisualPads (const model::Generator& generator, const juce::String& selectedPatternId)
-    {
-        std::array<bool, (size_t) drumkit::numPads> used {};
-
-        if (auto pattern = generator.findPattern (selectedPatternId))
-            for (const auto& note : pattern->getNotes())
-                if (auto pad = drumkit::getPadForNote (note.getPitch()))
-                    used[(size_t) *pad] = true;
-
-        auto& cache = visual::getSharedMediaCache();
-
-        for (int pad = 0; pad < drumkit::numPads; ++pad)
-        {
-            const auto sound = drumkit::findSoundForPad (generator, pad);
-            DrumPadGrid::PadInfo padInfo;
-            padInfo.sampleName = sound ? sound->getName() : juce::String();
-            padInfo.usedByPattern = used[(size_t) pad];
-
-            if (sound)
-                padInfo.thumbnail = visual::getThumbnail (cache, sound->getFile());
-
-            pads.setPadState (pad, padInfo);
-        }
-
-        pads.repaint();
-        refreshVisualPanel (generator);
-    }
-
-    void refreshVisualPanel (const model::Generator& generator)
-    {
-        const auto sound = drumkit::findSoundForPad (generator, selectedPad);
-        const auto heading = drumkit::getNoteName (drumkit::getNoteForPad (selectedPad))
-                                + juce::String::fromUTF8 (" \xe2\x80\x94 ")
-                                + (sound ? sound->getName() : TRANS ("No image"));
-        visualPanel.setPad (sound ? std::optional<model::VisualPad> (model::VisualPad (sound->state)) : std::nullopt,
-                            heading);
     }
 
     void refreshPadControls()
@@ -1030,7 +960,7 @@ private:
     juce::Rectangle<int> lastEditorSize;
     juce::Label info;
     DrumPadGrid pads;
-    VisualPadPanel visualPanel { visual::getSharedMediaCache() };
+    juce::TextButton newFlipbookButton { TRANS ("New Flipbook...") };
     juce::TextButton loadSampleButton { "Load Sample..." };
     RecentMediaList recentSamples;
     juce::Label sampleName, dropHint;
@@ -1314,8 +1244,7 @@ public:
         else if (generator->hasPads())
         {
             // Sixteen pads, some of them empty: a lane with no sample in it is
-            // still worth naming, because it is where a sample would go. A
-            // visual sampler's lanes are named after its pictures the same way.
+            // still worth naming, because it is where a sample would go.
             for (int pad = 0; pad < drumkit::numPads; ++pad)
             {
                 const auto sound = drumkit::findSoundForPad (*generator, pad);

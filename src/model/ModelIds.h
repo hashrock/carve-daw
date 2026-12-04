@@ -60,16 +60,8 @@
 // │     │        and within notes: voiceVibrato, voiceVibratoRate,
 // │     │        voicePortamento, voiceSnap, voiceOvershoot, voiceScoop (see VoiceStyle). Each is stored only when
 // │     │        it differs from its default.
-// │     │        A "visual-sampler" generator keeps one SOUND per pad, as a
-// │     │        drum sampler does, but its file is a picture (PNG, JPEG, GIF)
-// │     │        rather than a sample. The look of a pad is on its SOUND too,
-// │     │        each stored only once it differs from the default:
-// │     │        visualEffect (none | shake | bounce | zoom | flash | spin |
-// │     │        strobe | wobble), amount (0..1, how strongly; 0.5), opacity
-// │     │        (0..1; 1), playMode (loop | once | pingpong; loop) and rate (an
-// │     │        animation's frame rate: "1/16", "1/8", "1/4" of a beat, or
-// │     │        "8fps", "12fps", or "source" for a GIF's own timing; "1/8").
-// │     │        See VisualPad.
+// │     │        A "visual-sampler" generator keeps no SOUNDs: its pictures
+// │     │        are VISUALCLIPs on the playlist, each naming its own file.
 // │     ├─ SLICES                           "break" generators only
 // │     │  └─ SLICE {start}                 seconds into the loop (its one SOUND).
 // │     │        Kept in order. Slice i plays from its start up to the next
@@ -143,12 +135,21 @@
 // │  ├─ CLIP {generatorId, patternId, start, length, transpose}
 // │  │                               length and transpose are per-placement
 // │  │                               and optional; see PlaylistClip
-// │  ├─ VISUALCLIP {id, generatorId, pitch, start, length}
-// │  │                               a visual sampler's pad shown for a stretch
-// │  │                               of the song: pitch is the pad's note,
-// │  │                               start and length are in beats. Placed on
-// │  │                               the playlist directly, the way pictures
-// │  │                               are cut in a video editor; see VisualClip
+// │  ├─ VISUALCLIP {id, generatorId, file, relPath, start, length,
+// │  │              visualEffect, amount, opacity, playMode, rate}
+// │  │                               a picture (PNG, JPEG, GIF or a .flip
+// │  │                               flipbook) shown on a visual sampler's
+// │  │                               row for a stretch of the song: start and
+// │  │                               length in beats. The rest is how it looks,
+// │  │                               each stored only once it differs from its
+// │  │                               default: visualEffect (none | shake |
+// │  │                               bounce | zoom | flash | spin | strobe |
+// │  │                               wobble), amount (0..1; 0.5), opacity
+// │  │                               (0..1; 1), playMode (loop | once |
+// │  │                               pingpong; loop), rate ("1/16", "1/8",
+// │  │                               "1/4" of a beat, "8fps", "12fps", or
+// │  │                               "source" for a GIF's own timing; "1/8").
+// │  │                               See VisualClip and VisualLook
 // │  └─ AUDIOCLIP {id, generatorId, file, relPath, start, length, offset}
 // │                                  start is in beats; length and offset are in
 // │                                  SECONDS -- see AudioClip for why
@@ -234,7 +235,6 @@ CARVE_DECLARE_ID (groupId)
 CARVE_DECLARE_ID (target)
 CARVE_DECLARE_ID (kind)
 CARVE_DECLARE_ID (rate)
-CARVE_DECLARE_ID (currentPad)
 CARVE_DECLARE_ID (rateType)
 CARVE_DECLARE_ID (depth)
 CARVE_DECLARE_ID (wave)

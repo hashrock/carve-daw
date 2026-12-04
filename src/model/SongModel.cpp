@@ -1588,15 +1588,15 @@ std::vector<VisualClip> Playlist::getVisualClips() const
     return collectChildren<VisualClip> (state, ids::VISUALCLIP);
 }
 
-VisualClip Playlist::addVisualClip (const Generator& generator, int note, double startBeats,
+VisualClip Playlist::addVisualClip (const Generator& generator, const juce::File& file, double startBeats,
                                     double lengthBeats, juce::UndoManager* um)
 {
     juce::ValueTree clip (ids::VISUALCLIP);
     clip.setProperty (ids::id, newId(), nullptr);
     clip.setProperty (ids::generatorId, generator.getId(), nullptr);
-    clip.setProperty (ids::pitch, juce::jlimit (0, 127, note), nullptr);
     clip.setProperty (ids::start, VisualClip::clampStart (startBeats), nullptr);
     clip.setProperty (ids::length, VisualClip::clampLength (lengthBeats), nullptr);
+    FileRef::setFile (clip, file, nullptr);
     state.appendChild (clip, um);
     return VisualClip (clip);
 }
@@ -1778,7 +1778,6 @@ void Song::clampValues() const
     {
         clamp (clip.state, ids::start,  [] (const juce::var& v) { return VisualClip::clampStart (v); });
         clamp (clip.state, ids::length, [] (const juce::var& v) { return VisualClip::clampLength (v); });
-        clamp (clip.state, ids::pitch,  [] (const juce::var& v) { return juce::jlimit (0, 127, (int) v); });
     }
 
     for (const auto& clip : playlist.getAudioClips())
@@ -1807,6 +1806,9 @@ void Song::resolveMediaPaths (const juce::File& songFile) const
 
     for (const auto& clip : getPlaylist().getAudioClips())
         FileRef::resolve (clip.state, directory);
+
+    for (const auto& clip : getPlaylist().getVisualClips())
+        FileRef::resolve (clip.state, directory);
 }
 
 void Song::refreshMediaPaths (const juce::File& songFile) const
@@ -1818,6 +1820,9 @@ void Song::refreshMediaPaths (const juce::File& songFile) const
             FileRef::refresh (sound.state, directory);
 
     for (const auto& clip : getPlaylist().getAudioClips())
+        FileRef::refresh (clip.state, directory);
+
+    for (const auto& clip : getPlaylist().getVisualClips())
         FileRef::refresh (clip.state, directory);
 }
 
@@ -1838,6 +1843,9 @@ std::vector<juce::ValueTree> Song::findMissingMedia() const
             consider (sound.state);
 
     for (const auto& clip : getPlaylist().getAudioClips())
+        consider (clip.state);
+
+    for (const auto& clip : getPlaylist().getVisualClips())
         consider (clip.state);
 
     return missing;

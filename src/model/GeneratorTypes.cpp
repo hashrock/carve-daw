@@ -97,11 +97,7 @@ namespace
             add (row (Generator::audioType, Family::audio));
             add (row (Generator::referenceType, Family::audio));
 
-            {
-                auto& visual = add (row (Generator::visualSamplerType, Family::visual));
-                visual.pads = true;
-                visual.typingHomeNote = drumHome;
-            }
+            add (row (Generator::visualSamplerType, Family::visual));
 
             return t;
         }();

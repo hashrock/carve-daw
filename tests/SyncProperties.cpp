@@ -854,7 +854,7 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
     auto visual = song.addGenerator ("Visual", Generator::visualSamplerType, &um);
     auto kit = song.addGenerator ("Kit", Generator::drumKitType, &um);
 
-    song.getPlaylist().addVisualClip (visual, 36, 0.0, 4.0, &um);
+    song.getPlaylist().addVisualClip (visual, juce::File ("/tmp/a.png"), 0.0, 4.0, &um);
 
     auto edit = te::Edit::createSingleTrackEdit (testEngine());
     sync::syncSongToEdit (song, *edit);

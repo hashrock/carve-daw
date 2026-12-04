@@ -55,56 +55,53 @@ namespace
 
     void sortHits (std::vector<VisualHit>& hits)
     {
-        std::stable_sort (hits.begin(), hits.end(), [] (const VisualHit& a, const VisualHit& b)
+        std::stable_sort (hits.begin(), hits.end(), [] (const VisualHit& x, const VisualHit& y)
         {
-            if (a.startBeat < b.startBeat) return true;
-            if (b.startBeat < a.startBeat) return false;
-
-            return a.note < b.note;
+            return x.startBeat < y.startBeat;
         });
     }
 }
 
-juce::StringArray VisualPad::getEffectNames()
+juce::StringArray VisualLook::getEffectNames()
 {
     return { "None", "Shake", "Bounce", "Zoom", "Flash", "Spin", "Strobe", "Wobble" };
 }
 
-juce::StringArray VisualPad::getPlayModeNames()  { return { "Loop", "Once", "Ping-pong" }; }
-juce::StringArray VisualPad::getRateNames()      { return { "1/16", "1/8", "1/4", "8 fps", "12 fps", "GIF" }; }
+juce::StringArray VisualLook::getPlayModeNames()  { return { "Loop", "Once", "Ping-pong" }; }
+juce::StringArray VisualLook::getRateNames()      { return { "1/16", "1/8", "1/4", "8 fps", "12 fps", "GIF" }; }
 
-VisualPad::Effect VisualPad::getEffect() const
+VisualLook::Effect VisualLook::getEffect() const
 {
     return fromKey (state[ids::visualEffect], effectKeys, Effect::none);
 }
 
-void VisualPad::setEffect (Effect e, juce::UndoManager* um)
+void VisualLook::setEffect (Effect e, juce::UndoManager* um)
 {
     storeKey (state, ids::visualEffect, e, Effect::none, effectKeys, um);
 }
 
-float VisualPad::getAmount() const            { return readUnit (state, ids::amount, defaultAmount); }
-void VisualPad::setAmount (float a, juce::UndoManager* um)   { storeUnit (state, ids::amount, a, defaultAmount, um); }
+float VisualLook::getAmount() const            { return readUnit (state, ids::amount, defaultAmount); }
+void VisualLook::setAmount (float a, juce::UndoManager* um)   { storeUnit (state, ids::amount, a, defaultAmount, um); }
 
-float VisualPad::getOpacity() const           { return readUnit (state, ids::opacity, 1.0f); }
-void VisualPad::setOpacity (float o, juce::UndoManager* um)  { storeUnit (state, ids::opacity, o, 1.0f, um); }
+float VisualLook::getOpacity() const           { return readUnit (state, ids::opacity, 1.0f); }
+void VisualLook::setOpacity (float o, juce::UndoManager* um)  { storeUnit (state, ids::opacity, o, 1.0f, um); }
 
-VisualPad::PlayMode VisualPad::getPlayMode() const
+VisualLook::PlayMode VisualLook::getPlayMode() const
 {
     return fromKey (state[ids::playMode], playModeKeys, PlayMode::loop);
 }
 
-void VisualPad::setPlayMode (PlayMode m, juce::UndoManager* um)
+void VisualLook::setPlayMode (PlayMode m, juce::UndoManager* um)
 {
     storeKey (state, ids::playMode, m, PlayMode::loop, playModeKeys, um);
 }
 
-VisualPad::Rate VisualPad::getRate() const
+VisualLook::Rate VisualLook::getRate() const
 {
     return fromKey (state[ids::rate], rateKeys, Rate::eighth);
 }
 
-void VisualPad::setRate (Rate r, juce::UndoManager* um)
+void VisualLook::setRate (Rate r, juce::UndoManager* um)
 {
     storeKey (state, ids::rate, r, Rate::eighth, rateKeys, um);
 }
@@ -115,56 +112,13 @@ std::vector<VisualHit> getVisualHits (const Song& song, const Generator& generat
 
     for (const auto& clip : song.getPlaylist().getVisualClips())
         if (clip.getGeneratorId() == generator.getId())
-            hits.push_back ({ clip.getNote(), clip.getStart(), clip.getEnd() });
+            hits.push_back ({ VisualLook (clip.state), clip.getStart(), clip.getEnd() });
 
     sortHits (hits);
     return hits;
 }
 
-std::vector<VisualPad> getVisualPads (const Generator& generator)
-{
-    std::vector<VisualPad> pads;
-
-    for (const auto& sound : generator.getSounds())
-        if (sound.getMinNote() == sound.getMaxNote())
-            pads.emplace_back (sound.state);
-
-    return pads;
-}
-
-std::optional<int> getCurrentPadNote (const Generator& generator)
-{
-    const auto pads = getVisualPads (generator);
-
-    if (pads.empty())
-        return std::nullopt;
-
-    if (generator.state.hasProperty (ids::currentPad))
-        if (const auto pad = findVisualPad (pads, generator.state[ids::currentPad]))
-            return pad->getNote();
-
-    // The lowest note, which is the first pad of the grid.
-    return std::min_element (pads.begin(), pads.end(),
-                             [] (const VisualPad& a, const VisualPad& b) { return a.getNote() < b.getNote(); })
-        ->getNote();
-}
-
-void setCurrentPadNote (Generator& generator, int note)
-{
-    generator.state.setProperty (ids::currentPad, note, nullptr);
-}
-
-std::optional<VisualPad> findVisualPad (const std::vector<VisualPad>& pads, int note)
-{
-    for (const auto& pad : pads)
-        if (pad.getNote() == note)
-            return pad;
-
-    return std::nullopt;
-}
-
-std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, double beat,
-                                           const std::vector<VisualPad>& pads)
+std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, double beat)
 {
     std::vector<VisualHit> shown;
 
@@ -173,7 +127,7 @@ std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, d
         if (hit.startBeat > beat)
             break;
 
-        if (beat < hit.endBeat && findVisualPad (pads, hit.note))
+        if (beat < hit.endBeat)
             shown.push_back (hit);
     }
 

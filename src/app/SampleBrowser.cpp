@@ -2,6 +2,8 @@
 #include "FactoryContent.h"
 #include "Fonts.h"
 #include "SandboxAccess.h"
+#include "visual/MediaCache.h"
+#include "visual/VisualRenderer.h"
 
 namespace carve::app
 {
@@ -88,6 +90,7 @@ void BrowserList::setEntries (std::vector<Entry> newEntries)
     auto selectedFiles = getSelectedFiles();
 
     entries = std::move (newEntries);
+    thumbnails.clear();   // a rescan is when a picture may have been redrawn
     selectedRows.clear();
     focusedRow = -1;
 
@@ -218,20 +221,57 @@ void BrowserList::paint (juce::Graphics& g)
         }
 
         auto area = bounds.reduced (8, 0);
-        const auto iconSize = 12.0f;
-        const auto iconArea = area.removeFromLeft (16).toFloat()
-                                  .withSizeKeepingCentre (iconSize, iconSize);
 
-        // Folders carry the accent so they read as places to go; files stay
-        // quiet, since a folder of one-shots is a wall of them.
-        g.setColour (entry.isFolder ? accentColour.withAlpha (0.85f) : dimColour);
-        g.fillPath (icons::make (entry.isFolder ? Icon::folder : Icon::audioFile, iconArea));
+        if (! entry.isFolder && visual::MediaCache::isSupported (entry.file))
+        {
+            // 16:9 at the row's height, the picture fitted inside.
+            const auto box = area.removeFromLeft (30).toFloat().withSizeKeepingCentre (30.0f, 17.0f);
+            g.setColour (juce::Colours::black);
+            g.fillRect (box);
+
+            if (const auto thumb = thumbnailFor (entry.file); thumb.isValid())
+                g.drawImage (thumb, box, juce::RectanglePlacement::centred);
+        }
+        else
+        {
+            const auto iconSize = 12.0f;
+            const auto iconArea = area.removeFromLeft (16).toFloat()
+                                      .withSizeKeepingCentre (iconSize, iconSize);
+
+            // Folders carry the accent so they read as places to go; files stay
+            // quiet, since a folder of one-shots is a wall of them.
+            g.setColour (entry.isFolder ? accentColour.withAlpha (0.85f) : dimColour);
+            g.fillPath (icons::make (entry.isFolder ? Icon::folder : Icon::audioFile, iconArea));
+        }
 
         area.removeFromLeft (6);
         g.setColour (selected ? juce::Colours::white : textColour);
         g.setFont (uiFont (fonts::small));
         g.drawText (entry.file.getFileName(), area, juce::Justification::centredLeft, true);
     }
+}
+
+juce::Image BrowserList::thumbnailFor (const juce::File& file)
+{
+    const auto key = file.getFullPathName();
+
+    if (const auto found = thumbnails.find (key); found != thumbnails.end())
+        return found->second;
+
+    // Small enough that a folder of them costs little; twice the box for a
+    // Retina screen.
+    auto image = visual::getThumbnail (visual::getSharedMediaCache(), file);
+
+    if (image.isValid())
+    {
+        const auto scale = juce::jmin (60.0f / (float) image.getWidth(), 34.0f / (float) image.getHeight(), 1.0f);
+        image = image.rescaled (juce::jmax (1, juce::roundToInt ((float) image.getWidth() * scale)),
+                                juce::jmax (1, juce::roundToInt ((float) image.getHeight() * scale)),
+                                juce::Graphics::mediumResamplingQuality);
+    }
+
+    thumbnails[key] = image;
+    return image;
 }
 
 void BrowserList::mouseDown (const juce::MouseEvent& e)
@@ -695,7 +735,7 @@ std::vector<BrowserList::Entry> SampleBrowser::scanFolder (const juce::File& tar
 
         if (child.isDirectory())
             folders.push_back ({ child, true });
-        else if (isAudioFile (child))
+        else if (isAudioFile (child) || visual::MediaCache::isSupported (child))
             files.push_back ({ child, false });
     }
 
@@ -772,7 +812,7 @@ void SampleBrowser::previewRow (int row)
 {
     auto* entry = folderList.getEntry (row);
 
-    if (entry == nullptr || entry->isFolder || ! previewButton.getToggleState())
+    if (entry == nullptr || entry->isFolder || ! isAudioFile (entry->file) || ! previewButton.getToggleState())
     {
         preview.stop();
         return;

@@ -1286,10 +1286,10 @@ public:
     juce::ValueTree state;
 };
 
-// A visual sampler's pad placed on its row of the playlist: that picture,
-// with the pad's effect and speed, shown from `start` for `length` beats.
-// It names the pad by its note, so changing the pad's picture or effect
-// changes every placement of it, as a sampler sound does every note.
+// A picture placed on a visual sampler's row of the playlist: the file,
+// shown from `start` for `length` beats. Like an AudioClip it names its file
+// itself; how it looks while it is up (effect, opacity, speed) is on the
+// same node, read through VisualLook.
 //
 // Pictures are cut far finer than patterns are arranged, so these snap to
 // beats and sixteenths where pattern clips snap to bars.
@@ -1305,12 +1305,15 @@ public:
 
     juce::String getId() const           { return state[ids::id]; }
     juce::String getGeneratorId() const  { return state[ids::generatorId]; }
-    int getNote() const                  { return state[ids::pitch]; }
     double getStart() const              { return state[ids::start]; }
     double getLength() const             { return clampLength (state[ids::length]); }
     double getEnd() const                { return getStart() + getLength(); }
 
-    void setNote (int note, juce::UndoManager* um)        { state.setProperty (ids::pitch, juce::jlimit (0, 127, note), um); }
+    // The picture, stored the way an audio clip's file is; see FileRef.
+    juce::File getFile() const                                 { return FileRef::getFile (state); }
+    void setFile (const juce::File& f, juce::UndoManager* um)  { FileRef::setFile (state, f, um); }
+    juce::String getName() const                               { return getFile().getFileNameWithoutExtension(); }
+
     void setStart (double beats, juce::UndoManager* um)   { state.setProperty (ids::start, clampStart (beats), um); }
     void setLength (double beats, juce::UndoManager* um)  { state.setProperty (ids::length, clampLength (beats), um); }
 
@@ -1354,7 +1357,7 @@ public:
     // Picture placements, a node type of their own like the audio ones.
     std::vector<VisualClip> getVisualClips() const;
 
-    VisualClip addVisualClip (const Generator& generator, int note, double startBeats,
+    VisualClip addVisualClip (const Generator& generator, const juce::File& file, double startBeats,
                               double lengthBeats, juce::UndoManager* um);
     void removeVisualClip (const VisualClip& clip, juce::UndoManager* um);
 
@@ -1601,7 +1604,7 @@ public:
     juce::String toXmlString() const;
     bool saveToFile (const juce::File& file) const;
 
-    // Media paths -- sampler sounds and playlist audio clips -- which are the
+    // Media paths -- sampler sounds, audio clips and picture clips -- which are the
     // only thing in the model that means anything outside the file. Resolving
     // fixes each one up against where the song is being loaded from, and
     // refreshing rewrites the relative half against where it is being saved

@@ -25,12 +25,10 @@ struct VisualScene
     struct Layer
     {
         juce::String generatorId;
-        std::vector<model::VisualPad> pads;
         std::vector<model::VisualHit> hits;
 
         // Drawn: false for a muted visual sampler, or for one not soloed
-        // while another is. Its hits are still worked out, so its pads
-        // still light in its Inst tab, as a muted drum kit's do.
+        // while another is.
         bool drawn = true;
     };
 
@@ -47,20 +45,13 @@ struct VisualScene
     // muted ones, and every one but the soloed ones when any is soloed, are
     // not drawn.
     static VisualScene build (const model::Song&, const sync::Audition*);
-
-    // The notes of one visual sampler that are on screen (or would be, were
-    // it drawn) at `seconds`: what lights its pads.
-    std::vector<int> getShownNotes (const juce::String& generatorId, double seconds) const;
-
-    // Every picture file the scene's pads name, for MediaCache::retainOnly.
-    std::vector<juce::File> getFiles() const;
 };
 
 // Draws the frame at `seconds` on the edit's timeline into `area` (which
 // should be 16:9; it is letterboxed otherwise). The background is black.
 void renderFrame (juce::Graphics&, juce::Rectangle<float> area, const VisualScene&, double seconds, MediaCache&);
 
-// One pad's picture, still, for its thumbnail: the first frame.
+// A picture, still, for its thumbnail: the first frame.
 juce::Image getThumbnail (MediaCache&, const juce::File&);
 
 } // namespace carve::visual

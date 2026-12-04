@@ -75,7 +75,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
     { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
     { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
-    { 20, NEEDS_TRANS ("Visual"),       "Visual Sampler", NEEDS_TRANS ("64 pads of pictures"),   model::Generator::visualSamplerType, "Visual",      true },
+    { 20, NEEDS_TRANS ("Visual"),       NEEDS_TRANS ("Video track"), NEEDS_TRANS ("pictures and flipbooks"), model::Generator::visualSamplerType, "Video",      true },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -944,16 +944,6 @@ void GeneratorController::nameAfterFirstMedia (model::Generator& generator, bool
 
 bool GeneratorController::canImportAudioFiles (const juce::StringArray& files) const
 {
-    // A visual sampler's pads take pictures instead.
-    if (auto generator = getSelectedGenerator(); generator && generator->isVisualSampler())
-    {
-        for (const auto& path : files)
-            if (visual::MediaCache::isSupported (juce::File (path)))
-                return true;
-
-        return false;
-    }
-
     for (const auto& path : files)
         if (engine.getAudioFileFormatManager().canOpen (juce::File (path)))
             return true;
@@ -1029,44 +1019,19 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
         return;
 
     const auto generatorId = generator->getId();
-    const bool visual = generator->isVisualSampler();
 
     // The generator is looked up again inside every callback: the chooser and
     // the menu are asynchronous, and the song may have been replaced by then.
-    auto chooseSample = [this, generatorId, pad, visual]
+    auto chooseSample = [this, generatorId, pad]
     {
-        auto assign = [this, generatorId, pad] (const juce::File& file)
+        launchSampleChooser ([this, generatorId, pad] (const juce::File& file)
         {
             if (auto target = song.findGenerator (generatorId))
                 assignPadSample (*target, pad, file);
-        };
-
-        if (visual)
-            launchImageChooser (std::move (assign));
-        else
-            launchSampleChooser (std::move (assign));
+        });
     };
 
     const auto existing = drumkit::findSoundForPad (*generator, pad);
-
-    // An empty picture pad: a picture from a file, or one drawn here.
-    if (! existing && visual)
-    {
-        juce::PopupMenu menu;
-        menu.addItem (1, TRANS ("Choose an image..."));
-        menu.addItem (2, TRANS ("New Flipbook..."));
-
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
-                            [this, generatorId, pad, chooseSample] (int result)
-        {
-            if (result == 1)
-                chooseSample();
-            else if (result == 2)
-                if (auto target = song.findGenerator (generatorId))
-                    newFlipbook (*target, pad);
-        });
-        return;
-    }
 
     if (! existing)
     {
@@ -1074,30 +1039,15 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
         return;
     }
 
-    const bool isFlipbook = visual && existing->getFile().hasFileExtension ("flip");
-
     juce::PopupMenu menu;
-
-    if (isFlipbook)
-        menu.addItem (4, TRANS ("Edit Flipbook..."));
-
-    menu.addItem (1, visual ? TRANS ("Replace image...") : TRANS ("Replace sample..."));
-
-    if (visual)
-        menu.addItem (3, TRANS ("Duplicate to Next Empty Pad"));
-
+    menu.addItem (1, TRANS ("Replace sample..."));
     menu.addSeparator();
     menu.addItem (2, TRANS ("Clear pad"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, generatorId, pad, chooseSample] (int result)
     {
-        if (result == 4)
-        {
-            if (auto target = song.findGenerator (generatorId))
-                editFlipbook (*target, pad);
-        }
-        else if (result == 1)
+        if (result == 1)
         {
             chooseSample();
         }
@@ -1105,11 +1055,6 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
         {
             if (auto target = song.findGenerator (generatorId))
                 clearPad (*target, pad);
-        }
-        else if (result == 3)
-        {
-            if (auto target = song.findGenerator (generatorId))
-                duplicatePad (*target, pad);
         }
     });
 }
@@ -1143,64 +1088,10 @@ void GeneratorController::assignPadSample (model::Generator generator, int pad, 
     refresh();
 }
 
-void GeneratorController::duplicatePad (model::Generator generator, int pad)
+void GeneratorController::newFlipbook (model::Generator generator, double startBeat)
 {
-    auto source = drumkit::findSoundForPad (generator, pad);
-
-    if (! source)
-        return;
-
-    // The first empty pad after this one, wrapping round: a variation sits
-    // next to what it varies.
-    for (int step = 1; step < drumkit::numPads; ++step)
-    {
-        const int target = (pad + step) % drumkit::numPads;
-
-        if (drumkit::findSoundForPad (generator, target))
-            continue;
-
-        undoManager.beginNewTransaction();
-
-        // The whole pad -- picture, effect, timing -- on the new note.
-        auto copy = source->state.createCopy();
-        copy.setProperty (model::ids::id, juce::Uuid().toString(), nullptr);
-        model::SamplerSound sound (copy);
-
-        // A flipbook is drawn on, so a copy that shared its file would
-        // change the original with every stroke: it gets a file of its own.
-        // A picture file is never edited here and stays shared.
-        if (const auto file = source->getFile(); file.hasFileExtension ("flip"))
-        {
-            if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
-                flipbookWindow->closeQuietly();   // the copy has what is on screen
-
-            const auto own = appfiles::freshChild (appfiles::flipbooks(), file.getFileNameWithoutExtension(),
-                                                   visual::Flipbook::fileExtension);
-
-            if (! file.copyFileTo (own))
-            {
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                        TRANS ("Duplicate to Next Empty Pad"),
-                                                        TRANS ("Could not write") + " " + appfiles::describe (own));
-                return;
-            }
-
-            sound.setFile (own, nullptr);
-        }
-        const int note = drumkit::getNoteForPad (target);
-        sound.setRootNote (note, nullptr);
-        sound.setKeyRange (note, note, nullptr);
-
-        source->state.getParent().appendChild (copy, &undoManager);
-        refresh();
-        return;
-    }
-}
-
-void GeneratorController::newFlipbook (model::Generator generator, int pad)
-{
-    const auto name = generator.getName() + " " + drumkit::getNoteName (drumkit::getNoteForPad (pad));
-    const auto file = appfiles::freshChild (appfiles::flipbooks(), name, visual::Flipbook::fileExtension);
+    const auto file = appfiles::freshChild (appfiles::flipbooks(), generator.getName(),
+                                            visual::Flipbook::fileExtension);
 
     if (! visual::Flipbook().save (file))
     {
@@ -1209,24 +1100,37 @@ void GeneratorController::newFlipbook (model::Generator generator, int pad)
         return;
     }
 
-    assignPadSample (generator, pad, file);
+    // Placed before the window opens, so it plays while it is drawn: a bar
+    // at the playhead, or the first free bar after it.
+    undoManager.beginNewTransaction();
 
-    // Drawn at a dozen frames a second unless the pad is told otherwise.
-    if (auto sound = drumkit::findSoundForPad (generator, pad))
-        model::VisualPad (sound->state).setRate (model::VisualPad::Rate::fps12, &undoManager);
+    const auto barBeats = song.getTimeSigAt (startBeat).getBeatsPerBar();
+    auto start = std::floor (startBeat / barBeats) * barBeats;
+    auto playlist = song.getPlaylist();
 
-    editFlipbook (generator, pad);
+    auto overlaps = [&] (double from)
+    {
+        for (const auto& clip : playlist.getVisualClips())
+            if (clip.getGeneratorId() == generator.getId()
+                 && clip.getStart() < from + barBeats - 1.0e-6 && clip.getEnd() > from + 1.0e-6)
+                return true;
+
+        return false;
+    };
+
+    while (overlaps (start))
+        start += barBeats;
+
+    auto clip = playlist.addVisualClip (generator, file, start, barBeats, &undoManager);
+
+    // Drawn at a dozen frames a second unless told otherwise.
+    model::VisualLook (clip.state).setRate (model::VisualLook::Rate::fps12, &undoManager);
+
+    editFlipbook (file);
 }
 
-void GeneratorController::editFlipbook (model::Generator generator, int pad)
+void GeneratorController::editFlipbook (const juce::File& file)
 {
-    const auto sound = drumkit::findSoundForPad (generator, pad);
-
-    if (! sound)
-        return;
-
-    const auto file = sound->getFile();
-
     // Open already: brought forward, never loaded a second time -- the copy
     // on disk may be a moment behind the one in the window.
     if (flipbookWindow != nullptr && flipbookWindow->getEditor().getFile() == file)
@@ -1263,19 +1167,27 @@ void GeneratorController::editFlipbook (model::Generator generator, int pad)
         return;
     }
 
-    // Played in the editor at the pad's own speed, the song's tempo turning
-    // a note length into seconds.
+    // Played in the editor at the speed of the first clip that shows it, the
+    // song's tempo turning a note length into seconds.
     const auto beatSeconds = 60.0 / song.getTempoAt (0.0);
     double frameSeconds = 1.0 / 12.0;
+    auto rate = model::VisualLook::Rate::fps12;
 
-    switch (model::VisualPad (sound->state).getRate())
+    for (const auto& clip : song.getPlaylist().getVisualClips())
+        if (clip.getFile() == file)
+        {
+            rate = model::VisualLook (clip.state).getRate();
+            break;
+        }
+
+    switch (rate)
     {
-        case model::VisualPad::Rate::sixteenth:  frameSeconds = beatSeconds / 4.0; break;
-        case model::VisualPad::Rate::eighth:     frameSeconds = beatSeconds / 2.0; break;
-        case model::VisualPad::Rate::quarter:    frameSeconds = beatSeconds; break;
-        case model::VisualPad::Rate::fps8:       frameSeconds = 1.0 / 8.0; break;
-        case model::VisualPad::Rate::fps12:
-        case model::VisualPad::Rate::source:     break;
+        case model::VisualLook::Rate::sixteenth:  frameSeconds = beatSeconds / 4.0; break;
+        case model::VisualLook::Rate::eighth:     frameSeconds = beatSeconds / 2.0; break;
+        case model::VisualLook::Rate::quarter:    frameSeconds = beatSeconds; break;
+        case model::VisualLook::Rate::fps8:       frameSeconds = 1.0 / 8.0; break;
+        case model::VisualLook::Rate::fps12:
+        case model::VisualLook::Rate::source:     break;
     }
 
     auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file, frameSeconds);
@@ -1289,24 +1201,6 @@ void GeneratorController::editFlipbook (model::Generator generator, int pad)
     flipbookWindow = std::make_unique<FlipbookWindow> (
         file.getFileNameWithoutExtension(), std::move (editor),
         [this] { juce::MessageManager::callAsync ([this] { flipbookWindow.reset(); }); });
-}
-
-void GeneratorController::launchImageChooser (std::function<void (const juce::File&)> onChosen)
-{
-    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose an image"),
-                                                         getSampleBrowseDirectory(),
-                                                         visual::MediaCache::getWildcard());
-
-    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
-                                    | juce::FileBrowserComponent::canSelectFiles,
-                                [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
-    {
-        if (const auto image = sandbox::claimChosen (chooser.getURLResult()); image.existsAsFile())
-        {
-            rememberSampleDirectory (image);
-            chosen (image);
-        }
-    });
 }
 
 void GeneratorController::clearPad (model::Generator generator, int pad)
@@ -1333,7 +1227,6 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
     undoManager.beginNewTransaction();
 
     int pad = startPad;
-    const bool visual = generator->isVisualSampler();
 
     for (const auto& path : files)
     {
@@ -1342,8 +1235,7 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
 
         const juce::File sample (path);
 
-        if (visual ? visual::MediaCache::isSupported (sample)
-                   : engine.getAudioFileFormatManager().canOpen (sample))
+        if (engine.getAudioFileFormatManager().canOpen (sample))
             setPadSound (*generator, pad++, sample);
     }
 

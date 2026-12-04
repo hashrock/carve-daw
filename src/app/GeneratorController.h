@@ -203,6 +203,13 @@ public:
     // drag-over test.
     bool canImportAudioFiles (const juce::StringArray& files) const;
 
+    // A flipbook, drawn in a window of its own. A new one is made in the
+    // flipbooks folder and placed on the visual sampler's row at startBeat
+    // before the window opens, so it plays while it is drawn. One window at
+    // a time.
+    void newFlipbook (model::Generator, double startBeat);
+    void editFlipbook (const juce::File&);
+
 private:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { triggerAsyncUpdate(); }
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override              { triggerAsyncUpdate(); }
@@ -267,16 +274,6 @@ private:
     void assignPadSample (model::Generator, int pad, const juce::File& sample);
     void clearPad (model::Generator, int pad);
 
-    // A visual sampler's pad, copied whole onto the next empty pad: the way
-    // a variation of a shot is made -- the same picture with another effect.
-    void duplicatePad (model::Generator, int pad);
-    void launchImageChooser (std::function<void (const juce::File&)> onChosen);
-
-    // A pad's flipbook, drawn in a window of its own: a new one is made in
-    // the flipbooks folder and put on the pad before the window opens, so
-    // it plays while it is drawn. One window at a time.
-    void newFlipbook (model::Generator, int pad);
-    void editFlipbook (model::Generator, int pad);
     std::unique_ptr<FlipbookWindow> flipbookWindow;
 
     // The model half of the above, without a transaction or a refresh, so a

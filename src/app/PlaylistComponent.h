@@ -122,7 +122,12 @@ public:
     // types with different properties, and the host's panel shows one kind
     // or the other. Both empty when nothing is selected.
     std::function<void (const std::vector<model::PlaylistClip>&,
-                        const std::vector<model::AudioClip>&)> onClipSelectionChanged;
+                        const std::vector<model::AudioClip>&,
+                        const std::vector<model::VisualClip>&)> onClipSelectionChanged;
+
+    // A picture clip double-clicked: the host opens what draws it (a
+    // flipbook's editor), if anything does.
+    std::function<void (const model::VisualClip&)> onEditVisualClip;
 
     // The shortcuts that apply right now, for whichever help bar the host owns.
     // Only ours: the host appends its own global ones.
@@ -356,8 +361,15 @@ private:
 
     // How long a click of the paint tool on this row would make a clip, or
     // nothing when it makes none: the pattern's length on a pattern row,
-    // the last picture length on a visual sampler's row that has a pad.
+    // the picture clip it would copy on a visual sampler's row.
     std::optional<double> paintLengthForRow (const model::Generator&) const;
+
+    // What the paint tool lays on a visual sampler's row: a copy of the
+    // picture clip last selected there -- picture, look and length -- or,
+    // before any was, of the last one on the row. Nothing on an empty row:
+    // pictures come in from the browser.
+    juce::ValueTree pictureTemplateFor (const model::Generator&) const;
+    std::map<juce::String, juce::ValueTree> lastPictureByGenerator;
     double snapForRow (const model::Generator&, double beat) const;
     double nextBarAfter (double beat) const;
     double barLengthAt (double beat) const;
@@ -630,8 +642,6 @@ private:
     struct ClipThumbnail { std::shared_ptr<const void> source; juce::Image image; };
     std::map<juce::String, ClipThumbnail> clipThumbnails;
 
-    // The chevron on a picture clip: which pad it shows.
-    void showPadMenu (const model::VisualClip&, juce::Rectangle<float> buttonBounds);
 
     void paintAudioClip (juce::Graphics&, const model::AudioClip&, juce::Rectangle<float>,
                          juce::Colour, bool selected);
@@ -655,12 +665,18 @@ private:
     // a strip under the last row.
     struct FileDropTarget
     {
-        int row = -1;        // the audio row the files land on; -1 means a new generator
+        int row = -1;        // the row the files land on; -1 means a new generator
         int ghostRow = 0;    // which row to preview on, which is the pointer's when row is -1
         double startBeats = 0.0;
+        bool pictures = false;   // pictures onto a visual row, rather than audio files
     };
 
-    std::optional<FileDropTarget> fileDropTargetFor (juce::Point<float> position) const;
+    // Pictures when the drag holds any and no audio: they go to a visual
+    // sampler's row, on its finer grid.
+    static bool isPictureDrop (const juce::StringArray& files);
+    std::optional<FileDropTarget> fileDropTargetFor (juce::Point<float> position, bool pictures) const;
+    void dropPictures (const std::vector<juce::File>&, const FileDropTarget&);
+    bool draggingPictures = false;
 
     juce::MouseCursor cursorFor (juce::Point<float> position, juce::ModifierKeys mods) const;
     void updateHover (juce::Point<float> position);
@@ -697,10 +713,7 @@ private:
     // fine grid; anything with a pattern or audio clip in it keeps to bars.
     bool dragFine = false;
 
-    // How long the paint tool makes a picture clip: a beat to start with,
-    // then whatever a picture clip was last trimmed to, so a run of cuts of
-    // one length is painted rather than each trimmed.
-    double visualPaintLength = 1.0;
+
     double dragAnchorOriginStart = 0.0;  // that clip's start when the drag began
     double dragLastStart = 0.0;          // last start we wrote, so a drag only writes on a change
     std::vector<double> dragOriginStarts;   // parallel to selectedClips
