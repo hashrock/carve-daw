@@ -308,6 +308,37 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     });
 }
 
+// A dialog brought up over everything else. On a touch screen the windows
+// from useSystemTitleBar stay above the main one, and a dialog that did not
+// would come up underneath them: modal, so nothing else answers, and out of
+// reach under a mixer or a piano roll that cannot be closed either. The look
+// and feel does this for the alerts JUCE makes; an AlertWindow constructed
+// directly has to ask.
+inline void keepAboveOtherWindows (juce::Component& dialog)
+{
+    if (! isTouchUi)
+        return;
+
+    // When it is shown rather than now: JUCE's own alerts set always-on-top
+    // again after they are made, to whether the system reports any such
+    // windows, which iOS never does.
+    struct KeepOnTop : juce::ComponentListener
+    {
+        void componentVisibilityChanged (juce::Component& c) override
+        {
+            if (c.isVisible())
+            {
+                c.setAlwaysOnTop (true);
+                c.toFront (true);
+            }
+        }
+    };
+
+    static KeepOnTop keepOnTop;
+    dialog.addComponentListener (&keepOnTop);
+    dialog.setAlwaysOnTop (true);
+}
+
 // After the screen turns, every window from useSystemTitleBar brought back
 // inside it. iOS moves such a window so its centre keeps its place but keeps
 // its size, so one laid out for the screen held sideways can hang off the

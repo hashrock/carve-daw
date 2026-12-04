@@ -1545,6 +1545,7 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
     // Above the floating windows, as the look and feel puts its own alerts:
     // under the mixer, nothing could reach its buttons.
     prompt->setAlwaysOnTop (true);
+    keepAboveOtherWindows (*prompt);
 
     prompt->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer (this), prompt, folder, done = std::move (onDone)] (int result) mutable

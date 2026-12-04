@@ -3228,6 +3228,7 @@ void PlaylistComponent::editTempoValue (juce::ValueTree existing, double beatFor
     window->addTextEditor ("bpm", formatBpm (current), "BPM");
     window->addButton (TRANS ("OK"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*window);
 
     // The dialog is asynchronous, so nothing captured here may be dereferenced
     // without checking that we - and the change - are still around. The window

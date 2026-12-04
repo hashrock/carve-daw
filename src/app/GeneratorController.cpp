@@ -1803,6 +1803,7 @@ void GeneratorController::renameGenerator (const juce::String& generatorId)
     renameWindow->addTextEditor ("name", generator->getName(), TRANS ("Name"));
     renameWindow->addButton (TRANS ("Rename"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     renameWindow->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*renameWindow);
 
     renameWindow->enterModalState (true, juce::ModalCallbackFunction::create (
         [this, generatorId] (int result)
@@ -1857,6 +1858,7 @@ void GeneratorController::renamePattern (const juce::String& generatorId,
     renameWindow->addTextEditor ("name", pattern->getName(), TRANS ("Name"));
     renameWindow->addButton (TRANS ("Rename"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     renameWindow->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*renameWindow);
 
     renameWindow->enterModalState (true, juce::ModalCallbackFunction::create (
         [this, generatorId, patternId] (int result)

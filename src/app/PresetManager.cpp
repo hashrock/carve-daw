@@ -476,6 +476,7 @@ void PresetBar::promptForNameAndSave()
     prompt->addTextEditor ("name", currentPreset, TRANS ("Preset name:"));
     prompt->addButton (TRANS ("Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     prompt->addButton (TRANS ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    keepAboveOtherWindows (*prompt);
 
     prompt->enterModalState (true,
                              juce::ModalCallbackFunction::create (

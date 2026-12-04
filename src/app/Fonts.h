@@ -125,8 +125,8 @@ public:
         // Not set here: JUCE sets it again after this returns, to whether the
         // system reports any always-on-top windows, which iOS never does. So
         // it is set when the box is shown.
-        if (isTouchUi && alert != nullptr)
-            alert->addComponentListener (&keepAlertsOnTop);
+        if (alert != nullptr)
+            keepAboveOtherWindows (*alert);
 
         return alert;
     }
@@ -144,20 +144,6 @@ public:
     }
 
 private:
-    struct KeepOnTop : juce::ComponentListener
-    {
-        void componentVisibilityChanged (juce::Component& alert) override
-        {
-            if (alert.isVisible())
-            {
-                alert.setAlwaysOnTop (true);
-                alert.toFront (true);
-            }
-        }
-    };
-
-    KeepOnTop keepAlertsOnTop;
-
     struct CloseButton : juce::Button
     {
         CloseButton() : juce::Button ("close") {}
