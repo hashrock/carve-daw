@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f5f3ee">
-<title>Carve DAW — Pattern-based DAW for Mac and iPad</title>
-<meta name="description" content="Pattern-based DAW for Mac and iPad. Free, open source, no AI.">
+<title>Carve DAW — Pattern-based DAW for Mac, Windows, Linux, and iPad</title>
+<meta name="description" content="Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.">
 <link rel="icon" href="img/favicon.png">
 <meta property="og:title" content="Carve DAW">
-<meta property="og:description" content="Pattern-based DAW for Mac and iPad. Free, open source, no AI.">
+<meta property="og:description" content="Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.">
 <meta property="og:image" content="https://hashrock.github.io/carve-daw/img/shot-playlist.png">
 <script type="module" src="https://repos.hashrock.info/switcher/v1.js"></script>
 <style>
@@ -151,10 +151,7 @@ nav a:hover,
   line-height: 1.2;
   letter-spacing: -0.035em;
   text-wrap: balance;
-}
-
-.keep {
-  display: inline-block;
+  overflow-wrap: anywhere;
 }
 
 .hero .sub {
@@ -187,6 +184,14 @@ nav a:hover,
 .hero-guide a:hover {
   color: var(--ink);
   text-decoration-color: currentColor;
+}
+
+.dl-note {
+  max-width: 40rem;
+  margin: 14px auto 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--ink-2);
 }
 
 .dl-btn {
@@ -823,17 +828,18 @@ footer .powered img {
 
   <section class="hero" aria-labelledby="headline">
     <img class="hero-icon" src="img/icon-256.png" width="76" height="76" alt="Carve DAW icon">
-    <h1 id="headline"><span class="keep" data-i18n="headlineA">Pattern-based DAW</span> <span class="keep" data-i18n="headlineB">for Mac and iPad.</span></h1>
+    <h1 id="headline"><span data-i18n="headlineA">Pattern-based DAW</span> <span data-i18n="headlineB">for Mac, Windows, Linux, and iPad.</span></h1>
     <p class="sub" data-i18n="sub">Free, open source, no AI.</p>
     <div class="actions">
       <a class="dl-btn" href="https://github.com/hashrock/carve-daw/releases/latest">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
-        <span data-i18n="downloadMac">Download for macOS</span>
+        <span data-i18n="download">Download</span>
       </a>
-      <a class="store-badge" href="https://apps.apple.com/jp/app/carve-daw/id6833316222">
+      <a class="store-badge" href="https://apps.apple.com/app/carve-daw/id6833316222">
         <img src="img/app-store.svg" width="132" height="44" alt="Download on the App Store">
       </a>
     </div>
+    <p class="dl-note" data-i18n="downloadNote">GitHub has the signed, notarized macOS disk image, the Windows x64 zip, and the Linux x86_64 archive. The App Store has Mac and iPad.</p>
     <p class="hero-guide"><a class="manual-link" href="manual-en.html" data-i18n="heroGuide">New to Carve? Read the Quick Start →</a></p>
   </section>
 
@@ -859,7 +865,7 @@ footer .powered img {
     <article class="feat">
       <div class="feat-head">
         <h2 data-i18n="fVocalTitle">Vocal Synthesis</h2>
-        <p data-i18n="fVocalDesc">Type lyrics on notes for UTAU voicebanks or the built-in modelled voice.</p>
+        <p data-i18n="fVocalDesc">Type lyrics on notes for UTAU voicebanks — CVVC and English (ARPAsing), per-note expression, a pitch curve, UST import — or the built-in modelled voice.</p>
       </div>
       <div class="shot-stage flip-xy">
         <img src="img/tour-singer.webp" width="1000" height="600" loading="lazy" alt="Piano roll with kana lyrics on notes.">
@@ -889,7 +895,7 @@ footer .powered img {
     <article class="feat">
       <div class="feat-head">
         <h2 data-i18n="fInstTitle">Built-in Instruments</h2>
-        <p data-i18n="fInstDesc">Synths, analog drums, and modelled instruments ready to play.</p>
+        <p data-i18n="fInstDesc">Synths, including a wavetable, analog drums, a 64-pad drum sampler, and modelled instruments, ready to play.</p>
       </div>
       <div class="shot-grid shot-grid-synths">
         <figure class="shot-card">
@@ -934,15 +940,19 @@ footer .powered img {
     <dl class="specs-list">
       <div class="specs-row">
         <dt data-i18n="kPlatforms">Platforms</dt>
-        <dd data-i18n="vPlatforms">macOS 12+ (Apple Silicon / Intel, signed &amp; notarized) · iPadOS 17+</dd>
+        <dd data-i18n="vPlatforms">Mac: macOS 12+ (Apple silicon / Intel), App Store or a signed and notarized GitHub disk image. iPad: App Store, iPadOS 17+. Windows: x64 zip on GitHub, unsigned (SmartScreen may warn). Linux: x86_64 tar.gz on GitHub, built on Ubuntu 24.04; needs Ubuntu 24.04, Linux Mint 22, or newer, and ALSA or JACK.</dd>
+      </div>
+      <div class="specs-row">
+        <dt data-i18n="kLanguage">Language</dt>
+        <dd data-i18n="vLanguage">English. Menus, dialogs, and the help bar are Japanese when the system language is Japanese. Knob names and instrument names stay in English.</dd>
       </div>
       <div class="specs-row">
         <dt data-i18n="kInstruments">Instruments</dt>
-        <dd data-i18n="vInstruments">Slate Synth · Drum Synth · Kick Designer · Acoustic Drums · Electric Bass · Modelled Piano / Bass / Drums / Voice (JP &amp; EN) · Sampler · Drum Sampler · SF2 · UTAU · Break Slicer</dd>
+        <dd data-i18n="vInstruments">Slate Synth · Wavetable Synth · Drum Synth · Kick Designer · Acoustic Drums · Electric Bass · Modelled Piano / Bass / Drums / Voice (JP &amp; EN) · Sampler · Drum Sampler (64 pads) · SF2 · UTAU Singer (CVVC, English ARPAsing, per-note expression, pitch curve, UST import) · Break Slicer</dd>
       </div>
       <div class="specs-row">
         <dt data-i18n="kPlugins">Plugins</dt>
-        <dd data-i18n="vPlugins">VST3 / AU (GitHub macOS build only)</dd>
+        <dd data-i18n="vPlugins">VST3 on the GitHub builds for Mac, Windows, and Linux. Audio Units on the macOS GitHub build. The Mac App Store and iPad versions use built-in instruments and effects only.</dd>
       </div>
       <div class="specs-row">
         <dt data-i18n="kMixing">Mixing</dt>
@@ -968,13 +978,14 @@ footer .powered img {
     <div class="actions">
       <a class="dl-btn" href="https://github.com/hashrock/carve-daw/releases/latest">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>
-        <span data-i18n="downloadMac">Download for macOS</span>
+        <span data-i18n="download">Download</span>
       </a>
-      <a class="store-badge" href="https://apps.apple.com/jp/app/carve-daw/id6833316222">
+      <a class="store-badge" href="https://apps.apple.com/app/carve-daw/id6833316222">
         <img src="img/app-store.svg" width="132" height="44" alt="Download on the App Store">
       </a>
     </div>
-    <p class="fine" data-i18n="bottomSub">Free · No sign-up · Mac &amp; iPad</p>
+    <p class="dl-note" data-i18n="downloadNote">GitHub has the signed, notarized macOS disk image, the Windows x64 zip, and the Linux x86_64 archive. The App Store has Mac and iPad.</p>
+    <p class="fine" data-i18n="bottomSub">Free · No sign-up · Mac, Windows, Linux, and iPad</p>
 
     <footer>
       <span>Carve DAW · Made by <a href="https://github.com/hashrock">hashrock</a></span>
@@ -997,8 +1008,8 @@ footer .powered img {
 (() => {
   const copy = {
     en: {
-      title: "Carve DAW — Pattern-based DAW for Mac and iPad",
-      description: "Pattern-based DAW for Mac and iPad. Free, open source, no AI.",
+      title: "Carve DAW — Pattern-based DAW for Mac, Windows, Linux, and iPad",
+      description: "Pattern-based DAW for Mac, Windows, Linux, and iPad. Free, open source, no AI.",
       toggle: "日本語",
       toggleLabel: "日本語に切り替え",
       navSpecs: "Specs",
@@ -1008,15 +1019,16 @@ footer .powered img {
       fTryDesc: "The playlist and piano roll, with the Neon Streets sample song. Paint clips, edit a pattern, and every copy of it changes.",
       tryNote: "A mock for getting the feel of it. The sounds are simple stand-ins for the app's instruments.",
       headlineA: "Pattern-based DAW",
-      headlineB: "for Mac and iPad.",
+      headlineB: "for Mac, Windows, Linux, and iPad.",
       sub: "Free, open source, no AI.",
-      downloadMac: "Download for macOS",
+      download: "Download",
+      downloadNote: "GitHub has the signed, notarized macOS disk image, the Windows x64 zip, and the Linux x86_64 archive. The App Store has Mac and iPad.",
       fPlaylistTitle: "Playlist",
       fPlaylistDesc: "Edit a pattern once, update every copy.",
       fPianoTitle: "Piano Roll",
       fPianoDesc: "Notes, velocity, quantize, swing.",
       fInstTitle: "Built-in Instruments",
-      fInstDesc: "Synths, analog drums, and modelled instruments ready to play.",
+      fInstDesc: "Synths, including a wavetable, analog drums, a 64-pad drum sampler, and modelled instruments, ready to play.",
       capSlate: "2 oscillators, filter, amp, LFO.",
       capDrums: "Analog-style drums.",
       fMixTitle: "Mixer & Effects",
@@ -1024,14 +1036,16 @@ footer .powered img {
       capMixer: "Buses, sends, stems.",
       capEffects: "4-band EQ and Overtop.",
       fVocalTitle: "Vocal Synthesis",
-      fVocalDesc: "Type lyrics on notes for UTAU voicebanks or the built-in modelled voice.",
+      fVocalDesc: "Type lyrics on notes for UTAU voicebanks — CVVC and English (ARPAsing), per-note expression, a pitch curve, UST import — or the built-in modelled voice.",
       specsHeading: "Specs",
       kPlatforms: "Platforms",
-      vPlatforms: "macOS 12+ (Apple Silicon / Intel, signed & notarized) · iPadOS 17+",
+      vPlatforms: "Mac: macOS 12+ (Apple silicon / Intel), App Store or a signed and notarized GitHub disk image. iPad: App Store, iPadOS 17+. Windows: x64 zip on GitHub, unsigned (SmartScreen may warn). Linux: x86_64 tar.gz on GitHub, built on Ubuntu 24.04; needs Ubuntu 24.04, Linux Mint 22, or newer, and ALSA or JACK.",
+      kLanguage: "Language",
+      vLanguage: "English. Menus, dialogs, and the help bar are Japanese when the system language is Japanese. Knob names and instrument names stay in English.",
       kInstruments: "Instruments",
-      vInstruments: "Slate Synth · Drum Synth · Kick Designer · Acoustic Drums · Electric Bass · Modelled Piano / Bass / Drums / Voice (JP & EN) · Sampler · Drum Sampler · SF2 · UTAU · Break Slicer",
+      vInstruments: "Slate Synth · Wavetable Synth · Drum Synth · Kick Designer · Acoustic Drums · Electric Bass · Modelled Piano / Bass / Drums / Voice (JP & EN) · Sampler · Drum Sampler (64 pads) · SF2 · UTAU Singer (CVVC, English ARPAsing, per-note expression, pitch curve, UST import) · Break Slicer",
       kPlugins: "Plugins",
-      vPlugins: "VST3 / AU (GitHub macOS build only)",
+      vPlugins: "VST3 on the GitHub builds for Mac, Windows, and Linux. Audio Units on the macOS GitHub build. The Mac App Store and iPad versions use built-in instruments and effects only.",
       kMixing: "Mixing",
       vMixing: "Inserts · Sends · Buses · Sidechain · Overtop · Mastering mode · Analyzer · Reference A/B",
       kInput: "Input",
@@ -1040,7 +1054,7 @@ footer .powered img {
       vExport: "WAV · Ogg Vorbis · Stems · MIDI · Game loops (LOOPSTART / LOOPLENGTH) · 16\u2011bit dither",
       kLicense: "License",
       vLicense: "Free · AGPL-3.0-or-later (GitHub) · App Store",
-      bottomSub: "Free · No sign-up · Mac & iPad",
+      bottomSub: "Free · No sign-up · Mac, Windows, Linux, and iPad",
       linkManual: "Quick Start",
       linkSupport: "Support",
       linkPrivacy: "Privacy",
@@ -1051,8 +1065,8 @@ footer .powered img {
       privacyHref: "privacy.html#en"
     },
     ja: {
-      title: "Carve DAW — Mac・iPad 向けパターンベース DAW",
-      description: "Mac・iPad 向けのパターンベース DAW。無料・オープンソース・AI 機能なし。",
+      title: "Carve DAW — Mac・Windows・Linux・iPad 向けパターンベース DAW",
+      description: "Mac・Windows・Linux・iPad 向けのパターンベース DAW。無料・オープンソース・AI 機能なし。",
       toggle: "EN",
       toggleLabel: "Switch to English",
       navSpecs: "仕様",
@@ -1061,16 +1075,17 @@ footer .powered img {
       fTryTitle: "ブラウザで触ってみる",
       fTryDesc: "プレイリストとピアノロールを、サンプル曲 Neon Streets で。クリップを描き、パターンを直すと、すべての配置が一緒に変わります。",
       tryNote: "操作感を試すためのモックです。音はアプリの音源を簡易に置き換えたものです。",
-      headlineA: "Mac・iPad 向けの",
+      headlineA: "Mac・Windows・Linux・iPad 向けの",
       headlineB: "パターンベース DAW。",
       sub: "無料・オープンソース・AI 機能なし。",
-      downloadMac: "macOS 版をダウンロード",
+      download: "ダウンロード",
+      downloadNote: "GitHub には署名・公証済みの macOS dmg、Windows の x64 zip、Linux の x86_64 アーカイブがあります。App Store は Mac と iPad です。",
       fPlaylistTitle: "プレイリスト",
       fPlaylistDesc: "パターンを一度直せば、全配置に反映。",
       fPianoTitle: "ピアノロール",
       fPianoDesc: "ノート編集、ベロシティ、クオンタイズ、スウィング。",
       fInstTitle: "内蔵音源",
-      fInstDesc: "シンセ、ドラム、物理モデル楽器を標準搭載。",
+      fInstDesc: "シンセ（ウェーブテーブルを含む）、ドラム、64 パッドのドラムサンプラー、物理モデル楽器を標準搭載。",
       capSlate: "2 オシレーター、フィルター、アンプ、LFO。",
       capDrums: "アナログ方式のドラムシンセ。",
       fMixTitle: "ミキサーとエフェクト",
@@ -1078,14 +1093,16 @@ footer .powered img {
       capMixer: "バス、センド、ステム書き出し。",
       capEffects: "4 バンド EQ と Overtop。",
       fVocalTitle: "歌声合成",
-      fVocalDesc: "ノートに歌詞を入力。UTAU 音源と物理モデル歌声に対応。",
+      fVocalDesc: "ノートに歌詞を入力。UTAU 音源（CVVC と英語 ARPAsing、ノートごとの歌い方、ピッチ曲線、UST の読み込み）と、物理モデルの歌声。",
       specsHeading: "仕様",
       kPlatforms: "対応環境",
-      vPlatforms: "macOS 12 以降（Apple シリコン / Intel、署名・公証済み）・iPadOS 17 以降",
+      vPlatforms: "Mac: macOS 12 以降（Apple シリコン / Intel）。App Store、または GitHub の署名・公証済み dmg。iPad: App Store、iPadOS 17 以降。Windows: GitHub の x64 zip。未署名のため SmartScreen が出ることがあります。Linux: GitHub の x86_64 tar.gz。Ubuntu 24.04 でビルド。Ubuntu 24.04 / Linux Mint 22 以降と、ALSA または JACK が必要です。",
+      kLanguage: "表示",
+      vLanguage: "英語。システムの言語が日本語のときは、メニュー・ダイアログ・画面下のヘルプが日本語。つまみと楽器名は英語のまま。",
       kInstruments: "内蔵音源",
-      vInstruments: "Slate Synth・Drum Synth・Kick Designer・Acoustic Drums・Electric Bass・物理モデル Piano / Bass / Drums / Voice（日・英）・Sampler・Drum Sampler・SF2・UTAU・Break Slicer",
+      vInstruments: "Slate Synth・Wavetable Synth・Drum Synth・Kick Designer・Acoustic Drums・Electric Bass・物理モデル Piano / Bass / Drums / Voice（日・英）・Sampler・Drum Sampler（64 パッド）・SF2・UTAU Singer（CVVC、英語 ARPAsing、ノートごとの歌い方、ピッチ曲線、UST の読み込み）・Break Slicer",
       kPlugins: "プラグイン",
-      vPlugins: "VST3 / AU（GitHub 配布の macOS 版のみ）",
+      vPlugins: "VST3 は GitHub の Mac・Windows・Linux 版。Audio Unit は GitHub の macOS 版。Mac App Store と iPad は内蔵の楽器とエフェクトのみ。",
       kMixing: "ミキシング",
       vMixing: "インサート・センド・グループバス・サイドチェイン・Overtop・マスタリングモード・Analyzer・リファレンス A/B",
       kInput: "入力",
@@ -1094,7 +1111,7 @@ footer .powered img {
       vExport: "WAV・Ogg Vorbis・ステム・MIDI・ゲーム用ループ（LOOPSTART / LOOPLENGTH）・16\u2011bit ディザー",
       kLicense: "ライセンス",
       vLicense: "無料・AGPL-3.0-or-later（GitHub）・App Store 版",
-      bottomSub: "無料・アカウント不要・Mac / iPad 対応",
+      bottomSub: "無料・アカウント不要・Mac / Windows / Linux / iPad",
       linkManual: "クイックスタート",
       linkSupport: "サポート",
       linkPrivacy: "プライバシー",
@@ -1122,6 +1139,7 @@ footer .powered img {
   const supportLink = document.getElementById("link-support");
   const privacyLink = document.getElementById("link-privacy");
   const descMeta = document.querySelector('meta[name="description"]');
+  const ogDesc = document.querySelector('meta[property="og:description"]');
   let current = detect();
 
   const apply = (lang) => {
@@ -1130,6 +1148,7 @@ footer .powered img {
     document.documentElement.lang = lang;
     document.title = t.title;
     if (descMeta) descMeta.content = t.description;
+    if (ogDesc) ogDesc.content = t.description;
     for (const el of document.querySelectorAll("[data-i18n]")) {
       const key = el.dataset.i18n;
       if (key in t) el.textContent = t[key];

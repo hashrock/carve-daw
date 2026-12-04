@@ -56,15 +56,25 @@ footer a:hover{text-decoration:underline}
   <p>次のことを書いてもらえると、早く調べられます。</p>
   <dl>
     <dt>アプリの版と、入手元</dt>
-    <dd>版はメニューの「Carve DAW ＞ About Carve DAW」に出ています。Mac App Store 版か、GitHub からダウンロードした版かも書いてください。</dd>
-    <dt>macOS の版</dt>
-    <dd>「アップル メニュー ＞ この Mac について」に出ています。</dd>
+    <dd>版は About Carve DAW に出ています。App Store 版（Mac / iPad）か、GitHub からダウンロードした版（Mac / Windows / Linux）かも書いてください。</dd>
+    <dt>OS の版</dt>
+    <dd>macOS、iPadOS、Windows、Linux のどれかと、その版を書いてください。Mac は「アップル メニュー ＞ この Mac について」に出ています。</dd>
     <dt>起きたことと、その手順</dt>
     <dd>何をしたら、何が起きたか。画面の写真や、その曲のファイル（.carve）があるとなおよいです。</dd>
   </dl>
 
   <h2>動作環境</h2>
-  <p>macOS 12 以降（Apple シリコン・Intel）。アプリの表示は英語です。</p>
+  <dl>
+    <dt>Mac</dt>
+    <dd>macOS 12 以降（Apple シリコン・Intel）。App Store、または GitHub の署名・公証済み dmg。</dd>
+    <dt>iPad</dt>
+    <dd>App Store。iPadOS 17 以降。</dd>
+    <dt>Windows</dt>
+    <dd>GitHub の x64 zip。コード署名をしていないので、初回起動で SmartScreen の「Windows によって PC が保護されました」が出ることがあります。「詳細情報」から実行できます。</dd>
+    <dt>Linux</dt>
+    <dd>GitHub の x86_64 tar.gz。Ubuntu 24.04 でビルドしています。Ubuntu 24.04、または Linux Mint 22 以降が必要です。音は ALSA または JACK から出ます。</dd>
+  </dl>
+  <p>表示は英語です。システムの言語が日本語のときは、メニュー、ダイアログ、画面下のヘルプが日本語になります。ツールバー、つまみ、楽器名は英語のままです。</p>
 
   <h2>よくある質問</h2>
   <dl>
@@ -76,18 +86,18 @@ footer a:hover{text-decoration:underline}
     <dd>弾けます。「Settings...」の「MIDI input」でキーボードにチェックを入れると、選んでいる楽器が鳴ります。録音ボタンで演奏を曲に記録できます。パソコンのキーボードでも弾けます。</dd>
     <dt>オーディオ（マイクや楽器）を録音できますか？</dt>
     <dd>できません。Carve DAW はオーディオを録音しません。オーディオファイルを読み込んで、サンプラーやオーディオトラックで使えます。</dd>
-    <dt>Mac App Store 版でプラグイン（VST3 / Audio Unit）を使えますか？</dt>
-    <dd>使えません。Mac App Store 版は App Sandbox の中で動き、他社のプラグインを読み込みません。内蔵の楽器とエフェクトだけで動きます。プラグインを使った曲も開けますが、その楽器・エフェクトは鳴りません。プラグインを使うには、GitHub からダウンロードした版を使ってください。</dd>
+    <dt>App Store 版でプラグイン（VST3 / Audio Unit）を使えますか？</dt>
+    <dd>使えません。Mac App Store 版と iPad 版は他社のプラグインを読み込まず、内蔵の楽器とエフェクトだけで動きます。プラグインを使った曲も開けますが、その楽器・エフェクトは鳴りません。GitHub の Mac・Windows・Linux 版は VST3 を読み込みます。Audio Unit は GitHub の macOS 版だけです。</dd>
     <dt>曲を開いたら、サンプルが見つからないと言われました。</dt>
     <dd>曲のファイルには、サンプルなどの素材そのものではなく、その場所が入っています。素材を移した・消したときや、Mac App Store 版でほかの Mac から持ってきた曲を開いたときは、出てくるウィンドウの「Locate...」で、その素材を選び直してください。</dd>
     <dt>歌わせるには、何が要りますか？</dt>
-    <dd>歌声の音源（UTAU 形式の音源フォルダー）を自分で用意してください。「+ Generator ＞ Voice ＞ UTAU Singer」で楽器を足し、「Load voicebank...」でフォルダーを選びます。ピアノロールで音符をダブルクリックすると歌詞を打てます。音源は付属していません。それぞれの音源の利用規約に従ってください。</dd>
+    <dd>歌声の音源（UTAU 形式の音源フォルダー）を自分で用意してください。「+ Generator ＞ Voice ＞ UTAU Singer」で楽器を足し、「Load voicebank...」でフォルダーを選びます。ピアノロールで音符をダブルクリックすると歌詞を打てます。CVVC 音源と英語（ARPAsing）音源も歌えます。ノートごとの歌い方、ピッチ曲線、UST の読み込みにも対応しています。音源は付属していません。それぞれの音源の利用規約に従ってください。</dd>
     <dt>書き出せる形式は？</dt>
     <dd>WAV と Ogg Vorbis です。トラックごとのステム、ゲーム用のループ（LOOPSTART / LOOPLENGTH 付き）、MIDI パターンも書き出せます。</dd>
   </dl>
 
   <h2>プライバシー</h2>
-  <p>Carve DAW はあなたの情報を集めず、インターネットにも接続しません。詳しくは<a class="link" href="./privacy.html">プライバシーポリシー</a>をご覧ください。</p>
+  <p>Carve DAW はあなたの情報を集めません。インターネットには、Sound Library で音源を一覧・ダウンロードするときだけ接続します。詳しくは<a class="link" href="./privacy.html">プライバシーポリシー</a>をご覧ください。</p>
 </article>
 
 <article id="en" lang="en">
@@ -99,15 +109,25 @@ footer a:hover{text-decoration:underline}
   <p>Including the following helps us look into it quickly.</p>
   <dl>
     <dt>App version, and where you got it</dt>
-    <dd>The version is shown in Carve DAW › About Carve DAW. Please also say whether it is the Mac App Store version or the one downloaded from GitHub.</dd>
-    <dt>macOS version</dt>
-    <dd>Shown in Apple menu › About This Mac.</dd>
+    <dd>The version is shown in About Carve DAW. Please also say whether it is an App Store build (Mac or iPad) or a GitHub download (Mac, Windows, or Linux).</dd>
+    <dt>Operating system</dt>
+    <dd>macOS, iPadOS, Windows, or Linux, and which version. On a Mac it is shown in Apple menu › About This Mac.</dd>
     <dt>What happened, and how</dt>
     <dd>What you did and what happened. A screenshot, or the song file (.carve), helps too.</dd>
   </dl>
 
   <h2>Requirements</h2>
-  <p>macOS 12 or later (Apple silicon and Intel). The app’s interface is in English.</p>
+  <dl>
+    <dt>Mac</dt>
+    <dd>macOS 12 or later (Apple silicon and Intel). App Store, or a signed and notarized disk image on GitHub.</dd>
+    <dt>iPad</dt>
+    <dd>App Store. iPadOS 17 or later.</dd>
+    <dt>Windows</dt>
+    <dd>An x64 zip on GitHub. It is not code-signed, so SmartScreen may say “Windows protected your PC” the first time you open it. Choose “More info”, then “Run anyway”.</dd>
+    <dt>Linux</dt>
+    <dd>An x86_64 tar.gz on GitHub, built on Ubuntu 24.04. It needs Ubuntu 24.04, Linux Mint 22, or newer. Audio goes through ALSA or JACK.</dd>
+  </dl>
+  <p>The interface is in English. When the system language is Japanese, menus, dialogs, and the help bar are in Japanese. Toolbar labels, knob names, and instrument names stay in English.</p>
 
   <h2>FAQ</h2>
   <dl>
@@ -119,18 +139,18 @@ footer a:hover{text-decoration:underline}
     <dd>Yes. Tick your keyboard under Settings… › MIDI input and it plays the selected instrument. The record button records what you play into the song. You can also play from the computer keyboard.</dd>
     <dt>Can I record audio from a microphone or an instrument?</dt>
     <dd>No. Carve DAW does not record audio. You can import audio files and use them in the sampler or on audio tracks.</dd>
-    <dt>Can the Mac App Store version use plug-ins (VST3 / Audio Unit)?</dt>
-    <dd>No. The Mac App Store version runs inside the App Sandbox and does not load plug-ins from other vendors. It works with its built-in instruments and effects only. A song that uses plug-ins still opens, but those instruments and effects are silent. To use plug-ins, use the version downloaded from GitHub.</dd>
+    <dt>Can the App Store version use plug-ins (VST3 / Audio Unit)?</dt>
+    <dd>No. The Mac App Store and iPad versions do not load plug-ins from other vendors. They use the built-in instruments and effects only. A song that uses plug-ins still opens, but those instruments and effects are silent. The GitHub builds for Mac, Windows, and Linux host VST3. Audio Units are on the macOS GitHub build only.</dd>
     <dt>I opened a song and it says samples are missing.</dt>
     <dd>A song file holds the locations of its samples, not the samples themselves. If the material was moved or deleted, or if you open a song brought from another Mac in the Mac App Store version, use “Locate…” in the window that appears to choose each file again.</dd>
     <dt>What do I need to make it sing?</dt>
-    <dd>Bring your own voicebank (a voicebank folder in the UTAU format). Add the instrument with + Generator › Voice › UTAU Singer and choose the folder with “Load voicebank…”. Double-click a note in the piano roll to type its lyric. No voicebank is included; follow the terms of use of the voicebank you use.</dd>
+    <dd>Bring your own voicebank (a voicebank folder in the UTAU format). Add the instrument with + Generator › Voice › UTAU Singer and choose the folder with “Load voicebank…”. Double-click a note in the piano roll to type its lyric. CVVC banks and English (ARPAsing) banks sing too, and you can shape each note, draw a pitch curve, and import a UST. No voicebank is included; follow the terms of use of the voicebank you use.</dd>
     <dt>Which formats can it export?</dt>
     <dd>WAV and Ogg Vorbis, as well as per-track stems, game-ready loops (with LOOPSTART / LOOPLENGTH) and MIDI patterns.</dd>
   </dl>
 
   <h2>Privacy</h2>
-  <p>Carve DAW does not collect your information and does not connect to the internet. See the <a class="link" href="./privacy.html#en">Privacy Policy</a> for details.</p>
+  <p>Carve DAW does not collect your information. It connects to the internet only when you open the Sound Library to list or download sounds. See the <a class="link" href="./privacy.html#en">Privacy Policy</a> for details.</p>
 </article>
 
 </main>
