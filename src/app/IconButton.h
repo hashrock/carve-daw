@@ -27,7 +27,7 @@ enum class Icon
     pitchCurve,
     video,
     eraser, fill, onionSkin, eye, eyeClosed,
-    fullScreen
+    fullScreen, sidePanel
 };
 
 namespace icons
@@ -323,6 +323,17 @@ namespace icons
                 back.addRectangle (0.34f, 0.04f, 0.62f, 0.62f);
                 p = stroked (back, 0.1f);
                 p.addRectangle (0.04f, 0.34f, 0.62f, 0.62f);
+                break;
+            }
+
+            case Icon::sidePanel:
+            {
+                // A window with its right-hand column filled: the panel that
+                // slides out from that side.
+                juce::Path frame;
+                frame.addRoundedRectangle (0.06f, 0.14f, 0.88f, 0.72f, 0.08f);
+                p = stroked (frame, 0.1f);
+                p.addRectangle (0.58f, 0.14f, 0.36f, 0.72f);
                 break;
             }
 

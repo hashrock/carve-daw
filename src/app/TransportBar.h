@@ -359,7 +359,7 @@ private:
 
     IconButton saveButton { "Save", Icon::save };
     IconButton browserButton { "Browser", Icon::folder };
-    IconButton propertiesButton { "", Icon::menu };
+    IconButton propertiesButton { "Clip", Icon::sidePanel };
     IconButton keyboardButton { "", Icon::keyboard };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so

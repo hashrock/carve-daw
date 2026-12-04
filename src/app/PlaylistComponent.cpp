@@ -380,13 +380,7 @@ void PlaylistComponent::updateSize()
     if (auto* viewport = getViewport())
         width = juce::jmax (width, viewport->getMaximumVisibleWidth());
 
-    // Row heights vary now: an expanded row is its clip band plus its lane.
-    int rowsHeight = 0;
-    for (int row = 0; row < song.getNumGenerators(); ++row)
-        rowsHeight += rowTotalHeight (row);
-
-    // addRowHeight is the band under the last row that holds "+ Generator".
-    auto height = headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight;
+    auto height = contentHeight();
 
     // On a touch screen the clip bar goes under the selection, and it can
     // only be seen inside this component: with a row or two the song ends
@@ -411,6 +405,17 @@ void PlaylistComponent::updateSize()
 // expanded row pushes everything below it down by its lane. O(rows) per call,
 // which for the handful of generators a song holds is cheaper than keeping a
 // cache correct across every model edit.
+
+int PlaylistComponent::contentHeight() const
+{
+    // Row heights vary now: an expanded row is its clip band plus its lane.
+    int rowsHeight = 0;
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+        rowsHeight += rowTotalHeight (row);
+
+    // addRowHeight is the band under the last row that holds "+ Generator".
+    return headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight;
+}
 
 int PlaylistComponent::rowTotalHeight (int row) const
 {
@@ -1674,6 +1679,16 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
 void PlaylistComponent::paint (juce::Graphics& g)
 {
     carve::perf::Scope perfProbe ("playlist.paint");
+
+    // Taller than its rows only on a touch screen (see updateSize): below
+    // them is empty window, not more song, so no grid runs into it.
+    if (const auto bottom = contentHeight(); bottom < getHeight())
+    {
+        g.setColour (juce::Colour (0xff26262c));
+        g.fillRect (0, bottom, getWidth(), getHeight() - bottom);
+        g.reduceClipRegion (0, 0, getWidth(), bottom);
+    }
+
     if (rackMode)
     {
         paintRack (g);
