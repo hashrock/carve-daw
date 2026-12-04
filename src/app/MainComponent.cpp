@@ -2197,6 +2197,10 @@ void MainComponent::timerCallback()
 
 void MainComponent::resized()
 {
+    // The main window changes size when the iPad is turned; the others are
+    // brought along.
+    keepWindowsOnScreen();
+
     auto area = getLocalBounds();
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));
     helpBar.setBounds (area.removeFromBottom (ShortcutHelpBar::preferredHeight));
@@ -2222,7 +2226,7 @@ void MainComponent::resized()
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
-        strip.setBounds (area.removeFromTop (toolStrip::height));
+        strip.setBounds (area.removeFromTop (transportBar->getTransportStripHeight (area.getWidth())));
 
     if (drawers)
     {

@@ -308,7 +308,33 @@ inline void useSystemTitleBar (juce::DocumentWindow& window)
     });
 }
 
-// A menu as it should be shown on this platform.
+// After the screen turns, every window from useSystemTitleBar brought back
+// inside it. iOS moves such a window so its centre keeps its place but keeps
+// its size, so one laid out for the screen held sideways can hang off the
+// edge of the screen held upright, with nothing to drag it back by. The main
+// window, which is the whole screen, follows the turn by itself.
+inline void keepWindowsOnScreen()
+{
+    if (! isTouchUi)
+        return;
+
+    // After iOS has moved them, whichever of us hears of the turn first.
+    juce::MessageManager::callAsync ([]
+    {
+        const auto area = usableScreenArea();
+
+        if (area.isEmpty())
+            return;
+
+        for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+            if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i)))
+                if (window->isOnDesktop() && window->isAlwaysOnTop() && ! window->isFullScreen()
+                    && window != juce::Desktop::getInstance().getKioskModeComponent())
+                    window->setBounds (window->getBounds().constrainedWithin (area));
+    });
+}
+
+
 //
 // JUCE opens a submenu once the pointer has rested on its item for a moment,
 // and a finger tap is over before that: on the iPad a tap on "Open Recent >"

@@ -947,8 +947,15 @@ void TransportBar::resized()
     constexpr int buttonHeight = forTouch (28, touchTarget::button);
     constexpr int undoSize = forTouch (28, touchTarget::button);
     constexpr int knobSize = forTouch (34, touchTarget::button);
-    constexpr int mixerWidth = forTouch (76, 88);
-    constexpr int browserWidth = forTouch (90, 104);
+    // Too narrow for the words -- an iPad held upright -- the switches on
+    // the right keep only their icons, so the document and undo keep room.
+    const bool compact = isTouchUi && getWidth() < 1000;
+    const int mixerWidth = compact ? undoSize : forTouch (76, 88);
+    const int browserWidth = compact ? undoSize : forTouch (90, 104);
+
+    for (auto [button, text] : { std::pair { &mixerButton, "Mixer" }, std::pair { &videoButton, "Video" },
+                                 std::pair { &browserButton, "Browser" }, std::pair { &propertiesButton, "Clip" } })
+        button->setButtonText (compact ? juce::String() : juce::String (text));
 
     auto area = getLocalBounds().reduced (6, forTouch (5, 4));
     const int h = area.getHeight();
@@ -1008,6 +1015,11 @@ void TransportBar::resized()
     repaint();
 }
 
+int TransportBar::getTransportStripHeight (int width) const
+{
+    return width >= getTransportStripWidth() ? stripHeight : 2 * stripHeight;
+}
+
 int TransportBar::getTransportStripWidth() const
 {
     return 6 + playModeWidth + stripGap
@@ -1025,7 +1037,8 @@ void TransportBar::layOutStrip()
     panels.clear();
     captions.clear();
 
-    auto area = strip.getLocalBounds().withSizeKeepingCentre (strip.getWidth(), stripHeight).withTrimmedLeft (6);
+    const bool folded = strip.getWidth() < getTransportStripWidth();
+    auto area = strip.getLocalBounds().withHeight (stripHeight).withTrimmedLeft (6);
     const auto row = [&area] (int width) { return area.removeFromLeft (width); };
     const auto centred = [] (juce::Rectangle<int> r, int w, int h) { return r.withSizeKeepingCentre (w, h); };
 
@@ -1035,7 +1048,10 @@ void TransportBar::layOutStrip()
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton })
         b->setBounds (centred (row (transportButtonWidth), transportButtonWidth, stripButtonHeight + 2));
 
-    area.removeFromLeft (stripGap);
+    if (folded)
+        area = strip.getLocalBounds().withTrimmedTop (stripHeight).withHeight (stripHeight).withTrimmedLeft (6);
+    else
+        area.removeFromLeft (stripGap);
 
     auto panel = [&] (int width)
     {
