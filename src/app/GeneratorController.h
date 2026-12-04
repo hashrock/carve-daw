@@ -204,10 +204,11 @@ public:
     bool canImportAudioFiles (const juce::StringArray& files) const;
 
     // A flipbook, drawn in a window of its own. A new one is made in the
-    // flipbooks folder and placed on the visual sampler's row at startBeat
-    // before the window opens, so it plays while it is drawn. One window at
-    // a time.
-    void newFlipbook (model::Generator, double startBeat);
+    // flipbooks folder and placed on the video track's row before the window
+    // opens, so it plays while it is drawn: over exactly the stretch given,
+    // or, with no length, a bar at the first free bar from startBeat. One
+    // window at a time.
+    void newFlipbook (model::Generator, double startBeat, std::optional<double> lengthBeats = std::nullopt);
 
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;

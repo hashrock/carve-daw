@@ -534,30 +534,35 @@ double PlaylistComponent::nearestFine (double beat) const
     return std::max (0.0, std::round (beat / step) * step);
 }
 
-juce::ValueTree PlaylistComponent::pictureTemplateFor (const model::Generator& generator) const
+std::pair<double, double> PlaylistComponent::flipbookRange (const model::Generator& generator,
+                                                            double anchorBeat, double beat) const
 {
-    if (const auto found = lastPictureByGenerator.find (generator.getId());
-         found != lastPictureByGenerator.end() && found->second.getParent().isValid())
-        return found->second;
+    const auto anchor = snapFine (anchorBeat);
+    double lo = anchor, hi = anchor + barLengthAt (anchor);
 
-    juce::ValueTree last;
+    if (flipbookDragged)
+    {
+        const auto at = snapFine (beat);
+        lo = std::min (anchor, at);
+        hi = std::max (anchor, at) + fineStep();
+    }
 
-    for (const auto& clip : song.getPlaylist().getVisualClips())
-        if (clip.getGeneratorId() == generator.getId())
-            last = clip.state;
+    // Up to the clips either side of where it started, not over them.
+    for (const auto& placement : placementsFor (generator))
+    {
+        if (placement.start >= anchor + beatTolerance)
+            hi = std::min (hi, placement.start);
+        else if (placement.getEnd() <= anchor + beatTolerance)
+            lo = std::max (lo, placement.getEnd());
+    }
 
-    return last;
+    return { lo, hi };
 }
 
 std::optional<double> PlaylistComponent::paintLengthForRow (const model::Generator& generator) const
 {
     if (generator.isVisualSampler())
-    {
-        if (const auto source = pictureTemplateFor (generator); source.isValid())
-            return model::VisualClip (source).getLength();
-
-        return std::nullopt;
-    }
+        return barLengthAt (hoverStartBeats);
 
     if (auto pattern = patternForRow (generator); pattern && pattern->getLengthBeats() > 0.0)
         return pattern->getLengthBeats();
@@ -850,10 +855,6 @@ void PlaylistComponent::selectionChanged()
     notifiedSelection = selectedClips;
     updateShortcutHelp();   // some shortcuts only exist while something is selected
 
-    // The picture last picked on a row is what painting there repeats.
-    for (const auto& state : selectedClips)
-        if (state.hasType (model::ids::VISUALCLIP))
-            lastPictureByGenerator[state[model::ids::generatorId].toString()] = state;
     repaint();
 
     if (onClipSelectionChanged)
@@ -1637,19 +1638,47 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
     // ghost of the bar the paint tool would fill, so the tool's effect is
     // visible before committing to it
-    if (tool == Tool::paint && mouseIsOver && dragMode == DragMode::none
+    // On a video track's row it is the flipbook it would make, labelled,
+    // and while dragging, the stretch marked out so far.
+    auto drawGhost = [&g] (juce::Rectangle<float> r, bool labelled)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+
+        if (labelled && r.getWidth() > 40.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+            g.setFont (uiFont (timelineTextHeight));
+            g.drawText (TRANS ("New Flipbook"), r.reduced (5.0f, 0.0f).toNearestInt(),
+                        juce::Justification::centredLeft, true);
+        }
+    };
+
+    if (dragMode == DragMode::flipbookRange && flipbookRow >= 0 && flipbookRow < numRows)
+    {
+        const auto [lo, hi] = flipbookRange (song.getGenerator (flipbookRow), flipbookAnchor,
+                                             xToBeat (lastMousePosition.x));
+        if (hi - lo > beatTolerance)
+            drawGhost (slotBounds (flipbookRow, lo, hi - lo), true);
+    }
+    else if (tool == Tool::paint && mouseIsOver && dragMode == DragMode::none
             && hoverRow >= 0 && hoverRow < numRows)
     {
         auto generator = song.getGenerator (hoverRow);
-        if (const auto length = paintLengthForRow (generator))
-            if (isRangeFree (generator, hoverStartBeats, *length))
+
+        if (generator.isVisualSampler())
+        {
+            if (isRangeFree (generator, hoverStartBeats, fineStep()))
             {
-                const auto r = slotBounds (hoverRow, hoverStartBeats, *length);
-                g.setColour (juce::Colours::white.withAlpha (0.12f));
-                g.fillRoundedRectangle (r, 3.0f);
-                g.setColour (juce::Colours::white.withAlpha (0.35f));
-                g.drawRoundedRectangle (r, 3.0f, 1.0f);
+                const auto [lo, hi] = flipbookRange (generator, hoverStartBeats, hoverStartBeats);
+                drawGhost (slotBounds (hoverRow, lo, hi - lo), true);
             }
+        }
+        else if (const auto length = paintLengthForRow (generator))
+            if (isRangeFree (generator, hoverStartBeats, *length))
+                drawGhost (slotBounds (hoverRow, hoverStartBeats, *length), false);
     }
 
     // Where a file drag would land. An audio row takes the files outright;
@@ -2004,22 +2033,10 @@ juce::ValueTree PlaylistComponent::paintClip (int row, double beat)
 {
     auto generator = song.getGenerator (row);
 
-    // A visual sampler's row takes copies of the picture clip last picked
-    // there, on the fine grid.
+    // A video track's row is marked out for a flipbook instead (see
+    // flipbookRange); nothing is painted on it.
     if (generator.isVisualSampler())
-    {
-        const auto source = pictureTemplateFor (generator);
-
-        if (! source.isValid())
-            return {};
-
-        const auto start = snapFine (beat);
-
-        if (! isRangeFree (generator, start, model::VisualClip (source).getLength()))
-            return {};
-
-        return copyPlacement (source, start);
-    }
+        return {};
 
     auto pattern = patternForRow (generator);
     if (! pattern || pattern->getLengthBeats() <= 0.0)
@@ -3975,6 +3992,21 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         // just drawn does in the piano roll: Backspace takes them away again
         // and ⌘D chains them, without having to find them first.
         clearSelection();
+
+        if (song.getGenerator (row).isVisualSampler())
+        {
+            // Only where there is room: a click inside a clip is handled above.
+            if (! isRangeFree (song.getGenerator (row), snapFine (clickBeat), fineStep()))
+                return;
+
+            dragMode = DragMode::flipbookRange;
+            flipbookRow = row;
+            flipbookAnchor = clickBeat;
+            flipbookDragged = false;
+            repaint();
+            return;
+        }
+
         dragMode = DragMode::paint;
 
         if (auto painted = paintClip (row, clickBeat); painted.isValid())
@@ -4028,6 +4060,12 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& e)
                 addToSelection (painted);
                 updateHover (e.position);
             }
+            break;
+
+        case DragMode::flipbookRange:
+            if (e.getDistanceFromDragStart() > 3)
+                flipbookDragged = true;
+            repaint();
             break;
 
         case DragMode::erase:
@@ -4145,6 +4183,28 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& e)
 
     pendingToggleClip = {};
     originCopies.clear();   // they stay in the song; only the handle on them goes
+
+    if (dragMode == DragMode::flipbookRange && flipbookRow >= 0 && flipbookRow < song.getNumGenerators())
+    {
+        const auto generator = song.getGenerator (flipbookRow);
+        const auto range = flipbookRange (generator, flipbookAnchor, xToBeat (e.position.x));
+        const auto lo = range.first, hi = range.second;
+
+        if (hi - lo > beatTolerance && onNewFlipbook)
+        {
+            // Async: the host opens a window, which must not happen under
+            // this component's own mouse handling.
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this),
+                                              id = generator.getId(), lo, hi]
+            {
+                if (safe != nullptr && safe->onNewFlipbook)
+                    safe->onNewFlipbook (id, lo, hi - lo);
+            });
+        }
+
+        flipbookRow = -1;
+        flipbookDragged = false;   // the hover ghost is a click's bar again
+    }
 
     dragMode = DragMode::none;
     dragOriginStarts.clear();

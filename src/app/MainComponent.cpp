@@ -259,6 +259,12 @@ MainComponent::MainComponent (te::Engine& engineToUse)
             generatorController->editFlipbook (clip.getFile());
     };
 
+    playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)
+    {
+        if (auto generator = song.findGenerator (generatorId))
+            generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+    };
+
     clipProperties.onEditFlipbook = [this] (const juce::File& file)
     {
         generatorController->editFlipbook (file);

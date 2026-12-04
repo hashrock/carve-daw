@@ -129,6 +129,10 @@ public:
     // flipbook's editor), if anything does.
     std::function<void (const model::VisualClip&)> onEditVisualClip;
 
+    // The paint tool on a video track's row: a new flipbook over that stretch
+    // of it, which the host makes, places and opens.
+    std::function<void (const juce::String& generatorId, double startBeat, double lengthBeats)> onNewFlipbook;
+
     // The shortcuts that apply right now, for whichever help bar the host owns.
     // Only ours: the host appends its own global ones.
     std::function<void (std::vector<ShortcutHelpBar::Entry>)> onShortcutHelpChanged;
@@ -279,6 +283,7 @@ private:
     {
         none,
         paint,
+        flipbookRange,   // paint tool on a video track's row
         erase,
         move,
         trim,        // a clip's right edge
@@ -360,16 +365,17 @@ private:
     double nearestFine (double beat) const;
 
     // How long a click of the paint tool on this row would make a clip, or
-    // nothing when it makes none: the pattern's length on a pattern row,
-    // the picture clip it would copy on a visual sampler's row.
+    // nothing when it makes none: the pattern's length on a pattern row, a
+    // bar (of new flipbook) on a video track's row.
     std::optional<double> paintLengthForRow (const model::Generator&) const;
 
-    // What the paint tool lays on a visual sampler's row: a copy of the
-    // picture clip last selected there -- picture, look and length -- or,
-    // before any was, of the last one on the row. Nothing on an empty row:
-    // pictures come in from the browser.
-    juce::ValueTree pictureTemplateFor (const model::Generator&) const;
-    std::map<juce::String, juce::ValueTree> lastPictureByGenerator;
+    // A video track's row has no pattern to paint: the paint tool marks out
+    // a stretch for a new flipbook instead -- a bar for a click, or as far as
+    // it is dragged -- never over a clip already there.
+    std::pair<double, double> flipbookRange (const model::Generator&, double anchorBeat, double beat) const;
+    int flipbookRow = -1;
+    double flipbookAnchor = 0.0;
+    bool flipbookDragged = false;
     double snapForRow (const model::Generator&, double beat) const;
     double nextBarAfter (double beat) const;
     double barLengthAt (double beat) const;

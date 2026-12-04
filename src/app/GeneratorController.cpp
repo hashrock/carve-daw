@@ -1088,7 +1088,8 @@ void GeneratorController::assignPadSample (model::Generator generator, int pad, 
     refresh();
 }
 
-void GeneratorController::newFlipbook (model::Generator generator, double startBeat)
+void GeneratorController::newFlipbook (model::Generator generator, double startBeat,
+                                       std::optional<double> lengthBeats)
 {
     const auto file = appfiles::freshChild (appfiles::flipbooks(), generator.getName(),
                                             visual::Flipbook::fileExtension);
@@ -1100,13 +1101,20 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
         return;
     }
 
-    // Placed before the window opens, so it plays while it is drawn: a bar
-    // at the playhead, or the first free bar after it.
     undoManager.beginNewTransaction();
+    auto playlist = song.getPlaylist();
 
+    if (lengthBeats)
+    {
+        auto clip = playlist.addVisualClip (generator, file, startBeat, *lengthBeats, &undoManager);
+        model::VisualLook (clip.state).setRate (model::VisualLook::Rate::fps12, &undoManager);
+        editFlipbook (file);
+        return;
+    }
+
+    // A bar at the playhead, or the first free bar after it.
     const auto barBeats = song.getTimeSigAt (startBeat).getBeatsPerBar();
     auto start = std::floor (startBeat / barBeats) * barBeats;
-    auto playlist = song.getPlaylist();
 
     auto overlaps = [&] (double from)
     {
