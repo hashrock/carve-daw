@@ -687,8 +687,9 @@ public:
     const GeneratorTypeInfo& getTypeInfo() const  { return getGeneratorTypeInfo (getType()); }
     GeneratorFamily getFamily() const             { return getTypeInfo().family; }
 
-    // Plays patterns: everything but the audio rows.
-    bool playsPatterns() const  { return getFamily() != GeneratorFamily::audio; }
+    // Plays patterns: the instruments. An audio row places files and a
+    // visual sampler places pictures, both straight on the playlist.
+    bool playsPatterns() const  { return getFamily() == GeneratorFamily::instrument; }
 
     // Has a track in the engine, a strip in the mixer, and something in the
     // export's audio: everything but the visual samplers.

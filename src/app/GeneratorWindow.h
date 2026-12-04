@@ -97,9 +97,10 @@ public:
         patternIds.clear();
         patterns.clear (juce::dontSendNotification);
 
-        // An audio generator's clips are the files placed on it: it has no
-        // patterns, so there is nothing here to pick or to make.
-        const bool hasPatterns = generator.has_value() && ! generator->isAudio();
+        // An audio generator's clips are the files placed on it, a visual
+        // sampler's the pictures: neither has patterns, so there is nothing
+        // here to pick or to make.
+        const bool hasPatterns = generator.has_value() && generator->playsPatterns();
 
         if (hasPatterns)
         {
@@ -1336,6 +1337,13 @@ public:
     {
         instrumentView.setGenerator (generator, instrument);
         updatePatterns (generator, pattern ? pattern->getId() : juce::String());
+
+        // No patterns, no piano roll: the Inst tab is the whole window.
+        const bool hasRoll = ! generator || generator->playsPatterns();
+        content.header.rollTab.setVisible (hasRoll);
+
+        if (! hasRoll && activeTab == Tab::pianoRoll)
+            showTab (Tab::instrument);
 
         titlePrefix = {};
         juce::String name;

@@ -54,11 +54,6 @@ public:
     float getOpacity() const;
     void setOpacity (float, juce::UndoManager*);
 
-    // A one-shot pad stays up past its note-off, until the next hit on the
-    // same generator; an animation played once holds its last frame. A
-    // gated one shows for as long as its note is held.
-    bool isOneShot() const;
-    void setOneShot (bool, juce::UndoManager*);
 
     PlayMode getPlayMode() const;
     void setPlayMode (PlayMode, juce::UndoManager*);
@@ -69,35 +64,24 @@ public:
     juce::ValueTree state;
 };
 
-// A pad hit: a note on a visual sampler, placed in song time. Transposition
-// of its playlist clip is already applied, so `note` is the pad it lands on.
+// A picture on screen for a stretch of song time: the pad on `note`, from
+// one beat to another. What a picture clip on the playlist becomes.
 struct VisualHit
 {
     int note = 0;
     double startBeat = 0.0, endBeat = 0.0;
-    int velocity = 100;
-
-    // Placed on the playlist as a picture clip rather than played from a
-    // note: shown for exactly its length, one-shot or not.
-    bool placed = false;
 
     bool operator== (const VisualHit&) const = default;
 };
 
-// Every hit a visual sampler's notes make, in song beats, sorted by start
-// (then by note, so a chord is drawn lowest first). Song mode reads the
-// playlist, as the sync does: a placement repeats its pattern to fill its
-// length and cuts the last repeat short. Pattern mode passes the pattern
-// being auditioned and the shared loop length, and gets that pattern from
-// beat zero, repeated to fill the loop -- the same notes the engine plays.
+// Every picture clip of a visual sampler, in song beats, sorted by start
+// (then by note, so of two that start together the lower pad is drawn
+// first, under the other).
 std::vector<VisualHit> getVisualHits (const Song&, const Generator&);
-std::vector<VisualHit> getVisualHits (const Pattern& auditioned, double loopBeats);
 
 // Which of `hits` is on screen at `beat`, for a generator whose pads are
-// `pads`. A gated hit shows while its note is held; a one-shot one from its
-// start until the next hit on the same generator begins. Sorted back to
-// front: earlier hits first, and among hits that start together the lower
-// note first, so the higher one is drawn over it.
+// `pads`: each from its start until its end, and only on a pad that has a
+// picture. Sorted back to front, as `hits` is.
 std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, double beat,
                                            const std::vector<VisualPad>& pads);
 

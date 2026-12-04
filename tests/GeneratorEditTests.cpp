@@ -184,7 +184,7 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
     CHECK (! audio.playsPatterns());
     CHECK (audio.makesSound());
     CHECK (! visual.makesSound());
-    CHECK (visual.playsPatterns());
+    CHECK (! visual.playsPatterns());
     CHECK (! visual.canReplaceInstrument());
     CHECK (kit.canReplaceInstrument());
     CHECK (kit.playsSamplerSounds());

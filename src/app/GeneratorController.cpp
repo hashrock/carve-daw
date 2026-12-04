@@ -355,10 +355,12 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
         generator.setPlugin (*description, &undoManager);
 
     // One pattern to start with, so the generator opens with something to draw
-    // into rather than making the user ask for one first.
-    auto pattern = generator.createPattern (&undoManager, newPatternLengthBeats());
+    // into rather than making the user ask for one first -- where it plays
+    // patterns at all.
     selectedGeneratorId = generator.getId();
-    selectedPatternId = pattern.getId();
+    selectedPatternId = generator.playsPatterns()
+                            ? generator.createPattern (&undoManager, newPatternLengthBeats()).getId()
+                            : juce::String();
     refresh();
     fireSelectionChanged();
     return generator;
@@ -1513,7 +1515,7 @@ void GeneratorController::createPattern()
 {
     auto generator = getSelectedGenerator();
 
-    if (! generator || generator->isAudio())
+    if (! generator || ! generator->playsPatterns())
         return;
 
     undoManager.beginNewTransaction();
@@ -1542,7 +1544,7 @@ bool GeneratorController::capturePattern (const std::vector<model::capture::Play
 
     auto generator = getSelectedGenerator();
 
-    if (! generator || generator->isAudio() || played.empty())
+    if (! generator || ! generator->playsPatterns() || played.empty())
         return false;
 
     const auto beatsPerBar = newPatternLengthBeats();
@@ -1570,7 +1572,7 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
     // An audio generator has no patterns at all, and the picker is disabled
     // for one -- but a stale click could still arrive while it is being
     // swapped.
-    if (! generator || generator->isAudio())
+    if (! generator || ! generator->playsPatterns())
         return;
 
     const auto generatorId = generator->getId();
@@ -1588,7 +1590,7 @@ void GeneratorController::showPatternMenu (juce::Rectangle<int> screenArea)
 
     for (const auto& other : song.getGenerators())
     {
-        if (other.getId() == generatorId || other.isAudio())
+        if (other.getId() == generatorId || ! other.playsPatterns())
             continue;
 
         otherGeneratorIds.add (other.getId());

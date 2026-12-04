@@ -637,7 +637,7 @@ std::optional<model::Pattern> PlaylistComponent::patternForRow (const model::Gen
     // the audio generator it just filled. Without this the paint tool would
     // then lay clips on the row that sit there playing nothing, because
     // EditSync only ever looks at its audio placements.
-    if (generator.isAudio())
+    if (! generator.playsPatterns())
         return std::nullopt;
 
     // the row's current pattern: the selected one for the selected generator,

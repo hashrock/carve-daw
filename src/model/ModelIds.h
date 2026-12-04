@@ -66,8 +66,7 @@
 // │     │        each stored only once it differs from the default:
 // │     │        visualEffect (none | shake | bounce | zoom | flash | spin |
 // │     │        strobe | wobble), amount (0..1, how strongly; 0.5), opacity
-// │     │        (0..1; 1), oneShot (play on past the note-off; false),
-// │     │        playMode (loop | once | pingpong; loop) and rate (an
+// │     │        (0..1; 1), playMode (loop | once | pingpong; loop) and rate (an
 // │     │        animation's frame rate: "1/16", "1/8", "1/4" of a beat, or
 // │     │        "8fps", "12fps", or "source" for a GIF's own timing; "1/8").
 // │     │        See VisualPad.
@@ -297,7 +296,6 @@ CARVE_DECLARE_ID (singOvl)
 CARVE_DECLARE_ID (matchLevel)
 CARVE_DECLARE_ID (visualEffect)
 CARVE_DECLARE_ID (opacity)
-CARVE_DECLARE_ID (oneShot)
 CARVE_DECLARE_ID (playMode)
 
 #undef CARVE_DECLARE_ID

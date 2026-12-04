@@ -213,8 +213,6 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
     const bool anySolo = std::any_of (visuals.begin(), visuals.end(),
                                       [] (const model::Generator& g) { return g.isSoloed(); });
 
-    const auto loopBeats = audition != nullptr ? sync::auditionLengthBeats (liveSong, *audition) : 0.0;
-
     for (const auto& generator : visuals)
     {
         Layer layer;
@@ -222,16 +220,10 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
         layer.drawn = ! generator.isMuted() && ! (anySolo && ! generator.isSoloed());
         layer.pads = model::getVisualPads (generator);
 
-        if (audition != nullptr)
-        {
-            if (const auto* entry = audition->findEntry (generator.getId()))
-                if (const auto pattern = generator.findPattern (entry->patternId))
-                    layer.hits = model::getVisualHits (*pattern, loopBeats);
-        }
-        else
-        {
+        // Pictures are placed on the playlist, so they show in Song mode;
+        // auditioning patterns shows none.
+        if (audition == nullptr)
             layer.hits = model::getVisualHits (song, generator);
-        }
 
         scene.layers.push_back (std::move (layer));
     }

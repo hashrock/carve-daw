@@ -53,35 +53,6 @@ namespace
         return juce::jlimit (0.0f, 1.0f, (float) state.getProperty (id, fallback));
     }
 
-    void addPatternHits (std::vector<VisualHit>& hits, const Pattern& pattern, double patternLength,
-                         double clipStart, double clipLength, int transpose)
-    {
-        // As the sync places them (wantedNotesFor): repeated to fill the
-        // placement, cut off at its end, with the same cap on repeats.
-        constexpr int maxRepeats = 512;
-        const auto notes = pattern.getNotes();
-
-        for (int repeat = 0; repeat < maxRepeats; ++repeat)
-        {
-            const auto offset = repeat * patternLength;
-
-            if (offset >= clipLength - 1.0e-9)
-                break;
-
-            for (const auto& note : notes)
-            {
-                const auto start = offset + note.getStart();
-
-                if (start >= clipLength - 1.0e-9)
-                    continue;
-
-                const auto length = std::min (note.getLength(), clipLength - start);
-                hits.push_back ({ Note::clampPitch (note.getPitch() + transpose),
-                                  clipStart + start, clipStart + start + length, note.getVelocity() });
-            }
-        }
-    }
-
     void sortHits (std::vector<VisualHit>& hits)
     {
         std::stable_sort (hits.begin(), hits.end(), [] (const VisualHit& a, const VisualHit& b)
@@ -118,14 +89,6 @@ void VisualPad::setAmount (float a, juce::UndoManager* um)   { storeUnit (state,
 float VisualPad::getOpacity() const           { return readUnit (state, ids::opacity, 1.0f); }
 void VisualPad::setOpacity (float o, juce::UndoManager* um)  { storeUnit (state, ids::opacity, o, 1.0f, um); }
 
-bool VisualPad::isOneShot() const             { return state.getProperty (ids::oneShot, false); }
-
-void VisualPad::setOneShot (bool oneShot, juce::UndoManager* um)
-{
-    if (oneShot) state.setProperty (ids::oneShot, true, um);
-    else         state.removeProperty (ids::oneShot, um);
-}
-
 VisualPad::PlayMode VisualPad::getPlayMode() const
 {
     return fromKey (state[ids::playMode], playModeKeys, PlayMode::loop);
@@ -150,40 +113,9 @@ std::vector<VisualHit> getVisualHits (const Song& song, const Generator& generat
 {
     std::vector<VisualHit> hits;
 
-    for (const auto& placement : song.getPlaylist().getClips())
-    {
-        if (placement.getGeneratorId() != generator.getId())
-            continue;
-
-        const auto pattern = generator.findPattern (placement.getPatternId());
-
-        if (! pattern)
-            continue;
-
-        const auto patternLength = pattern->getLengthBeats();
-        const auto clipLength = placement.getLength (patternLength);
-
-        if (patternLength <= 0.0 || clipLength <= 0.0)
-            continue;
-
-        addPatternHits (hits, *pattern, patternLength, placement.getStart(), clipLength, placement.getTranspose());
-    }
-
     for (const auto& clip : song.getPlaylist().getVisualClips())
         if (clip.getGeneratorId() == generator.getId())
-            hits.push_back ({ clip.getNote(), clip.getStart(), clip.getEnd(), 100, true });
-
-    sortHits (hits);
-    return hits;
-}
-
-std::vector<VisualHit> getVisualHits (const Pattern& auditioned, double loopBeats)
-{
-    std::vector<VisualHit> hits;
-    const auto length = auditioned.getLengthBeats();
-
-    if (length > 0.0 && loopBeats > 0.0)
-        addPatternHits (hits, auditioned, length, 0.0, loopBeats, 0);
+            hits.push_back ({ clip.getNote(), clip.getStart(), clip.getEnd() });
 
     sortHits (hits);
     return hits;
@@ -236,35 +168,12 @@ std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, d
 {
     std::vector<VisualHit> shown;
 
-    // Where the next hit on this generator starts, for each hit: what ends a
-    // one-shot. Hits are sorted by start, so it is the first later start.
-    for (size_t i = 0; i < hits.size(); ++i)
+    for (const auto& hit : hits)
     {
-        const auto& hit = hits[i];
-
         if (hit.startBeat > beat)
             break;
 
-        const auto pad = findVisualPad (pads, hit.note);
-
-        if (! pad)
-            continue;
-
-        double end = hit.endBeat;
-
-        if (pad->isOneShot() && ! hit.placed)
-        {
-            end = std::numeric_limits<double>::infinity();
-
-            for (size_t j = i + 1; j < hits.size(); ++j)
-                if (hits[j].startBeat > hit.startBeat)
-                {
-                    end = hits[j].startBeat;
-                    break;
-                }
-        }
-
-        if (beat < end)
+        if (beat < hit.endBeat && findVisualPad (pads, hit.note))
             shown.push_back (hit);
     }
 

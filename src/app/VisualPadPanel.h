@@ -38,10 +38,6 @@ public:
         {
             target.setEffect ((model::VisualPad::Effect) index, um);
         });
-        setUpCombo (trigger, "Trigger", { "Gate", "One-shot" }, [] (model::VisualPad& target, int index, juce::UndoManager* um)
-        {
-            target.setOneShot (index == 1, um);
-        });
         setUpCombo (loop, "Loop", model::VisualPad::getPlayModeNames(), [] (model::VisualPad& target, int index, juce::UndoManager* um)
         {
             target.setPlayMode ((model::VisualPad::PlayMode) index, um);
@@ -68,7 +64,7 @@ public:
 
         const bool has = pad.has_value();
 
-        for (auto* c : { &effect, &trigger, &loop, &speed })
+        for (auto* c : { &effect, &loop, &speed })
             c->box.setEnabled (has);
 
         for (auto* k : { &amount, &opacity })
@@ -81,7 +77,6 @@ public:
             return;
 
         effect.box.setSelectedItemIndex ((int) pad->getEffect(), juce::dontSendNotification);
-        trigger.box.setSelectedItemIndex (pad->isOneShot() ? 1 : 0, juce::dontSendNotification);
         loop.box.setSelectedItemIndex ((int) pad->getPlayMode(), juce::dontSendNotification);
         speed.box.setSelectedItemIndex ((int) pad->getRate(), juce::dontSendNotification);
         amount.setValue (pad->getAmount() * 100.0);
@@ -106,7 +101,7 @@ public:
         {
             visual::VisualScene scene;
             scene.songCopy = previewSong.state;
-            scene.layers.push_back ({ {}, { *pad }, { { pad->getNote(), 0.0, 1.0e9, 100 } }, true });
+            scene.layers.push_back ({ {}, { *pad }, { { pad->getNote(), 0.0, 1.0e9 } }, true });
 
             const auto seconds = std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0, 2.0);
             visual::renderFrame (g, previewBounds.toFloat(), scene, seconds, cache);
@@ -153,7 +148,6 @@ public:
         placeKnob (opacity, knobs);
         area.removeFromTop (6);
 
-        comboRow (trigger);
         comboRow (loop);
         comboRow (speed);
     }
@@ -161,7 +155,7 @@ public:
     // Tall enough for the preview at `width` and every control under it.
     static int getPreferredHeight (int width = preferredWidth)
     {
-        return 20 + (width - 20) * 9 / 16 + 8 + 22 + 4 + 4 * (26 + 6) + 84 + 6;
+        return 20 + (width - 20) * 9 / 16 + 8 + 22 + 4 + 3 * (26 + 6) + 84 + 6;
     }
 
 private:
@@ -250,7 +244,7 @@ private:
 
     juce::Label title;
     juce::Rectangle<int> previewBounds;
-    Combo effect, trigger, loop, speed;
+    Combo effect, loop, speed;
     Knob amount, opacity;
 };
 
