@@ -579,6 +579,7 @@ void PianoRollComponent::resetPlayModes()
         note.setBuzzRamped (false, &undoManager);
         note.setTune (0, &undoManager);
         note.setRollDynamics (model::Note::RollDynamics::flat, &undoManager);
+        note.setRollStep (0, &undoManager);
     });
 }
 
@@ -590,6 +591,16 @@ void PianoRollComponent::setTune (int semitones)
 void PianoRollComponent::setRollDynamics (model::Note::RollDynamics dynamics)
 {
     applyToSelection ([&] (model::Note& note) { note.setRollDynamics (dynamics, &undoManager); });
+}
+
+void PianoRollComponent::setRollStep (int semitones)
+{
+    applyToSelection ([&] (model::Note& note) { note.setRollStep (semitones, &undoManager); });
+}
+
+std::optional<int> PianoRollComponent::getShownRollStep() const
+{
+    return shownSetting (0, [] (const model::Note& n) { return n.getRollStep(); });
 }
 
 std::optional<int> PianoRollComponent::getShownTune() const
@@ -648,13 +659,24 @@ void PianoRollComponent::paintPlayMode (juce::Graphics& g, const model::Note& no
         }
     }
 
-    // The tune, at the tail where it does not cover the mode's mark.
-    if (const auto tune = note.getTune(); tune != 0 && r.getWidth() > 26.0f)
+    // The tune, at the tail where it does not cover the mode's mark, and a
+    // roll's climb after it: how far each restart moves on from the last.
+    auto signedText = [] (int semitones) { return (semitones > 0 ? "+" : "") + juce::String (semitones); };
+    const auto tune = note.getTune();
+    const auto climb = note.getRetrigger() > 0 ? note.getRollStep() : 0;
+    juce::StringArray tail;
+
+    if (tune != 0)
+        tail.add (signedText (tune));
+
+    if (climb != 0)
+        tail.add (signedText (climb) + "/hit");
+
+    if (! tail.isEmpty() && r.getWidth() > (climb != 0 ? 48.0f : 26.0f))
     {
         g.setColour (ink);
         g.setFont (uiFont (fonts::small));
-        g.drawText ((tune > 0 ? "+" : "") + juce::String (tune), r.reduced (3.0f, 0.0f),
-                    juce::Justification::centredRight, false);
+        g.drawText (tail.joinIntoString (" "), r.reduced (3.0f, 0.0f), juce::Justification::centredRight, false);
     }
 
     const auto mode = note.getPlayMode();

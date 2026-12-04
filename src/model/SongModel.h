@@ -135,6 +135,24 @@ public:
     RollDynamics getRollDynamics() const;
     void setRollDynamics (RollDynamics, juce::UndoManager*);
 
+    // A roll's climb: every restart tuned this many semitones further than
+    // the one before, so a roll rises (or falls) as it goes -- the snare
+    // roll that winds up into a squeal. -12..12, 0 every restart at the
+    // note's own tune. Nothing without a roll.
+    static constexpr int maxRollStep = 12;
+
+    int getRollStep() const;
+    void setRollStep (int semitones, juce::UndoManager*);
+
+    // How far a roll's climb can take a restart from as recorded, either
+    // way: three octaves, eight times the speed. Past it the restarts hold
+    // there rather than climbing out of anything a slice can still sound as.
+    static constexpr int maxRolledTune = 36;
+
+    // The tune restart `index` of a roll plays at: the note's tune, plus
+    // the climb so far, held at maxRolledTune.
+    static int rollTune (int tune, int step, int index);
+
     // How the electric bass gets to this note: plucked afresh, hammered on
     // (pulled off, going down) from the note before, or slid to from it. A
     // marked note moves from the one before even when the two do not
@@ -187,7 +205,7 @@ public:
     static int rollVelocity (int velocity, RollDynamics, int index, int count);
 
     // The lyric, the play mode, the retrigger, the buzz, the tune, the
-    // roll's dynamics, the bass technique and the singing offsets -- everything about a note
+    // roll's dynamics and climb, the bass technique and the singing offsets -- everything about a note
     // beyond where it is and how loud -- taken from another one. What every
     // copy of a note goes through, so a duplicated roll stays a roll.
     void copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager*);

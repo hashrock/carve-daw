@@ -17,7 +17,7 @@ namespace carve::app::lanes
 // are a UTAU singer's per-note offsets (model::Note::SingParam). New kinds
 // go at the end: the lane last shown is remembered by number.
 enum class Kind { velocity, tune, retrigger, buzzPitch, slideOut, pitchBend, modWheel,
-                  singVibrato, singPortamento, singConsonant, singPreutter, singOverlap, singDynamics };
+                  singVibrato, singPortamento, singConsonant, singPreutter, singOverlap, singDynamics, rollStep };
 
 inline bool isPerNote (Kind kind)  { return kind != Kind::pitchBend && kind != Kind::modWheel && kind != Kind::singDynamics; }
 
@@ -34,6 +34,7 @@ inline std::optional<model::Note::SingParam> singParamOf (Kind kind)
         case Kind::velocity:
         case Kind::tune:
         case Kind::retrigger:
+        case Kind::rollStep:
         case Kind::buzzPitch:
         case Kind::slideOut:
         case Kind::pitchBend:
@@ -59,6 +60,7 @@ inline const char* nameOf (Kind kind)
         case Kind::velocity:   return "Velocity";
         case Kind::tune:       return "Tune";
         case Kind::retrigger:  return "Retrigger";
+        case Kind::rollStep:   return "Roll Step";
         case Kind::buzzPitch:  return "Buzz Pitch";
         case Kind::slideOut:   return "Slide Out";
         case Kind::pitchBend:  return "Pitch Bend";
@@ -82,6 +84,7 @@ inline const char* shortNameOf (Kind kind)
         case Kind::velocity:   return "Vel";
         case Kind::tune:       return "Tune";
         case Kind::retrigger:  return "Roll";
+        case Kind::rollStep:   return "Step";
         case Kind::buzzPitch:  return "Buzz";
         case Kind::slideOut:   return "Slide";
         case Kind::pitchBend:  return "Bend";
@@ -109,7 +112,7 @@ inline std::vector<Kind> kindsFor (const model::Generator& generator)
                                      Kind::singPreutter, Kind::singOverlap });
 
     if (generator.isBreak())
-        kinds.insert (kinds.end(), { Kind::tune, Kind::retrigger, Kind::buzzPitch });
+        kinds.insert (kinds.end(), { Kind::tune, Kind::retrigger, Kind::rollStep, Kind::buzzPitch });
 
     if (generator.isElectricBass())
         kinds.push_back (Kind::slideOut);
@@ -137,6 +140,7 @@ inline int minOf (Kind kind)
         case Kind::velocity:   return model::Note::quietestVelocity;
         case Kind::tune:       return -model::Note::maxTune;
         case Kind::retrigger:  return 0;
+        case Kind::rollStep:   return -model::Note::maxRollStep;
         case Kind::buzzPitch:  return model::Note::lowestBuzzPitch;
         case Kind::slideOut:   return -(int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
@@ -158,6 +162,7 @@ inline int maxOf (Kind kind)
         case Kind::velocity:   return model::Note::loudestVelocity;
         case Kind::tune:       return model::Note::maxTune;
         case Kind::retrigger:  return (int) std::size (model::Note::retriggerDivisions);
+        case Kind::rollStep:   return model::Note::maxRollStep;
         case Kind::buzzPitch:  return model::Note::highestBuzzPitch;
         case Kind::slideOut:   return (int) std::size (model::Note::slideLengths);
         case Kind::pitchBend:
@@ -174,7 +179,7 @@ inline int maxOf (Kind kind)
 
 inline bool isBipolar (Kind kind)
 {
-    return kind == Kind::tune || kind == Kind::slideOut || kind == Kind::pitchBend || kind == Kind::singDynamics
+    return kind == Kind::tune || kind == Kind::rollStep || kind == Kind::slideOut || kind == Kind::pitchBend || kind == Kind::singDynamics
            || singParamOf (kind).has_value();
 }
 
@@ -184,6 +189,7 @@ inline int valueOf (Kind kind, const model::Note& note)
     {
         case Kind::velocity:   return note.getVelocity();
         case Kind::tune:       return note.getTune();
+        case Kind::rollStep:   return note.getRollStep();
         case Kind::buzzPitch:  return note.getBuzzPitch();
 
         case Kind::retrigger:
@@ -241,6 +247,7 @@ inline void setValue (Kind kind, model::Note note, int value, juce::UndoManager*
     {
         case Kind::velocity:   note.setVelocity (value, um); break;
         case Kind::tune:       note.setTune (value, um); break;
+        case Kind::rollStep:   note.setRollStep (value, um); break;
         case Kind::buzzPitch:  note.setBuzzPitch (value, um); break;
 
         case Kind::retrigger:
@@ -273,6 +280,9 @@ inline juce::String describe (Kind kind, int value)
     {
         case Kind::tune:
             return value > 0 ? "+" + juce::String (value) : juce::String (value);
+
+        case Kind::rollStep:
+            return value == 0 ? juce::String ("none") : (value > 0 ? "+" : "") + juce::String (value) + "/hit";
 
         case Kind::retrigger:
             return value == 0 ? juce::String ("off")

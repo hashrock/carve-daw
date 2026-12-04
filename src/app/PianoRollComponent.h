@@ -162,8 +162,9 @@ public:
     void setBuzzRamped (bool);
     void setTune (int semitones);
     void setRollDynamics (model::Note::RollDynamics);
+    void setRollStep (int semitones);
 
-    // Everything back to a plain note: forward, no roll, no tune. For the
+    // Everything back to a plain note: forward, no roll, no tune, no climb. For the
     // selection, as one step.
     void resetPlayModes();
 
@@ -175,6 +176,7 @@ public:
     std::optional<bool> getShownBuzzRamped() const;
     std::optional<int> getShownTune() const;
     std::optional<model::Note::RollDynamics> getShownRollDynamics() const;
+    std::optional<int> getShownRollStep() const;
 
     // The rows worth looking at: the span of the drum map, or nothing at all
     // when there is no map and one row is as good as another.

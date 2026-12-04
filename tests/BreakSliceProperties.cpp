@@ -373,6 +373,9 @@ TEST_CASE ("A note's play mode and roll survive saving, copying and undo", "[bre
     REQUIRE (note.getTune() == -Note::maxTune);
     note.setTune (5, nullptr);
     note.setRollDynamics (Note::RollDynamics::decrescendo, nullptr);
+    note.setRollStep (40, nullptr);
+    REQUIRE (note.getRollStep() == Note::maxRollStep);
+    note.setRollStep (2, nullptr);
 
     // A copy plays the same, and a cloned pattern too.
     auto copy = pattern.addNote (2.0, 1.0, 37, 100, nullptr);
@@ -383,11 +386,13 @@ TEST_CASE ("A note's play mode and roll survive saving, copying and undo", "[bre
     REQUIRE (copy.isBuzzRamped());
     REQUIRE (copy.getTune() == 5);
     REQUIRE (copy.getRollDynamics() == Note::RollDynamics::decrescendo);
+    REQUIRE (copy.getRollStep() == 2);
 
     auto reloaded = Song::fromXml (song.toXmlString());
     const auto buzzed = reloaded->findGenerator (generator.getId())->getPatterns().front().getNote (0);
     REQUIRE (buzzed.getBuzzPitch() == 57);
     REQUIRE (buzzed.isBuzzRamped());
+    REQUIRE (buzzed.getRollStep() == 2);
 
     auto clone = generator.duplicatePattern (pattern, nullptr);
     REQUIRE (clone.getNote (0).getPlayMode() == Note::PlayMode::tapeStop);
@@ -409,7 +414,9 @@ TEST_CASE ("A note's play mode and roll survive saving, copying and undo", "[bre
     note.setBuzzRamped (false, nullptr);
     note.setTune (0, nullptr);
     note.setRollDynamics (Note::RollDynamics::flat, nullptr);
+    note.setRollStep (0, nullptr);
     REQUIRE (! note.state.hasProperty (ids::tune));
+    REQUIRE (! note.state.hasProperty (ids::rollStep));
     REQUIRE (! note.state.hasProperty (ids::rollDyn));
     REQUIRE (! note.state.hasProperty (ids::play));
     REQUIRE (! note.state.hasProperty (ids::retrig));
@@ -438,6 +445,15 @@ TEST_CASE ("A roll's dynamics ramp its restarts evenly, and a removed mode plays
 
     // Never a note-off in disguise.
     REQUIRE (Note::rollVelocity (1, D::crescendo, 0, 8) >= Note::quietestVelocity);
+
+    // A climb starts at the note's own tune and moves on a step a restart,
+    // either way, held at the furthest a slice is tuned.
+    REQUIRE (Note::rollTune (3, 0, 7) == 3);
+    REQUIRE (Note::rollTune (3, 2, 0) == 3);
+    REQUIRE (Note::rollTune (3, 2, 4) == 11);
+    REQUIRE (Note::rollTune (0, -1, 5) == -5);
+    REQUIRE (Note::rollTune (12, 12, 63) == Note::maxRolledTune);
+    REQUIRE (Note::rollTune (-12, -12, 63) == -Note::maxRolledTune);
 
     // A song saved while there was a scratch.
     auto loaded = Song::fromXml (R"(<SONG name="Old" tempo="120"><GENERATORS><GENERATOR id="g" name="B" type="break">
