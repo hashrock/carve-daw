@@ -25,13 +25,28 @@ namespace
     constexpr double f0FloorHz = 70.0;
     constexpr double f0CeilHz = 1100.0;
 
+    // A reader for a WAV file, or nothing. The stream is checked first:
+    // WavAudioFormat reads from whatever it is given, and a file that cannot
+    // be opened -- an oto.ini naming a recording that is not there, or one
+    // whose name is spelled in another Unicode normalisation than the file
+    // system's -- crashed the synthesis worker.
+    std::unique_ptr<juce::AudioFormatReader> openWav (const juce::File& file)
+    {
+        auto stream = file.createInputStream();
+
+        if (stream == nullptr)
+            return {};
+
+        juce::WavAudioFormat wav;
+        return std::unique_ptr<juce::AudioFormatReader> (wav.createReaderFor (stream.release(), true));
+    }
+
     // Reads a stretch of a WAV file as mono doubles: [startMs, endMs), with
     // endMs <= 0 meaning the end of the file. Empty on failure.
     std::vector<double> readRegion (const juce::File& file, double startMs, double endMs, int& sampleRate,
                                     double& fileLengthMs, juce::String& error)
     {
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+        auto reader = openWav (file);
 
         if (reader == nullptr)
         {
@@ -81,8 +96,7 @@ namespace
 
     double fileLengthMsOf (const juce::File& file)
     {
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+        auto reader = openWav (file);
         return reader != nullptr ? 1000.0 * (double) reader->lengthInSamples / reader->sampleRate : 0.0;
     }
 
@@ -161,11 +175,14 @@ namespace
     // syllables, and a pattern is re-sung whole whenever one note of it
     // changes, so most of a re-render is syllables analysed a moment ago. An
     // analysis is a couple of MB, so the list is short.
+    std::mutex recentMutex;
+    std::list<std::pair<juce::String, std::shared_ptr<const Analysis>>> recentAnalyses;
+
     std::shared_ptr<const Analysis> analyseCached (const juce::File& file, double startMs, double endMs,
                                                   const std::vector<double>& x, int fs)
     {
-        static std::mutex mutex;
-        static std::list<std::pair<juce::String, std::shared_ptr<const Analysis>>> recent;
+        auto& mutex = recentMutex;
+        auto& recent = recentAnalyses;
         constexpr size_t capacity = 48;
 
         const auto key = file.getFullPathName() + "|" + juce::String (file.getLastModificationTime().toMilliseconds())
@@ -208,6 +225,27 @@ namespace
         for (size_t b = 0; b < r0.size(); ++b)
             out[b] = r0[b] * (1.0 - a) + r1[b] * a;
     }
+}
+
+AnalysisCacheStats getAnalysisCacheStats()
+{
+    const std::lock_guard<std::mutex> lock (recentMutex);
+    AnalysisCacheStats stats;
+
+    for (const auto& [key, analysis] : recentAnalyses)
+    {
+        ++stats.entries;
+        stats.frames += (size_t) analysis->getNumFrames();
+        stats.bytes += analysis->f0.size() * sizeof (double);
+
+        for (const auto& row : analysis->spectrum)
+            stats.bytes += row.size() * sizeof (double);
+
+        for (const auto& row : analysis->aperiodicity)
+            stats.bytes += row.size() * sizeof (double);
+    }
+
+    return stats;
 }
 
 std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String& error)

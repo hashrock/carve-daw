@@ -644,6 +644,31 @@ void UtauPlugin::addJob (std::shared_ptr<Snippet> snippet, const voice::NoteRend
     });
 }
 
+UtauPlugin::SnippetStats UtauPlugin::getSnippetStats() const
+{
+    SnippetStats stats;
+
+    auto add = [&stats] (const Snippet& snippet)
+    {
+        if (! snippet.ready.load())
+            return;
+
+        const auto samples = (size_t) snippet.audio.getNumSamples() * (size_t) snippet.audio.getNumChannels();
+        ++stats.snippets;
+        stats.samples += samples;
+        stats.bytes += samples * sizeof (float);
+        stats.longestSec = juce::jmax (stats.longestSec, snippet.audio.getNumSamples() / snippet.sampleRate);
+    };
+
+    for (const auto& [id, slot] : slots)
+        add (*slot.snippet);
+
+    for (const auto& r : retired)
+        add (*r.snippet);
+
+    return stats;
+}
+
 void UtauPlugin::endPreparing()
 {
     const auto now = nowMs();

@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -95,6 +96,12 @@ def write_zip(path: Path, pack, source: Path, files, readme: str):
     folder = pack["folder"]
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         def add(name, data):
+            # NFC, as the oto.ini files spell them. A distribution kept on a
+            # Mac has its names in NFD (が as か + ゛), which macOS opens under
+            # either spelling but Linux and Windows do not: there every
+            # recording with a dakuten or handakuten in its name -- a third
+            # of a Japanese bank -- could not be found.
+            name = unicodedata.normalize("NFC", name)
             info = zipfile.ZipInfo(name, FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
