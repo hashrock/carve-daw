@@ -18,6 +18,7 @@
 #include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
+#include "SingBar.h"
 
 namespace carve::app
 {
@@ -1184,6 +1185,25 @@ public:
         };
         addChildComponent (playModeBar);
 
+        singBar.onGestureStart = [this] { undoManager.beginNewTransaction(); };
+        singBar.onValueChosen = [this] (model::Note::SingParam param, int value)
+        {
+            pianoRoll.setSingParam (param, value);
+            phonemeBand.repaint();
+        };
+        singBar.onReset = [this]
+        {
+            undoManager.beginNewTransaction();
+
+            for (const auto param : { model::Note::SingParam::preutter, model::Note::SingParam::consonant,
+                                      model::Note::SingParam::overlap })
+                pianoRoll.setSingParam (param, 0);
+
+            phonemeBand.repaint();
+            pianoRoll.grabKeyboardFocus();
+        };
+        addChildComponent (singBar);   // a UTAU singer's only: setPhonemeBank
+
         // A signature change moves what a bar means, so the spinner's value,
         // its unit and the beat count beside it all have to be rewritten.
         timeSigWatcher.onChanged = [this] { refreshFromPattern(); };
@@ -1325,6 +1345,8 @@ public:
         if (phonemeBand.isVisible() != shows)
         {
             phonemeBand.setVisible (shows);
+            singBar.setVisible (shows);
+            refreshPlayModeBar();
             resized();
         }
     }
@@ -1512,6 +1534,9 @@ public:
 
         if (techniqueBar.isVisible())
             techniqueBar.setBounds (area.removeFromTop (TechniqueBar::preferredHeight));
+
+        if (singBar.isVisible())
+            singBar.setBounds (area.removeFromTop (SingBar::preferredHeight));
 
         // The ruler and the lane are placed by updateStrips(), which has to
         // keep them to the viewport's *visible* width; here they only reserve
@@ -2072,6 +2097,41 @@ private:
                               pianoRoll.getShownBuzzPitch(), pianoRoll.getShownBuzzRamped(),
                               pianoRoll.getShownTune(), pianoRoll.getShownRollDynamics(),
                               pianoRoll.getShownRollStep(), pianoRoll.getNumSelectedNotes());
+
+        if (singBar.isVisible())
+            refreshSingBar();
+    }
+
+    // The selection's timing, and for a single note the sound it sings and
+    // whether UTAU had to squeeze it against the note before -- read from the
+    // band's own layout, so the bar says what the band shows.
+    void refreshSingBar()
+    {
+        using P = model::Note::SingParam;
+        SingBar::Shown shown;
+        shown.timing = pianoRoll.getShownSingParam (P::preutter);
+        shown.consonant = pianoRoll.getShownSingParam (P::consonant);
+        shown.overlap = pianoRoll.getShownSingParam (P::overlap);
+        shown.numSelected = pianoRoll.getNumSelectedNotes();
+
+        if (const auto sole = pianoRoll.getSoleSelectedNote())
+        {
+            for (const auto& s : phonemeBand.layOut())
+            {
+                if (! s.editable || s.note.state != sole->state)
+                    continue;
+
+                shown.sings = s.label;
+                const voice::utau::Timing timing { sole->getSingParam (P::consonant), sole->getSingParam (P::preutter),
+                                                   sole->getSingParam (P::overlap) };
+                const auto asked = voice::utau::askedEdges (s.part.entry, s.part.anchorMs, timing);
+                shown.squeezed = std::abs (asked.startMs - s.part.startMs()) > 0.5
+                              || std::abs (asked.overlapEndMs - (s.part.startMs() + juce::jmax (0.0, s.part.overlapMs))) > 0.5;
+                break;
+            }
+        }
+
+        singBar.show (shown);
     }
 
     juce::UndoManager& undoManager;
@@ -2098,6 +2158,7 @@ private:
     ShortcutHelpBar shortcutBar;
     PlayModeBar playModeBar;
     TechniqueBar techniqueBar;
+    SingBar singBar;
     std::unique_ptr<NoteActionBar> noteBar;   // the touch build only
     bool autoScrollPending = true;            // see scrollToContent
     std::optional<juce::Point<int>> autoScrolledTo;

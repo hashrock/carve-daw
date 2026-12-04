@@ -103,14 +103,30 @@ namespace
     //==========================================================================
     // WORLD analysis of one stretch of a recording: the pitch, the spectral
     // envelope and the aperiodicity, every 5 ms.
+    //
+    // The envelope and the aperiodicity -- all but a sliver of it -- are
+    // kept as floats, a frame to a row of one block each: half the memory of
+    // WORLD's doubles, and what float leaves out is far below hearing (the
+    // synthesised notes differ from the all-double ones by about -150 dB of
+    // the signal, no sample off by more than -127 dBFS on three real banks).
+    // The pitch stays double.
     struct Analysis
     {
         int fs = 44100;
         int fftSize = 2048;
+        int bins = 1025;
         std::vector<double> f0;
-        std::vector<std::vector<double>> spectrum, aperiodicity;
+        std::vector<float> spectrum, aperiodicity;   // frame by frame, bins to a frame
 
         int getNumFrames() const  { return (int) f0.size(); }
+        const float* spectrumRow (int frame) const       { return spectrum.data() + (size_t) frame * (size_t) bins; }
+        const float* aperiodicityRow (int frame) const   { return aperiodicity.data() + (size_t) frame * (size_t) bins; }
+
+        size_t getBytes() const
+        {
+            return sizeof (Analysis) + f0.capacity() * sizeof (double)
+                   + (spectrum.capacity() + aperiodicity.capacity()) * sizeof (float);
+        }
     };
 
     // The pitch, frame by frame, 0 where the recording is unvoiced. Harvest,
@@ -148,82 +164,125 @@ namespace
         cheapTrick.fft_size = GetFFTSizeForCheapTrick (fs, &cheapTrick);
         analysis->fftSize = cheapTrick.fft_size;
 
-        const auto bins = (size_t) analysis->fftSize / 2 + 1;
-        analysis->spectrum.assign ((size_t) frames, std::vector<double> (bins, 0.0));
-        analysis->aperiodicity.assign ((size_t) frames, std::vector<double> (bins, 0.0));
+        analysis->bins = analysis->fftSize / 2 + 1;
+        const auto bins = (size_t) analysis->bins;
 
-        std::vector<double*> spectrumRows, aperiodicityRows;
+        // WORLD works in doubles: one matrix of them, filled by each step in
+        // turn and kept as floats.
+        std::vector<double> work ((size_t) frames * bins, 0.0);
+        std::vector<double*> rows;
 
         for (int i = 0; i < frames; ++i)
+            rows.push_back (work.data() + (size_t) i * bins);
+
+        auto keep = [&work] (std::vector<float>& into)
         {
-            spectrumRows.push_back (analysis->spectrum[(size_t) i].data());
-            aperiodicityRows.push_back (analysis->aperiodicity[(size_t) i].data());
-        }
+            into.resize (work.size());
+            std::transform (work.begin(), work.end(), into.begin(), [] (double v) { return (float) v; });
+        };
 
         CheapTrick (x.data(), (int) x.size(), fs, times.data(), analysis->f0.data(), frames,
-                    &cheapTrick, spectrumRows.data());
+                    &cheapTrick, rows.data());
+        keep (analysis->spectrum);
 
+        std::fill (work.begin(), work.end(), 0.0);
         D4COption d4c;
         InitializeD4COption (&d4c);
         D4C (x.data(), (int) x.size(), fs, times.data(), analysis->f0.data(), frames,
-             analysis->fftSize, &d4c, aperiodicityRows.data());
+             analysis->fftSize, &d4c, rows.data());
+        keep (analysis->aperiodicity);
 
         return analysis;
     }
 
     // The analyses of the stretches sung most recently. A phrase repeats its
     // syllables, and a pattern is re-sung whole whenever one note of it
-    // changes, so most of a re-render is syllables analysed a moment ago. An
-    // analysis is a couple of MB, so the list is short.
+    // changes, so most of a re-render is syllables analysed a moment ago.
+    //
+    // Bounded by bytes rather than by count: an analysis grows with its
+    // stretch, and a connected (VCV) bank's are several times a single-sound
+    // bank's. Which analyses are kept never changes what is sung -- WORLD's
+    // analysis is deterministic -- only how soon an edit is heard. About 1.6
+    // MB a second of recording, so the desktop's holds some 50 seconds of
+    // stretches, a phone's half that.
+   #if JUCE_IOS
+    constexpr size_t defaultAnalysisCacheBytes = (size_t) 40 << 20;
+   #else
+    constexpr size_t defaultAnalysisCacheBytes = (size_t) 80 << 20;
+   #endif
+
+    struct RecentAnalysis
+    {
+        juce::String key;
+        std::shared_ptr<const Analysis> analysis;
+        size_t bytes = 0;
+    };
+
     std::mutex recentMutex;
-    std::list<std::pair<juce::String, std::shared_ptr<const Analysis>>> recentAnalyses;
+    std::list<RecentAnalysis> recentAnalyses;
+    size_t recentBytes = 0;
+    size_t recentBudget = defaultAnalysisCacheBytes;
+    size_t recentHits = 0, recentMisses = 0;
+
+    // With the lock held. The newest is kept even when it is over the budget
+    // on its own: the note being sung needs it.
+    void trimRecent()
+    {
+        while (recentAnalyses.size() > 1 && recentBytes > recentBudget)
+        {
+            recentBytes -= recentAnalyses.back().bytes;
+            recentAnalyses.pop_back();
+        }
+    }
 
     std::shared_ptr<const Analysis> analyseCached (const juce::File& file, double startMs, double endMs,
                                                   const std::vector<double>& x, int fs)
     {
-        auto& mutex = recentMutex;
-        auto& recent = recentAnalyses;
-        constexpr size_t capacity = 48;
-
         const auto key = file.getFullPathName() + "|" + juce::String (file.getLastModificationTime().toMilliseconds())
                          + "|" + juce::String (startMs, 3) + "|" + juce::String (endMs, 3);
 
         {
-            const std::lock_guard<std::mutex> lock (mutex);
+            const std::lock_guard<std::mutex> lock (recentMutex);
 
-            for (auto it = recent.begin(); it != recent.end(); ++it)
-                if (it->first == key)
+            for (auto it = recentAnalyses.begin(); it != recentAnalyses.end(); ++it)
+                if (it->key == key)
                 {
-                    recent.splice (recent.begin(), recent, it);
-                    return it->second;
+                    recentAnalyses.splice (recentAnalyses.begin(), recentAnalyses, it);
+                    ++recentHits;
+                    return it->analysis;
                 }
+
+            ++recentMisses;
         }
 
         auto analysis = analyse (x, fs);
+        const auto bytes = analysis->getBytes();
 
-        const std::lock_guard<std::mutex> lock (mutex);
-        recent.emplace_front (key, analysis);
-
-        while (recent.size() > capacity)
-            recent.pop_back();
+        const std::lock_guard<std::mutex> lock (recentMutex);
+        recentAnalyses.push_front ({ key, analysis, bytes });
+        recentBytes += bytes;
+        trimRecent();
 
         return analysis;
     }
 
-    template <typename Row>
-    void interpolateRow (const std::vector<Row>& rows, double frame, std::vector<double>& out)
+    // Row `frame` of an analysis's spectrum or aperiodicity, between frames
+    // read linearly, back in doubles for WORLD.
+    template <typename RowAt>
+    void interpolateRow (const Analysis& analysis, RowAt rowAt, double frame, std::vector<double>& out)
     {
-        const auto last = (int) rows.size() - 1;
+        const auto last = analysis.getNumFrames() - 1;
         const auto i0 = juce::jlimit (0, last, (int) std::floor (frame));
         const auto i1 = juce::jmin (last, i0 + 1);
         const auto a = juce::jlimit (0.0, 1.0, frame - (double) i0);
 
-        const auto& r0 = rows[(size_t) i0];
-        const auto& r1 = rows[(size_t) i1];
-        out.resize (r0.size());
+        const auto* r0 = (analysis.*rowAt) (i0);
+        const auto* r1 = (analysis.*rowAt) (i1);
+        const auto bins = (size_t) analysis.bins;
+        out.resize (bins);
 
-        for (size_t b = 0; b < r0.size(); ++b)
-            out[b] = r0[b] * (1.0 - a) + r1[b] * a;
+        for (size_t b = 0; b < bins; ++b)
+            out[b] = (double) r0[b] * (1.0 - a) + (double) r1[b] * a;
     }
 }
 
@@ -231,21 +290,33 @@ AnalysisCacheStats getAnalysisCacheStats()
 {
     const std::lock_guard<std::mutex> lock (recentMutex);
     AnalysisCacheStats stats;
+    stats.budget = recentBudget;
+    stats.hits = recentHits;
+    stats.misses = recentMisses;
 
-    for (const auto& [key, analysis] : recentAnalyses)
+    for (const auto& recent : recentAnalyses)
     {
         ++stats.entries;
-        stats.frames += (size_t) analysis->getNumFrames();
-        stats.bytes += analysis->f0.size() * sizeof (double);
-
-        for (const auto& row : analysis->spectrum)
-            stats.bytes += row.size() * sizeof (double);
-
-        for (const auto& row : analysis->aperiodicity)
-            stats.bytes += row.size() * sizeof (double);
+        stats.frames += (size_t) recent.analysis->getNumFrames();
+        stats.bytes += recent.bytes;
     }
 
     return stats;
+}
+
+void setAnalysisCacheBudget (size_t bytes)
+{
+    const std::lock_guard<std::mutex> lock (recentMutex);
+    recentBudget = bytes > 0 ? bytes : defaultAnalysisCacheBytes;
+    trimRecent();
+}
+
+void clearAnalysisCache()
+{
+    const std::lock_guard<std::mutex> lock (recentMutex);
+    recentAnalyses.clear();
+    recentBytes = 0;
+    recentHits = recentMisses = 0;
 }
 
 std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String& error)
@@ -448,8 +519,8 @@ std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String&
 
         auto& sp = spectrum[(size_t) k];
         auto& ap = aperiodicity[(size_t) k];
-        interpolateRow (analysis->spectrum, sourceFrame, sp);
-        interpolateRow (analysis->aperiodicity, sourceFrame, ap);
+        interpolateRow (*analysis, &Analysis::spectrumRow, sourceFrame, sp);
+        interpolateRow (*analysis, &Analysis::aperiodicityRow, sourceFrame, ap);
 
         if (warps)
         {

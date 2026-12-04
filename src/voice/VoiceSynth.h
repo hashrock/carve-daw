@@ -97,13 +97,24 @@ struct RenderedNote
 // the recording cannot be read.
 std::optional<RenderedNote> renderNote (const NoteRender&, juce::String& error);
 
-// What the kept analyses (see renderNote) hold right now: for measuring.
+// What the kept analyses (see renderNote) hold right now, and how much they
+// may; and how many notes found theirs kept, and how many had to analyse.
+// For measuring.
 struct AnalysisCacheStats
 {
-    size_t entries = 0, frames = 0, bytes = 0;
+    size_t entries = 0, frames = 0, bytes = 0, budget = 0;
+    size_t hits = 0, misses = 0;
 };
 
 AnalysisCacheStats getAnalysisCacheStats();
+
+// How many bytes of analyses are kept, the oldest let go first (the newest
+// is kept whatever its size). 0 for the default: 80 MB, 40 MB on iOS. Only
+// the speed of a re-render depends on it, never what is sung.
+void setAnalysisCacheBudget (size_t bytes);
+
+// Lets every kept analysis go, and zeroes the counts: for tests.
+void clearAnalysisCache();
 
 // The recording an entry names, as it was recorded: from offset to cutoff,
 // mono, untouched -- for playing notes live, where WORLD is too slow to wait

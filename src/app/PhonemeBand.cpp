@@ -1,7 +1,6 @@
 #include "PhonemeBand.h"
 
 #include "Fonts.h"
-#include "PhonemeTimingEditor.h"
 #include "model/Singing.h"
 
 namespace carve::app
@@ -44,18 +43,6 @@ float PhonemeBand::originX() const
 float PhonemeBand::xForMs (double noteStartBeat, double ms) const
 {
     return roll.beatToX (noteStartBeat + ms / roll.getMsPerBeat()) - (float) scrollOffset;
-}
-
-model::Note::SingParam PhonemeBand::paramOf (Edge edge)
-{
-    switch (edge)
-    {
-        case Edge::start:      return SingParam::preutter;
-        case Edge::overlap:    return SingParam::overlap;
-        case Edge::consonant:  return SingParam::consonant;
-    }
-
-    return SingParam::preutter;
 }
 
 // What the singer is told about a note (EditSync builds the same from the
@@ -333,10 +320,9 @@ void PhonemeBand::mouseUp (const juce::MouseEvent& e)
     if (! sound)
         return;
 
+    // Its timing is the roll's sing bar's to change (SingBar), which shows
+    // the selection's.
     roll.selectOnly (model::Note (sound->first));
-
-    auto editor = std::make_unique<PhonemeTimingEditor> (*this, roll, sound->first);
-    juce::CallOutBox::launchAsynchronously (std::move (editor), localAreaToGlobal (sound->second.toNearestInt()), nullptr);
 }
 
 } // namespace carve::app
