@@ -60,7 +60,10 @@ def collect(source: Path, include):
         for path in root.rglob("*"):
             if path.is_file() and not any(part in SKIP for part in path.relative_to(source).parts):
                 files.append(path)
-    return sorted(files, key=lambda p: p.relative_to(source).as_posix())
+    # In the order of the names as the zip spells them (NFC, see write_zip),
+    # not as the disk does: a copy unpacked again on a Mac comes back in NFD,
+    # where ヴ sorts before ガ, and the same files made a zip with another hash.
+    return sorted(files, key=lambda p: unicodedata.normalize("NFC", p.relative_to(source).as_posix()))
 
 
 def readme_for(pack, source: Path) -> str:
@@ -69,6 +72,11 @@ def readme_for(pack, source: Path) -> str:
         "",
         f"Author:   {pack['author']}",
         f"Official: {pack['homepage']}",
+    ]
+    # Terms the author keeps on the web rather than in the distribution.
+    if pack.get("termsUrl"):
+        lines.append(f"Terms:    {pack['termsUrl']}")
+    lines += [
         "",
         pack["description"],
         "",
@@ -77,11 +85,18 @@ def readme_for(pack, source: Path) -> str:
         "The files in the folder beside this one are the author's distribution,",
         "unmodified. Only system files (.DS_Store, Thumbs.db, desktop.ini) were",
         "left out.",
+    ]
+    # Files the author's tools leave behind (an editor's project or cache),
+    # taken out when the source was prepared.
+    if pack.get("omitted"):
+        lines.append("Also left out: " + ", ".join(pack["omitted"]) + ".")
+    lines += [
         "",
         "Credit:",
         "  " + pack["credit"],
         "",
-        "In short (the author's own terms below are what applies):",
+        "In short (the author's own terms " + ("at the address above" if pack.get("termsUrl") else "below")
+        + " are what applies):",
         "  " + pack["licenseSummary"],
         "",
     ]

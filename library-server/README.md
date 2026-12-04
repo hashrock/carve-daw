@@ -19,10 +19,15 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 | `adachi-rei` | 足立レイ 3.5.0 (UTAU) | みさいる | Redistribution and use in programs allowed; corporate commercial use needs permission |
 | `koharune-ami` | 小春音アミ 単独音 3.00 (UTAU) | あみたろ | Redistribution allowed, notify the author afterwards |
 | `koharune-ami-vcv` | 小春音アミ 連続音 1.10 (UTAU) | あみたろ | Same |
+| `zetto` | Zetto 2.0 (UTAU) | ZipZap Productions | Redistributed with ZipZap's permission (X, 2026-12-04); credit and the [Terms of Use](https://www.zipzapproductions.com/utau/tou) link required |
+| `passo` | Passo 3.0 (UTAU) | ZipZap Productions | Same |
 | `generaluser-gs` | GeneralUser GS 2.0.3 (SF2) | S. Christian Collins | Free to use and to include in software; host your own copy |
 
 Each pack's entry in `packs.json` names where its terms are, and they are
 copied into its README in full.
+Terms an author keeps only on the web go in `termsUrl`, which the README
+prints beside the homepage; files taken out of the author's distribution
+beyond system files (an editor's project, a cache) are listed in `omitted`.
 
 ## Publishing
 
