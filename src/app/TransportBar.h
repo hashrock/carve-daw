@@ -157,7 +157,7 @@ class TransportBar : public juce::Component,
 public:
     TransportBar (te::Edit& editToControl, model::Song songModel, juce::UndoManager& um);
 
-    std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport,
+    std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
 
     // Whether the song has anything to watch: the Video button is there only

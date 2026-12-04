@@ -10,6 +10,7 @@
 #include "FactoryContent.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
+#include "model/SongBundle.h"
 
 namespace carve::app
 {
@@ -149,6 +150,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
     transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
     transportBar->onExport = [this] { openExport(); };
+    transportBar->onExportBundle = [this] { exportSongBundle(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
@@ -1548,6 +1550,109 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
         editor->grabKeyboardFocus();
 }
 
+namespace
+{
+    // The zip is written on a thread of its own behind a progress window: a
+    // song with a voicebank in it is hundreds of megabytes.
+    class BundleWriter final : public juce::ThreadWithProgressWindow
+    {
+    public:
+        BundleWriter (model::SongBundle planned, juce::String songName, juce::File target)
+            : juce::ThreadWithProgressWindow (TRANS ("Exporting song with media..."), true, false),
+              bundle (std::move (planned)), name (std::move (songName)), zipFile (std::move (target))
+        {
+        }
+
+        void run() override
+        {
+            juce::TemporaryFile temp (zipFile);
+
+            {
+                juce::FileOutputStream out (temp.getFile());
+                // How far along is the builder's to know and not to say while
+                // it works, so the bar just shows that it is working.
+                setProgress (-1.0);
+                ok = out.openedOk() && model::writeSongBundle (bundle, name, out);
+                setProgress (1.0);
+            }
+
+            ok = ok && temp.overwriteTargetFileWithTemporary();
+        }
+
+        void threadComplete (bool) override
+        {
+            const auto file = zipFile;
+            const auto missing = bundle.missing;
+            const bool written = ok;
+
+            juce::String message;
+
+            if (! written)
+                message = TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file));
+            else if (! missing.isEmpty())
+                message = TRANS ("Exported to <file>, without these files, which could not be found:")
+                              .replace ("<file>", appfiles::describe (file))
+                          + "\n\n" + missing.joinIntoString ("\n");
+            else if (appfiles::writesIntoDocuments)
+                message = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
+
+            if (message.isNotEmpty())
+                juce::NativeMessageBox::showMessageBoxAsync (written ? juce::MessageBoxIconType::InfoIcon
+                                                                     : juce::MessageBoxIconType::WarningIcon,
+                                                             TRANS ("Export Song with Media"), message);
+            else
+                file.revealToUser();
+
+            delete this;
+        }
+
+    private:
+        model::SongBundle bundle;
+        juce::String name;
+        juce::File zipFile;
+        bool ok = false;
+    };
+} // namespace
+
+void MainComponent::exportSongBundle()
+{
+    const auto name = currentFile != juce::File() ? currentFile.getFileNameWithoutExtension()
+                                                  : juce::String ("Untitled");
+
+    if (appfiles::writesIntoDocuments)
+    {
+        writeSongBundleTo (appfiles::freshChild (appfiles::exports(), name, ".zip"));
+        return;
+    }
+
+    const auto startAt = (currentFile != juce::File() ? currentFile.getParentDirectory() : songBrowseDirectory())
+                             .getChildFile (name + ".zip");
+
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export Song with Media"), startAt, "*.zip");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
+                                  | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = chooser.getResult(); file != juce::File())
+            writeSongBundleTo (file.withFileExtension ("zip"));
+    });
+}
+
+void MainComponent::writeSongBundleTo (const juce::File& zipFile)
+{
+    // The live plugins' state goes into the song first, as every save does.
+    if (editSync != nullptr)
+        editSync->captureLivePluginState();
+
+    auto bundle = model::planSongBundle (song);
+    const auto name = zipFile.getFileNameWithoutExtension();
+
+    // Owned by itself from here: it deletes itself when done.
+    auto* writer = new BundleWriter (std::move (bundle), name, zipFile);
+    writer->launchThread();
+}
+
 juce::File MainComponent::songBrowseDirectory() const
 {
     const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
@@ -1858,6 +1963,7 @@ void MainComponent::perform (Action action)
         case Action::save:              saveSong(); break;
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
+        case Action::exportBundle:      exportSongBundle(); break;
         case Action::undo:              undoManager.undo(); break;
         case Action::redo:              undoManager.redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;
