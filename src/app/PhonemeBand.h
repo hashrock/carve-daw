@@ -20,11 +20,11 @@ namespace carve::app
 // CVVC bank's VC parts show in a colour of their own. The placing is
 // voice::utau's, the singer's own, so what is drawn is what is sung.
 //
-// A click on a note's sound selects the note and opens its timing close up
-// (PhonemeTimingEditor): the note and the sounds either side, where its
-// Preutterance, Overlap and Consonant can be dragged a row each. At the
-// roll's zoom the edges sit a few pixels apart, too close to take hold of
-// one and not another; the band itself only shows.
+// A click on a note's sound selects the note, and the sing bar over the roll
+// (SingBar) then has its Timing (Preutterance), Consonant and Overlap on
+// knobs. At the roll's zoom the edges sit a few pixels apart, too close to
+// take hold of one and not another; the band itself only shows, and moves
+// as a knob turns.
 //
 // An English (ARPAsing) bank sings a word as several recordings, a step from
 // one sound into the next; they alternate between the rows, and only a
@@ -64,10 +64,6 @@ public:
 
     // Every note's recordings, in singing order.
     std::vector<Shown> layOut() const;
-
-    enum class Edge { start, overlap, consonant };
-
-    static model::Note::SingParam paramOf (Edge);
 
 private:
     PianoRollComponent& roll;

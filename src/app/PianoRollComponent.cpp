@@ -608,6 +608,33 @@ std::optional<int> PianoRollComponent::getShownTune() const
     return shownSetting (0, [] (const model::Note& n) { return n.getTune(); });
 }
 
+void PianoRollComponent::setSingParam (model::Note::SingParam param, int value)
+{
+    if (! pattern)
+        return;
+
+    for (const auto& state : selectedNotes)
+    {
+        model::Note note (state);
+
+        if (note.getSingParam (param) != value)
+            note.setSingParam (param, value, &undoManager);
+    }
+}
+
+std::optional<int> PianoRollComponent::getShownSingParam (model::Note::SingParam param) const
+{
+    return shownSetting (0, [param] (const model::Note& n) { return n.getSingParam (param); });
+}
+
+std::optional<model::Note> PianoRollComponent::getSoleSelectedNote() const
+{
+    if (selectedNotes.size() != 1)
+        return std::nullopt;
+
+    return model::Note (selectedNotes.front());
+}
+
 std::optional<model::Note::RollDynamics> PianoRollComponent::getShownRollDynamics() const
 {
     return shownSetting (model::Note::RollDynamics::flat, [] (const model::Note& n) { return n.getRollDynamics(); });
