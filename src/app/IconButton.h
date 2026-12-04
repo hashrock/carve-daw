@@ -573,6 +573,15 @@ public:
         repaint();
     }
 
+    // For a flat button that is a switch -- a panel shown or hidden -- the
+    // on colour behind it while on, as a bordered button has. Flat buttons
+    // whose symbol already says it (play turning to pause) leave it off.
+    void setFilledWhenOn (bool shouldFill)
+    {
+        filledWhenOn = shouldFill;
+        repaint();
+    }
+
     // A symbol this big rather than one sized from the button: for buttons
     // that are only their symbol and are aimed at all the time -- play, stop.
     void setIconSize (float size)
@@ -587,10 +596,19 @@ public:
 
         if (flat)
         {
+            const auto box = getLocalBounds().toFloat().reduced (1.0f);
+
+            // A switch that is on keeps its colour, as a bordered one does.
+            if (filledWhenOn && getToggleState())
+            {
+                g.setColour (findColour (buttonOnColourId));
+                g.fillRoundedRectangle (box, 4.0f);
+            }
+
             if (highlighted || down)
             {
                 g.setColour (juce::Colours::white.withAlpha (down ? 0.16f : 0.08f));
-                g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 4.0f);
+                g.fillRoundedRectangle (box, 4.0f);
             }
         }
         else
@@ -636,6 +654,7 @@ private:
 
     Icon icon;
     bool flat = false;
+    bool filledWhenOn = false;
     float fixedIconSize = 0.0f;   // 0: sized from the button
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IconButton)

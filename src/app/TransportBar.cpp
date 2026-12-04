@@ -428,9 +428,15 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     captureButton.setTooltip ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)");
     stopButton.setTooltip ("Stop and return to the start");
 
+    // The top bar's buttons too: next to the document name and each other,
+    // a box round every one was more frame than content.
     for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton,
-                     &undoButton, &redoButton })
+                     &undoButton, &redoButton, &saveButton, &keyboardButton, &propertiesButton,
+                     &browserButton, &mixerButton, &videoButton })
         b->setFlat (true);
+
+    for (auto* b : { &keyboardButton, &propertiesButton, &browserButton })
+        b->setFilledWhenOn (true);
 
     // The transport is what the hand goes to most: symbols to match, rather
     // than the toolbar size the button height would give them.
@@ -983,16 +989,23 @@ void TransportBar::resized()
 
     mixerButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
     area.removeFromRight (6);
-    browserButton.setBounds (area.removeFromRight (browserWidth).withSizeKeepingCentre (browserWidth, buttonHeight));
-    area.removeFromRight (forTouch (16, 10));
 
     // The clip panel's switch, on a touch screen only: there the panel is a
     // drawer over the playlist rather than a column beside it (see
-    // MainComponent::resized), and this is what pulls it out.
+    // MainComponent::resized), and this is what pulls it out. The panel
+    // comes in from the right and the browser from the left, so their
+    // switches sit the same way round.
     if (propertiesButton.isVisible())
     {
         propertiesButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
         area.removeFromRight (6);
+    }
+
+    browserButton.setBounds (area.removeFromRight (browserWidth).withSizeKeepingCentre (browserWidth, buttonHeight));
+    area.removeFromRight (forTouch (16, 10));
+
+    if (keyboardButton.isVisible())
+    {
         keyboardButton.setBounds (area.removeFromRight (undoSize).withSizeKeepingCentre (undoSize, buttonHeight));
         area.removeFromRight (forTouch (16, 10));
     }
