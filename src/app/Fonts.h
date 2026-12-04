@@ -73,6 +73,42 @@ public:
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getPopupMenuFont());
     }
 
+    // A line of a walked menu that opens a submenu (showMenuForThisPlatform)
+    // carries a marker as its shortcut text, and gets a chevron sized for
+    // a finger at the right instead, where the desktop's small arrow goes.
+    void drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
+                            bool isHighlighted, bool isTicked, bool hasSubMenu, const juce::String& text,
+                            const juce::String& shortcutKeyText, const juce::Drawable* icon,
+                            const juce::Colour* textColour) override
+    {
+        if (! isTouchUi || isSeparator || shortcutKeyText != submenuMarker())
+        {
+            juce::LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked,
+                                                     hasSubMenu, text, shortcutKeyText, icon, textColour);
+            return;
+        }
+
+        constexpr float chevronWidth = 18.0f, chevronHeight = 16.0f, rightInset = 12.0f;
+        const auto chevronRoom = juce::roundToInt (chevronWidth + rightInset);
+
+        juce::LookAndFeel_V4::drawPopupMenuItem (g, area.withTrimmedRight (chevronRoom), false, isActive,
+                                                 isHighlighted, isTicked, false, text, {}, icon, textColour);
+
+        // The strip the item's own drawing left out, highlighted with it.
+        const auto strip = area.reduced (0, 1).removeFromRight (chevronRoom).withTrimmedRight (1).toFloat();
+
+        if (isHighlighted && isActive)
+        {
+            g.setColour (findColour (juce::PopupMenu::highlightedBackgroundColourId));
+            g.fillRect (strip.withLeft (strip.getX() - 1.0f));
+        }
+
+        const auto ink = textColour != nullptr ? *textColour : findColour (juce::PopupMenu::textColourId);
+        g.setColour ((isHighlighted && isActive) ? findColour (juce::PopupMenu::highlightedTextColourId)
+                                                 : ink.withMultipliedAlpha (isActive ? 0.6f : 0.3f));
+        drawMenuChevron (g, strip.withTrimmedRight (rightInset).withSizeKeepingCentre (chevronWidth, chevronHeight), true);
+    }
+
     // A menu line a finger can pick out from the next: on a touch screen as
     // tall as a row of a list (TouchUi.h). Separators stay thin.
     void getIdealPopupMenuItemSize (const juce::String& text, bool isSeparator, int standardMenuItemHeight,

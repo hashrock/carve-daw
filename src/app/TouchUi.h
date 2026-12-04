@@ -431,8 +431,76 @@ inline juce::PopupMenu flattenSubmenus (const juce::PopupMenu& menu)
     return flat;
 }
 
+// A menu line's chevron, drawn rather than set as text so it can be sized
+// for a finger: pointing right on a line that opens a submenu, left on the
+// header that goes back. As tall as `box`, half as wide.
+inline void drawMenuChevron (juce::Graphics& g, juce::Rectangle<float> box, bool pointsRight)
+{
+    const auto b = box.withSizeKeepingCentre (box.getHeight() * 0.5f, box.getHeight());
+    const auto tipX = pointsRight ? b.getRight() : b.getX();
+    const auto tailX = pointsRight ? b.getX() : b.getRight();
+
+    juce::Path p;
+    p.startNewSubPath (tailX, b.getY());
+    p.lineTo (tipX, b.getCentreY());
+    p.lineTo (tailX, b.getBottom());
+    g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+// What a walked menu (showMenuForThisPlatform) puts in a line's shortcut
+// text to say it opens a submenu; the look and feel draws a chevron for it.
+inline juce::String submenuMarker()
+{
+    return juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xba"));   // a single right-pointing angle quote
+}
+
 namespace detail
 {
+    // The top line of a submenu being walked: the submenu's name, as a
+    // header, behind a chevron pointing back. Tapping anywhere on it goes
+    // back a level. The chevron sits in the column the items' ticks use, so
+    // the name lines up with the items under it.
+    struct MenuBackHeader : juce::PopupMenu::CustomComponent
+    {
+        explicit MenuBackHeader (juce::String titleToShow) : title (std::move (titleToShow)) {}
+
+        void getIdealSize (int& idealWidth, int& idealHeight) override
+        {
+            idealWidth = textLeft + juce::GlyphArrangement::getStringWidthInt (font(), title) + 24;
+            idealHeight = touchTarget::minimum;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto& lf = getLookAndFeel();
+            auto r = getLocalBounds().toFloat();
+
+            g.setColour (isItemHighlighted() ? lf.findColour (juce::PopupMenu::highlightedBackgroundColourId)
+                                             : lf.findColour (juce::PopupMenu::backgroundColourId).darker (0.35f));
+            g.fillRect (r.reduced (1.0f, 0.0f));
+
+            g.setColour (lf.findColour (juce::PopupMenu::textColourId).withAlpha (0.25f));
+            g.fillRect (r.removeFromBottom (1.0f).reduced (1.0f, 0.0f));
+
+            g.setColour (isItemHighlighted() ? lf.findColour (juce::PopupMenu::highlightedTextColourId)
+                                             : lf.findColour (juce::PopupMenu::headerTextColourId));
+            drawMenuChevron (g, juce::Rectangle<float> (chevronLeft, 0.0f, chevronWidth, r.getHeight())
+                                    .withSizeKeepingCentre (chevronWidth, chevronHeight), false);
+
+            g.setFont (font());
+            g.drawFittedText (title, getLocalBounds().withTrimmedLeft (textLeft).withTrimmedRight (12),
+                              juce::Justification::centredLeft, 1);
+        }
+
+    private:
+        juce::Font font() { return getLookAndFeel().getPopupMenuFont().boldened(); }
+
+        static constexpr float chevronLeft = 8.0f, chevronWidth = 18.0f, chevronHeight = 16.0f;
+        static constexpr int textLeft = 35;   // where the items' text starts, past the tick column
+
+        juce::String title;
+    };
+
     // IDs of the lines a walked menu adds, well above any the app gives its
     // own items.
     inline constexpr int menuBackId = 0x7ffe0000;
@@ -457,8 +525,10 @@ namespace detail
 
         if (trail->size() > 1)
         {
-            shown.addItem (menuBackId, juce::String::fromUTF8 ("‹ ") + TRANS ("Back"));
-            shown.addSectionHeader (level.title);
+            juce::PopupMenu::Item back (TRANS ("Back") + ": " + level.title);   // what a screen reader says
+            back.itemID = menuBackId;
+            back.customComponent = new MenuBackHeader (level.title);
+            shown.addItem (std::move (back));
         }
 
         for (juce::PopupMenu::MenuItemIterator it (level.menu); it.next();)
@@ -476,7 +546,7 @@ namespace detail
                 {
                     submenus.push_back ({ *item.subMenu, item.text });
                     item.itemID = menuFirstSubmenuId + (int) submenus.size() - 1;
-                    item.shortcutKeyDescription = juce::String::fromUTF8 ("›");   // where the arrow would be
+                    item.shortcutKeyDescription = submenuMarker();
                 }
 
                 item.subMenu.reset();
@@ -513,8 +583,8 @@ namespace detail
 // a short menu has its submenus laid out in place (flattenSubmenus), every
 // item one tap away. A long one -- "+ Generator", with every instrument --
 // would not fit the screen that way, so it is walked instead: tapping a
-// submenu's line shows that submenu in the menu's place, with a line at the
-// top that goes back. Either way the callback gets the chosen item's own ID,
+// submenu's line shows that submenu in the menu's place, under a header
+// with its name that goes back when tapped. Either way the callback gets the chosen item's own ID,
 // or 0 when nothing was chosen. On the desktop the menu is shown as it is.
 inline void showMenuForThisPlatform (const juce::PopupMenu& menu,
                                      const juce::PopupMenu::Options& options,
