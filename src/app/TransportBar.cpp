@@ -388,6 +388,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
 
     // --- mixer, master
     mixerButton.onClick = [this] { if (onOpenMixer) onOpenMixer(); };
+    videoButton.onClick = [this] { if (onOpenVideo) onOpenVideo(); };
+    addChildComponent (videoButton);
 
 
     meterClick.onClick = [this] { if (onOpenAnalyzer) onOpenAnalyzer(); };
@@ -524,6 +526,15 @@ void TransportBar::showFileMenu()
                 break;
         }
     });
+}
+
+void TransportBar::setVideoAvailable (bool available)
+{
+    if (videoButton.isVisible() == available)
+        return;
+
+    videoButton.setVisible (available);
+    resized();
 }
 
 void TransportBar::setSong (model::Song newSong)
@@ -845,6 +856,13 @@ void TransportBar::resized()
 
     masterKnob.setBounds (area.removeFromRight (34).withSizeKeepingCentre (34, 34));
     area.removeFromRight (12);
+
+    if (videoButton.isVisible())
+    {
+        videoButton.setBounds (area.removeFromRight (76).withSizeKeepingCentre (76, 28));
+        area.removeFromRight (6);
+    }
+
     mixerButton.setBounds (area.removeFromRight (76).withSizeKeepingCentre (76, 28));
     area.removeFromRight (6);
     browserButton.setBounds (area.removeFromRight (90).withSizeKeepingCentre (90, 28));

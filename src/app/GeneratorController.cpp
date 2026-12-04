@@ -4,6 +4,7 @@
 #include <map>
 
 #include "DrumPadGrid.h"
+#include "visual/MediaCache.h"
 #include "model/MidiPatternIO.h"
 #include "voice/UstImport.h"
 #include "voice/Voicebank.h"
@@ -73,6 +74,7 @@ constexpr GeneratorChoice generatorChoices[]
     { 3,  "Sampler",      "Sampler",        NEEDS_TRANS ("one sample"),            model::Generator::samplerType,       "Sampler",     true },
     { 7,  "Sampler",      "SF2 Player",     ".sf2",                  model::Generator::soundFontType,     "SF2",         true },
     { 9,  "Sampler",      "Break Slicer",   NEEDS_TRANS ("chops a drum loop"),     model::Generator::breakType,         "Break",       true },
+    { 20, NEEDS_TRANS ("Visual"),       "Visual Sampler", NEEDS_TRANS ("64 pads of pictures"),   model::Generator::visualSamplerType, "Visual",      true },
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
@@ -123,10 +125,10 @@ const GeneratorChoice* findChoice (int menuId)
     return nullptr;
 }
 
-bool playsPatterns (const GeneratorChoice& choice)
+// What Replace Instrument may turn a generator into: another instrument.
+bool isInstrument (const GeneratorChoice& choice)
 {
-    return juce::String (choice.type) != model::Generator::audioType
-            && juce::String (choice.type) != model::Generator::referenceType;
+    return model::getGeneratorTypeInfo (choice.type).family == model::GeneratorFamily::instrument;
 }
 
 // The instrument plugins the menus offer: none in a build that hosts none
@@ -171,7 +173,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
 
         for (const auto& choice : generatorChoices)
         {
-            if (choice.group == nullptr || group != choice.group || (playingOnly && ! playsPatterns (choice)))
+            if (choice.group == nullptr || group != choice.group || (playingOnly && ! isInstrument (choice)))
                 continue;
 
             const bool current = currentType == choice.type;
@@ -420,9 +422,9 @@ void GeneratorController::addSamplerGenerator (const juce::File& sample)
 
 void GeneratorController::assignSample (model::Generator generator, const juce::File& sample)
 {
-    // A drum kit is a sampler too, but its sounds are its pads: one sample
+    // Only a plain sampler: a drum kit's sounds are its pads, and one sample
     // stretched over the keyboard would silently delete the whole kit.
-    if (! generator.isSampler() || generator.isDrumKit())
+    if (! generator.isSampler())
         return;
 
     undoManager.beginNewTransaction();
@@ -441,7 +443,7 @@ void GeneratorController::chooseSampleForSelected()
 {
     auto generator = getSelectedGenerator();
 
-    if (! generator || ! generator->isSampler() || generator->isDrumKit())
+    if (! generator || ! generator->isSampler())
         return;
 
     const auto generatorId = generator->getId();
@@ -939,6 +941,16 @@ void GeneratorController::nameAfterFirstMedia (model::Generator& generator, bool
 
 bool GeneratorController::canImportAudioFiles (const juce::StringArray& files) const
 {
+    // A visual sampler's pads take pictures instead.
+    if (auto generator = getSelectedGenerator(); generator && generator->isVisualSampler())
+    {
+        for (const auto& path : files)
+            if (visual::MediaCache::isSupported (juce::File (path)))
+                return true;
+
+        return false;
+    }
+
     for (const auto& path : files)
         if (engine.getAudioFileFormatManager().canOpen (juce::File (path)))
             return true;
@@ -950,7 +962,7 @@ void GeneratorController::sampleFilesDropped (const juce::StringArray& files)
 {
     auto generator = getSelectedGenerator();
 
-    if (! generator || ! generator->isSampler() || generator->isDrumKit())
+    if (! generator || ! generator->isSampler())
         return;
 
     for (const auto& path : files)
@@ -1010,20 +1022,26 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
 {
     auto generator = getSelectedGenerator();
 
-    if (! generator || ! generator->isDrumKit())
+    if (! generator || ! generator->hasPads())
         return;
 
     const auto generatorId = generator->getId();
+    const bool visual = generator->isVisualSampler();
 
     // The generator is looked up again inside every callback: the chooser and
     // the menu are asynchronous, and the song may have been replaced by then.
-    auto chooseSample = [this, generatorId, pad]
+    auto chooseSample = [this, generatorId, pad, visual]
     {
-        launchSampleChooser ([this, generatorId, pad] (const juce::File& sample)
+        auto assign = [this, generatorId, pad] (const juce::File& file)
         {
             if (auto target = song.findGenerator (generatorId))
-                assignPadSample (*target, pad, sample);
-        });
+                assignPadSample (*target, pad, file);
+        };
+
+        if (visual)
+            launchImageChooser (std::move (assign));
+        else
+            launchSampleChooser (std::move (assign));
     };
 
     if (! drumkit::findSoundForPad (*generator, pad))
@@ -1033,17 +1051,31 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
     }
 
     juce::PopupMenu menu;
-    menu.addItem (1, TRANS ("Replace sample..."));
+    menu.addItem (1, visual ? TRANS ("Replace image...") : TRANS ("Replace sample..."));
+
+    if (visual)
+        menu.addItem (3, TRANS ("Duplicate to Next Empty Pad"));
+
+    menu.addSeparator();
     menu.addItem (2, TRANS ("Clear pad"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, generatorId, pad, chooseSample] (int result)
     {
         if (result == 1)
+        {
             chooseSample();
+        }
         else if (result == 2)
+        {
             if (auto target = song.findGenerator (generatorId))
                 clearPad (*target, pad);
+        }
+        else if (result == 3)
+        {
+            if (auto target = song.findGenerator (generatorId))
+                duplicatePad (*target, pad);
+        }
     });
 }
 
@@ -1068,12 +1100,62 @@ void GeneratorController::setPadSound (model::Generator& generator, int pad, con
 
 void GeneratorController::assignPadSample (model::Generator generator, int pad, const juce::File& sample)
 {
-    if (! generator.isDrumKit())
+    if (! generator.hasPads())
         return;
 
     undoManager.beginNewTransaction();
     setPadSound (generator, pad, sample);
     refresh();
+}
+
+void GeneratorController::duplicatePad (model::Generator generator, int pad)
+{
+    auto source = drumkit::findSoundForPad (generator, pad);
+
+    if (! source)
+        return;
+
+    // The first empty pad after this one, wrapping round: a variation sits
+    // next to what it varies.
+    for (int step = 1; step < drumkit::numPads; ++step)
+    {
+        const int target = (pad + step) % drumkit::numPads;
+
+        if (drumkit::findSoundForPad (generator, target))
+            continue;
+
+        undoManager.beginNewTransaction();
+
+        // The whole pad -- picture, effect, timing -- on the new note.
+        auto copy = source->state.createCopy();
+        copy.setProperty (model::ids::id, juce::Uuid().toString(), nullptr);
+        model::SamplerSound sound (copy);
+        const int note = drumkit::getNoteForPad (target);
+        sound.setRootNote (note, nullptr);
+        sound.setKeyRange (note, note, nullptr);
+
+        source->state.getParent().appendChild (copy, &undoManager);
+        refresh();
+        return;
+    }
+}
+
+void GeneratorController::launchImageChooser (std::function<void (const juce::File&)> onChosen)
+{
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose an image"),
+                                                         getSampleBrowseDirectory(),
+                                                         visual::MediaCache::getWildcard());
+
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                    | juce::FileBrowserComponent::canSelectFiles,
+                                [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+    {
+        if (const auto image = sandbox::claimChosen (chooser.getURLResult()); image.existsAsFile())
+        {
+            rememberSampleDirectory (image);
+            chosen (image);
+        }
+    });
 }
 
 void GeneratorController::clearPad (model::Generator generator, int pad)
@@ -1092,7 +1174,7 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
 {
     auto generator = getSelectedGenerator();
 
-    if (! generator || ! generator->isDrumKit())
+    if (! generator || ! generator->hasPads())
         return;
 
     // One transaction for the whole drop: dropping a handful of one-shots at
@@ -1100,6 +1182,7 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
     undoManager.beginNewTransaction();
 
     int pad = startPad;
+    const bool visual = generator->isVisualSampler();
 
     for (const auto& path : files)
     {
@@ -1108,7 +1191,8 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
 
         const juce::File sample (path);
 
-        if (engine.getAudioFileFormatManager().canOpen (sample))
+        if (visual ? visual::MediaCache::isSupported (sample)
+                   : engine.getAudioFileFormatManager().canOpen (sample))
             setPadSound (*generator, pad++, sample);
     }
 
@@ -1505,8 +1589,9 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     }
 
     // A part rendered to a loop: to chop up again, or to keep. A reference
-    // row is someone else's record, not a part.
-    if (! generator->isReference() && onBounceRequested)
+    // row is someone else's record, not a part, and a visual sampler has
+    // nothing to render.
+    if (generator->makesSound() && ! generator->isReference() && onBounceRequested)
     {
         juce::String whyNot;
         const auto range = describeBounce ? describeBounce (generatorId, whyNot) : juce::String();
@@ -1542,7 +1627,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
             deleteGenerator (generatorId);
         else if (result == 3)
             duplicateGenerator (generatorId);
-        else if (const auto* choice = findChoice (result); choice != nullptr && playsPatterns (*choice))
+        else if (const auto* choice = findChoice (result); choice != nullptr && isInstrument (*choice))
             replaceInstrument (generatorId, choice->type, newNameStem (*choice), nullptr, choice->opensSetup);
         else if (result >= firstPluginItem && result < firstPluginItem + instruments.size())
         {
@@ -1593,7 +1678,7 @@ void GeneratorController::replaceInstrument (const juce::String& generatorId, co
     // the instrument it named: "Piano 3". One the user gave it stays.
     const auto oldStem = [&]() -> juce::String
     {
-        if (generator->getType() == "plugin")
+        if (generator->isPlugin())
             if (auto current = generator->getPluginDescription())
                 return current->name;
 

@@ -8,6 +8,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include "GeneratorTypes.h"
 #include "ModelIds.h"
 
 // Typed wrappers around the ValueTree song document (Tracktion-style).
@@ -662,6 +663,19 @@ public:
     juce::String getName() const    { return state[ids::name]; }
     juce::String getType() const    { return state[ids::type]; }
 
+    // What this generator's type can do (see GeneratorTypes.h). The
+    // questions below that are about abilities rather than about one type
+    // are answered from it.
+    const GeneratorTypeInfo& getTypeInfo() const  { return getGeneratorTypeInfo (getType()); }
+    GeneratorFamily getFamily() const             { return getTypeInfo().family; }
+
+    // Plays patterns: everything but the audio rows.
+    bool playsPatterns() const  { return getFamily() != GeneratorFamily::audio; }
+
+    // Has a track in the engine, a strip in the mixer, and something in the
+    // export's audio: everything but the visual samplers.
+    bool makesSound() const     { return getFamily() != GeneratorFamily::visual; }
+
     // The one generator type the model itself has to reason about: a sampler
     // keeps its instrument's whole configuration in the tree, where the other
     // two only name a plugin.
@@ -747,7 +761,19 @@ public:
     // node -- here a folder -- and the plugin keeps nothing of its own.
     static constexpr const char* utauType = "utau";
 
+    // A sampler of pictures: sixty-four pads laid out and played exactly as a
+    // drum sampler's are, each holding an image instead of a sample. It makes
+    // no sound and has no track: the Video window and the video export read
+    // its notes straight from the model (see VisualSampler.h).
+    static constexpr const char* visualSamplerType = "visual-sampler";
+
+    // A hosted plugin, named by its description (getPluginDescription).
+    static constexpr const char* pluginType = "plugin";
+
+    // One type each. What a family of types shares -- pads, lyrics, a
+    // sampler underneath -- is asked of getTypeInfo() instead.
     bool isDrumKit() const    { return getType() == drumKitType; }
+    bool isVisualSampler() const  { return getType() == visualSamplerType; }
     bool isDrumSynth() const  { return getType() == drumSynthType; }
     bool isGabberKick() const { return getType() == gabberKickType; }
     bool isAcousticDrums() const { return getType() == acousticDrumsType; }
@@ -758,12 +784,19 @@ public:
     bool isDrumModel() const     { return getType() == drumModelType; }
     bool isVocalModel() const    { return getType() == vocalModelType || getType() == vocalModelEnType; }
     bool isEnglishVocalModel() const  { return getType() == vocalModelEnType; }
-    bool isInternalInstrument() const  { return getType() == synthType || isDrumSynth() || isGabberKick()
-                                                 || isAcousticDrums() || isElectricBass() || isPiano() || isWavetable()
-                                                 || isBassModel() || isDrumModel() || isVocalModel(); }
-    bool isSampler() const  { return getType() == samplerType || isDrumKit(); }
-    bool isAudio() const    { return getType() == audioType || isReference(); }
+    bool isSampler() const    { return getType() == samplerType; }
     bool isReference() const  { return getType() == referenceType; }
+    bool isPlugin() const     { return getType() == pluginType; }
+
+    // An audio row: a plain one or a reference. isReference() is for what a
+    // reference does differently.
+    bool isAudio() const    { return getFamily() == GeneratorFamily::audio; }
+
+    // Laid out as sixty-four pads on the drum notes: a drum sampler, and a
+    // visual sampler, which borrows its grid and its piano roll lanes.
+    bool hasPads() const  { return getTypeInfo().pads; }
+    bool keepsPluginState() const  { return getTypeInfo().keepsPluginState; }
+    bool playsSamplerSounds() const  { return getTypeInfo().playsSamplerSounds; }
 
     bool isReferenceLevelMatched() const  { return state.getProperty (ids::matchLevel, true); }
     void setReferenceLevelMatched (bool matched, juce::UndoManager* um)  { state.setProperty (ids::matchLevel, matched, um); }
@@ -773,24 +806,27 @@ public:
     // Whether its notes are sung, lyrics and all: the voicebank Singer and
     // the modelled one. What is particular to a voicebank (which lyrics it has
     // recordings for) is isUtau()'s alone.
-    bool singsLyrics() const  { return isUtau() || isVocalModel(); }
+    bool singsLyrics() const  { return getTypeInfo().singsLyrics; }
 
-    // Whether its instrument reads a wheel, so a pattern's curve for it
-    // (Pattern::Controller) means something. Both wheels: the wavetable synth
-    // (bend by its Bend Range, the mod wheel a source in its matrix, so a
-    // curve can sweep a table's position) and a hosted plugin. The pitch
-    // wheel only: the built-in synth and the SF2 player -- the synth has no
-    // route from the mod wheel in its editor, and the SF2 player's engine
-    // ignores it. Everything else is sent neither.
+    // Whether its instrument reads a controller, so a pattern's curve for it
+    // (Pattern::Controller) means something. Which type reads which is in
+    // the type table.
     bool readsController (Pattern::Controller controller) const
     {
-        if (controller == Pattern::Controller::singDynamics)
-            return isUtau();
+        const auto& info = getTypeInfo();
 
-        if (getType() == "plugin" || isWavetable())
-            return true;
+        switch (controller)
+        {
+            case Pattern::Controller::pitchBend:     return info.readsPitchBend;
+            case Pattern::Controller::modWheel:      return info.readsModWheel;
+            case Pattern::Controller::singDynamics:  return info.readsSingDynamics;
 
-        return controller == Pattern::Controller::pitchBend && (getType() == synthType || isSoundFont());
+            // Not a controller anything is sent: a singer reads its drawn
+            // pitch from the pattern (see UtauPlugin).
+            case Pattern::Controller::singPitch:     return false;
+        }
+
+        return false;
     }
 
     // A breakbeat slicer: one loop (an Amen, a Think) cut into slices, slice
@@ -944,9 +980,10 @@ public:
     // as a new generator of its type would.
     void replaceInstrument (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
 
-    // Whether replaceInstrument can be used on this generator: one that
-    // plays patterns, which is all of them but the audio rows.
-    bool canReplaceInstrument() const  { return ! isAudio(); }
+    // Whether replaceInstrument can be used on this generator: one of the
+    // instrument family. Not an audio row, and not a visual sampler, whose
+    // pads hold pictures, which no instrument plays.
+    bool canReplaceInstrument() const  { return getFamily() == GeneratorFamily::instrument; }
 
     // Mixer state, applied to the generator's track by EditSync. Stored as
     // optional properties so older songs (and the demo) load with the defaults
@@ -1625,6 +1662,11 @@ public:
     int getNumGenerators() const;
     Generator getGenerator (int index) const;
     std::vector<Generator> getGenerators() const;
+
+    // The ones that make sound (Generator::makesSound), in the same order:
+    // the generators with a track in the engine and a strip in the mixer.
+    // The engine's generator tracks are these, one each, in this order.
+    std::vector<Generator> getSoundingGenerators() const;
     std::optional<Generator> findGenerator (const juce::String& generatorId) const;
 
     Generator addGenerator (const juce::String& name, const juce::String& type, juce::UndoManager* um);

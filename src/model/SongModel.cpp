@@ -1871,6 +1871,15 @@ std::vector<Generator> Song::getGenerators() const
     return collectChildren<Generator> (state.getChildWithName (ids::GENERATORS), ids::GENERATOR);
 }
 
+std::vector<Generator> Song::getSoundingGenerators() const
+{
+    auto generators = getGenerators();
+    generators.erase (std::remove_if (generators.begin(), generators.end(),
+                                      [] (const Generator& g) { return ! g.makesSound(); }),
+                      generators.end());
+    return generators;
+}
+
 std::optional<Generator> Song::findGenerator (const juce::String& generatorId) const
 {
     auto found = state.getChildWithName (ids::GENERATORS)

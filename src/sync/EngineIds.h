@@ -15,6 +15,7 @@
 #include "plugins/BreakPlugin.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
+#include "model/SongModel.h"
 
 namespace te = tracktion;
 
@@ -35,28 +36,80 @@ inline juce::String getEffectId (const te::Plugin& plugin)
 
 inline bool isEffectPlugin (const te::Plugin& plugin)  { return getEffectId (plugin).isNotEmpty(); }
 
-// The track's instrument: the first plugin that isn't one of our insert
-// effects. Callers that reach for findFirstPluginOfType<ExternalPlugin> will
-// pick up an external insert effect instead.
+// The instrument plugin each generator type is played by, as the plugin's
+// type name (te::Plugin::getPluginType): what EditSync builds for the type,
+// and what tells a track's instrument from the other plugins on it. The
+// engine's half of the type table (model/GeneratorTypes.h); a type with no
+// instrument -- an audio row, a visual sampler -- has no row here.
+struct InstrumentPlugin
+{
+    const char* generatorType;
+    const char* pluginType;
+};
+
+inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
+{
+    using G = model::Generator;
+
+    static const std::vector<InstrumentPlugin> table
+    {
+        { G::synthType,         te::FourOscPlugin::xmlTypeName },
+        { G::wavetableType,     plugins::WavetablePlugin::xmlTypeName },
+        { G::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName },
+        { G::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName },
+        { G::acousticDrumsType, plugins::AcousticDrumsPlugin::xmlTypeName },
+        { G::drumModelType,     plugins::DrumModelPlugin::xmlTypeName },
+        { G::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName },
+        { G::pianoType,         plugins::PianoPlugin::xmlTypeName },
+        { G::bassModelType,     plugins::BassModelPlugin::xmlTypeName },
+        { G::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName },
+        { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName },   // one plugin, told the language
+        { G::samplerType,       te::SamplerPlugin::xmlTypeName },
+        { G::drumKitType,       te::SamplerPlugin::xmlTypeName },
+        { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
+        { G::utauType,          plugins::UtauPlugin::xmlTypeName },
+        { G::breakType,         plugins::BreakPlugin::xmlTypeName },
+        { G::pluginType,        te::ExternalPlugin::xmlTypeName },
+    };
+
+    return table;
+}
+
+// The plugin type `generatorType` is played by, or null for a type with no
+// instrument (or one this build does not know).
+inline const char* findInstrumentPluginType (const juce::String& generatorType)
+{
+    for (const auto& row : getInstrumentPlugins())
+        if (generatorType == row.generatorType)
+            return row.pluginType;
+
+    return nullptr;
+}
+
+// Whether `plugin` is a track's instrument: one of the table's plugin types,
+// and not an insert effect -- an insert can be an ExternalPlugin too, so the
+// type alone does not say.
+inline bool isInstrumentPlugin (te::Plugin& plugin)
+{
+    if (isEffectPlugin (plugin))
+        return false;
+
+    const auto type = plugin.getPluginType();
+
+    for (const auto& row : getInstrumentPlugins())
+        if (type == row.pluginType)
+            return true;
+
+    return false;
+}
+
+// The track's instrument: the first plugin that is one. Callers that reach
+// for findFirstPluginOfType<ExternalPlugin> will pick up an external insert
+// effect instead.
 inline te::Plugin* findInstrumentPlugin (te::AudioTrack& track)
 {
     for (auto plugin : track.pluginList.getPlugins())
-        if (! isEffectPlugin (*plugin)
-             && (dynamic_cast<te::FourOscPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::DrumSynthPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::GabberKickPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::AcousticDrumsPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::ElectricBassPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::PianoPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::WavetablePlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::BassModelPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::DrumModelPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::SoundFontPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::UtauPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::VocalModelPlugin*> (plugin) != nullptr
-                  || dynamic_cast<plugins::BreakPlugin*> (plugin) != nullptr
-                  || dynamic_cast<te::SamplerPlugin*> (plugin) != nullptr
-                  || dynamic_cast<te::ExternalPlugin*> (plugin) != nullptr))
+        if (isInstrumentPlugin (*plugin))
             return plugin;
 
     return nullptr;
@@ -105,6 +158,22 @@ inline const juce::Identifier generatorIdProperty ("carveGeneratorId");
 inline juce::String getGeneratorTrackId (const te::Track& track)
 {
     return track.state.getProperty (generatorIdProperty).toString();
+}
+
+// A generator's track, by the stamp EditSync puts on it, or null: for a
+// generator with no track (a visual sampler), or before the first sync.
+// Anything outside the sync that wants a generator's track asks this rather
+// than counting tracks.
+inline te::AudioTrack* findGeneratorTrack (te::Edit& edit, const juce::String& generatorId)
+{
+    if (generatorId.isEmpty())
+        return nullptr;
+
+    for (auto track : te::getAudioTracks (edit))
+        if (getGeneratorTrackId (*track) == generatorId)
+            return track;
+
+    return nullptr;
 }
 
 // A track that belongs to a bus rather than to a generator -- a group or a

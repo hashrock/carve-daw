@@ -139,6 +139,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
 
     transportBar->onOpenMixer = [this] { openMixer(); };
+    transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
     transportBar->onPlayModeChanged = [this] (bool on)
     {
@@ -201,19 +202,18 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     playlist.getAutomatableParams = [this] (const juce::String& generatorId)
     {
         std::vector<PlaylistComponent::AutomatableParamInfo> result;
+        const auto generator = song.findGenerator (generatorId);
+
+        // A generator that makes no sound (a visual sampler) has nothing to
+        // automate: no fader, no pan, no plugins.
+        if (! generator || ! generator->makesSound())
+            return result;
+
         result.push_back ({ model::AutomationLane::volumeTarget, {}, "Volume", 0.0f, 1.0f, 0.65f });
         result.push_back ({ model::AutomationLane::panTarget, {}, "Pan", -1.0f, 1.0f, 0.0f });
 
-        const auto generators = song.getGenerators();
-        const auto tracks = te::getAudioTracks (*edit);
-
-        for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
+        if (auto* track = sync::findGeneratorTrack (*edit, generatorId))
         {
-            const auto& generator = generators[(size_t) i];
-
-            if (generator.getId() != generatorId)
-                continue;
-
             auto addParams = [&result] (te::Plugin* plugin, const juce::String& target,
                                         const juce::String& suffix)
             {
@@ -230,16 +230,14 @@ MainComponent::MainComponent (te::Engine& engineToUse)
                 }
             };
 
-            addParams (sync::findInstrumentPlugin (*tracks[i]),
+            addParams (sync::findInstrumentPlugin (*track),
                        model::AutomationLane::instrumentTarget, " (inst)");
 
-            for (const auto& effect : generator.getEffects())
-                for (auto plugin : tracks[i]->pluginList.getPlugins())
+            for (const auto& effect : generator->getEffects())
+                for (auto plugin : track->pluginList.getPlugins())
                     if (plugin->state.getProperty (sync::effectIdProperty).toString() == effect.getId())
                         addParams (plugin, effect.getId(),
                                    " (" + plugin->getShortName (6) + ")");
-
-            break;
         }
 
         return result;
@@ -321,6 +319,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
     generatorWindow.reset();
     mixerWindow.reset();
+    videoWindow.reset();
     exportWindow.reset();
     missingMediaWindow.reset();   // it was about the song that just went away
     undoManager.clearUndoHistory();
@@ -351,6 +350,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
 
     updateAudition();   // the mode outlives the song
+    videoChanged();
 
     // The playback context is allocated up front rather than lazily on the
     // first note preview, so the first preview doesn't pay for the allocation
@@ -479,6 +479,10 @@ void MainComponent::updateAudition()
     // over in a moment, and the view should not flicker for it.
     playlist.setRack (patternMode, current, sync::auditionLengthBeats (song, audition));
 
+    // What plays is what the video shows; it is rebuilt before its next
+    // frame, by when the audition below is in place.
+    videoChanged();
+
     // A bounce renders whatever the Edit held when it started.
     if (bouncing)
         return;
@@ -595,6 +599,22 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
                     if (parameter == 0) sound->setGainDb ((float) value, &undoManager);
                     if (parameter == 1) sound->setRootNote (drumkit::getNoteForPad (pad) - (int) value, &undoManager);
                     if (parameter == 2) sound->setLengthSeconds (value, &undoManager);
+                }
+        };
+        inst.getShownVisualNotes = [this] (const juce::String& generatorId)
+        {
+            return getVisualScene().getShownNotes (generatorId, getPlayheadSeconds());
+        };
+        inst.onVisualPadEdited = [this] (int pad, VisualPadPanel::Edit change, bool newTransaction)
+        {
+            if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
+                if (auto sound = drumkit::findSoundForPad (*generator, pad))
+                {
+                    if (newTransaction)
+                        undoManager.beginNewTransaction();
+
+                    model::VisualPad visualPad (sound->state);
+                    change (visualPad, &undoManager);
                 }
         };
         inst.onPadFilesDropped = [safe = juce::Component::SafePointer (this)] (int startPad,
@@ -744,19 +764,12 @@ void MainComponent::retargetGeneratorWindow()
         if ((pattern = generator->findPattern (selectedPatternId)))
             title = generator->getName() + " / " + pattern->getName();
 
-    // generator order == track order (EditSync invariant)
+    // Not findFirstPluginOfType<ExternalPlugin>: an insert effect can be an
+    // external plugin too, and this must find the instrument.
     te::Plugin* instrument = nullptr;
-    const auto generators = song.getGenerators();
-    const auto tracks = te::getAudioTracks (*edit);
 
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
-        if (generators[(size_t) i].getId() == selectedGeneratorId)
-        {
-            // Not findFirstPluginOfType<ExternalPlugin>: an insert effect can
-            // be an external plugin too, and this must find the instrument.
-            instrument = sync::findInstrumentPlugin (*tracks[i]);
-            break;
-        }
+    if (auto* track = sync::findGeneratorTrack (*edit, selectedGeneratorId))
+        instrument = sync::findInstrumentPlugin (*track);
 
     // Song before pattern: the roll counts its bars in the song's signature,
     // and this path is reached on load too.
@@ -766,24 +779,19 @@ void MainComponent::retargetGeneratorWindow()
 
 void MainComponent::previewNote (int pitch, int velocity)
 {
-    // generator order == track order (EditSync invariant)
-    const auto generators = song.getGenerators();
-    const auto tracks = te::getAudioTracks (*edit);
+    // A generator with no track (a visual sampler) has nothing to hear.
+    auto* track = sync::findGeneratorTrack (*edit, selectedGeneratorId);
 
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
-    {
-        if (generators[(size_t) i].getId() != selectedGeneratorId)
-            continue;
-
-        // Guide notes go through the live MIDI path, which needs a playback
-        // context — there isn't one until the transport has been started once.
-        edit->getTransport().ensureContextAllocated();
-
-        // autorelease: the roll only tells us a note was touched, never that it
-        // was let go, so the engine has to end it for us.
-        tracks[i]->playGuideNote (pitch, te::MidiChannel (1), velocity, true, false, true);
+    if (track == nullptr)
         return;
-    }
+
+    // Guide notes go through the live MIDI path, which needs a playback
+    // context -- there isn't one until the transport has been started once.
+    edit->getTransport().ensureContextAllocated();
+
+    // autorelease: the roll only tells us a note was touched, never that it
+    // was let go, so the engine has to end it for us.
+    track->playGuideNote (pitch, te::MidiChannel (1), velocity, true, false, true);
 }
 
 namespace
@@ -906,23 +914,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     if ((bouncer != nullptr && bouncer->isBouncing()) || exportingSong)
         return fail (TRANS ("A render is already running."));
 
-    // The generator's track: the non-bus tracks are the generators, in order.
-    te::AudioTrack* track = nullptr;
-    {
-        const auto generators = song.getGenerators();
-        int index = 0;
-
-        for (auto candidate : te::getAudioTracks (*edit))
-        {
-            if (sync::isBusTrack (*candidate))
-                continue;
-
-            if (index < (int) generators.size() && generators[(size_t) index].getId() == generatorId)
-                track = candidate;
-
-            ++index;
-        }
-    }
+    auto* track = sync::findGeneratorTrack (*edit, generatorId);
 
     if (track == nullptr)
         return;
@@ -1126,6 +1118,64 @@ void MainComponent::openSoundLibrary (const juce::String& packId)
         soundLibraryWindow->select (packId);
 
     soundLibraryWindow->toFront (true);
+}
+
+void MainComponent::openVideo()
+{
+    if (videoWindow != nullptr)
+    {
+        videoWindow->toFront (true);
+        return;
+    }
+
+    auto onClose = [safe = juce::Component::SafePointer (this)]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                safe->videoWindow.reset();
+        });
+    };
+    auto keyHandler = [safe = juce::Component::SafePointer (this)] (const juce::KeyPress& key)
+    {
+        return safe != nullptr && safe->handleGlobalKey (key);
+    };
+    videoWindow = std::make_unique<VideoWindow> (std::move (onClose), std::move (keyHandler));
+
+    auto& view = videoWindow->getView();
+    view.getPositionSeconds = [this] { return getPlayheadSeconds(); };
+    view.getScene = [this]() -> const visual::VisualScene& { return getVisualScene(); };
+}
+
+double MainComponent::getPlayheadSeconds() const
+{
+    return edit->getTransport().getPosition().inSeconds();
+}
+
+const visual::VisualScene& MainComponent::getVisualScene()
+{
+    if (visualSceneIsStale && editSync != nullptr)
+    {
+        // Pattern mode shows what it plays: the auditioned patterns, looped.
+        const auto& audition = editSync->getAudition();
+        visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
+        visual::getSharedMediaCache().retainOnly (visualScene.getFiles());
+        visualSceneIsStale = false;
+    }
+
+    return visualScene;
+}
+
+void MainComponent::videoChanged()
+{
+    visualSceneIsStale = true;
+
+    if (transportBar == nullptr)
+        return;
+
+    const auto generators = song.getGenerators();
+    transportBar->setVideoAvailable (std::any_of (generators.begin(), generators.end(),
+                                                  [] (const model::Generator& g) { return g.isVisualSampler(); }));
 }
 
 void MainComponent::openMixer()

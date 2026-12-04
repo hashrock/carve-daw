@@ -153,3 +153,47 @@ TEST_CASE ("Replacing a sampler's instrument lets go of its samples", "[song][ge
     CHECK (sampler.isSampler());
     CHECK (sampler.getSounds().size() == 1);
 }
+
+// Every type the app makes has its row in the type table: a type left out
+// would quietly get the unknown row's no-abilities answers everywhere.
+TEST_CASE ("Every generator type is in the type table", "[song][generators]")
+{
+    const juce::StringArray types { Generator::synthType, Generator::wavetableType, Generator::drumSynthType,
+                                    Generator::gabberKickType, Generator::acousticDrumsType, Generator::drumModelType,
+                                    Generator::electricBassType, Generator::pianoType, Generator::bassModelType,
+                                    Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
+                                    Generator::drumKitType, Generator::soundFontType, Generator::utauType,
+                                    Generator::breakType, Generator::pluginType, Generator::audioType,
+                                    Generator::referenceType, Generator::visualSamplerType };
+
+    for (const auto& type : types)
+    {
+        INFO (type);
+        CHECK (juce::String (getGeneratorTypeInfo (type).type) == type);
+    }
+
+    CHECK (juce::String (getGeneratorTypeInfo ("from-a-later-version").type).isEmpty());
+
+    // The families the playlist, the mixer and the sync go by.
+    Song song = Song::create ("Families");
+    auto audio = song.addGenerator ("A", Generator::referenceType, nullptr);
+    auto visual = song.addGenerator ("V", Generator::visualSamplerType, nullptr);
+    auto kit = song.addGenerator ("K", Generator::drumKitType, nullptr);
+
+    CHECK (audio.isAudio());
+    CHECK (! audio.playsPatterns());
+    CHECK (audio.makesSound());
+    CHECK (! visual.makesSound());
+    CHECK (visual.playsPatterns());
+    CHECK (! visual.canReplaceInstrument());
+    CHECK (kit.canReplaceInstrument());
+    CHECK (kit.playsSamplerSounds());
+    CHECK (! kit.isSampler());   // one type each: a kit is not "a sampler"
+    CHECK (kit.hasPads());
+    CHECK (visual.hasPads());
+
+    const auto sounding = song.getSoundingGenerators();
+    REQUIRE (sounding.size() == 2);
+    CHECK (sounding[0].getId() == audio.getId());
+    CHECK (sounding[1].getId() == kit.getId());
+}

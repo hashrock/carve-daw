@@ -1281,7 +1281,9 @@ void MixerComponent::rebuildStrips()
 
     strips.clear();
 
-    for (const auto& generator : song.getGenerators())
+    // A strip per generator that makes sound: a visual sampler has nothing
+    // to mix.
+    for (const auto& generator : song.getSoundingGenerators())
     {
         auto strip = std::make_unique<ChannelStrip> (generator, edit.engine, undoManager,
                                                      song.getReturns());
@@ -1521,7 +1523,7 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
                     // Every generator but the one this compressor sits on: a
                     // track feeding its own compressor's trigger is just
                     // ordinary compression with extra steps.
-                    for (const auto& source : song.getGenerators())
+                    for (const auto& source : song.getSoundingGenerators())
                         if (source.getId() != generatorId)
                             built.sources.push_back ({ source.getId(), source.getName() });
 
@@ -1574,8 +1576,9 @@ void MixerComponent::timerCallback()
 {
     closeStaleEffectWindows();
 
-    // generator order == generator-track order (EditSync invariant); the bus
-    // tracks are appended after them and are found by their stamp.
+    // Sounding-generator order == generator-track order (EditSync
+    // invariant), the order the strips are in; the bus tracks are appended
+    // after them and are found by their stamp.
     juce::Array<te::AudioTrack*> generatorTracks;
 
     for (auto track : te::getAudioTracks (edit))

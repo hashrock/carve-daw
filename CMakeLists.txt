@@ -344,6 +344,15 @@ set(CARVE_CORE_SOURCES
     src/voice/Arpasing.cpp
     src/model/Capture.h
     src/model/Capture.cpp
+    src/model/VisualSampler.h
+    src/model/GeneratorTypes.cpp
+    src/model/VisualSampler.cpp
+    src/visual/GifDecoder.h
+    src/visual/GifDecoder.cpp
+    src/visual/MediaCache.h
+    src/visual/MediaCache.cpp
+    src/visual/VisualRenderer.h
+    src/visual/VisualRenderer.cpp
     src/model/DemoSong.h
     src/model/DemoSong.cpp
     src/model/SampleSongs.h
@@ -915,6 +924,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
         src/model/Capture.cpp
+        src/model/GeneratorTypes.cpp
+        src/model/VisualSampler.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
@@ -942,6 +953,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
         tests/ArpasingTests.cpp
+        tests/VisualSamplerTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/VocalModelTests.cpp

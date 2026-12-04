@@ -109,6 +109,9 @@ public:
         // The sound plays through regardless of note-off, so the pad stays
         // lit for the sound's length rather than for the note's.
         bool oneShot = false;
+
+        // A visual sampler's picture, drawn small beside the name.
+        juce::Image thumbnail;
     };
 
     void setPadState (int pad, const PadInfo&);
@@ -124,6 +127,12 @@ public:
     // of the kit's sampler. Null stops the lights. Polled, and held weakly --
     // the plugin can go with its track while the grid is up.
     void setActivitySource (plugins::NoteMonitorPlugin*);
+
+    // For pads with no sound behind them -- a visual sampler's, which has no
+    // track and so no monitor: the notes on screen now, asked on the same
+    // timer. A click lights its pad for the minimum flash too. Replaces the
+    // monitor; an empty function stops the lights.
+    void setActivitySource (std::function<std::vector<int>()> getShownNotes);
 
     // Height needed for the bank tabs and four rows of pads; the pads take
     // whatever width there is.
@@ -165,6 +174,7 @@ private:
     int bank = 0;
     std::optional<int> dragTargetPad;
     te::SafeSelectable<plugins::NoteMonitorPlugin> monitor;
+    std::function<std::vector<int>()> getShownNotes;
 };
 
 } // namespace carve::app
