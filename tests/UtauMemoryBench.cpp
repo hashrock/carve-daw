@@ -10,6 +10,9 @@
 
 #if defined(__linux__)
  #include <malloc.h>
+#elif defined(__APPLE__)
+ #include <mach/mach.h>
+ #include <malloc/malloc.h>
 #endif
 
 #include "model/SongModel.h"
@@ -29,7 +32,9 @@ void pump (int ms)
     juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
 }
 
-// VmRSS and VmHWM (its peak) from /proc, in MB; 0 where there is none.
+// VmRSS and VmHWM (its peak) from /proc, in MB; on Apple the physical
+// footprint and its peak, which is what iOS holds an app to. 0 where there
+// is neither.
 struct Rss
 {
     double nowMb = 0.0, peakMb = 0.0;
@@ -37,6 +42,16 @@ struct Rss
     static Rss read()
     {
         Rss rss;
+       #if defined(__APPLE__)
+        task_vm_info_data_t info {};
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+
+        if (task_info (mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count) == KERN_SUCCESS)
+        {
+            rss.nowMb = (double) info.phys_footprint / 1048576.0;
+            rss.peakMb = (double) info.ledger_phys_footprint_peak / 1048576.0;
+        }
+       #else
         std::ifstream in ("/proc/self/status");
         std::string line;
 
@@ -47,6 +62,7 @@ struct Rss
             else if (line.rfind ("VmHWM:", 0) == 0)
                 rss.peakMb = std::stod (line.substr (6)) / 1024.0;
         }
+       #endif
 
         return rss;
     }
@@ -56,6 +72,8 @@ void trim()
 {
 #if defined(__linux__)
     malloc_trim (0);
+#elif defined(__APPLE__)
+    malloc_zone_pressure_relief (nullptr, 0);
 #endif
 }
 
@@ -97,8 +115,10 @@ void report (const char* stage, const Rss& rss)
 
 } // namespace
 
-int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, int numPhrases, double beatsPerNote)
+int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, int numPhrases, double beatsPerNote,
+                        int analysisCacheMb)
 {
+    voice::setAnalysisCacheBudget ((size_t) juce::jmax (0, analysisCacheMb) << 20);
     constexpr int perPhrase = 12;
     const char* lyrics[] = { "か", "き", "く", "け", "こ", "さ", "し", "す", "せ", "そ", "た", "ち", "つ", "て", "と",
                              "な", "に", "ぬ", "ね", "の", "は", "ひ", "ふ", "へ", "ほ", "ま", "み", "む", "め", "も",
@@ -159,7 +179,7 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
 
     trim();
     const auto trimmed = Rss::read();
-    report ("  after malloc_trim", trimmed);
+    report ("  after trimming the heap", trimmed);
 
     const auto snippets = singer->getSnippetStats();
     const auto cache = voice::getAnalysisCacheStats();
@@ -169,12 +189,27 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
                  singer->getNumFailed() > 0 ? ": " : "", singer->getLastRenderError().toRawUTF8());
     std::printf ("  held audio: %d snippets, %.1f s of audio, %.1f MB (float32 mono), longest %.2f s\n",
                  snippets.snippets, snippets.samples / 44100.0, snippets.bytes / 1048576.0, snippets.longestSec);
-    std::printf ("  WORLD analysis cache: %zu entries, %zu frames, %.1f MB\n",
-                 cache.entries, cache.frames, cache.bytes / 1048576.0);
+    std::printf ("  WORLD analysis cache: %zu entries, %zu frames, %.1f MB (of %.0f MB); %zu analysed, %zu found kept\n",
+                 cache.entries, cache.frames, (double) cache.bytes / 1048576.0, (double) cache.budget / 1048576.0,
+                 cache.misses, cache.hits);
+
+    // The voice changed: every note sung again, the same stretches of the
+    // same recordings -- as many of them found kept as the budget allows.
+    const auto before = voice::getAnalysisCacheStats();
+    double resingPeak = 0.0;
+    generator.setVoiceStyleValue (model::ids::voiceGender, 20.0, nullptr);
+    const auto resingWall = settle (*singer, resingPeak);
+    const auto after = voice::getAnalysisCacheStats();
+    const auto resingMisses = after.misses - before.misses, resingHits = after.hits - before.hits;
+    std::printf ("  voice changed, sung again: %.1f s wall, %zu analysed, %zu found kept\n",
+                 resingWall, resingMisses, resingHits);
+
     std::printf ("RESULT phrases=%d beats=%.2f notes=%d song_s=%.1f snippets_mb=%.1f cache_mb=%.1f "
-                 "rss_mb=%.1f rss_trim_mb=%.1f peak_mb=%.1f\n",
+                 "rss_mb=%.1f rss_trim_mb=%.1f peak_mb=%.1f worker_cpu_s=%.1f analysed=%zu kept_hits=%zu "
+                 "resing_analysed=%zu resing_kept=%zu resing_wall_s=%.1f\n",
                  numPhrases, beatsPerNote, n, songSec, snippets.bytes / 1048576.0, cache.bytes / 1048576.0,
-                 afterSing.nowMb, trimmed.nowMb, afterSing.peakMb);
+                 afterSing.nowMb, trimmed.nowMb, afterSing.peakMb, singer->getBackgroundSeconds(),
+                 cache.misses, cache.hits, resingMisses, resingHits, resingWall);
     return 0;
 }
 

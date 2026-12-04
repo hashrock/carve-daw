@@ -938,6 +938,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/UstImport.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
+        src/voice/VoiceSynth.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
@@ -959,6 +960,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
         tests/VisualSamplerTests.cpp
         tests/SongBundleTests.cpp
@@ -993,6 +995,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_link_libraries(carve-tests PRIVATE
         carve-instrument-data
         carve-tests-juce
+        world
         Catch2::Catch2WithMain
         rapidcheck
         juce::juce_recommended_config_flags)
