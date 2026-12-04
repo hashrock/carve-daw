@@ -15,7 +15,7 @@ double Media::getTotalSeconds() const
 
 bool MediaCache::isSupported (const juce::File& file)
 {
-    return file.hasFileExtension ("png;jpg;jpeg;gif;flip");
+    return file.hasFileExtension ("png;jpg;jpeg;gif");
 }
 
 std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, int maxHeight)
@@ -28,10 +28,12 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
     auto media = std::make_shared<Media>();
 
     // A flipbook is drawn frame by frame, small, and doubled to fill the
-    // video. Its speed is the pad's, never its own.
-    if (file.hasFileExtension ("flip"))
+    // video. Its frames come from the drawing it carries, not the GIF's
+    // pictures -- the same pixels, without decoding them -- and its speed is
+    // the clip's, never its own.
+    if (Flipbook::isFlipbookData (data.getData(), data.getSize()))
     {
-        const auto book = Flipbook::load (file);
+        const auto book = Flipbook::fromGif (data.getData(), data.getSize());
 
         if (! book)
             return nullptr;

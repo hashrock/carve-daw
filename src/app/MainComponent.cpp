@@ -255,8 +255,13 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     // A flipbook clip opens its editor; any other picture has nothing to open.
     playlist.onEditVisualClip = [this] (const model::VisualClip& clip)
     {
-        if (clip.getFile().hasFileExtension ("flip"))
+        if (visual::Flipbook::isFlipbookFile (clip.getFile()))
             generatorController->editFlipbook (clip.getFile());
+    };
+
+    browser.onNewFlipbook = [this] (const juce::File& folder)
+    {
+        generatorController->newFlipbookIn (folder);
     };
 
     playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)

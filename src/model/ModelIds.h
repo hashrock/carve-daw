@@ -137,8 +137,8 @@
 // │  │                               and optional; see PlaylistClip
 // │  ├─ VISUALCLIP {id, generatorId, file, relPath, start, length,
 // │  │              visualEffect, amount, opacity, playMode, rate}
-// │  │                               a picture (PNG, JPEG, GIF or a .flip
-// │  │                               flipbook) shown on a visual sampler's
+// │  │                               a picture (PNG, JPEG or GIF; a flipbook
+// │  │                               is a GIF) shown on a visual sampler's
 // │  │                               row for a stretch of the song: start and
 // │  │                               length in beats. The rest is how it looks,
 // │  │                               each stored only once it differs from its

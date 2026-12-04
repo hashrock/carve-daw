@@ -1,6 +1,8 @@
 #include "Flipbook.h"
 
 #include <algorithm>
+#include <cstring>
+#include <unordered_map>
 
 namespace carve::visual
 {
@@ -361,7 +363,170 @@ bool Flipbook::isFrameEmpty (int frame) const
 }
 
 //==============================================================================
-bool Flipbook::save (const juce::File& file) const
+namespace
+{
+    // The block a flipbook's GIF carries its drawing in: an application
+    // extension, named as GIF89a asks (eight letters, three of version).
+    constexpr char carveBlockName[] = "CARVEFLP1.0";
+    constexpr int carveBlockNameLength = 11;
+
+    // The colour table: clear at 0, then the palette, padded to 32.
+    constexpr int tableBits = 5;
+    constexpr int tableSize = 1 << tableBits;
+
+    void writeShort (juce::MemoryOutputStream& out, int value)
+    {
+        out.writeByte ((char) (value & 0xff));
+        out.writeByte ((char) ((value >> 8) & 0xff));
+    }
+
+    // Data as GIF sub-blocks: runs of up to 255 bytes, each with its length,
+    // then an empty one to end.
+    void writeSubBlocks (juce::MemoryOutputStream& out, const std::uint8_t* data, size_t size)
+    {
+        while (size > 0)
+        {
+            const auto run = std::min<size_t> (255, size);
+            out.writeByte ((char) run);
+            out.write (data, run);
+            data += run;
+            size -= run;
+        }
+
+        out.writeByte (0);
+    }
+
+    // GIF's variable-width LZW, as every decoder reads it: the table is
+    // started over (a clear code) before it fills.
+    std::vector<std::uint8_t> compress (const std::vector<std::uint8_t>& pixels, int minCodeSize)
+    {
+        std::vector<std::uint8_t> out;
+        const int clearCode = 1 << minCodeSize;
+        const int endCode = clearCode + 1;
+        int nextCode = endCode + 1;
+        int codeSize = minCodeSize + 1;
+
+        std::uint32_t bits = 0;
+        int numBits = 0;
+
+        auto emit = [&] (int code)
+        {
+            bits |= (std::uint32_t) code << numBits;
+            numBits += codeSize;
+
+            while (numBits >= 8)
+            {
+                out.push_back ((std::uint8_t) (bits & 0xff));
+                bits >>= 8;
+                numBits -= 8;
+            }
+        };
+
+        // (prefix code << 8 | next byte) -> code
+        std::unordered_map<std::uint32_t, int> table;
+        table.reserve (4096);
+
+        emit (clearCode);
+
+        if (pixels.empty())
+        {
+            emit (endCode);
+        }
+        else
+        {
+            int prefix = pixels.front();
+
+            for (size_t i = 1; i < pixels.size(); ++i)
+            {
+                const auto next = pixels[i];
+                const auto key = ((std::uint32_t) prefix << 8) | next;
+
+                if (const auto found = table.find (key); found != table.end())
+                {
+                    prefix = found->second;
+                    continue;
+                }
+
+                emit (prefix);
+
+                if (nextCode < 4095)
+                {
+                    table.emplace (key, nextCode++);
+
+                    if (nextCode > (1 << codeSize) && codeSize < 12)
+                        ++codeSize;
+                }
+                else
+                {
+                    emit (clearCode);
+                    table.clear();
+                    nextCode = endCode + 1;
+                    codeSize = minCodeSize + 1;
+                }
+
+                prefix = next;
+            }
+
+            emit (prefix);
+            emit (endCode);
+        }
+
+        if (numBits > 0)
+            out.push_back ((std::uint8_t) (bits & 0xff));
+
+        return out;
+    }
+
+    // Where a flipbook's block starts in a GIF (the first of its sub-blocks),
+    // or -1. It is looked for only among the extensions ahead of the first
+    // frame, which is where save() puts it, so the head of the file is
+    // enough to answer.
+    long findCarveBlock (const std::uint8_t* data, size_t size)
+    {
+        if (size < 13 || (std::memcmp (data, "GIF89a", 6) != 0 && std::memcmp (data, "GIF87a", 6) != 0))
+            return -1;
+
+        size_t pos = 13;
+
+        if (data[10] & 0x80)
+            pos += 3u * (1u << ((data[10] & 7) + 1));
+
+        while (pos + 2 < size && data[pos] == 0x21)
+        {
+            const auto label = data[pos + 1];
+
+            if (label == 0xff && pos + 3 + carveBlockNameLength <= size && data[pos + 2] == carveBlockNameLength
+                 && std::memcmp (data + pos + 3, carveBlockName, carveBlockNameLength) == 0)
+                return (long) (pos + 3 + carveBlockNameLength);
+
+            // Some other extension: skipped, sub-block by sub-block.
+            pos += 2;
+
+            while (pos < size && data[pos] != 0)
+                pos += 1u + data[pos];
+
+            ++pos;
+        }
+
+        return -1;
+    }
+} // namespace
+
+std::vector<std::uint8_t> Flipbook::flatten (int frame) const
+{
+    std::vector<std::uint8_t> pixels ((size_t) numPixels, paper);
+
+    for (const auto& layer : layers)
+        if (layer.visible)
+            if (const auto& cell = layer.cells[(size_t) frame])
+                for (size_t i = 0; i < pixels.size(); ++i)
+                    if (const auto p = (*cell)[i]; p != clear)
+                        pixels[i] = p;
+
+    return pixels;
+}
+
+juce::MemoryBlock Flipbook::toArchive() const
 {
     juce::XmlElement description ("FLIPBOOK");
     description.setAttribute ("version", formatVersion);
@@ -383,6 +548,87 @@ bool Flipbook::save (const juce::File& file) const
             if (const auto& cell = layers[(size_t) l].cells[(size_t) f])
                 zip.addEntry (std::make_unique<juce::MemoryInputStream> (cell->data(), cell->size(), true), 9, cellPath (l, f), now);
 
+    juce::MemoryOutputStream out;
+    zip.writeToStream (out, nullptr);
+    return out.getMemoryBlock();
+}
+
+juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
+{
+    juce::MemoryOutputStream out;
+    out.write ("GIF89a", 6);
+
+    // The screen: our size, a global table of 32, background clear.
+    writeShort (out, width);
+    writeShort (out, height);
+    out.writeByte ((char) (0x80 | 0x70 | (tableBits - 1)));
+    out.writeByte (0);
+    out.writeByte (0);
+
+    for (int index = 0; index < tableSize; ++index)
+    {
+        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index) : juce::Colours::black;
+        out.writeByte ((char) colour.getRed());
+        out.writeByte ((char) colour.getGreen());
+        out.writeByte ((char) colour.getBlue());
+    }
+
+    // The drawing, first, where isFlipbookData looks for it.
+    {
+        out.writeByte (0x21);
+        out.writeByte ((char) 0xff);
+        out.writeByte (carveBlockNameLength);
+        out.write (carveBlockName, carveBlockNameLength);
+        const auto archive = toArchive();
+        writeSubBlocks (out, static_cast<const std::uint8_t*> (archive.getData()), archive.getSize());
+    }
+
+    // Loop for ever.
+    if (numFrames > 1)
+    {
+        const std::uint8_t loop[] = { 0x21, 0xff, 0x0b, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
+                                      0x03, 0x01, 0x00, 0x00, 0x00 };
+        out.write (loop, sizeof (loop));
+    }
+
+    // Hundredths of a second, which is all GIF has: the rounding is carried
+    // from frame to frame, so twelve a second comes out 8, 9, 8 and keeps
+    // time. Under two, browsers slow a frame down to ten, so never under two.
+    const auto centiseconds = juce::jmax (1.0 / 60.0, frameSeconds) * 100.0;
+
+    for (int frame = 0; frame < numFrames; ++frame)
+    {
+        const auto delay = juce::jmax (2, juce::roundToInt ((frame + 1) * centiseconds)
+                                              - juce::roundToInt (frame * centiseconds));
+
+        // Each frame replaces the last, clear showing through: disposal 2,
+        // index 0 transparent.
+        const std::uint8_t control[] = { 0x21, 0xf9, 0x04, 0x09 };
+        out.write (control, sizeof (control));
+        writeShort (out, delay);
+        out.writeByte ((char) clear);
+        out.writeByte (0);
+
+        out.writeByte (0x2c);
+        writeShort (out, 0);
+        writeShort (out, 0);
+        writeShort (out, width);
+        writeShort (out, height);
+        out.writeByte (0);
+
+        out.writeByte ((char) tableBits);
+        const auto data = compress (flatten (frame), tableBits);
+        writeSubBlocks (out, data.data(), data.size());
+    }
+
+    out.writeByte (0x3b);
+    return out.getMemoryBlock();
+}
+
+bool Flipbook::save (const juce::File& file, double frameSeconds) const
+{
+    const auto gif = toGif (frameSeconds);
+
     // Written beside the file and moved over it, so a failed write leaves
     // the last good one.
     juce::TemporaryFile temp (file);
@@ -390,11 +636,63 @@ bool Flipbook::save (const juce::File& file) const
     {
         juce::FileOutputStream out (temp.getFile());
 
-        if (! out.openedOk() || ! zip.writeToStream (out, nullptr))
+        if (! out.openedOk() || ! out.write (gif.getData(), gif.getSize()))
+            return false;
+
+        out.flush();
+
+        if (out.getStatus().failed())
             return false;
     }
 
     return temp.overwriteTargetFileWithTemporary();
+}
+
+bool Flipbook::isFlipbookData (const void* data, size_t size)
+{
+    return findCarveBlock (static_cast<const std::uint8_t*> (data), size) >= 0;
+}
+
+bool Flipbook::isFlipbookFile (const juce::File& file)
+{
+    if (! file.hasFileExtension ("gif"))
+        return false;
+
+    juce::FileInputStream in (file);
+
+    if (! in.openedOk())
+        return false;
+
+    std::uint8_t head[160] {};
+    const auto got = in.read (head, (int) sizeof (head));
+    return got > 0 && isFlipbookData (head, (size_t) got);
+}
+
+std::optional<Flipbook> Flipbook::fromGif (const void* data, size_t size, bool* damaged)
+{
+    if (damaged != nullptr)
+        *damaged = false;
+
+    const auto* bytes = static_cast<const std::uint8_t*> (data);
+    auto pos = findCarveBlock (bytes, size);
+
+    if (pos < 0)
+        return std::nullopt;
+
+    juce::MemoryBlock archive;
+
+    while ((size_t) pos < size && bytes[pos] != 0)
+    {
+        const auto run = (size_t) bytes[pos];
+
+        if ((size_t) pos + 1 + run > size)
+            return std::nullopt;   // cut short: not even the description is sure
+
+        archive.append (bytes + pos + 1, run);
+        pos += 1 + (long) run;
+    }
+
+    return fromArchive (archive, damaged);
 }
 
 std::optional<Flipbook> Flipbook::load (const juce::File& file, bool* damaged)
@@ -402,7 +700,21 @@ std::optional<Flipbook> Flipbook::load (const juce::File& file, bool* damaged)
     if (damaged != nullptr)
         *damaged = false;
 
-    juce::ZipFile zip (file);
+    juce::MemoryBlock data;
+
+    if (! file.loadFileAsData (data))
+        return std::nullopt;
+
+    return fromGif (data.getData(), data.getSize(), damaged);
+}
+
+std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive, bool* damaged)
+{
+    if (damaged != nullptr)
+        *damaged = false;
+
+    juce::MemoryInputStream source (archive, false);
+    juce::ZipFile zip (source);
     const auto* entry = zip.getEntry ("flipbook.xml");
 
     if (entry == nullptr)

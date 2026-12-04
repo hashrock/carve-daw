@@ -49,7 +49,7 @@ public:
     void invalidate (const juce::File&);
 
     // The file types a pad takes, for file choosers and drops.
-    static juce::String getWildcard()  { return "*.png;*.jpg;*.jpeg;*.gif;*.flip"; }
+    static juce::String getWildcard()  { return "*.png;*.jpg;*.jpeg;*.gif"; }
     static bool isSupported (const juce::File&);
 
 private:

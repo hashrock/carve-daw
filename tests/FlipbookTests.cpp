@@ -5,6 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "visual/Flipbook.h"
+#include "visual/GifDecoder.h"
+
+#include <cstring>
 
 using carve::visual::Flipbook;
 
@@ -181,15 +184,30 @@ TEST_CASE ("A flipbook comes back from its file as it was saved", "[flipbook]")
 TEST_CASE ("A file that is not a flipbook is not read as one", "[flipbook]")
 {
     const juce::TemporaryFile temp (Flipbook::fileExtension);
-    temp.getFile().replaceWithText ("not a zip");
+    temp.getFile().replaceWithText ("not a gif");
     CHECK (! Flipbook::load (temp.getFile()));
+    CHECK (! Flipbook::isFlipbookFile (temp.getFile()));
+
+    // Nor is a GIF of the same pictures with the drawing taken out, which is
+    // what another app saving it again leaves.
+    Flipbook book;
+    const auto gif = book.toGif (0.1);
+    const auto* bytes = static_cast<const char*> (gif.getData());
+    const auto at = juce::String (juce::CharPointer_ASCII ("CARVEFLP"));
+    juce::MemoryBlock other (gif);
+    for (size_t i = 0; i + 8 < other.getSize(); ++i)
+        if (std::memcmp (bytes + i, "CARVEFLP", 8) == 0)
+            static_cast<char*> (other.getData())[i] = 'X';
+    juce::ignoreUnused (at);
+    CHECK (! Flipbook::isFlipbookData (other.getData(), other.getSize()));
+    CHECK (! Flipbook::fromGif (other.getData(), other.getSize()));
 }
 
 namespace
 {
-// A flipbook file written by hand: its description, and cells as given.
-void writeFlipbook (const juce::File& file, const juce::String& description,
-                    const std::vector<std::pair<juce::String, juce::MemoryBlock>>& cells)
+// A flipbook's drawing written by hand: its description, and cells as given.
+juce::MemoryBlock writeArchive (const juce::String& description,
+                                const std::vector<std::pair<juce::String, juce::MemoryBlock>>& cells)
 {
     juce::ZipFile::Builder zip;
     const auto now = juce::Time::getCurrentTime();
@@ -199,43 +217,87 @@ void writeFlipbook (const juce::File& file, const juce::String& description,
     for (const auto& [path, data] : cells)
         zip.addEntry (std::make_unique<juce::MemoryInputStream> (data, true), 9, path, now);
 
-    file.deleteFile();
-    juce::FileOutputStream out (file);
+    juce::MemoryOutputStream out;
     zip.writeToStream (out, nullptr);
+    return out.getMemoryBlock();
 }
 } // namespace
 
 TEST_CASE ("A flipbook from a newer version is not read", "[flipbook]")
 {
-    const juce::TemporaryFile temp (Flipbook::fileExtension);
-    writeFlipbook (temp.getFile(),
-                   "<FLIPBOOK version=\"2\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {});
-    CHECK (! Flipbook::load (temp.getFile()));
+    CHECK (! Flipbook::fromArchive (
+        writeArchive ("<FLIPBOOK version=\"2\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {})));
 }
 
 TEST_CASE ("A cell that cannot be read marks the flipbook damaged", "[flipbook]")
 {
-    const juce::TemporaryFile temp (Flipbook::fileExtension);
     const juce::String description ("<FLIPBOOK version=\"1\" width=\"640\" height=\"360\" frames=\"2\"><LAYER/></FLIPBOOK>");
 
     SECTION ("a cell cut short")
     {
-        writeFlipbook (temp.getFile(), description, { { "cells/L0F1", juce::MemoryBlock (100, true) } });
-
         bool damaged = false;
-        const auto book = Flipbook::load (temp.getFile(), &damaged);
+        const auto book = Flipbook::fromArchive (writeArchive (description, { { "cells/L0F1", juce::MemoryBlock (100, true) } }),
+                                                 &damaged);
         REQUIRE (book);
         CHECK (damaged);
     }
 
     SECTION ("cells not in the file are simply empty")
     {
-        writeFlipbook (temp.getFile(), description, {});
-
         bool damaged = true;
-        const auto book = Flipbook::load (temp.getFile(), &damaged);
+        const auto book = Flipbook::fromArchive (writeArchive (description, {}), &damaged);
         REQUIRE (book);
         CHECK (! damaged);
         CHECK (book->getNumFrames() == 2);
     }
+}
+
+TEST_CASE ("A flipbook's file is a GIF that shows what was drawn", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertFrame (2);
+    book.setPaper (Flipbook::clear);
+    book.drawLine (0, 0, { 10, 10 }, { 630, 350 }, pen (5, 10));
+    book.drawLine (0, 2, { 10, 350 }, { 630, 10 }, pen (12, 5));
+
+    // Long enough that the LZW table fills and starts over.
+    for (int y = 0; y < 360; y += 3)
+        book.drawLine (0, 1, { 0, y }, { 639, (y * 7) % 360 }, pen ((std::uint8_t) (1 + y % 20), 2));
+
+    const auto gif = book.toGif (1.0 / 12.0);
+    CHECK (Flipbook::isFlipbookData (gif.getData(), gif.getSize()));
+
+    const auto decoded = carve::visual::decodeGif (gif.getData(), gif.getSize(), 640, 360);
+    REQUIRE (decoded.frames.size() == 3);
+
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        const auto expected = book.render (frame);
+        const auto& got = decoded.frames[(size_t) frame];
+        REQUIRE (got.getWidth() == 640);
+        REQUIRE (got.getHeight() == 360);
+
+        int wrong = 0;
+        for (int y = 0; y < 360; ++y)
+            for (int x = 0; x < 640; ++x)
+            {
+                const auto a = expected.getPixelAt (x, y), b = got.getPixelAt (x, y);
+                if (a.getAlpha() == 0 ? b.getAlpha() != 0 : a.getARGB() != b.getARGB())
+                    ++wrong;
+            }
+        CHECK (wrong == 0);
+    }
+
+    // Twelve a second in hundredths: 8s and 9s that add up.
+    double total = 0.0;
+    for (auto d : decoded.delaysSeconds)
+        total += d;
+    CHECK (std::abs (total - 0.25) < 0.011);
+
+    // And it reads back as the drawing.
+    const auto again = Flipbook::fromGif (gif.getData(), gif.getSize());
+    REQUIRE (again);
+    CHECK (again->getNumFrames() == 3);
+    CHECK (pixel (*again, 1, 0, 0) == pixel (book, 1, 0, 0));
 }

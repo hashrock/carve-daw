@@ -930,6 +930,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
         src/visual/Flipbook.cpp
+        src/visual/GifDecoder.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp

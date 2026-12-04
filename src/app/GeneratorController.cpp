@@ -1137,6 +1137,20 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
     editFlipbook (file);
 }
 
+void GeneratorController::newFlipbookIn (const juce::File& folder)
+{
+    const auto file = appfiles::freshChild (folder, TRANS ("Flipbook"), visual::Flipbook::fileExtension);
+
+    if (! visual::Flipbook().save (file))
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        return;
+    }
+
+    editFlipbook (file);
+}
+
 void GeneratorController::editFlipbook (const juce::File& file)
 {
     // Open already: brought forward, never loaded a second time -- the copy

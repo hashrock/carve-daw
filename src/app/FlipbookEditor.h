@@ -98,7 +98,7 @@ public:
         if (! dirty)
             return true;
 
-        saveFailed = ! book.save (file);
+        saveFailed = ! book.save (file, frameSeconds);
         repaint (barBounds);
 
         if (saveFailed)

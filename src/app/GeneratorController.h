@@ -210,6 +210,11 @@ public:
     // window at a time.
     void newFlipbook (model::Generator, double startBeat, std::optional<double> lengthBeats = std::nullopt);
 
+    // A new flipbook in `folder` -- the browser's New Flipbook -- opened to
+    // draw, and placed nowhere: it is a picture file like any other, dragged
+    // onto the playlist from there.
+    void newFlipbookIn (const juce::File& folder);
+
     // Where New Flipbook in a video track's menu puts it.
     std::function<double()> getPlayheadBeat;
     void editFlipbook (const juce::File&);

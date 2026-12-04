@@ -3,6 +3,7 @@
 #include "ClipPropertiesPanel.h"
 #include "Fonts.h"
 #include "SandboxAccess.h"
+#include "visual/Flipbook.h"
 
 namespace carve::app
 {
@@ -305,7 +306,7 @@ void ClipPropertiesPanel::refresh()
     const bool showVisual = ! showPattern && ! showAudio && ! visualClips.empty();
 
     visualPanel.setVisible (showVisual);
-    editFlipbookButton.setVisible (showVisual && visualClips.front().getFile().hasFileExtension ("flip"));
+    editFlipbookButton.setVisible (showVisual && visual::Flipbook::isFlipbookFile (visualClips.front().getFile()));
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &clipHeader, &lengthLabel, &lengthSlider, &loopLabel, &transposeLabel,

@@ -156,6 +156,9 @@ public:
     // decides what "load" means for the selected generator.
     std::function<void (const juce::File&)> onFileActivated;
 
+    // New Flipbook, in the folder being looked at.
+    std::function<void (const juce::File& folder)> onNewFlipbook;
+
     // The shortcuts that work here, pushed while the pointer is over the
     // browser and cleared (an empty list) when it leaves, so the host can
     // hand the bar back to whatever it was showing.
