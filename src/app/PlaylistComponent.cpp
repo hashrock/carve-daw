@@ -386,7 +386,18 @@ void PlaylistComponent::updateSize()
         rowsHeight += rowTotalHeight (row);
 
     // addRowHeight is the band under the last row that holds "+ Generator".
-    setSize (width, headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight);
+    auto height = headerHeight() + juce::jmax (rowHeight, rowsHeight) + addRowHeight;
+
+    // On a touch screen the clip bar goes under the selection, and it can
+    // only be seen inside this component: with a row or two the song ends
+    // just under them, so the bar had no room below and fell back over the
+    // clips it acts on. Reaching down to the viewport's bottom gives it that
+    // room.
+    if (isTouchUi)
+        if (auto* viewport = getViewport())
+            height = juce::jmax (height, viewport->getMaximumVisibleHeight());
+
+    setSize (width, height);
 
     // Zero and one row share the same minimum height, so adding the first
     // generator need not trigger resized(). Its button still has to move.
