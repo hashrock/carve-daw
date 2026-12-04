@@ -925,6 +925,16 @@ public:
         }
 
         duplicateButton.onTap = [this] { roll.duplicateSelection(); };
+
+        // Dragged instead of tapped, the copy follows the finger and the
+        // originals stay where they were, as a ⌘-drag does with a mouse.
+        duplicateButton.onDragStart = [this]
+        {
+            roll.beginHandleGesture();
+            roll.duplicateSelectionForHandle();
+        };
+        duplicateButton.onDrag = moveHandle.onDrag;
+        duplicateButton.onEnd = [this] { roll.endHandleGesture(); };
         deleteButton.onTap = [this] { roll.deleteSelectedNotes(); };
         doneButton.onTap = [this] { roll.deselectAll(); };
 

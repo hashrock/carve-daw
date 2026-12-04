@@ -169,6 +169,9 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         clipBar->onLengthDrag = [this] (float pixels) { dragLengthBy (pixels); };
         clipBar->onLengthEnd = [this] { endLengthGesture(); };
         clipBar->onDuplicate = [this] { duplicateSelection(); };
+        clipBar->onDuplicateDragBegin = [this] { beginDuplicateDrag(); };
+        clipBar->onDuplicateDrag = [this] (float pixels) { dragDuplicateBy (pixels); };
+        clipBar->onDuplicateDragEnd = [this] { endDuplicateDrag(); };
         clipBar->onDelete = [this] { deleteSelection(); };
         clipBar->onDone = [this] { clearSelection(); };
         addChildComponent (*clipBar);
@@ -659,12 +662,15 @@ void PlaylistComponent::openSelectedClip()
 void PlaylistComponent::beginLengthGesture()
 {
     // The clip that ends last is the one the handle holds, as the edge a
-    // mouse would grab; the others of its kind take the same length (see
-    // trimSelectionTo). A pattern clip's length here is the placement's
-    // own, cut short or repeated, as ⌘ on its grip does: the handle is for
-    // this clip, not every clip that plays the pattern.
+    // mouse would grab. A pattern clip's handle resizes the pattern itself,
+    // as the grip on its edge does without ⌘: the bars it lasts are the
+    // pattern's, and every clip playing it at full length follows (see
+    // patternLengthFollowers). Other clips take the same length as the
+    // grabbed one, kind by kind (see trimSelectionTo).
     trimClip = {};
     trimTargets.clear();
+    patternFollowers.clear();
+    lengthGestureIsPattern = false;
 
     for (const auto& state : selectedClips)
         if (const auto placement = placementFor (state);
@@ -677,12 +683,25 @@ void PlaylistComponent::beginLengthGesture()
     if (! trimClip.isValid())
         return;
 
+    undoManager.beginNewTransaction();
+    trimLastEnd = lengthGestureEnd;
+
+    if (trimClip.hasType (model::ids::CLIP))
+    {
+        const model::PlaylistClip clip (trimClip);
+
+        if (auto generator = song.findGenerator (clip.getGeneratorId()))
+            if (auto pattern = generator->findPattern (clip.getPatternId()))
+            {
+                lengthGestureIsPattern = true;
+                patternFollowers = patternLengthFollowers (*generator, *pattern);
+                return;
+            }
+    }
+
     for (const auto& state : selectedClips)
         if (state.getType() == trimClip.getType())
             trimTargets.push_back (state);
-
-    undoManager.beginNewTransaction();
-    trimLastEnd = lengthGestureEnd;
 }
 
 void PlaylistComponent::dragLengthBy (float pixels)
@@ -694,7 +713,9 @@ void PlaylistComponent::dragLengthBy (float pixels)
     const auto beat = lengthGestureEnd + (double) pixels / pixelsPerBeat;
     const auto start = (double) trimClip[model::ids::start];
 
-    if (trimClip.hasType (model::ids::VISUALCLIP))
+    if (lengthGestureIsPattern)
+        dragPatternLengthTo (std::max (nearestBar (beat), start + barLengthAt (start)));
+    else if (trimClip.hasType (model::ids::VISUALCLIP))
         trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else if (trimClip.hasType (model::ids::AUDIOCLIP))
         trimSelectionTo (std::max (start + 1.0, std::round (beat)));
@@ -706,6 +727,65 @@ void PlaylistComponent::endLengthGesture()
 {
     trimClip = {};
     trimTargets.clear();
+    patternFollowers.clear();
+    lengthGestureIsPattern = false;
+    updateClipBar();
+}
+
+// The duplicate pad dragged rather than tapped: the ⌘-drag of a mouse, with
+// the pad standing in for the clip under the pointer. The selection is moved
+// by the drag, and copies are put down where it started as soon as it has
+// cleared that place (see syncDragDuplicate), so the clips left behind are
+// the copies and the ones under the finger are the selection.
+void PlaylistComponent::beginDuplicateDrag()
+{
+    if (selectedClips.empty())
+        return;
+
+    // The earliest clip anchors the move: it is the one that lands on the grid.
+    std::optional<double> anchor;
+    dragOriginStarts.clear();
+
+    for (const auto& state : selectedClips)
+        if (auto placement = placementFor (state))
+        {
+            dragOriginStarts.push_back (placement->start);
+            anchor = anchor ? std::min (*anchor, placement->start) : placement->start;
+        }
+
+    if (! anchor || dragOriginStarts.size() != selectedClips.size())
+    {
+        dragOriginStarts.clear();
+        return;
+    }
+
+    undoManager.beginNewTransaction();
+    dragMode = DragMode::move;
+    dragAnchorOriginStart = *anchor;
+    dragLastStart = *anchor;
+    originCopies.clear();
+    dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
+                            [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+}
+
+void PlaylistComponent::dragDuplicateBy (float pixels)
+{
+    if (dragMode != DragMode::move)
+        return;
+
+    const auto target = dragAnchorOriginStart + (double) pixels / pixelsPerBeat;
+    dragSelectionTo (dragFine ? nearestFine (target) : nearestBar (target),
+                     juce::ModifierKeys (juce::ModifierKeys::commandModifier));
+}
+
+void PlaylistComponent::endDuplicateDrag()
+{
+    if (dragMode != DragMode::move)
+        return;
+
+    originCopies.clear();   // they stay in the song; only the handle on them goes
+    dragOriginStarts.clear();
+    dragMode = DragMode::none;
     updateClipBar();
 }
 
