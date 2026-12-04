@@ -189,12 +189,27 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
                  singer->getNumFailed() > 0 ? ": " : "", singer->getLastRenderError().toRawUTF8());
     std::printf ("  held audio: %d snippets, %.1f s of audio, %.1f MB (float32 mono), longest %.2f s\n",
                  snippets.snippets, snippets.samples / 44100.0, snippets.bytes / 1048576.0, snippets.longestSec);
-    std::printf ("  WORLD analysis cache: %zu entries, %zu frames, %.1f MB (of %.0f MB)\n",
-                 cache.entries, cache.frames, (double) cache.bytes / 1048576.0, (double) cache.budget / 1048576.0);
+    std::printf ("  WORLD analysis cache: %zu entries, %zu frames, %.1f MB (of %.0f MB); %zu analysed, %zu found kept\n",
+                 cache.entries, cache.frames, (double) cache.bytes / 1048576.0, (double) cache.budget / 1048576.0,
+                 cache.misses, cache.hits);
+
+    // The voice changed: every note sung again, the same stretches of the
+    // same recordings -- as many of them found kept as the budget allows.
+    const auto before = voice::getAnalysisCacheStats();
+    double resingPeak = 0.0;
+    generator.setVoiceStyleValue (model::ids::voiceGender, 20.0, nullptr);
+    const auto resingWall = settle (*singer, resingPeak);
+    const auto after = voice::getAnalysisCacheStats();
+    const auto resingMisses = after.misses - before.misses, resingHits = after.hits - before.hits;
+    std::printf ("  voice changed, sung again: %.1f s wall, %zu analysed, %zu found kept\n",
+                 resingWall, resingMisses, resingHits);
+
     std::printf ("RESULT phrases=%d beats=%.2f notes=%d song_s=%.1f snippets_mb=%.1f cache_mb=%.1f "
-                 "rss_mb=%.1f rss_trim_mb=%.1f peak_mb=%.1f worker_cpu_s=%.1f\n",
+                 "rss_mb=%.1f rss_trim_mb=%.1f peak_mb=%.1f worker_cpu_s=%.1f analysed=%zu kept_hits=%zu "
+                 "resing_analysed=%zu resing_kept=%zu resing_wall_s=%.1f\n",
                  numPhrases, beatsPerNote, n, songSec, snippets.bytes / 1048576.0, cache.bytes / 1048576.0,
-                 afterSing.nowMb, trimmed.nowMb, afterSing.peakMb, singer->getBackgroundSeconds());
+                 afterSing.nowMb, trimmed.nowMb, afterSing.peakMb, singer->getBackgroundSeconds(),
+                 cache.misses, cache.hits, resingMisses, resingHits, resingWall);
     return 0;
 }
 

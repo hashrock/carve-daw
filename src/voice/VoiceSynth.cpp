@@ -222,6 +222,7 @@ namespace
     std::list<RecentAnalysis> recentAnalyses;
     size_t recentBytes = 0;
     size_t recentBudget = defaultAnalysisCacheBytes;
+    size_t recentHits = 0, recentMisses = 0;
 
     // With the lock held. The newest is kept even when it is over the budget
     // on its own: the note being sung needs it.
@@ -247,8 +248,11 @@ namespace
                 if (it->key == key)
                 {
                     recentAnalyses.splice (recentAnalyses.begin(), recentAnalyses, it);
+                    ++recentHits;
                     return it->analysis;
                 }
+
+            ++recentMisses;
         }
 
         auto analysis = analyse (x, fs);
@@ -287,6 +291,8 @@ AnalysisCacheStats getAnalysisCacheStats()
     const std::lock_guard<std::mutex> lock (recentMutex);
     AnalysisCacheStats stats;
     stats.budget = recentBudget;
+    stats.hits = recentHits;
+    stats.misses = recentMisses;
 
     for (const auto& recent : recentAnalyses)
     {
@@ -310,6 +316,7 @@ void clearAnalysisCache()
     const std::lock_guard<std::mutex> lock (recentMutex);
     recentAnalyses.clear();
     recentBytes = 0;
+    recentHits = recentMisses = 0;
 }
 
 std::optional<RenderedNote> renderNote (const NoteRender& request, juce::String& error)
