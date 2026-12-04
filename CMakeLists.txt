@@ -347,6 +347,8 @@ set(CARVE_CORE_SOURCES
     src/model/VisualSampler.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/visual/Flipbook.h
+    src/visual/Flipbook.cpp
     src/visual/GifDecoder.h
     src/visual/GifDecoder.cpp
     src/visual/MediaCache.h
@@ -732,6 +734,7 @@ target_sources(carve PRIVATE
     src/app/RecentMediaList.h
     src/app/GeneratorController.h
     src/app/GeneratorController.cpp
+    src/app/FlipbookEditor.h
     src/app/GeneratorWindow.h
     src/app/KnobPanel.h
     src/app/MidiInputController.h
@@ -926,6 +929,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/visual/Flipbook.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
@@ -954,6 +958,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VoicebankTests.cpp
         tests/ArpasingTests.cpp
         tests/VisualSamplerTests.cpp
+        tests/FlipbookTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/VocalModelTests.cpp

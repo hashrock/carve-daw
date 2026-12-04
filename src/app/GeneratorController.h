@@ -5,6 +5,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "FlipbookEditor.h"
 #include "RecentMediaList.h"
 #include "SoundLibrary.h"
 #include "model/Capture.h"
@@ -270,6 +271,13 @@ private:
     // a variation of a shot is made -- the same picture with another effect.
     void duplicatePad (model::Generator, int pad);
     void launchImageChooser (std::function<void (const juce::File&)> onChosen);
+
+    // A pad's flipbook, drawn in a window of its own: a new one is made in
+    // the flipbooks folder and put on the pad before the window opens, so
+    // it plays while it is drawn. One window at a time.
+    void newFlipbook (model::Generator, int pad);
+    void editFlipbook (model::Generator, int pad);
+    std::unique_ptr<FlipbookWindow> flipbookWindow;
 
     // The model half of the above, without a transaction or a refresh, so a
     // multi-file drop lands as one undoable gesture.

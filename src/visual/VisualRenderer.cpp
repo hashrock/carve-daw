@@ -99,9 +99,10 @@ namespace
         auto opacity = pad.getOpacity();
 
         // Fitted whole into the frame, centred, never enlarged past its own
-        // size times the frame's scale: a small sprite stays a sprite.
+        // size times the frame's scale: a small sprite stays a sprite. A
+        // flipbook is the exception, drawn small to fill the frame.
         const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred
-                                                      | juce::RectanglePlacement::onlyReduceInSize)
+                                                      | (media->fillsFrame ? 0 : juce::RectanglePlacement::onlyReduceInSize))
                                 .appliedTo (juce::Rectangle<float> ((float) image.getWidth(), (float) image.getHeight()),
                                             juce::Rectangle<float> ((float) videoWidth, (float) videoHeight));
 
@@ -176,6 +177,13 @@ namespace
         const auto imageToVideo = juce::AffineTransform::scale (fitted.getWidth() / (float) image.getWidth(),
                                                                 fitted.getHeight() / (float) image.getHeight())
                                       .translated (fitted.getX(), fitted.getY());
+
+        // Pixel for pixel when a flipbook is doubled: its dithers are drawn
+        // to be seen, not smoothed into grey.
+        juce::Graphics::ScopedSaveState quality (g);
+
+        if (media->fillsFrame)
+            g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
 
         g.setOpacity (opacity);
         g.drawImageTransformed (image, imageToVideo.followedBy (transform).followedBy (toArea));

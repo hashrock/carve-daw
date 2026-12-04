@@ -2,6 +2,7 @@
 
 #include <numeric>
 
+#include "Flipbook.h"
 #include "GifDecoder.h"
 
 namespace carve::visual
@@ -14,7 +15,7 @@ double Media::getTotalSeconds() const
 
 bool MediaCache::isSupported (const juce::File& file)
 {
-    return file.hasFileExtension ("png;jpg;jpeg;gif");
+    return file.hasFileExtension ("png;jpg;jpeg;gif;flip");
 }
 
 std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, int maxHeight)
@@ -25,6 +26,22 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
         return nullptr;
 
     auto media = std::make_shared<Media>();
+
+    // A flipbook is drawn frame by frame, small, and doubled to fill the
+    // video. Its speed is the pad's, never its own.
+    if (file.hasFileExtension ("flip"))
+    {
+        const auto book = Flipbook::load (file);
+
+        if (! book)
+            return nullptr;
+
+        for (int frame = 0; frame < book->getNumFrames(); ++frame)
+            media->frames.push_back (book->render (frame));
+
+        media->fillsFrame = true;
+        return media;
+    }
 
     if (file.hasFileExtension ("gif"))
     {
@@ -86,6 +103,12 @@ MediaCache& getSharedMediaCache()
 {
     static MediaCache cache;
     return cache;
+}
+
+void MediaCache::invalidate (const juce::File& file)
+{
+    const juce::ScopedLock sl (lock);
+    entries.erase (file.getFullPathName());
 }
 
 void MediaCache::retainOnly (const std::vector<juce::File>& files)

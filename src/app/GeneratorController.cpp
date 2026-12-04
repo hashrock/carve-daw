@@ -4,6 +4,7 @@
 #include <map>
 
 #include "DrumPadGrid.h"
+#include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
 #include "model/MidiPatternIO.h"
 #include "voice/UstImport.h"
@@ -1044,13 +1045,40 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
             launchSampleChooser (std::move (assign));
     };
 
-    if (! drumkit::findSoundForPad (*generator, pad))
+    const auto existing = drumkit::findSoundForPad (*generator, pad);
+
+    // An empty picture pad: a picture from a file, or one drawn here.
+    if (! existing && visual)
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, TRANS ("Choose an image..."));
+        menu.addItem (2, TRANS ("New Flipbook..."));
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                            [this, generatorId, pad, chooseSample] (int result)
+        {
+            if (result == 1)
+                chooseSample();
+            else if (result == 2)
+                if (auto target = song.findGenerator (generatorId))
+                    newFlipbook (*target, pad);
+        });
+        return;
+    }
+
+    if (! existing)
     {
         chooseSample();
         return;
     }
 
+    const bool isFlipbook = visual && existing->getFile().hasFileExtension ("flip");
+
     juce::PopupMenu menu;
+
+    if (isFlipbook)
+        menu.addItem (4, TRANS ("Edit Flipbook..."));
+
     menu.addItem (1, visual ? TRANS ("Replace image...") : TRANS ("Replace sample..."));
 
     if (visual)
@@ -1062,7 +1090,12 @@ void GeneratorController::padClicked (int pad, juce::Rectangle<int> screenArea)
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
                         [this, generatorId, pad, chooseSample] (int result)
     {
-        if (result == 1)
+        if (result == 4)
+        {
+            if (auto target = song.findGenerator (generatorId))
+                editFlipbook (*target, pad);
+        }
+        else if (result == 1)
         {
             chooseSample();
         }
@@ -1138,6 +1171,76 @@ void GeneratorController::duplicatePad (model::Generator generator, int pad)
         refresh();
         return;
     }
+}
+
+void GeneratorController::newFlipbook (model::Generator generator, int pad)
+{
+    const auto name = generator.getName() + " " + drumkit::getNoteName (drumkit::getNoteForPad (pad));
+    const auto file = appfiles::freshChild (appfiles::flipbooks(), name, visual::Flipbook::fileExtension);
+
+    if (! visual::Flipbook().save (file))
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        return;
+    }
+
+    assignPadSample (generator, pad, file);
+
+    // Drawn at a dozen frames a second unless the pad is told otherwise.
+    if (auto sound = drumkit::findSoundForPad (generator, pad))
+        model::VisualPad (sound->state).setRate (model::VisualPad::Rate::fps12, &undoManager);
+
+    editFlipbook (generator, pad);
+}
+
+void GeneratorController::editFlipbook (model::Generator generator, int pad)
+{
+    const auto sound = drumkit::findSoundForPad (generator, pad);
+
+    if (! sound)
+        return;
+
+    const auto file = sound->getFile();
+    auto book = visual::Flipbook::load (file);
+
+    if (! book)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
+                                                TRANS ("Could not read") + " " + appfiles::describe (file));
+        return;
+    }
+
+    // Played in the editor at the pad's own speed, the song's tempo turning
+    // a note length into seconds.
+    const auto beatSeconds = 60.0 / song.getTempoAt (0.0);
+    double frameSeconds = 1.0 / 12.0;
+
+    switch (model::VisualPad (sound->state).getRate())
+    {
+        case model::VisualPad::Rate::sixteenth:  frameSeconds = beatSeconds / 4.0; break;
+        case model::VisualPad::Rate::eighth:     frameSeconds = beatSeconds / 2.0; break;
+        case model::VisualPad::Rate::quarter:    frameSeconds = beatSeconds; break;
+        case model::VisualPad::Rate::fps8:       frameSeconds = 1.0 / 8.0; break;
+        case model::VisualPad::Rate::fps12:
+        case model::VisualPad::Rate::source:     break;
+    }
+
+    // The window open on another flipbook is closed (and so saved) first.
+    flipbookWindow.reset();
+
+    auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file, frameSeconds);
+
+    editor->onSaved = [this] (const juce::File& saved)
+    {
+        visual::getSharedMediaCache().invalidate (saved);
+        refresh();
+
+    };
+
+    flipbookWindow = std::make_unique<FlipbookWindow> (
+        file.getFileNameWithoutExtension(), std::move (editor),
+        [this] { juce::MessageManager::callAsync ([this] { flipbookWindow.reset(); }); });
 }
 
 void GeneratorController::launchImageChooser (std::function<void (const juce::File&)> onChosen)

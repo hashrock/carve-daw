@@ -33,6 +33,15 @@ inline juce::File exports()
     return folder;
 }
 
+// The flipbooks drawn in the app: files like any picture a pad plays, so
+// they are kept where the user can find, copy and back them up.
+inline juce::File flipbooks()
+{
+    auto folder = documents().getChildFile ("Carve Flipbooks");
+    folder.createDirectory();
+    return folder;
+}
+
 // `name` (with `extension`, dot and all, or none for a folder) in `folder`,
 // numbered rather than writing over something already there.
 inline juce::File freshChild (const juce::File& folder, const juce::String& name, const juce::String& extension)
