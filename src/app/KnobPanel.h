@@ -9,6 +9,7 @@
 
 #include "Fonts.h"
 #include "ParameterRows.h"
+#include "TouchUi.h"
 
 namespace te = tracktion;
 
@@ -51,6 +52,41 @@ public:
     {
         bipolar = shouldBeBipolar;
         repaint();
+    }
+
+    // On a touch screen the knob turns with the finger's travel up and down,
+    // as it does under a mouse -- and the further the finger has strayed
+    // sideways from where it landed, the finer each pixel of that travel
+    // turns it: off to the side, a few pixels a step. A pointer has a
+    // modifier key for fine control; a finger has room. The desktop's own
+    // drag is left exactly as it was.
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        juce::Slider::mouseDown (e);
+
+        if (isTouchUi)
+        {
+            lastDragY = e.position.y;
+            dragProportion = valueToProportionOfLength (getValue());
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! isTouchUi || ! isEnabled())
+        {
+            juce::Slider::mouseDrag (e);
+            return;
+        }
+
+        const auto sideways = std::abs (e.position.x - e.mouseDownPosition.x);
+        const auto fineness = 1.0 + (double) sideways / finePixels;
+        const auto travel = (double) (lastDragY - e.position.y);
+        lastDragY = e.position.y;
+
+        dragProportion = juce::jlimit (0.0, 1.0, dragProportion
+                                                   + travel / ((double) getMouseDragSensitivity() * fineness));
+        setValue (proportionOfLengthToValue (dragProportion), juce::sendNotificationSync);
     }
 
     // A hardware knob: a shaded cap with a pointer line, sitting in a ring of
@@ -136,6 +172,78 @@ public:
 private:
     static constexpr juce::uint32 accentColour = 0xffe0a24f;   // the app's orange
     bool bipolar = false;
+
+    // Sideways distance that halves the knob's speed, then thirds it, ...
+    static constexpr double finePixels = 60.0;
+    float lastDragY = 0.0f;
+    double dragProportion = 0.0;
+};
+
+//==============================================================================
+// A knob's value, shown above the finger turning it. Under a mouse the value
+// takes the place of the knob's name beneath it, but a finger on a knob covers
+// the knob and its label both, so on a touch screen the value also floats
+// clear of the hand, over everything else in the window.
+class ValueBubble : public juce::Component
+{
+public:
+    ValueBubble()
+    {
+        setInterceptsMouseClicks (false, false);
+    }
+
+    void show (juce::Component& over, const juce::String& text)
+    {
+        auto* top = over.getTopLevelComponent();
+
+        if (top == nullptr)
+            return;
+
+        if (getParentComponent() != top)
+            top->addAndMakeVisible (*this);
+
+        valueText = text;
+
+        const auto font = uiFont (fonts::normal, juce::Font::bold);
+        const auto width = juce::GlyphArrangement::getStringWidthInt (font, text) + 20;
+        const auto knob = top->getLocalArea (&over, over.getLocalBounds());
+
+        // A finger's height above the knob, so the hand turning it is not on
+        // top of the number; below it, if the knob is too near the top.
+        auto bounds = juce::Rectangle<int> (juce::jmax (width, 48), height)
+                          .withCentre ({ knob.getCentreX(), knob.getY() - fingerClearance - height / 2 });
+
+        if (bounds.getY() < 0)
+            bounds.setCentre (knob.getCentreX(), knob.getBottom() + fingerClearance + height / 2);
+
+        setBounds (bounds.constrainedWithin (top->getLocalBounds()));
+        setVisible (true);
+        toFront (false);
+        repaint();
+    }
+
+    void hide()
+    {
+        if (auto* parent = getParentComponent())
+            parent->removeChildComponent (this);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (juce::Colour (0xf0101014));
+        g.fillRoundedRectangle (area, 6.0f);
+        g.setColour (juce::Colour (0xffe0a24f));
+        g.drawRoundedRectangle (area, 6.0f, 1.5f);
+        g.setColour (juce::Colours::white);
+        g.setFont (uiFont (fonts::normal, juce::Font::bold));
+        g.drawText (valueText, getLocalBounds(), juce::Justification::centred, false);
+    }
+
+private:
+    static constexpr int height = 30;
+    static constexpr int fingerClearance = 40;
+    juce::String valueText;
 };
 
 //==============================================================================
@@ -211,6 +319,15 @@ public:
     void mouseEnter (const juce::MouseEvent&) override  { hovering = true;  updateLabel(); }
     void mouseExit (const juce::MouseEvent&) override   { hovering = false; updateLabel(); }
 
+    // From the dial, which this listens to: a press shows the value at once,
+    // before it has changed, and letting go puts the bubble away.
+    void mouseDown (const juce::MouseEvent&) override  { updateLabel(); }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        bubble.hide();
+        updateLabel();
+    }
+
 protected:
     static constexpr float labelFontHeight = fonts::small;
     static constexpr int labelHeight = 15;
@@ -220,9 +337,16 @@ protected:
 
     void updateLabel()
     {
-        const bool showValue = hovering || dial.isMouseButtonDown();
-        label.setText (showValue ? getValueText() : name, juce::dontSendNotification);
+        const bool held = dial.isMouseButtonDown();
+        const bool showValue = hovering || held;
+        const auto text = showValue ? getValueText() : name;
+        label.setText (text, juce::dontSendNotification);
         label.setColour (juce::Label::textColourId, juce::Colour (showValue ? valueColour : nameColour));
+
+        if (isTouchUi && held)
+            bubble.show (dial, text);
+        else
+            bubble.hide();
     }
 
     RotaryDial dial;
@@ -235,6 +359,7 @@ private:
     KnobSize size;
     juce::Label label;
     bool hovering = false;
+    ValueBubble bubble;   // on a touch screen only
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Knob)
 };

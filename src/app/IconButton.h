@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "TouchUi.h"
+
 namespace carve::app
 {
 
@@ -642,12 +644,14 @@ private:
 // the numbers live here, once.
 namespace toolStrip
 {
-    constexpr int height = 34;         // the strip itself
+    // On a touch screen the strip is the height of a finger's target, and
+    // its buttons as near to that as the padding allows.
+    constexpr int height = forTouch (34, touchTarget::minimum + 4);  // the strip itself
     constexpr int verticalPadding = 5; // above and below the buttons
     constexpr int buttonHeight = height - verticalPadding * 2;
 
     constexpr int toolWidth = 70;      // "Paint" / "Draw", "Select"
-    constexpr int zoomWidth = 24;      // the two magnifiers, which carry no word
+    constexpr int zoomWidth = forTouch (24, touchTarget::button);  // the two magnifiers, which carry no word
 } // namespace toolStrip
 
 } // namespace carve::app

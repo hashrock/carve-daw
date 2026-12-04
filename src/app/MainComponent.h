@@ -195,6 +195,14 @@ private:
     void toggleBrowser();
     void setBrowserShown (bool shown);
 
+    // On a touch screen the clip panel and the browser are drawers that slide
+    // over the playlist rather than columns that take its width -- on an iPad
+    // held upright the two together left the playlist a strip. The panel is
+    // put away until asked for; on the desktop it is always there.
+    void toggleProperties();
+    void setPropertiesShown (bool shown);
+    bool propertiesShown = ! isTouchUi;
+
     // Shortcuts that work from anywhere, appended after whatever the focused
     // view contributes.
     static std::vector<ShortcutHelpBar::Entry> globalShortcutHelp()

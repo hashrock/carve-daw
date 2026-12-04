@@ -435,7 +435,7 @@ private:
 
     static constexpr int lowestPitch = 24;    // C1
     static constexpr int highestPitch = 96;   // C7
-    static constexpr float resizeZoneWidth = 6.0f;
+    static constexpr float resizeZoneWidth = isTouchUi ? 14.0f : 6.0f;   // a fingertip is wider than a pointer
 
     // How far outside a selected note's bounds a right click still counts as
     // on it: the width of the selection outline, and a little more, since the
@@ -703,7 +703,7 @@ class PianoRollRuler : public juce::Component
 public:
     explicit PianoRollRuler (const PianoRollComponent& rollToFollow);
 
-    static constexpr int preferredHeight = 20;
+    static constexpr int preferredHeight = forTouch (20, 28);
 
     // A press (or a scrub drag) landed on this pattern beat: the owner moves
     // the transport there. The ruler itself has no idea where in the song the

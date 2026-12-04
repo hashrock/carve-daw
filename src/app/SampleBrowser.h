@@ -60,7 +60,7 @@ public:
         bool operator== (const Entry&) const = default;
     };
 
-    static constexpr int rowHeight = 22;
+    static constexpr int rowHeight = forTouch (22, touchTarget::listRow);
 
     BrowserList() = default;
 
@@ -190,8 +190,9 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
-    static constexpr int headerHeight = 26;
-    static constexpr int maxFavouriteRows = 6;
+    static constexpr int headerHeight = forTouch (26, touchTarget::listRow);
+    static constexpr int headerButtonWidth = forTouch (24, 36);
+    static constexpr int maxFavouriteRows = forTouch (6, 4);
 
     void timerCallback() override;
 
@@ -225,6 +226,12 @@ private:
     juce::Label favouritesTitle, folderLabel;
     IconButton previewButton { "", Icon::speaker }, addButton { "", Icon::plus },
                upButton { "", Icon::arrowUp }, starButton { "", Icon::star };
+
+    // A finger has no double click to spare and no drag that is not also
+    // a scroll, so on a touch screen the file a tap picked gets a button of
+    // its own: load it, as a double click would (see onFileActivated).
+    juce::TextButton loadButton;
+    void updateLoadButton();
 
     BrowserList favouritesList, folderList;
     juce::Viewport favouritesViewport, folderViewport;

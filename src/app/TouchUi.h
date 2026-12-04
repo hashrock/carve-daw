@@ -10,7 +10,12 @@ namespace carve::app
 // What differs on a screen that is touched rather than pointed at. Today that
 // is the iPad build, which is a prototype: one full-screen window, no window
 // manager, no menu bar, and no right mouse button.
-#if JUCE_IOS
+//
+// CARVE_FORCE_TOUCH_UI (cmake -DCARVE_FORCE_TOUCH_UI=ON) builds the desktop
+// app with the touch layout, for looking at it -- and clicking through it,
+// a long mouse press standing in for a held finger -- without a simulator.
+// Release builds never set it.
+#if JUCE_IOS || CARVE_FORCE_TOUCH_UI
 inline constexpr bool isTouchUi = true;
 #else
 inline constexpr bool isTouchUi = false;
@@ -28,6 +33,25 @@ constexpr int scrollBarThickness (int onDesktop)
 {
     return isTouchUi ? touchScrollBarThickness : onDesktop;
 }
+
+// A size, as this platform wants it: the desktop's, or the touch build's.
+constexpr int forTouch (int onDesktop, int onTouch)
+{
+    return isTouchUi ? onTouch : onDesktop;
+}
+
+// What a finger can hit, in one place, so the bars, lists and strips that
+// grow for it grow alike. Apple's guidance is 44pt for anything tapped; a
+// button inside a bar that is itself that tall gets a little less, and a row
+// in a list gets the same, since a list's rows sit edge to edge and the edge
+// is where a finger misses.
+namespace touchTarget
+{
+    constexpr int minimum = 44;     // anything standing on its own
+    constexpr int button = 40;      // a button in a bar or a strip
+    constexpr int listRow = 40;     // a row of a list
+    constexpr int smallRow = 30;    // a row packed into a narrow strip (an effect slot, a send)
+} // namespace touchTarget
 
 // The part of the display a window may use: inside the status bar, the home
 // indicator and the rounded corners.

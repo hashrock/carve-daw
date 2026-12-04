@@ -1646,7 +1646,7 @@ private:
     int toolbarHeight() const  { return toolbarRows * toolStrip::height; }
 
     static constexpr int separatorGap = 17;   // room for a divider between groups
-    static constexpr int iconToolWidth = 30;  // a tool that is only a symbol
+    static constexpr int iconToolWidth = forTouch (30, touchTarget::button);  // a tool that is only a symbol
     juce::Array<juce::Rectangle<float>> toolbarSeparators;
     juce::Component* toolbarLead = nullptr;
     int toolbarLeadWidth = 0;

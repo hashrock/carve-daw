@@ -2,6 +2,7 @@
 
 #include "DrumPadGrid.h"
 #include "Fonts.h"
+#include "LongPress.h"
 
 namespace carve::app
 {
@@ -70,6 +71,10 @@ juce::String drumkit::getNoteName (int midiNote)
 DrumPadGrid::DrumPadGrid()
 {
     clearPads();
+
+    // A pad held down is being played, and times its own hold to ask for a
+    // sample (see mouseDown): the app-wide long press would ask a second time.
+    optOutOfLongPress (*this);
 }
 
 DrumPadGrid::~DrumPadGrid()

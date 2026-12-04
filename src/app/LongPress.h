@@ -2,8 +2,35 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Haptics.h"
+
 namespace carve::app
 {
+
+// A component where a finger held still means something of its own, so a long
+// press there must not turn into a right click: a knob or a fader being held
+// at a value (the press would end the drag and open nothing), a pad being
+// played, an editor that times its own long press. Everything inside it is
+// left alone too.
+inline constexpr const char* noLongPressProperty = "carveNoLongPress";
+
+inline void optOutOfLongPress (juce::Component& component)
+{
+    component.getProperties().set (noLongPressProperty, true);
+}
+
+inline bool wantsLongPress (const juce::Component* component)
+{
+    for (auto* c = component; c != nullptr; c = c->getParentComponent())
+    {
+        // Every slider -- a synth's knob, a mixer's fader, a send -- is held
+        // still as often as it is moved, and has no right click to reach.
+        if (c->getProperties()[noLongPressProperty] || dynamic_cast<const juce::Slider*> (c) != nullptr)
+            return false;
+    }
+
+    return true;
+}
 
 // A long press, delivered as a right click.
 //
@@ -30,13 +57,27 @@ public:
 
         // Its own right click arrives back here, as would a second finger:
         // neither is the start of a press to time.
-        if (sending || e.mods.isPopupMenu() || e.source.getIndex() != 0)
+        if (sending || e.mods.isPopupMenu())
+            return;
+
+        // A second finger calls off the first one's press: two fingers
+        // are a scroll or a pinch, never a long press.
+        if (e.source.getIndex() != 0)
+        {
+            cancel();
+            return;
+        }
+
+        cancel();
+
+        if (! wantsLongPress (e.eventComponent))
             return;
 
         target = e.eventComponent;
         position = e.position;
         source = e.source.getIndex();
-        startTimer (holdMs);
+        pressedAt = juce::Time::getMillisecondCounter();
+        startTimer (tickMs);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
@@ -44,25 +85,100 @@ public:
         // A finger is never perfectly still; past this it is a drag.
         if (isTimerRunning() && e.source.getIndex() == source
             && e.getDistanceFromDragStart() > slopPixels)
-            stopTimer();
+            cancel();
     }
 
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (e.source.getIndex() == source)
-            stopTimer();
+            cancel();
     }
 
 private:
     static constexpr int holdMs = 500;
     static constexpr int slopPixels = 10;
+    static constexpr int tickMs = 16;
+
+    // The ring stays hidden for the first part of the hold, so a tap -- far
+    // the commoner thing -- never flashes it.
+    static constexpr int ringDelayMs = 150;
+
+    // A ring round the finger that closes as the hold goes on, so a press
+    // says it is about to become something else before it does. Drawn over
+    // everything in the window and deaf to the mouse.
+    struct Ring : juce::Component
+    {
+        Ring()
+        {
+            setInterceptsMouseClicks (false, false);
+            setSize (diameter, diameter);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto area = getLocalBounds().toFloat().reduced (3.0f);
+            const auto centre = area.getCentre();
+            const auto radius = area.getWidth() * 0.5f;
+
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+            g.drawEllipse (area, 5.0f);
+
+            juce::Path arc;
+            arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
+                               0.0f, juce::MathConstants<float>::twoPi * progress, true);
+            g.setColour (juce::Colour (0xffe0a24f));
+            g.strokePath (arc, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        static constexpr int diameter = 72;
+        float progress = 0.0f;
+    };
+
+    void cancel()
+    {
+        stopTimer();
+        ring.reset();
+    }
+
+    void updateRing (float progress)
+    {
+        auto* top = target != nullptr ? target->getTopLevelComponent() : nullptr;
+
+        if (top == nullptr)
+            return;
+
+        if (ring == nullptr)
+        {
+            ring = std::make_unique<Ring>();
+            top->addAndMakeVisible (*ring);
+        }
+
+        ring->setCentrePosition (top->getLocalPoint (target.getComponent(), position.toInt()));
+        ring->toFront (false);
+        ring->progress = progress;
+        ring->repaint();
+    }
 
     void timerCallback() override
     {
-        stopTimer();
-
         if (target == nullptr || ! target->isShowing())
+        {
+            cancel();
             return;
+        }
+
+        const auto held = (int) (juce::Time::getMillisecondCounter() - pressedAt);
+
+        if (held < holdMs)
+        {
+            if (held >= ringDelayMs)
+                updateRing ((float) (held - ringDelayMs) / (float) (holdMs - ringDelayMs));
+
+            return;
+        }
+
+        cancel();
+        hapticTap();
 
         auto mouse = juce::Desktop::getInstance().getMouseSource (source);
 
@@ -101,6 +217,8 @@ private:
     juce::Point<float> position;
     int source = 0;
     bool sending = false;
+    juce::uint32 pressedAt = 0;
+    std::unique_ptr<Ring> ring;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LongPressAsRightClick)
 };

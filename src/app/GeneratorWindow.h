@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "DrumPadGrid.h"
+#include "TouchUi.h"
 #include "sync/EngineIds.h"
 #include "DrumSynthEditor.h"
 #include "GabberKickEditor.h"
@@ -87,7 +88,9 @@ public:
     std::function<void()> onClonePattern;
     std::function<void (juce::Rectangle<int> screenArea)> onPatternMenu;   // screen coords
 
-    static constexpr int preferredHeight = 26;
+    // A finger's button on a touch screen; the toolbar is that tall there too.
+    static constexpr int buttonSize = forTouch (26, touchTarget::button);
+    static constexpr int preferredHeight = buttonSize;
 
     void setFromGenerator (const std::optional<model::Generator>& generator,
                            const juce::String& selectedPatternId)
@@ -127,7 +130,7 @@ public:
     }
 
     // It sits at the head of the piano roll's toolbar, at this width.
-    static constexpr int preferredWidth = 190 + 4 + 3 * 26;
+    static constexpr int preferredWidth = 190 + 4 + 3 * buttonSize;
 
     void resized() override
     {
@@ -135,9 +138,9 @@ public:
 
         // The buttons keep their width and the list takes the rest, so Clone
         // never moves out from under the pointer.
-        menuButton.setBounds (area.removeFromRight (26));
-        cloneButton.setBounds (area.removeFromRight (26));
-        newButton.setBounds (area.removeFromRight (26));
+        menuButton.setBounds (area.removeFromRight (buttonSize));
+        cloneButton.setBounds (area.removeFromRight (buttonSize));
+        newButton.setBounds (area.removeFromRight (buttonSize));
         area.removeFromRight (4);
         patterns.setBounds (area);
     }

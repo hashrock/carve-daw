@@ -701,6 +701,7 @@ target_sources(carve PRIVATE
     src/app/Main.cpp
     src/app/LegalNotices.h
     src/app/LongPress.h
+    src/app/Haptics.h
     src/app/Localisation.h
     src/app/Translations_ja.h
     src/app/MainComponent.h
@@ -782,7 +783,19 @@ if(APPLE)
 else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
+# The long press's tap (see Haptics.h): UIKit, so the iPad only.
+if(CARVE_IOS)
+    target_sources(carve PRIVATE src/app/Haptics.mm)
+endif()
 carve_configure_target(carve)
+
+# The touch (iPad) layout in the desktop build, for looking at it without a
+# simulator: see isTouchUi in src/app/TouchUi.h. A development aid only;
+# nothing that ships sets it.
+option(CARVE_FORCE_TOUCH_UI "Build the desktop app with the iPad's touch layout" OFF)
+if(CARVE_FORCE_TOUCH_UI)
+    target_compile_definitions(carve PRIVATE CARVE_FORCE_TOUCH_UI=1)
+endif()
 
 # --- Factory content ---
 #

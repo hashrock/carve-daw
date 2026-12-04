@@ -152,6 +152,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onExport = [this] { openExport(); };
     transportBar->onExportBundle = [this] { exportSongBundle(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
+    transportBar->onToggleProperties = [this] { toggleProperties(); };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
@@ -312,8 +313,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
 
     addAndMakeVisible (playlistViewport);
     addAndMakeVisible (transportBar->getTransportStrip());
-    addAndMakeVisible (clipProperties);
+    addChildComponent (clipProperties);
     addChildComponent (browser);
+    setPropertiesShown (propertiesShown);
     addAndMakeVisible (helpBar);
 
     helpBar.setEntries (globalShortcutHelp());
@@ -1402,6 +1404,19 @@ void MainComponent::setBrowserShown (bool shown)
     resized();
 }
 
+void MainComponent::toggleProperties()
+{
+    setPropertiesShown (! propertiesShown);
+}
+
+void MainComponent::setPropertiesShown (bool shown)
+{
+    propertiesShown = shown || ! isTouchUi;
+    clipProperties.setVisible (propertiesShown);
+    transportBar->setPropertiesShown (propertiesShown);
+    resized();
+}
+
 void MainComponent::openPluginManager()
 {
     // Every way in is compiled out of a build that hosts no plugins; this is
@@ -2165,14 +2180,42 @@ void MainComponent::resized()
     // its own across the window instead, above the browser and the panel.
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
-    constexpr int clipPanelWidth = 210;
-    constexpr int playlistToolsWidth = 140;   // Paint, Select and zoom
-    const auto playlistWidth = area.getWidth() - clipPanelWidth
-                               - (browser.isVisible() ? SampleBrowser::preferredWidth : 0);
+    constexpr int clipPanelWidth = forTouch (210, 260);
+    constexpr int playlistToolsWidth = forTouch (140, 180);   // Paint, Select and zoom
+
+    // On a touch screen the panel and the browser are drawers over the
+    // playlist (see setPropertiesShown), so it keeps its width under them.
+    const bool drawers = isTouchUi;
+    const auto playlistWidth = area.getWidth()
+                               - (drawers ? 0 : clipPanelWidth
+                                                + (browser.isVisible() ? SampleBrowser::preferredWidth : 0));
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
         strip.setBounds (area.removeFromTop (toolStrip::height));
+
+    if (drawers)
+    {
+        playlistViewport.setBounds (area);
+
+        if (inToolbar)
+            strip.setBounds (area.getX(), area.getY(), stripWidth, toolStrip::height);
+
+        // Under the toolbar, so the tools and the transport stay in reach
+        // while a drawer is out.
+        const auto under = area.withTrimmedTop (toolStrip::height);
+        clipProperties.setBounds (under.withLeft (under.getRight() - clipPanelWidth));
+
+        if (browser.isVisible())
+            browser.setBounds (under.withWidth (juce::jmin (SampleBrowser::preferredWidth, under.getWidth() - clipPanelWidth)));
+
+        playlist.setToolbarInset (inToolbar ? stripWidth : 0);
+        strip.toFront (false);
+        clipProperties.toFront (false);
+        browser.toFront (false);
+        playlist.hostViewportResized();
+        return;
+    }
 
     clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
 

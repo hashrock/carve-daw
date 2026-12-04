@@ -9,6 +9,7 @@
 
 #include "Fonts.h"
 #include "IconButton.h"
+#include "LongPress.h"
 #include "TouchUi.h"
 #include "visual/Flipbook.h"
 
@@ -42,6 +43,12 @@ public:
           frameSeconds (juce::jlimit (1.0 / 60.0, 2.0, secondsPerFrame))
     {
         setWantsKeyboardFocus (true);
+
+        // A pen held still on the paper is drawing a dot, not asking for a
+        // menu, and the layer and frame lists time their own long press (see
+        // startLongPress): the app-wide one would end the stroke and open
+        // each menu a second time.
+        optOutOfLongPress (*this);
 
         // The tools: one of three, by their icons alone.
         // Flat, the one in use lit in the accent: icons alone, no boxes.
