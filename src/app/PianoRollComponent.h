@@ -395,6 +395,15 @@ public:
     // height (see defaultRowZoom). Drum and lyric rows, which carry text, never
     // go below their own size.
     void setRowZoom (double zoom);
+
+    // Modifier keys held down for every press, from toggles in the touch
+    // build's toolbar: Alt is the eraser, Shift adds a tapped note to the
+    // selection (see SelectionModifiers.h). None on the desktop.
+    void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
+
+    // The rows were made taller or shorter by a pinch, which the window
+    // remembers the way it remembers its own buttons' zoom.
+    std::function<void()> onRowZoomChanged;
     void rowZoomBy (double factor)  { setRowZoom (rowZoom * factor); }
     double getRowZoom() const  { return rowZoom; }
     static constexpr double defaultRowZoom = isTouchUi ? 2.0 : 1.0;
@@ -532,6 +541,7 @@ private:
     // Two fingers scroll (see TouchUi.h); the gesture the first finger began
     // is taken back when the second arrives.
     TwoFingerScroll twoFingerScroll;
+    juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
 

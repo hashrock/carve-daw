@@ -153,6 +153,27 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
 {
     song.state.addListener (this);
 
+    // Two fingers spread or closed sideways zoom the timeline about the point
+    // between them. The rack fits its loop to the width and has no zoom.
+    twoFingerScroll.onPinch = [this] (const TwoFingerScroll::Pinch& pinch)
+    {
+        if (! rackMode && pinch.scaleX != 1.0)
+            setPixelsPerBeat (pixelsPerBeat * pinch.scaleX, getLocalPoint (nullptr, pinch.centre).toFloat().x);
+    };
+
+    if (isTouchUi)
+    {
+        clipBar = std::make_unique<ClipActionBar>();
+        clipBar->onOpen = [this] { openSelectedClip(); };
+        clipBar->onLengthBegin = [this] { beginLengthGesture(); };
+        clipBar->onLengthDrag = [this] (float pixels) { dragLengthBy (pixels); };
+        clipBar->onLengthEnd = [this] { endLengthGesture(); };
+        clipBar->onDuplicate = [this] { duplicateSelection(); };
+        clipBar->onDelete = [this] { deleteSelection(); };
+        clipBar->onDone = [this] { clearSelection(); };
+        addChildComponent (*clipBar);
+    }
+
     paintToolButton.setTooltip ("Paint (B): drag to lay the selected pattern into empty bars");
     selectToolButton.setTooltip ("Select (E): click and drag clips, or rubber-band empty space");
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
@@ -177,6 +198,9 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     selectToolButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     zoomOutButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     zoomInButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    latchedKeys.addTo (*this);
+    latchedKeys.onChanged = [this] (juce::ModifierKeys mods) { setTouchModifiers (mods); };
+
     paintToolButton.onClick = [this] { setTool (Tool::paint); };
     selectToolButton.onClick = [this] { setTool (Tool::select); };
     zoomOutButton.onClick = [this] { zoomBy (1.0 / 1.5); };
@@ -299,6 +323,7 @@ void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juc
 
         paintToolButton.setVisible (! rackMode);
         selectToolButton.setVisible (! rackMode);
+        latchedKeys.setVisible (! rackMode);
     }
 
     updateSize();
@@ -483,7 +508,16 @@ void PlaylistComponent::layOutToolStrip()
     selectToolButton.setBounds (paintToolButton.getRight(), y, iconToolWidth, h);
 
     // The rack has no tools to pick, so zoom takes their place.
-    zoomOutButton.setBounds (rackMode ? origin.x + toolbarInset + 6 : selectToolButton.getRight() + 12, y, toolStrip::zoomWidth, h);
+    auto toolsRight = selectToolButton.getRight();
+
+    if (latchedKeys.isVisible())
+    {
+        latchedKeys.erase.setBounds (toolsRight + 8, y, iconToolWidth, h);
+        latchedKeys.add.setBounds (latchedKeys.erase.getRight(), y, iconToolWidth, h);
+        toolsRight = latchedKeys.add.getRight();
+    }
+
+    zoomOutButton.setBounds (rackMode ? origin.x + toolbarInset + 6 : toolsRight + 12, y, toolStrip::zoomWidth, h);
     zoomInButton.setBounds (zoomOutButton.getRight(), y, toolStrip::zoomWidth, h);
 
     // "+ Generator" sits under the last row rather than in the toolbar: the row
@@ -494,6 +528,156 @@ void PlaylistComponent::layOutToolStrip()
     addTrackButton.setBounds ((int) labelBandLeft() + 6,
                               (int) rowY (song.getNumGenerators()) + 6,
                               labelWidth - 12, addRowHeight - 12);
+
+    updateClipBar();
+}
+
+//==============================================================================
+// The touch build's clip bar
+
+juce::Rectangle<float> PlaylistComponent::selectionBounds() const
+{
+    juce::Rectangle<float> bounds;
+
+    for (const auto& state : selectedClips)
+    {
+        const auto generatorId = state[model::ids::generatorId].toString();
+
+        for (int row = 0; row < song.getNumGenerators(); ++row)
+        {
+            if (song.getGenerator (row).getId() != generatorId)
+                continue;
+
+            if (const auto clip = boundsForClip (row, state))
+                bounds = bounds.isEmpty() ? *clip : bounds.getUnion (*clip);
+
+            break;
+        }
+    }
+
+    return bounds;
+}
+
+void PlaylistComponent::updateClipBar()
+{
+    if (clipBar == nullptr)
+        return;
+
+    const auto selection = rackMode ? juce::Rectangle<float>() : selectionBounds();
+
+    if (selection.isEmpty())
+    {
+        clipBar->setVisible (false);
+        return;
+    }
+
+    // One clip of a kind that has an editor: a pattern, or a picture a
+    // flipbook draws.
+    clipBar->setCanOpen (selectedClips.size() == 1
+                         && (selectedClips.front().hasType (model::ids::CLIP)
+                             || selectedClips.front().hasType (model::ids::VISUALCLIP)));
+
+    // Under the selection, or over it when there is no room below; always
+    // inside what is on screen below the header, so a selection scrolled
+    // away still has its bar at the nearest edge.
+    auto view = juce::Rectangle<int> (visibleOrigin().x, visibleOrigin().y, getWidth(), getHeight());
+
+    if (auto* viewport = getViewport())
+        view.setSize (viewport->getViewWidth(), viewport->getViewHeight());
+
+    view = view.withTrimmedTop (headerHeight()).withTrimmedLeft (labelWidth).reduced (4);
+
+    const auto width = ClipActionBar::preferredWidth;
+    const auto height = ClipActionBar::preferredHeight;
+    const auto area = selection.toNearestInt();
+    constexpr int gap = 6;
+
+    auto x = area.getX();
+    auto y = area.getBottom() + gap;
+
+    if (y + height > view.getBottom())
+        y = area.getY() - gap - height;
+
+    x = juce::jlimit (view.getX(), juce::jmax (view.getX(), view.getRight() - width), x);
+    y = juce::jlimit (view.getY(), juce::jmax (view.getY(), view.getBottom() - height), y);
+
+    clipBar->setBounds (x, y, width, height);
+    clipBar->setVisible (true);
+    clipBar->toFront (false);
+}
+
+void PlaylistComponent::openSelectedClip()
+{
+    if (selectedClips.size() != 1)
+        return;
+
+    const auto state = selectedClips.front();
+
+    if (state.hasType (model::ids::CLIP))
+    {
+        const model::PlaylistClip clip (state);
+
+        if (onEditPattern)
+            onEditPattern (clip.getGeneratorId(), clip.getPatternId());
+    }
+    else if (state.hasType (model::ids::VISUALCLIP))
+    {
+        if (onEditVisualClip)
+            onEditVisualClip (model::VisualClip (state));
+    }
+}
+
+void PlaylistComponent::beginLengthGesture()
+{
+    // The clip that ends last is the one the handle holds, as the edge a
+    // mouse would grab; the others of its kind take the same length (see
+    // trimSelectionTo). A pattern clip's length here is the placement's
+    // own, cut short or repeated, as ⌘ on its grip does: the handle is for
+    // this clip, not every clip that plays the pattern.
+    trimClip = {};
+    trimTargets.clear();
+
+    for (const auto& state : selectedClips)
+        if (const auto placement = placementFor (state);
+            placement && (! trimClip.isValid() || placement->getEnd() > lengthGestureEnd))
+        {
+            trimClip = state;
+            lengthGestureEnd = placement->getEnd();
+        }
+
+    if (! trimClip.isValid())
+        return;
+
+    for (const auto& state : selectedClips)
+        if (state.getType() == trimClip.getType())
+            trimTargets.push_back (state);
+
+    undoManager.beginNewTransaction();
+    trimLastEnd = lengthGestureEnd;
+}
+
+void PlaylistComponent::dragLengthBy (float pixels)
+{
+    if (! trimClip.isValid())
+        return;
+
+    // The same snapping the edge drag does, kind by kind.
+    const auto beat = lengthGestureEnd + (double) pixels / pixelsPerBeat;
+    const auto start = (double) trimClip[model::ids::start];
+
+    if (trimClip.hasType (model::ids::VISUALCLIP))
+        trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
+    else if (trimClip.hasType (model::ids::AUDIOCLIP))
+        trimSelectionTo (std::max (start + 1.0, std::round (beat)));
+    else
+        trimSelectionTo (std::max (nearestBar (beat), start + barLengthAt (start)));
+}
+
+void PlaylistComponent::endLengthGesture()
+{
+    trimClip = {};
+    trimTargets.clear();
+    updateClipBar();
 }
 
 //==============================================================================
@@ -854,6 +1038,7 @@ void PlaylistComponent::selectionChanged()
 
     notifiedSelection = selectedClips;
     updateShortcutHelp();   // some shortcuts only exist while something is selected
+    updateClipBar();
 
     repaint();
 
@@ -3595,8 +3780,9 @@ void PlaylistComponent::updateHover (juce::Point<float> position)
     }
 }
 
-void PlaylistComponent::mouseMove (const juce::MouseEvent& e)
+void PlaylistComponent::mouseMove (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     mouseIsOver = true;
     lastMousePosition = e.position;
 
@@ -3636,8 +3822,9 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
     updateShortcutHelp();
 }
 
-void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
+void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseDown (e, getViewport(), [this, &e] { cancelGesture (e); }))
         return;
 
@@ -4031,8 +4218,9 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
     updateHover (e.position);
 }
 
-void PlaylistComponent::mouseDrag (const juce::MouseEvent& e)
+void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseDrag (e, getViewport()))
         return;
 
@@ -4163,8 +4351,9 @@ void PlaylistComponent::cancelGesture (const juce::MouseEvent& e)
     mouseUp (e);
 }
 
-void PlaylistComponent::mouseUp (const juce::MouseEvent& e)
+void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseUp (e))
         return;
 
@@ -4234,8 +4423,9 @@ void PlaylistComponent::mouseWheelMove (const juce::MouseEvent& e,
     Component::mouseWheelMove (e, wheel);
 }
 
-void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& e)
+void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
+    const auto e = withModifiers (event, touchModifiers);
     if (e.mods.isPopupMenu())
         return;   // the press already opened a menu
 

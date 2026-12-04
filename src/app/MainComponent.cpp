@@ -2181,7 +2181,7 @@ void MainComponent::resized()
     auto& strip = transportBar->getTransportStrip();
     const auto stripWidth = transportBar->getTransportStripWidth();
     constexpr int clipPanelWidth = forTouch (210, 260);
-    constexpr int playlistToolsWidth = forTouch (140, 180);   // Paint, Select and zoom
+    constexpr int playlistToolsWidth = forTouch (140, 290);   // Paint, Select (and Erase, Add) and zoom
 
     // On a touch screen the panel and the browser are drawers over the
     // playlist (see setPropertiesShown), so it keeps its width under them.

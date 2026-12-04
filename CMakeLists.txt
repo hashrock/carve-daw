@@ -752,6 +752,7 @@ target_sources(carve PRIVATE
     src/app/PhonemeTimingEditor.h
     src/app/PhonemeTimingEditor.cpp
     src/app/PianoRollWindow.h
+    src/app/ActionBar.h
     src/app/PluginWindows.h
     src/app/PresetManager.h
     src/app/PresetManager.cpp
