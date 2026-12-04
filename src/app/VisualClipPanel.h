@@ -13,62 +13,51 @@
 namespace carve::app
 {
 
-// The right-hand panel of a visual sampler's Inst tab, in the place a drum
-// sampler has its Volume / Pitch / Length: the selected pad's picture
-// playing its effect, then the pad's settings. It edits nothing itself --
-// every change goes out through onEdit as a function to run on the pad,
-// which the owner runs against the live song, starting a new undo
-// transaction when asked to: once per pick from a list, once per knob drag.
-class VisualPadPanel final : public juce::Component,
+// How the selected picture clips look, in the clip properties panel: the
+// first one's picture playing its effect, then its settings. It edits
+// nothing itself -- every change goes out through onEdit as a function to
+// run on a clip's look, which the owner runs on every selected clip against
+// the live song, starting a new undo transaction when asked to: once per
+// pick from a list, once per knob drag.
+class VisualClipPanel final : public juce::Component,
                              private juce::Timer
 {
 public:
-    using Edit = std::function<void (model::VisualPad&, juce::UndoManager*)>;
+    using Edit = std::function<void (model::VisualLook&, juce::UndoManager*)>;
     std::function<void (Edit, bool newTransaction)> onEdit;
 
-    static constexpr int preferredWidth = 240;
-
-    explicit VisualPadPanel (visual::MediaCache& cacheToUse) : cache (cacheToUse)
+    explicit VisualClipPanel (visual::MediaCache& cacheToUse) : cache (cacheToUse)
     {
-        title.setFont (uiFont (fonts::normal, juce::Font::bold));
-        title.setColour (juce::Label::textColourId, juce::Colour (0xffe8e8ec));
-        addAndMakeVisible (title);
-
-        setUpCombo (effect, "Effect", model::VisualPad::getEffectNames(), [] (model::VisualPad& target, int index, juce::UndoManager* um)
+        setUpCombo (effect, "Effect", model::VisualLook::getEffectNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
-            target.setEffect ((model::VisualPad::Effect) index, um);
+            target.setEffect ((model::VisualLook::Effect) index, um);
         });
-        setUpCombo (trigger, "Trigger", { "Gate", "One-shot" }, [] (model::VisualPad& target, int index, juce::UndoManager* um)
+        setUpCombo (loop, "Loop", model::VisualLook::getPlayModeNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
-            target.setOneShot (index == 1, um);
+            target.setPlayMode ((model::VisualLook::PlayMode) index, um);
         });
-        setUpCombo (loop, "Loop", model::VisualPad::getPlayModeNames(), [] (model::VisualPad& target, int index, juce::UndoManager* um)
+        setUpCombo (speed, "Speed", model::VisualLook::getRateNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
-            target.setPlayMode ((model::VisualPad::PlayMode) index, um);
-        });
-        setUpCombo (speed, "Speed", model::VisualPad::getRateNames(), [] (model::VisualPad& target, int index, juce::UndoManager* um)
-        {
-            target.setRate ((model::VisualPad::Rate) index, um);
+            target.setRate ((model::VisualLook::Rate) index, um);
         });
 
-        setUpKnob (amount, "Amount", [] (model::VisualPad& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
-        setUpKnob (opacity, "Opacity", [] (model::VisualPad& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
-        amount.dial.setDoubleClickReturnValue (true, model::VisualPad::defaultAmount * 100.0);
+        setUpKnob (amount, "Amount", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
+        setUpKnob (opacity, "Opacity", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
+        amount.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultAmount * 100.0);
         opacity.dial.setDoubleClickReturnValue (true, 100.0);
 
-        setPad (std::nullopt, {});
+        setLook (std::nullopt);
         startTimerHz (visual::videoFps);
     }
 
-    // The pad on show, or nothing for an empty pad (the controls grey out).
-    void setPad (const std::optional<model::VisualPad>& newPad, const juce::String& heading)
+    // The clip on show, or nothing (the controls grey out).
+    void setLook (const std::optional<model::VisualLook>& newLook)
     {
-        pad = newPad;
-        title.setText (heading, juce::dontSendNotification);
+        look = newLook;
 
-        const bool has = pad.has_value();
+        const bool has = look.has_value();
 
-        for (auto* c : { &effect, &trigger, &loop, &speed })
+        for (auto* c : { &effect, &loop, &speed })
             c->box.setEnabled (has);
 
         for (auto* k : { &amount, &opacity })
@@ -80,33 +69,32 @@ public:
         if (! has)
             return;
 
-        effect.box.setSelectedItemIndex ((int) pad->getEffect(), juce::dontSendNotification);
-        trigger.box.setSelectedItemIndex (pad->isOneShot() ? 1 : 0, juce::dontSendNotification);
-        loop.box.setSelectedItemIndex ((int) pad->getPlayMode(), juce::dontSendNotification);
-        speed.box.setSelectedItemIndex ((int) pad->getRate(), juce::dontSendNotification);
-        amount.setValue (pad->getAmount() * 100.0);
-        opacity.setValue (pad->getOpacity() * 100.0);
+        effect.box.setSelectedItemIndex ((int) look->getEffect(), juce::dontSendNotification);
+        loop.box.setSelectedItemIndex ((int) look->getPlayMode(), juce::dontSendNotification);
+        speed.box.setSelectedItemIndex ((int) look->getRate(), juce::dontSendNotification);
+        amount.setValue (look->getAmount() * 100.0);
+        opacity.setValue (look->getOpacity() * 100.0);
 
         // Loop and Speed only mean something to an animation.
-        const auto media = cache.get (pad->getFile());
+        const auto media = cache.get (look->getFile());
         const bool animated = media != nullptr && media->isAnimated();
         loop.box.setEnabled (animated);
         speed.box.setEnabled (animated);
+
+        // A GIF's own timing is only there in a GIF.
+        speed.box.setItemEnabled ((int) model::VisualLook::Rate::source + 1, look->getFile().hasFileExtension ("gif"));
     }
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (juce::Colour (0xff2b2b30));
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
-
-        // The pad, hit over and over: its effect restarts every two seconds
+        // The picture, put up over and over: its effect restarts every two seconds
         // (four beats at 120), long enough to see a zoom settle or a spin
         // go round, short enough to judge a shake without waiting.
-        if (pad)
+        if (look)
         {
             visual::VisualScene scene;
             scene.songCopy = previewSong.state;
-            scene.layers.push_back ({ {}, { *pad }, { { pad->getNote(), 0.0, 1.0e9, 100 } }, true });
+            scene.layers.push_back ({ {}, { { *look, 0.0, 1.0e9 } }, true });
 
             const auto seconds = std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0, 2.0);
             visual::renderFrame (g, previewBounds.toFloat(), scene, seconds, cache);
@@ -117,7 +105,7 @@ public:
             g.fillRect (previewBounds);
             g.setColour (juce::Colour (0xff5e5e68));
             g.setFont (uiFont (fonts::small));
-            g.drawText ("Empty", previewBounds, juce::Justification::centred);
+            g.drawText ("No picture", previewBounds, juce::Justification::centred);
         }
 
         g.setColour (juce::Colour (0xff3a3a42));
@@ -126,16 +114,14 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (10);
+        auto area = getLocalBounds();
         previewBounds = area.removeFromTop (area.getWidth() * 9 / 16);
-        area.removeFromTop (8);
-        title.setBounds (area.removeFromTop (22));
-        area.removeFromTop (4);
+        area.removeFromTop (10);
 
         auto comboRow = [&] (Combo& c)
         {
             auto row = area.removeFromTop (26);
-            c.label.setBounds (row.removeFromLeft (60));
+            c.label.setBounds (row.removeFromLeft (56));
             c.box.setBounds (row);
             area.removeFromTop (6);
         };
@@ -153,15 +139,14 @@ public:
         placeKnob (opacity, knobs);
         area.removeFromTop (6);
 
-        comboRow (trigger);
         comboRow (loop);
         comboRow (speed);
     }
 
     // Tall enough for the preview at `width` and every control under it.
-    static int getPreferredHeight (int width = preferredWidth)
+    static int getPreferredHeight (int width)
     {
-        return 20 + (width - 20) * 9 / 16 + 8 + 22 + 4 + 4 * (26 + 6) + 84 + 6;
+        return width * 9 / 16 + 10 + 3 * (26 + 6) + 84 + 6;
     }
 
 private:
@@ -186,7 +171,7 @@ private:
 
     void timerCallback() override
     {
-        if (pad)
+        if (look)
             repaint (previewBounds);
     }
 
@@ -200,7 +185,7 @@ private:
     }
 
     void setUpCombo (Combo& c, const juce::String& name, const juce::StringArray& items,
-                     std::function<void (model::VisualPad&, int, juce::UndoManager*)> apply)
+                     std::function<void (model::VisualLook&, int, juce::UndoManager*)> apply)
     {
         styleLabel (c.label, name, juce::Justification::centredLeft);
         c.box.addItemList (items, 1);
@@ -209,14 +194,14 @@ private:
         {
             const int index = c.box.getSelectedItemIndex();
 
-            if (onEdit && pad && index >= 0)
-                onEdit ([applyIndex, index] (model::VisualPad& target, juce::UndoManager* um) { applyIndex (target, index, um); },
+            if (onEdit && look && index >= 0)
+                onEdit ([applyIndex, index] (model::VisualLook& target, juce::UndoManager* um) { applyIndex (target, index, um); },
                         true);
         };
         addAndMakeVisible (c.box);
     }
 
-    void setUpKnob (Knob& k, const juce::String& name, std::function<void (model::VisualPad&, float, juce::UndoManager*)> apply)
+    void setUpKnob (Knob& k, const juce::String& name, std::function<void (model::VisualLook&, float, juce::UndoManager*)> apply)
     {
         styleLabel (k.label, name, juce::Justification::centred);
         styleLabel (k.value, {}, juce::Justification::centred);
@@ -237,8 +222,8 @@ private:
 
             const auto fraction = (float) (percent / 100.0);
 
-            if (onEdit && pad)
-                onEdit ([applyValue, fraction] (model::VisualPad& target, juce::UndoManager* um) { applyValue (target, fraction, um); },
+            if (onEdit && look)
+                onEdit ([applyValue, fraction] (model::VisualLook& target, juce::UndoManager* um) { applyValue (target, fraction, um); },
                         newTransaction);
         };
         addAndMakeVisible (k.dial);
@@ -246,11 +231,10 @@ private:
 
     visual::MediaCache& cache;
     model::Song previewSong { model::Song::create ("preview") };
-    std::optional<model::VisualPad> pad;
+    std::optional<model::VisualLook> look;
 
-    juce::Label title;
     juce::Rectangle<int> previewBounds;
-    Combo effect, trigger, loop, speed;
+    Combo effect, loop, speed;
     Knob amount, opacity;
 };
 

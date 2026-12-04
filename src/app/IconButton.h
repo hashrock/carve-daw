@@ -23,7 +23,9 @@ enum class Icon
     capture, keyboard,
     trash, magnet,
     pitchCurve,
-    video
+    video,
+    eraser, fill, onionSkin, eye, eyeClosed,
+    fullScreen
 };
 
 namespace icons
@@ -139,6 +141,85 @@ namespace icons
                 p.addRoundedRectangle (0.02f, 0.5f, 0.32f, 0.2f, 0.04f);
                 p.addRoundedRectangle (0.34f, 0.22f, 0.32f, 0.2f, 0.04f);
                 p.addRoundedRectangle (0.66f, 0.6f, 0.32f, 0.2f, 0.04f);
+                break;
+            }
+
+            case Icon::eraser:
+            {
+                // A block tipped on its corner, its rubbing end marked off.
+                p.addRoundedRectangle (0.12f, 0.32f, 0.76f, 0.36f, 0.06f);
+                p.applyTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::pi / 4.0f, 0.5f, 0.5f));
+                juce::Path band;
+                band.startNewSubPath (0.38f, 0.38f);
+                band.lineTo (0.62f, 0.62f);
+                band.applyTransform (juce::AffineTransform::translation (-0.12f, 0.12f));
+                p = stroked (p, 0.09f);
+                p.addPath (stroked (band, 0.09f));
+                break;
+            }
+
+            case Icon::fill:
+            {
+                // A tipped bucket and the drop leaving it.
+                juce::Path bucket;
+                bucket.startNewSubPath (0.18f, 0.36f);
+                bucket.lineTo (0.5f, 0.08f);
+                bucket.lineTo (0.82f, 0.4f);
+                bucket.lineTo (0.5f, 0.72f);
+                bucket.closeSubPath();
+                p = stroked (bucket, 0.09f);
+                p.addEllipse (0.72f, 0.62f, 0.2f, 0.28f);
+                break;
+            }
+
+            case Icon::onionSkin:
+            {
+                // Two sheets, the one behind shown through the one in front.
+                juce::Path behind, front;
+                behind.addRoundedRectangle (0.06f, 0.1f, 0.58f, 0.58f, 0.06f);
+                front.addRoundedRectangle (0.36f, 0.32f, 0.58f, 0.58f, 0.06f);
+                p = stroked (behind, 0.07f);
+                p.addPath (stroked (front, 0.1f));
+                break;
+            }
+
+            case Icon::eye:
+            case Icon::eyeClosed:
+            {
+                juce::Path lid;
+                lid.startNewSubPath (0.04f, 0.5f);
+                lid.quadraticTo (0.5f, 0.06f, 0.96f, 0.5f);
+                lid.quadraticTo (0.5f, 0.94f, 0.04f, 0.5f);
+                p = stroked (lid, 0.08f);
+
+                if (icon == Icon::eye)
+                {
+                    p.addEllipse (0.36f, 0.36f, 0.28f, 0.28f);
+                }
+                else
+                {
+                    juce::Path slash;
+                    slash.startNewSubPath (0.12f, 0.88f);
+                    slash.lineTo (0.88f, 0.12f);
+                    p.addPath (stroked (slash, 0.08f));
+                }
+                break;
+            }
+
+            case Icon::fullScreen:
+            {
+                // Four corners, pointing out.
+                juce::Path corners;
+                for (const auto& [x, y, dx, dy] : { std::array<float, 4> { 0.1f, 0.1f, 1.0f, 1.0f },
+                                                    std::array<float, 4> { 0.9f, 0.1f, -1.0f, 1.0f },
+                                                    std::array<float, 4> { 0.1f, 0.9f, 1.0f, -1.0f },
+                                                    std::array<float, 4> { 0.9f, 0.9f, -1.0f, -1.0f } })
+                {
+                    corners.startNewSubPath (x, y + dy * 0.3f);
+                    corners.lineTo (x, y);
+                    corners.lineTo (x + dx * 0.3f, y);
+                }
+                p = stroked (corners, 0.1f);
                 break;
             }
 

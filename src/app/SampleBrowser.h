@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -106,6 +107,12 @@ private:
     void ensureRowVisible (int row);
     void focusRow (int row, bool notify);
 
+    // A picture's row shows the picture, small, where a sound has its icon.
+    // Decoded the first time the row is painted and kept here, out of the
+    // shared media cache, which keeps only what the song shows.
+    juce::Image thumbnailFor (const juce::File&);
+    std::map<juce::String, juce::Image> thumbnails;
+
     std::vector<Entry> entries;
     std::vector<int> selectedRows;   // sorted
     int focusedRow = -1;             // the anchor of a shift-click range, and the previewed row
@@ -123,7 +130,8 @@ private:
 //==============================================================================
 // The sample browser: favourite folders on top, the folder being looked at
 // below, and every audio file in it a drag away from a drum pad, the
-// sampler's Inst tab, or the playlist.
+// sampler's Inst tab, or the playlist. Pictures and flipbooks are listed
+// too, with a thumbnail, for the playlist's video tracks.
 //
 // Drags leave here as OS file drags (DragAndDropContainer::
 // performExternalDragDropOfFiles), so the drop targets are the ones the app
@@ -147,6 +155,9 @@ public:
     // A file was double-clicked (or Return was pressed on it): the host
     // decides what "load" means for the selected generator.
     std::function<void (const juce::File&)> onFileActivated;
+
+    // New Flipbook, in the folder being looked at.
+    std::function<void (const juce::File& folder)> onNewFlipbook;
 
     // The shortcuts that work here, pushed while the pointer is over the
     // browser and cleared (an empty list) when it leaves, so the host can

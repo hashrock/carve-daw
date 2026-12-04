@@ -3,6 +3,7 @@
 #include "ClipPropertiesPanel.h"
 #include "Fonts.h"
 #include "SandboxAccess.h"
+#include "visual/Flipbook.h"
 
 namespace carve::app
 {
@@ -101,6 +102,29 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     reloadButton.onClick = [this] { reloadAudioFile(); };
     relocateButton.onClick = [this] { relocateAudioFile(); };
 
+    // Every selected picture clip takes the change, in one undo step per
+    // pick or per knob drag.
+    visualPanel.onEdit = [this] (VisualClipPanel::Edit change, bool newTransaction)
+    {
+        if (isRefreshing)
+            return;
+
+        if (newTransaction)
+            undoManager.beginNewTransaction();
+
+        for (const auto& clip : liveVisualSelection())
+        {
+            model::VisualLook look (clip.state);
+            change (look, &undoManager);
+        }
+    };
+
+    editFlipbookButton.onClick = [this]
+    {
+        if (const auto clips = liveVisualSelection(); ! clips.empty() && onEditFlipbook)
+            onEditFlipbook (clips.front().getFile());
+    };
+
     reloadButton.setTooltip ("Read the file from disk again");
     relocateButton.setTooltip ("Point this clip at another file");
 
@@ -111,7 +135,7 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
              &patternLengthNote,
              &audioHeader, &missingLabel, &startLabel, &startSlider,
              &audioLengthLabel, &audioLengthSlider, &audioLengthNote,
-             &reloadButton, &relocateButton })
+             &reloadButton, &relocateButton, &visualPanel, &editFlipbookButton })
         addAndMakeVisible (c);
 
     song.state.addListener (this);
@@ -132,14 +156,17 @@ void ClipPropertiesPanel::setSong (model::Song newSong)
 
     selection.clear();
     audioSelection.clear();
+    visualSelection.clear();
     refresh();
 }
 
 void ClipPropertiesPanel::setSelection (const std::vector<model::PlaylistClip>& clips,
-                                        const std::vector<model::AudioClip>& audioClips)
+                                        const std::vector<model::AudioClip>& audioClips,
+                                        const std::vector<model::VisualClip>& visualClips)
 {
     selection = clips;
     audioSelection = audioClips;
+    visualSelection = visualClips;
     refresh();
 }
 
@@ -210,6 +237,17 @@ std::vector<model::AudioClip> ClipPropertiesPanel::liveAudioSelection() const
     return result;
 }
 
+std::vector<model::VisualClip> ClipPropertiesPanel::liveVisualSelection() const
+{
+    std::vector<model::VisualClip> result;
+
+    for (const auto& clip : visualSelection)
+        if (clip.state.getParent().isValid())
+            result.push_back (clip);
+
+    return result;
+}
+
 std::optional<model::Pattern> ClipPropertiesPanel::patternFor (const model::PlaylistClip& clip) const
 {
     if (auto generator = song.findGenerator (clip.getGeneratorId()))
@@ -262,8 +300,13 @@ void ClipPropertiesPanel::refresh()
     // Pattern clips win a mixed selection: they are what the panel was built
     // for, and an audio placement selected alongside still moves, copies and
     // deletes with them.
+    const auto visualClips = liveVisualSelection();
     const bool showPattern = ! clips.empty();
     const bool showAudio = ! showPattern && ! audioClips.empty();
+    const bool showVisual = ! showPattern && ! showAudio && ! visualClips.empty();
+
+    visualPanel.setVisible (showVisual);
+    editFlipbookButton.setVisible (showVisual && visual::Flipbook::isFlipbookFile (visualClips.front().getFile()));
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &clipHeader, &lengthLabel, &lengthSlider, &loopLabel, &transposeLabel,
@@ -283,11 +326,29 @@ void ClipPropertiesPanel::refresh()
         refreshPatternClip (clips);
     else if (showAudio)
         refreshAudioClip (audioClips);
+    else if (showVisual)
+        refreshVisualClip (visualClips);
     else
     {
         titleLabel.setText ("No clip selected", juce::dontSendNotification);
         titleLabel.setColour (juce::Label::textColourId, juce::Colour (0xff707078));
     }
+}
+
+void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip>& clips)
+{
+    const auto& first = clips.front();
+    const auto file = first.getFile();
+
+    titleLabel.setColour (juce::Label::textColourId,
+                          file.existsAsFile() ? juce::Colours::white : warningColour);
+    titleLabel.setText (clips.size() == 1 ? first.getName()
+                                          : juce::String ((int) clips.size()) + " pictures selected",
+                        juce::dontSendNotification);
+    titleLabel.setTooltip (file.getFullPathName());
+
+    // The first one's look; a change goes to all of them.
+    visualPanel.setLook (model::VisualLook (first.state));
 }
 
 void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistClip>& clips)
@@ -540,6 +601,14 @@ void ClipPropertiesPanel::resized()
     area.removeFromTop (2);
     row (patternLengthLabel, patternLengthSlider);
     patternLengthNote.setBounds (area.removeFromTop (14));
+
+    // The picture layout, over the same area again.
+    {
+        auto visualArea = audioArea;
+        visualPanel.setBounds (visualArea.removeFromTop (VisualClipPanel::getPreferredHeight (visualArea.getWidth())));
+        visualArea.removeFromTop (6);
+        editFlipbookButton.setBounds (visualArea.removeFromTop (22));
+    }
 
     std::swap (area, audioArea);
 

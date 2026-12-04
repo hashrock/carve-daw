@@ -274,6 +274,7 @@ private:
                 add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
                 m.addSeparator();
                 add (Action::exportWav, TRANS ("Export WAV..."), "Cmd+E");
+                add (Action::exportBundle, TRANS ("Export Song with Media..."));
             }
             else if (index == 1)
             {

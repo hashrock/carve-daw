@@ -10,6 +10,7 @@
 #include "FactoryContent.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
+#include "model/SongBundle.h"
 
 namespace carve::app
 {
@@ -149,6 +150,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
     transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
     transportBar->onExport = [this] { openExport(); };
+    transportBar->onExportBundle = [this] { exportSongBundle(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
@@ -168,6 +170,8 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     {
         generatorController->showAddGeneratorMenu (screenArea);
     };
+
+    generatorController->getPlayheadBeat = [this] { return song.beatsFromSeconds (getPlayheadSeconds()); };
 
     playlist.onGeneratorMenu = [this] (const juce::String& generatorId, juce::Rectangle<int> screenArea)
     {
@@ -244,9 +248,33 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
 
     playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistClip>& clips,
-                                              const std::vector<model::AudioClip>& audioClips)
+                                              const std::vector<model::AudioClip>& audioClips,
+                                              const std::vector<model::VisualClip>& visualClips)
     {
-        clipProperties.setSelection (clips, audioClips);
+        clipProperties.setSelection (clips, audioClips, visualClips);
+    };
+
+    // A flipbook clip opens its editor; any other picture has nothing to open.
+    playlist.onEditVisualClip = [this] (const model::VisualClip& clip)
+    {
+        if (visual::Flipbook::isFlipbookFile (clip.getFile()))
+            generatorController->editFlipbook (clip.getFile());
+    };
+
+    browser.onNewFlipbook = [this] (const juce::File& folder)
+    {
+        generatorController->newFlipbookIn (folder);
+    };
+
+    playlist.onNewFlipbook = [this] (const juce::String& generatorId, double startBeat, double lengthBeats)
+    {
+        if (auto generator = song.findGenerator (generatorId))
+            generatorController->newFlipbook (*generator, startBeat, lengthBeats);
+    };
+
+    clipProperties.onEditFlipbook = [this] (const juce::File& file)
+    {
+        generatorController->editFlipbook (file);
     };
 
     clipProperties.onReloadAudioClip = [this] (const juce::String& placementId)
@@ -519,6 +547,11 @@ void MainComponent::openPatternEditor()
 
 void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
 {
+    // A video track has no instrument and no patterns: everything about it
+    // is on the playlist and in the clip panel, so there is no window to open.
+    if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
+        return;
+
     if (generatorWindow == nullptr)
     {
         auto onClose = [safe = juce::Component::SafePointer (this)]
@@ -599,22 +632,6 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
                     if (parameter == 0) sound->setGainDb ((float) value, &undoManager);
                     if (parameter == 1) sound->setRootNote (drumkit::getNoteForPad (pad) - (int) value, &undoManager);
                     if (parameter == 2) sound->setLengthSeconds (value, &undoManager);
-                }
-        };
-        inst.getShownVisualNotes = [this] (const juce::String& generatorId)
-        {
-            return getVisualScene().getShownNotes (generatorId, getPlayheadSeconds());
-        };
-        inst.onVisualPadEdited = [this] (int pad, VisualPadPanel::Edit change, bool newTransaction)
-        {
-            if (auto generator = song.findGenerator (selectedGeneratorId); generator && generator->isVisualSampler())
-                if (auto sound = drumkit::findSoundForPad (*generator, pad))
-                {
-                    if (newTransaction)
-                        undoManager.beginNewTransaction();
-
-                    model::VisualPad visualPad (sound->state);
-                    change (visualPad, &undoManager);
                 }
         };
         inst.onPadFilesDropped = [safe = juce::Component::SafePointer (this)] (int startPad,
@@ -1159,7 +1176,12 @@ const visual::VisualScene& MainComponent::getVisualScene()
         // Pattern mode shows what it plays: the auditioned patterns, looped.
         const auto& audition = editSync->getAudition();
         visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
-        visual::getSharedMediaCache().retainOnly (visualScene.getFiles());
+        // Every picture on the playlist stays decoded, shown or not: the
+        // clip panel's preview and the clips' thumbnails read them too.
+        std::vector<juce::File> files;
+        for (const auto& clip : song.getPlaylist().getVisualClips())
+            files.push_back (clip.getFile());
+        visual::getSharedMediaCache().retainOnly (files);
         visualSceneIsStale = false;
     }
 
@@ -1528,6 +1550,109 @@ void MainComponent::saveSongIntoFolder (std::function<void (bool)> onDone, bool 
         editor->grabKeyboardFocus();
 }
 
+namespace
+{
+    // The zip is written on a thread of its own behind a progress window: a
+    // song with a voicebank in it is hundreds of megabytes.
+    class BundleWriter final : public juce::ThreadWithProgressWindow
+    {
+    public:
+        BundleWriter (model::SongBundle planned, juce::String songName, juce::File target)
+            : juce::ThreadWithProgressWindow (TRANS ("Exporting song with media..."), true, false),
+              bundle (std::move (planned)), name (std::move (songName)), zipFile (std::move (target))
+        {
+        }
+
+        void run() override
+        {
+            juce::TemporaryFile temp (zipFile);
+
+            {
+                juce::FileOutputStream out (temp.getFile());
+                // How far along is the builder's to know and not to say while
+                // it works, so the bar just shows that it is working.
+                setProgress (-1.0);
+                ok = out.openedOk() && model::writeSongBundle (bundle, name, out);
+                setProgress (1.0);
+            }
+
+            ok = ok && temp.overwriteTargetFileWithTemporary();
+        }
+
+        void threadComplete (bool) override
+        {
+            const auto file = zipFile;
+            const auto missing = bundle.missing;
+            const bool written = ok;
+
+            juce::String message;
+
+            if (! written)
+                message = TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file));
+            else if (! missing.isEmpty())
+                message = TRANS ("Exported to <file>, without these files, which could not be found:")
+                              .replace ("<file>", appfiles::describe (file))
+                          + "\n\n" + missing.joinIntoString ("\n");
+            else if (appfiles::writesIntoDocuments)
+                message = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
+
+            if (message.isNotEmpty())
+                juce::NativeMessageBox::showMessageBoxAsync (written ? juce::MessageBoxIconType::InfoIcon
+                                                                     : juce::MessageBoxIconType::WarningIcon,
+                                                             TRANS ("Export Song with Media"), message);
+            else
+                file.revealToUser();
+
+            delete this;
+        }
+
+    private:
+        model::SongBundle bundle;
+        juce::String name;
+        juce::File zipFile;
+        bool ok = false;
+    };
+} // namespace
+
+void MainComponent::exportSongBundle()
+{
+    const auto name = currentFile != juce::File() ? currentFile.getFileNameWithoutExtension()
+                                                  : juce::String ("Untitled");
+
+    if (appfiles::writesIntoDocuments)
+    {
+        writeSongBundleTo (appfiles::freshChild (appfiles::exports(), name, ".zip"));
+        return;
+    }
+
+    const auto startAt = (currentFile != juce::File() ? currentFile.getParentDirectory() : songBrowseDirectory())
+                             .getChildFile (name + ".zip");
+
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Export Song with Media"), startAt, "*.zip");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
+                                  | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& chooser)
+    {
+        if (const auto file = chooser.getResult(); file != juce::File())
+            writeSongBundleTo (file.withFileExtension ("zip"));
+    });
+}
+
+void MainComponent::writeSongBundleTo (const juce::File& zipFile)
+{
+    // The live plugins' state goes into the song first, as every save does.
+    if (editSync != nullptr)
+        editSync->captureLivePluginState();
+
+    auto bundle = model::planSongBundle (song);
+    const auto name = zipFile.getFileNameWithoutExtension();
+
+    // Owned by itself from here: it deletes itself when done.
+    auto* writer = new BundleWriter (std::move (bundle), name, zipFile);
+    writer->launchThread();
+}
+
 juce::File MainComponent::songBrowseDirectory() const
 {
     const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
@@ -1838,6 +1963,7 @@ void MainComponent::perform (Action action)
         case Action::save:              saveSong(); break;
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
+        case Action::exportBundle:      exportSongBundle(); break;
         case Action::undo:              undoManager.undo(); break;
         case Action::redo:              undoManager.redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;

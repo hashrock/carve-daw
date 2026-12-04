@@ -435,7 +435,7 @@ void TransportBar::showFileMenu()
     // The recent songs get IDs of their own above the fixed items, so one
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
-           settingsId, aboutId, noticesId, soundLibraryId,
+           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
@@ -472,6 +472,7 @@ void TransportBar::showFileMenu()
     menu.addItem (saveAsId, TRANS ("Save As..."));
     menu.addSeparator();
     menu.addItem (exportId, TRANS ("Export Audio..."));
+    menu.addItem (exportBundleId, TRANS ("Export Song with Media..."));
     menu.addItem (analyzerId, TRANS ("Analyzer..."));
     menu.addSeparator();
     menu.addItem (soundLibraryId, TRANS ("Sound Library..."));
@@ -505,6 +506,7 @@ void TransportBar::showFileMenu()
             case saveId:      if (safe->onSave)     safe->onSave();     break;
             case saveAsId:    if (safe->onSaveAs)   safe->onSaveAs();   break;
             case exportId:    if (safe->onExport)   safe->onExport();   break;
+            case exportBundleId: if (safe->onExportBundle) safe->onExportBundle(); break;
             case analyzerId:  if (safe->onOpenAnalyzer) safe->onOpenAnalyzer(); break;
             case settingsId:  if (safe->onSettings) safe->onSettings(); break;
             case aboutId:     if (safe->onAbout)    safe->onAbout();    break;

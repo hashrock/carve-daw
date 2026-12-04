@@ -854,9 +854,7 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
     auto visual = song.addGenerator ("Visual", Generator::visualSamplerType, &um);
     auto kit = song.addGenerator ("Kit", Generator::drumKitType, &um);
 
-    auto pattern = visual.createPattern (&um, 4.0);
-    pattern.addNote (0.0, 1.0, 36, 100, &um);
-    song.getPlaylist().addClip (visual, pattern, 0.0, &um);
+    song.getPlaylist().addVisualClip (visual, juce::File ("/tmp/a.png"), 0.0, 4.0, &um);
 
     auto edit = te::Edit::createSingleTrackEdit (testEngine());
     sync::syncSongToEdit (song, *edit);
@@ -871,7 +869,7 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
 
     CHECK (song.getSoundingGenerators().size() == 2);
     CHECK (! visual.makesSound());
-    CHECK (visual.playsPatterns());
+    CHECK (! visual.playsPatterns());
 
     // Taking it away moves nothing.
     song.removeGenerator (visual, &um);

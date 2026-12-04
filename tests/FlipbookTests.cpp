@@ -1,0 +1,303 @@
+// A flipbook: the frames and layers a pad's hand-drawn animation is made of,
+// and the file it is kept in. Drawn in the editor, played by the renderer;
+// both read only what is here.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "visual/Flipbook.h"
+#include "visual/GifDecoder.h"
+
+#include <cstring>
+
+using carve::visual::Flipbook;
+
+namespace
+{
+Flipbook::Brush pen (std::uint8_t colour, int size = 5)
+{
+    Flipbook::Brush b;
+    b.colour = colour;
+    b.size = size;
+    return b;
+}
+
+juce::Colour pixel (const Flipbook& book, int frame, int x, int y)
+{
+    return book.render (frame).getPixelAt (x, y);
+}
+} // namespace
+
+TEST_CASE ("A new flipbook is one empty frame on white paper", "[flipbook]")
+{
+    Flipbook book;
+    CHECK (book.getNumFrames() == 1);
+    CHECK (book.getNumLayers() == 1);
+    CHECK (book.isFrameEmpty (0));
+    CHECK (pixel (book, 0, 10, 10) == juce::Colours::white);
+}
+
+TEST_CASE ("A frame holds pixels only where something is drawn", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.drawLine (0, 1, { 100, 100 }, { 200, 100 }, pen (5));
+
+    CHECK (book.isFrameEmpty (0));
+    CHECK (! book.isFrameEmpty (1));
+    CHECK (book.getLayer (0).cells[0] == nullptr);
+    CHECK (pixel (book, 1, 150, 100) == Flipbook::getColour (5));
+
+    SECTION ("erasing everything leaves no pixels behind")
+    {
+        auto eraser = pen (0, 10);
+        eraser.tool = Flipbook::Tool::eraser;
+        book.drawLine (0, 1, { 90, 100 }, { 210, 100 }, eraser);
+        CHECK (book.isFrameEmpty (1));
+    }
+}
+
+TEST_CASE ("A fast stroke leaves no gaps", "[flipbook]")
+{
+    Flipbook book;
+    book.drawLine (0, 0, { 0, 0 }, { 300, 200 }, pen (1, 2));
+
+    for (int x = 0; x <= 300; x += 3)
+        CHECK (pixel (book, 0, x, x * 2 / 3) == Flipbook::getColour (1));
+}
+
+TEST_CASE ("Layers stack bottom up, and a hidden one is not drawn", "[flipbook]")
+{
+    Flipbook book;
+    book.insertLayer (1);
+    book.drawLine (0, 0, { 50, 50 }, { 50, 50 }, pen (5));
+    book.drawLine (1, 0, { 50, 50 }, { 50, 50 }, pen (12));
+
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (12));
+
+    book.setLayerVisible (1, false);
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (5));
+
+    book.setLayerVisible (1, true);
+    book.moveLayer (1, 0);
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (5));
+}
+
+TEST_CASE ("Layers stop at eight", "[flipbook]")
+{
+    Flipbook book;
+
+    for (int i = 0; i < 20; ++i)
+        book.insertLayer (0);
+
+    CHECK (book.getNumLayers() == Flipbook::maxLayers);
+    CHECK (! book.canAddLayer());
+}
+
+TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flipbook]")
+{
+    Flipbook book;
+
+    // A closed box on layer 0.
+    book.drawLine (0, 0, { 100, 100 }, { 200, 100 }, pen (1, 2));
+    book.drawLine (0, 0, { 200, 100 }, { 200, 200 }, pen (1, 2));
+    book.drawLine (0, 0, { 200, 200 }, { 100, 200 }, pen (1, 2));
+    book.drawLine (0, 0, { 100, 200 }, { 100, 100 }, pen (1, 2));
+
+    auto bucket = pen (7);
+    bucket.tool = Flipbook::Tool::fill;
+    book.fill (0, 0, { 150, 150 }, bucket);
+
+    CHECK (pixel (book, 0, 150, 150) == Flipbook::getColour (7));
+    CHECK (pixel (book, 0, 300, 300) == juce::Colours::white);
+
+    SECTION ("a toned fill covers the whole area in its pattern")
+    {
+        Flipbook other;
+        auto dither = bucket;
+        dither.tone = Flipbook::Tone::dither50;
+        other.fill (0, 0, { 10, 10 }, dither);
+        CHECK (pixel (other, 0, 10, 10) == Flipbook::getColour (7));
+        CHECK (pixel (other, 0, 11, 10) == juce::Colours::white);
+        CHECK (pixel (other, 0, 600, 300) == Flipbook::getColour (7));
+    }
+}
+
+TEST_CASE ("Copies share their pixels until one is drawn on", "[flipbook]")
+{
+    Flipbook book;
+    book.drawLine (0, 0, { 10, 10 }, { 20, 20 }, pen (3));
+    const auto before = book;
+
+    book.insertFrameCopy (1, 0);
+    CHECK (book.getLayer (0).cells[1] == book.getLayer (0).cells[0]);
+
+    book.drawLine (0, 1, { 300, 300 }, { 310, 300 }, pen (3));
+    CHECK (book.getLayer (0).cells[1] != book.getLayer (0).cells[0]);
+
+    // The copy taken before -- an undo step -- is untouched.
+    CHECK (before.getNumFrames() == 1);
+    CHECK (pixel (before, 0, 305, 300) == juce::Colours::white);
+}
+
+TEST_CASE ("The last frame and layer are emptied, not removed", "[flipbook]")
+{
+    Flipbook book;
+    book.drawLine (0, 0, { 10, 10 }, { 20, 20 }, pen (3));
+    book.removeFrame (0);
+    CHECK (book.getNumFrames() == 1);
+    CHECK (book.isFrameEmpty (0));
+
+    book.drawLine (0, 0, { 10, 10 }, { 20, 20 }, pen (3));
+    book.removeLayer (0);
+    CHECK (book.getNumLayers() == 1);
+    CHECK (book.isFrameEmpty (0));
+}
+
+TEST_CASE ("A flipbook comes back from its file as it was saved", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertFrame (2);
+    book.insertLayer (1);
+    book.setLayerVisible (0, false);
+    book.setPaper (Flipbook::clear);
+    book.drawLine (1, 2, { 5, 5 }, { 600, 300 }, pen (14, 10));
+
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    REQUIRE (book.save (temp.getFile()));
+
+    const auto loaded = Flipbook::load (temp.getFile());
+    REQUIRE (loaded);
+    CHECK (loaded->getNumFrames() == 3);
+    CHECK (loaded->getNumLayers() == 2);
+    CHECK (! loaded->getLayer (0).visible);
+    CHECK (loaded->getPaper() == Flipbook::clear);
+    CHECK (loaded->isFrameEmpty (0));
+    CHECK (loaded->isFrameEmpty (1));
+    CHECK (pixel (*loaded, 2, 300, 152) == pixel (book, 2, 300, 152));
+    CHECK (pixel (*loaded, 2, 300, 152) == Flipbook::getColour (14));
+
+    // Empty frames cost nothing on disk.
+    CHECK (temp.getFile().getSize() < 20000);
+}
+
+TEST_CASE ("A file that is not a flipbook is not read as one", "[flipbook]")
+{
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    temp.getFile().replaceWithText ("not a gif");
+    CHECK (! Flipbook::load (temp.getFile()));
+    CHECK (! Flipbook::isFlipbookFile (temp.getFile()));
+
+    // Nor is a GIF of the same pictures with the drawing taken out, which is
+    // what another app saving it again leaves.
+    Flipbook book;
+    const auto gif = book.toGif (0.1);
+    const auto* bytes = static_cast<const char*> (gif.getData());
+    const auto at = juce::String (juce::CharPointer_ASCII ("CARVEFLP"));
+    juce::MemoryBlock other (gif);
+    for (size_t i = 0; i + 8 < other.getSize(); ++i)
+        if (std::memcmp (bytes + i, "CARVEFLP", 8) == 0)
+            static_cast<char*> (other.getData())[i] = 'X';
+    juce::ignoreUnused (at);
+    CHECK (! Flipbook::isFlipbookData (other.getData(), other.getSize()));
+    CHECK (! Flipbook::fromGif (other.getData(), other.getSize()));
+}
+
+namespace
+{
+// A flipbook's drawing written by hand: its description, and cells as given.
+juce::MemoryBlock writeArchive (const juce::String& description,
+                                const std::vector<std::pair<juce::String, juce::MemoryBlock>>& cells)
+{
+    juce::ZipFile::Builder zip;
+    const auto now = juce::Time::getCurrentTime();
+    zip.addEntry (std::make_unique<juce::MemoryInputStream> (description.toRawUTF8(), description.getNumBytesAsUTF8(), true),
+                  9, "flipbook.xml", now);
+
+    for (const auto& [path, data] : cells)
+        zip.addEntry (std::make_unique<juce::MemoryInputStream> (data, true), 9, path, now);
+
+    juce::MemoryOutputStream out;
+    zip.writeToStream (out, nullptr);
+    return out.getMemoryBlock();
+}
+} // namespace
+
+TEST_CASE ("A flipbook from a newer version is not read", "[flipbook]")
+{
+    CHECK (! Flipbook::fromArchive (
+        writeArchive ("<FLIPBOOK version=\"2\" width=\"640\" height=\"360\" frames=\"1\"><LAYER/></FLIPBOOK>", {})));
+}
+
+TEST_CASE ("A cell that cannot be read marks the flipbook damaged", "[flipbook]")
+{
+    const juce::String description ("<FLIPBOOK version=\"1\" width=\"640\" height=\"360\" frames=\"2\"><LAYER/></FLIPBOOK>");
+
+    SECTION ("a cell cut short")
+    {
+        bool damaged = false;
+        const auto book = Flipbook::fromArchive (writeArchive (description, { { "cells/L0F1", juce::MemoryBlock (100, true) } }),
+                                                 &damaged);
+        REQUIRE (book);
+        CHECK (damaged);
+    }
+
+    SECTION ("cells not in the file are simply empty")
+    {
+        bool damaged = true;
+        const auto book = Flipbook::fromArchive (writeArchive (description, {}), &damaged);
+        REQUIRE (book);
+        CHECK (! damaged);
+        CHECK (book->getNumFrames() == 2);
+    }
+}
+
+TEST_CASE ("A flipbook's file is a GIF that shows what was drawn", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertFrame (2);
+    book.setPaper (Flipbook::clear);
+    book.drawLine (0, 0, { 10, 10 }, { 630, 350 }, pen (5, 10));
+    book.drawLine (0, 2, { 10, 350 }, { 630, 10 }, pen (12, 5));
+
+    // Long enough that the LZW table fills and starts over.
+    for (int y = 0; y < 360; y += 3)
+        book.drawLine (0, 1, { 0, y }, { 639, (y * 7) % 360 }, pen ((std::uint8_t) (1 + y % 20), 2));
+
+    const auto gif = book.toGif (1.0 / 12.0);
+    CHECK (Flipbook::isFlipbookData (gif.getData(), gif.getSize()));
+
+    const auto decoded = carve::visual::decodeGif (gif.getData(), gif.getSize(), 640, 360);
+    REQUIRE (decoded.frames.size() == 3);
+
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        const auto expected = book.render (frame);
+        const auto& got = decoded.frames[(size_t) frame];
+        REQUIRE (got.getWidth() == 640);
+        REQUIRE (got.getHeight() == 360);
+
+        int wrong = 0;
+        for (int y = 0; y < 360; ++y)
+            for (int x = 0; x < 640; ++x)
+            {
+                const auto a = expected.getPixelAt (x, y), b = got.getPixelAt (x, y);
+                if (a.getAlpha() == 0 ? b.getAlpha() != 0 : a.getARGB() != b.getARGB())
+                    ++wrong;
+            }
+        CHECK (wrong == 0);
+    }
+
+    // Twelve a second in hundredths: 8s and 9s that add up.
+    double total = 0.0;
+    for (auto d : decoded.delaysSeconds)
+        total += d;
+    CHECK (std::abs (total - 0.25) < 0.011);
+
+    // And it reads back as the drawing.
+    const auto again = Flipbook::fromGif (gif.getData(), gif.getSize());
+    REQUIRE (again);
+    CHECK (again->getNumFrames() == 3);
+    CHECK (pixel (*again, 1, 0, 0) == pixel (book, 1, 0, 0));
+}

@@ -2,6 +2,7 @@
 
 #include <numeric>
 
+#include "Flipbook.h"
 #include "GifDecoder.h"
 
 namespace carve::visual
@@ -25,6 +26,24 @@ std::shared_ptr<const Media> decodeMedia (const juce::File& file, int maxWidth, 
         return nullptr;
 
     auto media = std::make_shared<Media>();
+
+    // A flipbook is drawn frame by frame, small, and doubled to fill the
+    // video. Its frames come from the drawing it carries, not the GIF's
+    // pictures -- the same pixels, without decoding them -- and its speed is
+    // the clip's, never its own.
+    if (Flipbook::isFlipbookData (data.getData(), data.getSize()))
+    {
+        const auto book = Flipbook::fromGif (data.getData(), data.getSize());
+
+        if (! book)
+            return nullptr;
+
+        for (int frame = 0; frame < book->getNumFrames(); ++frame)
+            media->frames.push_back (book->render (frame));
+
+        media->fillsFrame = true;
+        return media;
+    }
 
     if (file.hasFileExtension ("gif"))
     {
@@ -86,6 +105,12 @@ MediaCache& getSharedMediaCache()
 {
     static MediaCache cache;
     return cache;
+}
+
+void MediaCache::invalidate (const juce::File& file)
+{
+    const juce::ScopedLock sl (lock);
+    entries.erase (file.getFullPathName());
 }
 
 void MediaCache::retainOnly (const std::vector<juce::File>& files)

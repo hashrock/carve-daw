@@ -53,7 +53,7 @@ public:
     // application's MenuBarModel (Main.cpp) needs nothing else from here.
     enum class Action
     {
-        newSong, openSong, openDemoSong, save, saveAs, exportWav,
+        newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle,
         undo, redo,
         toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary
     };
@@ -156,6 +156,11 @@ private:
     void retargetGeneratorWindow();
     void openMixer();
     void openExport();
+
+    // The song and every file it uses, in one zip (see model/SongBundle.h):
+    // where the user says on the desktop, into Exports on the iPad.
+    void exportSongBundle();
+    void writeSongBundleTo (const juce::File& zipFile);
 
     // The Video window, and keeping it (and the button that opens it) in
     // step with the song and with what plays.

@@ -334,6 +334,7 @@ set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
     src/model/SongModel.cpp
+    src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
     src/voice/UstImport.h
@@ -347,6 +348,8 @@ set(CARVE_CORE_SOURCES
     src/model/VisualSampler.h
     src/model/GeneratorTypes.cpp
     src/model/VisualSampler.cpp
+    src/visual/Flipbook.h
+    src/visual/Flipbook.cpp
     src/visual/GifDecoder.h
     src/visual/GifDecoder.cpp
     src/visual/MediaCache.h
@@ -732,6 +735,7 @@ target_sources(carve PRIVATE
     src/app/RecentMediaList.h
     src/app/GeneratorController.h
     src/app/GeneratorController.cpp
+    src/app/FlipbookEditor.h
     src/app/GeneratorWindow.h
     src/app/KnobPanel.h
     src/app/MidiInputController.h
@@ -923,9 +927,12 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/SongBundle.cpp
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
         src/model/VisualSampler.cpp
+        src/visual/Flipbook.cpp
+        src/visual/GifDecoder.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
@@ -954,6 +961,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VoicebankTests.cpp
         tests/ArpasingTests.cpp
         tests/VisualSamplerTests.cpp
+        tests/SongBundleTests.cpp
+        tests/FlipbookTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/VocalModelTests.cpp

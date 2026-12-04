@@ -18,6 +18,11 @@ struct Media
     std::vector<juce::Image> frames;
     std::vector<double> delaysSeconds;   // per frame; empty for a still
 
+    // Drawn on a canvas a fraction of the video's size, to fill the frame:
+    // a flipbook, which is scaled up whole, pixel for pixel, where a picture
+    // is only ever fitted down.
+    bool fillsFrame = false;
+
     bool isAnimated() const  { return frames.size() > 1; }
     double getTotalSeconds() const;
 };
@@ -37,6 +42,11 @@ public:
     // Drops whatever no song refers to any more: called with the files the
     // current song's pads use.
     void retainOnly (const std::vector<juce::File>&);
+
+    // Forgets one file, so the next get() reads it again: after a save whose
+    // modification time may not have moved (it counts in whole seconds on
+    // some file systems, and a flipbook is saved as it is drawn).
+    void invalidate (const juce::File&);
 
     // The file types a pad takes, for file choosers and drops.
     static juce::String getWildcard()  { return "*.png;*.jpg;*.jpeg;*.gif"; }
