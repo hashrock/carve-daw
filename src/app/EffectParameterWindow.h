@@ -194,6 +194,11 @@ struct SidechainPicker
     std::vector<std::pair<juce::String, juce::String>> sources;
     juce::String currentSourceId;
     std::function<void (const juce::String&)> onSourceChanged;   // empty = none
+
+    // What the rows say: "<prefix><name>", and the row for none. The
+    // compressor's are the defaults; the Ducker names its trigger instead.
+    juce::String prefix = "Sidechain: ";
+    juce::String noneText = "Sidechain: none";
 };
 
 // The panel above in a floating window, matching PluginEditorWindow's
@@ -246,13 +251,13 @@ private:
                 sidechain = std::move (picker);
 
                 sidechainBox = std::make_unique<juce::ComboBox>();
-                sidechainBox->addItem ("Sidechain: none", 1);
+                sidechainBox->addItem (sidechain->noneText, 1);
 
                 int itemId = 2, selected = 1;
 
                 for (const auto& [id, name] : sidechain->sources)
                 {
-                    sidechainBox->addItem ("Sidechain: " + name, itemId);
+                    sidechainBox->addItem (sidechain->prefix + name, itemId);
                     if (id == sidechain->currentSourceId)
                         selected = itemId;
                     ++itemId;

@@ -26,6 +26,7 @@
 // signatures so the app's code reads the same against either.
 
 #include <cmath>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -139,8 +140,16 @@ inline namespace engine
 
         juce::String getCurrentValueAsStringWithLabel() const
         {
+            if (valueToString)
+                return valueToString (current);
+
             return juce::String (current, std::abs (current) < 10.0f ? 2 : 1) + (label.isNotEmpty() ? " " + label : juce::String());
         }
+
+        // A story can give the plugin's own formatting (tracktion takes it as
+        // addParam's valueToStringFunction), for a value that is not a number:
+        // a note value, a mode.
+        std::function<juce::String (float)> valueToString;
 
         void parameterChangeGestureBegin()  {}
         void parameterChangeGestureEnd()    {}

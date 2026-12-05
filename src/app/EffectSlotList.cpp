@@ -10,6 +10,7 @@
 #include "../plugins/DistortionPlugin.h"
 #include "../plugins/SaturationPlugin.h"
 #include "../plugins/BitcrusherPlugin.h"
+#include "../plugins/DuckerPlugin.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -43,6 +44,7 @@ namespace
         { plugins::DistortionPlugin::xmlTypeName, "Distortion", "Dist" },
         { plugins::SaturationPlugin::xmlTypeName, "Saturation", "Sat" },
         { plugins::BitcrusherPlugin::xmlTypeName, "Bitcrusher", "Crush" },
+        { plugins::DuckerPlugin::xmlTypeName, "Ducker (Kick Designer)", "Duck" },
         { "reverb",       "Reverb",               "Reverb" },
         { plugins::DelayPlugin::xmlTypeName, "Delay", "Delay" },
         { "chorus",       "Chorus",               "Chorus" },
