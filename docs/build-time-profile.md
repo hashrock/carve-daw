@@ -299,6 +299,8 @@ Mac で確かめるときは `-DCARVE_USE_PCH=OFF`。
 
 ### P1. ヘッダに実装されたエディタを .cpp に移す (効果: 大、作業: 大)
 
+→ 実施した (「続き: P1 / P2 の実施」)。
+
 `MainComponent.h` → `GeneratorWindow.h` → 各エディタ (`GabberKickEditor.h` 1104 行、
 `ElectricBassEditor.h` 1074 行、`AcousticDrumsEditor.h` 1070 行、`PianoRollWindow.h` 2177 行、…)
 がすべてヘッダに実装されているので、`MainComponent.cpp` が 137 個の自前ヘッダを読み、
@@ -314,12 +316,16 @@ UI のどのヘッダを触っても `MainComponent.cpp` (修正後も 9〜22 s)
 
 ### P2. `Main.cpp` から `MainComponent.h` を外す (効果: 中、作業: 中)
 
+→ 実施した (「続き: P1 / P2 の実施」)。
+
 `Main.cpp` はメニューと起動のために `MainComponent` のメンバを十数か所呼ぶだけだが、
 `MainComponent.h` 経由で 137 個のヘッダを読む (9.4 s、うちフロントエンド 8.1 s)。
 メニューが使う操作だけの小さなインターフェイスか、`MainComponent.cpp` 側の生成関数を
 用意すれば、UI ヘッダの変更で `Main.cpp` が作り直しにならない (CPU で約 8 s / 回)。
 
 ### P3. `SongModel.h` を分ける (効果: 中、作業: 大)
+
+→ P1 / P2 のあとに測り直し、見送った (「続き: P1 / P2 の実施」の「P3 を見送った理由」)。
 
 1843 行で 61 TU が include する。修正後でも `SongModel.h` の変更は 66 ステップ・CPU 108 s。
 領域 (トラック / クリップ / パターン / テンポ…) ごとにヘッダを分け、使う側が必要な部分だけを
@@ -355,6 +361,134 @@ PCH 後、自前コードの時間の 6 割強はバックエンド (`-O3`)。UI
 計測中、`mds_stores` が 130% 前後の CPU を使い続けていた。システム設定の Spotlight の
 プライバシーに worktree の `build*` / `CARVE_DEPS_DIR` / ccache のディレクトリを入れると、
 ビルドと取り合う CPU が減る (今回は効果を計測していない)。
+
+## 続き: P1 / P2 の実施
+
+2026-12-05、ブランチ `header-split` (ベースは `4960594`)。P1 と P2 を実施し、P3 は効果を
+測ったうえで見送った。P4〜P8 は対象外。
+
+### 結果
+
+UI のヘッダを変えたときの壁時計の下限だった `MainComponent.cpp` が 9〜10 s から 3〜4 s になり、
+エディタ 1 つの変更は 2 s 台で済むようになった。
+
+| 場面 (carve + carve-render + carve-tests, Ninja, Release, ccache なし, `touch`) | 修正前 | 修正後 |
+|---|---|---|
+| `MainComponent.cpp` | 9.6〜10.5 s / CPU 10 s (3 ステップ) | **3.6〜3.9 s / CPU 4 s** (3) |
+| `MainComponent.h` | 9.6〜9.9 s / 12 s (4) | **3.2 s / 4 s** (3、`Main.cpp` が外れた) |
+| `GabberKickEditor.h` (エディタの代表) | 9.3〜9.9 s / 12 s (4) | **2.2〜2.3 s / 4 s** (4) |
+| `GabberKickEditor.cpp` (新設) | — | 1.6 s / 2 s (3) |
+| `GeneratorWindow.h` | 9.3〜9.8 s / 12 s (4) | **3.2〜3.4 s / 5.5 s** (4) |
+| `PianoRollWindow.h` | 9.6 s / 12 s (4) | **3.3〜3.4 s / 7.5 s** (5) |
+| `PianoRollComponent.h` | 9.5 s / 15 s (6) | **3.3〜3.5 s / 10 s** (7) |
+| `FlipbookEditor.h` | 9.4〜9.9 s / 14〜15 s (5) | **3.3〜3.4 s / 6 s** (5) |
+| `Knobs.h` | 9.4〜10.9 s / 17〜19 s (8) | **4.4〜4.5 s** / 25 s (19) |
+| `TouchUi.h` | 10.6〜11.3 s / 35〜36 s (21) | **6.6〜6.8 s** / 47 s (36) |
+| `SongModel.h` | 17.7〜20.4 s / 110〜113 s (68) | 15.6〜21.4 s / 108〜112 s (72) |
+| `Main.cpp` | 2.6〜3.1 s / 3.0〜3.4 s | 1.2〜1.6 s / 1.6〜1.9 s |
+| クリーンビルド | 68〜91 s / CPU 591〜605 s | 85〜129 s / CPU 624〜638 s |
+
+A/B で 2〜3 回ずつ交互に測った (修正前は `git archive` のコピー)。計測中の load average は
+5〜64 (他のセッションのビルドとテスト、Spotlight)。ステップ数は再ビルドされた数。
+
+- **`MainComponent.cpp.o` のコード (`__text`) は 791 KiB → 195 KiB**。残りは MainComponent 自身
+  (125 KiB) と AnalyzerWindow 以外の小さな窓の分で、エディタは 0 になった。time-trace では
+  フロントエンド 1.3 s、バックエンド 1.9 s
+- **`Knobs.h` と `TouchUi.h` は壁時計が半分になったが CPU は増えた**。ヘッダから .cpp に移った
+  実装がそれぞれの .cpp でそれらを include するので、再ビルドされる TU が増える (8 → 19、21 → 36)。
+  1 本ずつは軽く並列に流れるので壁時計は下がる
+- **クリーンビルドは CPU が 5% 増えた** (TU が 16 本増え、それぞれが JUCE と PCH を読み込む分)。
+  壁時計は負荷の揺れが大きく (同じ修正前でも 68〜91 s) 判定できなかった。どちらも終盤の律速は
+  テスト用 JUCE (`juce_graphics.mm` / Harfbuzz) で、アプリの TU ではない
+- `SongModel.h` は変わらない (後述)。修正後の律速は `tests/SongStateProperties.cpp` などテストの TU
+
+### P1: ヘッダの実装を .cpp に移す
+
+16 本のヘッダ (合計 約 10,000 行を移動) で、クラス (入れ子のクラスを含む) のメンバ関数のうち本体が 2 行以上のものを
+`.cpp` に移した。宣言とコメント、1 行の本体 (`getMinHeight() { return minHeight; }` など)、
+`constexpr`、データメンバはヘッダに残した。
+
+| ヘッダ | 移した関数 | ヘッダの行数 |
+|---|---|---|
+| `FlipbookEditor.h` | 71 | 1415 → 327 |
+| `PianoRollWindow.h` | 70 | 2192 → 548 |
+| `ElectricBassEditor.h` | 51 | 1074 → 277 |
+| `GeneratorWindow.h` | 44 | 1480 → 391 |
+| `AcousticDrumsEditor.h` | 41 | 1070 → 270 |
+| `BreakEditor.h` | 38 | 925 → 227 |
+| `GabberKickEditor.h` | 37 | 1104 → 241 |
+| `UtauEditor.h` / `AnalyzerWindow.h` / `WavetableEditor.h` / `SoundFontEditor.h` / `PianoEditor.h` / `DrumSynthEditor.h` / `BassModelEditor.h` / `DrumModelEditor.h` / `VocalModelEditor.h` | 21 / 18 / 16 / 16 / 12 / 11 / 7 / 7 / 6 | |
+
+移動は手ではなく機械的に行った。clang の JSON AST (`-Xclang -ast-dump=json`) で各メンバ関数の
+範囲・名前の位置・本体・既定引数の位置を取り、ヘッダ側は本体を `;` に、`.cpp` 側は
+`static` / `virtual` / `explicit` / `override` / `final` と既定引数を外し、`Class::Inner::` で
+修飾して、元の順に並べた。ロジックは書き換えていない。対象外にする条件 (テンプレート、
+`constexpr`、戻り値の型推論 `auto`、`friend`、`#if` の中、無名名前空間) には今回どれも
+当たらなかった。
+
+手で直したのは次の 4 か所だけ。
+
+- 基底クラスの入れ子型を戻り値に使う関数 (`std::vector<Handle> ...::getHandles()`、
+  `ElectricBassEditor.cpp` と `AcousticDrumsEditor.cpp`): クラスの外では `Handle` が見えないので
+  `std::vector<Xxx::StringGraph::Handle>` のように修飾した
+- `PianoRollWindow.h` は `te::` を使うのに `namespace te = tracktion;` がなく、先に include される
+  ヘッダに頼っていた。`.cpp` が先頭で include すると通らないので、他のヘッダと同じ別名を足した
+- `GeneratorWindow.h` からエディタ 13 本と `sync/EngineIds.h` / `plugins/InstrumentData.h` /
+  `voice/Arpasing.h` / `voice/VocalScore.h` の include を `GeneratorWindow.cpp` に移し、
+  ポインタで持つ 4 つのエディタと `voice::Voicebank` は前方宣言にした。エディタ経由で入っていた
+  `RecentMediaList.h` は直接 include した。`PianoRollContent` は値で持つので
+  `PianoRollWindow.h` は残した (宣言だけになったので軽い)
+- carve-playground のソース一覧に `src/app/FlipbookEditor.cpp` を足した (Flipbook のストーリーが
+  使う)。tracktion はリンクしないまま (`FlipbookEditor.cpp` は tracktion を include しない)
+
+### P2: `Main.cpp` から `MainComponent.h` を外す
+
+`src/app/MainComponentActions.h` を足した。`Main.cpp` が MainComponent に求めるもの
+(メニューの `Action` と `perform`、最近の曲とサンプル曲、終了前の確認、
+`openSoundLibrary`、`onShowAbout` / `onShowNotices`) だけの抽象クラスと、
+`createMainComponent (te::Engine&)` (定義は `MainComponent.cpp`)。
+
+- `MainComponent` はこれを public に継承し、該当するメンバに `override` を付けた。`Action` の
+  enum と 2 つの `std::function` は基底に移った (`MainComponent::Action` は継承でそのまま使える)
+- `Main.cpp` は `dynamic_cast<MainComponentActions*>` で content component から取り出す
+  (以前は `dynamic_cast<MainComponent*>`)。`juce::Component` からの横方向の dynamic_cast で、
+  MainComponent が両方を継承しているので結果は同じ
+- 呼び出しが仮想関数になった以外の違いはない。`Main.cpp` は 2.6〜3.1 s → 1.2〜1.6 s になり、
+  UI のヘッダを変えても作り直しにならない
+
+### P3 を見送った理由
+
+`SongModel.h` を変えたときの再ビルドは、修正後も 72 ステップ・CPU 108〜112 s で、P1 / P2 の前と
+変わらない。もう `MainComponent.cpp` は律速ではなく (5.6 s)、CPU の総量で決まっている。
+
+分けた場合の効果を見積もるため、`SongModel.h` に依存する 74 TU を調べると、45 TU は自分の
+ソースで `Song` を名指ししている。`Song` は `Generator` / `Playlist` / `Group` / `MasterBus` など
+ほぼ全部のクラスを返す・持つので、`Song` を使う TU は分けたあとも全部の部分ヘッダを読む。
+つまり `Note` / `Pattern` / `Generator` などを変えたときに作り直しを免れるのは 74 TU のうち
+多くて 3 割弱で、作業 (61 TU の include の書き換え) に見合う「大きな効果」にはならないと判断した。
+効くとすれば、`Song` を使わない TU (`PianoRollComponent` の周り、`voice/`、一部のテスト) が
+`SongModel.h` を include しないようにする方向で、これは分割より小さな作業で済む。
+
+### 挙動が変わっていないことの確認
+
+- carve / carve-render / carve-tests / carve-sync-tests / carve-playground: ビルドできる。
+  警告は既存のもの (`src/voice/Arpasing.cpp` の `-Wshadow`、Playground。修正前のツリーでも出る) のみ
+- `-DCARVE_USE_PCH=OFF` でも 5 ターゲットとも警告の増加なくビルドできる (新しい `.cpp` は
+  どれも自分のヘッダを最初に include するので、ヘッダ単体で通ることも同時に確かめている)
+- carve-tests: 全件パス (213 test cases, 42006 assertions)。carve-sync-tests: 全件パス
+  (10 test cases, 1087 assertions)
+- carve-render: `--demo` とサンプル曲 4 曲を修正前と修正後のバイナリで書き出し、md5 が **5 曲とも
+  一致**
+- carve-playground: `--snapshot-all` の 40 枚が修正前と**全部一致** (Flipbook エディタを含む)
+- GUI (carve) はビルドとリンクまで。起動しての目視確認はしていない (エディタ、ピアノロール、
+  メニューバー)
+- Linux / Windows の CI は走らせていない (PCH OFF のビルドで代わりに確かめた)
+
+### 計測に使ったもの
+
+インクリメンタルは「再計測の手順」と同じ (`touch` してから `/usr/bin/time -p cmake --build bt
+--target carve carve-render carve-tests`)。オブジェクトの中身は `nm -n -m` のシンボルのアドレス差を
+`carve::app::<クラス>` ごとに足した (Mach-O の `nm` はサイズを出さないので)。
 
 ## 再計測の手順
 

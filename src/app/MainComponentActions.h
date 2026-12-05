@@ -1,0 +1,74 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace tracktion { inline namespace engine { class Engine; } }
+
+namespace carve::app
+{
+
+// What the application (Main.cpp) asks of the main component: the menu bar's
+// actions, the recent and sample songs it lists, the question before quitting,
+// and the About and Notices windows it owns. MainComponent implements it.
+//
+// Kept apart from MainComponent.h so that Main.cpp does not read the whole UI
+// (every window and panel MainComponent.h includes) to build a menu: a change
+// to any of those headers would otherwise recompile Main.cpp too.
+class MainComponentActions
+{
+public:
+    virtual ~MainComponentActions() = default;
+
+    // Asks about unsaved work before something is about to throw it away:
+    // quitting, or replacing the song with a new, opened or demo one. Calls onResolved with true to go ahead and false to stay
+    // put, and always asynchronously in spirit: the alert is, and so is the
+    // save behind its first button.
+    virtual void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) = 0;
+
+    // What the menu bar can ask for. The same handlers the logo menu, the
+    // transport buttons and the shortcuts call, reached by name so the
+    // application's MenuBarModel (Main.cpp) needs nothing else from here.
+    enum class Action
+    {
+        newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle,
+        undo, redo,
+        toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary
+    };
+
+    virtual void perform (Action) = 0;
+
+    // About and the third-party notices are the application's windows, not
+    // this component's; the logo menu asks for them through these wherever
+    // there is no menu bar to do it.
+    std::function<void()> onShowAbout, onShowNotices;
+    virtual bool isBrowserShown() const = 0;
+
+    // The songs opened or saved most recently, newest first, for the File
+    // menus to list; file names rather than paths, because the paths make the
+    // menu as wide as the deepest folder anyone keeps songs in. Files that
+    // have since gone away are dropped, so an index into what this returns is
+    // what openRecentSong takes.
+    virtual juce::StringArray recentSongNames() = 0;
+    virtual void openRecentSong (int index) = 0;
+
+    // Empties the list, for good: the menus' "Clear Menu". Nothing is
+    // deleted but the list itself, which lives only on this device.
+    virtual void clearRecentSongs() = 0;
+
+    // The songs that ship with the app (model::sampleSongNames()), opened by
+    // their index in that list. Public for the same reason the recents are:
+    // the menu bar, which is not part of this component, builds the list.
+    virtual void openSampleSong (int index) = 0;
+
+    // The Sound Library window, on `packId` if one is given; About opens it
+    // on its credits.
+    virtual void openSoundLibrary (const juce::String& packId = {}) = 0;
+};
+
+// The main component, made in MainComponent.cpp.
+std::unique_ptr<juce::Component> createMainComponent (tracktion::Engine& engine);
+
+} // namespace carve::app
