@@ -13,7 +13,11 @@
 ./run.sh --sync-test    # プロパティテスト (エンジンに同期した結果)
 ```
 
-素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`。
+素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
+
+Mac では `tracktion_engine.h` をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
+全ソースの先頭に入るので、JUCE / tracktion の `#include` を書き忘れても Mac では通って
+しまう。確かめるときは `-DCARVE_USE_PCH=OFF` で (Linux / Windows は既定で OFF)。
 
 ### Linux (Ubuntu 22.04/24.04)
 

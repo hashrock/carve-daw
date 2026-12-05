@@ -4,7 +4,11 @@
 #include <optional>
 #include <vector>
 
-#include <juce_audio_processors/juce_audio_processors.h>
+// The headless half of the plugin module: juce::PluginDescription is all the
+// model needs. juce_audio_processors itself pulls in juce_gui_extra and
+// juce_gui_basics, which every model-layer test then parsed and carve-tests
+// compiled (docs/build-time-profile.md).
+#include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 

@@ -627,6 +627,77 @@ target_link_libraries(carve-core
         juce::juce_recommended_warning_flags)
 carve_link_iconv(carve-core)
 
+# tracktion_engine.h, precompiled. It is the whole engine and the whole of
+# JUCE, and parsing it was ~3 s of every one of our sources that include it --
+# 40% of the compile time of carve-core, carve and carve-render, and most of
+# what an edit to a header like SongModel.h costs (docs/build-time-profile.md).
+# One PCH per target (their definitions differ, so they cannot share one),
+# and only for the targets with many sources: carve-sync-tests has one, and a
+# PCH there would cost more than it saves.
+#
+# On by default on the Mac, where it is measured; elsewhere it is off until
+# someone measures it there (MSVC's PCH of a header this size wants /Zm).
+# Sources that are not plain C++ with the target's own flags do without it:
+# Objective-C++ cannot use a C++ PCH, and a source with its own maths flags
+# (-ffast-math changes a predefined macro) would not match it.
+#
+# The PCH is included ahead of every source, so a source that forgets an
+# #include of JUCE or tracktion still builds here; the Linux and Windows
+# builds, which have no PCH, are what catch it. -DCARVE_USE_PCH=OFF to see
+# it on the Mac.
+if(APPLE AND NOT CARVE_IOS AND NOT CMAKE_GENERATOR STREQUAL "Xcode")
+    set(_carve_pch_default ON)
+else()
+    set(_carve_pch_default OFF)
+endif()
+option(CARVE_USE_PCH "Precompile tracktion_engine.h for carve-core and the apps" ${_carve_pch_default})
+unset(_carve_pch_default)
+set_source_files_properties(
+    src/voice/VocalModel.cpp src/voice/VocalScore.cpp
+    src/plugins/DrumModelModal.cpp src/plugins/DrumModelSnare.cpp
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+function(carve_skip_pch_for_objcxx target)
+    get_target_property(_srcs ${target} SOURCES)
+    foreach(_src IN LISTS _srcs)
+        if(_src MATCHES "\\.mm$")
+            set_source_files_properties(${_src} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+        endif()
+    endforeach()
+endfunction()
+function(carve_precompile_engine target)
+    if(CARVE_USE_PCH)
+        target_precompile_headers(${target} PRIVATE <tracktion_engine/tracktion_engine.h>)
+        # The templates the header itself uses, instantiated once in the PCH
+        # rather than in every source. CMake asks for this on Clang but not on
+        # AppleClang; the flag does nothing on a compile that makes no PCH.
+        target_compile_options(${target} PRIVATE
+            "$<$<CXX_COMPILER_ID:AppleClang,Clang>:-fpch-instantiate-templates>")
+        # What ccache asks of a compile that uses a PCH before it will cache
+        # it: no timestamp in the PCH, and the two sloppinesses it cannot
+        # check through one. Without them every source of these targets was
+        # "could not use precompiled header", compiled every time. Only for
+        # these targets: time_macros is wrong for a source that reads
+        # __DATE__ or __TIME__, and none here does (JUCE's one is in
+        # carve-engine).
+        target_compile_options(${target} PRIVATE
+            "$<$<CXX_COMPILER_ID:AppleClang,Clang>:SHELL:-Xclang -fno-pch-timestamp>")
+        if(CMAKE_CXX_COMPILER_LAUNCHER)
+            list(GET CMAKE_CXX_COMPILER_LAUNCHER 0 _carve_launcher)
+            get_filename_component(_carve_launcher "${_carve_launcher}" NAME_WE)
+            if(_carve_launcher STREQUAL "ccache")
+                set_property(TARGET ${target} PROPERTY CXX_COMPILER_LAUNCHER
+                    ${CMAKE_CXX_COMPILER_LAUNCHER} sloppiness=pch_defines,time_macros)
+            endif()
+        endif()
+        # At the end of this directory, so sources added after this call
+        # are seen too. (A deferred call's arguments are read when it runs,
+        # so the name is put into it now.)
+        cmake_language(EVAL CODE
+            "cmake_language(DEFER CALL carve_skip_pch_for_objcxx [[${target}]])")
+    endif()
+endfunction()
+carve_precompile_engine(carve-core)
+
 function(carve_configure_target target)
     target_compile_definitions(${target} PRIVATE
         # Per target, which is why only Main.cpp may read them: the libraries
@@ -835,6 +906,7 @@ if(CARVE_IOS)
     target_sources(carve PRIVATE src/app/Haptics.mm)
 endif()
 carve_configure_target(carve)
+carve_precompile_engine(carve)
 
 # The touch (iPad) layout in the desktop build, for looking at it without a
 # simulator: see isTouchUi in src/app/TouchUi.h. A development aid only;
@@ -926,6 +998,7 @@ target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
+carve_precompile_engine(carve-render)
 endif()
 
 
@@ -1046,10 +1119,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_STANDALONE_APPLICATION=1)
+    # The headless plugin module, not juce_audio_processors: that one brings
+    # juce_gui_basics and juce_gui_extra, a third of this library's compile
+    # time, and nothing under test draws a window (docs/build-time-profile.md).
+    # juce_graphics stays, for juce::Image in src/visual.
     target_link_libraries(carve-tests-juce PRIVATE
         juce::juce_dsp
         juce::juce_audio_formats
-        juce::juce_audio_processors
+        juce::juce_audio_processors_headless
+        juce::juce_graphics
         juce::juce_data_structures
         juce::juce_recommended_config_flags)
     target_compile_options(carve-tests-juce PRIVATE -w)

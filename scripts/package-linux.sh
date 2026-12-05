@@ -17,7 +17,7 @@ CONFIG="${2:-Release}"
 
 if [[ ! -f "$BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW" ]]; then
     echo "Error: Could not find built binary at $BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW"
-    echo "Please build first: cmake -B $BUILD_DIR -DCMAKE_BUILD_TYPE=$CONFIG && cmake --build $BUILD_DIR --target carve carve-render --parallel"
+    echo "Please build first: cmake -B $BUILD_DIR -DCMAKE_BUILD_TYPE=$CONFIG && cmake --build $BUILD_DIR --target carve carve-render --parallel $(nproc)"
     exit 1
 fi
 
