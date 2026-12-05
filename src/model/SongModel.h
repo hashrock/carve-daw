@@ -801,12 +801,8 @@ public:
     bool isDrumKit() const    { return getType() == drumKitType; }
     bool isVisualSampler() const  { return getType() == visualSamplerType; }
     bool isDrumSynth() const  { return getType() == drumSynthType; }
-    bool isGabberKick() const { return getType() == gabberKickType; }
     bool isAcousticDrums() const { return getType() == acousticDrumsType; }
     bool isElectricBass() const  { return getType() == electricBassType; }
-    bool isPiano() const         { return getType() == pianoType; }
-    bool isWavetable() const     { return getType() == wavetableType; }
-    bool isBassModel() const     { return getType() == bassModelType; }
     bool isDrumModel() const     { return getType() == drumModelType; }
     bool isVocalModel() const    { return getType() == vocalModelType || getType() == vocalModelEnType; }
     bool isEnglishVocalModel() const  { return getType() == vocalModelEnType; }
@@ -981,6 +977,19 @@ public:
 
     // One of them, by its id (ids::voiceGender etc.), clamped to its range.
     void setVoiceStyleValue (const juce::Identifier&, double value, juce::UndoManager*);
+
+    // Each VoiceStyle value: the property it is kept in, its range, and the
+    // member it is read into. The one list getVoiceStyle, setVoiceStyleValue
+    // and replaceInstrument all walk, so a value added to VoiceStyle is a row
+    // here and nothing else.
+    struct VoiceStyleField
+    {
+        juce::Identifier id;
+        double low, high;
+        double VoiceStyle::* member;
+    };
+
+    static const std::vector<VoiceStyleField>& getVoiceStyleFields();
 
     // For type "soundfont": the .sf2 it plays (an empty File for none yet),
     // and which of its presets. Bank 128 is where a General MIDI font keeps
@@ -1777,6 +1786,12 @@ public:
 
     // The generators feeding one group, in generator order.
     std::vector<Generator> getGeneratorsInGroup (const juce::String& groupId) const;
+
+    // Every effect chain in the song, whoever owns it: each generator's, each
+    // group's, each return's, the master bus's and the mastering chain's. For
+    // what has to reach every effect (a reference to something being
+    // removed) without listing the owners again at each such place.
+    void forEachEffectChain (const std::function<void (std::vector<Effect>)>&) const;
 
     std::vector<Return> getReturns() const;
     std::optional<Return> findReturn (const juce::String& returnId) const;

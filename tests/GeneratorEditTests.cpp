@@ -118,7 +118,7 @@ TEST_CASE ("Replacing the instrument keeps the notes and what they play through"
     Fixture f;
     f.source.replaceInstrument (Generator::pianoType, nullptr, &f.um);
 
-    CHECK (f.source.isPiano());
+    CHECK (f.source.getType() == Generator::pianoType);
     CHECK (f.source.getName() == "Lead");
 
     // The old instrument's settings, and what was aimed at its parameters.
@@ -152,6 +152,52 @@ TEST_CASE ("Replacing a sampler's instrument lets go of its samples", "[song][ge
     um.undo();
     CHECK (sampler.isSampler());
     CHECK (sampler.getSounds().size() == 1);
+}
+
+TEST_CASE ("Replacing a singer's instrument drops every voice setting", "[song][generators]")
+{
+    Song song = Song::create ("Swap");
+    juce::UndoManager um;
+    auto singer = song.addGenerator ("Vox", Generator::utauType, &um);
+
+    // A value off its default in every field, so each is stored.
+    for (const auto& field : Generator::getVoiceStyleFields())
+        singer.setVoiceStyleValue (field.id, field.high, &um);
+
+    for (const auto& field : Generator::getVoiceStyleFields())
+        REQUIRE (singer.state.hasProperty (field.id));
+
+    singer.replaceInstrument (Generator::synthType, nullptr, &um);
+
+    for (const auto& field : Generator::getVoiceStyleFields())
+    {
+        INFO (field.id.toString());
+        CHECK (! singer.state.hasProperty (field.id));
+    }
+}
+
+TEST_CASE ("Removing a generator clears sidechains naming it on every chain", "[song][generators]")
+{
+    Song song = Song::create ("Keys");
+    juce::UndoManager um;
+    auto kick = song.addGenerator ("Kick", Generator::synthType, &um);
+    auto group = song.addGroup ("Bus", &um);
+    auto ret = song.addReturn ("Verb", &um);
+
+    std::vector<Effect> keyed {
+        group.addEffect ("compressor", nullptr, &um),
+        ret.addEffect ("compressor", nullptr, &um),
+        song.getMasterBus().addEffect ("compressor", nullptr, &um),
+        song.getMasteringChain().addEffect ("compressor", nullptr, &um),
+    };
+
+    for (auto& effect : keyed)
+        effect.setSidechainSourceId (kick.getId(), &um);
+
+    song.removeGenerator (kick, &um);
+
+    for (const auto& effect : keyed)
+        CHECK (effect.getSidechainSourceId().isEmpty());
 }
 
 // Every type the app makes has its row in the type table: a type left out

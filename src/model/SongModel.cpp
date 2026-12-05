@@ -841,44 +841,51 @@ void Generator::setVoicebankFolder (const juce::File& folder, juce::UndoManager*
     setSingleSound (folder, um);
 }
 
+const std::vector<Generator::VoiceStyleField>& Generator::getVoiceStyleFields()
+{
+    static const std::vector<VoiceStyleField> fields {
+        { ids::voiceGender,      -100.0, 100.0, &VoiceStyle::gender },
+        { ids::voiceBreath,         0.0, 100.0, &VoiceStyle::breath },
+        { ids::voiceBrightness,  -100.0, 100.0, &VoiceStyle::brightness },
+        { ids::voiceModulation,     0.0, 100.0, &VoiceStyle::modulation },
+        { ids::voiceNormalize,      0.0, 100.0, &VoiceStyle::normalize },
+        { ids::voiceGain,         -24.0,  24.0, &VoiceStyle::gain },
+        { ids::voiceVibrato,        0.0, 100.0, &VoiceStyle::vibrato },
+        { ids::voiceVibratoRate,    3.0,   8.0, &VoiceStyle::vibratoRate },
+        { ids::voicePortamento,     0.0, 200.0, &VoiceStyle::portamento },
+        { ids::voiceSnap,           0.0, 100.0, &VoiceStyle::snap },
+        { ids::voiceOvershoot,      0.0, 100.0, &VoiceStyle::overshoot },
+        { ids::voiceScoop,          0.0, 100.0, &VoiceStyle::scoop },
+    };
+
+    return fields;
+}
+
 Generator::VoiceStyle Generator::getVoiceStyle() const
 {
     VoiceStyle style;
-    style.gender = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceGender, style.gender));
-    style.breath = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceBreath, style.breath));
-    style.brightness = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceBrightness, style.brightness));
-    style.modulation = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceModulation, style.modulation));
-    style.normalize = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceNormalize, style.normalize));
-    style.gain = juce::jlimit (-24.0, 24.0, (double) state.getProperty (ids::voiceGain, style.gain));
-    style.vibrato = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceVibrato, style.vibrato));
-    style.vibratoRate = juce::jlimit (3.0, 8.0, (double) state.getProperty (ids::voiceVibratoRate, style.vibratoRate));
-    style.portamento = juce::jlimit (0.0, 200.0, (double) state.getProperty (ids::voicePortamento, style.portamento));
-    style.snap = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceSnap, style.snap));
-    style.overshoot = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceOvershoot, style.overshoot));
-    style.scoop = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceScoop, style.scoop));
+
+    for (const auto& field : getVoiceStyleFields())
+        style.*field.member = juce::jlimit (field.low, field.high,
+                                            (double) state.getProperty (field.id, style.*field.member));
+
     return style;
 }
 
 void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, juce::UndoManager* um)
 {
+    const auto& fields = getVoiceStyleFields();
+    const auto field = std::find_if (fields.begin(), fields.end(), [&id] (const auto& f) { return f.id == id; });
+
+    if (field == fields.end())
+    {
+        jassertfalse;
+        return;
+    }
+
     const VoiceStyle defaults;
-    double low = 0.0, high = 100.0, fallback = 0.0;
-
-    if (id == ids::voiceGender)           { low = -100.0; fallback = defaults.gender; }
-    else if (id == ids::voiceBreath)      { fallback = defaults.breath; }
-    else if (id == ids::voiceBrightness)  { low = -100.0; fallback = defaults.brightness; }
-    else if (id == ids::voiceModulation)  { fallback = defaults.modulation; }
-    else if (id == ids::voiceNormalize)   { fallback = defaults.normalize; }
-    else if (id == ids::voiceGain)        { low = -24.0; high = 24.0; fallback = defaults.gain; }
-    else if (id == ids::voiceVibrato)     { fallback = defaults.vibrato; }
-    else if (id == ids::voiceVibratoRate) { low = 3.0; high = 8.0; fallback = defaults.vibratoRate; }
-    else if (id == ids::voicePortamento)  { high = 200.0; fallback = defaults.portamento; }
-    else if (id == ids::voiceSnap)        { fallback = defaults.snap; }
-    else if (id == ids::voiceOvershoot)   { fallback = defaults.overshoot; }
-    else if (id == ids::voiceScoop)       { fallback = defaults.scoop; }
-    else { jassertfalse; return; }
-
-    const auto clamped = juce::jlimit (low, high, value);
+    const auto fallback = defaults.*field->member;
+    const auto clamped = juce::jlimit (field->low, field->high, value);
 
     if (std::abs (clamped - fallback) < 1.0e-9)
         state.removeProperty (id, um);
@@ -1429,14 +1436,16 @@ void Generator::removePattern (const Pattern& pattern, juce::UndoManager* um)
 void Generator::replaceInstrument (const juce::String& type, const juce::PluginDescription* description,
                                    juce::UndoManager* um)
 {
-    jassert (canReplaceInstrument() && type != audioType && type != referenceType);
+    jassert (canReplaceInstrument() && getGeneratorTypeInfo (type).family == GeneratorFamily::instrument);
 
     for (const auto& node : { ids::PLUGIN, ids::INSTRUMENT, ids::SOUNDS, ids::SLICES })
         if (auto child = state.getChildWithName (node); child.isValid())
             state.removeChild (child, um);
 
-    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation, ids::voiceNormalize, ids::voiceGain,
-                                  ids::breakBars, ids::breakRepitch })
+    for (const auto& field : getVoiceStyleFields())
+        state.removeProperty (field.id, um);
+
+    for (const auto& property : { ids::breakBars, ids::breakRepitch })
         state.removeProperty (property, um);
 
     for (const auto& lane : getAutomationLanes())
@@ -1962,7 +1971,7 @@ Generator Song::addGenerator (const juce::String& name, const juce::String& type
     // An audio generator plays files off the playlist, so it never has
     // patterns; giving it an empty PATTERNS node would only invite a view to
     // offer a pattern grid for a row that can't play one.
-    if (type != Generator::audioType && type != Generator::referenceType)
+    if (getGeneratorTypeInfo (type).family != GeneratorFamily::audio)
         generator.appendChild (juce::ValueTree (ids::PATTERNS), nullptr);
 
     getOrCreateChild (state, ids::GENERATORS).appendChild (generator, um);
@@ -1995,13 +2004,33 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
                 effect.setSidechainSourceId ({}, um);
     };
 
-    for (const auto& other : getGenerators())
-        clearSidechains (other.getEffects());
-
-    for (const auto& ret : getReturns())
-        clearSidechains (ret.getEffects());
+    // Every chain, not only the ones whose compressors offer the picker
+    // today: a song written by a later version, or a picker added to another
+    // strip, must not be left naming a generator that is gone.
+    forEachEffectChain ([&clearSidechains] (std::vector<Effect> effects) { clearSidechains (std::move (effects)); });
 
     state.getChildWithName (ids::GENERATORS).removeChild (generator.state, um);
+}
+
+void Song::forEachEffectChain (const std::function<void (std::vector<Effect>)>& visit) const
+{
+    for (const auto& generator : getGenerators())
+        visit (generator.getEffects());
+
+    for (const auto& group : getGroups())
+        visit (group.getEffects());
+
+    for (const auto& ret : getReturns())
+        visit (ret.getEffects());
+
+    // Read without materialising: getMasterBus makes the MASTER node on first
+    // use, and a walk must not change the song. (MASTERING lives under it and
+    // reads as empty until something is added.)
+    if (state.getChildWithName (ids::MASTER).isValid())
+    {
+        visit (getMasterBus().getEffects());
+        visit (getMasteringChain().getEffects());
+    }
 }
 
 Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* um)
