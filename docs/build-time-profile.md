@@ -14,7 +14,11 @@
 | `EditSync.h` を変えた後 | 17.7 s / CPU 77 s | **12.3 s / CPU 33 s** |
 | `./run.sh` の初回ビルド相当 (Makefile, clean) | 219〜291 s (`-j` 無制限) | **95 s** (`-j10` + PCH) |
 | テストだけのクリーンビルド (Debug, carve-tests) | 28〜31 s / CPU 221〜229 s | **21〜27 s / CPU 178〜194 s** |
-| ccache ウォーム (同じディレクトリ / 別チェックアウト) | 3.0 s / — | 3.5 s / 6.0 s |
+| ccache ウォーム (同じディレクトリ / 別チェックアウト) | 3.0 s / — | 3.5 s / 6.0 s → 2.7 s / 11.9 s (※) |
+
+※ 別チェックアウトの 6.0 s は、PCH を最初に作ったチェックアウトが残っている間だけ成り立つ数字で、
+それが消えると別チェックアウトのビルドが失敗していた。直した後の数字が 11.9 s
+(PCH をチェックアウトごとに作るため。[PCH と ccache](#pch-と-ccache-別のチェックアウトで作られた-pch-が返ってくる-2026-12-05-修正))。
 
 効いた原因は 3 つ。
 
@@ -254,6 +258,93 @@ ccache あり:
 | `EditSync.h` を実際に編集 | 18.2 s / 79 s | 14.0 s / 42 s |
 
 PCH はビルドディレクトリごとに 3 つ (各 93 MB)。
+
+(「別のチェックアウト 6.0 s」は、元のチェックアウトが残っている間だけ成り立つ数字だった。
+直した後の数字は次の節。)
+
+#### PCH と ccache: 別のチェックアウトで作られた PCH が返ってくる (2026-12-05 修正)
+
+**症状**: 別の worktree で新しくビルドすると、PCH を使うコンパイルが
+
+```
+fatal error: malformed or corrupted precompiled file: 'could not find file
+'<別の worktree>/build/CMakeFiles/carve-core.dir/cmake_pch.hxx.cxx' referenced by AST file
+'<この worktree>/build/CMakeFiles/carve-core.dir/cmake_pch.hxx.pch''
+```
+
+で失敗する。PCH を作った worktree はすでに削除されている。ccache を通さずに作り直すと直る。
+
+**原因**: 2 つあり、どちらも「clang の PCH は、作ったときの入力ファイルの絶対パスを持つ」ことから来る。
+
+1. **PCH そのもの**。PCH を作るコンパイル (`cmake_pch.hxx.cxx` → `cmake_pch.hxx.pch`) も
+   ccache を通り、`base_dir` によりチェックアウト間で同じキーになる。そのため、最初に作った
+   チェックアウト A の `.pch` が、別のチェックアウト B にそのまま返る。その中身は
+   A の `build/CMakeFiles/<target>.dir/cmake_pch.hxx(.cxx)` を入力として記録しており、clang は
+   PCH を読むたびにそれを検証する (`-fno-pch-timestamp` で時刻は見ないが、存在とサイズは見る)。
+   B ではヒットしている間は clang が動かないので気づかない。キャッシュミスした最初のコンパイル
+   (編集したソース、ブランチで違うソース) で初めて PCH が読まれ、A が消えていれば上のエラーになる。
+   A が残っている間は、B のビルドが A のファイルに黙って依存している。
+2. **PCH を使うコンパイルの manifest**。clang は PCH の入力ファイルも依存として出力するので、
+   ccache の direct mode の manifest に A の `cmake_pch.hxx.cxx` の**絶対パス**が残る
+   (`base_dir` の下でも相対パスに直されない。`ccache --inspect` で確認)。B のビルドは
+   そのファイルを確かめてヒットしていたので、A を消すと manifest が使えなくなり、
+   PCH を使う 90 個前後が全部ミスする。ミスすると 1. の PCH を読み、失敗する。
+
+再現 (scratch に worktree を作り、`CCACHE_DIR` も scratch):
+A をビルド → B を作ってビルド (99% ヒット、B の `.pch` を `strings` で見ると A のパス) →
+A を削除 → B でソースを 1 つ編集してビルド → 上のエラー。新しい C を作ってビルドしても
+同じエラーになる (修正前のコードで、carve + carve-render + carve-tests の C ビルドが
+`Arpasing.cpp` などで失敗)。
+
+**試して採らなかったもの**:
+
+- `-Xclang -fmodules-embed-all-files` (入力ファイルの中身を PCH に埋め込む): PCH は A が消えても
+  読めるようになり、サイズは 102.6 → 107.5 MB。しかし PCH を使うコンパイルの依存出力 (`.d`) に
+  A のパスが残る。A を消すと ninja はそのオブジェクトを毎回作り直すので不採用
+- PCH を作るコンパイルだけ ccache を通さない / チェックアウトごとにする、だけ: PCH の中身が
+  チェックアウトごとに違う (パスが入る) ので、ccache は PCH の中身でキーを作り、PCH を使う
+  コンパイルがチェックアウト間で一切共有されなくなる
+
+**対策** (`scripts/ccache-pch-launcher.sh`、`carve_precompile_engine` の中):
+
+- PCH を使うターゲットのランチャーを `/bin/sh scripts/ccache-pch-launcher.sh <cmake> ccache ...`
+  にした。PCH を作るコンパイル (`-emit-pch`) 以外はそのまま ccache に渡す
+- PCH を作るコンパイルだけ `base_dir` を外して ccache に渡す。キャッシュのキーに
+  このチェックアウトの絶対パスが入るので、別のチェックアウトの PCH は返らない。
+  同じチェックアウトでは (ビルドディレクトリを消しても) キャッシュから返る
+- 作った後に `<pch>.sum` を書く。中身はコンパイルの引数と、PCH の依存ファイル (`.d`) に並ぶ
+  全ファイル (約 2150 個) の SHA-256。どちらもチェックアウトのパスを `@CHECKOUT@` に置き換える。
+  計算は 0.14 s。PCH を使うコンパイルには ccache の `pch_external_checksum=true` を付け、
+  PCH の代わりに `.sum` をハッシュさせる。チェックアウトごとに PCH のバイト列は違っても、
+  `.sum` は同じなので、PCH を使うコンパイルはチェックアウト間で共有される。
+  依存ファイルが読めないときは `.sum` を PCH 自体のハッシュにする (正しいが共有されない)
+- PCH を使うコンパイルには `ignore_headers_in_manifest=<このビルドディレクトリ>/CMakeFiles/<target>.dir/cmake_pch.hxx.cxx`
+  も付け、原因 2 のパスを manifest に入れない。このファイルの中身は CMake が書く
+  固定のコメント 1 行で、`.sum` にも入っている
+- 古いキャッシュの扱い: 修正後はキーが変わるので、修正前に作られたエントリ (別の worktree の
+  PCH を指すもの) は使われない。キャッシュを消す必要はない。ただし修正前のブランチで
+  ビルドすれば、そのブランチは引き続き同じ問題を起こしうる
+
+carve-playground の PCH (JUCE のヘッダ) はこの仕組みの外で、sloppiness を付けていないため
+ccache は PCH の作成も利用もキャッシュしない (`could_not_use_precompiled_header`)。
+キャッシュされないので、この問題も起きない。
+
+修正後の計測 (carve + carve-render + carve-tests、Ninja、Release、`CCACHE_DIR` は空から。
+修正前後を同じ時間帯に続けて計測、load average 7〜23):
+
+| 場面 | 修正前 | 修正後 |
+|---|---|---|
+| コールド (A) | 78.6 s / CPU 681 s | 79.0 s / CPU 676 s |
+| ウォーム、同じチェックアウト (ビルドディレクトリを消して configure から) | 3.0 s (400/402 ヒット) | 2.7 s (400/402) |
+| ウォーム、別のチェックアウト B (A は残っている) | 5.8 s (399/402) | 11.9 s (395/402) |
+| ウォーム、別のチェックアウト C (A を削除した後) | **失敗** | 11.9 s (395/402) |
+| A を削除した後、B でソースを 1 つ編集 (carve-render) | **失敗** | 1.3 s、続けてのビルドは `no work to do` |
+
+失ったもの: 別のチェックアウトでのウォームビルドが約 6 s 遅くなった。PCH 3 つ
+(carve-core / carve / carve-render) をチェックアウトごとに作るためで、PCH を使う
+コンパイル自体はヒットしている。ミス 7 件の内訳は PCH 3 つ、`juce_core_CompilationTime.cpp`
+2 つ (`__DATE__` を読むので常にミス)、`Main.cpp` と `SampleBrowser.cpp` (この 2 つは
+`CARVE_SOURCE_*` の -D にチェックアウトの絶対パスを持つ)。修正前の 3 件の内訳は取っていない。
 
 **注意**: PCH は全ソースの先頭に入るので、JUCE や tracktion の `#include` を書き忘れた
 ソースも Mac ではビルドが通ってしまう。PCH のない Linux / Windows の CI で見つかる。
@@ -516,6 +607,12 @@ cmake -B bt-nopch -G Ninja -DCMAKE_BUILD_TYPE=Release -DCARVE_USE_PCH=OFF
 # ccache の効き (PCH を使うコンパイルが "Could not use precompiled header" に
 # 入っていないこと)
 ccache -z && cmake --build bt --target carve && ccache -s -v
+
+# 別のチェックアウトの PCH が返っていないこと (このビルドディレクトリのパスだけが出る)
+strings bt/CMakeFiles/carve-core.dir/cmake_pch.hxx.pch | grep -m3 cmake_pch.hxx
+# 1 つのコンパイルがなぜミスしたか
+CCACHE_LOGFILE=/tmp/ccache.log cmake --build bt --target carve
+grep -E 'Using pch.sum|Result:' /tmp/ccache.log | sort | uniq -c
 ```
 
 他のビルドが同時に走っていると数字が大きく揺れるので、`uptime` の load average を
