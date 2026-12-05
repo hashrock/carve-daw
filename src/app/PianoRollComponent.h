@@ -634,11 +634,12 @@ private:
 
     std::vector<PitchSegment> pitchSegments() const;
 
-    // Where several notes sound at once, and the glides into them
-    // (model::singing::lineGaps): no one line is sung there, so none is
-    // drawn, and the pitch tool leaves the drawn pitch there as it is -- all
-    // but putting it back to rest.
-    std::vector<model::singing::BeatSpan> lineGaps (const std::vector<PitchSegment>&) const;
+    // Where several notes sound at once (model::singing::polyphonicSpans):
+    // the drawn pitch moves all of them alike, so the line is not drawn
+    // there, and the pitch tool leaves the drawn pitch there as it is -- all
+    // but putting it back to rest. Outside them the line is the one the
+    // singer sings, chords joined top to top (model::singing::linksOf).
+    std::vector<model::singing::BeatSpan> lineGaps() const;
     bool isInLineGap (double beat) const;
 
     double msPerBeat() const;

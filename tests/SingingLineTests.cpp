@@ -1,16 +1,23 @@
-// A UTAU singer's part with chords in it: where several notes sound at once
-// (model::singing::polyphonicSpans), the sung line is not drawn and the pitch
-// tool leaves the drawn pitch there alone (model::singing::drawPitchStroke).
+// A UTAU singer's part with chords in it.
 //
-// "At once" is as the singer sings it, not as the notes overlap: a note the
-// next one follows on from is cut where that one starts (the sync gives it
-// hasNext, and voice::utau::layoutNote ends its sound under the next one's
-// head), so only notes whose chain is broken -- starting together -- sound
-// under a later one. The oracle below restates that rule from the note list
-// itself, independent of the sweep under test.
+// Which note carries on from which (model::singing::linksOf): notes starting
+// together are a chord, and only its top note is on the sung line -- the
+// line joins chord to chord top to top, a tune to a chord's top, and leaves a
+// chord from its top. The rest of a chord is sung on its own. Notes that
+// start apart are all on the line, however they overlap.
+//
+// Where several notes sound at once (model::singing::polyphonicSpans), the
+// sung line is not drawn and the pitch tool leaves the drawn pitch there
+// alone (model::singing::drawPitchStroke). "At once" is as the singer sings
+// it, not as the notes overlap: a note the next one on the line follows on
+// from is cut where that one starts (the sync gives it hasNext, and
+// voice::utau::layoutNote ends its sound under the next one's head). The
+// oracles below restate those rules from the note list itself, independent
+// of the code under test.
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -19,6 +26,7 @@
 #include <rapidcheck.h>
 
 #include "PropertyGenerators.h"
+#include "TestDictionary.h"
 #include "model/Singing.h"
 
 using namespace carve::model;
@@ -65,9 +73,31 @@ bool spansAre (const std::vector<BeatSpan>& got, const std::vector<BeatSpan>& wa
     return got.size() == want.size() && std::equal (got.begin(), got.end(), want.begin(), near);
 }
 
+// Whether a note is its chord's top: no note after it in singing order
+// starts with it (a chord goes bottom up).
+bool isTop (const std::vector<Note>& ordered, size_t i)
+{
+    return std::none_of (ordered.begin() + (long) i + 1, ordered.end(),
+                         [&] (const Note& n) { return n.getStart() == ordered[i].getStart(); });
+}
+
+// The line's note after a top: the top of the chord (or the single note) with
+// the next later start.
+std::optional<size_t> lineNoteAfter (const std::vector<Note>& ordered, size_t i)
+{
+    std::optional<size_t> found;
+
+    for (size_t j = 0; j < ordered.size(); ++j)
+        if (ordered[j].getStart() > ordered[i].getStart() && isTop (ordered, j)
+            && (! found || ordered[j].getStart() < ordered[*found].getStart()))
+            found = j;
+
+    return found;
+}
+
 // How many notes sound at a beat, by the sync's rule read straight off the
-// notes: a note sounds from its start until its end, or until the next note
-// in singing order starts if that one follows on.
+// notes: a note sounds from its start until its end -- or, if it is on the
+// line, until the line's next note starts, if that one follows on.
 int soundingAt (const std::vector<Note>& ordered, double beat)
 {
     int count = 0;
@@ -77,13 +107,10 @@ int soundingAt (const std::vector<Note>& ordered, double beat)
         const auto& note = ordered[i];
         auto end = note.getStart() + note.getLength();
 
-        if (i + 1 < ordered.size())
-        {
-            const auto& next = ordered[i + 1];
-
-            if (note.getStart() < next.getStart() && end >= next.getStart() - singing::joinBeats)
-                end = next.getStart();
-        }
+        if (isTop (ordered, i))
+            if (const auto next = lineNoteAfter (ordered, i))
+                if (end >= ordered[*next].getStart() - singing::joinBeats)
+                    end = ordered[*next].getStart();
 
         if (beat >= note.getStart() && beat < end)
             ++count;
@@ -126,29 +153,119 @@ TEST_CASE ("Notes starting together sound together; notes started apart are sung
     CHECK (spansAre (polyOf ({ { 0, 2, 60 }, { 0, 2, 64 }, { 1, 2, 67 } }), { { 0.0, 2.0 } }));
 }
 
-TEST_CASE ("The line also stops for the glide into a chord, which crosses voices", "[sing][chords]")
+namespace
+{
+// Each note's links as (pitch of the note it carries on from, into), -1 for
+// none, in singing order -- easier to read than indices.
+std::vector<std::pair<int, int>> joinsOf (const std::vector<N>& notes)
+{
+    Fixture f;
+
+    for (const auto& n : notes)
+        f.pattern.addNote (n.start, n.length, n.pitch, 100, &f.um);
+
+    const auto ordered = f.ordered();
+    const auto links = singing::linksOf (ordered);
+    std::vector<std::pair<int, int>> joins;
+
+    for (const auto& link : links)
+        joins.push_back ({ link.previous ? ordered[*link.previous].getPitch() : -1,
+                           link.next ? ordered[*link.next].getPitch() : -1 });
+
+    return joins;
+}
+
+using Joins = std::vector<std::pair<int, int>>;
+} // namespace
+
+TEST_CASE ("Chords join the line at their top; the rest of a chord is sung on its own", "[sing][chords]")
+{
+    // Chord to chord: top to top. The voices under the top start and end alone.
+    CHECK (joinsOf ({ { 0, 2, 60 }, { 0, 2, 64 }, { 0, 2, 67 }, { 2, 2, 62 }, { 2, 2, 65 }, { 2, 2, 69 } })
+           == Joins { { -1, -1 }, { -1, -1 }, { -1, 69 }, { -1, -1 }, { -1, -1 }, { 67, -1 } });
+
+    // A tune into a chord: into its top.
+    CHECK (joinsOf ({ { 0, 1, 62 }, { 1, 2, 60 }, { 1, 2, 64 }, { 1, 2, 67 } })
+           == Joins { { -1, 67 }, { -1, -1 }, { -1, -1 }, { 62, -1 } });
+
+    // A chord into a tune: from its top.
+    CHECK (joinsOf ({ { 0, 2, 60 }, { 0, 2, 64 }, { 0, 2, 67 }, { 2, 1, 69 }, { 3, 1, 67 } })
+           == Joins { { -1, -1 }, { -1, -1 }, { -1, 69 }, { 67, 67 }, { 69, -1 } });
+
+    // A held bass starting with a tune: the tune is the line, the bass alone.
+    CHECK (joinsOf ({ { 0, 4, 48 }, { 0, 1, 67 }, { 1, 1, 69 } }) == Joins { { -1, -1 }, { -1, 69 }, { 67, -1 } });
+
+    // Started apart, however they overlap: one line, as before.
+    CHECK (joinsOf ({ { 0, 2, 60 }, { 1, 2, 67 }, { 2.5, 1.5, 64 } }) == Joins { { -1, 67 }, { 60, 64 }, { 67, -1 } });
+    CHECK (joinsOf ({ { 0, 2, 60 }, { 0.0625, 1.9375, 64 }, { 0.125, 1.875, 67 } })
+           == Joins { { -1, 64 }, { 60, 67 }, { 64, -1 } });
+
+    // A breath breaks the line, chord or not; the notes either side are
+    // still its neighbours for a scoop or an overshoot.
+    Fixture f;
+    f.pattern.addNote (0.0, 1.0, 60, 100, &f.um);
+    f.pattern.addNote (0.0, 1.0, 67, 100, &f.um);
+    f.pattern.addNote (2.0, 1.0, 64, 100, &f.um);
+    f.pattern.addNote (2.0, 1.0, 72, 100, &f.um);
+    const auto links = singing::linksOf (f.ordered());
+    CHECK ((! links[1].next && ! links[3].previous));
+    CHECK ((links[1].after == size_t (3) && links[3].before == size_t (1)));
+    CHECK ((! links[0].before && ! links[0].after && ! links[0].onLine));
+    CHECK ((! links[2].before && ! links[2].after && ! links[2].onLine));
+}
+
+TEST_CASE ("A chord's top takes its lyric from the line; the voices under it start a phrase", "[sing][chords]")
+{
+    Fixture f;
+    f.pattern.addNote (0.0, 1.0, 62, 100, &f.um).setLyric ("a", &f.um);
+    f.pattern.addNote (1.0, 1.0, 60, 100, &f.um).setLyric ("ka", &f.um);
+    f.pattern.addNote (1.0, 1.0, 67, 100, &f.um).setLyric ("ki", &f.um);
+    f.pattern.addNote (2.0, 1.0, 59, 100, &f.um).setLyric ("ku", &f.um);
+    f.pattern.addNote (2.0, 1.0, 65, 100, &f.um).setLyric ("ke", &f.um);
+
+    const auto ordered = f.ordered();
+    CHECK (singing::previousLyricOf (ordered, 0).isEmpty());
+    CHECK (singing::previousLyricOf (ordered, 1).isEmpty());          // ka, under ki
+    CHECK (singing::previousLyricOf (ordered, 2) == "a");             // ki, the top
+    CHECK (singing::previousLyricOf (ordered, 3).isEmpty());          // ku, under ke
+    CHECK (singing::previousLyricOf (ordered, 4) == "ki");            // ke, top to top
+}
+
+TEST_CASE ("The line glides into a chord's top, and out of it from the top", "[sing][chords]")
 {
     Fixture f;
     f.pattern.addNote (1.0, 1.0, 62, 100, &f.um);   // a tune...
-    f.pattern.addNote (2.0, 2.0, 60, 100, &f.um);   // ...into a chord, glided into from the 62
+    f.pattern.addNote (2.0, 2.0, 60, 100, &f.um);   // ...into a chord, glided into at its top
     f.pattern.addNote (2.0, 2.0, 64, 100, &f.um);
     f.pattern.addNote (2.0, 2.0, 67, 100, &f.um);
     f.pattern.addNote (4.0, 1.0, 69, 100, &f.um);   // and out of it again
 
     const auto ordered = f.ordered();
-    const auto segments = singing::lineSegments (ordered, {}, 500.0);
-    const auto chords = singing::polyphonicSpans (ordered);
-    REQUIRE (spansAre (chords, { { 2.0, 4.0 } }));
+    const singing::LineVoice voice;
+    const auto segments = singing::lineSegments (ordered, voice, 500.0);
+    REQUIRE (spansAre (singing::polyphonicSpans (ordered), { { 2.0, 4.0 } }));
 
-    // The chord's bottom note glides in from the tune before the beat: that
-    // glide is gone with the chord. The note after it keeps its own line.
-    const auto& bottom = segments[1];
-    REQUIRE (bottom.start == 2.0);
-    REQUIRE (bottom.from < 2.0);
-    CHECK (spansAre (singing::lineGaps (segments, chords), { { bottom.from, 4.0 } }));
+    // A segment for each note on the line: 62, the chord's top, 69.
+    REQUIRE (segments.size() == 3);
+    CHECK (segments[1].shape.midi == 67.0);
+    CHECK (segments[1].shape.fromMidi == 62.0);
+    CHECK (segments[2].shape.fromMidi == 67.0);
+    CHECK (segments[0].to == segments[1].from);
 
-    // A tune alone: no gaps at all.
-    CHECK (singing::lineGaps (segments, {}).empty());
+    // The glide into the chord, ahead of it, rises from 62 to the top, 67 --
+    // never down towards the chord's bottom note.
+    REQUIRE (segments[1].from < 2.0);
+    double last = 0.0;
+
+    for (auto beat = segments[1].from; beat < 2.0; beat += 1.0 / 256.0)
+    {
+        const auto pitch = singing::linePitchAt (segments, beat, 500.0, false);
+        REQUIRE (pitch.has_value());
+        CHECK (*pitch >= 62.0 - 1.0e-6);
+        CHECK (*pitch <= 67.0 + 1.0e-6);
+        CHECK (*pitch >= last - 1.0e-6);
+        last = *pitch;
+    }
 }
 
 TEST_CASE ("The parts of a stroke clear of the chords", "[sing][chords]")
@@ -350,4 +467,284 @@ TEST_CASE ("Properties: a stroke changes nothing within the chords and all of it
     });
 
     CHECK (ok);
+}
+
+//==============================================================================
+// The line's links, and a tune left exactly as it was.
+
+namespace
+{
+// A tune: notes one after the other, overlapping the next or leaving a breath
+// before it, never two starting together.
+rc::Gen<std::vector<N>> genTune()
+{
+    return rc::gen::map (rc::gen::container<std::vector<std::tuple<int, int, int>>> (
+                             rc::gen::tuple (rc::gen::inRange (1, 17), rc::gen::inRange (-4, 9), rc::gen::inRange (48, 73))),
+                         [] (const std::vector<std::tuple<int, int, int>>& steps)
+                         {
+                             std::vector<N> notes;
+                             double at = 0.0;
+
+                             // A step to the next start, and a length from it that may
+                             // reach past it, stop on it, or stop short of it.
+                             for (const auto& [step, over, pitch] : steps)
+                             {
+                                 notes.push_back ({ at, juce::jmax (1, step + over) * unit, pitch });
+                                 at += step * unit;
+                             }
+
+                             return notes;
+                         });
+}
+
+// The line as it was drawn before chords were joined at their top: every
+// note in singing order a segment, its neighbours the notes either side. A
+// copy kept as the oracle that a tune's line has not moved.
+std::vector<singing::LineSegment> tuneLineAsItWas (const std::vector<Note>& ordered, const singing::LineVoice& voice,
+                                                   double msPerBeat)
+{
+    std::vector<singing::LineSegment> segments;
+
+    for (size_t i = 0; i < ordered.size(); ++i)
+    {
+        const auto& note = ordered[i];
+        carve::voice::sung::Shape shape;
+        shape.midi = note.getPitch();
+        shape.glideMs = juce::jlimit (0.0, 200.0, voice.portamentoMs + note.getSingParam (Note::SingParam::portamento));
+        shape.vibrato = juce::jlimit (0.0, 100.0, voice.vibrato + note.getSingParam (Note::SingParam::vibrato));
+        shape.vibratoHz = voice.vibratoRate;
+        shape.snap = voice.snap;
+        shape.overshoot = voice.overshoot;
+        shape.scoop = voice.scoop;
+        shape.lengthMs = note.getLength() * msPerBeat;
+
+        if (i > 0)
+            shape.beforeMidi = ordered[i - 1].getPitch();
+
+        if (i + 1 < ordered.size())
+            shape.afterMidi = ordered[i + 1].getPitch();
+
+        double leadBeats = 0.0;
+
+        if (i > 0 && singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()))
+        {
+            shape.fromMidi = ordered[i - 1].getPitch();
+            leadBeats = carve::voice::sung::leadMsOf (shape) / msPerBeat;
+        }
+
+        segments.push_back ({ note.getStart() - leadBeats, note.getStart() + note.getLength(), note.getStart(), shape });
+    }
+
+    for (size_t i = 0; i + 1 < segments.size(); ++i)
+        if (segments[i + 1].shape.fromMidi)
+            segments[i].shape.handoverMs = (segments[i + 1].from - segments[i].start) * msPerBeat;
+
+    for (size_t i = 0; i + 1 < segments.size(); ++i)
+        segments[i].to = juce::jmax (segments[i].from, juce::jmin (segments[i].to, segments[i + 1].from));
+
+    return segments;
+}
+
+bool sameShape (const carve::voice::sung::Shape& a, const carve::voice::sung::Shape& b)
+{
+    return a.midi == b.midi && a.fromMidi == b.fromMidi && a.glideMs == b.glideMs && a.vibrato == b.vibrato
+           && a.vibratoHz == b.vibratoHz && a.snap == b.snap && a.overshoot == b.overshoot && a.scoop == b.scoop
+           && a.lengthMs == b.lengthMs && a.beforeMidi == b.beforeMidi && a.afterMidi == b.afterMidi
+           && a.handoverMs == b.handoverMs;
+}
+} // namespace
+
+TEST_CASE ("Properties: in a tune every note's neighbours are the notes either side, as before", "[sing][chords][properties]")
+{
+    const auto ok = rc::check ([]
+    {
+        const auto notes = *rc::gen::resize (12, genTune());
+        Fixture f;
+
+        for (const auto& n : notes)
+            f.pattern.addNote (n.start, n.length, n.pitch, 100, &f.um);
+
+        const auto ordered = f.ordered();
+        const auto links = singing::linksOf (ordered);
+        RC_ASSERT (links.size() == ordered.size());
+
+        for (size_t i = 0; i < ordered.size(); ++i)
+        {
+            const auto follows = i > 0 && singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(),
+                                                              ordered[i].getStart());
+            const auto followed = i + 1 < ordered.size()
+                                  && singing::followsOn (ordered[i].getStart(), ordered[i].getLength(),
+                                                         ordered[i + 1].getStart());
+
+            RC_ASSERT (links[i].onLine);
+            RC_ASSERT (links[i].previous == (follows ? std::optional<size_t> (i - 1) : std::nullopt));
+            RC_ASSERT (links[i].next == (followed ? std::optional<size_t> (i + 1) : std::nullopt));
+            RC_ASSERT (links[i].before == (i > 0 ? std::optional<size_t> (i - 1) : std::nullopt));
+            RC_ASSERT (links[i].after == (i + 1 < ordered.size() ? std::optional<size_t> (i + 1) : std::nullopt));
+        }
+
+        // The sung line, bit for bit, at any voice.
+        singing::LineVoice voice;
+        voice.portamentoMs = *rc::gen::inRange (0, 201);
+        voice.vibrato = *rc::gen::inRange (0, 101);
+        voice.overshoot = *rc::gen::inRange (0, 101);
+        voice.scoop = *rc::gen::inRange (0, 101);
+        const auto msPerBeat = 60000.0 / *rc::gen::inRange (60, 200);
+
+        const auto now = singing::lineSegments (ordered, voice, msPerBeat);
+        const auto was = tuneLineAsItWas (ordered, voice, msPerBeat);
+        RC_ASSERT (now.size() == was.size());
+
+        for (size_t i = 0; i < now.size(); ++i)
+        {
+            RC_ASSERT (now[i].from == was[i].from);
+            RC_ASSERT (now[i].to == was[i].to);
+            RC_ASSERT (now[i].start == was[i].start);
+            RC_ASSERT (sameShape (now[i].shape, was[i].shape));
+        }
+    });
+
+    CHECK (ok);
+}
+
+TEST_CASE ("Properties: the line is the chords' tops and the lone notes, in order, and nothing else is joined", "[sing][chords][properties]")
+{
+    const auto ok = rc::check ([]
+    {
+        const auto notes = *rc::gen::resize (10, genNotes());
+        Fixture f;
+
+        for (const auto& n : notes)
+            f.pattern.addNote (n.start, n.length, n.pitch, 100, &f.um);
+
+        const auto ordered = f.ordered();
+        const auto links = singing::linksOf (ordered);
+        std::vector<size_t> line;
+
+        for (size_t i = 0; i < ordered.size(); ++i)
+        {
+            const auto& link = links[i];
+
+            // On the line exactly when it is its chord's top (or in no chord),
+            // and then the highest of the notes starting with it.
+            RC_ASSERT (link.onLine == isTop (ordered, i));
+
+            if (! link.onLine)
+            {
+                RC_ASSERT (! link.previous && ! link.next && ! link.before && ! link.after);
+                continue;
+            }
+
+            for (const auto& other : ordered)
+                if (other.getStart() == ordered[i].getStart())
+                    RC_ASSERT (other.getPitch() <= ordered[i].getPitch());
+
+            line.push_back (i);
+        }
+
+        // The line's neighbours are each other, in order; a join is a
+        // neighbour that follows on, both ways.
+        for (size_t k = 0; k < line.size(); ++k)
+        {
+            const auto& link = links[line[k]];
+            RC_ASSERT (link.before == (k > 0 ? std::optional<size_t> (line[k - 1]) : std::nullopt));
+            RC_ASSERT (link.after == (k + 1 < line.size() ? std::optional<size_t> (line[k + 1]) : std::nullopt));
+            RC_ASSERT (link.after == lineNoteAfter (ordered, line[k]));
+
+            if (k + 1 < line.size())
+            {
+                const auto& a = ordered[line[k]];
+                const auto& b = ordered[line[k + 1]];
+                const auto joined = singing::followsOn (a.getStart(), a.getLength(), b.getStart());
+                RC_ASSERT (link.next.has_value() == joined);
+                RC_ASSERT (links[line[k + 1]].previous.has_value() == joined);
+            }
+            else
+            {
+                RC_ASSERT (! link.next);
+            }
+        }
+
+        // The line drawn is one segment a line note, each with the note it
+        // glides from.
+        const auto segments = singing::lineSegments (ordered, {}, 500.0);
+        RC_ASSERT (segments.size() == line.size());
+
+        for (size_t k = 0; k < line.size(); ++k)
+        {
+            RC_ASSERT (segments[k].start == ordered[line[k]].getStart());
+            RC_ASSERT (segments[k].shape.midi == (double) ordered[line[k]].getPitch());
+            const auto from = links[line[k]].previous;
+            RC_ASSERT (segments[k].shape.fromMidi
+                       == (from ? std::optional<double> (ordered[*from].getPitch()) : std::nullopt));
+        }
+    });
+
+    CHECK (ok);
+}
+
+TEST_CASE ("Properties: an English tune's recordings are placed as before", "[sing][chords][properties][arpasing]")
+{
+    carve::tests::useTestDictionary();
+
+    const auto ok = rc::check ([]
+    {
+        const auto notes = *rc::gen::resize (10, genTune());
+        const char* words[] = { "hello", "world", "+", "ball", "sing", "a", "", "time" };
+        Fixture f;
+
+        for (const auto& n : notes)
+            f.pattern.addNote (n.start, n.length, n.pitch, 100, &f.um)
+                .setLyric (words[*rc::gen::inRange (0, (int) std::size (words))], &f.um);
+
+        const auto ordered = f.ordered();
+        std::vector<carve::voice::arpasing::SungNote> sung, plain;
+
+        for (size_t i = 0; i < ordered.size(); ++i)
+        {
+            const auto& n = ordered[i];
+            sung.push_back ({ n.getLyric(), n.getStart() * 500.0, n.getLength() * 500.0, false });
+            plain.push_back ({ n.getLyric(), n.getStart() * 500.0, n.getLength() * 500.0,
+                               i > 0 && singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), n.getStart()) });
+        }
+
+        RC_ASSERT (singing::arpasingPhonesFor (sung, singing::linksOf (ordered)) == carve::voice::arpasing::phonesFor (plain));
+    });
+
+    CHECK (ok);
+}
+
+TEST_CASE ("An English chord: its top carries the word on, the voices under it sing theirs alone", "[sing][chords][arpasing]")
+{
+    using carve::voice::arpasing::SungNote;
+    carve::tests::useTestDictionary();
+    Fixture f;
+    f.pattern.addNote (0.0, 1.0, 62, 100, &f.um).setLyric ("hello", &f.um);
+    f.pattern.addNote (1.0, 1.0, 60, 100, &f.um).setLyric ("ball", &f.um);
+    f.pattern.addNote (1.0, 1.0, 67, 100, &f.um).setLyric ("+", &f.um);
+
+    const auto ordered = f.ordered();
+    std::vector<SungNote> sung;
+
+    for (const auto& n : ordered)
+        sung.push_back ({ n.getLyric(), n.getStart() * 500.0, n.getLength() * 500.0, false });
+
+    const auto phones = singing::arpasingPhonesFor (sung, singing::linksOf (ordered));
+    REQUIRE (phones.size() == 3);
+
+    // The top carries hello on from 62, as a tune of the two would; ball is
+    // sung as it would be with nothing around it.
+    const auto line = carve::voice::arpasing::phonesFor ({ sung[0], { "+", 500.0, 500.0, true } });
+    CHECK (phones[0] == line.front());
+    CHECK (phones[2] == line.back());
+    CHECK (phones[1] == carve::voice::arpasing::phonesFor ({ sung[1] }).front());
+    CHECK (! phones[0].phones.empty());
+    CHECK (! phones[1].phones.empty());
+    CHECK (! phones[2].phones.empty());
+
+    // Not as the order alone had it, ball between hello and its "+".
+    std::vector<SungNote> asOrdered { sung[0], sung[1], sung[2] };
+    asOrdered[1].followsOn = asOrdered[2].followsOn = false;
+    asOrdered[1].followsOn = true;
+    CHECK (phones[1] != carve::voice::arpasing::phonesFor (asOrdered)[1]);
 }

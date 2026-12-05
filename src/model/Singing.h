@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "SongModel.h"
+#include "voice/Arpasing.h"
 #include "voice/SungPitch.h"
 
 // How a singing generator reads a pattern: in what order its notes are sung,
@@ -41,33 +42,137 @@ inline std::vector<Note> inSingingOrder (std::vector<Note> notes)
     return notes;
 }
 
+//==============================================================================
+// Which notes a note carries on from and into.
+//
+// The notes are sung as one line, in singing order -- but for a chord's.
+// Notes starting together are a chord, and only its top note is on the line:
+// the line carries on from the note before into the top, and from the top
+// into the note after. The rest of the chord are each sung on their own,
+// starting from silence and ending into it, under the line. So a chord into a
+// chord joins top to top, a tune into a chord joins the tune to the top, and
+// a chord into a tune leaves from the top. Notes that start apart, however
+// much they overlap -- a strum, notes held under a later one -- are each on
+// the line, and sung one after the other.
+//
+// This is the one place that says so. The sync (the glide into the next
+// note and the cut under its head, the lyric a VCV recording is chosen by,
+// the notes either side a scoop or an overshoot looks at), the phoneme band,
+// the roll's sung line and its marking of notes nothing is recorded for all
+// take their neighbours from here. A part in which no two notes start
+// together is all line, and every note's neighbours are the ones either side
+// of it in singing order.
+struct Link
+{
+    bool onLine = true;                      // the top of its chord, or in no chord at all
+    std::optional<size_t> previous, next;    // the note it carries on from, and into (followsOn)
+    std::optional<size_t> before, after;     // the line's notes either side, carried on or not
+};
+
+// `count` notes in singing order, read through startOf (i) and lengthOf (i)
+// -- so the sync can ask of its notes as placed in a clip, cut at its end.
+template <typename StartOf, typename LengthOf>
+std::vector<Link> linksOf (size_t count, StartOf&& startOf, LengthOf&& lengthOf)
+{
+    std::vector<Link> links (count);
+    std::optional<size_t> last;   // the line's note before
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        // A chord goes bottom up: all of it but its last note is under the line.
+        if (i + 1 < count && juce::exactlyEqual (startOf (i + 1), startOf (i)))
+        {
+            links[i].onLine = false;
+            continue;
+        }
+
+        if (last)
+        {
+            links[i].before = *last;
+            links[*last].after = i;
+
+            if (followsOn (startOf (*last), lengthOf (*last), startOf (i)))
+            {
+                links[i].previous = *last;
+                links[*last].next = i;
+            }
+        }
+
+        last = i;
+    }
+
+    return links;
+}
+
+// `ordered` is inSingingOrder's.
+inline std::vector<Link> linksOf (const std::vector<Note>& ordered)
+{
+    return linksOf (ordered.size(), [&] (size_t i) { return ordered[i].getStart(); },
+                    [&] (size_t i) { return ordered[i].getLength(); });
+}
+
 // The lyric a note follows on from, or empty when it starts a phrase -- what
 // Voicebank::resolve takes as its second argument. `ordered` is
-// inSingingOrder's, and `index` the note's place in it.
+// inSingingOrder's, `links` linksOf it, and `index` the note's place in it.
+inline juce::String previousLyricOf (const std::vector<Note>& ordered, const std::vector<Link>& links, size_t index)
+{
+    if (index >= ordered.size() || index >= links.size() || ! links[index].previous)
+        return {};
+
+    const auto lyric = ordered[*links[index].previous].getLyric();
+    return lyric.isNotEmpty() ? lyric : Note::getDefaultLyric();
+}
+
 inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t index)
 {
-    if (index == 0 || index >= ordered.size())
-        return {};
+    return previousLyricOf (ordered, linksOf (ordered), index);
+}
 
-    const auto& previous = ordered[index - 1];
-    const auto& note = ordered[index];
+// What an English (ARPAsing) bank sings on each note, given `sung` in singing
+// order and `links` for the same notes. The line's words are placed together,
+// as voice::arpasing::phonesFor places a phrase; a note under the line is a
+// word on its own. Each note's followsOn is taken from `links`.
+inline std::vector<voice::arpasing::NotePhones> arpasingPhonesFor (const std::vector<voice::arpasing::SungNote>& sung,
+                                                                   const std::vector<Link>& links)
+{
+    std::vector<voice::arpasing::NotePhones> phones (sung.size());
+    std::vector<voice::arpasing::SungNote> line;
+    std::vector<size_t> where;
 
-    if (! followsOn (previous.getStart(), previous.getLength(), note.getStart()))
-        return {};
+    for (size_t i = 0; i < sung.size() && i < links.size(); ++i)
+    {
+        auto note = sung[i];
+        note.followsOn = links[i].previous.has_value();
 
-    const auto lyric = previous.getLyric();
-    return lyric.isNotEmpty() ? lyric : Note::getDefaultLyric();
+        if (links[i].onLine)
+        {
+            line.push_back (note);
+            where.push_back (i);
+        }
+        else if (auto alone = voice::arpasing::phonesFor ({ note }); ! alone.empty())
+        {
+            phones[i] = std::move (alone.front());
+        }
+    }
+
+    const auto placed = voice::arpasing::phonesFor (line);
+
+    for (size_t k = 0; k < where.size() && k < placed.size(); ++k)
+        phones[where[k]] = placed[k];
+
+    return phones;
 }
 
 //==============================================================================
 // Where more than one note sounds at once.
 //
 // Notes that overlap are not by that alone a chord. A note followed on by the
-// next one is cut where that one starts: the singer ends its sound under the
-// next one's head (voice::utau::layoutNote, given hasNext by the sync), so
-// overlapping notes that start apart are sung one after the other, legato.
-// Only where that chain breaks -- notes starting together -- does a note keep
-// sounding under a later one. Those stretches are what this finds.
+// next one on the line (linksOf) is cut where that one starts: the singer
+// ends its sound under the next one's head (voice::utau::layoutNote, given
+// hasNext by the sync), so overlapping notes that start apart are sung one
+// after the other, legato. Only notes off the line -- a chord's under its
+// top -- and a line note whose chain breaks keep sounding under a later
+// one. Those stretches are what this finds.
 
 // A stretch of beats, start to end.
 struct BeatSpan
@@ -84,6 +189,7 @@ struct BeatSpan
 // `ordered` is inSingingOrder's; the spans are in the same order.
 inline std::vector<BeatSpan> soundingSpans (const std::vector<Note>& ordered)
 {
+    const auto links = linksOf (ordered);
     std::vector<BeatSpan> spans;
     spans.reserve (ordered.size());
 
@@ -92,8 +198,8 @@ inline std::vector<BeatSpan> soundingSpans (const std::vector<Note>& ordered)
         const auto& note = ordered[i];
         auto end = note.getStart() + note.getLength();
 
-        if (i + 1 < ordered.size() && followsOn (note.getStart(), note.getLength(), ordered[i + 1].getStart()))
-            end = ordered[i + 1].getStart();
+        if (links[i].next)
+            end = ordered[*links[i].next].getStart();
 
         spans.push_back ({ note.getStart(), end });
     }
@@ -218,14 +324,22 @@ struct LineSegment
 };
 
 // `ordered` is inSingingOrder's. msPerBeat turns the glide's milliseconds
-// into beats.
+// into beats. One segment for each note on the line (linksOf), in order: a
+// chord's notes under its top have no line of their own -- they sound where
+// several notes do, where no line is drawn (polyphonicSpans).
 inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, const LineVoice& voice, double msPerBeat)
 {
+    const auto links = linksOf (ordered);
     std::vector<LineSegment> segments;
     segments.reserve (ordered.size());
 
     for (size_t i = 0; i < ordered.size(); ++i)
     {
+        const auto& link = links[i];
+
+        if (! link.onLine)
+            continue;
+
         const auto& note = ordered[i];
         voice::sung::Shape shape;
         shape.midi = note.getPitch();
@@ -237,17 +351,17 @@ inline std::vector<LineSegment> lineSegments (const std::vector<Note>& ordered, 
         shape.scoop = voice.scoop;
         shape.lengthMs = note.getLength() * msPerBeat;
 
-        if (i > 0)
-            shape.beforeMidi = ordered[i - 1].getPitch();
+        if (link.before)
+            shape.beforeMidi = ordered[*link.before].getPitch();
 
-        if (i + 1 < ordered.size())
-            shape.afterMidi = ordered[i + 1].getPitch();
+        if (link.after)
+            shape.afterMidi = ordered[*link.after].getPitch();
 
         double leadBeats = 0.0;
 
-        if (i > 0 && followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()))
+        if (link.previous)
         {
-            shape.fromMidi = ordered[i - 1].getPitch();
+            shape.fromMidi = ordered[*link.previous].getPitch();
             leadBeats = voice::sung::leadMsOf (shape) / msPerBeat;
         }
 
@@ -287,44 +401,6 @@ inline std::optional<double> linePitchAt (const std::vector<LineSegment>& segmen
 
 //==============================================================================
 // The drawn pitch (Pattern::Controller::singPitch) and chords.
-
-// Where the line is not drawn and the pitch tool draws nothing: where several
-// notes sound at once (`chords`, polyphonicSpans'), and the glide into each
-// note that starts in one. That glide runs from whichever note the singing
-// order put before -- the top of the chord before, or a tune's last note
-// into the bass under it -- and plunges across voices; a line there would
-// be as meaningless as one inside the chord. In beat order, touching ones
-// joined.
-inline std::vector<BeatSpan> lineGaps (const std::vector<LineSegment>& segments, const std::vector<BeatSpan>& chords)
-{
-    constexpr double epsilon = 1.0e-9;
-    auto gaps = chords;
-
-    for (const auto& segment : segments)
-    {
-        const auto inChord = std::any_of (chords.begin(), chords.end(), [&] (const BeatSpan& c)
-        {
-            return segment.start >= c.start - epsilon && segment.start < c.end - epsilon;
-        });
-
-        if (inChord && segment.from < segment.start - epsilon)
-            gaps.push_back ({ segment.from, segment.start });
-    }
-
-    std::sort (gaps.begin(), gaps.end(), [] (const BeatSpan& a, const BeatSpan& b) { return a.start < b.start; });
-
-    std::vector<BeatSpan> joined;
-
-    for (const auto& gap : gaps)
-    {
-        if (! joined.empty() && gap.start <= joined.back().end + epsilon)
-            joined.back().end = juce::jmax (joined.back().end, gap.end);
-        else
-            joined.push_back (gap);
-    }
-
-    return joined;
-}
 
 // Whether the drawn pitch bends anything within a span: the curve is straight
 // between its points, so its ends and the points between them say. Under a
