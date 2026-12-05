@@ -983,7 +983,7 @@ void TransportBar::resized()
         button->setButtonText (compact ? juce::String() : TRANS (text));
 
     // At least the usual width, and as wide as the symbol and word need with
-    // 10 either side: "ミキサー" does not fit the width "Mixer" does.
+    // 10 either side: a translation may not fit the width the English does.
     const auto widthOf = [&] (IconButton& b, int usual) { return compact ? usual : juce::jmax (usual, b.getWidthForText (buttonHeight, 10)); };
 
     auto area = getLocalBounds().reduced (6, forTouch (5, 4));

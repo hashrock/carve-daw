@@ -190,12 +190,16 @@ public:
         // in the band under the roll.
         // One width for every name, so the knobs line up: the widest the
         // names need (a translation's, as a rule), or the usual one.
-        auto nameWidth = isTouchUi ? 74 : 64;
+        // A long name ("オーバーラップ") widens them only as far as a knob's
+        // share allows, so a narrow bar does not push the knobs off its end.
+        const auto usualName = isTouchUi ? 74 : 64;
+        const auto perKnob = juce::jmax (0, area.getWidth()) / (int) knobs.size();
+        auto nameWidth = usualName;
 
         for (auto& k : knobs)
             nameWidth = juce::jmax (nameWidth, textFit::widthFor (k.name, nameWidth));
 
-        const auto perKnob = juce::jmax (0, area.getWidth()) / (int) knobs.size();
+        nameWidth = juce::jmax (usualName, juce::jmin (nameWidth, perKnob - dial - 16));
         const auto valueWidth = juce::jlimit (0, isTouchUi ? 104 : 96, perKnob - nameWidth - dial - 16);
 
         const auto left = area.getX();

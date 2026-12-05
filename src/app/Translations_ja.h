@@ -8,13 +8,12 @@
 // the polite form for the questions a dialog asks.
 //
 // 用語と表記（新しい行もこれに合わせる）:
-//   - 外来語の語末の長音は付ける: ブラウザー、フォルダー、エディター、
-//     エンコーダー、ポインター（ミキサー、ジェネレーター、サーバーと同じ）。
-//   - Generator は「ジェネレーター」、Voicebank / voicebank は「ボイスバンク」
-//     （「音源」とは訳さない）、Installed は「インストール済み」、Video は
-//     「動画」（動画トラック）、picture は「画像」、paste は「貼り付け」、
-//     New X（作る操作）は「新規 X」、Refresh は「再読み込み」（Update の
-//     「更新あり」と分ける）。
+//   - 外来語の語末の長音は付ける: フォルダー、エディター、エンコーダー、
+//     ポインター、サーバー。
+//   - Voicebank / voicebank は「ボイスバンク」（「音源」とは訳さない）、
+//     Installed は「インストール済み」、書き出す形式としての video は「動画」、
+//     picture は「画像」、paste は「貼り付け」、New X（作る操作）は「新規 X」、
+//     Refresh は「再読み込み」（Update の「更新あり」と分ける）。
 //   - 単位: 秒は「秒」（"s" と混ぜない）、ミリ秒は「ms」、拍・小節は漢字。
 //     数字と日本語の間には半角スペース（「<n> 個」「1.00 秒」）。
 //   - 記号: 文中の補足は全角（）、ショートカットキーや略語の補足は半角
@@ -23,8 +22,42 @@
 //     全角の閉じ括弧と句点を続けない（間が空いて見える）。
 //   - キー操作は「対象を キー+操作」の順（「ノートを Cmd+ドラッグ」）。
 //   - 訳さないもの: キーの名前（Cmd, Shift, Ctrl）、BPM、プラグインの
-//     パラメーター名、レーンの略号 Bend / Mod / Vib / Port（2 文字の和語が
-//     ない）、Oct -/+。
+//     パラメーター名、Oct -/+。
+//   - ピアノロールも同じ考え方で、画面に名前として出るもの（ツールの設定、
+//     パラメーター、モード、レーン、奏法、再生モードの名前と略号）は英語:
+//     Grid, Quantise, Strength, Swing, Snap, Velocity / Vel, Retrigger,
+//     Roll Step / Step, Buzz Pitch / Buzz, Slide Out / Slide, Pitch Bend /
+//     Bend, Mod Wheel / Mod, Vibrato / Vib, Portamento / Port, Dynamics /
+//     Dyn, Phon, Play / Roll / Tune / Ramp / Off, Forward / Reverse /
+//     Tape Stop / Fade In / Fade Out / Buzz, Crescendo / Decrescendo,
+//     Into the note / Auto / Pluck / Hammer / Slide, Out / Stay。
+//     ツールチップの説明部分（「名前：…する」の「…」）は日本語で、文中で
+//     名前を指すときは英語名を使う。描画・選択などのツール、ノート、歌詞、
+//     値の表示（「<n> ms 早く」）は日本語。
+//   - UTAU の歌唱パラメーターだけは UTAU の日本語の用語にそろえる:
+//     Preutterance / Timing は「先行発声」、Overlap は「オーバーラップ」。
+//     Consonant は「子音」（Consonant Length は「子音の長さ」）: Carve の値は
+//     子音の長さの倍率で、UTAU の「子音速度」とは向きが逆なので、その名前は
+//     使わない。レーンの略号 Pre / Ovl / Cons は英語。値が 0（ボイスバンクや
+//     録音のまま）の表示は「元のまま」。
+//   - DAW / Carve の概念名も訳さない。ボタンや見出しだけでなく、メニュー・
+//     説明・ダイアログの文中でも英語のまま書く（「新規 Generator で使う」
+//     「Pattern の名前を変更」）:
+//       Mixer, Browser (Sample Browser), Generator, Pattern (Pattern Editor),
+//       Song（Pattern / Song のモード）, Playlist, Piano Roll, Clip
+//       (Audio clip), TEMPO / SIG, Sound Library, Flipbook, Video（画面と
+//       書き出し形式の名前）, Video track / Audio track / Reference track
+//       （Generator の種類）, Master, Group（Mixer のバス）, Mastering
+//       モード, 楽器・エフェクトの名前（Kick Designer, Ducker ...）。
+//     目安: 画面やボタンに名前として出てきて、ユーザーがその名前で機能を
+//     探す・覚えるもの（固有名詞的なもの）は英語。一般的な操作や動作（保存、
+//     開く、削除、再生、ループ、小節、長さ ...）と説明的な言葉は日本語。
+//     次は一般の言葉として日本語のまま: トラック、エフェクト、プリセット、
+//     プラグイン、サンプラー / ドラムキット / スライサー（楽器の種類として
+//     説明するとき）、オートメーション、レーン、レイヤー、ステム、パッド、
+//     ボイスバンク、マスタリングチェーン、ファイルとしての「曲」。
+//     ボタンが概念名だけの行も "Mixer" = "Mixer" と書いて残す（消すと
+//     check-translations.py が未翻訳と数える）。
 //   - 訳が英語より長くて決まった幅に入らないときは、詰めて押し込まない:
 //     幅を測って広げる（TextFit.h の widthFor）か、短い言い方にする。
 namespace carve::app::translations
@@ -62,10 +95,10 @@ countries: jp
 "Export WAV..." = "WAV を書き出す..."
 "Undo" = "取り消す"
 "Redo" = "やり直す"
-"Sample Browser" = "サンプルブラウザー"
-"Mixer" = "ミキサー"
-"Pattern Editor" = "パターンエディター"
-"Sound Library..." = "サウンドライブラリ..."
+"Sample Browser" = "Sample Browser"
+"Mixer" = "Mixer"
+"Pattern Editor" = "Pattern Editor"
+"Sound Library..." = "Sound Library..."
 "Plugins..." = "プラグイン..."
 
 // MainComponent.cpp
@@ -77,8 +110,8 @@ countries: jp
 "<n> bar" = "<n> 小節"
 "<n> bars" = "<n> 小節"
 "<n> beats" = "<n> 拍"
-"Pattern \"<name>\" (<length>)" = "パターン「<name>」（<length>）"
-"No pattern to bounce" = "バウンスするパターンがありません"
+"Pattern \"<name>\" (<length>)" = "Pattern「<name>」（<length>）"
+"No pattern to bounce" = "バウンスする Pattern がありません"
 "<bars> (Loop)" = "<bars>（ループ）"
 "Whole Song (<bars>)" = "曲全体（<bars>）"
 "The song is empty" = "曲が空です"
@@ -122,7 +155,7 @@ countries: jp
 
 // ClipPropertiesPanel.cpp
 "Relocate <name>" = "<name> の場所を指定"
-"Relocate audio clip" = "オーディオクリップの場所を指定"
+"Relocate audio clip" = "Audio clip の場所を指定"
 
 // ExportComponent.cpp
 "Export stems..." = "ステムを書き出す..."
@@ -154,7 +187,7 @@ countries: jp
 "held at the peak ceiling" = "ピークの上限で止めました"
 "Exported <file>" = "<file> を書き出しました"
 "Encoding <name>..." = "<name> をエンコード中..."
-"Video" = "動画"
+"Video" = "Video"
 
 // VideoEncoderFfmpeg.cpp, VideoEncoderWindows.cpp
 "Install ffmpeg to export video" = "動画の書き出しには ffmpeg のインストールが必要です"
@@ -191,7 +224,7 @@ countries: jp
 "Delete" = "削除"
 "Could not delete" = "削除できませんでした"
 "Part of the pack could not be deleted. Is a file in it open?" = "パックの一部を削除できませんでした。中のファイルが開いていませんか？"
-"Sound Library" = "サウンドライブラリ"
+"Sound Library" = "Sound Library"
 )ja"
 // MSVC refuses a single string literal over 16KB, so the table is split here;
 // adjacent literals join into one string. scripts/check-translations.py reads
@@ -199,32 +232,32 @@ countries: jp
 R"ja(
 // SoundLibraryWindow.h
 "Refresh" = "再読み込み"
-"Use in New Generator" = "新規ジェネレーターで使う"
+"Use in New Generator" = "新規 Generator で使う"
 "Re-download" = "再ダウンロード"
 
 // ClipPropertiesPanel.cpp, ClipPropertiesPanel.h
-"This clip" = "このクリップ"
-"Pattern" = "パターン"
-"Audio clip" = "オーディオクリップ"
+"This clip" = "この Clip"
+"Pattern" = "Pattern"
+"Audio clip" = "Audio clip"
 "Length" = "長さ"
 "Transpose" = "移調"
 "Start" = "開始位置"
 "bars" = "小節"
 "beats" = "拍"
-"Match pattern" = "パターンに合わせる"
+"Match pattern" = "Pattern に合わせる"
 "Reload" = "読み込み直す"
 "Relocate..." = "場所を指定..."
 "Read the file from disk again" = "ファイルをディスクから読み込み直します"
-"Point this clip at another file" = "このクリップで使うファイルを指定し直します"
-"No clip selected" = "クリップ未選択"
+"Point this clip at another file" = "この Clip で使うファイルを指定し直します"
+"No clip selected" = "Clip 未選択"
 "<n> pictures selected" = "<n> 枚の画像を選択中"
-"<n> clips selected" = "<n> 個のクリップを選択中"
-"<n> audio clips selected" = "<n> 個のオーディオクリップを選択中"
+"<n> clips selected" = "<n> 個の Clip を選択中"
+"<n> audio clips selected" = "<n> 個の Audio clip を選択中"
 "bars of <sig> here, <n> beats" = "小節（ここでは <sig>）、<n> 拍"
 "bars of <sig>, <n> beats" = "小節（<sig>）、<n> 拍"
 "plays <n>x through" = "<n> 回くり返す"
 "cut short" = "途中で切れる"
-"Pattern - affects all <n> placements" = "パターン - <n> か所すべてに反映"
+"Pattern - affects all <n> placements" = "Pattern - <n> か所すべてに反映"
 "(no file)" = "（ファイルなし）"
 "File not found" = "ファイルが見つかりません"
 "of <n> s in file" = "ファイル全体は <n> 秒"
@@ -258,49 +291,49 @@ R"ja(
 // SingBar.h, NoteLanes.h
 "The recording this note sings" = "このノートが歌う録音"
 "squeezed" = "詰めて発音"
-"The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を「タイミング」と「重なり」の指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
-"Put the selected notes' timing back as the voicebank has it" = "選択したノートのタイミングをボイスバンクの設定に戻します"
-"mixed" = "混在"
+"The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を、先行発声とオーバーラップの指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
+"Put the selected notes' timing back as the voicebank has it" = "選択したノートの先行発声・子音・オーバーラップを、ボイスバンクの設定に戻します"
+"mixed" = "複数の値"
 "select a note" = "ノートを選択"
 "1 note" = "1 ノート"
 "<n> notes" = "<n> ノート"
-"Timing" = "タイミング"
+"Timing" = "先行発声"
 "Consonant" = "子音"
-"Overlap" = "重なり"
-"as recorded" = "録音どおり"
+"Overlap" = "オーバーラップ"
+"as recorded" = "元のまま"
 "<n> ms earlier" = "<n> ms 早く"
 "<n> ms later" = "<n> ms 遅く"
 "<n> ms more" = "<n> ms 多く"
 "<n> ms less" = "<n> ms 少なく"
-"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "タイミング（先行発声）：ノートの頭よりどれだけ早く音が入るか。ダブルクリックでボイスバンクの設定に戻ります"
-"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ。0.5 倍〜2 倍。ダブルクリックで録音どおりに戻ります"
-"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "重なり（オーバーラップ）：前の音にどれだけ重ねてフェードインするか。ダブルクリックでボイスバンクの設定に戻ります"
+"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "先行発声：ノートの頭よりどれだけ早く音が入るか。ダブルクリックでボイスバンクの設定に戻ります"
+"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ（0.5 倍〜2 倍）。ダブルクリックで元の長さに戻ります"
+"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "オーバーラップ：前の音にどれだけ重ねてフェードインするか。ダブルクリックでボイスバンクの設定に戻ります"
 "Reset" = "戻す"
 
 // TransportBar.cpp, TransportBar.h
 "Open, save, export" = "開く、保存、書き出し"
-"Song" = "曲"
-"Song mode" = "曲モード"
-"On: play the playlist. Off: loop the current patterns" = "オン：プレイリストを再生します。オフ：今のパターンをくり返します"
+"Song" = "Song"
+"Song mode" = "Song モード"
+"On: play the playlist. Off: loop the current patterns" = "オン：Playlist を再生します。オフ：今の Pattern をくり返します"
 "Type a value" = "値を入力"
 "BAR" = "小節"
 "LOOP" = "ループ"
 "for" = "長さ"
-"Browser" = "ブラウザー"
-"Clip" = "クリップ"
-"Sample browser (cmd-B)" = "サンプルブラウザー (Cmd+B)"
-"Clip properties" = "クリップのプロパティ"
+"Browser" = "Browser"
+"Clip" = "Clip"
+"Sample browser (cmd-B)" = "Sample Browser (Cmd+B)"
+"Clip properties" = "Clip のプロパティ"
 "On-screen keyboard" = "画面の鍵盤"
 "Back a bar" = "1 小節戻る"
 "Forward a bar" = "1 小節進む"
 "Play / pause (Space)" = "再生 / 一時停止 (スペース)"
-"Record MIDI into the playing pattern (Cmd+R)" = "再生中のパターンに MIDI を録音 (Cmd+R)"
-"Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)" = "キャプチャ：録音していなくても、今弾いたものからパターンを作ります (Shift+Cmd+R)"
+"Record MIDI into the playing pattern (Cmd+R)" = "再生中の Pattern に MIDI を録音 (Cmd+R)"
+"Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)" = "キャプチャ：録音していなくても、今弾いたものから Pattern を作ります (Shift+Cmd+R)"
 "Stop and return to the start" = "停止して先頭に戻る"
 "Loop the range below, or the whole song" = "下の範囲、または曲全体をループ"
 "Undo (cmd-Z)" = "取り消す (Cmd+Z)"
 "Redo (shift-cmd-Z)" = "やり直す (Shift+Cmd+Z)"
-"Master level" = "マスター音量"
+"Master level" = "Master の音量"
 "<name> (unsaved changes)" = "<name>（保存されていない変更あり）"
 
 // SoundLibrary.cpp
@@ -336,15 +369,15 @@ R"ja(
 )ja"
 R"ja(
 // LegalNotices.h
-"Sound Library Credits..." = "サウンドライブラリのクレジット..."
+"Sound Library Credits..." = "Sound Library のクレジット..."
 
 // GeneratorController.cpp
 "Synth & Keys" = "シンセ & キーボード"
 "Drums" = "ドラム"
 "Voice" = "ボーカル"
 "Sampler (instrument group)" = "サンプラー"
-"Audio track" = "オーディオトラック"
-"Reference track" = "リファレンストラック"
+"Audio track" = "Audio track"
+"Reference track" = "Reference track"
 "subtractive synth" = "減算式シンセ"
 "acoustic piano" = "アコースティックピアノ"
 "wavetable synth" = "ウェーブテーブルシンセ"
@@ -355,9 +388,9 @@ R"ja(
 "acoustic kit, drums computed" = "アコースティックキット（太鼓を計算で再現）"
 "64 pads" = "64 パッド"
 "Visual" = "ビジュアル"
-"pictures and flipbooks" = "画像とパラパラ漫画"
-"Video track" = "動画トラック"
-"Video track: drag pictures from the browser or Finder onto its row. Select a picture clip to set how it looks." = "動画トラック：ブラウザーや Finder から画像をこのトラックの行にドラッグして置きます。画像クリップを選ぶと、見え方を設定できます。"
+"pictures and flipbooks" = "画像と Flipbook"
+"Video track" = "Video track"
+"Video track: drag pictures from the browser or Finder onto its row. Select a picture clip to set how it looks." = "Video track：Browser や Finder から画像をこのトラックの行にドラッグして置きます。画像の Clip を選ぶと、見え方を設定できます。"
 "gabber / hard kicks" = "ガバ / ハードキック"
 "Japanese singer" = "日本語の歌い手"
 "English singer" = "英語の歌い手"
@@ -367,7 +400,7 @@ R"ja(
 "Other" = "その他"
 "Plugins" = "プラグイン"
 "Nothing downloaded yet" = "まだ何もダウンロードしていません"
-"Browse Sound Library..." = "サウンドライブラリを見る..."
+"Browse Sound Library..." = "Sound Library を見る..."
 "Scan / manage plugins..." = "プラグインのスキャン / 管理..."
 "Choose a sample" = "サンプルを選択"
 "Choose an SF2 file" = "SF2 ファイルを選択"
@@ -375,11 +408,11 @@ R"ja(
 "Choose a drum loop" = "ドラムループを選択"
 "Replace sample..." = "サンプルを差し替える..."
 "Clear pad" = "パッドを空にする"
-"New Flipbook..." = "新規パラパラ漫画..."
-"Edit Flipbook..." = "パラパラ漫画を編集..."
-"New Flipbook" = "新規パラパラ漫画"
-"Edit Flipbook" = "パラパラ漫画を編集"
-"Flipbook" = "パラパラ漫画"
+"New Flipbook..." = "新規 Flipbook..."
+"Edit Flipbook..." = "Flipbook を編集..."
+"New Flipbook" = "新規 Flipbook"
+"Edit Flipbook" = "Flipbook を編集"
+"Flipbook" = "Flipbook"
 "Full screen" = "全画面"
 "Export Song with Media..." = "素材ごと書き出す (zip)..."
 "Export Song with Media" = "素材ごと書き出す"
@@ -414,13 +447,13 @@ R"ja(
 "Insert Empty Frame Before" = "前に空のフレームを挿入"
 "Delete Frame" = "フレームを削除"
 "Not saved" = "未保存"
-"The flipbook could not be saved" = "パラパラ漫画を保存できませんでした"
+"The flipbook could not be saved" = "Flipbook を保存できませんでした"
 "Close it anyway and lose what was drawn since the last save?" = "このまま閉じると、最後に保存してから描いた分が失われます。閉じますか？"
 "Close Without Saving" = "保存せずに閉じる"
 "Keep Open" = "開いたままにする"
 "Part of it is damaged, so it was not opened and nothing in it was changed." = "ファイルの一部が壊れているため開きませんでした。ファイルは変更していません。"
 "Rename..." = "名前を変更..."
-"Copy to generator" = "ジェネレーターにコピー"
+"Copy to generator" = "Generator にコピー"
 "Export as MIDI..." = "MIDI として書き出す..."
 "Import MIDI..." = "MIDI を読み込む..."
 "Import MIDI (replaces <name>)..." = "MIDI を読み込む（<name> を置き換え）..."
@@ -429,20 +462,20 @@ R"ja(
 "To New Slicer" = "新規スライサーへ"
 "To File" = "ファイルへ"
 "Nothing to bounce" = "バウンスするものがありません"
-"Rename generator" = "ジェネレーターの名前を変更"
-"Rename pattern" = "パターンの名前を変更"
+"Rename generator" = "Generator の名前を変更"
+"Rename pattern" = "Pattern の名前を変更"
 "Name" = "名前"
 "Rename" = "名前を変更"
 "Export failed" = "書き出せませんでした"
 "Exported" = "書き出しました"
 "Saved to <file>" = "<file> に保存しました。"
-"Export pattern as MIDI" = "パターンを MIDI として書き出す"
-"Import MIDI into pattern" = "パターンに MIDI を読み込む"
+"Export pattern as MIDI" = "Pattern を MIDI として書き出す"
+"Import MIDI into pattern" = "Pattern に MIDI を読み込む"
 "Import failed" = "読み込めませんでした"
 "Could not read <file> as a MIDI file." = "<file> を MIDI ファイルとして読み込めませんでした。"
 "Import UST..." = "UST を読み込む..."
 "Import UST (replaces <name>)..." = "UST を読み込む（<name> を置き換え）..."
-"Import UST into pattern" = "パターンに UST を読み込む"
+"Import UST into pattern" = "Pattern に UST を読み込む"
 "Could not read <file> as a UTAU sequence." = "<file> を UTAU のシーケンス（UST）として読み込めませんでした。"
 "The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats." = "UST のテンポは <ust> BPM、曲は <song> BPM です。ノートは拍の位置のまま読み込みました。"
 "Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
@@ -473,32 +506,32 @@ R"ja(
 "Remove" = "削除"
 
 // MixerComponent.cpp
-"No group (straight to the master)" = "グループなし（マスターに直接）"
-"New Group..." = "新規グループ..."
+"No group (straight to the master)" = "Group なし（Master に直接）"
+"New Group..." = "新規 Group..."
 
 // SampleBrowser.cpp
 "Add a folder of samples" = "サンプルのフォルダーを追加"
 "Remove from favorites" = "お気に入りから外す"
 "Reveal in Finder" = "Finder で表示"
 "Add to favorites" = "お気に入りに追加"
-"Load into selected generator" = "選択中のジェネレーターに読み込む"
+"Load into selected generator" = "選択中の Generator に読み込む"
 
 // PlaylistComponent.cpp
 "Clone" = "複製"
-"Set Pattern Length to This Clip" = "パターンの長さをこのクリップに合わせる"
-"Fit Clip to Pattern Length" = "クリップをパターンの長さに合わせる"
-"Bounce Clip" = "クリップをバウンス"
+"Set Pattern Length to This Clip" = "Pattern の長さをこの Clip に合わせる"
+"Fit Clip to Pattern Length" = "Clip を Pattern の長さに合わせる"
+"Bounce Clip" = "Clip をバウンス"
 "Tempo change" = "テンポ変更"
 "Tempo in BPM from bar <n>" = "<n> 小節目からのテンポ (BPM)"
 "Edit tempo..." = "テンポを編集..."
 "Change signature..." = "拍子を変更..."
 "Add tempo change at bar <n>..." = "<n> 小節目にテンポ変更を追加..."
 "Add time signature at bar <n>" = "<n> 小節目に拍子を追加"
-"TEMPO / SIG" = "テンポ / 拍子"
-"Generator" = "ジェネレーター"
-"Paint (B): drag to lay the selected pattern into empty bars" = "ペイント (B)：ドラッグで、選択中のパターンを空いている小節に並べる"
-"Select (E): click and drag clips, or rubber-band empty space" = "選択 (E)：クリップをクリックしてドラッグ、または空いた所をドラッグで囲んで選ぶ"
-"Add a generator: synth, sampler, drum kit, plugin or audio track" = "ジェネレーターを追加：シンセ、サンプラー、ドラムキット、プラグイン、オーディオトラック"
+"TEMPO / SIG" = "TEMPO / SIG"
+"Generator" = "Generator"
+"Paint (B): drag to lay the selected pattern into empty bars" = "ペイント (B)：ドラッグで、選択中の Pattern を空いている小節に並べる"
+"Select (E): click and drag clips, or rubber-band empty space" = "選択 (E)：Clip をクリックしてドラッグ、または空いた所をドラッグで囲んで選ぶ"
+"Add a generator: synth, sampler, drum kit, plugin or audio track" = "Generator を追加：シンセ、サンプラー、ドラムキット、プラグイン、オーディオトラック"
 "click to add a point" = "クリックでポイントを追加"
 
 // PianoRollComponent.cpp
@@ -507,21 +540,21 @@ R"ja(
 )ja"
 R"ja(
 // PianoRollWindow.h, PianoRollWindow.cpp: the toolbar and the quantise panel
-"to the <grid> grid" = "<grid> グリッドに合わせる"
+"to the <grid> grid" = "<grid> の Grid に合わせる"
 "Apply" = "適用"
-"Grid" = "グリッド"
-"Quantise" = "クオンタイズ"
-"Strength" = "強さ"
-"Swing" = "スイング"
-"Snap to the grid (hold Ctrl to ignore it)" = "グリッドにスナップ（Ctrl を押している間は無視）"
-"Draw (D): click empty grid to add a note" = "描画 (D)：グリッドの空いた所をクリックしてノートを追加"
+"Grid" = "Grid"
+"Quantise" = "Quantise"
+"Strength" = "Strength"
+"Swing" = "Swing"
+"Snap to the grid (hold Ctrl to ignore it)" = "Snap：Grid に合わせる（Ctrl を押している間は無視）"
+"Draw (D): click empty grid to add a note" = "描画 (D)：Grid の空いた所をクリックしてノートを追加"
 "Select (E): rubber-band notes, then move or delete them" = "選択 (E)：ドラッグで囲んでノートを選び、移動や削除をする"
 "Pitch (P): draw the line the singer sings over the notes; alt-drag or right-drag puts it back to the singer's own" = "ピッチ (P)：歌い手が歌う音の高さの線をノートの上に描く。Alt+ドラッグか右ドラッグで歌い手本来の線に戻す"
 "Zoom out (- key, or cmd-scroll)" = "縮小 (- キー、または Cmd+スクロール)"
 "Zoom in (= key, or cmd-scroll)" = "拡大 (= キー、または Cmd+スクロール)"
 "Shorter rows" = "行を低く"
 "Taller rows" = "行を高く"
-"Quantise (Q): pull the whole pattern's note starts onto the grid, with swing" = "クオンタイズ (Q)：パターン全体のノートの頭をグリッドに合わせる（スイングも反映）"
+"Quantise (Q): pull the whole pattern's note starts onto the grid, with swing" = "Quantise (Q)：Pattern 全体のノートの頭を Grid に合わせる（Swing も反映）"
 ", bars vary" = "、小節数は置く場所で変わる"
 
 // PianoRollWindow.cpp: the lyrics strip and panel
@@ -547,84 +580,85 @@ R"ja(
 ": <n> notes keep their own" = "、<n> ノートは元のまま"
 
 // PianoRollWindow.cpp: the play mode strip (a sliced break's notes)
-"Play" = "再生"
-"Roll" = "連打"
-"Tune" = "音程"
-"Ramp" = "加速"
-"Off" = "オフ"
+"Play" = "Play"
+"Roll" = "Roll"
+"Tune" = "Tune"
+"Ramp" = "Ramp"
+"Off" = "Off"
 "next note" = "次のノート"
-"Forward: the slice as recorded" = "順再生：スライスを録音どおりに鳴らす"
-"Reverse: the slice backwards, from the next cut to its own" = "逆再生：スライスを、次のカットから自分のカットまで逆向きに鳴らす"
-"Tape Stop: slowing to a halt over the note, like a tape machine losing power" = "テープストップ：電源の切れたテープのように、ノートの長さをかけて遅くなって止まる"
-"Fade In: rising from silence to full over the note" = "フェードイン：ノートの長さをかけて、無音から最大まで大きくなる"
-"Fade Out: falling from full to silence over the note" = "フェードアウト：ノートの長さをかけて、最大から無音まで小さくなる"
-"Buzz: the slice's head restarted so fast it sounds as a note" = "バズ：スライスの頭をとても速く鳴らし直して、音程のある音にする"
-"The note the buzz sounds, the same at any tempo" = "バズが鳴らす音の高さ（テンポが変わっても同じ）"
-"Start as a sixteenth-note roll and speed up into the note over its length" = "16 分音符の連打で始めて、ノートの長さをかけて加速し、1 つの音になる"
+"Forward: the slice as recorded" = "Forward：スライスを録音されたとおりに鳴らす"
+"Reverse: the slice backwards, from the next cut to its own" = "Reverse：スライスを逆向きに鳴らす（次のカットから自分のカットまで）"
+"Tape Stop: slowing to a halt over the note, like a tape machine losing power" = "Tape Stop：電源が切れたテープのように、ノートの終わりにかけて遅くなって止まる"
+"Fade In: rising from silence to full over the note" = "Fade In：ノートの始まりから終わりにかけて、無音からだんだん大きくなる"
+"Fade Out: falling from full to silence over the note" = "Fade Out：ノートの始まりから終わりにかけて、だんだん小さくなって消える"
+"Buzz: the slice's head restarted so fast it sounds as a note" = "Buzz：スライスの頭をとても速く繰り返して、音程のある音として鳴らす"
+"The note the buzz sounds, the same at any tempo" = "Buzz の音の高さ（テンポによらず同じ）"
+"Start as a sixteenth-note roll and speed up into the note over its length" = "16 分音符の連打で始まり、ノートの終わりにかけて速くなって音程のある音になる"
 "Restart the slice at this rate for as long as the note lasts" = "ノートが続くあいだ、この間隔でスライスを頭から鳴らし直す"
 "Every restart as loud" = "すべて同じ音量"
-"Crescendo: rising out of near silence" = "クレッシェンド：ほぼ無音からだんだん大きく"
-"Decrescendo: dying away" = "デクレッシェンド：だんだん消えていく"
-"Each restart this many semitones higher (or lower) than the one before, so the roll climbs as it goes. Double-click for none" = "鳴らし直すたびに、前よりこの半音数だけ高く（または低く）して、連打を上っていかせる。ダブルクリックで 0 に戻ります"
-"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスを半音単位で高く・低くする。サンプラーと同じく速さも変わる。ダブルクリックで 0 に戻ります"
-"Back to a plain note: forward, no roll, no tune" = "ふつうのノートに戻す：順再生、連打なし、音程の変更なし"
+"Crescendo: rising out of near silence" = "Crescendo：ほぼ無音からだんだん大きくなる"
+"Decrescendo: dying away" = "Decrescendo：だんだん小さくなって消える"
+"Each restart this many semitones higher (or lower) than the one before, so the roll climbs as it goes. Double-click for none" = "鳴らし直すたびに、前の音よりこの半音数だけ上げる（マイナスなら下げる）。ダブルクリックで 0 に戻ります"
+"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスの高さを半音単位で上げ下げする。サンプラーと同じく、速さも一緒に変わる。ダブルクリックで 0 に戻ります"
+"Back to a plain note: forward, no roll, no tune" = "ふつうのノートに戻す（Forward、Roll なし、Tune なし）"
 
 // PianoRollWindow.cpp: the technique strip (the electric bass's notes).
 // The names are model::Note::getTechniqueName's.
-"Into the note" = "入り方"
-"Auto" = "自動"
-"Pluck" = "ピッキング"
-"Hammer" = "ハンマー"
-"Slide" = "スライド"
-"Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says" = "自動：ふつうは弾き直す。前のノートが鳴っている間に始まるときは、ベースの Left Hand の設定に従う"
-"Pluck: plucked afresh, even over a held note" = "ピッキング：前のノートが鳴っていても弾き直す"
-"Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down" = "ハンマー：弾き直さずに前のノートからつなぐ。上がるときはハンマリング、下がるときはプリング"
-"Slide: slid to from the note before, through the frets in between, landing on this note's beat" = "スライド：前のノートから間のフレットを滑って、このノートの拍に着く"
-"<length> slide" = "<length> でスライド"
-"How long before this note's beat the slide leaves the note before" = "スライドが、このノートの拍のどれだけ前に前のノートを離れるか"
-"Out" = "抜け"
-"Stay" = "そのまま"
-"Slide down <length>" = "<length> で下へスライド"
-"Slide up <length>" = "<length> で上へスライド"
-"Slide off the end of the note into nothing, over its last this-much. How far is the bass's Out Frets" = "ノートの終わりの、この長さをかけて滑らせて音を消す。どこまで滑るかはベースの Out Frets で決まる"
+"Into the note" = "Into the note"
+"Auto" = "Auto"
+"Pluck" = "Pluck"
+"Hammer" = "Hammer"
+"Slide" = "Slide"
+"Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says" = "Auto：ふつうは弾き直す。前のノートが鳴っている間に始まるときは、ベースの Left Hand の設定に従う"
+"Pluck: plucked afresh, even over a held note" = "Pluck：前のノートが鳴っていても弾き直す"
+"Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down" = "Hammer：弾き直さずに前のノートからつなぐ。上がるときはハンマリング・オン、下がるときはプリング・オフ"
+"Slide: slid to from the note before, through the frets in between, landing on this note's beat" = "Slide：前のノートから間のフレットを滑らせて、このノートの拍に着く"
+"<length> slide" = "Slide <length>"
+"How long before this note's beat the slide leaves the note before" = "Slide で前のノートを離れるのが、このノートの拍のどれだけ前か"
+"Out" = "Out"
+"Stay" = "Stay"
+"Slide down <length>" = "下へ Slide <length>"
+"Slide up <length>" = "上へ Slide <length>"
+"Slide off the end of the note into nothing, over its last this-much. How far is the bass's Out Frets" = "ノートの最後のこの長さで弦を滑らせて、音を消す。どこまで滑るかはベースの Out Frets で決まる"
 
 // NoteLanes.h: the lane under the roll -- its menu, the short name in its
-// gutter (two Japanese characters at most beside the menu mark), and the
-// value it reads out while a drag sets one
-"Velocity" = "強さ（ベロシティ）"
-"Retrigger" = "連打（リトリガー）"
-"Roll Step" = "連打の音程の上下"
-"Buzz Pitch" = "バズの音の高さ"
-"Slide Out" = "抜けのスライド"
-"Pitch Bend" = "ピッチベンド"
-"Mod Wheel" = "モジュレーションホイール"
-"Vibrato" = "ビブラート"
-"Portamento" = "ポルタメント"
+// gutter (English, as wide as the English build shows it; two Japanese
+// characters would be the most beside the menu mark), and the value it reads
+// out while a drag sets one
+"Velocity" = "Velocity"
+"Retrigger" = "Retrigger"
+"Roll Step" = "Roll Step"
+"Buzz Pitch" = "Buzz Pitch"
+"Slide Out" = "Slide Out"
+"Pitch Bend" = "Pitch Bend"
+"Mod Wheel" = "Mod Wheel"
+"Vibrato" = "Vibrato"
+"Portamento" = "Portamento"
 "Consonant Length" = "子音の長さ"
 "Preutterance" = "先行発声"
-"Dynamics" = "強弱"
-"Vel" = "強さ"
-"Step" = "上下"
-"Buzz" = "バズ"
-"Slide (lane gutter)" = "抜け"
+"Dynamics" = "Dynamics"
+"Vel" = "Vel"
+"Step" = "Step"
+"Buzz" = "Buzz"
+"Slide (lane gutter)" = "Slide"
 "Bend" = "Bend"
 "Mod" = "Mod"
 "Vib" = "Vib"
 "Port" = "Port"
-"Cons" = "子音"
-"Pre" = "先行"
-"Ovl" = "重ね"
-"Dyn" = "強弱"
+"Cons" = "Cons"
+"Pre" = "Pre"
+"Ovl" = "Ovl"
+"Dyn" = "Dyn"
 "none" = "なし"
-"off" = "オフ"
+"off" = "Off"
 "<n>/hit" = "<n>/回"
-"down <length>" = "下 <length>"
-"up <length>" = "上 <length>"
-"voice" = "既定"
-"as set" = "既定"
+"down <length>" = "下へ <length>"
+"up <length>" = "上へ <length>"
+"voice" = "元のまま"
+"as set" = "元のまま"
 
 // PhonemeBand.cpp
-"Phon" = "音素"
+"Phon" = "Phon"
 
 )ja"
 R"ja(
@@ -670,11 +704,11 @@ R"ja(
 "Alt+drag" = "Alt+ドラッグ"
 "Cmd+click" = "Cmd+クリック"
 "Cmd+scroll" = "Cmd+スクロール"
-"click clip" = "クリップをクリック"
-"drag clip" = "クリップをドラッグ"
-"Cmd+drag clip" = "クリップを Cmd+ドラッグ"
-"drag clip edge" = "クリップの端をドラッグ"
-"Cmd+drag clip edge" = "クリップの端を Cmd+ドラッグ"
+"click clip" = "Clip をクリック"
+"drag clip" = "Clip をドラッグ"
+"Cmd+drag clip" = "Clip を Cmd+ドラッグ"
+"drag clip edge" = "Clip の端をドラッグ"
+"Cmd+drag clip edge" = "Clip の端を Cmd+ドラッグ"
 "drop audio" = "オーディオをドロップ"
 "right-click label" = "名前を右クリック"
 "click note" = "ノートをクリック"
@@ -686,11 +720,11 @@ R"ja(
 "tap" = "タップ"
 "double tap" = "ダブルタップ"
 "long press" = "長押し"
-"tap clip" = "クリップをタップ"
+"tap clip" = "Clip をタップ"
 "tap note" = "ノートをタップ"
 "long press label" = "名前を長押し"
 "double tap name" = "名前をダブルタップ"
-"edit pattern" = "パターンを編集"
+"edit pattern" = "Pattern を編集"
 "move tempo / time sig" = "テンポ / 拍子を動かす"
 "edit, or add a tempo change" = "編集、またはテンポ変更を追加"
 "add or remove" = "追加 / 削除"
@@ -698,50 +732,50 @@ R"ja(
 "add automation point" = "オートメーションのポイントを追加"
 "delete point" = "ポイントを削除"
 "add point on the line" = "線の上にポイントを追加"
-"erase clips" = "クリップを消す"
+"erase clips" = "Clip を消す"
 "add to selection" = "選択に追加"
 "add / remove" = "選択に追加 / 解除"
 "duplicate" = "複製"
-"paint pattern" = "パターンを塗る"
+"paint pattern" = "Pattern を塗る"
 "extend selection" = "選択を広げる"
 "select tool" = "選択ツール"
 "paint tool" = "ペイントツール"
 "draw tool" = "描画ツール"
-"pattern length" = "パターンの長さ"
-"clip length" = "クリップの長さ"
+"pattern length" = "Pattern の長さ"
+"clip length" = "Clip の長さ"
 "delete selected" = "選択したものを削除"
 "paste at pointer" = "ポインターの位置に貼り付け"
 "place on a track" = "トラックに置く"
 "rename / delete" = "名前を変更 / 削除"
 "erase" = "消す"
 "zoom" = "ズーム"
-"a playlist clip to edit its pattern" = "プレイリストのクリップでパターンを編集"
+"a playlist clip to edit its pattern" = "Playlist の Clip で Pattern を編集"
 "erase notes" = "ノートを消す"
 "add note" = "ノートを追加"
-"ignore snap" = "スナップを無視"
-"ignoring snap" = "スナップを無視中"
-"quantise pattern" = "パターンをクオンタイズ"
+"ignore snap" = "Snap を無視"
+"ignoring snap" = "Snap を無視中"
+"quantise pattern" = "Pattern を Quantise"
 "back to the singer's own pitch" = "歌い手本来のピッチに戻す"
 "draw the sung pitch" = "歌うピッチを描く"
 "Alt/right-drag" = "Alt/右ドラッグ"
 "back to the singer's own" = "歌い手本来に戻す"
 "draw / select tool" = "描画 / 選択ツール"
 "add effect" = "エフェクトを追加"
-"open generator" = "ジェネレーターを開く"
+"open generator" = "Generator を開く"
 "open FX editor" = "エフェクトのエディターを開く"
 "reorder FX" = "エフェクトの順番を変える"
 "bypass" = "バイパス"
 "FX menu" = "エフェクトのメニュー"
-"mastering mode (shift-cmd-M)" = "マスタリングモード (Shift+Cmd+M)"
+"mastering mode (shift-cmd-M)" = "Mastering モード (Shift+Cmd+M)"
 "preview" = "試聴"
-"to pad / sampler / playlist" = "パッド / サンプラー / プレイリストへ"
+"to pad / sampler / playlist" = "パッド / サンプラー / Playlist へ"
 "open folder / load sample" = "フォルダーを開く / サンプルを読み込む"
 "up a folder" = "1 つ上のフォルダーへ"
 "favorite, reveal" = "お気に入り、Finder で表示"
-"hide browser" = "ブラウザーを隠す"
+"hide browser" = "Browser を隠す"
 "play/stop" = "再生 / 停止"
 "export" = "書き出す"
-"browser" = "ブラウザー"
+"browser" = "Browser"
 )ja";
 
 } // namespace carve::app::translations
