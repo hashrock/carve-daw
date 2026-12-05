@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Palette.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -59,11 +60,255 @@ inline juce::Font atLeastMinimumHeight (juce::Font font)
 // the handful of getters that return a font is what makes the minimum hold
 // everywhere rather than only where uiFont() is called.
 //
-// Nothing else here is styled but the scroll bars' width on a touch screen:
-// the rest is JUCE's default look, which is what the app was written against.
+// Below the fonts, the shared controls' colours and states (Palette.h):
+// buttons in three kinds, on as amber, disabled as the whole control faded,
+// sliders and progress bars lit on the filled side, quiet scroll bars.
+// Everything not named here is JUCE's default look.
 class CarveLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
+    CarveLookAndFeel()
+    {
+        using juce::Colour;
+
+        setColour (juce::TextButton::buttonColourId, Colour (palette::buttonFill));
+        setColour (juce::TextButton::buttonOnColourId, Colour (palette::accent));
+        setColour (juce::TextButton::textColourOffId, Colour (palette::buttonText));
+        setColour (juce::TextButton::textColourOnId, Colour (palette::onAccent));
+
+        // Combo boxes and typed-in values: a dark well with a faint edge,
+        // rather than JUCE's blue-green box with a blue-grey one.
+        setColour (juce::ComboBox::backgroundColourId, Colour (palette::field));
+        setColour (juce::ComboBox::outlineColourId, Colour (palette::fieldEdge));
+        setColour (juce::ComboBox::focusedOutlineColourId, Colour (palette::fieldEdge));
+        setColour (juce::ComboBox::buttonColourId, Colour (palette::fieldEdge));
+        setColour (juce::TextEditor::backgroundColourId, Colour (palette::field));
+        setColour (juce::TextEditor::outlineColourId, Colour (palette::fieldEdge));
+        setColour (juce::TextEditor::focusedOutlineColourId, Colour (palette::accent).withAlpha (0.6f));
+
+        setColour (juce::Slider::backgroundColourId, Colour (palette::groove));
+        setColour (juce::Slider::trackColourId, Colour (palette::accent));
+        setColour (juce::Slider::thumbColourId, Colour (palette::thumb));
+        setColour (juce::Slider::rotarySliderFillColourId, Colour (palette::accent));
+        setColour (juce::Slider::rotarySliderOutlineColourId, Colour (palette::groove));
+        setColour (juce::Slider::textBoxBackgroundColourId, Colour (palette::field));
+        setColour (juce::Slider::textBoxOutlineColourId, Colour (palette::fieldEdge));
+
+        setColour (juce::ProgressBar::backgroundColourId, Colour (palette::groove));
+        setColour (juce::ProgressBar::foregroundColourId, Colour (palette::accent));
+
+        setColour (juce::ScrollBar::thumbColourId, Colour (palette::scrollThumb));
+    }
+
+    //==============================================================================
+    // A button's box. Ordinary buttons get a faint edge; a switch that is on
+    // and a primary button are a flat fill with none (the edge round an amber
+    // fill is what made it look muddy); a destructive one is edged in red.
+    void drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour& backgroundColour,
+                               bool isHighlighted, bool isDown) override
+    {
+        constexpr float cornerSize = 6.0f;
+        const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f, 0.5f);
+        const auto alpha = button.isEnabled() ? 1.0f : palette::disabledAlpha;
+        const auto role = buttonRoleOf (button);
+        const bool filled = button.getToggleState() || role == ButtonRole::primary;
+
+        auto fill = backgroundColour;
+
+        if (button.isEnabled() && (isDown || isHighlighted))
+            fill = fill.interpolatedWith (juce::Colours::white, isDown ? 0.16f : 0.07f);
+
+        juce::Path box;
+        box.addRoundedRectangle (bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(),
+                                 cornerSize, cornerSize,
+                                 ! (button.isConnectedOnLeft() || button.isConnectedOnTop()),
+                                 ! (button.isConnectedOnRight() || button.isConnectedOnTop()),
+                                 ! (button.isConnectedOnLeft() || button.isConnectedOnBottom()),
+                                 ! (button.isConnectedOnRight() || button.isConnectedOnBottom()));
+
+        g.setColour (fill.withMultipliedAlpha (alpha));
+        g.fillPath (box);
+
+        if (filled)
+        {
+            // Connected neighbours still need a seam between them.
+            if (button.isConnectedOnLeft() || button.isConnectedOnRight())
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
+                if (button.isConnectedOnLeft())
+                    g.fillRect (bounds.withWidth (1.0f));
+                if (button.isConnectedOnRight())
+                    g.fillRect (bounds.withLeft (bounds.getRight() - 1.0f));
+            }
+
+            return;
+        }
+
+        const auto edge = role == ButtonRole::destructive ? juce::Colour (palette::danger).withAlpha (0.6f)
+                                                          : juce::Colour (palette::buttonEdge);
+        g.setColour (edge.withMultipliedAlpha (alpha));
+        g.strokePath (box, juce::PathStrokeType (1.0f));
+    }
+
+    // JUCE's word on a button, faded as far as its box is when disabled.
+    void drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool) override
+    {
+        const auto font = getTextButtonFont (button, button.getHeight());
+        g.setFont (font);
+        g.setColour (button.findColour (button.getToggleState() ? juce::TextButton::textColourOnId
+                                                                : juce::TextButton::textColourOffId)
+                         .withMultipliedAlpha (button.isEnabled() ? 1.0f : palette::disabledAlpha));
+
+        const int yIndent = juce::jmin (4, button.proportionOfHeight (0.3f));
+        const int cornerSize = juce::jmin (button.getHeight(), button.getWidth()) / 2;
+        const int fontHeight = juce::roundToInt (font.getHeight() * 0.6f);
+        const int leftIndent = juce::jmin (fontHeight, 2 + cornerSize / (button.isConnectedOnLeft() ? 4 : 2));
+        const int rightIndent = juce::jmin (fontHeight, 2 + cornerSize / (button.isConnectedOnRight() ? 4 : 2));
+        const int textWidth = button.getWidth() - leftIndent - rightIndent;
+
+        if (textWidth > 0)
+            g.drawFittedText (button.getButtonText(), leftIndent, yIndent, textWidth,
+                              button.getHeight() - yIndent * 2, juce::Justification::centred, 2);
+    }
+
+    // A check box. Disabled, its box and tick fade with its word: a white
+    // tick beside a greyed-out LOOP read as a loop that was on.
+    void drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool isHighlighted, bool isDown) override
+    {
+        if (button.isEnabled())
+        {
+            juce::LookAndFeel_V4::drawToggleButton (g, button, isHighlighted, isDown);
+            return;
+        }
+
+        g.beginTransparencyLayer (palette::disabledAlpha);
+
+        // Drawn as if enabled, then faded once as a whole -- JUCE's own
+        // disabled text would otherwise be faded twice.
+        const auto fontSize = juce::jmin (15.0f, (float) button.getHeight() * 0.75f);
+        const auto tickWidth = fontSize * 1.1f;
+
+        drawTickBox (g, button, 4.0f, ((float) button.getHeight() - tickWidth) * 0.5f, tickWidth, tickWidth,
+                     button.getToggleState(), true, false, false);
+
+        g.setColour (button.findColour (juce::ToggleButton::textColourId));
+        g.setFont (fontSize);
+        g.drawFittedText (button.getButtonText(),
+                          button.getLocalBounds().withTrimmedLeft (juce::roundToInt (tickWidth) + 10).withTrimmedRight (2),
+                          juce::Justification::centredLeft, 10);
+
+        g.endTransparencyLayer();
+    }
+
+    // A slider or a combo box, faded as a whole when disabled, as a button is.
+    // JUCE draws both the same either way.
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
+                           float minSliderPos, float maxSliderPos, juce::Slider::SliderStyle style,
+                           juce::Slider& slider) override
+    {
+        const bool faded = ! slider.isEnabled();
+
+        if (faded)
+            g.beginTransparencyLayer (palette::disabledAlpha);
+
+        juce::LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos,
+                                                style, slider);
+
+        if (faded)
+            g.endTransparencyLayer();
+    }
+
+    void drawComboBox (juce::Graphics& g, int width, int height, bool isButtonDown, int buttonX, int buttonY,
+                       int buttonW, int buttonH, juce::ComboBox& box) override
+    {
+        const bool faded = ! box.isEnabled();
+
+        if (faded)
+            g.beginTransparencyLayer (palette::disabledAlpha);
+
+        juce::LookAndFeel_V4::drawComboBox (g, width, height, isButtonDown, buttonX, buttonY, buttonW, buttonH, box);
+
+        if (faded)
+            g.endTransparencyLayer();
+    }
+
+    // A thin neutral bar that widens and brightens under the pointer,
+    // rather than JUCE's bright blue one, which outshone what it scrolled
+    // (and was the colour of the piano roll's pitch curve).
+    void drawScrollbar (juce::Graphics& g, juce::ScrollBar& scrollbar, int x, int y, int width, int height,
+                        bool isScrollbarVertical, int thumbStartPosition, int thumbSize, bool isMouseOver,
+                        bool isMouseDown) override
+    {
+        if (thumbSize <= 0)
+            return;
+
+        const bool hot = isMouseOver || isMouseDown;
+        const auto across = (float) (isScrollbarVertical ? width : height);
+        const auto thickness = juce::jmax (3.0f, across * (hot ? 0.8f : 0.6f));
+
+        juce::Rectangle<float> thumb;
+
+        if (isScrollbarVertical)
+            thumb = { (float) x + ((float) width - thickness) * 0.5f, (float) thumbStartPosition + 1.0f,
+                      thickness, (float) thumbSize - 2.0f };
+        else
+            thumb = { (float) thumbStartPosition + 1.0f, (float) y + ((float) height - thickness) * 0.5f,
+                      (float) thumbSize - 2.0f, thickness };
+
+        const auto resting = scrollbar.findColour (juce::ScrollBar::thumbColourId);
+        g.setColour (hot ? resting.withAlpha (juce::jmin (1.0f, resting.getFloatAlpha() * 2.0f)) : resting);
+        g.fillRoundedRectangle (thumb, thickness * 0.5f);
+    }
+
+    // A bar filled in amber over a dark groove, with its words dark where
+    // they sit on the amber and light where they sit on the groove.
+    void drawProgressBar (juce::Graphics& g, juce::ProgressBar& bar, int width, int height, double progress,
+                          const juce::String& textToShow) override
+    {
+        if (bar.getResolvedStyle() != juce::ProgressBar::Style::linear || progress < 0.0 || progress > 1.0)
+        {
+            juce::LookAndFeel_V4::drawProgressBar (g, bar, width, height, progress, textToShow);
+            return;
+        }
+
+        const auto bounds = bar.getLocalBounds().toFloat();
+        const auto radius = bounds.getHeight() * 0.5f;
+
+        juce::Path groove;
+        groove.addRoundedRectangle (bounds, radius);
+        g.setColour (bar.findColour (juce::ProgressBar::backgroundColourId));
+        g.fillPath (groove);
+
+        const auto filled = bounds.withWidth (bounds.getWidth() * (float) progress);
+
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            g.reduceClipRegion (groove);
+            g.setColour (bar.findColour (juce::ProgressBar::foregroundColourId));
+            g.fillRoundedRectangle (filled, radius);
+        }
+
+        if (textToShow.isEmpty())
+            return;
+
+        g.setFont (uiFont ((float) height * 0.6f));
+
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            g.excludeClipRegion (filled.getSmallestIntegerContainer());
+            g.setColour (juce::Colour (palette::buttonText));
+            g.drawText (textToShow, 0, 0, width, height, juce::Justification::centred, false);
+        }
+
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            g.reduceClipRegion (filled.getSmallestIntegerContainer());
+            g.setColour (juce::Colour (palette::onAccent));
+            g.drawText (textToShow, 0, 0, width, height, juce::Justification::centred, false);
+        }
+    }
+
+    //==============================================================================
     juce::Font getLabelFont (juce::Label& label) override
     {
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getLabelFont (label));

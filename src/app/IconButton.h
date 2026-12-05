@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Palette.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -176,11 +177,16 @@ namespace icons
 
             case Icon::onionSkin:
             {
-                // Two sheets, the one behind shown through the one in front.
+                // Two sheets, the one behind shown through the one in front
+                // as a dashed ghost -- the previous frame. Solid, the pair was
+                // the same picture as the action bar's Duplicate.
                 juce::Path behind, front;
                 behind.addRoundedRectangle (0.06f, 0.1f, 0.58f, 0.58f, 0.06f);
                 front.addRoundedRectangle (0.36f, 0.32f, 0.58f, 0.58f, 0.06f);
-                p = stroked (behind, 0.07f);
+
+                const float dashes[] = { 0.09f, 0.07f };
+                juce::PathStrokeType (0.08f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt)
+                    .createDashedStroke (p, behind, dashes, 2);
                 p.addPath (stroked (front, 0.1f));
                 break;
             }
@@ -590,6 +596,18 @@ public:
         repaint();
     }
 
+    // How wide the button has to be, at this height, to show its symbol and
+    // its word whole with `padding` either side -- for a layout that measures
+    // rather than guessing (a translation is often longer than the English).
+    int getWidthForText (int height, int padding)
+    {
+        const auto font = getLookAndFeel().getTextButtonFont (*this, height);
+        const auto label = getButtonText();
+        const auto iconSize = fixedIconSize > 0.0f ? fixedIconSize : juce::jlimit (9.0f, 13.0f, (float) height * 0.42f);
+        const auto textWidth = label.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (font, label) + iconGap;
+        return (int) std::ceil (iconSize + textWidth) + 2 * padding;
+    }
+
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
         auto& lf = getLookAndFeel();
@@ -601,11 +619,11 @@ public:
             // A switch that is on keeps its colour, as a bordered one does.
             if (filledWhenOn && getToggleState())
             {
-                g.setColour (findColour (buttonOnColourId));
+                g.setColour (findColour (buttonOnColourId).withMultipliedAlpha (isEnabled() ? 1.0f : palette::disabledAlpha));
                 g.fillRoundedRectangle (box, 4.0f);
             }
 
-            if (highlighted || down)
+            if (isEnabled() && (highlighted || down))
             {
                 g.setColour (juce::Colours::white.withAlpha (down ? 0.16f : 0.08f));
                 g.fillRoundedRectangle (box, 4.0f);
@@ -635,8 +653,14 @@ public:
         const auto blockWidth = iconSize + gap + textWidth;
         const auto x = area.getX() + juce::jmax (0.0f, (area.getWidth() - blockWidth) * 0.5f);
 
-        g.setColour (findColour (getToggleState() ? textColourOnId : textColourOffId)
-                         .withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
+        // The look and feel's on-ink is dark, for a symbol on an amber box.
+        // A flat switch that is on with no box behind it lights its symbol
+        // amber instead, unless it was given a colour of its own.
+        const bool on = getToggleState();
+        const auto ink = (on && flat && ! filledWhenOn && ! isColourSpecified (textColourOnId))
+                             ? juce::Colour (palette::accent)
+                             : findColour (on ? textColourOnId : textColourOffId);
+        g.setColour (ink.withMultipliedAlpha (isEnabled() ? 1.0f : palette::disabledAlpha));
 
         g.fillPath (icons::make (icon, { x, area.getCentreY() - iconSize * 0.5f, iconSize, iconSize }));
 

@@ -26,6 +26,13 @@ class ActionPad : public juce::Component
 public:
     enum class Glyph { move, stretch, duplicate, remove, done, open };
 
+    // The colours every bar gives its pads, so the same action looks the
+    // same under notes and under clips: plain edits light, delete red, the
+    // tick that lets go of the selection green.
+    static inline const juce::Colour editColour { 0xffe8e8ee };
+    static inline const juce::Colour deleteColour { 0xffff8a80 };
+    static inline const juce::Colour doneColour { 0xff8fd19e };
+
     ActionPad (Glyph g, juce::Colour c) : glyph (g), colour (c)
     {
         // A handle held still before it is dragged is still a handle, and a
@@ -122,10 +129,16 @@ public:
             }
 
             case Glyph::stretch:
-                p.startNewSubPath (r.getX(), r.getY() + 3.0f);       p.lineTo (r.getX(), r.getBottom() - 3.0f);
-                p.startNewSubPath (r.getX() + 3.0f, c.y);            p.lineTo (r.getRight(), c.y);
-                p.startNewSubPath (r.getRight() - 5.0f, c.y - 5.0f); p.lineTo (r.getRight(), c.y);
-                p.lineTo (r.getRight() - 5.0f, c.y + 5.0f);
+                // An edge with an arrow off each side, as the resize cursor
+                // a mouse gets on the same edge: drag it either way. A bar
+                // with one arrow read as "to the start" or a tab.
+                p.startNewSubPath (c.x, r.getY() + 1.0f);           p.lineTo (c.x, r.getBottom() - 1.0f);
+                p.startNewSubPath (c.x - 3.5f, c.y);                p.lineTo (r.getX(), c.y);
+                p.startNewSubPath (r.getX() + 4.0f, c.y - 4.0f);    p.lineTo (r.getX(), c.y);
+                p.lineTo (r.getX() + 4.0f, c.y + 4.0f);
+                p.startNewSubPath (c.x + 3.5f, c.y);                p.lineTo (r.getRight(), c.y);
+                p.startNewSubPath (r.getRight() - 4.0f, c.y - 4.0f); p.lineTo (r.getRight(), c.y);
+                p.lineTo (r.getRight() - 4.0f, c.y + 4.0f);
                 break;
 
             case Glyph::duplicate:
@@ -168,6 +181,42 @@ private:
     bool pressed = false, dragging = false;
     juce::Point<float> origin;
 };
+
+//==============================================================================
+// What the bars share: the pads side by side, the last of them -- the tick --
+// set apart from the delete before it by a gap with a hairline in it, so a
+// finger reaching for one does not land on the other.
+namespace actionbar
+{
+    constexpr int doneGap = 12;
+
+    inline void layOut (juce::Rectangle<int> bounds, std::initializer_list<ActionPad*> pads)
+    {
+        auto area = bounds.reduced (4, 3);
+        const auto w = (area.getWidth() - doneGap) / (int) pads.size();
+        int i = 0;
+
+        for (auto* pad : pads)
+        {
+            if (++i == (int) pads.size())
+                area.removeFromLeft (doneGap);
+
+            pad->setBounds (area.removeFromLeft (w));
+        }
+    }
+
+    inline void paintBackground (juce::Graphics& g, juce::Rectangle<int> bounds, const ActionPad& done)
+    {
+        auto area = bounds.toFloat().reduced (0.5f);
+        g.setColour (juce::Colour (0xf0222226));
+        g.fillRoundedRectangle (area, 8.0f);
+        g.setColour (juce::Colour (0xff4a4a54));
+        g.drawRoundedRectangle (area, 8.0f, 1.0f);
+
+        const auto x = (float) done.getX() - (float) doneGap * 0.5f;
+        g.drawVerticalLine (juce::roundToInt (x), area.getY() + 9.0f, area.getBottom() - 9.0f);
+    }
+}
 
 //==============================================================================
 // The playlist's bar under the selected clips, on a touch screen: open the
@@ -217,34 +266,26 @@ public:
     void setCanOpen (bool canOpen)  { openButton.setEnabled (canOpen); }
 
     static constexpr int preferredHeight = 44;
-    static constexpr int preferredWidth = 5 * 44 + 8;
+    static constexpr int preferredWidth = 5 * 44 + 8 + actionbar::doneGap;
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (4, 3);
-        const auto w = area.getWidth() / 5;
-
-        for (auto* c : pads())
-            c->setBounds (area.removeFromLeft (w));
+        actionbar::layOut (getLocalBounds(), { &openButton, &lengthHandle, &duplicateButton, &deleteButton, &doneButton });
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto area = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (juce::Colour (0xf0222226));
-        g.fillRoundedRectangle (area, 8.0f);
-        g.setColour (juce::Colour (0xff4a4a54));
-        g.drawRoundedRectangle (area, 8.0f, 1.0f);
+        actionbar::paintBackground (g, getLocalBounds(), doneButton);
     }
 
 private:
     std::array<ActionPad*, 5> pads()  { return { &openButton, &lengthHandle, &duplicateButton, &deleteButton, &doneButton }; }
 
-    ActionPad openButton { ActionPad::Glyph::open, juce::Colour (0xffe8e8ee) };
-    ActionPad lengthHandle { ActionPad::Glyph::stretch, juce::Colour (0xffe8e8ee) };
-    ActionPad duplicateButton { ActionPad::Glyph::duplicate, juce::Colour (0xffe8e8ee) };
-    ActionPad deleteButton { ActionPad::Glyph::remove, juce::Colour (0xffff8a80) };
-    ActionPad doneButton { ActionPad::Glyph::done, juce::Colour (0xff8fd19e) };
+    ActionPad openButton { ActionPad::Glyph::open, ActionPad::editColour };
+    ActionPad lengthHandle { ActionPad::Glyph::stretch, ActionPad::editColour };
+    ActionPad duplicateButton { ActionPad::Glyph::duplicate, ActionPad::editColour };
+    ActionPad deleteButton { ActionPad::Glyph::remove, ActionPad::deleteColour };
+    ActionPad doneButton { ActionPad::Glyph::done, ActionPad::doneColour };
 };
 
 //==============================================================================

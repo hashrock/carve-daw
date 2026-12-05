@@ -371,10 +371,14 @@ void FlipbookEditor::paintBrushRow (juce::Graphics& g)
     {
         const auto cell = brushRowCell (i).reduced (2);
         const bool chosen = brush.size == Flipbook::brushSizes[(size_t) i];
-        g.setColour (chosen ? juce::Colour (0xff3d3d45) : juce::Colours::transparentBlack);
+
+        // Whatever is chosen in the panel is in the accent -- the tool's
+        // icon, the size's dot and a tint behind it, a ring round a tone or a
+        // colour, the layer's outline -- so one rule reads for all of them.
+        g.setColour (chosen ? accent.withAlpha (0.18f) : juce::Colours::transparentBlack);
         g.fillRoundedRectangle (cell.toFloat(), 4.0f);
         const auto d = 3.0f + 4.0f * (float) i;
-        g.setColour (juce::Colour (0xffe8e8ec));
+        g.setColour (chosen ? accent : juce::Colour (0xffe8e8ec));
         g.fillEllipse (cell.toFloat().withSizeKeepingCentre (d, d));
     }
 
@@ -395,8 +399,18 @@ void FlipbookEditor::paintBrushRow (juce::Graphics& g)
                 if (Flipbook::toneCovers (tone, x, y))
                     g.fillRect (cell.getX() + x, cell.getY() + y, 1, 1);
 
-        g.setColour (chosen ? juce::Colours::white : juce::Colour (0xff4a4a52));
-        g.drawRect (cell.expanded (1), chosen ? 2 : 1);
+        // The chosen one ringed in the accent a pixel clear of the cell, so
+        // the ring shows on the solid (white) tone as well as on the dots.
+        if (chosen)
+        {
+            g.setColour (accent);
+            g.drawRect (cell.expanded (3), 2);
+        }
+        else
+        {
+            g.setColour (juce::Colour (0xff4a4a52));
+            g.drawRect (cell.expanded (1), 1);
+        }
     }
 }
 
@@ -447,9 +461,16 @@ void FlipbookEditor::paintPalette (juce::Graphics& g)
         g.setColour (Flipbook::getColour ((std::uint8_t) (i + 1)));
         g.fillRoundedRectangle (r, 4.0f);
 
-        const bool chosen = brush.colour == i + 1;
-        g.setColour (chosen ? juce::Colours::white : juce::Colour (0x33ffffff));
-        g.drawRoundedRectangle (r.reduced (chosen ? 1.0f : 0.5f), 4.0f, chosen ? 2.5f : 1.0f);
+        g.setColour (juce::Colour (0x33ffffff));
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+
+        // Ringed outside the swatch, with the panel showing between: inside
+        // it, a white ring vanished on the white swatch.
+        if (brush.colour == i + 1)
+        {
+            g.setColour (accent);
+            g.drawRoundedRectangle (r.expanded (2.0f), 6.0f, 2.0f);
+        }
     }
 }
 
@@ -879,6 +900,28 @@ void FlipbookEditor::endStroke()
     repaint (framesBounds);
 }
 
+bool FlipbookEditor::framesOverflow() const
+{
+    return book.getNumFrames() * (thumbWidth + thumbGap) + thumbHeight > framesBounds.getWidth();
+}
+
+juce::Rectangle<int> FlipbookEditor::frameListBounds() const
+{
+    return framesOverflow() ? framesBounds.withTrimmedRight (thumbHeight + thumbGap) : framesBounds;
+}
+
+juce::Rectangle<int> FlipbookEditor::addFrameBounds() const
+{
+    // After the last frame while they all fit; once they do not, pinned at
+    // the strip's right end, the frames scrolling under its left, so adding
+    // a frame never needs a scroll to find the button first.
+    if (framesOverflow())
+        return { framesBounds.getRight() - thumbHeight, framesBounds.getCentreY() - thumbHeight / 2,
+                 thumbHeight, thumbHeight };
+
+    return frameCellBounds (book.getNumFrames()).withWidth (thumbHeight);
+}
+
 juce::Rectangle<int> FlipbookEditor::frameCellBounds (int index) const
 {
     return { framesBounds.getX() + index * (thumbWidth + thumbGap) - framesScroll,
@@ -887,6 +930,9 @@ juce::Rectangle<int> FlipbookEditor::frameCellBounds (int index) const
 
 std::optional<int> FlipbookEditor::frameAt (juce::Point<int> pos) const
 {
+    if (! frameListBounds().contains (pos))
+        return std::nullopt;
+
     for (int i = 0; i < book.getNumFrames(); ++i)
         if (frameCellBounds (i).contains (pos))
             return i;
@@ -896,34 +942,41 @@ std::optional<int> FlipbookEditor::frameAt (juce::Point<int> pos) const
 
 void FlipbookEditor::setFramesScroll (int scroll)
 {
-    const auto content = (book.getNumFrames() + 1) * (thumbWidth + thumbGap);
-    framesScroll = juce::jlimit (0, juce::jmax (0, content - framesBounds.getWidth()), scroll);
+    // The frames alone: the "+" no longer scrolls with them once they
+    // overflow, and while they fit there is nothing to scroll.
+    const auto content = book.getNumFrames() * (thumbWidth + thumbGap) - thumbGap;
+    framesScroll = framesOverflow() ? juce::jlimit (0, juce::jmax (0, content - frameListBounds().getWidth()), scroll)
+                                    : 0;
     repaint (framesBounds);
 }
 
 void FlipbookEditor::keepCurrentFrameInView()
 {
     const auto cell = frameCellBounds (currentFrame);
+    const auto list = frameListBounds();
 
-    if (cell.getX() < framesBounds.getX())
-        setFramesScroll (framesScroll - (framesBounds.getX() - cell.getX()));
-    else if (cell.getRight() > framesBounds.getRight() - thumbHeight)
-        setFramesScroll (framesScroll + (cell.getRight() - framesBounds.getRight() + thumbHeight + thumbGap));
+    if (cell.getX() < list.getX())
+        setFramesScroll (framesScroll - (list.getX() - cell.getX()));
+    else if (cell.getRight() + 2 > list.getRight())
+        setFramesScroll (framesScroll + (cell.getRight() + 2 - list.getRight()));
     else
         setFramesScroll (framesScroll);
 }
 
 void FlipbookEditor::paintFrames (juce::Graphics& g)
 {
+    const auto list = frameListBounds();
+
+    {
     juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (framesBounds);
+    g.reduceClipRegion (list);
     g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
 
     for (int i = 0; i < book.getNumFrames(); ++i)
     {
         const auto cell = frameCellBounds (i);
 
-        if (! cell.intersects (framesBounds))
+        if (! cell.intersects (list))
             continue;
 
         paintPaper (g, cell);
@@ -939,6 +992,30 @@ void FlipbookEditor::paintFrames (juce::Graphics& g)
         const bool current = i == currentFrame;
         g.setColour (current ? accent : juce::Colour (0xff4a4a52));
         g.drawRect (cell.expanded (current ? 2 : 1), current ? 2 : 1);
+    }
+    }
+
+    // Frames scrolled out of sight on either side fade into the bar, so a
+    // cut-off thumbnail reads as "more this way" rather than as broken.
+    if (framesOverflow())
+    {
+        const auto bar = juce::Colour (0xff26262b);   // the bar, as paint() fills it
+        const auto fadeWidth = 18.0f;
+        const auto l = list.toFloat();
+
+        if (framesScroll > 0)
+        {
+            g.setGradientFill ({ bar, l.getX(), 0.0f, bar.withAlpha (0.0f), l.getX() + fadeWidth, 0.0f, false });
+            g.fillRect (l.withWidth (fadeWidth));
+        }
+
+        const auto content = book.getNumFrames() * (thumbWidth + thumbGap) - thumbGap;
+
+        if (framesScroll < content - list.getWidth())
+        {
+            g.setGradientFill ({ bar.withAlpha (0.0f), l.getRight() - fadeWidth, 0.0f, bar, l.getRight(), 0.0f, false });
+            g.fillRect (l.withLeft (l.getRight() - fadeWidth));
+        }
     }
 
     const auto add = addFrameBounds();

@@ -28,6 +28,24 @@ namespace
     // to be seen, short enough that a hat roll still flickers per hit.
     constexpr int activityPollHz = 30;
     constexpr double minimumFlashSeconds = 0.1;
+
+    // A pad shows its sample's name, not its file name: the ".wav" only took
+    // room from the name in a cell this small. Only a known audio extension
+    // goes, so a name with a dot in it ("Kick v1.2") is left whole.
+    juce::String withoutAudioExtension (const juce::String& name)
+    {
+        const auto dot = name.lastIndexOfChar ('.');
+        if (dot <= 0)
+            return name;
+
+        const auto extension = name.substring (dot + 1).toLowerCase();
+
+        for (const char* known : { "wav", "wave", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "caf" })
+            if (extension == known)
+                return name.substring (0, dot);
+
+        return name;
+    }
 } // namespace
 
 //==============================================================================
@@ -299,8 +317,10 @@ void DrumPadGrid::paint (juce::Graphics& g)
 
         auto text = bounds.reduced (4, 2);
 
+        // On a lit face the grey note name would sink into the accent: dark,
+        // as the sample name goes, but a little quieter than it.
         g.setFont (uiFont (fonts::small));
-        g.setColour (juce::Colour (0xff8a8a94));
+        g.setColour (state.lit ? juce::Colour (0xff1b1b1f).withAlpha (0.65f) : juce::Colour (0xff8a8a94));
         g.drawText (drumkit::getNoteName (drumkit::getNoteForPad (pad)),
                     text.removeFromTop (15), juce::Justification::centredLeft);
 
@@ -309,7 +329,7 @@ void DrumPadGrid::paint (juce::Graphics& g)
         g.setFont (uiFont (fonts::small));
         g.setColour (state.lit ? juce::Colour (0xff1b1b1f)
                    : isFilled  ? juce::Colour (0xffd8d8de) : juce::Colour (0xff5e5e68));
-        g.drawFittedText (isFilled ? state.info.sampleName : juce::String ("+"),
+        g.drawFittedText (isFilled ? withoutAudioExtension (state.info.sampleName) : juce::String ("+"),
                           text, juce::Justification::centred, 2, 0.7f);
     }
 }

@@ -10,6 +10,7 @@
 #include "Fonts.h"
 #include "Knobs.h"
 #include "NoteLanes.h"
+#include "TextFit.h"
 #include "TouchUi.h"
 #include "model/SongModel.h"
 
@@ -174,7 +175,7 @@ public:
         const auto dial = area.getHeight();
         resetButton.setBounds (area.removeFromRight (52).withSizeKeepingCentre (52, juce::jmin (area.getHeight(), isTouchUi ? 34 : 24)));
         area.removeFromRight (6);
-        target.setBounds (area.removeFromRight (80));
+        target.setBounds (area.removeFromRight (textFit::widthFor (target, 80)));
 
         // The sound sung, when there is one to name.
         const auto singsWidth = sings.getText().isEmpty() ? 0
@@ -182,12 +183,18 @@ public:
         sings.setBounds (area.removeFromLeft (singsWidth));
 
         if (squeezed.isVisible())
-            squeezed.setBounds (area.removeFromLeft (64));
+            squeezed.setBounds (area.removeFromLeft (textFit::widthFor (squeezed, 64)));
 
         // The knobs share what is left, the values giving way first: a
         // narrow window keeps every knob and its name, and the value is still
         // in the band under the roll.
-        const auto nameWidth = isTouchUi ? 74 : 64;
+        // One width for every name, so the knobs line up: the widest the
+        // names need (a translation's, as a rule), or the usual one.
+        auto nameWidth = isTouchUi ? 74 : 64;
+
+        for (auto& k : knobs)
+            nameWidth = juce::jmax (nameWidth, textFit::widthFor (k.name, nameWidth));
+
         const auto perKnob = juce::jmax (0, area.getWidth()) / (int) knobs.size();
         const auto valueWidth = juce::jlimit (0, isTouchUi ? 104 : 96, perKnob - nameWidth - dial - 16);
 

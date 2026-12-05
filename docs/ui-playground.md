@@ -179,7 +179,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 載っているストーリー（29 個・144 バリエーション）
+## 載っているストーリー（29 個・146 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
@@ -205,7 +205,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
-| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
+| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
 | Windows/About | Default / With sound credits / Long version |
 | Windows/BounceProgress | Starting / Halfway / Long name |

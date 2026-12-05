@@ -4,7 +4,9 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "CarveLogo.h"
 #include "Fonts.h"
+#include "TextFit.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -204,6 +206,12 @@ public:
                 onShowNotices();
         };
 
+        // The app's own mark heads its About window; the Tracktion lockup
+        // under it is attribution, and smaller (LICENSING.md: the agreement
+        // asks for the words and sets no size for the mark).
+        if (carveLogo != nullptr)
+            addAndMakeVisible (*carveLogo);
+
         addAndMakeVisible (title);
         addAndMakeVisible (copyright);
         addAndMakeVisible (logo);
@@ -239,15 +247,22 @@ public:
     {
         auto area = getLocalBounds().reduced (16);
 
+        if (carveLogo != nullptr)
+        {
+            carveLogo->setTransformToFit (area.removeFromTop (44).withSizeKeepingCentre (64, 44).toFloat(),
+                                          juce::RectanglePlacement::centred);
+            area.removeFromTop (2);
+        }
+
         title.setBounds (area.removeFromTop (28));
         copyright.setBounds (area.removeFromTop (22));
         area.removeFromTop (12);
 
         if (logo.isVisible())
         {
-            auto row = area.removeFromTop (78);
-            logo.setBounds (row.withSizeKeepingCentre (juce::jmin (row.getWidth(), 280), 72));
-            area.removeFromTop (4);
+            auto row = area.removeFromTop (50);
+            logo.setBounds (row.withSizeKeepingCentre (juce::jmin (row.getWidth(), 200), 46));
+            area.removeFromTop (2);
         }
 
         powered.setBounds (area.removeFromTop (24));
@@ -257,10 +272,30 @@ public:
 
         if (soundCreditsButton.isVisible())
         {
-            const auto width = juce::jmin (220, (buttons.getWidth() - 10) / 2);
-            auto both = buttons.withSizeKeepingCentre (2 * width + 10, 28);
-            noticesButton.setBounds (both.removeFromLeft (width));
-            soundCreditsButton.setBounds (both.removeFromRight (width));
+            // Half the row each, up to 220 -- or more where the words need it
+            // (the translation of "Sound Library Credits..." does), the other
+            // giving up what its own words do not need, then both in proportion.
+            const auto room = buttons.getWidth() - 10;
+            const auto half = juce::jmin (220, room / 2);
+            const auto natural = [] (juce::TextButton& b) { return textFit::widthFor (b, 0, 28); };
+            auto left = textFit::widthFor (noticesButton, half, 28);
+            auto right = textFit::widthFor (soundCreditsButton, half, 28);
+
+            if (left + right > room && left == half)
+                left = juce::jlimit (juce::jmin (half, natural (noticesButton)), half, room - right);
+
+            if (left + right > room && right == half)
+                right = juce::jlimit (juce::jmin (half, natural (soundCreditsButton)), half, room - left);
+
+            if (left + right > room)
+            {
+                left = room * left / (left + right);
+                right = room - left;
+            }
+
+            auto both = buttons.withSizeKeepingCentre (left + right + 10, 28);
+            noticesButton.setBounds (both.removeFromLeft (left));
+            soundCreditsButton.setBounds (both.removeFromRight (right));
         }
         else
         {
@@ -273,6 +308,7 @@ public:
 private:
     std::function<void()> onShowNotices, onShowSoundCredits;
     juce::Label title, copyright, powered;
+    std::unique_ptr<juce::Drawable> carveLogo = createCarveLogo (juce::Colour (0xffe6e6ea));
     juce::ImageComponent logo;
     juce::TextEditor body;
     juce::TextButton noticesButton, soundCreditsButton;

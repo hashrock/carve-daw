@@ -2,6 +2,7 @@
 #include "PerfProbe.h"
 
 #include "Fonts.h"
+#include "TextFit.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -17,9 +18,13 @@ namespace
     const juce::Colour accent { 0xff5fa8e8 };
     const juce::Colour good { 0xff7cc48a };
     const juce::Colour bad { 0xffe07a6a };
-    const juce::Colour button { 0xff3d3d46 };
 
-    constexpr int rowHeight = 48;
+    // Two lines a row, each in a box of its own a little taller than its
+    // font: a kana or kanji line stands taller than a Latin one of the same
+    // size, and two halves of a 48-pixel row left the name and the line
+    // under it touching.
+    constexpr int rowHeight = 56;
+    constexpr int nameLineTop = 7, nameLineHeight = 20, detailLineHeight = 17, lineGap = 2;
     constexpr int listWidth = 290;
 
     void style (juce::Label& label, juce::Colour colour, float height)
@@ -30,10 +35,9 @@ namespace
         label.setMinimumHorizontalScale (1.0f);
     }
 
-    void style (juce::TextButton& b, juce::Colour colour = button)
+    void style (juce::TextButton& b, ButtonRole role = ButtonRole::normal)
     {
-        b.setColour (juce::TextButton::buttonColourId, colour);
-        b.setColour (juce::TextButton::textColourOffId, text);
+        setButtonRole (b, role);
     }
 
     bool isBusy (SoundLibrary::State s)
@@ -86,10 +90,10 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     progressBar.setColour (juce::ProgressBar::backgroundColourId, panel);
     progressBar.setColour (juce::ProgressBar::foregroundColourId, accent);
 
-    style (primaryButton, juce::Colour (0xff2f5d8a));
-    style (useButton, juce::Colour (0xff2f6a45));
+    style (primaryButton, ButtonRole::primary);
+    style (useButton, ButtonRole::primary);
     style (redownloadButton);
-    style (deleteButton);
+    style (deleteButton, ButtonRole::destructive);
     style (revealButton);
     revealButton.setButtonText (TRANS (revealName));
 
@@ -126,7 +130,9 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     rebuild();
     library.refreshList();
 
-    setSize (860, 600);
+    // Wide enough for the row of buttons at their words' widths in Japanese,
+    // the longest of the translations.
+    setSize (920, 600);
 }
 
 SoundLibraryComponent::~SoundLibraryComponent()
@@ -201,18 +207,20 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
 
     g.fillAll (selected ? juce::Colour (0xff2c3a4e) : row % 2 == 1 ? juce::Colour (0xff202024) : panel);
 
-    g.setColour (text);
-    g.setFont (uiFont (fonts::normal));
-    g.drawText (pack.displayName(), 10, 4, width - 20, height / 2 - 2, juce::Justification::bottomLeft, true);
-
     auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont") : TRANS ("Voicebank"))
                 + "  ·  v" + pack.version + "  ·  " + SoundLibrary::describeSize (pack.size);
 
     juce::Colour lineColour = dimText;
 
+    // The state, in its colour, at the end of the name's line rather than
+    // the end of the second: "インストール済み" after the version and the size
+    // ran off the row.
+    juce::String tag;
+    juce::Colour tagColour;
+
     if (isBusy (status.state))
     {
-        const auto bar = juce::Rectangle<float> (10.0f, (float) height - 9.0f, (float) (width - 20), 3.0f);
+        const auto bar = juce::Rectangle<float> (10.0f, (float) height - 7.0f, (float) (width - 20), 3.0f);
         g.setColour (outline);
         g.fillRoundedRectangle (bar, 1.5f);
         g.setColour (accent);
@@ -222,26 +230,40 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
     }
     else if (status.state == SoundLibrary::State::installed)
     {
-        line += "  ·  ";
-        line += TRANS ("Installed");
-        lineColour = good;
+        tag = TRANS ("Installed");
+        tagColour = good;
     }
     else if (status.state == SoundLibrary::State::updateAvailable)
     {
-        line += "  ·  ";
-        line += TRANS ("Update");
-        lineColour = accent;
+        tag = TRANS ("Update");
+        tagColour = accent;
     }
     else if (status.state == SoundLibrary::State::failed)
     {
-        line += "  ·  ";
-        line += TRANS ("Failed");
-        lineColour = bad;
+        tag = TRANS ("Failed");
+        tagColour = bad;
     }
+
+    auto nameArea = juce::Rectangle<int> (10, nameLineTop, width - 20, nameLineHeight);
+
+    if (tag.isNotEmpty())
+    {
+        const auto tagFont = juce::Font (uiFont (fonts::small));
+        const auto tagWidth = juce::GlyphArrangement::getStringWidthInt (tagFont, tag) + 2;
+        g.setColour (tagColour);
+        g.setFont (tagFont);
+        g.drawText (tag, nameArea.removeFromRight (tagWidth), juce::Justification::centredRight, false);
+        nameArea.removeFromRight (8);
+    }
+
+    g.setColour (text);
+    g.setFont (uiFont (fonts::normal));
+    g.drawText (pack.displayName(), nameArea, juce::Justification::centredLeft, true);
 
     g.setColour (lineColour);
     g.setFont (uiFont (fonts::small));
-    g.drawText (line, 10, height / 2, width - 20, height / 2 - 8, juce::Justification::topLeft, true);
+    g.drawText (line, 10, nameLineTop + nameLineHeight + lineGap, width - 20, detailLineHeight,
+                juce::Justification::centredLeft, true);
 }
 
 void SoundLibraryComponent::selectedRowsChanged (int lastRowSelected)
@@ -339,6 +361,11 @@ void SoundLibraryComponent::updateDetail()
     primaryButton.setVisible (status.state != SoundLibrary::State::installed);
     primaryButton.setEnabled (busy || listedNow);
 
+    // One amber button at a time: Download / Update / Retry, or Use once
+    // there is nothing to fetch. Cancel is an ordinary button.
+    style (primaryButton, busy ? ButtonRole::normal : ButtonRole::primary);
+    style (useButton, status.state == SoundLibrary::State::installed ? ButtonRole::primary : ButtonRole::normal);
+
     useButton.setVisible (installed && ! busy);
     redownloadButton.setVisible (installed && ! busy && status.state == SoundLibrary::State::installed);
     deleteButton.setVisible (installed && ! busy);
@@ -430,7 +457,7 @@ void SoundLibraryComponent::resized()
     area.removeFromLeft (14);
 
     auto top = left.removeFromTop (28);
-    refreshButton.setBounds (top.removeFromRight (80).reduced (0, 2));
+    refreshButton.setBounds (top.removeFromRight (textFit::widthFor (refreshButton, 80, 24)).reduced (0, 2));
     listStateLabel.setBounds (top);
     left.removeFromTop (6);
     list.setBounds (left);
@@ -458,11 +485,16 @@ void SoundLibraryComponent::resized()
         }
     };
 
-    place (primaryButton, 190);
-    place (useButton, 170);
-    place (redownloadButton, 110);
-    place (deleteButton, 80);
-    place (revealButton, 130);
+    // Each as wide as its words and the usual padding, no less than 80: fixed
+    // widths sized for the English squeezed the Japanese, and widening only
+    // those ran the row off the panel.
+    const auto buttonHeight = buttons.getHeight();
+    const auto fit = [buttonHeight] (juce::TextButton& b) { return juce::jmax (80, textFit::widthFor (b, 0, buttonHeight)); };
+    place (primaryButton, fit (primaryButton));
+    place (useButton, fit (useButton));
+    place (redownloadButton, fit (redownloadButton));
+    place (deleteButton, fit (deleteButton));
+    place (revealButton, fit (revealButton));
 
     area.removeFromTop (8);
     noteLabel.setBounds (area.removeFromTop (34));

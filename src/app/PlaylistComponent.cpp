@@ -175,13 +175,13 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addChildComponent (*clipBar);
     }
 
-    paintToolButton.setTooltip ("Paint (B): drag to lay the selected pattern into empty bars");
-    selectToolButton.setTooltip ("Select (E): click and drag clips, or rubber-band empty space");
+    paintToolButton.setTooltip (TRANS ("Paint (B): drag to lay the selected pattern into empty bars"));
+    selectToolButton.setTooltip (TRANS ("Select (E): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
-    zoomOutButton.setTooltip ("Zoom out (- key, or cmd-scroll)");
-    zoomInButton.setTooltip ("Zoom in (= key, or cmd-scroll)");
-    addTrackButton.setTooltip ("Add a generator: synth, sampler, drum kit, plugin or audio track");
+    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
+    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
                      &addTrackButton })
@@ -555,9 +555,12 @@ void PlaylistComponent::layOutToolStrip()
     // list is a button at the end of it. It scrolls up and down with the rows
     // it belongs to, and sideways it stays pinned to the label band the same
     // way the labels themselves do.
+    // As wide as the label band, or as its word needs ("ジェネレーター" is
+    // wider): the band under the last row has nothing else in it to cover.
+    const auto addHeight = addRowHeight - 12;
     addTrackButton.setBounds ((int) labelBandLeft() + 6,
                               (int) rowY (song.getNumGenerators()) + 6,
-                              labelWidth - 12, addRowHeight - 12);
+                              juce::jmax (labelWidth - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
 
     updateClipBar();
 }
@@ -1065,6 +1068,56 @@ juce::Rectangle<float> PlaylistComponent::trimHandleBounds (juce::Rectangle<floa
     return clipRect.removeFromRight (trimHandleWidth);
 }
 
+bool PlaylistComponent::isSilenced (const model::Generator& generator) const
+{
+    if (generator.isReference())
+        return false;
+
+    const bool pictures = generator.isVisualSampler();
+
+    // A group's mute and solo stand for its members' (see EditSync); pictures
+    // have no group and only answer to each other's solo (see VisualRenderer).
+    auto groupOf = [this] (const model::Generator& g) { return song.findGroup (g.getGroupId()); };
+    auto muted = [&] (const model::Generator& g)
+    {
+        const auto group = groupOf (g);
+        return g.isMuted() || (group && group->isMuted());
+    };
+    auto soloed = [&] (const model::Generator& g)
+    {
+        const auto group = groupOf (g);
+        return g.isSoloed() || (group && group->isSoloed());
+    };
+
+    if (muted (generator))
+        return true;
+
+    if (soloed (generator))
+        return false;
+
+    for (const auto& other : song.getGenerators())
+        if (! other.isReference() && other.isVisualSampler() == pictures && soloed (other))
+            return true;
+
+    return false;
+}
+
+bool PlaylistComponent::clipControlsRespond (const juce::ValueTree& clipState) const
+{
+    // Asked at the pointer, so with a mouse the clip is the one under it --
+    // the hovered one, whose controls are showing. A finger hovers nothing:
+    // only a selected clip's are showing.
+    return ! isTouchUi || isSelected (clipState);
+}
+
+bool PlaylistComponent::showsClipControls (const juce::ValueTree& clipState, bool selected) const
+{
+    if (selected)
+        return true;
+
+    return ! isTouchUi && mouseIsOver && hoverClip.isValid() && hoverClip == clipState;
+}
+
 bool PlaylistComponent::isRangeFree (const model::Generator& generator, double startBeats,
                                      double lengthBeats, bool ignoreSelectedClips,
                                      const juce::ValueTree& alsoIgnore) const
@@ -1354,7 +1407,7 @@ juce::Image PlaylistComponent::clipThumbnailFor (const juce::File& file)
 
 void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generator&,
                                          const model::VisualClip& clip, juce::Rectangle<float> r,
-                                         juce::Colour colour, bool selected)
+                                         juce::Colour colour, bool selected, bool showGrip)
 {
     // Darker than a pattern clip, so the picture on it reads.
     const auto fill = colour.darker (0.55f);
@@ -1380,7 +1433,7 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
     g.setColour (selected ? juce::Colours::white : juce::Colours::black.withAlpha (0.5f));
     g.drawRoundedRectangle (r, 3.0f, selected ? 1.6f : 1.0f);
 
-    const auto grip = trimHandleBounds (r);
+    const auto grip = showGrip ? trimHandleBounds (r) : juce::Rectangle<float>();
 
     if (! grip.isEmpty())
     {
@@ -1397,7 +1450,8 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
 }
 
 void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioClip& clip,
-                                        juce::Rectangle<float> r, juce::Colour colour, bool selected)
+                                        juce::Rectangle<float> r, juce::Colour colour, bool selected,
+                                        bool showGrip)
 {
     g.setColour (selected ? colour.brighter (0.4f) : colour);
     g.fillRoundedRectangle (r, 3.0f);
@@ -1439,7 +1493,7 @@ void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioCli
 
     // The grip that trims the placement, drawn so it is findable without
     // hunting for the edge.
-    const auto grip = trimHandleBounds (r);
+    const auto grip = showGrip ? trimHandleBounds (r) : juce::Rectangle<float>();
 
     if (! grip.isEmpty())
     {
@@ -1450,7 +1504,7 @@ void PlaylistComponent::paintAudioClip (juce::Graphics& g, const model::AudioCli
     g.setColour (juce::Colours::black.withAlpha (0.75f));
     g.setFont (uiFont (timelineTextHeight));
     g.drawText (clip.getName(),
-                r.withTrimmedRight (trimHandleWidth).reduced (4.0f, 0.0f).toNearestInt(),
+                r.withTrimmedRight (grip.isEmpty() ? 0.0f : trimHandleWidth).reduced (4.0f, 0.0f).toNearestInt(),
                 juce::Justification::centredLeft);
 }
 
@@ -1493,7 +1547,7 @@ void PlaylistComponent::paintAutomationLane (juce::Graphics& g, int row,
 
         g.setColour (juce::Colours::white.withAlpha (0.25f));
         g.setFont (uiFont (fonts::small));
-        g.drawText ("click to add a point", curveArea.toNearestInt().reduced (8, 0),
+        g.drawText (TRANS ("click to add a point"), curveArea.toNearestInt().reduced (8, 0),
                     juce::Justification::centredLeft);
         return;
     }
@@ -1673,7 +1727,7 @@ void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
     // empty strip would otherwise read as padding.
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText ("TEMPO / SIG", (int) labelBandLeft() + 8, (int) lane.getY(),
+    g.drawText (TRANS ("TEMPO / SIG"), (int) labelBandLeft() + 8, (int) lane.getY(),
                 labelWidth - 12, (int) lane.getHeight(),
                 juce::Justification::centredLeft);
 
@@ -1854,22 +1908,47 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
         // clips
         const auto rowColour = juce::Colour::fromHSV (0.08f + 0.13f * (float) row, 0.55f, 0.75f, 1.0f);
+        const bool silenced = isSilenced (generator);
+
+        // A row that is not heard -- muted, or left out by another row's
+        // solo -- keeps its clips' layout but washes them back towards the
+        // grid, so what plays stands out. The selection outline is drawn
+        // again over the wash: it still has to read.
+        auto fadeIfSilenced = [&g, silenced] (juce::Rectangle<float> r, bool selected)
+        {
+            if (! silenced)
+                return;
+
+            g.setColour (juce::Colour (0xff232327).withAlpha (0.6f));
+            g.fillRoundedRectangle (r, 3.0f);
+
+            if (selected)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRoundedRectangle (r, 3.0f, 1.6f);
+            }
+        };
+
         for (const auto& placement : placementsFor (generator))
         {
             const auto r = slotBounds (row, placement.start, placement.length);
             const bool selected = isSelected (placement.state);
+            const bool controls = showsClipControls (placement.state, selected);
 
             // An audio placement is a waveform with a trim grip, not a named
             // block with a pattern chevron, so it is drawn on its own.
             if (placement.isAudio())
             {
-                paintAudioClip (g, model::AudioClip (placement.state), r, rowColour, selected);
+                paintAudioClip (g, model::AudioClip (placement.state), r, rowColour, selected, controls);
+                fadeIfSilenced (r, selected);
                 continue;
             }
 
             if (placement.isVisual())
             {
-                paintVisualClip (g, generator, model::VisualClip (placement.state), r, rowColour, selected);
+                paintVisualClip (g, generator, model::VisualClip (placement.state), r, rowColour, selected,
+                                 controls);
+                fadeIfSilenced (r, selected);
                 continue;
             }
 
@@ -1901,13 +1980,13 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
             // The grip that resizes the clip in bars, under the chevron so
             // the two never draw over each other.
-            if (const auto grip = trimHandleBounds (r); ! grip.isEmpty())
+            if (const auto grip = trimHandleBounds (r); controls && ! grip.isEmpty())
             {
                 g.setColour (juce::Colours::black.withAlpha (0.3f));
                 g.fillRect (grip.withTrimmedTop (r.getHeight() * 0.5f + 1.0f).reduced (1.0f, 3.0f));
             }
 
-            const auto menuRect = patternMenuBounds (r);
+            const auto menuRect = controls ? patternMenuBounds (r) : juce::Rectangle<float>();
 
             g.setColour (juce::Colours::black.withAlpha (0.7f));
             g.setFont (uiFont (timelineTextHeight));
@@ -1932,6 +2011,8 @@ void PlaylistComponent::paint (juce::Graphics& g)
                 g.strokePath (chevron, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved,
                                                              juce::PathStrokeType::rounded));
             }
+
+            fadeIfSilenced (r, selected);
         }
 
         if (isRowExpanded (row))
@@ -2145,8 +2226,8 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
         }
 
         const auto rowColour = juce::Colour::fromHSV (0.08f + 0.13f * (float) row, 0.55f, 0.75f, 1.0f)
-                                   .withMultipliedSaturation (generator.isMuted() ? 0.2f : 1.0f)
-                                   .withMultipliedBrightness (generator.isMuted() ? 0.6f : 1.0f);
+                                   .withMultipliedSaturation (isSilenced (generator) ? 0.2f : 1.0f)
+                                   .withMultipliedBrightness (isSilenced (generator) ? 0.6f : 1.0f);
 
         g.setColour (rowColour.withMultipliedAlpha (selectedRow ? 1.0f : 0.85f));
         g.fillRoundedRectangle (band, 3.0f);
@@ -3833,10 +3914,12 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     {
         const auto bounds = slotBounds (row, placement->start, placement->length);
 
-        if (trimHandleBounds (bounds).contains (position))
+        const bool live = clipControlsRespond (placement->state);
+
+        if (live && trimHandleBounds (bounds).contains (position))
             return juce::MouseCursor::LeftRightResizeCursor;
 
-        if (placement->isPattern() && patternMenuBounds (bounds).contains (position))
+        if (live && placement->isPattern() && patternMenuBounds (bounds).contains (position))
         {
             return juce::MouseCursor::PointingHandCursor;
         }
@@ -3890,10 +3973,17 @@ void PlaylistComponent::updateHover (juce::Point<float> position)
                            ? snapForRow (song.getGenerator (row), xToBeat (position.x))
                            : snapToBar (xToBeat (position.x));
 
-    if (row != hoverRow || std::abs (start - hoverStartBeats) > beatTolerance)
+    juce::ValueTree clipUnder;
+
+    if (row >= 0 && row < song.getNumGenerators())
+        if (const auto placement = placementAt (song.getGenerator (row), xToBeat (position.x)))
+            clipUnder = placement->state;
+
+    if (row != hoverRow || std::abs (start - hoverStartBeats) > beatTolerance || clipUnder != hoverClip)
     {
         hoverRow = row;
         hoverStartBeats = start;
+        hoverClip = clipUnder;
         repaint();   // only on crossing into another slot, not on every mouse move
     }
 }
@@ -3917,6 +4007,7 @@ void PlaylistComponent::mouseExit (const juce::MouseEvent&)
 {
     mouseIsOver = false;
     hoverRow = -1;
+    hoverClip = {};
     hoverMarkerLane = false;
     hoverLaneRow = -1;
     updateShortcutHelp();
@@ -4179,7 +4270,12 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         // selected clip of the same kind (see trimSelectionTo), so the clip
         // has to stay in it. Checked before the chevron, which it overlaps
         // by a few pixels at the corner.
-        if (trimHandleBounds (bounds).contains (e.position))
+        //
+        // Both only where they are drawn (clipControlsRespond): on a touch
+        // screen a tap on an unselected clip's corner is a tap on the clip.
+        const bool live = clipControlsRespond (placement->state);
+
+        if (live && trimHandleBounds (bounds).contains (e.position))
         {
             // A pattern clip's grip resizes the pattern itself, not the clip:
             // repeating a pattern is just painting it again, which a paint
@@ -4222,7 +4318,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
         // The chevron swaps which pattern the clip plays: it must not also
         // select the clip or start a move.
-        if (placement->isPattern() && patternMenuBounds (bounds).contains (e.position))
+        if (live && placement->isPattern() && patternMenuBounds (bounds).contains (e.position))
         {
             showPatternMenu (model::PlaylistClip (placement->state), patternMenuBounds (bounds));
             return;

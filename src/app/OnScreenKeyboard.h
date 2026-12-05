@@ -143,7 +143,31 @@ private:
         downButton.setEnabled (lowestNote > 0);
         upButton.setEnabled (lowestNote < highest);
         keys.setAvailableRange (lowestNote, 127);
-        octaveLabel.setText (juce::MidiMessage::getMidiNoteName (lowestNote, true, true, 3), juce::dontSendNotification);
+        octaveLabel.setText (rangeText(), juce::dontSendNotification);
+    }
+
+    // The keys shown, lowest to highest ("C2-C4"), rather than the lowest
+    // alone: that was the "C2" already printed on the first key beside it.
+    // The highest is the last white key mostly on screen. Before the keys
+    // have a width, the lowest alone.
+    juce::String rangeText() const
+    {
+        const auto name = [] (int note) { return juce::MidiMessage::getMidiNoteName (note, true, true, 3); };
+        const auto whole = juce::roundToInt ((float) keys.getWidth() / keyWidth);
+
+        if (whole <= 1)
+            return name (lowestNote);
+
+        int highest = lowestNote, whiteKeys = juce::MidiMessage::isMidiNoteBlack (lowestNote) ? 0 : 1;
+
+        for (int n = lowestNote + 1; n <= 127 && whiteKeys < whole; ++n)
+            if (! juce::MidiMessage::isMidiNoteBlack (n))
+            {
+                highest = n;
+                ++whiteKeys;
+            }
+
+        return name (lowestNote) + juce::String::fromUTF8 ("\u2013") + name (highest);
     }
 
     juce::MidiKeyboardComponent keys;

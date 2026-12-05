@@ -80,7 +80,7 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     lengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     patternLengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     startSlider.setTextValueSuffix (" " + TRANS ("beats"));
-    audioLengthSlider.setTextValueSuffix (" s");
+    audioLengthSlider.setTextValueSuffix (" " + juce::translate ("seconds (unit)", "s"));
 
     lengthSlider.onValueChange = [this] { applyClipLength(); };
     transposeSlider.onValueChange = [this] { applyTranspose(); };
@@ -614,10 +614,15 @@ int ClipPropertiesPanel::layOutContent (int width)
     clipHeader.setBounds (area.removeFromTop (16));
     area.removeFromTop (2);
     row (lengthLabel, lengthSlider);
-    loopLabel.setBounds (area.removeFromTop (14).withTrimmedLeft (66));
-    area.removeFromTop (4);
-    row (transposeLabel, transposeSlider);
+
+    // "Match pattern" sets the length, so it sits under the length it sets,
+    // the length's note under both, and a gap before the transpose: under the
+    // transpose it read as one of its buttons. The note keeps its line when
+    // empty, so the button does not move while the length is stepped.
     resetLengthButton.setBounds (area.removeFromTop (22).withTrimmedLeft (66));
+    loopLabel.setBounds (area.removeFromTop (14).withTrimmedLeft (66));
+    area.removeFromTop (10);
+    row (transposeLabel, transposeSlider);
 
     area.removeFromTop (14);
     patternHeader.setBounds (area.removeFromTop (16));

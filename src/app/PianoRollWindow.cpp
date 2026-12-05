@@ -1,4 +1,5 @@
 #include "PianoRollWindow.h"
+#include "TextFit.h"
 
 namespace carve::app
 {
@@ -9,34 +10,9 @@ static juce::String notesText (int n)
     return n == 1 ? TRANS ("1 note") : TRANS ("<n> notes").replace ("<n>", juce::String (n));
 }
 
-// The width to lay a header or a button out at: the one it was given, or,
-// when its text (a translation, as a rule) would not fit inside that even
-// squeezed as far as JUCE squeezes text, as wide as the text needs -- so it is
-// not cut short. The English fits the widths given, so it lays out exactly
-// as it did.
-static int widthFor (const juce::String& text, const juce::Font& font, float minimumScale, int width, int padding)
-{
-    const auto textWidth = juce::GlyphArrangement::getStringWidth (font, text);
-    const auto scale = minimumScale > 0.0f ? minimumScale : juce::Font::getDefaultMinimumHorizontalScaleFactor();
-
-    if (textWidth * scale + (float) padding <= (float) width)
-        return width;
-
-    return (int) std::ceil (textWidth) + padding;
-}
-
-static int widthFor (const juce::Label& label, int width)
-{
-    return widthFor (label.getText(), label.getFont(), label.getMinimumHorizontalScale(), width,
-                     label.getBorderSize().getLeftAndRight());
-}
-
-static int widthFor (juce::TextButton& button, int width, int height)
-{
-    // LookAndFeel_V2::drawButtonText's indents: at most 0.6 of the font's height a side.
-    const auto font = button.getLookAndFeel().getTextButtonFont (button, height);
-    return widthFor (button.getButtonText(), font, 0.0f, width, 2 * juce::roundToInt (font.getHeight() * 0.6f));
-}
+// Headers and buttons whose translation is longer than the English widen
+// rather than squeeze: see TextFit.h.
+using textFit::widthFor;
 
 QuantisePanel::QuantisePanel (double strength, double swing, const juce::String& gridName)
 {
@@ -536,7 +512,7 @@ void PlayModeBar::resized()
     // the middle is what the groups get.
     resetButton.setBounds (area.removeFromRight (52));
     area.removeFromRight (6);
-    target.setBounds (area.removeFromRight (64));
+    target.setBounds (area.removeFromRight (widthFor (target, 64)));
 
     playHeader.setBounds (area.removeFromLeft (widthFor (playHeader, 30)));
     area.removeFromLeft (6);
@@ -597,8 +573,6 @@ void PlayModeBar::styleSemitoneStepper (juce::Slider& slider, int range)
         return (semitones > 0 ? "+" : "") + juce::String (semitones);
     };
     slider.valueFromTextFunction = [] (const juce::String& text) { return text.getDoubleValue(); };
-    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff2c2c31));
-    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff3a3a40));
 }
 
 void PlayModeBar::styleSegment (juce::Button& button, size_t index, size_t count)
@@ -770,20 +744,12 @@ NoteActionBar::NoteActionBar (PianoRollComponent& rollToEdit)
 
 void NoteActionBar::resized()
 {
-    auto area = getLocalBounds().reduced (4, 3);
-    const auto w = area.getWidth() / 5;
-
-    for (auto* c : { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton })
-        c->setBounds (area.removeFromLeft (w));
+    actionbar::layOut (getLocalBounds(), { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton });
 }
 
 void NoteActionBar::paint (juce::Graphics& g)
 {
-    auto area = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (juce::Colour (0xf0222226));
-    g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (juce::Colour (0xff4a4a54));
-    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+    actionbar::paintBackground (g, getLocalBounds(), doneButton);
 }
 
 PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
@@ -1354,11 +1320,12 @@ void PianoRollContent::resized()
 
 void PianoRollContent::ZoomCorner::paint (juce::Graphics& g)
 {
+    // A dark backing alone, so the buttons read over the notes under them.
+    // No outline of its own: the buttons have theirs, and a frame round
+    // framed buttons was one border too many.
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (juce::Colour (0xeb1e1e22));
     g.fillRoundedRectangle (area, 6.0f);
-    g.setColour (juce::Colour (0xff44444c));
-    g.drawRoundedRectangle (area, 6.0f, 1.0f);
 }
 
 void PianoRollContent::ZoomCorner::resized()

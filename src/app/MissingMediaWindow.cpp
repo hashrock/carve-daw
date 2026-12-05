@@ -84,6 +84,8 @@ MissingMediaComponent::MissingMediaComponent (model::Song s, std::function<void(
     viewport.setViewedComponent (&rowHolder, false);
     viewport.setScrollBarsShown (true, false);
 
+    // The way out of this window that fixes the most at once.
+    setButtonRole (searchButton, ButtonRole::primary);
     searchButton.onClick = [this] { searchInFolder(); };
     ignoreButton.onClick = [this] { if (onDone) onDone(); };
 

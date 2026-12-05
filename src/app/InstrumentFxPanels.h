@@ -65,12 +65,14 @@ namespace fxpanels
         }
     }
 
-    // The On switch in a panel's title band.
+    // The On switch in a panel's title band. Its word names the switch, as
+    // a power switch's does, and does not change: on is the amber fill with
+    // dark ink (the look and feel's on colours), off an ordinary key with
+    // the word dimmed, so the state reads from the box rather than the word.
     inline void styleSwitch (juce::TextButton& b)
     {
         b.setClickingTogglesState (true);
-        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (graphs::colours::accent));
-        b.setColour (juce::TextButton::textColourOnId, juce::Colour (graphs::colours::background));
+        b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
     }
 } // namespace fxpanels
 
@@ -158,14 +160,28 @@ public:
 
         auto knobArea = area.removeFromRight (4 * 66);
         area.removeFromRight (8);
-        history.setBounds (area);
 
-        auto row = knobArea.withSizeKeepingCentre (knobArea.getWidth(), 64);
+        // Below this the history is a sliver its scale and handle crowd and
+        // its reduction reads "...": in a narrow editor it goes, and the
+        // knobs take its room. The transfer curve still shows the threshold
+        // and where the kit is on it.
+        const bool roomForHistory = area.getWidth() >= minHistoryWidth;
+        history.setVisible (roomForHistory);
+
+        if (roomForHistory)
+            history.setBounds (area);
+        else
+            knobArea = knobArea.withLeft (area.getX());
+
+        const int knobWidth = juce::jmin (knobArea.getWidth() / 4, 90);
+        auto row = knobArea.withSizeKeepingCentre (knobWidth * 4, 64);
         for (auto& k : knobs)
-            k->setBounds (row.removeFromLeft (66));
+            k->setBounds (row.removeFromLeft (knobWidth));
     }
 
 private:
+    static constexpr int minHistoryWidth = 120;
+
     Plugin* get() const  { return dynamic_cast<Plugin*> (plugin.get()); }
 
     void timerCallback() override

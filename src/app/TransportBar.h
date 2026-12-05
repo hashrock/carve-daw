@@ -133,6 +133,10 @@ public:
     std::function<void (bool patternMode)> onChanged;
 
     bool isPatternMode() const  { return patternMode; }
+
+    // Two halves of one width, each its word with room either side: measured,
+    // since "パターン" is wider than "Pattern" is.
+    int getIdealWidth() const;
     void setPatternMode (bool shouldBePattern, juce::NotificationType);
 
     void paint (juce::Graphics&) override;

@@ -117,15 +117,17 @@ CARVE_STORY ("Parts", "ActionPad")
     story.add ("Pads", []
     {
         auto gallery = std::make_unique<Gallery>();
-        const std::tuple<Glyph, juce::uint32, const char*> all[] = {
-            { Glyph::move, 0xff4f8fd6, "move" }, { Glyph::stretch, 0xff4fc27a, "stretch" },
-            { Glyph::duplicate, 0xffe0a24f, "duplicate" }, { Glyph::remove, 0xffd65a5a, "remove" },
-            { Glyph::done, 0xff8a8a94, "done" }, { Glyph::open, 0xff9a86f0, "open" },
+        // In the colours the bars give them (ActionPad::editColour and the
+        // rest), not a colour each: that read as a second colour scheme.
+        const std::tuple<Glyph, juce::Colour, const char*> all[] = {
+            { Glyph::move, ActionPad::editColour, "move" }, { Glyph::stretch, ActionPad::editColour, "stretch" },
+            { Glyph::duplicate, ActionPad::editColour, "duplicate" }, { Glyph::remove, ActionPad::deleteColour, "remove" },
+            { Glyph::done, ActionPad::doneColour, "done" }, { Glyph::open, ActionPad::editColour, "open" },
         };
 
         for (auto [g, colour, name] : all)
         {
-            auto pad = std::make_unique<ActionPad> (g, juce::Colour (colour));
+            auto pad = std::make_unique<ActionPad> (g, colour);
             pad->setSize (44, 44);   // before it is added: the gallery lays out at its size then
             gallery->add (std::move (pad), name);
         }
