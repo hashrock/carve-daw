@@ -174,6 +174,15 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         clipBar->onDelete = [this] { deleteSelection(); };
         clipBar->onDone = [this] { clearSelection(); };
         addChildComponent (*clipBar);
+
+        rackBar = std::make_unique<PatternActionBar>();
+        rackBar->onOpen = [this] { openRackBarPattern(); };
+        rackBar->onDone = [this]
+        {
+            rackBarGeneratorId = {};
+            updateRackBar();
+        };
+        addChildComponent (*rackBar);
     }
 
     paintToolButton.setTooltip (TRANS ("Paint (B): drag to lay the selected pattern into empty bars"));
@@ -322,6 +331,7 @@ void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juc
         rubberBand = {};
         fileDropTarget.reset();
         clearSelection();
+        rackBarGeneratorId = {};
 
         paintToolButton.setVisible (! rackMode);
         selectToolButton.setVisible (! rackMode);
@@ -594,6 +604,8 @@ juce::Rectangle<float> PlaylistComponent::selectionBounds() const
 
 void PlaylistComponent::updateClipBar()
 {
+    updateRackBar();
+
     if (clipBar == nullptr)
         return;
 
@@ -611,7 +623,12 @@ void PlaylistComponent::updateClipBar()
                          && (selectedClips.front().hasType (model::ids::CLIP)
                              || selectedClips.front().hasType (model::ids::VISUALCLIP)));
 
-    // Under the selection, or over it when there is no room below; always
+    placeActionBar (*clipBar, selection, ClipActionBar::preferredWidth, ClipActionBar::preferredHeight);
+}
+
+void PlaylistComponent::placeActionBar (juce::Component& bar, juce::Rectangle<float> target, int width, int height)
+{
+    // Under the target, or over it when there is no room below; always
     // inside what is on screen below the header, so a selection scrolled
     // away still has its bar at the nearest edge.
     auto view = juce::Rectangle<int> (visibleOrigin().x, visibleOrigin().y, getWidth(), getHeight());
@@ -621,9 +638,7 @@ void PlaylistComponent::updateClipBar()
 
     view = view.withTrimmedTop (headerHeight()).withTrimmedLeft (labelWidth).reduced (4);
 
-    const auto width = ClipActionBar::preferredWidth;
-    const auto height = ClipActionBar::preferredHeight;
-    const auto area = selection.toNearestInt();
+    const auto area = target.toNearestInt();
     constexpr int gap = 6;
 
     auto x = area.getX();
@@ -635,9 +650,48 @@ void PlaylistComponent::updateClipBar()
     x = juce::jlimit (view.getX(), juce::jmax (view.getX(), view.getRight() - width), x);
     y = juce::jlimit (view.getY(), juce::jmax (view.getY(), view.getBottom() - height), y);
 
-    clipBar->setBounds (x, y, width, height);
-    clipBar->setVisible (true);
-    clipBar->toFront (false);
+    bar.setBounds (x, y, width, height);
+    bar.setVisible (true);
+    bar.toFront (false);
+}
+
+void PlaylistComponent::updateRackBar()
+{
+    if (rackBar == nullptr)
+        return;
+
+    // Only while the row is still there and still has a pattern to open: an
+    // undo or a delete can take either away from under it.
+    int row = -1;
+
+    if (rackMode && rackBarGeneratorId.isNotEmpty())
+        for (int r = 0; r < song.getNumGenerators(); ++r)
+            if (auto generator = song.getGenerator (r); generator.getId() == rackBarGeneratorId)
+            {
+                if (generator.playsPatterns() && rackPatternFor (generator))
+                    row = r;
+
+                break;
+            }
+
+    if (row < 0)
+    {
+        rackBar->setVisible (false);
+        return;
+    }
+
+    // From the visible head of the band, as its pill is, so the bar stays in
+    // reach when the start of the loop is scrolled under the labels.
+    const auto band = rackBandBounds (row);
+    placeActionBar (*rackBar, band.withLeft (juce::jmax (band.getX(), labelBandRight())),
+                    PatternActionBar::preferredWidth, PatternActionBar::preferredHeight);
+}
+
+void PlaylistComponent::openRackBarPattern()
+{
+    if (auto generator = song.findGenerator (rackBarGeneratorId))
+        if (auto pattern = rackPatternFor (*generator); pattern && onEditPattern)
+            onEditPattern (generator->getId(), pattern->getId());
 }
 
 void PlaylistComponent::openSelectedClip()
@@ -2314,6 +2368,18 @@ void PlaylistComponent::rackMouseDown (const juce::MouseEvent& e)
         return;
 
     const int row = clipRowAt (e.position.y);
+
+    // The touch bar follows a tap on a row's pattern, and any other tap puts
+    // it away -- as a tap on empty space lets go of the Song mode's clips.
+    if (rackBar != nullptr && ! e.mods.isPopupMenu())
+    {
+        rackBarGeneratorId = {};
+
+        if (row >= 0 && row < song.getNumGenerators() && ! inLabelBand (e.position))
+            rackBarGeneratorId = song.getGenerator (row).getId();
+
+        updateRackBar();
+    }
 
     if (row < 0 || row >= song.getNumGenerators())
         return;

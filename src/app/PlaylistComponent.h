@@ -412,6 +412,18 @@ private:
     // The touch build's bar under the selected clips (see ActionBar.h), and
     // what its buttons do. Null on the desktop.
     std::unique_ptr<ClipActionBar> clipBar;
+
+    // And in Pattern mode, the bar under the row last tapped (rackBarGeneratorId,
+    // empty while it is put away), that opens the pattern the row plays.
+    std::unique_ptr<PatternActionBar> rackBar;
+    juce::String rackBarGeneratorId;
+    void updateRackBar();
+    void openRackBarPattern();
+
+    // Puts a touch bar under `target`, or over it when there is no room
+    // below, inside what is on screen below the header.
+    void placeActionBar (juce::Component& bar, juce::Rectangle<float> target, int width, int height);
+
     void updateClipBar();
     juce::Rectangle<float> selectionBounds() const;   // empty when nothing is selected
     void openSelectedClip();
