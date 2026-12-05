@@ -1229,14 +1229,18 @@ void MixerComponent::effectListChanged (const juce::ValueTree& parent)
     // Updated in place, not rebuilt: the slot list paints its rows instead of
     // owning components, so it can be re-read from inside this callback.
     //
-    // Whoever owns the chain: this walked the generator strips alone, so an
-    // effect added to a return bus was audible immediately and invisible until
+    // Whoever owns the chain: this walked the generator strips alone (and later
+    // missed the group strips), so an effect added to a return bus was audible immediately and invisible until
     // something else rebuilt the mixer. (The master strip listens to its own
     // corner of the tree, which is why it was never caught by this.)
     const juce::String ownerId = parent.getParent()[model::ids::id];
 
     for (auto& strip : strips)
         if (strip->getGeneratorId() == ownerId)
+            strip->refreshEffects();
+
+    for (auto& strip : groupStrips)
+        if (strip->getGroupId() == ownerId)
             strip->refreshEffects();
 
     for (auto& strip : returnStrips)
