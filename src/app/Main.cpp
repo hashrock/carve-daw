@@ -6,7 +6,7 @@
 #include "LegalNotices.h"
 #include "Localisation.h"
 #include "LongPress.h"
-#include "MainComponent.h"
+#include "MainComponentActions.h"
 #include "SandboxAccess.h"
 #include "TouchUi.h"
 #include "model/SampleSongs.h"
@@ -133,7 +133,7 @@ public:
     {
         if (mainWindow != nullptr)
         {
-            if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+            if (auto* main = dynamic_cast<MainComponentActions*> (mainWindow->getContentComponent()))
             {
                 main->confirmDiscardChanges ([] (bool goAhead)
                 {
@@ -201,9 +201,9 @@ private:
         });
     }
 
-    MainComponent* getMainComponent() const
+    MainComponentActions* getMainComponent() const
     {
-        return mainWindow != nullptr ? dynamic_cast<MainComponent*> (mainWindow->getContentComponent())
+        return mainWindow != nullptr ? dynamic_cast<MainComponentActions*> (mainWindow->getContentComponent())
                                      : nullptr;
     }
 
@@ -222,7 +222,7 @@ private:
 
         juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
         {
-            using Action = MainComponent::Action;
+            using Action = MainComponentActions::Action;
             juce::PopupMenu m;
 
             auto add = [&m] (Action action, const juce::String& name, const juce::String& shortcut = {},
@@ -321,7 +321,7 @@ private:
             if (itemID == settingsItemID)
             {
                 if (auto main = owner.getMainComponent())
-                    main->perform (MainComponent::Action::settings);
+                    main->perform (MainComponentActions::Action::settings);
 
                 return;
             }
@@ -335,13 +335,13 @@ private:
                 else if (itemID >= firstRecentItemID)
                     main->openRecentSong (itemID - firstRecentItemID);
                 else
-                    main->perform (static_cast<MainComponent::Action> (itemID - 1));
+                    main->perform (static_cast<MainComponentActions::Action> (itemID - 1));
             }
         }
 
     private:
         // Menu ids must be non-zero, hence the offset.
-        static int id (MainComponent::Action action)  { return static_cast<int> (action) + 1; }
+        static int id (MainComponentActions::Action action)  { return static_cast<int> (action) + 1; }
 
         // Above every id() an Action can take, so Open Recent's items and the
         // fixed ones share the one callback. The recents are capped at ten,
@@ -361,7 +361,7 @@ private:
             : DocumentWindow (name, windowBackground(), allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent (engineToUse), true);
+            setContentOwned (createMainComponent (engineToUse).release(), true);
 
            #if JUCE_IOS
             // The window is the screen; there is nothing to drag or resize.

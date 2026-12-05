@@ -2266,4 +2266,9 @@ void MainComponent::resized()
     playlist.hostViewportResized();   // its minimum width is the viewport's
 }
 
+std::unique_ptr<juce::Component> createMainComponent (te::Engine& engine)
+{
+    return std::make_unique<MainComponent> (engine);
+}
+
 } // namespace carve::app

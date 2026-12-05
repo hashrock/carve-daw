@@ -3,10 +3,8 @@
 #include "Fonts.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
-#include "DrumPadGrid.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
-#include "visual/VisualRenderer.h"
 
 #include <algorithm>
 #include <cmath>

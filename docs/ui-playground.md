@@ -23,7 +23,8 @@ PG=build/carve-playground_artefacts/Release/carve-playground.app/Contents/MacOS/
 cmake --build build --target carve-playground --parallel
 
 $PG --story Knob --variant Values --snapshot knob.png   # 1 枚書いて終了
-$PG --snapshot-all shots/                               # 全ストーリー × 全バリエーション
+$PG --snapshot-all shots/                               # 全ストーリー × 全バリエーション + shots/index.html
+$PG --snapshot-all shots/ --lang en,ja                  # 英語と日本語の両方（Name.en.png / Name.ja.png）
 $PG --story FlipbookEditor --chrome --snapshot pg.png   # 左リストとバーも含めた画面全体
 $PG --story SingBar --lang ja --scale 1 --snapshot s.png
 ```
@@ -34,10 +35,10 @@ $PG --story SingBar --lang ja --scale 1 --snapshot s.png
 | `--story <名前>` | 開くストーリー。`Name` だけでも `Group/Name` でもよい（大文字小文字は無視） |
 | `--variant <名前>` | 開くバリエーション（省略時は先頭） |
 | `--snapshot <file.png>` | ウィンドウを開かずに描画して PNG を書き、終了する |
-| `--snapshot-all <dir>` | 全ストーリーの全バリエーションを `<dir>/Group-Name-Variant.png` に書く |
+| `--snapshot-all <dir>` | 全ストーリーの全バリエーションを `<dir>/Group-Name-Variant.png` に書き、全部を並べた `<dir>/index.html` も書く（ブラウザで一覧できる） |
 | `--chrome` | スナップショットにリスト・バー込みの Playground 全体（1280x800）を写す |
 | `--scale <n>` | スナップショットの倍率（既定 2 = Retina 相当） |
-| `--lang en\|ja` | `TRANS()` の言語。既定は英語（誰のマシンで撮っても同じ絵になるように）。`CARVE_LANG` も見る |
+| `--lang en\|ja` | `TRANS()` の言語。既定は英語（誰のマシンで撮っても同じ絵になるように）。`CARVE_LANG` も見る。`--snapshot-all` では `en,ja` のように複数指定でき、各バリエーションを言語ごとに `Name.en.png` / `Name.ja.png` として書く |
 
 スナップショットは成功したものを 1 行ずつ `Group/Name<TAB>WxH<TAB>絶対パス` で出す。
 ストーリー・バリエーションが見つからない、書き込めないときは終了コード 1。
@@ -56,9 +57,10 @@ src/playground/
 
 - **リンクするもの**: JUCE モジュール（`juce_audio_utils` まで。専用の静的ライブラリ
   `carve-playground-juce` に 1 回だけコンパイル）と、ストーリーが表示するコンポーネントの
-  `.cpp`（`PianoRollComponent.cpp`, `PhonemeBand.cpp`）、それらが読むモデル層の数ファイル
-  （`SongModel.cpp`, `Flipbook.cpp`, `Voicebank.cpp` など。carve-tests がエンジンなしで
-  コンパイルしているのと同じ範囲）。**tracktion も carve-core / carve-engine もリンクしない。**
+  `.cpp`（`PianoRollComponent.cpp`, `PlaylistComponent.cpp`, `TransportBar.cpp` など）、それらが
+  読むモデル層の数ファイル（`SongModel.cpp`, `Flipbook.cpp`, `Voicebank.cpp` など。carve-tests が
+  エンジンなしでコンパイルしているのと同じ範囲）。**tracktion も carve-core / carve-engine も
+  リンクしない。** tracktion を名前で使うヘッダは、下の「フェイク tracktion」でコンパイルする。
 - **速さのための設定**（Playground ターゲットだけ）:
   - JUCE ヘッダをプリコンパイルヘッダにする（`target_precompile_headers`）。1 TU の
     コンパイル時間の大半は JUCE ヘッダのパースだった。
@@ -74,15 +76,48 @@ src/playground/
   大きければ Viewport でスクロールする。
 - **スナップショット**はウィンドウを作らず、Stage（`--chrome` なら Playground 全体）を
   オフスクリーンで作り、150ms メッセージループを回してから（タイマーや非同期の初回
-  レイアウトを待つ）`createComponentSnapshot` で PNG にする。画面に何も出ないので、
+  レイアウトを待つ）`createComponentSnapshot` で PNG にする。待ち時間はバリエーションごとに
+  変えられる（`story.add (name, factory, settleMs)`。`juce::ProgressBar` のように値へ
+  向かってアニメーションするものは長めに待つ。`stories/Windows.cpp` の BounceProgress）。画面に何も出ないので、
   ユーザーの画面を汚さず、アクセシビリティ権限も要らない。
 - **ルック & フィール**はアプリと同じ `CarveLookAndFeel`（`Fonts.h`）。ダーク / ライトの
   テーマはアプリにない（色は各コンポーネントに直書き）ので切り替えも用意していない。
   代わりに言語（英語 / 日本語）を切り替えられる。
 - **タッチ（iPad）レイアウト**は `isTouchUi` がコンパイル時定数なので実行時には切り替えられない。
-  `-DCARVE_FORCE_TOUCH_UI=ON` で構成したビルドディレクトリでは Playground もタッチ版になる。
+  `-DCARVE_FORCE_TOUCH_UI=ON` で構成したビルドディレクトリでは Playground もタッチ版になる:
+
+  ```sh
+  cmake -B build-touch -DCMAKE_BUILD_TYPE=Release -DCARVE_FORCE_TOUCH_UI=ON
+  cmake --build build-touch --target carve-playground --parallel 10
+  build-touch/carve-playground_artefacts/Release/carve-playground.app/Contents/MacOS/carve-playground --snapshot-all shots-touch/
+  ```
+- **フェイク tracktion**（`src/playground/fakes/`）。tracktion の型を名前で使っているアプリの
+  ヘッダを、エンジンなしでコンパイルするための差し替えヘッダ。Playground ターゲットの
+  include パスだけ、`src/playground/fakes` を `src` より前に置いているので、
+  そこにあるファイルが同名の本物より先に見つかる（carve / carve-tests からは見えない）。
+
+  | フェイク | 本物 | 中身 | これで載ったもの |
+  |---|---|---|---|
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `Engine`（設定フォルダだけ）、`AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | PianoRollWindow（PianoRollContent）、TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
+  | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
+  | `sync/EditSync.h` | `src/sync/EditSync.h` | `sync::Audition` の前方宣言だけ | `visual/VisualRenderer.h` 経由の ClipPropertiesPanel / VisualClipPanel |
+
+  メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
+  どちらに対しても同じに読める。アプリ側のヘッダが新しい tracktion の API を使うと
+  Playground のビルドだけが壊れる。そのときはフェイクに（何もしない）メンバを足すか、
+  そのストーリーを外す。**フェイクは振る舞いを再現しない**（再生しない、メーターは
+  ストーリーが与えた値を返すだけ）。見た目と配置の確認用。
+
+  なぜ「インターフェイスを切り出す」のではなくフェイクか: ヘッダを tracktion 非依存に
+  分割するとアプリ側の変更が大きく、別ブランチで進んでいるエディタのヘッダ → .cpp
+  分割と衝突する。フェイクならアプリ側はほぼ無変更（下の 2 点だけ）で、依存している
+  API が小さい（PianoRollWindow.h は `te::Engine` の設定フォルダ 1 か所、TransportBar は
+  トランスポートの 10 メンバほど）ものから順に載せられる。依存が大きいもの（Mixer、
+  楽器エディタ）は、下の「残り」のとおり分割と組み合わせる。
 
 ### アプリ側の変更（最小限）
+
+最初の導入時:
 
 - `KnobPanel.h` を分割し、tracktion に依存しない部分（`RotaryDial`, `Knob`, `ValueKnob`,
   `PropertyKnob`, `PropertyChoiceBox`, `PropertyToggleButton`, `KnobSection`, `KnobPage`）を
@@ -92,6 +127,14 @@ src/playground/
   （`Knobs.h` が `ParameterRows.h`＝tracktion を include せずに済むように）。値は同じ。
 - `SingBar.h` の include を `KnobPanel.h` → `Knobs.h` に変更（`ParameterKnob` は使っていなかった）。
   これで SingBar も tracktion なしでコンパイルできる。
+
+ストーリーを増やしたときの追加（どちらも挙動は変わらない）:
+
+- `PlaylistComponent.cpp` から使っていない include を 2 つ外した（`DrumPadGrid.h` と
+  `visual/VisualRenderer.h`。どちらの宣言も参照していなかった）。これで PlaylistComponent は
+  フェイクなしでコンパイルできる。
+- `BounceProgressWindow.h` の `Content`（ウィンドウの中身）を `private` から `public` に
+  移した。ウィンドウを開かずに中身だけ表示するため。
 
 ## ストーリーの足し方
 
@@ -123,77 +166,116 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 - `carve::playground::clickAt (component, point)` — クリックでしか行けない状態
   （ツール選択など）を作るための疑似クリック（`stories/Flipbook.cpp`）。
 - 曲やパターンが要るものは `model::Song::create()` → `addGenerator()` → `addPattern()` で
-  その場で作る（`stories/Singer.cpp` の `RollHarness`）。UTAU 音源は一時フォルダに
-  oto.ini だけ書いて `Voicebank::load` する（録音ファイルは不要）。
+  その場で作る（`stories/Singer.cpp` の `RollHarness`、`stories/Playlist.cpp`）。UTAU 音源は
+  一時フォルダに oto.ini だけ書いて `Voicebank::load` する（録音ファイルは不要。
+  `playground/StoryData.h` の `makeBank`、歌詞付きの旋律 `sakura` も同じファイル）。
+- ウィンドウ（`DocumentWindow`）は作らず、その中身のコンポーネントを返す（`stories/Windows.cpp`）。
+- tracktion の型を受け取るコンポーネントは、フェイクの型をその場で作って渡す
+  （`te::Edit`、`te::LevelMeasurer`、`te::AutomatableParameter`。`stories/EngineViews.cpp`）。
+  フェイクに無いメンバが要ったら `src/playground/fakes/` に足す。
+- クリックでしか行けない状態（Song モード、クリップの選択）は、ハーネスの `resized()` で
+  一度だけ `clickAt` する（`stories/EngineViews.cpp` の TransportHarness）。
 
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 最初に載せたストーリー（10 個・40 バリエーション）
+## 載っているストーリー（29 個・144 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
-| Controls/Knob | Sizes / Values（最小・中・最大・バイポーラ） / Long name |
-| Controls/KnobPage | One section / Page（4OSC 風のセクション 4 つ） |
-| Controls/IconButton | 全 42 アイコン × Bordered / Bordered on / Flat / Flat filled when on、With a word、Disabled |
-| Flipbook/FlipbookEditor | Empty / Drawn（6 フレーム 2 レイヤー、4 種のトーン） / Many frames and layers（40 フレーム 8 レイヤー、1 枚非表示） / Eraser thick / Fill stripes tone（ツールとトーンの選択状態） / Small window |
-| Singer/PianoRoll | Empty / Melody / Selected / Lyrics and sung pitch / Drum rows |
-| Singer/PhonemeBand | CV bank / CVVC bank / One note selected / No lyrics |
-| Singer/SingBar | Nothing selected / One note / Several differing / Squeezed |
-| Bars/ShortcutHelpBar | Piano roll / Narrow / One entry / Empty |
 | Bars/ClipActionBar | Can open / Cannot open |
-| Bars/OnScreenKeyboard | Middle C / Chord held / Kick (C1) / iPad mini portrait |
+| Bars/OnScreenKeyboard | Middle C / Chord held / Kick (C1) / iPad mini portrait / Phone width / Wide / Top of range |
+| Bars/ShortcutHelpBar | Piano roll / Narrow / One entry / Empty / Very narrow / Wide / Long text / Japanese |
+| Controls/IconButton | 全アイコン × Bordered / Bordered on / Flat / Flat filled when on、With a word、Disabled |
+| Controls/Knob | Sizes / Values / Long name / Japanese names |
+| Controls/KnobPage | One section / Page / Many sections |
+| Controls/ParameterKnob | Small / Large（フェイクの `AutomatableParameter`） |
+| Controls/ParameterSliderRow | Rows / Narrow |
+| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Fill 50% tone / Small window / Below the limit（リサイズ下限未満） / Large window |
+| Instruments/CompressorPanel | Working / Off / Limiting / Graphs only / Narrow（プラグイン型をストーリーのダミーで渡す） |
+| Instruments/DrumPadGrid | Empty kit / Filled / Used by pattern / Pads playing（フェイクのノートモニタ） / Bank B / Long sample names / Narrow / Wide |
+| Mixer/FaderStrip | Kinds and states（track / bus / master、mute / solo、0 dB 超え、-inf。FaderLookAndFeel + LevelMeterView をストーリーで組んだ 1 ストリップ） |
+| Mixer/LevelMeter | Levels / Horizontal |
+| Parts/ActionPad | Pads |
+| Parts/CarveLogo | Sizes / Colours |
+| Parts/HandleGraph | Envelope / As recorded (hollow) / Extremes / Tiny / Wide（`InstrumentGraphs.h` の `HandleGraph` をストーリーで派生） |
+| Parts/PlayModeGlyphs | Off / On / Ramped / Disabled |
+| Singer/PhonemeBand | CV bank / CVVC bank / One note selected / No lyrics / Narrow |
+| Singer/PianoRoll | Empty / Melody / Selected / Lyrics and sung pitch / Drum rows / Selected drums / Narrow / Wide |
+| Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
+| Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
+| Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
+| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
+| Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
+| Windows/About | Default / With sound credits / Long version |
+| Windows/BounceProgress | Starting / Halfway / Long name |
+| Windows/MissingMedia | One file / Several / Many (scrolls) |
+| Windows/Notices | Third-party notices |
+| Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
-macOS（M2 Pro）で `--snapshot-all` を撮り、全 40 枚を目視で確認した（ノブの弧と目盛り、
-アイコン、Flipbook のツール・トーン選択枠とレイヤーの目のアイコン、ピアノロールの歌詞と
-歌唱ピッチ線、PhonemeBand の CV/VC の段、SingBar の値表示、日本語 UI）。
+「日本語 UI」は `--lang ja`（ウィンドウでは右上）で全ストーリーに効くので、バリエーションに
+しているのは名前やデータ側の日本語（Japanese names など）だけ。「タッチ UI」は
+`CARVE_FORCE_TOUCH_UI` のビルドで全ストーリーがタッチ版になる（上の「設計」）。
+
+確認: macOS で `--snapshot-all --lang en,ja` と、タッチ版ビルドの `--snapshot-all` を撮って
+目視した（CompressorPanel は後から足したので英語版だけ）。見つかったものは末尾の「スナップショットで見つかったもの」。
 
 ## 分類表（src/app）
 
 「単体」= tracktion も曲も要らない。「軽スタブ」= エンジンは要らないが、モデル
 （`SongModel` は `juce::ValueTree` なのでその場で作れる）や小さな入れ物が要る。
-「難」= ヘッダが tracktion を include しているか、`te::Plugin` / `te::Engine` などの
-実体を受け取る。
+「フェイク」= ヘッダが tracktion を名前で使っているが、`src/playground/fakes` の差し替えで
+コンパイルできる。「残り」= まだ載っていない。
 
-### 単体で表示できる
+### 単体で表示できる — すべて載せた
 
 | コンポーネント | 備考 |
 |---|---|
-| `IconButton.h`（`IconButton`, `icons::make`） | **載せた** |
-| `Knobs.h`（ノブ一式、`KnobSection`, `KnobPage`） | **載せた**（今回 `KnobPanel.h` から分離） |
-| `FlipbookEditor.h` | **載せた**。`visual/Flipbook.cpp` をコンパイルするだけ |
-| `ShortcutHelpBar.h` | **載せた** |
-| `ActionBar.h`（`ClipActionBar`, `ActionPad`, `LatchedKeyButtons`） | **載せた**（ClipActionBar） |
-| `OnScreenKeyboard.h` | **載せた**。`juce::MidiKeyboardState` を持たせるだけ |
-| `CarveLogo.h`, `LegalNotices.h`, `BounceProgressWindow.h` | 未。ウィンドウ / ロゴ。そのまま載る |
-| `InstrumentGraphs.h`（`HandleGraph` ほか） | 未。`HandleGraph` は抽象なのでストーリー側で派生が要る |
-| `LongPress.h`, `TouchUi.h`, `RecentMediaList.h` | 部品・ヘルパ。単独で見せるものではない |
+| `IconButton.h`, `Knobs.h`, `FlipbookEditor.h`, `ShortcutHelpBar.h`, `OnScreenKeyboard.h` | 載せた（`FlipbookEditor` は `app/FlipbookEditor.cpp` もコンパイルする） |
+| `ActionBar.h`（`ClipActionBar`, `ActionPad`, `LatchedKeyButtons`） | ClipActionBar と ActionPad を載せた。`LatchedKeyButtons` はタッチ版でだけ見えるボタン 1 つで、ツールバーの中（タッチ版の Playlist / PianoRollWindow）に出る |
+| `CarveLogo.h` | 載せた（Parts/CarveLogo） |
+| `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |
+| `BounceProgressWindow.h` | 載せた（`Content` を public に） |
+| `InstrumentGraphs.h`（`HandleGraph`） | 載せた。ストーリーで封筒形の派生を作っている |
+| `PlayModeGlyphs.h`（`GlyphButton`, `drawGlyph`） | 載せた |
+| `LongPress.h`, `TouchUi.h`, `RecentMediaList.h`, `TimelineView.h`, `NoteLanes.h`, `TimeSigSupport.h` | 表示部品ではない（ヘルパ・定数・モデルの読み書き）。NoteLanes はベロシティレーンと SingBar、TimeSigSupport はロールとクリップパネルの中で使われていて、そこで見える |
 
-### 少しのスタブで表示できる
+### 少しのスタブで表示できる — すべて載せた
 
 | コンポーネント | 要るもの |
 |---|---|
-| `PianoRollComponent` | **載せた**。`Song`/`Pattern` をその場で作る（モデル層 .cpp をリンク） |
-| `PhonemeBand` | **載せた**。ロール + 一時フォルダの oto.ini から読んだ `Voicebank` |
-| `SingBar.h` | **載せた**。`Shown` 構造体を渡すだけ（`Knobs.h` へ include を変更済み） |
-| `NoteLanes.h`, `PlayModeGlyphs.h`, `TimeSigSupport.h` | 未。モデルの値だけで描ける |
-| `MissingMediaWindow` | 未。`Song` と `SandboxAccess.mm`（Foundation のみ）をリンク |
-| `SoundLibraryWindow` | 未。`SoundLibrary.cpp` + `SoundLibraryApple.mm`。ダウンロードは起動しない状態で表示可能 |
+| `PianoRollComponent`（`PianoRollRuler`, `PianoRollVelocityLane` 込み） | `Song`/`Pattern` をその場で作る |
+| `PhonemeBand`, `SingBar.h` | 一時フォルダの oto.ini から読んだ `Voicebank`、`Shown` 構造体 |
+| `PlaylistComponent` | `Song` をその場で作る。`.cpp` の未使用 include を外した |
+| `MissingMediaWindow`（`MissingMediaComponent`） | 存在しないファイルを指すサウンドを持つ `Song`、`SandboxAccess.mm` |
+| `SoundLibraryWindow`（`SoundLibraryComponent`） | 一時フォルダをルートにした `SoundLibrary`、`file://` の library.json |
 
-### 難しい（tracktion に依存）とスタブ案
+### フェイクで表示できる — 載せた
+
+| コンポーネント | フェイクで代わりにしたもの |
+|---|---|
+| `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | `te::Engine`（設定ファイルの置き場所だけ） |
+| `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
+| `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
+| `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |
+| `DrumPadGrid` | `plugins::NoteMonitorPlugin`、`te::SafeSelectable` |
+| `ClipPropertiesPanel`, `VisualClipPanel` | `sync/EditSync.h`（`sync::Audition` の宣言だけ） |
+| `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |
+
+### 残り（未掲載）と、載せるには
+
+効果の大きい順。どれも Playground の方針（tracktion をリンクしない、再ビルド数秒）のまま
+載せられる見込みで、必要なアプリ側の変更は機械的な分割にとどまる。
 
 | コンポーネント | 依存しているもの | 載せるには |
 |---|---|---|
-| `PianoRollWindow.h`（ルーラー・ベロシティレーン・プレイモードバー・歌詞バー） | `PianoRollContent (te::Engine&, ...)` と設定ファイル作成でのみ `te::Engine` を使う | ルーラーとレーン（`PianoRollRuler`, `PianoRollVelocityLane`）を別ヘッダに出せばそのまま載る。ウィンドウ全体は `te::Engine` を設定の `PropertiesFile` 供給関数に置き換えれば載る |
-| `PlaylistComponent` | ヘッダは tracktion なし。`.cpp` が `DrumPadGrid.h`（`NoteMonitorPlugin`）と `visual/VisualRenderer.h`（`sync/EditSync.h` の `sync::Audition*` の宣言だけ）を include | `VisualRenderer.h` で `sync::Audition` を前方宣言にし、DrumPadGrid のノートモニタを `std::function` 等に抽象化すれば軽スタブに落ちる |
-| `ClipPropertiesPanel`, `VisualClipPanel`, `VideoWindow` | `visual/VisualRenderer.h` 経由で `sync/EditSync.h` | 上と同じ（`sync::Audition` の前方宣言） |
-| `DrumPadGrid` | `plugins::NoteMonitorPlugin`（鳴ったパッドを光らせる） | 「最近鳴ったノート」を返すインターフェイスに置き換え、Playground ではダミーを渡す |
-| `TransportBar` | `te::Edit`（再生位置・ループ範囲）, `LevelMeterView`（`te::LevelMeasurer`） | 再生位置・ループ・メーター値を供給する小さなインターフェイスに分離 |
-| `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、`te::decibelsToVolumeFaderPosition`（関数 1 つ） | メーターは値供給関数に、フェーダーは変換関数を自前の数式に置けば単体化 |
-| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Wavetable` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生）を受け取り、`ParameterKnob`（`te::AutomatableParameter`）でつまみを作る | 状態（`juce::ValueTree`）とパラメータ一覧を渡す薄いインターフェイスを挟む。描画だけのグラフ部分（`InstrumentGraphs.h` の派生）は先に切り出せる。`PropertyKnob` / `ValueKnob` だけで組める画面は今でも Knobs.h で再現できる |
-| `InstrumentFxPanels.h` | `plugins/InstrumentFx.h` 自体は tracktion なしだが `ParameterKnob` を使う | 楽器エディタと同じ |
-| `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList`, `MixerComponent`, `MixerWindow` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは曲線計算をプラグインから分ければ単体化。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
-| `SampleBrowser`, `SettingsComponent`, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス・プラグインスキャン・レンダリング） | 実質エンジンが要る。表示だけなら `carve-core` をリンクした別ターゲット（重い）にするか、個々の子コンポーネントを上のように切り出して載せる |
+| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Wavetable` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生。DSP 本体ごと）の `getParam (P::xxx)`・`state`・`getParamInfo`、`PresetBar`（`PresetManager.cpp` が `te::Engine` / `te::ExternalPlugin` を使う） | (1) 各プラグインヘッダから **パラメータの enum と `ParamInfo` 表だけ**を `plugins/XxxParams.h`（tracktion なし）に機械的に切り出す。(2) エディタは `XxxPlugin&` の代わりに、`getParam (Param)` と `state` を持つ型をテンプレート引数か小さな基底で受ける（CompressorPanel と同じ形）。(3) Playground ではフェイクの `AutomatableParameter` を enum の数だけ並べたダミープラグインを渡し、`PresetBar` は `PresetManager.cpp` の代わりに何もしない実装を Playground 側でリンクする。(1)(2) はエディタのヘッダ → .cpp 分割（別ブランチ）が入った後にやると衝突しない。プラグインのヘッダを丸ごとフェイクにする手もあるが、enum の複製が本物とずれても気づけないので勧めない |
+| `InstrumentFxPanels.h` の `BassAmpPanel<Plugin>` | ElectricBassPlugin のアンプのパラメータと設定 | CompressorPanel と同じく、ダミー型をストーリーに書けばアプリ側の変更なしで載る見込み（未検証。アンプのパラメータと設定を返すメンバが要る） |
+| `MixerComponent`, `MixerWindow` | `te::Edit` を直接たどる（トラック、プラグイン、`te::CompressorPlugin`、`EditItemID`）。`MixerComponent.cpp` で 30 か所ほど | ストリップ 1 本分の表示（フェーダー・パン・メーター・M/S）は FaderStrip のとおり部品だけで組める。ミキサー全体は、ストリップ一覧を `model::Song` + 「トラック ID → メーター / プラグイン名」を返す小さなインターフェイスから作るよう `MixerComponent` を分ける必要がある（表示と `te::Edit` 操作の分離。作業量: 大） |
+| `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
+| `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 中身のピアノロール（PianoRollContent）は載っている。ウィンドウ全体は楽器エディタが載ってから |
+| `VideoWindow.h` | `VisualRenderer`（フェイクで足りる）と `te::Edit` の再生位置 | TransportBar と同じフェイクの `Edit` で載る見込み |
+| `SampleBrowser`, `SettingsComponent`, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 ## ビルド時間
 
@@ -201,22 +283,56 @@ M2 Pro（10 コア）、Release 構成の `build/`。**ccache を無効にして
 対象ファイルの末尾にコメント行を足してから `cmake --build build --target <t> --parallel` を
 回した壁時計時間（make の依存チェックとリンクを含む）。
 
-| 変更したファイル | carve-playground | carve（参考） |
-|---|---|---|
-| `src/app/PianoRollComponent.h` | **1.8 秒**（3 TU） | 14.5 秒（3 TU） |
-| `src/app/PhonemeBand.cpp` | **1.4 秒**（1 TU） | 6.0 秒（1 TU） |
-| `src/app/FlipbookEditor.h` | **1.6 秒**（1 TU） | 13.5 秒（3 TU） |
-| `src/app/Knobs.h` | **1.6 秒**（2 TU） | 14.4 秒（5 TU） |
-| `src/app/IconButton.h` | **1.6 秒**（3 TU） | — |
-| ストーリー 1 ファイル | **1.4 秒**（1 TU） | — |
+ストーリーを 10 個から 29 個に増やした後の数字。「前」は同じマシン・同じ時間帯に、
+増やす前のコミット（4960594）を別 worktree に置いて交互に測った値（他のビルドが走っていて
+ばらつくので、2〜3 回の小さい方）。
 
-- 何も変えていないときのビルド（依存チェックだけ）は約 1.0 秒、バイナリを消してリンクだけさせると約 1.2 秒。
+| 変更したファイル | 前 | 後 | carve（参考） |
+|---|---|---|---|
+| `src/app/PianoRollComponent.h` | 1.8 秒（3 TU） | **2.6 秒**（4 TU） | 14.5 秒（3 TU） |
+| `src/app/PhonemeBand.cpp` | 1.6 秒（1 TU） | **1.9 秒**（1 TU） | 6.0 秒（1 TU） |
+| `src/app/FlipbookEditor.h` | 1.5 秒（1 TU） | **1.8 秒**（1 TU） | 13.5 秒（3 TU） |
+| `src/app/Knobs.h` | 1.7 秒（2 TU） | **2.9 秒**（6 TU） | 14.4 秒（5 TU） |
+| `src/app/IconButton.h` | 1.7 秒（3 TU） | **2.5 秒**（7 TU） | — |
+| ストーリー 1 ファイル（Bars.cpp） | 1.5 秒（1 TU） | **1.8 秒**（1 TU） | — |
+| `src/app/TransportBar.h` | — | **2.6 秒**（2 TU） | — |
+| `src/app/PlaylistComponent.h` | — | **2.0 秒**（2 TU） | — |
+| `src/playground/stories/EngineViews.cpp` | — | **2.5 秒**（1 TU） | — |
+| フェイク `tracktion_engine.h` | — | **2.8 秒**（5 TU） | — |
+
+- 1 TU だけ作り直すときの増分は 0.2〜0.3 秒（依存チェックの対象が増えた分 +0.1 秒と、
+  リンクする .o が増えた分）。リンクだけなら前後とも約 1.0 秒（バイナリ 15 MB → 20 MB）、
+  何も変えていないときは 0.7 → 0.8 秒。
+- `Knobs.h` / `IconButton.h` は使うストーリーが増えたので、作り直す TU が 6〜8 個になった。
+  並列なので秒数は TU 数ほどは増えないが、負荷の高いときは 4〜6 秒まで伸びた。
+  carve の同じ変更（14 秒台）よりはまだずっと速い。
 - PCH と `-O0` を入れる前は同じ計測で 4.6〜11.4 秒（JUCE ヘッダのパースが大半）だった。
 - Playground のコールドビルド（`carve-playground-juce` の JUCE モジュール込み）は
-  ccache なしで 36 秒、ccache が温まっていれば 8 秒。
-- carve は再ビルドの後にアプリを起動し、曲を開いて目的の画面まで操作する時間が
-  さらに乗る。Playground は `--story X --snapshot` で起動から PNG まで約 0.5 秒
-  （`--snapshot-all` の 40 枚で約 18 秒。1 枚ごとに 150ms 待つのと、2 倍の PNG 書き出し）。
+  ccache なしで 36 秒、ccache が温まっていれば 8 秒（増やす前の値）。
+- `--story X --snapshot` は起動から PNG まで約 0.3〜0.5 秒。`--snapshot-all` は 144 枚で約 42 秒
+  （1 枚ごとに 150ms 以上待つのと PNG 書き出し）、`--lang en,ja` ならその倍。
+- ccache と PCH: 別の worktree で作られた PCH が ccache から返ってくると「malformed or corrupted
+  precompiled file」で止まることがある。`find build -name 'cmake_pch.hxx.pch' -delete` して
+  `CCACHE_DISABLE=1` で一度ビルドし直せば直る。
+
+## スナップショットで見つかったもの
+
+アプリ側の表示の問題（直していない）:
+
+- **OnScreenKeyboard**: Oct+ を押し切る（最低音 108）と、127 より上の鍵盤の場所が白い空白になる
+  （Bars/OnScreenKeyboard の Top of range）。
+- **MissingMediaComponent**（日本語）: 1 行の説明文が途中で「…」に切られる。
+- **ClipPropertiesPanel**: 高さが足りないと Loop / Speed の行がはみ出して切れ、スクロールもしない
+  （Song/ClipPropertiesPanel の Short、高さ 300）。
+- **ClipPropertiesPanel**: パターンクリップとオーディオクリップを同時に選ぶと、パターンの方しか
+  表示しない（意図どおりかもしれない）。
+- 日本語 UI で未翻訳の文字列: SoundLibrary（「Could not reach the library server.」, packs,
+  Voicebank, Installed, Credit, Terms in short）、ClipPropertiesPanel の行ラベル、SingBar /
+  TransportBar のラベルの一部。
+
+問題ではなかったもの: TransportBar は幅 600 以下でマスターメーターを隠す（意図的な分岐）。
+Playlist とピアノロールのグリッドは曲 / パターンの終わりで止まる。Flipbook の Below the limit が
+重なるのはリサイズ下限（720×560）未満だから。ParameterSliderRow を幅 200 にするとスライダーが潰れる。
 
 ## 注意
 
@@ -225,6 +341,9 @@ M2 Pro（10 コア）、Release 構成の `build/`。**ccache を無効にして
   --target carve-playground` も通すこと（壊れたストーリーは直すか消す）。
 - 既定で有効（`-DCARVE_BUILD_PLAYGROUND=OFF` で外せる）。iOS 構成では作らない。
 - ストーリーがアプリ側のレイアウト定数に依存している箇所がある（Flipbook のトーン行の
-  位置）。レイアウトが変わったらストーリー側も直す。
+  位置、Playlist の Clip selected でクリックするクリップの位置、TransportBar の
+  PlayModeSwitch の位置）。レイアウトが変わったらストーリー側も直す。
+- フェイク tracktion は Playground だけのもの。tracktion の API を使う行をアプリのヘッダに
+  足すと、carve は通っても Playground のビルドが壊れることがある（上の「フェイク tracktion」）。
 - Linux / Windows でも同じ CMake でビルドできる作りだが、確認したのは macOS のみ。
   Linux の `--snapshot` は X ディスプレイ（または Xvfb）が要る。

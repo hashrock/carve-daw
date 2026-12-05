@@ -36,13 +36,8 @@ public:
 
     void closeButtonPressed() override  { cancel(); }
 
-private:
-    void cancel()
-    {
-        if (auto callback = std::exchange (onCancel, nullptr))
-            callback();
-    }
-
+    // What the window shows, public so it can be shown on its own (the UI
+    // playground does, without opening a window).
     struct Content : public juce::Component,
                      private juce::Timer
     {
@@ -83,6 +78,13 @@ private:
         juce::ProgressBar bar { progress };
         juce::TextButton cancelButton { TRANS ("Cancel") };
     };
+
+private:
+    void cancel()
+    {
+        if (auto callback = std::exchange (onCancel, nullptr))
+            callback();
+    }
 
     std::function<void()> onCancel;
     Content content;
