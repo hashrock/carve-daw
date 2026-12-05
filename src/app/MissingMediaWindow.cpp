@@ -10,6 +10,24 @@ namespace
     constexpr int rowHeight = 44;
     constexpr int maxVisibleRows = 8;
     constexpr int windowWidth = 560;
+
+    // How tall the note under the header has to be for all of it to show at
+    // the window's width: it is one line in English and two in Japanese, and
+    // a label too short for its text cuts it off with "...". Measured the way
+    // the label draws it (drawFittedText), so the lines break where its do.
+    int heightForAllOf (const juce::Label& label)
+    {
+        const auto border = label.getBorderSize();
+        const auto width = windowWidth - 2 * 12 - border.getLeftAndRight();
+        const auto font = label.getFont();
+
+        juce::GlyphArrangement glyphs;
+        glyphs.addFittedText (font, label.getText(), 0.0f, 0.0f, (float) width, 1000.0f,
+                              juce::Justification::topLeft, 1000, label.getMinimumHorizontalScale());
+
+        const auto lines = juce::jmax (1, juce::roundToInt (glyphs.getBoundingBox (0, -1, true).getHeight() / font.getHeight()));
+        return juce::jmax (18, (int) std::ceil ((float) lines * font.getHeight()) + border.getTopAndBottom());
+    }
 } // namespace
 
 MissingMediaComponent::Row::Row (MissingMediaComponent& owner, juce::ValueTree n)
@@ -101,7 +119,7 @@ void MissingMediaComponent::refresh()
     // Sized to the list, up to a screenful: the owner's window wraps this
     // component, so a change here moves the window's bottom edge.
     const auto visibleRows = juce::jlimit (1, maxVisibleRows, (int) rows.size());
-    setSize (windowWidth, 12 + 22 + 18 + 10 + visibleRows * rowHeight + 10 + 26 + 12);
+    setSize (windowWidth, 12 + 22 + heightForAllOf (note) + 10 + visibleRows * rowHeight + 10 + 26 + 12);
     resized();
 }
 
@@ -168,7 +186,7 @@ void MissingMediaComponent::resized()
     auto area = getLocalBounds().reduced (12);
 
     header.setBounds (area.removeFromTop (22));
-    note.setBounds (area.removeFromTop (18));
+    note.setBounds (area.removeFromTop (heightForAllOf (note)));
     area.removeFromTop (10);
 
     auto footer = area.removeFromBottom (26);

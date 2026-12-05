@@ -29,7 +29,7 @@ public:
         : juce::Button ("Carve"),
           logo (createCarveLogo (juce::Colour (0xffe6e6ea)))
     {
-        setTooltip ("Open, save, export");
+        setTooltip (TRANS ("Open, save, export"));
     }
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
@@ -352,19 +352,19 @@ private:
                captureButton { "", Icon::capture },
                forwardButton { "", Icon::fastForward };
     NumberDisplay barDisplay { 3 };
-    juce::ToggleButton loopCheck { "LOOP" };
+    juce::ToggleButton loopCheck { TRANS ("LOOP") };
     NumberDisplay loopStartDisplay { 3 }, loopLengthDisplay { 3 };
 
     // The LOOP box's own setting, kept apart from what it shows: Pattern mode
     // shows it ticked (it always loops) without forgetting Song mode's choice.
     bool songLoopChecked = true;
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
-    IconButton mixerButton { "Mixer", Icon::mixer };
-    IconButton videoButton { "Video", Icon::video };
+    IconButton mixerButton { TRANS ("Mixer"), Icon::mixer };
+    IconButton videoButton { TRANS ("Video"), Icon::video };
 
-    IconButton saveButton { "Save", Icon::save };
-    IconButton browserButton { "Browser", Icon::folder };
-    IconButton propertiesButton { "Clip", Icon::sidePanel };
+    IconButton saveButton { TRANS ("Save"), Icon::save };
+    IconButton browserButton { TRANS ("Browser"), Icon::folder };
+    IconButton propertiesButton { TRANS ("Clip"), Icon::sidePanel };
     IconButton keyboardButton { "", Icon::keyboard };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so

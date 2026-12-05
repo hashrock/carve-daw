@@ -160,7 +160,7 @@ void SoundLibraryComponent::rebuild()
             listStateLabel.setText (TRANS ("Checking the library..."), juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::online:
-            listStateLabel.setText (juce::String (packs.size()) + " packs", juce::dontSendNotification);
+            listStateLabel.setText (TRANS ("<n> packs").replace ("<n>", juce::String (packs.size())), juce::dontSendNotification);
             break;
         case SoundLibrary::ListState::offline:
             listStateLabel.setText (TRANS ("Offline: <error>").replace ("<error>", library.getListError()), juce::dontSendNotification);
@@ -205,7 +205,7 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
     g.setFont (uiFont (fonts::normal));
     g.drawText (pack.displayName(), 10, 4, width - 20, height / 2 - 2, juce::Justification::bottomLeft, true);
 
-    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont") : juce::String ("Voicebank"))
+    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont") : TRANS ("Voicebank"))
                 + "  ·  v" + pack.version + "  ·  " + SoundLibrary::describeSize (pack.size);
 
     juce::Colour lineColour = dimText;
@@ -222,17 +222,20 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
     }
     else if (status.state == SoundLibrary::State::installed)
     {
-        line += "  ·  Installed";
+        line += "  ·  ";
+        line += TRANS ("Installed");
         lineColour = good;
     }
     else if (status.state == SoundLibrary::State::updateAvailable)
     {
-        line += "  ·  Update";
+        line += "  ·  ";
+        line += TRANS ("Update");
         lineColour = accent;
     }
     else if (status.state == SoundLibrary::State::failed)
     {
-        line += "  ·  Failed";
+        line += "  ·  ";
+        line += TRANS ("Failed");
         lineColour = bad;
     }
 
@@ -312,7 +315,7 @@ void SoundLibraryComponent::updateDetail()
                            || ! pack.url.isEmpty();
 
     nameLabel.setText (pack.displayName(), juce::dontSendNotification);
-    authorLabel.setText ("by " + pack.author, juce::dontSendNotification);
+    authorLabel.setText (TRANS ("by <name>").replace ("<name>", pack.author), juce::dontSendNotification);
     homepageLink.setButtonText (pack.homepage);
     homepageLink.setURL (juce::URL (pack.homepage));
 
@@ -357,8 +360,8 @@ void SoundLibraryComponent::loadTerms()
     if (! pack)
         return;
 
-    const auto header = "Credit\n  " + pack->credit + "\n\n"
-                        + "Terms in short\n  " + pack->licenseSummary + "\n\n"
+    const auto header = TRANS ("Credit") + "\n  " + pack->credit + "\n\n"
+                        + TRANS ("Terms in short") + "\n  " + pack->licenseSummary + "\n\n"
                         + pack->description + "\n\n";
 
     {

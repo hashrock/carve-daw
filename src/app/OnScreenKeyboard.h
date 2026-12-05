@@ -38,9 +38,9 @@ public:
         // and send a right click in its place.
         optOutOfLongPress (*this);
 
-        downButton.setTooltip ("An octave lower");
-        upButton.setTooltip ("An octave higher");
-        foldButton.setTooltip ("Put the keyboard away");
+        downButton.setTooltip (TRANS ("An octave lower"));
+        upButton.setTooltip (TRANS ("An octave higher"));
+        foldButton.setTooltip (TRANS ("Put the keyboard away"));
         downButton.onClick = [this] { shiftOctave (-1); };
         upButton.onClick = [this] { shiftOctave (1); };
         foldButton.onClick = [this] { if (onFold) onFold(); };
@@ -68,7 +68,7 @@ public:
     // generator's home note (middle C, or a kit's kick) is in reach.
     void showAround (int midiNote)
     {
-        setLowestNote (juce::jlimit (0, 108, midiNote - (midiNote % 12) - 12));
+        setLowestNote (midiNote - (midiNote % 12) - 12);
     }
 
     void resized() override
@@ -87,6 +87,9 @@ public:
         foldButton.setBounds (side);
 
         keys.setBounds (area);
+
+        // A new width moves the top of the range the octave buttons can reach.
+        setLowestNote (lowestNote);
     }
 
     void paint (juce::Graphics& g) override
@@ -100,9 +103,34 @@ private:
     static constexpr float keyWidth = 44.0f;   // a white key a finger can find
     static constexpr int sideWidth = 2 * touchTarget::minimum + 4;
 
+    // Up an octave stops at the top of the range, which need not be a C;
+    // down from there goes back to the C below, so the octaves line up again.
     void shiftOctave (int direction)
     {
-        setLowestNote (juce::jlimit (0, 108, lowestNote + direction * 12));
+        if (direction < 0 && lowestNote % 12 != 0)
+            setLowestNote (lowestNote - lowestNote % 12);
+        else
+            setLowestNote (lowestNote + direction * 12);
+    }
+
+    // The highest key the keyboard can start at and still be keys all the
+    // way across, note 127 at the right edge: past it, the range would end
+    // short of the edge and leave an empty strip there. Before it has a
+    // width, the C an octave and a bit below the top, as before.
+    int highestLowestNote() const
+    {
+        const auto whiteKeysShown = (int) std::ceil ((float) keys.getWidth() / keyWidth);
+
+        if (whiteKeysShown <= 0)
+            return 108;
+
+        int whiteKeys = 0;
+
+        for (int n = 127; n > 0; --n)
+            if (! juce::MidiMessage::isMidiNoteBlack (n) && ++whiteKeys >= whiteKeysShown)
+                return n;
+
+        return 0;
     }
 
     // The range starts at the lowest key shown: without its scroll buttons
@@ -110,14 +138,17 @@ private:
     // the bottom of its range, so the range is what moves.
     void setLowestNote (int note)
     {
-        lowestNote = note;
+        const auto highest = highestLowestNote();
+        lowestNote = juce::jlimit (0, highest, note);
+        downButton.setEnabled (lowestNote > 0);
+        upButton.setEnabled (lowestNote < highest);
         keys.setAvailableRange (lowestNote, 127);
         octaveLabel.setText (juce::MidiMessage::getMidiNoteName (lowestNote, true, true, 3), juce::dontSendNotification);
     }
 
     juce::MidiKeyboardComponent keys;
-    juce::TextButton downButton { "Oct -" }, upButton { "Oct +" };
-    IconButton foldButton { "Fold", Icon::keyboard };
+    juce::TextButton downButton { TRANS ("Oct -") }, upButton { TRANS ("Oct +") };
+    IconButton foldButton { TRANS ("Fold"), Icon::keyboard };
     juce::Label octaveLabel;
     int lowestNote = 48;
 

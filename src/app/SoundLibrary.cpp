@@ -126,7 +126,7 @@ private:
         // Room for the zip and what comes out of it, side by side, for the
         // moment both exist.
         if (const auto free = root.getBytesFreeOnVolume(); free > 0 && free < pack.size + pack.installedSize)
-            return "Not enough free space: it needs " + describeSize (pack.size + pack.installedSize) + ".";
+            return TRANS ("Not enough free space: it needs <size>.").replace ("<size>", describeSize (pack.size + pack.installedSize));
 
         juce::String error;
 
@@ -171,7 +171,7 @@ private:
     juce::String fetch (const juce::File& part)
     {
         if (pack.url.isEmpty())
-            return "The library list gives no address for this pack.";
+            return TRANS ("The library list gives no address for this pack.");
 
         auto have = part.existsAsFile() ? part.getSize() : (juce::int64) 0;
 
@@ -196,13 +196,13 @@ private:
         auto in = pack.url.createInputStream (options);
 
         if (in == nullptr)
-            return "Could not reach the server. Check the internet connection.";
+            return TRANS ("Could not reach the server. Check the internet connection.");
 
         // A local file (the tests) has no status; it is read from the start.
         const bool resumed = status == 206;
 
         if (! resumed && status != 200 && ! pack.url.isLocalFile())
-            return "The server answered " + juce::String (status) + ".";
+            return TRANS ("The server answered <status>.").replace ("<status>", juce::String (status));
 
         if (! resumed)
         {
@@ -213,7 +213,7 @@ private:
         juce::FileOutputStream out (part);   // appends
 
         if (out.failedToOpen())
-            return "Could not write to " + part.getParentDirectory().getFullPathName() + ".";
+            return TRANS ("Could not write to <folder>.").replace ("<folder>", part.getParentDirectory().getFullPathName());
 
         juce::HeapBlock<char> buffer (1 << 16);
         auto lastReport = juce::Time::getMillisecondCounter();
@@ -226,7 +226,7 @@ private:
                 break;
 
             if (! out.write (buffer.get(), (size_t) n))
-                return "Could not write the download. Is the disk full?";
+                return TRANS ("Could not write the download. Is the disk full?");
 
             have += n;
 
@@ -243,7 +243,7 @@ private:
             return "Cancelled";
 
         if (have != pack.size)
-            return "The download stopped at " + describeSize (have) + " of " + describeSize (pack.size) + ".";
+            return TRANS ("The download stopped at <done> of <size>.").replace ("<done>", describeSize (have)).replace ("<size>", describeSize (pack.size));
 
         report (State::downloading, 1.0, have);
         return {};
@@ -252,10 +252,10 @@ private:
     juce::String verify (const juce::File& part)
     {
         if (part.getSize() != pack.size)
-            return "The download is the wrong size.";
+            return TRANS ("The download is the wrong size.");
 
         if (pack.sha256.isNotEmpty() && juce::SHA256 (part).toHexString() != pack.sha256)
-            return "The download did not match its checksum.";
+            return TRANS ("The download did not match its checksum.");
 
         return {};
     }
@@ -266,13 +266,13 @@ private:
         staging.deleteRecursively();
 
         if (! staging.createDirectory())
-            return "Could not create " + staging.getFullPathName() + ".";
+            return TRANS ("Could not create <folder>.").replace ("<folder>", staging.getFullPathName());
 
         {
             juce::ZipFile zip (part);
 
             if (zip.getNumEntries() == 0)
-                return "The download is not a readable archive.";
+                return TRANS ("The download is not a readable archive.");
 
             for (int i = 0; i < zip.getNumEntries(); ++i)
             {
@@ -285,7 +285,7 @@ private:
                 if (const auto result = zip.uncompressEntry (i, staging); result.failed())
                 {
                     staging.deleteRecursively();
-                    return "Could not unpack: " + result.getErrorMessage();
+                    return TRANS ("Could not unpack: <error>").replace ("<error>", result.getErrorMessage());
                 }
 
                 report (State::installing, (double) (i + 1) / (double) zip.getNumEntries());
@@ -295,11 +295,11 @@ private:
         if (! staging.getChildFile (pack.entry).exists())
         {
             staging.deleteRecursively();
-            return "The archive does not contain " + pack.entry + ".";
+            return TRANS ("The archive does not contain <name>.").replace ("<name>", pack.entry);
         }
 
         if (! staging.getChildFile ("pack.json").replaceWithText (juce::JSON::toString (pack.toVar())))
-            return "Could not write pack.json.";
+            return TRANS ("Could not write pack.json.");
 
         // The old copy goes only once the new one is whole, and comes back
         // if the new one cannot be put in its place.
@@ -308,12 +308,12 @@ private:
         old.deleteRecursively();
 
         if (target.exists() && ! target.moveFileTo (old))
-            return "Could not replace the installed copy. Is something using it?";
+            return TRANS ("Could not replace the installed copy. Is something using it?");
 
         if (! staging.moveFileTo (target))
         {
             old.moveFileTo (target);
-            return "Could not move the pack into place.";
+            return TRANS ("Could not move the pack into place.");
         }
 
         old.deleteRecursively();
@@ -422,7 +422,7 @@ void SoundLibrary::parseList (const juce::String& json, bool fromNetwork)
         if (fromNetwork)
         {
             listState = ListState::offline;
-            listError = "The library list could not be read.";
+            listError = TRANS ("The library list could not be read.");
         }
 
         return;
@@ -481,8 +481,8 @@ void SoundLibrary::refreshList()
                 else
                 {
                     lib.listState = ListState::offline;
-                    lib.listError = status != 0 ? "The library server answered " + juce::String (status) + "."
-                                                : juce::String ("Could not reach the library server.");
+                    lib.listError = status != 0 ? TRANS ("The library server answered <status>.").replace ("<status>", juce::String (status))
+                                                : TRANS ("Could not reach the library server.");
                 }
 
                 lib.sendChangeMessage();
