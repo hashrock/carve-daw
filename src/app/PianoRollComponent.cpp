@@ -158,6 +158,23 @@ std::vector<PianoRollComponent::PitchSegment> PianoRollComponent::pitchSegments(
     return model::singing::lineSegments (model::singing::inSingingOrder (pattern->getNotes()), *voice, msPerBeat());
 }
 
+std::vector<model::singing::BeatSpan> PianoRollComponent::lineGaps (const std::vector<PitchSegment>& segments) const
+{
+    if (! pattern || segments.empty())
+        return {};
+
+    return model::singing::lineGaps (segments, model::singing::polyphonicSpans (model::singing::inSingingOrder (pattern->getNotes())));
+}
+
+bool PianoRollComponent::isInLineGap (double beat) const
+{
+    const auto spans = lineGaps (pitchSegments());
+    return std::any_of (spans.begin(), spans.end(), [beat] (const model::singing::BeatSpan& s)
+    {
+        return beat >= s.start && beat <= s.end;
+    });
+}
+
 double PianoRollComponent::midiAtY (float y) const
 {
     return highestPitch + 0.5 - (double) y / getRowHeight();
@@ -201,17 +218,11 @@ void PianoRollComponent::drawPitchStroke (juce::Point<float> from, juce::Point<f
         return model::Pattern::clampValue (model::Pattern::Controller::singPitch, (float) (target - *base));
     };
 
-    // A point every 1/64 of a beat: a sung line moves faster than a wheel.
-    constexpr double spacing = 1.0 / 64.0;
-    std::vector<model::Pattern::ControllerPoint> points { { a, valueAt (a) } };
-
-    for (auto beat = std::floor (a / spacing + 1.0) * spacing; beat < b - 1.0e-9; beat += spacing)
-        points.push_back ({ beat, valueAt (beat) });
-
-    if (b > a)
-        points.push_back ({ b, valueAt (b) });
-
-    pattern->replaceControllerSpan (model::Pattern::Controller::singPitch, a, b, points, &undoManager);
+    // Where several notes sound at once there is no line to draw against:
+    // the stroke passes over, leaving what is there. Putting it back to rest
+    // needs no line, and is the one way to clear a bend nobody can see.
+    const auto untouched = pitchResetting ? std::vector<model::singing::BeatSpan>() : lineGaps (segments);
+    model::singing::drawPitchStroke (*pattern, a, b, untouched, valueAt, &undoManager);
 }
 
 void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
@@ -225,6 +236,32 @@ void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
     const auto mpb = msPerBeat();
     const auto clip = g.getClipBounds().toFloat();
     const bool editing = tool == Tool::pitch;
+    const auto gaps = lineGaps (segments);
+
+    // Where several notes sound at once (and the glides into them), while
+    // the pitch tool is out: a band saying the line stops there and the tool
+    // will not draw it -- a shade deeper where a drawn pitch still bends the
+    // chord there unseen.
+    if (editing)
+    {
+        for (const auto& span : gaps)
+        {
+            const auto x0 = juce::jmax (beatToX (span.start), clip.getX());
+            const auto x1 = juce::jmin (beatToX (span.end), clip.getRight());
+
+            if (x1 <= x0)
+                continue;
+
+            const auto band = juce::Rectangle<float> (x0, clip.getY(), x1 - x0, clip.getHeight());
+            const auto bent = model::singing::drawnPitchWithin (drawn, span);
+            g.setColour (juce::Colours::white.withAlpha (bent ? 0.10f : 0.05f));
+            g.fillRect (band);
+
+            g.setColour (juce::Colours::white.withAlpha (bent ? 0.22f : 0.12f));
+            g.drawVerticalLine ((int) beatToX (span.start), clip.getY(), clip.getBottom());
+            g.drawVerticalLine ((int) beatToX (span.end), clip.getY(), clip.getBottom());
+        }
+    }
 
     auto lineFor = [&] (bool withDrawn)
     {
@@ -232,36 +269,41 @@ void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
 
         for (const auto& segment : segments)
         {
-            const auto x0 = juce::jmax (beatToX (segment.from), clip.getX() - 2.0f);
-            const auto x1 = juce::jmin (beatToX (segment.to), clip.getRight() + 2.0f);
-
-            if (x1 <= x0)
-                continue;
-
-            bool started = false;
-
-            for (auto x = x0;; x += 2.0f)
+            // No line where notes sound together: what is drawn would follow
+            // one of them (or none, gliding between them) and sing nothing.
+            for (const auto& piece : model::singing::outsideSpans (segment.from, segment.to, gaps))
             {
-                const auto atX = juce::jmin (x, x1);
-                const auto beat = xToBeat (atX);
-                auto midi = voice::sung::pitchAt (segment.shape, (beat - segment.start) * mpb);
+                const auto x0 = juce::jmax (beatToX (piece.start), clip.getX() - 2.0f);
+                const auto x1 = juce::jmin (beatToX (piece.end), clip.getRight() + 2.0f);
 
-                if (withDrawn)
-                    midi += model::Pattern::valueOn (drawn, beat);
+                if (x1 <= x0)
+                    continue;
 
-                midi = voice::sung::snapped (midi, segment.shape.snap);
+                bool started = false;
 
-                const auto y = yForMidi (midi);
+                for (auto x = x0;; x += 2.0f)
+                {
+                    const auto atX = juce::jmin (x, x1);
+                    const auto beat = xToBeat (atX);
+                    auto midi = voice::sung::pitchAt (segment.shape, (beat - segment.start) * mpb);
 
-                if (! started)
-                    path.startNewSubPath (atX, y);
-                else
-                    path.lineTo (atX, y);
+                    if (withDrawn)
+                        midi += model::Pattern::valueOn (drawn, beat);
 
-                started = true;
+                    midi = voice::sung::snapped (midi, segment.shape.snap);
 
-                if (atX >= x1)
-                    break;
+                    const auto y = yForMidi (midi);
+
+                    if (! started)
+                        path.startNewSubPath (atX, y);
+                    else
+                        path.lineTo (atX, y);
+
+                    started = true;
+
+                    if (atX >= x1)
+                        break;
+                }
             }
         }
 
@@ -2223,8 +2265,11 @@ juce::MouseCursor PianoRollComponent::cursorFor (juce::Point<float> position,
     if (! pattern || position.x < (float) getKeyboardWidth())
         return juce::MouseCursor::NormalCursor;
 
+    // Over notes sounding together the pen draws nothing; it only puts the
+    // pitch back to rest there.
     if (singsPitch() && getEffectiveTool (mods) == Tool::pitch)
-        return juce::MouseCursor::CrosshairCursor;
+        return isInLineGap (xToBeat (position.x)) && ! isEraseGesture (mods) ? juce::MouseCursor::NormalCursor
+                                                                                   : juce::MouseCursor::CrosshairCursor;
 
     if (isEraseGesture (mods))
         return juce::MouseCursor::CrosshairCursor;
