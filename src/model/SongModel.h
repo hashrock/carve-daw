@@ -543,9 +543,14 @@ public:
 
     static constexpr const char* externalType = "plugin";
 
+    // The Ducker's xmlTypeName (plugins::DuckerPlugin), spelled here because
+    // the model does not see the plugins. EditSync checks the two agree.
+    static constexpr const char* duckerType = "carveDucker";
+
     juce::String getId() const    { return state[ids::id]; }
     juce::String getType() const  { return state[ids::type]; }
     bool isExternal() const       { return getType() == externalType; }
+    bool isDucker() const         { return getType() == duckerType; }
     bool isEnabled() const        { return state.getProperty (ids::enabled, true); }
 
     void setEnabled (bool e, juce::UndoManager* um)  { state.setProperty (ids::enabled, e, um); }
@@ -554,6 +559,11 @@ public:
     // that have one (the compressor). Empty means none. Stored as a generator
     // id rather than anything engine-side, so it survives a reload; EditSync
     // resolves it to the live track each sync.
+    //
+    // A Ducker keeps its trigger here too -- the Kick Designer whose notes it
+    // pumps to -- so that deleting or copying a generator treats both kinds of
+    // key alike. Set a Ducker's through Song::setDuckerTrigger, which only
+    // takes a Kick Designer.
     juce::String getSidechainSourceId() const  { return state[ids::sidechainSource]; }
 
     void setSidechainSourceId (const juce::String& generatorId, juce::UndoManager* um)
@@ -1827,6 +1837,28 @@ public:
     // itself at -- the returns it sends to, its group, a sidechain key.
     // Named "<name> copy", or "copy 2" and on if that is taken.
     Generator duplicateGenerator (const Generator&, juce::UndoManager*);
+
+    // The Ducker's trigger (see Effect::duckerType). Only a Kick Designer
+    // generator can be one: its notes are its hits, which is what the ducker
+    // follows. Not the generator the ducker itself sits on, nor -- for a
+    // ducker on a group bus -- one of the group's members, which would be the
+    // kick pumping itself. Nor anything at all for the master or the
+    // mastering chain, which carry the kick too.
+    //
+    // The generators a ducker in the chain ownerId names (a generator, a
+    // group, a return, empty for the master) may be triggered by, in
+    // generator order.
+    std::vector<Generator> getDuckerTriggerCandidates (const juce::String& ownerId) const;
+
+    // Sets the trigger, or clears it with an empty id. False, changing
+    // nothing, for an effect that is not a Ducker or a generator that the
+    // rule above rules out.
+    bool setDuckerTrigger (Effect&, const juce::String& generatorId, juce::UndoManager*);
+
+    // The Kick Designer a Ducker follows, or nothing: none chosen, a
+    // generator that is gone, or one that has since been made into another
+    // instrument -- all of which leave the ducker passing its input through.
+    std::optional<Generator> findDuckerTrigger (const Effect&) const;
 
     Playlist getPlaylist() const;
 

@@ -381,6 +381,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/SaturationPlugin.cpp
     src/plugins/BitcrusherPlugin.h
     src/plugins/BitcrusherPlugin.cpp
+    src/plugins/DuckerDsp.h
+    src/plugins/DuckerPlugin.h
+    src/plugins/DuckerPlugin.cpp
     src/plugins/MeteredCompressorPlugin.h
     src/plugins/MeteredCompressorPlugin.cpp
     src/plugins/DelayPlugin.h
@@ -1032,7 +1035,7 @@ juce_add_console_app(carve-render
     PRODUCT_NAME "carve-render")
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
-target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp
+target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
     tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
     tests/EnglishSinging.cpp tests/VideoExportCheck.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -1132,6 +1135,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
+        tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
         tests/PianoTests.cpp
         tests/WavetableTests.cpp

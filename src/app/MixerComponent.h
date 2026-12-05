@@ -117,6 +117,7 @@ private:
     // every kind of owner: the mixer having had its own idea of where a
     // plugin lives is what closed a return's editor the moment it opened.
     void openEffectEditor (const juce::String& generatorId, const juce::String& effectId);
+    SidechainPicker makeDuckerTriggerPicker (const juce::String& ownerId, const juce::String& effectId);
     void closeEffectWindow (const juce::String& effectId);
 
     // Drops any window whose plugin the model or EditSync has replaced or

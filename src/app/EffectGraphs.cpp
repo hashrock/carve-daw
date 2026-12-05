@@ -1,7 +1,9 @@
 #include "EffectGraphs.h"
 #include "Fonts.h"
+#include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
 #include "../plugins/BusCompressorPlugin.h"
+#include "../plugins/DuckerPlugin.h"
 #include "../plugins/StereoImagerPlugin.h"
 
 namespace carve::app
@@ -679,6 +681,31 @@ EffectGraph createEffectGraph (te::Plugin& plugin)
     // The drum kit's compressor, drawn as it is in the kit's own panel.
     if (auto* bus = dynamic_cast<plugins::BusCompressorPlugin*> (&plugin))
         return { std::make_unique<CompressorPanel<plugins::BusCompressorPlugin>> (*bus, true), 150 };
+
+    if (auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (&plugin))
+    {
+        DuckerGraph::Source source { ducker->depth, ducker->attack, ducker->hold,
+                                     ducker->release, ducker->sync, ducker->curve };
+
+        te::SafeSelectable<te::Plugin> alive (ducker);
+        auto get = [alive]() -> plugins::DuckerPlugin* { return dynamic_cast<plugins::DuckerPlugin*> (alive.get()); };
+
+        source.isAlive = [get] { return get() != nullptr; };
+        source.triggerName = [get] { auto* d = get(); return d != nullptr ? d->getTriggerName() : juce::String(); };
+        source.secondsSinceTrigger = [get] { auto* d = get(); return d != nullptr ? d->getSecondsSinceTrigger() : -1.0; };
+        source.secondsPerBeat = [get]
+        {
+            auto* d = get();
+
+            if (d == nullptr)
+                return 0.5;
+
+            const auto now = d->edit.getTransport().getPosition();
+            return 1.0 / d->edit.tempoSequence.getBeatsPerSecondAt (now);
+        };
+
+        return { std::make_unique<DuckerGraph> (std::move (source)), DuckerGraph::preferredHeight };
+    }
 
     return {};
 }

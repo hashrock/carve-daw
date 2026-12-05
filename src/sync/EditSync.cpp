@@ -9,6 +9,7 @@
 #include "EngineIds.h"
 #include "model/Singing.h"
 #include "../plugins/DistortionPlugin.h"
+#include "../plugins/DuckerPlugin.h"
 #include "../plugins/MeteredCompressorPlugin.h"
 #include "../plugins/PitchShifterPlugin.h"
 #include "../plugins/SaturationPlugin.h"
@@ -932,6 +933,11 @@ namespace
                 if (plugin == nullptr)
                     continue;
 
+                // A ducker's "source" is the kick it follows by its notes,
+                // not audio to tap: syncDuckers deals with it.
+                if (effect.isDucker())
+                    continue;
+
                 // A source that no longer resolves (the generator was deleted)
                 // reads the same as none: the live side is cleared and the
                 // compressor falls back to compressing its own input.
@@ -954,6 +960,95 @@ namespace
                     if (compressor->useSidechainTrigger.get() != trigger)
                         compressor->state.setProperty (sidechainTriggerId, trigger, nullptr);
                 }
+            }
+        }
+    }
+
+    // When a Kick Designer's notes start, as the ducker wants them: read off
+    // the MIDI clips the sync has just built on its track, so that whatever
+    // plays -- the playlist, a placement longer than its pattern, Pattern
+    // mode's looped audition -- is what pumps, with no second copy of the
+    // rules that expand a placement into notes.
+    std::vector<plugins::ducker::Trigger> kickTriggers (te::Edit& edit, const juce::String& generatorId)
+    {
+        std::vector<plugins::ducker::Trigger> triggers;
+        auto* track = sync::findGeneratorTrack (edit, generatorId);
+
+        if (track == nullptr)
+            return triggers;
+
+        auto& tempo = edit.tempoSequence;
+
+        for (auto* clip : track->getClips())
+        {
+            auto* midi = dynamic_cast<te::MidiClip*> (clip);
+
+            if (midi == nullptr)
+                continue;
+
+            const auto start = midi->getStartBeat(), end = midi->getEndBeat();
+            const auto contentStart = midi->getContentStartBeat();
+
+            for (auto* note : midi->getSequence().getNotes())
+            {
+                const auto beat = contentStart + toDuration (note->getStartBeat());
+
+                if (beat < start || beat >= end)
+                    continue;
+
+                const auto time = tempo.toTime (beat);
+                triggers.push_back ({ time.inSeconds(), 1.0 / tempo.getBeatsPerSecondAt (time) });
+            }
+        }
+
+        std::sort (triggers.begin(), triggers.end(),
+                   [] (const auto& a, const auto& b) { return a.time < b.time; });
+
+        // A chord on the kick is one hit.
+        triggers.erase (std::unique (triggers.begin(), triggers.end(),
+                                     [] (const auto& a, const auto& b) { return std::abs (a.time - b.time) < 1.0e-9; }),
+                        triggers.end());
+        return triggers;
+    }
+
+    // Hands every Ducker the note times of the Kick Designer it follows, or
+    // nothing (which it passes its input through on). Run after the clips
+    // are built, and again after a tempo change has moved them.
+    void syncDuckers (const model::Song& song, te::Edit& edit)
+    {
+        jassert (juce::String (plugins::DuckerPlugin::xmlTypeName) == model::Effect::duckerType);
+
+        std::map<juce::String, std::vector<plugins::ducker::Trigger>> byKick;
+
+        for (const auto& site : sync::getEffectChainSites (song, edit))
+        {
+            for (const auto& effect : site.effects)
+            {
+                if (! effect.isDucker())
+                    continue;
+
+                auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (site.findPlugin (effect.getId()));
+
+                if (ducker == nullptr)
+                    continue;
+
+                const auto kick = song.findDuckerTrigger (effect);
+
+                if (! kick)
+                {
+                    ducker->setTriggers ({});
+                    ducker->setTriggerName ({});
+                    continue;
+                }
+
+                ducker->setTriggerName (kick->getName());
+
+                auto found = byKick.find (kick->getId());
+
+                if (found == byKick.end())
+                    found = byKick.emplace (kick->getId(), kickTriggers (edit, kick->getId())).first;
+
+                ducker->setTriggers (found->second);
             }
         }
     }
@@ -2780,6 +2875,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     { perf::Scope p ("sync.automation"); syncAutomation (song, edit, tracks); }
     { perf::Scope p ("sync.modifiers"); syncModifiers (song, tracks); }
     { perf::Scope p ("sync.returns"); syncReturns (song, edit); }
+    { perf::Scope p ("sync.duckers"); syncDuckers (song, edit); }
 
    #if JUCE_DEBUG
     // Every debug session is a search for the class of bug this checks for:
@@ -2997,6 +3093,9 @@ void EditSync::applyTempoOnly()
     // Automation curves are written to the engine in seconds, so a tempo
     // change moves every point's wall-clock position.
     applyAutomationOnly();
+
+    // As are a ducker's kick notes.
+    syncDuckers (song, edit);
 }
 
 void EditSync::applySendsAndReturnsOnly()

@@ -9,6 +9,7 @@
 
 #include "LevelMeterView.h"
 #include "plugins/BackgroundLoad.h"
+#include "plugins/DuckerPlugin.h"
 
 #include "sync/EngineIds.h"
 
@@ -1555,11 +1556,53 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
             }
         }
 
+        if (dynamic_cast<plugins::DuckerPlugin*> (plugin) != nullptr)
+            picker = makeDuckerTriggerPicker (generatorId, effectId);
+
         window = std::make_unique<EffectParameterWindow> (*plugin, std::move (onClose), std::move (picker));
     }
 
     if (window != nullptr)
         effectWindows[effectId] = { generatorId, te::Plugin::Ptr (plugin), std::move (window) };
+}
+
+// The Ducker's trigger: only Kick Designers, and only the ones the model
+// allows for this chain (see Song::getDuckerTriggerCandidates). Any chain can
+// carry one -- a generator, a group, a return -- so the effect is found
+// through the chain site rather than as a generator's.
+SidechainPicker MixerComponent::makeDuckerTriggerPicker (const juce::String& ownerId, const juce::String& effectId)
+{
+    SidechainPicker built;
+    built.prefix = TRANS ("Trigger: ");
+    built.noneText = TRANS ("Trigger: none (no ducking)");
+
+    auto findEffect = [this, ownerId, effectId]() -> std::optional<model::Effect>
+    {
+        if (auto site = sync::findEffectChainSite (song, edit, ownerId))
+            for (const auto& effect : site->effects)
+                if (effect.getId() == effectId)
+                    return effect;
+
+        return std::nullopt;
+    };
+
+    if (auto effect = findEffect())
+        if (auto kick = song.findDuckerTrigger (*effect))
+            built.currentSourceId = kick->getId();
+
+    for (const auto& kick : song.getDuckerTriggerCandidates (ownerId))
+        built.sources.push_back ({ kick.getId(), kick.getName() });
+
+    built.onSourceChanged = [this, findEffect] (const juce::String& kickId)
+    {
+        if (auto effect = findEffect())
+        {
+            undoManager.beginNewTransaction();
+            song.setDuckerTrigger (*effect, kickId, &undoManager);
+        }
+    };
+
+    return built;
 }
 
 void MixerComponent::closeEffectWindow (const juce::String& effectId)

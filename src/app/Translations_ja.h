@@ -643,6 +643,16 @@ R"ja(
 "Saved to <place>" = "<place> に保存しました。"
 "Export kick" = "キックを書き出す"
 
+// DuckerGraph.h, and the Ducker's trigger picker (MixerComponent.cpp)
+"Drag the bottom of the dip for depth and attack, the end for the release, the middle for the curve" = "くぼみの底をドラッグで深さとアタック、右端で戻るまでの長さ、中ほどで戻り方のカーブ"
+"1 beat" = "1 拍"
+"No Kick Designer chosen: the sound passes through" = "Kick Designer 未選択のため、音はそのまま通ります"
+"Depth / attack" = "深さ / アタック"
+"Release time" = "戻るまでの長さ"
+"Release curve" = "戻り方のカーブ"
+"Trigger: " = "トリガー: "
+"Trigger: none (no ducking)" = "トリガー: なし（そのまま通す）"
+
 // BreakEditor.h
 "Remove cut <n>" = "カットポイント <n> を削除"
 "New Drum Kit" = "新規ドラムキット"

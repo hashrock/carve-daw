@@ -2028,19 +2028,18 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
         if (item.getGeneratorId() == id)
             playlist.removeItem (item, um);
 
-    // A compressor keyed from this generator would keep naming it; the sync
-    // rebuilds sidechains from these ids, so a stale one is a broken bus.
-    auto clearSidechains = [&id, um] (std::vector<Effect> effects)
+    // A compressor keyed from this generator, or a ducker triggered by it,
+    // would keep naming it; the sync rebuilds sidechains from these ids, so a
+    // stale one is a broken bus. Every chain, not only the ones whose effects
+    // offer a picker today: a ducker can sit on a group, a return or the
+    // master, and a song written by a later version must not be left naming a
+    // generator that is gone.
+    forEachEffectChain ([&id, um] (std::vector<Effect> effects)
     {
         for (auto effect : effects)
             if (effect.getSidechainSourceId() == id)
                 effect.setSidechainSourceId ({}, um);
-    };
-
-    // Every chain, not only the ones whose compressors offer the picker
-    // today: a song written by a later version, or a picker added to another
-    // strip, must not be left naming a generator that is gone.
-    forEachEffectChain ([&clearSidechains] (std::vector<Effect> effects) { clearSidechains (std::move (effects)); });
+    });
 
     state.getChildWithName (ids::GENERATORS).removeChild (generator.state, um);
 }
@@ -2064,6 +2063,87 @@ void Song::forEachEffectChain (const std::function<void (std::vector<Effect>)>& 
         visit (getMasterBus().getEffects());
         visit (getMasteringChain().getEffects());
     }
+}
+
+namespace
+{
+    // The chain an effect sits in, by its owner's kind and id.
+    struct EffectOwner
+    {
+        juce::Identifier kind;   // GENERATOR, GROUP, RETURN, MASTER, MASTERING
+        juce::String id;
+    };
+
+    EffectOwner ownerOf (const juce::ValueTree& effect)
+    {
+        const auto owner = effect.getParent().getParent();
+        return { owner.getType(), owner[ids::id].toString() };
+    }
+} // namespace
+
+std::vector<Generator> Song::getDuckerTriggerCandidates (const juce::String& ownerId) const
+{
+    std::vector<Generator> result;
+
+    // The master and the mastering chain carry the kick itself.
+    if (ownerId.isEmpty() || ownerId == MasteringChain::ownerId)
+        return result;
+
+    const auto group = findGroup (ownerId);
+
+    for (const auto& generator : getGenerators())
+    {
+        if (generator.getType() != Generator::gabberKickType || generator.getId() == ownerId)
+            continue;
+
+        if (group && generator.getGroupId() == group->getId())
+            continue;
+
+        result.push_back (generator);
+    }
+
+    return result;
+}
+
+bool Song::setDuckerTrigger (Effect& effect, const juce::String& generatorId, juce::UndoManager* um)
+{
+    if (! effect.isDucker())
+        return false;
+
+    if (generatorId.isEmpty())
+    {
+        effect.setSidechainSourceId ({}, um);
+        return true;
+    }
+
+    const auto owner = ownerOf (effect.state);
+    const auto candidates = getDuckerTriggerCandidates (owner.id);
+
+    if (std::none_of (candidates.begin(), candidates.end(),
+                      [&generatorId] (const Generator& g) { return g.getId() == generatorId; }))
+        return false;
+
+    effect.setSidechainSourceId (generatorId, um);
+    return true;
+}
+
+std::optional<Generator> Song::findDuckerTrigger (const Effect& effect) const
+{
+    if (! effect.isDucker())
+        return std::nullopt;
+
+    const auto id = effect.getSidechainSourceId();
+
+    if (id.isEmpty())
+        return std::nullopt;
+
+    // Checked again rather than trusted: the file may be older than a
+    // replaced instrument, or written by hand.
+    for (const auto& candidate : getDuckerTriggerCandidates (ownerOf (effect.state).id))
+        if (candidate.getId() == id)
+            return candidate;
+
+    return std::nullopt;
 }
 
 Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* um)
