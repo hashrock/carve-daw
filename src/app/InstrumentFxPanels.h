@@ -65,12 +65,14 @@ namespace fxpanels
         }
     }
 
-    // The On switch in a panel's title band.
+    // The On switch in a panel's title band. Its word names the switch, as
+    // a power switch's does, and does not change: on is the amber fill with
+    // dark ink (the look and feel's on colours), off an ordinary key with
+    // the word dimmed, so the state reads from the box rather than the word.
     inline void styleSwitch (juce::TextButton& b)
     {
         b.setClickingTogglesState (true);
-        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (graphs::colours::accent));
-        b.setColour (juce::TextButton::textColourOnId, juce::Colour (graphs::colours::background));
+        b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
     }
 } // namespace fxpanels
 

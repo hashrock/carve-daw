@@ -213,3 +213,93 @@ CARVE_STORY ("Controls", "IconButton")
         return gallery;
     });
 }
+
+// The shared rules for buttons (app/Palette.h): the three kinds, a switch on
+// and off, and each disabled; check boxes, a slider and a stepper beside them.
+CARVE_STORY ("Controls", "Buttons")
+{
+    const auto states = [] (bool enabled)
+    {
+        return [enabled]
+        {
+            auto gallery = std::make_unique<Gallery> (4);
+
+            const auto add = [&] (std::unique_ptr<juce::Component> c, const juce::String& caption)
+            {
+                c->setEnabled (enabled);
+                gallery->add (std::move (c), caption);
+            };
+
+            for (auto [caption, role] : { std::pair { "normal", ButtonRole::normal },
+                                          { "primary", ButtonRole::primary },
+                                          { "destructive", ButtonRole::destructive } })
+            {
+                auto b = std::make_unique<juce::TextButton> (juce::String (caption).substring (0, 1).toUpperCase()
+                                                             + juce::String (caption).substring (1));
+                setButtonRole (*b, role);
+                b->setSize (110, 26);
+                add (std::move (b), caption);
+            }
+
+            {
+                auto off = std::make_unique<juce::TextButton> ("On");
+                off->setClickingTogglesState (true);
+                off->setSize (56, 22);
+                add (std::move (off), "switch off");
+            }
+
+            {
+                auto on = std::make_unique<juce::TextButton> ("On");
+                on->setClickingTogglesState (true);
+                on->setToggleState (true, juce::dontSendNotification);
+                on->setSize (56, 22);
+                add (std::move (on), "switch on");
+            }
+
+            for (bool ticked : { false, true })
+            {
+                auto t = std::make_unique<juce::ToggleButton> ("LOOP");
+                t->setToggleState (ticked, juce::dontSendNotification);
+                t->setSize (90, 24);
+                add (std::move (t), ticked ? "ticked" : "unticked");
+            }
+
+            {
+                auto icon = std::make_unique<IconButton> ("", Icon::magnet);
+                icon->setClickingTogglesState (true);
+                icon->setToggleState (true, juce::dontSendNotification);
+                icon->setSize (36, 30);
+                add (std::move (icon), "icon on");
+            }
+
+            {
+                auto slider = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+                slider->setRange (0.0, 1.0);
+                slider->setValue (0.6, juce::dontSendNotification);
+                slider->setSize (160, 24);
+                add (std::move (slider), "slider");
+            }
+
+            {
+                auto stepper = std::make_unique<juce::Slider> (juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft);
+                stepper->setRange (-12.0, 12.0, 1.0);
+                stepper->setTextBoxStyle (juce::Slider::TextBoxLeft, false, 48, 22);
+                stepper->setSize (130, 24);
+                add (std::move (stepper), "stepper");
+            }
+
+            {
+                auto combo = std::make_unique<juce::ComboBox>();
+                combo->addItem ("1/16", 1);
+                combo->setSelectedId (1, juce::dontSendNotification);
+                combo->setSize (90, 24);
+                add (std::move (combo), "combo box");
+            }
+
+            return gallery;
+        };
+    };
+
+    story.add ("Enabled", states (true));
+    story.add ("Disabled", states (false));
+}

@@ -17,7 +17,6 @@ namespace
     const juce::Colour accent { 0xff5fa8e8 };
     const juce::Colour good { 0xff7cc48a };
     const juce::Colour bad { 0xffe07a6a };
-    const juce::Colour button { 0xff3d3d46 };
 
     constexpr int rowHeight = 48;
     constexpr int listWidth = 290;
@@ -30,10 +29,9 @@ namespace
         label.setMinimumHorizontalScale (1.0f);
     }
 
-    void style (juce::TextButton& b, juce::Colour colour = button)
+    void style (juce::TextButton& b, ButtonRole role = ButtonRole::normal)
     {
-        b.setColour (juce::TextButton::buttonColourId, colour);
-        b.setColour (juce::TextButton::textColourOffId, text);
+        setButtonRole (b, role);
     }
 
     bool isBusy (SoundLibrary::State s)
@@ -86,10 +84,10 @@ SoundLibraryComponent::SoundLibraryComponent (SoundLibrary& libraryIn,
     progressBar.setColour (juce::ProgressBar::backgroundColourId, panel);
     progressBar.setColour (juce::ProgressBar::foregroundColourId, accent);
 
-    style (primaryButton, juce::Colour (0xff2f5d8a));
-    style (useButton, juce::Colour (0xff2f6a45));
+    style (primaryButton, ButtonRole::primary);
+    style (useButton, ButtonRole::primary);
     style (redownloadButton);
-    style (deleteButton);
+    style (deleteButton, ButtonRole::destructive);
     style (revealButton);
     revealButton.setButtonText (TRANS (revealName));
 
@@ -338,6 +336,11 @@ void SoundLibraryComponent::updateDetail()
 
     primaryButton.setVisible (status.state != SoundLibrary::State::installed);
     primaryButton.setEnabled (busy || listedNow);
+
+    // One amber button at a time: Download / Update / Retry, or Use once
+    // there is nothing to fetch. Cancel is an ordinary button.
+    style (primaryButton, busy ? ButtonRole::normal : ButtonRole::primary);
+    style (useButton, status.state == SoundLibrary::State::installed ? ButtonRole::primary : ButtonRole::normal);
 
     useButton.setVisible (installed && ! busy);
     redownloadButton.setVisible (installed && ! busy && status.state == SoundLibrary::State::installed);
