@@ -31,6 +31,12 @@ namespace fonts
     constexpr float small = 13.0f;     // secondary text: units, hints, axis labels
     constexpr float normal = 14.0f;    // most text: names, values, readouts
     constexpr float title = 16.0f;     // the heading of a panel or a window
+
+    // Every label in a generated editor (EditorRow) and the knob panels'
+    // titles and header controls. It was 11px, which is small enough to have
+    // to lean in for -- and a plugin editor is a wall of these, so the whole
+    // panel read as fine print.
+    constexpr float row = normal;
 } // namespace fonts
 
 // A font at this height or the minimum, whichever is larger.

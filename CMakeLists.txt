@@ -1087,3 +1087,96 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # note at the bottom of SyncProperties.cpp.
     target_link_libraries(carve-sync-tests PRIVATE Catch2::Catch2 rapidcheck)
 endif()
+
+
+# --- UI playground ---
+#
+# The app's components one at a time, with made-up data, in a window of their
+# own: a story per component in src/playground/stories/, picked from a list,
+# or written to a PNG from the command line (--story X --snapshot out.png).
+# See docs/ui-playground.md.
+#
+# The point is a rebuild in seconds, so it links neither tracktion nor
+# carve-core: only the JUCE modules a component needs (compiled once, in a
+# library of their own, as carve-tests-juce is), the few model sources the
+# stories' components read, and the components themselves. A component whose
+# header includes tracktion cannot be shown here; the doc lists what would
+# have to give for each.
+#
+#   ./run.sh --playground [--story PhonemeBand] [--snapshot out.png]
+#
+# which is this, then the binary in carve-playground_artefacts/Release
+# (inside carve-playground.app on the Mac):
+#
+#   cmake --build build --target carve-playground --parallel
+#
+# Off with -DCARVE_BUILD_PLAYGROUND=OFF.
+option(CARVE_BUILD_PLAYGROUND "Build the UI playground (carve-playground)" ON)
+if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
+    add_library(carve-playground-juce STATIC)
+    target_compile_definitions(carve-playground-juce PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_STANDALONE_APPLICATION=1
+        # The app's own switches, which its headers test with #if.
+        CARVE_PLUGIN_HOSTING=0
+        CARVE_APP_STORE=0)
+    target_link_libraries(carve-playground-juce PRIVATE
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags)
+    target_compile_options(carve-playground-juce PRIVATE -w)
+    target_include_directories(carve-playground-juce SYSTEM INTERFACE
+        $<TARGET_PROPERTY:carve-playground-juce,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(carve-playground-juce INTERFACE
+        $<TARGET_PROPERTY:carve-playground-juce,COMPILE_DEFINITIONS>)
+
+    juce_add_gui_app(carve-playground
+        # No spaces: it is run from the command line more than from Finder.
+        PRODUCT_NAME "carve-playground"
+        BUNDLE_ID    "com.hashrock.carve.playground"
+        COMPANY_NAME "hashrock")
+
+    # Every story file: adding a story is adding a file, with nothing to list here.
+    file(GLOB CARVE_PLAYGROUND_STORIES CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/playground/stories/*.cpp)
+    target_sources(carve-playground PRIVATE
+        src/playground/PlaygroundMain.cpp
+        src/playground/Story.cpp
+        ${CARVE_PLAYGROUND_STORIES}
+        # The components the stories show, where they have a .cpp.
+        src/app/PianoRollComponent.cpp
+        src/app/PhonemeBand.cpp
+        # What those read: the song model and the singer's voicebank.
+        src/model/SongModel.cpp
+        src/model/GeneratorTypes.cpp
+        src/visual/Flipbook.cpp
+        src/visual/GifDecoder.cpp
+        src/voice/Voicebank.cpp
+        src/voice/LyricText.cpp
+        src/voice/UtauLayout.cpp
+        src/voice/Arpasing.cpp
+        src/voice/EnglishLyric.cpp
+        src/voice/VocalScore.cpp)
+    target_include_directories(carve-playground PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(carve-playground PRIVATE
+        JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_PRODUCT_NAME>"
+        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_VERSION>")
+    if(CARVE_FORCE_TOUCH_UI)
+        target_compile_definitions(carve-playground PRIVATE CARVE_FORCE_TOUCH_UI=1)
+    endif()
+    # Not juce_recommended_config_flags: that is -O3 in Release, and a
+    # component on show needs no optimiser -- the compile is the wait. The
+    # JUCE library above keeps it, so the framework itself is not slowed.
+    target_compile_options(carve-playground PRIVATE
+        $<IF:$<CXX_COMPILER_ID:MSVC>,/Od,-O0>)
+    # JUCE's headers, parsed once: they are most of every story's compile,
+    # and they do not change between one edit and the next.
+    target_precompile_headers(carve-playground PRIVATE
+        <juce_gui_basics/juce_gui_basics.h>
+        <juce_audio_processors/juce_audio_processors.h>
+        <juce_audio_utils/juce_audio_utils.h>)
+    target_link_libraries(carve-playground PRIVATE
+        carve-playground-juce
+        juce::juce_recommended_warning_flags)
+    carve_link_iconv(carve-playground)
+endif()
