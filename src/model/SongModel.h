@@ -198,6 +198,8 @@ public:
     //                that much earlier before the beat
     //   overlap      ms added to the overlap: the cross-fade with the note
     //                before is that much longer
+    //
+    // Each one's property and range are a row of singParams in SongModel.cpp.
     enum class SingParam { vibrato, portamento, consonant, preutter, overlap };
     static constexpr int numSingParams = 5;
 
