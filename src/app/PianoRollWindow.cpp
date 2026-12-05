@@ -1,4 +1,5 @@
 #include "PianoRollWindow.h"
+#include "TextFit.h"
 
 namespace carve::app
 {
@@ -9,34 +10,9 @@ static juce::String notesText (int n)
     return n == 1 ? TRANS ("1 note") : TRANS ("<n> notes").replace ("<n>", juce::String (n));
 }
 
-// The width to lay a header or a button out at: the one it was given, or,
-// when its text (a translation, as a rule) would not fit inside that even
-// squeezed as far as JUCE squeezes text, as wide as the text needs -- so it is
-// not cut short. The English fits the widths given, so it lays out exactly
-// as it did.
-static int widthFor (const juce::String& text, const juce::Font& font, float minimumScale, int width, int padding)
-{
-    const auto textWidth = juce::GlyphArrangement::getStringWidth (font, text);
-    const auto scale = minimumScale > 0.0f ? minimumScale : juce::Font::getDefaultMinimumHorizontalScaleFactor();
-
-    if (textWidth * scale + (float) padding <= (float) width)
-        return width;
-
-    return (int) std::ceil (textWidth) + padding;
-}
-
-static int widthFor (const juce::Label& label, int width)
-{
-    return widthFor (label.getText(), label.getFont(), label.getMinimumHorizontalScale(), width,
-                     label.getBorderSize().getLeftAndRight());
-}
-
-static int widthFor (juce::TextButton& button, int width, int height)
-{
-    // LookAndFeel_V2::drawButtonText's indents: at most 0.6 of the font's height a side.
-    const auto font = button.getLookAndFeel().getTextButtonFont (button, height);
-    return widthFor (button.getButtonText(), font, 0.0f, width, 2 * juce::roundToInt (font.getHeight() * 0.6f));
-}
+// Headers and buttons whose translation is longer than the English widen
+// rather than squeeze: see TextFit.h.
+using textFit::widthFor;
 
 QuantisePanel::QuantisePanel (double strength, double swing, const juce::String& gridName)
 {
@@ -536,7 +512,7 @@ void PlayModeBar::resized()
     // the middle is what the groups get.
     resetButton.setBounds (area.removeFromRight (52));
     area.removeFromRight (6);
-    target.setBounds (area.removeFromRight (64));
+    target.setBounds (area.removeFromRight (widthFor (target, 64)));
 
     playHeader.setBounds (area.removeFromLeft (widthFor (playHeader, 30)));
     area.removeFromLeft (6);

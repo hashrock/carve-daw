@@ -22,9 +22,13 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
         };
     };
 
+    // What the piano roll lists with the draw tool, snap on and nothing
+    // selected (PianoRollContent::updateShortcutHelp): the app's own words,
+    // so the Japanese is the app's too.
     const std::vector<ShortcutHelpBar::Entry> roll {
-        { "drag", "draw a note" }, { "Alt+drag", "erase" }, { "Cmd+D", "duplicate" },
-        { "Shift+drag", "fine" }, { "Q", "quantise" }, { "L", "lyrics" }, { "Del", "delete" },
+        { "click", "add note" }, { "Cmd+drag note", "duplicate" }, { "Shift", "select tool" },
+        { "Ctrl", "ignore snap" }, { "Q", "quantise pattern" }, { "Cmd+V", "paste at pointer" },
+        { "E", "select tool" }, { "Alt+drag", "erase" }, { "Cmd+scroll", "zoom" },
     };
 
     story.add ("Piano roll", bar (roll, 900));
@@ -33,8 +37,11 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     story.add ("Empty", bar ({}, 900));
     story.add ("Very narrow", bar (roll, 200));
     story.add ("Wide", bar (roll, 1800));
-    story.add ("Long text", bar ({ { "Cmd+Shift+Alt+drag", "copy the selection to every pattern of this generator, keeping lengths" },
-                                   { "double click", "open the generator window on the clicked pattern" } }, 900));
+    // The longest the app has: entries cut off at the end rather than crowded.
+    story.add ("Long text", bar ({ { "drag", "to pad / sampler / playlist" },
+                                   { "Cmd+drag clip edge", "clip length" },
+                                   { "Alt/right-drag", "back to the singer's own pitch" },
+                                   { "double click", "a playlist clip to edit its pattern" } }, 900));
     story.add ("Japanese", bar ({ { juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("ノートを描く") },
                                   { "Alt+" + juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("消す") },
                                   { "Cmd+D", juce::String::fromUTF8 ("複製") },

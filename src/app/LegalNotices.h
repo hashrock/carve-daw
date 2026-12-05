@@ -5,6 +5,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "Fonts.h"
+#include "TextFit.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -257,10 +258,30 @@ public:
 
         if (soundCreditsButton.isVisible())
         {
-            const auto width = juce::jmin (220, (buttons.getWidth() - 10) / 2);
-            auto both = buttons.withSizeKeepingCentre (2 * width + 10, 28);
-            noticesButton.setBounds (both.removeFromLeft (width));
-            soundCreditsButton.setBounds (both.removeFromRight (width));
+            // Half the row each, up to 220 -- or more where the words need it
+            // (the translation of "Sound Library Credits..." does), the other
+            // giving up what its own words do not need, then both in proportion.
+            const auto room = buttons.getWidth() - 10;
+            const auto half = juce::jmin (220, room / 2);
+            const auto natural = [] (juce::TextButton& b) { return textFit::widthFor (b, 0, 28); };
+            auto left = textFit::widthFor (noticesButton, half, 28);
+            auto right = textFit::widthFor (soundCreditsButton, half, 28);
+
+            if (left + right > room && left == half)
+                left = juce::jlimit (juce::jmin (half, natural (noticesButton)), half, room - right);
+
+            if (left + right > room && right == half)
+                right = juce::jlimit (juce::jmin (half, natural (soundCreditsButton)), half, room - left);
+
+            if (left + right > room)
+            {
+                left = room * left / (left + right);
+                right = room - left;
+            }
+
+            auto both = buttons.withSizeKeepingCentre (left + right + 10, 28);
+            noticesButton.setBounds (both.removeFromLeft (left));
+            soundCreditsButton.setBounds (both.removeFromRight (right));
         }
         else
         {

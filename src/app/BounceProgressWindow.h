@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
+#include "TextFit.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -69,7 +70,7 @@ public:
             label.setBounds (area.removeFromTop (20));
             area.removeFromTop (6);
             bar.setBounds (area.removeFromTop (16));
-            cancelButton.setBounds (area.removeFromBottom (26).removeFromRight (84));
+            cancelButton.setBounds (area.removeFromBottom (26).removeFromRight (textFit::widthFor (cancelButton, 84, 26)));
         }
 
         std::function<float()> getProgress;
