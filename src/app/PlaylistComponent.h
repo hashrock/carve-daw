@@ -530,7 +530,7 @@ private:
     // a plain move by accident.
     void syncDragDuplicate (const juce::ModifierKeys& mods);
 
-    // The clipboard. It goes through juce::SystemClipboard as XML rather than
+    // The clipboard. It goes through the app clipboard (AppClipboard.h) as XML rather than
     // through a member of ours, so a copy made here survives being pasted from
     // another window -- and so nothing has to be told when the song is
     // replaced. Anything on the clipboard that is not ours reads as nothing.
@@ -552,6 +552,10 @@ private:
     // The generator a clipboard entry belongs to: by id, or -- for a paste into
     // a song that no longer holds that id -- by the name it was copied under.
     std::optional<model::Generator> generatorForClipboardEntry (const juce::ValueTree&) const;
+
+    // The row under the pointer, when a paste of these clips should go there
+    // rather than back to the row they came from; see the .cpp.
+    std::optional<model::Generator> rowForPastedMedia (const juce::ValueTree& payload) const;
 
     void showPatternMenu (const model::PlaylistClip&, juce::Rectangle<float> buttonBounds);
 

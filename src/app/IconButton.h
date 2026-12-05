@@ -28,7 +28,8 @@ enum class Icon
     pitchCurve,
     video,
     eraser, fill, onionSkin, eye, eyeClosed,
-    fullScreen, sidePanel
+    fullScreen, sidePanel,
+    paste
 };
 
 namespace icons
@@ -329,6 +330,21 @@ namespace icons
                 back.addRectangle (0.34f, 0.04f, 0.62f, 0.62f);
                 p = stroked (back, 0.1f);
                 p.addRectangle (0.04f, 0.34f, 0.62f, 0.62f);
+                break;
+            }
+
+            case Icon::paste:
+            {
+                // A clipboard: the board outlined, the clip across its top
+                // solid, and a sheet's lines on it.
+                juce::Path board;
+                board.addRoundedRectangle (0.14f, 0.12f, 0.72f, 0.84f, 0.08f);
+                juce::Path lines;
+                lines.startNewSubPath (0.32f, 0.48f);   lines.lineTo (0.68f, 0.48f);
+                lines.startNewSubPath (0.32f, 0.68f);   lines.lineTo (0.6f, 0.68f);
+                p = stroked (board, 0.1f);
+                p.addPath (stroked (lines, 0.09f));
+                p.addRoundedRectangle (0.32f, 0.02f, 0.36f, 0.2f, 0.05f);
                 break;
             }
 

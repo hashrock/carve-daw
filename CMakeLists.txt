@@ -1162,6 +1162,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp
+        tests/NoteClipboardTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp)
     target_include_directories(carve-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

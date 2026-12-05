@@ -15,6 +15,7 @@
 #include "voice/LyricText.h"
 #include "voice/SungPitch.h"
 #include "NoteLanes.h"
+#include "NoteClipboard.h"
 
 namespace carve::app
 {
@@ -384,11 +385,28 @@ public:
     void quantiseNotes();
 
     //==============================================================================
-    // Clipboard, as XML on the system clipboard so a copy in one pattern
-    // editor can be pasted into another. Content that is not ours is ignored.
+    // Clipboard, as XML on the app's clipboard (the system's on the desktop,
+    // see AppClipboard.h) so a copy in one pattern editor can be pasted into
+    // another. Content that is not ours is ignored.
     bool copySelection() const;
     void cutSelection();
     void pasteNotes();
+
+    // The touch build's paste button: the notes on the clipboard, the
+    // block's start on the playhead -- on the grid line at or before it --
+    // at the pitches they were copied at. The playhead is put where the
+    // paste should go by a tap on the ruler. Where it is not in this pattern
+    // (Song mode, playing elsewhere), the notes go back where they were
+    // copied from. False when the clipboard held no notes.
+    //
+    // On iOS the clipboard is the app's own (see AppClipboard.h), so this
+    // never brings up the system's "Allow Paste" prompt.
+    bool pasteAtPlayhead();
+
+    // The same with the payload given rather than read off the clipboard:
+    // for the playground, which must not overwrite the user's clipboard to
+    // show the state.
+    bool pasteAtPlayheadFrom (const juce::String& clipboardText);
 
     // Zoom about the middle of what is on screen; the pointer-anchored version
     // is the cmd-scroll gesture and stays private.
@@ -401,6 +419,7 @@ public:
 
     // Selects that note and nothing else, as a click on it would.
     void selectOnly (const model::Note& note)  { setSelection ({ note.state }); }
+    void selectNotes (std::vector<juce::ValueTree> notes)  { setSelection (std::move (notes)); }
     juce::UndoManager& getUndoManager()  { return undoManager; }
 
     // Vertical zoom: how tall a row is, as a multiple of the desktop's size,
@@ -467,10 +486,6 @@ private:
     static constexpr float selectedNoteHitSlack = 3.0f;
     static constexpr double defaultLengthBeats = 16.0;   // grid shown with no pattern loaded
     static constexpr int defaultNoteVelocity = 100;
-
-    // Tag of our clipboard payload. Anything else on the clipboard -- text
-    // from another app, notes from another program -- is left alone.
-    static constexpr const char* clipboardTag = "CARVENOTES";
 
     // Zoom limits, in pixels per beat. The default is what the roll used to be
     // fixed at; the bottom of the range is where a bar is still ~24px wide,
@@ -585,9 +600,29 @@ private:
     void deleteSelection();
     void updateRubberBand (juce::Point<float> position);
 
-    // Where a paste puts the notes: see the .cpp for why it is the bar under
-    // the pointer.
-    double getPasteTargetBeat (double originBeat) const;
+    // Where a keyboard paste puts the notes: see the .cpp for why it is the
+    // grid line under the pointer, or the playhead's with the pointer off the
+    // grid. Nothing puts them back where they were copied from.
+    std::optional<double> getPasteTargetBeat() const;
+
+    // The beat a paste at this x lands on: the grid line at or before it.
+    double pasteBeatAt (float x, const juce::ModifierKeys& mods) const;
+
+    // The grid line at or before the playhead; nothing while it is not in
+    // this pattern.
+    std::optional<double> getPlayheadPasteBeat() const;
+
+    // Scrolls the selection's rows into view, if they are not.
+    void revealSelection();
+
+    noteclipboard::Limits clipboardLimits() const
+    {
+        return { lowestPitch, highestPitch, freeMinLengthBeats, defaultNoteVelocity };
+    }
+
+    // Pastes with the block's start on this beat, or where it was copied
+    // from with none, and selects what landed.
+    void pastePayload (const noteclipboard::Payload& payload, std::optional<double> targetBeat);
 
     void notifyNotesChanged() const
     {
@@ -675,6 +710,7 @@ private:
     // touch screen, it lets go of the selection instead -- there is no
     // empty click there that does not draw.
     bool selectionIsJustDrawn = false;
+
 
     // Move drag: where the whole selection started, so every move is measured
     // from the beginning of the gesture rather than from the last event.

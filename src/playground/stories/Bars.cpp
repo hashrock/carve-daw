@@ -1,8 +1,9 @@
 // The strips along an editor's edges: the shortcut help, the touch screen's
-// clip action bar and its on-screen keyboard.
+// clip and note action bars and its on-screen keyboard.
 
 #include "app/ActionBar.h"
 #include "app/OnScreenKeyboard.h"
+#include "app/PianoRollWindow.h"
 #include "app/ShortcutHelpBar.h"
 #include "playground/Story.h"
 
@@ -64,6 +65,27 @@ CARVE_STORY ("Bars", "ClipActionBar")
         bar->setSize (ClipActionBar::preferredWidth, ClipActionBar::preferredHeight);
         return bar;
     });
+}
+
+CARVE_STORY ("Bars", "NoteActionBar")
+{
+    // The bar on its own; the roll it would edit is there only to be named.
+    struct Holder : juce::Component
+    {
+        Holder()
+        {
+            addAndMakeVisible (bar);
+            setSize (NoteActionBar::preferredWidth, NoteActionBar::preferredHeight);
+        }
+
+        void resized() override  { bar.setBounds (getLocalBounds()); }
+
+        juce::UndoManager undo;
+        PianoRollComponent roll { undo };
+        NoteActionBar bar { roll };
+    };
+
+    story.add ("Default", [] { return std::make_unique<Holder>(); });
 }
 
 CARVE_STORY ("Bars", "OnScreenKeyboard")

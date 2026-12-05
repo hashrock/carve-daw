@@ -3,11 +3,14 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 #include "PianoRollComponent.h"
 #include "PlayModeGlyphs.h"
 #include "Fonts.h"
 
+#include "AppClipboard.h"
+#include "NoteClipboard.h"
 #include "NoteGestures.h"
 #include "model/Singing.h"
 #include "TimelineView.h"
@@ -31,10 +34,6 @@ namespace
     {
         return std::abs (std::remainder (beat, unit)) < 1.0e-6;
     }
-
-    // Start of the copied block, carried on the clipboard payload so that a
-    // paste can move the whole block as one.
-    const char* const originAttribute = "origin";
 
     // The one note colour, at full velocity. Everything quieter is derived
     // from it by noteColourFor.
@@ -1927,26 +1926,12 @@ void PianoRollComponent::quantiseNotes()
 
 bool PianoRollComponent::copySelection() const
 {
-    if (selectedNotes.empty())
+    const auto text = noteclipboard::encode (selectedNotes);
+
+    if (text.isEmpty())
         return false;
 
-    juce::XmlElement xml (clipboardTag);
-
-    // Where the copied block began, so that a paste can put it down as a block
-    // rather than moving every note to the same place.
-    auto origin = model::Note (selectedNotes.front()).getStart();
-
-    for (const auto& state : selectedNotes)
-        origin = juce::jmin (origin, model::Note (state).getStart());
-
-    xml.setAttribute (originAttribute, origin);
-
-    // The NOTE trees as they stand: the payload is the model's own format, so
-    // the notes survive the round trip without a second description of them.
-    for (const auto& state : selectedNotes)
-        xml.addChildElement (state.createXml().release());
-
-    juce::SystemClipboard::copyTextToClipboard (xml.toString());
+    appclipboard::copyText (text);
     return true;
 }
 
@@ -1958,30 +1943,34 @@ void PianoRollComponent::cutSelection()
         deleteSelection();
 }
 
-// Paste lands under the pointer, snapped to the grid, and only while the
-// pointer is over the grid; otherwise the notes go back exactly where they
-// were copied from.
-//
-// The roll has no playhead to paste at -- a pattern sits at no particular
-// point in the song, so there is nothing for one to follow -- so the pointer
-// is the cursor here, and it is where the user is already looking. The grid
+// A keyboard paste lands under the pointer, snapped to the grid, while the
+// pointer is over the grid: it is where the user is already looking. The grid
 // rather than the bar line: a paste is often a phrase moved a beat or two, and
 // rounding that down to the bar put it somewhere it had to be dragged out of
 // again. Snap off means exactly the pointer, like every other gesture.
-double PianoRollComponent::getPasteTargetBeat (double originBeat) const
+//
+// Off the grid it lands on the playhead, as the touch build's paste button
+// does (see pasteAtPlayhead) -- and where the playhead is not in this
+// pattern, the notes go back exactly where they were copied from.
+std::optional<double> PianoRollComponent::getPasteTargetBeat() const
 {
     if (! isMouseOver (true))
-        return originBeat;
+        return getPlayheadPasteBeat();
 
     const auto position = getMouseXYRelative().toFloat();
 
     if (position.x < (float) getKeyboardWidth())
-        return originBeat;
+        return getPlayheadPasteBeat();
 
     // The modifiers as they are now: a paste comes from the keyboard, so there
     // is no mouse event to read them off, but Ctrl held while it is pressed
     // should mean what it does everywhere else.
-    return snapDown (juce::jmax (0.0, xToBeat (position.x)), juce::ModifierKeys::getCurrentModifiers());
+    return pasteBeatAt (position.x, juce::ModifierKeys::getCurrentModifiers());
+}
+
+double PianoRollComponent::pasteBeatAt (float x, const juce::ModifierKeys& mods) const
+{
+    return noteclipboard::targetBeatAt (xToBeat (x), isSnapActive (mods) ? gridBeats : 0.0);
 }
 
 void PianoRollComponent::pasteNotes()
@@ -1989,64 +1978,74 @@ void PianoRollComponent::pasteNotes()
     if (! pattern)
         return;
 
-    const auto xml = juce::parseXML (juce::SystemClipboard::getTextFromClipboard());
-
     // Anything that is not ours -- plain text, XML from another program -- is
     // left alone rather than guessed at.
-    if (xml == nullptr || ! xml->hasTagName (clipboardTag))
+    if (const auto payload = noteclipboard::decode (appclipboard::getText(), clipboardLimits()))
+        pastePayload (*payload, getPasteTargetBeat());
+}
+
+void PianoRollComponent::pastePayload (const noteclipboard::Payload& payload, std::optional<double> targetBeat)
+{
+    if (! pattern)
         return;
-
-    // .start/.length/.pitch so that gestures::boundsOf can read these
-    // directly, the same way it reads a selection being dragged.
-    struct PastedNote : gestures::NoteSpan { int velocity = 0; juce::ValueTree extras; };
-    std::vector<PastedNote> notes;
-
-    const auto noteTag = model::ids::NOTE.toString();
-
-    for (auto* child : xml->getChildIterator())
-    {
-        if (! child->hasTagName (noteTag))
-            continue;
-
-        // Clamped on the way in: this is text off a clipboard anyone can
-        // write to, so it is something to make sense of rather than to trust.
-        notes.push_back ({ { juce::jmax (0.0, child->getDoubleAttribute (model::ids::start.toString())),
-                             juce::jmax (freeMinLengthBeats,
-                                         child->getDoubleAttribute (model::ids::length.toString())),
-                             juce::jlimit (lowestPitch, highestPitch,
-                                           child->getIntAttribute (model::ids::pitch.toString())) },
-                           model::Note::clampVelocity (
-                               child->getIntAttribute (model::ids::velocity.toString(),
-                                                       defaultNoteVelocity)),
-                           juce::ValueTree::fromXml (*child) });
-    }
-
-    if (notes.empty())
-        return;
-
-    const auto bounds = gestures::boundsOf (notes);
-    const auto origin = xml->getDoubleAttribute (originAttribute, bounds.lowestStart);
-
-    // Clamp the block rather than each note, so it keeps its shape when it
-    // lands against an end of the pattern -- the same call, and so the same
-    // rule, a move drag follows.
-    const auto offset = gestures::clampMoveBeats (bounds, pattern->getLengthBeats(),
-                                                  getPasteTargetBeat (origin) - origin);
 
     undoManager.beginNewTransaction();
-
-    std::vector<juce::ValueTree> pasted;
-
-    for (const auto& note : notes)
-    {
-        auto added = pattern->addNote (note.start + offset, note.length, note.pitch, note.velocity, &undoManager);
-        added.copyExtrasFrom (note.extras, &undoManager);
-        pasted.push_back (added.state);
-    }
+    auto pasted = noteclipboard::pasteInto (*pattern, payload, targetBeat, &undoManager);
 
     // The paste becomes the selection, so it can be dragged somewhere else or
     // deleted again without having to be found first.
     setSelection (std::move (pasted));
+
+    // Another generator's piano roll may well be scrolled to other octaves
+    // than the one the notes were copied from.
+    revealSelection();
+}
+
+bool PianoRollComponent::pasteAtPlayhead()
+{
+    return pattern && pasteAtPlayheadFrom (appclipboard::getText());
+}
+
+bool PianoRollComponent::pasteAtPlayheadFrom (const juce::String& clipboardText)
+{
+    if (! pattern)
+        return false;
+
+    const auto payload = noteclipboard::decode (clipboardText, clipboardLimits());
+
+    if (! payload)
+        return false;
+
+    pastePayload (*payload, getPlayheadPasteBeat());
+    return true;
+}
+
+std::optional<double> PianoRollComponent::getPlayheadPasteBeat() const
+{
+    if (! playheadBeat)
+        return std::nullopt;
+
+    return noteclipboard::targetBeatAt (*playheadBeat,
+                                        isSnapActive (juce::ModifierKeys::getCurrentModifiers()) ? gridBeats : 0.0);
+}
+
+void PianoRollComponent::revealSelection()
+{
+    auto* viewport = getViewport();
+    const auto bounds = getSelectionBounds();
+
+    if (viewport == nullptr || bounds.isEmpty())
+        return;
+
+    // Only the pitch axis: a paste lands where it was asked to in time, which
+    // is already on screen.
+    const auto visible = viewport->getViewArea();
+
+    if (bounds.getY() >= (float) visible.getY() && bounds.getBottom() <= (float) visible.getBottom())
+        return;
+
+    const auto centreY = juce::roundToInt (bounds.getCentreY()) - visible.getHeight() / 2;
+    viewport->setViewPosition (visible.getX(), juce::jmax (0, centreY));
 }
 
 //==============================================================================
