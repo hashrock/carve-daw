@@ -8,6 +8,8 @@
 #   ./run.sh --render --demo out.wav  the headless renderer, arguments passed through
 #   ./run.sh --test                   the property tests, arguments passed through
 #   ./run.sh --sync-test              the property tests that need the engine
+#   ./run.sh --playground             the UI playground, arguments passed through
+#                                     (docs/ui-playground.md: --story, --snapshot)
 #
 # The first configure on a machine downloads tracktion_engine and JUCE (~500MB)
 # and takes a while. It goes to a directory every checkout and build directory
@@ -18,7 +20,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,10p' "$0" | cut -c3-; }
+usage() { sed -n '3,12p' "$0" | cut -c3-; }
 
 mode=release
 target=carve
@@ -29,6 +31,7 @@ while [[ $# -gt 0 ]]; do
         --render)   target=carve-render; shift; break ;;
         --test)     mode=test; target=carve-tests; shift; break ;;
         --sync-test) mode=sync-test; target=carve-sync-tests; shift; break ;;
+        --playground) target=carve-playground; shift; break ;;
         -h|--help)  usage; exit 0 ;;
         *)          break ;;
     esac
@@ -82,6 +85,12 @@ elif [[ $target == carve ]]; then
         binary="$build_dir/carve_artefacts/$config/Carve DAW.app/Contents/MacOS/Carve DAW"
     else
         binary="$build_dir/carve_artefacts/$config/Carve DAW"
+    fi
+elif [[ $target == carve-playground ]]; then
+    if [[ "$(uname)" == "Darwin" ]]; then
+        binary="$build_dir/carve-playground_artefacts/$config/carve-playground.app/Contents/MacOS/carve-playground"
+    else
+        binary="$build_dir/carve-playground_artefacts/$config/carve-playground"
     fi
 elif [[ $target == carve-tests ]]; then
     binary="$build_dir/carve-tests_artefacts/$config/carve-tests"

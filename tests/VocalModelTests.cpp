@@ -633,3 +633,123 @@ TEST_CASE ("an English part sings through, a word shared out over + notes", "[vo
     // ...and it stops at the end.
     CHECK (dB (power (out, t + 0.6, t + 0.95)) < -50.0);
 }
+
+TEST_CASE ("English: +~ holds the vowel before, as the UTAU singer's does", "[voice]")
+{
+    useTestDictionary();
+
+    CHECK (parseEnglish ("+~").size() == 1);
+    CHECK (parseEnglish ("+~")[0].cont);
+
+    // hello + +~: hel, lo, and lo's vowel held on (nothing new sung on it).
+    const std::vector<PartNote> part { { 0.5, 0.4, 60, 100, "hello" }, { 0.9, 0.4, 62, 100, "+" }, { 1.3, 0.6, 64, 100, "+~" } };
+    const auto spans = describePart (part, 60.0, 1.0, 1.0, true);
+    REQUIRE (spans.size() == 3);
+
+    auto names = [] (const std::vector<PhoneSpan>& s)
+    {
+        std::string out;
+
+        for (const auto& p : s)
+            out += (out.empty() ? "" : " ") + phoneName (p, true) + (p.kind == PhoneSpan::Kind::held ? "~" : "");
+
+        return out;
+    };
+
+    CHECK (names (spans[0]) == "hh ax");
+    CHECK (names (spans[1]) == "l ow");
+    CHECK (names (spans[2]) == "ow~");
+
+    const auto planned = planPart (part, 60.0, 1.0, 1.0, true);
+    CHECK (! planned[2].empty());
+
+    // A "+~" with no word before it sings nothing.
+    CHECK (planPart ({ { 0.5, 0.4, 60, 100, "+~" } }, 60.0, 1.0, 1.0, true)[0].empty());
+}
+
+TEST_CASE ("English: ARPAbet beyond the dictionary's sings as the nearest the body has", "[voice]")
+{
+    useTestDictionary();
+
+    // el: the reduced vowel and an l.
+    const auto bottle = parseEnglish ("b.aa1.dx.el");
+    REQUIRE (bottle.size() == 2);
+    CHECK (bottle[1].c == Cons::fl);                 // dx, the flap
+    CHECK (bottle[1].v == enVowelChar (vAX));
+    CHECK (bottle[1].stress == 0);
+    REQUIRE (bottle[1].nCoda == 1);
+    CHECK (bottle[1].coda[0] == Cons::l);
+
+    CHECK (parseEnglish ("[b axr]")[0].v == enVowelChar (vER));
+    CHECK (parseEnglish ("[q aa]").size() == 1);     // the glottal stop is let go of
+    CHECK (parseEnglish ("[q aa]")[0].c == Cons::none);
+}
+
+TEST_CASE ("English: each sound described where the singer puts it", "[voice]")
+{
+    useTestDictionary();
+
+    // star, a breath, then friends: consonants ahead of the beat, the vowel
+    // on it, the final consonants at the end of the note.
+    const std::vector<PartNote> part { { 0.5, 0.6, 60, 100, "star" }, { 1.6, 0.6, 62, 100, "friends" } };
+    const auto spans = describePart (part, 60.0, 1.0, 1.0, true);
+    REQUIRE (spans.size() == 2);
+
+    for (size_t i = 0; i < part.size(); ++i)
+    {
+        INFO ("note " << i);
+        const auto& s = spans[i];
+        REQUIRE (! s.empty());
+
+        size_t vowel = s.size();
+
+        for (size_t k = 0; k < s.size(); ++k)
+        {
+            CHECK (s[k].end >= s[k].start);
+
+            if (k > 0)
+                CHECK (s[k].start >= s[k - 1].start);
+
+            if (s[k].kind == PhoneSpan::Kind::vowel && vowel == s.size())
+                vowel = k;
+        }
+
+        REQUIRE (vowel < s.size());
+        CHECK (s[vowel].start == part[i].start);              // the vowel on the beat
+        CHECK (s.front().start < part[i].start);              // the consonants before it
+        CHECK (s.back().end <= part[i].start + part[i].length + 1.0e-9);
+    }
+
+    CHECK (phoneName (spans[0][0], true) == "s");
+    CHECK (phoneName (spans[0][1], true) == "t");
+    CHECK (phoneName (spans[0].back(), true) == "r");
+    CHECK (phoneName (spans[1].back(), true) == "z");
+
+    // Describing is planning: the same events whether or not the sounds are written down.
+    SungNote note;
+    note.t = 0.5;
+    note.dur = 0.6;
+    note.mora = parseEnglish ("friends")[0];
+    PlanState plainState, describedState;
+    EventList plain, described;
+    std::vector<PhoneSpan> sounds;
+    planNote (note, nullptr, nullptr, plainState, 60.0, plain);
+    planNote (note, nullptr, nullptr, describedState, 60.0, described, &sounds);
+    REQUIRE (plain.size == described.size);
+
+    for (int i = 0; i < plain.size; ++i)
+    {
+        CHECK (plain.events[i].t == described.events[i].t);
+        CHECK (plain.events[i].kind == described.events[i].kind);
+        CHECK (plain.events[i].target == described.events[i].target);
+        CHECK (plain.events[i].value == described.events[i].value);
+        CHECK (plain.events[i].duration == described.events[i].duration);
+    }
+
+    CHECK (sounds.size() == 6);   // f r eh n d z
+
+    // Faster or slower moves into the notes move the consonants with them.
+    const auto quick = describePart (part, 60.0, 1.0, 2.0, true);
+    CHECK (quick[1].front().start > spans[1].front().start);
+    CHECK (quick[1].front().start < part[1].start);
+}

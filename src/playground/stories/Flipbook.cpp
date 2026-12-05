@@ -1,0 +1,149 @@
+// The Flipbook editor (a visual sampler's pad drawn frame by frame): the
+// whole editor, with a book made up here.
+
+#include "app/FlipbookEditor.h"
+#include "playground/Story.h"
+
+using carve::app::FlipbookEditor;
+using carve::app::Icon;
+using carve::app::IconButton;
+using carve::visual::Flipbook;
+
+namespace
+{
+    // Where the editor saves: it only writes once something is drawn, but it
+    // needs a file to have one.
+    juce::File scratchFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("carve-playground-flipbook.gif");
+    }
+
+    std::unique_ptr<FlipbookEditor> editorFor (Flipbook book)
+    {
+        auto editor = std::make_unique<FlipbookEditor> (std::move (book), scratchFile(), 1.0 / 12.0);
+        editor->setSize (1000, 640);
+        return editor;
+    }
+
+    Flipbook::Brush brush (std::uint8_t colour, int size, Flipbook::Tone tone = Flipbook::Tone::solid)
+    {
+        Flipbook::Brush b;
+        b.colour = colour;
+        b.size = size;
+        b.tone = tone;
+        return b;
+    }
+
+    void circle (Flipbook& book, int layer, int frame, juce::Point<int> centre, int radius, const Flipbook::Brush& b)
+    {
+        juce::Point<int> previous;
+
+        for (int i = 0; i <= 48; ++i)
+        {
+            const auto a = juce::MathConstants<float>::twoPi * (float) i / 48.0f;
+            const juce::Point<int> p (centre.x + juce::roundToInt ((float) radius * std::cos (a)),
+                                      centre.y + juce::roundToInt ((float) radius * std::sin (a)));
+
+            if (i > 0)
+                book.drawLine (layer, frame, previous, p, b);
+
+            previous = p;
+        }
+    }
+
+    // A ball bouncing across a ground line, over a few frames, on two layers:
+    // the ground and sky on layer 0, the ball on layer 1, shading in each tone.
+    Flipbook bouncingBall (int frames)
+    {
+        Flipbook book;
+        book.insertLayer (1);
+
+        for (int f = 0; f < frames; ++f)
+        {
+            if (f > 0)
+                book.insertFrame (f);
+
+            // Ground, a toned hill, and a sun.
+            book.drawLine (0, f, { 0, 300 }, { 639, 300 }, brush (3, 5));
+            book.fill (0, f, { 320, 340 }, brush (8, 2, Flipbook::Tone::dots25));
+            circle (book, 0, f, { 560, 70 }, 30, brush (6, 5));
+            book.fill (0, f, { 560, 70 }, brush (6, 2, Flipbook::Tone::dots10));
+
+            // The ball, higher the further from the middle of its bounce.
+            const auto t = frames > 1 ? (float) f / (float) (frames - 1) : 0.5f;
+            const auto x = 80 + juce::roundToInt (t * 440.0f);
+            const auto y = 270 - juce::roundToInt (200.0f * (1.0f - std::pow (2.0f * t - 1.0f, 2.0f)));
+            circle (book, 1, f, { x, y }, 26, brush (2, 5));
+            book.fill (1, f, { x, y }, brush (2, 2, Flipbook::Tone::dots50));
+        }
+
+        return book;
+    }
+
+    // The tool button with this icon, among the editor's children.
+    void pressTool (juce::Component& editor, Icon icon)
+    {
+        for (auto* child : editor.getChildren())
+            if (auto* button = dynamic_cast<IconButton*> (child); button != nullptr && button->getIcon() == icon)
+                if (button->onClick)
+                    button->onClick();
+    }
+
+    // The brush row: three sizes, then the four tones, in the panel's top-left
+    // (see FlipbookEditor::resized -- the 200px panel less its 10px margins,
+    // under the 36px tool row and an 8px gap). Follow it if that moves.
+    // A cell of the brush rows, as FlipbookEditor::brushRowCell lays them out:
+    // the three sizes on the top row (0-2), the tones below (3 on).
+    void chooseBrushCell (FlipbookEditor& editor, int cell)
+    {
+        constexpr int panelWidth = 200, margin = 10, toolRow = 36, gap = 8, rowHeight = 24, rowGap = 6;
+        const bool size = cell < 3;
+        const auto columns = size ? 3 : Flipbook::numTones;
+        const auto column = size ? cell : cell - 3;
+        const auto cellWidth = (panelWidth - 2 * margin) / columns;
+        const auto y = margin + toolRow + gap + (size ? 0 : rowHeight + rowGap) + rowHeight / 2;
+        carve::playground::clickAt (editor, { margin + column * cellWidth + cellWidth / 2, y });
+    }
+}
+
+CARVE_STORY ("Flipbook", "FlipbookEditor")
+{
+    story.add ("Empty", [] { return editorFor (Flipbook()); });
+
+    story.add ("Drawn", [] { return editorFor (bouncingBall (6)); });
+
+    story.add ("Many frames and layers", []
+    {
+        auto book = bouncingBall (40);
+
+        for (int i = 2; i < Flipbook::maxLayers; ++i)
+            book.insertLayer (i);
+
+        book.setLayerVisible (3, false);
+        return editorFor (std::move (book));
+    });
+
+    story.add ("Eraser thick", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        pressTool (*editor, Icon::eraser);
+        chooseBrushCell (*editor, 2);
+        return editor;
+    });
+
+    story.add ("Fill 50% tone", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        pressTool (*editor, Icon::fill);
+        chooseBrushCell (*editor, 3 + (int) Flipbook::Tone::dots50);
+        return editor;
+    });
+
+    story.add ("Small window", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setSize (720, 480);
+        return editor;
+    });
+}

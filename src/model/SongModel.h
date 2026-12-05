@@ -382,6 +382,9 @@ public:
     void replaceControllerSpan (Controller, double from, double to,
                                 const std::vector<ControllerPoint>& points, juce::UndoManager*);
 
+    // How far outside a span's ends replaceControllerSpan puts those points.
+    static constexpr double spanPinBeats = 1.0 / 512.0;
+
     // A curve that is at rest everywhere, gone: what a drawn pitch drawn
     // back to nothing leaves behind.
     void removeControllerIfResting (Controller, juce::UndoManager*);

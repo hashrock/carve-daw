@@ -95,6 +95,7 @@ TEST_CASE ("English is a note a syllable, the rest of a word on + notes", "[lyri
     CHECK (split ("my friends!", Reading::english) == Lyrics { "my", "friends" });
     CHECK (split ("twin-kle sta-r", Reading::english) == Lyrics { "twinkle", "+", "star", "+" });   // a hyphen counts by hand
     CHECK (split ("star + +", Reading::english) == Lyrics { "star", "+", "+" });
+    CHECK (split ("star +~ +*", Reading::english) == Lyrics { "star", "+~", "+*" });   // held on, a note each
     CHECK (split ("[hello] xyzzy", Reading::english) == Lyrics { "hello", "xyzzy" }); // kept whole; unknown is one
     CHECK (split ("hh.ah0.l.ow1", Reading::english) == Lyrics { "hh.ah0.l.ow1", "+" });
     CHECK (split ("[] ...", Reading::english) == Lyrics { "" });
@@ -115,6 +116,7 @@ TEST_CASE ("join writes the notes plainly where it can", "[lyrics]")
     CHECK (join (sung ({ "hello" }), Reading::english) == "[hello]");               // two syllables on one note
     CHECK (join (sung ({ "star", "+" }), Reading::english) == "star +");
     CHECK (join (sung ({ "+", "" }), Reading::english) == "+ []");
+    CHECK (join (sung ({ "star", "+~" }), Reading::english) == "star +~");
 }
 
 TEST_CASE ("what join writes, split reads back as the notes", "[lyrics]")
@@ -122,7 +124,7 @@ TEST_CASE ("what join writes, split reads back as the notes", "[lyrics]")
     useTestDictionary();
 
     const Lyrics kanaPool { "", a, ka, ki, kya, KYA, n, tsu, bar, sa + n, ka + bar, to + u, "a " + ka, "ka", hoshi, "+", " " };
-    const Lyrics englishPool { "", "+", "hello", "star", "my", "friends", "little", "xyzzy", "hh.ah0.l.ow1", "a b", "Star!" };
+    const Lyrics englishPool { "", "+", "hello", "star", "my", "friends", "little", "xyzzy", "hh.ah0.l.ow1", "a b", "Star!", "+~" };
 
     for (auto reading : { Reading::voicebank, Reading::modelled, Reading::english })
     {

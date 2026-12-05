@@ -305,7 +305,7 @@ void Pattern::replaceControllerSpan (Controller controller, double from, double 
     if (from > to)
         std::swap (from, to);
 
-    constexpr double pin = 1.0 / 512.0;
+    constexpr double pin = spanPinBeats;
     const auto existing = getControllerPoints (controller);
     const auto length = getLengthBeats();
     const auto before = from - pin, after = to + pin;

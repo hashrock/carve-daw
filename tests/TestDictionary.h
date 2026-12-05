@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "voice/VocalScore.h"
+#include "voice/EnglishLyric.h"
 
 // A few words of the CMU Pronouncing Dictionary, in the form
 // tools/build-en-dict.mjs writes it (the app compiles in the whole). The
@@ -20,6 +20,6 @@ inline void useTestDictionary()
                                     "my m ay1\n"
                                     "star s t aa1 r\n"
                                     "twinkle t w ih1 ng k ah0 l\n";
-    carve::voice::vocal::setEnglishDictionary (text.data(), text.size());
+    carve::voice::english::setDictionary (text.data(), text.size());
 }
 } // namespace carve::tests
