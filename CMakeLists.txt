@@ -1242,6 +1242,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollWindow.cpp
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp
         src/app/MissingMediaWindow.cpp
