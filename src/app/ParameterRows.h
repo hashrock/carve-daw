@@ -37,10 +37,8 @@ public:
 
     static constexpr int height = 26;
 
-    // Every label in a generated editor is this size. It was 11px, which is
-    // small enough to have to lean in for -- and a plugin editor is a wall of
-    // these, so the whole panel read as fine print.
-    static constexpr float rowFontHeight = fonts::normal;
+    // Every label in a generated editor is this size (see fonts::row).
+    static constexpr float rowFontHeight = fonts::row;
 
     // Pulls the control back into line with whatever it edits.
     virtual void refresh() = 0;

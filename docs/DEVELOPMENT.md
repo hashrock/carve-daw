@@ -11,6 +11,7 @@
 ./run.sh --render ...   # ヘッドレスレンダラ (引数はそのまま渡る)
 ./run.sh --test         # プロパティテスト (モデル層)
 ./run.sh --sync-test    # プロパティテスト (エンジンに同期した結果)
+./run.sh --playground   # UI Playground (コンポーネント単体の表示、下記)
 ```
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`。
@@ -44,6 +45,31 @@ Linux 配布物は `tar.gz` として CI でビルドされ、GitHub Actions の
 ロゴを変更するときは `carve.svg` を編集して `python3 scripts/generate-icons.py` を実行する。
 アプリ内ロゴ・アプリアイコン・Web 用ロゴと favicon を一括更新する（librsvg が必要。
 macOS では `brew install librsvg`）。その後のビルドで macOS の `.icns` にも反映される。
+
+## UI Playground
+
+`src/app` のコンポーネントを、エンジンも曲も立ち上げずに 1 つずつダミーデータで表示する
+Storybook 風の開発用アプリ (`carve-playground`)。tracktion をリンクしないので、
+コンポーネントを 1 つ直してからの再ビルドは 1〜2 秒。
+
+```sh
+./run.sh --playground                          # ウィンドウ: 左でストーリー、上でバリエーションを選ぶ
+./run.sh --playground --story PhonemeBand      # 指定したストーリーを開いて起動
+./run.sh --playground --list                   # ストーリーとバリエーションの一覧
+
+PG=build/carve-playground_artefacts/Release/carve-playground.app/Contents/MacOS/carve-playground
+$PG --story Knob --variant Values --snapshot knob.png   # ウィンドウを出さずに PNG を書いて終了
+$PG --snapshot-all shots/                               # 全ストーリーを PNG に
+```
+
+GUI の変更を確かめるときは、アプリを起動して画面を操作する前にまずこれで
+スナップショットを撮る (画面にもアクセシビリティ権限にも触れない)。ストーリーは
+`src/playground/stories/*.cpp` に `CARVE_STORY ("Group", "Name") { story.add (...); }` を
+書けば増える (CMakeLists.txt の変更は不要)。設計・載せ方・どのコンポーネントが
+載せられるかの分類・ビルド時間は [ui-playground.md](ui-playground.md)。
+
+CI は Playground をビルドしないので、コンポーネントの API を変えたら
+`cmake --build build --target carve-playground` も通すこと。
 
 ## テスト
 

@@ -1,0 +1,188 @@
+// The small parts: knobs, knob panels, icon buttons.
+
+#include "app/IconButton.h"
+#include "app/Knobs.h"
+#include "playground/Story.h"
+
+using namespace carve::app;
+using carve::playground::Gallery;
+
+namespace
+{
+    std::unique_ptr<ValueKnob> valueKnob (const juce::String& name, KnobSize size, double min, double max,
+                                          double value, bool bipolar = false)
+    {
+        auto knob = std::make_unique<ValueKnob> (name, size, min, max, 0.01, bipolar ? 0.0 : min, bipolar);
+        knob->setValue (value);
+        knob->setSize (knob->getPreferredWidth(), knob->getPreferredHeight());
+        return knob;
+    }
+
+    // A section of a synth's knobs, the way the 4OSC editor builds one.
+    std::unique_ptr<KnobSection> filterSection()
+    {
+        auto section = std::make_unique<KnobSection> ("Filter");
+        section->addKnob (valueKnob ("Cutoff", KnobSize::large, 20.0, 20000.0, 2400.0));
+        section->addKnob (valueKnob ("Resonance", KnobSize::medium, 0.0, 1.0, 0.35));
+        section->addKnob (valueKnob ("Env", KnobSize::medium, -1.0, 1.0, 0.4, true));
+        section->newRow();
+        section->addKnob (valueKnob ("Attack", KnobSize::small, 0.0, 1.0, 0.05));
+        section->addKnob (valueKnob ("Decay", KnobSize::small, 0.0, 1.0, 0.4));
+        section->addKnob (valueKnob ("Sustain", KnobSize::small, 0.0, 1.0, 0.7));
+        section->addKnob (valueKnob ("Release", KnobSize::small, 0.0, 1.0, 0.3));
+        return section;
+    }
+
+    // Icon's enumerators, in order, for the gallery's captions.
+    const char* const iconNames[] = {
+        "play", "pause", "stop", "record", "loop", "rewind", "fastForward",
+        "mixer", "exportFile", "undo", "redo", "save", "open",
+        "instrument", "pianoRoll",
+        "plus", "clone", "menu",
+        "pencil", "select",
+        "zoomIn", "zoomOut", "rowsTaller", "rowsShorter",
+        "folder", "audioFile", "star", "arrowUp", "speaker",
+        "capture", "keyboard",
+        "trash", "magnet",
+        "pitchCurve",
+        "video",
+        "eraser", "fill", "onionSkin", "eye", "eyeClosed",
+        "fullScreen", "sidePanel"
+    };
+
+    // A new Icon has to be named above, or the captions slide off by one.
+    static_assert (std::size (iconNames) == (size_t) Icon::sidePanel + 1);
+}
+
+CARVE_STORY ("Controls", "Knob")
+{
+    story.add ("Sizes", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+        gallery->add (valueKnob ("Small", KnobSize::small, 0.0, 1.0, 0.3), "small");
+        gallery->add (valueKnob ("Medium", KnobSize::medium, 0.0, 1.0, 0.5), "medium");
+        gallery->add (valueKnob ("Large", KnobSize::large, 0.0, 1.0, 0.7), "large");
+        gallery->add (valueKnob ("XLarge", KnobSize::xlarge, 0.0, 1.0, 0.9), "xlarge");
+        return gallery;
+    });
+
+    story.add ("Values", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+        gallery->add (valueKnob ("Min", KnobSize::large, 0.0, 1.0, 0.0), "min");
+        gallery->add (valueKnob ("Mid", KnobSize::large, 0.0, 1.0, 0.5), "half");
+        gallery->add (valueKnob ("Max", KnobSize::large, 0.0, 1.0, 1.0), "max");
+        gallery->add (valueKnob ("Pan", KnobSize::large, -1.0, 1.0, 0.0, true), "bipolar 0");
+        gallery->add (valueKnob ("Pan", KnobSize::large, -1.0, 1.0, -0.6, true), "bipolar -");
+        gallery->add (valueKnob ("Pan", KnobSize::large, -1.0, 1.0, 0.8, true), "bipolar +");
+        return gallery;
+    });
+
+    story.add ("Long name", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+        gallery->add (valueKnob ("Sub Oscillator Level", KnobSize::small, 0.0, 1.0, 0.4));
+        gallery->add (valueKnob ("Glide", KnobSize::small, 0.0, 1.0, 0.4));
+        return gallery;
+    });
+}
+
+CARVE_STORY ("Controls", "KnobPage")
+{
+    story.add ("One section", []
+    {
+        auto section = filterSection();
+        section->setSize (section->getPreferredWidth(), section->getPreferredHeight());
+        return std::unique_ptr<juce::Component> (std::move (section));
+    });
+
+    story.add ("Page", []
+    {
+        auto page = std::make_unique<KnobPage>();
+        page->add (filterSection());
+
+        auto amp = std::make_unique<KnobSection> ("Amp");
+        amp->addKnob (valueKnob ("Level", KnobSize::xlarge, 0.0, 1.0, 0.8));
+        amp->addKnob (valueKnob ("Pan", KnobSize::medium, -1.0, 1.0, -0.2, true));
+        page->add (std::move (amp));
+
+        page->newRow();
+
+        auto lfo = std::make_unique<KnobSection> ("LFO");
+        lfo->addKnob (valueKnob ("Rate", KnobSize::medium, 0.0, 1.0, 0.3));
+        lfo->addKnob (valueKnob ("Depth", KnobSize::medium, 0.0, 1.0, 0.6));
+        page->add (std::move (lfo));
+
+        auto drum = std::make_unique<KnobSection> ("Kick");
+        drum->setCentred (true);
+        drum->addKnob (valueKnob ("Tune", KnobSize::medium, -12.0, 12.0, 3.0, true));
+        drum->newRow();
+        drum->addKnob (valueKnob ("Decay", KnobSize::small, 0.0, 1.0, 0.5));
+        drum->addKnob (valueKnob ("Click", KnobSize::small, 0.0, 1.0, 0.2));
+        page->add (std::move (drum));
+
+        page->setSize (juce::jmax (560, page->getPreferredWidth()), page->getPreferredHeight());
+        return std::unique_ptr<juce::Component> (std::move (page));
+    });
+}
+
+CARVE_STORY ("Controls", "IconButton")
+{
+    // Every icon the app draws, in each of the three looks.
+    const auto everyIcon = [] (bool flat, bool on)
+    {
+        return [flat, on]
+        {
+            auto gallery = std::make_unique<Gallery> (10, 8);
+
+            for (int i = 0; i <= (int) Icon::sidePanel; ++i)
+            {
+                // No text, as the app's toolbars have them: the word would sit beside the symbol.
+                auto button = std::make_unique<IconButton> ("", (Icon) i);
+                button->setFlat (flat);
+                button->setFilledWhenOn (flat && on);
+                button->setClickingTogglesState (true);
+                button->setToggleState (on, juce::dontSendNotification);
+                button->setSize (36, 30);
+                gallery->add (std::move (button), iconNames[i]);
+            }
+
+            return gallery;
+        };
+    };
+
+    story.add ("Bordered", everyIcon (false, false));
+    story.add ("Bordered on", everyIcon (false, true));
+    story.add ("Flat", everyIcon (true, false));
+    story.add ("Flat filled when on", everyIcon (true, true));
+
+    story.add ("With a word", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+
+        for (auto [word, icon] : { std::pair { "Play", Icon::play }, { "Mixer", Icon::mixer },
+                                   { "Export", Icon::exportFile }, { "Capture", Icon::capture } })
+        {
+            auto button = std::make_unique<IconButton> (word, icon);
+            button->setSize (96, 30);
+            gallery->add (std::move (button));
+        }
+
+        return gallery;
+    });
+
+    story.add ("Disabled", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+
+        for (auto icon : { Icon::play, Icon::record, Icon::undo, Icon::redo, Icon::trash })
+        {
+            auto button = std::make_unique<IconButton> ("", icon);
+            button->setEnabled (false);
+            button->setSize (36, 30);
+            gallery->add (std::move (button));
+        }
+
+        return gallery;
+    });
+}

@@ -8,7 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
-#include "KnobPanel.h"
+#include "Knobs.h"
 #include "NoteLanes.h"
 #include "TouchUi.h"
 #include "model/SongModel.h"
