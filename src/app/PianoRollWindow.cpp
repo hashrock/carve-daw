@@ -3,10 +3,45 @@
 namespace carve::app
 {
 
+// "1 note" or "<n> notes", as the table has them (SingBar says it the same way).
+static juce::String notesText (int n)
+{
+    return n == 1 ? TRANS ("1 note") : TRANS ("<n> notes").replace ("<n>", juce::String (n));
+}
+
+// The width to lay a header or a button out at: the one it was given, or,
+// when its text (a translation, as a rule) would not fit inside that even
+// squeezed as far as JUCE squeezes text, as wide as the text needs -- so it is
+// not cut short. The English fits the widths given, so it lays out exactly
+// as it did.
+static int widthFor (const juce::String& text, const juce::Font& font, float minimumScale, int width, int padding)
+{
+    const auto textWidth = juce::GlyphArrangement::getStringWidth (font, text);
+    const auto scale = minimumScale > 0.0f ? minimumScale : juce::Font::getDefaultMinimumHorizontalScaleFactor();
+
+    if (textWidth * scale + (float) padding <= (float) width)
+        return width;
+
+    return (int) std::ceil (textWidth) + padding;
+}
+
+static int widthFor (const juce::Label& label, int width)
+{
+    return widthFor (label.getText(), label.getFont(), label.getMinimumHorizontalScale(), width,
+                     label.getBorderSize().getLeftAndRight());
+}
+
+static int widthFor (juce::TextButton& button, int width, int height)
+{
+    // LookAndFeel_V2::drawButtonText's indents: at most 0.6 of the font's height a side.
+    const auto font = button.getLookAndFeel().getTextButtonFont (button, height);
+    return widthFor (button.getButtonText(), font, 0.0f, width, 2 * juce::roundToInt (font.getHeight() * 0.6f));
+}
+
 QuantisePanel::QuantisePanel (double strength, double swing, const juce::String& gridName)
 {
-    strengthHeader.setText ("Strength", juce::dontSendNotification);
-    swingHeader.setText ("Swing", juce::dontSendNotification);
+    strengthHeader.setText (TRANS ("Strength"), juce::dontSendNotification);
+    swingHeader.setText (TRANS ("Swing"), juce::dontSendNotification);
 
     for (auto* header : { &strengthHeader, &swingHeader })
     {
@@ -82,19 +117,26 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
              const juce::String& whichNotes)
     : reading (readingToUse), numNotes (numNotesToFill)
 {
-    header.setText ("Lyrics for " + whichNotes, juce::dontSendNotification);
+    header.setText (TRANS ("Lyrics for <notes>").replace ("<notes>", whichNotes), juce::dontSendNotification);
     header.setFont (uiFont (fonts::normal, juce::Font::bold));
 
+    // The kana go in through markers: the source stays ASCII, and the
+    // table's keys stay what scripts/check-translations.py can read.
+    auto withKana = [] (const juce::String& text)
+    {
+        return text.replace ("<tsu>", juce::String (juce::CharPointer_UTF8 ("\xe3\x81\xa3")))
+                   .replace ("<nn>", juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))
+                   .replace ("<bar>", juce::String (juce::CharPointer_UTF8 ("\xe3\x83\xbc")));
+    };
+
     hint.setText (reading == voice::lyrics::Reading::english
-                      ? "A note a syllable: a word, then + for each syllable after its first. "
-                        "Hyphens count them by hand (twin-kle); [ ] puts anything on one note."
+                      ? TRANS ("A note a syllable: a word, then + for each syllable after its first. "
+                               "Hyphens count them by hand (twin-kle); [ ] puts anything on one note.")
                       : reading == voice::lyrics::Reading::modelled
-                          ? juce::String (juce::CharPointer_UTF8 (
-                                "A note a mora; \xe3\x81\xa3, \xe3\x82\x93 and \xe3\x83\xbc stay on the note before "
-                                "unless a space parts them. [ ] puts anything on one note."))
-                          : juce::String (juce::CharPointer_UTF8 (
-                                "A note a mora, \xe3\x81\xa3, \xe3\x82\x93 and \xe3\x83\xbc each their own. "
-                                "Spaces part but are not notes; [ ] puts anything on one note.")),
+                          ? withKana (TRANS ("A note a mora; <tsu>, <nn> and <bar> stay on the note before "
+                                             "unless a space parts them. [ ] puts anything on one note."))
+                          : withKana (TRANS ("A note a mora, <tsu>, <nn> and <bar> each their own. "
+                                             "Spaces part but are not notes; [ ] puts anything on one note.")),
                   juce::dontSendNotification);
     hint.setFont (uiFont (fonts::small));
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
@@ -112,7 +154,7 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     editor.onEscapeKey = [this] { dismiss(); };
     editor.onCommandReturn = [this] { apply(); };
 
-    applyButton.setTooltip ("Write the lyrics to the notes (Cmd+Return)");
+    applyButton.setTooltip (TRANS ("Write the lyrics to the notes (Cmd+Return)"));
     applyButton.onClick = [this] { apply(); };
     cancelButton.onClick = [this] { dismiss(); };
 
@@ -182,18 +224,20 @@ void LyricsPanel::textChanged()
     lyrics = voice::lyrics::split (editor.getText(), reading);
     const auto n = (int) lyrics.size();
 
-    auto plural = [] (int k, const char* one, const char* many) { return juce::String (k) + " " + (k == 1 ? one : many); };
-    juce::String text = plural (n, "lyric", "lyrics") + " for " + plural (numNotes, "note", "notes");
+    juce::String text = TRANS ("<lyrics> for <notes>")
+                            .replace ("<lyrics>", (n == 1 ? TRANS ("1 lyric") : TRANS ("<n> lyrics")).replace ("<n>", juce::String (n)))
+                            .replace ("<notes>", notesText (numNotes));
     auto colour = juce::Colour (0xff8a8a94);
 
     if (n > numNotes)
     {
-        text << ": " << (n - numNotes) << " left over";
+        text << TRANS (": <n> left over").replace ("<n>", juce::String (n - numNotes));
         colour = juce::Colour (0xffe0a24f);
     }
     else if (n < numNotes && n > 0)
     {
-        text << ": " << plural (numNotes - n, "note keeps its own", "notes keep their own");
+        text << (numNotes - n == 1 ? TRANS (": 1 note keeps its own")
+                                   : TRANS (": <n> notes keep their own").replace ("<n>", juce::String (numNotes - n)));
     }
 
     count.setText (text, juce::dontSendNotification);
@@ -224,8 +268,8 @@ void LyricsPanel::dismiss()
 LyricsBar::LyricsBar()
 {
     field.onClick = [this] { if (onEdit) onEdit(); };
-    field.setTooltip ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
-                      "the selected ones, or from the selected one on, or all of them");
+    field.setTooltip (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
+                             "the selected ones, or from the selected one on, or all of them"));
     field.setWantsKeyboardFocus (false);
     addAndMakeVisible (field);
 
@@ -239,21 +283,20 @@ void LyricsBar::show (const juce::String& text, int numNotes, int numWithout)
     field.text = text.replace ("\n", "  /  ").trim();
     field.repaint();
 
-    auto plural = [] (int n, const char* one, const char* many) { return juce::String (n) + " " + (n == 1 ? one : many); };
-
     if (numNotes == 0)
     {
-        status.setText ("No notes yet", juce::dontSendNotification);
+        status.setText (TRANS ("No notes yet"), juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     }
     else if (numWithout > 0)
     {
-        status.setText (plural (numWithout, "note", "notes") + " without lyrics", juce::dontSendNotification);
+        status.setText ((numWithout == 1 ? TRANS ("1 note without lyrics")
+                                         : TRANS ("<n> notes without lyrics")).replace ("<n>", juce::String (numWithout)), juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, juce::Colour (0xfff0b070));
     }
     else
     {
-        status.setText (plural (numNotes, "note", "notes"), juce::dontSendNotification);
+        status.setText (notesText (numNotes), juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     }
 }
@@ -272,7 +315,7 @@ void LyricsBar::paint (juce::Graphics& g)
     g.setColour (colour);
     g.drawRoundedRectangle (badge.reduced (0.5f), 3.0f, 1.0f);
     g.setFont (uiFont (fonts::small, juce::Font::bold));
-    g.drawText ("LYRICS", badge.toNearestInt(), juce::Justification::centred, false);
+    g.drawText (TRANS ("LYRICS"), badge.toNearestInt(), juce::Justification::centred, false);
 }
 
 void LyricsBar::resized()
@@ -305,7 +348,7 @@ void LyricsBar::Field::paintButton (juce::Graphics& g, bool highlighted, bool do
     const bool empty = text.isEmpty();
     g.setFont (uiFont (fonts::normal));
     g.setColour (juce::Colour (empty ? 0xff6a6a74 : 0xffe6e6ea).withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
-    g.drawText (empty ? juce::String ("Click to type the lyrics...") : text,
+    g.drawText (empty ? TRANS ("Click to type the lyrics...") : text,
                 inner, juce::Justification::centredLeft, true);
 }
 
@@ -319,24 +362,24 @@ PlayModeBar::PlayModeBar()
         addAndMakeVisible (header);
     }
 
-    playHeader.setText ("Play", juce::dontSendNotification);
-    rollHeader.setText ("Roll", juce::dontSendNotification);
-    tuneHeader.setText ("Tune", juce::dontSendNotification);
+    playHeader.setText (TRANS ("Play"), juce::dontSendNotification);
+    rollHeader.setText (TRANS ("Roll"), juce::dontSendNotification);
+    tuneHeader.setText (TRANS ("Tune"), juce::dontSendNotification);
 
     // Play: the modes, as the marks they leave on a note.
     const char* modeTips[] = {
-        "Forward: the slice as recorded",
-        "Reverse: the slice backwards, from the next cut to its own",
-        "Tape Stop: slowing to a halt over the note, like a tape machine losing power",
-        "Fade In: rising from silence to full over the note",
-        "Fade Out: falling from full to silence over the note",
-        "Buzz: the slice's head restarted so fast it sounds as a note",
+        NEEDS_TRANS ("Forward: the slice as recorded"),
+        NEEDS_TRANS ("Reverse: the slice backwards, from the next cut to its own"),
+        NEEDS_TRANS ("Tape Stop: slowing to a halt over the note, like a tape machine losing power"),
+        NEEDS_TRANS ("Fade In: rising from silence to full over the note"),
+        NEEDS_TRANS ("Fade Out: falling from full to silence over the note"),
+        NEEDS_TRANS ("Buzz: the slice's head restarted so fast it sounds as a note"),
     };
 
     for (size_t i = 0; i < modes.size(); ++i)
     {
         const auto mode = modes[i];
-        auto button = std::make_unique<playmode::GlyphButton> (modeTips[i],
+        auto button = std::make_unique<playmode::GlyphButton> (TRANS (modeTips[i]),
             [this, mode] (juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink)
             {
                 playmode::drawGlyph (g, mode, box, mode == Mode::buzz && buzzRampToggle.getToggleState(), ink);
@@ -351,7 +394,7 @@ PlayModeBar::PlayModeBar()
     for (int note = model::Note::lowestBuzzPitch; note <= model::Note::highestBuzzPitch; ++note)
         buzzPitchBox.addItem (juce::MidiMessage::getMidiNoteName (note, true, true, 3), note);
 
-    buzzPitchBox.setTooltip ("The note the buzz sounds, the same at any tempo");
+    buzzPitchBox.setTooltip (TRANS ("The note the buzz sounds, the same at any tempo"));
     buzzPitchBox.setWantsKeyboardFocus (false);
     buzzPitchBox.onChange = [this]
     {
@@ -360,19 +403,19 @@ PlayModeBar::PlayModeBar()
     };
     addChildComponent (buzzPitchBox);
 
-    buzzRampToggle.setTooltip ("Start as a sixteenth-note roll and speed up into the note over its length");
+    buzzRampToggle.setTooltip (TRANS ("Start as a sixteenth-note roll and speed up into the note over its length"));
     buzzRampToggle.setWantsKeyboardFocus (false);
     buzzRampToggle.onClick = [this] { if (onBuzzRampChosen) onBuzzRampChosen (buzzRampToggle.getToggleState()); };
     addChildComponent (buzzRampToggle);
 
     // Roll: the rate, then the hairpin.
-    rollBox.addItem ("Off", rollIdFor (0));
+    rollBox.addItem (TRANS ("Off"), rollIdFor (0));
     const char* rollNames[] = { "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64" };
 
     for (size_t i = 0; i < std::size (model::Note::retriggerDivisions); ++i)
         rollBox.addItem (rollNames[i], rollIdFor (model::Note::retriggerDivisions[i]));
 
-    rollBox.setTooltip ("Restart the slice at this rate for as long as the note lasts");
+    rollBox.setTooltip (TRANS ("Restart the slice at this rate for as long as the note lasts"));
     rollBox.setWantsKeyboardFocus (false);
     rollBox.onChange = [this]
     {
@@ -381,13 +424,13 @@ PlayModeBar::PlayModeBar()
     };
     addAndMakeVisible (rollBox);
 
-    const char* dynamicsTips[] = { "Every restart as loud", "Crescendo: rising out of near silence",
-                                   "Decrescendo: dying away" };
+    const char* dynamicsTips[] = { NEEDS_TRANS ("Every restart as loud"), NEEDS_TRANS ("Crescendo: rising out of near silence"),
+                                   NEEDS_TRANS ("Decrescendo: dying away") };
 
     for (size_t i = 0; i < dynamics.size(); ++i)
     {
         const auto shape = dynamics[i];
-        auto button = std::make_unique<playmode::GlyphButton> (dynamicsTips[i],
+        auto button = std::make_unique<playmode::GlyphButton> (TRANS (dynamicsTips[i]),
             [shape] (juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink)
             {
                 playmode::drawDynamicsGlyph (g, shape, box, ink);
@@ -400,8 +443,8 @@ PlayModeBar::PlayModeBar()
 
     // The climb: a stepper like the tune's, in semitones per restart.
     styleSemitoneStepper (rollStepSlider, model::Note::maxRollStep);
-    rollStepSlider.setTooltip ("Each restart this many semitones higher (or lower) than the one before, "
-                               "so the roll climbs as it goes. Double-click for none");
+    rollStepSlider.setTooltip (TRANS ("Each restart this many semitones higher (or lower) than the one before, "
+                                      "so the roll climbs as it goes. Double-click for none"));
     rollStepSlider.onValueChange = [this]
     {
         if (! updating && onRollStepChosen)
@@ -411,8 +454,8 @@ PlayModeBar::PlayModeBar()
 
     // Tune: a stepper, double-click for none.
     styleSemitoneStepper (tuneSlider, model::Note::maxTune);
-    tuneSlider.setTooltip ("This note's slice higher or lower, in semitones -- faster or slower, as a sampler "
-                           "would. Double-click for none");
+    tuneSlider.setTooltip (TRANS ("This note's slice higher or lower, in semitones -- faster or slower, as a sampler "
+                                  "would. Double-click for none"));
     tuneSlider.onValueChange = [this]
     {
         if (! updating && onTuneChosen)
@@ -426,7 +469,7 @@ PlayModeBar::PlayModeBar()
     target.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (target);
 
-    resetButton.setTooltip ("Back to a plain note: forward, no roll, no tune");
+    resetButton.setTooltip (TRANS ("Back to a plain note: forward, no roll, no tune"));
     resetButton.setWantsKeyboardFocus (false);
     resetButton.onClick = [this] { if (onReset) onReset(); };
     addAndMakeVisible (resetButton);
@@ -454,9 +497,7 @@ void PlayModeBar::show (std::optional<Mode> mode, std::optional<int> retrigger, 
     rollStepSlider.setValue (rollStep.value_or (0), juce::dontSendNotification);
     rollStepSlider.setAlpha (rollStep ? 1.0f : 0.5f);
 
-    target.setText (numSelected == 0 ? "next note"
-                                     : numSelected == 1 ? "1 note" : juce::String (numSelected) + " notes",
-                    juce::dontSendNotification);
+    target.setText (numSelected == 0 ? TRANS ("next note") : notesText (numSelected), juce::dontSendNotification);
 
     // Only what the choice above it makes meaningful.
     showsBuzzOptions = mode && *mode == Mode::buzz;
@@ -497,7 +538,7 @@ void PlayModeBar::resized()
     area.removeFromRight (6);
     target.setBounds (area.removeFromRight (64));
 
-    playHeader.setBounds (area.removeFromLeft (30));
+    playHeader.setBounds (area.removeFromLeft (widthFor (playHeader, 30)));
     area.removeFromLeft (6);
 
     for (auto& button : modeButtons)
@@ -515,7 +556,7 @@ void PlayModeBar::resized()
     }
 
     divide();
-    rollHeader.setBounds (area.removeFromLeft (28));
+    rollHeader.setBounds (area.removeFromLeft (widthFor (rollHeader, 28)));
     area.removeFromLeft (6);
     rollBox.setBounds (area.removeFromLeft (72));
 
@@ -536,7 +577,7 @@ void PlayModeBar::resized()
     }
 
     divide();
-    tuneHeader.setBounds (area.removeFromLeft (30));
+    tuneHeader.setBounds (area.removeFromLeft (widthFor (tuneHeader, 30)));
     area.removeFromLeft (6);
     tuneSlider.setBounds (area.removeFromLeft (84));
 
@@ -568,25 +609,32 @@ void PlayModeBar::styleSegment (juce::Button& button, size_t index, size_t count
                               | (index + 1 < count ? juce::Button::ConnectedOnRight : 0));
 }
 
+// model::Note::getTechniqueName's words, which the technique buttons show
+// through TRANS: marked here so scripts/check-translations.py counts their
+// table entries as used.
+[[maybe_unused]] static constexpr const char* techniqueNames[] {
+    NEEDS_TRANS ("Auto"), NEEDS_TRANS ("Pluck"), NEEDS_TRANS ("Hammer"), NEEDS_TRANS ("Slide")
+};
+
 TechniqueBar::TechniqueBar()
 {
     header.setFont (uiFont (fonts::small));
     header.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
-    header.setText ("Into the note", juce::dontSendNotification);
+    header.setText (TRANS ("Into the note"), juce::dontSendNotification);
     addAndMakeVisible (header);
 
     const char* tips[] = {
-        "Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says",
-        "Pluck: plucked afresh, even over a held note",
-        "Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down",
-        "Slide: slid to from the note before, through the frets in between, landing on this note's beat",
+        NEEDS_TRANS ("Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says"),
+        NEEDS_TRANS ("Pluck: plucked afresh, even over a held note"),
+        NEEDS_TRANS ("Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down"),
+        NEEDS_TRANS ("Slide: slid to from the note before, through the frets in between, landing on this note's beat"),
     };
 
     for (size_t i = 0; i < techniques.size(); ++i)
     {
         auto& b = buttons[i];
-        b.setButtonText (model::Note::getTechniqueName (techniques[i]));
-        b.setTooltip (tips[i]);
+        b.setButtonText (TRANS (model::Note::getTechniqueName (techniques[i])));
+        b.setTooltip (TRANS (tips[i]));
         b.setClickingTogglesState (false);
         b.setWantsKeyboardFocus (false);
         b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe0a24f));
@@ -608,9 +656,9 @@ TechniqueBar::TechniqueBar()
     const char* names[] = { "1/32", "1/16", "1/8", "1/4", "1/2" };
 
     for (size_t i = 0; i < std::size (model::Note::slideLengths); ++i)
-        lengthBox.addItem (juce::String (names[i]) + " slide", lengthIdFor (model::Note::slideLengths[i]));
+        lengthBox.addItem (TRANS ("<length> slide").replace ("<length>", names[i]), lengthIdFor (model::Note::slideLengths[i]));
 
-    lengthBox.setTooltip ("How long before this note's beat the slide leaves the note before");
+    lengthBox.setTooltip (TRANS ("How long before this note's beat the slide leaves the note before"));
     lengthBox.setWantsKeyboardFocus (false);
     lengthBox.onChange = [this]
     {
@@ -623,19 +671,19 @@ TechniqueBar::TechniqueBar()
     outHeader.setFont (uiFont (fonts::small));
     outHeader.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     outHeader.setJustificationType (juce::Justification::centredRight);
-    outHeader.setText ("Out", juce::dontSendNotification);
+    outHeader.setText (TRANS ("Out"), juce::dontSendNotification);
     addAndMakeVisible (outHeader);
 
-    outBox.addItem ("Stay", outIdFor (0.0));
+    outBox.addItem (TRANS ("Stay"), outIdFor (0.0));
     outBox.addSeparator();
 
     for (const auto sign : { -1.0, 1.0 })
         for (size_t i = 0; i < std::size (model::Note::slideLengths); ++i)
-            outBox.addItem (juce::String (sign < 0.0 ? "Slide down " : "Slide up ") + names[i],
+            outBox.addItem ((sign < 0.0 ? TRANS ("Slide down <length>") : TRANS ("Slide up <length>")).replace ("<length>", names[i]),
                             outIdFor (sign * model::Note::slideLengths[i]));
 
-    outBox.setTooltip ("Slide off the end of the note into nothing, over its last this-much. "
-                       "How far is the bass's Out Frets");
+    outBox.setTooltip (TRANS ("Slide off the end of the note into nothing, over its last this-much. "
+                              "How far is the bass's Out Frets"));
     outBox.setWantsKeyboardFocus (false);
     outBox.onChange = [this]
     {
@@ -658,9 +706,7 @@ void TechniqueBar::show (std::optional<Technique> technique, std::optional<doubl
     for (size_t i = 0; i < techniques.size(); ++i)
         buttons[i].setToggleState (technique && *technique == techniques[i], juce::dontSendNotification);
 
-    target.setText (numSelected == 0 ? "next note"
-                                     : numSelected == 1 ? "1 note" : juce::String (numSelected) + " notes",
-                    juce::dontSendNotification);
+    target.setText (numSelected == 0 ? TRANS ("next note") : notesText (numSelected), juce::dontSendNotification);
 }
 
 void TechniqueBar::paint (juce::Graphics& g)
@@ -756,7 +802,7 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
 
     gridHeader.setFont (uiFont (fonts::small));
     gridHeader.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
-    gridHeader.setText ("Grid", juce::dontSendNotification);
+    gridHeader.setText (TRANS ("Grid"), juce::dontSendNotification);
     gridHeader.setJustificationType (juce::Justification::centredRight);
 
     for (int i = 0; i < numGridOptions; ++i)
@@ -771,7 +817,7 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
 
     pianoRoll.setSnapEnabled (settings->getBoolValue (snapKey, pianoRoll.isSnapEnabled()));
     snapButton.setClickingTogglesState (true);
-    snapButton.setTooltip ("Snap to the grid (hold Ctrl to ignore it)");
+    snapButton.setTooltip (TRANS ("Snap to the grid (hold Ctrl to ignore it)"));
     snapButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     snapButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
     snapButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
@@ -784,15 +830,15 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
         updateShortcutBar();   // the override key only means something while snap is on
     };
 
-    drawToolButton.setTooltip ("Draw (D): click empty grid to add a note");
-    selectToolButton.setTooltip ("Select (E): rubber-band notes, then move or delete them");
-    pitchToolButton.setTooltip ("Pitch (P): draw the line the singer sings over the notes; "
-                                "alt-drag or right-drag puts it back to the singer's own");
-    zoomOutButton.setTooltip ("Zoom out (- key, or cmd-scroll)");
-    zoomInButton.setTooltip ("Zoom in (= key, or cmd-scroll)");
-    rowsShorterButton.setTooltip ("Shorter rows");
-    rowsTallerButton.setTooltip ("Taller rows");
-    quantiseButton.setTooltip ("Quantise (Q): pull the whole pattern's note starts onto the grid, with swing");
+    drawToolButton.setTooltip (TRANS ("Draw (D): click empty grid to add a note"));
+    selectToolButton.setTooltip (TRANS ("Select (E): rubber-band notes, then move or delete them"));
+    pitchToolButton.setTooltip (TRANS ("Pitch (P): draw the line the singer sings over the notes; "
+                                       "alt-drag or right-drag puts it back to the singer's own"));
+    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
+    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
+    rowsTallerButton.setTooltip (TRANS ("Taller rows"));
+    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the whole pattern's note starts onto the grid, with swing"));
 
     quantiseButton.setWantsKeyboardFocus (false);
     quantiseButton.onClick = [this] { showQuantisePanel(); };
@@ -1353,8 +1399,8 @@ void PianoRollContent::layOutToolbar()
     else
         groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
     groups.push_back ({ { &latchedKeys.erase, iconToolWidth, separatorGap } });
-    groups.push_back ({ { &gridHeader, 32, 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
-    groups.push_back ({ { &quantiseButton, 78, 6 } });
+    groups.push_back ({ { &gridHeader, widthFor (gridHeader, 32), 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
+    groups.push_back ({ { &quantiseButton, widthFor (quantiseButton, 78, toolStrip::buttonHeight), 6 } });
 
     const int left = 6;
     const int right = getWidth() - 6;
@@ -1487,10 +1533,9 @@ void PianoRollContent::showLyricsPanel()
 
     const auto numTargets = (int) targets.size();
     const auto selected = pianoRoll.getNumSelectedNotes();
-    const auto notes = juce::String (numTargets) + (numTargets == 1 ? " note" : " notes");
-    const auto whichNotes = selected >= 2 ? "the " + notes + " selected"
-                          : selected == 1 ? notes + " from the selected one"
-                                          : "all " + notes;
+    const auto whichNotes = (selected >= 2 ? TRANS ("the <notes> selected")
+                             : selected == 1 ? TRANS ("<notes> from the selected one")
+                                             : TRANS ("all <notes>")).replace ("<notes>", notesText (numTargets));
 
     auto panel = std::make_unique<LyricsPanel> (pianoRoll.getLyricText (targets), pianoRoll.getLyricReading(),
                                                 numTargets, whichNotes);
@@ -1599,12 +1644,13 @@ void PianoRollContent::updateLengthUnit()
     juce::String label;
 
     if (wholeBars)
-        label << barCount << (barCount == 1 ? " bar" : " bars") << " (" << timeSigText (pianoRoll.getGridTimeSig()) << ")  ";
+        label << (barCount == 1 ? TRANS ("<n> bar") : TRANS ("<n> bars")).replace ("<n>", juce::String (barCount))
+              << " (" << timeSigText (pianoRoll.getGridTimeSig()) << ")  ";
 
-    label << trimmedNumber (beats) << " beats";
+    label << TRANS ("<n> beats").replace ("<n>", trimmedNumber (beats));
 
     if (varies)
-        label << ", bars vary";
+        label << TRANS (", bars vary");
 
     ruler.setLengthLabel (label);
 }

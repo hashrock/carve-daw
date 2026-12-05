@@ -222,9 +222,9 @@ private:
     juce::Label playHeader, rollHeader, tuneHeader, target;
     std::vector<std::unique_ptr<playmode::GlyphButton>> modeButtons, dynamicsButtons;
     juce::ComboBox buzzPitchBox, rollBox;
-    juce::ToggleButton buzzRampToggle { "Ramp" };
+    juce::ToggleButton buzzRampToggle { TRANS ("Ramp") };
     juce::Slider tuneSlider, rollStepSlider;
-    juce::TextButton resetButton { "Reset" };
+    juce::TextButton resetButton { TRANS ("Reset") };
 
     bool showsBuzzOptions = false, showsDynamics = false, updating = false;
     std::vector<int> dividers;
@@ -529,7 +529,7 @@ private:
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };
-    juce::TextButton quantiseButton { "Quantise" };
+    juce::TextButton quantiseButton { TRANS ("Quantise") };
     LyricsBar lyricsBar;
     RollViewport viewport;
     PianoRollComponent pianoRoll;
