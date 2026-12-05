@@ -402,12 +402,10 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
-    browserButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
     browserButton.setTooltip (TRANS ("Sample browser (cmd-B)"));
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
-    propertiesButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
     propertiesButton.setTooltip (TRANS ("Clip properties"));
     propertiesButton.setTitle (TRANS ("Clip properties"));
     propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
@@ -415,7 +413,6 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     propertiesButton.setVisible (isTouchUi);
 
     keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
-    keyboardButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
     keyboardButton.setTooltip (TRANS ("On-screen keyboard"));
     keyboardButton.setTitle (TRANS ("On-screen keyboard"));
     keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };

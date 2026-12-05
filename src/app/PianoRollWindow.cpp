@@ -597,8 +597,6 @@ void PlayModeBar::styleSemitoneStepper (juce::Slider& slider, int range)
         return (semitones > 0 ? "+" : "") + juce::String (semitones);
     };
     slider.valueFromTextFunction = [] (const juce::String& text) { return text.getDoubleValue(); };
-    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff2c2c31));
-    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff3a3a40));
 }
 
 void PlayModeBar::styleSegment (juce::Button& button, size_t index, size_t count)
