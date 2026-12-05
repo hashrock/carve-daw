@@ -1336,6 +1336,54 @@ public:
     juce::ValueTree state;
 };
 
+class Song;
+
+// Any one placement on the playlist, whichever of the three kinds it is: for
+// the code that walks them all -- a load's fix-ups, removing or copying a
+// generator's row, the song's length, a selection -- and would otherwise
+// loop three times or test the node type itself. What only one kind has
+// (a pattern, a file, seconds) stays on PlaylistClip, AudioClip and
+// VisualClip; this is what every kind answers, each in its own way.
+//
+// The switches over Kind in SongModel.cpp have no default on purpose: a
+// fourth kind is a compiler warning at each place that has to learn of it.
+class PlaylistItem
+{
+public:
+    enum class Kind { pattern, audio, visual };
+
+    // `v` must be a CLIP, AUDIOCLIP or VISUALCLIP node; see isPlacement.
+    explicit PlaylistItem (juce::ValueTree v) : state (std::move (v))  { jassert (isPlacement (state)); }
+
+    static bool isPlacement (const juce::ValueTree& node)
+    {
+        return node.hasType (ids::CLIP) || node.hasType (ids::AUDIOCLIP) || node.hasType (ids::VISUALCLIP);
+    }
+
+    Kind getKind() const
+    {
+        if (state.hasType (ids::AUDIOCLIP))   return Kind::audio;
+        if (state.hasType (ids::VISUALCLIP))  return Kind::visual;
+        return Kind::pattern;
+    }
+
+    juce::String getId() const           { return state[ids::id]; }
+    juce::String getGeneratorId() const  { return state[ids::generatorId]; }
+    double getStart() const              { return state[ids::start]; }
+
+    // Through the kind's own setter, and so its own clamp.
+    void setStart (double beats, juce::UndoManager*);
+
+    // How many beats of the grid it covers, and where it ends. Both need the
+    // song: a pattern clip's length can be its pattern's, and an audio
+    // clip's is in seconds and so depends on the tempo it plays through.
+    // Nothing for a pattern clip whose generator or pattern is not there.
+    std::optional<double> getLengthBeats (const Song&) const;
+    std::optional<double> getEndBeats (const Song&) const;
+
+    juce::ValueTree state;
+};
+
 class Playlist
 {
 public:
@@ -1376,6 +1424,10 @@ public:
     VisualClip addVisualClip (const Generator& generator, const juce::File& file, double startBeats,
                               double lengthBeats, juce::UndoManager* um);
     void removeVisualClip (const VisualClip& clip, juce::UndoManager* um);
+
+    // Every placement of every kind, in document order.
+    std::vector<PlaylistItem> getItems() const;
+    void removeItem (const PlaylistItem& item, juce::UndoManager* um);
 
     juce::ValueTree state;
 };
@@ -1630,8 +1682,15 @@ public:
     void resolveMediaPaths (const juce::File& songFile) const;
     void refreshMediaPaths (const juce::File& songFile) const;
 
-    // The media nodes -- the same sounds and audio clips -- that name a file
-    // which is not on disk, in document order. Nothing here can play them, so
+    // Every node that names a file or a voicebank folder: each generator's
+    // sounds, then the audio clips, then the picture clips. That order, not
+    // the document's, is the one the missing-media list and a bundle's file
+    // names follow. A new kind of node that names a file joins here, and
+    // every pass over media picks it up.
+    void forEachMediaNode (const std::function<void (juce::ValueTree)>&) const;
+
+    // The media nodes -- the ones forEachMediaNode walks, in its order --
+    // that name a file which is not on disk. Nothing here can play them, so
     // the app lists them for the user to point at their new home; a node with
     // no file at all is not missing, it is empty.
     std::vector<juce::ValueTree> findMissingMedia() const;

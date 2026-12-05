@@ -966,37 +966,19 @@ std::optional<model::Pattern> PlaylistComponent::patternForRow (const model::Gen
     return pattern;
 }
 
-// How much of the grid an audio clip covers. Its length is in seconds, so this
-// depends on the tempo it plays through and therefore on where it sits.
-double PlaylistComponent::audioLengthBeats (const model::AudioClip& clip) const
-{
-    return song.beatsFromSeconds (song.secondsFromBeats (clip.getStart()) + clip.getLengthSeconds())
-             - clip.getStart();
-}
-
 std::optional<PlaylistComponent::Placement> PlaylistComponent::placementFor (const juce::ValueTree& state) const
 {
-    if (state.hasType (model::ids::AUDIOCLIP))
-    {
-        const model::AudioClip clip (state);
-        return Placement { state, clip.getStart(), audioLengthBeats (clip) };
-    }
-
-    if (state.hasType (model::ids::VISUALCLIP))
-    {
-        const model::VisualClip clip (state);
-        return Placement { state, clip.getStart(), clip.getLength() };
-    }
-
-    if (! state.hasType (model::ids::CLIP))
+    if (! model::PlaylistItem::isPlacement (state))
         return std::nullopt;
 
-    const model::PlaylistClip clip (state);
+    // An audio clip's length is in seconds, so how much of the grid it covers
+    // depends on the tempo it plays through; the item works that out. Only a
+    // pattern clip can come to nothing here (a pattern of no length): the
+    // other kinds are clamped to a minimum length of their own.
+    const model::PlaylistItem item (state);
 
-    if (auto generator = song.findGenerator (clip.getGeneratorId()))
-        if (auto pattern = generator->findPattern (clip.getPatternId()))
-            if (const auto length = clip.getLength (pattern->getLengthBeats()); length > 0.0)
-                return Placement { state, clip.getStart(), length };
+    if (const auto length = item.getLengthBeats (song); length && *length > 0.0)
+        return Placement { state, item.getStart(), *length };
 
     return std::nullopt;
 }
@@ -1151,25 +1133,13 @@ void PlaylistComponent::selectionChanged()
 
     if (onClipSelectionChanged)
     {
-        // Sorted by node type rather than handed over raw: the host's panel
-        // edits a pattern placement (length, transpose) and an audio one
-        // (file, start, length) with different controls, and a mixed
-        // selection is its call to make, not ours.
-        std::vector<model::PlaylistClip> clips;
-        std::vector<model::AudioClip> audioClips;
-        std::vector<model::VisualClip> visualClips;
+        std::vector<model::PlaylistItem> items;
 
         for (const auto& state : selectedClips)
-        {
-            if (state.hasType (model::ids::CLIP))
-                clips.emplace_back (state);
-            else if (state.hasType (model::ids::AUDIOCLIP))
-                audioClips.emplace_back (state);
-            else if (state.hasType (model::ids::VISUALCLIP))
-                visualClips.emplace_back (state);
-        }
+            if (model::PlaylistItem::isPlacement (state))
+                items.emplace_back (state);
 
-        onClipSelectionChanged (clips, audioClips, visualClips);
+        onClipSelectionChanged (items);
     }
 }
 
@@ -2367,24 +2337,12 @@ bool PlaylistComponent::eraseClip (int row, double beat)
 
 void PlaylistComponent::removePlacement (const juce::ValueTree& state)
 {
-    auto playlist = song.getPlaylist();
-
-    if (state.hasType (model::ids::AUDIOCLIP))
-        playlist.removeAudioClip (model::AudioClip (state), &undoManager);
-    else if (state.hasType (model::ids::VISUALCLIP))
-        playlist.removeVisualClip (model::VisualClip (state), &undoManager);
-    else
-        playlist.removeClip (model::PlaylistClip (state), &undoManager);
+    song.getPlaylist().removeItem (model::PlaylistItem (state), &undoManager);
 }
 
 void PlaylistComponent::setPlacementStart (const juce::ValueTree& state, double startBeats)
 {
-    if (state.hasType (model::ids::AUDIOCLIP))
-        model::AudioClip (state).setStart (startBeats, &undoManager);
-    else if (state.hasType (model::ids::VISUALCLIP))
-        model::VisualClip (state).setStart (startBeats, &undoManager);
-    else
-        model::PlaylistClip (state).setStart (startBeats, &undoManager);
+    model::PlaylistItem (state).setStart (startBeats, &undoManager);
 }
 
 juce::ValueTree PlaylistComponent::copyPlacement (const juce::ValueTree& state, double startBeats)
