@@ -20,8 +20,8 @@ namespace carve::app
 // control is down the left and along the bottom, so the canvas is one
 // unbroken area to draw on:
 //
-//   left     the tools (pen, eraser, fill), the brush (three sizes, four
-//            tones) and the twenty colours, then the layers -- up to eight,
+//   left     the tools (pen, eraser, fill), the brush (three sizes, then
+//            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and the onion skin
 //
@@ -173,7 +173,7 @@ public:
             button->setBounds (tools.removeFromLeft (toolWidth).reduced (2));
 
         panel.removeFromTop (8);
-        brushRowBounds = panel.removeFromTop (24);
+        brushRowBounds = panel.removeFromTop (brushRowHeight * 2 + brushRowGap);
         panel.removeFromTop (10);
         paletteBounds = panel.removeFromTop (swatchSize * 4 + swatchGap * 3);
         panel.removeFromTop (14);
@@ -385,6 +385,7 @@ private:
     enum class DragKind { none, stroke, layer, frames, pan, pinch };
 
     static constexpr int panelWidth = 200, barHeight = 76;
+    static constexpr int brushRowHeight = 24, brushRowGap = 6;
     static inline const juce::Colour accent { 0xffe0a24f };
     static constexpr int swatchSize = 30, swatchGap = 6;
     static constexpr int layerHeaderHeight = 26;
@@ -410,11 +411,18 @@ private:
         repaint (panelBounds);
     }
 
-    // Three sizes, then four tones, in one row of seven.
+    // Three sizes in one row, the five tones under them: a tone wants room
+    // enough to show its dots.
+    static constexpr int numBrushCells = 3 + Flipbook::numTones;
+
     juce::Rectangle<int> brushRowCell (int index) const
     {
-        const int cell = brushRowBounds.getWidth() / 7;
-        return { brushRowBounds.getX() + index * cell, brushRowBounds.getY(), cell, brushRowBounds.getHeight() };
+        const bool size = index < 3;
+        const int columns = size ? 3 : Flipbook::numTones;
+        const int column = size ? index : index - 3;
+        const int cell = brushRowBounds.getWidth() / columns;
+        const int y = brushRowBounds.getY() + (size ? 0 : brushRowHeight + brushRowGap);
+        return { brushRowBounds.getX() + column * cell, y, cell, brushRowHeight };
     }
 
     void paintBrushRow (juce::Graphics& g)
@@ -430,43 +438,31 @@ private:
             g.fillEllipse (cell.toFloat().withSizeKeepingCentre (d, d));
         }
 
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < Flipbook::numTones; ++i)
         {
             const auto cell = brushRowCell (3 + i).reduced (3);
             const auto tone = (Flipbook::Tone) i;
             const bool chosen = brush.tone == tone;
 
-            // The tone itself, drawn the way it paints, a few pixels big.
+            // The tone itself, a canvas pixel to a point: the dots as big as
+            // they are on the canvas at its fitted size, near enough.
             g.setColour (juce::Colour (0xff1a1a1e));
             g.fillRect (cell);
             g.setColour (juce::Colour (0xffe8e8ec));
 
-            for (int y = 0; y < cell.getHeight(); y += 2)
-                for (int x = 0; x < cell.getWidth(); x += 2)
-                    if (toneShows (tone, x / 2, y / 2))
-                        g.fillRect (cell.getX() + x, cell.getY() + y, 2, 2);
+            for (int y = 0; y < cell.getHeight(); ++y)
+                for (int x = 0; x < cell.getWidth(); ++x)
+                    if (Flipbook::toneCovers (tone, x, y))
+                        g.fillRect (cell.getX() + x, cell.getY() + y, 1, 1);
 
             g.setColour (chosen ? juce::Colours::white : juce::Colour (0xff4a4a52));
             g.drawRect (cell.expanded (1), chosen ? 2 : 1);
         }
     }
 
-    static bool toneShows (Flipbook::Tone tone, int x, int y)
-    {
-        switch (tone)
-        {
-            case Flipbook::Tone::solid:     return true;
-            case Flipbook::Tone::dither50:  return ((x + y) & 1) == 0;
-            case Flipbook::Tone::dither25:  return (x & 1) == 0 && (y & 1) == 0;
-            case Flipbook::Tone::stripes:   return (y & 2) == 0;
-        }
-
-        return true;
-    }
-
     void clickBrushRow (juce::Point<int> pos)
     {
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < numBrushCells; ++i)
         {
             if (! brushRowCell (i).contains (pos))
                 continue;
@@ -484,10 +480,11 @@ private:
     juce::String getBrushRowTip (juce::Point<int> pos) const
     {
         static const char* names[] { NEEDS_TRANS ("Thin"), NEEDS_TRANS ("Medium"), NEEDS_TRANS ("Thick"),
-                                     NEEDS_TRANS ("Solid"), NEEDS_TRANS ("Dither 50%"), NEEDS_TRANS ("Dither 25%"),
-                                     NEEDS_TRANS ("Stripes") };
+                                     NEEDS_TRANS ("Solid"), NEEDS_TRANS ("Tone 10%"), NEEDS_TRANS ("Tone 25%"),
+                                     NEEDS_TRANS ("Tone 50%"), NEEDS_TRANS ("Tone 75%") };
+        static_assert (std::size (names) == numBrushCells);
 
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < numBrushCells; ++i)
             if (brushRowCell (i).contains (pos))
                 return TRANS (names[i]);
 
