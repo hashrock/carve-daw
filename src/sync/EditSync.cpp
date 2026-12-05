@@ -1704,8 +1704,9 @@ namespace
 
         using SingParam = model::Note::SingParam;
 
-        // Which notes follow on from which: model::singing, shared with the
-        // piano roll's marking of notes the voicebank cannot sing.
+        // Which notes follow on from which: model::singing::linksOf, shared
+        // with the phoneme band, the roll's sung line and its marking of
+        // notes the voicebank cannot sing.
         constexpr int maxRepeats = 512;
 
         for (int repeat = 0; repeat < maxRepeats; ++repeat)
@@ -1735,6 +1736,11 @@ namespace
                                     note.getSingParam (SingParam::vibrato), note.getSingParam (SingParam::portamento) });
             }
 
+            // Which note each carries on from and into: a chord's top joins
+            // the line, the rest of it is sung on its own (model::singing::linksOf).
+            const auto links = model::singing::linksOf (placed.size(), [&] (size_t i) { return placed[i].start; },
+                                                        [&] (size_t i) { return placed[i].length; });
+
             // An English bank sings words a recording at a time, and where
             // each goes depends on the notes around it: placed for the whole
             // repeat at once (voice::arpasing).
@@ -1744,15 +1750,13 @@ namespace
             {
                 std::vector<voice::arpasing::SungNote> sung;
 
-                for (size_t i = 0; i < placed.size(); ++i)
+                for (const auto& note : placed)
                 {
-                    const auto& note = placed[i];
                     const auto startMs = secondsAt (note.start) * 1000.0;
-                    sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs,
-                                      i > 0 && model::singing::followsOn (placed[i - 1].start, placed[i - 1].length, note.start) });
+                    sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs, false });
                 }
 
-                phones = voice::arpasing::phonesFor (sung);
+                phones = model::singing::arpasingPhonesFor (sung, links);
             }
 
             for (size_t i = 0; i < placed.size(); ++i)
@@ -1777,38 +1781,32 @@ namespace
                     context.phones = phones[i];
                 }
 
-                if (i > 0)
-                    context.pitchBefore = placed[i - 1].pitch;
+                const auto& link = links[i];
 
-                if (i + 1 < placed.size())
-                    context.pitchAfter = placed[i + 1].pitch;
+                if (link.before)
+                    context.pitchBefore = placed[*link.before].pitch;
 
-                if (i > 0)
+                if (link.after)
+                    context.pitchAfter = placed[*link.after].pitch;
+
+                if (link.previous)
                 {
-                    const auto& previous = placed[i - 1];
-
-                    if (model::singing::followsOn (previous.start, previous.length, note.start))
-                    {
-                        context.hasPrevious = true;
-                        context.previousLyric = previous.lyric;
-                        context.previousPitch = previous.pitch;
-                        context.previousLengthSec = secondsAt (previous.start + previous.length) - secondsAt (previous.start);
-                    }
+                    const auto& previous = placed[*link.previous];
+                    context.hasPrevious = true;
+                    context.previousLyric = previous.lyric;
+                    context.previousPitch = previous.pitch;
+                    context.previousLengthSec = secondsAt (previous.start + previous.length) - secondsAt (previous.start);
                 }
 
-                if (i + 1 < placed.size())
+                if (link.next)
                 {
-                    const auto& next = placed[i + 1];
-
-                    if (model::singing::followsOn (note.start, note.length, next.start))
-                    {
-                        context.hasNext = true;
-                        context.nextLyric = next.lyric;
-                        context.nextPitch = next.pitch;
-                        context.nextStartSec = secondsAt (next.start) - startSec;
-                        context.nextTiming = next.timing;
-                        context.nextPortamentoMs = next.portamentoMs;
-                    }
+                    const auto& next = placed[*link.next];
+                    context.hasNext = true;
+                    context.nextLyric = next.lyric;
+                    context.nextPitch = next.pitch;
+                    context.nextStartSec = secondsAt (next.start) - startSec;
+                    context.nextTiming = next.timing;
+                    context.nextPortamentoMs = next.portamentoMs;
                 }
 
                 if (! drawnPitch.empty())

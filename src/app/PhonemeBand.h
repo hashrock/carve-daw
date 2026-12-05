@@ -102,10 +102,11 @@ private:
     std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> soundAt (juce::Point<float>) const;
     // An English bank's recordings for every note (voice::arpasing), as
     // EditSync places them; empty for any other bank.
-    std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered) const;
+    std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered,
+                                                        const std::vector<model::singing::Link>& links) const;
     std::vector<Shown> layOutModelled (const ModelledVoice&) const;
-    voice::utau::NoteInput inputFor (const std::vector<model::Note>& ordered, size_t index,
-                                     const std::vector<voice::arpasing::NotePhones>& phones) const;
+    voice::utau::NoteInput inputFor (const std::vector<model::Note>& ordered, const std::vector<model::singing::Link>& links,
+                                     size_t index, const std::vector<voice::arpasing::NotePhones>& phones) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhonemeBand)
 };
