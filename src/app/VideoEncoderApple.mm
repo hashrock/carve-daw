@@ -1,13 +1,11 @@
 #include "VideoEncoder.h"
 
-#include <juce_audio_formats/juce_audio_formats.h>
-#include <juce_graphics/juce_graphics.h>
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 
-#include "visual/MediaCache.h"
+#include "VideoEncoderCommon.h"
 
 // Built without ARC, as the rest of the app's Objective-C++ is: what is
 // alloc'd here is released here, and everything else is autoreleased inside
@@ -23,16 +21,10 @@ namespace
                             : juce::String ("unknown error");
     }
 
-    // One frame of the song into a pixel buffer. A juce ARGB image is BGRA
-    // in memory on every Apple machine, which is what the buffer is asked
-    // to be, so this is a row-by-row copy.
-    bool drawFrame (CVPixelBufferRef buffer, juce::Image& canvas, const visual::VisualScene& scene, double seconds)
+    // One frame into a pixel buffer. The buffer is asked to be BGRA, which
+    // is what the canvas is in memory, so this is a row-by-row copy.
+    bool copyFrame (CVPixelBufferRef buffer, const juce::Image& canvas)
     {
-        {
-            juce::Graphics g (canvas);
-            visual::renderFrame (g, canvas.getBounds().toFloat(), scene, seconds, visual::getSharedMediaCache());
-        }
-
         if (CVPixelBufferLockBaseAddress (buffer, 0) != kCVReturnSuccess)
             return false;
 
@@ -49,26 +41,29 @@ namespace
     }
 } // namespace
 
-bool canEncodeVideo()
+std::optional<VideoFormat> getVideoFormat()
 {
-    return true;
+    return VideoFormat { "MP4 video (H.264 / AAC)", ".mp4" };
+}
+
+juce::String getVideoUnavailableReason()
+{
+    return {};
 }
 
 juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progress, std::function<bool()> shouldStop)
 {
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (job.audioFile));
+    video::MixdownReader mixdown (job.audioFile);
 
-    if (reader == nullptr)
+    if (! mixdown.isOpen())
         return "Could not read the rendered audio";
 
-    const auto sampleRate = reader->sampleRate;
-    const int channels = juce::jlimit (1, 2, (int) reader->numChannels);
-    const auto totalSamples = reader->lengthInSamples;
+    const auto sampleRate = mixdown.getSampleRate();
+    const int channels = mixdown.getNumChannels();
+    const auto totalSamples = mixdown.getTotalSamples();
 
-    constexpr int fps = visual::videoFps;
-    const auto totalFrames = juce::jmax (1, (int) std::ceil (job.lengthSeconds * fps));
+    constexpr int fps = video::fps;
+    const auto totalFrames = video::totalFramesFor (job);
 
     job.destination.deleteFile();
 
@@ -163,13 +158,10 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
         pcm.mBitsPerChannel = 32;
         CMAudioFormatDescriptionCreate (kCFAllocatorDefault, &pcm, 0, nullptr, 0, nullptr, nullptr, &audioFormat);
 
-        juce::Image canvas (juce::Image::ARGB, visual::videoWidth, visual::videoHeight, true,
-                            juce::SoftwareImageType());
-        juce::AudioBuffer<float> block (channels, 4096);
+        video::FrameRenderer frames (job);
         std::vector<float> interleaved;
 
         int frame = 0;
-        juce::int64 samplePosition = 0;
         bool videoDone = false, audioDone = totalSamples <= 0;
         bool cancelled = false;
 
@@ -191,7 +183,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
             @autoreleasepool
             {
                 const auto videoSeconds = (double) frame / fps;
-                const auto audioSeconds = (double) samplePosition / sampleRate;
+                const auto audioSeconds = (double) mixdown.getPosition() / sampleRate;
 
                 if (! videoDone && videoInput.readyForMoreMediaData && (audioDone || videoSeconds <= audioSeconds + 0.5))
                 {
@@ -206,7 +198,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
                         break;
                     }
 
-                    const bool drawn = drawFrame (buffer, canvas, job.scene, job.startSeconds + videoSeconds);
+                    const bool drawn = copyFrame (buffer, frames.render (frame));
                     const bool appended = drawn && [adaptor appendPixelBuffer: buffer withPresentationTime: CMTimeMake (frame, fps)];
                     CVPixelBufferRelease (buffer);
 
@@ -227,13 +219,8 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
 
                 if (! audioDone && audioInput.readyForMoreMediaData)
                 {
-                    const auto count = (int) juce::jmin ((juce::int64) block.getNumSamples(), totalSamples - samplePosition);
-                    reader->read (&block, 0, count, samplePosition, true, channels > 1);
-
-                    interleaved.resize ((size_t) count * (size_t) channels);
-                    for (int i = 0; i < count; ++i)
-                        for (int c = 0; c < channels; ++c)
-                            interleaved[(size_t) (i * channels + c)] = block.getSample (c, i);
+                    const auto samplePosition = mixdown.getPosition();
+                    const auto count = mixdown.read (interleaved, 4096);
 
                     const auto bytes = interleaved.size() * sizeof (float);
                     CMBlockBufferRef data = nullptr;
@@ -259,9 +246,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
                         break;
                     }
 
-                    samplePosition += count;
-
-                    if (samplePosition >= totalSamples)
+                    if (mixdown.isFinished())
                     {
                         audioDone = true;
                         [audioInput markAsFinished];
@@ -277,9 +262,7 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
                 break;
             }
 
-            const auto videoPart = (float) frame / (float) totalFrames;
-            const auto audioPart = totalSamples > 0 ? (float) samplePosition / (float) totalSamples : 1.0f;
-            progress = 0.9f * videoPart + 0.1f * audioPart;
+            progress = video::progressFor (frame, totalFrames, mixdown.getPosition(), totalSamples);
 
             if (! fed)
                 juce::Thread::sleep (2);
