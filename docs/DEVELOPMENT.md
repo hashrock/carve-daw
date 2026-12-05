@@ -20,6 +20,18 @@ Mac では `tracktion_engine.h` をプリコンパイルする (`CARVE_USE_PCH`�
 全ソースの先頭に入るので、JUCE / tracktion の `#include` を書き忘れても Mac では通って
 しまう。確かめるときは `-DCARVE_USE_PCH=OFF` で (Linux / Windows は既定で OFF)。
 
+ccache があれば自動で使い、`base_dir` でチェックアウト (worktree) 間でキャッシュを
+共有する (`CARVE_USE_CCACHE`)。ただし PCH だけは共有しない。clang の PCH は作ったときの
+`build/CMakeFiles/<target>.dir/cmake_pch.hxx(.cxx)` の絶対パスを持ち、読むたびに確かめるので、
+別の worktree の PCH がキャッシュから返ると、その worktree を消した後に
+`malformed or corrupted precompiled file: 'could not find file ...'` で失敗していた。
+いまは `scripts/ccache-pch-launcher.sh` が PCH をチェックアウトごとに作り、パスを除いた
+入力のハッシュ (`<pch>.sum`) を書く。PCH を使うコンパイルはこれをキーにして、チェックアウト間で
+共有される。そのため新しい worktree の初回ビルドでは PCH 3 つを作る数秒が乗る。
+詳細は [build-time-profile.md](build-time-profile.md#pch-と-ccache-別のチェックアウトで作られた-pch-が返ってくる-2026-12-05-修正)。
+このエラーが修正前のブランチで出たら、`rm build/CMakeFiles/*/cmake_pch.hxx.pch` で
+PCH を消し、`CCACHE_DISABLE=1 cmake --build build` で作り直す。
+
 ### Linux (Ubuntu 22.04/24.04)
 
 Linux でビルドするには JUCE の依存パッケージが必要。以下のコマンドでインストールできる:

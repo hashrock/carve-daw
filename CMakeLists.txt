@@ -681,6 +681,24 @@ function(carve_precompile_engine target)
         # these targets: time_macros is wrong for a source that reads
         # __DATE__ or __TIME__, and none here does (JUCE's one is in
         # carve-engine).
+        #
+        # And the PCH must not cross checkouts the way the rest of the cache
+        # does (base_dir, above). It records the absolute path of the
+        # cmake_pch.hxx.cxx stub it was made from, in this build directory:
+        #   * clang checks that file whenever it reads the PCH, so a PCH made
+        #     in another worktree and handed back by the cache failed every
+        #     compile here that missed the cache, once that worktree was
+        #     deleted. The launcher script makes the PCH with a cache entry
+        #     of this checkout's own, and writes <pch>.sum -- the PCH's
+        #     inputs, without this checkout's path -- which
+        #     pch_external_checksum has ccache hash in place of the PCH, so
+        #     the compiles that use it are still shared between checkouts.
+        #   * clang lists the stub among the inputs of every compile that
+        #     uses the PCH, and ccache keeps that absolute path in its
+        #     manifest: another checkout could hit those entries only while
+        #     this one exists. The stub is a fixed comment (and in the .sum
+        #     besides), so it is left out of the manifest.
+        # docs/build-time-profile.md has the details.
         target_compile_options(${target} PRIVATE
             "$<$<CXX_COMPILER_ID:AppleClang,Clang>:SHELL:-Xclang -fno-pch-timestamp>")
         if(CMAKE_CXX_COMPILER_LAUNCHER)
@@ -688,7 +706,11 @@ function(carve_precompile_engine target)
             get_filename_component(_carve_launcher "${_carve_launcher}" NAME_WE)
             if(_carve_launcher STREQUAL "ccache")
                 set_property(TARGET ${target} PROPERTY CXX_COMPILER_LAUNCHER
-                    ${CMAKE_CXX_COMPILER_LAUNCHER} sloppiness=pch_defines,time_macros)
+                    /bin/sh "${PROJECT_SOURCE_DIR}/scripts/ccache-pch-launcher.sh" "${CMAKE_COMMAND}"
+                    ${CMAKE_CXX_COMPILER_LAUNCHER}
+                    sloppiness=pch_defines,time_macros
+                    pch_external_checksum=true
+                    "ignore_headers_in_manifest=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}.dir/cmake_pch.hxx.cxx")
             endif()
         endif()
         # At the end of this directory, so sources added after this call
