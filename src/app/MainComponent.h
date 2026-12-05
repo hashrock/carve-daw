@@ -27,11 +27,13 @@
 #include "plugins/ReferencePlayerPlugin.h"
 #include "plugins/MasterAnalyzerPlugin.h"
 #include "AnalyzerWindow.h"
+#include "MainComponentActions.h"
 
 namespace carve::app
 {
 
 class MainComponent : public juce::Component,
+                      public MainComponentActions,
                       private juce::Timer,
                       private juce::ValueTree::Listener
 {
@@ -43,46 +45,14 @@ public:
     void parentHierarchyChanged() override;
     bool keyPressed (const juce::KeyPress&) override;
 
-    // Asks about unsaved work before something is about to throw it away:
-    // quitting, or replacing the song with a new, opened or demo one. Calls onResolved with true to go ahead and false to stay
-    // put, and always asynchronously in spirit: the alert is, and so is the
-    // save behind its first button.
-    void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved);
-
-    // What the menu bar can ask for. The same handlers the logo menu, the
-    // transport buttons and the shortcuts call, reached by name so the
-    // application's MenuBarModel (Main.cpp) needs nothing else from here.
-    enum class Action
-    {
-        newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle,
-        undo, redo,
-        toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary
-    };
-
-    void perform (Action);
-
-    // About and the third-party notices are the application's windows, not
-    // this component's; the logo menu asks for them through these wherever
-    // there is no menu bar to do it.
-    std::function<void()> onShowAbout, onShowNotices;
-    bool isBrowserShown() const  { return browser.isVisible(); }
-
-    // The songs opened or saved most recently, newest first, for the File
-    // menus to list; file names rather than paths, because the paths make the
-    // menu as wide as the deepest folder anyone keeps songs in. Files that
-    // have since gone away are dropped, so an index into what this returns is
-    // what openRecentSong takes.
-    juce::StringArray recentSongNames();
-    void openRecentSong (int index);
-
-    // Empties the list, for good: the menus' "Clear Menu". Nothing is
-    // deleted but the list itself, which lives only on this device.
-    void clearRecentSongs();
-
-    // The songs that ship with the app (model::sampleSongNames()), opened by
-    // their index in that list. Public for the same reason the recents are:
-    // the menu bar, which is not part of this component, builds the list.
-    void openSampleSong (int index);
+    // What the application asks of this component (MainComponentActions.h).
+    void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) override;
+    void perform (Action) override;
+    bool isBrowserShown() const override  { return browser.isVisible(); }
+    juce::StringArray recentSongNames() override;
+    void openRecentSong (int index) override;
+    void clearRecentSongs() override;
+    void openSampleSong (int index) override;
 
 private:
     void timerCallback() override;
@@ -140,7 +110,7 @@ private:
 public:
     // The Sound Library window, on `packId` if one is given. Public so About
     // can open it on its credits.
-    void openSoundLibrary (const juce::String& packId = {});
+    void openSoundLibrary (const juce::String& packId = {}) override;
 
 private:
     void openPatternEditor();

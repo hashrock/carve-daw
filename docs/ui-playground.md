@@ -161,7 +161,7 @@ macOS（M2 Pro）で `--snapshot-all` を撮り、全 40 枚を目視で確認�
 |---|---|
 | `IconButton.h`（`IconButton`, `icons::make`） | **載せた** |
 | `Knobs.h`（ノブ一式、`KnobSection`, `KnobPage`） | **載せた**（今回 `KnobPanel.h` から分離） |
-| `FlipbookEditor.h` | **載せた**。`visual/Flipbook.cpp` をコンパイルするだけ |
+| `FlipbookEditor.h` | **載せた**。`visual/Flipbook.cpp` と `app/FlipbookEditor.cpp` をコンパイルするだけ |
 | `ShortcutHelpBar.h` | **載せた** |
 | `ActionBar.h`（`ClipActionBar`, `ActionPad`, `LatchedKeyButtons`） | **載せた**（ClipActionBar） |
 | `OnScreenKeyboard.h` | **載せた**。`juce::MidiKeyboardState` を持たせるだけ |
