@@ -274,17 +274,21 @@ private:
 // selected notes while there are any. Two of its buttons are handles -- press
 // and drag the four-way one and the selection moves with the finger, in time
 // and in pitch; drag the other one sideways and every selected note gets
-// longer or shorter -- and three are taps: duplicate, delete, and a tick that
-// lets go of the selection (a tap on the grid would draw a note). Each drag
-// or edit is one step of undo. Only the touch build makes one (see
-// PianoRollContent).
+// longer or shorter -- and the rest are taps: duplicate, copy and cut (to
+// paste from the toolbar here or in another generator's piano roll), delete,
+// and a tick that lets go of the selection (a tap on the grid would draw a
+// note). Each drag or edit is one step of undo. Only the touch build makes
+// one (see PianoRollContent).
 class NoteActionBar : public juce::Component
 {
 public:
     explicit NoteActionBar (PianoRollComponent& rollToEdit);
 
     static constexpr int preferredHeight = 40;
-    static constexpr int preferredWidth = 5 * 40 + 2 * 3 + 8 + actionbar::doneGap;
+    static constexpr int preferredWidth = 7 * 40 + 2 * 3 + 8 + actionbar::doneGap;
+
+    // After copy or cut, so the window can say where to paste.
+    std::function<void()> onCopied;
 
     void resized() override;
 
@@ -299,6 +303,8 @@ private:
     Pad moveHandle { Glyph::move, Pad::editColour };
     Pad stretchHandle { Glyph::stretch, Pad::editColour };
     Pad duplicateButton { Glyph::duplicate, Pad::editColour };
+    Pad copyButton { Glyph::copy, Pad::editColour };
+    Pad cutButton { Glyph::cut, Pad::editColour };
     Pad deleteButton { Glyph::remove, Pad::deleteColour };
     Pad doneButton { Glyph::done, Pad::doneColour };
 };
@@ -526,6 +532,28 @@ private:
     IconButton snapButton { "", Icon::magnet };
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
     LatchedKeyButtons latchedKeys;   // the touch build's eraser
+
+    // The touch build's paste: the copied notes onto the playhead (see
+    // PianoRollComponent::pasteAtPlayhead). On the desktop Cmd+V pastes at
+    // the pointer and this is not shown.
+    IconButton pasteButton { "", Icon::paste };
+
+    // A line over the top of the roll, for a moment after a copy or a paste
+    // with nothing to paste, saying how the paste goes -- since the touch
+    // build has no shortcut bar to say it.
+    struct Hint : juce::Component
+    {
+        Hint()  { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics& g) override;
+        juce::String text;
+    };
+
+    Hint pasteHint;
+    int pasteHintToken = 0;   // which showing a timed hide is for
+
+    void showPasteHint (const juce::String& text);
+    void hidePasteHint();
+    void layOutPasteHint();
     IconButton pitchToolButton { "", Icon::pitchCurve };
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
     IconButton rowsShorterButton { "", Icon::rowsShorter }, rowsTallerButton { "", Icon::rowsTaller };

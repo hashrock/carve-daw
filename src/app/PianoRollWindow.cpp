@@ -735,16 +735,43 @@ NoteActionBar::NoteActionBar (PianoRollComponent& rollToEdit)
     };
     duplicateButton.onDrag = moveHandle.onDrag;
     duplicateButton.onEnd = [this] { roll.endHandleGesture(); };
+    copyButton.onTap = [this]
+    {
+        if (roll.copySelection() && onCopied)
+            onCopied();
+    };
+
+    // Copied first and deleted only once it is on the clipboard; the bar
+    // goes with the notes.
+    cutButton.onTap = [this]
+    {
+        const auto copied = onCopied;
+        const bool hadNotes = roll.getNumSelectedNotes() > 0;
+        roll.cutSelection();
+
+        if (hadNotes && copied)
+            copied();
+    };
+
     deleteButton.onTap = [this] { roll.deleteSelectedNotes(); };
     doneButton.onTap = [this] { roll.deselectAll(); };
 
-    for (auto* c : { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton })
+    moveHandle.setTitle (TRANS ("Move"));
+    stretchHandle.setTitle (TRANS ("Length"));
+    duplicateButton.setTitle (TRANS ("Duplicate"));
+    copyButton.setTitle (TRANS ("Copy"));
+    cutButton.setTitle (TRANS ("Cut"));
+    deleteButton.setTitle (TRANS ("Delete"));
+    doneButton.setTitle (TRANS ("Deselect"));
+
+    for (auto* c : { &moveHandle, &stretchHandle, &duplicateButton, &copyButton, &cutButton, &deleteButton, &doneButton })
         addAndMakeVisible (*c);
 }
 
 void NoteActionBar::resized()
 {
-    actionbar::layOut (getLocalBounds(), { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton });
+    actionbar::layOut (getLocalBounds(), { &moveHandle, &stretchHandle, &duplicateButton, &copyButton, &cutButton,
+                                           &deleteButton, &doneButton });
 }
 
 void NoteActionBar::paint (juce::Graphics& g)
@@ -1019,7 +1046,30 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
     if (isTouchUi)
     {
         noteBar = std::make_unique<NoteActionBar> (pianoRoll);
+        noteBar->onCopied = [this]
+        {
+            showPasteHint (TRANS ("Copied. The paste button pastes at the playhead"));
+        };
         addChildComponent (*noteBar);
+
+        // The paste half of the bar's copy: the notes go on the playhead,
+        // which a tap on the ruler puts anywhere. A toolbar button rather
+        // than a long press on empty grid: a press there has already drawn a
+        // note by the time it is long, and the long press's right click then
+        // deletes it again.
+        pasteButton.setTooltip (TRANS ("Paste at the playhead"));
+        pasteButton.setTitle (TRANS ("Paste"));
+        pasteButton.setWantsKeyboardFocus (false);
+        pasteButton.onClick = [this]
+        {
+            if (! pianoRoll.pasteAtPlayhead())
+                showPasteHint (TRANS ("No copied notes"));
+            else
+                hidePasteHint();
+        };
+        addAndMakeVisible (pasteButton);
+
+        addChildComponent (pasteHint);
     }
 
     updateToolStrip();
@@ -1316,6 +1366,54 @@ void PianoRollContent::resized()
     scrollToContentIfReady();
     updateNoteBar();
     layOutZoomCorner();
+    layOutPasteHint();
+}
+
+void PianoRollContent::Hint::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (juce::Colour (0xf0222226));
+    g.fillRoundedRectangle (area, 8.0f);
+    g.setColour (juce::Colour (0xffe08a3c));
+    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+    g.setColour (juce::Colour (0xffe8e8ee));
+    g.setFont (uiFont (fonts::normal));
+    g.drawFittedText (text, getLocalBounds().reduced (12, 2), juce::Justification::centred, 2);
+}
+
+void PianoRollContent::showPasteHint (const juce::String& text)
+{
+    pasteHint.text = text;
+    pasteHint.repaint();
+    layOutPasteHint();
+    pasteHint.setVisible (true);
+    pasteHint.toFront (false);
+
+    const auto token = ++pasteHintToken;
+
+    juce::Timer::callAfterDelay (4000, [safe = juce::Component::SafePointer<PianoRollContent> (this), token]
+    {
+        // Not a later hint's showing.
+        if (safe != nullptr && safe->pasteHintToken == token)
+            safe->hidePasteHint();
+    });
+}
+
+void PianoRollContent::hidePasteHint()
+{
+    ++pasteHintToken;
+    pasteHint.setVisible (false);
+}
+
+void PianoRollContent::layOutPasteHint()
+{
+    // Across the top of the grid, clear of the keyboard down its left edge,
+    // where a finger looking for the place to tap is not.
+    const auto view = viewport.getBounds().reduced (8);
+    const auto keyboard = juce::jmin (view.getWidth() / 3, 60);
+    const auto width = juce::jmin (view.getWidth() - keyboard, 520);
+    pasteHint.setBounds (view.getX() + keyboard + (view.getWidth() - keyboard - width) / 2, view.getY(),
+                         juce::jmax (0, width), touchTarget::button);
 }
 
 void PianoRollContent::ZoomCorner::paint (juce::Graphics& g)
@@ -1365,7 +1463,7 @@ void PianoRollContent::layOutToolbar()
                             { &pitchToolButton, iconToolWidth, separatorGap } });
     else
         groups.push_back ({ { &drawToolButton, iconToolWidth, 0 }, { &selectToolButton, iconToolWidth, separatorGap } });
-    groups.push_back ({ { &latchedKeys.erase, iconToolWidth, separatorGap } });
+    groups.push_back ({ { &latchedKeys.erase, iconToolWidth, 6 }, { &pasteButton, iconToolWidth, separatorGap } });
     groups.push_back ({ { &gridHeader, widthFor (gridHeader, 32), 2 }, { &gridBox, 74, 0 }, { &snapButton, iconToolWidth, 12 } });
     groups.push_back ({ { &quantiseButton, widthFor (quantiseButton, 78, toolStrip::buttonHeight), 6 } });
 
@@ -1696,28 +1794,35 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "Shift", "select tool" });
     }
 
+    const bool hasSelection = pianoRoll.getNumSelectedNotes() > 0;
+
+    // Copy and paste straight after what the tool does: what they do across
+    // patterns -- a phrase copied here pastes into any other generator's
+    // piano roll -- is not something the toolbar shows, so this line is
+    // where it is found, and the bar drops what no longer fits from the right.
+    if (! mods.isAltDown())
+    {
+        if (hasSelection)
+            entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut to any Pattern" });
+
+        // Listed whether or not there is anything to paste: this bar is
+        // rebuilt on every selection change, so a rubber-band drag would be
+        // reading the system clipboard once per mouse event to find out.
+        entries.push_back ({ "Cmd+V", "paste at pointer" });
+    }
+
     // Only while the toolbar has snap on: with it off there is nothing for
     // the key to override, and listing it would suggest otherwise.
     if (pianoRoll.isSnapEnabled() && ! mods.isAltDown())
         entries.push_back ({ "Ctrl", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
 
-    const bool hasSelection = pianoRoll.getNumSelectedNotes() > 0;
-
-
     if (! lanes::isPerNote (velocityLane.getKind()))
         entries.push_back ({ "right-drag lane", "erase" });
 
     if (hasSelection)
-    {
         entries.push_back ({ "right-click", "delete selected" });
-    }
 
     entries.push_back ({ "Q", "quantise pattern" });
-
-    // Listed whether or not there is anything to paste: this bar is
-    // rebuilt on every selection change, so a rubber-band drag would be
-    // reading the system clipboard once per mouse event to find out.
-    entries.push_back ({ "Cmd+V", "paste at pointer" });
 
     entries.push_back ({ selectTool ? "D" : "E", selectTool ? "draw tool" : "select tool" });
 

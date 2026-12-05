@@ -1,5 +1,6 @@
 #include "PlaylistComponent.h"
 #include "PerfProbe.h"
+#include "AppClipboard.h"
 #include "Fonts.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
@@ -1282,6 +1283,7 @@ void PlaylistComponent::updateShortcutHelp()
     if (! selectedClips.empty())
     {
         entries.push_back ({ "Cmd+D", "duplicate" });
+        entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut" });
         entries.push_back ({ "right-click", "delete selected" });
     }
 
@@ -2865,7 +2867,7 @@ juce::ValueTree PlaylistComponent::makeClipboardPayload() const
 
 juce::ValueTree PlaylistComponent::readClipboardPayload()
 {
-    const auto text = juce::SystemClipboard::getTextFromClipboard();
+    const auto text = appclipboard::getText();
 
     // Anything at all can be on the clipboard, so every step here has to be
     // able to say "not ours" rather than assume: no XML, the wrong root, or a
@@ -2916,10 +2918,44 @@ std::optional<model::Generator> PlaylistComponent::generatorForClipboardEntry (c
     return std::nullopt;
 }
 
+// Clips copied from one row and pasted with the pointer over another go to
+// that row -- but only audio clips onto an audio track and pictures onto a
+// visual sampler, the same rows a dropped file of each may land on. Each of
+// those is a file and a place, and means the same on any such row.
+//
+// A pattern clip never moves row: it plays a Pattern, and a Pattern belongs
+// to its Generator, so putting it on another row would mean making a copy of
+// the Pattern there -- a new Pattern each paste, which is not what a paste
+// looks like it does. The piano roll's copy and paste, and the pattern
+// menu's Copy to generator, are where notes cross generators. Nor does a
+// group copied from several rows: there is no one row to move it to.
+std::optional<model::Generator> PlaylistComponent::rowForPastedMedia (const juce::ValueTree& payload) const
+{
+    if (! mouseIsOver || hoverRow < 0 || hoverRow >= song.getNumGenerators() || payload.getNumChildren() == 0)
+        return std::nullopt;
+
+    const auto aimed = song.getGenerator (hoverRow);
+    const auto first = payload.getChild (0);
+    const auto fromId = first[model::ids::generatorId].toString();
+
+    for (const auto& entry : payload)
+        if (entry.getType() != first.getType() || entry[model::ids::generatorId].toString() != fromId)
+            return std::nullopt;
+
+    if (aimed.getId() == fromId)
+        return std::nullopt;
+
+    if ((first.hasType (model::ids::AUDIOCLIP) && aimed.isAudio())
+         || (first.hasType (model::ids::VISUALCLIP) && aimed.isVisualSampler()))
+        return aimed;
+
+    return std::nullopt;
+}
+
 void PlaylistComponent::copySelection()
 {
     if (auto payload = makeClipboardPayload(); payload.isValid())
-        juce::SystemClipboard::copyTextToClipboard (payload.toXmlString());
+        appclipboard::copyText (payload.toXmlString());
 }
 
 void PlaylistComponent::cutSelection()
@@ -2939,6 +2975,7 @@ void PlaylistComponent::pasteClips()
         return;
 
     const auto target = pasteTargetBeat();
+    const auto otherRow = rowForPastedMedia (payload);
 
     undoManager.beginNewTransaction();
 
@@ -2947,7 +2984,7 @@ void PlaylistComponent::pasteClips()
 
     for (const auto& entry : payload)
     {
-        auto generator = generatorForClipboardEntry (entry);
+        auto generator = otherRow ? otherRow : generatorForClipboardEntry (entry);
 
         if (! generator)
             continue;
