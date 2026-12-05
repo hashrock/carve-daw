@@ -19,20 +19,31 @@ namespace
     }
 } // namespace
 
-SettingsComponent::SettingsComponent (te::Engine& engineToUse)
-    : engine (engineToUse)
+SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<void()> onRestart)
+    : engine (engineToUse),
+      language (localisation::choiceFromSetting (engineToUse.getPropertyStorage().getPropertiesFile()
+                                                     .getValue (localisation::languageSettingKey)),
+                [&store = engineToUse] (localisation::Choice choice)
+                {
+                    // Written now rather than in two seconds' time: the
+                    // restart button may be the next thing pressed.
+                    auto& settings = store.getPropertyStorage().getPropertiesFile();
+                    settings.setValue (localisation::languageSettingKey, localisation::settingValue (choice));
+                    settings.saveIfNeeded();
+                },
+                std::move (onRestart))
 {
     // No heading: the window is called Settings, and saying it twice in the
     // same 20 pixels is not saying it twice as clearly.
     styleLabel (audioLabel, textColour, fonts::normal);
-    audioLabel.setText ("Audio output", juce::dontSendNotification);
+    audioLabel.setText (TRANS ("Audio output"), juce::dontSendNotification);
 
     styleLabel (midiLabel, textColour, fonts::normal);
-    midiLabel.setText ("MIDI input", juce::dontSendNotification);
+    midiLabel.setText (TRANS ("MIDI input"), juce::dontSendNotification);
 
     styleLabel (midiHintLabel, dimTextColour, fonts::small);
-    midiHintLabel.setText ("What a keyboard plays goes to the selected generator, "
-                           "and to the record button.",
+    midiHintLabel.setText (TRANS ("What a keyboard plays goes to the selected generator, "
+                                  "and to the record button."),
                            juce::dontSendNotification);
 
     // No inputs: 0 in, 1-2 out, no MIDI options (they are below, and JUCE's
@@ -50,7 +61,7 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse)
     midiViewport.setScrollBarsShown (true, false);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
+             &language, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
         addAndMakeVisible (c);
 
     addAndMakeVisible (*audioSelector);
@@ -137,7 +148,7 @@ void SettingsComponent::paint (juce::Graphics& g)
     {
         g.setColour (dimTextColour);
         g.setFont (uiFont (fonts::small));
-        g.drawText ("No MIDI inputs found", midiViewport.getBounds(),
+        g.drawText (TRANS ("No MIDI inputs found"), midiViewport.getBounds(),
                     juce::Justification::centredLeft);
     }
 
@@ -147,11 +158,17 @@ void SettingsComponent::paint (juce::Graphics& g)
     const auto y = getHeight() - 24 - (midiRows.empty() ? midiRowHeight : (int) midiRows.size() * midiRowHeight)
                      - 18 - 18 - 20;
     g.drawHorizontalLine (juce::jmax (0, y), 14.0f, (float) getWidth() - 14.0f);
+
+    // And the one under the language, where resized() leaves room for it.
+    g.drawHorizontalLine (language.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 }
 
 void SettingsComponent::resized()
 {
     auto area = getLocalBounds().reduced (14, 12);
+
+    language.setBounds (area.removeFromTop (LanguageSettings::preferredHeight));
+    area.removeFromTop (21);
 
     // The MIDI half takes what it needs from the bottom; the audio selector
     // gets the rest, because it is the half with a table in it.

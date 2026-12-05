@@ -1,19 +1,24 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
+
+#include "LanguageSettings.h"
 
 namespace te = tracktion;
 
 namespace carve::app
 {
 
-// The app's settings: where the sound comes out, and which MIDI keyboards it
-// listens to.
+// The app's settings: the language it speaks, where the sound comes out, and
+// which MIDI keyboards it listens to.
 //
-// Both lists are the engine's own -- the audio half is JUCE's device selector
+// The language is kept in the engine's settings file and read at the next
+// launch (see LanguageSettings.h); onRestart, when given, restarts the app
+// for it. The two device lists are the engine's own -- the audio half is JUCE's device selector
 // pointed at the AudioDeviceManager tracktion already owns, which saves and
 // reloads its own settings, and the MIDI half switches the engine's input
 // devices on and off. There is nothing to apply and nothing to remember here:
@@ -29,11 +34,11 @@ class SettingsComponent : public juce::Component,
                           private juce::ChangeListener
 {
 public:
-    explicit SettingsComponent (te::Engine&);
+    SettingsComponent (te::Engine&, std::function<void()> onRestart);
     ~SettingsComponent() override;
 
     static constexpr int preferredWidth = 560;
-    static constexpr int preferredHeight = 460;
+    static constexpr int preferredHeight = 460 + LanguageSettings::preferredHeight + 21;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -47,6 +52,7 @@ private:
 
     te::Engine& engine;
 
+    LanguageSettings language;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
 

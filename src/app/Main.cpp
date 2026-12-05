@@ -7,6 +7,7 @@
 #include "Localisation.h"
 #include "LongPress.h"
 #include "MainComponentActions.h"
+#include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "TouchUi.h"
 #include "model/SampleSongs.h"
@@ -47,7 +48,7 @@ public:
 
         // Before any window exists, as the look and feel is: menus and
         // dialogs read the table as they are made (see Localisation.h).
-        localisation::install();
+        localisation::install (storedLanguageSetting());
 
         // Before any window exists: it decides how every label, menu and
         // button in them is drawn (see Fonts.h).
@@ -77,6 +78,10 @@ public:
         {
             main->onShowAbout = [this] { showAbout(); };
             main->onShowNotices = [this] { showNotices(); };
+
+           #if JUCE_MAC
+            main->onRestart = [this] { restart(); };
+           #endif
         }
 
        #if JUCE_MAC
@@ -123,6 +128,12 @@ public:
             juce::Desktop::getInstance().removeGlobalMouseListener (&longPress);
 
         juce::Desktop::getInstance().setDefaultLookAndFeel (nullptr);
+
+        // Last, with every settings file written: the new copy reads them.
+       #if JUCE_MAC
+        if (restartOnQuit)
+            launchNewInstance();
+       #endif
     }
 
     // Cmd-Q, the Quit menu item and the window's close button all arrive here.
@@ -149,6 +160,52 @@ public:
     }
 
 private:
+    // The language setting as the last run left it, read before the engine
+    // (and its own handle on the file) exists: the words have to be chosen
+    // before the first window is made. The file is the engine's Settings.xml,
+    // where SettingsComponent writes it; opened here only to read, so it is
+    // not written back.
+    static juce::String storedLanguageSetting()
+    {
+        const auto file = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                              .getChildFile (carve::applicationName)
+                              .getChildFile ("Settings.xml");
+
+        if (! file.existsAsFile())
+            return {};
+
+        juce::PropertiesFile::Options options;
+        options.storageFormat = juce::PropertiesFile::storeAsXML;
+        return juce::PropertiesFile (file, options).getValue (localisation::languageSettingKey);
+    }
+
+   #if JUCE_MAC
+    // Settings' Restart Now: a quit like Cmd-Q -- unsaved work is asked about
+    // first, and saying Cancel keeps everything as it is -- that starts the
+    // app again once this copy has shut down (see Relaunch.h).
+    void restart()
+    {
+        if (auto* main = getMainComponent())
+        {
+            main->confirmDiscardChanges ([this] (bool goAhead)
+            {
+                if (goAhead)
+                {
+                    restartOnQuit = true;
+                    quit();
+                }
+            });
+
+            return;
+        }
+
+        restartOnQuit = true;
+        quit();
+    }
+
+    bool restartOnQuit = false;
+   #endif
+
     // The About window and the third-party notices. Deferred close, same as
     // the other windows: the button runs while the window is still on screen,
     // so destroying it is the next turn's job. appAlive is cleared in shutdown

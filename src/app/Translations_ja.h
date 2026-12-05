@@ -776,6 +776,20 @@ R"ja(
 "play/stop" = "再生 / 停止"
 "export" = "書き出す"
 "browser" = "Browser"
+
+// SettingsWindow.h / SettingsComponent.cpp / LanguageSettings.h
+// "Language" keeps the English beside it: someone who cannot read the
+// language on screen still finds where to change it.
+"Settings" = "設定"
+"Language" = "言語 / Language"
+"Same as System" = "システムに合わせる"
+"Restart Now" = "今すぐ再起動"
+"Restart Carve DAW to switch the language." = "Carve DAW を再起動すると表示言語が切り替わります。"
+"Close and reopen Carve DAW to switch the language." = "Carve DAW を終了して開き直すと表示言語が切り替わります。"
+"Audio output" = "オーディオ出力"
+"MIDI input" = "MIDI 入力"
+"What a keyboard plays goes to the selected generator, and to the record button." = "鍵盤で弾いた音は、選択中の Generator と録音ボタンに送られます。"
+"No MIDI inputs found" = "MIDI 入力が見つかりません"
 )ja";
 
 } // namespace carve::app::translations

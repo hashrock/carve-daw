@@ -211,6 +211,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/BounceProgress | Starting / Halfway / Long name |
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
+| Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
 | Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
 「日本語 UI」は `--lang ja`（ウィンドウでは右上）で全ストーリーに効くので、バリエーションに
@@ -236,6 +237,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `CarveLogo.h` | 載せた（Parts/CarveLogo） |
 | `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |
 | `BounceProgressWindow.h` | 載せた（`Content` を public に） |
+| `LanguageSettings.h` | 載せた（Windows/SettingsLanguage。設定画面の背景と幅で包んでいる） |
 | `InstrumentGraphs.h`（`HandleGraph`） | 載せた。ストーリーで封筒形の派生を作っている |
 | `PlayModeGlyphs.h`（`GlyphButton`, `drawGlyph`） | 載せた |
 | `LongPress.h`, `TouchUi.h`, `RecentMediaList.h`, `TimelineView.h`, `NoteLanes.h`, `TimeSigSupport.h` | 表示部品ではない（ヘルパ・定数・モデルの読み書き）。NoteLanes はベロシティレーンと SingBar、TimeSigSupport はロールとクリップパネルの中で使われていて、そこで見える |
@@ -275,7 +277,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
 | `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 中身のピアノロール（PianoRollContent）は載っている。ウィンドウ全体は楽器エディタが載ってから |
 | `VideoWindow.h` | `VisualRenderer`（フェイクで足りる）と `te::Edit` の再生位置 | TransportBar と同じフェイクの `Edit` で載る見込み |
-| `SampleBrowser`, `SettingsComponent`, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
+| `SampleBrowser`, `SettingsComponent`（言語の欄 `LanguageSettings` だけは切り出して Windows/SettingsLanguage に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 ## ビルド時間
 
