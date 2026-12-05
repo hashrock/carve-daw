@@ -754,7 +754,7 @@ void PianoRollComponent::paintPlayMode (juce::Graphics& g, const model::Note& no
         tail.add (signedText (tune));
 
     if (climb != 0)
-        tail.add (signedText (climb) + "/hit");
+        tail.add (TRANS ("<n>/hit").replace ("<n>", signedText (climb)));
 
     if (! tail.isEmpty() && r.getWidth() > (climb != 0 ? 48.0f : 26.0f))
     {
@@ -3029,7 +3029,7 @@ void PianoRollVelocityLane::showKindMenu()
         if (i > 0 && ! lanes::isPerNote (kinds[i]) && lanes::isPerNote (kinds[i - 1]))
             menu.addSeparator();
 
-        menu.addItem ((int) i + 1, lanes::nameOf (kinds[i]), true, kinds[i] == kind);
+        menu.addItem ((int) i + 1, TRANS (lanes::nameOf (kinds[i])), true, kinds[i] == kind);
     }
 
     juce::Component::SafePointer<PianoRollVelocityLane> safe (this);
@@ -3275,7 +3275,7 @@ void PianoRollVelocityLane::paint (juce::Graphics& g)
         const auto text = juce::Rectangle<float> (2.0f, 0.0f, gutter - 6.0f, height);
         g.setFont (uiFont (fonts::small));
         g.setColour (juce::Colour (kinds.size() > 1 ? 0xffa0a0a8 : 0xff707078));
-        g.drawText (juce::String (lanes::shortNameOf (kind)) + (kinds.size() > 1 ? juce::String::fromUTF8 (" \xe2\x96\xbe") : juce::String()),
+        g.drawText (lanes::shortLabelOf (kind) + (kinds.size() > 1 ? juce::String::fromUTF8 (" \xe2\x96\xbe") : juce::String()),
                     text.withTrimmedBottom (readout ? height / 2.0f : 0.0f), juce::Justification::centredRight, false);
 
         if (readout)

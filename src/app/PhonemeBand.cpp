@@ -339,7 +339,7 @@ void PhonemeBand::paint (juce::Graphics& g)
     g.setFont (uiFont (fonts::small));
 
     if (origin > 8.0f)
-        g.drawText ("Phon", juce::Rectangle<float> (4.0f, 0.0f, origin - 8.0f, height).toNearestInt(),
+        g.drawText (TRANS ("Phon"), juce::Rectangle<float> (4.0f, 0.0f, origin - 8.0f, height).toNearestInt(),
                     juce::Justification::centredLeft, true);
 }
 

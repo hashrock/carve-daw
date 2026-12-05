@@ -57,20 +57,20 @@ inline const char* nameOf (Kind kind)
 {
     switch (kind)
     {
-        case Kind::velocity:   return "Velocity";
-        case Kind::tune:       return "Tune";
-        case Kind::retrigger:  return "Retrigger";
-        case Kind::rollStep:   return "Roll Step";
-        case Kind::buzzPitch:  return "Buzz Pitch";
-        case Kind::slideOut:   return "Slide Out";
-        case Kind::pitchBend:  return "Pitch Bend";
-        case Kind::modWheel:   return "Mod Wheel";
-        case Kind::singVibrato:     return "Vibrato";
-        case Kind::singPortamento:  return "Portamento";
-        case Kind::singConsonant:   return "Consonant Length";
-        case Kind::singPreutter:    return "Preutterance";
-        case Kind::singOverlap:     return "Overlap";
-        case Kind::singDynamics:    return "Dynamics";
+        case Kind::velocity:   return NEEDS_TRANS ("Velocity");
+        case Kind::tune:       return NEEDS_TRANS ("Tune");
+        case Kind::retrigger:  return NEEDS_TRANS ("Retrigger");
+        case Kind::rollStep:   return NEEDS_TRANS ("Roll Step");
+        case Kind::buzzPitch:  return NEEDS_TRANS ("Buzz Pitch");
+        case Kind::slideOut:   return NEEDS_TRANS ("Slide Out");
+        case Kind::pitchBend:  return NEEDS_TRANS ("Pitch Bend");
+        case Kind::modWheel:   return NEEDS_TRANS ("Mod Wheel");
+        case Kind::singVibrato:     return NEEDS_TRANS ("Vibrato");
+        case Kind::singPortamento:  return NEEDS_TRANS ("Portamento");
+        case Kind::singConsonant:   return NEEDS_TRANS ("Consonant Length");
+        case Kind::singPreutter:    return NEEDS_TRANS ("Preutterance");
+        case Kind::singOverlap:     return NEEDS_TRANS ("Overlap");
+        case Kind::singDynamics:    return NEEDS_TRANS ("Dynamics");
     }
 
     return "";
@@ -81,23 +81,35 @@ inline const char* shortNameOf (Kind kind)
 {
     switch (kind)
     {
-        case Kind::velocity:   return "Vel";
-        case Kind::tune:       return "Tune";
-        case Kind::retrigger:  return "Roll";
-        case Kind::rollStep:   return "Step";
-        case Kind::buzzPitch:  return "Buzz";
-        case Kind::slideOut:   return "Slide";
-        case Kind::pitchBend:  return "Bend";
-        case Kind::modWheel:   return "Mod";
-        case Kind::singVibrato:     return "Vib";
-        case Kind::singPortamento:  return "Port";
-        case Kind::singConsonant:   return "Cons";
-        case Kind::singPreutter:    return "Pre";
-        case Kind::singOverlap:     return "Ovl";
-        case Kind::singDynamics:    return "Dyn";
+        case Kind::velocity:   return NEEDS_TRANS ("Vel");
+        case Kind::tune:       return NEEDS_TRANS ("Tune");
+        case Kind::retrigger:  return NEEDS_TRANS ("Roll");
+        case Kind::rollStep:   return NEEDS_TRANS ("Step");
+        case Kind::buzzPitch:  return NEEDS_TRANS ("Buzz");
+        case Kind::slideOut:   return "Slide";   // a key of its own: shortLabelOf
+        case Kind::pitchBend:  return NEEDS_TRANS ("Bend");
+        case Kind::modWheel:   return NEEDS_TRANS ("Mod");
+        case Kind::singVibrato:     return NEEDS_TRANS ("Vib");
+        case Kind::singPortamento:  return NEEDS_TRANS ("Port");
+        case Kind::singConsonant:   return NEEDS_TRANS ("Cons");
+        case Kind::singPreutter:    return NEEDS_TRANS ("Pre");
+        case Kind::singOverlap:     return NEEDS_TRANS ("Ovl");
+        case Kind::singDynamics:    return NEEDS_TRANS ("Dyn");
     }
 
     return "";
+}
+
+// The gutter's name, translated. A slide out's short name is the bass
+// technique's word, which the table gives at full length for the technique
+// buttons; the gutter has room for two Japanese characters, so it has a key
+// of its own.
+inline juce::String shortLabelOf (Kind kind)
+{
+    if (kind == Kind::slideOut)
+        return juce::translate ("Slide (lane gutter)", shortNameOf (kind));
+
+    return TRANS (shortNameOf (kind));
 }
 
 // The lanes a generator has: velocity always; what its instrument reads of
@@ -282,10 +294,10 @@ inline juce::String describe (Kind kind, int value)
             return value > 0 ? "+" + juce::String (value) : juce::String (value);
 
         case Kind::rollStep:
-            return value == 0 ? juce::String ("none") : (value > 0 ? "+" : "") + juce::String (value) + "/hit";
+            return value == 0 ? TRANS ("none") : TRANS ("<n>/hit").replace ("<n>", (value > 0 ? "+" : "") + juce::String (value));
 
         case Kind::retrigger:
-            return value == 0 ? juce::String ("off")
+            return value == 0 ? TRANS ("off")
                               : "1/" + juce::String (model::Note::retriggerDivisions[value - 1] * 4);
 
         case Kind::buzzPitch:
@@ -294,10 +306,11 @@ inline juce::String describe (Kind kind, int value)
         case Kind::slideOut:
         {
             if (value == 0)
-                return "none";
+                return TRANS ("none");
 
             const auto beats = model::Note::slideLengths[std::abs (value) - 1];
-            return juce::String (value < 0 ? "down " : "up ") + "1/" + juce::String (juce::roundToInt (4.0 / beats));
+            return (value < 0 ? TRANS ("down <length>") : TRANS ("up <length>"))
+                       .replace ("<length>", "1/" + juce::String (juce::roundToInt (4.0 / beats)));
         }
 
         case Kind::velocity:
@@ -312,12 +325,12 @@ inline juce::String describe (Kind kind, int value)
                               : juce::String (std::pow (2.0, value / 100.0), 2) + "x";
 
         case Kind::singVibrato:
-            return value == 0 ? juce::String ("voice") : (value > 0 ? "+" : "") + juce::String (value);
+            return value == 0 ? TRANS ("voice") : (value > 0 ? "+" : "") + juce::String (value);
 
         case Kind::singPortamento:
         case Kind::singPreutter:
         case Kind::singOverlap:
-            return value == 0 ? juce::String ("as set") : (value > 0 ? "+" : "") + juce::String (value) + " ms";
+            return value == 0 ? TRANS ("as set") : (value > 0 ? "+" : "") + juce::String (value) + " ms";
     }
 
     return juce::String (value);
