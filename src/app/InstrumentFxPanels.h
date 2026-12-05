@@ -158,14 +158,28 @@ public:
 
         auto knobArea = area.removeFromRight (4 * 66);
         area.removeFromRight (8);
-        history.setBounds (area);
 
-        auto row = knobArea.withSizeKeepingCentre (knobArea.getWidth(), 64);
+        // Below this the history is a sliver its scale and handle crowd and
+        // its reduction reads "...": in a narrow editor it goes, and the
+        // knobs take its room. The transfer curve still shows the threshold
+        // and where the kit is on it.
+        const bool roomForHistory = area.getWidth() >= minHistoryWidth;
+        history.setVisible (roomForHistory);
+
+        if (roomForHistory)
+            history.setBounds (area);
+        else
+            knobArea = knobArea.withLeft (area.getX());
+
+        const int knobWidth = juce::jmin (knobArea.getWidth() / 4, 90);
+        auto row = knobArea.withSizeKeepingCentre (knobWidth * 4, 64);
         for (auto& k : knobs)
-            k->setBounds (row.removeFromLeft (66));
+            k->setBounds (row.removeFromLeft (knobWidth));
     }
 
 private:
+    static constexpr int minHistoryWidth = 120;
+
     Plugin* get() const  { return dynamic_cast<Plugin*> (plugin.get()); }
 
     void timerCallback() override

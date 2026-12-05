@@ -663,7 +663,7 @@ private:
     void paintRuler (juce::Graphics&);
     void paintRowLabels (juce::Graphics&);
     void paintVisualClip (juce::Graphics&, const model::Generator&, const model::VisualClip&,
-                          juce::Rectangle<float>, juce::Colour, bool selected);
+                          juce::Rectangle<float>, juce::Colour, bool selected, bool showGrip);
 
     // A pad's picture, shrunk to a clip's height once and kept until the
     // file is decoded again (a flipbook saved, a picture replaced).
@@ -673,7 +673,25 @@ private:
 
 
     void paintAudioClip (juce::Graphics&, const model::AudioClip&, juce::Rectangle<float>,
-                         juce::Colour, bool selected);
+                         juce::Colour, bool selected, bool showGrip);
+
+    // Whether the generator is heard right now, by the same rules the engine
+    // sync and the visual renderer use: its own or its group's mute, and any
+    // solo among its kind (sound or pictures) that leaves it out. A reference
+    // track is never in the mix but is no less "on" for it, so it is not
+    // counted here. Its clips are drawn faded when it is not.
+    bool isSilenced (const model::Generator&) const;
+
+    // A clip's chevron and resize grip are drawn only on the clip under the
+    // pointer and on selected clips (on a touch screen, only selected ones):
+    // drawn on every clip they ate into short clips' names.
+    bool showsClipControls (const juce::ValueTree& clipState, bool selected) const;
+
+    // Whether a press at the pointer on this clip's chevron or grip reaches
+    // them, matching where they are drawn: with a mouse always (the clip
+    // under the pointer is the hovered one), on a touch screen only on a
+    // selected clip. Elsewhere the press is a press on the clip.
+    bool clipControlsRespond (const juce::ValueTree& clipState) const;
 
     // Min/max peaks for one audio file, at a fixed resolution over its whole
     // length. Reading a file is far too slow to do inside paint(), and every
@@ -817,6 +835,10 @@ private:
     bool mouseIsOver = false;
     int hoverRow = -1;
     double hoverStartBeats = 0.0;
+
+    // The clip under the pointer, for showsClipControls. Repaints only when
+    // the pointer moves onto another clip.
+    juce::ValueTree hoverClip;
 
     // The lane offers its own gestures, so the help bar lists those instead
     // while the pointer is over it.

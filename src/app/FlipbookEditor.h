@@ -185,7 +185,14 @@ private:
 
     std::optional<int> frameAt (juce::Point<int> pos) const;
 
-    juce::Rectangle<int> addFrameBounds() const  { return frameCellBounds (book.getNumFrames()).withWidth (thumbHeight); }
+    // Whether the frames and the "+" after them are wider than the strip.
+    bool framesOverflow() const;
+
+    // The part of the strip the frames scroll in: all of it, less the pinned
+    // "+" when they overflow.
+    juce::Rectangle<int> frameListBounds() const;
+
+    juce::Rectangle<int> addFrameBounds() const;
 
     void setFramesScroll (int scroll);
 
