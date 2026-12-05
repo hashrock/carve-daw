@@ -800,6 +800,16 @@ R"ja(
 "MIDI input" = "MIDI 入力"
 "What a keyboard plays goes to the selected generator, and to the record button." = "鍵盤で弾いた音は、選択中の Generator と録音ボタンに送られます。"
 "No MIDI inputs found" = "MIDI 入力が見つかりません"
+
+// GeneratorWindowSettings.h / GeneratorSplit.h
+"Generator window" = "Generator ウィンドウ"
+"Show the instrument and the Piano Roll together" = "楽器と Piano Roll を並べて表示"
+"The instrument above, the Piano Roll below. Drag the line between them to resize." = "上に楽器、下に Piano Roll。間の線をドラッグすると高さを変えられます。"
+"One at a time, behind the Inst and Pianoroll tabs." = "Inst と Pianoroll のタブで片方ずつ表示します。"
+"Drag to resize. Double-click to fit the instrument." = "ドラッグで高さを変更、ダブルクリックで楽器の大きさに戻す"
+"Drag down to show the instrument." = "下にドラッグすると楽器を表示"
+"Show the instrument" = "楽器を表示"
+"Hide the instrument" = "楽器を隠す"
 )ja";
 
 } // namespace carve::app::translations

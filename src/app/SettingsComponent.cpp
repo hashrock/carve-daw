@@ -1,5 +1,6 @@
 #include "SettingsComponent.h"
 #include "Fonts.h"
+#include "GeneratorSplit.h"
 
 namespace carve::app
 {
@@ -31,7 +32,14 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
                     settings.setValue (localisation::languageSettingKey, localisation::settingValue (choice));
                     settings.saveIfNeeded();
                 },
-                std::move (onRestart))
+                std::move (onRestart)),
+      generatorWindow (engineToUse.getPropertyStorage().getPropertiesFile().getBoolValue (generatorSplitSettingKey, false),
+                       [&store = engineToUse] (bool split)
+                       {
+                           // An open Generator window hears this through
+                           // the settings file and lays itself out again.
+                           store.getPropertyStorage().getPropertiesFile().setValue (generatorSplitSettingKey, split);
+                       })
 {
     // No heading: the window is called Settings, and saying it twice in the
     // same 20 pixels is not saying it twice as clearly.
@@ -61,7 +69,7 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
     midiViewport.setScrollBarsShown (true, false);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &language, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
+             &language, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
         addAndMakeVisible (c);
 
     addAndMakeVisible (*audioSelector);
@@ -161,6 +169,7 @@ void SettingsComponent::paint (juce::Graphics& g)
 
     // And the one under the language, where resized() leaves room for it.
     g.drawHorizontalLine (language.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
+    g.drawHorizontalLine (generatorWindow.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 }
 
 void SettingsComponent::resized()
@@ -168,6 +177,8 @@ void SettingsComponent::resized()
     auto area = getLocalBounds().reduced (14, 12);
 
     language.setBounds (area.removeFromTop (LanguageSettings::preferredHeight));
+    area.removeFromTop (21);
+    generatorWindow.setBounds (area.removeFromTop (GeneratorWindowSettings::preferredHeight));
     area.removeFromTop (21);
 
     // The MIDI half takes what it needs from the bottom; the audio selector

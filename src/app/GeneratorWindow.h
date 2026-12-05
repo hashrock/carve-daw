@@ -9,6 +9,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "DrumPadGrid.h"
+#include "GeneratorSplit.h"
 #include "TouchUi.h"
 #include "IconButton.h"
 #include "PianoRollWindow.h"
@@ -143,6 +144,12 @@ public:
     // take whatever they are given.
     std::optional<juce::Point<int>> getPreferredSize() const;
 
+    // What the view cannot be laid out smaller than: a plugin's editor and
+    // the pads, which have no scrolling of their own. Smaller than this, the
+    // window's split view scrolls the view instead of squeezing it. Nothing
+    // for the rest, which fit or scroll whatever they are given.
+    std::optional<juce::Point<int>> getMinimumSize() const;
+
     // A plugin can resize its own editor (a collapsible panel, a zoom menu);
     // this is where that arrives. Only a change of *size* counts -- resized()
     // below moves the editor to centre it, and that must not come back round
@@ -237,10 +244,18 @@ private:
 };
 
 //==============================================================================
-// One window per selected generator, Orion-style: a header with an
-// Inst / Pianoroll tab pair and the pattern picker, over whichever view the
-// tab picks. Replaces the separate pattern-editor and instrument windows.
-class GeneratorWindow : public juce::DocumentWindow
+// One window per selected generator, Orion-style: a header with Inst /
+// Pianoroll tabs over whichever view the tab picks. Replaces the separate
+// pattern-editor and instrument windows.
+//
+// Or, with Settings > Generator window turned on, split: no tabs, the
+// instrument above the roll, so a knob can be turned with the notes it plays
+// in sight. The window follows the setting as soon as it changes (it listens
+// to the settings file). The app's own requests to show one side (a
+// double-click on a row asks for the instrument, the playlist for the roll)
+// then keep the split.
+class GeneratorWindow : public juce::DocumentWindow,
+                        private juce::ChangeListener
 {
 public:
     enum class Tab { instrument, pianoRoll };
@@ -262,7 +277,13 @@ public:
     // while it plays somewhere this pattern is not placed.
     void setPlayheadPatternBeat (std::optional<double> beat);
 
+    ~GeneratorWindow() override;
+
+    // Brings that side into view: the tab, or, while the window is split,
+    // the split view (which shows it already).
     void showTab (Tab tab);
+
+    GeneratorView getView() const  { return view; }
 
     void setPreviewNoteCallback (std::function<void (int, int)> callback);
 
@@ -307,8 +328,11 @@ public:
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:
-    static constexpr int tabRowHeight = 30;
-    static constexpr int headerHeight = tabRowHeight;
+    static constexpr int tabsHeight = GeneratorTabBar::height;
+
+    // The roll's share of a split window when it first opens: its toolbar,
+    // ruler and lane, and about an octave and a half of rows.
+    static constexpr int splitRollHeight = 440;
 
     // Narrower than this and the header's tabs and picker would not fit,
     // however small the plugin's editor is.
@@ -316,40 +340,35 @@ private:
 
     void updateTitle (const juce::String& patternName);
 
-    void layoutBody();
-
     // Sizes the window to the instrument being shown -- a plugin's own UI is a
     // fixed picture, and a window that is bigger leaves it floating in dark
-    // space while a smaller one cuts it off. Only while the Inst tab is up:
-    // an editor arriving behind the roll must not yank the roll about.
+    // space while a smaller one cuts it off. On the Inst tab it fits the
+    // window to the instrument; split, it only grows the window to make room
+    // for it; behind the roll it leaves the window alone, since an editor
+    // arriving there must not yank the roll about.
     void fitToInstrument();
+
+    // The window's content size for the split view: the instrument at its
+    // own size above the roll at splitRollHeight, as wide as the wider.
+    juce::Point<int> splitContentSizeWanted() const;
+
+    // The current view's size, kept to come back to (the user's, when they
+    // resized the window).
+    void rememberViewSize();
+
+    // Shows a view: Inst or Pianoroll from the tabs, split from the setting.
+    void setView (GeneratorView view);
+
+    // The tabs' height over the body: none while split, which has no tabs.
+    int headerHeightFor (GeneratorView v) const  { return v == GeneratorView::split ? 0 : tabsHeight; }
+
+    // The settings file changed: Settings may have turned the split on or off.
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void applySplitSetting();
 
     // Resizes the content, capped at what the display can show, and keeps the
     // window on the screen if growing it would have pushed it off.
     void setContentSizeOnScreen (juce::Point<int> size);
-
-    // A tab: the chosen one is cut from the same cloth as the view under it
-    // and joins it, the others sit back in the header.
-    struct TabButton : juce::Button
-    {
-        TabButton (const juce::String& name, Icon iconToShow);
-
-        void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
-
-        static inline const juce::Colour tabFill { 0xff2a2a2f };   // the roll's toolbar
-        Icon icon;
-    };
-
-    struct Header : public juce::Component
-    {
-        Header();
-
-        void resized() override;
-
-        void paint (juce::Graphics& g) override;
-
-        TabButton instTab { "Inst", Icon::instrument }, rollTab { "Pianoroll", Icon::pianoRoll };
-    };
 
     struct Content : public juce::Component
     {
@@ -357,9 +376,8 @@ private:
 
         void resized() override;
 
-        Header header;
-        juce::Component body;
-        std::function<void()> onLayout;
+        GeneratorTabBar header;   // hidden while split
+        InstrumentRollSplit body;
     };
 
     juce::File checkedVoicebankFolder;
@@ -367,8 +385,12 @@ private:
     std::function<void()> onClose;
     std::function<bool (const juce::KeyPress&)> onKey;
     juce::String titlePrefix;
-    Tab activeTab = Tab::pianoRoll;
+    juce::PropertiesFile& appSettings;
+    GeneratorView view = GeneratorView::pianoRoll;
+    bool splitPreferred = false;   // Settings > Generator window, read from appSettings
+    bool hasRoll = true;           // false for a generator that plays no patterns
     juce::Point<int> rollContentSize;
+    std::optional<juce::Point<int>> splitContentSize;   // once the split has been shown
     bool fitting = false;   // a resize of our own doing, not the user's
 
     PatternPicker patternPicker;   // shown at the head of the roll's toolbar

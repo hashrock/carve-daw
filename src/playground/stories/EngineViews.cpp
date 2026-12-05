@@ -7,6 +7,7 @@
 
 #include "app/DrumPadGrid.h"
 #include "app/FaderLookAndFeel.h"
+#include "app/GeneratorSplit.h"
 #include "app/KnobPanel.h"
 #include "app/LevelMeterView.h"
 #include "app/ParameterRows.h"
@@ -210,6 +211,133 @@ CARVE_STORY ("Song", "PianoRollWindow")
     using Clipboard = RollWindowOptions::Clipboard;
     story.add ("Notes selected (copy)", rollWindow ({ .clipboard = Clipboard::selected }));
     story.add ("Pasted at the playhead", rollWindow ({ .clipboard = Clipboard::pasted }));
+}
+
+//==============================================================================
+// The Generator window's frame: its tabs, or -- with the split turned on in
+// Settings -- no tabs and the body split between an instrument (a page of
+// stand-in knobs here) and the piano roll.
+namespace
+{
+    struct GeneratorFrameOptions
+    {
+        GeneratorView view = GeneratorView::split;
+        int width = 1000, height = 0;            // 0: what the window opens at
+        bool fixedInstrument = false;            // a plugin's picture: scrolls, never squeezed
+        std::optional<int> dividerDrag;          // pixels the divider is dragged by
+        bool instrumentClosed = false;           // the bar's Inst button pressed
+        bool rollAvailable = true;
+    };
+
+    class GeneratorFrameHarness : public juce::Component
+    {
+    public:
+        explicit GeneratorFrameHarness (GeneratorFrameOptions o)
+            : options (o), roll ({ .width = o.width, .height = 440 })
+        {
+            auto osc = std::make_unique<KnobSection> ("Osc 1");
+            for (auto* name : { "Wave", "Tune", "Fine", "Level" })
+                osc->addKnob (knob (name, KnobSize::medium));
+            instrument.add (std::move (osc));
+
+            auto filter = std::make_unique<KnobSection> ("Filter");
+            filter->addKnob (knob ("Cutoff", KnobSize::large));
+            filter->addKnob (knob ("Resonance", KnobSize::medium));
+            filter->newRow();
+            for (auto* name : { "Attack", "Decay", "Sustain", "Release" })
+                filter->addKnob (knob (name, KnobSize::small));
+            instrument.add (std::move (filter));
+
+            auto amp = std::make_unique<KnobSection> ("Amp");
+            amp->addKnob (knob ("Level", KnobSize::xlarge));
+            instrument.add (std::move (amp));
+            instrument.setSize (instrument.getPreferredWidth(), instrument.getPreferredHeight());
+
+            const auto natural = instrument.getPreferredHeight();
+            body.setComponents (instrument, roll);
+            body.setTopNaturalHeight (natural);
+
+            if (o.fixedInstrument)
+                body.setTopMinimumSize (juce::Point<int> (instrument.getPreferredWidth(), natural));
+
+            body.setTopCollapsed (o.instrumentClosed);
+            tabs.setRollAvailable (o.rollAvailable);
+            tabs.setView (o.view);
+            body.setView (o.view);
+            tabs.onViewChosen = [this] (GeneratorView v) { tabs.setView (v); body.setView (v); };
+
+            addChildComponent (tabs);
+            tabs.setVisible (o.view != GeneratorView::split);   // split has no tabs
+            addAndMakeVisible (body);
+            setSize (o.width, o.height > 0 ? o.height
+                                           : natural + InstrumentRollSplit::barThickness + 440);
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds();
+            tabs.setBounds (area.removeFromTop (tabs.isVisible() ? GeneratorTabBar::height : 0));
+            body.setBounds (area);
+
+            if (options.dividerDrag && ! dragged)
+            {
+                // Drag the divider as a hand would, once the layout exists.
+                dragged = true;
+                for (auto* child : body.getChildren())
+                    if (child->getMouseCursor() == juce::MouseCursor::UpDownResizeCursor)
+                    {
+                        const auto from = child->getLocalBounds().getCentre().toFloat();
+                        const auto to = from.translated (0.0f, (float) *options.dividerDrag);
+                        const auto now = juce::Time::getCurrentTime();
+                        auto source = juce::Desktop::getInstance().getMainMouseSource();
+                        const auto event = [&] (juce::Point<float> pt)
+                        {
+                            return juce::MouseEvent (source, pt, juce::ModifierKeys::leftButtonModifier,
+                                                     juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                     child, child, now, from, now, 1, false);
+                        };
+                        child->mouseDown (event (from));
+                        child->mouseDrag (event (to));
+                        child->mouseUp (event (to));
+                    }
+            }
+        }
+
+    private:
+        static std::unique_ptr<ValueKnob> knob (const char* name, KnobSize size)
+        {
+            auto k = std::make_unique<ValueKnob> (name, size, 0.0, 1.0, 0.01, 0.0, false);
+            k->setValue (0.25 + 0.5 * (std::abs (juce::String (name).hashCode()) % 100) / 100.0);
+            k->setSize (k->getPreferredWidth(), k->getPreferredHeight());
+            return k;
+        }
+
+        GeneratorFrameOptions options;
+        bool dragged = false;
+        GeneratorTabBar tabs;
+        KnobPage instrument;
+        RollWindowHarness roll;
+        InstrumentRollSplit body;
+    };
+
+    carve::playground::Factory generatorFrame (GeneratorFrameOptions o)
+    {
+        return [o] { return std::make_unique<GeneratorFrameHarness> (o); };
+    }
+}
+
+CARVE_STORY ("Song", "GeneratorWindow")
+{
+    story.add ("Split", generatorFrame ({}));
+    // On a short screen (an iPad held sideways): the roll keeps its share and
+    // the instrument scrolls rather than shrinks.
+    story.add ("Split, short window", generatorFrame ({ .height = 390, .fixedInstrument = true }));
+    story.add ("Split, divider dragged up", generatorFrame ({ .fixedInstrument = true, .dividerDrag = -120 }));
+    story.add ("Split, instrument closed", generatorFrame ({ .instrumentClosed = true }));
+    story.add ("Inst tab", generatorFrame ({ .view = GeneratorView::instrument, .height = 300 }));
+    story.add ("Pianoroll tab", generatorFrame ({ .view = GeneratorView::pianoRoll, .height = 560 }));
+    story.add ("No roll (audio track)", generatorFrame ({ .view = GeneratorView::instrument, .height = 300,
+                                                          .rollAvailable = false }));
 }
 
 //==============================================================================

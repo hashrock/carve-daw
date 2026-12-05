@@ -29,7 +29,7 @@ public:
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (420, 380 + LanguageSettings::preferredHeight + 21, 900, 1000);
+        setResizeLimits (420, 380 + SettingsComponent::sectionsHeight, 900, 1100);
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);

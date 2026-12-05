@@ -129,6 +129,14 @@ std::optional<juce::Point<int>> InstrumentView::getPreferredSize() const
     return std::nullopt;
 }
 
+std::optional<juce::Point<int>> InstrumentView::getMinimumSize() const
+{
+    if (externalEditor != nullptr || shownKind == Kind::drumKit || shownKind == Kind::visualSampler)
+        return getPreferredSize();
+
+    return std::nullopt;
+}
+
 void InstrumentView::childBoundsChanged (juce::Component* child)
 {
     if (child != nullptr && child == externalEditor.get()
@@ -794,8 +802,12 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
                             juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseCallback)),
       onKey (std::move (keyHandler)),
+      appSettings (engine.getPropertyStorage().getPropertiesFile()),
       rollContent (engine, um)
 {
+    splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
+    appSettings.addChangeListener (this);
+
     rollContent.onPatternRenamed = [this] (const juce::String& name) { updateTitle (name); };
     rollContent.setToolbarLead (&patternPicker, PatternPicker::preferredWidth);
 
@@ -805,18 +817,31 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
             onSeekPatternBeat (beat);
     };
 
-    content.header.instTab.onClick = [this] { showTab (Tab::instrument); };
-    content.header.rollTab.onClick = [this] { showTab (Tab::pianoRoll); };
+    content.header.onViewChosen = [this] (GeneratorView chosen) { setView (chosen); };
 
-    content.body.addAndMakeVisible (instrumentView);
-    content.body.addChildComponent (rollContent);
-    content.onLayout = [this] { layoutBody(); };
-    instrumentView.onPreferredSizeChanged = [this] { fitToInstrument(); };
+    content.body.setComponents (instrumentView, rollContent);
+    content.body.setTopCollapsed (appSettings.getBoolValue (generatorInstCollapsedSettingKey, false));
+    content.body.onTopCollapsedChanged = [this] (bool collapsed)
+    {
+        appSettings.setValue (generatorInstCollapsedSettingKey, collapsed);
+
+        // Closing gives the roll the room and leaves the window be; opening
+        // grows the window, if it must, to fit the instrument back in.
+        if (! collapsed)
+            fitToInstrument();
+    };
+    instrumentView.onPreferredSizeChanged = [this]
+    {
+        // A new editor, or a plugin that resized its own: the split shows
+        // it at its own height again.
+        content.body.resetDivider();
+        fitToInstrument();
+    };
 
     // The roll's size. The Inst tab sizes the window to whatever it shows
     // and the roll gets this back when it returns, so each tab is seen at
     // the size it wants rather than the bigger of the two.
-    rollContentSize = { 1000, headerHeight + 554 + PianoRollRuler::preferredHeight
+    rollContentSize = { 1000, tabsHeight + 554 + PianoRollRuler::preferredHeight
                                              + PianoRollVelocityLane::preferredHeight
                                              + ShortcutHelpBar::preferredHeight };
     content.setSize (rollContentSize.x, rollContentSize.y);
@@ -832,6 +857,28 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
     showTab (Tab::pianoRoll);
 }
 
+GeneratorWindow::~GeneratorWindow()
+{
+    appSettings.removeChangeListener (this);
+}
+
+void GeneratorWindow::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    // Any key at all changes the file; only this one matters here.
+    if (appSettings.getBoolValue (generatorSplitSettingKey, false) != splitPreferred)
+        applySplitSetting();
+}
+
+void GeneratorWindow::applySplitSetting()
+{
+    splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
+
+    if (splitPreferred && hasRoll)
+        setView (GeneratorView::split);
+    else if (! splitPreferred && view == GeneratorView::split)
+        setView (GeneratorView::pianoRoll);   // the tab the window opens on
+}
+
 void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat)
 {
     rollContent.setPlayheadBeat (beat);
@@ -839,26 +886,79 @@ void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat)
 
 void GeneratorWindow::showTab (Tab tab)
 {
-    // Leaving the roll: remember the size it was being used at, which is
-    // the user's if they resized the window, so it comes back the same.
-    if (activeTab == Tab::pianoRoll && tab != Tab::pianoRoll && ! fitting)
-        rollContentSize = { content.getWidth(), content.getHeight() };
+    if (splitPreferred && hasRoll)
+    {
+        if (view != GeneratorView::split)
+            setView (GeneratorView::split);
 
-    activeTab = tab;
-    instrumentView.setVisible (tab == Tab::instrument);
-    rollContent.setVisible (tab == Tab::pianoRoll);
-    content.header.instTab.setToggleState (tab == Tab::instrument, juce::dontSendNotification);
-    content.header.rollTab.setToggleState (tab == Tab::pianoRoll, juce::dontSendNotification);
+        // Both sides are on show already. The keys stay with the roll,
+        // as they do while a knob is turned (knobs take no focus).
+        if (tab == Tab::pianoRoll)
+            rollContent.focusRoll();
 
-    if (tab == Tab::pianoRoll)
+        return;
+    }
+
+    setView (tab == Tab::pianoRoll ? GeneratorView::pianoRoll : GeneratorView::instrument);
+}
+
+void GeneratorWindow::setView (GeneratorView next)
+{
+    if (! hasRoll)
+        next = GeneratorView::instrument;
+
+    // Also when it is the view already: coming back to the size it was
+    // left at must not undo the user's resize of it.
+    rememberViewSize();
+
+    view = next;
+    content.header.setView (next);
+    content.header.setVisible (next != GeneratorView::split);
+    content.body.setView (next);
+    content.resized();
+
+    if (next == GeneratorView::pianoRoll)
     {
         setContentSizeOnScreen (rollContentSize);
+        rollContent.focusRoll();
+    }
+    else if (next == GeneratorView::split)
+    {
+        setContentSizeOnScreen (splitContentSize.value_or (splitContentSizeWanted()));
+        fitToInstrument();
         rollContent.focusRoll();
     }
     else
     {
         fitToInstrument();
     }
+}
+
+void GeneratorWindow::rememberViewSize()
+{
+    // Not a size of our own making on the way to another view.
+    if (fitting)
+        return;
+
+    const juce::Point<int> size { content.getWidth(), content.getHeight() };
+
+    if (view == GeneratorView::pianoRoll)
+        rollContentSize = size;
+    else if (view == GeneratorView::split)
+        splitContentSize = size;
+}
+
+juce::Point<int> GeneratorWindow::splitContentSizeWanted() const
+{
+    const auto instrument = instrumentView.getPreferredSize().value_or (juce::Point<int> (0, 300));
+    const auto width = juce::jmax (minContentWidth, instrument.x, rollContentSize.x);
+
+    // Closed away, the instrument takes no height: the roll gets what its
+    // own tab would, with the bar where the tabs were.
+    if (content.body.isTopCollapsed())
+        return { width, rollContentSize.y - tabsHeight + InstrumentRollSplit::barThickness };
+
+    return { width, headerHeightFor (GeneratorView::split) + instrument.y + InstrumentRollSplit::barThickness + splitRollHeight };
 }
 
 void GeneratorWindow::setPreviewNoteCallback (std::function<void (int, int)> callback)
@@ -1050,12 +1150,15 @@ void GeneratorWindow::setGenerator (const std::optional<model::Generator>& gener
     else
         rollContent.setModelledPhonemes (nullptr);
 
-    // No patterns, no piano roll: the Inst tab is the whole window.
-    const bool hasRoll = ! generator || generator->playsPatterns();
-    content.header.rollTab.setVisible (hasRoll);
+    // No patterns, no piano roll: the Inst tab is the whole window. The
+    // split comes back with the next generator that has a roll.
+    hasRoll = ! generator || generator->playsPatterns();
+    content.header.setRollAvailable (hasRoll);
 
-    if (! hasRoll && activeTab == Tab::pianoRoll)
-        showTab (Tab::instrument);
+    if (! hasRoll && view != GeneratorView::instrument)
+        setView (GeneratorView::instrument);
+    else if (hasRoll && splitPreferred && view != GeneratorView::split)
+        setView (GeneratorView::split);
 
     titlePrefix = {};
     juce::String name;
@@ -1089,20 +1192,25 @@ void GeneratorWindow::updateTitle (const juce::String& patternName)
     setName (patternName.isNotEmpty() ? titlePrefix + patternName : "Generator");
 }
 
-void GeneratorWindow::layoutBody()
-{
-    const auto area = content.body.getLocalBounds();
-    instrumentView.setBounds (area);
-    rollContent.setBounds (area);
-}
-
 void GeneratorWindow::fitToInstrument()
 {
-    if (activeTab != Tab::instrument)
-        return;
+    const auto wanted = instrumentView.getPreferredSize();
+    content.body.setTopMinimumSize (instrumentView.getMinimumSize());
+    content.body.setTopNaturalHeight (wanted ? wanted->y : 300);
 
-    if (const auto wanted = instrumentView.getPreferredSize())
-        setContentSizeOnScreen ({ juce::jmax (minContentWidth, wanted->x), headerHeight + wanted->y });
+    if (view == GeneratorView::instrument)
+    {
+        if (wanted)
+            setContentSizeOnScreen ({ juce::jmax (minContentWidth, wanted->x), tabsHeight + wanted->y });
+    }
+    else if (view == GeneratorView::split)
+    {
+        // Room for the new instrument, without undoing a window the user
+        // has made bigger.
+        const auto needed = splitContentSizeWanted();
+        setContentSizeOnScreen ({ juce::jmax (content.getWidth(), needed.x),
+                                  juce::jmax (content.getHeight(), needed.y) });
+    }
 }
 
 void GeneratorWindow::setContentSizeOnScreen (juce::Point<int> size)
@@ -1124,74 +1232,6 @@ void GeneratorWindow::setContentSizeOnScreen (juce::Point<int> size)
     setBoundsConstrained (getBounds());
 }
 
-GeneratorWindow::TabButton::TabButton (const juce::String& name, Icon iconToShow) : juce::Button (name), icon (iconToShow)
-{
-    setWantsKeyboardFocus (false);
-}
-
-void GeneratorWindow::TabButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
-{
-    const auto selected = getToggleState();
-    auto area = getLocalBounds().toFloat();
-
-    if (selected || highlighted || down)
-    {
-        juce::Path shape;
-        shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight() + 4.0f,
-                                   6.0f, 6.0f, true, true, false, false);
-        g.setColour (selected ? tabFill : juce::Colours::white.withAlpha (down ? 0.1f : 0.05f));
-        g.fillPath (shape);
-
-        if (selected)
-        {
-            g.setColour (juce::Colour (0xff4a4a54));
-            g.strokePath (shape, juce::PathStrokeType (1.0f));
-            g.setColour (tabFill);
-            g.fillRect (area.getX() + 1.0f, area.getBottom() - 1.0f, area.getWidth() - 2.0f, 2.0f);
-            g.setColour (juce::Colour (0xffe08a3c));
-            g.fillRoundedRectangle (area.getX() + 10.0f, area.getY() + 1.0f, area.getWidth() - 20.0f, 2.0f, 1.0f);
-        }
-    }
-
-    const auto text = selected ? juce::Colour (0xfff0f0f4) : juce::Colour (highlighted ? 0xffc8c8d0 : 0xff8a8a94);
-    const auto font = uiFont (fonts::normal, selected ? juce::Font::bold : juce::Font::plain);
-    const auto label = getButtonText();
-    const auto textWidth = juce::GlyphArrangement::getStringWidth (font, label);
-    constexpr float iconSize = 12.0f, gap = 6.0f;
-    const auto x = area.getCentreX() - (iconSize + gap + textWidth) * 0.5f;
-    const auto cy = area.getCentreY() + 1.0f;
-
-    g.setColour (text);
-    g.fillPath (icons::make (icon, { x, cy - iconSize * 0.5f, iconSize, iconSize }));
-    g.setFont (font);
-    g.drawText (label, juce::Rectangle<float> (x + iconSize + gap, area.getY(), textWidth + 2.0f, area.getHeight()).translated (0.0f, 1.0f),
-                juce::Justification::centredLeft, false);
-}
-
-GeneratorWindow::Header::Header()
-{
-    for (auto* tab : { &instTab, &rollTab })
-    {
-        tab->setClickingTogglesState (false);
-        addAndMakeVisible (tab);
-    }
-}
-
-void GeneratorWindow::Header::resized()
-{
-    auto tabRow = getLocalBounds().withTrimmedTop (5).withTrimmedLeft (8);
-    instTab.setBounds (tabRow.removeFromLeft (92));
-    tabRow.removeFromLeft (2);
-    rollTab.setBounds (tabRow.removeFromLeft (122));
-}
-
-void GeneratorWindow::Header::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff1c1c20));
-    g.setColour (juce::Colour (0xff4a4a54));
-    g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
-}
-
 GeneratorWindow::Content::Content()
 {
     addAndMakeVisible (header);
@@ -1201,11 +1241,8 @@ GeneratorWindow::Content::Content()
 void GeneratorWindow::Content::resized()
 {
     auto area = getLocalBounds();
-    header.setBounds (area.removeFromTop (headerHeight));
+    header.setBounds (area.removeFromTop (header.isVisible() ? tabsHeight : 0));
     body.setBounds (area);
-
-    if (onLayout)
-        onLayout();
 }
 
 } // namespace carve::app
