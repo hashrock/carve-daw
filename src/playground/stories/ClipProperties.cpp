@@ -58,28 +58,26 @@ namespace
             auto pictures = song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
             auto playlist = song.getPlaylist();
 
-            std::vector<model::PlaylistClip> clips;
-            std::vector<model::AudioClip> audioClips;
-            std::vector<model::VisualClip> visualClips;
+            std::vector<model::PlaylistItem> items;
 
             if (o.what == What::pattern || o.what == What::patterns || o.what == What::mixed)
-                clips.push_back (playlist.addClip (synth, verse, 0.0, nullptr));
+                items.emplace_back (playlist.addClip (synth, verse, 0.0, nullptr).state);
 
             if (o.what == What::patterns)
                 for (int i = 1; i < 4; ++i)
-                    clips.push_back (playlist.addClip (synth, verse, i * 8.0, nullptr));
+                    items.emplace_back (playlist.addClip (synth, verse, i * 8.0, nullptr).state);
 
             if (o.what == What::audio || o.what == What::mixed)
-                audioClips.push_back (playlist.addAudioClip (audio, toneFile(), 0.0, 1.0, nullptr));
+                items.emplace_back (playlist.addAudioClip (audio, toneFile(), 0.0, 1.0, nullptr).state);
 
             if (o.what == What::missingAudio)
-                audioClips.push_back (playlist.addAudioClip (audio, juce::File ("/Volumes/Old Drive/take 3.wav"), 0.0, 4.0, nullptr));
+                items.emplace_back (playlist.addAudioClip (audio, juce::File ("/Volumes/Old Drive/take 3.wav"), 0.0, 4.0, nullptr).state);
 
             if (o.what == What::picture)
-                visualClips.push_back (playlist.addVisualClip (pictures, juce::File (CARVE_SOURCE_TRACKTION_LOGO), 0.0, 4.0, nullptr));
+                items.emplace_back (playlist.addVisualClip (pictures, juce::File (CARVE_SOURCE_TRACKTION_LOGO), 0.0, 4.0, nullptr).state);
 
             panel.setSong (song);
-            panel.setSelection (clips, audioClips, visualClips);
+            panel.setSelection (items);
             addAndMakeVisible (panel);
 
             // MainComponent's clipPanelWidth.
