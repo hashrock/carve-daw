@@ -53,9 +53,11 @@ float PhonemeBand::xForMs (double noteStartBeat, double ms) const
 }
 
 // What the singer is told about a note (EditSync builds the same from the
-// song): its neighbours straight before and after, and every offset.
+// song): the notes it carries on from and into (model::singing::linksOf),
+// and every offset.
 std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Voicebank& bank,
-                                                                  const std::vector<model::Note>& ordered) const
+                                                                  const std::vector<model::Note>& ordered,
+                                                                  const std::vector<model::singing::Link>& links) const
 {
     if (! bank.isArpasing())
         return {};
@@ -63,17 +65,14 @@ std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Vo
     const auto mpb = roll.getMsPerBeat();
     std::vector<voice::arpasing::SungNote> sung;
 
-    for (size_t i = 0; i < ordered.size(); ++i)
-    {
-        const auto& note = ordered[i];
-        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb,
-                          i > 0 && model::singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(), note.getStart()) });
-    }
+    for (const auto& note : ordered)
+        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb, false });
 
-    return voice::arpasing::phonesFor (sung);
+    return model::singing::arpasingPhonesFor (sung, links);
 }
 
-voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered, size_t i,
+voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered,
+                                              const std::vector<model::singing::Link>& links, size_t i,
                                               const std::vector<voice::arpasing::NotePhones>& phones) const
 {
     const auto mpb = roll.getMsPerBeat();
@@ -91,30 +90,22 @@ voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& or
     input.lengthMs = note.getLength() * mpb;
     input.timing = timingOf (note);
 
-    if (i > 0)
+    if (const auto from = links[i].previous)
     {
-        const auto& previous = ordered[i - 1];
-
-        if (model::singing::followsOn (previous.getStart(), previous.getLength(), note.getStart()))
-        {
-            input.hasPrevious = true;
-            input.previousLyric = previous.getLyric();
-            input.previousLengthMs = previous.getLength() * mpb;
-        }
+        const auto& previous = ordered[*from];
+        input.hasPrevious = true;
+        input.previousLyric = previous.getLyric();
+        input.previousLengthMs = previous.getLength() * mpb;
     }
 
-    if (i + 1 < ordered.size())
+    if (const auto into = links[i].next)
     {
-        const auto& next = ordered[i + 1];
-
-        if (model::singing::followsOn (note.getStart(), note.getLength(), next.getStart()))
-        {
-            input.hasNext = true;
-            input.nextLyric = next.getLyric();
-            input.nextPitch = next.getPitch();
-            input.nextStartMs = (next.getStart() - note.getStart()) * mpb;
-            input.nextTiming = timingOf (next);
-        }
+        const auto& next = ordered[*into];
+        input.hasNext = true;
+        input.nextLyric = next.getLyric();
+        input.nextPitch = next.getPitch();
+        input.nextStartMs = (next.getStart() - note.getStart()) * mpb;
+        input.nextTiming = timingOf (next);
     }
 
     if (i < phones.size())
@@ -136,11 +127,12 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
         return shown;
 
     const auto ordered = model::singing::inSingingOrder (roll.getNotes());
-    const auto phones = phonesFor (*bank, ordered);
+    const auto links = model::singing::linksOf (ordered);
+    const auto phones = phonesFor (*bank, ordered, links);
 
     for (size_t i = 0; i < ordered.size(); ++i)
     {
-        const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, i, phones));
+        const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, links, i, phones));
         const auto start = ordered[i].getStart();
 
         // An English step's alias is its two sounds and the register's

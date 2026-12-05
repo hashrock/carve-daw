@@ -85,6 +85,15 @@ CARVE_STORY ("Controls", "Knob")
         gallery->add (valueKnob ("Glide", KnobSize::small, 0.0, 1.0, 0.4));
         return gallery;
     });
+
+    story.add ("Japanese names", []
+    {
+        auto gallery = std::make_unique<Gallery>();
+        gallery->add (valueKnob (juce::String::fromUTF8 ("音量"), KnobSize::small, 0.0, 1.0, 0.4));
+        gallery->add (valueKnob (juce::String::fromUTF8 ("カットオフ周波数"), KnobSize::medium, 20.0, 20000.0, 2400.0));
+        gallery->add (valueKnob (juce::String::fromUTF8 ("サブオシレーターの音量"), KnobSize::small, 0.0, 1.0, 0.4));
+        return gallery;
+    });
 }
 
 CARVE_STORY ("Controls", "KnobPage")
@@ -122,6 +131,24 @@ CARVE_STORY ("Controls", "KnobPage")
         page->add (std::move (drum));
 
         page->setSize (juce::jmax (560, page->getPreferredWidth()), page->getPreferredHeight());
+        return std::unique_ptr<juce::Component> (std::move (page));
+    });
+
+    // Many sections on one row: the page is as wide as they make it.
+    story.add ("Many sections", []
+    {
+        auto page = std::make_unique<KnobPage>();
+        const char* const names[] = { "Osc 1", "Osc 2", "Osc 3", "Filter", "Env", "LFO", "Delay", "Reverb" };
+
+        for (auto* name : names)
+        {
+            auto section = std::make_unique<KnobSection> (name);
+            section->addKnob (valueKnob ("Level", KnobSize::medium, 0.0, 1.0, 0.6));
+            section->addKnob (valueKnob ("Tone", KnobSize::small, 0.0, 1.0, 0.3));
+            page->add (std::move (section));
+        }
+
+        page->setSize (page->getPreferredWidth(), page->getPreferredHeight());
         return std::unique_ptr<juce::Component> (std::move (page));
     });
 }

@@ -38,6 +38,13 @@ struct Variant
 {
     juce::String name;
     Factory make;
+
+    // How long a snapshot waits after making the component before it is
+    // drawn: for one that animates into its state (a progress bar eases
+    // towards its value) or posts its first layout.
+    int settleMs = defaultSettleMs;
+
+    static constexpr int defaultSettleMs = 150;
 };
 
 struct Story
@@ -48,9 +55,9 @@ struct Story
     // "Group/Name": what --story matches (either the whole or the name alone).
     juce::String getPath() const  { return group + "/" + name; }
 
-    void add (const juce::String& variantName, Factory factory)
+    void add (const juce::String& variantName, Factory factory, int settleMs = Variant::defaultSettleMs)
     {
-        variants.push_back ({ variantName, std::move (factory) });
+        variants.push_back ({ variantName, std::move (factory), settleMs });
     }
 };
 

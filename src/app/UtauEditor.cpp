@@ -336,6 +336,7 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
         return 0;
 
     const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
+    const auto links = model::singing::linksOf (ordered);
     int silent = 0;
 
     // An English bank sings words, not recordings named by the lyric: a
@@ -345,12 +346,10 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
     {
         std::vector<voice::arpasing::SungNote> sung;
 
-        for (size_t i = 0; i < ordered.size(); ++i)
-            sung.push_back ({ ordered[i].getLyric(), ordered[i].getStart(), ordered[i].getLength(),
-                              i > 0 && model::singing::followsOn (ordered[i - 1].getStart(), ordered[i - 1].getLength(),
-                                                                  ordered[i].getStart()) });
+        for (const auto& note : ordered)
+            sung.push_back ({ note.getLyric(), note.getStart(), note.getLength(), false });
 
-        for (const auto& phones : voice::arpasing::phonesFor (sung))
+        for (const auto& phones : model::singing::arpasingPhonesFor (sung, links))
             if (phones.phones.empty())
                 ++silent;
 
@@ -362,7 +361,7 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
         const auto lyric = ordered[i].getLyric();
 
         if (bank->resolve (lyric.isNotEmpty() ? lyric : model::Note::getDefaultLyric(),
-                           model::singing::previousLyricOf (ordered, i), ordered[i].getPitch()) == nullptr)
+                           model::singing::previousLyricOf (ordered, links, i), ordered[i].getPitch()) == nullptr)
             ++silent;
     }
 

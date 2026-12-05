@@ -158,17 +158,17 @@ std::vector<PianoRollComponent::PitchSegment> PianoRollComponent::pitchSegments(
     return model::singing::lineSegments (model::singing::inSingingOrder (pattern->getNotes()), *voice, msPerBeat());
 }
 
-std::vector<model::singing::BeatSpan> PianoRollComponent::lineGaps (const std::vector<PitchSegment>& segments) const
+std::vector<model::singing::BeatSpan> PianoRollComponent::lineGaps() const
 {
-    if (! pattern || segments.empty())
+    if (! pattern || ! getSingingVoice || ! getSingingVoice())
         return {};
 
-    return model::singing::lineGaps (segments, model::singing::polyphonicSpans (model::singing::inSingingOrder (pattern->getNotes())));
+    return model::singing::polyphonicSpans (model::singing::inSingingOrder (pattern->getNotes()));
 }
 
 bool PianoRollComponent::isInLineGap (double beat) const
 {
-    const auto spans = lineGaps (pitchSegments());
+    const auto spans = lineGaps();
     return std::any_of (spans.begin(), spans.end(), [beat] (const model::singing::BeatSpan& s)
     {
         return beat >= s.start && beat <= s.end;
@@ -221,7 +221,7 @@ void PianoRollComponent::drawPitchStroke (juce::Point<float> from, juce::Point<f
     // Where several notes sound at once there is no line to draw against:
     // the stroke passes over, leaving what is there. Putting it back to rest
     // needs no line, and is the one way to clear a bend nobody can see.
-    const auto untouched = pitchResetting ? std::vector<model::singing::BeatSpan>() : lineGaps (segments);
+    const auto untouched = pitchResetting ? std::vector<model::singing::BeatSpan>() : lineGaps();
     model::singing::drawPitchStroke (*pattern, a, b, untouched, valueAt, &undoManager);
 }
 
@@ -236,10 +236,9 @@ void PianoRollComponent::paintSungPitch (juce::Graphics& g) const
     const auto mpb = msPerBeat();
     const auto clip = g.getClipBounds().toFloat();
     const bool editing = tool == Tool::pitch;
-    const auto gaps = lineGaps (segments);
+    const auto gaps = lineGaps();
 
-    // Where several notes sound at once (and the glides into them), while
-    // the pitch tool is out: a band saying the line stops there and the tool
+    // Where several notes sound at once, while the pitch tool is out: a band saying the line stops there and the tool
     // will not draw it -- a shade deeper where a drawn pitch still bends the
     // chord there unseen.
     if (editing)
@@ -819,6 +818,7 @@ std::vector<juce::ValueTree> PianoRollComponent::findSilentNotes() const
         return silent;
 
     const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
+    const auto links = model::singing::linksOf (ordered);
     const auto& defaultLyric = model::Note::getDefaultLyric();
 
     // model::singing::previousLyricOf's rule, over the lyrics as shown: a
@@ -829,17 +829,12 @@ std::vector<juce::ValueTree> PianoRollComponent::findSilentNotes() const
         const auto lyric = shownLyricOf (note);
         juce::String previous;
 
-        if (i > 0)
+        if (const auto from = links[i].previous)
         {
-            const auto& before = ordered[i - 1];
+            previous = shownLyricOf (ordered[*from]);
 
-            if (model::singing::followsOn (before.getStart(), before.getLength(), note.getStart()))
-            {
-                previous = shownLyricOf (before);
-
-                if (previous.isEmpty())
-                    previous = defaultLyric;
-            }
+            if (previous.isEmpty())
+                previous = defaultLyric;
         }
 
         if (! lyricCheck (lyric.isNotEmpty() ? lyric : defaultLyric, previous, note.getPitch()))
@@ -899,15 +894,14 @@ juce::String PianoRollComponent::getLyricText (const std::vector<juce::ValueTree
     // Where the breaths are is the whole pattern's business: a note starts a
     // phrase by the note before it in the song, chosen or not.
     const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
+    const auto links = model::singing::linksOf (ordered);
     std::vector<voice::lyrics::Sung> sung;
 
     for (const auto& tree : notes)
         for (size_t i = 0; i < ordered.size(); ++i)
             if (ordered[i].state == tree)
             {
-                const auto breath = i == 0 || ! model::singing::followsOn (ordered[i - 1].getStart(),
-                                                                           ordered[i - 1].getLength(),
-                                                                           ordered[i].getStart());
+                const auto breath = ! links[i].previous.has_value();
                 sung.push_back ({ ordered[i].getLyric(), breath });
                 break;
             }

@@ -8,11 +8,14 @@
 //   carve-playground --story Knob --snapshot k.png
 //                                                 write that variant as a PNG and quit,
 //                                                 without opening a window
-//   carve-playground --snapshot-all dir/          every variant of every story, as PNGs
+//   carve-playground --snapshot-all dir/          every variant of every story, as PNGs,
+//                                                 and dir/index.html showing them all
 //   --chrome      a snapshot of the whole playground (the list, the bar and
 //                 the stage) rather than the story alone: what the window shows
 //   --scale 1|2   pixels per point in a snapshot (default 2)
-//   --lang en|ja  the language of TRANS() strings (default en)
+//   --lang en|ja  the language of TRANS() strings (default en); en,ja with
+//                 --snapshot-all writes each variant in both, as Name.en.png
+//                 and Name.ja.png
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -63,10 +66,11 @@ namespace
         return -1;
     }
 
-    juce::String fileNameFor (const Story& story, const Variant& variant)
+    // `language` is empty unless the snapshots are in more than one.
+    juce::String fileNameFor (const Story& story, const Variant& variant, const juce::String& language = {})
     {
         return juce::File::createLegalFileName (story.group + "-" + story.name + "-" + variant.name)
-                   .replaceCharacter (' ', '_') + ".png";
+                   .replaceCharacter (' ', '_') + (language.isNotEmpty() ? "." + language : juce::String()) + ".png";
     }
 }
 
@@ -335,7 +339,17 @@ public:
         if (language.isEmpty())
             language = std::getenv ("CARVE_LANG") != nullptr ? juce::String (std::getenv ("CARVE_LANG")) : "en";
 
+        // Several, comma-separated, for --snapshot-all; the first otherwise.
+        languages = juce::StringArray::fromTokens (language, ",", {});
+        languages.trim();
+        languages.removeEmptyStrings();
+
+        if (languages.isEmpty())
+            languages.add ("en");
+
+        language = languages[0];
         setLanguage (language);
+        currentLanguage = language;
         juce::Desktop::getInstance().setDefaultLookAndFeel (&lookAndFeel);
 
         if (args.contains ("--list"))
@@ -395,18 +409,21 @@ public:
             if (snapshotAll.isNotEmpty())
             {
                 const auto& stories = allStories();
+                const auto several = languages.size() > 1;
+                indexFolder = juce::File::getCurrentWorkingDirectory().getChildFile (snapshotAll);
 
                 for (auto& story : stories)
                     for (auto& variant : story.variants)
-                        jobs.push_back ({ &story, &variant,
-                                          juce::File::getCurrentWorkingDirectory().getChildFile (snapshotAll)
-                                              .getChildFile (fileNameFor (story, variant)) });
+                        for (auto& lang : languages)
+                            jobs.push_back ({ &story, &variant,
+                                              indexFolder.getChildFile (fileNameFor (story, variant, several ? lang : juce::String())),
+                                              lang });
             }
             else
             {
                 const auto& story = allStories()[(size_t) storyIndex];
                 jobs.push_back ({ &story, &story.variants[(size_t) variantIndex],
-                                  juce::File::getCurrentWorkingDirectory().getChildFile (snapshot) });
+                                  juce::File::getCurrentWorkingDirectory().getChildFile (snapshot), language });
             }
 
             nextJob();
@@ -451,6 +468,7 @@ private:
         const Story* story;
         const Variant* variant;
         juce::File file;
+        juce::String language;
     };
 
     // Snapshots one at a time, each after a short wait: a component may post
@@ -460,11 +478,21 @@ private:
     {
         if (jobs.empty())
         {
+            if (indexFolder != juce::File())
+                writeIndex();
+
             finish (failures > 0 ? 1 : 0);
             return;
         }
 
         const auto& next = jobs.front();
+
+        // Before the component is made: most read TRANS() as they are built.
+        if (next.language != currentLanguage)
+        {
+            currentLanguage = next.language;
+            setLanguage (currentLanguage);
+        }
 
         if (withChrome)
         {
@@ -482,7 +510,7 @@ private:
 
         pending->setVisible (true);
 
-        juce::Timer::callAfterDelay (150, [this]
+        juce::Timer::callAfterDelay (next.variant->settleMs, [this]
         {
             const auto job = jobs.front();
             jobs.erase (jobs.begin());
@@ -497,6 +525,8 @@ private:
 
             if (out.openedOk() && png.writeImageToStream (image, out))
             {
+                written.push_back ({ job.story->getPath(), job.variant->name, job.language,
+                                     job.file.getFileName(), image.getWidth(), image.getHeight() });
                 std::printf ("%s\t%dx%d\t%s\n", job.story->getPath().toRawUTF8(), image.getWidth(),
                              image.getHeight(), job.file.getFullPathName().toRawUTF8());
             }
@@ -511,6 +541,39 @@ private:
         });
     }
 
+    // A page with every snapshot --snapshot-all wrote, a heading per story,
+    // so the lot can be looked over in a browser at once.
+    void writeIndex()
+    {
+        const auto escape = [] (const juce::String& text) { return text.replace ("&", "&amp;").replace ("<", "&lt;"); };
+        juce::String html;
+        html << "<!DOCTYPE html>\n<meta charset=\"utf-8\">\n<title>carve-playground snapshots</title>\n"
+             << "<style>body{background:#16161a;color:#e8e8ec;font:13px -apple-system,sans-serif;margin:16px}"
+             << "h2{font-size:15px;margin:28px 0 8px;border-bottom:1px solid #333}figure{display:inline-block;"
+             << "vertical-align:top;margin:0 12px 12px 0}figcaption{color:#8a8a94;margin-bottom:4px}"
+             << "img{display:block;max-width:100%;zoom:" << juce::String (1.0f / scale) << "}</style>\n"
+             << "<h1>carve-playground: " << juce::String ((int) written.size()) << " snapshots</h1>\n";
+
+        juce::String lastStory;
+
+        for (auto& w : written)
+        {
+            if (w.story != lastStory)
+            {
+                html << "<h2>" << escape (w.story) << "</h2>\n";
+                lastStory = w.story;
+            }
+
+            const auto caption = w.variant + (languages.size() > 1 ? " [" + w.language + "]" : juce::String())
+                               + " (" + juce::String (juce::roundToInt ((float) w.width / scale)) + "x"
+                               + juce::String (juce::roundToInt ((float) w.height / scale)) + ")";
+            html << "<figure><figcaption>" << escape (caption)
+                 << "</figcaption><img src=\"" << juce::URL::addEscapeChars (w.file, false) << "\"></figure>\n";
+        }
+
+        indexFolder.getChildFile ("index.html").replaceWithText (html, false, false, "\n");
+    }
+
     void finish (int exitCode)
     {
         setApplicationReturnValue (exitCode);
@@ -522,6 +585,17 @@ private:
     juce::String language;
     float scale = 2.0f;
     std::vector<Job> jobs;
+    juce::StringArray languages;
+    juce::String currentLanguage;
+    juce::File indexFolder;
+
+    struct Written
+    {
+        juce::String story, variant, language, file;
+        int width, height;
+    };
+
+    std::vector<Written> written;
     std::unique_ptr<juce::Component> pending;
     bool withChrome = false;
     int failures = 0;

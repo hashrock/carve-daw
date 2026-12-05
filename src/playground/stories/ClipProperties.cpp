@@ -1,0 +1,114 @@
+// The clip properties drawer at the playlist's right: what the selected clips
+// are, and for a picture clip its preview and look. visual/VisualRenderer.h
+// names sync::Audition, which the playground's fake sync/EditSync.h declares.
+
+#include "app/ClipPropertiesPanel.h"
+#include "app/TouchUi.h"
+#include "playground/Story.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
+using namespace carve;
+using app::ClipPropertiesPanel;
+
+namespace
+{
+    // A second of a decaying tone, written once to a temporary file, for an
+    // audio clip to name.
+    juce::File toneFile()
+    {
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("carve-playground-tone.wav");
+
+        if (! file.existsAsFile())
+        {
+            juce::AudioBuffer<float> buffer (1, 44100);
+
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                buffer.setSample (0, i, 0.8f * std::exp (-3.0f * (float) i / 44100.0f)
+                                         * std::sin (juce::MathConstants<float>::twoPi * 110.0f * (float) i / 44100.0f));
+
+            juce::WavAudioFormat wav;
+
+            if (auto out = file.createOutputStream())
+                if (auto writer = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (out.get(), 44100.0, 1, 16, {}, 0)))
+                {
+                    out.release();
+                    writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+                }
+        }
+
+        return file;
+    }
+
+    struct ClipOptions
+    {
+        enum class What { nothing, pattern, patterns, audio, missingAudio, picture, mixed } what = What::nothing;
+        int height = 560;
+    };
+
+    class ClipHarness : public juce::Component
+    {
+    public:
+        explicit ClipHarness (ClipOptions o)
+        {
+            using What = ClipOptions::What;
+            auto synth = song.addGenerator ("Lead synth", model::Generator::synthType, nullptr);
+            auto verse = synth.addPattern ("Verse", 8.0, nullptr);
+            auto audio = song.addGenerator ("Vocals", model::Generator::audioType, nullptr);
+            auto pictures = song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
+            auto playlist = song.getPlaylist();
+
+            std::vector<model::PlaylistClip> clips;
+            std::vector<model::AudioClip> audioClips;
+            std::vector<model::VisualClip> visualClips;
+
+            if (o.what == What::pattern || o.what == What::patterns || o.what == What::mixed)
+                clips.push_back (playlist.addClip (synth, verse, 0.0, nullptr));
+
+            if (o.what == What::patterns)
+                for (int i = 1; i < 4; ++i)
+                    clips.push_back (playlist.addClip (synth, verse, i * 8.0, nullptr));
+
+            if (o.what == What::audio || o.what == What::mixed)
+                audioClips.push_back (playlist.addAudioClip (audio, toneFile(), 0.0, 1.0, nullptr));
+
+            if (o.what == What::missingAudio)
+                audioClips.push_back (playlist.addAudioClip (audio, juce::File ("/Volumes/Old Drive/take 3.wav"), 0.0, 4.0, nullptr));
+
+            if (o.what == What::picture)
+                visualClips.push_back (playlist.addVisualClip (pictures, juce::File (CARVE_SOURCE_TRACKTION_LOGO), 0.0, 4.0, nullptr));
+
+            panel.setSong (song);
+            panel.setSelection (clips, audioClips, visualClips);
+            addAndMakeVisible (panel);
+
+            // MainComponent's clipPanelWidth.
+            setSize (app::forTouch (210, 260), o.height);
+        }
+
+        void resized() override  { panel.setBounds (getLocalBounds()); }
+
+    private:
+        juce::UndoManager undo;
+        model::Song song = model::Song::create ("Playground");
+        ClipPropertiesPanel panel { undo };
+    };
+
+    carve::playground::Factory clipPanel (ClipOptions o)
+    {
+        return [o] { return std::make_unique<ClipHarness> (o); };
+    }
+}
+
+CARVE_STORY ("Song", "ClipPropertiesPanel")
+{
+    using What = ClipOptions::What;
+    story.add ("Nothing selected", clipPanel ({}));
+    story.add ("Pattern clip", clipPanel ({ .what = What::pattern }));
+    story.add ("Four pattern clips", clipPanel ({ .what = What::patterns }));
+    story.add ("Audio clip", clipPanel ({ .what = What::audio }));
+    story.add ("Missing audio file", clipPanel ({ .what = What::missingAudio }));
+    story.add ("Picture clip", clipPanel ({ .what = What::picture }));
+    story.add ("Pattern and audio", clipPanel ({ .what = What::mixed }));
+    story.add ("Short", clipPanel ({ .what = What::picture, .height = 300 }));
+}
