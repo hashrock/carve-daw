@@ -104,7 +104,7 @@ def trans_calls(folder="src/app"):
 # The bottom bar's entries are plain { "keys", "action" } pairs, translated in
 # ShortcutHelpBar::setEntries rather than by a TRANS at each list. Their
 # literals count as used, in the touch wording too (ShortcutHelpBar::forTouch).
-HELP_FILES = ["MainComponent.h", "MixerWindow.h", "PianoRollWindow.h", "SampleBrowser.cpp", "PlaylistComponent.cpp"]
+HELP_FILES = ["MainComponent.h", "MixerWindow.h", "PianoRollWindow.h", "PianoRollWindow.cpp", "SampleBrowser.cpp", "PlaylistComponent.cpp"]
 HELP_LINE = re.compile(r'push_back \(\{|Entry \{|setEntries \(\{|onShortcutHelpChanged \(\{|^\s*\{ "|^\s*return \{ \{')
 
 
