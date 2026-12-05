@@ -85,7 +85,8 @@ notarize_file()
 # --- build -------------------------------------------------------------------
 
 [[ -d build ]] || cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target carve --parallel
+# A job count: bare --parallel is an unlimited make -j (see run.sh).
+cmake --build build --target carve --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"
 
 built="build/carve_artefacts/Release/Carve DAW.app"
 [[ -d $built ]] || die "no app at $built"

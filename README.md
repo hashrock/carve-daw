@@ -76,7 +76,7 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
 ./run.sh --test     # テスト (モデル層)
 ```
 
-素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`。
+素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](docs/build-time-profile.md))。
 
 ### Linux (Ubuntu 22.04/24.04)
 
@@ -92,7 +92,7 @@ sudo apt-get install -y \
 
 # ビルド
 cmake -B build-linux -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux --target carve carve-render --parallel
+cmake --build build-linux --target carve carve-render --parallel $(nproc)
 
 # 実行
 ./build-linux/carve_artefacts/Release/Carve\ DAW

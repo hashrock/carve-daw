@@ -71,7 +71,12 @@ else
 fi
 
 [[ -d $build_dir ]] || cmake -B "$build_dir" "${configure_args[@]}"
-cmake --build "$build_dir" --target "$target" --parallel
+# A job count, always: a bare --parallel hands make a -j with no number, which
+# is unlimited. A clean build then ran ~145 compilers at once on a 10-core Mac
+# and took twice as long as -j10 (docs/build-time-profile.md).
+# CMAKE_BUILD_PARALLEL_LEVEL, when set, still wins.
+jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+cmake --build "$build_dir" --target "$target" --parallel "$jobs"
 
 if [[ $target == carve-sync-tests ]]; then
     binary="$build_dir/carve-sync-tests_artefacts/$config/carve-sync-tests"
