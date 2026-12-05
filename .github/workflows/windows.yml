@@ -10,8 +10,14 @@ on:
     tags: ['v*']
   # A change to this file is tried on its PR: workflow_dispatch only offers a
   # workflow that is already on the default branch.
+  # The video encoder too: it is Windows-only code no other workflow builds.
   pull_request:
-    paths: [.github/workflows/windows.yml]
+    paths:
+      - .github/workflows/windows.yml
+      - src/app/VideoEncoder.h
+      - src/app/VideoEncoderCommon.*
+      - src/app/VideoEncoderWindows.cpp
+      - tests/VideoExportCheck.*
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -67,6 +73,38 @@ jobs:
       - name: Smoke test
         shell: bash
         run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
+
+      # The video export through Media Foundation: a two-second test card
+      # (tests/VideoExportCheck.cpp). A runner without Windows' H.264 or AAC
+      # encoder says so and exits 2, which is a warning here rather than a
+      # failure: it is the Media Feature Pack's absence, not a bug.
+      - name: Video export check
+        shell: bash
+        run: |
+          status=0
+          ./build/carve-render_artefacts/Release/carve-render.exe --check-video check-video.mp4 || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::warning::No Media Foundation H.264 / AAC encoder on this runner; video export not exercised"
+            exit 0
+          fi
+          exit "$status"
+
+      # Its codecs, length and orientation, where the runner has ffprobe.
+      - name: Check the video
+        if: hashFiles('check-video.mp4') != ''
+        shell: bash
+        run: |
+          if command -v ffprobe > /dev/null; then
+            ./scripts/check-video-file.sh check-video.mp4
+          else
+            echo "No ffprobe on this runner: the file is uploaded for a look instead"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('check-video.mp4') != ''
+        with:
+          name: check-video-windows
+          path: check-video.mp4
 
       - uses: actions/upload-artifact@v4
         with:
