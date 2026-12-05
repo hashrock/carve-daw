@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
 
 namespace te = tracktion;
@@ -13,8 +14,9 @@ namespace te = tracktion;
 namespace carve::app
 {
 
-// The app's settings: the language it speaks, where the sound comes out, and
-// which MIDI keyboards it listens to.
+// The app's settings: the language it speaks, how the Generator window lays
+// itself out, where the sound comes out, and which MIDI keyboards it listens
+// to.
 //
 // The language is kept in the engine's settings file and read at the next
 // launch (see LanguageSettings.h); onRestart, when given, restarts the app
@@ -38,7 +40,11 @@ public:
     ~SettingsComponent() override;
 
     static constexpr int preferredWidth = 560;
-    static constexpr int preferredHeight = 460 + LanguageSettings::preferredHeight + 21;
+    // Below the device lists: the two sections at the top, each with the
+    // gap and line under it.
+    static constexpr int sectionsHeight = LanguageSettings::preferredHeight + 21
+                                        + GeneratorWindowSettings::preferredHeight + 21;
+    static constexpr int preferredHeight = 460 + sectionsHeight;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -53,6 +59,7 @@ private:
     te::Engine& engine;
 
     LanguageSettings language;
+    GeneratorWindowSettings generatorWindow;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
 

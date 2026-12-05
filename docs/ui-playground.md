@@ -179,7 +179,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 載っているストーリー（29 個・146 バリエーション）
+## 載っているストーリー（34 個・166 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
@@ -204,6 +204,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Singer/PianoRoll | Empty / Melody / Selected / Lyrics and sung pitch / Drum rows / Selected drums / Narrow / Wide |
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
+| Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
 | Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
@@ -212,6 +213,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
 | Windows/Notices | Third-party notices |
 | Windows/SettingsLanguage | Same as System / English / Japanese / English, no restart / Japanese, no restart（設定画面の言語の欄。再起動の案内は --lang と選択が違うときに出る） |
+| Windows/SettingsGeneratorWindow | Tabs (off) / Split (on)（設定画面の言語の欄と、その下の Generator ウィンドウの欄。`GeneratorWindowSettings`） |
 | Windows/SoundLibrary | Two installed / Nothing installed / Selected (installed) / Offline / Empty list（一時フォルダに library.json と pack.json を置く。ネットワークには出ない） |
 
 「日本語 UI」は `--lang ja`（ウィンドウでは右上）で全ストーリーに効くので、バリエーションに
@@ -238,6 +240,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |
 | `BounceProgressWindow.h` | 載せた（`Content` を public に） |
 | `LanguageSettings.h` | 載せた（Windows/SettingsLanguage。設定画面の背景と幅で包んでいる） |
+| `GeneratorWindowSettings.h` | 載せた（Windows/SettingsGeneratorWindow） |
 | `InstrumentGraphs.h`（`HandleGraph`） | 載せた。ストーリーで封筒形の派生を作っている |
 | `PlayModeGlyphs.h`（`GlyphButton`, `drawGlyph`） | 載せた |
 | `LongPress.h`, `TouchUi.h`, `RecentMediaList.h`, `TimelineView.h`, `NoteLanes.h`, `TimeSigSupport.h` | 表示部品ではない（ヘルパ・定数・モデルの読み書き）。NoteLanes はベロシティレーンと SingBar、TimeSigSupport はロールとクリップパネルの中で使われていて、そこで見える |
@@ -277,7 +280,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
 | `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 中身のピアノロール（PianoRollContent）は載っている。ウィンドウ全体は楽器エディタが載ってから |
 | `VideoWindow.h` | `VisualRenderer`（フェイクで足りる）と `te::Edit` の再生位置 | TransportBar と同じフェイクの `Edit` で載る見込み |
-| `SampleBrowser`, `SettingsComponent`（言語の欄 `LanguageSettings` だけは切り出して Windows/SettingsLanguage に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
+| `SampleBrowser`, `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 ## ビルド時間
 
