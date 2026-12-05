@@ -27,6 +27,11 @@ namespace
         enum class Kind { synth, drums, singer, breakSlicer, bass } kind = Kind::synth;
         bool notes = true;
         int width = 1000, height = 640;
+
+        // The clipboard's states, for a synth's pattern. Copied notes are
+        // handed to the roll rather than put on the system clipboard, which
+        // is the user's.
+        enum class Clipboard { none, selected, pasteArmed, pasted } clipboard = Clipboard::none;
     };
 
     // The piano roll window's content as GeneratorWindow sets it up for each
@@ -70,12 +75,63 @@ namespace
             content.setPattern (pattern);
             addAndMakeVisible (content);
             setSize (o.width, o.height);
+            showClipboardState();
         }
 
         void resized() override
         {
             content.setBounds (getLocalBounds());
             content.scrollToContent();
+        }
+
+        // After the first layout, so the roll is where it will be drawn.
+        void showClipboardState()
+        {
+            using Clipboard = RollWindowOptions::Clipboard;
+
+            if (options.clipboard == Clipboard::none)
+                return;
+
+            auto* roll = findRoll (content);
+
+            if (roll == nullptr || ! pattern)
+                return;
+
+            // The first bar's notes: what a copy would have taken.
+            std::vector<juce::ValueTree> phrase;
+
+            for (const auto& note : pattern->getNotes())
+                if (note.getStart() < 2.0)
+                    phrase.push_back (note.state);
+
+            roll->selectNotes (phrase);
+
+            if (options.clipboard == Clipboard::selected)
+                return;
+
+            roll->armPasteWith (noteclipboard::encode (phrase));
+
+            if (options.clipboard == Clipboard::pasteArmed)
+                return;
+
+            // A tap in the grid at beat 6, wherever the view has scrolled.
+            const auto view = roll->getParentComponent();
+            const auto y = roll->getLocalPoint (view, juce::Point<int> (0, view != nullptr ? view->getHeight() / 2 : 0)).y;
+            carve::playground::clickAt (*roll, { juce::roundToInt (roll->beatToX (6.1)), y });
+        }
+
+        static PianoRollComponent* findRoll (juce::Component& parent)
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (auto* roll = dynamic_cast<PianoRollComponent*> (child))
+                    return roll;
+
+                if (auto* inner = findRoll (*child))
+                    return inner;
+            }
+
+            return nullptr;
         }
 
     private:
@@ -153,6 +209,14 @@ CARVE_STORY ("Song", "PianoRollWindow")
     story.add ("Electric bass (techniques)", rollWindow ({ .kind = Kind::bass }));
     story.add ("Small window", rollWindow ({ .width = 560, .height = 420 }));
     story.add ("Large window", rollWindow ({ .kind = Kind::singer, .width = 1600, .height = 900 }));
+
+    // Copy and paste: the touch build shows its note bar's copy and cut, its
+    // paste button lit and the hint over the grid; the desktop its shortcut
+    // bar's Cmd+C / Cmd+V.
+    using Clipboard = RollWindowOptions::Clipboard;
+    story.add ("Notes selected (copy)", rollWindow ({ .clipboard = Clipboard::selected }));
+    story.add ("Paste armed", rollWindow ({ .clipboard = Clipboard::pasteArmed }));
+    story.add ("Pasted at a tap", rollWindow ({ .clipboard = Clipboard::pasted }));
 }
 
 //==============================================================================

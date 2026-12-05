@@ -24,7 +24,7 @@ namespace carve::app
 class ActionPad : public juce::Component
 {
 public:
-    enum class Glyph { move, stretch, duplicate, remove, done, open };
+    enum class Glyph { move, stretch, duplicate, copy, cut, remove, done, open };
 
     // The colours every bar gives its pads, so the same action looks the
     // same under notes and under clips: plain edits light, delete red, the
@@ -142,8 +142,32 @@ public:
                 break;
 
             case Glyph::duplicate:
+                // Two squares and a plus in the front one: one more of these,
+                // here. The plus is what tells it from copy beside it, which
+                // is the same two sheets without one.
                 p.addRoundedRectangle (r.getX(), r.getY() + 5.0f, 12.0f, 12.0f, 2.0f);
                 p.addRoundedRectangle (r.getX() + 6.0f, r.getY(), 12.0f, 12.0f, 2.0f);
+                p.startNewSubPath (r.getX() + 6.0f, r.getY() + 8.0f);   p.lineTo (r.getX() + 6.0f, r.getY() + 14.0f);
+                p.startNewSubPath (r.getX() + 3.0f, r.getY() + 11.0f);  p.lineTo (r.getX() + 9.0f, r.getY() + 11.0f);
+                break;
+
+            case Glyph::copy:
+                // Two sheets, taller than wide, the front one lined like a
+                // page: onto the clipboard, to paste somewhere else.
+                p.addRoundedRectangle (r.getX() + 2.0f, r.getY() + 4.0f, 10.0f, 14.0f, 1.5f);
+                p.startNewSubPath (r.getX() + 6.0f, r.getY() + 1.0f);
+                p.lineTo (r.getRight() - 2.0f, r.getY() + 1.0f);
+                p.lineTo (r.getRight() - 2.0f, r.getBottom() - 4.0f);
+                p.startNewSubPath (r.getX() + 4.5f, r.getY() + 9.0f);   p.lineTo (r.getX() + 9.5f, r.getY() + 9.0f);
+                p.startNewSubPath (r.getX() + 4.5f, r.getY() + 12.5f);  p.lineTo (r.getX() + 9.5f, r.getY() + 12.5f);
+                break;
+
+            case Glyph::cut:
+                // Scissors, blades up.
+                p.addEllipse (r.getX() + 1.0f, r.getBottom() - 6.5f, 6.0f, 6.0f);
+                p.addEllipse (r.getRight() - 7.0f, r.getBottom() - 6.5f, 6.0f, 6.0f);
+                p.startNewSubPath (r.getX() + 6.0f, r.getBottom() - 5.5f);   p.lineTo (r.getRight() - 4.0f, r.getY() + 1.0f);
+                p.startNewSubPath (r.getRight() - 6.0f, r.getBottom() - 5.5f); p.lineTo (r.getX() + 4.0f, r.getY() + 1.0f);
                 break;
 
             case Glyph::remove:

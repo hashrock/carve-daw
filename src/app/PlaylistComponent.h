@@ -553,6 +553,10 @@ private:
     // a song that no longer holds that id -- by the name it was copied under.
     std::optional<model::Generator> generatorForClipboardEntry (const juce::ValueTree&) const;
 
+    // The row under the pointer, when a paste of these clips should go there
+    // rather than back to the row they came from; see the .cpp.
+    std::optional<model::Generator> rowForPastedMedia (const juce::ValueTree& payload) const;
+
     void showPatternMenu (const model::PlaylistClip&, juce::Rectangle<float> buttonBounds);
 
     // The New and Clone items of that menu: a fresh pattern (empty, or a copy

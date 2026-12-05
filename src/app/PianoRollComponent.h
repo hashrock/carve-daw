@@ -15,6 +15,7 @@
 #include "voice/LyricText.h"
 #include "voice/SungPitch.h"
 #include "NoteLanes.h"
+#include "NoteClipboard.h"
 
 namespace carve::app
 {
@@ -390,6 +391,26 @@ public:
     void cutSelection();
     void pasteNotes();
 
+    // The touch build's paste: armed from the toolbar, the next tap on the
+    // grid pastes there -- the block's start on the grid line at or before
+    // the tap, at the pitches it was copied at -- and disarms. A drag, a
+    // press held into a long press, or two fingers scrolling paste nothing
+    // and leave it armed; tapping the button again, or Esc, disarms it.
+    //
+    // The clipboard is read once, when it is armed, and never polled: iOS
+    // answers a read of text another app put there with a permission
+    // prompt, which is fair when the user has just asked to paste and
+    // nowhere else. False, and not armed, when it holds no notes.
+    bool armPaste();
+    void disarmPaste();
+
+    // The same with the payload given rather than read off the clipboard:
+    // for the playground, which must not overwrite the user's clipboard to
+    // show the state.
+    bool armPasteWith (const juce::String& clipboardText);
+    bool isPasteArmed() const  { return armedPaste.has_value(); }
+    std::function<void()> onPasteArmedChanged;
+
     // Zoom about the middle of what is on screen; the pointer-anchored version
     // is the cmd-scroll gesture and stays private.
     void zoomBy (double factor);
@@ -401,6 +422,7 @@ public:
 
     // Selects that note and nothing else, as a click on it would.
     void selectOnly (const model::Note& note)  { setSelection ({ note.state }); }
+    void selectNotes (std::vector<juce::ValueTree> notes)  { setSelection (std::move (notes)); }
     juce::UndoManager& getUndoManager()  { return undoManager; }
 
     // Vertical zoom: how tall a row is, as a multiple of the desktop's size,
@@ -467,10 +489,6 @@ private:
     static constexpr float selectedNoteHitSlack = 3.0f;
     static constexpr double defaultLengthBeats = 16.0;   // grid shown with no pattern loaded
     static constexpr int defaultNoteVelocity = 100;
-
-    // Tag of our clipboard payload. Anything else on the clipboard -- text
-    // from another app, notes from another program -- is left alone.
-    static constexpr const char* clipboardTag = "CARVENOTES";
 
     // Zoom limits, in pixels per beat. The default is what the roll used to be
     // fixed at; the bottom of the range is where a bar is still ~24px wide,
@@ -585,9 +603,25 @@ private:
     void deleteSelection();
     void updateRubberBand (juce::Point<float> position);
 
-    // Where a paste puts the notes: see the .cpp for why it is the bar under
-    // the pointer.
-    double getPasteTargetBeat (double originBeat) const;
+    // Where a keyboard paste puts the notes: see the .cpp for why it is the
+    // grid line under the pointer. Nothing when the pointer is off the grid,
+    // which puts them back where they were copied from.
+    std::optional<double> getPasteTargetBeat() const;
+
+    // The beat a paste at this x lands on: the grid line at or before it.
+    double pasteBeatAt (float x, const juce::ModifierKeys& mods) const;
+
+    // Scrolls the selection's rows into view, if they are not.
+    void revealSelection();
+
+    noteclipboard::Limits clipboardLimits() const
+    {
+        return { lowestPitch, highestPitch, freeMinLengthBeats, defaultNoteVelocity };
+    }
+
+    // Pastes with the block's start on this beat, or where it was copied
+    // from with none, and selects what landed.
+    void pastePayload (const noteclipboard::Payload& payload, std::optional<double> targetBeat);
 
     void notifyNotesChanged() const
     {
@@ -675,6 +709,14 @@ private:
     // touch screen, it lets go of the selection instead -- there is no
     // empty click there that does not draw.
     bool selectionIsJustDrawn = false;
+
+    // See armPaste. The tap pastes on release, so a second finger can still
+    // call it off.
+    std::optional<noteclipboard::Payload> armedPaste;
+    bool pendingPasteTap = false;
+    juce::uint32 pasteTapPressedAt = 0;
+    static constexpr float pasteTapSlop = 10.0f;       // the long press's own slop
+    static constexpr juce::uint32 pasteTapMaxMs = 450;   // under the long press's 500
 
     // Move drag: where the whole selection started, so every move is measured
     // from the beginning of the gesture rather than from the last event.

@@ -3,11 +3,13 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 #include "PianoRollComponent.h"
 #include "PlayModeGlyphs.h"
 #include "Fonts.h"
 
+#include "NoteClipboard.h"
 #include "NoteGestures.h"
 #include "model/Singing.h"
 #include "TimelineView.h"
@@ -31,10 +33,6 @@ namespace
     {
         return std::abs (std::remainder (beat, unit)) < 1.0e-6;
     }
-
-    // Start of the copied block, carried on the clipboard payload so that a
-    // paste can move the whole block as one.
-    const char* const originAttribute = "origin";
 
     // The one note colour, at full velocity. Everything quieter is derived
     // from it by noteColourFor.
@@ -968,7 +966,7 @@ void PianoRollComponent::updateLyricEditorColour()
 void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
-    if (! showsLyrics)
+    if (! showsLyrics || isPasteArmed())
         return;
 
     if (auto note = noteAt (e.position))
@@ -1927,26 +1925,12 @@ void PianoRollComponent::quantiseNotes()
 
 bool PianoRollComponent::copySelection() const
 {
-    if (selectedNotes.empty())
+    const auto text = noteclipboard::encode (selectedNotes);
+
+    if (text.isEmpty())
         return false;
 
-    juce::XmlElement xml (clipboardTag);
-
-    // Where the copied block began, so that a paste can put it down as a block
-    // rather than moving every note to the same place.
-    auto origin = model::Note (selectedNotes.front()).getStart();
-
-    for (const auto& state : selectedNotes)
-        origin = juce::jmin (origin, model::Note (state).getStart());
-
-    xml.setAttribute (originAttribute, origin);
-
-    // The NOTE trees as they stand: the payload is the model's own format, so
-    // the notes survive the round trip without a second description of them.
-    for (const auto& state : selectedNotes)
-        xml.addChildElement (state.createXml().release());
-
-    juce::SystemClipboard::copyTextToClipboard (xml.toString());
+    juce::SystemClipboard::copyTextToClipboard (text);
     return true;
 }
 
@@ -1968,20 +1952,25 @@ void PianoRollComponent::cutSelection()
 // rather than the bar line: a paste is often a phrase moved a beat or two, and
 // rounding that down to the bar put it somewhere it had to be dragged out of
 // again. Snap off means exactly the pointer, like every other gesture.
-double PianoRollComponent::getPasteTargetBeat (double originBeat) const
+std::optional<double> PianoRollComponent::getPasteTargetBeat() const
 {
     if (! isMouseOver (true))
-        return originBeat;
+        return std::nullopt;
 
     const auto position = getMouseXYRelative().toFloat();
 
     if (position.x < (float) getKeyboardWidth())
-        return originBeat;
+        return std::nullopt;
 
     // The modifiers as they are now: a paste comes from the keyboard, so there
     // is no mouse event to read them off, but Ctrl held while it is pressed
     // should mean what it does everywhere else.
-    return snapDown (juce::jmax (0.0, xToBeat (position.x)), juce::ModifierKeys::getCurrentModifiers());
+    return pasteBeatAt (position.x, juce::ModifierKeys::getCurrentModifiers());
+}
+
+double PianoRollComponent::pasteBeatAt (float x, const juce::ModifierKeys& mods) const
+{
+    return noteclipboard::targetBeatAt (xToBeat (x), isSnapActive (mods) ? gridBeats : 0.0);
 }
 
 void PianoRollComponent::pasteNotes()
@@ -1989,64 +1978,77 @@ void PianoRollComponent::pasteNotes()
     if (! pattern)
         return;
 
-    const auto xml = juce::parseXML (juce::SystemClipboard::getTextFromClipboard());
-
     // Anything that is not ours -- plain text, XML from another program -- is
     // left alone rather than guessed at.
-    if (xml == nullptr || ! xml->hasTagName (clipboardTag))
+    if (const auto payload = noteclipboard::decode (juce::SystemClipboard::getTextFromClipboard(), clipboardLimits()))
+        pastePayload (*payload, getPasteTargetBeat());
+}
+
+void PianoRollComponent::pastePayload (const noteclipboard::Payload& payload, std::optional<double> targetBeat)
+{
+    if (! pattern)
         return;
-
-    // .start/.length/.pitch so that gestures::boundsOf can read these
-    // directly, the same way it reads a selection being dragged.
-    struct PastedNote : gestures::NoteSpan { int velocity = 0; juce::ValueTree extras; };
-    std::vector<PastedNote> notes;
-
-    const auto noteTag = model::ids::NOTE.toString();
-
-    for (auto* child : xml->getChildIterator())
-    {
-        if (! child->hasTagName (noteTag))
-            continue;
-
-        // Clamped on the way in: this is text off a clipboard anyone can
-        // write to, so it is something to make sense of rather than to trust.
-        notes.push_back ({ { juce::jmax (0.0, child->getDoubleAttribute (model::ids::start.toString())),
-                             juce::jmax (freeMinLengthBeats,
-                                         child->getDoubleAttribute (model::ids::length.toString())),
-                             juce::jlimit (lowestPitch, highestPitch,
-                                           child->getIntAttribute (model::ids::pitch.toString())) },
-                           model::Note::clampVelocity (
-                               child->getIntAttribute (model::ids::velocity.toString(),
-                                                       defaultNoteVelocity)),
-                           juce::ValueTree::fromXml (*child) });
-    }
-
-    if (notes.empty())
-        return;
-
-    const auto bounds = gestures::boundsOf (notes);
-    const auto origin = xml->getDoubleAttribute (originAttribute, bounds.lowestStart);
-
-    // Clamp the block rather than each note, so it keeps its shape when it
-    // lands against an end of the pattern -- the same call, and so the same
-    // rule, a move drag follows.
-    const auto offset = gestures::clampMoveBeats (bounds, pattern->getLengthBeats(),
-                                                  getPasteTargetBeat (origin) - origin);
 
     undoManager.beginNewTransaction();
-
-    std::vector<juce::ValueTree> pasted;
-
-    for (const auto& note : notes)
-    {
-        auto added = pattern->addNote (note.start + offset, note.length, note.pitch, note.velocity, &undoManager);
-        added.copyExtrasFrom (note.extras, &undoManager);
-        pasted.push_back (added.state);
-    }
+    auto pasted = noteclipboard::pasteInto (*pattern, payload, targetBeat, &undoManager);
 
     // The paste becomes the selection, so it can be dragged somewhere else or
     // deleted again without having to be found first.
     setSelection (std::move (pasted));
+
+    // Another generator's piano roll may well be scrolled to other octaves
+    // than the one the notes were copied from.
+    revealSelection();
+}
+
+bool PianoRollComponent::armPaste()
+{
+    return armPasteWith (pattern ? juce::SystemClipboard::getTextFromClipboard() : juce::String());
+}
+
+bool PianoRollComponent::armPasteWith (const juce::String& clipboardText)
+{
+    pendingPasteTap = false;
+    auto payload = pattern ? noteclipboard::decode (clipboardText, clipboardLimits()) : std::nullopt;
+    const bool wasArmed = isPasteArmed();
+    armedPaste = std::move (payload);
+
+    if (wasArmed != isPasteArmed() && onPasteArmedChanged)
+        onPasteArmedChanged();
+
+    return isPasteArmed();
+}
+
+void PianoRollComponent::disarmPaste()
+{
+    pendingPasteTap = false;
+
+    if (! isPasteArmed())
+        return;
+
+    armedPaste.reset();
+
+    if (onPasteArmedChanged)
+        onPasteArmedChanged();
+}
+
+void PianoRollComponent::revealSelection()
+{
+    auto* viewport = getViewport();
+    const auto bounds = getSelectionBounds();
+
+    if (viewport == nullptr || bounds.isEmpty())
+        return;
+
+    // Only the pitch axis: a paste lands where it was asked to in time, which
+    // is already on screen.
+    const auto visible = viewport->getViewArea();
+
+    if (bounds.getY() >= (float) visible.getY() && bounds.getBottom() <= (float) visible.getBottom())
+        return;
+
+    const auto centreY = juce::roundToInt (bounds.getCentreY()) - visible.getHeight() / 2;
+    viewport->setViewPosition (visible.getX(), juce::jmax (0, centreY));
 }
 
 //==============================================================================
@@ -2359,6 +2361,16 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     if (isTouchUi)
         undoManager.beginNewTransaction();
 
+    // An armed paste waits for the finger to lift (see mouseUp), and nothing
+    // else the press could mean happens meanwhile: no note drawn, none picked
+    // up. A long press's right click arrives here too, and is not a tap.
+    if (isPasteArmed())
+    {
+        pendingPasteTap = pattern && ! e.mods.isPopupMenu() && e.position.x >= (float) getKeyboardWidth();
+        pasteTapPressedAt = juce::Time::getMillisecondCounter();
+        return;
+    }
+
     if (! pattern || e.position.x < (float) getKeyboardWidth())
         return;
 
@@ -2550,6 +2562,15 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
     if (twoFingerScroll.mouseDrag (e, getViewport()))
         return;
 
+    if (isPasteArmed())
+    {
+        // Past a finger's wobble it is not a tap any more.
+        if ((float) e.getDistanceFromDragStart() > pasteTapSlop)
+            pendingPasteTap = false;
+
+        return;
+    }
+
     if (! pattern)
         return;
 
@@ -2626,6 +2647,7 @@ void PianoRollComponent::cancelGesture (const juce::MouseEvent& e)
     // Whatever the first finger drew, moved or erased goes back, and the
     // drag is wound up as if the finger had lifted without meaning anything.
     pendingToggleNote.reset();
+    pendingPasteTap = false;   // two fingers are a scroll, never the tap that pastes
     dragMode = DragMode::none;
     clearSelection();
     undoManager.undoCurrentTransactionOnly();
@@ -2637,6 +2659,23 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
     const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseUp (e))
         return;
+
+    if (isPasteArmed())
+    {
+        // Held long enough to be on its way to a long press is not a tap
+        // either: that would paste, and the right click that follows would
+        // then delete what had just been pasted.
+        const auto held = juce::Time::getMillisecondCounter() - pasteTapPressedAt;
+
+        if (std::exchange (pendingPasteTap, false) && held < pasteTapMaxMs)
+        {
+            const auto payload = std::move (*armedPaste);
+            disarmPaste();
+            pastePayload (payload, pasteBeatAt (e.position.x, e.mods));
+        }
+
+        return;
+    }
 
     if (draggedNote && dragMode == DragMode::resize)
         lastNoteLength = draggedNote->getLength();
@@ -2669,6 +2708,12 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 
 bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (key == juce::KeyPress::escapeKey && isPasteArmed())
+    {
+        disarmPaste();
+        return true;
+    }
+
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         deleteSelection();
