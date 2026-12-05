@@ -28,21 +28,21 @@ public:
 
     explicit VisualClipPanel (visual::MediaCache& cacheToUse) : cache (cacheToUse)
     {
-        setUpCombo (effect, "Effect", model::VisualLook::getEffectNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        setUpCombo (effect, TRANS ("Effect"), model::VisualLook::getEffectNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
             target.setEffect ((model::VisualLook::Effect) index, um);
         });
-        setUpCombo (loop, "Loop", model::VisualLook::getPlayModeNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        setUpCombo (loop, TRANS ("Loop"), model::VisualLook::getPlayModeNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
             target.setPlayMode ((model::VisualLook::PlayMode) index, um);
         });
-        setUpCombo (speed, "Speed", model::VisualLook::getRateNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
+        setUpCombo (speed, TRANS ("Speed"), model::VisualLook::getRateNames(), [] (model::VisualLook& target, int index, juce::UndoManager* um)
         {
             target.setRate ((model::VisualLook::Rate) index, um);
         });
 
-        setUpKnob (amount, "Amount", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
-        setUpKnob (opacity, "Opacity", [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
+        setUpKnob (amount, TRANS ("Amount"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setAmount (value, um); });
+        setUpKnob (opacity, TRANS ("Opacity"), [] (model::VisualLook& target, float value, juce::UndoManager* um) { target.setOpacity (value, um); });
         amount.dial.setDoubleClickReturnValue (true, model::VisualLook::defaultAmount * 100.0);
         opacity.dial.setDoubleClickReturnValue (true, 100.0);
 
@@ -105,7 +105,7 @@ public:
             g.fillRect (previewBounds);
             g.setColour (juce::Colour (0xff5e5e68));
             g.setFont (uiFont (fonts::small));
-            g.drawText ("No picture", previewBounds, juce::Justification::centred);
+            g.drawText (TRANS ("No picture"), previewBounds, juce::Justification::centred);
         }
 
         g.setColour (juce::Colour (0xff3a3a42));
@@ -188,7 +188,10 @@ private:
                      std::function<void (model::VisualLook&, int, juce::UndoManager*)> apply)
     {
         styleLabel (c.label, name, juce::Justification::centredLeft);
-        c.box.addItemList (items, 1);
+        // The model's names, translated here (see lookNames).
+        for (int i = 0; i < items.size(); ++i)
+            c.box.addItem (TRANS (items[i]), i + 1);
+
         c.box.setTitle (name);
         c.box.onChange = [this, &c, applyIndex = std::move (apply)]
         {
@@ -228,6 +231,15 @@ private:
         };
         addAndMakeVisible (k.dial);
     }
+
+    // VisualLook's effect and play mode names, which the lists above show
+    // through TRANS: marked here so scripts/check-translations.py counts
+    // their table entries as used. The rates (1/16, 8 fps, GIF) stay as they are.
+    static constexpr const char* lookNames[] {
+        NEEDS_TRANS ("None"), NEEDS_TRANS ("Shake"), NEEDS_TRANS ("Bounce"), NEEDS_TRANS ("Zoom"),
+        NEEDS_TRANS ("Flash"), NEEDS_TRANS ("Spin"), NEEDS_TRANS ("Strobe"), NEEDS_TRANS ("Wobble"),
+        NEEDS_TRANS ("Once"), NEEDS_TRANS ("Ping-pong")
+    };
 
     visual::MediaCache& cache;
     model::Song previewSong { model::Song::create ("preview") };

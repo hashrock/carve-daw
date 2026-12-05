@@ -103,6 +103,11 @@ private:
     double fileLengthSeconds (const juce::File&);
 
     void refresh();
+
+    // Lays the controls out across `width` of the scrolled content and
+    // returns how tall they come to.
+    int layOutContent (int width);
+
     void refreshPatternClip (const std::vector<model::PlaylistClip>&);
     void refreshAudioClip (const std::vector<model::AudioClip>&);
     void applyClipLength();
@@ -114,6 +119,13 @@ private:
     void relocateAudioFile();
 
     juce::UndoManager& undoManager;
+
+    // Every control sits on `content`, which scrolls when the panel is
+    // shorter than they are: a picture clip's preview and controls need
+    // about 400 pixels, and the playlist can be less tall than that.
+    juce::Viewport viewport;
+    juce::Component content;
+
     model::Song song { model::Song::create ("Untitled") };
     std::vector<model::PlaylistClip> selection;
     std::vector<model::AudioClip> audioSelection;
@@ -128,11 +140,11 @@ private:
     juce::Label clipHeader, lengthLabel, transposeLabel,
                 patternHeader, patternLengthLabel, loopLabel, patternLengthNote;
     juce::Slider lengthSlider, transposeSlider, patternLengthSlider;
-    juce::TextButton resetLengthButton { "Match pattern" };
+    juce::TextButton resetLengthButton { TRANS ("Match pattern") };
 
     juce::Label audioHeader, missingLabel, startLabel, audioLengthLabel, audioLengthNote;
     juce::Slider startSlider, audioLengthSlider;
-    juce::TextButton reloadButton { "Reload" }, relocateButton { "Relocate..." };
+    juce::TextButton reloadButton { TRANS ("Reload") }, relocateButton { TRANS ("Relocate...") };
     std::shared_ptr<juce::FileChooser> chooser;
 
     juce::File cachedLengthFile;

@@ -42,14 +42,14 @@ namespace
 ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     : undoManager (um)
 {
-    styleHeader (clipHeader, "This clip");
-    styleHeader (patternHeader, "Pattern");
-    styleHeader (audioHeader, "Audio clip");
-    styleField (lengthLabel, "Length");
-    styleField (transposeLabel, "Transpose");
-    styleField (patternLengthLabel, "Length");
-    styleField (startLabel, "Start");
-    styleField (audioLengthLabel, "Length");
+    styleHeader (clipHeader, TRANS ("This clip"));
+    styleHeader (patternHeader, TRANS ("Pattern"));
+    styleHeader (audioHeader, TRANS ("Audio clip"));
+    styleField (lengthLabel, TRANS ("Length"));
+    styleField (transposeLabel, TRANS ("Transpose"));
+    styleField (patternLengthLabel, TRANS ("Length"));
+    styleField (startLabel, TRANS ("Start"));
+    styleField (audioLengthLabel, TRANS ("Length"));
 
     titleLabel.setFont (uiFont (fonts::title, juce::Font::bold));
     titleLabel.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -77,9 +77,9 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     styleStepper (startSlider, 0.0, 100000.0, 0.25);
     styleStepper (audioLengthSlider, model::AudioClip::minLengthSeconds, 36000.0, 0.01);
 
-    lengthSlider.setTextValueSuffix (" bars");
-    patternLengthSlider.setTextValueSuffix (" bars");
-    startSlider.setTextValueSuffix (" beats");
+    lengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
+    patternLengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
+    startSlider.setTextValueSuffix (" " + TRANS ("beats"));
     audioLengthSlider.setTextValueSuffix (" s");
 
     lengthSlider.onValueChange = [this] { applyClipLength(); };
@@ -125,8 +125,8 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
             onEditFlipbook (clips.front().getFile());
     };
 
-    reloadButton.setTooltip ("Read the file from disk again");
-    relocateButton.setTooltip ("Point this clip at another file");
+    reloadButton.setTooltip (TRANS ("Read the file from disk again"));
+    relocateButton.setTooltip (TRANS ("Point this clip at another file"));
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &titleLabel, &clipHeader, &lengthLabel, &lengthSlider, &loopLabel,
@@ -136,7 +136,12 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
              &audioHeader, &missingLabel, &startLabel, &startSlider,
              &audioLengthLabel, &audioLengthSlider, &audioLengthNote,
              &reloadButton, &relocateButton, &visualPanel, &editFlipbookButton })
-        addAndMakeVisible (c);
+        content.addAndMakeVisible (c);
+
+    viewport.setViewedComponent (&content, false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setScrollBarThickness (8);
+    addAndMakeVisible (viewport);
 
     song.state.addListener (this);
     refresh();
@@ -322,6 +327,9 @@ void ClipPropertiesPanel::refresh()
 
     titleLabel.setTooltip ({});
 
+    // Which controls show decides how tall the content is.
+    resized();
+
     if (showPattern)
         refreshPatternClip (clips);
     else if (showAudio)
@@ -330,7 +338,7 @@ void ClipPropertiesPanel::refresh()
         refreshVisualClip (visualClips);
     else
     {
-        titleLabel.setText ("No clip selected", juce::dontSendNotification);
+        titleLabel.setText (TRANS ("No clip selected"), juce::dontSendNotification);
         titleLabel.setColour (juce::Label::textColourId, juce::Colour (0xff707078));
     }
 }
@@ -343,7 +351,7 @@ void ClipPropertiesPanel::refreshVisualClip (const std::vector<model::VisualClip
     titleLabel.setColour (juce::Label::textColourId,
                           file.existsAsFile() ? juce::Colours::white : warningColour);
     titleLabel.setText (clips.size() == 1 ? first.getName()
-                                          : juce::String ((int) clips.size()) + " pictures selected",
+                                          : TRANS ("<n> pictures selected").replace ("<n>", juce::String ((int) clips.size())),
                         juce::dontSendNotification);
     titleLabel.setTooltip (file.getFullPathName());
 
@@ -361,7 +369,7 @@ void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistC
 
     titleLabel.setText (clips.size() == 1
                             ? pattern.getName()
-                            : juce::String ((int) clips.size()) + " clips selected",
+                            : TRANS ("<n> clips selected").replace ("<n>", juce::String ((int) clips.size())),
                         juce::dontSendNotification);
 
     const auto clipStart = first.getStart();
@@ -381,20 +389,21 @@ void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistC
     // ... which is why the beats the model actually stores are printed beside
     // it, and why a pattern also placed under another signature says so: its
     // bar count here is not the one the user would read at that other clip.
-    patternLengthNote.setText ("bars of " + timeSigText (sig)
-                                   + (selectedPatternSpansSignatures() ? " here, " : ", ")
-                                   + trimmedNumber (patternLength) + " beats",
+    patternLengthNote.setText ((selectedPatternSpansSignatures() ? TRANS ("bars of <sig> here, <n> beats")
+                                                                 : TRANS ("bars of <sig>, <n> beats"))
+                                   .replace ("<sig>", timeSigText (sig))
+                                   .replace ("<n>", trimmedNumber (patternLength)),
                                juce::dontSendNotification);
 
     const auto repeats = clipLength / juce::jmax (model::Pattern::minLengthBeats, patternLength);
-    loopLabel.setText (repeats > 1.001 ? "plays " + trimmedNumber (repeats) + "x through"
-                                       : repeats < 0.999 ? "cut short" : juce::String(),
+    loopLabel.setText (repeats > 1.001 ? TRANS ("plays <n>x through").replace ("<n>", trimmedNumber (repeats))
+                                       : repeats < 0.999 ? TRANS ("cut short") : juce::String(),
                        juce::dontSendNotification);
 
     const auto placements = countPlacementsOfSelectedPattern();
     styleHeader (patternHeader, placements > 1
-                                    ? "Pattern - affects all " + juce::String (placements) + " placements"
-                                    : "Pattern");
+                                    ? TRANS ("Pattern - affects all <n> placements").replace ("<n>", juce::String (placements))
+                                    : TRANS ("Pattern"));
 }
 
 void ClipPropertiesPanel::refreshAudioClip (const std::vector<model::AudioClip>& clips)
@@ -407,12 +416,12 @@ void ClipPropertiesPanel::refreshAudioClip (const std::vector<model::AudioClip>&
     // The file's name is the clip's name; the whole path is a tooltip away.
     titleLabel.setColour (juce::Label::textColourId, missing ? warningColour : juce::Colours::white);
     titleLabel.setText (single ? (model::FileRef::hasFile (first.state) ? model::FileRef::getFileName (first.state)
-                                                                        : juce::String ("(no file)"))
-                               : juce::String ((int) clips.size()) + " audio clips selected",
+                                                                        : TRANS ("(no file)"))
+                               : TRANS ("<n> audio clips selected").replace ("<n>", juce::String ((int) clips.size())),
                         juce::dontSendNotification);
     titleLabel.setTooltip (single ? file.getFullPathName() : juce::String());
 
-    missingLabel.setText (missing ? "File not found" : juce::String(), juce::dontSendNotification);
+    missingLabel.setText (missing ? TRANS ("File not found") : juce::String(), juce::dontSendNotification);
 
     startSlider.setValue (first.getStart(), juce::dontSendNotification);
     audioLengthSlider.setValue (first.getLengthSeconds(), juce::dontSendNotification);
@@ -425,7 +434,7 @@ void ClipPropertiesPanel::refreshAudioClip (const std::vector<model::AudioClip>&
 
     // How much of the file there is to play, so a trimmed clip reads as such.
     const auto fileLength = missing ? 0.0 : fileLengthSeconds (file);
-    audioLengthNote.setText (fileLength > 0.0 ? "of " + trimmedNumber (std::round (fileLength * 100.0) / 100.0) + " s in file"
+    audioLengthNote.setText (fileLength > 0.0 ? TRANS ("of <n> s in file").replace ("<n>", trimmedNumber (std::round (fileLength * 100.0) / 100.0))
                                               : juce::String(),
                              juce::dontSendNotification);
 }
@@ -570,7 +579,21 @@ void ClipPropertiesPanel::paint (juce::Graphics& g)
 
 void ClipPropertiesPanel::resized()
 {
-    auto area = getLocalBounds().reduced (8, 6);
+    viewport.setBounds (getLocalBounds());
+
+    // Laid out at the full width first; only if that does not fit is the
+    // scroll bar's width given up for it.
+    auto width = viewport.getWidth();
+
+    if (layOutContent (width) > viewport.getHeight())
+        width -= viewport.getScrollBarThickness();
+
+    content.setSize (width, juce::jmax (viewport.getHeight(), layOutContent (width)));
+}
+
+int ClipPropertiesPanel::layOutContent (int width)
+{
+    auto area = juce::Rectangle<int> (width, 100000).reduced (8, 6);
 
     titleLabel.setBounds (area.removeFromTop (20));
     area.removeFromTop (8);
@@ -624,6 +647,15 @@ void ClipPropertiesPanel::resized()
     auto buttons = area.removeFromTop (22);
     reloadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).withTrimmedRight (3));
     relocateButton.setBounds (buttons.withTrimmedLeft (3));
+
+    // As tall as the lowest control showing: the three layouts differ.
+    int bottom = 0;
+
+    for (auto* c : content.getChildren())
+        if (c->isVisible())
+            bottom = juce::jmax (bottom, c->getBottom());
+
+    return bottom + 6;
 }
 
 } // namespace carve::app

@@ -308,7 +308,7 @@ inline juce::String describe (Kind kind, int value)
 
         case Kind::singConsonant:
             // The length it is sung at, against the recording's.
-            return value == 0 ? juce::String ("as recorded")
+            return value == 0 ? TRANS ("as recorded")
                               : juce::String (std::pow (2.0, value / 100.0), 2) + "x";
 
         case Kind::singVibrato:

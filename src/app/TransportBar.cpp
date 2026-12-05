@@ -225,7 +225,7 @@ void NumberDisplay::showStepper()
 
         juce::Component::SafePointer<NumberDisplay> display;
         std::vector<std::unique_ptr<juce::TextButton>> steps;
-        juce::TextButton typeButton { "Type a value" };
+        juce::TextButton typeButton { TRANS ("Type a value") };
     };
 
     juce::CallOutBox::launchAsynchronously (std::make_unique<Stepper> (*this), getScreenBounds(), nullptr);
@@ -315,8 +315,8 @@ void PlayModeSwitch::paint (juce::Graphics& g)
         g.drawText (text, r, juce::Justification::centred, false);
     };
 
-    drawHalf (area.withWidth (half), "Pattern", patternMode);
-    drawHalf (area.withTrimmedLeft (half), "Song", ! patternMode);
+    drawHalf (area.withWidth (half), TRANS ("Pattern"), patternMode);
+    drawHalf (area.withTrimmedLeft (half), TRANS ("Song"), ! patternMode);
 }
 
 void PlayModeSwitch::mouseDown (const juce::MouseEvent& e)
@@ -337,8 +337,8 @@ std::unique_ptr<juce::AccessibilityHandler> PlayModeSwitch::createAccessibilityH
         {
         }
 
-        juce::String getTitle() const override  { return "Song mode"; }
-        juce::String getHelp() const override   { return "On: play the playlist. Off: loop the current patterns"; }
+        juce::String getTitle() const override  { return TRANS ("Song mode"); }
+        juce::String getHelp() const override   { return TRANS ("On: play the playlist. Off: loop the current patterns"); }
 
         juce::AccessibleState getCurrentState() const override
         {
@@ -403,30 +403,30 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
     browserButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
-    browserButton.setTooltip ("Sample browser (cmd-B)");
+    browserButton.setTooltip (TRANS ("Sample browser (cmd-B)"));
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
     propertiesButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
-    propertiesButton.setTooltip ("Clip properties");
-    propertiesButton.setTitle ("Clip properties");
+    propertiesButton.setTooltip (TRANS ("Clip properties"));
+    propertiesButton.setTitle (TRANS ("Clip properties"));
     propertiesButton.onClick = [this] { if (onToggleProperties) onToggleProperties(); };
     addChildComponent (propertiesButton);
     propertiesButton.setVisible (isTouchUi);
 
     keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
     keyboardButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff35608a));
-    keyboardButton.setTooltip ("On-screen keyboard");
-    keyboardButton.setTitle ("On-screen keyboard");
+    keyboardButton.setTooltip (TRANS ("On-screen keyboard"));
+    keyboardButton.setTitle (TRANS ("On-screen keyboard"));
     keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };
     addChildComponent (keyboardButton);
     keyboardButton.setVisible (isTouchUi);
-    rewindButton.setTooltip ("Back a bar");
-    forwardButton.setTooltip ("Forward a bar");
-    playButton.setTooltip ("Play / pause (Space)");
-    recordButton.setTooltip ("Record MIDI into the playing pattern (Cmd+R)");
-    captureButton.setTooltip ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)");
-    stopButton.setTooltip ("Stop and return to the start");
+    rewindButton.setTooltip (TRANS ("Back a bar"));
+    forwardButton.setTooltip (TRANS ("Forward a bar"));
+    playButton.setTooltip (TRANS ("Play / pause (Space)"));
+    recordButton.setTooltip (TRANS ("Record MIDI into the playing pattern (Cmd+R)"));
+    captureButton.setTooltip (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)"));
+    stopButton.setTooltip (TRANS ("Stop and return to the start"));
 
     // The top bar's buttons too: next to the document name and each other,
     // a box round every one was more frame than content.
@@ -464,7 +464,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
 
     // --- loop
     loopCheck.setToggleState (true, juce::dontSendNotification);
-    loopCheck.setTooltip ("Loop the range below, or the whole song");
+    loopCheck.setTooltip (TRANS ("Loop the range below, or the whole song"));
     loopCheck.onClick = [this]
     {
         if (! isPatternMode())
@@ -481,8 +481,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     // --- undo / redo
     undoButton.onClick = [this] { undoManager.undo(); };
     redoButton.onClick = [this] { undoManager.redo(); };
-    undoButton.setTooltip ("Undo (cmd-Z)");
-    redoButton.setTooltip ("Redo (shift-cmd-Z)");
+    undoButton.setTooltip (TRANS ("Undo (cmd-Z)"));
+    redoButton.setTooltip (TRANS ("Redo (shift-cmd-Z)"));
 
     // --- mixer, master
     mixerButton.onClick = [this] { if (onOpenMixer) onOpenMixer(); };
@@ -501,7 +501,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
 
     masterKnob.setRange (0.0, 1.0);
     masterKnob.setDoubleClickReturnValue (true, dbToMasterKnob (model::MasterBus::defaultVolumeDb));
-    masterKnob.setTooltip ("Master level");
+    masterKnob.setTooltip (TRANS ("Master level"));
     masterKnob.onDragStart = [this] { undoManager.beginNewTransaction(); };
     masterKnob.onValueChange = [this] { setMasterVolumeFromKnob(); };
 
@@ -661,7 +661,7 @@ void TransportBar::setDocumentState (const juce::String& documentName, bool hasU
 {
     // Same "edited" marker the window title carries.
     documentLabel.setText (documentName, juce::dontSendNotification);
-    documentLabel.setTooltip (hasUnsavedChanges ? documentName + " (unsaved changes)" : documentName);
+    documentLabel.setTooltip (hasUnsavedChanges ? TRANS ("<name> (unsaved changes)").replace ("<name>", documentName) : documentName);
 
     if (unsaved != hasUnsavedChanges)
     {
@@ -914,7 +914,7 @@ namespace
     // touch build's fonts are larger than the desktop's.
     int forWidth()
     {
-        return juce::GlyphArrangement::getStringWidthInt (uiFont (fonts::small, juce::Font::bold), "for") + 10;
+        return juce::GlyphArrangement::getStringWidthInt (uiFont (fonts::small, juce::Font::bold), TRANS ("for")) + 10;
     }
 }
 
@@ -959,9 +959,9 @@ void TransportBar::resized()
     const int mixerWidth = compact ? undoSize : forTouch (76, 88);
     const int browserWidth = compact ? undoSize : forTouch (90, 104);
 
-    for (auto [button, text] : { std::pair { &mixerButton, "Mixer" }, std::pair { &videoButton, "Video" },
-                                 std::pair { &browserButton, "Browser" }, std::pair { &propertiesButton, "Clip" } })
-        button->setButtonText (compact ? juce::String() : juce::String (text));
+    for (auto [button, text] : { std::pair { &mixerButton, NEEDS_TRANS ("Mixer") }, std::pair { &videoButton, NEEDS_TRANS ("Video") },
+                                 std::pair { &browserButton, NEEDS_TRANS ("Browser") }, std::pair { &propertiesButton, NEEDS_TRANS ("Clip") } })
+        button->setButtonText (compact ? juce::String() : TRANS (text));
 
     auto area = getLocalBounds().reduced (6, forTouch (5, 4));
     const int h = area.getHeight();
@@ -1076,7 +1076,7 @@ void TransportBar::layOutStrip()
 
     {
         auto p = panel (6 + captionWidth + barDisplay.getWidth() + 6);
-        captions.emplace_back (p.removeFromLeft (captionWidth), "BAR");
+        captions.emplace_back (p.removeFromLeft (captionWidth), TRANS ("BAR"));
         barDisplay.setBounds (centred (p, barDisplay.getWidth(), barDisplay.getHeight()));
     }
 
@@ -1091,7 +1091,7 @@ void TransportBar::layOutStrip()
         auto p = panel (6 + loopCheckWidth + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6);
         loopCheck.setBounds (p.removeFromLeft (loopCheckWidth));
         loopStartDisplay.setBounds (centred (p.removeFromLeft (loopStartDisplay.getWidth()), loopStartDisplay.getWidth(), loopStartDisplay.getHeight()));
-        captions.emplace_back (p.removeFromLeft (forWidth()).withTrimmedLeft (4), "for");
+        captions.emplace_back (p.removeFromLeft (forWidth()).withTrimmedLeft (4), TRANS ("for"));
         loopLengthDisplay.setBounds (centred (p.removeFromLeft (loopLengthDisplay.getWidth()), loopLengthDisplay.getWidth(), loopLengthDisplay.getHeight()));
     }
 
