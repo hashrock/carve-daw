@@ -22,6 +22,7 @@ namespace
         bool hoverClip = false;      // the pointer over a clip on the second row
         bool tapCorner = false;      // touch: a tap on an unselected clip's chevron corner
         bool rack = false;           // Pattern mode
+        bool tapRow = false;         // Pattern mode: a tap on the second row's band (touch: its bar)
         bool selectTool = false;
         double playhead = -1.0;
         int width = 1100, height = 420;
@@ -157,6 +158,14 @@ namespace
                 carve::playground::clickAt (playlist, { x, y });
             }
 
+            // A tap on the second row's pattern, well away from its pill: on
+            // a touch screen the bar that opens it comes up under the row.
+            if (options.tapRow && ! clicked && options.generators > 1)
+            {
+                clicked = true;
+                carve::playground::clickAt (playlist, { 120 + 300, app::toolStrip::height + 20 + 44 + 44 / 2 });
+            }
+
             // The pointer resting on a clip that is not selected: its chevron
             // and grip show only then.
             if (options.hoverClip && ! hovered && options.generators > 1)
@@ -199,6 +208,7 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
     story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));
+    story.add ("Pattern mode, row tapped", playlist ({ .rack = true, .tapRow = true }));
     story.add ("Many generators", playlist ({ .generators = 16, .height = 600 }));
     story.add ("Long names", playlist ({ .longNames = true }));
     story.add ("Japanese names", playlist ({ .japanese = true }));

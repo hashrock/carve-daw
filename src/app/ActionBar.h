@@ -13,7 +13,8 @@ namespace carve::app
 
 // The floating bars a touch screen gets under what is selected, in place of
 // right clicks and edge drags: the piano roll's NoteActionBar (see
-// PianoRollWindow.h) and the playlist's ClipActionBar below.
+// PianoRollWindow.h), and the playlist's ClipActionBar and PatternActionBar
+// below.
 
 //==============================================================================
 // One square of such a bar: a glyph, lit while the finger is on it. A handle
@@ -309,6 +310,47 @@ private:
     ActionPad lengthHandle { ActionPad::Glyph::stretch, ActionPad::editColour };
     ActionPad duplicateButton { ActionPad::Glyph::duplicate, ActionPad::editColour };
     ActionPad deleteButton { ActionPad::Glyph::remove, ActionPad::deleteColour };
+    ActionPad doneButton { ActionPad::Glyph::done, ActionPad::doneColour };
+};
+
+//==============================================================================
+// The Pattern mode's bar under the row just tapped, on a touch screen: open
+// the pattern that row plays in the Piano Roll, and the tick that puts the
+// bar away. The clip bar's own pads, so opening looks the same in both modes;
+// nothing else of that bar applies here, where a row is not a clip to move,
+// lengthen or delete.
+class PatternActionBar : public juce::Component
+{
+public:
+    PatternActionBar()
+    {
+        openButton.onTap = [this] { if (onOpen) onOpen(); };
+        doneButton.onTap = [this] { if (onDone) onDone(); };
+
+        openButton.setTitle ("Open in editor");
+        doneButton.setTitle ("Deselect");
+
+        addAndMakeVisible (openButton);
+        addAndMakeVisible (doneButton);
+    }
+
+    std::function<void()> onOpen, onDone;
+
+    static constexpr int preferredHeight = ClipActionBar::preferredHeight;
+    static constexpr int preferredWidth = 2 * 44 + 8 + actionbar::doneGap;
+
+    void resized() override
+    {
+        actionbar::layOut (getLocalBounds(), { &openButton, &doneButton });
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        actionbar::paintBackground (g, getLocalBounds(), doneButton);
+    }
+
+private:
+    ActionPad openButton { ActionPad::Glyph::open, ActionPad::editColour };
     ActionPad doneButton { ActionPad::Glyph::done, ActionPad::doneColour };
 };
 
