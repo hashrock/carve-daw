@@ -48,9 +48,19 @@ public:
     // What a stroke or a fill lays down.
     enum class Tool { pen, eraser, fill };
 
-    // Where in a stroke's footprint paint goes: everywhere, or in a pattern,
-    // so a flat colour can be shaded without a second colour.
-    enum class Tone { solid, dither50, dither25, stripes };
+    // Where in a stroke's footprint paint goes: everywhere, or in a screen
+    // of dots, so a flat colour can be shaded without a second colour -- the
+    // way a comic's screen tone is. The dots sit on a 45 degree grid 8.5
+    // pixels apart, coarse enough to read as dots when the canvas is shown
+    // at a half or a quarter, and grow with the level: round, then a checker
+    // at 50%, then white dots shrinking. A tone is painted into the pixels,
+    // not kept: a file holds what it looked like when it was drawn.
+    enum class Tone { solid, dots10, dots25, dots50, dots75 };
+    static constexpr int numTones = 5;
+
+    // Whether a tone paints canvas pixel (x, y). Fixed to the canvas, not to
+    // the stroke, so strokes and fills in one tone meet without a seam.
+    static bool toneCovers (Tone, int x, int y);
 
     static constexpr std::array<int, 3> brushSizes { 2, 5, 10 };
 
