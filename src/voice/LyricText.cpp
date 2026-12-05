@@ -1,6 +1,7 @@
 #include "LyricText.h"
 
 #include "Voicebank.h"
+#include "EnglishLyric.h"
 #include "VocalScore.h"
 
 namespace carve::voice::lyrics
@@ -199,6 +200,13 @@ namespace
             for (int k = 0; k < token.length(); ++k)
                 out.push_back ("+");
 
+            return;
+        }
+
+        // "+~" or "+*": a note that holds the vowel before it.
+        if (english::isExtender (token.toStdString()))
+        {
+            out.push_back (token);
             return;
         }
 

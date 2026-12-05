@@ -5,6 +5,8 @@
 
 #include <CarveInstrumentData.h>
 
+#include "voice/EnglishLyric.h"
+
 namespace carve::plugins
 {
 
@@ -30,6 +32,16 @@ inline InstrumentData findInstrumentData (const char* fileName)
         }
 
     return {};
+}
+
+// The pronouncing dictionary both English singers read words with
+// (voice::english), handed over from the compiled-in en-dict.txt the first
+// time anything asks; indexed the first time a word is looked up.
+inline void useEnglishDictionary()
+{
+    if (! voice::english::hasDictionary())
+        if (const auto dict = findInstrumentData ("en-dict.txt"); dict.data != nullptr)
+            voice::english::setDictionary (static_cast<const char*> (dict.data), dict.size);
 }
 
 } // namespace carve::plugins

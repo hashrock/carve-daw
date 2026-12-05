@@ -13,6 +13,7 @@
 #include "PresetAudition.h"
 #include "UtauResynthesis.h"
 #include "UtauMemoryBench.h"
+#include "EnglishSinging.h"
 
 namespace
 {
@@ -67,6 +68,9 @@ void printUsage()
                  "  carve-render --audition-presets <folder> [filter]\n"
                  "        render every built-in instrument's factory presets, one WAV each, and print\n"
                  "        their peak, RMS, low end and CPU time (see tests/PresetAudition.cpp)\n"
+                 "  carve-render --sing-english <out.wav> \"<lyrics>\"\n"
+                 "        sing English lyrics with Modelled Voice (EN), print where each sound falls,\n"
+                 "        and write the song beside the WAV as .carve (see tests/EnglishSinging.cpp)\n"
                  "  carve-render --analyse-wavetables <folder>\n"
                  "        measure how each factory wavetable changes along Position, and render a sweep\n"
                  "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
@@ -441,6 +445,7 @@ int main (int argc, char* argv[])
                               || args[0] == "--check-signal-path"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
+                           : args[0] == "--sing-english"                            ? 3
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
@@ -505,6 +510,14 @@ int main (int argc, char* argv[])
             return renderSongToWav (engine, song, file) == 0;
         }, resolveFile (args[1]), args[2]);
     }
+
+    if (args[0] == "--sing-english")
+        return carve::test::runEnglishSinging ([&engine] (const carve::model::Song& song, const juce::File& file,
+                                                          double sampleRate)
+        {
+            const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
+            return renderSongToWav (engine, song, file) == 0;
+        }, resolveFile (args[1]), args[2]);
 
     if (args[0] == "--analyse-wavetables")
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));

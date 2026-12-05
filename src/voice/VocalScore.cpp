@@ -1,11 +1,14 @@
 #include "VocalScore.h"
 
+#include "EnglishLyric.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 
 // voice-jp.js, expression by expression (see VocalModel.cpp on why the order
@@ -645,25 +648,22 @@ namespace
         std::uint8_t stress = 1;
     };
 
-    std::optional<EnPhone> enPhone (std::string tok)
+    // One ARPAbet symbol as the body sings it: a vowel shape (a diphthong two)
+    // or a consonant. The syllabic el, em, en are the reduced vowel and the
+    // consonant; q, the glottal stop, has nothing of its own (the vowel after
+    // it starts afresh anyway) and is left out. Nothing for a symbol it
+    // cannot sing.
+    bool enPhones (const english::Symbol& symbol, std::vector<EnPhone>& out)
     {
-        int stress = -1;
-
-        if (! tok.empty() && tok.back() >= '0' && tok.back() <= '2')
-        {
-            stress = tok.back() - '0';
-            tok.pop_back();
-        }
-
-        for (auto& ch : tok)
-            if (ch >= 'A' && ch <= 'Z')
-                ch = (char) (ch - 'A' + 'a');
+        const auto& tok = symbol.name;
+        const int stress = symbol.stress;
 
         struct V { const char* k; Vowel a, b; };
         static const V vowels[] = {
             { "aa", vAA, vx }, { "ae", vAE, vx }, { "ah", vAH, vx }, { "ao", vAO, vx }, { "aw", vAA, vUH }, { "ay", vAA, vIH },
             { "eh", vEH, vx }, { "er", vER, vx }, { "ey", vEYs, vIY }, { "ih", vIH, vx }, { "iy", vIY, vx }, { "ow", vOWs, vUH },
             { "oy", vAO, vIY }, { "uh", vUH, vx }, { "uw", vUW, vx }, { "ax", vAX, vx },
+            { "axr", vER, vx }, { "ix", vIH, vx }, { "ux", vUW, vx },
         };
 
         for (const auto& e : vowels)
@@ -673,8 +673,9 @@ namespace
                 p.vowel = true;
                 p.v = e.a == vAH && stress == 0 ? vAX : e.a;   // a weak AH is the reduced vowel
                 p.v2 = e.b;
-                p.stress = (std::uint8_t) (stress < 0 ? 1 : stress);
-                return p;
+                p.stress = (std::uint8_t) (stress < 0 ? (tok == "ax" || tok == "ix" || tok == "axr" ? 0 : 1) : stress);
+                out.push_back (p);
+                return true;
             }
 
         struct K { const char* k; Cons c; };
@@ -683,61 +684,46 @@ namespace
             { "ch", Cons::ch }, { "jh", Cons::j }, { "f", Cons::f }, { "v", Cons::v }, { "th", Cons::th }, { "dh", Cons::dh },
             { "s", Cons::s }, { "z", Cons::z }, { "sh", Cons::sh }, { "zh", Cons::zh }, { "hh", Cons::h }, { "m", Cons::m },
             { "n", Cons::n }, { "ng", Cons::ng }, { "l", Cons::l }, { "r", Cons::rr }, { "w", Cons::w }, { "y", Cons::y },
+            { "dx", Cons::fl },
         };
 
-        if (stress < 0)
-            for (const auto& e : cons)
-                if (tok == e.k)
-                {
-                    EnPhone p;
-                    p.c = e.c;
-                    return p;
-                }
+        for (const auto& e : cons)
+            if (tok == e.k)
+            {
+                EnPhone p;
+                p.c = e.c;
+                out.push_back (p);
+                return true;
+            }
 
-        return std::nullopt;
-    }
-
-    std::vector<std::string> splitOn (const std::string& s, const char* seps)
-    {
-        std::vector<std::string> out;
-        std::string cur;
-
-        for (char ch : s)
+        if (tok == "el" || tok == "em" || tok == "en")
         {
-            if (std::strchr (seps, ch) != nullptr)
-            {
-                if (! cur.empty())
-                    out.push_back (cur);
+            EnPhone schwa;
+            schwa.vowel = true;
+            schwa.v = vAX;
+            schwa.stress = 0;
+            out.push_back (schwa);
 
-                cur.clear();
-            }
-            else
-            {
-                cur += ch;
-            }
+            EnPhone c;
+            c.c = tok == "el" ? Cons::l : tok == "em" ? Cons::m : Cons::n;
+            out.push_back (c);
+            return true;
         }
 
-        if (! cur.empty())
-            out.push_back (cur);
-
-        return out;
+        return tok == "q";
     }
 
-    // ARPAbet -> syllables: each vowel one; a single consonant between two
-    // vowels starts the second, of two or more the first ends the first.
-    std::vector<Mora> parseArpabet (const std::string& text)
+    // A word's sounds -> syllables: each vowel one; a single consonant
+    // between two vowels starts the second, of two or more the first ends
+    // the first. Nothing for a word with a sound the body cannot sing; a
+    // word with no vowel has no syllables.
+    std::optional<std::vector<Mora>> syllablesOf (const english::Word& word)
     {
         std::vector<EnPhone> ph;
 
-        for (const auto& tok : splitOn (text, " .\t"))
-        {
-            const auto p = enPhone (tok);
-
-            if (! p)
-                return {};
-
-            ph.push_back (*p);
-        }
+        for (const auto& symbol : word)
+            if (! enPhones (symbol, ph))
+                return std::nullopt;
 
         std::vector<size_t> vi;
 
@@ -790,86 +776,11 @@ namespace
 
         return out;
     }
-
-    struct Dictionary
-    {
-        const char* text = nullptr;
-        std::size_t size = 0;
-        std::once_flag built;
-        std::unordered_map<std::string, std::string> words;
-    };
-
-    Dictionary& dictionary()
-    {
-        static Dictionary d;
-        return d;
-    }
-
-    const std::string* lookUp (const std::string& word)
-    {
-        auto& d = dictionary();
-
-        if (d.text == nullptr)
-            return nullptr;
-
-        std::call_once (d.built, [&d]
-        {
-            d.words.reserve (130000);
-            std::size_t i = 0;
-
-            while (i < d.size)
-            {
-                std::size_t e = i;
-
-                while (e < d.size && d.text[e] != '\n')
-                    ++e;
-
-                const std::string line (d.text + i, e - i);
-
-                if (const auto sp = line.find (' '); sp != std::string::npos)
-                    d.words.emplace (line.substr (0, sp), line.substr (sp + 1));
-
-                i = e + 1;
-            }
-        });
-
-        const auto it = d.words.find (word);
-        return it != d.words.end() ? &it->second : nullptr;
-    }
-}
-
-void setEnglishDictionary (const char* text, std::size_t size)
-{
-    auto& d = dictionary();
-
-    if (d.text == nullptr)
-    {
-        d.text = text;
-        d.size = size;
-    }
-}
-
-bool hasEnglishDictionary()  { return dictionary().text != nullptr; }
-
-std::optional<std::string> lookUpPronunciation (const std::string& word)
-{
-    if (const auto* pron = lookUp (word))
-        return *pron;
-
-    return std::nullopt;
 }
 
 std::vector<Mora> parseEnglish (const std::string& utf8)
 {
-    std::string body;
-
-    for (char ch : utf8)
-        if (ch != '[' && ch != ']')
-            body += ch;
-
-    const auto tokens = splitOn (body, " \t\r\n");
-
-    if (tokens.size() == 1 && tokens[0] == "+")
+    if (english::isExtender (utf8))
     {
         Mora m;
         m.v = '-';
@@ -877,44 +788,20 @@ std::vector<Mora> parseEnglish (const std::string& utf8)
         return { m };
     }
 
-    if (tokens.empty())
-        return {};
+    // A word at a time: no consonant moves across a word's edge.
+    std::vector<Mora> out;
 
-    if (body.find_first_of (".012") == std::string::npos)
+    for (const auto& word : english::pronounce (utf8))
     {
-        std::vector<Mora> out;
-        bool all = true;
+        const auto syllables = syllablesOf (word);
 
-        for (auto word : tokens)
-        {
-            for (auto& ch : word)
-                if (ch >= 'A' && ch <= 'Z')
-                    ch = (char) (ch - 'A' + 'a');
+        if (! syllables)
+            return {};
 
-            while (! word.empty() && ! ((word.front() >= 'a' && word.front() <= 'z') || word.front() == '\''))
-                word.erase (word.begin());
-
-            while (! word.empty() && ! ((word.back() >= 'a' && word.back() <= 'z') || word.back() == '\''))
-                word.pop_back();
-
-            const auto* pron = word.empty() ? nullptr : lookUp (word);
-
-            if (pron == nullptr)
-            {
-                all = false;
-                break;
-            }
-
-            // A word at a time: no consonant moves across a word's edge.
-            const auto syllables = parseArpabet (*pron);
-            out.insert (out.end(), syllables.begin(), syllables.end());
-        }
-
-        if (all && ! out.empty())
-            return out;
+        out.insert (out.end(), syllables->begin(), syllables->end());
     }
 
-    return parseArpabet (body);
+    return out;
 }
 
 double pressureFor (int midi, char vowel, double center, double dyn)
@@ -1060,7 +947,7 @@ std::vector<Expression> autoExpress (const std::vector<SungNote>& notes, double 
 // hums on into the next note, as ん does; an l stays on the ridge; a nd's d
 // is not released; the last consonant neither opens nor voices again.
 static void planCoda (const SungNote& n, const SungNote* next, bool phraseEnd, PlanState& st,
-                      double psNote, bool narrowV, EventList& ev)
+                      double psNote, bool narrowV, EventList& ev, std::vector<PhoneSpan>* spans)
 {
     auto R = [&ev] (double t, Param p, double v, double d)  { ev.push (rampEvent (t, p, v, d)); };
     const auto& mora = n.mora;
@@ -1090,6 +977,10 @@ static void planCoda (const SungNote& n, const SungNote* next, bool phraseEnd, P
         ev.push (vowelEvent (tv - std::min (0.15, 0.35 * vd), vowelOf (mora.v2), std::min (0.12, 0.3 * vd), m));
         st.vowel = mora.v2;
     }
+
+    if (spans != nullptr)
+        spans->push_back ({ mora.v == '-' ? PhoneSpan::Kind::held : PhoneSpan::Kind::vowel, Cons::none, mora.v, mora.v2,
+                            t0, n.open ? te : tv });
 
     if (n.open)   // a live key: what comes after is unknown, so no final consonants
         return;
@@ -1141,13 +1032,16 @@ static void planCoda (const SungNote& n, const SungNote* next, bool phraseEnd, P
             }
         }
 
+        if (spans != nullptr)
+            spans->push_back ({ PhoneSpan::Kind::consonant, mora.coda[(size_t) k], 0, 0, cur, cur + span });
+
         cur += span;
     }
 }
 
 //==============================================================================
 void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
-               PlanState& st, double center, EventList& ev)
+               PlanState& st, double center, EventList& ev, std::vector<PhoneSpan>* spans)
 {
     const auto& mora = n.mora;
     const double t0 = n.t;
@@ -1156,6 +1050,7 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
 
     auto R = [&ev] (double t, Param p, double v, double d)  { ev.push (rampEvent (t, p, v, d)); };
     const int onsetFrom = ev.size;   // the moves into the note start here (see `speed`)
+    const size_t spansFrom = spans != nullptr ? spans->size() : 0;   // ...and the sounds
 
     const double gapBefore = prev != nullptr ? t0 - (prev->t + prev->dur) : 9;
     const double gapAfter = n.open ? 0 : next != nullptr ? next->t - (t0 + n.dur) : 9;
@@ -1166,8 +1061,10 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
 
     // English: a t or d between vowels, starting a weak syllable, is a flap
     // (little: the tongue flicks the ridge).
-    if (mora.en && (mora.c == Cons::t || mora.c == Cons::d) && mora.stress == 0 && mora.nPre == 0
-         && prev != nullptr && prev->mora.en && prev->mora.nCoda == 0 && gapBefore <= 0.12)
+    const bool flapped = mora.en && (mora.c == Cons::t || mora.c == Cons::d) && mora.stress == 0 && mora.nPre == 0
+                          && prev != nullptr && prev->mora.en && prev->mora.nCoda == 0 && gapBefore <= 0.12;
+
+    if (flapped)
         c = consInfo (Cons::fl);
 
     const bool weak = mora.en && mora.stress == 0;   // an English weak syllable: softer, unaccented
@@ -1176,7 +1073,8 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
     const int up = prev != nullptr && ! phraseStart ? m - prev->midi : 0;
     const auto x = n.hasExpression ? n.x : liveExpr (phraseStart, up);
     // English stress: a primary-stressed syllable gets at least a middling accent.
-    const double accent = weak ? 0 : mora.en && mora.stress == 1 ? std::max (x.accent, 0.5) : x.accent;
+    // (A held note that ends an English word carries its end, not a syllable: no accent of its own.)
+    const double accent = weak ? 0 : mora.en && mora.stress == 1 && ! special ? std::max (x.accent, 0.5) : x.accent;
     const double psNote = pressureFor (m, sung, center, dyn) * (weak ? 0.85 : 1 + 0.12 * accent);
 
     // After a short note the consonant shrinks (half of the vowel before is
@@ -1241,7 +1139,14 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
         const auto nextC = j + 1 < (int) mora.nPre ? consInfo (mora.pre[(size_t) j + 1]) : c;
         GestureContext o { phraseStart, psNote, narrowV, m, nextC.exists ? &nextC : nullptr, CodaMode::none };
         consGesture (ev, pc, t0 - preAt[(size_t) j], psc, o);
+
+        if (spans != nullptr)
+            spans->push_back ({ PhoneSpan::Kind::consonant, mora.pre[(size_t) j], 0, 0,
+                                t0 - preAt[(size_t) j] - leadOf (pc.kind) * psc, t0 - preAt[(size_t) j] });
     }
+
+    if (c.exists && spans != nullptr)
+        spans->push_back ({ PhoneSpan::Kind::consonant, flapped ? Cons::fl : mora.c, 0, 0, t0 - lead, t0 });
 
     if (c.exists)
     {
@@ -1276,14 +1181,28 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
         st.vowel = vowel;
 
         if (mora.en)
-            planCoda (n, next, phraseEnd, st, psNote, narrowV, ev);
+            planCoda (n, next, phraseEnd, st, psNote, narrowV, ev, spans);
+        else if (spans != nullptr)
+            spans->push_back ({ PhoneSpan::Kind::vowel, Cons::none, vowel, 0, t0, t0 + n.dur });
     }
     else if (mora.v == '-')
     {
+        // An English word's last held note sings the end of the word too.
+        const bool endsWord = mora.en && (mora.v2 != 0 || mora.nCoda > 0);
+
+        if (spans != nullptr && ! endsWord)
+            spans->push_back ({ PhoneSpan::Kind::held, Cons::none, sung, 0, t0, t0 + n.dur });
+
         ev.push (vowelEvent (t0 - 0.03, vowelOf (sung), 0.08, m));   // ー: refit the mouth to the pitch
+
+        if (endsWord)
+            planCoda (n, next, phraseEnd, st, psNote, narrowV, ev, spans);
     }
     else if (mora.v == 'N')
     {
+        if (spans != nullptr)
+            spans->push_back ({ PhoneSpan::Kind::vowel, Cons::none, 'N', 0, t0, t0 + n.dur });
+
         // ん: close the mouth, into the nose, at the next consonant's place
         // (さんぽ m, ほんと n, げんき ng).
         int pl = uvu;
@@ -1302,6 +1221,9 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
     }
     else if (mora.v == 'Q')
     {
+        if (spans != nullptr)
+            spans->push_back ({ PhoneSpan::Kind::consonant, Cons::none, 'Q', 0, t0, t0 + n.dur });
+
         // っ: the next consonant lengthened by the beat. A fricative hisses
         // through it (いっしょ), a stop holds its closure silent, anything
         // else holds the breath.
@@ -1443,6 +1365,18 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
             e.t = t0 + (e.t - t0) * k;
             e.duration *= k;
         }
+
+        if (spans != nullptr)
+            for (auto i = spansFrom; i < spans->size(); ++i)
+            {
+                auto& span = (*spans)[i];
+
+                if (span.start < t0)
+                    span.start = t0 + (span.start - t0) * k;
+
+                if (span.end <= t0)
+                    span.end = t0 + (span.end - t0) * k;
+            }
     }
 
     // A long note swells and eases off, over its own length.
@@ -1483,6 +1417,10 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
 
         planRelease (te, n.dur, gapAfter, st, narrowV || (st.vowel >= 0 && isNarrow ((char) st.vowel)), x.end == Expression::End::up, ev);
     }
+
+    if (spans != nullptr)
+        std::stable_sort (spans->begin() + (long) spansFrom, spans->end(),
+                          [] (const PhoneSpan& a, const PhoneSpan& b) { return a.start < b.start; });
 }
 
 void planRelease (double te, double dur, double gapAfter, PlanState& st, bool narrow, bool quick, EventList& ev)
@@ -1566,97 +1504,228 @@ std::vector<Event> planScore (const std::vector<SungNote>& notes, double start, 
     return out;
 }
 
-std::vector<std::vector<Event>> planPart (const std::vector<PartNote>& notes, double center, double strength, double speed,
-                                          bool english)
+namespace
 {
-    std::vector<SungNote> sung;
-    std::vector<size_t> source;
+    // planPart and describePart: the notes cut into what is sung, planned in
+    // order; the sounds recorded too when `spans` is given.
+    std::vector<std::vector<Event>> planPartNotes (const std::vector<PartNote>& notes, double center, double strength, double speed,
+                                                   bool en, std::vector<std::vector<PhoneSpan>>* spans)
+    {
+        std::vector<SungNote> sung;
+        std::vector<size_t> source;
 
-    std::vector<std::vector<Mora>> per (notes.size());
+        std::vector<std::vector<Mora>> per (notes.size());
 
-    for (size_t k = 0; k < notes.size(); ++k)
-        per[k] = english ? parseEnglish (notes[k].lyric.empty() ? std::string ("aa1") : notes[k].lyric)
-                         : parseLyrics (notes[k].lyric.empty() ? std::string ("\xe3\x81\x82") : notes[k].lyric);
+        for (size_t k = 0; k < notes.size(); ++k)
+            per[k] = en ? parseEnglish (notes[k].lyric.empty() ? std::string ("aa1") : notes[k].lyric)
+                        : parseLyrics (notes[k].lyric.empty() ? std::string ("\xe3\x81\x82") : notes[k].lyric);
 
-    // English: a note whose lyric is "+" carries on the word of the note
-    // before, a syllable each (the last note takes what is left over; with
-    // syllables run short, the vowel before is held).
-    if (english)
-        for (size_t i = 0; i < per.size(); ++i)
+        // English: a word shared out over the "+" notes after it, a syllable
+        // each (english::shareOut, as the UTAU singer does); a note that
+        // holds -- "+~", or a "+" past the word's syllables -- sings on the
+        // vowel before. An extender with no word before it sings nothing.
+        if (en)
         {
-            size_t k = 0;
+            std::vector<std::string> lyrics;
 
-            while (i + k + 1 < per.size() && per[i + k + 1].size() == 1 && per[i + k + 1][0].cont)
-                ++k;
+            for (const auto& n : notes)
+                lyrics.push_back (n.lyric);
 
-            if (k == 0)
-                continue;
-
-            const auto all = per[i];
+            const auto shares = english::shareOut (lyrics, [&per] (size_t i) { return per[i].size(); });
+            const auto words = per;
             Mora dash;
             dash.v = '-';
 
-            for (size_t j = 0; j <= k; ++j)
+            for (size_t i = 0; i < per.size(); ++i)
             {
-                if (j < k)
-                    per[i + j] = { j < all.size() ? all[j] : dash };
+                const auto& share = shares[i];
+
+                if (! share.sung)
+                    per[i].clear();
+                else if (share.count == 0)
+                    per[i] = { dash };
                 else
-                    per[i + j] = all.size() > k ? std::vector<Mora> (all.begin() + (long) k, all.end()) : std::vector<Mora> { dash };
+                    per[i].assign (words[share.word].begin() + (long) share.first,
+                                   words[share.word].begin() + (long) (share.first + share.count));
             }
 
-            i += k;
+            // A word that ends on held notes ends there: the last syllable's
+            // glide (a diphthong's second vowel) and final consonants move
+            // from the note that sang its vowel to the last held one (are +~:
+            // aa held, then the r).
+            for (size_t e = 0; e < per.size(); ++e)
+            {
+                if (! shares[e].endsWord || ! shares[e].holds || per[e].empty())
+                    continue;
+
+                size_t taker = e;
+
+                while (taker > shares[e].word && shares[taker].count == 0)
+                    --taker;
+
+                if (shares[taker].count == 0 || per[taker].empty())
+                    continue;
+
+                auto& last = per[taker].back();
+                auto& tail = per[e].front();
+                tail.en = true;
+                tail.v2 = last.v2;
+                tail.nCoda = last.nCoda;
+                tail.coda = last.coda;
+                last.v2 = 0;
+                last.nCoda = 0;
+            }
         }
 
-    for (size_t k = 0; k < notes.size(); ++k)
-    {
-        const auto& n = notes[k];
-        const auto& moras = per[k];
-
-        // Two syllables or more on a note: a stressed one longer, a weak one shorter.
-        double sum = 0;
-
-        for (const auto& m : moras)
-            sum += m.en ? (m.stress == 1 ? 1.3 : m.stress == 2 ? 1.1 : 0.7) : 1;
-
-        double at = 0;
-
-        for (size_t i = 0; i < moras.size(); ++i)
+        for (size_t k = 0; k < notes.size(); ++k)
         {
-            const double w = moras[i].en ? (moras[i].stress == 1 ? 1.3 : moras[i].stress == 2 ? 1.1 : 0.7) : 1;
-            SungNote s;
-            s.t = n.start + at;
-            s.dur = n.length * w / sum;
-            at += s.dur;
-            s.midi = n.midi;
-            s.mora = moras[i];
-            s.speed = speed;
-            sung.push_back (s);
-            source.push_back (k);
+            const auto& n = notes[k];
+            const auto& moras = per[k];
+
+            // Two syllables or more on a note: a stressed one longer, a weak one shorter.
+            double sum = 0;
+
+            for (const auto& m : moras)
+                sum += m.en ? (m.stress == 1 ? 1.3 : m.stress == 2 ? 1.1 : 0.7) : 1;
+
+            double at = 0;
+
+            for (size_t i = 0; i < moras.size(); ++i)
+            {
+                const double w = moras[i].en ? (moras[i].stress == 1 ? 1.3 : moras[i].stress == 2 ? 1.1 : 0.7) : 1;
+                SungNote s;
+                s.t = n.start + at;
+                s.dur = n.length * w / sum;
+                at += s.dur;
+                s.midi = n.midi;
+                s.mora = moras[i];
+                s.speed = speed;
+                sung.push_back (s);
+                source.push_back (k);
+            }
         }
+
+        auto xs = autoExpress (sung, strength);
+
+        for (size_t i = 0; i < sung.size(); ++i)
+        {
+            sung[i].hasExpression = true;
+            sung[i].x = xs[i];
+            sung[i].x.g *= (double) notes[source[i]].velocity / 100.0;
+        }
+
+        std::vector<std::vector<Event>> out (notes.size());
+        PlanState st;
+        EventList list;
+        std::vector<PhoneSpan> sounds;
+        std::vector<size_t> soundSource;
+
+        if (spans != nullptr)
+            spans->assign (notes.size(), {});
+
+        for (size_t i = 0; i < sung.size(); ++i)
+        {
+            list.size = 0;
+            planNote (sung[i], i > 0 ? &sung[i - 1] : nullptr, i + 1 < sung.size() ? &sung[i + 1] : nullptr, st, center, list,
+                      spans != nullptr ? &sounds : nullptr);
+            auto& events = out[source[i]];
+            events.insert (events.end(), list.events, list.events + list.size);
+            soundSource.resize (sounds.size(), source[i]);
+        }
+
+        if (spans != nullptr)
+        {
+            // A vowel sounds until the next sound starts: the consonants of
+            // the syllable after it come in under its end.
+            for (size_t i = 0; i + 1 < sounds.size(); ++i)
+                if (sounds[i].kind != PhoneSpan::Kind::consonant && sounds[i + 1].start < sounds[i].end)
+                    sounds[i].end = std::max (sounds[i].start, sounds[i + 1].start);
+
+            // A held vowel is named as the one it holds on (ow, not the uh
+            // its glide ended on).
+            const PhoneSpan* lastVowel = nullptr;
+
+            for (auto& sound : sounds)
+            {
+                if (sound.kind == PhoneSpan::Kind::vowel)
+                    lastVowel = &sound;
+                else if (sound.kind == PhoneSpan::Kind::held && lastVowel != nullptr)
+                    std::tie (sound.v, sound.v2) = std::tuple (lastVowel->v, sound.v2 != 0 ? sound.v2 : lastVowel->v2);
+            }
+
+            for (size_t i = 0; i < sounds.size(); ++i)
+                (*spans)[soundSource[i]].push_back (sounds[i]);
+        }
+
+        return out;
     }
+}
 
-    auto xs = autoExpress (sung, strength);
+std::vector<std::vector<Event>> planPart (const std::vector<PartNote>& notes, double center, double strength, double speed,
+                                          bool english)
+{
+    return planPartNotes (notes, center, strength, speed, english, nullptr);
+}
 
-    for (size_t i = 0; i < sung.size(); ++i)
+std::vector<std::vector<PhoneSpan>> describePart (const std::vector<PartNote>& notes, double center, double strength,
+                                                  double speed, bool english)
+{
+    std::vector<std::vector<PhoneSpan>> spans;
+    planPartNotes (notes, center, strength, speed, english, &spans);
+    return spans;
+}
+
+std::string phoneName (const PhoneSpan& span, bool english)
+{
+    static const char* const consonants[] = { "", "k", "g", "t", "d", "p", "b", "s", "z", "sh", "hy", "f", "h", "ch", "ts", "j",
+                                              "m", "n", "ny", "r", "y", "w",
+                                              "v", "th", "dh", "zh", "ng", "l", "r", "dx", "k", "g" };
+    static_assert (std::size (consonants) == (size_t) Cons::eg + 1);
+
+    // English vowels, by their shape; a diphthong by both.
+    static const char* const enVowels[] = { "iy", "ih", "ey", "eh", "ae", "aa", "ao", "ow", "uh", "uw", "ah", "ax", "er" };
+    static_assert (std::size (enVowels) == (size_t) (vER - vIY) + 1);
+
+    auto vowelName = [] (char v, char v2) -> std::string
     {
-        sung[i].hasExpression = true;
-        sung[i].x = xs[i];
-        sung[i].x.g *= (double) notes[source[i]].velocity / 100.0;
-    }
+        if (v >= 1 && v <= enVowelChar (vER))
+        {
+            const auto a = (Vowel) ((int) vIY + v - 1);
+            const auto b = v2 != 0 ? (Vowel) ((int) vIY + v2 - 1) : vx;
 
-    std::vector<std::vector<Event>> out (notes.size());
-    PlanState st;
-    EventList list;
+            if (b == vUH)  return a == vAA ? "aw" : "ow";
+            if (b == vIH)  return "ay";
+            if (b == vIY)  return a == vAO ? "oy" : "ey";
 
-    for (size_t i = 0; i < sung.size(); ++i)
+            return enVowels[(int) a - (int) vIY];
+        }
+
+        if (v == 'N')
+            return "n";
+
+        return std::string (1, v);
+    };
+
+    switch (span.kind)
     {
-        list.size = 0;
-        planNote (sung[i], i > 0 ? &sung[i - 1] : nullptr, i + 1 < sung.size() ? &sung[i + 1] : nullptr, st, center, list);
-        auto& events = out[source[i]];
-        events.insert (events.end(), list.events, list.events + list.size);
+        case PhoneSpan::Kind::consonant:
+            if (span.c == Cons::none)
+                return span.v == 'Q' ? "q" : "";
+
+            if (english && span.c == Cons::h)
+                return "hh";
+
+            if (english && span.c == Cons::j)
+                return "jh";
+
+            return consonants[(size_t) span.c];
+
+        case PhoneSpan::Kind::vowel:
+        case PhoneSpan::Kind::held:
+            break;
     }
 
-    return out;
+    return vowelName (span.v, span.v2);
 }
 
 } // namespace carve::voice::vocal

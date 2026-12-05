@@ -57,23 +57,11 @@ struct Mora
 // letters are read as letters; half-width katakana are not read.
 std::vector<Mora> parseLyrics (const std::string& utf8);
 
-// English: words looked up in the pronouncing dictionary (any number, split
-// by spaces), or ARPAbet if it has a dot or a stress digit in it
-// ("hh.ah0.l.ow1"). Each vowel is a syllable. "+" alone is the rest of the
-// word on the note before. Brackets around it ([hello]) are allowed.
+// English, as english::pronounce reads it (words through the pronouncing
+// dictionary, or ARPAbet written out). Each vowel is a syllable. An extender
+// alone ("+", "+~", "+*") is a single Mora with `cont`: the rest of the word
+// on the note before (planPart shares it out).
 std::vector<Mora> parseEnglish (const std::string& utf8);
-
-// The pronouncing dictionary (the CMU Pronouncing Dictionary as the
-// prototype's tools/build-en-dict.mjs writes it: "word arpabet..." a line).
-// Read once, on first use, from whatever was handed here; until then English
-// words read as nothing (ARPAbet still reads).
-void setEnglishDictionary (const char* text, std::size_t size);
-bool hasEnglishDictionary();
-
-// A word's line in that dictionary, as it has it ("hh ah0 l ow1" for
-// "hello"): lower case, punctuation-free words only. Nothing for a word it
-// does not have, or before it is handed one.
-std::optional<std::string> lookUpPronunciation (const std::string& word);
 
 // How a note is sung, beyond its pitch (autoExpress's result): a scoop up
 // from below and an overshoot past the pitch [semitones], an accent, how the
@@ -137,8 +125,28 @@ double leadTime (const Mora&);
 // (a gap of more than 0.12s ends one). strength 0 sings it as written.
 std::vector<Expression> autoExpress (const std::vector<SungNote>& notes, double strength = 1);
 
+// A sound as the body sings it, for showing where it is: from when the
+// tongue or lips start towards it to when the next takes over [s]. Recorded
+// by planNote from the same arithmetic that times its moves, so what is
+// shown is what is sung.
+struct PhoneSpan
+{
+    enum class Kind : std::uint8_t { consonant, vowel, held };
+
+    Kind kind = Kind::vowel;
+    Cons c = Cons::none;      // a consonant's
+    char v = 0, v2 = 0;       // a vowel's (Mora::v, v2); a held one, the vowel held on; Q for っ
+    double start = 0, end = 0;
+};
+
+// What it sings, in ARPAbet for the English singer ("hh", "ow"; a diphthong
+// as one) and in romaji for the Japanese one.
+std::string phoneName (const PhoneSpan&, bool english);
+
+// `spans`, when given, gets the note's sounds in time order (planned off the
+// audio thread only: it allocates).
 void planNote (const SungNote& note, const SungNote* previous, const SungNote* next,
-               PlanState& state, double center, EventList& out);
+               PlanState& state, double center, EventList& out, std::vector<PhoneSpan>* spans = nullptr);
 
 // The end of a phrase: the folds slacken into breath and the voice fades.
 void planRelease (double te, double dur, double gapAfter, PlanState& state, bool narrow, bool quick, EventList& out);
@@ -163,8 +171,13 @@ struct PartNote
 // A note whose lyric reads as nothing has no events.
 // `speed` is SungNote::speed for every note.
 // `english` reads the lyrics with parseEnglish (and shares a word out over
-// the "+" notes after it) rather than parseLyrics.
+// the extenders after it, english::shareOut) rather than parseLyrics.
 std::vector<std::vector<Event>> planPart (const std::vector<PartNote>& notes, double center, double strength, double speed = 1,
                                           bool english = false);
+
+// The same part's sounds, note by note, as planPart sings them (the piano
+// roll's phoneme band). A vowel ends where the next sound starts.
+std::vector<std::vector<PhoneSpan>> describePart (const std::vector<PartNote>& notes, double center, double strength,
+                                                  double speed = 1, bool english = false);
 
 } // namespace carve::voice::vocal

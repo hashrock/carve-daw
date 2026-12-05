@@ -348,6 +348,8 @@ set(CARVE_CORE_SOURCES
     src/voice/UtauLayout.cpp
     src/voice/Arpasing.h
     src/voice/Arpasing.cpp
+    src/voice/EnglishLyric.h
+    src/voice/EnglishLyric.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/VisualSampler.h
@@ -890,7 +892,8 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp
-    tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp)
+    tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
+    tests/EnglishSinging.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 carve_configure_target(carve-render)
 endif()
@@ -968,6 +971,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/UstImport.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
+        src/voice/EnglishLyric.cpp
         src/voice/VoiceSynth.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
@@ -992,6 +996,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VoicebankTests.cpp
         tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
+        tests/EnglishLyricTests.cpp
         tests/VisualSamplerTests.cpp
         tests/SongBundleTests.cpp
         tests/FlipbookTests.cpp
