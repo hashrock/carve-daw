@@ -1234,7 +1234,7 @@ public:
                  &snapButton, &quantiseButton, &ruler, &viewport, &velocityLane, &shortcutBar })
             addAndMakeVisible (c);
 
-        addChildComponent (phonemeBand);   // a UTAU singer's only: setPhonemeBank
+        addChildComponent (phonemeBand);   // a UTAU singer's and the modelled English one's: setPhonemeBank, setModelledPhonemes
 
         // Zoom is a corner of the roll rather than a place in the toolbar:
         // it is reached for now and then, and Cmd-scroll does it anyway.
@@ -1345,17 +1345,31 @@ public:
         pianoRoll.setLyricCheck (std::move (check));
     }
 
-    // A UTAU singer's voicebank, for the phoneme band under the roll; null
-    // for any other generator, which has no band.
+    // A UTAU singer's voicebank, for the phoneme band under the roll and the
+    // sing bar over it; null for any other generator.
     void setPhonemeBank (std::function<std::shared_ptr<const voice::Voicebank>()> source)
     {
-        const auto shows = source != nullptr;
         phonemeBand.setBankSource (std::move (source));
+        updatePhonemeStrips();
+    }
 
-        if (phonemeBand.isVisible() != shows)
+    // The modelled English singer's, for the band alone (it has no sound
+    // of a note's to adjust); null for any other generator.
+    void setModelledPhonemes (std::function<std::optional<PhonemeBand::ModelledVoice>()> source)
+    {
+        phonemeBand.setModelledSource (std::move (source));
+        updatePhonemeStrips();
+    }
+
+    void updatePhonemeStrips()
+    {
+        const auto band = phonemeBand.hasBankSource() || phonemeBand.hasModelledSource();
+        const auto bar = phonemeBand.hasBankSource();
+
+        if (phonemeBand.isVisible() != band || singBar.isVisible() != bar)
         {
-            phonemeBand.setVisible (shows);
-            singBar.setVisible (shows);
+            phonemeBand.setVisible (band);
+            singBar.setVisible (bar);
             refreshPlayModeBar();
             resized();
         }
@@ -2128,15 +2142,16 @@ private:
         {
             for (const auto& s : phonemeBand.layOut())
             {
-                if (! s.editable || s.note.state != sole->state)
+                if (! s.editable || ! s.part || s.note.state != sole->state)
                     continue;
 
                 shown.sings = s.label;
                 const voice::utau::Timing timing { sole->getSingParam (P::consonant), sole->getSingParam (P::preutter),
                                                    sole->getSingParam (P::overlap) };
-                const auto asked = voice::utau::askedEdges (s.part.entry, s.part.anchorMs, timing);
-                shown.squeezed = std::abs (asked.startMs - s.part.startMs()) > 0.5
-                              || std::abs (asked.overlapEndMs - (s.part.startMs() + juce::jmax (0.0, s.part.overlapMs))) > 0.5;
+                const auto& part = *s.part;
+                const auto asked = voice::utau::askedEdges (part.entry, part.anchorMs, timing);
+                shown.squeezed = std::abs (asked.startMs - part.startMs()) > 0.5
+                              || std::abs (asked.overlapEndMs - (part.startMs() + juce::jmax (0.0, part.overlapMs))) > 0.5;
                 break;
             }
         }

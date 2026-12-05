@@ -19,19 +19,21 @@
 namespace carve::voice::arpasing
 {
 
-// The symbols a lyric sings, in ARPAbet without stress ("hh ah l ow"):
-// words looked up in the pronouncing dictionary (vocal::lookUpPronunciation),
-// or the symbols themselves, in brackets ("[hh ah l ow]") or with stress
-// digits ("hh.ah0.l.ow1"). A word in brackets ("[hello]") is a word. Empty for
-// a lyric with any word the dictionary does not have.
+// The symbols a lyric sings, in ARPAbet without stress ("hh ah l ow"), as
+// english::pronounce reads it: words looked up in the pronouncing
+// dictionary, or the symbols themselves, in brackets ("[hh ah l ow]") or with
+// stress digits ("hh.ah0.l.ow1"). Empty for a lyric with any word the
+// dictionary does not have; "aa" for one left blank.
 juce::StringArray symbolsOf (const juce::String& lyric);
 
+// english::isVowel, isSymbol and isExtender, for juce::String.
 bool isVowel (const juce::String& symbol);
 bool isSymbol (const juce::String& symbol);   // any ARPAbet sound, vowel or consonant
 
 // What a note's lyric is to a word: the word itself; "+", the word's next
-// syllable; "+~" or "+*", its vowel held on. Anything else -- a word the
-// dictionary does not have -- is not sung, and a lyric left blank sings "aa".
+// syllable; "+~" or "+*", its vowel held on (english::shareOut). Anything
+// else -- a word the dictionary does not have -- is not sung, and a lyric
+// left blank sings "aa".
 bool isExtender (const juce::String& lyric);
 
 // One recording: the step from `previous` into `symbol`, placed with its

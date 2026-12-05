@@ -2,24 +2,13 @@
 
 #include <algorithm>
 
-#include "VocalScore.h"
+#include "EnglishLyric.h"
 
 namespace carve::voice::arpasing
 {
 
 namespace
 {
-    juce::String withoutStress (const juce::String& symbol)
-    {
-        return symbol.toLowerCase().removeCharacters ("012");
-    }
-
-    bool holdsVowel (const juce::String& lyric)
-    {
-        const auto t = lyric.trim();
-        return t == "+~" || t == "+*";
-    }
-
     // One recording, while the notes are being gone through: owned by a
     // note, placed on the timeline (from the first note's time origin) once
     // `anchored`.
@@ -32,79 +21,23 @@ namespace
     };
 }
 
-bool isVowel (const juce::String& symbol)
-{
-    static const juce::StringArray vowels { "aa", "ae", "ah", "ao", "aw", "ax", "axr", "ay", "eh", "er",
-                                            "ey", "ih", "ix", "iy", "ow", "oy", "uh", "uw", "ux" };
-    return vowels.contains (symbol);
-}
-
-bool isSymbol (const juce::String& symbol)
-{
-    static const juce::StringArray consonants { "b", "ch", "d", "dh", "dx", "el", "em", "en", "f", "g", "hh", "jh", "k", "l",
-                                                "m", "n", "ng", "p", "q", "r", "s", "sh", "t", "th", "v", "w", "y", "z", "zh" };
-    return isVowel (symbol) || consonants.contains (symbol);
-}
-
-bool isExtender (const juce::String& lyric)
-{
-    return lyric.trim().startsWithChar ('+');
-}
+bool isVowel (const juce::String& symbol)    { return english::isVowel (symbol.toStdString()); }
+bool isSymbol (const juce::String& symbol)   { return english::isSymbol (symbol.toStdString()); }
+bool isExtender (const juce::String& lyric)  { return english::isExtender (lyric.toStdString()); }
 
 juce::StringArray symbolsOf (const juce::String& lyricIn)
 {
     const auto lyric = lyricIn.trim();
-    juce::StringArray symbols;
 
     // A note left blank sings a plain vowel, as a Japanese bank's sings あ.
     if (lyric.isEmpty())
         return { "aa" };
 
-    if (isExtender (lyric))
-        return {};
+    juce::StringArray symbols;
 
-    // Symbols written out: in brackets ("[r iy d]"), or with stress digits
-    // or dots as the modelled singer reads them ("hh.ah0.l.ow1").
-    const auto bracketed = lyric.startsWithChar ('[') && lyric.endsWithChar (']');
-    const auto body = bracketed ? lyric.substring (1, lyric.length() - 1).trim() : lyric;
-    const auto tokens = juce::StringArray::fromTokens (body, " .\t", {});
-    auto allSymbols = ! tokens.isEmpty();
-
-    for (const auto& token : tokens)
-        allSymbols = allSymbols && isSymbol (withoutStress (token));
-
-    if (allSymbols && (bracketed || body.containsAnyOf (".012")))
-    {
-        for (const auto& token : tokens)
-            symbols.add (withoutStress (token));
-
-        return symbols;
-    }
-
-    for (auto word : juce::StringArray::fromTokens (body, " \t", {}))
-    {
-        word = word.toLowerCase();
-
-        auto isLetter = [] (juce::juce_wchar c) { return (c >= 'a' && c <= 'z') || c == '\''; };
-
-        while (word.isNotEmpty() && ! isLetter (word[0]))
-            word = word.substring (1);
-
-        while (word.isNotEmpty() && ! isLetter (word.getLastCharacter()))
-            word = word.dropLastCharacters (1);
-
-        if (word.isEmpty())
-            continue;
-
-        const auto pronunciation = vocal::lookUpPronunciation (word.toStdString());
-
-        if (! pronunciation)
-            return {};
-
-        for (const auto& token : juce::StringArray::fromTokens (juce::String (*pronunciation), " ", {}))
-            if (const auto symbol = withoutStress (token); symbol.isNotEmpty())
-                symbols.add (symbol);
-    }
+    for (const auto& word : english::pronounce (lyric.toStdString()))
+        for (const auto& symbol : word)
+            symbols.add (juce::String (symbol.name));
 
     return symbols;
 }
@@ -114,9 +47,9 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
     const auto count = notes.size();
     std::vector<NotePhones> result (count);
 
-    // Each note as a word sees it: the syllables it starts (indices into
-    // its word's), whether it holds the vowel before it, and whether it ends
-    // its word -- and takes the consonants after the last vowel.
+    // Each note as a word sees it (english::shareOut): the syllables it
+    // takes, whether it holds the vowel before it, and whether it ends its
+    // word -- and takes the consonants after the last vowel.
     struct Syllable
     {
         juce::StringArray onset;
@@ -130,32 +63,27 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
         juce::StringArray coda;
     };
 
-    std::vector<Role> roles (count);
+    // Every word's syllables, each consonant before a vowel in the vowel's
+    // (the step into it is recorded from the sound before); the word's last
+    // consonants after its last vowel.
+    std::vector<std::vector<Syllable>> syllablesOf (count);
+    std::vector<juce::StringArray> codaOf (count);
+    std::vector<std::string> lyrics;
 
-    for (size_t i = 0; i < count;)
+    for (size_t i = 0; i < count; ++i)
     {
-        const auto symbols = isExtender (notes[i].lyric) ? juce::StringArray() : symbolsOf (notes[i].lyric);
+        lyrics.push_back (notes[i].lyric.toStdString());
 
-        if (symbols.isEmpty())
-        {
-            ++i;
+        if (isExtender (notes[i].lyric))
             continue;
-        }
 
-        // The word's notes: it, and the "+" notes straight after it.
-        size_t end = i + 1;
-
-        while (end < count && isExtender (notes[end].lyric))
-            ++end;
-
-        std::vector<Syllable> syllables;
         juce::StringArray pending;
 
-        for (const auto& symbol : symbols)
+        for (const auto& symbol : symbolsOf (notes[i].lyric))
         {
             if (isVowel (symbol))
             {
-                syllables.push_back ({ pending, symbol });
+                syllablesOf[i].push_back ({ pending, symbol });
                 pending.clear();
             }
             else
@@ -165,36 +93,34 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
         }
 
         // A word with no vowel ("hmm", "[m]") is sung on its first sound.
-        if (syllables.empty())
+        if (syllablesOf[i].empty() && ! pending.isEmpty())
         {
-            syllables.push_back ({ {}, pending[0] });
+            syllablesOf[i].push_back ({ {}, pending[0] });
             pending.remove (0);
         }
 
-        // A syllable a note, "+~" notes holding instead; the last note that
-        // takes any takes the rest, and "+" notes past the word's syllables
-        // hold its last vowel.
-        std::vector<size_t> takers;
+        codaOf[i] = pending;
+    }
 
-        for (auto n = i; n < end; ++n)
-        {
-            roles[n].sung = true;
+    const auto shares = english::shareOut (lyrics, [&] (size_t i) { return syllablesOf[i].size(); });
+    std::vector<Role> roles (count);
 
-            if (n == i || ! holdsVowel (notes[n].lyric))
-                takers.push_back (n);
-            else
-                roles[n].holds = true;
-        }
+    for (size_t n = 0; n < count; ++n)
+    {
+        const auto& share = shares[n];
+        auto& role = roles[n];
+        role.sung = share.sung;
+        role.holds = share.holds;
+        role.endsWord = share.endsWord;
 
-        for (size_t s = 0; s < syllables.size(); ++s)
-            roles[takers[std::min (s, takers.size() - 1)]].syllables.push_back (syllables[s]);
+        if (! share.sung)
+            continue;
 
-        for (size_t t = syllables.size(); t < takers.size(); ++t)
-            roles[takers[t]].holds = true;
+        const auto& syllables = syllablesOf[share.word];
+        role.syllables.assign (syllables.begin() + (long) share.first, syllables.begin() + (long) (share.first + share.count));
 
-        roles[end - 1].endsWord = true;
-        roles[end - 1].coda = pending;
-        i = end;
+        if (share.endsWord)
+            role.coda = codaOf[share.word];
     }
 
     // The recordings, phrase by phrase: a phrase is notes that follow on

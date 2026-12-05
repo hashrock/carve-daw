@@ -2,6 +2,7 @@
 
 #include "Fonts.h"
 #include "model/Singing.h"
+#include "voice/VocalScore.h"
 
 namespace carve::app
 {
@@ -23,6 +24,12 @@ PhonemeBand::PhonemeBand (PianoRollComponent& rollToEdit)
 void PhonemeBand::setBankSource (std::function<std::shared_ptr<const voice::Voicebank>()> source)
 {
     getBank = std::move (source);
+    repaint();
+}
+
+void PhonemeBand::setModelledSource (std::function<std::optional<ModelledVoice>()> source)
+{
+    getModelled = std::move (source);
     repaint();
 }
 
@@ -118,6 +125,10 @@ voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& or
 
 std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
 {
+    if (getModelled)
+        if (const auto voice = getModelled())
+            return layOutModelled (*voice);
+
     std::vector<Shown> shown;
     const auto bank = getBank ? getBank() : nullptr;
 
@@ -147,14 +158,71 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
             return alias;
         };
 
+        auto add = [&] (const voice::utau::Part& part, bool isVC, bool lower, bool editable)
+        {
+            Shown s { ordered[i], start, isVC, lower, editable, part, labelOf (part) };
+            s.startMs = part.startMs();
+            s.endMs = juce::jmax (part.startMs(), part.endMs);
+            s.overlapMs = juce::jmax (0.0, part.overlapMs);
+            s.fadeOutMs = juce::jmax (0.0, part.fadeOutMs);
+            s.consonantEndMs = part.consonantEndMs();
+
+            // From the note's start for a note's own recording that starts
+            // on it (its lead-in is crowded by the sound before), from its
+            // own start for the rest -- a VC, an English word's steps.
+            s.labelMs = ! lower && juce::exactlyEqual (part.anchorMs, 0.0) ? part.anchorMs : s.startMs;
+            shown.push_back (std::move (s));
+        };
+
         if (layout.main)
-            shown.push_back ({ ordered[i], start, false, false, true, *layout.main, labelOf (*layout.main) });
+            add (*layout.main, false, false, true);
 
         if (layout.vc)
-            shown.push_back ({ ordered[i], start, true, true, false, *layout.vc, labelOf (*layout.vc) });
+            add (*layout.vc, true, true, false);
 
         for (size_t k = 0; k < layout.more.size(); ++k)
-            shown.push_back ({ ordered[i], start, false, k % 2 == 0, false, layout.more[k], labelOf (layout.more[k]) });
+            add (layout.more[k], false, k % 2 == 0, false);
+    }
+
+    return shown;
+}
+
+// The modelled singer's sounds, as EditSync hands it the notes (seconds from
+// the pattern's start, at the roll's tempo) and as it plans them.
+std::vector<PhonemeBand::Shown> PhonemeBand::layOutModelled (const ModelledVoice& voice) const
+{
+    std::vector<Shown> shown;
+    const auto mpb = roll.getMsPerBeat();
+    const auto ordered = model::singing::inSingingOrder (roll.getNotes());
+    std::vector<voice::vocal::PartNote> part;
+
+    for (const auto& note : ordered)
+        part.push_back ({ note.getStart() * mpb / 1000.0, note.getLength() * mpb / 1000.0, note.getPitch(),
+                          note.getVelocity(), note.getLyric().toStdString() });
+
+    // The pressure and the expression move no sound: any centre and strength do.
+    const auto spans = voice::vocal::describePart (part, 60.0, 1.0, voice.speed, true);
+
+    for (size_t i = 0; i < ordered.size() && i < spans.size(); ++i)
+    {
+        bool first = true;
+
+        for (const auto& span : spans[i])
+        {
+            const auto consonant = span.kind == voice::vocal::PhoneSpan::Kind::consonant;
+            Shown s { ordered[i], ordered[i].getStart(), consonant, consonant, false, std::nullopt, {} };
+            s.editable = ! consonant && first;
+            s.label = voice::vocal::phoneName (span, true);
+            s.startMs = (span.start - part[i].start) * 1000.0;
+            s.endMs = juce::jmax (s.startMs, (span.end - part[i].start) * 1000.0);
+            s.consonantEndMs = consonant ? s.endMs : s.startMs;
+            s.labelMs = s.startMs;
+
+            if (! consonant)
+                first = false;
+
+            shown.push_back (std::move (s));
+        }
     }
 
     return shown;
@@ -171,8 +239,8 @@ std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> PhonemeBand::s
 
     for (const auto& s : layOut())
     {
-        const auto x0 = xForMs (s.noteStartBeat, s.part.startMs());
-        const auto x1 = xForMs (s.noteStartBeat, juce::jmax (s.part.startMs(), s.part.endMs));
+        const auto x0 = xForMs (s.noteStartBeat, s.startMs);
+        const auto x1 = xForMs (s.noteStartBeat, s.endMs);
 
         if (position.x < x0 || position.x > x1)
             continue;
@@ -219,16 +287,15 @@ void PhonemeBand::paint (juce::Graphics& g)
 
     for (const auto& s : shown)
     {
-        const auto& part = s.part;
-        const auto x0 = xForMs (s.noteStartBeat, part.startMs());
-        const auto x1 = xForMs (s.noteStartBeat, juce::jmax (part.startMs(), part.endMs));
+        const auto x0 = xForMs (s.noteStartBeat, s.startMs);
+        const auto x1 = xForMs (s.noteStartBeat, s.endMs);
 
         if (x1 < origin || x0 > width)
             continue;
 
-        const auto rampEnd = xForMs (s.noteStartBeat, part.startMs() + juce::jmax (0.0, part.overlapMs));
-        const auto fadeStart = xForMs (s.noteStartBeat, part.endMs - juce::jmax (0.0, part.fadeOutMs));
-        const auto consonantEnd = juce::jlimit (x0, x1, xForMs (s.noteStartBeat, part.consonantEndMs()));
+        const auto rampEnd = xForMs (s.noteStartBeat, s.startMs + s.overlapMs);
+        const auto fadeStart = xForMs (s.noteStartBeat, s.endMs - s.fadeOutMs);
+        const auto consonantEnd = juce::jlimit (x0, x1, xForMs (s.noteStartBeat, s.consonantEndMs));
         const auto colour = s.isVC ? vcColour : cvColour;
         const auto top = s.lower ? vcTop : cvTop, bottom = s.lower ? vcBottom : cvBottom;
 
@@ -262,12 +329,8 @@ void PhonemeBand::paint (juce::Graphics& g)
             g.strokePath (envelope, juce::PathStrokeType (1.5f));
         }
 
-        // The alias it sings, where there is room for it: from the note's
-        // start for a note's own recording that starts on it (its lead-in is
-        // crowded by the sound before), from its own start for the rest --
-        // a VC, an English word's steps.
-        const auto fromAnchor = ! s.lower && juce::exactlyEqual (part.anchorMs, 0.0);
-        const auto anchorX = juce::jmax (origin, fromAnchor ? xForMs (s.noteStartBeat, part.anchorMs) : x0);
+        // What it sings, where there is room for it.
+        const auto anchorX = juce::jmax (origin, xForMs (s.noteStartBeat, s.labelMs));
 
         if (const auto room = (int) (x1 - anchorX) - 4; room > 14)
         {

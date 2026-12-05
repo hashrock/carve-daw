@@ -1125,9 +1125,8 @@ public:
     {
         auto bank = voicebankAt (folder);
 
-        if (bank != nullptr && bank->isArpasing() && ! voice::vocal::hasEnglishDictionary())
-            if (const auto dict = plugins::findInstrumentData ("en-dict.txt"); dict.data != nullptr)
-                voice::vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+        if (bank != nullptr && bank->isArpasing())
+            plugins::useEnglishDictionary();
 
         return bank;
     }
@@ -1253,6 +1252,21 @@ public:
     {
         instrumentView.setGenerator (generator, instrument);
         updatePatterns (generator, pattern ? pattern->getId() : juce::String());
+
+        // The modelled English singer's sounds under the roll, timed with its
+        // Speed knob as it stands when the band paints.
+        if (generator && generator->isEnglishVocalModel())
+            rollContent.setModelledPhonemes ([plugin = te::Plugin::Ptr (instrument)]
+            {
+                PhonemeBand::ModelledVoice voice;
+
+                if (auto* singer = dynamic_cast<plugins::VocalModelPlugin*> (plugin.get()))
+                    voice.speed = singer->speed->getCurrentValue();
+
+                return std::optional<PhonemeBand::ModelledVoice> (voice);
+            });
+        else
+            rollContent.setModelledPhonemes (nullptr);
 
         // No patterns, no piano roll: the Inst tab is the whole window.
         const bool hasRoll = ! generator || generator->playsPatterns();

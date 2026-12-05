@@ -24,7 +24,8 @@
 //              voice::vocal::parseEnglish). The syllables are counted from the
 //              pronouncing dictionary; a hyphen counts them by hand
 //              (twin-kle). A "+" in the text is a note too, which holds
-//              the syllable before it on over one more.
+//              the syllable before it on over one more; so are "+~" and "+*",
+//              which hold the vowel before them (voice::english::shareOut).
 //
 // Everywhere: spaces and punctuation separate but are not notes, and
 // [anything] is exactly one note with exactly that lyric -- a voicebank alias

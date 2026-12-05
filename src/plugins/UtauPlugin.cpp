@@ -128,9 +128,8 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
 
     // An English bank's words are looked up in the pronouncing dictionary,
     // compiled in; read into a table the first time a word is.
-    if (bank != nullptr && bank->isArpasing() && ! voice::vocal::hasEnglishDictionary())
-        if (const auto dict = findInstrumentData ("en-dict.txt"); dict.data != nullptr)
-            voice::vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+    if (bank != nullptr && bank->isArpasing())
+        useEnglishDictionary();
 
     // The live-note recording, read now rather than on the first key press.
     std::shared_ptr<voice::RawSample> sample;

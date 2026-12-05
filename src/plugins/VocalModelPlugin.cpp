@@ -90,9 +90,7 @@ VocalModelPlugin::VocalModelPlugin (te::PluginCreationInfo info)
 
     // The pronouncing dictionary, compiled in; read into a table the first
     // time an English word is looked up.
-    if (! vocal::hasEnglishDictionary())
-        if (const auto dict = findInstrumentData ("en-dict.txt"); dict.data != nullptr)
-            vocal::setEnglishDictionary (static_cast<const char*> (dict.data), dict.size);
+    useEnglishDictionary();
 
     auto times = [] (float v) { return juce::String::charToString (0x00d7) + juce::String (v, 2); };
     auto percent = [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; };
