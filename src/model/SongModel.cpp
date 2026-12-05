@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <type_traits>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -546,52 +547,40 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
 
 namespace
 {
-    const juce::Identifier& singParamId (Note::SingParam param)
+    // Each SingParam's property and range, in the enum's order. To add one:
+    // the enum (SongModel.h, with numSingParams), a row here, its id in
+    // ModelIds.h, and a lane for it in app/NoteLanes.h if it is drawn.
+    struct SingParamInfo
     {
-        switch (param)
-        {
-            case Note::SingParam::vibrato:     return ids::singVib;
-            case Note::SingParam::portamento:  return ids::singPorta;
-            case Note::SingParam::consonant:   return ids::singCons;
-            case Note::SingParam::preutter:    return ids::singPre;
-            case Note::SingParam::overlap:     return ids::singOvl;
-        }
+        Note::SingParam param;
+        const juce::Identifier& id;
+        int min, max;
+    };
 
-        return ids::singVib;
+    const SingParamInfo singParams[] = {
+        { Note::SingParam::vibrato,     ids::singVib,   -100, 100 },
+        { Note::SingParam::portamento,  ids::singPorta, -200, 200 },
+        { Note::SingParam::consonant,   ids::singCons,  -100, 100 },
+        { Note::SingParam::preutter,    ids::singPre,   -150, 150 },
+        { Note::SingParam::overlap,     ids::singOvl,   -150, 150 },
+    };
+
+    static_assert (std::extent_v<decltype (singParams)> == Note::numSingParams);
+
+    const SingParamInfo& infoOf (Note::SingParam param)
+    {
+        const auto& info = singParams[(size_t) param];
+        jassert (info.param == param);   // the rows out of the enum's order
+        return info;
     }
 }
 
-int Note::minSingParam (SingParam param)
-{
-    switch (param)
-    {
-        case SingParam::vibrato:     return -100;
-        case SingParam::portamento:  return -200;
-        case SingParam::consonant:   return -100;
-        case SingParam::preutter:
-        case SingParam::overlap:     return -150;
-    }
-
-    return 0;
-}
-
-int Note::maxSingParam (SingParam param)
-{
-    switch (param)
-    {
-        case SingParam::vibrato:     return 100;
-        case SingParam::portamento:  return 200;
-        case SingParam::consonant:   return 100;
-        case SingParam::preutter:
-        case SingParam::overlap:     return 150;
-    }
-
-    return 0;
-}
+int Note::minSingParam (SingParam param)  { return infoOf (param).min; }
+int Note::maxSingParam (SingParam param)  { return infoOf (param).max; }
 
 int Note::getSingParam (SingParam param) const
 {
-    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (singParamId (param), 0));
+    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (infoOf (param).id, 0));
 }
 
 void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
@@ -599,9 +588,9 @@ void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
     const auto clamped = juce::jlimit (minSingParam (param), maxSingParam (param), value);
 
     if (clamped == 0)
-        state.removeProperty (singParamId (param), um);
+        state.removeProperty (infoOf (param).id, um);
     else
-        state.setProperty (singParamId (param), clamped, um);
+        state.setProperty (infoOf (param).id, clamped, um);
 }
 
 double Note::getSlideOut() const

@@ -3,6 +3,7 @@
 // the eraser do to it.
 
 #include <algorithm>
+#include <optional>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -208,6 +209,130 @@ TEST_CASE ("A singer's per-note offsets are lanes, stored only when set, and cop
 
     note.setSingParam (Note::SingParam::consonant, 0, &f.um);
     CHECK (! note.state.hasProperty (ids::singCons));
+}
+
+TEST_CASE ("Each lane's name, range and shape", "[song][controllers][lanes]")
+{
+    using carve::app::lanes::Kind;
+    namespace lanes = carve::app::lanes;
+    using SingParam = Note::SingParam;
+
+    struct Expected
+    {
+        Kind kind;
+        const char* name;
+        const char* shortName;
+        int min, max;
+        bool bipolar, perNote;
+        std::optional<SingParam> singParam;
+    };
+
+    const Expected expected[] = {
+        { Kind::velocity,       "Velocity",         "Vel",   1, 127,  false, true,  std::nullopt },
+        { Kind::tune,           "Tune",             "Tune",  -12, 12, true,  true,  std::nullopt },
+        { Kind::retrigger,      "Retrigger",        "Roll",  0, 7,    false, true,  std::nullopt },
+        { Kind::buzzPitch,      "Buzz Pitch",       "Buzz",  24, 96,  false, true,  std::nullopt },
+        { Kind::slideOut,       "Slide Out",        "Slide", -5, 5,   true,  true,  std::nullopt },
+        { Kind::pitchBend,      "Pitch Bend",       "Bend",  0, 1,    true,  false, std::nullopt },
+        { Kind::modWheel,       "Mod Wheel",        "Mod",   0, 1,    false, false, std::nullopt },
+        { Kind::singVibrato,    "Vibrato",          "Vib",   -100, 100, true, true, SingParam::vibrato },
+        { Kind::singPortamento, "Portamento",       "Port",  -200, 200, true, true, SingParam::portamento },
+        { Kind::singConsonant,  "Consonant Length", "Cons",  -100, 100, true, true, SingParam::consonant },
+        { Kind::singPreutter,   "Preutterance",     "Pre",   -150, 150, true, true, SingParam::preutter },
+        { Kind::singOverlap,    "Overlap",          "Ovl",   -150, 150, true, true, SingParam::overlap },
+        { Kind::singDynamics,   "Dynamics",         "Dyn",   0, 1,    true,  false, std::nullopt },
+        { Kind::rollStep,       "Roll Step",        "Step",  -12, 12, true,  true,  std::nullopt },
+    };
+
+    for (const auto& e : expected)
+    {
+        INFO (e.name);
+        CHECK (juce::String (lanes::nameOf (e.kind)) == e.name);
+        CHECK (juce::String (lanes::shortNameOf (e.kind)) == e.shortName);
+        CHECK (lanes::minOf (e.kind) == e.min);
+        CHECK (lanes::maxOf (e.kind) == e.max);
+        CHECK (lanes::isBipolar (e.kind) == e.bipolar);
+        CHECK (lanes::isPerNote (e.kind) == e.perNote);
+        CHECK (lanes::singParamOf (e.kind) == e.singParam);
+
+        if (e.singParam)
+        {
+            CHECK (Note::minSingParam (*e.singParam) == e.min);
+            CHECK (Note::maxSingParam (*e.singParam) == e.max);
+        }
+    }
+
+    CHECK (lanes::controllerOf (Kind::pitchBend) == Controller::pitchBend);
+    CHECK (lanes::controllerOf (Kind::modWheel) == Controller::modWheel);
+    CHECK (lanes::controllerOf (Kind::singDynamics) == Controller::singDynamics);
+    CHECK (lanes::controllerOf (Kind::velocity) == Controller::modWheel);   // a per-note lane has no curve
+
+    // The menu's order, which is not the enum's.
+    Fixture f;
+    CHECK (lanes::kindsFor (f.generator) == std::vector<Kind> { Kind::velocity, Kind::pitchBend });
+    CHECK (lanes::kindsFor (f.song.addGenerator ("B", Generator::breakType, &f.um))
+           == std::vector<Kind> { Kind::velocity, Kind::tune, Kind::retrigger, Kind::rollStep, Kind::buzzPitch });
+    CHECK (lanes::kindsFor (f.song.addGenerator ("E", Generator::electricBassType, &f.um))
+           == std::vector<Kind> { Kind::velocity, Kind::slideOut });
+    CHECK (lanes::kindsFor (f.song.addGenerator ("V", Generator::utauType, &f.um))
+           == std::vector<Kind> { Kind::velocity, Kind::singVibrato, Kind::singPortamento, Kind::singConsonant,
+                                  Kind::singPreutter, Kind::singOverlap, Kind::singDynamics });
+}
+
+TEST_CASE ("Every lane kind has one row in the lane table", "[song][controllers][lanes]")
+{
+    namespace lanes = carve::app::lanes;
+
+    for (int k = 0; k < lanes::numKinds; ++k)
+    {
+        INFO ("kind " << k);
+        const auto rows = std::count_if (lanes::laneTable().begin(), lanes::laneTable().end(),
+                                         [k] (const auto& row) { return (int) row.kind == k; });
+        CHECK (rows == 1);
+    }
+
+    for (const auto& row : lanes::laneTable())
+    {
+        INFO (row.name);
+        CHECK (row.shownFor != nullptr);
+        CHECK (row.controller.has_value() == (row.get == nullptr));     // a curve, or a value per note
+        CHECK ((row.get == nullptr) == (row.set == nullptr));
+        CHECK (row.min < row.max);
+    }
+}
+
+TEST_CASE ("What the lane's gutter says of a step", "[song][controllers][lanes]")
+{
+    using carve::app::lanes::Kind;
+    namespace lanes = carve::app::lanes;
+
+    CHECK (lanes::describe (Kind::velocity, 100) == "100");
+    CHECK (lanes::describe (Kind::tune, 3) == "+3");
+    CHECK (lanes::describe (Kind::tune, -3) == "-3");
+    CHECK (lanes::describe (Kind::tune, 0) == "0");
+    CHECK (lanes::describe (Kind::rollStep, 0) == "none");
+    CHECK (lanes::describe (Kind::rollStep, 2) == "+2/hit");
+    CHECK (lanes::describe (Kind::rollStep, -2) == "-2/hit");
+    CHECK (lanes::describe (Kind::retrigger, 0) == "off");
+    CHECK (lanes::describe (Kind::retrigger, 1) == "1/8");
+    CHECK (lanes::describe (Kind::retrigger, 7) == "1/64");
+    CHECK (lanes::describe (Kind::buzzPitch, 48) == "C2");
+    CHECK (lanes::describe (Kind::slideOut, 0) == "none");
+    CHECK (lanes::describe (Kind::slideOut, 2) == "up 1/16");
+    CHECK (lanes::describe (Kind::slideOut, -5) == "down 1/2");
+    CHECK (lanes::describe (Kind::singConsonant, 0) == "as recorded");
+    CHECK (lanes::describe (Kind::singConsonant, 100) == "2.00x");
+    CHECK (lanes::describe (Kind::singVibrato, 0) == "voice");
+    CHECK (lanes::describe (Kind::singVibrato, 20) == "+20");
+    CHECK (lanes::describe (Kind::singPortamento, 0) == "as set");
+    CHECK (lanes::describe (Kind::singPreutter, -30) == "-30 ms");
+    CHECK (lanes::describe (Kind::singOverlap, 30) == "+30 ms");
+
+    CHECK (lanes::describe (Kind::pitchBend, 0.5f) == "+1.00 st");
+    CHECK (lanes::describe (Kind::pitchBend, -0.25f) == "-0.50 st");
+    CHECK (lanes::describe (Kind::modWheel, 0.5f) == "64");
+    CHECK (lanes::describe (Kind::singDynamics, 0.0f) == "0 dB");
+    CHECK (lanes::describe (Kind::singDynamics, 3.0f) == "+3.0 dB");
 }
 
 //==============================================================================
