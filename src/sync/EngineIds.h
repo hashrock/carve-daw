@@ -41,10 +41,27 @@ inline bool isEffectPlugin (const te::Plugin& plugin)  { return getEffectId (plu
 // and what tells a track's instrument from the other plugins on it. The
 // engine's half of the type table (model/GeneratorTypes.h); a type with no
 // instrument -- an audio row, a visual sampler -- has no row here.
+//
+// Each row also says what EditSync writes into a pattern's MIDI clip for the
+// instrument: plain notes for most, or notes plus the triggers (sysex) a
+// particular plugin reads. Each kind is one compiler in EditSync
+// (rebuildClips' contentFor). A switch over the kind, not a list of types,
+// picks it, so a kind added here is a compile warning at every place that has
+// to handle it.
+enum class NoteContent
+{
+    notes,               // the pattern's notes as they are
+    voicebankTriggers,   // UtauPlugin: a trigger per sung note, no notes
+    modelledTriggers,    // VocalModelPlugin: the same, planned by the model
+    breakTriggers,       // BreakPlugin: notes, and a trigger per play mode
+    bassTriggers         // ElectricBassPlugin: notes, and a trigger per technique
+};
+
 struct InstrumentPlugin
 {
     const char* generatorType;
     const char* pluginType;
+    NoteContent content = NoteContent::notes;
 };
 
 inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
@@ -59,16 +76,16 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName },
         { G::acousticDrumsType, plugins::AcousticDrumsPlugin::xmlTypeName },
         { G::drumModelType,     plugins::DrumModelPlugin::xmlTypeName },
-        { G::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName },
+        { G::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName,  NoteContent::bassTriggers },
         { G::pianoType,         plugins::PianoPlugin::xmlTypeName },
         { G::bassModelType,     plugins::BassModelPlugin::xmlTypeName },
-        { G::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName },
-        { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName },   // one plugin, told the language
+        { G::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },
+        { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },   // one plugin, told the language
         { G::samplerType,       te::SamplerPlugin::xmlTypeName },
         { G::drumKitType,       te::SamplerPlugin::xmlTypeName },
         { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
-        { G::utauType,          plugins::UtauPlugin::xmlTypeName },
-        { G::breakType,         plugins::BreakPlugin::xmlTypeName },
+        { G::utauType,          plugins::UtauPlugin::xmlTypeName,          NoteContent::voicebankTriggers },
+        { G::breakType,         plugins::BreakPlugin::xmlTypeName,         NoteContent::breakTriggers },
         { G::pluginType,        te::ExternalPlugin::xmlTypeName },
     };
 
@@ -84,6 +101,44 @@ inline const char* findInstrumentPluginType (const juce::String& generatorType)
             return row.pluginType;
 
     return nullptr;
+}
+
+// What rebuildClips writes for `generatorType`'s instrument: plain notes for
+// a type with nothing more particular in the table (or none at all).
+inline NoteContent findNoteContent (const juce::String& generatorType)
+{
+    for (const auto& row : getInstrumentPlugins())
+        if (generatorType == row.generatorType)
+            return row.content;
+
+    return NoteContent::notes;
+}
+
+// Whether a clip compiled as `content` holds times in seconds, worked out
+// from the tempo when it was written -- so a tempo change has to write it
+// again (a full sync), where moving the clips is enough for plain notes.
+inline bool isTimedInSeconds (NoteContent content)
+{
+    switch (content)
+    {
+        // A singer's notes are synthesised (or planned, for the modelled
+        // one) to their length in seconds.
+        case NoteContent::voicebankTriggers:
+        case NoteContent::modelledTriggers:
+        // A break's triggers carry note lengths in seconds, and a repitched
+        // one plays at a rate the tempo sets.
+        case NoteContent::breakTriggers:
+            return true;
+
+        // A slide's trigger carries its length in milliseconds at the tempo
+        // it starts in, but a tempo change has never rewritten it: it keeps
+        // the old length until the next full sync.
+        case NoteContent::bassTriggers:
+        case NoteContent::notes:
+            return false;
+    }
+
+    return false;
 }
 
 // Whether `plugin` is a track's instrument: one of the table's plugin types,

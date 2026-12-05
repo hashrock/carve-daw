@@ -1149,6 +1149,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/EnglishLyricTests.cpp
         tests/VisualSamplerTests.cpp
         tests/SongBundleTests.cpp
+        tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp

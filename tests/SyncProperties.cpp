@@ -896,6 +896,20 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
         INFO (type);
         const bool instrument = getGeneratorTypeInfo (type).family == GeneratorFamily::instrument;
         CHECK ((sync::findInstrumentPluginType (type) != nullptr) == instrument);
+
+        // What the roll offers on a note is what the clip compiler sends: a
+        // bar for play modes or techniques nothing reads would do nothing, and
+        // a compiler reading a field the roll hides could never be told it.
+        const auto& info = getGeneratorTypeInfo (type);
+        const auto content = sync::findNoteContent (type);
+        using Content = sync::NoteContent;
+        CHECK (info.readsPlayModes == (content == Content::breakTriggers));
+        CHECK (info.readsTechniques == (content == Content::bassTriggers));
+        CHECK (info.singsLyrics == (content == Content::voicebankTriggers || content == Content::modelledTriggers));
+
+        // Which types a tempo change sends back to a full sync: the singers
+        // and the break, as before the table said so.
+        CHECK (sync::isTimedInSeconds (content) == (info.singsLyrics || type == Generator::breakType));
     }
 
     // And each built-in one is a plugin the engine can make and then find

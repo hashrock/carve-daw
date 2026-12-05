@@ -160,19 +160,25 @@ void ClipPropertiesPanel::setSong (model::Song newSong)
     song.state.addListener (this);
 
     selection.clear();
-    audioSelection.clear();
-    visualSelection.clear();
     refresh();
 }
 
-void ClipPropertiesPanel::setSelection (const std::vector<model::PlaylistClip>& clips,
-                                        const std::vector<model::AudioClip>& audioClips,
-                                        const std::vector<model::VisualClip>& visualClips)
+void ClipPropertiesPanel::setSelection (const std::vector<model::PlaylistItem>& items)
 {
-    selection = clips;
-    audioSelection = audioClips;
-    visualSelection = visualClips;
+    selection = items;
     refresh();
+}
+
+template <typename Clip>
+std::vector<Clip> ClipPropertiesPanel::selected (model::PlaylistItem::Kind kind) const
+{
+    std::vector<Clip> result;
+
+    for (const auto& item : selection)
+        if (item.getKind() == kind)
+            result.emplace_back (item.state);
+
+    return result;
 }
 
 double ClipPropertiesPanel::barPositionOf (double beat) const
@@ -224,7 +230,7 @@ std::vector<model::PlaylistClip> ClipPropertiesPanel::liveSelection() const
 
     // A clip removed from the playlist keeps a valid ValueTree, just an orphaned
     // one, so a stale selection would otherwise write into nothing.
-    for (const auto& clip : selection)
+    for (const auto& clip : selected<model::PlaylistClip> (model::PlaylistItem::Kind::pattern))
         if (clip.state.getParent().isValid() && patternFor (clip))
             result.push_back (clip);
 
@@ -235,7 +241,7 @@ std::vector<model::AudioClip> ClipPropertiesPanel::liveAudioSelection() const
 {
     std::vector<model::AudioClip> result;
 
-    for (const auto& clip : audioSelection)
+    for (const auto& clip : selected<model::AudioClip> (model::PlaylistItem::Kind::audio))
         if (clip.state.getParent().isValid())
             result.push_back (clip);
 
@@ -246,7 +252,7 @@ std::vector<model::VisualClip> ClipPropertiesPanel::liveVisualSelection() const
 {
     std::vector<model::VisualClip> result;
 
-    for (const auto& clip : visualSelection)
+    for (const auto& clip : selected<model::VisualClip> (model::PlaylistItem::Kind::visual))
         if (clip.state.getParent().isValid())
             result.push_back (clip);
 

@@ -521,7 +521,8 @@ namespace
             ensureInternalInstrument (edit, track, generator);
         }
 
-        ensureNoteMonitor (edit, track, generator.isDrumKit());
+        // The pad grid lights its pads from the monitor.
+        ensureNoteMonitor (edit, track, generator.hasPads());
     }
 
     bool samplerSoundsAreLoaded (te::Edit& edit)
@@ -2390,6 +2391,22 @@ namespace
         return true;
     }
 
+    // The perf probe's name for rebuilding a track's clips, by what they
+    // hold: the costly compilers get a line of their own.
+    const char* clipsScopeName (sync::NoteContent content)
+    {
+        switch (content)
+        {
+            case sync::NoteContent::modelledTriggers:   return "sync.clips.vocal";
+            case sync::NoteContent::voicebankTriggers:  return "sync.clips.utau";
+            case sync::NoteContent::breakTriggers:      return "sync.clips.break";
+            case sync::NoteContent::bassTriggers:
+            case sync::NoteContent::notes:              return "sync.clips";
+        }
+
+        return "sync.clips";
+    }
+
     // Reconciles the track's MIDI clips against the playlist instead of
     // deleting and recreating them, so the common edit (notes changing inside
     // a pattern) rewrites a clip's MidiList in place. tracktion still rebuilds
@@ -2419,15 +2436,20 @@ namespace
 
         std::vector<Desired> desired;
 
+        using Content = sync::NoteContent;
+        const auto content = sync::findNoteContent (generator.getType());
+
         // A singer gets triggers in place of notes (see wantedTriggersFor),
         // and is told which of its notes are still in the song once they have
         // all been asked for.
-        auto* singer = generator.isUtau() ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
+        auto* singer = content == Content::voicebankTriggers
+                           ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
 
         if (singer != nullptr)
             singer->beginPreparing();
 
-        auto* vocalModel = generator.isVocalModel() ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
+        auto* vocalModel = content == Content::modelledTriggers
+                               ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
 
         if (vocalModel != nullptr)
             vocalModel->beginPreparing();
@@ -2435,31 +2457,33 @@ namespace
         auto contentFor = [&] (Desired& want, const model::Pattern& pattern, double patternLength,
                                double clipLength, int transpose, double clipStartBeat)
         {
-            if (generator.isUtau())
+            switch (content)
             {
-                if (singer != nullptr)
-                    want.triggers = wantedTriggersFor (*singer, pattern, patternLength, clipLength, transpose,
-                                                       clipStartBeat, edit.tempoSequence);
-            }
-            else if (generator.isVocalModel())
-            {
-                if (vocalModel != nullptr)
-                    want.triggers = wantedVocalTriggersFor (*vocalModel, pattern, patternLength, clipLength, transpose,
-                                                            clipStartBeat, edit.tempoSequence, want.id);
-            }
-            else if (generator.isBreak())
-            {
-                wantedBreakContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
-                                       edit.tempoSequence, want.notes, want.triggers);
-            }
-            else if (generator.isElectricBass())
-            {
-                wantedBassContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
-                                      edit.tempoSequence, want.notes, want.triggers);
-            }
-            else
-            {
-                want.notes = wantedNotesFor (pattern, patternLength, clipLength, transpose);
+                case Content::voicebankTriggers:
+                    if (singer != nullptr)
+                        want.triggers = wantedTriggersFor (*singer, pattern, patternLength, clipLength, transpose,
+                                                           clipStartBeat, edit.tempoSequence);
+                    break;
+
+                case Content::modelledTriggers:
+                    if (vocalModel != nullptr)
+                        want.triggers = wantedVocalTriggersFor (*vocalModel, pattern, patternLength, clipLength, transpose,
+                                                                clipStartBeat, edit.tempoSequence, want.id);
+                    break;
+
+                case Content::breakTriggers:
+                    wantedBreakContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
+                                           edit.tempoSequence, want.notes, want.triggers);
+                    break;
+
+                case Content::bassTriggers:
+                    wantedBassContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
+                                          edit.tempoSequence, want.notes, want.triggers);
+                    break;
+
+                case Content::notes:
+                    want.notes = wantedNotesFor (pattern, patternLength, clipLength, transpose);
+                    break;
             }
 
             want.controllers = wantedControllersFor (generator, pattern, patternLength, clipLength);
@@ -2841,10 +2865,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
         }
         else
         {
-            perf::Scope p (generator.isVocalModel() ? "sync.clips.vocal"
-                           : generator.isUtau()     ? "sync.clips.utau"
-                           : generator.isBreak()    ? "sync.clips.break"
-                                                    : "sync.clips");
+            perf::Scope p (clipsScopeName (sync::findNoteContent (generator.getType())));
             rebuildClips (song, generator, edit, track, audition, auditionLoopBeats);
         }
     }
@@ -3047,13 +3068,10 @@ void EditSync::applyTempoOnly()
     {
         const auto& generator = generators[(size_t) i];
 
-        // A singer's notes are synthesised (or planned, for the modelled
-        // one) to their length in seconds, which a tempo change moves: only a
-        // full sync prepares them again.
-        // A break's triggers carry note lengths in seconds, and a repitched
-        // one plays at a rate the tempo sets: only the full sync rewrites
-        // either.
-        if (generator.singsLyrics() || generator.isBreak())
+        // Clips holding times in seconds (a singer's notes, a break's
+        // triggers) were worked out at the old tempo: only a full sync
+        // writes them again.
+        if (sync::isTimedInSeconds (sync::findNoteContent (generator.getType())))
         {
             scheduleResync();
             return;

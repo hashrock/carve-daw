@@ -50,9 +50,8 @@ public:
     ~ClipPropertiesPanel() override;
 
     void setSong (model::Song newSong);
-    void setSelection (const std::vector<model::PlaylistClip>& clips,
-                       const std::vector<model::AudioClip>& audioClips,
-                       const std::vector<model::VisualClip>& visualClips);
+    // Every selected placement, of whatever kind; the panel sorts them.
+    void setSelection (const std::vector<model::PlaylistItem>&);
 
     // Edit Flipbook: the host owns the editor window.
     std::function<void (const juce::File&)> onEditFlipbook;
@@ -127,9 +126,12 @@ private:
     juce::Component content;
 
     model::Song song { model::Song::create ("Untitled") };
-    std::vector<model::PlaylistClip> selection;
-    std::vector<model::AudioClip> audioSelection;
-    std::vector<model::VisualClip> visualSelection;
+    std::vector<model::PlaylistItem> selection;
+
+    // The selected placements of one kind, in selection order, as that
+    // kind's own wrapper.
+    template <typename Clip>
+    std::vector<Clip> selected (model::PlaylistItem::Kind) const;
 
     VisualClipPanel visualPanel { visual::getSharedMediaCache() };
     juce::TextButton editFlipbookButton { TRANS ("Edit Flipbook...") };

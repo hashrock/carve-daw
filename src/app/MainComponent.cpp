@@ -252,11 +252,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
         return result;
     };
 
-    playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistClip>& clips,
-                                              const std::vector<model::AudioClip>& audioClips,
-                                              const std::vector<model::VisualClip>& visualClips)
+    playlist.onClipSelectionChanged = [this] (const std::vector<model::PlaylistItem>& items)
     {
-        clipProperties.setSelection (clips, audioClips, visualClips);
+        clipProperties.setSelection (items);
     };
 
     // A flipbook clip opens its editor; any other picture has nothing to open.

@@ -7,24 +7,6 @@ namespace carve::model
 
 namespace
 {
-    // Every node that names a file or a voicebank folder, in document order.
-    std::vector<juce::ValueTree> mediaNodes (const Song& song)
-    {
-        std::vector<juce::ValueTree> nodes;
-
-        for (const auto& generator : song.getGenerators())
-            for (const auto& sound : generator.getSounds())
-                nodes.push_back (sound.state);
-
-        for (const auto& clip : song.getPlaylist().getAudioClips())
-            nodes.push_back (clip.state);
-
-        for (const auto& clip : song.getPlaylist().getVisualClips())
-            nodes.push_back (clip.state);
-
-        return nodes;
-    }
-
     // Formats already compressed gain nothing from the zip's own.
     int compressionFor (const juce::String& path)
     {
@@ -66,16 +48,18 @@ SongBundle planSongBundle (const Song& song)
         return placed[sourceKey] = "Media/" + name;
     };
 
-    for (auto node : mediaNodes (copy))
+    // Every node that names a file or a voicebank folder, in the order
+    // Song::forEachMediaNode gives: the first to claim a name keeps it.
+    copy.forEachMediaNode ([&] (juce::ValueTree node)
     {
         if (! FileRef::hasFile (node))
-            continue;
+            return;
 
         const auto file = FileRef::getFile (node);
         const auto fileName = FileRef::getFileName (node);
 
         if (fileName.isEmpty())
-            continue;
+            return;
 
         const bool present = file.existsAsFile() || file.isDirectory();
         const auto key = present ? file.getFullPathName() : "missing:" + fileName;
@@ -102,7 +86,7 @@ SongBundle planSongBundle (const Song& song)
 
         node.removeProperty (ids::file, nullptr);
         node.setProperty (ids::relPath, path, nullptr);
-    }
+    });
 
     bundle.songXml = copy.toXmlString();
     return bundle;

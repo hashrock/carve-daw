@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <type_traits>
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -546,52 +547,40 @@ void Note::copyExtrasFrom (const juce::ValueTree& source, juce::UndoManager* um)
 
 namespace
 {
-    const juce::Identifier& singParamId (Note::SingParam param)
+    // Each SingParam's property and range, in the enum's order. To add one:
+    // the enum (SongModel.h, with numSingParams), a row here, its id in
+    // ModelIds.h, and a lane for it in app/NoteLanes.h if it is drawn.
+    struct SingParamInfo
     {
-        switch (param)
-        {
-            case Note::SingParam::vibrato:     return ids::singVib;
-            case Note::SingParam::portamento:  return ids::singPorta;
-            case Note::SingParam::consonant:   return ids::singCons;
-            case Note::SingParam::preutter:    return ids::singPre;
-            case Note::SingParam::overlap:     return ids::singOvl;
-        }
+        Note::SingParam param;
+        const juce::Identifier& id;
+        int min, max;
+    };
 
-        return ids::singVib;
+    const SingParamInfo singParams[] = {
+        { Note::SingParam::vibrato,     ids::singVib,   -100, 100 },
+        { Note::SingParam::portamento,  ids::singPorta, -200, 200 },
+        { Note::SingParam::consonant,   ids::singCons,  -100, 100 },
+        { Note::SingParam::preutter,    ids::singPre,   -150, 150 },
+        { Note::SingParam::overlap,     ids::singOvl,   -150, 150 },
+    };
+
+    static_assert (std::extent_v<decltype (singParams)> == Note::numSingParams);
+
+    const SingParamInfo& infoOf (Note::SingParam param)
+    {
+        const auto& info = singParams[(size_t) param];
+        jassert (info.param == param);   // the rows out of the enum's order
+        return info;
     }
 }
 
-int Note::minSingParam (SingParam param)
-{
-    switch (param)
-    {
-        case SingParam::vibrato:     return -100;
-        case SingParam::portamento:  return -200;
-        case SingParam::consonant:   return -100;
-        case SingParam::preutter:
-        case SingParam::overlap:     return -150;
-    }
-
-    return 0;
-}
-
-int Note::maxSingParam (SingParam param)
-{
-    switch (param)
-    {
-        case SingParam::vibrato:     return 100;
-        case SingParam::portamento:  return 200;
-        case SingParam::consonant:   return 100;
-        case SingParam::preutter:
-        case SingParam::overlap:     return 150;
-    }
-
-    return 0;
-}
+int Note::minSingParam (SingParam param)  { return infoOf (param).min; }
+int Note::maxSingParam (SingParam param)  { return infoOf (param).max; }
 
 int Note::getSingParam (SingParam param) const
 {
-    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (singParamId (param), 0));
+    return juce::jlimit (minSingParam (param), maxSingParam (param), (int) state.getProperty (infoOf (param).id, 0));
 }
 
 void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
@@ -599,9 +588,9 @@ void Note::setSingParam (SingParam param, int value, juce::UndoManager* um)
     const auto clamped = juce::jlimit (minSingParam (param), maxSingParam (param), value);
 
     if (clamped == 0)
-        state.removeProperty (singParamId (param), um);
+        state.removeProperty (infoOf (param).id, um);
     else
-        state.setProperty (singParamId (param), clamped, um);
+        state.setProperty (infoOf (param).id, clamped, um);
 }
 
 double Note::getSlideOut() const
@@ -841,44 +830,51 @@ void Generator::setVoicebankFolder (const juce::File& folder, juce::UndoManager*
     setSingleSound (folder, um);
 }
 
+const std::vector<Generator::VoiceStyleField>& Generator::getVoiceStyleFields()
+{
+    static const std::vector<VoiceStyleField> fields {
+        { ids::voiceGender,      -100.0, 100.0, &VoiceStyle::gender },
+        { ids::voiceBreath,         0.0, 100.0, &VoiceStyle::breath },
+        { ids::voiceBrightness,  -100.0, 100.0, &VoiceStyle::brightness },
+        { ids::voiceModulation,     0.0, 100.0, &VoiceStyle::modulation },
+        { ids::voiceNormalize,      0.0, 100.0, &VoiceStyle::normalize },
+        { ids::voiceGain,         -24.0,  24.0, &VoiceStyle::gain },
+        { ids::voiceVibrato,        0.0, 100.0, &VoiceStyle::vibrato },
+        { ids::voiceVibratoRate,    3.0,   8.0, &VoiceStyle::vibratoRate },
+        { ids::voicePortamento,     0.0, 200.0, &VoiceStyle::portamento },
+        { ids::voiceSnap,           0.0, 100.0, &VoiceStyle::snap },
+        { ids::voiceOvershoot,      0.0, 100.0, &VoiceStyle::overshoot },
+        { ids::voiceScoop,          0.0, 100.0, &VoiceStyle::scoop },
+    };
+
+    return fields;
+}
+
 Generator::VoiceStyle Generator::getVoiceStyle() const
 {
     VoiceStyle style;
-    style.gender = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceGender, style.gender));
-    style.breath = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceBreath, style.breath));
-    style.brightness = juce::jlimit (-100.0, 100.0, (double) state.getProperty (ids::voiceBrightness, style.brightness));
-    style.modulation = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceModulation, style.modulation));
-    style.normalize = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceNormalize, style.normalize));
-    style.gain = juce::jlimit (-24.0, 24.0, (double) state.getProperty (ids::voiceGain, style.gain));
-    style.vibrato = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceVibrato, style.vibrato));
-    style.vibratoRate = juce::jlimit (3.0, 8.0, (double) state.getProperty (ids::voiceVibratoRate, style.vibratoRate));
-    style.portamento = juce::jlimit (0.0, 200.0, (double) state.getProperty (ids::voicePortamento, style.portamento));
-    style.snap = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceSnap, style.snap));
-    style.overshoot = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceOvershoot, style.overshoot));
-    style.scoop = juce::jlimit (0.0, 100.0, (double) state.getProperty (ids::voiceScoop, style.scoop));
+
+    for (const auto& field : getVoiceStyleFields())
+        style.*field.member = juce::jlimit (field.low, field.high,
+                                            (double) state.getProperty (field.id, style.*field.member));
+
     return style;
 }
 
 void Generator::setVoiceStyleValue (const juce::Identifier& id, double value, juce::UndoManager* um)
 {
+    const auto& fields = getVoiceStyleFields();
+    const auto field = std::find_if (fields.begin(), fields.end(), [&id] (const auto& f) { return f.id == id; });
+
+    if (field == fields.end())
+    {
+        jassertfalse;
+        return;
+    }
+
     const VoiceStyle defaults;
-    double low = 0.0, high = 100.0, fallback = 0.0;
-
-    if (id == ids::voiceGender)           { low = -100.0; fallback = defaults.gender; }
-    else if (id == ids::voiceBreath)      { fallback = defaults.breath; }
-    else if (id == ids::voiceBrightness)  { low = -100.0; fallback = defaults.brightness; }
-    else if (id == ids::voiceModulation)  { fallback = defaults.modulation; }
-    else if (id == ids::voiceNormalize)   { fallback = defaults.normalize; }
-    else if (id == ids::voiceGain)        { low = -24.0; high = 24.0; fallback = defaults.gain; }
-    else if (id == ids::voiceVibrato)     { fallback = defaults.vibrato; }
-    else if (id == ids::voiceVibratoRate) { low = 3.0; high = 8.0; fallback = defaults.vibratoRate; }
-    else if (id == ids::voicePortamento)  { high = 200.0; fallback = defaults.portamento; }
-    else if (id == ids::voiceSnap)        { fallback = defaults.snap; }
-    else if (id == ids::voiceOvershoot)   { fallback = defaults.overshoot; }
-    else if (id == ids::voiceScoop)       { fallback = defaults.scoop; }
-    else { jassertfalse; return; }
-
-    const auto clamped = juce::jlimit (low, high, value);
+    const auto fallback = defaults.*field->member;
+    const auto clamped = juce::jlimit (field->low, field->high, value);
 
     if (std::abs (clamped - fallback) < 1.0e-9)
         state.removeProperty (id, um);
@@ -1429,14 +1425,16 @@ void Generator::removePattern (const Pattern& pattern, juce::UndoManager* um)
 void Generator::replaceInstrument (const juce::String& type, const juce::PluginDescription* description,
                                    juce::UndoManager* um)
 {
-    jassert (canReplaceInstrument() && type != audioType && type != referenceType);
+    jassert (canReplaceInstrument() && getGeneratorTypeInfo (type).family == GeneratorFamily::instrument);
 
     for (const auto& node : { ids::PLUGIN, ids::INSTRUMENT, ids::SOUNDS, ids::SLICES })
         if (auto child = state.getChildWithName (node); child.isValid())
             state.removeChild (child, um);
 
-    for (const auto& property : { ids::voiceGender, ids::voiceBreath, ids::voiceBrightness, ids::voiceModulation, ids::voiceNormalize, ids::voiceGain,
-                                  ids::breakBars, ids::breakRepitch })
+    for (const auto& field : getVoiceStyleFields())
+        state.removeProperty (field.id, um);
+
+    for (const auto& property : { ids::breakBars, ids::breakRepitch })
         state.removeProperty (property, um);
 
     for (const auto& lane : getAutomationLanes())
@@ -1606,6 +1604,80 @@ void Playlist::removeVisualClip (const VisualClip& clip, juce::UndoManager* um)
     state.removeChild (clip.state, um);
 }
 
+std::vector<PlaylistItem> Playlist::getItems() const
+{
+    std::vector<PlaylistItem> items;
+
+    for (const auto& child : state)
+        if (PlaylistItem::isPlacement (child))
+            items.emplace_back (child);
+
+    return items;
+}
+
+void Playlist::removeItem (const PlaylistItem& item, juce::UndoManager* um)
+{
+    state.removeChild (item.state, um);
+}
+
+//==============================================================================
+// PlaylistItem
+
+void PlaylistItem::setStart (double beats, juce::UndoManager* um)
+{
+    switch (getKind())
+    {
+        case Kind::pattern:  PlaylistClip (state).setStart (beats, um); return;
+        case Kind::audio:    AudioClip (state).setStart (beats, um); return;
+        case Kind::visual:   VisualClip (state).setStart (beats, um); return;
+    }
+}
+
+std::optional<double> PlaylistItem::getLengthBeats (const Song& song) const
+{
+    switch (getKind())
+    {
+        case Kind::pattern:
+        {
+            const PlaylistClip clip (state);
+
+            if (auto generator = song.findGenerator (clip.getGeneratorId()))
+                if (auto pattern = generator->findPattern (clip.getPatternId()))
+                    return clip.getLength (pattern->getLengthBeats());
+
+            return std::nullopt;
+        }
+
+        case Kind::audio:
+        {
+            const AudioClip clip (state);
+            return song.beatsFromSeconds (song.secondsFromBeats (clip.getStart()) + clip.getLengthSeconds())
+                     - clip.getStart();
+        }
+
+        case Kind::visual:
+            return VisualClip (state).getLength();
+    }
+
+    return std::nullopt;
+}
+
+std::optional<double> PlaylistItem::getEndBeats (const Song& song) const
+{
+    // The audio end straight from the tempo walk rather than start + length,
+    // which would round twice.
+    if (getKind() == Kind::audio)
+    {
+        const AudioClip clip (state);
+        return song.beatsFromSeconds (song.secondsFromBeats (clip.getStart()) + clip.getLengthSeconds());
+    }
+
+    if (const auto length = getLengthBeats (song))
+        return getStart() + *length;
+
+    return std::nullopt;
+}
+
 //==============================================================================
 // Song
 
@@ -1680,18 +1752,10 @@ bool Song::saveToFile (const juce::File& file) const
 void Song::ensureClipIds() const
 {
     // By value: the wrapper is a handle onto shared state, and writing needs a
-    // non-const one -- the same shape resolveMediaPaths uses below.
-    for (auto clip : getPlaylist().getClips())
-        if (clip.getId().isEmpty())
-            clip.state.setProperty (ids::id, newId(), nullptr);
-
-    for (auto clip : getPlaylist().getVisualClips())
-        if (clip.getId().isEmpty())
-            clip.state.setProperty (ids::id, newId(), nullptr);
-
-    for (auto clip : getPlaylist().getAudioClips())
-        if (clip.getId().isEmpty())
-            clip.state.setProperty (ids::id, newId(), nullptr);
+    // non-const one.
+    for (auto item : getPlaylist().getItems())
+        if (item.getId().isEmpty())
+            item.state.setProperty (ids::id, newId(), nullptr);
 }
 
 void Song::dropPatternSlots() const
@@ -1766,26 +1830,27 @@ void Song::clampValues() const
             }
         }
 
-    auto playlist = getPlaylist();
-
-    for (const auto& clip : playlist.getClips())
+    for (const auto& item : getPlaylist().getItems())
     {
-        clamp (clip.state, ids::start,  [] (const juce::var& v) { return PlaylistClip::clampStart (v); });
-        clamp (clip.state, ids::length, [] (const juce::var& v) { return PlaylistClip::clampLength (v); });
-    }
+        switch (item.getKind())
+        {
+            case PlaylistItem::Kind::pattern:
+                clamp (item.state, ids::start,  [] (const juce::var& v) { return PlaylistClip::clampStart (v); });
+                clamp (item.state, ids::length, [] (const juce::var& v) { return PlaylistClip::clampLength (v); });
+                break;
 
-    for (const auto& clip : playlist.getVisualClips())
-    {
-        clamp (clip.state, ids::start,  [] (const juce::var& v) { return VisualClip::clampStart (v); });
-        clamp (clip.state, ids::length, [] (const juce::var& v) { return VisualClip::clampLength (v); });
-    }
+            case PlaylistItem::Kind::visual:
+                clamp (item.state, ids::start,  [] (const juce::var& v) { return VisualClip::clampStart (v); });
+                clamp (item.state, ids::length, [] (const juce::var& v) { return VisualClip::clampLength (v); });
+                break;
 
-    for (const auto& clip : playlist.getAudioClips())
-    {
-        clamp (clip.state, ids::start,  [] (const juce::var& v) { return std::max (0.0, (double) v); });
-        clamp (clip.state, ids::offset, [] (const juce::var& v) { return std::max (0.0, (double) v); });
-        clamp (clip.state, ids::length,
-               [] (const juce::var& v) { return std::max (AudioClip::minLengthSeconds, (double) v); });
+            case PlaylistItem::Kind::audio:
+                clamp (item.state, ids::start,  [] (const juce::var& v) { return std::max (0.0, (double) v); });
+                clamp (item.state, ids::offset, [] (const juce::var& v) { return std::max (0.0, (double) v); });
+                clamp (item.state, ids::length,
+                       [] (const juce::var& v) { return std::max (AudioClip::minLengthSeconds, (double) v); });
+                break;
+        }
     }
 
     clamp (state, ids::tempo, [] (const juce::var& v) { return TempoChange::clampBpm (v); });
@@ -1796,57 +1861,42 @@ void Song::clampValues() const
         Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
 }
 
+void Song::forEachMediaNode (const std::function<void (juce::ValueTree)>& visit) const
+{
+    for (const auto& generator : getGenerators())
+        for (const auto& sound : generator.getSounds())
+            visit (sound.state);
+
+    for (const auto& clip : getPlaylist().getAudioClips())
+        visit (clip.state);
+
+    for (const auto& clip : getPlaylist().getVisualClips())
+        visit (clip.state);
+}
+
 void Song::resolveMediaPaths (const juce::File& songFile) const
 {
     const auto directory = songFile.getParentDirectory();
-
-    for (const auto& generator : getGenerators())
-        for (const auto& sound : generator.getSounds())
-            FileRef::resolve (sound.state, directory);
-
-    for (const auto& clip : getPlaylist().getAudioClips())
-        FileRef::resolve (clip.state, directory);
-
-    for (const auto& clip : getPlaylist().getVisualClips())
-        FileRef::resolve (clip.state, directory);
+    forEachMediaNode ([&directory] (juce::ValueTree node) { FileRef::resolve (node, directory); });
 }
 
 void Song::refreshMediaPaths (const juce::File& songFile) const
 {
     const auto directory = songFile.getParentDirectory();
-
-    for (const auto& generator : getGenerators())
-        for (const auto& sound : generator.getSounds())
-            FileRef::refresh (sound.state, directory);
-
-    for (const auto& clip : getPlaylist().getAudioClips())
-        FileRef::refresh (clip.state, directory);
-
-    for (const auto& clip : getPlaylist().getVisualClips())
-        FileRef::refresh (clip.state, directory);
+    forEachMediaNode ([&directory] (juce::ValueTree node) { FileRef::refresh (node, directory); });
 }
 
 std::vector<juce::ValueTree> Song::findMissingMedia() const
 {
     std::vector<juce::ValueTree> missing;
 
-    auto consider = [&missing] (const juce::ValueTree& node)
+    forEachMediaNode ([&missing] (const juce::ValueTree& node)
     {
         // A voicebank is a folder; everything else names a file.
         if (const auto file = FileRef::getFile (node);
             FileRef::hasFile (node) && ! file.existsAsFile() && ! file.isDirectory())
             missing.push_back (node);
-    };
-
-    for (const auto& generator : getGenerators())
-        for (const auto& sound : generator.getSounds())
-            consider (sound.state);
-
-    for (const auto& clip : getPlaylist().getAudioClips())
-        consider (clip.state);
-
-    for (const auto& clip : getPlaylist().getVisualClips())
-        consider (clip.state);
+    });
 
     return missing;
 }
@@ -1962,7 +2012,7 @@ Generator Song::addGenerator (const juce::String& name, const juce::String& type
     // An audio generator plays files off the playlist, so it never has
     // patterns; giving it an empty PATTERNS node would only invite a view to
     // offer a pattern grid for a row that can't play one.
-    if (type != Generator::audioType && type != Generator::referenceType)
+    if (getGeneratorTypeInfo (type).family != GeneratorFamily::audio)
         generator.appendChild (juce::ValueTree (ids::PATTERNS), nullptr);
 
     getOrCreateChild (state, ids::GENERATORS).appendChild (generator, um);
@@ -1974,35 +2024,45 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
     const auto id = generator.getId();
     auto playlist = getPlaylist();
 
-    for (const auto& clip : playlist.getClips())
-        if (clip.getGeneratorId() == id)
-            playlist.removeClip (clip, um);
-
-    for (const auto& clip : playlist.getAudioClips())
-        if (clip.getGeneratorId() == id)
-            playlist.removeAudioClip (clip, um);
-
-    for (const auto& clip : playlist.getVisualClips())
-        if (clip.getGeneratorId() == id)
-            playlist.removeVisualClip (clip, um);
+    for (const auto& item : playlist.getItems())
+        if (item.getGeneratorId() == id)
+            playlist.removeItem (item, um);
 
     // A compressor keyed from this generator, or a ducker triggered by it,
     // would keep naming it; the sync rebuilds sidechains from these ids, so a
-    // stale one is a broken bus. Every chain -- generators, groups, returns,
-    // the master and mastering -- found by walking the tree, since a ducker
-    // can sit on any of them.
-    std::function<void (juce::ValueTree)> clearSidechains = [&] (juce::ValueTree node)
+    // stale one is a broken bus. Every chain, not only the ones whose effects
+    // offer a picker today: a ducker can sit on a group, a return or the
+    // master, and a song written by a later version must not be left naming a
+    // generator that is gone.
+    forEachEffectChain ([&id, um] (std::vector<Effect> effects)
     {
-        if (node.hasType (ids::EFFECT) && node[ids::sidechainSource].toString() == id)
-            Effect (node).setSidechainSourceId ({}, um);
-
-        for (auto child : node)
-            clearSidechains (child);
-    };
-
-    clearSidechains (state);
+        for (auto effect : effects)
+            if (effect.getSidechainSourceId() == id)
+                effect.setSidechainSourceId ({}, um);
+    });
 
     state.getChildWithName (ids::GENERATORS).removeChild (generator.state, um);
+}
+
+void Song::forEachEffectChain (const std::function<void (std::vector<Effect>)>& visit) const
+{
+    for (const auto& generator : getGenerators())
+        visit (generator.getEffects());
+
+    for (const auto& group : getGroups())
+        visit (group.getEffects());
+
+    for (const auto& ret : getReturns())
+        visit (ret.getEffects());
+
+    // Read without materialising: getMasterBus makes the MASTER node on first
+    // use, and a walk must not change the song. (MASTERING lives under it and
+    // reads as empty until something is added.)
+    if (state.getChildWithName (ids::MASTER).isValid())
+    {
+        visit (getMasterBus().getEffects());
+        visit (getMasteringChain().getEffects());
+    }
 }
 
 namespace
@@ -2033,7 +2093,7 @@ std::vector<Generator> Song::getDuckerTriggerCandidates (const juce::String& own
 
     for (const auto& generator : getGenerators())
     {
-        if (! generator.isGabberKick() || generator.getId() == ownerId)
+        if (generator.getType() != Generator::gabberKickType || generator.getId() == ownerId)
             continue;
 
         if (group && generator.getGroupId() == group->getId())
@@ -2156,38 +2216,42 @@ Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* 
 
     // The playlist, copied onto the new row: the same placements, playing
     // the copies of the patterns they played.
+    // A row holds one kind of placement -- its generator's family decides
+    // which -- so walking them in document order puts the copies down in the
+    // same order a walk kind by kind would.
     auto playlist = getPlaylist();
 
-    for (const auto& clip : playlist.getClips())
+    for (const auto& item : playlist.getItems())
     {
-        if (clip.getGeneratorId() != sourceId)
+        if (item.getGeneratorId() != sourceId)
             continue;
 
-        if (auto found = renamed.find (clip.getPatternId()); found != renamed.end())
-            if (auto pattern = duplicate.findPattern (found->second))
-                playlist.addClip (duplicate, *pattern, clip.getStart(), ClipPlacement::of (clip), um);
-    }
+        switch (item.getKind())
+        {
+            case PlaylistItem::Kind::pattern:
+            {
+                // Rebuilt rather than copied, to play the copy of its pattern.
+                const PlaylistClip clip (item.state);
 
-    for (const auto& clip : playlist.getAudioClips())
-    {
-        if (clip.getGeneratorId() != sourceId)
-            continue;
+                if (auto found = renamed.find (clip.getPatternId()); found != renamed.end())
+                    if (auto pattern = duplicate.findPattern (found->second))
+                        playlist.addClip (duplicate, *pattern, clip.getStart(), ClipPlacement::of (clip), um);
 
-        auto placed = clip.state.createCopy();
-        placed.setProperty (ids::id, newId(), nullptr);
-        placed.setProperty (ids::generatorId, duplicate.getId(), nullptr);
-        playlist.state.appendChild (placed, um);
-    }
+                break;
+            }
 
-    for (const auto& clip : playlist.getVisualClips())
-    {
-        if (clip.getGeneratorId() != sourceId)
-            continue;
-
-        auto placed = clip.state.createCopy();
-        placed.setProperty (ids::id, newId(), nullptr);
-        placed.setProperty (ids::generatorId, duplicate.getId(), nullptr);
-        playlist.state.appendChild (placed, um);
+            // A file placement says nothing that points into the generator,
+            // so the copy is the node itself on the new row.
+            case PlaylistItem::Kind::audio:
+            case PlaylistItem::Kind::visual:
+            {
+                auto placed = item.state.createCopy();
+                placed.setProperty (ids::id, newId(), nullptr);
+                placed.setProperty (ids::generatorId, duplicate.getId(), nullptr);
+                playlist.state.appendChild (placed, um);
+                break;
+            }
+        }
     }
 
     return duplicate;
@@ -2201,22 +2265,10 @@ Playlist Song::getPlaylist() const
 double Song::getLengthBeats() const
 {
     double length = 0.0;
-    auto playlist = getPlaylist();
 
-    for (const auto& clip : playlist.getClips())
-        if (auto generator = findGenerator (clip.getGeneratorId()))
-            if (auto pattern = generator->findPattern (clip.getPatternId()))
-                length = std::max (length, clip.getStart() + clip.getLength (pattern->getLengthBeats()));
-
-    // An audio clip's length is in seconds, so where it ends in beats depends
-    // on the tempo it plays through.
-    for (const auto& clip : playlist.getVisualClips())
-        length = std::max (length, clip.getEnd());
-
-    for (const auto& clip : playlist.getAudioClips())
-        length = std::max (length,
-                           beatsFromSeconds (secondsFromBeats (clip.getStart())
-                                                 + clip.getLengthSeconds()));
+    for (const auto& item : getPlaylist().getItems())
+        if (const auto end = item.getEndBeats (*this))
+            length = std::max (length, *end);
 
     return length;
 }

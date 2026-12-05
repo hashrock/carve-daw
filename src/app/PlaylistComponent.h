@@ -119,13 +119,11 @@ public:
     std::function<void (const juce::String& generatorId,
                         const juce::String& patternId)> onSelectPattern;
 
-    // Fired whenever the set of selected clips changes, with the pattern
-    // placements and the audio placements apart -- they are different node
-    // types with different properties, and the host's panel shows one kind
-    // or the other. Both empty when nothing is selected.
-    std::function<void (const std::vector<model::PlaylistClip>&,
-                        const std::vector<model::AudioClip>&,
-                        const std::vector<model::VisualClip>&)> onClipSelectionChanged;
+    // Fired whenever the set of selected clips changes, with every selected
+    // placement whatever its kind, in selection order. Sorting them out is
+    // the host's panel's business: it shows one kind or another, and a
+    // mixed selection is its call to make. Empty when nothing is selected.
+    std::function<void (const std::vector<model::PlaylistItem>&)> onClipSelectionChanged;
 
     // A picture clip double-clicked: the host opens what draws it (a
     // flipbook's editor), if anything does.
@@ -467,7 +465,6 @@ private:
     // whose length isn't its pattern's ends up drawn in one place and clicked
     // in another. Empty when the clip's generator, or the pattern it names,
     // has gone.
-    double audioLengthBeats (const model::AudioClip&) const;
     std::optional<Placement> placementFor (const juce::ValueTree&) const;
     std::vector<Placement> placementsFor (const model::Generator&) const;
     std::optional<Placement> placementAt (const model::Generator&, double beat) const;
