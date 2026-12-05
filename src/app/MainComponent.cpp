@@ -1107,7 +1107,16 @@ void MainComponent::openSettings()
         });
     };
 
-    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose));
+    std::function<void()> restart;
+
+    if (onRestart != nullptr)
+        restart = [safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr && safe->onRestart != nullptr)
+                safe->onRestart();
+        };
+
+    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart));
 }
 
 void MainComponent::openSoundLibrary (const juce::String& packId)

@@ -902,6 +902,10 @@ target_sources(carve PRIVATE
 # readable the same way (see claimChosen).
 if(APPLE)
     target_sources(carve PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm)
+    # Restarting for a new language (see src/app/Relaunch.h): AppKit, the Mac only.
+    if(NOT CARVE_IOS)
+        target_sources(carve PRIVATE src/app/Relaunch.mm)
+    endif()
 else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
@@ -1151,6 +1155,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
+        tests/LocalisationTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
         tests/SingingLineTests.cpp

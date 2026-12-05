@@ -44,6 +44,11 @@ public:
     // this component's; the logo menu asks for them through these wherever
     // there is no menu bar to do it.
     std::function<void()> onShowAbout, onShowNotices;
+
+    // Restarting the app, for a new language (see LanguageSettings.h): the
+    // application's to do, after asking about unsaved changes. Left empty
+    // where the app cannot reopen itself (the iPad).
+    std::function<void()> onRestart;
     virtual bool isBrowserShown() const = 0;
 
     // The songs opened or saved most recently, newest first, for the File

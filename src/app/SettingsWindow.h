@@ -18,17 +18,18 @@ namespace carve::app
 class SettingsWindow : public juce::DocumentWindow
 {
 public:
-    SettingsWindow (te::Engine& engine, std::function<void()> onCloseCallback)
-        : juce::DocumentWindow ("Settings",
+    SettingsWindow (te::Engine& engine, std::function<void()> onCloseCallback,
+                    std::function<void()> onRestart)
+        : juce::DocumentWindow (TRANS ("Settings"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (engine)
+          content (engine, std::move (onRestart))
     {
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (420, 380, 900, 900);
+        setResizeLimits (420, 380 + LanguageSettings::preferredHeight + 21, 900, 1000);
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
