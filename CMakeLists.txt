@@ -1201,6 +1201,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         CARVE_APP_STORE=0)
     target_link_libraries(carve-playground-juce PRIVATE
         juce::juce_audio_utils
+        juce::juce_cryptography
+        juce::juce_dsp
         juce::juce_recommended_config_flags)
     target_compile_options(carve-playground-juce PRIVATE -w)
     target_include_directories(carve-playground-juce SYSTEM INTERFACE
@@ -1224,19 +1226,46 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
         src/app/PhonemeBand.cpp
+        src/app/MissingMediaWindow.cpp
+        src/app/DrumPadGrid.cpp
+        src/app/ClipPropertiesPanel.cpp
+        src/app/TransportBar.cpp
+        src/app/PlaylistComponent.cpp
+        src/app/SoundLibrary.cpp
+        src/app/SoundLibraryWindow.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
         src/model/GeneratorTypes.cpp
+        src/model/VisualSampler.cpp
+        src/model/SampleSongs.cpp
+        src/model/DemoSong.cpp
         src/visual/Flipbook.cpp
         src/visual/GifDecoder.cpp
+        src/visual/MediaCache.cpp
+        src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
         src/voice/EnglishLyric.cpp
         src/voice/VocalScore.cpp)
-    target_include_directories(carve-playground PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(APPLE)
+        target_sources(carve-playground PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm)
+    else()
+        target_sources(carve-playground PRIVATE src/app/SandboxAccess.cpp)
+    endif()
+    # The fakes first: <tracktion_engine/tracktion_engine.h> and
+    # "plugins/NoteMonitorPlugin.h" resolve to the playground's stand-ins
+    # there, which is how the headers that name tracktion compile without it
+    # (src/playground/fakes, docs/ui-playground.md).
+    target_include_directories(carve-playground PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/playground/fakes
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(carve-playground PRIVATE
+        # The About window's notices and logo, read from the source tree as
+        # an unbundled carve build reads them.
+        CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+        CARVE_SOURCE_TRACKTION_LOGO="${CMAKE_CURRENT_SOURCE_DIR}/assets/powered-by-tracktion-engine.png"
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_VERSION>")
     if(CARVE_FORCE_TOUCH_UI)

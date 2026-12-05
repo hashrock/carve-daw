@@ -31,6 +31,14 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     story.add ("Narrow", bar (roll, 420));
     story.add ("One entry", bar ({ { "double click", "a playlist clip to edit its pattern" } }, 900));
     story.add ("Empty", bar ({}, 900));
+    story.add ("Very narrow", bar (roll, 200));
+    story.add ("Wide", bar (roll, 1800));
+    story.add ("Long text", bar ({ { "Cmd+Shift+Alt+drag", "copy the selection to every pattern of this generator, keeping lengths" },
+                                   { "double click", "open the generator window on the clicked pattern" } }, 900));
+    story.add ("Japanese", bar ({ { juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("ノートを描く") },
+                                  { "Alt+" + juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("消す") },
+                                  { "Cmd+D", juce::String::fromUTF8 ("複製") },
+                                  { "L", juce::String::fromUTF8 ("歌詞") } }, 900));
 }
 
 CARVE_STORY ("Bars", "ClipActionBar")
@@ -76,4 +84,7 @@ CARVE_STORY ("Bars", "OnScreenKeyboard")
     story.add ("Chord held", keyboard (60, { 60, 64, 67 }, 900));
     story.add ("Kick (C1)", keyboard (36, { 36 }, 900));
     story.add ("iPad mini portrait", keyboard (60, {}, 716));
+    story.add ("Phone width", keyboard (60, { 61, 63 }, 320));
+    story.add ("Wide", keyboard (48, { 48, 55, 64, 72 }, 1800));
+    story.add ("Top of range", keyboard (120, { 127 }, 900));
 }
