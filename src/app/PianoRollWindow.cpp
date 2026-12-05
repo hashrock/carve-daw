@@ -744,20 +744,12 @@ NoteActionBar::NoteActionBar (PianoRollComponent& rollToEdit)
 
 void NoteActionBar::resized()
 {
-    auto area = getLocalBounds().reduced (4, 3);
-    const auto w = area.getWidth() / 5;
-
-    for (auto* c : { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton })
-        c->setBounds (area.removeFromLeft (w));
+    actionbar::layOut (getLocalBounds(), { &moveHandle, &stretchHandle, &duplicateButton, &deleteButton, &doneButton });
 }
 
 void NoteActionBar::paint (juce::Graphics& g)
 {
-    auto area = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (juce::Colour (0xf0222226));
-    g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (juce::Colour (0xff4a4a54));
-    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+    actionbar::paintBackground (g, getLocalBounds(), doneButton);
 }
 
 PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
@@ -1328,11 +1320,12 @@ void PianoRollContent::resized()
 
 void PianoRollContent::ZoomCorner::paint (juce::Graphics& g)
 {
+    // A dark backing alone, so the buttons read over the notes under them.
+    // No outline of its own: the buttons have theirs, and a frame round
+    // framed buttons was one border too many.
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (juce::Colour (0xeb1e1e22));
     g.fillRoundedRectangle (area, 6.0f);
-    g.setColour (juce::Colour (0xff44444c));
-    g.drawRoundedRectangle (area, 6.0f, 1.0f);
 }
 
 void PianoRollContent::ZoomCorner::resized()

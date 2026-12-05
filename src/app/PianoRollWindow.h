@@ -284,7 +284,7 @@ public:
     explicit NoteActionBar (PianoRollComponent& rollToEdit);
 
     static constexpr int preferredHeight = 40;
-    static constexpr int preferredWidth = 5 * 40 + 2 * 3 + 8;
+    static constexpr int preferredWidth = 5 * 40 + 2 * 3 + 8 + actionbar::doneGap;
 
     void resized() override;
 
@@ -296,11 +296,11 @@ private:
     using Pad = ActionPad;
 
     PianoRollComponent& roll;
-    Pad moveHandle { Glyph::move, juce::Colour (0xffe8e8ee) };
-    Pad stretchHandle { Glyph::stretch, juce::Colour (0xffe8e8ee) };
-    Pad duplicateButton { Glyph::duplicate, juce::Colour (0xffe8e8ee) };
-    Pad deleteButton { Glyph::remove, juce::Colour (0xffff8a80) };
-    Pad doneButton { Glyph::done, juce::Colour (0xff8fd19e) };
+    Pad moveHandle { Glyph::move, Pad::editColour };
+    Pad stretchHandle { Glyph::stretch, Pad::editColour };
+    Pad duplicateButton { Glyph::duplicate, Pad::editColour };
+    Pad deleteButton { Glyph::remove, Pad::deleteColour };
+    Pad doneButton { Glyph::done, Pad::doneColour };
 };
 
 class PianoRollContent : public juce::Component,

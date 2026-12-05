@@ -19,6 +19,8 @@ namespace
         bool muteSolo = false;
         bool markers = false;        // tempo and time-signature changes, a loop range
         bool selectClip = false;
+        bool hoverClip = false;      // the pointer over a clip on the second row
+        bool tapCorner = false;      // touch: a tap on an unselected clip's chevron corner
         bool rack = false;           // Pattern mode
         bool selectTool = false;
         double playhead = -1.0;
@@ -140,6 +142,33 @@ namespace
                 const auto x = 120 + (int) (2.0 * 14.0);
                 carve::playground::clickAt (playlist, { x, y });
             }
+
+            // A finger on the top-right corner of the first clip, where a
+            // selected clip's chevron is. Not selected, so the chevron is not
+            // drawn and must not answer: the tap selects the clip instead.
+            // Only in the touch build; a mouse click there opens the pattern
+            // menu, which a snapshot cannot show, so the desktop build taps
+            // the clip's middle and shows the same selection.
+            if (options.tapCorner && ! clicked && options.generators > 0)
+            {
+                clicked = true;
+                const auto y = app::toolStrip::height + 20 + 20 + (app::isTouchUi ? 8 : 44 / 2);
+                const auto x = 120 + (app::isTouchUi ? 4 * 14 - 3 - 7 : 2 * 14);
+                carve::playground::clickAt (playlist, { x, y });
+            }
+
+            // The pointer resting on a clip that is not selected: its chevron
+            // and grip show only then.
+            if (options.hoverClip && ! hovered && options.generators > 1)
+            {
+                hovered = true;
+                const auto at = juce::Point<float> (120.0f + 6.0f * 14.0f, app::toolStrip::height + 40 + 44 + 22);
+                const auto now = juce::Time::getCurrentTime();
+                const juce::MouseEvent move (juce::Desktop::getInstance().getMainMouseSource(), at, {},
+                                             juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                             &playlist, &playlist, now, at, now, 0, false);
+                playlist.mouseMove (move);
+            }
         }
 
     private:
@@ -150,6 +179,7 @@ namespace
         juce::Viewport viewport;
         juce::String firstClipGenerator;
         bool clicked = false;
+        bool hovered = false;
     };
 
     carve::playground::Factory playlist (PlaylistOptions options)
@@ -165,6 +195,8 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
     story.add ("Clip selected", playlist ({ .selectTool = true, .selectClip = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));
+    story.add ("Clip hovered", playlist ({ .hoverClip = true }));
+    story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
     story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));
     story.add ("Many generators", playlist ({ .generators = 16, .height = 600 }));
