@@ -1,12 +1,18 @@
 #include "VideoEncoder.h"
 
-// Where there is no AVFoundation (see VideoEncoderApple.mm).
+// Where there is no encoder of any kind to hand (see VideoEncoder.h): the
+// export does not offer video at all.
 namespace carve::app
 {
 
-bool canEncodeVideo()
+std::optional<VideoFormat> getVideoFormat()
 {
-    return false;
+    return std::nullopt;
+}
+
+juce::String getVideoUnavailableReason()
+{
+    return {};
 }
 
 juce::String encodeVideo (const VideoEncodeJob&, std::atomic<float>&, std::function<bool()>)

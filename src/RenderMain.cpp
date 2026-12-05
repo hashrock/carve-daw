@@ -10,6 +10,7 @@
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "WavetableAnalysis.h"
+#include "VideoExportCheck.h"
 #include "PresetAudition.h"
 #include "UtauResynthesis.h"
 #include "UtauMemoryBench.h"
@@ -74,6 +75,9 @@ void printUsage()
                  "  carve-render --analyse-wavetables <folder>\n"
                  "        measure how each factory wavetable changes along Position, and render a sweep\n"
                  "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
+                 "  carve-render --check-video <out.mp4>\n"
+                 "        write a two-second test card with this build's video encoder; exits 2 when\n"
+                 "        there is none on this machine (see tests/VideoExportCheck.cpp)\n"
                  "\n"
                  "Options:\n"
                  "  --rate <hz>    sample rate of the rendered file (default 44100)\n"
@@ -447,6 +451,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
                            : args[0] == "--analyse-wavetables"                      ? 2
+                           : args[0] == "--check-video"                             ? 2
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -469,6 +474,10 @@ int main (int argc, char* argv[])
         printUsage();
         return args.isEmpty() ? 0 : 1;
     }
+
+    // The encoder alone: no engine to start.
+    if (args[0] == "--check-video")
+        return carve::test::runVideoExportCheck (resolveFile (args[1]));
 
     auto enginePtr = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(),
                                           false, /*singleThreadedAudio*/ true);

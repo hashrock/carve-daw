@@ -633,6 +633,14 @@ private:
     bool pitchResetting = false;
 
     std::vector<PitchSegment> pitchSegments() const;
+
+    // Where several notes sound at once, and the glides into them
+    // (model::singing::lineGaps): no one line is sung there, so none is
+    // drawn, and the pitch tool leaves the drawn pitch there as it is -- all
+    // but putting it back to rest.
+    std::vector<model::singing::BeatSpan> lineGaps (const std::vector<PitchSegment>&) const;
+    bool isInLineGap (double beat) const;
+
     double msPerBeat() const;
     static std::optional<double> autoPitchAt (const std::vector<PitchSegment>& segments, double beat, double mpb, bool withVibrato)
     {

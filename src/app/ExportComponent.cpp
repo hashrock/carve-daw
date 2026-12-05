@@ -102,9 +102,12 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
         formatBox.addItem ("Ogg Vorbis", (int) Format::ogg);
 
     // Where there is an encoder; offered only while the song has something
-    // to watch (see refreshOptions).
-    if (canEncodeVideo())
-        formatBox.addItem ("MP4 video (H.264 / AAC)", (int) Format::mp4);
+    // to watch (see refreshOptions). Where there could be one -- Linux, with
+    // ffmpeg installed -- the item is there, greyed, saying what to do.
+    if (const auto video = getVideoFormat())
+        formatBox.addItem (video->name, (int) Format::mp4);
+    else if (const auto reason = getVideoUnavailableReason(); reason.isNotEmpty())
+        formatBox.addItem (TRANS ("Video") + " (" + reason + ")", (int) Format::mp4);
 
     formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
     formatBox.onChange = [this] { refreshOptions(); };
@@ -247,9 +250,9 @@ void ExportComponent::refreshOptions()
 
     // A video needs a video track to show, is one file, and its AAC goes no
     // higher than 48 kHz.
-    formatBox.setItemEnabled ((int) Format::mp4, songHasVideo());
+    formatBox.setItemEnabled ((int) Format::mp4, songHasVideo() && canEncodeVideo());
 
-    if (isMp4Export() && ! songHasVideo())
+    if (isMp4Export() && ! (songHasVideo() && canEncodeVideo()))
         formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
 
     const bool mp4 = isMp4Export();
@@ -400,8 +403,8 @@ juce::AudioFormat* ExportComponent::getSelectedFormat() const
 
 juce::String ExportComponent::getSelectedExtension() const
 {
-    if (isMp4Export())
-        return ".mp4";
+    if (const auto video = getVideoFormat(); video && isMp4Export())
+        return video->extension;
 
     const auto* format = getSelectedFormat();
     const auto extension = format != nullptr && ! format->getFileExtensions().isEmpty()

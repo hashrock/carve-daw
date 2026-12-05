@@ -793,14 +793,44 @@ else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
 
-# MP4 export: AVFoundation's encoders where there are any, none elsewhere
-# (see src/app/VideoEncoder.h).
+# Video export (see src/app/VideoEncoder.h and docs/video-export-xplat.md):
+# the system's own encoders on the Mac, the iPad and Windows, the user's
+# ffmpeg on Linux. Nothing is fetched for any of them. FFMPEG can be chosen
+# on the Mac too, to try the Linux path without a Linux machine.
 if(APPLE)
-    target_sources(carve PRIVATE src/app/VideoEncoderApple.mm)
-    target_link_libraries(carve PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+    set(_carve_video_default APPLE)
+elseif(WIN32)
+    set(_carve_video_default MEDIA_FOUNDATION)
 else()
-    target_sources(carve PRIVATE src/app/VideoEncoder.cpp)
+    set(_carve_video_default FFMPEG)
 endif()
+set(CARVE_VIDEO_ENCODER "${_carve_video_default}" CACHE STRING
+    "Video export backend: APPLE, MEDIA_FOUNDATION, FFMPEG or NONE")
+set_property(CACHE CARVE_VIDEO_ENCODER PROPERTY STRINGS APPLE MEDIA_FOUNDATION FFMPEG NONE)
+
+function(carve_add_video_encoder target)
+    if(CARVE_VIDEO_ENCODER STREQUAL "APPLE")
+        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderApple.mm)
+        target_link_libraries(${target} PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+    elseif(CARVE_VIDEO_ENCODER STREQUAL "MEDIA_FOUNDATION")
+        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderWindows.cpp)
+        target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32)
+        # The N editions have no mfplat.dll until the Media Feature Pack is
+        # installed: imported the usual way, the app would not start there.
+        # Delay-loaded, it starts, and VideoEncoderWindows looks first.
+        if(MSVC)
+            target_link_libraries(${target} PRIVATE delayimp)
+            target_link_options(${target} PRIVATE "/DELAYLOAD:mfplat.dll" "/DELAYLOAD:mfreadwrite.dll")
+        endif()
+    elseif(CARVE_VIDEO_ENCODER STREQUAL "FFMPEG")
+        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/FfmpegVideoPlan.cpp
+            src/app/VideoEncoderFfmpeg.cpp)
+    else()
+        target_sources(${target} PRIVATE src/app/VideoEncoder.cpp)
+    endif()
+endfunction()
+
+carve_add_video_encoder(carve)
 
 # The long press's tap (see Haptics.h): UIKit, so the iPad only.
 if(CARVE_IOS)
@@ -893,8 +923,10 @@ juce_add_console_app(carve-render
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp
     tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
-    tests/EnglishSinging.cpp)
+    tests/EnglishSinging.cpp tests/VideoExportCheck.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+# For --check-video, which writes a short test video with the app's encoder.
+carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
 endif()
 
@@ -984,6 +1016,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
+        src/app/FfmpegVideoPlan.cpp
+        tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
         tests/GeneratorEditTests.cpp
@@ -1002,6 +1036,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/FlipbookTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
+        tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp

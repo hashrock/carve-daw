@@ -24,18 +24,27 @@ namespace
 
     constexpr std::uint8_t white = 4;
 
-    bool toneCovers (Flipbook::Tone tone, int x, int y)
+    // The dot screen: a 12x12 tile holding two dots, each pixel's number
+    // the count painted before it. A tone of n% paints the pixels numbered
+    // below n% of the tile, so a darker tone paints all a lighter one does
+    // and both dots grow alike. Made by docs/flipbook-tone/make_previews.py
+    // (dot_rank): a cos+cos spot function, ties ordered round the dot.
+    constexpr int screenSize = 12;
+    constexpr std::uint8_t dotScreen[screenSize][screenSize]
     {
-        switch (tone)
-        {
-            case Flipbook::Tone::solid:     return true;
-            case Flipbook::Tone::dither50:  return ((x + y) & 1) == 0;
-            case Flipbook::Tone::dither25:  return (x & 1) == 0 && (y & 1) == 0;
-            case Flipbook::Tone::stripes:   return (y & 2) == 0;
-        }
-
-        return true;
-    }
+        {   2,  16,  40, 104, 128, 140, 142, 122,  98,  34,  10,   0 },
+        {  14,  26,  56,  88, 116, 134, 132, 118,  82,  50,  24,  12 },
+        {  38,  54,  66,  76,  94, 110, 108,  92,  78,  64,  52,  36 },
+        { 102,  86,  75,  70,  62,  46,  44,  60,  68,  77,  84, 100 },
+        { 126, 115,  80,  48,  30,  22,  20,  28,  58,  90, 117, 124 },
+        { 139, 120,  96,  32,   8,   6,   4,  18,  42, 106, 130, 141 },
+        { 137, 122,  98,  34,  10,   0,   2,  16,  40, 104, 128, 143 },
+        { 132, 113,  82,  50,  24,  12,  14,  26,  56,  88, 119, 134 },
+        { 108,  92,  73,  64,  52,  36,  38,  54,  66,  79,  94, 110 },
+        {  44,  60,  68,  74,  84, 100, 102,  86,  72,  70,  62,  46 },
+        {  20,  28,  58,  90, 114, 124, 126, 112,  80,  48,  30,  22 },
+        {   4,  18,  42, 106, 130, 138, 136, 120,  96,  32,   8,   6 },
+    };
 
     bool isBlank (const std::vector<std::uint8_t>& pixels)
     {
@@ -47,6 +56,25 @@ namespace
         return "cells/L" + juce::String (layer) + "F" + juce::String (frame);
     }
 } // namespace
+
+bool Flipbook::toneCovers (Tone tone, int x, int y)
+{
+    // How many of the tile's 144 pixels each tone paints: 9.7, 25, 50, 75%.
+    int painted = screenSize * screenSize;
+
+    switch (tone)
+    {
+        case Tone::solid:   return true;
+        case Tone::dots10:  painted = 14;  break;
+        case Tone::dots25:  painted = 36;  break;
+        case Tone::dots50:  painted = 72;  break;
+        case Tone::dots75:  painted = 108; break;
+    }
+
+    // Negative coordinates (a stamp off the canvas's edge) wrap like the rest.
+    const auto wrap = [] (int v) { return ((v % screenSize) + screenSize) % screenSize; };
+    return dotScreen[wrap (y)][wrap (x)] < painted;
+}
 
 juce::Colour Flipbook::getColour (std::uint8_t index)
 {

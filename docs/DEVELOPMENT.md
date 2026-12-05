@@ -96,7 +96,22 @@ $BIN --audition-presets out/      # 内蔵音源のファクトリープリセ�
 $BIN --rate 48000 song.carve out.wav  # レートを指定 (既定 44100)
 $BIN song.carve out.ogg           # 拡張子 .ogg なら Ogg Vorbis (192 kbps)
 $BIN --game-loop song.carve bgm.ogg  # 曲頭〜LOOP の終わり、LOOPSTART/LOOPLENGTH 付き
+$BIN --check-video check.mp4      # このビルドの動画エンコーダで 2 秒のテストカードを書く
 ```
+
+`--check-video` はエンジンを使わず、赤 (上) / 青 (下) の画面に白い棒が流れる
+2 秒の映像と左右で違うトーンを、アプリの書き出しと同じエンコーダで書く
+(`tests/VideoExportCheck.cpp`)。拡張子はエンコーダの形式に置き換わる (WebM に
+落ちたなら `.webm`)。エンコーダがない環境では理由を出して終了コード 2。
+書いたファイルは `scripts/check-video-file.sh <file> [映像コーデック] [音声コーデック]`
+で ffprobe / ffmpeg に通し、コーデック・長さ・サイズ・左上が赤で左下が青
+(= 上下逆や BGR/RGB の取り違えがない) を確かめる。Windows / Linux の CI でも回る。
+
+動画のバックエンドは CMake の `CARVE_VIDEO_ENCODER` で決まる (既定は macOS / iPad
+が `APPLE`、Windows が `MEDIA_FOUNDATION`、それ以外が `FFMPEG`)。Mac で
+`-DCARVE_VIDEO_ENCODER=FFMPEG` にすると Linux と同じ ffmpeg 経由の経路を試せる
+(Homebrew の ffmpeg を `/opt/homebrew/bin` から拾う)。どれを選ぶ理由かは
+[video-export-xplat.md](video-export-xplat.md)。
 
 `--rate` はどのコマンドにも付けられる。既定は 44100 Hz 固定で、オーディオ
 デバイスの設定には左右されない — GUI がデバイスを掴んでいるかどうかで

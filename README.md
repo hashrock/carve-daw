@@ -10,6 +10,8 @@ Synapse Audio の **Orion** を参考にした、Generator 中心・パターン
 Windows 版 (x64、`.zip`) と Linux 版 (x86_64、`.tar.gz`) も同じリリースページにある。
 Windows 版はコード署名をしていないので、初回起動で SmartScreen の
 「Windows によって PC が保護されました」が出る。「詳細情報」→「実行」で起動できる。
+Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmpeg` など。
+同梱はしていない)。
 
 ## 機能
 
@@ -35,7 +37,8 @@ Windows 版はコード署名をしていないので、初回起動で SmartScr
   いなくても直前のフレーズを拾える (Capture)
 - **書き出し**: WAV / Ogg Vorbis、ミックスダウンかステム。ゲーム用の
   イントロ付きループ (`LOOPSTART` / `LOOPLENGTH`) にも対応。ビデオトラックの
-  ある曲は MP4 (H.264 / AAC、720p30。macOS / iPad) にも書き出せる
+  ある曲は MP4 (H.264 / AAC、720p30) にも書き出せる。macOS / iPad / Windows は
+  OS のエンコーダ、Linux はインストール済みの ffmpeg を使う
 - **付属**: サンプル曲 4 曲とドラムキット
 
 画面ごとの使い方と各機能の詳細は [docs/GUIDE.md](docs/GUIDE.md)。

@@ -133,6 +133,13 @@ countries: jp
 "held at the peak ceiling" = "ピークの上限で止めました"
 "Exported <file>" = "<file> を書き出しました"
 "Encoding <name>..." = "<name> をエンコード中..."
+"Video" = "動画"
+
+// VideoEncoderFfmpeg.cpp, VideoEncoderWindows.cpp
+"Install ffmpeg to export video" = "動画の書き出しには ffmpeg のインストールが必要です"
+"This ffmpeg has no H.264 or VP9 encoder" = "この ffmpeg には H.264 と VP9 のエンコーダがありません"
+"Video export needs the Windows Media Feature Pack" = "動画の書き出しには Windows の Media Feature Pack が必要です"
+"This Windows has no H.264 or AAC encoder" = "この Windows には H.264 と AAC のエンコーダがありません"
 
 // ExportComponent.h
 "Add a 1 second tail" = "最後に 1 秒の余韻を足す"
@@ -236,9 +243,10 @@ R"ja(
 "Medium" = "中"
 "Thick" = "太"
 "Solid" = "ベタ"
-"Dither 50%" = "網 50%"
-"Dither 25%" = "網 25%"
-"Stripes" = "ストライプ"
+"Tone 10%" = "網 10%"
+"Tone 25%" = "網 25%"
+"Tone 50%" = "網 50%"
+"Tone 75%" = "網 75%"
 "Layers" = "レイヤー"
 "Layer" = "レイヤー"
 "Paper" = "紙"

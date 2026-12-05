@@ -113,12 +113,99 @@ TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flip
     SECTION ("a toned fill covers the whole area in its pattern")
     {
         Flipbook other;
-        auto dither = bucket;
-        dither.tone = Flipbook::Tone::dither50;
-        other.fill (0, 0, { 10, 10 }, dither);
-        CHECK (pixel (other, 0, 10, 10) == Flipbook::getColour (7));
-        CHECK (pixel (other, 0, 11, 10) == juce::Colours::white);
-        CHECK (pixel (other, 0, 600, 300) == Flipbook::getColour (7));
+        auto toned = bucket;
+        toned.tone = Flipbook::Tone::dots50;
+        other.fill (0, 0, { 10, 10 }, toned);
+        const auto image = other.render (0);
+        int wrong = 0;
+
+        for (int y = 0; y < Flipbook::height; ++y)
+            for (int x = 0; x < Flipbook::width; ++x)
+                wrong += image.getPixelAt (x, y)
+                         != (Flipbook::toneCovers (toned.tone, x, y) ? Flipbook::getColour (7) : juce::Colours::white);
+
+        CHECK (wrong == 0);
+    }
+}
+
+TEST_CASE ("A tone is a coarse screen of dots, fixed to the canvas", "[flipbook]")
+{
+    using Tone = Flipbook::Tone;
+    constexpr int tile = 12;
+    const Tone dots[] { Tone::dots10, Tone::dots25, Tone::dots50, Tone::dots75 };
+
+    auto painted = [] (Tone tone, int x0, int y0, int w, int h)
+    {
+        int n = 0;
+
+        for (int y = y0; y < y0 + h; ++y)
+            for (int x = x0; x < x0 + w; ++x)
+                n += Flipbook::toneCovers (tone, x, y) ? 1 : 0;
+
+        return n;
+    };
+
+    SECTION ("each covers about what it says")
+    {
+        CHECK (painted (Tone::solid, 0, 0, tile, tile) == 144);
+        CHECK (painted (Tone::dots10, 0, 0, tile, tile) == 14);   // 9.7%
+        CHECK (painted (Tone::dots25, 0, 0, tile, tile) == 36);
+        CHECK (painted (Tone::dots50, 0, 0, tile, tile) == 72);
+        CHECK (painted (Tone::dots75, 0, 0, tile, tile) == 108);
+    }
+
+    SECTION ("a darker tone paints everything a lighter one does")
+    {
+        for (size_t i = 1; i < std::size (dots); ++i)
+            for (int y = 0; y < tile; ++y)
+                for (int x = 0; x < tile; ++x)
+                    if (Flipbook::toneCovers (dots[i - 1], x, y))
+                        CHECK (Flipbook::toneCovers (dots[i], x, y));
+    }
+
+    SECTION ("the pattern repeats every 12 pixels, off the canvas's edge too")
+    {
+        for (const auto tone : dots)
+            for (int y = 0; y < tile; ++y)
+                for (int x = 0; x < tile; ++x)
+                {
+                    const auto here = Flipbook::toneCovers (tone, x, y);
+                    CHECK (Flipbook::toneCovers (tone, x + tile * 7, y + tile * 3) == here);
+                    CHECK (Flipbook::toneCovers (tone, x - tile, y - tile * 2) == here);
+                }
+    }
+
+    SECTION ("the tile's two dots are the same size")
+    {
+        // One dot centred on the tile's corners, the other on its centre: on
+        // a 45 degree grid each takes the same diamond of the tile.
+        for (const auto tone : { Tone::dots10, Tone::dots25 })
+            CHECK (painted (tone, 3, 3, 6, 6) * 2 == painted (tone, 0, 0, tile, tile));
+    }
+
+    SECTION ("dots wide enough to survive a quarter: never a 1-pixel checker")
+    {
+        // The old 50% dither was every other pixel; this one keeps runs.
+        int runs = 0;
+
+        for (int x = 1; x < tile; ++x)
+            runs += Flipbook::toneCovers (Tone::dots50, x, 0) == Flipbook::toneCovers (Tone::dots50, x - 1, 0);
+
+        CHECK (runs > tile / 2);
+    }
+
+    SECTION ("two strokes in one tone meet without a seam")
+    {
+        auto brush = pen (1, 10);
+        brush.tone = Tone::dots25;
+
+        Flipbook once, twice;
+        once.drawLine (0, 0, { 100, 100 }, { 300, 100 }, brush);
+        twice.drawLine (0, 0, { 100, 100 }, { 200, 100 }, brush);
+        twice.drawLine (0, 0, { 200, 100 }, { 300, 100 }, brush);
+        twice.drawLine (0, 0, { 100, 100 }, { 300, 100 }, brush);
+
+        CHECK (*once.getLayer (0).cells[0] == *twice.getLayer (0).cells[0]);
     }
 }
 
