@@ -997,6 +997,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/FlipbookTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
+        tests/SingingLineTests.cpp
         tests/VocalModelTests.cpp
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp
