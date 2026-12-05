@@ -533,14 +533,14 @@ private:
     IconButton drawToolButton { "", Icon::pencil }, selectToolButton { "", Icon::select };
     LatchedKeyButtons latchedKeys;   // the touch build's eraser
 
-    // The touch build's paste: arms the roll, and the next tap on the grid
-    // pastes there (see PianoRollComponent::armPaste). On the desktop Cmd+V
-    // pastes at the pointer and this is not shown.
+    // The touch build's paste: the copied notes onto the playhead (see
+    // PianoRollComponent::pasteAtPlayhead). On the desktop Cmd+V pastes at
+    // the pointer and this is not shown.
     IconButton pasteButton { "", Icon::paste };
 
-    // A line over the top of the roll saying what a tap will do now -- while
-    // a paste is armed, and for a moment after a copy or a paste with nothing
-    // to paste -- since the touch build has no shortcut bar to say it.
+    // A line over the top of the roll, for a moment after a copy or a paste
+    // with nothing to paste, saying how the paste goes -- since the touch
+    // build has no shortcut bar to say it.
     struct Hint : juce::Component
     {
         Hint()  { setInterceptsMouseClicks (false, false); }
@@ -551,7 +551,7 @@ private:
     Hint pasteHint;
     int pasteHintToken = 0;   // which showing a timed hide is for
 
-    void showPasteHint (const juce::String& text, bool forAMoment);
+    void showPasteHint (const juce::String& text);
     void hidePasteHint();
     void layOutPasteHint();
     IconButton pitchToolButton { "", Icon::pitchCurve };

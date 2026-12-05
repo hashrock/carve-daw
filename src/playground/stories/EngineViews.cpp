@@ -31,7 +31,7 @@ namespace
         // The clipboard's states, for a synth's pattern. Copied notes are
         // handed to the roll rather than put on the system clipboard, which
         // is the user's.
-        enum class Clipboard { none, selected, pasteArmed, pasted } clipboard = Clipboard::none;
+        enum class Clipboard { none, selected, pasted } clipboard = Clipboard::none;
     };
 
     // The piano roll window's content as GeneratorWindow sets it up for each
@@ -109,15 +109,10 @@ namespace
             if (options.clipboard == Clipboard::selected)
                 return;
 
-            roll->armPasteWith (noteclipboard::encode (phrase));
-
-            if (options.clipboard == Clipboard::pasteArmed)
-                return;
-
-            // A tap in the grid at beat 6, wherever the view has scrolled.
-            const auto view = roll->getParentComponent();
-            const auto y = roll->getLocalPoint (view, juce::Point<int> (0, view != nullptr ? view->getHeight() / 2 : 0)).y;
-            carve::playground::clickAt (*roll, { juce::roundToInt (roll->beatToX (6.1)), y });
+            // The playhead a little past beat 6, as a tap on the ruler would
+            // leave it: the paste starts on the grid line before it.
+            content.setPlayheadBeat (6.1);
+            roll->pasteAtPlayheadFrom (noteclipboard::encode (phrase));
         }
 
         static PianoRollComponent* findRoll (juce::Component& parent)
@@ -210,13 +205,11 @@ CARVE_STORY ("Song", "PianoRollWindow")
     story.add ("Small window", rollWindow ({ .width = 560, .height = 420 }));
     story.add ("Large window", rollWindow ({ .kind = Kind::singer, .width = 1600, .height = 900 }));
 
-    // Copy and paste: the touch build shows its note bar's copy and cut, its
-    // paste button lit and the hint over the grid; the desktop its shortcut
-    // bar's Cmd+C / Cmd+V.
+    // Copy and paste: the touch build shows its note bar's copy and cut and
+    // its paste button; the desktop its shortcut bar's Cmd+C / Cmd+V.
     using Clipboard = RollWindowOptions::Clipboard;
     story.add ("Notes selected (copy)", rollWindow ({ .clipboard = Clipboard::selected }));
-    story.add ("Paste armed", rollWindow ({ .clipboard = Clipboard::pasteArmed }));
-    story.add ("Pasted at a tap", rollWindow ({ .clipboard = Clipboard::pasted }));
+    story.add ("Pasted at the playhead", rollWindow ({ .clipboard = Clipboard::pasted }));
 }
 
 //==============================================================================

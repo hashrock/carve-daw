@@ -530,7 +530,7 @@ private:
     // a plain move by accident.
     void syncDragDuplicate (const juce::ModifierKeys& mods);
 
-    // The clipboard. It goes through juce::SystemClipboard as XML rather than
+    // The clipboard. It goes through the app clipboard (AppClipboard.h) as XML rather than
     // through a member of ours, so a copy made here survives being pasted from
     // another window -- and so nothing has to be told when the song is
     // replaced. Anything on the clipboard that is not ours reads as nothing.

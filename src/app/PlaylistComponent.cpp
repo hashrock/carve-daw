@@ -1,5 +1,6 @@
 #include "PlaylistComponent.h"
 #include "PerfProbe.h"
+#include "AppClipboard.h"
 #include "Fonts.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
@@ -2866,7 +2867,7 @@ juce::ValueTree PlaylistComponent::makeClipboardPayload() const
 
 juce::ValueTree PlaylistComponent::readClipboardPayload()
 {
-    const auto text = juce::SystemClipboard::getTextFromClipboard();
+    const auto text = appclipboard::getText();
 
     // Anything at all can be on the clipboard, so every step here has to be
     // able to say "not ours" rather than assume: no XML, the wrong root, or a
@@ -2954,7 +2955,7 @@ std::optional<model::Generator> PlaylistComponent::rowForPastedMedia (const juce
 void PlaylistComponent::copySelection()
 {
     if (auto payload = makeClipboardPayload(); payload.isValid())
-        juce::SystemClipboard::copyTextToClipboard (payload.toXmlString());
+        appclipboard::copyText (payload.toXmlString());
 }
 
 void PlaylistComponent::cutSelection()

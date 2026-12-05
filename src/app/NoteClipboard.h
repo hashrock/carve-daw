@@ -17,7 +17,7 @@
 //
 // Pulled out of PianoRollComponent so that the round trip and the question of
 // where a paste lands can be reached without a mouse or a window: the
-// component reads the pointer or the tap, says which beat it means, and calls
+// component reads the pointer or the playhead, says which beat it means, and calls
 // these. See tests/NoteClipboardTests.cpp.
 
 namespace carve::app::noteclipboard
@@ -118,7 +118,7 @@ inline std::optional<Payload> decode (const juce::String& text, const Limits& li
     return payload;
 }
 
-// The beat a pointer or a tap at `beat` pastes at: the grid line at or before
+// The beat a paste aimed at `beat` (the pointer, or the playhead) lands on: the grid line at or before
 // it, as a note drawn there would start, or the beat itself with snap off
 // (gridBeats of zero). Never before the pattern's start.
 inline double targetBeatAt (double beat, double gridBeats)

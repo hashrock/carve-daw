@@ -1048,39 +1048,26 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
         noteBar = std::make_unique<NoteActionBar> (pianoRoll);
         noteBar->onCopied = [this]
         {
-            showPasteHint (TRANS ("Copied. Paste here or in another Generator's Piano Roll with the paste button"), true);
+            showPasteHint (TRANS ("Copied. The paste button pastes at the playhead"));
         };
         addChildComponent (*noteBar);
 
-        // The paste half of the bar's copy. A toolbar button rather than a
-        // long press on empty grid: a press there has already drawn a note
-        // by the time it is long, and the long press's right click then
-        // deletes it again. Armed, the next tap says where.
-        pasteButton.setTooltip (TRANS ("Paste: tap the button, then tap the grid where the copied notes should go"));
+        // The paste half of the bar's copy: the notes go on the playhead,
+        // which a tap on the ruler puts anywhere. A toolbar button rather
+        // than a long press on empty grid: a press there has already drawn a
+        // note by the time it is long, and the long press's right click then
+        // deletes it again.
+        pasteButton.setTooltip (TRANS ("Paste at the playhead"));
         pasteButton.setTitle (TRANS ("Paste"));
-        pasteButton.setClickingTogglesState (false);
         pasteButton.setWantsKeyboardFocus (false);
-        pasteButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
-        pasteButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
         pasteButton.onClick = [this]
         {
-            if (pianoRoll.isPasteArmed())
-                pianoRoll.disarmPaste();
-            else if (! pianoRoll.armPaste())
-                showPasteHint (TRANS ("Nothing to paste: select notes, then tap copy in the bar under them"), true);
-        };
-        addAndMakeVisible (pasteButton);
-
-        pianoRoll.onPasteArmedChanged = [this]
-        {
-            const auto armed = pianoRoll.isPasteArmed();
-            pasteButton.setToggleState (armed, juce::dontSendNotification);
-
-            if (armed)
-                showPasteHint (TRANS ("Tap the grid where the notes should start"), false);
+            if (! pianoRoll.pasteAtPlayhead())
+                showPasteHint (TRANS ("No copied notes"));
             else
                 hidePasteHint();
         };
+        addAndMakeVisible (pasteButton);
 
         addChildComponent (pasteHint);
     }
@@ -1394,7 +1381,7 @@ void PianoRollContent::Hint::paint (juce::Graphics& g)
     g.drawFittedText (text, getLocalBounds().reduced (12, 2), juce::Justification::centred, 2);
 }
 
-void PianoRollContent::showPasteHint (const juce::String& text, bool forAMoment)
+void PianoRollContent::showPasteHint (const juce::String& text)
 {
     pasteHint.text = text;
     pasteHint.repaint();
@@ -1404,14 +1391,12 @@ void PianoRollContent::showPasteHint (const juce::String& text, bool forAMoment)
 
     const auto token = ++pasteHintToken;
 
-    if (forAMoment)
-        juce::Timer::callAfterDelay (3500, [safe = juce::Component::SafePointer<PianoRollContent> (this), token]
-        {
-            // Not a later hint's showing, nor the armed paste's, which stays
-            // until the paste is done.
-            if (safe != nullptr && safe->pasteHintToken == token && ! safe->pianoRoll.isPasteArmed())
-                safe->hidePasteHint();
-        });
+    juce::Timer::callAfterDelay (4000, [safe = juce::Component::SafePointer<PianoRollContent> (this), token]
+    {
+        // Not a later hint's showing.
+        if (safe != nullptr && safe->pasteHintToken == token)
+            safe->hidePasteHint();
+    });
 }
 
 void PianoRollContent::hidePasteHint()

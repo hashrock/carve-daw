@@ -1,11 +1,11 @@
 // The piano roll's clipboard: notes copied in one pattern's editor and pasted
 // into another -- including a pattern of a different generator, which is how
-// a phrase moves between tracks -- and where a paste lands for a pointer or a
-// tap on the grid.
+// a phrase moves between tracks -- and where a paste lands for the pointer or the
+// playhead.
 //
 // What is under test is src/app/NoteClipboard.h, which PianoRollComponent
-// calls for its Cmd+C / Cmd+V and for the touch build's copy pad and armed
-// paste: the component only turns a pointer or a tap into a beat.
+// calls for its Cmd+C / Cmd+V and for the touch build's copy pad and paste
+// button: the component only turns the pointer or the playhead into a beat.
 
 #include <cmath>
 
@@ -95,7 +95,7 @@ TEST_CASE ("Only our own payload reads as notes", "[clipboard][notes]")
     CHECK (odd->notes[0].velocity == Note::clampVelocity (900));
 }
 
-TEST_CASE ("A tap pastes on the grid line at or before it", "[clipboard][notes]")
+TEST_CASE ("A paste lands on the grid line at or before the pointer or the playhead", "[clipboard][notes]")
 {
     // A sixteenth grid.
     CHECK (clip::targetBeatAt (3.0, 0.25) == 3.0);       // on a line: that line
@@ -103,7 +103,7 @@ TEST_CASE ("A tap pastes on the grid line at or before it", "[clipboard][notes]"
     CHECK (clip::targetBeatAt (3.26, 0.25) == 3.25);
     CHECK (clip::targetBeatAt (-0.4, 0.25) == 0.0);      // left of the pattern: its start
 
-    // A triplet grid's lines fall on thirds, and a tap a hair past one counts
+    // A triplet grid's lines fall on thirds, and a beat a hair past one counts
     // as on it rather than a whole division back.
     CHECK (std::abs (clip::targetBeatAt (2.0 / 3.0, 1.0 / 3.0) - 2.0 / 3.0) < tolerance);
     CHECK (std::abs (clip::targetBeatAt (0.9, 1.0 / 3.0) - 2.0 / 3.0) < tolerance);
@@ -133,7 +133,7 @@ TEST_CASE ("Notes copied from one generator paste into another's pattern", "[cli
     const auto payload = clip::decode (clip::encode (f.selection()), rollLimits);
     REQUIRE (payload.has_value());
 
-    // Tapped at beat 4.3 with a quarter-beat grid: the block starts on 4.25,
+    // Aimed at beat 4.3 with a quarter-beat grid: the block starts on 4.25,
     // and every note keeps its place in it and its pitch.
     f.um.beginNewTransaction();
     const auto pasted = clip::pasteInto (f.target, *payload, clip::targetBeatAt (4.3, 0.25), &f.um);
@@ -166,7 +166,7 @@ TEST_CASE ("A paste keeps the block's shape against the end of the pattern", "[c
     const auto payload = clip::decode (clip::encode (f.selection()), rollLimits);
     REQUIRE (payload.has_value());
 
-    // The block is three beats long (2..5); tapped at 7 in an 8-beat
+    // The block is three beats long (2..5); aimed at 7 in an 8-beat
     // pattern it moves back as a whole until it fits, rather than having its
     // last note squashed or left hanging past the end.
     CHECK (std::abs (clip::offsetFor (*payload, 7.0, 8.0) - 3.0) < tolerance);

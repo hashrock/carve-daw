@@ -9,6 +9,7 @@
 #include "PlayModeGlyphs.h"
 #include "Fonts.h"
 
+#include "AppClipboard.h"
 #include "NoteClipboard.h"
 #include "NoteGestures.h"
 #include "model/Singing.h"
@@ -966,7 +967,7 @@ void PianoRollComponent::updateLyricEditorColour()
 void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
-    if (! showsLyrics || isPasteArmed())
+    if (! showsLyrics)
         return;
 
     if (auto note = noteAt (e.position))
@@ -1930,7 +1931,7 @@ bool PianoRollComponent::copySelection() const
     if (text.isEmpty())
         return false;
 
-    juce::SystemClipboard::copyTextToClipboard (text);
+    appclipboard::copyText (text);
     return true;
 }
 
@@ -1942,25 +1943,24 @@ void PianoRollComponent::cutSelection()
         deleteSelection();
 }
 
-// Paste lands under the pointer, snapped to the grid, and only while the
-// pointer is over the grid; otherwise the notes go back exactly where they
-// were copied from.
-//
-// The roll has no playhead to paste at -- a pattern sits at no particular
-// point in the song, so there is nothing for one to follow -- so the pointer
-// is the cursor here, and it is where the user is already looking. The grid
+// A keyboard paste lands under the pointer, snapped to the grid, while the
+// pointer is over the grid: it is where the user is already looking. The grid
 // rather than the bar line: a paste is often a phrase moved a beat or two, and
 // rounding that down to the bar put it somewhere it had to be dragged out of
 // again. Snap off means exactly the pointer, like every other gesture.
+//
+// Off the grid it lands on the playhead, as the touch build's paste button
+// does (see pasteAtPlayhead) -- and where the playhead is not in this
+// pattern, the notes go back exactly where they were copied from.
 std::optional<double> PianoRollComponent::getPasteTargetBeat() const
 {
     if (! isMouseOver (true))
-        return std::nullopt;
+        return getPlayheadPasteBeat();
 
     const auto position = getMouseXYRelative().toFloat();
 
     if (position.x < (float) getKeyboardWidth())
-        return std::nullopt;
+        return getPlayheadPasteBeat();
 
     // The modifiers as they are now: a paste comes from the keyboard, so there
     // is no mouse event to read them off, but Ctrl held while it is pressed
@@ -1980,7 +1980,7 @@ void PianoRollComponent::pasteNotes()
 
     // Anything that is not ours -- plain text, XML from another program -- is
     // left alone rather than guessed at.
-    if (const auto payload = noteclipboard::decode (juce::SystemClipboard::getTextFromClipboard(), clipboardLimits()))
+    if (const auto payload = noteclipboard::decode (appclipboard::getText(), clipboardLimits()))
         pastePayload (*payload, getPasteTargetBeat());
 }
 
@@ -2001,35 +2001,32 @@ void PianoRollComponent::pastePayload (const noteclipboard::Payload& payload, st
     revealSelection();
 }
 
-bool PianoRollComponent::armPaste()
+bool PianoRollComponent::pasteAtPlayhead()
 {
-    return armPasteWith (pattern ? juce::SystemClipboard::getTextFromClipboard() : juce::String());
+    return pattern && pasteAtPlayheadFrom (appclipboard::getText());
 }
 
-bool PianoRollComponent::armPasteWith (const juce::String& clipboardText)
+bool PianoRollComponent::pasteAtPlayheadFrom (const juce::String& clipboardText)
 {
-    pendingPasteTap = false;
-    auto payload = pattern ? noteclipboard::decode (clipboardText, clipboardLimits()) : std::nullopt;
-    const bool wasArmed = isPasteArmed();
-    armedPaste = std::move (payload);
+    if (! pattern)
+        return false;
 
-    if (wasArmed != isPasteArmed() && onPasteArmedChanged)
-        onPasteArmedChanged();
+    const auto payload = noteclipboard::decode (clipboardText, clipboardLimits());
 
-    return isPasteArmed();
+    if (! payload)
+        return false;
+
+    pastePayload (*payload, getPlayheadPasteBeat());
+    return true;
 }
 
-void PianoRollComponent::disarmPaste()
+std::optional<double> PianoRollComponent::getPlayheadPasteBeat() const
 {
-    pendingPasteTap = false;
+    if (! playheadBeat)
+        return std::nullopt;
 
-    if (! isPasteArmed())
-        return;
-
-    armedPaste.reset();
-
-    if (onPasteArmedChanged)
-        onPasteArmedChanged();
+    return noteclipboard::targetBeatAt (*playheadBeat,
+                                        isSnapActive (juce::ModifierKeys::getCurrentModifiers()) ? gridBeats : 0.0);
 }
 
 void PianoRollComponent::revealSelection()
@@ -2361,16 +2358,6 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     if (isTouchUi)
         undoManager.beginNewTransaction();
 
-    // An armed paste waits for the finger to lift (see mouseUp), and nothing
-    // else the press could mean happens meanwhile: no note drawn, none picked
-    // up. A long press's right click arrives here too, and is not a tap.
-    if (isPasteArmed())
-    {
-        pendingPasteTap = pattern && ! e.mods.isPopupMenu() && e.position.x >= (float) getKeyboardWidth();
-        pasteTapPressedAt = juce::Time::getMillisecondCounter();
-        return;
-    }
-
     if (! pattern || e.position.x < (float) getKeyboardWidth())
         return;
 
@@ -2562,15 +2549,6 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
     if (twoFingerScroll.mouseDrag (e, getViewport()))
         return;
 
-    if (isPasteArmed())
-    {
-        // Past a finger's wobble it is not a tap any more.
-        if ((float) e.getDistanceFromDragStart() > pasteTapSlop)
-            pendingPasteTap = false;
-
-        return;
-    }
-
     if (! pattern)
         return;
 
@@ -2647,7 +2625,6 @@ void PianoRollComponent::cancelGesture (const juce::MouseEvent& e)
     // Whatever the first finger drew, moved or erased goes back, and the
     // drag is wound up as if the finger had lifted without meaning anything.
     pendingToggleNote.reset();
-    pendingPasteTap = false;   // two fingers are a scroll, never the tap that pastes
     dragMode = DragMode::none;
     clearSelection();
     undoManager.undoCurrentTransactionOnly();
@@ -2659,23 +2636,6 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
     const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseUp (e))
         return;
-
-    if (isPasteArmed())
-    {
-        // Held long enough to be on its way to a long press is not a tap
-        // either: that would paste, and the right click that follows would
-        // then delete what had just been pasted.
-        const auto held = juce::Time::getMillisecondCounter() - pasteTapPressedAt;
-
-        if (std::exchange (pendingPasteTap, false) && held < pasteTapMaxMs)
-        {
-            const auto payload = std::move (*armedPaste);
-            disarmPaste();
-            pastePayload (payload, pasteBeatAt (e.position.x, e.mods));
-        }
-
-        return;
-    }
 
     if (draggedNote && dragMode == DragMode::resize)
         lastNoteLength = draggedNote->getLength();
@@ -2708,12 +2668,6 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 
 bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::escapeKey && isPasteArmed())
-    {
-        disarmPaste();
-        return true;
-    }
-
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         deleteSelection();

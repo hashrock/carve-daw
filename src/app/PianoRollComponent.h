@@ -385,31 +385,28 @@ public:
     void quantiseNotes();
 
     //==============================================================================
-    // Clipboard, as XML on the system clipboard so a copy in one pattern
-    // editor can be pasted into another. Content that is not ours is ignored.
+    // Clipboard, as XML on the app's clipboard (the system's on the desktop,
+    // see AppClipboard.h) so a copy in one pattern editor can be pasted into
+    // another. Content that is not ours is ignored.
     bool copySelection() const;
     void cutSelection();
     void pasteNotes();
 
-    // The touch build's paste: armed from the toolbar, the next tap on the
-    // grid pastes there -- the block's start on the grid line at or before
-    // the tap, at the pitches it was copied at -- and disarms. A drag, a
-    // press held into a long press, or two fingers scrolling paste nothing
-    // and leave it armed; tapping the button again, or Esc, disarms it.
+    // The touch build's paste button: the notes on the clipboard, the
+    // block's start on the playhead -- on the grid line at or before it --
+    // at the pitches they were copied at. The playhead is put where the
+    // paste should go by a tap on the ruler. Where it is not in this pattern
+    // (Song mode, playing elsewhere), the notes go back where they were
+    // copied from. False when the clipboard held no notes.
     //
-    // The clipboard is read once, when it is armed, and never polled: iOS
-    // answers a read of text another app put there with a permission
-    // prompt, which is fair when the user has just asked to paste and
-    // nowhere else. False, and not armed, when it holds no notes.
-    bool armPaste();
-    void disarmPaste();
+    // On iOS the clipboard is the app's own (see AppClipboard.h), so this
+    // never brings up the system's "Allow Paste" prompt.
+    bool pasteAtPlayhead();
 
     // The same with the payload given rather than read off the clipboard:
     // for the playground, which must not overwrite the user's clipboard to
     // show the state.
-    bool armPasteWith (const juce::String& clipboardText);
-    bool isPasteArmed() const  { return armedPaste.has_value(); }
-    std::function<void()> onPasteArmedChanged;
+    bool pasteAtPlayheadFrom (const juce::String& clipboardText);
 
     // Zoom about the middle of what is on screen; the pointer-anchored version
     // is the cmd-scroll gesture and stays private.
@@ -604,12 +601,16 @@ private:
     void updateRubberBand (juce::Point<float> position);
 
     // Where a keyboard paste puts the notes: see the .cpp for why it is the
-    // grid line under the pointer. Nothing when the pointer is off the grid,
-    // which puts them back where they were copied from.
+    // grid line under the pointer, or the playhead's with the pointer off the
+    // grid. Nothing puts them back where they were copied from.
     std::optional<double> getPasteTargetBeat() const;
 
     // The beat a paste at this x lands on: the grid line at or before it.
     double pasteBeatAt (float x, const juce::ModifierKeys& mods) const;
+
+    // The grid line at or before the playhead; nothing while it is not in
+    // this pattern.
+    std::optional<double> getPlayheadPasteBeat() const;
 
     // Scrolls the selection's rows into view, if they are not.
     void revealSelection();
@@ -710,13 +711,6 @@ private:
     // empty click there that does not draw.
     bool selectionIsJustDrawn = false;
 
-    // See armPaste. The tap pastes on release, so a second finger can still
-    // call it off.
-    std::optional<noteclipboard::Payload> armedPaste;
-    bool pendingPasteTap = false;
-    juce::uint32 pasteTapPressedAt = 0;
-    static constexpr float pasteTapSlop = 10.0f;       // the long press's own slop
-    static constexpr juce::uint32 pasteTapMaxMs = 450;   // under the long press's 500
 
     // Move drag: where the whole selection started, so every move is measured
     // from the beginning of the gesture rather than from the last event.
