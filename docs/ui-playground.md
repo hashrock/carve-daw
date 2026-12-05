@@ -179,7 +179,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 載っているストーリー（34 個・166 バリエーション）
+## 載っているストーリー（34 個・167 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
@@ -204,7 +204,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Singer/PianoRoll | Empty / Melody / Selected / Lyrics and sung pitch / Drum rows / Selected drums / Narrow / Wide |
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
-| Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
+| Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Split, instrument closed / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
 | Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |

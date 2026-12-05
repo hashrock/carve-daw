@@ -820,6 +820,16 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
     content.header.onViewChosen = [this] (GeneratorView chosen) { setView (chosen); };
 
     content.body.setComponents (instrumentView, rollContent);
+    content.body.setTopCollapsed (appSettings.getBoolValue (generatorInstCollapsedSettingKey, false));
+    content.body.onTopCollapsedChanged = [this] (bool collapsed)
+    {
+        appSettings.setValue (generatorInstCollapsedSettingKey, collapsed);
+
+        // Closing gives the roll the room and leaves the window be; opening
+        // grows the window, if it must, to fit the instrument back in.
+        if (! collapsed)
+            fitToInstrument();
+    };
     instrumentView.onPreferredSizeChanged = [this]
     {
         // A new editor, or a plugin that resized its own: the split shows
@@ -941,8 +951,14 @@ void GeneratorWindow::rememberViewSize()
 juce::Point<int> GeneratorWindow::splitContentSizeWanted() const
 {
     const auto instrument = instrumentView.getPreferredSize().value_or (juce::Point<int> (0, 300));
-    return { juce::jmax (minContentWidth, instrument.x, rollContentSize.x),
-             headerHeightFor (GeneratorView::split) + instrument.y + InstrumentRollSplit::dividerThickness + splitRollHeight };
+    const auto width = juce::jmax (minContentWidth, instrument.x, rollContentSize.x);
+
+    // Closed away, the instrument takes no height: the roll gets what its
+    // own tab would, with the bar where the tabs were.
+    if (content.body.isTopCollapsed())
+        return { width, rollContentSize.y - tabsHeight + InstrumentRollSplit::barThickness };
+
+    return { width, headerHeightFor (GeneratorView::split) + instrument.y + InstrumentRollSplit::barThickness + splitRollHeight };
 }
 
 void GeneratorWindow::setPreviewNoteCallback (std::function<void (int, int)> callback)

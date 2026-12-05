@@ -168,6 +168,7 @@ namespace
         int width = 1000, height = 0;            // 0: what the window opens at
         bool fixedInstrument = false;            // a plugin's picture: scrolls, never squeezed
         std::optional<int> dividerDrag;          // pixels the divider is dragged by
+        bool instrumentClosed = false;           // the bar's Inst button pressed
         bool rollAvailable = true;
     };
 
@@ -202,6 +203,7 @@ namespace
             if (o.fixedInstrument)
                 body.setTopMinimumSize (juce::Point<int> (instrument.getPreferredWidth(), natural));
 
+            body.setTopCollapsed (o.instrumentClosed);
             tabs.setRollAvailable (o.rollAvailable);
             tabs.setView (o.view);
             body.setView (o.view);
@@ -211,7 +213,7 @@ namespace
             tabs.setVisible (o.view != GeneratorView::split);   // split has no tabs
             addAndMakeVisible (body);
             setSize (o.width, o.height > 0 ? o.height
-                                           : natural + InstrumentRollSplit::dividerThickness + 440);
+                                           : natural + InstrumentRollSplit::barThickness + 440);
         }
 
         void resized() override
@@ -274,6 +276,7 @@ CARVE_STORY ("Song", "GeneratorWindow")
     // the instrument scrolls rather than shrinks.
     story.add ("Split, short window", generatorFrame ({ .height = 390, .fixedInstrument = true }));
     story.add ("Split, divider dragged up", generatorFrame ({ .fixedInstrument = true, .dividerDrag = -120 }));
+    story.add ("Split, instrument closed", generatorFrame ({ .instrumentClosed = true }));
     story.add ("Inst tab", generatorFrame ({ .view = GeneratorView::instrument, .height = 300 }));
     story.add ("Pianoroll tab", generatorFrame ({ .view = GeneratorView::pianoRoll, .height = 560 }));
     story.add ("No roll (audio track)", generatorFrame ({ .view = GeneratorView::instrument, .height = 300,

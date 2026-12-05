@@ -797,6 +797,9 @@ R"ja(
 "The instrument above, the Piano Roll below. Drag the line between them to resize." = "上に楽器、下に Piano Roll。間の線をドラッグすると高さを変えられます。"
 "One at a time, behind the Inst and Pianoroll tabs." = "Inst と Pianoroll のタブで片方ずつ表示します。"
 "Drag to resize. Double-click to fit the instrument." = "ドラッグで高さを変更、ダブルクリックで楽器の大きさに戻す"
+"Drag down to show the instrument." = "下にドラッグすると楽器を表示"
+"Show the instrument" = "楽器を表示"
+"Hide the instrument" = "楽器を隠す"
 )ja";
 
 } // namespace carve::app::translations

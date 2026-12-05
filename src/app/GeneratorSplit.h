@@ -27,6 +27,10 @@ enum class GeneratorView { instrument, pianoRoll, split };
 
 inline constexpr const char* generatorSplitSettingKey = "generatorWindowSplit";
 
+// Whether the split's instrument is closed away (InstrumentRollSplit's Inst
+// button), kept beside it so the window opens the way it was left.
+inline constexpr const char* generatorInstCollapsedSettingKey = "generatorWindowInstCollapsed";
+
 //==============================================================================
 // A tab: the chosen one is cut from the same cloth as the view under it and
 // joins it, the others sit back in the header.
@@ -148,16 +152,20 @@ private:
 //==============================================================================
 // The window's body. One of the two views fills it, or -- split -- the
 // instrument sits above at its own height and the roll takes the rest, with a
-// divider between them to drag.
+// bar between them to drag.
 //
 // The instrument is never shrunk: an editor that has a size it cannot do
 // without (a plugin's fixed picture, the pad grid; setTopMinimumSize) scrolls
 // in its pane when the pane is smaller, as the built-in editors already
 // scroll inside themselves.
+//
+// The bar's Inst button closes the instrument away: the bar moves to the
+// top and the roll has the whole window, until the button (or a drag of the
+// bar downwards) brings it back.
 class InstrumentRollSplit : public juce::Component
 {
 public:
-    static constexpr int dividerThickness = forTouch (7, 16);
+    static constexpr int barThickness = forTouch (20, 32);
     static constexpr int minTopHeight = forTouch (60, 88);
     // The roll's toolbar, ruler, a few rows and its lane.
     static constexpr int minBottomHeight = forTouch (240, 300);
@@ -166,14 +174,18 @@ public:
     {
         topPane.setScrollBarsShown (true, true);
         addAndMakeVisible (topPane);
-        addChildComponent (divider);
-        divider.owner = this;
+        addChildComponent (bar);
+        bar.owner = this;
     }
 
     ~InstrumentRollSplit() override
     {
         topPane.setViewedComponent (nullptr, false);
     }
+
+    // The user opened or closed the instrument (the bar's button, or a drag
+    // that opened it).
+    std::function<void (bool collapsed)> onTopCollapsedChanged;
 
     // Neither is owned. Called once, before the first layout.
     void setComponents (juce::Component& instrument, juce::Component& roll)
@@ -193,6 +205,17 @@ public:
 
     GeneratorView getView() const  { return view; }
 
+    // Whether the split shows only its bar above the roll. The tabs' views
+    // are not affected.
+    void setTopCollapsed (bool shouldCollapse)
+    {
+        topCollapsed = shouldCollapse;
+        bar.update();
+        resized();
+    }
+
+    bool isTopCollapsed() const  { return topCollapsed; }
+
     // What the instrument cannot be laid out smaller than, or nothing for
     // one that fills whatever it is given (or scrolls itself).
     void setTopMinimumSize (std::optional<juce::Point<int>> size)
@@ -202,7 +225,7 @@ public:
     }
 
     // The instrument's own height: what it gets in the split until the
-    // divider is dragged.
+    // bar is dragged.
     void setTopNaturalHeight (int height)
     {
         topNatural = juce::jmax (minTopHeight, height);
@@ -210,23 +233,23 @@ public:
     }
 
     // Back to the instrument's own height, for a new instrument or a double
-    // click on the divider.
+    // click on the bar.
     void resetDivider()
     {
         draggedTop.reset();
         resized();
     }
 
-    // The instrument pane's height while split, as laid out.
-    int getTopPaneHeight() const  { return topPane.getHeight(); }
+    // The instrument pane's height while split, as laid out (0 when closed).
+    int getTopPaneHeight() const  { return topPane.isVisible() ? topPane.getHeight() : 0; }
 
     void resized() override
     {
         auto area = getLocalBounds();
         const auto split = view == GeneratorView::split;
 
-        topPane.setVisible (view != GeneratorView::pianoRoll);
-        divider.setVisible (split);
+        topPane.setVisible (view == GeneratorView::instrument || (split && ! topCollapsed));
+        bar.setVisible (split);
 
         if (bottom != nullptr)
             bottom->setVisible (view != GeneratorView::instrument);
@@ -242,11 +265,12 @@ public:
         }
         else
         {
-            const auto available = area.getHeight() - dividerThickness;
-            const auto height = splitlayout::topHeight (available, draggedTop.value_or (topNatural),
-                                                        minTopHeight, minBottomHeight);
+            const auto available = area.getHeight() - barThickness;
+            const auto height = topCollapsed ? 0
+                                             : splitlayout::topHeight (available, draggedTop.value_or (topNatural),
+                                                                       minTopHeight, minBottomHeight);
             topPane.setBounds (area.removeFromTop (height));
-            divider.setBounds (area.removeFromTop (dividerThickness));
+            bar.setBounds (area.removeFromTop (barThickness));
 
             if (bottom != nullptr)
                 bottom->setBounds (area);
@@ -256,14 +280,94 @@ public:
     }
 
 private:
-    struct Divider : public juce::Component,
-                     public juce::SettableTooltipClient
+    void setTopCollapsedByUser (bool shouldCollapse)
     {
-        Divider()
+        if (shouldCollapse == topCollapsed)
+            return;
+
+        setTopCollapsed (shouldCollapse);
+
+        if (onTopCollapsedChanged)
+            onTopCollapsedChanged (topCollapsed);
+    }
+
+    // The Inst button at the bar's left end: a chevron that points down
+    // while the instrument is open and right while it is closed.
+    struct CollapseButton : public juce::Button
+    {
+        CollapseButton() : juce::Button ("Inst")
+        {
+            setWantsKeyboardFocus (false);
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        }
+
+        bool collapsed = false;
+
+        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+        {
+            auto area = getLocalBounds().toFloat();
+
+            if (highlighted || down)
+            {
+                g.setColour (juce::Colours::white.withAlpha (down ? 0.12f : 0.06f));
+                g.fillRoundedRectangle (area.reduced (1.0f), 4.0f);
+            }
+
+            const auto colour = highlighted ? juce::Colour (0xfff0f0f4) : juce::Colour (0xffc8c8d0);
+            const auto size = forTouch (8.0f, 11.0f);
+            const auto chevron = area.removeFromLeft (area.getHeight()).withSizeKeepingCentre (size, size);
+
+            juce::Path p;
+            if (collapsed)
+            {
+                p.startNewSubPath (chevron.getX() + size * 0.3f, chevron.getY());
+                p.lineTo (chevron.getRight() - size * 0.2f, chevron.getCentreY());
+                p.lineTo (chevron.getX() + size * 0.3f, chevron.getBottom());
+            }
+            else
+            {
+                p.startNewSubPath (chevron.getX(), chevron.getY() + size * 0.3f);
+                p.lineTo (chevron.getCentreX(), chevron.getBottom() - size * 0.2f);
+                p.lineTo (chevron.getRight(), chevron.getY() + size * 0.3f);
+            }
+
+            g.setColour (colour);
+            g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            g.setFont (uiFont (fonts::small, juce::Font::bold));
+            g.drawText (getButtonText(), area, juce::Justification::centredLeft, false);
+        }
+    };
+
+    // Between the two: drag it to share the height, double-click it to give
+    // the instrument its own height back, its button to close the instrument.
+    struct SplitBar : public juce::Component,
+                      public juce::SettableTooltipClient
+    {
+        SplitBar()
         {
             setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
             setRepaintsOnMouseActivity (true);
-            setTooltip (TRANS ("Drag to resize. Double-click to fit the instrument."));
+            addAndMakeVisible (collapseButton);
+            collapseButton.onClick = [this] { owner->setTopCollapsedByUser (! owner->topCollapsed); };
+            update();
+        }
+
+        void update()
+        {
+            const auto collapsed = owner != nullptr && owner->topCollapsed;
+            collapseButton.collapsed = collapsed;
+            collapseButton.setTooltip (collapsed ? TRANS ("Show the instrument") : TRANS ("Hide the instrument"));
+            setTooltip (collapsed ? TRANS ("Drag down to show the instrument.")
+                                  : TRANS ("Drag to resize. Double-click to fit the instrument."));
+            collapseButton.repaint();
+            repaint();
+        }
+
+        void resized() override
+        {
+            collapseButton.setBounds (getLocalBounds().withTrimmedLeft (4).withTrimmedTop (1).withTrimmedBottom (1)
+                                          .withWidth (forTouch (52, 72)));
         }
 
         void paint (juce::Graphics& g) override
@@ -287,9 +391,21 @@ private:
 
         void mouseDrag (const juce::MouseEvent& e) override
         {
-            // Measured from the press, so the divider stays under the pointer
+            const auto dy = e.getDistanceFromDragStartY();
+
+            // Closed, the bar is pulled down to open it; pushing it up has
+            // nowhere to go.
+            if (owner->topCollapsed)
+            {
+                if (dy < minTopHeight / 2)
+                    return;
+
+                owner->setTopCollapsedByUser (false);
+            }
+
+            // Measured from the press, so the bar stays under the pointer
             // after it has been held at a limit.
-            owner->draggedTop = startHeight + e.getDistanceFromDragStartY();
+            owner->draggedTop = startHeight + dy;
             owner->resized();
         }
 
@@ -297,15 +413,18 @@ private:
         {
             // Where it settled: a wish past a limit would otherwise come back
             // when the window is next made taller.
-            owner->draggedTop = owner->getTopPaneHeight();
+            if (! owner->topCollapsed)
+                owner->draggedTop = owner->getTopPaneHeight();
         }
 
         void mouseDoubleClick (const juce::MouseEvent&) override
         {
+            owner->setTopCollapsedByUser (false);
             owner->resetDivider();
         }
 
         InstrumentRollSplit* owner = nullptr;
+        CollapseButton collapseButton;
         int startHeight = 0;
     };
 
@@ -324,11 +443,12 @@ private:
     juce::Component* top = nullptr;
     juce::Component* bottom = nullptr;
     BarScrolledViewport topPane;
-    Divider divider;
+    SplitBar bar;
     GeneratorView view = GeneratorView::pianoRoll;
     std::optional<juce::Point<int>> topMinimum;
     int topNatural = 300;
     std::optional<int> draggedTop;
+    bool topCollapsed = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (InstrumentRollSplit)
 };
