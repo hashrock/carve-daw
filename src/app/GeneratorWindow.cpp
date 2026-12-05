@@ -886,8 +886,8 @@ void GeneratorWindow::updatePatterns (const std::optional<model::Generator>& gen
     rollContent.setLyricReading (generator && (generator->isEnglishVocalModel() || englishBank) ? voice::lyrics::Reading::english
                                  : generator && generator->isVocalModel()      ? voice::lyrics::Reading::modelled
                                                                                 : voice::lyrics::Reading::voicebank);
-    rollContent.setShowsPlayModes (generator && generator->isBreak());
-    rollContent.setShowsTechniques (generator && generator->isElectricBass());
+    rollContent.setShowsPlayModes (generator && generator->readsPlayModes());
+    rollContent.setShowsTechniques (generator && generator->readsTechniques());
     rollContent.setLaneKinds (generator ? lanes::kindsFor (*generator) : std::vector<lanes::Kind> { lanes::Kind::velocity });
     rollContent.setLyricCheck (lyricCheckFor (generator));
 

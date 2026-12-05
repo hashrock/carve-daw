@@ -55,6 +55,7 @@ namespace
                 auto& bass = add (row (Generator::electricBassType));
                 bass.keepsPluginState = true;
                 bass.typingHomeNote = bassHome;
+                bass.readsTechniques = true;
 
                 for (auto type : { Generator::pianoType, Generator::bassModelType })
                     add (row (type)).keepsPluginState = true;
@@ -85,7 +86,11 @@ namespace
                 singer.readsSingDynamics = true;
             }
 
-            add (row (Generator::breakType)).typingHomeNote = drumHome;
+            {
+                auto& slicer = add (row (Generator::breakType));
+                slicer.typingHomeNote = drumHome;
+                slicer.readsPlayModes = true;
+            }
 
             // A hosted plugin: anything might read either wheel.
             {

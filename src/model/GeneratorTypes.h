@@ -27,8 +27,9 @@ enum class GeneratorFamily
 // list of types at every place that needs to know. A type added to the app
 // is a row in this table (GeneratorTypes.cpp), a menu entry (the generator
 // menu's table), and -- for one with an instrument -- a row in the engine's
-// table of instrument plugins (sync/InstrumentPlugins.h). Everything else
-// reads the answers from here.
+// table of instrument plugins (sync/EngineIds.h). Everything else reads the
+// answers from here. docs/DEVELOPMENT.md ("ジェネレーターの型を足す") lists
+// the rest a new instrument brings with it: its plugin, its editor.
 struct GeneratorTypeInfo
 {
     const char* type = "";
@@ -58,6 +59,14 @@ struct GeneratorTypeInfo
     bool readsPitchBend = false;
     bool readsModWheel = false;
     bool readsSingDynamics = false;
+
+    // Which of a note's own fields its instrument reads, past pitch, timing
+    // and velocity: a note's play mode (Note::PlayMode -- reverse, tape stop,
+    // buzz...) and how it is reached (Note::Technique -- hammer-on, slide).
+    // The piano roll offers the bar for one only where it is read; the
+    // engine's table (sync/EngineIds.h) says which compiler sends it.
+    bool readsPlayModes = false;
+    bool readsTechniques = false;
 };
 
 // The row for `type`. A type this build does not know -- a song from a newer

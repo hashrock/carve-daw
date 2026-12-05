@@ -853,6 +853,11 @@ public:
         return false;
     }
 
+    // Whether its instrument reads a note's play mode (Note::PlayMode) or
+    // how it is reached (Note::Technique): the type table's answer.
+    bool readsPlayModes() const   { return getTypeInfo().readsPlayModes; }
+    bool readsTechniques() const  { return getTypeInfo().readsTechniques; }
+
     // A breakbeat slicer: one loop (an Amen, a Think) cut into slices, slice
     // i on note breakFirstNote + i. The loop is the generator's one SOUND,
     // the way a SoundFont's file is; where it is cut is SLICES, in the model,

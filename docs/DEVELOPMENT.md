@@ -220,6 +220,46 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 オーディオ入力を開くように変える場合は、`getAvailableBufferSizes()` から要求サイズを
 選ぶか、JUCE 側にパッチを当てること。
 
+## ジェネレーターの型を足す
+
+型ごとの違いは、なるべく型の表に書く。型の名前で分岐するコードを増やさず、表の答え
+(`Generator::hasPads()`、`readsController()`、`readsPlayModes()` など) を読む。
+新しい型を 1 つ足すときに触るのは次のとおり。
+
+必ず触る:
+
+1. `src/model/SongModel.h`: `Generator::xxxType` の定数。曲ファイルに保存される文字列なので、
+   一度出したら変えない。
+2. `src/model/GeneratorTypes.cpp`: 型の表 (`GeneratorTypeInfo`) に行を足す。family (instrument /
+   audio / visual)、パッド、タイピングキーボードの基準音、プラグインの状態を持つか、
+   歌詞を歌うか、どのコントローラー曲線を読むか、音符の再生モード / 奏法を読むか。
+   書かなかった項目は「できない」側になる。
+3. `src/app/GeneratorController.cpp` の `generatorChoices`: 追加メニューの項目
+   (ID は他と重ねない)。`NEEDS_TRANS` の文字列は `src/app/Translations_ja.h` に訳を足し、
+   `scripts/check-translations.py` で未翻訳 0 を確かめる。
+4. テストの型の一覧 2 か所に足す: `tests/GeneratorEditTests.cpp`
+   (「Every generator type is in the type table」) と `tests/SyncProperties.cpp`
+   (「Every instrument type has its instrument plugin」)。後者は、モデルの表と
+   エンジンの表が食い違っていないか (楽器のある型にだけプラグインがあるか、
+   ロールが出す再生モード / 奏法 / 歌詞の欄をエンジンが送っているか) を確かめる。
+
+楽器のある型 (family が instrument) なら、さらに:
+
+5. `src/sync/EngineIds.h` の `getInstrumentPlugins()`: どのプラグインで鳴らすかの行。
+   内蔵プラグインは `src/EngineSetup.h` で `createBuiltInType` して登録する。
+   音符のほかに sysex のトリガーを送る楽器なら、行に `NoteContent` を書く。
+   新しい `NoteContent` を足すと、それを扱う switch
+   (`EditSync.cpp` の `contentFor`、`clipsScopeName`、`EngineIds.h` の `isTimedInSeconds`)
+   がすべてコンパイル警告になるので、そこを埋める。
+6. プラグインの作り方: ふつうの内蔵プラグインは `EditSync.cpp` の
+   `ensureInternalInstrument` が表から作るので何もしなくてよい (表の
+   `keepsPluginState` が立っていれば、保存した状態から作り直す)。ファイルを読み込む
+   楽器のように作り方が違うものだけ、`ensureInstrument` に分岐と専用の関数を足す。
+7. 編集画面: `src/app/GeneratorWindow.cpp` の `InstrumentView::createBuiltInEditor` に
+   プラグインの型からエディタを作る行を足す。ドラムのように鍵盤に名前を付けるなら
+   `GeneratorWindow::buildDrumMap`。
+8. ピアノロールのレーン: 音符ごとの値を楽器が読むなら `src/app/NoteLanes.h` の `kindsFor`。
+
 ## ライセンスの経緯
 
 ソースと GitHub Releases は **AGPL-3.0-or-later**。全文は [LICENSE](LICENSE)。
