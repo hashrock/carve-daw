@@ -13,14 +13,16 @@ namespace
     const juce::Colour panelFill (0xff1e1e23);
     const juce::Colour panelEdge (0xff36363d);
     const juce::Colour captionColour (0xff8a8a94);
-    const juce::Colour lcdFill (0xff0f1a25);
-    const juce::Colour lcdEdge (0xff070b10);
-    const juce::Colour lcdText (0xff9fd8ff);
+    // The numbers sit in a plain field a shade darker than the strip, in the
+    // text's own colour: no glass, no blue. Editing one outlines it in the accent.
+    const juce::Colour fieldFill (0xff141417);
+    const juce::Colour fieldText (0xffe2e2e6);
+    const juce::Colour divider (juce::Colours::white.withAlpha (0.08f));
     const juce::Colour accent (0xffe08a3c);
 
     juce::Font lcdFont()
     {
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::bold));
+        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
     }
 
     // The master knob's travel, 0..1, against dB: 0 dB straight up, the
@@ -56,10 +58,11 @@ namespace
 NumberDisplay::NumberDisplay (int digits)
 {
     value.setFont (lcdFont());
-    value.setColour (juce::Label::textColourId, lcdText);
+    value.setColour (juce::Label::textColourId, fieldText);
     value.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     value.setColour (juce::Label::textWhenEditingColourId, juce::Colours::white);
-    value.setColour (juce::TextEditor::backgroundColourId, lcdFill);
+    value.setColour (juce::TextEditor::backgroundColourId, fieldFill);
+    value.setColour (juce::Label::outlineWhenEditingColourId, accent);
     value.setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.5f));
     value.setJustificationType (juce::Justification::centredRight);
     value.setEditable (false, true, false);
@@ -96,14 +99,9 @@ void NumberDisplay::resized()
 
 void NumberDisplay::paint (juce::Graphics& g)
 {
-    // The recessed glass the number sits in.
-    const auto glass = getLocalBounds().withTrimmedRight (arrowsWidth).toFloat();
-    g.setColour (lcdEdge);
-    g.fillRoundedRectangle (glass, 3.0f);
-    g.setColour (lcdFill);
-    g.fillRoundedRectangle (glass.reduced (1.0f), 2.5f);
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.fillRoundedRectangle (glass.reduced (1.0f).withHeight (glass.getHeight() * 0.45f), 2.5f);
+    // The field the number sits in.
+    g.setColour (fieldFill);
+    g.fillRoundedRectangle (getLocalBounds().withTrimmedRight (arrowsWidth).toFloat(), 3.0f);
 
     // The step arrows.
     auto drawArrow = [&g] (juce::Rectangle<int> r, bool up)
@@ -292,6 +290,20 @@ void PlayModeSwitch::setPatternMode (bool shouldBePattern, juce::NotificationTyp
         onChanged (patternMode);
 }
 
+namespace
+{
+    juce::Font playModeFont()  { return juce::Font (uiFont (fonts::small, juce::Font::bold)); }
+}
+
+int PlayModeSwitch::getIdealWidth() const
+{
+    constexpr float padding = 10.0f;   // a side of each word
+    const auto font = playModeFont();
+    const auto widest = juce::jmax (juce::GlyphArrangement::getStringWidth (font, TRANS ("Pattern")),
+                                    juce::GlyphArrangement::getStringWidth (font, TRANS ("Song")));
+    return 2 * (int) std::ceil (widest + 2.0f * padding);
+}
+
 void PlayModeSwitch::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
@@ -311,7 +323,7 @@ void PlayModeSwitch::paint (juce::Graphics& g)
     auto drawHalf = [&] (juce::Rectangle<float> r, const juce::String& text, bool on)
     {
         g.setColour (on ? juce::Colours::black : juce::Colour (0xffb8b8c0));
-        g.setFont (uiFont (fonts::small, juce::Font::bold));
+        g.setFont (playModeFont());
         g.drawText (text, r, juce::Justification::centred, false);
     };
 
@@ -879,16 +891,17 @@ void TransportBar::timerCallback()
 //==============================================================================
 namespace
 {
+    // The strip's groups -- the bar counter, the tempo, the loop -- are set
+    // apart by a faint rule before each rather than a box round each: the
+    // numbers have fields of their own, and a box round a box was noise.
     void paintPanels (juce::Graphics& g, const std::vector<juce::Rectangle<int>>& panels,
                       const std::vector<std::pair<juce::Rectangle<int>, juce::String>>& captions)
     {
+        g.setColour (divider);
+
         for (const auto& panel : panels)
-        {
-            g.setColour (panelFill);
-            g.fillRoundedRectangle (panel.toFloat(), 5.0f);
-            g.setColour (panelEdge);
-            g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), 5.0f, 1.0f);
-        }
+            if (panel.getX() > 12)   // a rule only between things, not at a folded row's start
+                g.fillRect (panel.getX() - 3, panel.getY() + 3, 1, panel.getHeight() - 6);
 
         g.setFont (uiFont (fonts::small, juce::Font::bold));
 
@@ -903,12 +916,21 @@ namespace
     // padding as its buttons.
     constexpr int stripHeight = toolStrip::height;
     constexpr int stripButtonHeight = toolStrip::buttonHeight;
-    constexpr int playModeWidth = 116;
     constexpr int transportButtonWidth = forTouch (38, touchTarget::minimum);   // room for a finger: a stop pressed for a record is a lost take
     constexpr int numTransportButtons = 6;
     constexpr int stripGap = 10;
     constexpr int captionWidth = 34;    // "BPM", "BAR"
-    constexpr int loopCheckWidth = 64;
+    constexpr int loopCheckWidth = 64;   // at the least: see loopCheckWidthFor
+
+    // LOOP's box and word: LookAndFeel_V4::drawToggleButton's tick (1.1 of
+    // its font, at most 15 high) and the 10 after it, then the word, measured.
+    int loopCheckWidthFor (const juce::ToggleButton& check, int height)
+    {
+        const auto fontSize = juce::jmin (15.0f, (float) height * 0.75f);
+        const auto textWidth = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (fontSize)),
+                                                                       check.getButtonText());
+        return juce::jmax (loopCheckWidth, (int) std::ceil (fontSize * 1.1f + 10.0f + textWidth) + 6);
+    }
 
     // "for", between the loop's start and length: measured, since the
     // touch build's fonts are larger than the desktop's.
@@ -926,8 +948,8 @@ void TransportBar::paint (juce::Graphics& g)
     // there are unsaved changes, and Save beside it.
     if (! documentPanel.isEmpty())
     {
-        paintPanels (g, { documentPanel }, {});
-
+        // No box round it: the name, its lamp and Save read as one by
+        // sitting together, and the bar has edges enough.
         const auto lamp = juce::Rectangle<float> (8.0f, 8.0f)
                               .withCentre ({ (float) documentPanel.getX() + 12.0f, (float) documentPanel.getCentreY() });
         g.setColour (unsaved ? accent : juce::Colour (0xff3a3a40));
@@ -963,6 +985,10 @@ void TransportBar::resized()
                                  std::pair { &browserButton, NEEDS_TRANS ("Browser") }, std::pair { &propertiesButton, NEEDS_TRANS ("Clip") } })
         button->setButtonText (compact ? juce::String() : TRANS (text));
 
+    // At least the usual width, and as wide as the symbol and word need with
+    // 10 either side: "ミキサー" does not fit the width "Mixer" does.
+    const auto widthOf = [&] (IconButton& b, int usual) { return compact ? usual : juce::jmax (usual, b.getWidthForText (buttonHeight, 10)); };
+
     auto area = getLocalBounds().reduced (6, forTouch (5, 4));
     const int h = area.getHeight();
 
@@ -983,11 +1009,15 @@ void TransportBar::resized()
 
     if (videoButton.isVisible())
     {
-        videoButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
+        const auto w = widthOf (videoButton, mixerWidth);
+        videoButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight));
         area.removeFromRight (6);
     }
 
-    mixerButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
+    {
+        const auto w = widthOf (mixerButton, mixerWidth);
+        mixerButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight));
+    }
     area.removeFromRight (6);
 
     // The clip panel's switch, on a touch screen only: there the panel is a
@@ -997,11 +1027,15 @@ void TransportBar::resized()
     // switches sit the same way round.
     if (propertiesButton.isVisible())
     {
-        propertiesButton.setBounds (area.removeFromRight (mixerWidth).withSizeKeepingCentre (mixerWidth, buttonHeight));
+        const auto w = widthOf (propertiesButton, mixerWidth);
+        propertiesButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight));
         area.removeFromRight (6);
     }
 
-    browserButton.setBounds (area.removeFromRight (browserWidth).withSizeKeepingCentre (browserWidth, buttonHeight));
+    {
+        const auto w = widthOf (browserButton, browserWidth);
+        browserButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight));
+    }
     area.removeFromRight (forTouch (16, 10));
 
     if (keyboardButton.isVisible())
@@ -1035,11 +1069,11 @@ int TransportBar::getTransportStripHeight (int width) const
 
 int TransportBar::getTransportStripWidth() const
 {
-    return 6 + playModeWidth + stripGap
+    return 6 + playMode.getIdealWidth() + stripGap
            + numTransportButtons * transportButtonWidth + stripGap
            + (6 + captionWidth + barDisplay.getWidth() + 6) + 6
            + (6 + captionWidth + bpmDisplay.getWidth() + 6) + 6
-           + (6 + loopCheckWidth + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6)
+           + (6 + loopCheckWidthFor (loopCheck, stripHeight) + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6)
            + 6;
 }
 
@@ -1055,6 +1089,7 @@ void TransportBar::layOutStrip()
     const auto row = [&area] (int width) { return area.removeFromLeft (width); };
     const auto centred = [] (juce::Rectangle<int> r, int w, int h) { return r.withSizeKeepingCentre (w, h); };
 
+    const auto playModeWidth = playMode.getIdealWidth();
     playMode.setBounds (centred (row (playModeWidth), playModeWidth, stripButtonHeight));
     area.removeFromLeft (stripGap);
 
@@ -1088,8 +1123,9 @@ void TransportBar::layOutStrip()
 
     // LOOP 001 for 002: from bar 1, two bars long.
     {
-        auto p = panel (6 + loopCheckWidth + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6);
-        loopCheck.setBounds (p.removeFromLeft (loopCheckWidth));
+        const auto checkWidth = loopCheckWidthFor (loopCheck, stripHeight);
+        auto p = panel (6 + checkWidth + loopStartDisplay.getWidth() + forWidth() + loopLengthDisplay.getWidth() + 6);
+        loopCheck.setBounds (p.removeFromLeft (checkWidth));
         loopStartDisplay.setBounds (centred (p.removeFromLeft (loopStartDisplay.getWidth()), loopStartDisplay.getWidth(), loopStartDisplay.getHeight()));
         captions.emplace_back (p.removeFromLeft (forWidth()).withTrimmedLeft (4), TRANS ("for"));
         loopLengthDisplay.setBounds (centred (p.removeFromLeft (loopLengthDisplay.getWidth()), loopLengthDisplay.getWidth(), loopLengthDisplay.getHeight()));

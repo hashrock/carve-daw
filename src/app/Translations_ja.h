@@ -6,6 +6,27 @@
 //
 // Written for students meeting a DAW for the first time: plain words, and
 // the polite form for the questions a dialog asks.
+//
+// 用語と表記（新しい行もこれに合わせる）:
+//   - 外来語の語末の長音は付ける: ブラウザー、フォルダー、エディター、
+//     エンコーダー、ポインター（ミキサー、ジェネレーター、サーバーと同じ）。
+//   - Generator は「ジェネレーター」、Voicebank / voicebank は「ボイスバンク」
+//     （「音源」とは訳さない）、Installed は「インストール済み」、Video は
+//     「動画」（動画トラック）、picture は「画像」、paste は「貼り付け」、
+//     New X（作る操作）は「新規 X」、Refresh は「再読み込み」（Update の
+//     「更新あり」と分ける）。
+//   - 単位: 秒は「秒」（"s" と混ぜない）、ミリ秒は「ms」、拍・小節は漢字。
+//     数字と日本語の間には半角スペース（「<n> 個」「1.00 秒」）。
+//   - 記号: 文中の補足は全角（）、ショートカットキーや略語の補足は半角
+//     ( )（「再生 (スペース)」「(TPDF)」）。見出しと説明の区切りは全角「：」、
+//     ラベルと値の区切りは半角「: 」（「作者: <name>」）。「）。」のように
+//     全角の閉じ括弧と句点を続けない（間が空いて見える）。
+//   - キー操作は「対象を キー+操作」の順（「ノートを Cmd+ドラッグ」）。
+//   - 訳さないもの: キーの名前（Cmd, Shift, Ctrl）、BPM、プラグインの
+//     パラメーター名、レーンの略号 Bend / Mod / Vib / Port（2 文字の和語が
+//     ない）、Oct -/+。
+//   - 訳が英語より長くて決まった幅に入らないときは、詰めて押し込まない:
+//     幅を測って広げる（TextFit.h の widthFor）か、短い言い方にする。
 namespace carve::app::translations
 {
 
@@ -41,9 +62,9 @@ countries: jp
 "Export WAV..." = "WAV を書き出す..."
 "Undo" = "取り消す"
 "Redo" = "やり直す"
-"Sample Browser" = "サンプルブラウザ"
+"Sample Browser" = "サンプルブラウザー"
 "Mixer" = "ミキサー"
-"Pattern Editor" = "パターンエディタ"
+"Pattern Editor" = "パターンエディター"
 "Sound Library..." = "サウンドライブラリ..."
 "Plugins..." = "プラグイン..."
 
@@ -66,10 +87,10 @@ countries: jp
 "A render is already running." = "すでに書き出し中です。"
 "Nothing to bounce." = "バウンスするものがありません。"
 "The bounce failed: <error>" = "バウンスに失敗しました: <error>"
-"Choose a folder for songs" = "曲を保存するフォルダを選択"
+"Choose a folder for songs" = "曲を保存するフォルダーを選択"
 "Save song" = "曲を保存"
 "In <folder>" = "保存先: <folder>"
-"Choose Folder..." = "フォルダを選択..."
+"Choose Folder..." = "フォルダーを選択..."
 "Save failed" = "保存できませんでした"
 "Could not write <file>" = "<file> に書き込めませんでした。"
 "Unsaved changes" = "保存されていない変更"
@@ -84,15 +105,15 @@ countries: jp
 "Analyzer..." = "アナライザー..."
 
 // MissingMediaWindow.cpp
-"Locate each file, or search a folder for all of them by name. The song plays without them until they are found." = "ファイルを 1 つずつ探すか、フォルダを選んで名前でまとめて探してください。見つかるまでは、それらのファイルなしで曲が再生されます。"
+"Locate each file, or search a folder for all of them by name. The song plays without them until they are found." = "ファイルを 1 つずつ探すか、フォルダーを選んで名前でまとめて探してください。見つかるまでは、それらのファイルなしで曲が再生されます。"
 "<n> file could not be found" = "<n> 個のファイルが見つかりません"
 "<n> files could not be found" = "<n> 個のファイルが見つかりません"
 "Locate <name>" = "<name> を探す"
-"Search for missing files in..." = "見つからないファイルを探すフォルダ..."
+"Search for missing files in..." = "見つからないファイルを探すフォルダー..."
 
 // MissingMediaWindow.h
 "Locate..." = "探す..."
-"Search in folder..." = "フォルダ内を探す..."
+"Search in folder..." = "フォルダー内を探す..."
 "Ignore" = "無視"
 "Missing files" = "見つからないファイル"
 
@@ -137,9 +158,9 @@ countries: jp
 
 // VideoEncoderFfmpeg.cpp, VideoEncoderWindows.cpp
 "Install ffmpeg to export video" = "動画の書き出しには ffmpeg のインストールが必要です"
-"This ffmpeg has no H.264 or VP9 encoder" = "この ffmpeg には H.264 と VP9 のエンコーダがありません"
+"This ffmpeg has no H.264 or VP9 encoder" = "この ffmpeg には H.264 と VP9 のエンコーダーがありません"
 "Video export needs the Windows Media Feature Pack" = "動画の書き出しには Windows の Media Feature Pack が必要です"
-"This Windows has no H.264 or AAC encoder" = "この Windows には H.264 と AAC のエンコーダがありません"
+"This Windows has no H.264 or AAC encoder" = "この Windows には H.264 と AAC のエンコーダーがありません"
 
 // ExportComponent.h
 "Add a 1 second tail" = "最後に 1 秒の余韻を足す"
@@ -149,7 +170,7 @@ countries: jp
 // SoundLibraryWindow.cpp
 "Show in Finder" = "Finder で表示"
 "Show in Explorer" = "エクスプローラーで表示"
-"Show Folder" = "フォルダを表示"
+"Show Folder" = "フォルダーを表示"
 "Downloading means accepting the author's terms, shown below. Each pack is credited here and in its README-Carve.txt." = "ダウンロードすると、下に表示されている作者の利用規約に同意したことになります。各パックのクレジットは、ここと README-Carve.txt に記載されています。"
 "Checking the library..." = "ライブラリを確認中..."
 "Offline: <error>" = "オフライン: <error>"
@@ -157,7 +178,7 @@ countries: jp
 "Downloading... <done> of <size>" = "ダウンロード中... <done> / <size>"
 "Checking the download..." = "ダウンロードを確認中..."
 "Installing... <n>%" = "インストール中... <n>%"
-"Installed, version <version>." = "インストール済み（バージョン <version>）。"
+"Installed, version <version>." = "バージョン <version> をインストール済みです。"
 "Version <installed> is installed. Version <version> is available." = "バージョン <installed> がインストールされています。バージョン <version> が利用できます。"
 "Failed: <error>" = "失敗しました: <error>"
 "Accept Terms & Download" = "規約に同意してダウンロード"
@@ -177,8 +198,8 @@ countries: jp
 // every piece.
 R"ja(
 // SoundLibraryWindow.h
-"Refresh" = "更新"
-"Use in New Generator" = "新しいジェネレーターで使う"
+"Refresh" = "再読み込み"
+"Use in New Generator" = "新規ジェネレーターで使う"
 "Re-download" = "再ダウンロード"
 
 // ClipPropertiesPanel.cpp, ClipPropertiesPanel.h
@@ -195,7 +216,7 @@ R"ja(
 "Relocate..." = "場所を指定..."
 "Read the file from disk again" = "ファイルをディスクから読み込み直します"
 "Point this clip at another file" = "このクリップで使うファイルを指定し直します"
-"No clip selected" = "クリップが選択されていません"
+"No clip selected" = "クリップ未選択"
 "<n> pictures selected" = "<n> 枚の画像を選択中"
 "<n> clips selected" = "<n> 個のクリップを選択中"
 "<n> audio clips selected" = "<n> 個のオーディオクリップを選択中"
@@ -207,6 +228,7 @@ R"ja(
 "(no file)" = "（ファイルなし）"
 "File not found" = "ファイルが見つかりません"
 "of <n> s in file" = "ファイル全体は <n> 秒"
+"seconds (unit)" = "秒"
 
 // VisualClipPanel.h (the effect and play mode names are VisualLook's)
 "Effect" = "効果"
@@ -237,7 +259,7 @@ R"ja(
 "The recording this note sings" = "このノートが歌う録音"
 "squeezed" = "詰めて発音"
 "The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を「タイミング」と「重なり」の指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
-"Put the selected notes' timing back as the voicebank has it" = "選択したノートのタイミングを音源の設定に戻します"
+"Put the selected notes' timing back as the voicebank has it" = "選択したノートのタイミングをボイスバンクの設定に戻します"
 "mixed" = "混在"
 "select a note" = "ノートを選択"
 "1 note" = "1 ノート"
@@ -250,9 +272,9 @@ R"ja(
 "<n> ms later" = "<n> ms 遅く"
 "<n> ms more" = "<n> ms 多く"
 "<n> ms less" = "<n> ms 少なく"
-"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "タイミング（先行発声）：ノートの頭よりどれだけ早く音が入るか。ダブルクリックで音源の設定に戻ります"
-"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ（0.5 倍〜2 倍）。ダブルクリックで録音どおりに戻ります"
-"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "重なり（オーバーラップ）：前の音にどれだけ重ねてフェードインするか。ダブルクリックで音源の設定に戻ります"
+"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "タイミング（先行発声）：ノートの頭よりどれだけ早く音が入るか。ダブルクリックでボイスバンクの設定に戻ります"
+"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ。0.5 倍〜2 倍。ダブルクリックで録音どおりに戻ります"
+"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "重なり（オーバーラップ）：前の音にどれだけ重ねてフェードインするか。ダブルクリックでボイスバンクの設定に戻ります"
 "Reset" = "戻す"
 
 // TransportBar.cpp, TransportBar.h
@@ -264,9 +286,9 @@ R"ja(
 "BAR" = "小節"
 "LOOP" = "ループ"
 "for" = "長さ"
-"Browser" = "ブラウザ"
+"Browser" = "ブラウザー"
 "Clip" = "クリップ"
-"Sample browser (cmd-B)" = "サンプルブラウザ (Cmd+B)"
+"Sample browser (cmd-B)" = "サンプルブラウザー (Cmd+B)"
 "Clip properties" = "クリップのプロパティ"
 "On-screen keyboard" = "画面の鍵盤"
 "Back a bar" = "1 小節戻る"
@@ -305,7 +327,7 @@ R"ja(
 // SoundLibraryWindow.cpp (more)
 "<n> packs" = "<n> 個のパック"
 "Voicebank" = "ボイスバンク"
-"Installed" = "導入済み"
+"Installed" = "インストール済み"
 "Update" = "更新あり"
 "Failed" = "失敗"
 "by <name>" = "作者: <name>"
@@ -334,8 +356,8 @@ R"ja(
 "64 pads" = "64 パッド"
 "Visual" = "ビジュアル"
 "pictures and flipbooks" = "画像とパラパラ漫画"
-"Video track" = "ビデオトラック"
-"Video track: drag pictures from the browser or Finder onto its row. Select a picture clip to set how it looks." = "ビデオトラック：ブラウザや Finder から画像をこのトラックの行にドラッグして置きます。絵クリップを選ぶと、見え方を設定できます。"
+"Video track" = "動画トラック"
+"Video track: drag pictures from the browser or Finder onto its row. Select a picture clip to set how it looks." = "動画トラック：ブラウザーや Finder から画像をこのトラックの行にドラッグして置きます。画像クリップを選ぶと、見え方を設定できます。"
 "gabber / hard kicks" = "ガバ / ハードキック"
 "Japanese singer" = "日本語の歌い手"
 "English singer" = "英語の歌い手"
@@ -349,7 +371,7 @@ R"ja(
 "Scan / manage plugins..." = "プラグインのスキャン / 管理..."
 "Choose a sample" = "サンプルを選択"
 "Choose an SF2 file" = "SF2 ファイルを選択"
-"Choose a voicebank folder" = "ボイスバンクのフォルダを選択"
+"Choose a voicebank folder" = "ボイスバンクのフォルダーを選択"
 "Choose a drum loop" = "ドラムループを選択"
 "Replace sample..." = "サンプルを差し替える..."
 "Clear pad" = "パッドを空にする"
@@ -404,7 +426,7 @@ R"ja(
 "Import MIDI (replaces <name>)..." = "MIDI を読み込む（<name> を置き換え）..."
 "Duplicate" = "複製"
 "Replace Instrument" = "楽器を差し替える"
-"To New Slicer" = "新しいスライサーへ"
+"To New Slicer" = "新規スライサーへ"
 "To File" = "ファイルへ"
 "Nothing to bounce" = "バウンスするものがありません"
 "Rename generator" = "ジェネレーターの名前を変更"
@@ -425,7 +447,7 @@ R"ja(
 "The UST is at <ust> BPM and the song at <song> BPM: the notes keep their beats." = "UST のテンポは <ust> BPM、曲は <song> BPM です。ノートは拍の位置のまま読み込みました。"
 "Flags on <n> notes were not read." = "<n> 個のノートのフラグは読み込んでいません。"
 "The old-style (Mode1) pitch on <n> notes was not read." = "<n> 個のノートの旧形式（Mode1）のピッチは読み込んでいません。"
-"No voicebank is loaded, so the UST's preutterance and overlap were not read." = "音源が読み込まれていないため、UST の先行発声とオーバーラップは読み込んでいません。"
+"No voicebank is loaded, so the UST's preutterance and overlap were not read." = "ボイスバンクが読み込まれていないため、UST の先行発声とオーバーラップは読み込んでいません。"
 "Imported" = "読み込みました"
 
 // PresetManager.cpp
@@ -436,15 +458,15 @@ R"ja(
 "Save Preset As..." = "プリセットを別名で保存..."
 "Overwrite \"<name>\"" = "「<name>」を上書き"
 "Delete \"<name>\"" = "「<name>」を削除"
-"Show Presets Folder" = "プリセットのフォルダを表示"
+"Show Presets Folder" = "プリセットのフォルダーを表示"
 "Save Preset" = "プリセットを保存"
-"Preset name:" = "プリセット名："
+"Preset name:" = "プリセット名:"
 "Delete Preset" = "プリセットを削除"
 "Delete the preset \"<name>\"?" = "プリセット「<name>」を削除しますか？"
 
 // EffectSlotList.cpp
 "Insert Effect" = "エフェクトを挿入"
-"Open Editor" = "エディタを開く"
+"Open Editor" = "エディターを開く"
 "Bypass" = "バイパス"
 "Move Up" = "上へ移動"
 "Move Down" = "下へ移動"
@@ -455,7 +477,7 @@ R"ja(
 "New Group..." = "新規グループ..."
 
 // SampleBrowser.cpp
-"Add a folder of samples" = "サンプルのフォルダを追加"
+"Add a folder of samples" = "サンプルのフォルダーを追加"
 "Remove from favorites" = "お気に入りから外す"
 "Reveal in Finder" = "Finder で表示"
 "Add to favorites" = "お気に入りに追加"
@@ -472,6 +494,12 @@ R"ja(
 "Change signature..." = "拍子を変更..."
 "Add tempo change at bar <n>..." = "<n> 小節目にテンポ変更を追加..."
 "Add time signature at bar <n>" = "<n> 小節目に拍子を追加"
+"TEMPO / SIG" = "テンポ / 拍子"
+"Generator" = "ジェネレーター"
+"Paint (B): drag to lay the selected pattern into empty bars" = "ペイント (B)：ドラッグで、選択中のパターンを空いている小節に並べる"
+"Select (E): click and drag clips, or rubber-band empty space" = "選択 (E)：クリップをクリックしてドラッグ、または空いた所をドラッグで囲んで選ぶ"
+"Add a generator: synth, sampler, drum kit, plugin or audio track" = "ジェネレーターを追加：シンセ、サンプラー、ドラムキット、プラグイン、オーディオトラック"
+"click to add a point" = "クリックでポイントを追加"
 
 // PianoRollComponent.cpp
 "Lane" = "レーン"
@@ -485,7 +513,7 @@ R"ja(
 "Quantise" = "クオンタイズ"
 "Strength" = "強さ"
 "Swing" = "スイング"
-"Snap to the grid (hold Ctrl to ignore it)" = "グリッドにスナップ (Ctrl を押している間は無視)"
+"Snap to the grid (hold Ctrl to ignore it)" = "グリッドにスナップ（Ctrl を押している間は無視）"
 "Draw (D): click empty grid to add a note" = "描画 (D)：グリッドの空いた所をクリックしてノートを追加"
 "Select (E): rubber-band notes, then move or delete them" = "選択 (E)：ドラッグで囲んでノートを選び、移動や削除をする"
 "Pitch (P): draw the line the singer sings over the notes; alt-drag or right-drag puts it back to the singer's own" = "ピッチ (P)：歌い手が歌う音の高さの線をノートの上に描く。Alt+ドラッグか右ドラッグで歌い手本来の線に戻す"
@@ -538,7 +566,7 @@ R"ja(
 "Crescendo: rising out of near silence" = "クレッシェンド：ほぼ無音からだんだん大きく"
 "Decrescendo: dying away" = "デクレッシェンド：だんだん消えていく"
 "Each restart this many semitones higher (or lower) than the one before, so the roll climbs as it goes. Double-click for none" = "鳴らし直すたびに、前よりこの半音数だけ高く（または低く）して、連打を上っていかせる。ダブルクリックで 0 に戻ります"
-"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスを半音単位で高く・低くする（サンプラーと同じく速さも変わる）。ダブルクリックで 0 に戻ります"
+"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスを半音単位で高く・低くする。サンプラーと同じく速さも変わる。ダブルクリックで 0 に戻ります"
 "Back to a plain note: forward, no roll, no tune" = "ふつうのノートに戻す：順再生、連打なし、音程の変更なし"
 
 // PianoRollWindow.cpp: the technique strip (the electric bass's notes).
@@ -617,7 +645,7 @@ R"ja(
 
 // BreakEditor.h
 "Remove cut <n>" = "カットポイント <n> を削除"
-"New Drum Kit" = "新しいドラムキット"
+"New Drum Kit" = "新規ドラムキット"
 "Send Slice <n> to" = "スライス <n> を送る先"
 "Send All Slices to" = "すべてのスライスを送る先"
 // ShortcutHelpBar: the bottom bar's gestures and what they do. Translated in
@@ -634,14 +662,14 @@ R"ja(
 "Cmd+scroll" = "Cmd+スクロール"
 "click clip" = "クリップをクリック"
 "drag clip" = "クリップをドラッグ"
-"Cmd+drag clip" = "Cmd+クリップをドラッグ"
+"Cmd+drag clip" = "クリップを Cmd+ドラッグ"
 "drag clip edge" = "クリップの端をドラッグ"
-"Cmd+drag clip edge" = "Cmd+クリップの端をドラッグ"
+"Cmd+drag clip edge" = "クリップの端を Cmd+ドラッグ"
 "drop audio" = "オーディオをドロップ"
 "right-click label" = "名前を右クリック"
 "click note" = "ノートをクリック"
 "drag note" = "ノートをドラッグ"
-"Cmd+drag note" = "Cmd+ノートをドラッグ"
+"Cmd+drag note" = "ノートを Cmd+ドラッグ"
 "right-drag lane" = "レーンを右ドラッグ"
 "dbl-click name" = "名前をダブルクリック"
 "dot" = "ドット"
@@ -672,7 +700,7 @@ R"ja(
 "pattern length" = "パターンの長さ"
 "clip length" = "クリップの長さ"
 "delete selected" = "選択したものを削除"
-"paste at pointer" = "ポインタの位置にペースト"
+"paste at pointer" = "ポインターの位置に貼り付け"
 "place on a track" = "トラックに置く"
 "rename / delete" = "名前を変更 / 削除"
 "erase" = "消す"
@@ -690,20 +718,20 @@ R"ja(
 "draw / select tool" = "描画 / 選択ツール"
 "add effect" = "エフェクトを追加"
 "open generator" = "ジェネレーターを開く"
-"open FX editor" = "エフェクトのエディタを開く"
+"open FX editor" = "エフェクトのエディターを開く"
 "reorder FX" = "エフェクトの順番を変える"
 "bypass" = "バイパス"
 "FX menu" = "エフェクトのメニュー"
 "mastering mode (shift-cmd-M)" = "マスタリングモード (Shift+Cmd+M)"
 "preview" = "試聴"
 "to pad / sampler / playlist" = "パッド / サンプラー / プレイリストへ"
-"open folder / load sample" = "フォルダを開く / サンプルを読み込む"
-"up a folder" = "1 つ上のフォルダへ"
+"open folder / load sample" = "フォルダーを開く / サンプルを読み込む"
+"up a folder" = "1 つ上のフォルダーへ"
 "favorite, reveal" = "お気に入り、Finder で表示"
-"hide browser" = "ブラウザを隠す"
+"hide browser" = "ブラウザーを隠す"
 "play/stop" = "再生 / 停止"
 "export" = "書き出す"
-"browser" = "ブラウザ"
+"browser" = "ブラウザー"
 )ja";
 
 } // namespace carve::app::translations

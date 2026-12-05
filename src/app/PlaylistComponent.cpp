@@ -175,13 +175,13 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
         addChildComponent (*clipBar);
     }
 
-    paintToolButton.setTooltip ("Paint (B): drag to lay the selected pattern into empty bars");
-    selectToolButton.setTooltip ("Select (E): click and drag clips, or rubber-band empty space");
+    paintToolButton.setTooltip (TRANS ("Paint (B): drag to lay the selected pattern into empty bars"));
+    selectToolButton.setTooltip (TRANS ("Select (E): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
-    zoomOutButton.setTooltip ("Zoom out (- key, or cmd-scroll)");
-    zoomInButton.setTooltip ("Zoom in (= key, or cmd-scroll)");
-    addTrackButton.setTooltip ("Add a generator: synth, sampler, drum kit, plugin or audio track");
+    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
+    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
                      &addTrackButton })
@@ -555,9 +555,12 @@ void PlaylistComponent::layOutToolStrip()
     // list is a button at the end of it. It scrolls up and down with the rows
     // it belongs to, and sideways it stays pinned to the label band the same
     // way the labels themselves do.
+    // As wide as the label band, or as its word needs ("ジェネレーター" is
+    // wider): the band under the last row has nothing else in it to cover.
+    const auto addHeight = addRowHeight - 12;
     addTrackButton.setBounds ((int) labelBandLeft() + 6,
                               (int) rowY (song.getNumGenerators()) + 6,
-                              labelWidth - 12, addRowHeight - 12);
+                              juce::jmax (labelWidth - 12, addTrackButton.getWidthForText (addHeight, 8)), addHeight);
 
     updateClipBar();
 }
@@ -1493,7 +1496,7 @@ void PlaylistComponent::paintAutomationLane (juce::Graphics& g, int row,
 
         g.setColour (juce::Colours::white.withAlpha (0.25f));
         g.setFont (uiFont (fonts::small));
-        g.drawText ("click to add a point", curveArea.toNearestInt().reduced (8, 0),
+        g.drawText (TRANS ("click to add a point"), curveArea.toNearestInt().reduced (8, 0),
                     juce::Justification::centredLeft);
         return;
     }
@@ -1673,7 +1676,7 @@ void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
     // empty strip would otherwise read as padding.
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText ("TEMPO / SIG", (int) labelBandLeft() + 8, (int) lane.getY(),
+    g.drawText (TRANS ("TEMPO / SIG"), (int) labelBandLeft() + 8, (int) lane.getY(),
                 labelWidth - 12, (int) lane.getHeight(),
                 juce::Justification::centredLeft);
 

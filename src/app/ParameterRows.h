@@ -7,6 +7,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "Fonts.h"
+#include "TextFit.h"
 
 namespace te = tracktion;
 
@@ -32,6 +33,10 @@ public:
         nameLabel.setText (rowName, juce::dontSendNotification);
         nameLabel.setFont (uiFont (rowFontHeight));
         nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8dc));
+        // A name too long for the column is cut short with "..." rather than
+        // squashed (see TextFit.h); the whole of it is the tooltip.
+        nameLabel.setMinimumHorizontalScale (textFit::minimumScale);
+        nameLabel.setTooltip (rowName);
         addAndMakeVisible (nameLabel);
     }
 

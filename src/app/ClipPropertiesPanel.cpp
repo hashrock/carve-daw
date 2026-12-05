@@ -80,7 +80,7 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     lengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     patternLengthSlider.setTextValueSuffix (" " + TRANS ("bars"));
     startSlider.setTextValueSuffix (" " + TRANS ("beats"));
-    audioLengthSlider.setTextValueSuffix (" s");
+    audioLengthSlider.setTextValueSuffix (" " + juce::translate ("seconds (unit)", "s"));
 
     lengthSlider.onValueChange = [this] { applyClipLength(); };
     transposeSlider.onValueChange = [this] { applyTranspose(); };

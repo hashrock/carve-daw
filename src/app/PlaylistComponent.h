@@ -724,7 +724,7 @@ private:
     LatchedKeyButtons latchedKeys;   // the touch build's eraser
     static constexpr int iconToolWidth = forTouch (30, touchTarget::button);
     IconButton zoomOutButton { "", Icon::zoomOut }, zoomInButton { "", Icon::zoomIn };
-    IconButton addTrackButton { "Generator", Icon::plus };
+    IconButton addTrackButton { TRANS ("Generator"), Icon::plus };
 
     // The clips the user has selected, as the CLIP trees themselves: a
     // ValueTree compares by identity, so this survives any edit that does not

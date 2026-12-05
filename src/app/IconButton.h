@@ -590,6 +590,18 @@ public:
         repaint();
     }
 
+    // How wide the button has to be, at this height, to show its symbol and
+    // its word whole with `padding` either side -- for a layout that measures
+    // rather than guessing (a translation is often longer than the English).
+    int getWidthForText (int height, int padding)
+    {
+        const auto font = getLookAndFeel().getTextButtonFont (*this, height);
+        const auto label = getButtonText();
+        const auto iconSize = fixedIconSize > 0.0f ? fixedIconSize : juce::jlimit (9.0f, 13.0f, (float) height * 0.42f);
+        const auto textWidth = label.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (font, label) + iconGap;
+        return (int) std::ceil (iconSize + textWidth) + 2 * padding;
+    }
+
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
         auto& lf = getLookAndFeel();
