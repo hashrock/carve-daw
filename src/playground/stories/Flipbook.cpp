@@ -146,4 +146,20 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         editor->setSize (720, 480);
         return editor;
     });
+
+    // The window's resize limit is 720 x 560 (FlipbookEditor.h); below it
+    // is what a smaller limit would give.
+    story.add ("Below the limit", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setSize (480, 360);
+        return editor;
+    });
+
+    story.add ("Large window", []
+    {
+        auto editor = editorFor (bouncingBall (24));
+        editor->setSize (1600, 1000);
+        return editor;
+    });
 }
