@@ -22,8 +22,24 @@
 //     全角の閉じ括弧と句点を続けない（間が空いて見える）。
 //   - キー操作は「対象を キー+操作」の順（「ノートを Cmd+ドラッグ」）。
 //   - 訳さないもの: キーの名前（Cmd, Shift, Ctrl）、BPM、プラグインの
-//     パラメーター名、レーンの略号 Bend / Mod / Vib / Port（2 文字の和語が
-//     ない）、Oct -/+。
+//     パラメーター名、Oct -/+。
+//   - ピアノロールも同じ考え方で、画面に名前として出るもの（ツールの設定、
+//     パラメーター、モード、レーン、奏法、再生モードの名前と略号）は英語:
+//     Grid, Quantise, Strength, Swing, Snap, Velocity / Vel, Retrigger,
+//     Roll Step / Step, Buzz Pitch / Buzz, Slide Out / Slide, Pitch Bend /
+//     Bend, Mod Wheel / Mod, Vibrato / Vib, Portamento / Port, Dynamics /
+//     Dyn, Phon, Play / Roll / Tune / Ramp / Off, Forward / Reverse /
+//     Tape Stop / Fade In / Fade Out / Buzz, Crescendo / Decrescendo,
+//     Into the note / Auto / Pluck / Hammer / Slide, Out / Stay。
+//     ツールチップの説明部分（「名前：…する」の「…」）は日本語で、文中で
+//     名前を指すときは英語名を使う。描画・選択などのツール、ノート、歌詞、
+//     値の表示（「<n> ms 早く」）は日本語。
+//   - UTAU の歌唱パラメーターだけは UTAU の日本語の用語にそろえる:
+//     Preutterance / Timing は「先行発声」、Overlap は「オーバーラップ」。
+//     Consonant は「子音」（Consonant Length は「子音の長さ」）: Carve の値は
+//     子音の長さの倍率で、UTAU の「子音速度」とは向きが逆なので、その名前は
+//     使わない。レーンの略号 Pre / Ovl / Cons は英語。値が 0（ボイスバンクや
+//     録音のまま）の表示は「元のまま」。
 //   - DAW / Carve の概念名も訳さない。ボタンや見出しだけでなく、メニュー・
 //     説明・ダイアログの文中でも英語のまま書く（「新規 Generator で使う」
 //     「Pattern の名前を変更」）:
@@ -275,23 +291,23 @@ R"ja(
 // SingBar.h, NoteLanes.h
 "The recording this note sings" = "このノートが歌う録音"
 "squeezed" = "詰めて発音"
-"The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を「タイミング」と「重なり」の指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
-"Put the selected notes' timing back as the voicebank has it" = "選択したノートのタイミングをボイスバンクの設定に戻します"
-"mixed" = "混在"
+"The note before is short, so UTAU brings this sound in later and with less overlap than Timing and Overlap ask for (at most half the note before)" = "前のノートが短いため、UTAU はこの音を、先行発声とオーバーラップの指定より遅く、重なりも少なくして入れます（前のノートの半分まで）"
+"Put the selected notes' timing back as the voicebank has it" = "選択したノートの先行発声・子音・オーバーラップを、ボイスバンクの設定に戻します"
+"mixed" = "複数の値"
 "select a note" = "ノートを選択"
 "1 note" = "1 ノート"
 "<n> notes" = "<n> ノート"
-"Timing" = "タイミング"
+"Timing" = "先行発声"
 "Consonant" = "子音"
-"Overlap" = "重なり"
-"as recorded" = "録音どおり"
+"Overlap" = "オーバーラップ"
+"as recorded" = "元のまま"
 "<n> ms earlier" = "<n> ms 早く"
 "<n> ms later" = "<n> ms 遅く"
 "<n> ms more" = "<n> ms 多く"
 "<n> ms less" = "<n> ms 少なく"
-"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "タイミング（先行発声）：ノートの頭よりどれだけ早く音が入るか。ダブルクリックでボイスバンクの設定に戻ります"
-"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ。0.5 倍〜2 倍。ダブルクリックで録音どおりに戻ります"
-"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "重なり（オーバーラップ）：前の音にどれだけ重ねてフェードインするか。ダブルクリックでボイスバンクの設定に戻ります"
+"Timing (Preutterance): how early the note's sound comes in ahead of its start. Double-click for the voicebank's own" = "先行発声：ノートの頭よりどれだけ早く音が入るか。ダブルクリックでボイスバンクの設定に戻ります"
+"Consonant: how long the consonant lasts before the vowel, 0.5x to 2x. Double-click for as recorded" = "子音：母音の前の子音の長さ（0.5 倍〜2 倍）。ダブルクリックで元の長さに戻ります"
+"Overlap: how far the sound fades in over the one before. Double-click for the voicebank's own" = "オーバーラップ：前の音にどれだけ重ねてフェードインするか。ダブルクリックでボイスバンクの設定に戻ります"
 "Reset" = "戻す"
 
 // TransportBar.cpp, TransportBar.h
@@ -524,21 +540,21 @@ R"ja(
 )ja"
 R"ja(
 // PianoRollWindow.h, PianoRollWindow.cpp: the toolbar and the quantise panel
-"to the <grid> grid" = "<grid> グリッドに合わせる"
+"to the <grid> grid" = "<grid> の Grid に合わせる"
 "Apply" = "適用"
-"Grid" = "グリッド"
-"Quantise" = "クオンタイズ"
-"Strength" = "強さ"
-"Swing" = "スイング"
-"Snap to the grid (hold Ctrl to ignore it)" = "グリッドにスナップ（Ctrl を押している間は無視）"
-"Draw (D): click empty grid to add a note" = "描画 (D)：グリッドの空いた所をクリックしてノートを追加"
+"Grid" = "Grid"
+"Quantise" = "Quantise"
+"Strength" = "Strength"
+"Swing" = "Swing"
+"Snap to the grid (hold Ctrl to ignore it)" = "Snap：Grid に合わせる（Ctrl を押している間は無視）"
+"Draw (D): click empty grid to add a note" = "描画 (D)：Grid の空いた所をクリックしてノートを追加"
 "Select (E): rubber-band notes, then move or delete them" = "選択 (E)：ドラッグで囲んでノートを選び、移動や削除をする"
 "Pitch (P): draw the line the singer sings over the notes; alt-drag or right-drag puts it back to the singer's own" = "ピッチ (P)：歌い手が歌う音の高さの線をノートの上に描く。Alt+ドラッグか右ドラッグで歌い手本来の線に戻す"
 "Zoom out (- key, or cmd-scroll)" = "縮小 (- キー、または Cmd+スクロール)"
 "Zoom in (= key, or cmd-scroll)" = "拡大 (= キー、または Cmd+スクロール)"
 "Shorter rows" = "行を低く"
 "Taller rows" = "行を高く"
-"Quantise (Q): pull the whole pattern's note starts onto the grid, with swing" = "クオンタイズ (Q)：Pattern 全体のノートの頭をグリッドに合わせる（スイングも反映）"
+"Quantise (Q): pull the whole pattern's note starts onto the grid, with swing" = "Quantise (Q)：Pattern 全体のノートの頭を Grid に合わせる（Swing も反映）"
 ", bars vary" = "、小節数は置く場所で変わる"
 
 // PianoRollWindow.cpp: the lyrics strip and panel
@@ -564,84 +580,85 @@ R"ja(
 ": <n> notes keep their own" = "、<n> ノートは元のまま"
 
 // PianoRollWindow.cpp: the play mode strip (a sliced break's notes)
-"Play" = "再生"
-"Roll" = "連打"
-"Tune" = "音程"
-"Ramp" = "加速"
-"Off" = "オフ"
+"Play" = "Play"
+"Roll" = "Roll"
+"Tune" = "Tune"
+"Ramp" = "Ramp"
+"Off" = "Off"
 "next note" = "次のノート"
-"Forward: the slice as recorded" = "順再生：スライスを録音どおりに鳴らす"
-"Reverse: the slice backwards, from the next cut to its own" = "逆再生：スライスを、次のカットから自分のカットまで逆向きに鳴らす"
-"Tape Stop: slowing to a halt over the note, like a tape machine losing power" = "テープストップ：電源の切れたテープのように、ノートの長さをかけて遅くなって止まる"
-"Fade In: rising from silence to full over the note" = "フェードイン：ノートの長さをかけて、無音から最大まで大きくなる"
-"Fade Out: falling from full to silence over the note" = "フェードアウト：ノートの長さをかけて、最大から無音まで小さくなる"
-"Buzz: the slice's head restarted so fast it sounds as a note" = "バズ：スライスの頭をとても速く鳴らし直して、音程のある音にする"
-"The note the buzz sounds, the same at any tempo" = "バズが鳴らす音の高さ（テンポが変わっても同じ）"
-"Start as a sixteenth-note roll and speed up into the note over its length" = "16 分音符の連打で始めて、ノートの長さをかけて加速し、1 つの音になる"
+"Forward: the slice as recorded" = "Forward：スライスを録音されたとおりに鳴らす"
+"Reverse: the slice backwards, from the next cut to its own" = "Reverse：スライスを逆向きに鳴らす（次のカットから自分のカットまで）"
+"Tape Stop: slowing to a halt over the note, like a tape machine losing power" = "Tape Stop：電源が切れたテープのように、ノートの終わりにかけて遅くなって止まる"
+"Fade In: rising from silence to full over the note" = "Fade In：ノートの始まりから終わりにかけて、無音からだんだん大きくなる"
+"Fade Out: falling from full to silence over the note" = "Fade Out：ノートの始まりから終わりにかけて、だんだん小さくなって消える"
+"Buzz: the slice's head restarted so fast it sounds as a note" = "Buzz：スライスの頭をとても速く繰り返して、音程のある音として鳴らす"
+"The note the buzz sounds, the same at any tempo" = "Buzz の音の高さ（テンポによらず同じ）"
+"Start as a sixteenth-note roll and speed up into the note over its length" = "16 分音符の連打で始まり、ノートの終わりにかけて速くなって音程のある音になる"
 "Restart the slice at this rate for as long as the note lasts" = "ノートが続くあいだ、この間隔でスライスを頭から鳴らし直す"
 "Every restart as loud" = "すべて同じ音量"
-"Crescendo: rising out of near silence" = "クレッシェンド：ほぼ無音からだんだん大きく"
-"Decrescendo: dying away" = "デクレッシェンド：だんだん消えていく"
-"Each restart this many semitones higher (or lower) than the one before, so the roll climbs as it goes. Double-click for none" = "鳴らし直すたびに、前よりこの半音数だけ高く（または低く）して、連打を上っていかせる。ダブルクリックで 0 に戻ります"
-"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスを半音単位で高く・低くする。サンプラーと同じく速さも変わる。ダブルクリックで 0 に戻ります"
-"Back to a plain note: forward, no roll, no tune" = "ふつうのノートに戻す：順再生、連打なし、音程の変更なし"
+"Crescendo: rising out of near silence" = "Crescendo：ほぼ無音からだんだん大きくなる"
+"Decrescendo: dying away" = "Decrescendo：だんだん小さくなって消える"
+"Each restart this many semitones higher (or lower) than the one before, so the roll climbs as it goes. Double-click for none" = "鳴らし直すたびに、前の音よりこの半音数だけ上げる（マイナスなら下げる）。ダブルクリックで 0 に戻ります"
+"This note's slice higher or lower, in semitones -- faster or slower, as a sampler would. Double-click for none" = "このノートのスライスの高さを半音単位で上げ下げする。サンプラーと同じく、速さも一緒に変わる。ダブルクリックで 0 に戻ります"
+"Back to a plain note: forward, no roll, no tune" = "ふつうのノートに戻す（Forward、Roll なし、Tune なし）"
 
 // PianoRollWindow.cpp: the technique strip (the electric bass's notes).
 // The names are model::Note::getTechniqueName's.
-"Into the note" = "入り方"
-"Auto" = "自動"
-"Pluck" = "ピッキング"
-"Hammer" = "ハンマー"
-"Slide" = "スライド"
-"Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says" = "自動：ふつうは弾き直す。前のノートが鳴っている間に始まるときは、ベースの Left Hand の設定に従う"
-"Pluck: plucked afresh, even over a held note" = "ピッキング：前のノートが鳴っていても弾き直す"
-"Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down" = "ハンマー：弾き直さずに前のノートからつなぐ。上がるときはハンマリング、下がるときはプリング"
-"Slide: slid to from the note before, through the frets in between, landing on this note's beat" = "スライド：前のノートから間のフレットを滑って、このノートの拍に着く"
-"<length> slide" = "<length> でスライド"
-"How long before this note's beat the slide leaves the note before" = "スライドが、このノートの拍のどれだけ前に前のノートを離れるか"
-"Out" = "抜け"
-"Stay" = "そのまま"
-"Slide down <length>" = "<length> で下へスライド"
-"Slide up <length>" = "<length> で上へスライド"
-"Slide off the end of the note into nothing, over its last this-much. How far is the bass's Out Frets" = "ノートの終わりの、この長さをかけて滑らせて音を消す。どこまで滑るかはベースの Out Frets で決まる"
+"Into the note" = "Into the note"
+"Auto" = "Auto"
+"Pluck" = "Pluck"
+"Hammer" = "Hammer"
+"Slide" = "Slide"
+"Auto: plucked, unless it starts over a held note -- then as the bass's Left Hand setting says" = "Auto：ふつうは弾き直す。前のノートが鳴っている間に始まるときは、ベースの Left Hand の設定に従う"
+"Pluck: plucked afresh, even over a held note" = "Pluck：前のノートが鳴っていても弾き直す"
+"Hammer: from the note before without plucking -- a hammer-on going up, a pull-off going down" = "Hammer：弾き直さずに前のノートからつなぐ。上がるときはハンマリング・オン、下がるときはプリング・オフ"
+"Slide: slid to from the note before, through the frets in between, landing on this note's beat" = "Slide：前のノートから間のフレットを滑らせて、このノートの拍に着く"
+"<length> slide" = "Slide <length>"
+"How long before this note's beat the slide leaves the note before" = "Slide で前のノートを離れるのが、このノートの拍のどれだけ前か"
+"Out" = "Out"
+"Stay" = "Stay"
+"Slide down <length>" = "下へ Slide <length>"
+"Slide up <length>" = "上へ Slide <length>"
+"Slide off the end of the note into nothing, over its last this-much. How far is the bass's Out Frets" = "ノートの最後のこの長さで弦を滑らせて、音を消す。どこまで滑るかはベースの Out Frets で決まる"
 
 // NoteLanes.h: the lane under the roll -- its menu, the short name in its
-// gutter (two Japanese characters at most beside the menu mark), and the
-// value it reads out while a drag sets one
-"Velocity" = "強さ（ベロシティ）"
-"Retrigger" = "連打（リトリガー）"
-"Roll Step" = "連打の音程の上下"
-"Buzz Pitch" = "バズの音の高さ"
-"Slide Out" = "抜けのスライド"
-"Pitch Bend" = "ピッチベンド"
-"Mod Wheel" = "モジュレーションホイール"
-"Vibrato" = "ビブラート"
-"Portamento" = "ポルタメント"
+// gutter (English, as wide as the English build shows it; two Japanese
+// characters would be the most beside the menu mark), and the value it reads
+// out while a drag sets one
+"Velocity" = "Velocity"
+"Retrigger" = "Retrigger"
+"Roll Step" = "Roll Step"
+"Buzz Pitch" = "Buzz Pitch"
+"Slide Out" = "Slide Out"
+"Pitch Bend" = "Pitch Bend"
+"Mod Wheel" = "Mod Wheel"
+"Vibrato" = "Vibrato"
+"Portamento" = "Portamento"
 "Consonant Length" = "子音の長さ"
 "Preutterance" = "先行発声"
-"Dynamics" = "強弱"
-"Vel" = "強さ"
-"Step" = "上下"
-"Buzz" = "バズ"
-"Slide (lane gutter)" = "抜け"
+"Dynamics" = "Dynamics"
+"Vel" = "Vel"
+"Step" = "Step"
+"Buzz" = "Buzz"
+"Slide (lane gutter)" = "Slide"
 "Bend" = "Bend"
 "Mod" = "Mod"
 "Vib" = "Vib"
 "Port" = "Port"
-"Cons" = "子音"
-"Pre" = "先行"
-"Ovl" = "重ね"
-"Dyn" = "強弱"
+"Cons" = "Cons"
+"Pre" = "Pre"
+"Ovl" = "Ovl"
+"Dyn" = "Dyn"
 "none" = "なし"
-"off" = "オフ"
+"off" = "Off"
 "<n>/hit" = "<n>/回"
-"down <length>" = "下 <length>"
-"up <length>" = "上 <length>"
-"voice" = "既定"
-"as set" = "既定"
+"down <length>" = "下へ <length>"
+"up <length>" = "上へ <length>"
+"voice" = "元のまま"
+"as set" = "元のまま"
 
 // PhonemeBand.cpp
-"Phon" = "音素"
+"Phon" = "Phon"
 
 )ja"
 R"ja(
@@ -735,9 +752,9 @@ R"ja(
 "a playlist clip to edit its pattern" = "Playlist の Clip で Pattern を編集"
 "erase notes" = "ノートを消す"
 "add note" = "ノートを追加"
-"ignore snap" = "スナップを無視"
-"ignoring snap" = "スナップを無視中"
-"quantise pattern" = "Pattern をクオンタイズ"
+"ignore snap" = "Snap を無視"
+"ignoring snap" = "Snap を無視中"
+"quantise pattern" = "Pattern を Quantise"
 "back to the singer's own pitch" = "歌い手本来のピッチに戻す"
 "draw the sung pitch" = "歌うピッチを描く"
 "Alt/right-drag" = "Alt/右ドラッグ"
