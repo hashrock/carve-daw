@@ -231,7 +231,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 | コンポーネント | 備考 |
 |---|---|
-| `IconButton.h`, `Knobs.h`, `FlipbookEditor.h`, `ShortcutHelpBar.h`, `OnScreenKeyboard.h` | 載せた |
+| `IconButton.h`, `Knobs.h`, `FlipbookEditor.h`, `ShortcutHelpBar.h`, `OnScreenKeyboard.h` | 載せた（`FlipbookEditor` は `app/FlipbookEditor.cpp` もコンパイルする） |
 | `ActionBar.h`（`ClipActionBar`, `ActionPad`, `LatchedKeyButtons`） | ClipActionBar と ActionPad を載せた。`LatchedKeyButtons` はタッチ版でだけ見えるボタン 1 つで、ツールバーの中（タッチ版の Playlist / PianoRollWindow）に出る |
 | `CarveLogo.h` | 載せた（Parts/CarveLogo） |
 | `LegalNotices.h`（`AboutContent`, `NoticesContent`） | 載せた。ウィンドウではなく中身を表示する |

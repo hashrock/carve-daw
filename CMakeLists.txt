@@ -784,6 +784,7 @@ target_sources(carve PRIVATE
     src/app/Localisation.h
     src/app/Translations_ja.h
     src/app/MainComponent.h
+    src/app/MainComponentActions.h
     src/app/MainComponent.cpp
     src/app/TransportBar.h
     src/app/TransportBar.cpp
@@ -854,6 +855,22 @@ target_sources(carve PRIVATE
     src/app/SoundLibrary.cpp
     src/app/SoundLibraryWindow.h
     src/app/SoundLibraryWindow.cpp
+    src/app/GabberKickEditor.cpp
+    src/app/ElectricBassEditor.cpp
+    src/app/AcousticDrumsEditor.cpp
+    src/app/BreakEditor.cpp
+    src/app/UtauEditor.cpp
+    src/app/WavetableEditor.cpp
+    src/app/SoundFontEditor.cpp
+    src/app/DrumSynthEditor.cpp
+    src/app/VocalModelEditor.cpp
+    src/app/PianoEditor.cpp
+    src/app/BassModelEditor.cpp
+    src/app/DrumModelEditor.cpp
+    src/app/FlipbookEditor.cpp
+    src/app/PianoRollWindow.cpp
+    src/app/GeneratorWindow.cpp
+    src/app/AnalyzerWindow.cpp
     src/app/AppFiles.h)
 # Security-scoped bookmarks are Foundation, so the real thing is Objective-C++.
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
@@ -1225,7 +1242,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollWindow.cpp
         src/app/PhonemeBand.cpp
+        src/app/FlipbookEditor.cpp
         src/app/MissingMediaWindow.cpp
         src/app/DrumPadGrid.cpp
         src/app/ClipPropertiesPanel.cpp
