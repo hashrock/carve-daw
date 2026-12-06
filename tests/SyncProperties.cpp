@@ -66,6 +66,9 @@ te::Engine& testEngine()
 enum class Op
 {
     addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, addVisualSampler, removeGenerator,
+    // A row dragged up or down: the engine's tracks follow the generator
+    // order, matched by stamp, and a visual sampler in between has none.
+    moveGenerator,
     addReturn, removeReturn,
     addGroup, removeGroup, setGroup,
     addGeneratorEffect, addReturnEffect, addGroupEffect, addMasterEffect, addMasteringEffect,
@@ -226,6 +229,11 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
         case Op::removeGenerator:
             if (auto generator = pickGenerator())
                 song.removeGenerator (*generator, &um);
+            break;
+
+        case Op::moveGenerator:
+            if (auto generator = pickGenerator())
+                song.moveGenerator (*generator, b % juce::jmax (1, song.getNumGenerators()), &um);
             break;
 
         case Op::addReturn:

@@ -1838,6 +1838,14 @@ public:
     // Named "<name> copy", or "copy 2" and on if that is taken.
     Generator duplicateGenerator (const Generator&, juce::UndoManager*);
 
+    // Moves the generator to `index` in the generator order, clamped to it:
+    // its row on the playlist, its strip in the mixer, its track in the
+    // engine, and -- for a visual sampler -- how far forward its pictures
+    // are drawn (the top row in front). Every kind of generator goes
+    // anywhere; nothing else in the song names a generator by its place.
+    // One undo step. False, changing nothing, when it is already there.
+    bool moveGenerator (const Generator&, int index, juce::UndoManager*);
+
     // The Ducker's trigger (see Effect::duckerType). Only a Kick Designer
     // generator can be one: its notes are its hits, which is what the ducker
     // follows. Not the generator the ducker itself sits on, nor -- for a

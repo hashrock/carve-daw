@@ -100,7 +100,6 @@ src/playground/
   |---|---|---|---|
   | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `Engine`（設定フォルダだけ）、`AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | PianoRollWindow（PianoRollContent）、TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
   | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
-  | `sync/EditSync.h` | `src/sync/EditSync.h` | `sync::Audition` の前方宣言だけ | `visual/VisualRenderer.h` 経由の ClipPropertiesPanel / VisualClipPanel |
 
   メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
   どちらに対しても同じに読める。アプリ側のヘッダが新しい tracktion の API を使うと
@@ -206,7 +205,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
 | Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Split, instrument closed / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
 | Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
-| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
+| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
+| Video/VideoView | Flipbook on clear paper over a backdrop（上の行が手前、透明部分から下の行が見える） / Backdrop row moved to the top（背景の行を上へ動かすと全面を覆う） / Flipbook on white paper over a backdrop（白い紙の Flipbook は下を全部隠す） |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
 | Windows/About | Default / With sound credits / Long version |
 | Windows/BounceProgress | Starting / Halfway / Long name |
@@ -264,7 +264,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |
 | `DrumPadGrid` | `plugins::NoteMonitorPlugin`、`te::SafeSelectable` |
-| `ClipPropertiesPanel`, `VisualClipPanel` | `sync/EditSync.h`（`sync::Audition` の宣言だけ） |
+| `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |
 | `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |
 
 ### 残り（未掲載）と、載せるには

@@ -24,6 +24,7 @@ namespace
         bool rack = false;           // Pattern mode
         bool tapRow = false;         // Pattern mode: a tap on the second row's band (touch: its bar)
         bool selectTool = false;
+        int dragRow = 0;             // the first row's label: 1 held over the gap under the third, 2 dropped there
         double playhead = -1.0;
         int width = 1100, height = 420;
     };
@@ -166,6 +167,33 @@ namespace
                 carve::playground::clickAt (playlist, { 120 + 300, app::toolStrip::height + 20 + 44 + 44 / 2 });
             }
 
+            // The first row's name pressed and carried down: held over the gap
+            // under the third row, or let go there.
+            if (options.dragRow > 0 && ! clicked && options.generators > 3)
+            {
+                clicked = true;
+                const auto x = 40.0f;
+                const auto top = (float) (app::toolStrip::height + 20 + 20);
+                const auto from = juce::Point<float> (x, top + 22.0f);
+                const auto to = juce::Point<float> (x, top + 3.0f * 44.0f - 6.0f);
+                const auto now = juce::Time::getCurrentTime();
+                auto source = juce::Desktop::getInstance().getMainMouseSource();
+                const auto button = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+
+                auto event = [&] (juce::Point<float> at, juce::ModifierKeys mods, bool dragged)
+                {
+                    return juce::MouseEvent (source, at, mods, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                             &playlist, &playlist, now, from, now, 1, dragged);
+                };
+
+                playlist.mouseDown (event (from, button, false));
+                playlist.mouseDrag (event ((from + to) * 0.5f, button, true));
+                playlist.mouseDrag (event (to, button, true));
+
+                if (options.dragRow == 2)
+                    playlist.mouseUp (event (to, button.withoutMouseButtons(), true));
+            }
+
             // The pointer resting on a clip that is not selected: its chevron
             // and grip show only then.
             if (options.hoverClip && ! hovered && options.generators > 1)
@@ -204,6 +232,8 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Arrangement", playlist ({ .playhead = 10.0 }));
     story.add ("Clip selected", playlist ({ .selectTool = true, .selectClip = true }));
     story.add ("Mute and solo", playlist ({ .muteSolo = true }));
+    story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));
+    story.add ("Row dropped", playlist ({ .dragRow = 2 }));
     story.add ("Clip hovered", playlist ({ .hoverClip = true }));
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));

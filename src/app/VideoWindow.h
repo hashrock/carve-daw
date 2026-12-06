@@ -14,8 +14,9 @@ namespace carve::app
 
 // The picture the song's visual samplers make, at the playhead: the only
 // place a song's video is seen before it is exported. Every visual sampler
-// is a layer, the playlist's top row furthest back; there is no mixer of its
-// own -- muting and soloing a row is how a layer is taken out.
+// is a layer, the playlist's top row in front; there is no mixer of its
+// own -- muting and soloing a row is how a layer is taken out, and dragging
+// a row up or down is how one is brought forward or sent back.
 //
 // It reads no engine state but the transport's position. What is on screen
 // is worked out from the model (VisualScene), so it shows the same frame

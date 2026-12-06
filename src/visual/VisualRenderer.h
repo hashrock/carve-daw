@@ -5,8 +5,15 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include "model/VisualSampler.h"
-#include "sync/EditSync.h"
 #include "MediaCache.h"
+
+namespace carve::sync
+{
+// Only the name, for a pointer: sync/EditSync.h brings tracktion with it, and
+// what is here is drawn without the engine -- in the tests, the playground
+// and an export's own thread.
+struct Audition;
+}
 
 namespace carve::visual
 {
@@ -32,7 +39,10 @@ struct VisualScene
         bool drawn = true;
     };
 
-    // Back to front: the playlist's top row is furthest back.
+    // Back to front: the playlist's bottom row is furthest back and its top
+    // row in front, as the upper track is in a video editor -- so moving a
+    // row up brings its pictures forward. Where a picture is clear, the
+    // layers behind it show through.
     std::vector<Layer> layers;
 
     // The song's tempo map, kept to turn the transport's seconds into beats.
@@ -41,9 +51,9 @@ struct VisualScene
     // Nothing to draw.
     bool isEmpty() const;
 
-    // A null audition is Song mode. Every visual sampler is a layer; the
-    // muted ones, and every one but the soloed ones when any is soloed, are
-    // not drawn.
+    // A null audition is Song mode. Every visual sampler is a layer, in the
+    // order above; the muted ones, and every one but the soloed ones when any
+    // is soloed, are not drawn.
     static VisualScene build (const model::Song&, const sync::Audition*);
 };
 

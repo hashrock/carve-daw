@@ -2,6 +2,7 @@
 #include "PerfProbe.h"
 #include "AppClipboard.h"
 #include "Fonts.h"
+#include "Palette.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
 #include "model/VisualSampler.h"
@@ -1265,6 +1266,21 @@ void PlaylistComponent::updateShortcutHelp()
     if (rackMode)
     {
         entries.push_back ({ "double click", "edit pattern" });
+        entries.push_back ({ "drag label", "reorder tracks" });
+
+        if (onShortcutHelpChanged)
+            onShortcutHelpChanged (std::move (entries));
+
+        return;
+    }
+
+    // A row's name is not the grid: none of the tools reach it, and what it
+    // does is listed nowhere else, so it gets the bar to itself.
+    if (hoverLabel)
+    {
+        entries.push_back ({ "drag", "reorder tracks" });
+        entries.push_back ({ "double click", "open generator" });
+        entries.push_back ({ "right click", "rename / delete" });
 
         if (onShortcutHelpChanged)
             onShortcutHelpChanged (std::move (entries));
@@ -1700,6 +1716,124 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
         g.strokePath (chevron, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved,
                                                      juce::PathStrokeType::rounded));
     }
+
+    paintRowDrag (g);
+}
+
+//==============================================================================
+// Reordering rows
+
+int PlaylistComponent::rowGapAt (float y) const
+{
+    // Above a row's middle is the gap over it. A row with its lane open is
+    // taken whole, lane and all, so its middle is the middle of both.
+    const int numRows = song.getNumGenerators();
+
+    for (int row = 0; row < numRows; ++row)
+        if (y < rowY (row) + (float) rowTotalHeight (row) * 0.5f)
+            return row;
+
+    return numRows;
+}
+
+void PlaylistComponent::beginRowDrag (const model::Generator& generator, juce::Point<float> position)
+{
+    dragMode = DragMode::row;
+    rowDragGeneratorId = generator.getId();
+    rowDragGap = -1;
+    rowDragY = position.y;
+}
+
+void PlaylistComponent::dragRowTo (const juce::MouseEvent& e)
+{
+    // A few pixels of slack, so a click -- or the first half of a double
+    // click, which opens the generator -- is never taken for a move.
+    if (rowDragGap < 0 && std::abs (e.getDistanceFromDragStartY()) < 4)
+        return;
+
+    // Past the top or bottom of what is on screen, the rows scroll to follow,
+    // a little further each time the pointer moves.
+    if (auto* viewport = getViewport())
+    {
+        const auto view = viewport->getViewArea();
+        const auto top = (float) (view.getY() + headerHeight());
+        const auto bottom = (float) view.getBottom();
+        constexpr float edge = 16.0f;
+        int by = 0;
+
+        if (e.position.y < top + edge)
+            by = -(int) std::ceil ((top + edge - e.position.y) * 0.5f);
+        else if (e.position.y > bottom - edge)
+            by = (int) std::ceil ((e.position.y - (bottom - edge)) * 0.5f);
+
+        if (by != 0)
+            viewport->setViewPosition (view.getX(), std::max (0, view.getY() + by));
+    }
+
+    rowDragY = e.position.y;
+    rowDragGap = rowGapAt (e.position.y);
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    repaint();
+}
+
+void PlaylistComponent::dropRow()
+{
+    const auto gap = rowDragGap;
+    const auto id = rowDragGeneratorId;
+
+    dragMode = DragMode::none;
+    rowDragGeneratorId = {};
+    rowDragGap = -1;
+    repaint();
+
+    if (gap < 0)
+        return;
+
+    for (int from = 0; from < song.getNumGenerators(); ++from)
+    {
+        const auto generator = song.getGenerator (from);
+
+        if (generator.getId() != id)
+            continue;
+
+        // Its own transaction, so ⌘Z puts the row back in one step and the
+        // move never joins whatever the press before it did.
+        undoManager.beginNewTransaction();
+        song.moveGenerator (generator, indexForGap (from, gap), &undoManager);
+        return;
+    }
+}
+
+void PlaylistComponent::paintRowDrag (juce::Graphics& g)
+{
+    if (dragMode != DragMode::row || rowDragGap < 0)
+        return;
+
+    const auto generator = song.findGenerator (rowDragGeneratorId);
+
+    if (! generator)
+        return;
+
+    const auto left = labelBandLeft();
+    const auto right = (float) getWidth();
+
+    // Where it lands: a line across the whole row in the app's orange, over
+    // the gap -- drawn even where dropping changes nothing, so the line never
+    // jumps out from under the pointer.
+    const auto lineY = juce::jlimit ((float) headerHeight(), (float) getHeight(), rowY (rowDragGap));
+    g.setColour (juce::Colour (palette::accent));
+    g.fillRect (left, lineY - 1.0f, right - left, 2.0f);
+
+    // And what is being carried: its label, lifted, under the pointer.
+    const auto label = juce::Rectangle<float> (left + 4.0f, rowDragY - (float) rowHeight * 0.5f,
+                                               (float) labelWidth - 8.0f, (float) rowHeight - 4.0f);
+    g.setColour (juce::Colour (0xff35353d).withAlpha (0.92f));
+    g.fillRoundedRectangle (label, 4.0f);
+    g.setColour (juce::Colour (palette::accent));
+    g.drawRoundedRectangle (label, 4.0f, 1.0f);
+    g.setColour (juce::Colours::white);
+    g.setFont (uiFont (rowLabelTextHeight));
+    g.drawText (generator->getName(), label.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
 }
 
 std::vector<PlaylistComponent::Marker> PlaylistComponent::markers() const
@@ -2402,6 +2536,10 @@ void PlaylistComponent::rackMouseDown (const juce::MouseEvent& e)
         {
             const juce::Rectangle<int> label ((int) labelBandLeft(), (int) rowY (row), labelWidth, rowHeight);
             onGeneratorMenu (generator.getId(), localAreaToGlobal (label));
+        }
+        else
+        {
+            beginRowDrag (generator, e.position);
         }
 
         return;
@@ -4028,6 +4166,15 @@ void PlaylistComponent::updateHover (juce::Point<float> position)
         updateShortcutHelp();
     }
 
+    // So does a row's name.
+    const int labelRow = inLabelBand (position) && ! headerBounds().contains (position)
+                             ? clipRowAt (position.y) : -1;
+    if (const bool overLabel = labelRow >= 0 && labelRow < song.getNumGenerators(); overLabel != hoverLabel)
+    {
+        hoverLabel = overLabel;
+        updateShortcutHelp();
+    }
+
     const int row = ! inLabelBand (position) && ! headerBounds().contains (position)
                         ? clipRowAt (position.y) : -1;
     const auto start = row >= 0 && row < song.getNumGenerators()
@@ -4070,6 +4217,7 @@ void PlaylistComponent::mouseExit (const juce::MouseEvent&)
     hoverRow = -1;
     hoverClip = {};
     hoverMarkerLane = false;
+    hoverLabel = false;
     hoverLaneRow = -1;
     updateShortcutHelp();
     repaint();
@@ -4289,6 +4437,10 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
                                               labelWidth, rowHeight);
             onGeneratorMenu (generator.getId(), localAreaToGlobal (label));
         }
+        else
+        {
+            beginRowDrag (generator, e.position);
+        }
 
         return;
     }
@@ -4501,6 +4653,13 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
 
     lastMousePosition = e.position;
 
+    // Before the rack's early return: its rows are dragged the same way.
+    if (dragMode == DragMode::row)
+    {
+        dragRowTo (e);
+        return;
+    }
+
     if (rackMode)
         return;
 
@@ -4607,6 +4766,7 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
             updateRubberBand (e.position);
             break;
 
+        case DragMode::row:   // handled above, rack or not
         case DragMode::none:
             break;
     }
@@ -4631,6 +4791,9 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
     const auto e = withModifiers (event, touchModifiers);
     if (twoFingerScroll.mouseUp (e))
         return;
+
+    if (dragMode == DragMode::row)
+        dropRow();
 
     if (rackMode)
         return;
