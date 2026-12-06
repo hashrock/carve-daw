@@ -70,12 +70,19 @@ public:
     // the stroke, so strokes and fills in one tone meet without a seam.
     static bool toneCovers (Tone, int x, int y);
 
-    static constexpr std::array<int, 3> brushSizes { 2, 5, 10 };
+    // The brush's diameters, in canvas pixels: from a single pixel, a step
+    // the eye can tell from the last at every size -- one pixel apart at the
+    // thin end, about half as big again at the thick -- up to a line an
+    // eighteenth of the canvas high. Not kept in the file: what was drawn
+    // with it is. 2, 5 and 10 were the thin, medium and thick of the three
+    // sizes there were.
+    static constexpr std::array<int, 8> brushSizes { 1, 2, 3, 5, 7, 10, 14, 20 };
+    static constexpr int thinBrush = 2, mediumBrush = 5;
 
     struct Brush
     {
         Tool tool = Tool::pen;
-        int size = brushSizes[0];
+        int size = thinBrush;
         Tone tone = Tone::solid;
         std::uint8_t colour = 1;
     };

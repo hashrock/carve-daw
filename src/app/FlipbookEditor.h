@@ -49,12 +49,42 @@ private:
 };
 
 //==============================================================================
+// The brush's sizes, each a dot as big as the others are to it and its
+// diameter under it, for the size the panel shows to open in a call-out.
+// One press picks a size and puts the call-out away. The cells are a
+// finger's on a touch screen.
+class FlipbookSizePicker final : public juce::Component
+{
+public:
+    FlipbookSizePicker (int current, juce::Colour accent);
+
+    std::function<void (int)> onChoose;
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    // A size's dot where the thickest is `room` points across.
+    static float dotDiameter (int size, float room);
+
+private:
+    static constexpr int columns = 4, margin = 6;
+    static constexpr int cellSize = isTouchUi ? 56 : 48;
+
+    juce::Rectangle<int> cellBounds (int index) const;
+
+    int current;
+    juce::Colour accent;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookSizePicker)
+};
+
+//==============================================================================
 // The Flipbook editor: a visual sampler's pad drawn frame by frame. Every
 // control is down one side (the left unless the user moves it) and along the
 // bottom, so the canvas is one unbroken area to draw on:
 //
 //   side     the tools (pen, eraser, fill, rectangle and lasso
-//            selection), the brush (three sizes, then
+//            selection), the brush (its size, then
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and the onion skin
@@ -154,6 +184,7 @@ private:
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
+    static constexpr int sizeRowHeight = isTouchUi ? 36 : brushRowHeight;
     static inline const juce::Colour accent { 0xffe0a24f };
     static constexpr int swatchSize = 30, swatchGap = 6;
     static constexpr int layerHeaderHeight = 26;
@@ -176,9 +207,10 @@ private:
 
     void updateToolButtons();
 
-    // Three sizes in one row, the five tones under them: a tone wants room
-    // enough to show its dots.
-    static constexpr int numBrushCells = 3 + Flipbook::numTones;
+    // The size in one row, the five tones under them: a tone wants room
+    // enough to show its dots. The size is the one in use, with its dot; a
+    // press opens the rest (showSizePicker), and [ and ] step through them.
+    static constexpr int numBrushCells = 1 + Flipbook::numTones;
 
     juce::Rectangle<int> brushRowCell (int index) const;
 
@@ -187,6 +219,10 @@ private:
     void clickBrushRow (juce::Point<int> pos);
 
     juce::String getBrushRowTip (juce::Point<int> pos) const;
+
+    void showSizePicker();
+
+    void setBrushSize (int size);
 
     //==============================================================================
     // Palette

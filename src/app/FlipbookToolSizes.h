@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdlib>
+
 #include "visual/Flipbook.h"
 
 namespace carve::app
@@ -12,10 +14,10 @@ namespace carve::app
 // rest of the brush. See tests/FlipbookTests.cpp.
 struct FlipbookToolSizes
 {
-    int pen = visual::Flipbook::brushSizes[0];
+    int pen = visual::Flipbook::thinBrush;
 
-    // A size up from the pen's: an eraser is mostly for clearing.
-    int eraser = visual::Flipbook::brushSizes[1];
+    // Thicker than the pen's: an eraser is mostly for clearing.
+    int eraser = visual::Flipbook::mediumBrush;
 
     int& of (visual::Flipbook::Tool tool)  { return tool == visual::Flipbook::Tool::eraser ? eraser : pen; }
 
@@ -26,6 +28,20 @@ struct FlipbookToolSizes
         of (brush.tool) = brush.size;
         brush.tool = tool;
         brush.size = of (tool);
+    }
+
+    // The size `steps` along Flipbook::brushSizes from `size`, held at
+    // either end. A size between two of them steps from the nearer.
+    static int step (int size, int steps)
+    {
+        const auto& sizes = visual::Flipbook::brushSizes;
+        int nearest = 0;
+
+        for (int i = 1; i < (int) sizes.size(); ++i)
+            if (std::abs (sizes[(size_t) i] - size) < std::abs (sizes[(size_t) nearest] - size))
+                nearest = i;
+
+        return sizes[(size_t) juce::jlimit (0, (int) sizes.size() - 1, nearest + steps)];
     }
 };
 

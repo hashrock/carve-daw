@@ -8,6 +8,7 @@
 #include "visual/Flipbook.h"
 #include "visual/GifDecoder.h"
 
+#include <algorithm>
 #include <cstring>
 
 using carve::visual::Flipbook;
@@ -758,32 +759,77 @@ TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipboo
 
 TEST_CASE ("The pen and the eraser keep a size each", "[flipbook]")
 {
+    // The defaults are the thin and medium of the three sizes there were.
     carve::app::FlipbookToolSizes sizes;
     Flipbook::Brush brush;
+    CHECK (brush.size == 2);
     sizes.switchTool (brush, Flipbook::Tool::pen);
-    CHECK (brush.size == Flipbook::brushSizes[0]);
+    CHECK (brush.size == 2);
 
-    // The eraser starts a size up from the pen.
+    // The eraser starts thicker than the pen.
     sizes.switchTool (brush, Flipbook::Tool::eraser);
     CHECK (brush.tool == Flipbook::Tool::eraser);
-    CHECK (brush.size == Flipbook::brushSizes[1]);
+    CHECK (brush.size == 5);
 
-    brush.size = Flipbook::brushSizes[2];
+    brush.size = 20;
     sizes.switchTool (brush, Flipbook::Tool::pen);
-    CHECK (brush.size == Flipbook::brushSizes[0]);
+    CHECK (brush.size == 2);
 
-    brush.size = Flipbook::brushSizes[1];
+    brush.size = 1;
     sizes.switchTool (brush, Flipbook::Tool::eraser);
-    CHECK (brush.size == Flipbook::brushSizes[2]);
+    CHECK (brush.size == 20);
 
     // The fill has none of its own: it is the pen's.
     sizes.switchTool (brush, Flipbook::Tool::fill);
-    CHECK (brush.size == Flipbook::brushSizes[1]);
+    CHECK (brush.size == 1);
 
-    brush.size = Flipbook::brushSizes[0];
+    brush.size = 7;
     sizes.switchTool (brush, Flipbook::Tool::pen);
-    CHECK (brush.size == Flipbook::brushSizes[0]);
+    CHECK (brush.size == 7);
 
     sizes.switchTool (brush, Flipbook::Tool::eraser);
-    CHECK (brush.size == Flipbook::brushSizes[2]);
+    CHECK (brush.size == 20);
+}
+
+TEST_CASE ("Brush sizes", "[flipbook]")
+{
+    using carve::app::FlipbookToolSizes;
+
+    // Every size the three were is still one, so a drawing goes on as it was.
+    for (auto old : { 2, 5, 10 })
+        CHECK (std::find (Flipbook::brushSizes.begin(), Flipbook::brushSizes.end(), old) != Flipbook::brushSizes.end());
+
+    CHECK (std::is_sorted (Flipbook::brushSizes.begin(), Flipbook::brushSizes.end()));
+    CHECK (Flipbook::brushSizes.front() == 1);
+
+    SECTION ("stepping")
+    {
+        CHECK (FlipbookToolSizes::step (2, 1) == 3);
+        CHECK (FlipbookToolSizes::step (5, -1) == 3);
+        CHECK (FlipbookToolSizes::step (1, -1) == 1);
+        CHECK (FlipbookToolSizes::step (20, 1) == 20);
+        CHECK (FlipbookToolSizes::step (14, 3) == 20);
+
+        // From between two, from the nearer.
+        CHECK (FlipbookToolSizes::step (11, 1) == 14);
+        CHECK (FlipbookToolSizes::step (13, 0) == 14);
+        CHECK (FlipbookToolSizes::step (40, -1) == 14);
+    }
+
+    SECTION ("a size of one is one pixel")
+    {
+        Flipbook book;
+        Flipbook::Brush b;
+        b.size = 1;
+        book.drawLine (0, 0, { 100, 100 }, { 100, 100 }, b);
+
+        int painted = 0;
+        const auto& cell = *book.getLayer (0).cells[0];
+
+        for (auto p : cell)
+            painted += p != Flipbook::clear ? 1 : 0;
+
+        CHECK (painted == 1);
+        CHECK (cell[(size_t) (100 * Flipbook::width + 100)] == b.colour);
+    }
 }

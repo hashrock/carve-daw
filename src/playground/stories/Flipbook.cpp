@@ -91,20 +91,24 @@ namespace
                     button->onClick();
     }
 
-    // The brush row: three sizes, then the four tones, in the panel's top-left
-    // (see FlipbookEditor::resized -- the 200px panel less its 10px margins,
-    // under the 36px tool row and an 8px gap). Follow it if that moves.
-    // A cell of the brush rows, as FlipbookEditor::brushRowCell lays them out:
-    // the three sizes on the top row (0-2), the tones below (3 on).
-    void chooseBrushCell (FlipbookEditor& editor, int cell)
+    // A tone, in the brush rows' second row as FlipbookEditor::brushRowCell
+    // lays it out: the 200px panel less its 10px margins, under the 36px
+    // tool row, an 8px gap, the size's row (taller on a touch screen) and a
+    // 6px gap. Follow it if that moves.
+    void chooseTone (FlipbookEditor& editor, Flipbook::Tone tone)
     {
         constexpr int panelWidth = 200, margin = 10, toolRow = 36, gap = 8, rowHeight = 24, rowGap = 6;
-        const bool size = cell < 3;
-        const auto columns = size ? 3 : Flipbook::numTones;
-        const auto column = size ? cell : cell - 3;
-        const auto cellWidth = (panelWidth - 2 * margin) / columns;
-        const auto y = margin + toolRow + gap + (size ? 0 : rowHeight + rowGap) + rowHeight / 2;
-        carve::playground::clickAt (editor, { margin + column * cellWidth + cellWidth / 2, y });
+        constexpr int sizeRow = carve::app::isTouchUi ? 36 : rowHeight;
+        const auto cellWidth = (panelWidth - 2 * margin) / Flipbook::numTones;
+        const auto y = margin + toolRow + gap + sizeRow + rowGap + rowHeight / 2;
+        carve::playground::clickAt (editor, { margin + (int) tone * cellWidth + cellWidth / 2, y });
+    }
+
+    // The brush `steps` sizes thicker (or thinner), as ] and [ do.
+    void stepSize (FlipbookEditor& editor, int steps)
+    {
+        for (int i = 0; i < std::abs (steps); ++i)
+            editor.keyPressed (juce::KeyPress (steps > 0 ? ']' : '['));
     }
 
     // A mouse pressed at `from` and dragged to `to`, not let go: for the
@@ -201,7 +205,7 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         pressTool (*editor, Icon::eraser);
-        chooseBrushCell (*editor, 2);
+        stepSize (*editor, 3);   // medium to the thickest
         return editor;
     });
 
@@ -211,7 +215,7 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         pressTool (*editor, Icon::eraser);
-        chooseBrushCell (*editor, 2);
+        stepSize (*editor, 3);
         pressTool (*editor, Icon::pencil);
         return editor;
     });
@@ -220,7 +224,15 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         pressTool (*editor, Icon::fill);
-        chooseBrushCell (*editor, 3 + (int) Flipbook::Tone::dots50);
+        chooseTone (*editor, Flipbook::Tone::dots50);
+        return editor;
+    });
+
+    // A pen at the thinnest, a single pixel, its size in the panel.
+    story.add ("Pen at one pixel", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        stepSize (*editor, -1);
         return editor;
     });
 
@@ -327,6 +339,21 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         auto editor = editorFor (bouncingBall (24));
         editor->setSize (1600, 1000);
         return editor;
+    });
+}
+
+// The sizes the brush's size opens, on its own: in the editor it is a
+// call-out under it.
+CARVE_STORY ("Flipbook", "FlipbookSizePicker")
+{
+    story.add ("Pen's size", []
+    {
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::thinBrush, juce::Colour (0xffe0a24f));
+    });
+
+    story.add ("Thickest", []
+    {
+        return std::make_unique<carve::app::FlipbookSizePicker> (Flipbook::brushSizes.back(), juce::Colour (0xffe0a24f));
     });
 }
 

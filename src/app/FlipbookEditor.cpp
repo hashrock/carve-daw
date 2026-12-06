@@ -42,6 +42,71 @@ void FlipbookColourPicker::changeListenerCallback (juce::ChangeBroadcaster*)
 }
 
 //==============================================================================
+FlipbookSizePicker::FlipbookSizePicker (int currentSize, juce::Colour accentColour)
+    : current (currentSize), accent (accentColour)
+{
+    constexpr int rows = ((int) visual::Flipbook::brushSizes.size() + columns - 1) / columns;
+    setSize (2 * margin + columns * cellSize, 2 * margin + rows * cellSize);
+}
+
+float FlipbookSizePicker::dotDiameter (int size, float room)
+{
+    // The thickest fills the room; the rest in proportion, and a pixel's a
+    // dot that can still be seen.
+    return juce::jmax (1.5f, (float) size * room / (float) visual::Flipbook::brushSizes.back());
+}
+
+juce::Rectangle<int> FlipbookSizePicker::cellBounds (int index) const
+{
+    return { margin + (index % columns) * cellSize, margin + (index / columns) * cellSize, cellSize, cellSize };
+}
+
+void FlipbookSizePicker::paint (juce::Graphics& g)
+{
+    g.setFont (uiFont (fonts::small));
+
+    for (int i = 0; i < (int) visual::Flipbook::brushSizes.size(); ++i)
+    {
+        const auto size = visual::Flipbook::brushSizes[(size_t) i];
+        const auto cell = cellBounds (i).reduced (2);
+        const bool chosen = size == current;
+
+        // As in the panel: what is chosen is in the accent, on a tint.
+        g.setColour (chosen ? accent.withAlpha (0.18f) : juce::Colours::transparentBlack);
+        g.fillRoundedRectangle (cell.toFloat(), 4.0f);
+
+        auto area = cell;
+        const auto label = area.removeFromBottom (14);
+        const auto d = dotDiameter (size, (float) area.getHeight() - 4.0f);
+        g.setColour (chosen ? accent : juce::Colour (0xffe8e8ec));
+        g.fillEllipse (area.toFloat().withSizeKeepingCentre (d, d));
+
+        g.setColour (chosen ? accent : juce::Colour (0xff9a9aa4));
+        g.drawText (juce::String (size), label, juce::Justification::centred);
+    }
+}
+
+void FlipbookSizePicker::mouseDown (const juce::MouseEvent& e)
+{
+    for (int i = 0; i < (int) visual::Flipbook::brushSizes.size(); ++i)
+    {
+        if (! cellBounds (i).contains (e.getPosition()))
+            continue;
+
+        current = visual::Flipbook::brushSizes[(size_t) i];
+        repaint();
+
+        if (onChoose)
+            onChoose (current);
+
+        if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+            box->dismiss();
+
+        return;
+    }
+}
+
+//==============================================================================
 FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, double secondsPerFrame)
     : book (std::move (bookToEdit)), file (std::move (fileToSave)),
       frameSeconds (juce::jlimit (1.0 / 60.0, 2.0, secondsPerFrame))
@@ -219,7 +284,7 @@ void FlipbookEditor::resized()
         button->setBounds (tools.removeFromLeft (toolWidth).reduced (2));
 
     panel.removeFromTop (8);
-    brushRowBounds = panel.removeFromTop (brushRowHeight * 2 + brushRowGap);
+    brushRowBounds = panel.removeFromTop (sizeRowHeight + brushRowGap + brushRowHeight);
     panel.removeFromTop (10);
     paletteBounds = panel.removeFromTop (swatchSize * 4 + swatchGap * 3);
     panel.removeFromTop (14);
@@ -526,6 +591,7 @@ bool FlipbookEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::leftKey)                                        { selectFrame (currentFrame - 1); return true; }
     if (key == juce::KeyPress::rightKey)                                       { selectFrame (currentFrame + 1); return true; }
     if (key == juce::KeyPress::spaceKey)                                       { setPlaying (! playing); return true; }
+    if (key == juce::KeyPress ('[') || key == juce::KeyPress (']'))           { setBrushSize (FlipbookToolSizes::step (brush.size, key.getKeyCode() == ']' ? 1 : -1)); return true; }
     if (key == juce::KeyPress ('=', cmd, 0) || key == juce::KeyPress ('+', cmd, 0)
          || key == juce::KeyPress (';', cmd, 0))                               { zoomAround (viewBounds.getCentre().toFloat(), zoom * 2.0f); return true; }
     if (key == juce::KeyPress ('-', cmd, 0))                                   { zoomAround (viewBounds.getCentre().toFloat(), zoom * 0.5f); return true; }
@@ -573,34 +639,46 @@ void FlipbookEditor::updateToolButtons()
 
 juce::Rectangle<int> FlipbookEditor::brushRowCell (int index) const
 {
-    const bool size = index < 3;
-    const int columns = size ? 3 : Flipbook::numTones;
-    const int column = size ? index : index - 3;
-    const int cell = brushRowBounds.getWidth() / columns;
-    const int y = brushRowBounds.getY() + (size ? 0 : brushRowHeight + brushRowGap);
-    return { brushRowBounds.getX() + column * cell, y, cell, brushRowHeight };
+    if (index == 0)
+        return brushRowBounds.withHeight (sizeRowHeight);
+
+    const int cell = brushRowBounds.getWidth() / Flipbook::numTones;
+    return { brushRowBounds.getX() + (index - 1) * cell, brushRowBounds.getY() + sizeRowHeight + brushRowGap,
+             cell, brushRowHeight };
 }
 
 void FlipbookEditor::paintBrushRow (juce::Graphics& g)
 {
-    for (int i = 0; i < 3; ++i)
+    // Whatever is chosen in the panel is in the accent -- the tool's icon,
+    // the size's dot and a tint behind it, a ring round a tone or a colour,
+    // the layer's outline -- so one rule reads for all of them.
+    //
+    // The size: its dot, the thickest filling the row, and its diameter, on
+    // the tint of what is chosen -- a size is always chosen -- with a mark
+    // that there are more under it.
     {
-        const auto cell = brushRowCell (i).reduced (2);
-        const bool chosen = brush.size == Flipbook::brushSizes[(size_t) i];
-
-        // Whatever is chosen in the panel is in the accent -- the tool's
-        // icon, the size's dot and a tint behind it, a ring round a tone or a
-        // colour, the layer's outline -- so one rule reads for all of them.
-        g.setColour (chosen ? accent.withAlpha (0.18f) : juce::Colours::transparentBlack);
+        auto cell = brushRowCell (0).reduced (2);
+        g.setColour (accent.withAlpha (0.18f));
         g.fillRoundedRectangle (cell.toFloat(), 4.0f);
-        const auto d = 3.0f + 4.0f * (float) i;
-        g.setColour (chosen ? accent : juce::Colour (0xffe8e8ec));
-        g.fillEllipse (cell.toFloat().withSizeKeepingCentre (d, d));
+
+        const auto chevron = cell.removeFromRight (20).toFloat().withSizeKeepingCentre (8.0f, 4.0f);
+        juce::Path down;
+        down.addTriangle (chevron.getTopLeft(), chevron.getTopRight(), chevron.getBottomLeft().withX (chevron.getCentreX()));
+        g.setColour (juce::Colour (0xff9a9aa4));
+        g.fillPath (down);
+
+        const auto d = FlipbookSizePicker::dotDiameter (brush.size, (float) cell.getHeight() - 4.0f);
+        const auto dot = cell.removeFromLeft (cell.getHeight() + 8);
+        g.setColour (accent);
+        g.fillEllipse (dot.toFloat().withSizeKeepingCentre (d, d));
+
+        g.setFont (uiFont (fonts::small, juce::Font::bold));
+        g.drawText (juce::String (brush.size), cell, juce::Justification::centredLeft);
     }
 
     for (int i = 0; i < Flipbook::numTones; ++i)
     {
-        const auto cell = brushRowCell (3 + i).reduced (3);
+        const auto cell = brushRowCell (1 + i).reduced (3);
         const auto tone = (Flipbook::Tone) i;
         const bool chosen = brush.tone == tone;
 
@@ -637,10 +715,10 @@ void FlipbookEditor::clickBrushRow (juce::Point<int> pos)
         if (! brushRowCell (i).contains (pos))
             continue;
 
-        if (i < 3)
-            brush.size = Flipbook::brushSizes[(size_t) i];
+        if (i == 0)
+            showSizePicker();
         else
-            brush.tone = (Flipbook::Tone) (i - 3);
+            brush.tone = (Flipbook::Tone) (i - 1);
 
         repaint (panelBounds);
         return;
@@ -649,7 +727,7 @@ void FlipbookEditor::clickBrushRow (juce::Point<int> pos)
 
 juce::String FlipbookEditor::getBrushRowTip (juce::Point<int> pos) const
 {
-    static const char* names[] { NEEDS_TRANS ("Thin"), NEEDS_TRANS ("Medium"), NEEDS_TRANS ("Thick"),
+    static const char* names[] { NEEDS_TRANS ("Brush size ([ and ])"),
                                  NEEDS_TRANS ("Solid"), NEEDS_TRANS ("Tone 10%"), NEEDS_TRANS ("Tone 25%"),
                                  NEEDS_TRANS ("Tone 50%"), NEEDS_TRANS ("Tone 75%") };
     static_assert (std::size (names) == numBrushCells);
@@ -659,6 +737,26 @@ juce::String FlipbookEditor::getBrushRowTip (juce::Point<int> pos) const
             return TRANS (names[i]);
 
     return {};
+}
+
+void FlipbookEditor::showSizePicker()
+{
+    auto picker = std::make_unique<FlipbookSizePicker> (brush.size, accent);
+    picker->onChoose = [safe = juce::Component::SafePointer (this)] (int size)
+    {
+        if (safe != nullptr)
+            safe->setBrushSize (size);
+    };
+
+    dragKind = DragKind::none;
+    juce::CallOutBox::launchAsynchronously (std::move (picker), brushRowCell (0), this);
+}
+
+void FlipbookEditor::setBrushSize (int size)
+{
+    brush.size = size;
+    repaint (panelBounds);
+    repaint (viewBounds);   // the footprint under the pointer
 }
 
 juce::Rectangle<int> FlipbookEditor::swatchBounds (int index) const
@@ -819,6 +917,9 @@ void FlipbookEditor::chooseBackdrop (Backdrop backdrop)
 
 juce::String FlipbookEditor::getTooltip()
 {
+    if (const auto pos = getMouseXYRelative(); brushRowBounds.contains (pos))
+        return getBrushRowTip (pos);
+
     if (const auto button = backdropButtonAt (getMouseXYRelative()))
         return TRANS ("Where There Is No Paper") + ": " + TRANS (backdropLabel ((Backdrop) *button));
 

@@ -48,7 +48,7 @@ namespace
 
         Flipbook::Brush brush;
         brush.colour = 2;
-        brush.size = Flipbook::brushSizes[2];
+        brush.size = 10;
 
         const juce::Point<int> centre (Flipbook::width / 2, Flipbook::height / 2);
 
