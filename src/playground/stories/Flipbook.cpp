@@ -185,7 +185,7 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
-    // No paper (a new flipbook's), over each backdrop the view menu offers.
+    // No paper (a new flipbook's), over each backdrop its row offers.
     for (auto [name, backdrop] : { std::pair { "Backdrop checker", FlipbookEditor::Backdrop::checker },
                                    std::pair { "Backdrop black", FlipbookEditor::Backdrop::black },
                                    std::pair { "Backdrop white", FlipbookEditor::Backdrop::white },

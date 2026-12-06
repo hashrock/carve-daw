@@ -58,13 +58,15 @@ private:
 //
 // A frame or a layer dragged along its list moves there; a swatch
 // double-clicked (or held) opens a picker to change the colour, everywhere it
-// is drawn. The paper, off unless put down, has its own colour.
+// is drawn. The paper, off unless put down, has its own colour; while it is
+// off, its row offers what to show through instead.
 //
 // It edits a file, not the song: a flipbook is a pad's picture as much as a
 // PNG is. It saves as it is drawn (shortly after each change, and on close),
 // and has its own undo. How fast it plays is the pad's Speed, set in the
 // Inst tab; here it always loops.
 class FlipbookEditor final : public juce::Component,
+                             public juce::TooltipClient,
                              private juce::Timer
 {
 public:
@@ -74,8 +76,9 @@ public:
     std::function<void (const juce::File&)> onSaved;
 
     // How the editor shows things, which is the user's and not the file's:
-    // what is seen where nothing is drawn and there is no paper, and which
-    // side the panel is on. Whoever opens the editor keeps it between runs.
+    // what is seen where nothing is drawn and there is no paper (chosen on
+    // the paper's row), and which side the panel is on (in the settings
+    // menu). Whoever opens the editor keeps it between runs.
     enum class Backdrop { checker, black, white, grey10, grey50 };
 
     struct View
@@ -87,7 +90,7 @@ public:
     void setView (const View&);
     const View& getView() const  { return view; }
 
-    // Changed here, in the editor's menu.
+    // Changed here, in the editor.
     std::function<void (const View&)> onViewChanged;
 
     // For keeping it: a name that stays the same across versions.
@@ -127,6 +130,9 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
 
     bool keyPressed (const juce::KeyPress& key) override;
+
+    // The backdrop buttons' names: they are painted, not components.
+    juce::String getTooltip() override;
 
 private:
     // `frames` scrolls the strip; `frame` moves one frame along it.
@@ -190,6 +196,14 @@ private:
 
     juce::Rectangle<int> paperEyeBounds() const;
 
+    // While there is no paper, its row holds a small button for each
+    // backdrop, at its right-hand end, in place of the swatch.
+    static constexpr int numBackdrops = 5;
+    juce::Rectangle<int> backdropButtonBounds (int index) const;
+    std::optional<int> backdropButtonAt (juce::Point<int> pos) const;
+    static const char* backdropLabel (Backdrop);
+    void chooseBackdrop (Backdrop);
+
     std::optional<int> layerAt (juce::Point<int> pos) const;
 
     void paintLayers (juce::Graphics& g);
@@ -198,16 +212,16 @@ private:
     // none. Checks `checkSize` screen pixels across.
     void paintPaper (juce::Graphics& g, juce::Rectangle<float> area, float checkSize = 8.0f) const;
 
-    void paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const;
+    static void paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize, Backdrop);
 
     void clickLayers (const juce::MouseEvent& e);
 
     void showLayerMenu (int layer);
 
     //==============================================================================
-    // The view menu: the backdrop, and the panel's side.
+    // The settings menu: the panel's side.
 
-    void showViewMenu();
+    void showSettingsMenu();
 
     //==============================================================================
     // Canvas
@@ -383,7 +397,7 @@ private:
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
-    IconButton fullScreenButton { "", Icon::fullScreen }, viewButton { "", Icon::sidePanel };
+    IconButton fullScreenButton { "", Icon::fullScreen }, settingsButton { "", Icon::settings };
 
     View view;
 

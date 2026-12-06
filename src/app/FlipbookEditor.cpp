@@ -57,7 +57,7 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     // The tools: one of three, by their icons alone.
     // Flat, the one in use lit in the accent: icons alone, no boxes.
     for (auto* button : { &penButton, &eraserButton, &fillButton, &playButton, &onionButton,
-                          &undoButton, &redoButton, &fullScreenButton, &viewButton })
+                          &undoButton, &redoButton, &fullScreenButton, &settingsButton })
     {
         button->setFlat (true);
         button->setIconSize (18.0f);
@@ -87,8 +87,8 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     fullScreenButton.setTooltip (TRANS ("Full screen"));
     fullScreenButton.onClick = [this] { toggleFullScreen(); };
 
-    viewButton.setTooltip (TRANS ("View"));
-    viewButton.onClick = [this] { showViewMenu(); };
+    settingsButton.setTooltip (TRANS ("Settings"));
+    settingsButton.onClick = [this] { showSettingsMenu(); };
 
     undoButton.setTooltip (TRANS ("Undo"));
     redoButton.setTooltip (TRANS ("Redo"));
@@ -215,7 +215,7 @@ void FlipbookEditor::resized()
     // The bar: play, the strip, the onion skin.
     auto bar = barBounds.reduced (8, 8);
     playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (36, 36));
-    viewButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+    settingsButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     onionButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     fullScreenButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     redoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
@@ -652,6 +652,59 @@ juce::Rectangle<int> FlipbookEditor::paperEyeBounds() const
     return paperRowBounds().removeFromLeft (28).withSizeKeepingCentre (20, 20);
 }
 
+juce::Rectangle<int> FlipbookEditor::backdropButtonBounds (int index) const
+{
+    constexpr int size = 14, gap = 3;
+    const auto row = paperRowBounds().withTrimmedBottom (2);
+    const auto x0 = row.getRight() - 4 - numBackdrops * size - (numBackdrops - 1) * gap;
+    return { x0 + index * (size + gap), row.getCentreY() - size / 2, size, size };
+}
+
+std::optional<int> FlipbookEditor::backdropButtonAt (juce::Point<int> pos) const
+{
+    if (book.hasPaper())
+        return std::nullopt;
+
+    // A little more than each button, so a finger finds it; the gaps split.
+    for (int i = 0; i < numBackdrops; ++i)
+        if (backdropButtonBounds (i).expanded (1, 6).contains (pos))
+            return i;
+
+    return std::nullopt;
+}
+
+const char* FlipbookEditor::backdropLabel (Backdrop backdrop)
+{
+    switch (backdrop)
+    {
+        case Backdrop::checker: break;
+        case Backdrop::black:   return NEEDS_TRANS ("Black");
+        case Backdrop::white:   return NEEDS_TRANS ("White");
+        case Backdrop::grey10:  return NEEDS_TRANS ("Grey 10%");
+        case Backdrop::grey50:  return NEEDS_TRANS ("Grey 50%");
+    }
+
+    return NEEDS_TRANS ("Checkerboard");
+}
+
+void FlipbookEditor::chooseBackdrop (Backdrop backdrop)
+{
+    auto changed = view;
+    changed.backdrop = backdrop;
+    setView (changed);
+
+    if (onViewChanged)
+        onViewChanged (changed);
+}
+
+juce::String FlipbookEditor::getTooltip()
+{
+    if (const auto button = backdropButtonAt (getMouseXYRelative()))
+        return TRANS ("Where There Is No Paper") + ": " + TRANS (backdropLabel ((Backdrop) *button));
+
+    return {};
+}
+
 std::optional<int> FlipbookEditor::layerAt (juce::Point<int> pos) const
 {
     for (int i = 0; i < book.getNumLayers(); ++i)
@@ -703,8 +756,8 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
     }
 
     // The paper: the colour under everything, its eye putting it down or
-    // taking it away, like a layer's. Its swatch shows the colour either
-    // way, faint while there is none; a tap on the row colours it.
+    // taking it away, like a layer's, and a tap on the row colouring it.
+    // While there is none, the row offers what shows through instead.
     const auto paper = paperRowBounds();
     g.setColour (juce::Colour (0xff2d2d33));
     g.fillRoundedRectangle (paper.toFloat().withTrimmedBottom (2), 4.0f);
@@ -712,14 +765,41 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
     g.setColour (book.hasPaper() ? juce::Colour (0xffe8e8ec) : juce::Colour (0xff5e5e68));
     g.fillPath (icons::make (book.hasPaper() ? Icon::eye : Icon::eyeClosed, paperEyeBounds().toFloat()));
 
-    auto swatch = paper.withTrimmedLeft (32).removeFromLeft (56).reduced (0, 6);
-    paintBackdrop (g, swatch.toFloat(), 4.0f);
-    g.setColour (book.getPaperColour().withAlpha (book.hasPaper() ? 1.0f : 0.35f));
-    g.fillRect (swatch);
-    g.setColour (juce::Colour (0xff4a4a52));
-    g.drawRect (swatch);
-    g.setColour (book.hasPaper() ? juce::Colour (0xffd8d8de) : juce::Colour (0xff8a8a94));
-    g.drawText (TRANS ("Paper"), paper.withTrimmedLeft (96), juce::Justification::centredLeft);
+    if (book.hasPaper())
+    {
+        auto swatch = paper.withTrimmedLeft (32).removeFromLeft (56).reduced (0, 6);
+        g.setColour (book.getPaperColour());
+        g.fillRect (swatch);
+        g.setColour (juce::Colour (0xff4a4a52));
+        g.drawRect (swatch);
+        g.setColour (juce::Colour (0xffd8d8de));
+        g.drawText (TRANS ("Paper"), paper.withTrimmedLeft (96), juce::Justification::centredLeft);
+        return;
+    }
+
+    g.setColour (juce::Colour (0xff8a8a94));
+    g.drawText (TRANS ("Paper"), paper.withTrimmedLeft (32).withRight (backdropButtonBounds (0).getX() - 4),
+                juce::Justification::centredLeft, true);
+
+    for (int i = 0; i < numBackdrops; ++i)
+    {
+        const auto button = backdropButtonBounds (i);
+        const auto backdrop = (Backdrop) i;
+
+        // Each painted as it would be, the checks small enough to show.
+        paintBackdrop (g, button.toFloat(), 3.5f, backdrop);
+
+        if (view.backdrop == backdrop)
+        {
+            g.setColour (accent);
+            g.drawRect (button.expanded (2), 2);
+        }
+        else
+        {
+            g.setColour (juce::Colour (0xff4a4a52));
+            g.drawRect (button.expanded (1), 1);
+        }
+    }
 }
 
 void FlipbookEditor::paintPaper (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const
@@ -731,13 +811,13 @@ void FlipbookEditor::paintPaper (juce::Graphics& g, juce::Rectangle<float> area,
     }
     else
     {
-        paintBackdrop (g, area, checkSize);
+        paintBackdrop (g, area, checkSize, view.backdrop);
     }
 }
 
-void FlipbookEditor::paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const
+void FlipbookEditor::paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize, Backdrop backdrop)
 {
-    switch (view.backdrop)
+    switch (backdrop)
     {
         case Backdrop::checker:
             // Faint: only enough to tell nothing from a grey drawn on purpose,
@@ -777,6 +857,10 @@ void FlipbookEditor::clickLayers (const juce::MouseEvent& e)
             pushUndo();
             book.setHasPaper (! book.hasPaper());
             canvasChanged();
+        }
+        else if (const auto button = backdropButtonAt (pos))
+        {
+            chooseBackdrop ((Backdrop) *button);
         }
         else
         {
@@ -847,42 +931,20 @@ void FlipbookEditor::showLayerMenu (int layer)
     });
 }
 
-void FlipbookEditor::showViewMenu()
+void FlipbookEditor::showSettingsMenu()
 {
-    // The backdrops, by item id 1 on; the panel's sides after them.
-    static constexpr std::pair<Backdrop, const char*> backdrops[]
-    {
-        { Backdrop::checker, NEEDS_TRANS ("Checkerboard") },
-        { Backdrop::black,   NEEDS_TRANS ("Black") },
-        { Backdrop::white,   NEEDS_TRANS ("White") },
-        { Backdrop::grey10,  NEEDS_TRANS ("Grey 10%") },
-        { Backdrop::grey50,  NEEDS_TRANS ("Grey 50%") },
-    };
-    constexpr int panelLeft = 100, panelRight = 101;
-
     juce::PopupMenu menu;
-    menu.addSectionHeader (TRANS ("Where There Is No Paper"));
+    menu.addItem (1, TRANS ("Panel on the Left"), true, ! view.panelOnRight);
+    menu.addItem (2, TRANS ("Panel on the Right"), true, view.panelOnRight);
 
-    for (int i = 0; i < (int) std::size (backdrops); ++i)
-        menu.addItem (i + 1, TRANS (backdrops[i].second), true, view.backdrop == backdrops[i].first);
-
-    menu.addSeparator();
-    menu.addItem (panelLeft, TRANS ("Panel on the Left"), true, ! view.panelOnRight);
-    menu.addItem (panelRight, TRANS ("Panel on the Right"), true, view.panelOnRight);
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButton),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (settingsButton),
                         [safe = juce::Component::SafePointer (this)] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
 
         auto changed = safe->view;
-
-        if (result == panelLeft || result == panelRight)
-            changed.panelOnRight = result == panelRight;
-        else if (result >= 1 && result <= (int) std::size (backdrops))
-            changed.backdrop = backdrops[result - 1].first;
-
+        changed.panelOnRight = result == 2;
         safe->setView (changed);
 
         if (safe->onViewChanged)
@@ -1016,7 +1078,7 @@ void FlipbookEditor::paintCanvas (juce::Graphics& g)
 
     // What is under the paper, if there is none: what will show through.
     if (! book.hasPaper())
-        paintBackdrop (g, canvasRect, 16.0f);
+        paintBackdrop (g, canvasRect, 16.0f, view.backdrop);
 
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
 
