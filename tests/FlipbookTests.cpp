@@ -629,3 +629,128 @@ TEST_CASE ("A flipbook tells builds from before the paper colour what paper it h
     book.setPaperColour (juce::Colour (0xfff0d030));
     CHECK (paperIndexWritten (book) == 7);   // the yellow, 0xfff6d32d
 }
+
+TEST_CASE ("A rectangle selection is the pixels of the rectangle on the canvas", "[flipbook]")
+{
+    const auto selection = Flipbook::Selection::rectangle ({ 630, -5, 20, 10 });
+    CHECK (selection.area == juce::Rectangle<int> (630, 0, 10, 5));
+    CHECK (selection.contains (630, 0));
+    CHECK (selection.contains (639, 4));
+    CHECK (! selection.contains (629, 0));
+    CHECK (! selection.contains (630, 5));
+
+    CHECK (Flipbook::Selection::rectangle ({ 700, 10, 5, 5 }).isEmpty());
+}
+
+TEST_CASE ("A lasso takes what it goes round and the line it is drawn with", "[flipbook]")
+{
+    // A right-angled triangle, its right angle at the top left.
+    const auto selection = Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 10 }, { 10, 50 } });
+    CHECK (selection.area == juce::Rectangle<int> (10, 10, 41, 41));
+    CHECK (selection.contains (20, 20));
+    CHECK (selection.contains (10, 10));
+    CHECK (selection.contains (50, 10));   // on the line
+    CHECK (selection.contains (30, 30));   // on the long side
+    CHECK (! selection.contains (40, 40));
+    CHECK (! selection.contains (49, 49));
+
+    // Too few points to go round anything.
+    CHECK (Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 50 } }).isEmpty());
+
+    // Its outline is closed: as many edges going one way as the other.
+    CHECK (! selection.getOutline().isEmpty());
+    CHECK (selection.getOutline().getBounds() == juce::Rectangle<float> (10.0f, 10.0f, 41.0f, 41.0f));
+}
+
+TEST_CASE ("A selection is copied, cleared and put down elsewhere", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertLayer (1);
+    book.drawLine (0, 0, { 20, 20 }, { 29, 20 }, pen (5, 1));   // a line of ten
+    book.drawLine (0, 0, { 100, 100 }, { 100, 100 }, pen (6, 1));   // outside the selection
+
+    const auto selection = Flipbook::Selection::rectangle ({ 15, 15, 20, 10 });
+    const auto patch = book.copySelection (0, 0, selection);
+    CHECK (patch.area == selection.area);
+    CHECK (patch.pixels[(size_t) (5 * 20 + 5)] == 5);   // (20, 20)
+    CHECK (patch.pixels[0] == Flipbook::clear);
+
+    SECTION ("cut: cleared where selected, nothing else")
+    {
+        book.clearSelection (0, 0, selection);
+        CHECK (pixel (book, 0, 25, 20).getAlpha() == 0);
+        CHECK (pixel (book, 0, 100, 100) == Flipbook::getDefaultColour (6));
+
+        // Clearing all that was there leaves no pixels at all.
+        book.clearSelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 640, 360 }));
+        CHECK (book.getLayer (0).cells[0] == nullptr);
+    }
+
+    SECTION ("pasted onto another frame and layer, at the same size")
+    {
+        book.pastePatch (1, 1, patch, patch.area.translated (100, 50));
+        CHECK (pixel (book, 1, 120, 70) == Flipbook::getDefaultColour (5));
+        CHECK (pixel (book, 1, 129, 70) == Flipbook::getDefaultColour (5));
+        CHECK (pixel (book, 1, 130, 70).getAlpha() == 0);
+        CHECK (book.getLayer (0).cells[1] == nullptr);
+    }
+
+    SECTION ("where the patch is clear, what is under it stays")
+    {
+        book.drawLine (0, 0, { 15, 15 }, { 34, 15 }, pen (7, 1));
+        const auto over = Flipbook::Selection::rectangle ({ 15, 20, 20, 1 });
+        book.pastePatch (0, 0, book.copySelection (0, 0, over), { 15, 15, 20, 1 });
+        CHECK (pixel (book, 0, 16, 15) == Flipbook::getDefaultColour (7));   // clear in the patch
+        CHECK (pixel (book, 0, 22, 15) == Flipbook::getDefaultColour (5));
+    }
+
+    SECTION ("off the edge, the rest is lost")
+    {
+        book.pastePatch (0, 1, patch, { 630, 350, 20, 10 });
+        CHECK (pixel (book, 1, 635, 355) == Flipbook::getDefaultColour (5));
+    }
+}
+
+TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipbook]")
+{
+    Flipbook book;
+
+    // A 2x2 checker of two colours.
+    book.drawLine (0, 0, { 0, 0 }, { 0, 0 }, pen (1, 1));
+    book.drawLine (0, 0, { 1, 1 }, { 1, 1 }, pen (2, 1));
+    book.drawLine (0, 0, { 1, 0 }, { 1, 0 }, pen (3, 1));
+    book.drawLine (0, 0, { 0, 1 }, { 0, 1 }, pen (4, 1));
+    const auto patch = book.copySelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 2, 2 }));
+    REQUIRE (patch.pixels == std::vector<std::uint8_t> { 1, 3, 4, 2 });
+
+    book.insertFrame (1);
+
+    SECTION ("three times as big: each pixel a 3x3 block")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 6, 6 });
+
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 6; ++x)
+            {
+                const auto expected = patch.pixels[(size_t) ((y / 3) * 2 + x / 3)];
+                CHECK (pixel (book, 1, 100 + x, 100 + y) == Flipbook::getDefaultColour (expected));
+            }
+    }
+
+    SECTION ("shrunk, only its own colours")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 1, 1 });
+        const auto c = pixel (book, 1, 100, 100);
+        CHECK ((c == Flipbook::getDefaultColour (1) || c == Flipbook::getDefaultColour (2)
+                || c == Flipbook::getDefaultColour (3) || c == Flipbook::getDefaultColour (4)));
+    }
+
+    SECTION ("stretched one way only")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 4, 2 });
+        CHECK (pixel (book, 1, 101, 100) == Flipbook::getDefaultColour (1));
+        CHECK (pixel (book, 1, 102, 100) == Flipbook::getDefaultColour (3));
+        CHECK (pixel (book, 1, 103, 101) == Flipbook::getDefaultColour (2));
+    }
+}

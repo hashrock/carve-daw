@@ -126,6 +126,50 @@ namespace
         editor.mouseDrag (event (to));
     }
 
+    // A mouse pressed at the first point, dragged through the rest and let
+    // go at the last (or not, to show the drag half way).
+    void gesture (juce::Component& editor, const std::vector<juce::Point<int>>& points, bool release = true,
+                  juce::ModifierKeys extra = {})
+    {
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto now = juce::Time::getCurrentTime();
+        const auto mods = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | extra.getRawFlags());
+        const auto from = points.front().toFloat();
+
+        auto event = [&] (juce::Point<int> at, juce::ModifierKeys m, bool dragged)
+        {
+            return juce::MouseEvent (source, at.toFloat(), m, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f,
+                                     0.0f, 0.0f, &editor, &editor, now, from, now, 1, dragged);
+        };
+
+        editor.mouseDown (event (points.front(), mods, false));
+
+        for (size_t i = 1; i < points.size(); ++i)
+            editor.mouseDrag (event (points[i], mods, true));
+
+        if (release)
+            editor.mouseUp (event (points.back(), mods.withoutMouseButtons(), points.size() > 1));
+    }
+
+    // A canvas pixel's place in a 1000 x 640 editor at its fitted zoom: the
+    // view is what the 200px panel and 76px bar leave, less 16 all round,
+    // and the 640 x 360 canvas fills its width (x 1.2), centred down it.
+    // Follow FlipbookEditor::resized and placeCanvas if they move.
+    juce::Point<int> onCanvas (int x, int y)
+    {
+        return { 216 + juce::roundToInt ((float) x * 1.2f), 66 + juce::roundToInt ((float) y * 1.2f) };
+    }
+
+    // A layer's row, of two, in a 1000 x 640 editor: the layer list starts
+    // 270 down the panel (tools, brush, palette above it), its header 30
+    // tall, then rows of 40, the top layer first. Follow
+    // FlipbookEditor::resized and layerRowBounds if they move.
+    void chooseLayer (juce::Component& editor, int layer)
+    {
+        constexpr int numLayers = 2;
+        carve::playground::clickAt (editor, { 150, 270 + 30 + (numLayers - 1 - layer) * 40 + 20 });
+    }
+
     // The centre of frame `index` in the strip of a 1000 x 640 editor, as
     // FlipbookEditor::frameCellBounds lays it out while nothing is scrolled:
     // the bar's 8px margin, the 40px play button, another 8, then 96px
@@ -215,6 +259,48 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
     {
         auto editor = editorFor (bouncingBall (6));
         dragWithoutRelease (*editor, frameCentre (0), frameCentre (3));
+        return editor;
+    });
+
+    // The ball on the first frame (centred at 80, 270, 26 across, on the
+    // second layer) picked out.
+    story.add ("Rectangle selection", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        chooseLayer (*editor, 1);
+        pressTool (*editor, Icon::selectRectangle);
+        gesture (*editor, { onCanvas (48, 238), onCanvas (80, 270), onCanvas (112, 302) });
+        return editor;
+    });
+
+    story.add ("Lasso selection", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        chooseLayer (*editor, 1);
+        pressTool (*editor, Icon::lasso);
+        std::vector<juce::Point<int>> loop;
+
+        for (int i = 0; i <= 24; ++i)
+        {
+            const auto a = juce::MathConstants<float>::twoPi * (float) i / 24.0f;
+            loop.push_back (onCanvas (80 + juce::roundToInt (40.0f * std::cos (a)),
+                                      262 + juce::roundToInt (30.0f * std::sin (a))));
+        }
+
+        gesture (*editor, loop);
+        return editor;
+    });
+
+    // Lifted, made twice as big by its bottom right handle, and moved up:
+    // floating, with Done and Cancel to put it down or back.
+    story.add ("Floating, scaled and moved", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        chooseLayer (*editor, 1);
+        pressTool (*editor, Icon::selectRectangle);
+        gesture (*editor, { onCanvas (48, 238), onCanvas (112, 302) });
+        gesture (*editor, { onCanvas (112, 302), onCanvas (150, 340), onCanvas (176, 366) });
+        gesture (*editor, { onCanvas (100, 280), onCanvas (200, 150), onCanvas (250, 120) });
         return editor;
     });
 

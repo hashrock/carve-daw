@@ -382,6 +382,228 @@ void Flipbook::fill (int layer, int frame, juce::Point<int> at, const Brush& bru
 }
 
 //==============================================================================
+bool Flipbook::Selection::contains (int x, int y) const
+{
+    if (! area.contains (x, y))
+        return false;
+
+    return inside[(size_t) ((y - area.getY()) * area.getWidth() + (x - area.getX()))];
+}
+
+Flipbook::Selection Flipbook::Selection::rectangle (juce::Rectangle<int> r)
+{
+    Selection selection;
+    selection.area = r.getIntersection ({ 0, 0, width, height });
+    selection.inside.assign ((size_t) (selection.area.getWidth() * selection.area.getHeight()), true);
+    return selection;
+}
+
+Flipbook::Selection Flipbook::Selection::lasso (const std::vector<juce::Point<int>>& points)
+{
+    if (points.size() < 3)
+        return {};
+
+    std::vector<bool> canvas ((size_t) numPixels, false);
+    auto mark = [&canvas] (int x, int y)
+    {
+        if (x >= 0 && y >= 0 && x < width && y < height)
+            canvas[(size_t) (y * width + x)] = true;
+    };
+
+    // Inside: each row's pixel centres between crossings of the loop,
+    // taken in pairs (even-odd, so a loop drawn over itself leaves the
+    // overlap out, as in any paint program).
+    for (int y = 0; y < height; ++y)
+    {
+        const auto cy = (float) y + 0.5f;
+        std::vector<float> crossings;
+
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            const auto a = points[i].toFloat() + juce::Point<float> (0.5f, 0.5f);
+            const auto b = points[(i + 1) % points.size()].toFloat() + juce::Point<float> (0.5f, 0.5f);
+
+            if ((a.y <= cy) != (b.y <= cy))
+                crossings.push_back (a.x + (cy - a.y) / (b.y - a.y) * (b.x - a.x));
+        }
+
+        std::sort (crossings.begin(), crossings.end());
+
+        for (size_t i = 0; i + 1 < crossings.size(); i += 2)
+            for (int x = juce::jmax (0, (int) std::ceil (crossings[i] - 0.5f));
+                 x <= juce::jmin (width - 1, (int) std::floor (crossings[i + 1] - 0.5f)); ++x)
+                mark (x, y);
+    }
+
+    // And the loop itself, every pixel it passes over.
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        auto p = points[i];
+        const auto to = points[(i + 1) % points.size()];
+        const int dx = std::abs (to.x - p.x), dy = -std::abs (to.y - p.y);
+        const int sx = p.x < to.x ? 1 : -1, sy = p.y < to.y ? 1 : -1;
+        int error = dx + dy;
+
+        for (;;)
+        {
+            mark (p.x, p.y);
+
+            if (p == to)
+                break;
+
+            const int twice = 2 * error;
+            if (twice >= dy) { error += dy; p.x += sx; }
+            if (twice <= dx) { error += dx; p.y += sy; }
+        }
+    }
+
+    // Trimmed to what it holds.
+    int left = width, top = height, right = -1, bottom = -1;
+
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if (canvas[(size_t) (y * width + x)])
+            {
+                left = juce::jmin (left, x);
+                right = juce::jmax (right, x);
+                top = juce::jmin (top, y);
+                bottom = juce::jmax (bottom, y);
+            }
+
+    Selection selection;
+
+    if (right < 0)
+        return selection;
+
+    selection.area = juce::Rectangle<int>::leftTopRightBottom (left, top, right + 1, bottom + 1);
+
+    for (int y = top; y <= bottom; ++y)
+        for (int x = left; x <= right; ++x)
+            selection.inside.push_back (canvas[(size_t) (y * width + x)]);
+
+    return selection;
+}
+
+juce::Path Flipbook::Selection::getOutline() const
+{
+    juce::Path path;
+
+    if (isEmpty())
+        return path;
+
+    const auto in = [this] (int x, int y) { return contains (x, y); };
+
+    // Horizontal edges, row by row, a run of them joined into one line; then
+    // the vertical ones, column by column, the same way.
+    for (int y = area.getY(); y <= area.getBottom(); ++y)
+    {
+        for (int x = area.getX(); x < area.getRight();)
+        {
+            if (in (x, y) == in (x, y - 1)) { ++x; continue; }
+
+            const auto start = x;
+            const auto above = in (x, y - 1);
+
+            while (x < area.getRight() && in (x, y) != in (x, y - 1) && in (x, y - 1) == above)
+                ++x;
+
+            path.startNewSubPath ((float) start, (float) y);
+            path.lineTo ((float) x, (float) y);
+        }
+    }
+
+    for (int x = area.getX(); x <= area.getRight(); ++x)
+    {
+        for (int y = area.getY(); y < area.getBottom();)
+        {
+            if (in (x, y) == in (x - 1, y)) { ++y; continue; }
+
+            const auto start = y;
+            const auto left = in (x - 1, y);
+
+            while (y < area.getBottom() && in (x, y) != in (x - 1, y) && in (x - 1, y) == left)
+                ++y;
+
+            path.startNewSubPath ((float) x, (float) start);
+            path.lineTo ((float) x, (float) y);
+        }
+    }
+
+    return path;
+}
+
+Flipbook::Patch Flipbook::copySelection (int layer, int frame, const Selection& selection) const
+{
+    Patch patch;
+
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty())
+        return patch;
+
+    patch.area = selection.area;
+    patch.pixels.assign ((size_t) (patch.area.getWidth() * patch.area.getHeight()), clear);
+
+    if (const auto& cell = layers[(size_t) layer].cells[(size_t) frame])
+    {
+        size_t i = 0;
+
+        for (int y = patch.area.getY(); y < patch.area.getBottom(); ++y)
+            for (int x = patch.area.getX(); x < patch.area.getRight(); ++x, ++i)
+                if (selection.inside[i])
+                    patch.pixels[i] = (*cell)[(size_t) (y * width + x)];
+    }
+
+    return patch;
+}
+
+void Flipbook::clearSelection (int layer, int frame, const Selection& selection)
+{
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty()
+         || layers[(size_t) layer].cells[(size_t) frame] == nullptr)
+        return;
+
+    auto pixels = editable (layer, frame);
+    size_t i = 0;
+
+    for (int y = selection.area.getY(); y < selection.area.getBottom(); ++y)
+        for (int x = selection.area.getX(); x < selection.area.getRight(); ++x, ++i)
+            if (selection.inside[i])
+                pixels[(size_t) (y * width + x)] = clear;
+
+    store (layer, frame, std::move (pixels));
+}
+
+void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Rectangle<int> to)
+{
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || patch.isEmpty() || to.isEmpty())
+        return;
+
+    const auto visible = to.getIntersection ({ 0, 0, width, height });
+
+    if (visible.isEmpty())
+        return;
+
+    auto pixels = editable (layer, frame);
+    const auto sw = patch.area.getWidth(), sh = patch.area.getHeight();
+
+    for (int y = visible.getY(); y < visible.getBottom(); ++y)
+    {
+        // The source row under this row's centre: in whole numbers, so
+        // twice the size is exactly each row twice.
+        const auto sy = ((2 * (y - to.getY()) + 1) * sh) / (2 * to.getHeight());
+
+        for (int x = visible.getX(); x < visible.getRight(); ++x)
+        {
+            const auto sx = ((2 * (x - to.getX()) + 1) * sw) / (2 * to.getWidth());
+
+            if (const auto p = patch.pixels[(size_t) (sy * sw + sx)]; p != clear)
+                pixels[(size_t) (y * width + x)] = p;
+        }
+    }
+
+    store (layer, frame, std::move (pixels));
+}
+
+//==============================================================================
 juce::Image Flipbook::render (int frame) const
 {
     juce::Image image (juce::Image::ARGB, width, height, true);

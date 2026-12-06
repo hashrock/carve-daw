@@ -51,7 +51,8 @@ private:
 // control is down one side (the left unless the user moves it) and along the
 // bottom, so the canvas is one unbroken area to draw on:
 //
-//   side     the tools (pen, eraser, fill), the brush (three sizes, then
+//   side     the tools (pen, eraser, fill, rectangle and lasso
+//            selection), the brush (three sizes, then
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and the onion skin
@@ -60,6 +61,12 @@ private:
 // double-clicked (or held) opens a picker to change the colour, everywhere it
 // is drawn. The paper, off unless put down, has its own colour; while it is
 // off, its row offers what to show through instead.
+//
+// A selection, on the current layer, is copied, cut or deleted, or dragged
+// to lift it off the layer: then it floats, to be moved and scaled (by its
+// nearest pixels: this is pixel art) until it is put down -- Done, Return,
+// or a press elsewhere -- or put back with Cancel or Escape. A bar over the
+// canvas has the buttons a finger needs for all of that.
 //
 // It edits a file, not the song: a flipbook is a pad's picture as much as a
 // PNG is. It saves as it is drawn (shortly after each change, and on close),
@@ -136,7 +143,9 @@ public:
 
 private:
     // `frames` scrolls the strip; `frame` moves one frame along it.
-    enum class DragKind { none, stroke, layer, frames, frame, pan, pinch };
+    // `select` draws a selection; `moveSelection` and `scaleSelection` drag
+    // a floating one, or its handles.
+    enum class DragKind { none, stroke, layer, frames, frame, pan, pinch, select, moveSelection, scaleSelection };
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
@@ -153,6 +162,14 @@ private:
     // Tools and brush
 
     void setTool (Flipbook::Tool tool);
+
+    // The selection tools take the place of the brush's tool while they are
+    // in use; the brush's comes back when a painting tool is chosen.
+    enum class SelectTool { none, rectangle, lasso };
+
+    void setSelectTool (SelectTool);
+
+    void updateToolButtons();
 
     // Three sizes in one row, the five tones under them: a tone wants room
     // enough to show its dots.
@@ -267,6 +284,88 @@ private:
     void endStroke();
 
     //==============================================================================
+    // Selection: what is picked out of the current layer, and what floats
+    // above it once lifted (or pasted) until it is put down.
+
+    bool hasSelection() const  { return selection.has_value() || floating.has_value(); }
+
+    // The canvas point under a screen point, not rounded to a pixel.
+    juce::Point<float> toCanvasPoint (juce::Point<float> pos) const;
+
+    juce::Rectangle<float> toScreen (juce::Rectangle<int> canvasArea) const;
+
+    // The rectangle the handles go round: the floating patch's, or the
+    // selection's.
+    std::optional<juce::Rectangle<int>> selectionFrame() const;
+
+    // Eight handles, clockwise from the top left corner; a finger's are
+    // bigger to aim at.
+    static constexpr int numHandles = 8;
+    juce::Rectangle<float> handleBounds (int index) const;
+    std::optional<int> handleAt (juce::Point<int> pos) const;
+
+    void beginSelectionDrag (const juce::MouseEvent& e);
+    void continueSelectionDrag (const juce::MouseEvent& e);
+    void endSelectionDrag (const juce::MouseEvent& e);
+
+    // A second finger came down: what the first one was doing to the
+    // selection is put back as it was.
+    void abandonSelectionDrag();
+
+    // The selection taken off the layer, to float.
+    void liftSelection();
+
+    // The floating patch put down where it is: one undo step for the lift
+    // and all the moving and scaling. Anything else that changes the drawing
+    // puts it down first (see pushUndo).
+    void commitFloating();
+
+    // The floating patch put back where it came from, or a paste dropped.
+    void cancelFloating();
+
+    void copySelection();
+    void cutSelection();
+    void deleteSelection();
+    void pasteSelection();
+    void selectAll();
+    void deselect();
+
+    // What is copied, and where it sat at what size: a paste puts it there.
+    struct SelectionClip
+    {
+        Flipbook::Patch patch;
+        juce::Rectangle<int> area;
+    };
+
+    // Shared by every open editor, like the frame clipboard. Copying a
+    // frame empties it, so Cmd+V pastes whichever was copied last.
+    static std::optional<SelectionClip>& selectionClipboard();
+
+    void paintSelection (juce::Graphics& g);
+
+    // The floating patch in its colours, at its own size.
+    const juce::Image& getFloatingImage();
+
+    // The drawing as it would be with the floating patch put down: what is
+    // saved, so a save while it floats loses nothing.
+    Flipbook bookAsSeen() const;
+
+    // The buttons over the canvas: shown while a selection tool is in use
+    // and there is something for them to do.
+    struct SelectionBar final : public juce::Component
+    {
+        SelectionBar();
+
+        juce::TextButton copyButton, cutButton, pasteButton, deleteButton, doneButton, cancelButton;
+
+        // Laid out for what is shown; its width is what that needs.
+        void layOut (int height);
+        void paint (juce::Graphics&) override;
+    };
+
+    void updateSelectionBar();
+
+    //==============================================================================
     // Frames: the strip of thumbnails, then a "+".
 
     juce::Rectangle<int> frameCellBounds (int index) const;
@@ -332,7 +431,11 @@ private:
     // Undo: the whole flipbook before each change. Cheap -- a copy shares
     // every cell -- so a hundred steps cost only what was drawn over.
 
+    // Puts any floating patch down first, as its own step: an undo step
+    // taken with it still floating would hold the hole it left.
     void pushUndo();
+
+    void pushUndoState (Flipbook state);
 
     void updateUndoButtons();
 
@@ -385,6 +488,34 @@ private:
 
     // Whether the open picker has its undo step yet.
     bool pickerUndoPushed = false;
+
+    SelectTool selectTool = SelectTool::none;
+    std::optional<Flipbook::Selection> selection;
+
+    struct Floating
+    {
+        Flipbook::Patch patch;
+        juce::Rectangle<int> area;                    // where it is now, at what size
+        Flipbook before;                              // the drawing before the lift or paste
+        std::optional<Flipbook::Selection> lifted;    // what it was lifted from, to put back
+        bool changed = false;                         // moved, scaled, or pasted
+    };
+
+    std::optional<Floating> floating;
+    juce::Image floatingImage;
+
+    // A selection being drawn: where it started, and the lasso's points,
+    // all in canvas pixels.
+    juce::Point<int> selectStart;
+    std::vector<juce::Point<int>> lassoPoints;
+
+    // A floating patch being dragged: where it was, and by which handle.
+    juce::Rectangle<int> areaAtPress;
+    juce::Point<float> canvasAtPress;
+    int draggedHandle = 0;
+    bool liftedThisPress = false;
+
+    SelectionBar selectionBar;
     std::optional<juce::Point<int>> hoverPoint;
 
     juce::Image currentImage, onionImage;
@@ -395,6 +526,7 @@ private:
                          layersBounds, framesBounds, statusBounds;
 
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
+    IconButton rectangleSelectButton { "", Icon::selectRectangle }, lassoButton { "", Icon::lasso };
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton fullScreenButton { "", Icon::fullScreen }, settingsButton { "", Icon::settings };

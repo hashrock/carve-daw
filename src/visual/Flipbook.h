@@ -122,6 +122,53 @@ public:
     void drawLine (int layer, int frame, juce::Point<int> from, juce::Point<int> to, const Brush&);
     void fill (int layer, int frame, juce::Point<int> at, const Brush&);
 
+    // Part of the canvas, picked out to be copied, cut or moved: which
+    // pixels, over the smallest rectangle that holds them all.
+    struct Selection
+    {
+        juce::Rectangle<int> area;   // within the canvas; empty for none
+        std::vector<bool> inside;    // area's pixels, row by row
+
+        bool isEmpty() const  { return area.isEmpty(); }
+        bool contains (int x, int y) const;
+
+        // Every pixel of a rectangle, as much of it as is on the canvas.
+        static Selection rectangle (juce::Rectangle<int>);
+
+        // The pixels a loop drawn through `points` (canvas pixels, closed
+        // back to the first) goes round, and the pixels it passes over --
+        // the line drawn is part of what it takes. Fewer than three points
+        // take nothing.
+        static Selection lasso (const std::vector<juce::Point<int>>& points);
+
+        // Its edge, in canvas pixels: the lines between a pixel inside and
+        // one outside, for the marching ants.
+        juce::Path getOutline() const;
+    };
+
+    // Pixels taken off a layer: clear wherever nothing was, or the
+    // selection did not reach. `area` is where they came from.
+    struct Patch
+    {
+        juce::Rectangle<int> area;
+        std::vector<std::uint8_t> pixels;   // area's, row by row
+
+        bool isEmpty() const  { return area.isEmpty(); }
+    };
+
+    // What a selection holds on one layer of one frame.
+    Patch copySelection (int layer, int frame, const Selection&) const;
+
+    // The selection's pixels on one layer of one frame made clear.
+    void clearSelection (int layer, int frame, const Selection&);
+
+    // A patch put down on one layer of one frame, stretched to fill `to`
+    // pixel for pixel -- each pixel of `to` takes the patch's pixel under
+    // its centre, so a picture made twice as big is each pixel twice, and
+    // nothing in between is made up. Where the patch is clear it leaves
+    // what is under it; what falls off the canvas is lost.
+    void pastePatch (int layer, int frame, const Patch&, juce::Rectangle<int> to);
+
     // The frame as it is seen: paper, then each visible layer, bottom up.
     // Canvas-sized; transparent where there is neither paper nor paint.
     juce::Image render (int frame) const;
