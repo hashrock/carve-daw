@@ -98,7 +98,7 @@ src/playground/
 
   | フェイク | 本物 | 中身 | これで載ったもの |
   |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `Engine`（設定フォルダだけ）、`AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | PianoRollWindow（PianoRollContent）、TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `Engine`（設定フォルダ、読めるオーディオ形式、開かないデバイス）、`AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | PianoRollWindow（PianoRollContent）、SampleBrowser、TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
   | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
   | `sync/EditSync.h` | `src/sync/EditSync.h` | `sync::Audition` の前方宣言だけ | `visual/VisualRenderer.h` 経由の ClipPropertiesPanel / VisualClipPanel |
 
@@ -260,6 +260,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | コンポーネント | フェイクで代わりにしたもの |
 |---|---|
 | `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | `te::Engine`（設定ファイルの置き場所だけ） |
+| `SampleBrowser`（Parts/SampleBrowser） | `te::Engine`（設定ファイルの置き場所、JUCE の基本フォーマットだけの `AudioFormatManager`、デバイスを開かない `AudioDeviceManager`）。場所とフォルダーはストーリーが一時フォルダーに作る |
 | `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
 | `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |
@@ -280,7 +281,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
 | `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 中身のピアノロール（PianoRollContent）は載っている。ウィンドウ全体は楽器エディタが載ってから |
 | `VideoWindow.h` | `VisualRenderer`（フェイクで足りる）と `te::Edit` の再生位置 | TransportBar と同じフェイクの `Edit` で載る見込み |
-| `SampleBrowser`, `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
+| `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 ## ビルド時間
 

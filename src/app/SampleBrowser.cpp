@@ -247,7 +247,14 @@ void BrowserList::paint (juce::Graphics& g)
         area.removeFromLeft (6);
         g.setColour (selected ? juce::Colours::white : textColour);
         g.setFont (uiFont (fonts::small));
-        g.drawText (entry.file.getFileName(), area, juce::Justification::centredLeft, true);
+        g.drawText (entry.name.isNotEmpty() ? entry.name : entry.file.getFileName(),
+                    area, juce::Justification::centredLeft, true);
+    }
+
+    if (getEntry (dividerAfterRow) != nullptr && dividerAfterRow < (int) entries.size() - 1)
+    {
+        g.setColour (lineColour);
+        g.fillRect (rowBounds (dividerAfterRow).removeFromBottom (1).reduced (8, 0));
     }
 }
 
@@ -546,6 +553,7 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
     // the browser as a whole hears the pointer arrive and leave.
     addMouseListener (this, true);
 
+    places = appPlaces();
     loadSettings();
     refreshFavourites();
     refreshFolder (true);
@@ -594,25 +602,24 @@ void SampleBrowser::loadSettings()
                 favourites.push_back (file);
             }
 
-    // First run: the browser opened on the music folder, which on most
-    // machines is either empty or somebody's iTunes library, and the drum kit
-    // the app ships with was somewhere inside the bundle where nobody would
-    // think to look. Seeded on the absence of the key rather than of the
-    // list, so a user who removes it does not get it back next time.
-    if (! settings->containsKey ("favourites"))
-        if (const auto drums = factoryDrumsFolder(); drums != juce::File())
-            favourites.insert (favourites.begin(), drums);
+    // The factory kit used to be seeded here as the first favourite, so a
+    // first run found it at all. The places above the favourites show it
+    // now; a list that still has it from then keeps it, as the user's.
 
     previewButton.setToggleState (settings->getBoolValue ("preview", true), juce::dontSendNotification);
 
-    // The folder last looked at, then the first favourite, then the music
-    // folder: whichever of them still exists.
+    // The folder last looked at, then the first favourite, then the factory
+    // kit -- a first run opens on something to hear, not on the music folder,
+    // which on most machines is either empty or somebody's iTunes library --
+    // then the music folder: whichever of them still exists.
     const juce::File remembered (settings->getValue ("folder"));
 
     if (remembered.isDirectory())
         folder = remembered;
     else if (! favourites.empty() && favourites.front().isDirectory())
         folder = favourites.front();
+    else if (const auto drums = factoryDrumsFolder(); drums.isDirectory())
+        folder = drums;
     else
         folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
 }
@@ -645,6 +652,41 @@ void SampleBrowser::visibilityChanged()
 //==============================================================================
 // Favourites
 
+std::vector<browserplaces::Place> SampleBrowser::appPlaces()
+{
+    std::vector<browserplaces::Place> result;
+
+    // The kit and whatever else ships with the app, inside the bundle.
+    if (const auto content = factoryContentFolder(); content != juce::File())
+        result.push_back ({ content, TRANS ("Factory Content"), true });
+
+    // Where the Sound Library window installs its packs: deep in the
+    // Library folder, which the Finder hides and the iPad has no way into.
+    result.push_back ({ SoundLibrary::defaultRoot(), TRANS ("Sound Library"), true });
+
+   #if JUCE_IOS
+    // What the Files app shows as the app's own folder: where a sample
+    // copied from AirDrop or another app lands, and the only folder an
+    // iPad user can put things in without a picker.
+    result.push_back ({ juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+                        TRANS ("On My iPad"), true });
+   #endif
+
+    return result;
+}
+
+void SampleBrowser::setPlaces (std::vector<browserplaces::Place> newPlaces)
+{
+    places = std::move (newPlaces);
+    refreshFavourites();
+    updatePathRow();
+}
+
+bool SampleBrowser::isPlace (const juce::File& target) const
+{
+    return browserplaces::isBuiltIn (places, target);
+}
+
 bool SampleBrowser::isFavourite (const juce::File& target) const
 {
     return std::find (favourites.begin(), favourites.end(), target) != favourites.end();
@@ -652,7 +694,8 @@ bool SampleBrowser::isFavourite (const juce::File& target) const
 
 void SampleBrowser::addFavourite (const juce::File& target)
 {
-    if (! target.isDirectory() || isFavourite (target))
+    // One of the app's places is listed already, and always.
+    if (! target.isDirectory() || isFavourite (target) || isPlace (target))
         return;
 
     favourites.push_back (target);
@@ -671,16 +714,25 @@ void SampleBrowser::removeFavourite (const juce::File& target)
 
 void SampleBrowser::refreshFavourites()
 {
+    placeRows = browserplaces::rows (places, favourites);
+
     std::vector<BrowserList::Entry> entries;
+    int lastPlace = -1;
 
-    for (const auto& file : favourites)
-        entries.push_back ({ file, true });
+    for (const auto& row : placeRows)
+    {
+        if (row.builtIn)
+            lastPlace = (int) entries.size();
 
+        entries.push_back ({ row.folder, true, row.name });
+    }
+
+    favouritesList.dividerAfterRow = lastPlace;
     favouritesList.setEntries (std::move (entries));
 
     // The current folder's row is the selected one, so the two panes agree.
-    for (int i = 0; i < (int) favourites.size(); ++i)
-        if (favourites[(size_t) i] == folder)
+    for (int i = 0; i < (int) placeRows.size(); ++i)
+        if (placeRows[(size_t) i].folder == folder)
             favouritesList.selectRow (i, false);
 
     resized();   // the pane is as tall as its rows, so a change here moves the split
@@ -713,8 +765,12 @@ void SampleBrowser::showFavouriteMenu (int row, juce::Rectangle<int> screenArea)
     const auto target = entry->file;
 
     juce::PopupMenu menu;
-    menu.addSectionHeader (target.getFileName());
-    menu.addItem (1, TRANS ("Remove from favorites"));
+    menu.addSectionHeader (entry->name.isNotEmpty() ? entry->name : target.getFileName());
+
+    // The app's own places stay: there is nothing to remove them from.
+    if (! isPlace (target))
+        menu.addItem (1, TRANS ("Remove from favorites"));
+
     menu.addItem (2, TRANS ("Reveal in Finder"));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (screenArea),
@@ -752,9 +808,9 @@ std::vector<BrowserList::Entry> SampleBrowser::scanFolder (const juce::File& tar
             continue;
 
         if (child.isDirectory())
-            folders.push_back ({ child, true });
+            folders.push_back ({ child, true, {} });
         else if (isAudioFile (child) || visual::MediaCache::isSupported (child))
-            files.push_back ({ child, false });
+            files.push_back ({ child, false, {} });
     }
 
     auto byName = [] (const BrowserList::Entry& a, const BrowserList::Entry& b)
@@ -808,15 +864,23 @@ void SampleBrowser::refreshFolder (bool force)
 
 void SampleBrowser::updatePathRow()
 {
-    folderLabel.setText (folder.getFileName().isNotEmpty() ? folder.getFileName()
-                                                           : folder.getFullPathName(),
-                         juce::dontSendNotification);
+    // One of the app's places by the name the pane above gives it: the
+    // factory content's folder is called Content, which says nothing.
+    auto name = folder.getFileName().isNotEmpty() ? folder.getFileName() : folder.getFullPathName();
+
+    for (const auto& place : places)
+        if (place.folder == folder)
+            name = place.getDisplayName();
+
+    folderLabel.setText (name, juce::dontSendNotification);
     folderLabel.setTooltip (folder.getFullPathName());
 
     const auto parent = folder.getParentDirectory();
     upButton.setEnabled (parent != folder && parent.isDirectory());
-    starButton.setEnabled (folder.isDirectory());
-    starButton.setToggleState (isFavourite (folder), juce::dontSendNotification);
+    // One of the app's places is as good as a favourite already, and
+    // cannot stop being one: lit, and nothing to press.
+    starButton.setEnabled (folder.isDirectory() && ! isPlace (folder));
+    starButton.setToggleState (isFavourite (folder) || isPlace (folder), juce::dontSendNotification);
 }
 
 void SampleBrowser::timerCallback()
@@ -881,7 +945,10 @@ void SampleBrowser::showEntryMenu (int row, juce::Rectangle<int> screenArea)
     menu.addSectionHeader (target.getFileName());
 
     if (isFolder)
-        menu.addItem (1, isFavourite (target) ? TRANS ("Remove from favorites") : TRANS ("Add to favorites"));
+    {
+        if (! isPlace (target))
+            menu.addItem (1, isFavourite (target) ? TRANS ("Remove from favorites") : TRANS ("Add to favorites"));
+    }
     else
         menu.addItem (3, TRANS ("Load into selected generator"));
 
@@ -949,7 +1016,7 @@ void SampleBrowser::resized()
 
     // The favourites pane is as tall as its rows, up to a handful, so a
     // short list leaves the room to the folder below it.
-    const int favouriteRows = juce::jlimit (2, maxFavouriteRows, (int) favourites.size());
+    const int favouriteRows = juce::jlimit (2, maxFavouriteRows, (int) placeRows.size());
     favouritesViewport.setBounds (area.removeFromTop (favouriteRows * BrowserList::rowHeight));
 
     area.removeFromTop (1);   // divider

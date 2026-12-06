@@ -523,6 +523,8 @@ R"ja(
 "Reveal in Finder" = "Finder で表示"
 "Add to favorites" = "お気に入りに追加"
 "Load into selected generator" = "選択中の Generator に読み込む"
+"Factory Content" = "付属の素材"
+"On My iPad" = "この iPad 内"
 
 // PlaylistComponent.cpp
 "Clone" = "複製"
