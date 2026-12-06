@@ -212,9 +212,12 @@ VisualScene VisualScene::build (const model::Song& liveSong, const sync::Auditio
 
     std::vector<model::Generator> visuals;
 
-    for (const auto& generator : song.getGenerators())
-        if (generator.isVisualSampler())
-            visuals.push_back (generator);
+    // From the bottom row up, so the top row is drawn last, over the rest.
+    const auto generators = song.getGenerators();
+
+    for (auto generator = generators.rbegin(); generator != generators.rend(); ++generator)
+        if (generator->isVisualSampler())
+            visuals.push_back (*generator);
 
     const bool anySolo = std::any_of (visuals.begin(), visuals.end(),
                                       [] (const model::Generator& g) { return g.isSoloed(); });

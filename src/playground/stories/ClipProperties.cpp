@@ -1,6 +1,5 @@
 // The clip properties drawer at the playlist's right: what the selected clips
-// are, and for a picture clip its preview and look. visual/VisualRenderer.h
-// names sync::Audition, which the playground's fake sync/EditSync.h declares.
+// are, and for a picture clip its preview and look.
 
 #include "app/ClipPropertiesPanel.h"
 #include "app/TouchUi.h"

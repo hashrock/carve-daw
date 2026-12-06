@@ -295,7 +295,8 @@ private:
         loopRange,   // on the ruler
         marker,      // a tempo or time signature change on the lane above it
         autoPoint,   // a point on a row's automation lane
-        rubberBand   // select tool on empty space, or ⇧ anywhere with the paint tool
+        rubberBand,  // select tool on empty space, or ⇧ anywhere with the paint tool
+        row          // a row's label, up or down: its place in the generator order
     };
 
     // One tempo or time signature change as the lane draws and hit-tests it.
@@ -675,6 +676,20 @@ private:
     void fitRackToView();
     void paintRuler (juce::Graphics&);
     void paintRowLabels (juce::Graphics&);
+
+    // A row's label dragged up or down moves its generator, one undo step on
+    // release (Song::moveGenerator). The order is the mixer's and the
+    // engine's too, and for video tracks it is how they stack: the top row
+    // is drawn in front. Both modes: the rack's rows are the same rows.
+    //
+    // The gap the pointer is nearest, 0 (above the first row) to numRows
+    // (below the last), and the index that gap is for the row being moved.
+    int rowGapAt (float y) const;
+    static int indexForGap (int from, int gap)  { return gap > from ? gap - 1 : gap; }
+    void beginRowDrag (const model::Generator&, juce::Point<float>);
+    void dragRowTo (const juce::MouseEvent&);
+    void dropRow();
+    void paintRowDrag (juce::Graphics&);
     void paintVisualClip (juce::Graphics&, const model::Generator&, const model::VisualClip&,
                           juce::Rectangle<float>, juce::Colour, bool selected, bool showGrip);
 
@@ -768,6 +783,15 @@ private:
     std::vector<ShortcutHelpBar::Entry> notifiedShortcuts;
 
     DragMode dragMode = DragMode::none;
+
+    // The row being dragged by its label, the gap it would drop into (-1
+    // until the pointer has moved far enough to mean it), and the pointer.
+    juce::String rowDragGeneratorId;
+    int rowDragGap = -1;
+    float rowDragY = 0.0f;
+
+    // Over a row's name, where the help bar lists what a label does.
+    bool hoverLabel = false;
     double dragGrabOffsetBeats = 0.0;    // where in the grabbed clip the pointer went down
 
     // Whether the move under way is of picture clips alone, which follow the

@@ -2044,6 +2044,23 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
     state.getChildWithName (ids::GENERATORS).removeChild (generator.state, um);
 }
 
+bool Song::moveGenerator (const Generator& generator, int index, juce::UndoManager* um)
+{
+    auto generators = state.getChildWithName (ids::GENERATORS);
+    const int from = generators.indexOf (generator.state);
+
+    if (from < 0)
+        return false;
+
+    const int to = juce::jlimit (0, generators.getNumChildren() - 1, index);
+
+    if (to == from)
+        return false;
+
+    generators.moveChild (from, to, um);
+    return true;
+}
+
 void Song::forEachEffectChain (const std::function<void (std::vector<Effect>)>& visit) const
 {
     for (const auto& generator : getGenerators())

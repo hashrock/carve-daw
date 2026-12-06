@@ -1119,6 +1119,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/model/VisualSampler.cpp
         src/visual/Flipbook.cpp
         src/visual/GifDecoder.cpp
+        src/visual/MediaCache.cpp
+        src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/voice/UstImport.cpp
@@ -1154,6 +1156,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/ArpasingTests.cpp
         tests/EnglishLyricTests.cpp
         tests/VisualSamplerTests.cpp
+        tests/VisualLayerTests.cpp
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp

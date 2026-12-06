@@ -774,6 +774,8 @@ R"ja(
 "open generator" = "Generator を開く"
 "open FX editor" = "エフェクトのエディターを開く"
 "reorder FX" = "エフェクトの順番を変える"
+"reorder tracks" = "トラックの順番を変える"
+"drag label" = "名前をドラッグ"
 "bypass" = "バイパス"
 "FX menu" = "エフェクトのメニュー"
 "mastering mode (shift-cmd-M)" = "Mastering モード (Shift+Cmd+M)"

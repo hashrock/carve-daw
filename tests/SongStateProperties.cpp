@@ -114,6 +114,7 @@ enum Op
     removeSend,
     duplicateGenerator,
     replaceInstrument,
+    moveGenerator,
     numOps
 };
 
@@ -413,6 +414,15 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
 
             if (auto generator = pickPatternGenerator (song, a))
                 generator->replaceInstrument (types[b % 4], nullptr, &um);
+            return;
+        }
+
+        case moveGenerator:
+        {
+            // A row dragged to anywhere, its own place included -- which
+            // changes nothing and must leave nothing to undo.
+            if (auto generator = pick (song.getGenerators(), a))
+                song.moveGenerator (*generator, b % (song.getNumGenerators() + 1), &um);
             return;
         }
 

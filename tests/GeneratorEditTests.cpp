@@ -243,3 +243,70 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
     CHECK (sounding[0].getId() == audio.getId());
     CHECK (sounding[1].getId() == kit.getId());
 }
+
+namespace
+{
+std::vector<juce::String> namesInOrder (const Song& song)
+{
+    std::vector<juce::String> names;
+
+    for (const auto& generator : song.getGenerators())
+        names.push_back (generator.getName());
+
+    return names;
+}
+} // namespace
+
+TEST_CASE ("Moving a generator moves its row, in one undo step", "[song][generators][undo]")
+{
+    auto song = Song::create ("Rows");
+    juce::UndoManager um;
+    auto drums = song.addGenerator ("Drums", Generator::drumKitType, &um);
+    song.addGenerator ("Bass", Generator::synthType, &um);
+    auto video = song.addGenerator ("Video", Generator::visualSamplerType, &um);
+    song.addGenerator ("Vox", Generator::audioType, &um);
+
+    using Names = std::vector<juce::String>;
+
+    // Down past the others, and up to the top: every kind goes anywhere.
+    um.beginNewTransaction();
+    CHECK (song.moveGenerator (drums, 2, &um));
+    CHECK (namesInOrder (song) == Names { "Bass", "Video", "Drums", "Vox" });
+
+    um.beginNewTransaction();
+    CHECK (song.moveGenerator (video, 0, &um));
+    CHECK (namesInOrder (song) == Names { "Video", "Bass", "Drums", "Vox" });
+
+    // Past either end is the end.
+    um.beginNewTransaction();
+    CHECK (song.moveGenerator (video, 99, &um));
+    CHECK (namesInOrder (song) == Names { "Bass", "Drums", "Vox", "Video" });
+
+    // Where it already is: nothing changes, and nothing is left to undo --
+    // the first undo below takes back the move before it.
+    um.beginNewTransaction();
+    CHECK_FALSE (song.moveGenerator (video, 3, &um));
+
+    // Each move is one step back.
+    um.undo();
+    CHECK (namesInOrder (song) == Names { "Video", "Bass", "Drums", "Vox" });
+    um.undo();
+    CHECK (namesInOrder (song) == Names { "Bass", "Video", "Drums", "Vox" });
+    um.redo();
+    CHECK (namesInOrder (song) == Names { "Video", "Bass", "Drums", "Vox" });
+}
+
+TEST_CASE ("A song keeps its row order through a save", "[song][generators][xml]")
+{
+    auto song = Song::create ("Rows");
+    juce::UndoManager um;
+    song.addGenerator ("A", Generator::synthType, &um);
+    song.addGenerator ("B", Generator::visualSamplerType, &um);
+    auto c = song.addGenerator ("C", Generator::audioType, &um);
+
+    song.moveGenerator (c, 0, &um);
+
+    const auto loaded = Song::fromXml (song.toXmlString());
+    REQUIRE (loaded);
+    CHECK (namesInOrder (*loaded) == std::vector<juce::String> { "C", "A", "B" });
+}
