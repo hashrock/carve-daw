@@ -1214,6 +1214,23 @@ void GeneratorController::editFlipbook (const juce::File& file)
 
     auto editor = std::make_unique<FlipbookEditor> (std::move (*book), file, frameSeconds);
 
+    // How the editor was last shown -- the backdrop, the panel's side -- is
+    // the user's, kept with the app's settings rather than in any one file.
+    {
+        auto& properties = engine.getPropertyStorage().getPropertiesFile();
+        FlipbookEditor::View view;
+        view.backdrop = FlipbookEditor::backdropFromName (properties.getValue ("flipbookBackdrop"));
+        view.panelOnRight = properties.getBoolValue ("flipbookPanelOnRight", false);
+        editor->setView (view);
+    }
+
+    editor->onViewChanged = [this] (const FlipbookEditor::View& view)
+    {
+        auto& properties = engine.getPropertyStorage().getPropertiesFile();
+        properties.setValue ("flipbookBackdrop", FlipbookEditor::backdropName (view.backdrop));
+        properties.setValue ("flipbookPanelOnRight", view.panelOnRight);
+    };
+
     editor->onSaved = [this] (const juce::File& saved)
     {
         visual::getSharedMediaCache().invalidate (saved);

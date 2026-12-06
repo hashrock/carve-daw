@@ -29,7 +29,8 @@ enum class Icon
     video,
     eraser, fill, onionSkin, eye, eyeClosed,
     fullScreen, sidePanel,
-    paste
+    paste, settings,
+    selectRectangle, lasso
 };
 
 namespace icons
@@ -330,6 +331,64 @@ namespace icons
                 back.addRectangle (0.34f, 0.04f, 0.62f, 0.62f);
                 p = stroked (back, 0.1f);
                 p.addRectangle (0.04f, 0.34f, 0.62f, 0.62f);
+                break;
+            }
+
+            case Icon::settings:
+            {
+                // A gear: eight square-cut teeth round a ring, the hole in
+                // the middle left by even-odd winding.
+                const juce::Point<float> c (0.5f, 0.5f);
+                constexpr float inner = 0.33f, outer = 0.47f;
+                const auto at = [c] (float degrees, float radius)
+                {
+                    const auto a = juce::degreesToRadians (degrees);
+                    return juce::Point<float> (c.x + radius * std::sin (a), c.y - radius * std::cos (a));
+                };
+
+                for (int tooth = 0; tooth < 8; ++tooth)
+                {
+                    const auto mid = 45.0f * (float) tooth;
+
+                    if (tooth == 0)
+                        p.startNewSubPath (at (mid - 14.0f, inner));
+                    else
+                        p.lineTo (at (mid - 14.0f, inner));
+
+                    p.lineTo (at (mid - 9.0f, outer));
+                    p.lineTo (at (mid + 9.0f, outer));
+                    p.lineTo (at (mid + 14.0f, inner));
+                }
+
+                p.closeSubPath();
+                p.addEllipse (c.x - 0.14f, c.y - 0.14f, 0.28f, 0.28f);
+                p.setUsingNonZeroWinding (false);
+                break;
+            }
+
+            case Icon::selectRectangle:
+            {
+                // A dashed square: the marching ants round a selection.
+                juce::Path square;
+                square.addRectangle (0.1f, 0.1f, 0.8f, 0.8f);
+                const float dashes[] { 0.16f, 0.1f };
+                juce::PathStrokeType (0.1f).createDashedStroke (p, square, dashes, 2);
+                break;
+            }
+
+            case Icon::lasso:
+            {
+                // A loop of rope, dashed like a selection, its tail hanging
+                // down to the left.
+                juce::Path loop;
+                loop.addEllipse (0.12f, 0.08f, 0.8f, 0.56f);
+                const float dashes[] { 0.14f, 0.09f };
+                juce::PathStrokeType (0.1f).createDashedStroke (p, loop, dashes, 2);
+
+                juce::Path tail;
+                tail.startNewSubPath (0.3f, 0.6f);
+                tail.quadraticTo (0.36f, 0.82f, 0.16f, 0.94f);
+                p.addPath (stroked (tail, 0.1f));
                 break;
             }
 

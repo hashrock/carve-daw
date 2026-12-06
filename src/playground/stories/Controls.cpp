@@ -48,11 +48,12 @@ namespace
         "video",
         "eraser", "fill", "onionSkin", "eye", "eyeClosed",
         "fullScreen", "sidePanel",
-        "paste"
+        "paste", "settings",
+        "selectRectangle", "lasso"
     };
 
     // A new Icon has to be named above, or the captions slide off by one.
-    static_assert (std::size (iconNames) == (size_t) Icon::paste + 1);
+    static_assert (std::size (iconNames) == (size_t) Icon::lasso + 1);
 }
 
 CARVE_STORY ("Controls", "Knob")
@@ -163,7 +164,7 @@ CARVE_STORY ("Controls", "IconButton")
         {
             auto gallery = std::make_unique<Gallery> (10, 8);
 
-            for (int i = 0; i <= (int) Icon::paste; ++i)
+            for (int i = 0; i <= (int) Icon::lasso; ++i)
             {
                 // No text, as the app's toolbars have them: the word would sit beside the symbol.
                 auto button = std::make_unique<IconButton> ("", (Icon) i);

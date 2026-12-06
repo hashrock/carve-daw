@@ -27,12 +27,17 @@ juce::Colour pixel (const Flipbook& book, int frame, int x, int y)
 }
 } // namespace
 
-TEST_CASE ("A new flipbook is one empty frame on white paper", "[flipbook]")
+TEST_CASE ("A new flipbook is one empty frame with no paper", "[flipbook]")
 {
     Flipbook book;
     CHECK (book.getNumFrames() == 1);
     CHECK (book.getNumLayers() == 1);
     CHECK (book.isFrameEmpty (0));
+    CHECK (! book.hasPaper());
+    CHECK (pixel (book, 0, 10, 10).getAlpha() == 0);
+
+    // Its paper, once put down, is white unless coloured otherwise.
+    book.setHasPaper (true);
     CHECK (pixel (book, 0, 10, 10) == juce::Colours::white);
 }
 
@@ -45,7 +50,7 @@ TEST_CASE ("A frame holds pixels only where something is drawn", "[flipbook]")
     CHECK (book.isFrameEmpty (0));
     CHECK (! book.isFrameEmpty (1));
     CHECK (book.getLayer (0).cells[0] == nullptr);
-    CHECK (pixel (book, 1, 150, 100) == Flipbook::getColour (5));
+    CHECK (pixel (book, 1, 150, 100) == Flipbook::getDefaultColour (5));
 
     SECTION ("erasing everything leaves no pixels behind")
     {
@@ -62,7 +67,7 @@ TEST_CASE ("A fast stroke leaves no gaps", "[flipbook]")
     book.drawLine (0, 0, { 0, 0 }, { 300, 200 }, pen (1, 2));
 
     for (int x = 0; x <= 300; x += 3)
-        CHECK (pixel (book, 0, x, x * 2 / 3) == Flipbook::getColour (1));
+        CHECK (pixel (book, 0, x, x * 2 / 3) == Flipbook::getDefaultColour (1));
 }
 
 TEST_CASE ("Layers stack bottom up, and a hidden one is not drawn", "[flipbook]")
@@ -72,14 +77,14 @@ TEST_CASE ("Layers stack bottom up, and a hidden one is not drawn", "[flipbook]"
     book.drawLine (0, 0, { 50, 50 }, { 50, 50 }, pen (5));
     book.drawLine (1, 0, { 50, 50 }, { 50, 50 }, pen (12));
 
-    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (12));
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getDefaultColour (12));
 
     book.setLayerVisible (1, false);
-    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (5));
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getDefaultColour (5));
 
     book.setLayerVisible (1, true);
     book.moveLayer (1, 0);
-    CHECK (pixel (book, 0, 50, 50) == Flipbook::getColour (5));
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getDefaultColour (5));
 }
 
 TEST_CASE ("Layers stop at eight", "[flipbook]")
@@ -96,6 +101,7 @@ TEST_CASE ("Layers stop at eight", "[flipbook]")
 TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flipbook]")
 {
     Flipbook book;
+    book.setHasPaper (true);
 
     // A closed box on layer 0.
     book.drawLine (0, 0, { 100, 100 }, { 200, 100 }, pen (1, 2));
@@ -107,12 +113,13 @@ TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flip
     bucket.tool = Flipbook::Tool::fill;
     book.fill (0, 0, { 150, 150 }, bucket);
 
-    CHECK (pixel (book, 0, 150, 150) == Flipbook::getColour (7));
+    CHECK (pixel (book, 0, 150, 150) == Flipbook::getDefaultColour (7));
     CHECK (pixel (book, 0, 300, 300) == juce::Colours::white);
 
     SECTION ("a toned fill covers the whole area in its pattern")
     {
         Flipbook other;
+        other.setHasPaper (true);
         auto toned = bucket;
         toned.tone = Flipbook::Tone::dots50;
         other.fill (0, 0, { 10, 10 }, toned);
@@ -122,7 +129,7 @@ TEST_CASE ("A fill stops at the edge of what it fills, on its own layer", "[flip
         for (int y = 0; y < Flipbook::height; ++y)
             for (int x = 0; x < Flipbook::width; ++x)
                 wrong += image.getPixelAt (x, y)
-                         != (Flipbook::toneCovers (toned.tone, x, y) ? Flipbook::getColour (7) : juce::Colours::white);
+                         != (Flipbook::toneCovers (toned.tone, x, y) ? Flipbook::getDefaultColour (7) : juce::Colours::white);
 
         CHECK (wrong == 0);
     }
@@ -212,6 +219,7 @@ TEST_CASE ("A tone is a coarse screen of dots, fixed to the canvas", "[flipbook]
 TEST_CASE ("Copies share their pixels until one is drawn on", "[flipbook]")
 {
     Flipbook book;
+    book.setHasPaper (true);
     book.drawLine (0, 0, { 10, 10 }, { 20, 20 }, pen (3));
     const auto before = book;
 
@@ -247,7 +255,6 @@ TEST_CASE ("A flipbook comes back from its file as it was saved", "[flipbook]")
     book.insertFrame (2);
     book.insertLayer (1);
     book.setLayerVisible (0, false);
-    book.setPaper (Flipbook::clear);
     book.drawLine (1, 2, { 5, 5 }, { 600, 300 }, pen (14, 10));
 
     const juce::TemporaryFile temp (Flipbook::fileExtension);
@@ -258,11 +265,11 @@ TEST_CASE ("A flipbook comes back from its file as it was saved", "[flipbook]")
     CHECK (loaded->getNumFrames() == 3);
     CHECK (loaded->getNumLayers() == 2);
     CHECK (! loaded->getLayer (0).visible);
-    CHECK (loaded->getPaper() == Flipbook::clear);
+    CHECK (! loaded->hasPaper());
     CHECK (loaded->isFrameEmpty (0));
     CHECK (loaded->isFrameEmpty (1));
     CHECK (pixel (*loaded, 2, 300, 152) == pixel (book, 2, 300, 152));
-    CHECK (pixel (*loaded, 2, 300, 152) == Flipbook::getColour (14));
+    CHECK (pixel (*loaded, 2, 300, 152) == Flipbook::getDefaultColour (14));
 
     // Empty frames cost nothing on disk.
     CHECK (temp.getFile().getSize() < 20000);
@@ -344,7 +351,6 @@ TEST_CASE ("A flipbook's file is a GIF that shows what was drawn", "[flipbook]")
     Flipbook book;
     book.insertFrame (1);
     book.insertFrame (2);
-    book.setPaper (Flipbook::clear);
     book.drawLine (0, 0, { 10, 10 }, { 630, 350 }, pen (5, 10));
     book.drawLine (0, 2, { 10, 350 }, { 630, 10 }, pen (12, 5));
 
@@ -387,4 +393,364 @@ TEST_CASE ("A flipbook's file is a GIF that shows what was drawn", "[flipbook]")
     REQUIRE (again);
     CHECK (again->getNumFrames() == 3);
     CHECK (pixel (*again, 1, 0, 0) == pixel (book, 1, 0, 0));
+}
+
+namespace
+{
+// Which frame of `book` each mark is on: frame f carries a dot at (f * 10, 0)
+// on layer 0, so the order of the frames can be read back from the pixels.
+void markFrames (Flipbook& book)
+{
+    for (int f = 0; f < book.getNumFrames(); ++f)
+        book.drawLine (0, f, { f * 10 + 5, 5 }, { f * 10 + 5, 5 }, pen (1, 2));
+}
+
+int markOn (const Flipbook& book, int frame)
+{
+    for (int f = 0; f < book.getNumFrames(); ++f)
+        if (pixel (book, frame, f * 10 + 5, 5).getAlpha() != 0)
+            return f;
+
+    return -1;
+}
+
+Flipbook saveAndLoad (const Flipbook& book)
+{
+    const juce::TemporaryFile temp (Flipbook::fileExtension);
+    REQUIRE (book.save (temp.getFile()));
+    auto loaded = Flipbook::load (temp.getFile());
+    REQUIRE (loaded);
+    return std::move (*loaded);
+}
+} // namespace
+
+TEST_CASE ("A frame moved takes its place, the rest closing up behind it", "[flipbook]")
+{
+    Flipbook book;
+    book.insertLayer (1);
+
+    for (int f = 1; f < 5; ++f)
+        book.insertFrame (f);
+
+    markFrames (book);
+
+    // On every layer alike: a mark on layer 1 travels with the frame.
+    book.drawLine (1, 3, { 300, 300 }, { 310, 300 }, pen (12));
+
+    book.moveFrame (3, 0);
+    CHECK (markOn (book, 0) == 3);
+    CHECK (markOn (book, 1) == 0);
+    CHECK (markOn (book, 2) == 1);
+    CHECK (markOn (book, 3) == 2);
+    CHECK (markOn (book, 4) == 4);
+    CHECK (pixel (book, 0, 305, 300) == Flipbook::getDefaultColour (12));
+
+    book.moveFrame (0, 4);
+    CHECK (markOn (book, 4) == 3);
+    CHECK (markOn (book, 0) == 0);
+
+    // Out of range, or onto itself: nothing.
+    const auto before = book;
+    book.moveFrame (2, 2);
+    book.moveFrame (-1, 2);
+    book.moveFrame (1, 5);
+
+    for (int f = 0; f < 5; ++f)
+        CHECK (markOn (book, f) == markOn (before, f));
+
+    SECTION ("and is saved in its new place")
+    {
+        const auto loaded = saveAndLoad (book);
+
+        for (int f = 0; f < 5; ++f)
+            CHECK (markOn (loaded, f) == markOn (book, f));
+    }
+}
+
+TEST_CASE ("A layer moved keeps its pixels and whether it is seen", "[flipbook]")
+{
+    Flipbook book;
+    book.insertLayer (1);
+    book.insertLayer (2);
+    book.drawLine (0, 0, { 50, 50 }, { 50, 50 }, pen (5));
+    book.drawLine (2, 0, { 50, 50 }, { 50, 50 }, pen (12));
+    book.drawLine (1, 0, { 100, 100 }, { 100, 100 }, pen (7));
+    book.setLayerVisible (1, false);
+
+    // The bottom layer to the top: it now covers the one that covered it.
+    book.moveLayer (0, 2);
+    CHECK (pixel (book, 0, 50, 50) == Flipbook::getDefaultColour (5));
+    CHECK (! book.getLayer (0).visible);
+    CHECK (pixel (book, 0, 100, 100).getAlpha() == 0);
+
+    const auto loaded = saveAndLoad (book);
+    CHECK (pixel (loaded, 0, 50, 50) == Flipbook::getDefaultColour (5));
+    CHECK (! loaded.getLayer (0).visible);
+    CHECK (loaded.getLayer (1).visible);
+    CHECK (loaded.getLayer (2).visible);
+
+    auto shown = loaded;
+    shown.setLayerVisible (0, true);
+    CHECK (pixel (shown, 0, 100, 100) == Flipbook::getDefaultColour (7));
+}
+
+TEST_CASE ("A palette colour changed changes what was drawn in it", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.drawLine (0, 0, { 10, 10 }, { 10, 10 }, pen (5));
+    book.drawLine (0, 1, { 20, 20 }, { 20, 20 }, pen (5));
+    book.drawLine (0, 1, { 30, 30 }, { 30, 30 }, pen (6));
+
+    const juce::Colour teal (0xff107080);
+    const auto before = book;
+    book.setColour (5, teal);
+    CHECK (book.getColour (5) == teal);
+    CHECK (pixel (book, 0, 10, 10) == teal);
+    CHECK (pixel (book, 1, 20, 20) == teal);
+    CHECK (pixel (book, 1, 30, 30) == Flipbook::getDefaultColour (6));
+
+    // Always solid; and index 0 (no paint) and past the end are not colours.
+    book.setColour (6, juce::Colour (0x40ff0000));
+    CHECK (book.getColour (6) == juce::Colour (0xffff0000));
+    book.setColour (0, teal);
+    book.setColour (Flipbook::numColours + 1, teal);
+    CHECK (book.getColour (0).getAlpha() == 0);
+
+    // A copy taken before (an undo step) keeps the colours it had.
+    CHECK (pixel (before, 0, 10, 10) == Flipbook::getDefaultColour (5));
+
+    SECTION ("and is saved, in the drawing and in the GIF's pictures")
+    {
+        const auto loaded = saveAndLoad (book);
+        CHECK (loaded.getColour (5) == teal);
+        CHECK (loaded.getColour (6) == juce::Colour (0xffff0000));
+
+        for (std::uint8_t i = 7; i <= Flipbook::numColours; ++i)
+            CHECK (loaded.getColour (i) == Flipbook::getDefaultColour (i));
+
+        const auto gif = book.toGif (0.1);
+        const auto decoded = carve::visual::decodeGif (gif.getData(), gif.getSize(), 640, 360);
+        REQUIRE (decoded.frames.size() == 2);
+        CHECK (decoded.frames[1].getPixelAt (20, 20) == teal);
+    }
+}
+
+TEST_CASE ("The paper has a colour of its own, kept while there is none", "[flipbook]")
+{
+    Flipbook book;
+    book.drawLine (0, 0, { 10, 10 }, { 10, 10 }, pen (5));
+
+    const juce::Colour cream (0xfff5ecd6);
+    book.setPaperColour (cream);
+    CHECK (pixel (book, 0, 300, 300).getAlpha() == 0);
+
+    book.setHasPaper (true);
+    CHECK (pixel (book, 0, 300, 300) == cream);
+    CHECK (pixel (book, 0, 10, 10) == Flipbook::getDefaultColour (5));
+
+    // Not a palette colour: changing the palette leaves it be.
+    book.setColour (4, juce::Colours::black);
+    CHECK (pixel (book, 0, 300, 300) == cream);
+
+    book.setHasPaper (false);
+    CHECK (book.getPaperColour() == cream);
+
+    SECTION ("saved on and off")
+    {
+        auto off = saveAndLoad (book);
+        CHECK (! off.hasPaper());
+        CHECK (off.getPaperColour() == cream);
+
+        book.setHasPaper (true);
+        const auto on = saveAndLoad (book);
+        CHECK (on.hasPaper());
+        CHECK (pixel (on, 0, 300, 300) == cream);
+
+        // The GIF shows it too.
+        const auto gif = book.toGif (0.1);
+        const auto decoded = carve::visual::decodeGif (gif.getData(), gif.getSize(), 640, 360);
+        REQUIRE (decoded.frames.size() == 1);
+        CHECK (decoded.frames[0].getPixelAt (300, 300) == cream);
+    }
+}
+
+TEST_CASE ("A flipbook saved before the paper had its own colour looks as it did", "[flipbook]")
+{
+    // What those builds wrote: the paper as an index into the fixed palette,
+    // 0 for none, and white when the attribute is missing altogether.
+    const auto read = [] (const juce::String& paperAttribute)
+    {
+        const auto book = Flipbook::fromArchive (writeArchive (
+            "<FLIPBOOK version=\"1\" width=\"640\" height=\"360\" frames=\"1\"" + paperAttribute + "><LAYER/></FLIPBOOK>", {}));
+        REQUIRE (book);
+        return *book;
+    };
+
+    const auto white = read ("");
+    CHECK (white.hasPaper());
+    CHECK (pixel (white, 0, 10, 10) == juce::Colours::white);
+
+    const auto none = read (" paper=\"0\"");
+    CHECK (! none.hasPaper());
+    CHECK (pixel (none, 0, 10, 10).getAlpha() == 0);
+
+    const auto orange = read (" paper=\"6\"");
+    CHECK (orange.hasPaper());
+    CHECK (pixel (orange, 0, 10, 10) == Flipbook::getDefaultColour (6));
+
+    // And the palette is the one they drew with.
+    for (std::uint8_t i = 1; i <= Flipbook::numColours; ++i)
+        CHECK (orange.getColour (i) == Flipbook::getDefaultColour (i));
+}
+
+TEST_CASE ("A flipbook tells builds from before the paper colour what paper it has", "[flipbook]")
+{
+    // They read only the "paper" index: none, or the nearest colour they had.
+    const auto paperIndexWritten = [] (const Flipbook& book)
+    {
+        const auto archive = book.toArchive();
+        juce::MemoryInputStream source (archive, false);
+        juce::ZipFile zip (source);
+        const auto* entry = zip.getEntry ("flipbook.xml");
+        REQUIRE (entry != nullptr);
+        std::unique_ptr<juce::InputStream> stream (zip.createStreamForEntry (*entry));
+        const auto xml = juce::parseXML (stream->readEntireStreamAsString());
+        REQUIRE (xml != nullptr);
+        return xml->getIntAttribute ("paper", -1);
+    };
+
+    Flipbook book;
+    CHECK (paperIndexWritten (book) == 0);
+
+    book.setHasPaper (true);
+    CHECK (paperIndexWritten (book) == 4);   // white
+
+    book.setPaperColour (juce::Colour (0xfff0d030));
+    CHECK (paperIndexWritten (book) == 7);   // the yellow, 0xfff6d32d
+}
+
+TEST_CASE ("A rectangle selection is the pixels of the rectangle on the canvas", "[flipbook]")
+{
+    const auto selection = Flipbook::Selection::rectangle ({ 630, -5, 20, 10 });
+    CHECK (selection.area == juce::Rectangle<int> (630, 0, 10, 5));
+    CHECK (selection.contains (630, 0));
+    CHECK (selection.contains (639, 4));
+    CHECK (! selection.contains (629, 0));
+    CHECK (! selection.contains (630, 5));
+
+    CHECK (Flipbook::Selection::rectangle ({ 700, 10, 5, 5 }).isEmpty());
+}
+
+TEST_CASE ("A lasso takes what it goes round and the line it is drawn with", "[flipbook]")
+{
+    // A right-angled triangle, its right angle at the top left.
+    const auto selection = Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 10 }, { 10, 50 } });
+    CHECK (selection.area == juce::Rectangle<int> (10, 10, 41, 41));
+    CHECK (selection.contains (20, 20));
+    CHECK (selection.contains (10, 10));
+    CHECK (selection.contains (50, 10));   // on the line
+    CHECK (selection.contains (30, 30));   // on the long side
+    CHECK (! selection.contains (40, 40));
+    CHECK (! selection.contains (49, 49));
+
+    // Too few points to go round anything.
+    CHECK (Flipbook::Selection::lasso ({ { 10, 10 }, { 50, 50 } }).isEmpty());
+
+    // Its outline is closed: as many edges going one way as the other.
+    CHECK (! selection.getOutline().isEmpty());
+    CHECK (selection.getOutline().getBounds() == juce::Rectangle<float> (10.0f, 10.0f, 41.0f, 41.0f));
+}
+
+TEST_CASE ("A selection is copied, cleared and put down elsewhere", "[flipbook]")
+{
+    Flipbook book;
+    book.insertFrame (1);
+    book.insertLayer (1);
+    book.drawLine (0, 0, { 20, 20 }, { 29, 20 }, pen (5, 1));   // a line of ten
+    book.drawLine (0, 0, { 100, 100 }, { 100, 100 }, pen (6, 1));   // outside the selection
+
+    const auto selection = Flipbook::Selection::rectangle ({ 15, 15, 20, 10 });
+    const auto patch = book.copySelection (0, 0, selection);
+    CHECK (patch.area == selection.area);
+    CHECK (patch.pixels[(size_t) (5 * 20 + 5)] == 5);   // (20, 20)
+    CHECK (patch.pixels[0] == Flipbook::clear);
+
+    SECTION ("cut: cleared where selected, nothing else")
+    {
+        book.clearSelection (0, 0, selection);
+        CHECK (pixel (book, 0, 25, 20).getAlpha() == 0);
+        CHECK (pixel (book, 0, 100, 100) == Flipbook::getDefaultColour (6));
+
+        // Clearing all that was there leaves no pixels at all.
+        book.clearSelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 640, 360 }));
+        CHECK (book.getLayer (0).cells[0] == nullptr);
+    }
+
+    SECTION ("pasted onto another frame and layer, at the same size")
+    {
+        book.pastePatch (1, 1, patch, patch.area.translated (100, 50));
+        CHECK (pixel (book, 1, 120, 70) == Flipbook::getDefaultColour (5));
+        CHECK (pixel (book, 1, 129, 70) == Flipbook::getDefaultColour (5));
+        CHECK (pixel (book, 1, 130, 70).getAlpha() == 0);
+        CHECK (book.getLayer (0).cells[1] == nullptr);
+    }
+
+    SECTION ("where the patch is clear, what is under it stays")
+    {
+        book.drawLine (0, 0, { 15, 15 }, { 34, 15 }, pen (7, 1));
+        const auto over = Flipbook::Selection::rectangle ({ 15, 20, 20, 1 });
+        book.pastePatch (0, 0, book.copySelection (0, 0, over), { 15, 15, 20, 1 });
+        CHECK (pixel (book, 0, 16, 15) == Flipbook::getDefaultColour (7));   // clear in the patch
+        CHECK (pixel (book, 0, 22, 15) == Flipbook::getDefaultColour (5));
+    }
+
+    SECTION ("off the edge, the rest is lost")
+    {
+        book.pastePatch (0, 1, patch, { 630, 350, 20, 10 });
+        CHECK (pixel (book, 1, 635, 355) == Flipbook::getDefaultColour (5));
+    }
+}
+
+TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipbook]")
+{
+    Flipbook book;
+
+    // A 2x2 checker of two colours.
+    book.drawLine (0, 0, { 0, 0 }, { 0, 0 }, pen (1, 1));
+    book.drawLine (0, 0, { 1, 1 }, { 1, 1 }, pen (2, 1));
+    book.drawLine (0, 0, { 1, 0 }, { 1, 0 }, pen (3, 1));
+    book.drawLine (0, 0, { 0, 1 }, { 0, 1 }, pen (4, 1));
+    const auto patch = book.copySelection (0, 0, Flipbook::Selection::rectangle ({ 0, 0, 2, 2 }));
+    REQUIRE (patch.pixels == std::vector<std::uint8_t> { 1, 3, 4, 2 });
+
+    book.insertFrame (1);
+
+    SECTION ("three times as big: each pixel a 3x3 block")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 6, 6 });
+
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 6; ++x)
+            {
+                const auto expected = patch.pixels[(size_t) ((y / 3) * 2 + x / 3)];
+                CHECK (pixel (book, 1, 100 + x, 100 + y) == Flipbook::getDefaultColour (expected));
+            }
+    }
+
+    SECTION ("shrunk, only its own colours")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 1, 1 });
+        const auto c = pixel (book, 1, 100, 100);
+        CHECK ((c == Flipbook::getDefaultColour (1) || c == Flipbook::getDefaultColour (2)
+                || c == Flipbook::getDefaultColour (3) || c == Flipbook::getDefaultColour (4)));
+    }
+
+    SECTION ("stretched one way only")
+    {
+        book.pastePatch (0, 1, patch, { 100, 100, 4, 2 });
+        CHECK (pixel (book, 1, 101, 100) == Flipbook::getDefaultColour (1));
+        CHECK (pixel (book, 1, 102, 100) == Flipbook::getDefaultColour (3));
+        CHECK (pixel (book, 1, 103, 101) == Flipbook::getDefaultColour (2));
+    }
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <unordered_map>
 
 namespace carve::visual
@@ -12,8 +13,9 @@ namespace
     constexpr int numPixels = Flipbook::width * Flipbook::height;
 
     // Five rows of four: the neutrals, then warm to cool, then the in-betweens
-    // a face, a sky and a shadow want.
-    const std::array<juce::uint32, Flipbook::numColours> palette
+    // a face, a sky and a shadow want. A new flipbook's; each one keeps its
+    // own, changed as the user likes.
+    const std::array<juce::uint32, Flipbook::numColours> defaultPalette
     {
         0xff1a1a1e, 0xff5a5a62, 0xffa8a8b0, 0xffffffff,
         0xffe5383b, 0xfff2862e, 0xfff6d32d, 0xff8fd14f,
@@ -22,7 +24,9 @@ namespace
         0xffc99a6b, 0xfff6c9a8, 0xfff3e7c9, 0xff1f2a5a,
     };
 
-    constexpr std::uint8_t white = 4;
+    // Before the paper had a colour of its own it was this index of the
+    // (then fixed) palette, white unless told otherwise.
+    constexpr std::uint8_t legacyWhite = 4;
 
     // The dot screen: a 12x12 tile holding two dots, each pixel's number
     // the count painted before it. A tone of n% paints the pixels numbered
@@ -55,6 +59,28 @@ namespace
     {
         return "cells/L" + juce::String (layer) + "F" + juce::String (frame);
     }
+
+    // The default palette's index nearest a colour, by plain RGB distance.
+    std::uint8_t nearestDefaultColour (juce::Colour colour)
+    {
+        std::uint8_t nearest = 1;
+        int best = std::numeric_limits<int>::max();
+
+        for (std::uint8_t i = 1; i <= Flipbook::numColours; ++i)
+        {
+            const auto c = Flipbook::getDefaultColour (i);
+            const auto dr = c.getRed() - colour.getRed(), dg = c.getGreen() - colour.getGreen(),
+                       db = c.getBlue() - colour.getBlue();
+
+            if (const auto d = dr * dr + dg * dg + db * db; d < best)
+            {
+                best = d;
+                nearest = i;
+            }
+        }
+
+        return nearest;
+    }
 } // namespace
 
 bool Flipbook::toneCovers (Tone tone, int x, int y)
@@ -76,18 +102,32 @@ bool Flipbook::toneCovers (Tone tone, int x, int y)
     return dotScreen[wrap (y)][wrap (x)] < painted;
 }
 
-juce::Colour Flipbook::getColour (std::uint8_t index)
+juce::Colour Flipbook::getDefaultColour (std::uint8_t index)
 {
     if (index == clear || index > numColours)
         return juce::Colours::transparentBlack;
 
-    return juce::Colour (palette[(size_t) index - 1]);
+    return juce::Colour (defaultPalette[(size_t) index - 1]);
+}
+
+juce::Colour Flipbook::getColour (std::uint8_t index) const
+{
+    if (index == clear || index > numColours)
+        return juce::Colours::transparentBlack;
+
+    return juce::Colour (colours[(size_t) index - 1]);
+}
+
+void Flipbook::setColour (std::uint8_t index, juce::Colour colour)
+{
+    if (index != clear && index <= numColours)
+        colours[(size_t) index - 1] = colour.withAlpha (1.0f).getARGB();
 }
 
 Flipbook::Flipbook()
+    : colours (defaultPalette)
 {
     layers.push_back ({ true, { nullptr } });
-    paper = white;
 }
 
 //==============================================================================
@@ -342,6 +382,228 @@ void Flipbook::fill (int layer, int frame, juce::Point<int> at, const Brush& bru
 }
 
 //==============================================================================
+bool Flipbook::Selection::contains (int x, int y) const
+{
+    if (! area.contains (x, y))
+        return false;
+
+    return inside[(size_t) ((y - area.getY()) * area.getWidth() + (x - area.getX()))];
+}
+
+Flipbook::Selection Flipbook::Selection::rectangle (juce::Rectangle<int> r)
+{
+    Selection selection;
+    selection.area = r.getIntersection ({ 0, 0, width, height });
+    selection.inside.assign ((size_t) (selection.area.getWidth() * selection.area.getHeight()), true);
+    return selection;
+}
+
+Flipbook::Selection Flipbook::Selection::lasso (const std::vector<juce::Point<int>>& points)
+{
+    if (points.size() < 3)
+        return {};
+
+    std::vector<bool> canvas ((size_t) numPixels, false);
+    auto mark = [&canvas] (int x, int y)
+    {
+        if (x >= 0 && y >= 0 && x < width && y < height)
+            canvas[(size_t) (y * width + x)] = true;
+    };
+
+    // Inside: each row's pixel centres between crossings of the loop,
+    // taken in pairs (even-odd, so a loop drawn over itself leaves the
+    // overlap out, as in any paint program).
+    for (int y = 0; y < height; ++y)
+    {
+        const auto cy = (float) y + 0.5f;
+        std::vector<float> crossings;
+
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            const auto a = points[i].toFloat() + juce::Point<float> (0.5f, 0.5f);
+            const auto b = points[(i + 1) % points.size()].toFloat() + juce::Point<float> (0.5f, 0.5f);
+
+            if ((a.y <= cy) != (b.y <= cy))
+                crossings.push_back (a.x + (cy - a.y) / (b.y - a.y) * (b.x - a.x));
+        }
+
+        std::sort (crossings.begin(), crossings.end());
+
+        for (size_t i = 0; i + 1 < crossings.size(); i += 2)
+            for (int x = juce::jmax (0, (int) std::ceil (crossings[i] - 0.5f));
+                 x <= juce::jmin (width - 1, (int) std::floor (crossings[i + 1] - 0.5f)); ++x)
+                mark (x, y);
+    }
+
+    // And the loop itself, every pixel it passes over.
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        auto p = points[i];
+        const auto to = points[(i + 1) % points.size()];
+        const int dx = std::abs (to.x - p.x), dy = -std::abs (to.y - p.y);
+        const int sx = p.x < to.x ? 1 : -1, sy = p.y < to.y ? 1 : -1;
+        int error = dx + dy;
+
+        for (;;)
+        {
+            mark (p.x, p.y);
+
+            if (p == to)
+                break;
+
+            const int twice = 2 * error;
+            if (twice >= dy) { error += dy; p.x += sx; }
+            if (twice <= dx) { error += dx; p.y += sy; }
+        }
+    }
+
+    // Trimmed to what it holds.
+    int left = width, top = height, right = -1, bottom = -1;
+
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if (canvas[(size_t) (y * width + x)])
+            {
+                left = juce::jmin (left, x);
+                right = juce::jmax (right, x);
+                top = juce::jmin (top, y);
+                bottom = juce::jmax (bottom, y);
+            }
+
+    Selection selection;
+
+    if (right < 0)
+        return selection;
+
+    selection.area = juce::Rectangle<int>::leftTopRightBottom (left, top, right + 1, bottom + 1);
+
+    for (int y = top; y <= bottom; ++y)
+        for (int x = left; x <= right; ++x)
+            selection.inside.push_back (canvas[(size_t) (y * width + x)]);
+
+    return selection;
+}
+
+juce::Path Flipbook::Selection::getOutline() const
+{
+    juce::Path path;
+
+    if (isEmpty())
+        return path;
+
+    const auto in = [this] (int x, int y) { return contains (x, y); };
+
+    // Horizontal edges, row by row, a run of them joined into one line; then
+    // the vertical ones, column by column, the same way.
+    for (int y = area.getY(); y <= area.getBottom(); ++y)
+    {
+        for (int x = area.getX(); x < area.getRight();)
+        {
+            if (in (x, y) == in (x, y - 1)) { ++x; continue; }
+
+            const auto start = x;
+            const auto above = in (x, y - 1);
+
+            while (x < area.getRight() && in (x, y) != in (x, y - 1) && in (x, y - 1) == above)
+                ++x;
+
+            path.startNewSubPath ((float) start, (float) y);
+            path.lineTo ((float) x, (float) y);
+        }
+    }
+
+    for (int x = area.getX(); x <= area.getRight(); ++x)
+    {
+        for (int y = area.getY(); y < area.getBottom();)
+        {
+            if (in (x, y) == in (x - 1, y)) { ++y; continue; }
+
+            const auto start = y;
+            const auto left = in (x - 1, y);
+
+            while (y < area.getBottom() && in (x, y) != in (x - 1, y) && in (x - 1, y) == left)
+                ++y;
+
+            path.startNewSubPath ((float) x, (float) start);
+            path.lineTo ((float) x, (float) y);
+        }
+    }
+
+    return path;
+}
+
+Flipbook::Patch Flipbook::copySelection (int layer, int frame, const Selection& selection) const
+{
+    Patch patch;
+
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty())
+        return patch;
+
+    patch.area = selection.area;
+    patch.pixels.assign ((size_t) (patch.area.getWidth() * patch.area.getHeight()), clear);
+
+    if (const auto& cell = layers[(size_t) layer].cells[(size_t) frame])
+    {
+        size_t i = 0;
+
+        for (int y = patch.area.getY(); y < patch.area.getBottom(); ++y)
+            for (int x = patch.area.getX(); x < patch.area.getRight(); ++x, ++i)
+                if (selection.inside[i])
+                    patch.pixels[i] = (*cell)[(size_t) (y * width + x)];
+    }
+
+    return patch;
+}
+
+void Flipbook::clearSelection (int layer, int frame, const Selection& selection)
+{
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || selection.isEmpty()
+         || layers[(size_t) layer].cells[(size_t) frame] == nullptr)
+        return;
+
+    auto pixels = editable (layer, frame);
+    size_t i = 0;
+
+    for (int y = selection.area.getY(); y < selection.area.getBottom(); ++y)
+        for (int x = selection.area.getX(); x < selection.area.getRight(); ++x, ++i)
+            if (selection.inside[i])
+                pixels[(size_t) (y * width + x)] = clear;
+
+    store (layer, frame, std::move (pixels));
+}
+
+void Flipbook::pastePatch (int layer, int frame, const Patch& patch, juce::Rectangle<int> to)
+{
+    if (layer < 0 || layer >= getNumLayers() || frame < 0 || frame >= numFrames || patch.isEmpty() || to.isEmpty())
+        return;
+
+    const auto visible = to.getIntersection ({ 0, 0, width, height });
+
+    if (visible.isEmpty())
+        return;
+
+    auto pixels = editable (layer, frame);
+    const auto sw = patch.area.getWidth(), sh = patch.area.getHeight();
+
+    for (int y = visible.getY(); y < visible.getBottom(); ++y)
+    {
+        // The source row under this row's centre: in whole numbers, so
+        // twice the size is exactly each row twice.
+        const auto sy = ((2 * (y - to.getY()) + 1) * sh) / (2 * to.getHeight());
+
+        for (int x = visible.getX(); x < visible.getRight(); ++x)
+        {
+            const auto sx = ((2 * (x - to.getX()) + 1) * sw) / (2 * to.getWidth());
+
+            if (const auto p = patch.pixels[(size_t) (sy * sw + sx)]; p != clear)
+                pixels[(size_t) (y * width + x)] = p;
+        }
+    }
+
+    store (layer, frame, std::move (pixels));
+}
+
+//==============================================================================
 juce::Image Flipbook::render (int frame) const
 {
     juce::Image image (juce::Image::ARGB, width, height, true);
@@ -357,7 +619,7 @@ juce::Image Flipbook::render (int frame) const
             if (const auto& cell = layer->cells[(size_t) frame])
                 visible.push_back (cell->data());
 
-    const auto paperColour = getColour (paper).getPixelARGB();
+    const auto paper = (paperShown ? paperColour : juce::Colours::transparentBlack).getPixelARGB();
     juce::Image::BitmapData data (image, juce::Image::BitmapData::writeOnly);
 
     for (int y = 0; y < height; ++y)
@@ -365,7 +627,7 @@ juce::Image Flipbook::render (int frame) const
         for (int x = 0; x < width; ++x)
         {
             const auto index = y * width + x;
-            auto colour = paperColour;
+            auto colour = paper;
 
             for (const auto* cell : visible)
             {
@@ -398,7 +660,8 @@ namespace
     constexpr char carveBlockName[] = "CARVEFLP1.0";
     constexpr int carveBlockNameLength = 11;
 
-    // The colour table: clear at 0, then the palette, padded to 32.
+    // The colour table: clear at 0, then the palette, then the paper,
+    // padded to 32.
     constexpr int tableBits = 5;
     constexpr int tableSize = 1 << tableBits;
 
@@ -542,7 +805,7 @@ namespace
 
 std::vector<std::uint8_t> Flipbook::flatten (int frame) const
 {
-    std::vector<std::uint8_t> pixels ((size_t) numPixels, paper);
+    std::vector<std::uint8_t> pixels ((size_t) numPixels, paperShown ? paperIndex : clear);
 
     for (const auto& layer : layers)
         if (layer.visible)
@@ -561,7 +824,20 @@ juce::MemoryBlock Flipbook::toArchive() const
     description.setAttribute ("width", width);
     description.setAttribute ("height", height);
     description.setAttribute ("frames", numFrames);
-    description.setAttribute ("paper", (int) paper);
+
+    juce::StringArray palette;
+
+    for (const auto colour : colours)
+        palette.add (juce::String::toHexString ((int) colour).paddedLeft ('0', 8));
+
+    description.setAttribute ("palette", palette.joinIntoString (" "));
+    description.setAttribute ("paperShown", paperShown);
+    description.setAttribute ("paperColour", juce::String::toHexString ((int) paperColour.getARGB()).paddedLeft ('0', 8));
+
+    // For builds from before the paper had a colour of its own, which read
+    // only this: the paper as the nearest colour of the palette they had,
+    // or none. They also draw in their own palette, not this one.
+    description.setAttribute ("paper", paperShown ? (int) nearestDefaultColour (paperColour) : (int) clear);
 
     for (const auto& layer : layers)
         description.createNewChildElement ("LAYER")->setAttribute ("visible", layer.visible);
@@ -595,7 +871,9 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
 
     for (int index = 0; index < tableSize; ++index)
     {
-        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index) : juce::Colours::black;
+        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index)
+                          : index == paperIndex               ? paperColour
+                                                              : juce::Colours::black;
         out.writeByte ((char) colour.getRed());
         out.writeByte ((char) colour.getGreen());
         out.writeByte ((char) colour.getBlue());
@@ -762,7 +1040,32 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
 
     Flipbook book;
     book.numFrames = juce::jlimit (1, maxFrames, description->getIntAttribute ("frames", 1));
-    book.paper = (std::uint8_t) juce::jlimit (0, numColours, description->getIntAttribute ("paper", white));
+
+    // The palette, where the file has one: a colour it does not give (or
+    // gives as nonsense) stays the default.
+    const auto palette = juce::StringArray::fromTokens (description->getStringAttribute ("palette"), false);
+
+    for (int i = 0; i < juce::jmin (numColours, palette.size()); ++i)
+        if (palette[i].length() == 8 && palette[i].containsOnly ("0123456789abcdefABCDEF"))
+            book.setColour ((std::uint8_t) (i + 1), juce::Colour ((juce::uint32) palette[i].getHexValue64()));
+
+    // The paper. A file from before it had a colour of its own gives only
+    // an index into the fixed palette (white if not even that), 0 for none:
+    // read as the colour that index was, so it looks as it did.
+    if (description->hasAttribute ("paperColour"))
+    {
+        book.paperShown = description->getBoolAttribute ("paperShown", false);
+        book.setPaperColour (juce::Colour ((juce::uint32) description->getStringAttribute ("paperColour").getHexValue64()));
+    }
+    else
+    {
+        const auto legacy = (std::uint8_t) juce::jlimit (0, numColours, description->getIntAttribute ("paper", legacyWhite));
+        book.paperShown = legacy != clear;
+
+        if (book.paperShown)
+            book.setPaperColour (getDefaultColour (legacy));
+    }
+
     book.layers.clear();
 
     for (auto* layer : description->getChildWithTagNameIterator ("LAYER"))
