@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "app/FlipbookToolSizes.h"
 #include "visual/Flipbook.h"
 #include "visual/GifDecoder.h"
 
@@ -753,4 +754,36 @@ TEST_CASE ("A patch is scaled by its nearest pixels, nothing made up", "[flipboo
         CHECK (pixel (book, 1, 102, 100) == Flipbook::getDefaultColour (3));
         CHECK (pixel (book, 1, 103, 101) == Flipbook::getDefaultColour (2));
     }
+}
+
+TEST_CASE ("The pen and the eraser keep a size each", "[flipbook]")
+{
+    carve::app::FlipbookToolSizes sizes;
+    Flipbook::Brush brush;
+    sizes.switchTool (brush, Flipbook::Tool::pen);
+    CHECK (brush.size == Flipbook::brushSizes[0]);
+
+    // The eraser starts a size up from the pen.
+    sizes.switchTool (brush, Flipbook::Tool::eraser);
+    CHECK (brush.tool == Flipbook::Tool::eraser);
+    CHECK (brush.size == Flipbook::brushSizes[1]);
+
+    brush.size = Flipbook::brushSizes[2];
+    sizes.switchTool (brush, Flipbook::Tool::pen);
+    CHECK (brush.size == Flipbook::brushSizes[0]);
+
+    brush.size = Flipbook::brushSizes[1];
+    sizes.switchTool (brush, Flipbook::Tool::eraser);
+    CHECK (brush.size == Flipbook::brushSizes[2]);
+
+    // The fill has none of its own: it is the pen's.
+    sizes.switchTool (brush, Flipbook::Tool::fill);
+    CHECK (brush.size == Flipbook::brushSizes[1]);
+
+    brush.size = Flipbook::brushSizes[0];
+    sizes.switchTool (brush, Flipbook::Tool::pen);
+    CHECK (brush.size == Flipbook::brushSizes[0]);
+
+    sizes.switchTool (brush, Flipbook::Tool::eraser);
+    CHECK (brush.size == Flipbook::brushSizes[2]);
 }

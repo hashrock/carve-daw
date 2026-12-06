@@ -255,6 +255,17 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
         abandonSelectionDrag();
 
         touches[e.source.getIndex()] = e.position;
+        fingerTaps.fingerDown (e.source.getIndex(), e.eventTime.toMilliseconds(), e.position.x, e.position.y);
+        startPinch();
+        return;
+    }
+
+    // A third: it may be tapping with the other two (see fingersTapped), and
+    // draws nothing. The pinch is of two fingers, whichever two lead.
+    if (e.source.isTouch() && viewBounds.contains (pos) && dragKind == DragKind::pinch)
+    {
+        touches[e.source.getIndex()] = e.position;
+        fingerTaps.fingerDown (e.source.getIndex(), e.eventTime.toMilliseconds(), e.position.x, e.position.y);
         startPinch();
         return;
     }
@@ -264,7 +275,16 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
     if (viewBounds.contains (pos))
     {
         if (e.source.isTouch())
+        {
+            if (touches.empty())
+            {
+                zoomBeforeTouch = zoom;
+                panBeforeTouch = pan;
+            }
+
             touches[e.source.getIndex()] = e.position;
+            fingerTaps.fingerDown (e.source.getIndex(), e.eventTime.toMilliseconds(), e.position.x, e.position.y);
+        }
 
         if (zoomLabelBounds().contains (pos))
         {
@@ -289,6 +309,9 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
         }
         else if (canvasBounds.contains (pos) && ! e.mods.isPopupMenu())
         {
+            if (e.source.isTouch())
+                redoBeforeEdit = redoStack;
+
             beginStroke (toCanvas (pos));
             touchEdited = e.source.isTouch();
         }
@@ -304,6 +327,9 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
 
 void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (e.source.isTouch())
+        fingerTaps.fingerMoved (e.source.getIndex(), e.position.x, e.position.y);
+
     if (dragKind == DragKind::pinch)
     {
         if (touches.count (e.source.getIndex()) > 0)
@@ -360,12 +386,24 @@ void FlipbookEditor::mouseUp (const juce::MouseEvent& e)
 {
     touches.erase (e.source.getIndex());
 
+    const auto tapped = e.source.isTouch() ? fingerTaps.fingerUp (e.source.getIndex(), e.eventTime.toMilliseconds())
+                                           : 0;
+
     // The pinch goes on until both fingers are up, and the one left on
-    // the glass does not start drawing.
+    // the glass does not start drawing. Of three, the two left go on with it.
     if (dragKind == DragKind::pinch)
     {
         if (touches.empty())
+        {
             dragKind = DragKind::none;
+
+            if (tapped > 0)
+                fingersTapped (tapped);
+        }
+        else if (touches.size() >= 2)
+        {
+            startPinch();
+        }
 
         return;
     }
@@ -381,6 +419,7 @@ void FlipbookEditor::mouseUp (const juce::MouseEvent& e)
 
     dragKind = DragKind::none;
     touchEdited = false;
+    redoBeforeEdit.clear();
     frameLiftedByHold = false;
     repaint (framesBounds);
 
@@ -509,7 +548,7 @@ void FlipbookEditor::setTool (Flipbook::Tool tool)
     commitFloating();
     selection.reset();
     selectTool = SelectTool::none;
-    brush.tool = tool;
+    toolSizes.switchTool (brush, tool);
     updateToolButtons();
 }
 
@@ -1116,7 +1155,25 @@ void FlipbookEditor::cancelEdit()
 
     book = undoStack.back();
     undoStack.pop_back();
+    redoStack = std::exchange (redoBeforeEdit, {});
     canvasChanged();
+}
+
+void FlipbookEditor::fingersTapped (int fingers)
+{
+    if (fingers != 2 && fingers != 3)
+        return;
+
+    // Fingers are never quite still: the little a tap zoomed or moved the
+    // canvas was not meant.
+    zoom = zoomBeforeTouch;
+    pan = panBeforeTouch;
+    placeCanvas();
+
+    if (fingers == 2)
+        undo();
+    else
+        redo();
 }
 
 juce::Rectangle<int> FlipbookEditor::zoomLabelBounds() const

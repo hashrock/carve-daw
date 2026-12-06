@@ -8,6 +8,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "FingerTaps.h"
+#include "FlipbookToolSizes.h"
 #include "Fonts.h"
 #include "IconButton.h"
 #include "LongPress.h"
@@ -61,6 +63,9 @@ private:
 // double-clicked (or held) opens a picker to change the colour, everywhere it
 // is drawn. The paper, off unless put down, has its own colour; while it is
 // off, its row offers what to show through instead.
+//
+// The pen and the eraser keep a size each: choosing one finds it as it was
+// left.
 //
 // A selection, on the current layer, is copied, cut or deleted, or dragged
 // to lift it off the layer: then it floats, to be moved and scaled (by its
@@ -266,6 +271,10 @@ private:
     // What the first finger did before the second came down.
     void cancelEdit();
 
+    // Two fingers tapped the canvas, or three (see FingerTaps): two undo,
+    // three redo, and what their pinch did to the view is put back.
+    void fingersTapped (int fingers);
+
     // The zoom, in the view's corner, once it is not the fitted one; a tap
     // on it fits the canvas again.
     juce::Rectangle<int> zoomLabelBounds() const;
@@ -466,6 +475,7 @@ private:
     bool dirty = false, saveFailed = false;
 
     Flipbook::Brush brush;
+    FlipbookToolSizes toolSizes;
     int currentFrame = 0, currentLayer = 0;
     bool playing = false;
 
@@ -545,6 +555,17 @@ private:
     float pinchDistance = 1.0f, pinchZoom = 1.0f;
     juce::Point<float> pinchCanvasPoint;
     bool touchEdited = false;
+
+    // What a finger's stroke took off the redo stack as it started, for when
+    // the stroke turns out to have been the start of a pinch or a tap: an
+    // undo by two fingers must leave the steps it undid there to redo.
+    std::vector<Flipbook> redoBeforeEdit;
+
+    // The view as the first finger found it, put back if they only tapped.
+    float zoomBeforeTouch = 1.0f;
+    juce::Point<float> panBeforeTouch;
+
+    gestures::FingerTaps fingerTaps;
 
     juce::Rectangle<int> boundsBeforeFullScreen;
 

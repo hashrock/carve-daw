@@ -205,6 +205,17 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
+    // The eraser keeps its own size: back on the pen, the pen's is thin
+    // as it was.
+    story.add ("Pen after a thick eraser", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        pressTool (*editor, Icon::eraser);
+        chooseBrushCell (*editor, 2);
+        pressTool (*editor, Icon::pencil);
+        return editor;
+    });
+
     story.add ("Fill 50% tone", []
     {
         auto editor = editorFor (bouncingBall (6));
