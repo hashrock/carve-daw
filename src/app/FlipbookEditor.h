@@ -8,6 +8,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "FingerTaps.h"
+#include "FlipbookToolSizes.h"
 #include "Fonts.h"
 #include "IconButton.h"
 #include "LongPress.h"
@@ -47,12 +49,42 @@ private:
 };
 
 //==============================================================================
+// The brush's sizes, each a dot as big as the others are to it and its
+// diameter under it, for the size the panel shows to open in a call-out.
+// One press picks a size and puts the call-out away. The cells are a
+// finger's on a touch screen.
+class FlipbookSizePicker final : public juce::Component
+{
+public:
+    FlipbookSizePicker (int current, juce::Colour accent);
+
+    std::function<void (int)> onChoose;
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    // A size's dot where the thickest is `room` points across.
+    static float dotDiameter (int size, float room);
+
+private:
+    static constexpr int columns = 4, margin = 6;
+    static constexpr int cellSize = isTouchUi ? 56 : 48;
+
+    juce::Rectangle<int> cellBounds (int index) const;
+
+    int current;
+    juce::Colour accent;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookSizePicker)
+};
+
+//==============================================================================
 // The Flipbook editor: a visual sampler's pad drawn frame by frame. Every
 // control is down one side (the left unless the user moves it) and along the
 // bottom, so the canvas is one unbroken area to draw on:
 //
 //   side     the tools (pen, eraser, fill, rectangle and lasso
-//            selection), the brush (three sizes, then
+//            selection), the brush (its size, then
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and the onion skin
@@ -61,6 +93,9 @@ private:
 // double-clicked (or held) opens a picker to change the colour, everywhere it
 // is drawn. The paper, off unless put down, has its own colour; while it is
 // off, its row offers what to show through instead.
+//
+// The pen and the eraser keep a size each: choosing one finds it as it was
+// left.
 //
 // A selection, on the current layer, is copied, cut or deleted, or dragged
 // to lift it off the layer: then it floats, to be moved and scaled (by its
@@ -149,6 +184,7 @@ private:
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
+    static constexpr int sizeRowHeight = isTouchUi ? 36 : brushRowHeight;
     static inline const juce::Colour accent { 0xffe0a24f };
     static constexpr int swatchSize = 30, swatchGap = 6;
     static constexpr int layerHeaderHeight = 26;
@@ -171,9 +207,10 @@ private:
 
     void updateToolButtons();
 
-    // Three sizes in one row, the five tones under them: a tone wants room
-    // enough to show its dots.
-    static constexpr int numBrushCells = 3 + Flipbook::numTones;
+    // The size in one row, the five tones under them: a tone wants room
+    // enough to show its dots. The size is the one in use, with its dot; a
+    // press opens the rest (showSizePicker), and [ and ] step through them.
+    static constexpr int numBrushCells = 1 + Flipbook::numTones;
 
     juce::Rectangle<int> brushRowCell (int index) const;
 
@@ -182,6 +219,10 @@ private:
     void clickBrushRow (juce::Point<int> pos);
 
     juce::String getBrushRowTip (juce::Point<int> pos) const;
+
+    void showSizePicker();
+
+    void setBrushSize (int size);
 
     //==============================================================================
     // Palette
@@ -265,6 +306,10 @@ private:
 
     // What the first finger did before the second came down.
     void cancelEdit();
+
+    // Two fingers tapped the canvas, or three (see FingerTaps): two undo,
+    // three redo, and what their pinch did to the view is put back.
+    void fingersTapped (int fingers);
 
     // The zoom, in the view's corner, once it is not the fitted one; a tap
     // on it fits the canvas again.
@@ -466,6 +511,7 @@ private:
     bool dirty = false, saveFailed = false;
 
     Flipbook::Brush brush;
+    FlipbookToolSizes toolSizes;
     int currentFrame = 0, currentLayer = 0;
     bool playing = false;
 
@@ -545,6 +591,17 @@ private:
     float pinchDistance = 1.0f, pinchZoom = 1.0f;
     juce::Point<float> pinchCanvasPoint;
     bool touchEdited = false;
+
+    // What a finger's stroke took off the redo stack as it started, for when
+    // the stroke turns out to have been the start of a pinch or a tap: an
+    // undo by two fingers must leave the steps it undid there to redo.
+    std::vector<Flipbook> redoBeforeEdit;
+
+    // The view as the first finger found it, put back if they only tapped.
+    float zoomBeforeTouch = 1.0f;
+    juce::Point<float> panBeforeTouch;
+
+    gestures::FingerTaps fingerTaps;
 
     juce::Rectangle<int> boundsBeforeFullScreen;
 

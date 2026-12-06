@@ -1161,6 +1161,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SongBundleTests.cpp
         tests/PlaylistItemTests.cpp
         tests/FlipbookTests.cpp
+        tests/FingerTapTests.cpp
         tests/LocalisationTests.cpp
         tests/LyricTextTests.cpp
         tests/UstImportTests.cpp
