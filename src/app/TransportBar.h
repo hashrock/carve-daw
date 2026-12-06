@@ -173,7 +173,7 @@ public:
     std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
 
-    // The clip properties drawer, on a touch screen (see
+    // The clip properties panel's switch, on a touch screen (see
     // MainComponent::setPropertiesShown). The button is not there otherwise.
     std::function<void()> onToggleProperties;
     void setPropertiesShown (bool shown);
@@ -255,6 +255,10 @@ public:
     void setListeningToReference (bool);
 
     bool isPatternMode() const  { return playMode.isPatternMode(); }
+
+    // The switch thrown from elsewhere, telling onPlayModeChanged as a click
+    // on it would.
+    void setPatternMode (bool on)  { playMode.setPatternMode (on, juce::sendNotification); }
 
     static constexpr int preferredHeight = forTouch (44, touchTarget::minimum + 8);
 

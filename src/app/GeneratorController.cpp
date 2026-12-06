@@ -970,10 +970,18 @@ void GeneratorController::sampleFilesDropped (const juce::StringArray& files)
 
 void GeneratorController::loadSampleIntoSelected (const juce::File& sample)
 {
+    auto generator = getSelectedGenerator();
+
+    // A picture is not a sample: it goes onto a video track, which has no
+    // instrument to load and shows its pictures as clips on the playlist.
+    if (visual::MediaCache::isSupported (sample))
+    {
+        loadPicture (generator, sample);
+        return;
+    }
+
     if (! engine.getAudioFileFormatManager().canOpen (sample))
         return;
-
-    auto generator = getSelectedGenerator();
 
     // A slicer takes the file as its loop.
     if (generator && generator->isBreak())
@@ -1006,6 +1014,24 @@ void GeneratorController::loadSampleIntoSelected (const juce::File& sample)
     }
 
     addSamplerGenerator (sample);
+}
+
+void GeneratorController::loadPicture (std::optional<model::Generator> generator, const juce::File& picture)
+{
+    // Into the selected video track, at the playhead the way New Flipbook
+    // lands. With anything else selected a new video track takes it, as a
+    // sample with no sampler to take it makes a new sampler, and as a picture
+    // dropped on a row of sound does on the playlist.
+    if (generator && generator->isVisualSampler())
+        undoManager.beginNewTransaction();
+    else
+        generator = addGenerator ("Video", model::Generator::visualSamplerType, nullptr);
+
+    const auto slot = model::findPictureSlot (song, *generator, getPlayheadBeat ? getPlayheadBeat() : 0.0);
+    song.getPlaylist().addVisualClip (*generator, picture, slot.startBeat, slot.lengthBeats, &undoManager);
+
+    if (onPicturePlaced)
+        onPicturePlaced();
 }
 
 //==============================================================================
@@ -1113,23 +1139,8 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
     }
 
     // A bar at the playhead, or the first free bar after it.
-    const auto barBeats = song.getTimeSigAt (startBeat).getBeatsPerBar();
-    auto start = std::floor (startBeat / barBeats) * barBeats;
-
-    auto overlaps = [&] (double from)
-    {
-        for (const auto& clip : playlist.getVisualClips())
-            if (clip.getGeneratorId() == generator.getId()
-                 && clip.getStart() < from + barBeats - 1.0e-6 && clip.getEnd() > from + 1.0e-6)
-                return true;
-
-        return false;
-    };
-
-    while (overlaps (start))
-        start += barBeats;
-
-    auto clip = playlist.addVisualClip (generator, file, start, barBeats, &undoManager);
+    const auto slot = model::findPictureSlot (song, generator, startBeat);
+    auto clip = playlist.addVisualClip (generator, file, slot.startBeat, slot.lengthBeats, &undoManager);
 
     // Drawn at a dozen frames a second unless told otherwise.
     model::VisualLook (clip.state).setRate (model::VisualLook::Rate::fps12, &undoManager);

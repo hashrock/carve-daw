@@ -134,4 +134,25 @@ std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, d
     return shown;
 }
 
+PictureSlot findPictureSlot (const Song& song, const Generator& generator, double beat)
+{
+    const auto barBeats = song.getTimeSigAt (beat).getBeatsPerBar();
+    auto start = std::floor (juce::jmax (0.0, beat) / barBeats) * barBeats;
+
+    auto taken = [&] (double from)
+    {
+        for (const auto& clip : song.getPlaylist().getVisualClips())
+            if (clip.getGeneratorId() == generator.getId()
+                 && clip.getStart() < from + barBeats - 1.0e-6 && clip.getEnd() > from + 1.0e-6)
+                return true;
+
+        return false;
+    };
+
+    while (taken (start))
+        start += barBeats;
+
+    return { start, barBeats };
+}
+
 } // namespace carve::model

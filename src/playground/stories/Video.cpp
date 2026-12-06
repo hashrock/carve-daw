@@ -40,11 +40,12 @@ namespace
         return file;
     }
 
-    // A ball drawn in a flipbook, with no paper (as it starts) or on white.
+    // A ball drawn in a flipbook, on no paper (the way one starts) or white.
     juce::File ball (bool clearPaper)
     {
         Flipbook book;
         book.setHasPaper (! clearPaper);
+        book.setPaperColour (juce::Colours::white);
 
         Flipbook::Brush brush;
         brush.colour = 2;

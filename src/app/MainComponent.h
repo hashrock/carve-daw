@@ -166,10 +166,11 @@ private:
     void toggleBrowser();
     void setBrowserShown (bool shown);
 
-    // On a touch screen the clip panel and the browser are drawers that slide
-    // over the playlist rather than columns that take its width -- on an iPad
-    // held upright the two together left the playlist a strip. The panel is
-    // put away until asked for; on the desktop it is always there.
+    // On a touch screen the clip panel is put away until asked for; on the
+    // desktop it is always there. Where the playlist would be left a strip
+    // beside it and the browser -- an iPad held upright -- it is a drawer
+    // over the playlist rather than a column that takes its width (see
+    // resized). The browser is always a column.
     void toggleProperties();
     void setPropertiesShown (bool shown);
     bool propertiesShown = ! isTouchUi;

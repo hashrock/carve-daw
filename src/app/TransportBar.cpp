@@ -1017,11 +1017,11 @@ void TransportBar::resized()
     }
     area.removeFromRight (6);
 
-    // The clip panel's switch, on a touch screen only: there the panel is a
-    // drawer over the playlist rather than a column beside it (see
-    // MainComponent::resized), and this is what pulls it out. The panel
-    // comes in from the right and the browser from the left, so their
-    // switches sit the same way round.
+    // The clip panel's switch, on a touch screen only: there the panel is
+    // put away until wanted, and on an iPad held upright it is a drawer over
+    // the playlist (see MainComponent::resized). This is what pulls it out.
+    // The panel comes in from the right and the browser from the left, so
+    // their switches sit the same way round.
     if (propertiesButton.isVisible())
     {
         const auto w = widthOf (propertiesButton, mixerWidth);
