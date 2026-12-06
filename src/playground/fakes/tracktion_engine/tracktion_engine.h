@@ -12,6 +12,8 @@
 //
 // What is here, and who needs it:
 //   Engine (getPropertyStorage)            PianoRollWindow.h (PianoRollContent's settings file)
+//   Engine (getAudioFileFormatManager,
+//           getDeviceManager)              SampleBrowser.cpp (what it lists, its preview player)
 //   AutomatableParameter                   KnobPanel.h (ParameterKnob), ParameterRows.h
 //   LevelMeasurer                          LevelMeterView.h
 //   decibelsToVolumeFaderPosition & co.    FaderLookAndFeel.h, TransportBar.cpp
@@ -32,6 +34,8 @@
 #include <optional>
 #include <vector>
 
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace tracktion
@@ -103,13 +107,32 @@ inline namespace engine
         }
     };
 
+    // JUCE's basic formats, so the browser lists the files the app would.
+    struct AudioFileFormatManager
+    {
+        AudioFileFormatManager()  { readFormatManager.registerBasicFormats(); }
+
+        juce::AudioFormatManager readFormatManager;
+    };
+
+    // A device manager that never opens a device: the browser's preview
+    // player hangs its callback on it and is never called.
+    struct DeviceManager
+    {
+        juce::AudioDeviceManager deviceManager;
+    };
+
     class Engine
     {
     public:
-        PropertyStorage& getPropertyStorage()  { return storage; }
+        PropertyStorage& getPropertyStorage()                  { return storage; }
+        AudioFileFormatManager& getAudioFileFormatManager()    { return formats; }
+        DeviceManager& getDeviceManager()                      { return devices; }
 
     private:
         PropertyStorage storage;
+        AudioFileFormatManager formats;
+        DeviceManager devices;
     };
 
     //==========================================================================

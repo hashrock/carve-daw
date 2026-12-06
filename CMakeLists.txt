@@ -866,6 +866,7 @@ target_sources(carve PRIVATE
     src/app/SettingsComponent.h
     src/app/SettingsComponent.cpp
     src/app/SettingsWindow.h
+    src/app/BrowserPlaces.h
     src/app/SampleBrowser.h
     src/app/SampleBrowser.cpp
     src/app/PlaylistComponent.h
@@ -1168,6 +1169,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VorbisCommentTests.cpp
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
+        tests/BrowserPlacesTests.cpp
         tests/NoteClipboardTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp)
@@ -1291,6 +1293,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/PlaylistComponent.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryWindow.cpp
+        src/app/SampleBrowser.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
         src/model/GeneratorTypes.cpp

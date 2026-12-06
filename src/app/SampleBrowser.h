@@ -7,6 +7,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "BrowserPlaces.h"
 #include "IconButton.h"
 #include "ShortcutHelpBar.h"
 
@@ -56,6 +57,7 @@ public:
     {
         juce::File file;
         bool isFolder = false;
+        juce::String name;   // shown instead of the file's own name; empty to show that
 
         bool operator== (const Entry&) const = default;
     };
@@ -80,6 +82,10 @@ public:
 
     // Shown instead of rows while there are none.
     juce::String emptyText;
+
+    // A line under this row, between two kinds of row: the favourites pane
+    // draws it under the app's own places. -1 for none.
+    int dividerAfterRow = -1;
 
     void setEntries (std::vector<Entry> newEntries);
     const std::vector<Entry>& getEntries() const  { return entries; }
@@ -128,8 +134,8 @@ private:
 };
 
 //==============================================================================
-// The sample browser: favourite folders on top, the folder being looked at
-// below, and every audio file in it a drag away from a drum pad, the
+// The sample browser: the app's own places and the user's favourite folders
+// on top, the folder being looked at below, and every audio file in it a drag away from a drum pad, the
 // sampler's Inst tab, or the playlist. Pictures and flipbooks are listed
 // too, with a thumbnail, for the playlist's video tracks.
 //
@@ -141,7 +147,8 @@ private:
 //
 // Favourites, the current folder and the preview switch are the user's and
 // not the song's, so they live in a settings file beside the mixer window's
-// bounds rather than in the .carve.
+// bounds rather than in the .carve. The app's own places are not stored at
+// all: they are wherever this install has them (see BrowserPlaces.h).
 class SampleBrowser : public juce::Component,
                       public juce::FileDragAndDropTarget,
                       private juce::Timer
@@ -172,6 +179,13 @@ public:
     void removeFavourite (const juce::File& folder);
     bool isFavourite (const juce::File& folder) const;
 
+    // The app's own places, above the favourites. The constructor sets
+    // appPlaces(); a playground story sets its own, so what it shows does
+    // not depend on the machine it runs on.
+    static std::vector<browserplaces::Place> appPlaces();
+    void setPlaces (std::vector<browserplaces::Place>);
+    bool isPlace (const juce::File& folder) const;
+
     void setFolder (const juce::File& folder);
     void goUp();
 
@@ -192,7 +206,9 @@ public:
 private:
     static constexpr int headerHeight = forTouch (26, touchTarget::listRow);
     static constexpr int headerButtonWidth = forTouch (24, 36);
-    static constexpr int maxFavouriteRows = forTouch (6, 4);
+    // A row or so more than the favourites alone would want, since the
+    // app's own places (two, three on the iPad) are always above them.
+    static constexpr int maxFavouriteRows = forTouch (7, 5);
 
     void timerCallback() override;
 
@@ -220,7 +236,9 @@ private:
     std::unique_ptr<juce::PropertiesFile> settings;   // flushes itself on destruction
     SamplePreviewPlayer preview;
 
+    std::vector<browserplaces::Place> places;   // the app's own, as set
     std::vector<juce::File> favourites;
+    std::vector<browserplaces::Place> placeRows; // places and favourites, as the pane lists them
     juce::File folder;
 
     juce::Label favouritesTitle, folderLabel;
