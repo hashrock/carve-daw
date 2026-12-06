@@ -3,6 +3,45 @@
 namespace carve::app
 {
 
+namespace
+{
+    const juce::Colour panelColour { 0xff26262b };
+}
+
+FlipbookColourPicker::FlipbookColourPicker (juce::Colour current, juce::Colour originalColour)
+    : original (originalColour)
+{
+    selector.setCurrentColour (current, juce::dontSendNotification);
+    selector.setColour (juce::ColourSelector::backgroundColourId, panelColour);
+    selector.addChangeListener (this);
+    addAndMakeVisible (selector);
+
+    resetButton.setButtonText (TRANS ("Original Colour"));
+    resetButton.onClick = [this] { selector.setCurrentColour (original); };
+    addAndMakeVisible (resetButton);
+
+    setSize (240, 290);
+}
+
+FlipbookColourPicker::~FlipbookColourPicker()
+{
+    selector.removeChangeListener (this);
+}
+
+void FlipbookColourPicker::resized()
+{
+    auto area = getLocalBounds();
+    resetButton.setBounds (area.removeFromBottom (28).reduced (8, 2));
+    selector.setBounds (area);
+}
+
+void FlipbookColourPicker::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (onChange)
+        onChange (selector.getCurrentColour().withAlpha (1.0f));
+}
+
+//==============================================================================
 FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, double secondsPerFrame)
     : book (std::move (bookToEdit)), file (std::move (fileToSave)),
       frameSeconds (juce::jlimit (1.0 / 60.0, 2.0, secondsPerFrame))
@@ -18,7 +57,7 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     // The tools: one of three, by their icons alone.
     // Flat, the one in use lit in the accent: icons alone, no boxes.
     for (auto* button : { &penButton, &eraserButton, &fillButton, &playButton, &onionButton,
-                          &undoButton, &redoButton, &fullScreenButton })
+                          &undoButton, &redoButton, &fullScreenButton, &viewButton })
     {
         button->setFlat (true);
         button->setIconSize (18.0f);
@@ -48,6 +87,9 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
     fullScreenButton.setTooltip (TRANS ("Full screen"));
     fullScreenButton.onClick = [this] { toggleFullScreen(); };
 
+    viewButton.setTooltip (TRANS ("View"));
+    viewButton.onClick = [this] { showViewMenu(); };
+
     undoButton.setTooltip (TRANS ("Undo"));
     redoButton.setTooltip (TRANS ("Redo"));
     undoButton.onClick = [this] { undo(); };
@@ -63,6 +105,37 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
 FlipbookEditor::~FlipbookEditor()
 {
     saveNow();
+}
+
+void FlipbookEditor::setView (const View& newView)
+{
+    view = newView;
+    resized();
+    frameThumbnails.clear();
+    repaint();
+}
+
+juce::String FlipbookEditor::backdropName (Backdrop backdrop)
+{
+    switch (backdrop)
+    {
+        case Backdrop::checker: break;
+        case Backdrop::black:   return "black";
+        case Backdrop::white:   return "white";
+        case Backdrop::grey10:  return "grey10";
+        case Backdrop::grey50:  return "grey50";
+    }
+
+    return "checker";
+}
+
+FlipbookEditor::Backdrop FlipbookEditor::backdropFromName (const juce::String& name)
+{
+    for (auto backdrop : { Backdrop::black, Backdrop::white, Backdrop::grey10, Backdrop::grey50 })
+        if (name == backdropName (backdrop))
+            return backdrop;
+
+    return Backdrop::checker;
 }
 
 bool FlipbookEditor::saveNow()
@@ -94,8 +167,8 @@ void FlipbookEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff1e1e22));
 
-    // The panel down the left and the bar along the bottom.
-    g.setColour (juce::Colour (0xff26262b));
+    // The panel down the side and the bar along the bottom.
+    g.setColour (panelColour);
     g.fillRect (panelBounds);
     g.fillRect (barBounds);
 
@@ -117,7 +190,7 @@ void FlipbookEditor::resized()
 {
     auto area = getLocalBounds();
     barBounds = area.removeFromBottom (barHeight);
-    panelBounds = area.removeFromLeft (panelWidth);
+    panelBounds = view.panelOnRight ? area.removeFromRight (panelWidth) : area.removeFromLeft (panelWidth);
 
     // Canvas: 16:9 in what is left, as large as fits at zoom 1, then
     // zoomed and panned (see placeCanvas).
@@ -142,6 +215,7 @@ void FlipbookEditor::resized()
     // The bar: play, the strip, the onion skin.
     auto bar = barBounds.reduced (8, 8);
     playButton.setBounds (bar.removeFromLeft (40).withSizeKeepingCentre (36, 36));
+    viewButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     onionButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     fullScreenButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
     redoButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
@@ -200,7 +274,7 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
     }
 
     if (brushRowBounds.contains (pos))      { clickBrushRow (pos); return; }
-    if (paletteBounds.contains (pos))       { clickPalette (pos); return; }
+    if (paletteBounds.contains (pos))       { clickPalette (e); return; }
     if (layersBounds.contains (pos))        { clickLayers (e); return; }
     if (framesBounds.contains (pos))        { clickFrames (e); return; }
 }
@@ -231,15 +305,22 @@ void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
     }
     else if (dragKind == DragKind::frames)
     {
-        // The strip follows a finger (or a mouse) dragged along it.
+        // The strip follows a finger dragged along it (or a mouse, from
+        // between the frames).
         setFramesScroll (framesScrollAtPress - e.getDistanceFromDragStartX());
+    }
+    else if (dragKind == DragKind::frame)
+    {
+        dragFrame (e.getPosition());
     }
     else if (dragKind == DragKind::layer)
     {
         // A layer dragged up or down the list takes the place it is over.
         if (const auto over = layerAt (e.getPosition()); over && *over != draggedLayer)
         {
-            pushUndo();
+            if (! std::exchange (dragUndoPushed, true))
+                pushUndo();
+
             book.moveLayer (draggedLayer, *over);
             draggedLayer = currentLayer = *over;
             canvasChanged();
@@ -264,8 +345,23 @@ void FlipbookEditor::mouseUp (const juce::MouseEvent& e)
     if (dragKind == DragKind::stroke)
         endStroke();
 
+    // A frame held and let go where it was: the hold was for the menu.
+    const auto heldFrame = dragKind == DragKind::frame && frameLiftedByHold && ! dragUndoPushed;
+
     dragKind = DragKind::none;
     touchEdited = false;
+    frameLiftedByHold = false;
+    repaint (framesBounds);
+
+    if (heldFrame)
+        showFrameMenu (draggedFrame);
+}
+
+void FlipbookEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (paletteBounds.contains (e.getPosition()))
+        if (const auto swatch = swatchAt (e.getPosition()))
+            showColourPicker ((std::uint8_t) (*swatch + 1));
 }
 
 void FlipbookEditor::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
@@ -458,7 +554,7 @@ void FlipbookEditor::paintPalette (juce::Graphics& g)
     for (int i = 0; i < Flipbook::numColours; ++i)
     {
         const auto r = swatchBounds (i).toFloat();
-        g.setColour (Flipbook::getColour ((std::uint8_t) (i + 1)));
+        g.setColour (book.getColour ((std::uint8_t) (i + 1)));
         g.fillRoundedRectangle (r, 4.0f);
 
         g.setColour (juce::Colour (0x33ffffff));
@@ -474,22 +570,63 @@ void FlipbookEditor::paintPalette (juce::Graphics& g)
     }
 }
 
-void FlipbookEditor::clickPalette (juce::Point<int> pos)
+std::optional<int> FlipbookEditor::swatchAt (juce::Point<int> pos) const
 {
     for (int i = 0; i < Flipbook::numColours; ++i)
-    {
         if (swatchBounds (i).contains (pos))
-        {
-            brush.colour = (std::uint8_t) (i + 1);
+            return i;
 
-            // Picking a colour is wanting to paint with it.
-            if (brush.tool == Flipbook::Tool::eraser)
-                setTool (Flipbook::Tool::pen);
+    return std::nullopt;
+}
 
-            repaint (panelBounds);
+void FlipbookEditor::clickPalette (const juce::MouseEvent& e)
+{
+    const auto swatch = swatchAt (e.getPosition());
+
+    if (! swatch)
+        return;
+
+    brush.colour = (std::uint8_t) (*swatch + 1);
+
+    // Picking a colour is wanting to paint with it.
+    if (brush.tool == Flipbook::Tool::eraser)
+        setTool (Flipbook::Tool::pen);
+
+    repaint (panelBounds);
+
+    // A double-click changes the colour (see mouseDoubleClick); held, the
+    // same, for a finger.
+    startLongPress ([this, index = brush.colour] { showColourPicker (index); });
+}
+
+void FlipbookEditor::showColourPicker (std::uint8_t index)
+{
+    const bool paper = index == Flipbook::clear;
+    const auto target = paper ? paperRowBounds().withTrimmedLeft (32).removeFromLeft (56) : swatchBounds (index - 1);
+    auto picker = std::make_unique<FlipbookColourPicker> (paper ? book.getPaperColour() : book.getColour (index),
+                                                          paper ? juce::Colours::white : Flipbook::getDefaultColour (index));
+    pickerUndoPushed = false;
+
+    picker->onChange = [safe = juce::Component::SafePointer (this), index, paper] (juce::Colour colour)
+    {
+        if (safe == nullptr)
             return;
-        }
-    }
+
+        if (! std::exchange (safe->pickerUndoPushed, true))
+            safe->pushUndo();
+
+        // Colouring the paper is wanting it, as picking a colour is
+        // wanting to paint with it.
+        if (paper)
+            safe->book.setPaperColour (colour), safe->book.setHasPaper (true);
+        else
+            safe->book.setColour (index, colour);
+
+        safe->canvasChanged();
+    };
+
+    dragKind = DragKind::none;
+    juce::CallOutBox::launchAsynchronously (std::move (picker), target, this);
 }
 
 juce::Rectangle<int> FlipbookEditor::paperRowBounds() const
@@ -508,6 +645,11 @@ juce::Rectangle<int> FlipbookEditor::layerRowBounds (int index) const
 juce::Rectangle<int> FlipbookEditor::eyeBounds (int index) const
 {
     return layerRowBounds (index).removeFromLeft (28).withSizeKeepingCentre (20, 20);
+}
+
+juce::Rectangle<int> FlipbookEditor::paperEyeBounds() const
+{
+    return paperRowBounds().removeFromLeft (28).withSizeKeepingCentre (20, 20);
 }
 
 std::optional<int> FlipbookEditor::layerAt (juce::Point<int> pos) const
@@ -552,9 +694,7 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
 
         // The layer on this frame, small, over the paper.
         auto thumb = row.withTrimmedLeft (32).removeFromLeft (56).reduced (0, 4);
-        g.setColour (book.getPaper() == Flipbook::clear ? juce::Colour (0xff3a3a42)
-                                                        : Flipbook::getColour (book.getPaper()));
-        g.fillRect (thumb);
+        paintPaper (g, thumb.toFloat(), 4.0f);
         g.drawImage (getLayerThumbnail (i), thumb.toFloat(), juce::RectanglePlacement::stretchToFit);
 
         g.setColour (juce::Colour (0xffd8d8de));
@@ -562,24 +702,55 @@ void FlipbookEditor::paintLayers (juce::Graphics& g)
                     row.withTrimmedLeft (96), juce::Justification::centredLeft);
     }
 
-    // The paper: the colour under everything, or none.
+    // The paper: the colour under everything, its eye putting it down or
+    // taking it away, like a layer's. Its swatch shows the colour either
+    // way, faint while there is none; a tap on the row colours it.
     const auto paper = paperRowBounds();
     g.setColour (juce::Colour (0xff2d2d33));
     g.fillRoundedRectangle (paper.toFloat().withTrimmedBottom (2), 4.0f);
+
+    g.setColour (book.hasPaper() ? juce::Colour (0xffe8e8ec) : juce::Colour (0xff5e5e68));
+    g.fillPath (icons::make (book.hasPaper() ? Icon::eye : Icon::eyeClosed, paperEyeBounds().toFloat()));
+
     auto swatch = paper.withTrimmedLeft (32).removeFromLeft (56).reduced (0, 6);
-    paintPaper (g, swatch);
+    paintBackdrop (g, swatch.toFloat(), 4.0f);
+    g.setColour (book.getPaperColour().withAlpha (book.hasPaper() ? 1.0f : 0.35f));
+    g.fillRect (swatch);
     g.setColour (juce::Colour (0xff4a4a52));
     g.drawRect (swatch);
-    g.setColour (juce::Colour (0xffd8d8de));
+    g.setColour (book.hasPaper() ? juce::Colour (0xffd8d8de) : juce::Colour (0xff8a8a94));
     g.drawText (TRANS ("Paper"), paper.withTrimmedLeft (96), juce::Justification::centredLeft);
 }
 
-void FlipbookEditor::paintPaper (juce::Graphics& g, juce::Rectangle<int> area)
+void FlipbookEditor::paintPaper (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const
 {
-    if (book.getPaper() == Flipbook::clear)
-        g.fillCheckerBoard (area.toFloat(), 8.0f, 8.0f, juce::Colour (0xff5a5a62), juce::Colour (0xff46464e));
+    if (book.hasPaper())
+    {
+        g.setColour (book.getPaperColour());
+        g.fillRect (area);
+    }
     else
-        g.setColour (Flipbook::getColour (book.getPaper())), g.fillRect (area);
+    {
+        paintBackdrop (g, area, checkSize);
+    }
+}
+
+void FlipbookEditor::paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const
+{
+    switch (view.backdrop)
+    {
+        case Backdrop::checker:
+            // Faint: only enough to tell nothing from a grey drawn on purpose,
+            // not so much that the checks are what is seen.
+            g.fillCheckerBoard (area, checkSize, checkSize, juce::Colour (0xff45454b), juce::Colour (0xff3e3e44));
+            return;
+        case Backdrop::black:   g.setColour (juce::Colours::black); break;
+        case Backdrop::white:   g.setColour (juce::Colours::white); break;
+        case Backdrop::grey10:  g.setColour (juce::Colour (0xffe6e6e6)); break;
+        case Backdrop::grey50:  g.setColour (juce::Colour (0xff808080)); break;
+    }
+
+    g.fillRect (area);
 }
 
 void FlipbookEditor::clickLayers (const juce::MouseEvent& e)
@@ -601,7 +772,17 @@ void FlipbookEditor::clickLayers (const juce::MouseEvent& e)
 
     if (paperRowBounds().contains (pos))
     {
-        showPaperMenu();
+        if (paperEyeBounds().expanded (4).contains (pos))
+        {
+            pushUndo();
+            book.setHasPaper (! book.hasPaper());
+            canvasChanged();
+        }
+        else
+        {
+            showColourPicker (Flipbook::clear);
+        }
+
         return;
     }
 
@@ -629,6 +810,7 @@ void FlipbookEditor::clickLayers (const juce::MouseEvent& e)
 
     // A long press is the right-click a finger has; a drag moves it.
     draggedLayer = *layer;
+    dragUndoPushed = false;
     dragKind = DragKind::layer;
     startLongPress ([this, index = *layer] { showLayerMenu (index); });
 }
@@ -665,22 +847,46 @@ void FlipbookEditor::showLayerMenu (int layer)
     });
 }
 
-void FlipbookEditor::showPaperMenu()
+void FlipbookEditor::showViewMenu()
 {
-    juce::PopupMenu menu;
-    menu.addItem (1, TRANS ("Paper in the Chosen Colour"));
-    menu.addItem (2, TRANS ("No Paper (Transparent)"), true, book.getPaper() == Flipbook::clear);
+    // The backdrops, by item id 1 on; the panel's sides after them.
+    static constexpr std::pair<Backdrop, const char*> backdrops[]
+    {
+        { Backdrop::checker, NEEDS_TRANS ("Checkerboard") },
+        { Backdrop::black,   NEEDS_TRANS ("Black") },
+        { Backdrop::white,   NEEDS_TRANS ("White") },
+        { Backdrop::grey10,  NEEDS_TRANS ("Grey 10%") },
+        { Backdrop::grey50,  NEEDS_TRANS ("Grey 50%") },
+    };
+    constexpr int panelLeft = 100, panelRight = 101;
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
-                            .withTargetScreenArea (localAreaToGlobal (paperRowBounds())),
+    juce::PopupMenu menu;
+    menu.addSectionHeader (TRANS ("Where There Is No Paper"));
+
+    for (int i = 0; i < (int) std::size (backdrops); ++i)
+        menu.addItem (i + 1, TRANS (backdrops[i].second), true, view.backdrop == backdrops[i].first);
+
+    menu.addSeparator();
+    menu.addItem (panelLeft, TRANS ("Panel on the Left"), true, ! view.panelOnRight);
+    menu.addItem (panelRight, TRANS ("Panel on the Right"), true, view.panelOnRight);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (viewButton),
                         [safe = juce::Component::SafePointer (this)] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
 
-        safe->pushUndo();
-        safe->book.setPaper (result == 1 ? safe->brush.colour : Flipbook::clear);
-        safe->canvasChanged();
+        auto changed = safe->view;
+
+        if (result == panelLeft || result == panelRight)
+            changed.panelOnRight = result == panelRight;
+        else if (result >= 1 && result <= (int) std::size (backdrops))
+            changed.backdrop = backdrops[result - 1].first;
+
+        safe->setView (changed);
+
+        if (safe->onViewChanged)
+            safe->onViewChanged (changed);
     });
 }
 
@@ -698,13 +904,13 @@ void FlipbookEditor::placeCanvas()
                                         viewBounds.toFloat());
     const auto size = fitted.getWidth() * zoom;
     const auto w = size, h = size * (float) Flipbook::height / (float) Flipbook::width;
-    const auto view = viewBounds.toFloat();
+    const auto area = viewBounds.toFloat();
     constexpr float keep = 48.0f;
 
-    pan.x = juce::jlimit (-(view.getWidth() + w) / 2.0f + keep, (view.getWidth() + w) / 2.0f - keep, pan.x);
-    pan.y = juce::jlimit (-(view.getHeight() + h) / 2.0f + keep, (view.getHeight() + h) / 2.0f - keep, pan.y);
+    pan.x = juce::jlimit (-(area.getWidth() + w) / 2.0f + keep, (area.getWidth() + w) / 2.0f - keep, pan.x);
+    pan.y = juce::jlimit (-(area.getHeight() + h) / 2.0f + keep, (area.getHeight() + h) / 2.0f - keep, pan.y);
 
-    canvasRect = juce::Rectangle<float> (w, h).withCentre (view.getCentre() + pan);
+    canvasRect = juce::Rectangle<float> (w, h).withCentre (area.getCentre() + pan);
     canvasBounds = canvasRect.getSmallestIntegerContainer().getIntersection (viewBounds);
     repaint (viewBounds);
 }
@@ -809,8 +1015,8 @@ void FlipbookEditor::paintCanvas (juce::Graphics& g)
     g.reduceClipRegion (viewBounds);
 
     // What is under the paper, if there is none: what will show through.
-    if (book.getPaper() == Flipbook::clear)
-        g.fillCheckerBoard (canvasRect, 16.0f, 16.0f, juce::Colour (0xff4a4a52), juce::Colour (0xff3a3a42));
+    if (! book.hasPaper())
+        paintBackdrop (g, canvasRect, 16.0f);
 
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
 
@@ -858,7 +1064,7 @@ void FlipbookEditor::paintCanvas (juce::Graphics& g)
 juce::Image FlipbookEditor::renderOnion (int frame) const
 {
     auto copy = book;
-    copy.setPaper (Flipbook::clear);
+    copy.setHasPaper (false);
     auto image = copy.render (frame);
     image.multiplyAllAlphas (1.0f);
     return image;
@@ -928,6 +1134,48 @@ juce::Rectangle<int> FlipbookEditor::frameCellBounds (int index) const
              framesBounds.getCentreY() - thumbHeight / 2, thumbWidth, thumbHeight };
 }
 
+int FlipbookEditor::frameSlotAt (int x) const
+{
+    const auto step = thumbWidth + thumbGap;
+    return juce::jlimit (0, book.getNumFrames() - 1, (x - framesBounds.getX() + framesScroll) / step);
+}
+
+void FlipbookEditor::liftFrame (int frame)
+{
+    dragKind = DragKind::frame;
+    draggedFrame = frame;
+    dragUndoPushed = frameDragged = false;
+    repaint (framesBounds);
+}
+
+void FlipbookEditor::dragFrame (juce::Point<int> pos)
+{
+    frameDragged = true;
+    repaint (framesBounds);
+
+    // Held near either end, the strip scrolls on, a little each move, to
+    // bring frames out of sight under the pointer.
+    const auto list = frameListBounds();
+    constexpr int edge = 24, step = 12;
+
+    if (pos.x < list.getX() + edge)
+        setFramesScroll (framesScroll - step);
+    else if (pos.x > list.getRight() - edge)
+        setFramesScroll (framesScroll + step);
+
+    const auto slot = frameSlotAt (juce::jlimit (list.getX(), list.getRight() - 1, pos.x));
+
+    if (slot == draggedFrame)
+        return;
+
+    if (! std::exchange (dragUndoPushed, true))
+        pushUndo();
+
+    book.moveFrame (draggedFrame, slot);
+    draggedFrame = currentFrame = slot;
+    canvasChanged();
+}
+
 std::optional<int> FlipbookEditor::frameAt (juce::Point<int> pos) const
 {
     if (! frameListBounds().contains (pos))
@@ -974,12 +1222,21 @@ void FlipbookEditor::paintFrames (juce::Graphics& g)
 
     for (int i = 0; i < book.getNumFrames(); ++i)
     {
-        const auto cell = frameCellBounds (i);
+        const bool lifted = dragKind == DragKind::frame && i == draggedFrame && (frameDragged || frameLiftedByHold);
+
+        // The frame being moved sits up off the strip, a shadow under it.
+        const auto cell = frameCellBounds (i).translated (0, lifted ? -4 : 0);
 
         if (! cell.intersects (list))
             continue;
 
-        paintPaper (g, cell);
+        if (lifted)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.fillRect (cell.translated (2, 6));
+        }
+
+        paintPaper (g, cell.toFloat());
         g.drawImage (getFrameThumbnail (i), cell.toFloat(), juce::RectanglePlacement::stretchToFit);
 
         const auto number = cell.withTrimmedTop (cell.getHeight() - 14).withWidth (26);
@@ -1039,7 +1296,8 @@ void FlipbookEditor::clickFrames (const juce::MouseEvent& e)
         return;
     }
 
-    // A drag anywhere along the strip scrolls it.
+    // A drag along the strip scrolls it: anywhere for a finger, between
+    // the frames for a mouse.
     dragKind = DragKind::frames;
     framesScrollAtPress = framesScroll;
 
@@ -1051,13 +1309,34 @@ void FlipbookEditor::clickFrames (const juce::MouseEvent& e)
     selectFrame (*frame);
 
     if (e.mods.isPopupMenu())
+    {
         showFrameMenu (*frame);
+    }
+    else if (e.source.isTouch())
+    {
+        // A finger held on a frame picks it up, to be dragged to its new
+        // place, or let go where it is for the menu (see mouseUp).
+        startLongPress ([this, index = *frame]
+        {
+            liftFrame (index);
+            frameLiftedByHold = true;
+        });
+    }
     else
+    {
+        // A mouse drags a frame straight away, and holds for the menu.
+        liftFrame (*frame);
         startLongPress ([this, index = *frame] { showFrameMenu (index); });
+    }
 }
 
 void FlipbookEditor::showFrameMenu (int frame)
 {
+    // Put down, if it was picked up: the menu is what the hold was for.
+    dragKind = DragKind::none;
+    frameLiftedByHold = false;
+    repaint (framesBounds);
+
     juce::PopupMenu menu;
     menu.addItem (1, TRANS ("Copy Frame"), true, false);
     menu.addItem (2, TRANS ("Paste Frame"), ! frameClipboard().empty());
@@ -1149,7 +1428,7 @@ const juce::Image& FlipbookEditor::getFrameThumbnail (int frame)
     if (! thumb.isValid())
     {
         auto copy = book;
-        copy.setPaper (Flipbook::clear);
+        copy.setHasPaper (false);
         thumb = copy.render (frame).rescaled (thumbWidth * 2, thumbHeight * 2, juce::Graphics::mediumResamplingQuality);
     }
 
@@ -1159,7 +1438,7 @@ const juce::Image& FlipbookEditor::getFrameThumbnail (int frame)
 juce::Image FlipbookEditor::getLayerThumbnail (int layer) const
 {
     Flipbook single = book;
-    single.setPaper (Flipbook::clear);
+    single.setHasPaper (false);
 
     for (int i = 0; i < single.getNumLayers(); ++i)
         single.setLayerVisible (i, i == layer);

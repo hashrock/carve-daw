@@ -54,9 +54,10 @@ namespace
 
     // A ball bouncing across a ground line, over a few frames, on two layers:
     // the ground and sky on layer 0, the ball on layer 1, shading in each tone.
-    Flipbook bouncingBall (int frames)
+    Flipbook bouncingBall (int frames, bool paper = true)
     {
         Flipbook book;
+        book.setHasPaper (paper);
         book.insertLayer (1);
 
         for (int f = 0; f < frames; ++f)
@@ -104,6 +105,34 @@ namespace
         const auto cellWidth = (panelWidth - 2 * margin) / columns;
         const auto y = margin + toolRow + gap + (size ? 0 : rowHeight + rowGap) + rowHeight / 2;
         carve::playground::clickAt (editor, { margin + column * cellWidth + cellWidth / 2, y });
+    }
+
+    // A mouse pressed at `from` and dragged to `to`, not let go: for the
+    // state a drag is in half way. Sent to the editor itself, as its lists
+    // are painted, not children.
+    void dragWithoutRelease (juce::Component& editor, juce::Point<int> from, juce::Point<int> to)
+    {
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto now = juce::Time::getCurrentTime();
+        const auto mods = juce::ModifierKeys::leftButtonModifier;
+
+        auto event = [&] (juce::Point<int> at)
+        {
+            return juce::MouseEvent (source, at.toFloat(), mods, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f,
+                                     0.0f, 0.0f, &editor, &editor, now, from.toFloat(), now, 1, false);
+        };
+
+        editor.mouseDown (event (from));
+        editor.mouseDrag (event (to));
+    }
+
+    // The centre of frame `index` in the strip of a 1000 x 640 editor, as
+    // FlipbookEditor::frameCellBounds lays it out while nothing is scrolled:
+    // the bar's 8px margin, the 40px play button, another 8, then 96px
+    // thumbnails 6px apart, the bar's centre at 602. Follow it if that moves.
+    juce::Point<int> frameCentre (int index)
+    {
+        return { 8 + 40 + 8 + index * (96 + 6) + 48, 602 };
     }
 }
 
@@ -156,10 +185,61 @@ CARVE_STORY ("Flipbook", "FlipbookEditor")
         return editor;
     });
 
+    // No paper (a new flipbook's), over each backdrop the view menu offers.
+    for (auto [name, backdrop] : { std::pair { "Backdrop checker", FlipbookEditor::Backdrop::checker },
+                                   std::pair { "Backdrop black", FlipbookEditor::Backdrop::black },
+                                   std::pair { "Backdrop white", FlipbookEditor::Backdrop::white },
+                                   std::pair { "Backdrop grey 10%", FlipbookEditor::Backdrop::grey10 },
+                                   std::pair { "Backdrop grey 50%", FlipbookEditor::Backdrop::grey50 } })
+    {
+        story.add (name, [backdrop]
+        {
+            auto editor = editorFor (bouncingBall (6, false));
+            editor->setView ({ backdrop, false });
+            return editor;
+        });
+    }
+
+    story.add ("Paper and palette recoloured", []
+    {
+        auto book = bouncingBall (6);
+        book.setPaperColour (juce::Colour (0xfff3e7c9));
+        book.setColour (2, juce::Colour (0xffc0392b));   // the ball
+        book.setColour (8, juce::Colour (0xff6c4f9e));   // the hill
+        return editorFor (std::move (book));
+    });
+
+    // Frame 1 picked up and carried to the fourth place, still held: lifted
+    // off the strip, the others closed up behind it.
+    story.add ("Moving a frame", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        dragWithoutRelease (*editor, frameCentre (0), frameCentre (3));
+        return editor;
+    });
+
+    story.add ("Panel on the right", []
+    {
+        auto editor = editorFor (bouncingBall (6));
+        editor->setView ({ FlipbookEditor::Backdrop::checker, true });
+        return editor;
+    });
+
     story.add ("Large window", []
     {
         auto editor = editorFor (bouncingBall (24));
         editor->setSize (1600, 1000);
         return editor;
+    });
+}
+
+// The picker a swatch opens (double-clicked, or held), on its own: in the
+// editor it is a call-out over the panel.
+CARVE_STORY ("Flipbook", "FlipbookColourPicker")
+{
+    story.add ("Palette colour", []
+    {
+        return std::make_unique<carve::app::FlipbookColourPicker> (juce::Colour (0xff2f5ed8),
+                                                                   Flipbook::getDefaultColour (12));
     });
 }

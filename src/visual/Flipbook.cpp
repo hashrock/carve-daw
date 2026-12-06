@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <unordered_map>
 
 namespace carve::visual
@@ -12,8 +13,9 @@ namespace
     constexpr int numPixels = Flipbook::width * Flipbook::height;
 
     // Five rows of four: the neutrals, then warm to cool, then the in-betweens
-    // a face, a sky and a shadow want.
-    const std::array<juce::uint32, Flipbook::numColours> palette
+    // a face, a sky and a shadow want. A new flipbook's; each one keeps its
+    // own, changed as the user likes.
+    const std::array<juce::uint32, Flipbook::numColours> defaultPalette
     {
         0xff1a1a1e, 0xff5a5a62, 0xffa8a8b0, 0xffffffff,
         0xffe5383b, 0xfff2862e, 0xfff6d32d, 0xff8fd14f,
@@ -22,7 +24,9 @@ namespace
         0xffc99a6b, 0xfff6c9a8, 0xfff3e7c9, 0xff1f2a5a,
     };
 
-    constexpr std::uint8_t white = 4;
+    // Before the paper had a colour of its own it was this index of the
+    // (then fixed) palette, white unless told otherwise.
+    constexpr std::uint8_t legacyWhite = 4;
 
     // The dot screen: a 12x12 tile holding two dots, each pixel's number
     // the count painted before it. A tone of n% paints the pixels numbered
@@ -55,6 +59,28 @@ namespace
     {
         return "cells/L" + juce::String (layer) + "F" + juce::String (frame);
     }
+
+    // The default palette's index nearest a colour, by plain RGB distance.
+    std::uint8_t nearestDefaultColour (juce::Colour colour)
+    {
+        std::uint8_t nearest = 1;
+        int best = std::numeric_limits<int>::max();
+
+        for (std::uint8_t i = 1; i <= Flipbook::numColours; ++i)
+        {
+            const auto c = Flipbook::getDefaultColour (i);
+            const auto dr = c.getRed() - colour.getRed(), dg = c.getGreen() - colour.getGreen(),
+                       db = c.getBlue() - colour.getBlue();
+
+            if (const auto d = dr * dr + dg * dg + db * db; d < best)
+            {
+                best = d;
+                nearest = i;
+            }
+        }
+
+        return nearest;
+    }
 } // namespace
 
 bool Flipbook::toneCovers (Tone tone, int x, int y)
@@ -76,18 +102,32 @@ bool Flipbook::toneCovers (Tone tone, int x, int y)
     return dotScreen[wrap (y)][wrap (x)] < painted;
 }
 
-juce::Colour Flipbook::getColour (std::uint8_t index)
+juce::Colour Flipbook::getDefaultColour (std::uint8_t index)
 {
     if (index == clear || index > numColours)
         return juce::Colours::transparentBlack;
 
-    return juce::Colour (palette[(size_t) index - 1]);
+    return juce::Colour (defaultPalette[(size_t) index - 1]);
+}
+
+juce::Colour Flipbook::getColour (std::uint8_t index) const
+{
+    if (index == clear || index > numColours)
+        return juce::Colours::transparentBlack;
+
+    return juce::Colour (colours[(size_t) index - 1]);
+}
+
+void Flipbook::setColour (std::uint8_t index, juce::Colour colour)
+{
+    if (index != clear && index <= numColours)
+        colours[(size_t) index - 1] = colour.withAlpha (1.0f).getARGB();
 }
 
 Flipbook::Flipbook()
+    : colours (defaultPalette)
 {
     layers.push_back ({ true, { nullptr } });
-    paper = white;
 }
 
 //==============================================================================
@@ -357,7 +397,7 @@ juce::Image Flipbook::render (int frame) const
             if (const auto& cell = layer->cells[(size_t) frame])
                 visible.push_back (cell->data());
 
-    const auto paperColour = getColour (paper).getPixelARGB();
+    const auto paper = (paperShown ? paperColour : juce::Colours::transparentBlack).getPixelARGB();
     juce::Image::BitmapData data (image, juce::Image::BitmapData::writeOnly);
 
     for (int y = 0; y < height; ++y)
@@ -365,7 +405,7 @@ juce::Image Flipbook::render (int frame) const
         for (int x = 0; x < width; ++x)
         {
             const auto index = y * width + x;
-            auto colour = paperColour;
+            auto colour = paper;
 
             for (const auto* cell : visible)
             {
@@ -398,7 +438,8 @@ namespace
     constexpr char carveBlockName[] = "CARVEFLP1.0";
     constexpr int carveBlockNameLength = 11;
 
-    // The colour table: clear at 0, then the palette, padded to 32.
+    // The colour table: clear at 0, then the palette, then the paper,
+    // padded to 32.
     constexpr int tableBits = 5;
     constexpr int tableSize = 1 << tableBits;
 
@@ -542,7 +583,7 @@ namespace
 
 std::vector<std::uint8_t> Flipbook::flatten (int frame) const
 {
-    std::vector<std::uint8_t> pixels ((size_t) numPixels, paper);
+    std::vector<std::uint8_t> pixels ((size_t) numPixels, paperShown ? paperIndex : clear);
 
     for (const auto& layer : layers)
         if (layer.visible)
@@ -561,7 +602,20 @@ juce::MemoryBlock Flipbook::toArchive() const
     description.setAttribute ("width", width);
     description.setAttribute ("height", height);
     description.setAttribute ("frames", numFrames);
-    description.setAttribute ("paper", (int) paper);
+
+    juce::StringArray palette;
+
+    for (const auto colour : colours)
+        palette.add (juce::String::toHexString ((int) colour).paddedLeft ('0', 8));
+
+    description.setAttribute ("palette", palette.joinIntoString (" "));
+    description.setAttribute ("paperShown", paperShown);
+    description.setAttribute ("paperColour", juce::String::toHexString ((int) paperColour.getARGB()).paddedLeft ('0', 8));
+
+    // For builds from before the paper had a colour of its own, which read
+    // only this: the paper as the nearest colour of the palette they had,
+    // or none. They also draw in their own palette, not this one.
+    description.setAttribute ("paper", paperShown ? (int) nearestDefaultColour (paperColour) : (int) clear);
 
     for (const auto& layer : layers)
         description.createNewChildElement ("LAYER")->setAttribute ("visible", layer.visible);
@@ -595,7 +649,9 @@ juce::MemoryBlock Flipbook::toGif (double frameSeconds) const
 
     for (int index = 0; index < tableSize; ++index)
     {
-        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index) : juce::Colours::black;
+        const auto colour = index >= 1 && index <= numColours ? getColour ((std::uint8_t) index)
+                          : index == paperIndex               ? paperColour
+                                                              : juce::Colours::black;
         out.writeByte ((char) colour.getRed());
         out.writeByte ((char) colour.getGreen());
         out.writeByte ((char) colour.getBlue());
@@ -762,7 +818,32 @@ std::optional<Flipbook> Flipbook::fromArchive (const juce::MemoryBlock& archive,
 
     Flipbook book;
     book.numFrames = juce::jlimit (1, maxFrames, description->getIntAttribute ("frames", 1));
-    book.paper = (std::uint8_t) juce::jlimit (0, numColours, description->getIntAttribute ("paper", white));
+
+    // The palette, where the file has one: a colour it does not give (or
+    // gives as nonsense) stays the default.
+    const auto palette = juce::StringArray::fromTokens (description->getStringAttribute ("palette"), false);
+
+    for (int i = 0; i < juce::jmin (numColours, palette.size()); ++i)
+        if (palette[i].length() == 8 && palette[i].containsOnly ("0123456789abcdefABCDEF"))
+            book.setColour ((std::uint8_t) (i + 1), juce::Colour ((juce::uint32) palette[i].getHexValue64()));
+
+    // The paper. A file from before it had a colour of its own gives only
+    // an index into the fixed palette (white if not even that), 0 for none:
+    // read as the colour that index was, so it looks as it did.
+    if (description->hasAttribute ("paperColour"))
+    {
+        book.paperShown = description->getBoolAttribute ("paperShown", false);
+        book.setPaperColour (juce::Colour ((juce::uint32) description->getStringAttribute ("paperColour").getHexValue64()));
+    }
+    else
+    {
+        const auto legacy = (std::uint8_t) juce::jlimit (0, numColours, description->getIntAttribute ("paper", legacyWhite));
+        book.paperShown = legacy != clear;
+
+        if (book.paperShown)
+            book.setPaperColour (getDefaultColour (legacy));
+    }
+
     book.layers.clear();
 
     for (auto* layer : description->getChildWithTagNameIterator ("LAYER"))

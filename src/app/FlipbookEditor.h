@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_gui_extra/juce_gui_extra.h>
 
 #include "Fonts.h"
 #include "IconButton.h"
@@ -16,14 +17,48 @@
 namespace carve::app
 {
 
+// A colour picker for the Flipbook editor's palette and paper, shown in a
+// call-out by the swatch it changes. Reports every change as it is made, so
+// the drawing recolours under the pointer; the editor makes the whole
+// picking one undo step.
+class FlipbookColourPicker final : public juce::Component,
+                                   private juce::ChangeListener
+{
+public:
+    // `original`: the colour the swatch starts as a new flipbook, which the
+    // button under the picker goes back to.
+    FlipbookColourPicker (juce::Colour current, juce::Colour original);
+    ~FlipbookColourPicker() override;
+
+    std::function<void (juce::Colour)> onChange;
+
+    void resized() override;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+    juce::ColourSelector selector { juce::ColourSelector::showColourAtTop
+                                    | juce::ColourSelector::editableColour
+                                    | juce::ColourSelector::showColourspace };
+    juce::TextButton resetButton;
+    juce::Colour original;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookColourPicker)
+};
+
+//==============================================================================
 // The Flipbook editor: a visual sampler's pad drawn frame by frame. Every
-// control is down the left and along the bottom, so the canvas is one
-// unbroken area to draw on:
+// control is down one side (the left unless the user moves it) and along the
+// bottom, so the canvas is one unbroken area to draw on:
 //
-//   left     the tools (pen, eraser, fill), the brush (three sizes, then
+//   side     the tools (pen, eraser, fill), the brush (three sizes, then
 //            five tones) and the twenty colours, then the layers -- up to eight,
 //            each with its eye, over the paper
 //   bottom   play, the frames, and the onion skin
+//
+// A frame or a layer dragged along its list moves there; a swatch
+// double-clicked (or held) opens a picker to change the colour, everywhere it
+// is drawn. The paper, off unless put down, has its own colour.
 //
 // It edits a file, not the song: a flipbook is a pad's picture as much as a
 // PNG is. It saves as it is drawn (shortly after each change, and on close),
@@ -37,6 +72,27 @@ public:
 
     // Saved: the pad's picture is new, wherever it is shown.
     std::function<void (const juce::File&)> onSaved;
+
+    // How the editor shows things, which is the user's and not the file's:
+    // what is seen where nothing is drawn and there is no paper, and which
+    // side the panel is on. Whoever opens the editor keeps it between runs.
+    enum class Backdrop { checker, black, white, grey10, grey50 };
+
+    struct View
+    {
+        Backdrop backdrop = Backdrop::checker;
+        bool panelOnRight = false;
+    };
+
+    void setView (const View&);
+    const View& getView() const  { return view; }
+
+    // Changed here, in the editor's menu.
+    std::function<void (const View&)> onViewChanged;
+
+    // For keeping it: a name that stays the same across versions.
+    static juce::String backdropName (Backdrop);
+    static Backdrop backdropFromName (const juce::String&);
 
     FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, double secondsPerFrame);
 
@@ -60,6 +116,8 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override;
 
+    void mouseDoubleClick (const juce::MouseEvent& e) override;
+
     void mouseMagnify (const juce::MouseEvent& e, float scaleFactor) override;
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
@@ -71,7 +129,8 @@ public:
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:
-    enum class DragKind { none, stroke, layer, frames, pan, pinch };
+    // `frames` scrolls the strip; `frame` moves one frame along it.
+    enum class DragKind { none, stroke, layer, frames, frame, pan, pinch };
 
     static constexpr int panelWidth = 200, barHeight = 76;
     static constexpr int brushRowHeight = 24, brushRowGap = 6;
@@ -108,7 +167,13 @@ private:
 
     void paintPalette (juce::Graphics& g);
 
-    void clickPalette (juce::Point<int> pos);
+    void clickPalette (const juce::MouseEvent& e);
+
+    std::optional<int> swatchAt (juce::Point<int> pos) const;
+
+    // The picker by a palette swatch (1..numColours), or by the paper's
+    // (clear). Every change it makes, while it is open, is one undo step.
+    void showColourPicker (std::uint8_t index);
 
     //==============================================================================
     // Layers: a header ("Layers 2 / 8 +"), the layers top first, the paper.
@@ -123,17 +188,26 @@ private:
 
     juce::Rectangle<int> eyeBounds (int index) const;
 
+    juce::Rectangle<int> paperEyeBounds() const;
+
     std::optional<int> layerAt (juce::Point<int> pos) const;
 
     void paintLayers (juce::Graphics& g);
 
-    void paintPaper (juce::Graphics& g, juce::Rectangle<int> area);
+    // What is under the drawing: the paper, or the backdrop where there is
+    // none. Checks `checkSize` screen pixels across.
+    void paintPaper (juce::Graphics& g, juce::Rectangle<float> area, float checkSize = 8.0f) const;
+
+    void paintBackdrop (juce::Graphics& g, juce::Rectangle<float> area, float checkSize) const;
 
     void clickLayers (const juce::MouseEvent& e);
 
     void showLayerMenu (int layer);
 
-    void showPaperMenu();
+    //==============================================================================
+    // The view menu: the backdrop, and the panel's side.
+
+    void showViewMenu();
 
     //==============================================================================
     // Canvas
@@ -184,6 +258,15 @@ private:
     juce::Rectangle<int> frameCellBounds (int index) const;
 
     std::optional<int> frameAt (juce::Point<int> pos) const;
+
+    // The place along the strip a frame dragged to `x` would take.
+    int frameSlotAt (int x) const;
+
+    // A frame picked up, by a mouse at once or by a finger held on it, is
+    // dragged to its new place; near either end the strip scrolls on.
+    void liftFrame (int frame);
+
+    void dragFrame (juce::Point<int> pos);
 
     // Whether the frames and the "+" after them are wider than the strip.
     bool framesOverflow() const;
@@ -273,7 +356,21 @@ private:
 
     DragKind dragKind = DragKind::none;
     juce::Point<int> lastPoint;
-    int draggedLayer = 0;
+    int draggedLayer = 0, draggedFrame = 0;
+
+    // Whether this drag has its undo step yet: a layer or frame moved
+    // several places in one drag is undone in one.
+    bool dragUndoPushed = false;
+
+    // A frame held by a finger and not moved yet: let go, it opens the menu.
+    bool frameLiftedByHold = false;
+
+    // Whether the frame under a mouse has been dragged at all, which is
+    // when it is shown picked up: not for a click.
+    bool frameDragged = false;
+
+    // Whether the open picker has its undo step yet.
+    bool pickerUndoPushed = false;
     std::optional<juce::Point<int>> hoverPoint;
 
     juce::Image currentImage, onionImage;
@@ -286,7 +383,9 @@ private:
     IconButton penButton { "", Icon::pencil }, eraserButton { "", Icon::eraser }, fillButton { "", Icon::fill };
     IconButton playButton { "", Icon::play }, onionButton { "", Icon::onionSkin };
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
-    IconButton fullScreenButton { "", Icon::fullScreen };
+    IconButton fullScreenButton { "", Icon::fullScreen }, viewButton { "", Icon::sidePanel };
+
+    View view;
 
     // The view of the canvas: where it may be seen, how far zoomed, how far
     // moved, and where that puts it.
