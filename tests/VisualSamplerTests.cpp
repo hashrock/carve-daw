@@ -168,3 +168,32 @@ TEST_CASE ("A picture clip's file is media: missing when gone, found again besid
 
     moved.deleteRecursively();
 }
+
+TEST_CASE ("A picture loaded from the browser goes on the bar at the playhead", "[visual]")
+{
+    Fixture f;   // 4/4: a bar is four beats
+
+    auto slot = findPictureSlot (f.song, f.visual, 5.5);
+    CHECK (slot.startBeat == 4.0);
+    CHECK (slot.lengthBeats == 4.0);
+
+    // Before the song starts is its first bar.
+    CHECK (findPictureSlot (f.song, f.visual, -3.0).startBeat == 0.0);
+}
+
+TEST_CASE ("A picture loaded from the browser never covers one already there", "[visual]")
+{
+    Fixture f;
+    f.place ("a.png", 4.0, 4.0);
+    f.place ("b.png", 9.0, 1.0);   // a beat into the bar after
+
+    // The playhead's bar and the next are taken, the second only in part.
+    CHECK (findPictureSlot (f.song, f.visual, 5.0).startBeat == 12.0);
+
+    // A clip that ends where the bar starts leaves it free.
+    CHECK (findPictureSlot (f.song, f.visual, 0.0).startBeat == 0.0);
+
+    // Another track's pictures are no obstacle.
+    auto other = f.song.addGenerator ("Other", Generator::visualSamplerType, &f.um);
+    CHECK (findPictureSlot (f.song, other, 5.0).startBeat == 4.0);
+}

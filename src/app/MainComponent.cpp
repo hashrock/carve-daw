@@ -307,10 +307,17 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     };
 
     // Double-clicking a file in the browser loads it: into the selected
-    // sampler, onto the selected kit's next empty pad, or as a new sampler.
+    // sampler, onto the selected kit's next empty pad, or as a new sampler;
+    // a picture onto the selected video track, or a new one.
     browser.onFileActivated = [this] (const juce::File& file)
     {
         generatorController->loadSampleIntoSelected (file);
+    };
+
+    generatorController->onPicturePlaced = [this]
+    {
+        if (patternMode)
+            transportBar->setPatternMode (false);
     };
 
     addAndMakeVisible (playlistViewport);
@@ -2225,41 +2232,33 @@ void MainComponent::resized()
     constexpr int clipPanelWidth = forTouch (210, 260);
     constexpr int playlistToolsWidth = forTouch (140, 290);   // Paint, Select (and Erase, Add) and zoom
 
-    // On a touch screen the panel and the browser are drawers over the
-    // playlist (see setPropertiesShown), so it keeps its width under them.
-    const bool drawers = isTouchUi;
-    const auto playlistWidth = area.getWidth()
-                               - (drawers ? 0 : clipPanelWidth
-                                                + (browser.isVisible() ? SampleBrowser::preferredWidth : 0));
+    // The browser is a column beside the playlist, taking its width, as on
+    // the Mac: over the playlist it covered the rows its files are dragged
+    // onto. The panel is a column too where the playlist keeps
+    // room enough beside both -- an iPad held sideways. Held upright it
+    // would leave a sliver, so there it stays a drawer over the playlist,
+    // shown only while it is wanted (see setPropertiesShown).
+    constexpr int minPlaylistWidth = 600;
+    const auto browserWidth = browser.isVisible() ? SampleBrowser::preferredWidth : 0;
+    const bool panelDrawer = isTouchUi && area.getWidth() - browserWidth - clipPanelWidth < minPlaylistWidth;
+    const auto playlistWidth = area.getWidth() - browserWidth
+                               - (panelDrawer || ! clipProperties.isVisible() ? 0 : clipPanelWidth);
     const bool inToolbar = playlistWidth >= stripWidth + playlistToolsWidth;
 
     if (! inToolbar)
         strip.setBounds (area.removeFromTop (transportBar->getTransportStripHeight (area.getWidth())));
 
-    if (drawers)
+    if (panelDrawer)
     {
-        playlistViewport.setBounds (area);
-
-        if (inToolbar)
-            strip.setBounds (area.getX(), area.getY(), stripWidth, toolStrip::height);
-
         // Under the toolbar, so the tools and the transport stay in reach
-        // while a drawer is out.
-        const auto under = area.withTrimmedTop (toolStrip::height);
-        clipProperties.setBounds (under.withLeft (under.getRight() - clipPanelWidth));
-
-        if (browser.isVisible())
-            browser.setBounds (under.withWidth (juce::jmin (SampleBrowser::preferredWidth, under.getWidth() - clipPanelWidth)));
-
-        playlist.setToolbarInset (inToolbar ? stripWidth : 0);
-        strip.toFront (false);
-        clipProperties.toFront (false);
-        browser.toFront (false);
-        playlist.hostViewportResized();
-        return;
+        // while the drawer is out.
+        const auto beside = area.withTrimmedLeft (browserWidth).withTrimmedTop (toolStrip::height);
+        clipProperties.setBounds (beside.withLeft (beside.getRight() - clipPanelWidth));
     }
-
-    clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
+    else if (clipProperties.isVisible())
+    {
+        clipProperties.setBounds (area.removeFromRight (clipPanelWidth));
+    }
 
     if (browser.isVisible())
         browser.setBounds (area.removeFromLeft (SampleBrowser::preferredWidth));
@@ -2270,6 +2269,10 @@ void MainComponent::resized()
     playlist.setToolbarInset (inToolbar ? stripWidth : 0);
     playlistViewport.setBounds (area);
     strip.toFront (false);
+
+    if (panelDrawer)
+        clipProperties.toFront (false);
+
     playlist.hostViewportResized();   // its minimum width is the viewport's
 }
 

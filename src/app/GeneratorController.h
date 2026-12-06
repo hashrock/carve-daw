@@ -149,8 +149,14 @@ public:
     // selected: a plain sampler takes the file as its sample, a drum kit
     // puts it on its first empty pad, and anything else gets a new sampler
     // generator made from it -- the add menu's "Sampler..." without the
-    // chooser.
+    // chooser. A picture goes onto the selected video track, or a new one,
+    // as a bar-long clip at the playhead (see loadPicture).
     void loadSampleIntoSelected (const juce::File& sample);
+
+    // A picture was put on the playlist by loadSampleIntoSelected. Pictures
+    // show only in Song mode, so the owner switches to it: in Pattern mode the
+    // clip would land out of sight and the load would look like it did nothing.
+    std::function<void()> onPicturePlaced;
 
     // The SF2 player's Inst tab: its Load button, an .sf2 dropped on it, and
     // a preset picked from its list. All three are ignored unless the
@@ -276,6 +282,7 @@ private:
 
     void assignSoundFont (model::Generator, const juce::File& soundFont);
     void assignSample (model::Generator, const juce::File& sample);
+    void loadPicture (std::optional<model::Generator> selected, const juce::File& picture);
 
     // The drum-kit side. A kit is the same sampler with one sound per pad, so
     // all of this is addSound/removeSound with the key range pinned to the

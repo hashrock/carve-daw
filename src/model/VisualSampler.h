@@ -77,4 +77,15 @@ std::vector<VisualHit> getVisualHits (const Song&, const Generator&);
 // back to front, as `hits` is.
 std::vector<VisualHit> getShownVisualHits (const std::vector<VisualHit>& hits, double beat);
 
+// Where a picture added to a video track from outside the playlist goes --
+// the browser's Load into selected generator, New Flipbook in the track's
+// menu: a bar, the one `beat` (the playhead) is in, or the first bar after it
+// with none of the track's clips on it. Never over a picture already there.
+struct PictureSlot
+{
+    double startBeat = 0.0, lengthBeats = 0.0;
+};
+
+PictureSlot findPictureSlot (const Song&, const Generator&, double beat);
+
 } // namespace carve::model
