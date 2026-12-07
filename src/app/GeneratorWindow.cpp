@@ -1,4 +1,5 @@
 #include "GeneratorWindow.h"
+#include "KeyNames.h"
 
 #include "sync/EngineIds.h"
 #include "DrumSynthEditor.h"
@@ -36,7 +37,7 @@ PatternPicker::PatternPicker()
     cloneButton.onClick = [this] { if (onClonePattern) onClonePattern(); };
 
     newButton.setTooltip ("New pattern");
-    cloneButton.setTooltip ("Clone this pattern (cmd-D)");
+    cloneButton.setTooltip (keynames::forPlatform ("Clone this pattern (cmd-D)"));
     menuButton.setTooltip ("Rename, delete, copy, MIDI in/out");
 
     menuButton.onClick = [this]

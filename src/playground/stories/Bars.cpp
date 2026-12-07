@@ -28,8 +28,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     // so the Japanese is the app's too.
     const std::vector<ShortcutHelpBar::Entry> roll {
         { "click", "add note" }, { "Cmd+drag note", "duplicate" }, { "Shift", "select tool" },
-        { "Ctrl", "ignore snap" }, { "Q", "quantise pattern" }, { "Cmd+V", "paste at pointer" },
-        { "E", "select tool" }, { "Alt+drag", "erase" }, { "Cmd+scroll", "zoom" },
+        { "Alt", "ignore snap" }, { "Q", "quantise selection" }, { "Cmd+V", "paste at pointer" },
+        { "E", "select tool" }, { "right-drag", "erase" }, { "Cmd+scroll", "zoom" },
     };
 
     story.add ("Piano roll", bar (roll, 900));
@@ -41,10 +41,10 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
     // The longest the app has: entries cut off at the end rather than crowded.
     story.add ("Long text", bar ({ { "drag", "to pad / sampler / playlist" },
                                    { "Cmd+drag clip edge", "clip length" },
-                                   { "Alt/right-drag", "back to the singer's own pitch" },
+                                   { "right-drag", "back to the singer's own" },
                                    { "double click", "a playlist clip to edit its pattern" } }, 900));
     story.add ("Japanese", bar ({ { juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("ノートを描く") },
-                                  { "Alt+" + juce::String::fromUTF8 ("ドラッグ"), juce::String::fromUTF8 ("消す") },
+                                  { juce::String::fromUTF8 ("右ドラッグ"), juce::String::fromUTF8 ("消す") },
                                   { "Cmd+D", juce::String::fromUTF8 ("複製") },
                                   { "L", juce::String::fromUTF8 ("歌詞") } }, 900));
 }

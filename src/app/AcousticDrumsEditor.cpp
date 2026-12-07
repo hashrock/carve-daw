@@ -40,6 +40,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
     addAndMakeVisible (pitchTone);
 
     level.setSliderStyle (juce::Slider::LinearVertical);
+    level.setSliderSnapsToMousePosition (false);   // a fader moves from where it is, as the mixer's do
     level.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 18);
     level.setRange (Plugin::getParamSpec (Param::level).minimum, Plugin::getParamSpec (Param::level).maximum, 0.1);
     level.setDoubleClickReturnValue (true, 0.0);

@@ -3,6 +3,7 @@
 #include "model/SampleSongs.h"
 #include "Fonts.h"
 #include "TouchUi.h"
+#include "KeyNames.h"
 
 namespace carve::app
 {
@@ -414,7 +415,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
-    browserButton.setTooltip (TRANS ("Sample browser (cmd-B)"));
+    browserButton.setTooltip (keynames::forPlatform (TRANS ("Sample browser (cmd-B)")));
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
@@ -433,8 +434,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     rewindButton.setTooltip (TRANS ("Back a bar"));
     forwardButton.setTooltip (TRANS ("Forward a bar"));
     playButton.setTooltip (TRANS ("Play / pause (Space)"));
-    recordButton.setTooltip (TRANS ("Record MIDI into the playing pattern (Cmd+R)"));
-    captureButton.setTooltip (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)"));
+    recordButton.setTooltip (keynames::forPlatform (TRANS ("Record MIDI into the playing pattern (Cmd+R)")));
+    captureButton.setTooltip (keynames::forPlatform (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)")));
     stopButton.setTooltip (TRANS ("Stop and return to the start"));
 
     // The top bar's buttons too: next to the document name and each other,
@@ -472,7 +473,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     };
 
     // --- loop
-    loopCheck.setToggleState (true, juce::dontSendNotification);
+    loopCheck.setToggleState (songLoopChecked, juce::dontSendNotification);
     loopCheck.setTooltip (TRANS ("Loop the range below, or the whole song"));
     loopCheck.onClick = [this]
     {
@@ -490,8 +491,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     // --- undo / redo
     undoButton.onClick = [this] { undoManager.undo(); };
     redoButton.onClick = [this] { undoManager.redo(); };
-    undoButton.setTooltip (TRANS ("Undo (cmd-Z)"));
-    redoButton.setTooltip (TRANS ("Redo (shift-cmd-Z)"));
+    undoButton.setTooltip (keynames::forPlatform (TRANS ("Undo (cmd-Z)")));
+    redoButton.setTooltip (keynames::forPlatform (TRANS ("Redo (shift-cmd-Z)")));
 
     // --- mixer, master
     mixerButton.onClick = [this] { if (onOpenMixer) onOpenMixer(); };
@@ -754,6 +755,20 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
         transport.setPosition (wanted.getStart());
 }
 
+void TransportBar::followLoopRange()
+{
+    // A range drawn on the ruler, typed into the fields or brought in with a
+    // song is a loop asked for; one taken away is a loop no longer wanted.
+    // Only on the change, so the box can still be ticked by hand to loop the
+    // whole song, or unticked to play through a range.
+    const bool hasRange = song.hasLoopRange();
+
+    if (hasRange != hadLoopRange)
+        songLoopChecked = hasRange;
+
+    hadLoopRange = hasRange;
+}
+
 void TransportBar::setLoopBars (int startBar, int lengthBars)
 {
     if (isPatternMode())
@@ -858,6 +873,7 @@ void TransportBar::timerCallback()
     bpmDisplay.setText (juce::String (song.getTempo(), 1));
     barDisplay.setText (padded (getCurrentBar(), 3));
     // The transport first, so what the fields say is what it is looping.
+    followLoopRange();
     syncLoopRange (true);
     loopStartDisplay.setText (padded (getLoopStartBar(), 3));
     loopLengthDisplay.setText (padded (getLoopLengthBars(), 3));

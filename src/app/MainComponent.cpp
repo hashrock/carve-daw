@@ -2044,6 +2044,17 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
         transportBar->togglePlay();
         return true;
     }
+
+    // Return / Home: back to the start, as in every other DAW -- the start of
+    // the LOOP range when the song has one, since that is where playing
+    // from the top of the part being worked on starts; otherwise beat zero.
+    // Pattern mode always plays from zero. Playing or not, the transport keeps
+    // doing what it was doing; only the position moves.
+    if (key == juce::KeyPress (juce::KeyPress::returnKey) || key == juce::KeyPress (juce::KeyPress::homeKey))
+    {
+        seekToSongBeat (! patternMode && song.hasLoopRange() ? song.getLoopStart() : 0.0);
+        return true;
+    }
     if (key == juce::KeyPress ('e', juce::ModifierKeys::commandModifier, 0))
     {
         openExport();
@@ -2104,6 +2115,15 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
         undoManager.redo();
         return true;
     }
+   #if ! JUCE_MAC && ! JUCE_IOS
+    // Ctrl+Y is redo on Windows and most Linux apps, alongside Ctrl+Shift+Z.
+    // Not on the Mac, where Cmd+Y means nothing to anyone.
+    if (key == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0))
+    {
+        undoManager.redo();
+        return true;
+    }
+   #endif
     if (key == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0))
     {
         saveSong();
@@ -2118,7 +2138,9 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
 
     // The Clone button without the trip to the header. Cloning is the one
     // pattern gesture that happens mid-take, which is exactly when reaching
-    // for a button is what breaks it.
+    // for a button is what breaks it. The playlist and the piano roll take
+    // Cmd+D first when they have a selection to duplicate; what reaches here
+    // is a Cmd+D with nothing selected.
     if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
     {
         generatorController->clonePattern();

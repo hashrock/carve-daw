@@ -11,6 +11,7 @@
 #include "TouchUi.h"
 #include "ActionBar.h"
 #include "IconButton.h"
+#include "NudgeTransactions.h"
 #include "SelectionModifiers.h"
 #include "ShortcutHelpBar.h"
 #include "model/SongModel.h"
@@ -228,6 +229,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
     void modifierKeysChanged (const juce::ModifierKeys&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
@@ -370,6 +372,14 @@ private:
     double snapFine (double beat) const;
     double nearestFine (double beat) const;
 
+    // Where an audio or picture clip, or an automation point, lands: the fine
+    // grid, or exactly where the pointer is while the snap override (Alt,
+    // SelectionModifiers.h) is held. Pattern clips never come here: they are
+    // laid out in bars, and a pattern off the bar line is a mistake rather
+    // than a placement.
+    double nearestFree (double beat, const juce::ModifierKeys&) const;
+    static bool snapsToBars (const juce::ValueTree& clip)  { return clip.hasType (model::ids::CLIP); }
+
     // How long a click of the paint tool on this row would make a clip, or
     // nothing when it makes none: the pattern's length on a pattern row, a
     // bar (of new flipbook) on a video track's row.
@@ -409,6 +419,18 @@ private:
     TwoFingerScroll twoFingerScroll;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+
+    // Esc during a drag: whatever it did so far is taken back, and the rest of
+    // the drag does nothing. False when no drag was under way.
+    bool cancelDrag();
+
+    // The arrow keys: the selected clips a bar later (direction 1) or earlier
+    // (-1), all or nothing as a drag is. Presses in quick succession are one
+    // step of undo (NudgeTransactions.h).
+    bool nudgeSelection (int direction);
+    NudgeTransactions nudgeTransactions { "Nudge clips" };
+
+    void selectAllClips();
 
     // The touch build's bar under the selected clips (see ActionBar.h), and
     // what its buttons do. Null on the desktop.
@@ -506,6 +528,7 @@ private:
     // targetEnd is from that clip's start. All or nothing: if any follower
     // would run into a neighbour, nothing changes.
     void dragPatternLengthTo (double targetEnd);
+    void paintPatternLengthHint (juce::Graphics&) const;
 
     // The clips that should keep playing a pattern whole when its length
     // changes: those with no length of their own, and those whose own length
@@ -640,7 +663,7 @@ private:
 
     void showLaneParamMenu (int row);
     void paintAutomationLane (juce::Graphics&, int row, const model::Generator&, juce::Colour rowColour);
-    void dragAutoPointTo (juce::Point<float> position);
+    void dragAutoPointTo (juce::Point<float> position, const juce::ModifierKeys&);
 
     bool isSelected (const juce::ValueTree& clip) const;
     void selectClip (const juce::ValueTree&, bool extend);
@@ -794,8 +817,8 @@ private:
     bool hoverLabel = false;
     double dragGrabOffsetBeats = 0.0;    // where in the grabbed clip the pointer went down
 
-    // Whether the move under way is of picture clips alone, which follow the
-    // fine grid; anything with a pattern or audio clip in it keeps to bars.
+    // Whether the move under way is of audio and picture clips alone, which
+    // follow the fine grid; anything with a pattern clip in it keeps to bars.
     bool dragFine = false;
 
 

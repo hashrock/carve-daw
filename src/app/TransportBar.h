@@ -365,7 +365,14 @@ private:
 
     // The LOOP box's own setting, kept apart from what it shows: Pattern mode
     // shows it ticked (it always loops) without forgetting Song mode's choice.
-    bool songLoopChecked = true;
+    // Off to begin with: Song mode plays the song through, as everywhere
+    // else, and a song that loops back to bar 1 at its end with no range
+    // drawn looked like a bug. Drawing a LOOP range (or loading a song with
+    // one) turns it on, and clearing the range turns it off: see
+    // followLoopRange. Not saved; a session starts from the song.
+    bool songLoopChecked = false;
+    bool hadLoopRange = false;
+    void followLoopRange();
     IconButton undoButton { "", Icon::undo }, redoButton { "", Icon::redo };
     IconButton mixerButton { TRANS ("Mixer"), Icon::mixer };
     IconButton videoButton { TRANS ("Video"), Icon::video };

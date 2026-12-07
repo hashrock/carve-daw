@@ -1,4 +1,5 @@
 #include "BreakEditor.h"
+#include "KeyNames.h"
 
 namespace carve::app
 {
@@ -530,8 +531,8 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     sensitivity.setColour (juce::Slider::trackColourId, juce::Colour (0xffe0a24f));
     addAndMakeVisible (sensitivity);
 
-    zoomOutButton.setTooltip ("Zoom out (cmd-scroll or pinch on the waveform)");
-    zoomInButton.setTooltip ("Zoom in (cmd-scroll or pinch on the waveform)");
+    zoomOutButton.setTooltip (keynames::forPlatform ("Zoom out (cmd-scroll or pinch on the waveform)"));
+    zoomInButton.setTooltip (keynames::forPlatform ("Zoom in (cmd-scroll or pinch on the waveform)"));
     fitButton.setTooltip ("Show the whole loop");
     zoomOutButton.onClick = [this] { slices.zoomBy (0.5); };
     zoomInButton.onClick = [this] { slices.zoomBy (2.0); };
@@ -569,8 +570,8 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     };
     addAndMakeVisible (slices);
 
-    hint.setText ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
-                  "right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move.",
+    hint.setText (keynames::forPlatform ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
+                                         "right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move."),
                   juce::dontSendNotification);
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     hint.setJustificationType (juce::Justification::centred);

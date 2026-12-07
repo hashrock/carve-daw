@@ -1,4 +1,5 @@
 #include "MixerComponent.h"
+#include "KeyNames.h"
 
 #include <map>
 
@@ -60,6 +61,50 @@ namespace
             return "-inf";
         return juce::String (db, 1);
     }
+
+    // The dB readout under a fader, made a field the level can be typed into:
+    // a click opens it, Return sets the fader, Esc leaves it. Through the
+    // fader rather than the model, so each strip's own write -- and its undo
+    // -- is the one used, and the value is clamped to the fader's range.
+    void makeLevelTypeable (juce::Label& label, juce::Slider& fader, juce::UndoManager& undoManager)
+    {
+        label.setEditable (true, true, false);
+        label.setTooltip (TRANS ("Click to type a level in dB"));
+
+        label.onEditorShow = [&label]
+        {
+            if (auto* editor = label.getCurrentTextEditor())
+            {
+                editor->setJustification (juce::Justification::centred);
+                editor->setText (label.getText().upToFirstOccurrenceOf (" dB", false, false), false);
+                editor->selectAll();
+            }
+        };
+
+        label.onTextChange = [&label, &fader, &undoManager]
+        {
+            const auto text = label.getText().trim();
+            const bool silent = text.startsWithIgnoreCase ("-inf");
+
+            if (silent || text.containsAnyOf ("0123456789"))
+            {
+                const auto db = silent ? -100.0f : text.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.').getFloatValue();
+                undoManager.beginNewTransaction();
+                fader.setValue (te::decibelsToVolumeFaderPosition (db), juce::sendNotificationSync);
+            }
+
+            // Whatever was typed, the readout says what the fader is at now.
+            label.setText (formatDb (te::volumeFaderPositionToDB ((float) fader.getValue())) + " dB",
+                           juce::dontSendNotification);
+        };
+    }
+
+    // The readout follows the level, except while it is being typed into.
+    void showLevel (juce::Label& label, float db)
+    {
+        if (! label.isBeingEdited())
+            label.setText (formatDb (db) + " dB", juce::dontSendNotification);
+    }
 } // namespace
 
 //==============================================================================
@@ -111,6 +156,11 @@ public:
 
             auto& slider = row->slider;
             slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            // A fader is grabbed where it is and moved from there, as on a desk and
+            // in every DAW: a click that jumped the level to the pointer was a
+            // sudden +10 dB on the way to fine-tuning it. Every linear slider in the
+            // mixer works this way.
+            slider.setSliderSnapsToMousePosition (false);
             slider.setRange (sendOffDb, 6.0);
             slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             slider.setDoubleClickReturnValue (true, sendOffDb);
@@ -152,6 +202,7 @@ public:
         dbLabel.setJustificationType (juce::Justification::centred);
         dbLabel.setFont (uiFont (fonts::small));
         dbLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
+        makeLevelTypeable (dbLabel, volumeSlider, undoManager);
 
         loadLabel.setJustificationType (juce::Justification::centred);
         loadLabel.setFont (uiFont (fonts::small));
@@ -160,6 +211,7 @@ public:
         // The fader works in tracktion's fader-position space (0..1) so it gets
         // the engine's own taper; the model stores the resulting dB.
         volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
+        volumeSlider.setSliderSnapsToMousePosition (false);
         FaderLookAndFeel::setKind (volumeSlider, FaderLookAndFeel::FaderKind::track);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -175,6 +227,7 @@ public:
         };
 
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        panSlider.setSliderSnapsToMousePosition (false);
         panSlider.setRange (-1.0, 1.0);
         panSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         panSlider.setDoubleClickReturnValue (true, 0.0);
@@ -292,7 +345,7 @@ public:
                                       juce::dontSendNotification);
         }
 
-        dbLabel.setText (formatDb (generator.getVolumeDb()) + " dB", juce::dontSendNotification);
+        showLevel (dbLabel, generator.getVolumeDb());
     }
 
     // Called every tick with the track this strip currently maps to; the track
@@ -529,9 +582,9 @@ public:
         masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff8a5a1f));
         masteringButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
         masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff2d2a0));
-        masteringButton.setTooltip ("Mastering mode (shift-cmd-M): hear the mastering chain. "
-                                    "Off, it is bypassed -- no CPU, no latency -- "
-                                    "but a mixdown export still goes through it");
+        masteringButton.setTooltip (keynames::forPlatform ("Mastering mode (shift-cmd-M): hear the mastering chain. "
+                                                         "Off, it is bypassed -- no CPU, no latency -- "
+                                                         "but a mixdown export still goes through it"));
         masteringButton.onClick = [this]
         {
             if (onMasteringModeChanged != nullptr)
@@ -546,8 +599,10 @@ public:
         dbLabel.setJustificationType (juce::Justification::centred);
         dbLabel.setFont (uiFont (fonts::small));
         dbLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
+        makeLevelTypeable (dbLabel, volumeSlider, undoManager);
 
         volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
+        volumeSlider.setSliderSnapsToMousePosition (false);
         FaderLookAndFeel::setKind (volumeSlider, FaderLookAndFeel::FaderKind::master);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -617,7 +672,7 @@ public:
         if (! volumeSlider.isMouseButtonDown())
             volumeSlider.setValue (te::decibelsToVolumeFaderPosition (db), juce::dontSendNotification);
 
-        dbLabel.setText (formatDb (db) + " dB", juce::dontSendNotification);
+        showLevel (dbLabel, db);
     }
 
     // The level at the end of the graph, which only exists while there is a
@@ -770,8 +825,10 @@ public:
         dbLabel.setJustificationType (juce::Justification::centred);
         dbLabel.setFont (uiFont (fonts::small));
         dbLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
+        makeLevelTypeable (dbLabel, volumeSlider, undoManager);
 
         volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
+        volumeSlider.setSliderSnapsToMousePosition (false);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         volumeSlider.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
@@ -829,7 +886,7 @@ public:
             volumeSlider.setValue (te::decibelsToVolumeFaderPosition (ret.getVolumeDb()),
                                    juce::dontSendNotification);
 
-        dbLabel.setText (formatDb (ret.getVolumeDb()) + " dB", juce::dontSendNotification);
+        showLevel (dbLabel, ret.getVolumeDb());
         muteButton.setToggleState (ret.isMuted(), juce::dontSendNotification);
         effectSlots.refreshFromChain();
     }
@@ -915,8 +972,10 @@ public:
         dbLabel.setJustificationType (juce::Justification::centred);
         dbLabel.setFont (uiFont (fonts::small));
         dbLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
+        makeLevelTypeable (dbLabel, volumeSlider, undoManager);
 
         volumeSlider.setSliderStyle (juce::Slider::LinearVertical);
+        volumeSlider.setSliderSnapsToMousePosition (false);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         volumeSlider.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
@@ -931,6 +990,7 @@ public:
         };
 
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        panSlider.setSliderSnapsToMousePosition (false);
         panSlider.setRange (-1.0, 1.0);
         panSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         panSlider.setDoubleClickReturnValue (true, 0.0);
@@ -1007,7 +1067,7 @@ public:
         if (! panSlider.isMouseButtonDown())
             panSlider.setValue (group.getPan(), juce::dontSendNotification);
 
-        dbLabel.setText (formatDb (group.getVolumeDb()) + " dB", juce::dontSendNotification);
+        showLevel (dbLabel, group.getVolumeDb());
         muteButton.setToggleState (group.isMuted(), juce::dontSendNotification);
         soloButton.setToggleState (group.isSoloed(), juce::dontSendNotification);
         effectSlots.refreshFromChain();

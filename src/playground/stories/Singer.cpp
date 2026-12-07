@@ -30,6 +30,7 @@ namespace
         {
             bool notes = true, lyrics = false, sings = false, band = false, cvvc = false;
             bool selectAll = false, selectOne = false, drums = false;
+            bool nudge = false;   // the selection then moved by the keys: Shift+Down, then Right twice
             int width = 900, height = 420;
         };
 
@@ -81,6 +82,13 @@ namespace
                 roll.selectAllNotes();
             else if (options.selectOne && pattern->getNumNotes() > 2)
                 roll.selectOnly (pattern->getNote (2));
+
+            if (options.nudge)
+            {
+                roll.keyPressed (juce::KeyPress (juce::KeyPress::downKey, juce::ModifierKeys::shiftModifier, 0));
+                roll.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+                roll.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            }
 
             viewport.setViewedComponent (&roll, false);
             viewport.setScrollBarsShown (true, true);
@@ -144,6 +152,7 @@ CARVE_STORY ("Singer", "PianoRoll")
     story.add ("Lyrics and sung pitch", roll ({ .lyrics = true, .sings = true }));
     story.add ("Drum rows", roll ({ .drums = true }));
     story.add ("Selected drums", roll ({ .selectAll = true, .drums = true }));
+    story.add ("One note, nudged by keys", roll ({ .selectOne = true, .nudge = true }));
     story.add ("Narrow", roll ({ .width = 320, .height = 300 }));
     story.add ("Wide", roll ({ .lyrics = true, .width = 1800, .height = 600 }));
 }

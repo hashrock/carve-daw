@@ -1893,13 +1893,18 @@ void PianoRollComponent::quantiseNotes()
     if (! pattern)
         return;
 
-    // The whole pattern, whatever is selected: quantising is something done to
-    // a part, and one that moved only the notes that happened to be picked out
-    // would leave the rest sitting where they were.
+    // The selection when there is one, the whole pattern when there is not
+    // (see the header).
     //
     // Copied out, because every write calls our own listener back
     // synchronously and that rewrites the selection underneath us.
-    auto notes = pattern->getNotes();
+    std::vector<model::Note> notes;
+
+    if (selectedNotes.empty())
+        notes = pattern->getNotes();
+    else
+        for (const auto& state : selectedNotes)
+            notes.emplace_back (state);
 
     if (notes.empty())
         return;
@@ -2318,6 +2323,12 @@ void PianoRollComponent::mouseWheelMove (const juce::MouseEvent& e,
     Component::mouseWheelMove (e, wheel);
 }
 
+// A trackpad pinch zooms in time about the pointer, as Cmd+scroll does.
+void PianoRollComponent::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
+{
+    setPixelsPerBeat (pixelsPerBeat * (double) scaleFactor, e.position.x);
+}
+
 void PianoRollComponent::eraseAt (juce::Point<float> position)
 {
     if (! pattern)
@@ -2368,11 +2379,11 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     undoManager.beginNewTransaction();
 
     // The pitch tool draws the sung line wherever the pointer goes, over
-    // notes or not; alt or a right drag puts it back to the singer's own.
+    // notes or not; a right drag puts it back to the singer's own.
     if (singsPitch() && getEffectiveTool (e.mods) == Tool::pitch)
     {
         dragMode = DragMode::pitch;
-        pitchResetting = isEraseGesture (e.mods) || e.mods.isRightButtonDown();
+        pitchResetting = isEraseGesture (e.mods);
         lastPitchPosition = e.position;
         drawPitchStroke (e.position, e.position);
         return;
@@ -2391,7 +2402,7 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     // the rest selected. The outline is what the user is aiming at, so it
     // counts. Nor does an unselected note lying over a selected one get in
     // the way, as it did with noteAt: the selection is what is asked about.
-    if (e.mods.isRightButtonDown() && isOnSelectedNote (e.position))
+    if (isEraseGesture (e.mods) && isOnSelectedNote (e.position))
     {
         deleteSelection();
         updateCursor (e);
@@ -2631,6 +2642,63 @@ void PianoRollComponent::cancelGesture (const juce::MouseEvent& e)
     mouseUp (e);
 }
 
+bool PianoRollComponent::cancelDrag()
+{
+    if (dragMode == DragMode::none)
+        return false;
+
+    // The band only ever changed the selection, so it is the selection that
+    // goes back; every other drag wrote to the pattern inside the transaction
+    // its press opened, and taking that back puts the notes where they were.
+    if (dragMode == DragMode::rubberBand)
+        setSelection (rubberBandBaseSelection);
+    else
+        undoManager.undoCurrentTransactionOnly();
+
+    // As mouseUp winds a drag up, but without what a release means: no
+    // toggle for an armed Cmd click, no length remembered from a resize.
+    pendingDuplicate = false;
+    pendingToggleNote.reset();
+    originCopies.clear();
+    dragMode = DragMode::none;
+    draggedNote.reset();
+    dragOriginStarts.clear();
+    dragOriginPitches.clear();
+    resizeTargets.clear();
+    resizeOriginLengths.clear();
+    rubberBand = {};
+    rubberBandBaseSelection.clear();
+    pruneSelection();
+    repaint();
+    return true;
+}
+
+bool PianoRollComponent::nudgeSelection (double deltaBeats, int deltaPitch)
+{
+    // Not in the middle of a drag: the drag owns the selection's position.
+    if (! pattern || selectedNotes.empty() || dragMode != DragMode::none)
+        return false;
+
+    nudgeTransactions.begin (undoManager, juce::Time::getMillisecondCounter());
+
+    // The drag's own machinery, anchored on the earliest note: the same
+    // clamping, so a chord keeps its shape at the ends of the pattern and of
+    // the keyboard, and the same preview of the new pitch.
+    auto anchor = selectedNotes.front();
+
+    for (const auto& state : selectedNotes)
+        if (model::Note (state).getStart() < model::Note (anchor).getStart())
+            anchor = state;
+
+    draggedNote = model::Note (anchor);
+    beginSelectionDrag();
+    dragSelectionTo (dragAnchorOriginStart + deltaBeats, dragAnchorOriginPitch + deltaPitch);
+    draggedNote.reset();
+    dragOriginStarts.clear();
+    dragOriginPitches.clear();
+    return true;
+}
+
 void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
@@ -2668,6 +2736,41 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& event)
 
 bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
 {
+    // Esc takes back the drag under way; with none, it lets go of the
+    // selection. With neither it is not ours.
+    if (key == juce::KeyPress::escapeKey)
+    {
+        if (cancelDrag())
+            return true;
+
+        if (selectedNotes.empty())
+            return false;
+
+        clearSelection();
+        return true;
+    }
+
+    // The arrows move the selection: up and down a semitone (an octave with
+    // Shift), left and right a grid step. A drum pattern's rows are
+    // instruments rather than pitches, so there up and down would change the
+    // drum; they are left to scroll, as with nothing selected.
+    {
+        const auto keyCode = key.getKeyCode();
+        const auto mods = key.getModifiers();
+        const bool vertical = keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey;
+        const bool horizontal = keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey;
+        const bool plain = ! mods.isCommandDown() && ! mods.isCtrlDown() && ! mods.isAltDown();
+
+        if (plain && vertical && ! showsDrumRows())
+        {
+            const int semitones = mods.isShiftDown() ? 12 : 1;
+            return nudgeSelection (0.0, keyCode == juce::KeyPress::upKey ? semitones : -semitones);
+        }
+
+        if (plain && horizontal && ! mods.isShiftDown() && gridBeats > 0.0)
+            return nudgeSelection (keyCode == juce::KeyPress::rightKey ? gridBeats : -gridBeats, 0);
+    }
+
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         deleteSelection();
@@ -2707,6 +2810,15 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0))
     {
         pasteNotes();
+        return true;
+    }
+
+    // Cmd+D duplicates what is selected, as it does in the playlist. With
+    // nothing selected it is not ours: it bubbles up to MainComponent, which
+    // clones the pattern the roll is showing, as it always did.
+    if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0) && ! selectedNotes.empty())
+    {
+        duplicateSelection();
         return true;
     }
 
@@ -3398,7 +3510,7 @@ void PianoRollVelocityLane::mouseDown (const juce::MouseEvent& e)
 
     if (! lanes::isPerNote (kind))
     {
-        erasing = e.mods.isPopupMenu() || e.mods.isAltDown();
+        erasing = selection::isEraseGesture (e.mods);
         applyStroke (e.position, e.position);
         updateReadout (e.position);
         return;

@@ -130,7 +130,7 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     editor.onEscapeKey = [this] { dismiss(); };
     editor.onCommandReturn = [this] { apply(); };
 
-    applyButton.setTooltip (TRANS ("Write the lyrics to the notes (Cmd+Return)"));
+    applyButton.setTooltip (keynames::forPlatform (TRANS ("Write the lyrics to the notes (Cmd+Return)")));
     applyButton.onClick = [this] { apply(); };
     cancelButton.onClick = [this] { dismiss(); };
 
@@ -244,8 +244,8 @@ void LyricsPanel::dismiss()
 LyricsBar::LyricsBar()
 {
     field.onClick = [this] { if (onEdit) onEdit(); };
-    field.setTooltip (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
-                             "the selected ones, or from the selected one on, or all of them"));
+    field.setTooltip (keynames::forPlatform (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
+                                                    "the selected ones, or from the selected one on, or all of them")));
     field.setWantsKeyboardFocus (false);
     addAndMakeVisible (field);
 
@@ -319,7 +319,7 @@ void LyricsBar::Field::paintButton (juce::Graphics& g, bool highlighted, bool do
     auto inner = getLocalBounds().reduced (8, 0);
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText ("Cmd+L", inner.removeFromRight (44), juce::Justification::centredRight, false);
+    g.drawText (keynames::forPlatform ("Cmd+L"), inner.removeFromRight (44), juce::Justification::centredRight, false);
 
     const bool empty = text.isEmpty();
     g.setFont (uiFont (fonts::normal));
@@ -810,7 +810,7 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
 
     pianoRoll.setSnapEnabled (settings->getBoolValue (snapKey, pianoRoll.isSnapEnabled()));
     snapButton.setClickingTogglesState (true);
-    snapButton.setTooltip (TRANS ("Snap to the grid (hold Ctrl to ignore it)"));
+    snapButton.setTooltip (TRANS ("Snap to the grid (hold Alt to ignore it)"));
     snapButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     snapButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
     snapButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
@@ -826,12 +826,12 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
     drawToolButton.setTooltip (TRANS ("Draw (D): click empty grid to add a note"));
     selectToolButton.setTooltip (TRANS ("Select (E): rubber-band notes, then move or delete them"));
     pitchToolButton.setTooltip (TRANS ("Pitch (P): draw the line the singer sings over the notes; "
-                                       "alt-drag or right-drag puts it back to the singer's own"));
-    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
-    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+                                       "right-drag puts it back to the singer's own"));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
     rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
     rowsTallerButton.setTooltip (TRANS ("Taller rows"));
-    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the whole pattern's note starts onto the grid, with swing"));
+    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing"));
 
     quantiseButton.setWantsKeyboardFocus (false);
     quantiseButton.onClick = [this] { showQuantisePanel(); };
@@ -1746,17 +1746,13 @@ void PianoRollContent::updateShortcutBar()
 
     std::vector<ShortcutHelpBar::Entry> entries;
 
-    // The pitch tool has gestures of its own: alt resets the line rather
-    // than erasing notes, and nothing here selects, snaps or pastes.
+    // The pitch tool has gestures of its own: the erase gesture resets the
+    // line rather than erasing notes, and nothing here selects, snaps or
+    // pastes.
     if (pianoRoll.singsPitch() && pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::pitch)
     {
-        if (mods.isAltDown())
-            entries.push_back ({ "drag", "back to the singer's own pitch" });
-        else
-            entries.push_back ({ "drag", "draw the sung pitch" });
-
-        if (! mods.isAltDown())
-            entries.push_back ({ "Alt/right-drag", "back to the singer's own" });
+        entries.push_back ({ "drag", "draw the sung pitch" });
+        entries.push_back ({ "right-drag", "back to the singer's own" });
 
         entries.push_back ({ "Shift", "select tool" });
         entries.push_back ({ "D / E", "draw / select tool" });
@@ -1765,12 +1761,7 @@ void PianoRollContent::updateShortcutBar()
         return;
     }
 
-    if (mods.isAltDown())
-    {
-        // alt beats the tool: whichever one is active, the drag erases
-        entries.push_back ({ "drag", "erase notes" });
-    }
-    else if (selectTool)
+    if (selectTool)
     {
         // Cmd is the only key that makes a band add: Shift asked for the
         // select tool, and a Shift-band starts a fresh selection.
@@ -1800,34 +1791,33 @@ void PianoRollContent::updateShortcutBar()
     // patterns -- a phrase copied here pastes into any other generator's
     // piano roll -- is not something the toolbar shows, so this line is
     // where it is found, and the bar drops what no longer fits from the right.
-    if (! mods.isAltDown())
-    {
-        if (hasSelection)
-            entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut to any Pattern" });
+    if (hasSelection)
+        entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut to any Pattern" });
 
-        // Listed whether or not there is anything to paste: this bar is
-        // rebuilt on every selection change, so a rubber-band drag would be
-        // reading the system clipboard once per mouse event to find out.
-        entries.push_back ({ "Cmd+V", "paste at pointer" });
-    }
+    // Listed whether or not there is anything to paste: this bar is
+    // rebuilt on every selection change, so a rubber-band drag would be
+    // reading the system clipboard once per mouse event to find out.
+    entries.push_back ({ "Cmd+V", "paste at pointer" });
 
     // Only while the toolbar has snap on: with it off there is nothing for
     // the key to override, and listing it would suggest otherwise.
-    if (pianoRoll.isSnapEnabled() && ! mods.isAltDown())
-        entries.push_back ({ "Ctrl", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
+    if (pianoRoll.isSnapEnabled())
+        entries.push_back ({ "Alt", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
 
     if (! lanes::isPerNote (velocityLane.getKind()))
         entries.push_back ({ "right-drag lane", "erase" });
 
     if (hasSelection)
+    {
         entries.push_back ({ "right-click", "delete selected" });
+        entries.push_back ({ "arrow keys", "transpose / nudge" });
+    }
 
-    entries.push_back ({ "Q", "quantise pattern" });
+    entries.push_back ({ "Q", hasSelection ? "quantise selection" : "quantise pattern" });
 
     entries.push_back ({ selectTool ? "D" : "E", selectTool ? "draw tool" : "select tool" });
 
-    if (! mods.isAltDown())
-        entries.push_back ({ "Alt+drag", "erase" });
+    entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
 

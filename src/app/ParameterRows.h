@@ -93,6 +93,7 @@ public:
         // Normalised: the parameter owns the taper, and its own value string is
         // what gets displayed anyway.
         slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        slider.setSliderSnapsToMousePosition (false);   // moved from where it is, as the mixer's faders are
         slider.setRange (0.0, 1.0);
         slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         slider.onDragStart = [this]

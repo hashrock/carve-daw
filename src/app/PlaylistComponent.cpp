@@ -190,8 +190,8 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     selectToolButton.setTooltip (TRANS ("Select (E): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
-    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
-    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
     addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
@@ -775,7 +775,7 @@ void PlaylistComponent::dragLengthBy (float pixels)
     else if (trimClip.hasType (model::ids::VISUALCLIP))
         trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else if (trimClip.hasType (model::ids::AUDIOCLIP))
-        trimSelectionTo (std::max (start + 1.0, std::round (beat)));
+        trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else
         trimSelectionTo (std::max (nearestBar (beat), start + barLengthAt (start)));
 }
@@ -821,8 +821,7 @@ void PlaylistComponent::beginDuplicateDrag()
     dragAnchorOriginStart = *anchor;
     dragLastStart = *anchor;
     originCopies.clear();
-    dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
-                            [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+    dragFine = std::none_of (selectedClips.begin(), selectedClips.end(), snapsToBars);
 }
 
 void PlaylistComponent::dragDuplicateBy (float pixels)
@@ -882,6 +881,11 @@ double PlaylistComponent::nearestFine (double beat) const
 {
     const auto step = fineStep();
     return std::max (0.0, std::round (beat / step) * step);
+}
+
+double PlaylistComponent::nearestFree (double beat, const juce::ModifierKeys& mods) const
+{
+    return selection::isSnapOverrideModifier (mods) ? std::max (0.0, beat) : nearestFine (beat);
 }
 
 std::pair<double, double> PlaylistComponent::flipbookRange (const model::Generator& generator,
@@ -1295,21 +1299,15 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "drag", "move tempo / time sig" });
         entries.push_back ({ "double click", "edit, or add a tempo change" });
         entries.push_back ({ "right click", "add or remove" });
-        entries.push_back ({ "Alt+click", "remove" });
     }
     else if (hoverLaneRow >= 0)
     {
         // Same treatment for an automation lane: its gestures exist nowhere
         // else, so the bar lists them alone while the pointer is over one.
         entries.push_back ({ "click", "add automation point" });
-        entries.push_back ({ "Alt+click", "delete point" });
+        entries.push_back ({ "right-click", "delete point" });
         entries.push_back ({ "double click", "add point on the line" });
-    }
-    else if (mods.isAltDown())
-    {
-        // Alt takes the drag over from whichever tool is active, so leading
-        // with the tool's own drag here would be a lie.
-        entries.push_back ({ "drag", "erase clips" });
+        entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
     else
     {
@@ -1344,7 +1342,7 @@ void PlaylistComponent::updateShortcutHelp()
         }
     }
 
-    if (! hoverMarkerLane && hoverLaneRow < 0 && ! mods.isAltDown())
+    if (! hoverMarkerLane && hoverLaneRow < 0)
     {
         entries.push_back ({ "drag clip edge", "pattern length" });
         entries.push_back ({ "Cmd+drag clip edge", "clip length" });
@@ -1355,6 +1353,12 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "Cmd+D", "duplicate" });
         entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut" });
         entries.push_back ({ "right-click", "delete selected" });
+        entries.push_back ({ "arrow keys", "move a bar" });
+
+        // Only audio and picture clips leave the grid: patterns stay on bars.
+        if (std::any_of (selectedClips.begin(), selectedClips.end(),
+                         [] (const juce::ValueTree& clip) { return ! snapsToBars (clip); }))
+            entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
 
     // Paste is worth listing whenever there is something to paste, selection or
@@ -1369,8 +1373,7 @@ void PlaylistComponent::updateShortcutHelp()
     entries.push_back ({ "double click", "edit pattern" });
     entries.push_back ({ "right-click label", "rename / delete" });
 
-    if (! mods.isAltDown())
-        entries.push_back ({ "Alt+drag", "erase" });
+    entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
 
@@ -2258,6 +2261,14 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.drawRect (rubberBand, 1.0f);
     }
 
+    // While a pattern clip's edge is dragged, the length being set is the
+    // pattern's, and every placement that follows it changes too -- possibly
+    // far off screen. Each one in view is outlined, and a tag at the grabbed
+    // edge says how many there are, so the drag cannot be mistaken for
+    // trimming the one clip under the pointer (Cmd+drag does that).
+    if (trimClip.isValid() && ! patternFollowers.empty())
+        paintPatternLengthHint (g);
+
     // The value under the pointer while an automation point is dragged: the
     // readout is the only place the actual number shows, the curve itself is
     // only a shape.
@@ -2771,6 +2782,61 @@ std::vector<juce::ValueTree> PlaylistComponent::patternLengthFollowers (const mo
     }
 
     return result;
+}
+
+void PlaylistComponent::paintPatternLengthHint (juce::Graphics& g) const
+{
+    const model::PlaylistClip grabbed (trimClip);
+    const auto generatorId = grabbed.getGeneratorId();
+    int row = -1;
+
+    for (int i = 0; i < song.getNumGenerators(); ++i)
+        if (song.getGenerator (i).getId() == generatorId)
+            row = i;
+
+    if (row < 0)
+        return;
+
+    const auto accent = juce::Colour (0xffffd27a);
+    g.setColour (accent.withAlpha (0.9f));
+
+    for (const auto& state : patternFollowers)
+        if (state != trimClip)
+            if (auto placement = placementFor (state))
+                g.drawRoundedRectangle (slotBounds (row, placement->start, placement->length).reduced (0.5f),
+                                        3.0f, 1.5f);
+
+    const auto count = (int) patternFollowers.size();
+    const auto text = count > 1 ? TRANS ("Pattern length - affects <n> placements").replace ("<n>", juce::String (count))
+                                : TRANS ("Pattern length");
+
+    auto placement = placementFor (trimClip);
+
+    if (! placement)
+        return;
+
+    const auto clipBounds = slotBounds (row, placement->start, placement->length);
+    const auto font = juce::Font (uiFont (fonts::small, juce::Font::bold));
+    const auto width = juce::GlyphArrangement::getStringWidth (font, text) + 12.0f;
+    auto box = juce::Rectangle<float> (clipBounds.getRight() + 6.0f, clipBounds.getY() - 20.0f, width, 18.0f);
+
+    // Inside the view: to the left of the edge near the right, below the clip
+    // on the top row.
+    auto visible = getLocalBounds().toFloat();
+
+    if (auto* viewport = getViewport())
+        visible = viewport->getViewArea().toFloat();
+
+    if (box.getRight() > visible.getRight())
+        box.setX (clipBounds.getRight() - 6.0f - width);
+    if (box.getY() < headerBounds().getBottom())
+        box.setY (clipBounds.getBottom() + 2.0f);
+
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (accent);
+    g.setFont (font);
+    g.drawText (text, box, juce::Justification::centred, false);
 }
 
 bool PlaylistComponent::resizePattern (const model::Generator& generator, model::Pattern pattern,
@@ -3999,7 +4065,7 @@ void PlaylistComponent::showLaneParamMenu (int row)
     });
 }
 
-void PlaylistComponent::dragAutoPointTo (juce::Point<float> position)
+void PlaylistComponent::dragAutoPointTo (juce::Point<float> position, const juce::ModifierKeys& mods)
 {
     if (! dragAutoPoint.isValid())
         return;
@@ -4008,11 +4074,13 @@ void PlaylistComponent::dragAutoPointTo (juce::Point<float> position)
     if (curveArea.isEmpty())
         return;
 
-    // Beats land on the grid the way a tempo change does: the nearest beat is
-    // fine enough for a curve and coarse enough that a drag writes once per
-    // beat -- and point writes take EditSync's cheap path anyway. The value is
-    // never snapped; the mapping clamps it to the parameter's range instead.
-    const auto beat = std::max (0.0, std::round (xToBeat (position.x)));
+    // Beats land on the fine grid the clips use -- a beat, or half or a
+    // quarter of one as the zoom allows -- so a filter sweep can open on the
+    // last sixteenth before a drop; Alt frees it entirely. A drag still writes
+    // only when the beat changes, and point writes take EditSync's cheap path
+    // anyway. The value is never snapped; the mapping clamps it to the
+    // parameter's range instead.
+    const auto beat = nearestFree (xToBeat (position.x), mods);
     const auto value = laneYToValue (position.y, dragAutoInfo, curveArea);
 
     model::AutomationPoint point (dragAutoPoint);
@@ -4081,7 +4149,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
 
         const auto point = autoPointAt (laneRow, position);
 
-        if (mods.isRightButtonDown() || mods.isAltDown())
+        if (selection::isEraseGesture (mods))
             return point ? eraseCursor : juce::MouseCursor::NormalCursor;
 
         return point ? juce::MouseCursor::DraggingHandCursor
@@ -4105,8 +4173,8 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     const auto beat = xToBeat (position.x);
     const auto placement = placementAt (generator, beat);
 
-    // Right button and alt erase whichever tool is active.
-    if (mods.isRightButtonDown() || mods.isAltDown())
+    // The erase gesture beats whichever tool is active.
+    if (selection::isEraseGesture (mods))
         return placement ? eraseCursor : juce::MouseCursor::NormalCursor;
 
     if (placement)
@@ -4225,7 +4293,8 @@ void PlaylistComponent::mouseExit (const juce::MouseEvent&)
 
 void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
 {
-    // So that holding alt shows the erase cursor without moving the mouse.
+    // So that holding Ctrl (a right click, on the Mac) shows the erase cursor
+    // without moving the mouse.
     if (mouseIsOver)
         setMouseCursor (cursorFor (lastMousePosition, mods));
 
@@ -4234,7 +4303,7 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
     if (dragMode == DragMode::move)
         syncDragDuplicate (mods);
 
-    // Alt, ⌘ and ⇧ all re-point the next drag, so the help bar has to follow
+    // Alt, ⌘ and ⇧ all change the next drag, so the help bar has to follow
     // the key. This is called for every modifier; the entries only change for
     // the ones that matter, and updateShortcutHelp stays quiet for the rest.
     updateShortcutHelp();
@@ -4267,13 +4336,6 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     if (markerLaneBounds().contains (e.position))
     {
         const auto marker = markerAt (e.position);
-
-        // Alt erases on the grid, so it erases here too.
-        if (marker && e.mods.isAltDown() && ! e.mods.isPopupMenu())
-        {
-            removeMarker (marker->state);
-            return;
-        }
 
         if (e.mods.isPopupMenu())
         {
@@ -4366,10 +4428,10 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         const auto curveArea = automationCurveBounds (laneRow);
         auto point = autoPointAt (laneRow, e.position);
 
-        // Alt or right-click deletes, the same gesture that erases clips. The
+        // A right click deletes, the same gesture that erases clips. The
         // empty AUTOCURVE is left behind on the last point: undo of the delete
         // should put the point back, not have to resurrect the lane too.
-        if (e.mods.isRightButtonDown() || e.mods.isAltDown() || e.mods.isPopupMenu())
+        if (selection::isEraseGesture (e.mods))
         {
             if (point)
                 if (auto lane = displayedLaneFor (generator))
@@ -4392,7 +4454,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
         if (! point)
         {
-            const auto beat = std::max (0.0, std::round (xToBeat (e.position.x)));
+            const auto beat = nearestFree (xToBeat (e.position.x), e.mods);
             const auto value = laneYToValue (e.position.y, info, curveArea);
 
             // The first point is what materialises the lane in the model.
@@ -4455,7 +4517,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     // selection away. Sweeping clips out one by one is what the erase gesture
     // below is for; once a set has been picked out deliberately, "delete this"
     // is the only thing a right click on it can mean.
-    if (e.mods.isRightButtonDown() && selectedClips.size() > 1
+    if (selection::isEraseGesture (e.mods) && selectedClips.size() > 1
             && placement && isSelected (placement->state))
     {
         deleteSelection();
@@ -4595,8 +4657,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
             if (auto selected = placementFor (state))
                 dragOriginStarts.push_back (selected->start);
 
-        dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
-                                [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+        dragFine = std::none_of (selectedClips.begin(), selectedClips.end(), snapsToBars);
         return;
     }
 
@@ -4707,21 +4768,23 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
             // two directions alike, with half a bar of slack around standing
             // still. The grab offset is already taken off, so this measures
             // from where the clip is rather than from the pointer.
-            dragSelectionTo (dragFine ? nearestFine (beat - dragGrabOffsetBeats)
+            //
+            // Audio and picture clips follow the fine grid instead, and while
+            // Alt is held, the pointer itself: a sample is placed against what
+            // it sounds with, which is rarely a bar line.
+            dragSelectionTo (dragFine ? nearestFree (beat - dragGrabOffsetBeats, e.mods)
                                       : nearestBar (beat - dragGrabOffsetBeats), e.mods);
             break;
 
         case DragMode::trim:
-            if (trimClip.hasType (model::ids::VISUALCLIP))
+            if (! snapsToBars (trimClip))
             {
+                // The fine grid, not bars: a dropped file is almost never a
+                // whole number of bars long, and a picture is cut to the music,
+                // so bar-snapping a trim would only ever be in the way.
                 const auto start = (double) trimClip[model::ids::start];
-                trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
-            }
-            else if (trimClip.hasType (model::ids::AUDIOCLIP))
-            {
-                // Beats, not bars: a dropped file is almost never a whole number
-                // of bars long, so bar-snapping a trim would only ever be in the way.
-                trimSelectionTo (std::max (0.0, std::round (beat)));
+                const auto shortest = selection::isSnapOverrideModifier (e.mods) ? 1.0 / 16.0 : fineStep();
+                trimSelectionTo (std::max (nearestFree (beat, e.mods), start + shortest));
             }
             else
             {
@@ -4749,7 +4812,7 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
             break;
 
         case DragMode::autoPoint:
-            dragAutoPointTo (e.position);
+            dragAutoPointTo (e.position, e.mods);
             break;
 
         case DragMode::rubberBand:
@@ -4845,6 +4908,115 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
     rubberBandBaseSelection.clear();
     updateHover (e.position);
     repaint();
+}
+
+bool PlaylistComponent::cancelDrag()
+{
+    switch (dragMode)
+    {
+        case DragMode::none:
+            return false;
+
+        // These only ever changed the selection or what is drawn, so there
+        // is nothing in the song to take back -- and no transaction of their
+        // own was opened to take it back from.
+        case DragMode::rubberBand:
+            selectedClips = rubberBandBaseSelection;
+            selectionChanged();
+            break;
+
+        case DragMode::row:
+            rowDragGeneratorId = {};
+            rowDragGap = -1;
+            break;
+
+        // Everything else opened a transaction at the press and wrote into
+        // it; taking that back puts the song as it was before the press.
+        case DragMode::paint:
+        case DragMode::flipbookRange:
+        case DragMode::erase:
+        case DragMode::move:
+        case DragMode::trim:
+        case DragMode::patternLength:
+        case DragMode::loopRange:
+        case DragMode::marker:
+        case DragMode::autoPoint:
+            undoManager.undoCurrentTransactionOnly();
+            break;
+    }
+
+    // As mouseUp winds a drag up, but without what a release means: no
+    // toggle for an armed click, no flipbook made, no seek.
+    pendingToggleClip = {};
+    originCopies.clear();
+    flipbookRow = -1;
+    flipbookDragged = false;
+    dragMode = DragMode::none;
+    dragOriginStarts.clear();
+    dragMarker = {};
+    dragAutoPoint = {};
+    dragAutoRow = -1;
+    trimClip = {};
+    trimTargets.clear();
+    patternFollowers.clear();
+    rubberBand = {};
+    rubberBandBaseSelection.clear();
+    pruneSelection();
+    selectionChanged();
+    updateHover (lastMousePosition);
+    repaint();
+    return true;
+}
+
+bool PlaylistComponent::nudgeSelection (int direction)
+{
+    if (selectedClips.empty() || dragMode != DragMode::none)
+        return false;
+
+    // The earliest clip is the one a bar is measured from, as the grabbed clip
+    // is in a drag: a bar after the one it starts in, or the bar before.
+    dragOriginStarts.clear();
+
+    for (const auto& state : selectedClips)
+        if (auto placement = placementFor (state))
+            dragOriginStarts.push_back (placement->start);
+
+    if (dragOriginStarts.size() != selectedClips.size())
+    {
+        dragOriginStarts.clear();
+        return true;
+    }
+
+    const auto anchor = *std::min_element (dragOriginStarts.begin(), dragOriginStarts.end());
+    const auto barStart = snapToBar (anchor + beatTolerance);
+    const auto delta = direction > 0 ? nextBarAfter (barStart) - barStart
+                                     : -barLengthAt (std::max (0.0, barStart - beatTolerance));
+
+    nudgeTransactions.begin (undoManager, juce::Time::getMillisecondCounter());
+
+    dragAnchorOriginStart = anchor;
+    dragLastStart = anchor;
+    dragSelectionTo (anchor + delta, {});
+    dragOriginStarts.clear();
+    return true;
+}
+
+void PlaylistComponent::selectAllClips()
+{
+    std::vector<juce::ValueTree> all;
+
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+        for (const auto& placement : placementsFor (song.getGenerator (row)))
+            all.push_back (placement.state);
+
+    selectedClips = std::move (all);
+    selectionChanged();
+}
+
+// A trackpad pinch zooms in time about the pointer, as Cmd+scroll does.
+void PlaylistComponent::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
+{
+    setPixelsPerBeat (pixelsPerBeat * (double) scaleFactor, e.position.x);
 }
 
 void PlaylistComponent::mouseWheelMove (const juce::MouseEvent& e,
@@ -4950,7 +5122,7 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
         if (! lane || ! isNearCurveSegment (laneRow, e.position))
             return;
 
-        const auto beat = std::max (0.0, std::round (xToBeat (e.position.x)));
+        const auto beat = nearestFree (xToBeat (e.position.x), e.mods);
 
         // The first click of this double click may already have added a point
         // here; a second one on the same beat would only stack.
@@ -4992,11 +5164,36 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
     if (rackMode)
         return false;
 
+    // Esc takes back the drag under way; with none, it lets go of the
+    // selection. With neither it is not ours.
+    if (key == juce::KeyPress::escapeKey)
+    {
+        if (cancelDrag())
+            return true;
+
+        if (selectedClips.empty())
+            return false;
+
+        clearSelection();
+        return true;
+    }
+
     if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
     {
         duplicateSelection();
         return true;
     }
+
+    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
+    {
+        selectAllClips();
+        return true;
+    }
+
+    // Left / right move the selection a bar; with nothing selected they are
+    // left to the viewport.
+    if (key == juce::KeyPress (juce::KeyPress::leftKey) || key == juce::KeyPress (juce::KeyPress::rightKey))
+        return nudgeSelection (key.getKeyCode() == juce::KeyPress::rightKey ? 1 : -1);
 
     if (key == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0))
     {
@@ -5090,7 +5287,11 @@ std::optional<PlaylistComponent::FileDropTarget> PlaylistComponent::fileDropTarg
 
     FileDropTarget target;
     target.pictures = pictures;
-    target.startBeats = pictures ? snapFine (xToBeat (position.x)) : snapToBar (xToBeat (position.x));
+    // On the fine grid, pictures and audio alike (a sample is placed against
+    // what it sounds with, which is rarely a bar line), or where the pointer
+    // is while Alt is held. A file drag carries no modifiers of its own, so
+    // they are asked of the system.
+    target.startBeats = nearestFree (xToBeat (position.x), juce::ModifierKeys::getCurrentModifiersRealtime());
 
     // Only an audio generator's row can hold audio files, and only a visual
     // sampler's pictures; a drop anywhere else makes one. The preview still

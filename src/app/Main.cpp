@@ -10,6 +10,7 @@
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "TouchUi.h"
+#include "KeyNames.h"
 #include "model/SampleSongs.h"
 
 namespace carve::app
@@ -287,7 +288,7 @@ private:
             {
                 juce::PopupMenu::Item item (name);
                 item.itemID = id (action);
-                item.shortcutKeyDescription = shortcut;
+                item.shortcutKeyDescription = keynames::forPlatform (shortcut);
                 item.isTicked = ticked;
                 m.addItem (std::move (item));
             };
