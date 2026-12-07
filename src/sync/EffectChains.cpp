@@ -29,7 +29,7 @@ EffectChainSite generatorChainSite (const model::Generator& generator, te::Audio
 
     EffectChainSite site;
     site.ownerId = generator.getId();
-    site.effects = generator.getEffects();
+    site.effects = generator.getEffectChain().getEffects();
     site.plugins = &track.pluginList;
     site.ownerState = track.state;
     site.insertAt = instrument != nullptr ? track.pluginList.indexOf (instrument) + 1 : 0;
@@ -42,7 +42,7 @@ EffectChainSite groupChainSite (const model::Group& group, te::AudioTrack& track
     // of its chain, only the fader behind it.
     EffectChainSite site;
     site.ownerId = group.getId();
-    site.effects = group.getEffects();
+    site.effects = group.getEffectChain().getEffects();
     site.plugins = &track.pluginList;
     site.ownerState = track.state;
     site.insertAt = 0;
@@ -54,7 +54,7 @@ EffectChainSite returnChainSite (const model::Return& bus, te::AudioTrack& track
     // After the aux return, which is what the sends arrive through.
     EffectChainSite site;
     site.ownerId = bus.getId();
-    site.effects = bus.getEffects();
+    site.effects = bus.getEffectChain().getEffects();
     site.plugins = &track.pluginList;
     site.ownerState = track.state;
     site.insertAt = 1;
@@ -66,7 +66,7 @@ EffectChainSite masterChainSite (const model::MasterBus& bus, te::Edit& edit)
     // At the head, ahead of the mastering chain. (The master volume is not in
     // this list at all: tracktion applies it after everything in it.)
     EffectChainSite site;
-    site.effects = bus.getEffects();
+    site.effects = bus.getEffectChain().getEffects();
     site.plugins = &edit.getMasterPluginList();
     site.ownerState = edit.getMasterPluginList().state;
     site.insertAt = 0;
@@ -80,7 +80,7 @@ EffectChainSite masteringChainSite (const model::MasteringChain& chain, te::Edit
     // ever reorders a chain's plugins among the places they already hold.
     EffectChainSite site;
     site.ownerId = model::MasteringChain::ownerId;
-    site.effects = chain.getEffects();
+    site.effects = chain.getEffectChain().getEffects();
     site.plugins = &edit.getMasterPluginList();
     site.ownerState = edit.getMasterPluginList().state;
     site.insertAt = -1;
@@ -134,7 +134,7 @@ std::vector<EffectChainSite> getEffectChainSites (const model::Song& song, te::E
             // quietly skipping a chain it should have seen.
             EffectChainSite site;
             site.ownerId = generators[(size_t) i].getId();
-            site.effects = generators[(size_t) i].getEffects();
+            site.effects = generators[(size_t) i].getEffectChain().getEffects();
             sites.push_back (std::move (site));
         }
     }
@@ -155,7 +155,7 @@ std::vector<EffectChainSite> getEffectChainSites (const model::Song& song, te::E
         {
             EffectChainSite site;
             site.ownerId = group.getId();
-            site.effects = group.getEffects();
+            site.effects = group.getEffectChain().getEffects();
             sites.push_back (std::move (site));
         }
     }
@@ -176,7 +176,7 @@ std::vector<EffectChainSite> getEffectChainSites (const model::Song& song, te::E
         {
             EffectChainSite site;
             site.ownerId = bus.getId();
-            site.effects = bus.getEffects();
+            site.effects = bus.getEffectChain().getEffects();
             sites.push_back (std::move (site));
         }
     }

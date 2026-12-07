@@ -894,7 +894,7 @@ namespace
 
         for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
         {
-            for (const auto& effect : generators[(size_t) i].getEffects())
+            for (const auto& effect : generators[(size_t) i].getEffectChain().getEffects())
             {
                 auto* plugin = findEffectPlugin (*tracks[i], effect.getId());
                 if (plugin == nullptr)

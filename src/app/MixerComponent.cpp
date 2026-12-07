@@ -139,7 +139,7 @@ public:
     ChannelStrip (model::Generator generatorToShow, te::Engine& engine, juce::UndoManager& um,
                   const std::vector<model::Return>& returns)
         : generator (generatorToShow), undoManager (um),
-          effectSlots (makeGeneratorEffectChain (generatorToShow, um), engine)
+          effectSlots (generatorToShow.getEffectChain(), um, engine)
     {
         // One small send knob per return bus. All the way down reads as "off"
         // and removes the SEND node, so an untouched send stays out of the
@@ -568,9 +568,8 @@ public:
           bus (std::move (busToShow)),
           undoManager (um),
           masterPluginsState (bus.state),
-          effectSlots (makeMasterEffectChain (bus, um), editToShow.engine),
-          masteringSlots (makeMasteringEffectChain (model::MasteringChain (bus.state), um),
-                          editToShow.engine)
+          effectSlots (bus.getEffectChain(), um, editToShow.engine),
+          masteringSlots (model::MasteringChain (bus.state).getEffectChain(), um, editToShow.engine)
     {
         masterPluginsState.addListener (this);
 
@@ -806,7 +805,7 @@ public:
     ReturnStrip (te::Engine& engine, model::Return returnToShow, juce::UndoManager& um)
         : ret (std::move (returnToShow)),
           undoManager (um),
-          effectSlots (makeReturnEffectChain (ret, um), engine)
+          effectSlots (ret.getEffectChain(), um, engine)
     {
         nameLabel.setJustificationType (juce::Justification::centred);
         nameLabel.setFont (uiFont (fonts::normal, juce::Font::bold));
@@ -953,7 +952,7 @@ public:
     GroupStrip (te::Engine& engine, model::Group groupToShow, juce::UndoManager& um)
         : group (std::move (groupToShow)),
           undoManager (um),
-          effectSlots (makeGroupEffectChain (group, um), engine)
+          effectSlots (group.getEffectChain(), um, engine)
     {
         nameLabel.setJustificationType (juce::Justification::centred);
         nameLabel.setFont (uiFont (fonts::normal, juce::Font::bold));
@@ -1587,7 +1586,7 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
         {
             if (auto generator = song.findGenerator (generatorId))
             {
-                if (auto effect = generator->findEffect (effectId))
+                if (auto effect = generator->getEffectChain().findEffect (effectId))
                 {
                     SidechainPicker built;
                     built.currentSourceId = effect->getSidechainSourceId();
@@ -1603,7 +1602,7 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
                     {
                         if (auto g = song.findGenerator (generatorId))
                         {
-                            if (auto e = g->findEffect (effectId))
+                            if (auto e = g->getEffectChain().findEffect (effectId))
                             {
                                 undoManager.beginNewTransaction();
                                 e->setSidechainSourceId (sourceId, &undoManager);

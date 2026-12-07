@@ -1277,6 +1277,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/GabberKickTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
+        tests/EffectChainTests.cpp
         tests/PianoTests.cpp
         tests/WavetableTests.cpp
         tests/BassModelTests.cpp

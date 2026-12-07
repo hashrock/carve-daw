@@ -270,49 +270,49 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
         case Op::addGroupEffect:
             if (auto group = pickGroup())
-                group->addEffect (effectTypeFor (b), nullptr, &um);
+                group->getEffectChain().addEffect (effectTypeFor (b), nullptr, &um);
             break;
 
         case Op::addGeneratorEffect:
             if (auto generator = pickGenerator())
-                generator->addEffect (effectTypeFor (b), nullptr, &um);
+                generator->getEffectChain().addEffect (effectTypeFor (b), nullptr, &um);
             break;
 
         case Op::addReturnEffect:
             if (auto bus = pickReturn())
-                bus->addEffect (effectTypeFor (b), nullptr, &um);
+                bus->getEffectChain().addEffect (effectTypeFor (b), nullptr, &um);
             break;
 
         case Op::addMasterEffect:
-            song.getMasterBus().addEffect (effectTypeFor (b), nullptr, &um);
+            song.getMasterBus().getEffectChain().addEffect (effectTypeFor (b), nullptr, &um);
             break;
 
         case Op::addMasteringEffect:
-            song.getMasteringChain().addEffect (effectTypeFor (b), nullptr, &um);
+            song.getMasteringChain().getEffectChain().addEffect (effectTypeFor (b), nullptr, &um);
             break;
 
         case Op::moveMasterEffect:
         {
-            auto owner = song.getMasterBus();
+            auto chain = song.getMasterBus().getEffectChain();
 
-            if (const auto effects = owner.getEffects(); ! effects.empty())
-                owner.moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
+            if (const auto effects = chain.getEffects(); ! effects.empty())
+                chain.moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
                                   wrapIndex (a, (int) effects.size()), &um);
             break;
         }
 
         case Op::moveMasteringEffect:
         {
-            auto owner = song.getMasteringChain();
+            auto chain = song.getMasteringChain().getEffectChain();
 
-            if (const auto effects = owner.getEffects(); ! effects.empty())
-                owner.moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
+            if (const auto effects = chain.getEffects(); ! effects.empty())
+                chain.moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
                                   wrapIndex (a, (int) effects.size()), &um);
             break;
         }
 
         case Op::toggleMasteringEffect:
-            if (const auto effects = song.getMasteringChain().getEffects(); ! effects.empty())
+            if (const auto effects = song.getMasteringChain().getEffectChain().getEffects(); ! effects.empty())
             {
                 auto effect = effects[(size_t) wrapIndex (b, (int) effects.size())];
                 effect.setEnabled (! effect.isEnabled(), &um);
@@ -336,38 +336,38 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
             if (which < (int) generators.size())
             {
-                auto owner = generators[(size_t) which];
+                auto chain = generators[(size_t) which].getEffectChain();
 
-                if (const auto effects = owner.getEffects(); ! effects.empty())
-                    owner.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
+                if (const auto effects = chain.getEffects(); ! effects.empty())
+                    chain.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
             }
             else if (which < (int) (generators.size() + groups.size()))
             {
-                auto owner = groups[(size_t) (which - (int) generators.size())];
+                auto chain = groups[(size_t) (which - (int) generators.size())].getEffectChain();
 
-                if (const auto effects = owner.getEffects(); ! effects.empty())
-                    owner.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
+                if (const auto effects = chain.getEffects(); ! effects.empty())
+                    chain.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
             }
             else if (which < (int) (generators.size() + groups.size() + returns.size()))
             {
-                auto owner = returns[(size_t) (which - (int) generators.size() - (int) groups.size())];
+                auto chain = returns[(size_t) (which - (int) generators.size() - (int) groups.size())].getEffectChain();
 
-                if (const auto effects = owner.getEffects(); ! effects.empty())
-                    owner.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
+                if (const auto effects = chain.getEffects(); ! effects.empty())
+                    chain.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
             }
             else if (which == chains - 2)
             {
-                auto owner = song.getMasterBus();
+                auto chain = song.getMasterBus().getEffectChain();
 
-                if (const auto effects = owner.getEffects(); ! effects.empty())
-                    owner.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
+                if (const auto effects = chain.getEffects(); ! effects.empty())
+                    chain.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
             }
             else
             {
-                auto owner = song.getMasteringChain();
+                auto chain = song.getMasteringChain().getEffectChain();
 
-                if (const auto effects = owner.getEffects(); ! effects.empty())
-                    owner.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
+                if (const auto effects = chain.getEffects(); ! effects.empty())
+                    chain.removeEffect (effects[(size_t) wrapIndex (b, (int) effects.size())], &um);
             }
 
             break;
@@ -375,14 +375,14 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
         case Op::moveEffect:
             if (auto generator = pickGenerator())
-                if (const auto effects = generator->getEffects(); ! effects.empty())
-                    generator->moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
-                                           wrapIndex (a, (int) effects.size()), &um);
+                if (const auto effects = generator->getEffectChain().getEffects(); ! effects.empty())
+                    generator->getEffectChain().moveEffect (effects[(size_t) wrapIndex (b, (int) effects.size())],
+                                                            wrapIndex (a, (int) effects.size()), &um);
             break;
 
         case Op::toggleEffect:
             if (auto generator = pickGenerator())
-                if (const auto effects = generator->getEffects(); ! effects.empty())
+                if (const auto effects = generator->getEffectChain().getEffects(); ! effects.empty())
                 {
                     auto effect = effects[(size_t) wrapIndex (b, (int) effects.size())];
                     effect.setEnabled (! effect.isEnabled(), &um);
@@ -498,17 +498,17 @@ TEST_CASE ("What the plugins hold comes back into the song", "[sync][capture]")
 
         for (auto generator : song.getGenerators())
             for (int i = 0; i < effectsPerChain; ++i)
-                generator.addEffect (effectTypeFor (i), nullptr, &um);
+                generator.getEffectChain().addEffect (effectTypeFor (i), nullptr, &um);
 
         for (auto bus : song.getReturns())
             for (int i = 0; i < effectsPerChain; ++i)
-                bus.addEffect (effectTypeFor (i), nullptr, &um);
+                bus.getEffectChain().addEffect (effectTypeFor (i), nullptr, &um);
 
         for (int i = 0; i < effectsPerChain; ++i)
-            song.getMasterBus().addEffect (effectTypeFor (i), nullptr, &um);
+            song.getMasterBus().getEffectChain().addEffect (effectTypeFor (i), nullptr, &um);
 
         for (int i = 0; i < effectsPerChain; ++i)
-            song.getMasteringChain().addEffect (effectTypeFor (i), nullptr, &um);
+            song.getMasteringChain().getEffectChain().addEffect (effectTypeFor (i), nullptr, &um);
 
         auto edit = te::Edit::createSingleTrackEdit (testEngine());
 

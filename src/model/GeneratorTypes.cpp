@@ -84,12 +84,14 @@ namespace
                 auto& singer = add (row (Generator::utauType));
                 singer.singsLyrics = true;
                 singer.readsSingDynamics = true;
+                singer.readsSingParams = true;
             }
 
             {
                 auto& slicer = add (row (Generator::breakType));
                 slicer.typingHomeNote = drumHome;
                 slicer.readsPlayModes = true;
+                slicer.readsSliceSettings = true;
             }
 
             // A hosted plugin: anything might read either wheel.

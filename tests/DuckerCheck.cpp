@@ -110,7 +110,7 @@ model::Song makeSong (const Case& c)
 
     if (c.ducker)
     {
-        auto effect = bass.addEffect (Effect::duckerType, nullptr, nullptr);
+        auto effect = bass.getEffectChain().addEffect (Effect::duckerType, nullptr, nullptr);
         const auto s = settingsFor (c);
 
         juce::ValueTree plugin ("PLUGIN");
