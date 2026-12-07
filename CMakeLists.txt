@@ -40,11 +40,11 @@ endif()
 
 # The default build is the AGPL binary described in LICENSE. The App Store
 # binary is a different licence (JUCE 8 Starter and Tracktion Engine Personal):
-# its About text says so, and it hosts no third-party plugins at all. VST3 is
-# out because JUCE 8.0.6 ships that SDK under Steinberg's proprietary terms or
-# GPL-3.0 only, and this tree has no Steinberg SDK agreement; Audio Units are
-# out because the App Sandbox will not load other vendors' code into the
-# process. See LICENSING.md.
+# its About text says so, and it hosts no third-party plugins at all: the App
+# Sandbox will not load other vendors' code into the process, so neither a
+# VST3 nor an Audio Unit host would have anything it could load. (The VST3
+# SDK's own licence is no longer the reason: the JUCE in this tree ships it
+# under MIT -- format_types/VST3_SDK/LICENSE.txt.) See LICENSING.md.
 #
 # Do not define JUCE_DISPLAY_SPLASH_SCREEN or JUCE_USE_DARK_SPLASH_SCREEN.
 # JUCE 8.0.6 ignores both and warns if they are defined. JUCE_REPORT_APP_USAGE
