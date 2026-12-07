@@ -345,6 +345,8 @@ set(CARVE_CORE_SOURCES
     src/voice/UstImport.h
     src/voice/UstImport.cpp
     src/voice/UtauLayout.h
+    src/voice/VoiceStyle.h
+    src/voice/SungDynamics.h
     src/voice/UtauLayout.cpp
     src/voice/Arpasing.h
     src/voice/Arpasing.cpp

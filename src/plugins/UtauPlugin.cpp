@@ -2,7 +2,7 @@
 #include "InstrumentData.h"
 #include "voice/VocalScore.h"
 
-#include "model/SongModel.h"
+#include "voice/SungDynamics.h"
 #include "voice/SungPitch.h"
 
 namespace carve::plugins
@@ -979,7 +979,7 @@ void UtauPlugin::renderVoices (juce::AudioBuffer<float>& buffer, int start, int 
 
 float UtauPlugin::gainForExpressionStep (int step)
 {
-    return juce::Decibels::decibelsToGain (model::Pattern::dynamicsFromStep (step), -100.0f);
+    return juce::Decibels::decibelsToGain (voice::sungDynamics::fromStep (step), -100.0f);
 }
 
 void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, int numSamples)

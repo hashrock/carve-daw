@@ -10,10 +10,10 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "BackgroundLoad.h"
-#include "model/SongModel.h"
 #include "voice/Voicebank.h"
 #include "voice/UtauLayout.h"
 #include "voice/VoiceSynth.h"
+#include "voice/VoiceStyle.h"
 
 namespace te = tracktion;
 
@@ -79,7 +79,7 @@ public:
     // How the voice is coloured. Every note sung from here on is synthesised
     // with it; a change is a change to every note's key, so the next prepare
     // pass re-synthesises the lot.
-    void setVoiceStyle (const model::Generator::VoiceStyle& newStyle)
+    void setVoiceStyle (const voice::VoiceStyle& newStyle)
     {
         const auto same = juce::exactlyEqual (newStyle.gender, style.gender) && juce::exactlyEqual (newStyle.breath, style.breath)
                            && juce::exactlyEqual (newStyle.brightness, style.brightness)
@@ -346,7 +346,7 @@ private:
     juce::File bankFolder;           // what bank was loaded from, and when that was last checked
     double lastBankCheckMs = 0.0;
     static constexpr double bankRecheckMs = 10000.0;
-    model::Generator::VoiceStyle style;
+    voice::VoiceStyle style;
 
     // The live-note recording, swapped in and out under the lock the audio
     // thread only tries.

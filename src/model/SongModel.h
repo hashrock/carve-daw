@@ -14,6 +14,8 @@
 
 #include "GeneratorTypes.h"
 #include "ModelIds.h"
+#include "voice/SungDynamics.h"
+#include "voice/VoiceStyle.h"
 
 // Typed wrappers around the ValueTree song document (Tracktion-style).
 // Wrappers are cheap value types referencing shared tree state; all edits go
@@ -313,7 +315,7 @@ public:
     static constexpr float maxSungPitchOffset = 12.0f;
 
     static float restingValue (Controller)              { return 0.0f; }
-    static constexpr float minDynamicsDb = -24.0f, maxDynamicsDb = 12.0f;
+    static constexpr float minDynamicsDb = voice::sungDynamics::minDb, maxDynamicsDb = voice::sungDynamics::maxDb;
 
     static float minValue (Controller c)
     {
@@ -340,23 +342,11 @@ public:
         return 1.0f;
     }
 
-    // The dynamics as CC 11 and back. 0 dB is step 96, so the resting value
-    // goes out and comes back exactly: a quarter dB a step below it, and the
-    // 12 dB above spread over the 31 steps left.
-    static constexpr int dynamicsRestStep = 96;
-    static int dynamicsToStep (float db)
-    {
-        db = juce::jlimit (minDynamicsDb, maxDynamicsDb, db);
-        const auto step = db <= 0.0f ? dynamicsRestStep * (1.0f - db / minDynamicsDb)
-                                     : dynamicsRestStep + (127 - dynamicsRestStep) * db / maxDynamicsDb;
-        return juce::jlimit (0, 127, juce::roundToInt (step));
-    }
-    static float dynamicsFromStep (int step)
-    {
-        step = juce::jlimit (0, 127, step);
-        return step <= dynamicsRestStep ? minDynamicsDb * (1.0f - (float) step / (float) dynamicsRestStep)
-                                        : maxDynamicsDb * (float) (step - dynamicsRestStep) / (float) (127 - dynamicsRestStep);
-    }
+    // The dynamics as CC 11 and back (voice/SungDynamics.h, which the singer
+    // reads them back with).
+    static constexpr int dynamicsRestStep = voice::sungDynamics::restStep;
+    static int dynamicsToStep (float db)     { return voice::sungDynamics::toStep (db); }
+    static float dynamicsFromStep (int step) { return voice::sungDynamics::fromStep (step); }
     static float clampValue (Controller c, float value) { return juce::jlimit (minValue (c), maxValue (c), value); }
 
     // A curve's value at a beat, from its points (in beat order, as
@@ -969,26 +959,9 @@ public:
     juce::File getVoicebankFolder() const;
     void setVoicebankFolder (const juce::File&, juce::UndoManager*);
 
-    // For type "utau": how the voice is coloured on top of the recordings.
-    // The defaults sing the recordings as they are, but for their levels,
-    // which are evened out as UTAU's resamplers do.
-    struct VoiceStyle
-    {
-        double gender = 0.0;        // -100..100: + a longer vocal tract (deeper, older), - shorter
-        double breath = 50.0;       //    0..100: how much breath, 50 as recorded
-        double brightness = 0.0;    // -100..100: tilt of the spectrum, 0 as recorded
-        double modulation = 0.0;    //    0..100: how much of the recording's own pitch wobble is kept
-        double normalize = 86.0;    //    0..100: how far each recording is brought to one level (UTAU's P flag)
-        double gain = 0.0;          //  -24..24 dB: the singer's level, for a bank recorded quiet or loud
-        double vibrato = 0.0;       //    0..100: depth of a vibrato that grows in on a held note
-        double vibratoRate = 5.5;   //    3..8 Hz: its speed
-        double portamento = 40.0;   //    0..200 ms: the glide into a note that follows on, either side of its start
-        double snap = 0.0;          //    0..100: how far the pitch is pulled onto the semitones (voice::sung::snapped)
-        double overshoot = 0.0;     //    0..100: how far past a note a leap lands (voice::sung::overshootAt)
-        double scoop = 0.0;         //    0..100: how deep a high, long note is scooped into from below (voice::sung::scoopAt)
-
-        bool operator== (const VoiceStyle&) const = default;
-    };
+    // For type "utau": how the voice is coloured on top of the recordings
+    // (voice/VoiceStyle.h, where the singer reads it from).
+    using VoiceStyle = voice::VoiceStyle;
 
     VoiceStyle getVoiceStyle() const;
 
