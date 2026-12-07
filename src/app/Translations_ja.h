@@ -522,6 +522,7 @@ R"ja(
 "Remove" = "削除"
 
 // MixerComponent.cpp
+"Click to type a level in dB" = "クリックして音量を dB で入力"
 "No group (straight to the master)" = "Group なし（Master に直接）"
 "New Group..." = "新規 Group..."
 
