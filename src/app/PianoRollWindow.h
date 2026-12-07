@@ -15,6 +15,8 @@
 #include "ActionBar.h"
 #include "IconButton.h"
 #include "PianoRollComponent.h"
+#include "PianoRollRuler.h"
+#include "PianoRollVelocityLane.h"
 #include "PhonemeBand.h"
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
