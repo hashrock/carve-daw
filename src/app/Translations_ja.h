@@ -236,6 +236,7 @@ countries: jp
 "Nothing to render - the song is empty" = "書き出すものがありません。曲が空です"
 "Loop from <n> s" = "ループ開始 <n> 秒"
 "not written into a WAV" = "WAV には書き込まれません"
+"not written into this file" = "このファイルには書き込まれません"
 "<n> of <total> stem" = "<total> 個中 <n> 個のステム"
 "<n> of <total> stems" = "<total> 個中 <n> 個のステム"
 "<n> stem" = "<n> 個のステム"

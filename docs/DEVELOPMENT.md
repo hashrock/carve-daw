@@ -147,6 +147,7 @@ $BIN --plugin-demo <名前> out.wav  # 名前でマッチした VSTi でデモ�
 $BIN --audition-presets out/      # 内蔵音源のファクトリープリセットを全部書き出して測る
 $BIN --rate 48000 song.carve out.wav  # レートを指定 (既定 44100)
 $BIN song.carve out.ogg           # 拡張子 .ogg なら Ogg Vorbis (192 kbps)
+$BIN song.carve out.m4a           # .m4a / .mp3 はこのマシンのエンコーダで (なければ終了コード 2)
 $BIN --game-loop song.carve bgm.ogg  # 曲頭〜LOOP の終わり、LOOPSTART/LOOPLENGTH 付き
 $BIN --no-mastering song.carve out.wav  # マスタリングチェーンを通さない (既定は通す。アプリの書き出しと同じ)
 $BIN --check-video check.mp4      # このビルドの動画エンコーダで 2 秒のテストカードを書く
@@ -166,7 +167,7 @@ $BIN --check-video check.mp4      # このビルドの動画エンコーダで 2
 (Homebrew の ffmpeg を `/opt/homebrew/bin` から拾う)。どれを選ぶ理由かは
 [video-export-xplat.md](video-export-xplat.md)。
 
-`--rate` / `--game-loop` / `--no-mastering` はどのレンダリングにも付けられる。拡張子が .ogg 以外なら 24 bit WAV。既定は 44100 Hz 固定で、オーディオ
+`--rate` / `--game-loop` / `--no-mastering` はどのレンダリングにも付けられる。拡張子が .ogg / .m4a / .mp3 以外なら 24 bit WAV。既定は 44100 Hz 固定で、オーディオ
 デバイスの設定には左右されない — GUI がデバイスを掴んでいるかどうかで
 同じ曲が 44.1k/48k に振れると、md5 比較の回帰チェックが成立しないため。
 ブロックサイズも同じ理由で固定 (512)。

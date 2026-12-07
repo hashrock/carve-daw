@@ -89,6 +89,25 @@ jobs:
           fi
           exit "$status"
 
+      # AAC and MP3 through Media Foundation (src/export/AudioEncoderWindows.cpp):
+      # the demo song, which is 9 s with its tail. Exit 2 is a runner without
+      # that encoder, a warning as for video.
+      - name: AAC / MP3 export check
+        shell: bash
+        run: |
+          for ext in m4a mp3; do
+            status=0
+            ./build/carve-render_artefacts/Release/carve-render.exe --demo "demo.$ext" || status=$?
+            if [ "$status" -eq 2 ]; then
+              echo "::warning::No Media Foundation encoder for .$ext on this runner"
+              continue
+            fi
+            [ "$status" -eq 0 ] && test -s "demo.$ext" || exit 1
+            if command -v ffprobe > /dev/null; then
+              ffprobe -v error -show_entries stream=codec_name,sample_rate,channels:format=duration -of compact "demo.$ext"
+            fi
+          done
+
       # Its codecs, length and orientation, where the runner has ffprobe.
       - name: Check the video
         if: hashFiles('check-video.mp4') != ''

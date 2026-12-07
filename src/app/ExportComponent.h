@@ -10,6 +10,7 @@
 
 #include "model/SongModel.h"
 #include "RenderThread.h"
+#include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
 #include "sync/RenderPreroll.h"
 
@@ -104,7 +105,9 @@ private:
     enum class Content { mixdown = 1, stems = 2 };
     // MP4: the mixdown rendered to a temporary WAV as usual, then encoded
     // with the video tracks' pictures (see VideoEncoder.h).
-    enum class Format { wav = 1, ogg = 2, mp4 = 3 };
+    // AAC, MP3: rendered to a float WAV and handed to the system's encoder
+    // (see AudioEncoder.h), offered where there is one.
+    enum class Format { wav = 1, ogg = 2, mp4 = 3, aac = 4, mp3 = 5 };
 
     // gameLoop: from the start of the song to the end of the loop range, cut
     // there, with the loop's start written into the file for a game to
@@ -139,6 +142,14 @@ private:
     bool isStemExport() const;
     bool isOggExport() const;
     bool isMp4Export() const;
+
+    // AAC or MP3, when that is the format.
+    std::optional<AudioCodec> getSelectedCodec() const;
+
+    // The second box's choices for the format: Ogg's qualities, or the
+    // codec's bitrates (whose ids are the kbit/s).
+    void fillQualityBox();
+    int qualityBoxFormat = 0;
     bool songHasVideo() const;
     bool isGameLoopExport() const;
 
@@ -201,7 +212,8 @@ private:
 
     juce::Label headingLabel, contentLabel, formatLabel, rangeLabel, sampleRateLabel, bitDepthLabel;
 
-    // bitDepthBox and qualityBox share a row: WAV has a depth, Ogg a bitrate.
+    // bitDepthBox and qualityBox share a row: WAV has a depth, Ogg, AAC and
+    // MP3 a bitrate.
     juce::ComboBox contentBox, formatBox, rangeBox, sampleRateBox, bitDepthBox, qualityBox;
     juce::ToggleButton tailButton { TRANS ("Add a 1 second tail") };
     juce::ToggleButton masteringButton { TRANS ("Through the mastering chain") };

@@ -57,15 +57,23 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
     const auto numChannels = (int) reader->numChannels;
     const auto sampleRate = reader->sampleRate;
 
-    auto* format = output.format != nullptr ? output.format : formats.getWavFormat();
+    // An encoder's input: float WAV, in the temporary folder for the reason
+    // the render file is (see applyPreroll).
+    const bool encoded = output.encode != nullptr;
+    auto* format = output.format != nullptr && ! encoded ? output.format : formats.getWavFormat();
+    const auto bitDepth = encoded ? 32 : output.bitDepth;
+    const auto written = encoded ? render.renderFile.getSiblingFile (render.renderFile.getFileNameWithoutExtension()
+                                                                     + ".encoding.wav")
+                                                    .getNonexistentSibling (false)
+                                 : render.destination;
 
     render.destination.deleteFile();
-    std::unique_ptr<juce::OutputStream> out (render.destination.createOutputStream());
+    std::unique_ptr<juce::OutputStream> out (written.createOutputStream());
 
     if (out == nullptr)
     {
         discardPreroll (render);
-        return "could not write " + render.destination.getFileName();
+        return "could not write " + written.getFileName();
     }
 
     // What the renderer stamped on its file -- the BWF chunk, with the time
@@ -83,7 +91,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
 
     auto options = juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate)
                                                    .withNumChannels (numChannels)
-                                                   .withBitsPerSample (output.bitDepth)
+                                                   .withBitsPerSample (bitDepth)
                                                    .withQualityOptionIndex (output.qualityIndex);
 
     for (int i = 0; i < metadata.size(); ++i)
@@ -96,7 +104,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
     {
         out.reset();
         discardPreroll (render);
-        render.destination.deleteFile();
+        written.deleteFile();
         return "could not write " + format->getFormatName() + " at these settings";
     }
 
@@ -155,7 +163,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
     }
 
     // TPDF dither: two uniform randoms a least significant bit wide, summed.
-    const bool dither = output.dither && output.bitDepth > 0 && output.bitDepth < 32
+    const bool dither = output.dither && ! encoded && output.bitDepth > 0 && output.bitDepth < 32
                          && (output.format == nullptr || output.format == formats.getWavFormat());
     const auto lsb = dither ? 1.0f / (float) (1 << (output.bitDepth - 1)) : 0.0f;
     juce::Random random (0x5eed);   // the same noise every time: a render is reproducible
@@ -167,7 +175,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
             writer.reset();
             reader.reset();
             discardPreroll (render);
-            render.destination.deleteFile();
+            written.deleteFile();
             return "cancelled";
         }
 
@@ -200,8 +208,22 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
 
     if (! ok)
     {
-        render.destination.deleteFile();
-        return "could not write " + render.destination.getFileName();
+        written.deleteFile();
+        return "could not write " + written.getFileName();
+    }
+
+    if (encoded)
+    {
+        auto error = output.encode (written, render.destination, shouldStop ? shouldStop : std::function<bool()>());
+        written.deleteFile();
+
+        if (error.isEmpty() && shouldStop && shouldStop())
+            error = "cancelled";
+
+        if (error.isNotEmpty())
+            render.destination.deleteFile();
+
+        return error;
     }
 
     // JUCE's Ogg writer has a fixed list of comments it will write and drops

@@ -1,24 +1,7 @@
 #include "VideoEncoder.h"
 #include "VideoEncoderCommon.h"
 
-// After JUCE, so the system's macros never meet JUCE's declarations.
-#ifndef NOMINMAX
- #define NOMINMAX
-#endif
-#include <windows.h>
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mfreadwrite.h>
-#include <mferror.h>
-#include <codecapi.h>
-#include <wrl/client.h>
-
-#include <cstring>
-#include <system_error>
-
-#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
- #define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
-#endif
+#include "MediaFoundationCommon.h"
 
 // Windows' own encoders, through Media Foundation's Sink Writer: H.264 and
 // AAC in an MP4, as the Mac writes, with nothing added to the build. The N
@@ -30,69 +13,7 @@ namespace carve::app
 
 namespace
 {
-    using Microsoft::WRL::ComPtr;
-
-    juce::String describe (HRESULT hr)
-    {
-        return juce::String (std::system_category().message ((int) hr)).trim()
-             + " (0x" + juce::String::toHexString ((int) hr) + ")";
-    }
-
-    bool hasSystemDll (const wchar_t* name)
-    {
-        if (auto* library = ::LoadLibraryExW (name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
-        {
-            ::FreeLibrary (library);
-            return true;
-        }
-
-        return false;
-    }
-
-    // COM and Media Foundation for as long as one of these lives. COM may
-    // already be set up on this thread the other way (JUCE's message thread
-    // is single-threaded); Media Foundation works either way.
-    struct MediaFoundationScope
-    {
-        MediaFoundationScope()
-        {
-            const auto com = ::CoInitializeEx (nullptr, COINIT_MULTITHREADED);
-            comStarted = SUCCEEDED (com);
-            started = ::MFStartup (MF_VERSION, MFSTARTUP_LITE);
-        }
-
-        ~MediaFoundationScope()
-        {
-            if (SUCCEEDED (started))
-                ::MFShutdown();
-
-            if (comStarted)
-                ::CoUninitialize();
-        }
-
-        bool ok() const  { return SUCCEEDED (started); }
-
-        bool comStarted = false;
-        HRESULT started = E_FAIL;
-    };
-
-    bool hasEncoder (const GUID& category, const GUID& majorType, const GUID& subtype)
-    {
-        MFT_REGISTER_TYPE_INFO output { majorType, subtype };
-        IMFActivate** activates = nullptr;
-        UINT32 count = 0;
-
-        const auto hr = ::MFTEnumEx (category,
-                                     MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_HARDWARE
-                                         | MFT_ENUM_FLAG_SORTANDFILTER,
-                                     nullptr, &output, &activates, &count);
-
-        for (UINT32 i = 0; i < count; ++i)
-            activates[i]->Release();
-
-        ::CoTaskMemFree (activates);
-        return SUCCEEDED (hr) && count > 0;
-    }
+    using namespace mf;
 
     struct Probe
     {
@@ -102,12 +23,12 @@ namespace
 
     Probe probe()
     {
-        if (! hasSystemDll (L"mfplat.dll") || ! hasSystemDll (L"mfreadwrite.dll"))
+        if (! hasMediaFoundation())
             return { false, NEEDS_TRANS ("Video export needs the Windows Media Feature Pack") };
 
-        const MediaFoundationScope mf;
+        const Scope mediaFoundation;
 
-        if (! mf.ok())
+        if (! mediaFoundation.ok())
             return { false, NEEDS_TRANS ("Video export needs the Windows Media Feature Pack") };
 
         if (! hasEncoder (MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_H264)
@@ -121,20 +42,6 @@ namespace
     {
         static const Probe result = probe();
         return result;
-    }
-
-    constexpr LONGLONG unitsPerSecond = 10'000'000;   // Media Foundation's 100 ns
-
-    // Each step either does its part or says what failed.
-    struct Failure
-    {
-        juce::String message;
-    };
-
-    void check (HRESULT hr, const char* what)
-    {
-        if (FAILED (hr))
-            throw Failure { juce::String (what) + ": " + describe (hr) };
     }
 
     ComPtr<IMFMediaType> videoType (const GUID& subtype)
@@ -162,25 +69,6 @@ namespace
         return type;
     }
 
-    ComPtr<IMFSample> sampleOf (const void* data, DWORD size, LONGLONG start, LONGLONG duration)
-    {
-        ComPtr<IMFMediaBuffer> buffer;
-        check (::MFCreateMemoryBuffer (size, &buffer), "Out of memory");
-
-        BYTE* destination = nullptr;
-        check (buffer->Lock (&destination, nullptr, nullptr), "Out of memory");
-        std::memcpy (destination, data, size);
-        buffer->Unlock();
-        check (buffer->SetCurrentLength (size), "Out of memory");
-
-        ComPtr<IMFSample> sample;
-        check (::MFCreateSample (&sample), "Out of memory");
-        check (sample->AddBuffer (buffer.Get()), "Out of memory");
-        check (sample->SetSampleTime (start), "Out of memory");
-        check (sample->SetSampleDuration (duration), "Out of memory");
-        return sample;
-    }
-
     juce::String encode (const VideoEncodeJob& job, std::atomic<float>& progress, const std::function<bool()>& shouldStop)
     {
         video::MixdownReader mixdown (job.audioFile);
@@ -197,10 +85,10 @@ namespace
         if (sampleRate != 44100 && sampleRate != 48000)
             return "A video's sound has to be 44.1 or 48 kHz";
 
-        const MediaFoundationScope mf;
+        const Scope mediaFoundation;
 
-        if (! mf.ok())
-            return "Could not start Media Foundation: " + describe (mf.started);
+        if (! mediaFoundation.ok())
+            return "Could not start Media Foundation: " + describe (mediaFoundation.started);
 
         job.destination.deleteFile();
 

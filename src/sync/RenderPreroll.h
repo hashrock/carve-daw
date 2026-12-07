@@ -92,6 +92,15 @@ struct RenderOutput
 
     // Filled in, if given.
     std::shared_ptr<RenderReport> report;
+
+    // For a format JUCE has no writer for -- AAC, MP3 -- whose encoder wants
+    // a whole file to read. When set, `format` and `bitDepth` are ignored:
+    // what would have gone to the destination, normalised as asked, goes to a
+    // 32-bit float WAV in the temporary folder instead, and this is handed
+    // that and the destination to write. Returns an error, or empty; asks
+    // shouldStop (which may be empty) as it goes.
+    std::function<juce::String (const juce::File& floatWav, const juce::File& destination,
+                                const std::function<bool()>& shouldStop)> encode;
 };
 
 // How many samples early a render starts: whole blocks, at least half a
