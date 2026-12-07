@@ -24,7 +24,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
     drumNote.setColour (juce::Label::textColourId, juce::Colour (graphs::colours::dimText));
     addAndMakeVisible (drumNote);
 
-    resetButton.setTooltip ("Put this drum's knobs back as recorded");
+    resetButton.setTooltip (TRANS ("Put this drum's knobs back as recorded"));
     resetButton.onClick = [this]
     {
         if (auto* p = getPlugin())
@@ -32,7 +32,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
     };
     addAndMakeVisible (resetButton);
 
-    playButton.setTooltip ("Play this drum");
+    playButton.setTooltip (TRANS ("Play this drum"));
     playButton.onClick = [this] { play (selected, 100); };
     addAndMakeVisible (playButton);
 
@@ -62,15 +62,17 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
     kitHint.setFont (uiFont (fonts::small));
     kitHint.setColour (juce::Label::textColourId, juce::Colour (graphs::colours::faint));
     kitHint.setJustificationType (juce::Justification::topLeft);
-    kitHint.setText ("Click a drum to hear it and edit it. The number is its MIDI note; "
-                     "the bar under it, its level. A dot marks a drum that has been changed.", juce::dontSendNotification);
+    kitHint.setText (TRANS ("Click a drum to hear it and edit it. The number is its MIDI note; "
+                           "the bar under it, its level. A dot marks a drum that has been changed."),
+                     juce::dontSendNotification);
     addAndMakeVisible (kitHint);
 
     legend.setFont (uiFont (fonts::small));
     legend.setColour (juce::Label::textColourId, juce::Colour (graphs::colours::faint));
     legend.setJustificationType (juce::Justification::topLeft);
-    legend.setText ("Drag a layer's dot up or down for its level, the tail's sideways for the decay. "
-                    "Double-click a dot to put it back.", juce::dontSendNotification);
+    legend.setText (TRANS ("Drag a layer's dot up or down for its level, the tail's sideways for the decay. "
+                          "Double-click a dot to put it back."),
+                    juce::dontSendNotification);
     addAndMakeVisible (legend);
 
     worker.startThread();
@@ -139,7 +141,7 @@ void AcousticDrumsEditor::select (int pad)
         if (n > 0)
             notes << (notes.isEmpty() ? "" : ", ") << juce::MidiMessage::getMidiNoteName (n, true, true, 3) << " (" << n << ")";
 
-    drumNote.setText ("Note " + notes, juce::dontSendNotification);
+    drumNote.setText (TRANS ("Note <notes>").replace ("<notes>", notes), juce::dontSendNotification);
 
     for (auto& p : pads)
         p->repaint();
@@ -792,7 +794,7 @@ AcousticDrumsEditor::Param AcousticDrumsEditor::SoundGraph::handleParam (int han
 
 AcousticDrumsEditor::PitchToneGraph::PitchToneGraph (AcousticDrumsEditor& e) : editor (e)
 {
-    setTooltip ("Drag across to tune the drum, up to make it brighter. Double-click the dot to put it back.");
+    setTooltip (TRANS ("Drag across to tune the drum, up to make it brighter. Double-click the dot to put it back."));
 }
 
 juce::Rectangle<float> AcousticDrumsEditor::PitchToneGraph::getPlotArea() const
@@ -824,10 +826,10 @@ void AcousticDrumsEditor::PitchToneGraph::paintPlot (juce::Graphics& g, juce::Re
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (graphs::colours::faint));
     auto inner = plot.reduced (6.0f, 4.0f);
-    g.drawText ("brighter", inner, juce::Justification::topLeft);
-    g.drawText ("darker", inner, juce::Justification::bottomLeft);
-    g.drawText ("lower", inner, juce::Justification::centredLeft);
-    g.drawText ("higher", inner, juce::Justification::centredRight);
+    g.drawText (TRANS ("brighter"), inner, juce::Justification::topLeft);
+    g.drawText (TRANS ("darker"), inner, juce::Justification::bottomLeft);
+    g.drawText (TRANS ("lower"), inner, juce::Justification::centredLeft);
+    g.drawText (TRANS ("higher"), inner, juce::Justification::centredRight);
 
     if (p == nullptr)
         return;

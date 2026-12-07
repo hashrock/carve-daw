@@ -147,7 +147,7 @@ private:
 
         GabberKickEditor& editor;
         int index = 0;
-        juce::TextButton enabled { "On" }, up { "<" }, down { ">" }, duplicate { "Duplicate" }, remove { "Delete" };
+        juce::TextButton enabled { "On" }, up { "<" }, down { ">" }, duplicate { TRANS ("Duplicate") }, remove { TRANS ("Delete") };
         juce::ComboBox shape;
         Graph eq, curve;
         std::unique_ptr<KnobSection> eqKnobs, shaperKnobs;
@@ -221,7 +221,7 @@ private:
 
     te::SafeSelectable<te::Plugin> plugin;
     PresetBar presetBar;
-    juce::TextButton hit { "HIT" }, exportButton { "Export WAV" };
+    juce::TextButton hit { "HIT" }, exportButton { TRANS ("Export WAV") };
     juce::ToggleButton normalize { "Normalize" };
     juce::Label status, noStages;
     std::unique_ptr<Graph> pitchGraph, ampGraph;

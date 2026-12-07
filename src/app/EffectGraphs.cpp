@@ -527,7 +527,7 @@ public:
 
     explicit StereoImagerGraph (plugins::StereoImagerPlugin& p) : plugin (&p)
     {
-        setTooltip ("Drag across for Mono Below (to the far left for off), up and down for Width");
+        setTooltip (TRANS ("Drag across for Mono Below (to the far left for off), up and down for Width"));
         startTimerHz (15);
     }
 
@@ -600,7 +600,7 @@ protected:
             g.drawText (label, juce::Rectangle<float> (50.0f, 14.0f).withCentre ({ xFor (hz), p.getBottom() + 8.0f }),
                         juce::Justification::centred);
 
-        g.drawText ("stereo width by frequency", p.reduced (6.0f, 3.0f), juce::Justification::topLeft);
+        g.drawText (TRANS ("stereo width by frequency"), p.reduced (6.0f, 3.0f), juce::Justification::topLeft);
     }
 
     std::vector<Handle> getHandles() override

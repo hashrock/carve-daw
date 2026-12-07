@@ -40,7 +40,7 @@ UtauEditor::UtauEditor (plugins::UtauPlugin& singerToShow) : plugin (&singerToSh
     }
 
     pitchPreview.valueOf = [this] (const juce::Identifier& id, double fallback) { return knobValue (id, fallback); };
-    pitchPreview.setTooltip ("A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps.");
+    pitchPreview.setTooltip (TRANS ("A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps."));
     addAndMakeVisible (pitchPreview);
 
     singerButton.onClick = [this] { showSingerMenu(); };
@@ -159,7 +159,7 @@ bool UtauEditor::sideBySide (int width) const
 
 UtauEditor::SingerButton::SingerButton() : juce::Button ("Singer")
 {
-    setTooltip ("Choose who sings: a voicebank from the sound library, one sung with lately, or a folder");
+    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, or a folder"));
     setWantsKeyboardFocus (false);
 }
 
@@ -308,15 +308,17 @@ void UtauEditor::refreshFromPlugin()
     }
     else if (const auto failed = singer->getNumFailed(); failed > 0)
     {
-        status = juce::String (failed) + (failed == 1 ? " note" : " notes") + " could not be sung: "
-                 + singer->getLastRenderError();
+        status = (failed == 1 ? TRANS ("<n> note could not be sung: <error>")
+                              : TRANS ("<n> notes could not be sung: <error>"))
+                     .replace ("<n>", juce::String (failed))
+                     .replace ("<error>", singer->getLastRenderError());
         colour = juce::Colour (0xffe0a060);
     }
     else if (const auto silent = countSilentNotes (bank.get()); silent > 0)
     {
-        status = juce::String (silent) + (silent == 1 ? " note has no recording for its lyric and stays silent"
-                                                      : " notes have no recording for their lyrics and stay silent")
-                 + " (struck through in the Pianoroll)";
+        status = (silent == 1 ? TRANS ("<n> note has no recording for its lyric and stays silent (struck through in the Piano Roll)")
+                              : TRANS ("<n> notes have no recording for their lyrics and stay silent (struck through in the Piano Roll)"))
+                     .replace ("<n>", juce::String (silent));
         colour = juce::Colour (0xffe0604f);
     }
 

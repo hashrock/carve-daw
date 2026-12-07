@@ -210,12 +210,12 @@ private:
     double shownBeatsPerBar = 4.0;
     bool dragOver = false;
 
-    juce::TextButton loadButton { "Load Loop..." };
+    juce::TextButton loadButton { TRANS ("Load Loop...") };
     juce::Label fileLabel, barsLabel, bpmLabel, slicesLabel, countLabel, hint, dropHint;
     juce::ComboBox barsBox;
     juce::ToggleButton repitchToggle { "Repitch" };
     std::array<juce::TextButton, 4> divideButtons;
-    juce::TextButton detectButton { "Detect" };
+    juce::TextButton detectButton { TRANS ("Detect") };
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" }, fitButton { "Fit" };
     juce::Slider sensitivity;
     BreakSliceView slices;

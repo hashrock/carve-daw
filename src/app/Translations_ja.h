@@ -60,6 +60,22 @@
 //     check-translations.py が未翻訳と数える）。
 //   - 訳が英語より長くて決まった幅に入らないときは、詰めて押し込まない:
 //     幅を測って広げる（TextFit.h の widthFor）か、短い言い方にする。
+//
+// 概念名の機械用の写し。check-translations.py がここを読み、英語に concepts
+// の名前（大文字始まりの語として）がある行は日本語にも同じ綴りで出ているか、
+// 日本語に katakana の書き方が出ていないかを確かめる。上の方針を変えたら
+// ここも変える。Song は「Song モード」と「Song」1 語のボタンだけが概念名で、
+// ファイルとしての Song は「曲」なので Song mode と書いている（括弧の中は
+// 日本語に出ていればよい綴り:「Song モード」）。Video も書き出す
+// 形式としては「動画」なので一覧には Video track だけを置く。tempo は一般の
+// 言葉（テンポ）で、概念名はラベルの TEMPO だけ。
+//   concepts: Mixer, Sample Browser, Browser, Generator, Pattern Editor, Pattern, Song mode (Song), Playlist,
+//   concepts: Piano Roll, Clip, TEMPO, SIG, Sound Library, Flipbook, Video track, Audio track,
+//   concepts: Reference track, Master, Group, Mastering
+//   katakana: ジェネレーター, ジェネレータ, パターン, プレイリスト, ピアノロール, ピアノ・ロール, クリップ,
+//   katakana: ミキサー, ブラウザー, ブラウザ, フリップブック, マスタリングモード, マスタリング モード,
+//   katakana: リファレンストラック, ビデオトラック, オーディオトラック, サウンドライブラリ, マスター,
+//   katakana: グループ, ソングモード, ソング モード
 namespace carve::app::translations
 {
 
@@ -84,20 +100,21 @@ countries: jp
 "File" = "ファイル"
 "Edit" = "編集"
 "View" = "表示"
+"Help" = "ヘルプ"
 "New" = "新規"
 "Open..." = "開く..."
 "Clear Menu" = "メニューを消去"
 "Open Recent" = "最近使った項目を開く"
-"Open Demo Song" = "デモ曲を開く"
 "Open Sample Song" = "サンプル曲を開く"
 "Save" = "保存"
 "Save As..." = "別名で保存..."
-"Export WAV..." = "WAV を書き出す..."
 "Undo" = "取り消す"
 "Redo" = "やり直す"
 "Sample Browser" = "Sample Browser"
 "Mixer" = "Mixer"
-"Pattern Editor" = "Pattern Editor"
+"Piano Roll" = "Piano Roll"
+"Play from the Computer Keyboard" = "PC キーボードで演奏"
+"Quick Start Guide" = "クイックスタート"
 "Sound Library..." = "Sound Library..."
 "Plugins..." = "プラグイン..."
 
@@ -132,9 +149,40 @@ countries: jp
 "Open song" = "曲を開く"
 "Open failed" = "開けませんでした"
 "Could not read <file>" = "<file> を読み込めませんでした。"
+"Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first" = "Capture するものがありません。先に MIDI キーボードか PC キーボード (Cmd+K) で弾いてください"
+"The computer keyboard plays notes (Cmd+K to stop)" = "PC キーボードでノートを弾けます (Cmd+K でやめる)"
+"The computer keyboard is back to shortcuts" = "PC キーボードをショートカットに戻しました"
+"No reference track: add one with + Generator > Reference track" = "Reference track がありません。+ Generator > Reference track で追加できます"
+"No audio output device, so nothing can be heard" = "オーディオの出力デバイスがないため、音が出ません"
+"Gestures" = "操作のヒント"
+"Nothing to paste: copy clips first (Cmd+C)" = "貼り付けるものがありません。先に Clip をコピーしてください (Cmd+C)"
+
+// SampleSongMenu.h
+"four-on-the-floor house, 124 BPM" = "四つ打ちのハウス、124 BPM"
+"hip-hop beat, 88 BPM" = "ヒップホップのビート、88 BPM"
+"ambient, no drums, 72 BPM" = "ドラムなしのアンビエント、72 BPM"
+"recorded drums and electric bass, 96 BPM" = "生ドラムとエレキベース、96 BPM"
+"the smallest song: bass, chords and a melody" = "いちばん小さな曲：ベース・コード・メロディー"
+
+// PlaylistEmptyHint.h
+"Drag along a Generator's row to place its Pattern on the Playlist" = "Generator の行をドラッグすると、Pattern を Playlist に並べられます"
+"Drag along a Generator's row to place its Pattern on the Playlist (Paint, B)" = "Generator の行をドラッグすると、Pattern を Playlist に並べられます (ペイント、B)"
+"Start a song" = "曲を作りはじめる"
+"1. + Generator: add an instrument" = "1. + Generator で楽器を追加"
+"2. Double tap its pattern, then tap or drag to draw notes in the Piano Roll" = "2. 行の Pattern をダブルタップして、Piano Roll でタップかドラッグしてノートを描く"
+"2. Double-click its pattern, then click or drag to draw notes in the Piano Roll" = "2. 行の Pattern をダブルクリックして、Piano Roll でクリックかドラッグしてノートを描く"
+"3. Play to hear it" = "3. 再生ボタンで聴く"
+"3. Space to play" = "3. Space で再生"
+"Open a Sample Song..." = "サンプル曲を開く..."
+"No gestures to show here" = "ここで使える操作はありません"
 
 // TransportBar.cpp
-"Export Audio..." = "オーディオを書き出す..."
+"Pattern: loop the patterns you are working on. Song: play the Playlist as arranged." = "Pattern：編集中の Pattern をくり返し再生します。Song：Playlist に並べたとおりに曲を再生します"
+"Play notes from the computer keyboard (Cmd+K)" = "PC キーボードでノートを弾く (Cmd+K)"
+"Computer keyboard" = "PC キーボード"
+"MASTERING" = "MASTERING"
+"Mastering mode is on: you are hearing the mastering chain. Click to turn it off (Shift+Cmd+M)" = "Mastering モードがオンです。マスタリングチェーンを通した音を聴いています。クリックでオフ (Shift+Cmd+M)"
+"Connect a MIDI keyboard, or play the computer keyboard (Cmd+K), to record" = "MIDI キーボードをつなぐか、Cmd+K で PC キーボードを使うと録音できます"
 "Analyzer..." = "アナライザー..."
 
 // MissingMediaWindow.cpp
@@ -160,6 +208,29 @@ countries: jp
 // ExportComponent.cpp
 "Export stems..." = "ステムを書き出す..."
 "Export..." = "書き出す..."
+"Export" = "書き出し"
+"Loudness" = "ラウドネス"
+"As mixed" = "ミックスのまま"
+"Streaming (-14 LUFS, -1 dBTP)" = "配信向け (-14 LUFS, -1 dBTP)"
+"Apple Music, podcasts (-16 LUFS, -1 dBTP)" = "Apple Music・ポッドキャスト向け (-16 LUFS, -1 dBTP)"
+"Loud master (-9 LUFS, -0.3 dBTP)" = "音圧高め (-9 LUFS, -0.3 dBTP)"
+"Broadcast, EBU R128 (-23 LUFS, -1 dBTP)" = "放送向け、EBU R128 (-23 LUFS, -1 dBTP)"
+"Bring the mixdown to this integrated loudness with one gain over the whole file -- no limiting. If that would put the true peak over the ceiling, it stops at the ceiling." = "ファイル全体に同じゲインをかけて、このラウドネスにそろえます（リミッターはかけません）。トゥルーピークが上限を超えるときは、上限で止めます。"
+"Add a little noise as the floats are rounded to 16 bits, so quiet passages fade into hiss rather than into distortion" = "16 bit に丸めるときに小さなノイズを足し、静かな部分がひずまずにノイズの中へ消えるようにします"
+"Content" = "内容"
+"Format" = "形式"
+"Range" = "範囲"
+"Sample rate" = "サンプルレート"
+"Bit depth" = "ビット深度"
+"Quality" = "音質"
+"Mixdown" = "ミックスダウン"
+"Stems (one file per generator)" = "ステム（Generator ごとに 1 ファイル）"
+"Whole song" = "曲全体"
+"Loop range" = "ループ範囲"
+"Game loop (intro + loop)" = "ゲーム用ループ（イントロ + ループ）"
+"Render the mixdown through the master's mastering chain, whether or not mastering mode is on" = "Mastering モードがオフでも、Master のマスタリングチェーンを通して書き出します"
+"Mastering mode is off, so this will sound different from what you are hearing: the export goes through the mastering chain." = "Mastering モードがオフなので、今聴いている音とは違って聞こえます（書き出しはマスタリングチェーンを通ります）。"
+"The Playlist is empty. Place your patterns on it (Song mode) to export them." = "Playlist が空です。Pattern を Playlist に並べると (Song モード) 書き出せます。"
 "Cancelled" = "キャンセルしました"
 "Close" = "閉じる"
 "Nothing to render - the song is empty" = "書き出すものがありません。曲が空です"
@@ -553,7 +624,7 @@ R"ja(
 "Generator" = "Generator"
 "Paint (B): drag to lay the selected pattern into empty bars" = "ペイント (B)：ドラッグで、選択中の Pattern を空いている小節に並べる"
 "Select (E): click and drag clips, or rubber-band empty space" = "選択 (E)：Clip をクリックしてドラッグ、または空いた所をドラッグで囲んで選ぶ"
-"Add a generator: synth, sampler, drum kit, plugin or audio track" = "Generator を追加：シンセ、サンプラー、ドラムキット、プラグイン、オーディオトラック"
+"Add a Generator: a row for an instrument (or for audio, or video)" = "Generator を追加：楽器（またはオーディオ・映像）の行"
 "click to add a point" = "クリックでポイントを追加"
 
 // PianoRollComponent.cpp
@@ -699,6 +770,12 @@ R"ja(
 "Saved to <place>" = "<place> に保存しました。"
 "Export kick" = "キックを書き出す"
 
+// UtauEditor.cpp: the status line
+"<n> note could not be sung: <error>" = "<n> 個のノートを歌えませんでした: <error>"
+"<n> notes could not be sung: <error>" = "<n> 個のノートを歌えませんでした: <error>"
+"<n> note has no recording for its lyric and stays silent (struck through in the Piano Roll)" = "<n> 個のノートは歌詞の録音がないため鳴りません（Piano Roll で取り消し線つき）"
+"<n> notes have no recording for their lyrics and stay silent (struck through in the Piano Roll)" = "<n> 個のノートは歌詞の録音がないため鳴りません（Piano Roll で取り消し線つき）"
+
 // DuckerGraph.h, and the Ducker's trigger picker (MixerComponent.cpp)
 "Drag the bottom of the dip for depth and attack, the end for the release, the middle for the curve" = "くぼみの底をドラッグで深さとアタック、右端で戻るまでの長さ、中ほどで戻り方のカーブ"
 "1 beat" = "1 拍"
@@ -819,11 +896,171 @@ R"ja(
 "Generator window" = "Generator ウィンドウ"
 "Show the instrument and the Piano Roll together" = "楽器と Piano Roll を並べて表示"
 "The instrument above, the Piano Roll below. Drag the line between them to resize." = "上に楽器、下に Piano Roll。間の線をドラッグすると高さを変えられます。"
-"One at a time, behind the Inst and Pianoroll tabs." = "Inst と Pianoroll のタブで片方ずつ表示します。"
+"One at a time, behind the Inst and Piano Roll tabs." = "Inst と Piano Roll のタブで片方ずつ表示します。"
 "Drag to resize. Double-click to fit the instrument." = "ドラッグで高さを変更、ダブルクリックで楽器の大きさに戻す"
 "Drag down to show the instrument." = "下にドラッグすると楽器を表示"
 "Show the instrument" = "楽器を表示"
 "Hide the instrument" = "楽器を隠す"
+)ja"
+R"ja(
+// AcousticDrumsEditor.cpp
+"Put this drum's knobs back as recorded" = "このドラムのつまみを録音のままに戻す"
+"Play this drum" = "このドラムを鳴らす"
+"Click a drum to hear it and edit it. The number is its MIDI note; the bar under it, its level. A dot marks a drum that has been changed." = "ドラムをクリックすると鳴らして編集できます。数字は MIDI ノート番号、その下のバーは音量です。点の付いたドラムは変更済みです。"
+"Drag a layer's dot up or down for its level, the tail's sideways for the decay. Double-click a dot to put it back." = "レイヤーの点を上下にドラッグで音量、余韻の端を左右にドラッグで減衰の長さ。点をダブルクリックで元に戻します。"
+"Note <notes>" = "ノート <notes>"
+"Drag across to tune the drum, up to make it brighter. Double-click the dot to put it back." = "左右にドラッグでドラムのチューニング、上で明るい音に。点をダブルクリックで元に戻します。"
+"brighter" = "明るく"
+"darker" = "暗く"
+"lower" = "低く"
+"higher" = "高く"
+
+// ActionBar.h
+"Open in editor" = "エディターで開く"
+"Eraser: drag over items to delete them" = "消しゴム：なぞった項目を削除"
+
+// AnalyzerWindow.cpp, AnalyzerWindow.h. The meters' names (LUFS, LRA, PLR,
+// True peak, Momentary, Short-term) stay English, as every meter shows them.
+"What the readings are judged against" = "測定値を比べる目標"
+"Start the integrated loudness, range and true peak over" = "Integrated ラウドネス、レンジ、トゥルーピークを測り直す"
+"Start them over whenever playback starts" = "再生を始めるたびに測り直す"
+"Reset on play" = "再生時にリセット"
+"Hold" = "ホールド"
+"Reference" = "Reference"
+"How wide a band each point of the curve averages" = "カーブの各点が平均する帯域の幅"
+"Flat" = "フラット"
+"Tilt the curve up towards the top, so pink noise -- and a balanced mix, roughly -- draws flat" = "高域ほどカーブを持ち上げ、ピンクノイズ（とバランスのよいミックスもおおよそ）が平らに見えるようにする"
+"Fast" = "速い"
+"Slow" = "遅い"
+"How quickly the curve follows: fast to see a hit, slow for the balance" = "カーブの追従の速さ：速いと一打ごとに、遅いと全体のバランスが見えます"
+"Keep each band's highest level, falling slowly" = "帯域ごとの最大値を残し、ゆっくり下げる"
+"Lay the reference's long-term spectrum over the mix's, at the level it is played at" = "Reference の長時間スペクトルを、再生している音量でミックスに重ねる"
+"History" = "履歴"
+"Spectrum" = "スペクトラム"
+"Stereo" = "ステレオ"
+"play to measure" = "再生すると測ります"
+"on target" = "目標どおり"
+"<n> LU louder than target" = "目標より <n> LU 大きい"
+"<n> LU quieter than target" = "目標より <n> LU 小さい"
+"last 60 s  -  short-term (orange), momentary (grey), target band (green)" = "直近 60 秒  -  Short-term（オレンジ）、Momentary（グレー）、目標の範囲（緑）"
+"Correlation" = "相関"
+"Balance" = "左右バランス"
+"Peak" = "ピーク"
+
+// BreakEditor.cpp, BreakEditor.h
+"Load Loop..." = "ループを読み込む..."
+"Detect" = "検出"
+"Bars" = "小節"
+"Slice" = "スライス"
+"Play the whole loop faster or slower with the song's tempo, pitch and all. Off, each slice plays as recorded and only its start follows the beat." = "曲のテンポに合わせて、ループ全体を音程ごと速く・遅く再生します。オフにすると、各スライスは録音のまま鳴り、始まる位置だけが拍に合います。"
+"Cut the loop into <n> equal slices" = "ループを <n> 等分にカット"
+"Cut at the hits: wherever the loop gets suddenly louder" = "アタックでカット：ループが急に大きくなる所で切ります"
+"How quiet a hit Detect still cuts at: left for only the big hits, right for every ghost note" = "Detect がどこまで小さな音で切るか：左は大きな音だけ、右はゴーストノートまで"
+"Zoom out (cmd-scroll or pinch on the waveform)" = "縮小（波形の上で Cmd+スクロール、またはピンチ）"
+"Zoom in (cmd-scroll or pinch on the waveform)" = "拡大（波形の上で Cmd+スクロール、またはピンチ）"
+"Show the whole loop" = "ループ全体を表示"
+"Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move." = "スライスをクリックで試聴。ダブルクリックでカット、カットをドラッグで移動 (Alt: スナップなし)、右クリックで削除。Cmd+スクロールかピンチで拡大縮小、スクロールで移動。"
+"Load a drum loop, or drop one here" = "ドラムループを読み込むか、ここにドロップ"
+"No loop loaded" = "ループが読み込まれていません"
+
+// DrumSynthEditor.cpp
+"MIDI note <n>" = "MIDI ノート <n>"
+
+// EffectGraphs.cpp, EffectParameterWindow.h
+"Drag across for Mono Below (to the far left for off), up and down for Width" = "左右にドラッグで Mono Below（左端でオフ）、上下で Width"
+"stereo width by frequency" = "周波数ごとのステレオ幅"
+"This effect has no editable parameters." = "このエフェクトには編集できるパラメーターがありません。"
+)ja"
+R"ja(
+// ElectricBassEditor.cpp. Pluck / Hammer / Slide and the knobs are names.
+"Every note plucked, overlapping or not" = "重なっていてもいなくても、すべてのノートを弾き直す"
+"A note started over a held one hammers on (or pulls off, going down)" = "伸ばしているノートに重ねたノートはハンマリング（下がるときはプリング）"
+"A note started over a held one is slid to" = "伸ばしているノートに重ねたノートへはスライド"
+"A new note stops the one before, as on one string" = "1 本の弦のように、新しいノートで前のノートが止まる"
+"A slide glides instead of stepping through the frets it crosses" = "スライドがフレットを刻まず、なめらかに移る"
+"Play the note the drawings show" = "図に示しているノートを鳴らす"
+"showing <note>" = "表示中: <note>"
+"Drag the dot along the string to pluck somewhere else, the shaded edge to palm-mute. Double-click either to put it back." = "点を弦に沿ってドラッグで弾く位置を、影の端でパームミュートを変えます。ダブルクリックで元に戻します。"
+"12th fret" = "12 フレット"
+"harmonics 1-16" = "倍音 1〜16"
+"Drag the handles up or down: Tone tilts the spectrum, Body lifts the lowest harmonics, Buzz the fret rattle. Grey is the note as recorded." = "ハンドルを上下にドラッグ：Tone でスペクトルの傾き、Body で低い倍音、Buzz でフレットのビビリ。グレーは録音のままの音です。"
+"Drag the tail sideways to make the note ring longer or shorter. Grey is as recorded." = "余韻の端を左右にドラッグで、ノートの鳴る長さを変えます。グレーは録音のままです。"
+"What a note started over a held one does. In the piano roll, notes can be marked one by one instead (Into the note, Out)" = "伸ばしているノートに重ねたノートの鳴り方。Piano Roll では、ノートごとに指定することもできます (Into the note, Out)"
+"plucked again" = "弾き直す"
+"hammered on" = "ハンマリング"
+"slid to" = "スライド"
+"held note" = "伸ばす音"
+"next note, over it" = "重ねた次の音"
+"level" = "音量"
+
+// GabberKickEditor.cpp, GabberKickEditor.h. KICK / OUTPUT / DRIVE STAGES are
+// section names and stay English.
+"Play the kick (MIDI note 36; other notes repitch it)" = "キックを鳴らす（MIDI ノート 36。ほかのノートでは音程が変わります）"
+"No drive stages: the kick goes straight to the output. + adds one." = "ドライブ段がないので、キックはそのまま出力に送られます。+ で追加します。"
+"EQ -> Shaper, left to right. Drag a tab to reorder." = "EQ -> Shaper の順に左から。タブをドラッグで並べ替え。"
+"Move this stage earlier in the chain" = "この段をチェーンの前へ移動"
+"Move this stage later in the chain" = "この段をチェーンの後ろへ移動"
+"Click to edit a stage, drag to change its place in the chain" = "クリックで段を編集、ドラッグでチェーン内の位置を変更"
+"Normalize the kick's peak to -1 dBFS" = "キックのピークを -1 dBFS にノーマライズ"
+"Export WAV" = "WAV を書き出す"
+
+// GeneratorWindow.cpp, GeneratorWindow.h
+"New pattern" = "新規 Pattern"
+"Clone this pattern (cmd-D)" = "この Pattern を複製 (Cmd+D)"
+"Rename, delete, copy, MIDI in/out" = "名前の変更、削除、コピー、MIDI の読み込み・書き出し"
+"Percentage of the sample to play. 100% plays all of it (the whole slice, for one sent from the Break Slicer). Double-click to reset." = "サンプルを再生する割合。100% で全体を鳴らします（Break Slicer から送ったものはスライス全体）。ダブルクリックで元に戻します。"
+"Load Sample..." = "サンプルを読み込む..."
+"or drop an audio file here" = "またはオーディオファイルをここにドロップ"
+
+// InstrumentFxPanels.h
+"Compress the whole kit" = "キット全体にコンプレッサーをかける"
+"off -- the kit as recorded" = "オフ：キットは録音のまま"
+"Drag the knee along the diagonal for the threshold, the right-hand end up or down for the ratio" = "ニーを対角線に沿ってドラッグでスレッショルド、右端を上下でレシオ"
+"The kit's level (grey) and the gain the compressor takes off it (orange). Drag the line for the threshold." = "キットの音量（グレー）と、コンプレッサーが下げる量（オレンジ）。線をドラッグでスレッショルド。"
+"Play the bass through the amp" = "ベースをアンプに通して鳴らす"
+"off -- straight from the DI" = "オフ：DI からそのまま"
+"The curve the bass goes through. Drag the handle up for more drive." = "ベースが通るカーブ。ハンドルを上にドラッグで歪みを強く。"
+"Bass and Treble up or down; Mid anywhere -- across for its frequency, up or down for its gain" = "Bass と Treble は上下に。Mid はどこへでも：左右で周波数、上下でゲイン"
+
+// MixerComponent.cpp
+"- group -" = "- Group -"
+"Which group bus this track plays through" = "このトラックを通す Group バス"
+"Hear this reference instead of the mix (backslash)" = "ミックスの代わりにこの Reference を聴く (バックスラッシュ)"
+"Trim on the reference, on top of the loudness match" = "ラウドネスを合わせたうえでの、Reference の音量の微調整"
+"Mastering mode (shift-cmd-M): hear the mastering chain. Off, it is bypassed -- no CPU, no latency -- but a mixdown export still goes through it" = "Mastering モード (Shift+Cmd+M)：マスタリングチェーンを通して聴きます。オフのときはバイパスされ（CPU も遅延も使いません）、ミックスダウンの書き出しだけがチェーンを通ります"
+"Delete this return: the sends to it go too" = "このリターンを削除（ここへのセンドも消えます）"
+"Ungroup: the tracks go back to the master" = "Group を解除：トラックは Master に戻ります"
+"No generators" = "Generator がありません"
+
+// PlaylistComponent.cpp
+"<name> (missing)" = "<name>（見つかりません）"
+"New audio track" = "新規 Audio track"
+"New visual track" = "新規 Video track"
+"Reference: solo it to hear it from its start" = "Reference：ソロにすると頭から聴けます"
+"Audio track: plays in Song mode" = "Audio track：Song モードで再生されます"
+"Pictures: show in Song mode" = "画像：Song モードで表示されます"
+"No pattern" = "Pattern なし"
+
+// RecentMediaList.h, SampleBrowser.cpp
+"Nothing used yet" = "まだ使ったものはありません"
+"Favorites" = "お気に入り"
+"Preview files on click" = "クリックでファイルを試聴"
+"Add a folder to the favourites" = "フォルダーをお気に入りに追加"
+"Up a folder (Backspace)" = "1 つ上のフォルダーへ (Backspace)"
+"Favourite this folder" = "このフォルダーをお気に入りにする"
+
+// SlateEditor.cpp, SoundFontEditor.cpp, SoundFontEditor.h
+"What LFO 1 moves" = "LFO 1 が動かすもの"
+"Load SF2..." = "SF2 を読み込む..."
+"Filter presets" = "プリセットを絞り込む"
+"Click a preset to hear it.  Drop an .sf2 anywhere here to load it." = "プリセットをクリックで試聴。.sf2 をここのどこかにドロップで読み込みます。"
+"No SF2 loaded" = "SF2 が読み込まれていません"
+
+// UtauEditor.cpp, VocalModelEditor.cpp
+"A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps." = "いまの Expression のつまみで歌う短いフレーズ：音程の移り、ビブラート、Snap の段。"
+"Choose who sings: a voicebank from the sound library, one sung with lately, or a folder" = "歌い手を選ぶ：Sound Library のボイスバンク、最近使ったもの、またはフォルダー"
+"What a key on a MIDI keyboard (or a preview in the piano roll) sings: kana or romaji, a mora per key press, round and round" = "MIDI キーボードの鍵盤（や Piano Roll での試聴）で歌う言葉：かなかローマ字で、1 回押すごとに 1 拍ずつ、くり返し"
+"Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルクリックし、かなかローマ字で入力します (Tab で次へ)。歌詞のないノートは「<lyric>」と歌います。"
 )ja";
 
 } // namespace carve::app::translations

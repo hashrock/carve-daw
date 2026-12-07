@@ -89,7 +89,7 @@ private:
 };
 
 //==============================================================================
-// The window's header while it is not split: Inst and Pianoroll, one of
+// The window's header while it is not split: Inst and Piano Roll, one of
 // them chosen.
 class GeneratorTabBar : public juce::Component
 {
@@ -137,7 +137,7 @@ public:
     }
 
     GeneratorTabButton instTab { "Inst", Icon::instrument },
-                       rollTab { "Pianoroll", Icon::pianoRoll };
+                       rollTab { TRANS ("Piano Roll"), Icon::pianoRoll };
 
 private:
     void choose (GeneratorView view)

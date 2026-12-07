@@ -35,7 +35,8 @@ public:
     {
         newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle,
         undo, redo,
-        toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary
+        toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
+        toggleTypingKeyboard, openGuide
     };
 
     virtual void perform (Action) = 0;
@@ -50,6 +51,9 @@ public:
     // where the app cannot reopen itself (the iPad).
     std::function<void()> onRestart;
     virtual bool isBrowserShown() const = 0;
+
+    // Whether the computer keyboard plays notes (Cmd+K), for the menu's tick.
+    virtual bool isTypingKeyboardOn() const = 0;
 
     // The songs opened or saved most recently, newest first, for the File
     // menus to list; file names rather than paths, because the paths make the

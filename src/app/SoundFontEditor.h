@@ -96,7 +96,7 @@ private:
     bool updatingSelection = false;
     bool dragOver = false;
 
-    juce::TextButton loadButton { "Load SF2..." };
+    juce::TextButton loadButton { TRANS ("Load SF2...") };
     juce::Label fileLabel, hint;
     juce::TextEditor filter;
     juce::ListBox list;

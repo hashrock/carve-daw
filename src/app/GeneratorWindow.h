@@ -224,7 +224,7 @@ private:
     juce::Rectangle<int> lastEditorSize;
     juce::Label info;
     DrumPadGrid pads;
-    juce::TextButton loadSampleButton { "Load Sample..." };
+    juce::TextButton loadSampleButton { TRANS ("Load Sample...") };
     RecentMediaList recentSamples;
     juce::Label sampleName, dropHint;
     bool sampleDragOver = false;
@@ -245,7 +245,7 @@ private:
 
 //==============================================================================
 // One window per selected generator, Orion-style: a header with Inst /
-// Pianoroll tabs over whichever view the tab picks. Replaces the separate
+// Piano Roll tabs over whichever view the tab picks. Replaces the separate
 // pattern-editor and instrument windows.
 //
 // Or, with Settings > Generator window turned on, split: no tabs, the
@@ -356,7 +356,7 @@ private:
     // resized the window).
     void rememberViewSize();
 
-    // Shows a view: Inst or Pianoroll from the tabs, split from the setting.
+    // Shows a view: Inst or Piano Roll from the tabs, split from the setting.
     void setView (GeneratorView view);
 
     // The tabs' height over the body: none while split, which has no tabs.

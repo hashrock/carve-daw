@@ -138,6 +138,15 @@ public:
     // Only ours: the host appends its own global ones.
     std::function<void (std::vector<ShortcutHelpBar::Entry>)> onShortcutHelpChanged;
 
+    // Cmd+V with nothing on the clipboard this playlist can paste, so the
+    // host can say so rather than the key appearing to do nothing.
+    std::function<void()> onNothingToPaste;
+
+    // Where the rows and the "+ Generator" band end: below it the viewport
+    // shows nothing of this component, and the host's empty-state hint
+    // (PlaylistEmptyHint.h) goes there.
+    int getContentHeight() const  { return contentHeight(); }
+
     // One parameter an automation lane can drive: volume, pan, or a parameter
     // of the generator's instrument or one of its insert effects. Names and
     // ranges for the latter only exist in the live engine, which this

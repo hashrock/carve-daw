@@ -59,6 +59,64 @@ public:
         repaint();
     }
 
+    // What the bar is showing (translated, and reworded for touch): the
+    // touch build's "?" button lists the same in a callout (HelpList below).
+    const std::vector<Entry>& getEntries() const  { return entries; }
+
+    // One entry: its key cap, then what it does. Returns the width it took.
+    static int paintEntry (juce::Graphics& g, const Entry& entry, juce::Rectangle<int> area)
+    {
+        const auto capFont = juce::Font (uiFont (fonts::small));
+        const auto capWidth = juce::GlyphArrangement::getStringWidthInt (capFont, entry.keys) + 10;
+        const auto textWidth = juce::GlyphArrangement::getStringWidthInt (capFont, entry.action) + 4;
+
+        auto cap = area.removeFromLeft (capWidth).reduced (0, 4);
+        g.setColour (juce::Colour (0xff35353d));
+        g.fillRoundedRectangle (cap.toFloat(), 3.0f);
+        g.setColour (juce::Colour (0xffd8d8dc));
+        g.setFont (capFont);
+        g.drawText (entry.keys, cap, juce::Justification::centred);
+
+        area.removeFromLeft (4);
+        g.setColour (juce::Colour (0xff9a9aa4));
+        g.drawText (entry.action, area.removeFromLeft (textWidth), juce::Justification::centredLeft);
+        return capWidth + 4 + textWidth;
+    }
+
+    // The entries one to a line, for a callout: the touch build has no room
+    // for the bar, and a finger has no hover to learn the gestures from, so
+    // a "?" button shows them on request instead (see MainComponent).
+    class HelpList : public juce::Component
+    {
+    public:
+        explicit HelpList (std::vector<Entry> toShow) : shown (std::move (toShow))
+        {
+            if (shown.empty())
+                shown.push_back ({ "", TRANS ("No gestures to show here") });
+
+            const auto font = juce::Font (uiFont (fonts::small));
+            int width = 200;
+
+            for (const auto& entry : shown)
+                width = juce::jmax (width, juce::GlyphArrangement::getStringWidthInt (font, entry.keys)
+                                               + juce::GlyphArrangement::getStringWidthInt (font, entry.action) + 30);
+
+            setSize (juce::jmin (width + 16, 520), (int) shown.size() * lineHeight + 12);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto area = getLocalBounds().reduced (8, 6);
+
+            for (const auto& entry : shown)
+                paintEntry (g, entry, area.removeFromTop (lineHeight));
+        }
+
+    private:
+        static constexpr int lineHeight = 30;
+        std::vector<Entry> shown;
+    };
+
     void paint (juce::Graphics& g) override
     {
         g.fillAll (juce::Colour (0xff1c1c20));
@@ -66,34 +124,19 @@ public:
         g.drawHorizontalLine (0, 0.0f, (float) getWidth());
 
         auto area = getLocalBounds().reduced (8, 0);
-        const auto capFont = uiFont (fonts::small);
-        const auto textFont = uiFont (fonts::small);
+        const auto font = juce::Font (uiFont (fonts::small));
 
         for (const auto& entry : entries)
         {
-            const auto capWidth = juce::GlyphArrangement::getStringWidthInt (juce::Font (capFont),
-                                                                             entry.keys) + 10;
-            const auto textWidth = juce::GlyphArrangement::getStringWidthInt (juce::Font (textFont),
-                                                                              entry.action) + 4;
+            const auto width = juce::GlyphArrangement::getStringWidthInt (font, entry.keys) + 10 + 4
+                               + juce::GlyphArrangement::getStringWidthInt (font, entry.action) + 4;
 
             // Drop whatever no longer fits rather than crowding: the entries
             // are ordered most-useful-first by the caller.
-            if (capWidth + textWidth + 12 > area.getWidth())
+            if (width + 12 > area.getWidth())
                 break;
 
-            auto cap = area.removeFromLeft (capWidth).reduced (0, 4);
-            g.setColour (juce::Colour (0xff35353d));
-            g.fillRoundedRectangle (cap.toFloat(), 3.0f);
-            g.setColour (juce::Colour (0xffd8d8dc));
-            g.setFont (capFont);
-            g.drawText (entry.keys, cap, juce::Justification::centred);
-
-            area.removeFromLeft (4);
-            g.setColour (juce::Colour (0xff9a9aa4));
-            g.setFont (textFont);
-            g.drawText (entry.action, area.removeFromLeft (textWidth),
-                        juce::Justification::centredLeft);
-
+            area.removeFromLeft (paintEntry (g, entry, area));
             area.removeFromLeft (12);
         }
     }

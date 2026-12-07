@@ -18,6 +18,8 @@
 #include "SoundLibraryWindow.h"
 #include "PlaylistComponent.h"
 #include "ShortcutHelpBar.h"
+#include "TransientMessage.h"
+#include "PlaylistEmptyHint.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
 #include "TransportBar.h"
@@ -49,6 +51,7 @@ public:
     void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) override;
     void perform (Action) override;
     bool isBrowserShown() const override  { return browser.isVisible(); }
+    bool isTypingKeyboardOn() const override;
     juce::StringArray recentSongNames() override;
     void openRecentSong (int index) override;
     void clearRecentSongs() override;
@@ -120,6 +123,7 @@ private:
     // looping before the hands are back on the keys.
     void capturePlayed();
     void toggleTypingKeyboard();
+    void openGuide();
 
     // One window per selection, the tab picking which half is in front. The
     // pattern editor above and the playlist's label double-click land here.
@@ -267,6 +271,20 @@ private:
     ClipPropertiesPanel clipProperties { undoManager };
     SampleBrowser browser { engine };
     ShortcutHelpBar helpBar;
+
+    // Touch only: the help bar has no room there, so this shows what it
+    // would in a callout (ShortcutHelpBar::HelpList).
+    juce::TextButton gestureHelpButton { "?" };
+
+    // Under the playlist's rows while it has nothing in it.
+    PlaylistEmptyHint emptyHint;
+    void updateEmptyHint();
+    void showSampleSongMenu (juce::Rectangle<int> screenArea);
+
+    // A shortcut's "nothing to do" and other passing news (TransientMessage.h).
+    TransientMessage transientMessage;
+    void showTransientMessage (const juce::String& text, const juce::String& buttonText = {},
+                               std::function<void()> buttonAction = {});
 
     // What the playlist last asked the help bar to show, so the bar can go
     // back to it when the pointer leaves the browser.

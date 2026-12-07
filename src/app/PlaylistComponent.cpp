@@ -192,7 +192,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     // juce::String.
     zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
     zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
-    addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
+    addTrackButton.setTooltip (TRANS ("Add a Generator: a row for an instrument (or for audio, or video)"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
                      &addTrackButton })
@@ -1488,7 +1488,7 @@ void PlaylistComponent::paintVisualClip (juce::Graphics& g, const model::Generat
 
     g.setColour (present ? juce::Colours::white.withAlpha (0.9f) : juce::Colour (0xffe0a060));
     g.setFont (uiFont (timelineTextHeight));
-    g.drawText (present ? clip.getName() : clip.getName() + " (missing)",
+    g.drawText (present ? clip.getName() : TRANS ("<name> (missing)").replace ("<name>", clip.getName()),
                 inner.withRight (juce::jmin (inner.getRight(), grip.isEmpty() ? r.getRight() : grip.getX()))
                     .reduced (2.0f, 0.0f).toNearestInt(),
                 juce::Justification::centredLeft);
@@ -2242,7 +2242,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
         if (fileDropTarget->row < 0)
         {
             g.setFont (uiFont (timelineTextHeight));
-            g.drawText (fileDropTarget->pictures ? "New visual track" : "New audio track",
+            g.drawText (fileDropTarget->pictures ? TRANS ("New visual track") : TRANS ("New audio track"),
                         r.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
         }
     }
@@ -2388,9 +2388,9 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
         {
             g.setColour (juce::Colour (0xff6e6e78));
             g.setFont (uiFont (timelineTextHeight));
-            g.drawText (generator.isReference() ? "Reference: solo it to hear it from its start"
-                        : generator.isAudio() ? "Audio track: plays in Song mode"
-                        : generator.isVisualSampler() ? "Pictures: show in Song mode" : "No pattern",
+            g.drawText (generator.isReference() ? TRANS ("Reference: solo it to hear it from its start")
+                        : generator.isAudio() ? TRANS ("Audio track: plays in Song mode")
+                        : generator.isVisualSampler() ? TRANS ("Pictures: show in Song mode") : TRANS ("No pattern"),
                         band.withLeft (juce::jmax (band.getX(), labelBandRight()) + 8.0f).toNearestInt(),
                         juce::Justification::centredLeft);
             continue;
@@ -3242,7 +3242,12 @@ void PlaylistComponent::pasteClips()
     const auto payload = readClipboardPayload();
 
     if (! payload.isValid())
+    {
+        if (onNothingToPaste)
+            onNothingToPaste();
+
         return;
+    }
 
     const auto target = pasteTargetBeat();
     const auto otherRow = rowForPastedMedia (payload);

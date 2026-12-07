@@ -106,7 +106,7 @@ footer a:hover{text-decoration:underline}
   <p>行の名前を<strong>ダブルクリック</strong>すると、Generator ウィンドウが開きます。上部の 2 つのタブで表示を切り替えます。</p>
   <ul>
     <li><span class="ui">Inst</span> … 音色やパラメーターを調整する画面。上端の <span class="ui">Presets</span> から、あらかじめ用意された音色 (Factory Presets) を選べます。</li>
-    <li><span class="ui">Pianoroll</span> … パターンを打ち込む画面 (次の STEP で使います)。</li>
+    <li><span class="ui">Piano Roll</span> … パターンを打ち込む画面 (次の STEP で使います)。</li>
   </ul>
 
   <div class="tip">
@@ -122,21 +122,21 @@ footer a:hover{text-decoration:underline}
   <p><strong>パターン</strong>は、Generator が鳴らす数小節のフレーズのことです。A メロ用やサビ用など、1 つの Generator にいくつでもパターンを作れます。</p>
 
   <figure>
-    <video src="video/step2.mp4" poster="video/step2.webp" muted loop playsinline preload="metadata" aria-label="Pianoroll タブでキック、スネア、ハイハットのノートをクリックで置き、Space で再生する操作" style="aspect-ratio:1000/746"></video>
+    <video src="video/step2.mp4" poster="video/step2.webp" muted loop playsinline preload="metadata" aria-label="Piano Roll タブでキック、スネア、ハイハットのノートをクリックで置き、Space で再生する操作" style="aspect-ratio:1000/746"></video>
     <figcaption>ドラムのパターンを打ち込んで、Space で鳴らす</figcaption>
   </figure>
 
   <ol class="do">
-    <li>Generator ウィンドウの <span class="ui">Pianoroll</span> タブを開きます。</li>
+    <li>Generator ウィンドウの <span class="ui">Piano Roll</span> タブを開きます。</li>
     <li><span class="ui">Draw</span> ツール (<kbd>D</kbd>) でグリッドをクリックすると、ノートを配置できます。ドラッグで移動、ノートの右端をドラッグすると長さを変えられます。</li>
     <li>削除したいときはノートを右クリックします。<span class="ui">Select</span> ツール (<kbd>E</kbd>) でドラッグして囲めば、複数のノートをまとめて選んで動かせます。</li>
     <li>パターンの長さは <span class="ui">Bars of 4/4</span> で、グリッドの細かさは <span class="ui">Grid</span> で設定します。</li>
   </ol>
 
   <h3>タイムラインから開く</h3>
-  <p>Generator ウィンドウは、メイン画面のタイムラインからも開けます。Pattern モードでは、各 Generator の行にいま鳴っているパターンが並んでいます。そのパターンを<strong>ダブルクリック</strong>すると、Generator ウィンドウがそのパターンの Pianoroll タブで開きます。Song モードでも、プレイリストのクリップをダブルクリックすれば同じように開きます (STEP 3)。</p>
+  <p>Generator ウィンドウは、メイン画面のタイムラインからも開けます。Pattern モードでは、各 Generator の行にいま鳴っているパターンが並んでいます。そのパターンを<strong>ダブルクリック</strong>すると、Generator ウィンドウがそのパターンの Piano Roll タブで開きます。Song モードでも、プレイリストのクリップをダブルクリックすれば同じように開きます (STEP 3)。</p>
   <figure>
-    <img src="img/manual-open-pattern.webp" width="1260" height="886" loading="lazy" alt="Pattern モードのメイン画面。Lead の行の Melody パターンをダブルクリックすると、その下に Lead / Melody の Generator ウィンドウが Pianoroll タブで開いている。">
+    <img src="img/manual-open-pattern.webp" width="1260" height="886" loading="lazy" alt="Pattern モードのメイン画面。Lead の行の Melody パターンをダブルクリックすると、その下に Lead / Melody の Generator ウィンドウが Piano Roll タブで開いている。">
     <figcaption>Pattern モードでパターンをダブルクリックすると、そのパターンのピアノロールが開く</figcaption>
   </figure>
   <p>行の頭にあるパターン名をクリックすると、その行で鳴らすパターンを切り替えられます。</p>
@@ -145,7 +145,7 @@ footer a:hover{text-decoration:underline}
   <p>メイン画面上部のツールバーで <span class="ui">Pattern</span> が選ばれていることを確かめて、<kbd>Space</kbd> を押します。各 Generator で現在選ばれているパターンが同時にループ再生されるため、音を聴きながら打ち込めます。</p>
 
   <h3>パターンを増やす</h3>
-  <p>Pianoroll タブの右上にある <span class="ui">+ New</span> で空のパターンを、<span class="ui">Clone</span> で現在のパターンの複製を作れます。左上の欄からパターンの切り替えや名前の変更ができます。</p>
+  <p>Piano Roll タブの右上にある <span class="ui">+ New</span> で空のパターンを、<span class="ui">Clone</span> で現在のパターンの複製を作れます。左上の欄からパターンの切り替えや名前の変更ができます。</p>
 
   <div class="tip">
     <p>ドラムの Generator では、鍵盤の代わりにキックやスネアなどの音色名が縦に並びます。</p>
@@ -168,7 +168,7 @@ footer a:hover{text-decoration:underline}
     <li>ツールバーで <span class="ui">Song</span> に切り替えます。画面がプレイリスト表示になります。</li>
     <li><span class="ui">Paint</span> ツール (<kbd>B</kbd>) で、Generator の行をドラッグします。その Generator で現在選んでいるパターンが、なぞった小節にクリップとして置かれます。</li>
     <li>クリップはドラッグで移動、右端のドラッグで長さを変えられます (元のパターンより長く伸ばすと繰り返し再生されます)。<kbd>⌘D</kbd> で複製、<kbd>Delete</kbd> キーまたは右クリックで削除できます。</li>
-    <li>クリップを<strong>ダブルクリック</strong>すると、そのパターンが Generator ウィンドウの Pianoroll タブで開き、すぐに編集できます。</li>
+    <li>クリップを<strong>ダブルクリック</strong>すると、そのパターンが Generator ウィンドウの Piano Roll タブで開き、すぐに編集できます。</li>
     <li>クリップの右上にある <span class="ui">▾</span> をクリックすると、そのクリップのパターンを別のものに差し替えられます。</li>
     <li><kbd>Space</kbd> で曲を再生・停止します。</li>
   </ol>
@@ -201,7 +201,7 @@ footer a:hover{text-decoration:underline}
 
   <h3>1 音ずつ入力する</h3>
   <ol class="do">
-    <li>STEP 2 と同じように、Pianoroll タブでメロディのノートを配置します。</li>
+    <li>STEP 2 と同じように、Piano Roll タブでメロディのノートを配置します。</li>
     <li>ノートを<strong>ダブルクリック</strong>して歌詞を入力します。<kbd>Tab</kbd> で次のノート、<kbd>Shift</kbd>+<kbd>Tab</kbd> で前のノートへ移動できます。</li>
     <li>歌詞を指定しないノートは「あ」と発音します。</li>
   </ol>

@@ -448,7 +448,7 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
       settings (createSettingsFile (engine)),
       preview (engine)
 {
-    favouritesTitle.setText ("Favorites", juce::dontSendNotification);
+    favouritesTitle.setText (TRANS ("Favorites"), juce::dontSendNotification);
     favouritesTitle.setColour (juce::Label::textColourId, dimColour);
     favouritesTitle.setFont (uiFont (fonts::small, juce::Font::bold));
     addAndMakeVisible (favouritesTitle);
@@ -459,7 +459,7 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
     previewButton.setClickingTogglesState (true);
     previewButton.setColour (juce::TextButton::textColourOnId, accentColour);
     previewButton.setColour (juce::TextButton::textColourOffId, dimColour);
-    previewButton.setTooltip ("Preview files on click");
+    previewButton.setTooltip (TRANS ("Preview files on click"));
     previewButton.onClick = [this]
     {
         settings->setValue ("preview", previewButton.getToggleState());
@@ -470,12 +470,12 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
     addAndMakeVisible (previewButton);
 
     addButton.setFlat (true);
-    addButton.setTooltip ("Add a folder to the favourites");
+    addButton.setTooltip (TRANS ("Add a folder to the favourites"));
     addButton.onClick = [this] { chooseFolderToAdd(); };
     addAndMakeVisible (addButton);
 
     upButton.setFlat (true);
-    upButton.setTooltip ("Up a folder (Backspace)");
+    upButton.setTooltip (TRANS ("Up a folder (Backspace)"));
     upButton.onClick = [this] { goUp(); };
     addAndMakeVisible (upButton);
 
@@ -489,7 +489,7 @@ SampleBrowser::SampleBrowser (te::Engine& engineToUse)
     starButton.setFlat (true);
     starButton.setColour (juce::TextButton::textColourOnId, accentColour);
     starButton.setColour (juce::TextButton::textColourOffId, dimColour);
-    starButton.setTooltip ("Favourite this folder");
+    starButton.setTooltip (TRANS ("Favourite this folder"));
     starButton.onClick = [this]
     {
         if (isFavourite (folder))

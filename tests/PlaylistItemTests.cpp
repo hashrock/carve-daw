@@ -219,3 +219,22 @@ TEST_CASE ("Media is walked sounds first, then audio clips, then pictures", "[pl
     CHECK (bundle.files[0].pathInBundle == "Media/cut.gif");
     CHECK (bundle.files[1].pathInBundle == "Media/cut 2.gif");
 }
+
+TEST_CASE ("hasPatternNotes: patterns made but not placed are told apart from nothing made", "[song][playlist]")
+{
+    auto song = Song::create ("Unplaced");
+    juce::UndoManager um;
+    CHECK_FALSE (song.hasPatternNotes());
+
+    auto synth = song.addGenerator ("Synth", Generator::synthType, &um);
+    auto pattern = synth.createPattern (&um, 4.0);
+    CHECK_FALSE (song.hasPatternNotes());   // a pattern, but an empty one
+
+    um.beginNewTransaction();
+    pattern.addNote (0.0, 1.0, 60, 100, &um);
+    CHECK (song.hasPatternNotes());
+    CHECK (song.getLengthBeats() == 0.0);   // still nothing for Song mode to play
+
+    um.undo();
+    CHECK_FALSE (song.hasPatternNotes());
+}

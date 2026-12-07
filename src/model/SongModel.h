@@ -1939,6 +1939,12 @@ public:
     // picker warns with before it deletes one.
     bool isPatternUsedInPlaylist (const Pattern& pattern) const;
 
+    // Whether any generator's pattern has a note in it. With an empty
+    // playlist that is the difference between "nothing has been made" and
+    // "the patterns are made but not yet placed", which the export and the
+    // bounce explain differently.
+    bool hasPatternNotes() const;
+
     juce::ValueTree state;
 };
 

@@ -33,11 +33,11 @@ public:
 
     RecentMediaList()
     {
-        heading.setText ("Recent", juce::dontSendNotification);
+        heading.setText (TRANS ("Recent"), juce::dontSendNotification);
         heading.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
         addAndMakeVisible (heading);
 
-        emptyNote.setText ("Nothing used yet", juce::dontSendNotification);
+        emptyNote.setText (TRANS ("Nothing used yet"), juce::dontSendNotification);
         emptyNote.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
         emptyNote.setJustificationType (juce::Justification::centred);
         addChildComponent (emptyNote);
