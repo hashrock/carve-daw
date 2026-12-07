@@ -40,7 +40,11 @@ public:
     // Whether "File" is written beside the mark; see the class comment. A
     // setting rather than only the #if, so the Playground can show both.
     void setShowsWord (bool shouldShow)  { showsWord = shouldShow; repaint(); }
-    bool showsWord = ! JUCE_MAC;
+   #if JUCE_MAC
+    bool showsWord = false;
+   #else
+    bool showsWord = true;   // JUCE_MAC is only defined on the Mac: "! JUCE_MAC" did not build elsewhere
+   #endif
 
     static juce::Font wordFont()  { return juce::Font (uiFont (fonts::normal)); }
 
