@@ -157,6 +157,25 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
                                  juce::dontSendNotification);
     bitDepthBox.setSelectedId (24, juce::dontSendNotification);
 
+    frameBox.addItem (TRANS ("Landscape 16:9 (1280x720)"), 1 + (int) model::Song::VideoShape::landscape);
+    frameBox.addItem (TRANS ("Portrait 9:16, short video (720x1280)"), 1 + (int) model::Song::VideoShape::portrait);
+    frameBox.setTooltip (TRANS ("Which way up the video is. Portrait is the frame of YouTube Shorts, TikTok and Reels; "
+                                "the Video window shows the same frame"));
+    frameBox.onChange = [this]
+    {
+        const auto shape = (model::Song::VideoShape) (frameBox.getSelectedId() - 1);
+
+        if (shape != song.getVideoShape())
+        {
+            if (undoManager != nullptr)
+                undoManager->beginNewTransaction (TRANS ("Video frame"));
+
+            song.setVideoShape (shape, undoManager);
+        }
+
+        updateRangeSummary();
+    };
+
     sampleRateBox.onChange = [this] { updateRangeSummary(); };
     bitDepthBox.onChange = [this] { updateRangeSummary(); refreshOptions(); };
     tailButton.setToggleState (true, juce::dontSendNotification);
@@ -203,6 +222,8 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
     addChildComponent (masteringNoteLabel);
 
     addChildComponent (qualityBox);
+    addChildComponent (frameBox);
+    song.state.addListener (this);
 
     setSize (preferredWidth, preferredHeight);
     refreshOptions();
@@ -210,6 +231,7 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
 ExportComponent::~ExportComponent()
 {
+    song.state.removeListener (this);
     onRenderingChanged = nullptr;   // the owner may be going away too
 
     // Leaves any half-written file behind rather than deleting something the
@@ -234,8 +256,19 @@ void ExportComponent::cancelRender()
 
 void ExportComponent::setSong (model::Song newSong)
 {
+    song.state.removeListener (this);
     song = std::move (newSong);
+    song.state.addListener (this);
     refreshOptions();
+}
+
+void ExportComponent::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
+{
+    if (tree == song.state && property == model::ids::videoShape)
+    {
+        frameBox.setSelectedId (1 + (int) song.getVideoShape(), juce::dontSendNotification);
+        updateRangeSummary();
+    }
 }
 
 void ExportComponent::refreshOptions()
@@ -286,7 +319,9 @@ void ExportComponent::refreshOptions()
     const bool ogg = isOggExport() || codec.has_value();
     bitDepthBox.setVisible (! ogg && ! mp4);
     qualityBox.setVisible (ogg);
-    bitDepthLabel.setText (ogg ? TRANS ("Quality") : (mp4 ? juce::String() : TRANS ("Bit depth")), juce::dontSendNotification);
+    frameBox.setVisible (mp4);
+    frameBox.setSelectedId (1 + (int) song.getVideoShape(), juce::dontSendNotification);
+    bitDepthLabel.setText (ogg ? TRANS ("Quality") : (mp4 ? TRANS ("Frame") : TRANS ("Bit depth")), juce::dontSendNotification);
 
     // A game loop ends exactly at the end of its loop: a tail would put the
     // loop's last note's release past the point the game jumps back from.
@@ -294,7 +329,7 @@ void ExportComponent::refreshOptions()
         tailButton.setToggleState (false, juce::dontSendNotification);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &contentBox, &formatBox, &rangeBox, &sampleRateBox, &bitDepthBox, &qualityBox, &tailButton, &exportButton })
+             &contentBox, &formatBox, &rangeBox, &sampleRateBox, &bitDepthBox, &qualityBox, &frameBox, &tailButton, &exportButton })
         c->setEnabled (! rendering);
 
     tailButton.setEnabled (! rendering && ! isGameLoopExport());
@@ -575,7 +610,12 @@ void ExportComponent::updateRangeSummary()
     auto text = formatDuration (range.getStart().inSeconds())
                     + " - " + formatDuration (range.getEnd().inSeconds())
                     + "  (" + juce::String (seconds, 1) + " s, "
-                    + (isMp4Export() ? juce::String ("1280x720, 30 fps")
+                    + (isMp4Export() ? [this]
+                       {
+                           const auto size = visual::getVideoSize (song.getVideoShape());
+                           return juce::String (size.width) + "x" + juce::String (size.height)
+                                + ", " + juce::String (visual::videoFps) + " fps";
+                       }()
                                      : isOggExport() || getSelectedCodec() ? qualityBox.getText()
                                                                            : juce::String (bitDepthBox.getSelectedId()) + " bit")
                     + " / " + juce::String (sampleRateBox.getSelectedId() / 1000.0, 1) + " kHz)";
@@ -1032,6 +1072,7 @@ void ExportComponent::startVideo()
     job.audioFile = videoAudio;
     job.destination = videoDestination;
     job.scene = visual::VisualScene::build (song, nullptr);
+    job.size = job.scene.size;
     job.startSeconds = range.getStart().inSeconds();
     job.lengthSeconds = range.getLength().inSeconds();
 
@@ -1118,6 +1159,7 @@ void ExportComponent::resized()
     layoutRow (sampleRateLabel, sampleRateBox);
     layoutRow (bitDepthLabel, bitDepthBox);
     qualityBox.setBounds (bitDepthBox.getBounds());
+    frameBox.setBounds (bitDepthBox.getBounds());
     layoutRow (loudnessLabel, loudnessBox);
 
     ditherButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));

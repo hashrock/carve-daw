@@ -44,14 +44,14 @@ namespace
         return result;
     }
 
-    ComPtr<IMFMediaType> videoType (const GUID& subtype)
+    ComPtr<IMFMediaType> videoType (const GUID& subtype, visual::VideoSize size)
     {
         ComPtr<IMFMediaType> type;
         check (::MFCreateMediaType (&type), "Could not describe the video");
         check (type->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Video), "Could not describe the video");
         check (type->SetGUID (MF_MT_SUBTYPE, subtype), "Could not describe the video");
         check (type->SetUINT32 (MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive), "Could not describe the video");
-        check (::MFSetAttributeSize (type.Get(), MF_MT_FRAME_SIZE, video::width, video::height), "Could not describe the video");
+        check (::MFSetAttributeSize (type.Get(), MF_MT_FRAME_SIZE, (UINT32) size.width, (UINT32) size.height), "Could not describe the video");
         check (::MFSetAttributeRatio (type.Get(), MF_MT_FRAME_RATE, video::fps, 1), "Could not describe the video");
         check (::MFSetAttributeRatio (type.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1), "Could not describe the video");
         return type;
@@ -106,18 +106,18 @@ namespace
                                             attributes.Get(), &writer),
                "Could not start the video file");
 
-        // H.264 High at 720p30 and 8 Mbit/s, as the Mac's.
+        // H.264 High at 720p30 (across or upright) and 8 Mbit/s, as the Mac's.
         DWORD videoStream = 0;
         {
-            auto out = videoType (MFVideoFormat_H264);
+            auto out = videoType (MFVideoFormat_H264, job.size);
             check (out->SetUINT32 (MF_MT_AVG_BITRATE, 8'000'000), "Could not describe the video");
             check (out->SetUINT32 (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High), "Could not describe the video");
             check (writer->AddStream (out.Get(), &videoStream), "This system cannot write H.264");
 
             // What it is handed: BGRA, top row first (a positive stride).
             // The Sink Writer puts in the converter to the encoder's YUV.
-            auto in = videoType (MFVideoFormat_RGB32);
-            check (in->SetUINT32 (MF_MT_DEFAULT_STRIDE, (UINT32) (video::width * 4)), "Could not describe the video");
+            auto in = videoType (MFVideoFormat_RGB32, job.size);
+            check (in->SetUINT32 (MF_MT_DEFAULT_STRIDE, (UINT32) (job.size.width * 4)), "Could not describe the video");
             check (writer->SetInputMediaType (videoStream, in.Get(), nullptr), "This system cannot convert the video for H.264");
         }
 
@@ -138,7 +138,7 @@ namespace
 
         const auto totalFrames = video::totalFramesFor (job);
         video::FrameRenderer frames (job);
-        std::vector<std::uint8_t> packed ((size_t) video::width * 4 * (size_t) video::height);
+        std::vector<std::uint8_t> packed ((size_t) job.size.width * 4 * (size_t) job.size.height);
         std::vector<std::int16_t> sound;
 
         // The sound up to `until` (in samples): written after each frame,
@@ -171,9 +171,9 @@ namespace
 
             {
                 const juce::Image::BitmapData pixels (frames.render (frame), juce::Image::BitmapData::readOnly);
-                const auto rowBytes = (size_t) video::width * 4;
+                const auto rowBytes = (size_t) job.size.width * 4;
 
-                for (int y = 0; y < video::height; ++y)
+                for (int y = 0; y < job.size.height; ++y)
                     std::memcpy (packed.data() + (size_t) y * rowBytes, pixels.getLinePointer (y), rowBytes);
             }
 

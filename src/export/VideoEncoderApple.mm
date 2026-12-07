@@ -85,12 +85,13 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
         if (writer == nil)
             return "Could not start the video file: " + describe (nsError);
 
-        // H.264 at 720p30, a generous bitrate: hand-drawn flat colour
-        // compresses well, and a shaking picture needs the headroom.
+        // H.264 at 720p30, across or upright, and a generous bitrate:
+        // hand-drawn flat colour compresses well, and a shaking picture
+        // needs the headroom.
         NSDictionary* videoSettings = @{
             AVVideoCodecKey: AVVideoCodecTypeH264,
-            AVVideoWidthKey: @(visual::videoWidth),
-            AVVideoHeightKey: @(visual::videoHeight),
+            AVVideoWidthKey: @(job.size.width),
+            AVVideoHeightKey: @(job.size.height),
             AVVideoCompressionPropertiesKey: @{
                 AVVideoAverageBitRateKey: @(8000000),
                 AVVideoExpectedSourceFrameRateKey: @(fps),
@@ -104,8 +105,8 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
 
         NSDictionary* pixelAttributes = @{
             (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-            (id) kCVPixelBufferWidthKey: @(visual::videoWidth),
-            (id) kCVPixelBufferHeightKey: @(visual::videoHeight),
+            (id) kCVPixelBufferWidthKey: @(job.size.width),
+            (id) kCVPixelBufferHeightKey: @(job.size.height),
         };
 
         AVAssetWriterInputPixelBufferAdaptor* adaptor =

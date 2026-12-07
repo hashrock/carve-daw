@@ -1797,6 +1797,27 @@ public:
     static constexpr const char* linearPanLawName = "linear";
     static constexpr const char* equalPowerPanLawName = "equalPower";
 
+    // Which way up the song's video is: 16:9 across, as every song had
+    // before the choice existed (so a song without the property keeps it),
+    // or 9:16 upright for a phone's short-video feed. The pictures are laid
+    // out in whichever frame it is; the preview and the export both follow.
+    enum class VideoShape { landscape, portrait };
+
+    VideoShape getVideoShape() const
+    {
+        return state[ids::videoShape].toString() == portraitVideoShapeName ? VideoShape::portrait : VideoShape::landscape;
+    }
+
+    void setVideoShape (VideoShape shape, juce::UndoManager* um)
+    {
+        if (shape == VideoShape::portrait)
+            state.setProperty (ids::videoShape, portraitVideoShapeName, um);
+        else
+            state.removeProperty (ids::videoShape, um);
+    }
+
+    static constexpr const char* portraitVideoShapeName = "portrait";
+
     // Playback loop range in beats, set from the playlist ruler. An empty
     // range means "loop the whole song", which is what playback did before
     // the range existed, so older songs keep their behaviour. Both ends are

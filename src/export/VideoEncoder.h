@@ -49,6 +49,10 @@ struct VideoEncodeJob
     double startSeconds = 0.0;     // where in the song the range starts
     double lengthSeconds = 0.0;
 
+    // The frame: 1280x720, or 720x1280 for a short video. The song's shape
+    // (scene.size) when the export sets the job up.
+    visual::VideoSize size;
+
     // Draws the frame at `seconds` (song time) in place of the scene when
     // set. Only carve-render --check-video uses it, for a picture whose
     // orientation and colours can be checked in the file.
