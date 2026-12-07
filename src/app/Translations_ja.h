@@ -750,6 +750,12 @@ R"ja(
 "Saved to <place>" = "<place> に保存しました。"
 "Export kick" = "キックを書き出す"
 
+// UtauEditor.cpp: the status line
+"<n> note could not be sung: <error>" = "<n> 個のノートを歌えませんでした: <error>"
+"<n> notes could not be sung: <error>" = "<n> 個のノートを歌えませんでした: <error>"
+"<n> note has no recording for its lyric and stays silent (struck through in the Piano Roll)" = "<n> 個のノートは歌詞の録音がないため鳴りません（Piano Roll で取り消し線つき）"
+"<n> notes have no recording for their lyrics and stay silent (struck through in the Piano Roll)" = "<n> 個のノートは歌詞の録音がないため鳴りません（Piano Roll で取り消し線つき）"
+
 // DuckerGraph.h, and the Ducker's trigger picker (MixerComponent.cpp)
 "Drag the bottom of the dip for depth and attack, the end for the release, the middle for the curve" = "くぼみの底をドラッグで深さとアタック、右端で戻るまでの長さ、中ほどで戻り方のカーブ"
 "1 beat" = "1 拍"
@@ -911,7 +917,6 @@ R"ja(
 "How quickly the curve follows: fast to see a hit, slow for the balance" = "カーブの追従の速さ：速いと一打ごとに、遅いと全体のバランスが見えます"
 "Keep each band's highest level, falling slowly" = "帯域ごとの最大値を残し、ゆっくり下げる"
 "Lay the reference's long-term spectrum over the mix's, at the level it is played at" = "Reference の長時間スペクトルを、再生している音量でミックスに重ねる"
-"Loudness" = "ラウドネス"
 "History" = "履歴"
 "Spectrum" = "スペクトラム"
 "Stereo" = "ステレオ"

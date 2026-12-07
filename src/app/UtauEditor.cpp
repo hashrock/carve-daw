@@ -308,15 +308,17 @@ void UtauEditor::refreshFromPlugin()
     }
     else if (const auto failed = singer->getNumFailed(); failed > 0)
     {
-        status = juce::String (failed) + (failed == 1 ? " note" : " notes") + " could not be sung: "
-                 + singer->getLastRenderError();
+        status = (failed == 1 ? TRANS ("<n> note could not be sung: <error>")
+                              : TRANS ("<n> notes could not be sung: <error>"))
+                     .replace ("<n>", juce::String (failed))
+                     .replace ("<error>", singer->getLastRenderError());
         colour = juce::Colour (0xffe0a060);
     }
     else if (const auto silent = countSilentNotes (bank.get()); silent > 0)
     {
-        status = juce::String (silent) + (silent == 1 ? " note has no recording for its lyric and stays silent"
-                                                      : " notes have no recording for their lyrics and stay silent")
-                 + " (struck through in the Pianoroll)";
+        status = (silent == 1 ? TRANS ("<n> note has no recording for its lyric and stays silent (struck through in the Piano Roll)")
+                              : TRANS ("<n> notes have no recording for their lyrics and stay silent (struck through in the Piano Roll)"))
+                     .replace ("<n>", juce::String (silent));
         colour = juce::Colour (0xffe0604f);
     }
 
