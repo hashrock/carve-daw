@@ -14,9 +14,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/windows.yml
-      - src/app/VideoEncoder.h
-      - src/app/VideoEncoderCommon.*
-      - src/app/VideoEncoderWindows.cpp
+      - src/export/VideoEncoder.h
+      - src/export/VideoEncoderCommon.*
+      - src/export/VideoEncoderWindows.cpp
       - tests/VideoExportCheck.*
 
 concurrency:

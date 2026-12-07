@@ -6,7 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_graphics/juce_graphics.h>
 
-#include "app/VideoEncoder.h"
+#include "export/VideoEncoder.h"
 
 namespace carve::test
 {

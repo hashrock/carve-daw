@@ -4,7 +4,7 @@
 #include <cmath>
 #include <map>
 
-#include "Voicebank.h"
+#include "voice/Voicebank.h"
 
 namespace carve::voice::ust
 {

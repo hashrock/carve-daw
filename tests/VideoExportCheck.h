@@ -7,7 +7,7 @@ namespace carve::test
 
 // The video export, end to end, without a song: two seconds of a test card
 // (red over blue, a white bar sweeping left to right) with a tone under it,
-// written by whatever encoder this build has (src/app/VideoEncoder.h) to
+// written by whatever encoder this build has (src/export/VideoEncoder.h) to
 // `destination` -- its extension replaced by the format's own.
 //
 // The picture is there to be checked from outside: the top-left pixel of

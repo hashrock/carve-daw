@@ -1,4 +1,4 @@
-// A UTAU sequence (.ust) read into a singer's pattern (src/voice/UstImport.h):
+// A UTAU sequence (.ust) read into a singer's pattern (src/model/UstImport.h):
 // the notes, their timing offsets, and the Mode2 pitch and vibrato turned into
 // a drawn pitch that, added to the singer's own line, is the UST's line.
 //
@@ -9,7 +9,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "model/Singing.h"
-#include "voice/UstImport.h"
+#include "model/UstImport.h"
 
 using namespace carve;
 using Catch::Matchers::WithinAbs;

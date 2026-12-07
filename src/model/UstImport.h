@@ -6,8 +6,8 @@
 
 #include <juce_core/juce_core.h>
 
-#include "model/Singing.h"
-#include "model/SongModel.h"
+#include "Singing.h"
+#include "SongModel.h"
 
 // A UTAU sequence (.ust) read into a UTAU singer's pattern: the notes and
 // their lyrics, and as much of how they were tuned as Carve has a place for.

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <map>
-#include "PerfProbe.h"
+#include "base/PerfProbe.h"
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -329,7 +329,7 @@ private:
     void exportPatternToMidi (const juce::String& generatorId, const juce::String& patternId);
     void importMidiIntoPattern (const juce::String& generatorId, const juce::String& patternId);
     // A UTAU singer's pattern from a .ust: its notes, lyrics, timing and
-    // pitch (voice/UstImport.h).
+    // pitch (model/UstImport.h).
     void importUstIntoPattern (const juce::String& generatorId, const juce::String& patternId);
 
     te::Engine& engine;

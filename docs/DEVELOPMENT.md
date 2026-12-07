@@ -212,6 +212,27 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 - ffmpeg / ffprobe: `build-modelled-drums.py` (libvorbis 付き)、`check-video-file.sh`
 - wrangler (Cloudflare): `package-library.py` のアップロード
 
+## レイヤ構成
+
+`src/` のディレクトリは下から次の順に積んである。下の層は上の層を `#include` しない。
+
+| 層 | 中身 | 使ってよい層 |
+|---|---|---|
+| `base` | `PerfProbe.h` など、juce_core だけの道具 | — |
+| `voice` / `visual` | 歌声の DSP と歌詞、画像・GIF・パラパラ漫画 (葉。juce_core / juce_graphics 程度) | `base` |
+| `model` | 曲のドキュメント (`SongModel` ほか) | `base`, `voice`, `visual` |
+| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual` (モデルは見ない) |
+| `sync` | モデルをエンジンへ写す (`EditSync`) | 上記すべて |
+| `export` | 動画エンコーダ (`VideoEncoder*`, `FfmpegVideoPlan`) | `base`, `visual` |
+| `src/` 直下 | `EngineSetup.h`、`RenderMain.cpp` | 上記すべて |
+| `app` → `playground` | GUI、UI Playground | 下のすべて |
+
+`base`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
+`EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
+`RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を
+下の層へ移して上の層では `using` で同じ名前を残す (`plugins/EffectId.h`、`voice/VoiceStyle.h`)。
+
 ## 実装メモ
 
 - **プラグインスキャンは子プロセス**で走る。読み込みで落ちるプラグインが

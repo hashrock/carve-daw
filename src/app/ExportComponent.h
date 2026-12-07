@@ -10,7 +10,7 @@
 
 #include "model/SongModel.h"
 #include "RenderThread.h"
-#include "VideoEncoder.h"
+#include "export/VideoEncoder.h"
 #include "sync/RenderPreroll.h"
 
 namespace te = tracktion;

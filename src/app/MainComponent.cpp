@@ -1,5 +1,5 @@
 #include "MainComponent.h"
-#include "PerfProbe.h"
+#include "base/PerfProbe.h"
 
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"

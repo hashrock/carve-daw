@@ -3,7 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Palette.h"
-#include "TouchUi.h"
+#include "TouchMetrics.h"
 
 namespace carve::app
 {

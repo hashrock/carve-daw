@@ -35,6 +35,10 @@
 namespace carve::voice::lyrics
 {
 
+// What a note with no lyric of its own sings (model::Note::getDefaultLyric,
+// which is this): here so the singers below the model read the same one.
+inline juce::String getDefaultLyric()  { return juce::String (juce::CharPointer_UTF8 ("\xe3\x81\x82")); }   // あ
+
 enum class Reading
 {
     voicebank,

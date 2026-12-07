@@ -7,7 +7,7 @@
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
 #include "model/MidiPatternIO.h"
-#include "voice/UstImport.h"
+#include "model/UstImport.h"
 #include "voice/Voicebank.h"
 #include "SandboxAccess.h"
 #include "AppFiles.h"

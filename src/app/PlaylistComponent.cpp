@@ -1,5 +1,5 @@
 #include "PlaylistComponent.h"
-#include "PerfProbe.h"
+#include "base/PerfProbe.h"
 #include "AppClipboard.h"
 #include "Fonts.h"
 #include "Palette.h"

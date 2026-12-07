@@ -20,13 +20,13 @@
 
 | ファイル | 中身 |
 | --- | --- |
-| `src/app/VideoEncoder.h` | `getVideoFormat()`（形式名と拡張子、無ければ `nullopt`）、`getVideoUnavailableReason()`、`VideoEncodeJob::paint`（テストカード用） |
-| `src/app/VideoEncoderCommon.*` | `FrameRenderer`、`MixdownReader`（float / int16 でインターリーブ）、`totalFramesFor` / `frameTime` / `progressFor` |
-| `src/app/VideoEncoderApple.mm` | 共通部品を使う形に整理（動作は従来どおり） |
-| `src/app/VideoEncoderWindows.cpp` | Media Foundation Sink Writer。`mfplat.dll` / `mfreadwrite.dll` は遅延ロードし、`LoadLibraryExW` で存在を確かめてから使う |
-| `src/app/FfmpegVideoPlan.*` | ffmpeg の `-encoders` の解析、エンコーダ選択、コマンドライン組み立て（juce_core のみ。`tests/FfmpegVideoPlanTests.cpp` で検査） |
-| `src/app/VideoEncoderFfmpeg.cpp` | ffmpeg の検出（`$CARVE_FFMPEG` → `PATH` → 定番の場所）、`posix_spawn` + パイプでの起動、SIGPIPE 対策、`.carve-partial` に書いて完了時にリネーム |
-| `src/app/VideoEncoder.cpp` | どのバックエンドも無いときのスタブ（`CARVE_VIDEO_ENCODER=NONE`） |
+| `src/export/VideoEncoder.h` | `getVideoFormat()`（形式名と拡張子、無ければ `nullopt`）、`getVideoUnavailableReason()`、`VideoEncodeJob::paint`（テストカード用） |
+| `src/export/VideoEncoderCommon.*` | `FrameRenderer`、`MixdownReader`（float / int16 でインターリーブ）、`totalFramesFor` / `frameTime` / `progressFor` |
+| `src/export/VideoEncoderApple.mm` | 共通部品を使う形に整理（動作は従来どおり） |
+| `src/export/VideoEncoderWindows.cpp` | Media Foundation Sink Writer。`mfplat.dll` / `mfreadwrite.dll` は遅延ロードし、`LoadLibraryExW` で存在を確かめてから使う |
+| `src/export/FfmpegVideoPlan.*` | ffmpeg の `-encoders` の解析、エンコーダ選択、コマンドライン組み立て（juce_core のみ。`tests/FfmpegVideoPlanTests.cpp` で検査） |
+| `src/export/VideoEncoderFfmpeg.cpp` | ffmpeg の検出（`$CARVE_FFMPEG` → `PATH` → 定番の場所）、`posix_spawn` + パイプでの起動、SIGPIPE 対策、`.carve-partial` に書いて完了時にリネーム |
+| `src/export/VideoEncoder.cpp` | どのバックエンドも無いときのスタブ（`CARVE_VIDEO_ENCODER=NONE`） |
 | `tests/VideoExportCheck.*` + `carve-render --check-video` | 2 秒のテストカード（上が赤・下が青・白い棒）を書き出す |
 | `scripts/check-video-file.sh` | ffprobe / ffmpeg でコーデック・サイズ・長さ・上下と色を確認 |
 | CMake | `CARVE_VIDEO_ENCODER`（`APPLE` / `MEDIA_FOUNDATION` / `FFMPEG` / `NONE`）と `carve_add_video_encoder()`。carve と carve-render の両方に付ける |
