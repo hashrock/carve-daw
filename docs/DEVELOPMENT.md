@@ -93,6 +93,17 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 CI は Playground をビルドしないので、コンポーネントの API を変えたら
 `cmake --build build --target carve-playground` も通すこと。
 
+## ジェネレーターを単体で開発する (カーネル)
+
+ジェネレーターの音・状態・MIDI 処理を `src/kernels/<名前>/` に切り出したものは、エンジンなしで
+エディタごと鳴らせる (いまは Wavetable)。詳細と、ほかのジェネレーターを移す手順は [kernels.md](kernels.md)。
+
+```sh
+cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
+```
+
+CI はこれをビルドしないので、カーネルやエディタの API を変えたら通すこと。
+
 ## テスト
 
 Catch2 + RapidCheck による property-based test。既定で有効なので、追加のフラグなしに走る。
@@ -124,7 +135,10 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 エンジンを通す検査と計測は `carve-render` の次のコマンド (`carve-render` を引数なしで起動すると一覧が出る)。
 
 - `carve-render --check-note-offs`（`tests/NoteOffPlayback.cpp`）。再生中にノート・クリップ・パターンを消して、鳴っていた音のノートオフが楽器に届くかを、ホスト型オーディオデバイスでブロック単位に回して確かめる。終了コードは鳴りっぱなしになったシナリオ数。
-- `carve-render --audition-presets <フォルダ> [絞り込み]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする (フォルダの `presets.md` にも書く)。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
+- `carve-render --audition-presets <フォルダ> [絞り込み] [--compare <前のフォルダ>] [--state <ファイル>...]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする。フォルダには `presets.md`、`presets.json`、全行にプレーヤーの付いた `index.html` が入る。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
+  - `--compare <前のフォルダ>`: 前の実行と比べ、プリセットごとに「バイト単位で同じ / 変わった (差の最大値と、ピーク・RMS・低域の差) / 新しい / なくなった」を出す。`index.html` は前後のプレーヤーを並べ、「変わったものだけ」に絞れる。DSP やプリセットを直す前に一度書き出しておき、直したあとに `--compare` で回すと、音が変わったものだけが分かる。 ただし Modelled Drums は同じビルドでも毎回わずかに違う WAV になる (バックグラウンドのレンダー) ので、いつも「変わった」に出る。差の最大値 (−10 dBFS 前後以下) とメトリクスの差で見ること。
+  - ファクトリープリセットは `src/plugins/presets/<楽器>Presets.cpp` に楽器ごとに分かれている (1 つを直すと再ビルドはそのファイルだけ、約 2 秒)。適用と認識の仕組みは `src/plugins/FactoryPresets.cpp`。
+  - `--state <ファイル>`: ファクトリープリセットの代わりに、曲から抜いた `<PLUGIN type="...">` 要素や `.carvepreset` を同じフレーズ・同じ測り方で鳴らす (何度でも指定できる)。Wavetable の単体ホスト (`carve-wavetable-host`) の Save もこの形。
 - `carve-render --check-utau-resynthesis <音源フォルダ>`（`tests/UtauResynthesis.cpp`）。2 句 12 ノートの歌を実際の UTAU 音源で EditSync に通し、ノートごとの値・歌詞・声のつまみ・描いたピッチ・Undo を 1 つずつ変えて、合成し直したノート数が「その編集で変わりうるノート」と一致するかを見る。続けてレーンのドラッグとピッチのペンを 60 Hz で再生し、送った数・合成した数・未着手で捨てた数・ワーカーの CPU 時間を出す。480 ノートのパートで、1 回の同期で全ノートをなめる処理 (どのノートを合成し直すか決める) のメッセージスレッドでの時間も出す。終了コードは想定外の件数。合成のキー (`UtauPlugin::prepare`) や間引き (`flushQueued`) を触ったら回す。
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
@@ -145,6 +159,7 @@ $BIN edit.tracktionedit out.wav   # tracktion の edit ファイルをそのま�
 $BIN --scan                       # VST3/AU をスキャン (GUI と設定を共有)
 $BIN --plugin-demo <名前> out.wav  # 名前でマッチした VSTi でデモ曲をレンダ
 $BIN --audition-presets out/      # 内蔵音源のファクトリープリセットを全部書き出して測る
+$BIN --audition-presets new/ Wavetable --compare out/   # 前回から音が変わったプリセットだけを出す
 $BIN --rate 48000 song.carve out.wav  # レートを指定 (既定 44100)
 $BIN song.carve out.ogg           # 拡張子 .ogg なら Ogg Vorbis (192 kbps)
 $BIN song.carve out.m4a           # .m4a / .mp3 はこのマシンのエンコーダで (なければ終了コード 2)
@@ -220,15 +235,21 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 | 層 | 中身 | 使ってよい層 |
 |---|---|---|
 | `base` | `PerfProbe.h` など、juce_core だけの道具 | — |
+| `kernels` | ジェネレーターの音・状態の形・MIDI 処理 (`kernels/<名前>/`)。エンジンも GUI も使わない ([kernels.md](kernels.md)) | `base` |
 | `voice` / `visual` | 歌声の DSP と歌詞、画像・GIF・パラパラ漫画 (葉。juce_core / juce_graphics 程度) | `base` |
 | `model` | 曲のドキュメント (`SongModel` ほか) | `base`, `voice`, `visual` |
-| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual` (モデルは見ない) |
+| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual`, `kernels` (モデルは見ない) |
 | `sync` | モデルをエンジンへ写す (`EditSync`) | 上記すべて |
 | `export` | 動画エンコーダ (`VideoEncoder*`, `FfmpegVideoPlan`) | `base`, `visual` |
 | `src/` 直下 | `EngineSetup.h`、`RenderMain.cpp` | 上記すべて |
-| `app` → `playground` | GUI、UI Playground | 下のすべて |
+| `app` | GUI | 下のすべて |
+| `devhost` | カーネルとそのエディタを単体で動かす開発用ツール ([kernels.md](kernels.md)) | `base`, `kernels`, `app` (ただしエンジンに届かないヘッダだけ) |
+| `playground` | UI Playground | 下のすべて |
 
-`base`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`base`・`kernels`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`kernels` はさらに CMake でも閉じている: `carve-kernels` のインクルードパスには JUCE の一部のモジュールと
+`src/kernels` しかなく、tracktion や上の層のヘッダを読もうとするとコンパイルが通らない。
+`devhost` から `#include` をたどって `<tracktion_engine/...>` に届いたらエラー (エディタがエンジンなしで済んでいるかの検査)。
 `scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
 `EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
 `RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を

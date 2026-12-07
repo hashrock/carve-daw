@@ -71,9 +71,12 @@ void printUsage()
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
                  "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
                  "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
-                 "  carve-render --audition-presets <folder> [filter]\n"
+                 "  carve-render --audition-presets <folder> [filter] [--compare <earlier folder>] [--state <file>...]\n"
                  "        render every built-in instrument's factory presets, one WAV each, and print\n"
-                 "        their peak, RMS, low end and CPU time (see tests/PresetAudition.cpp)\n"
+                 "        their peak, RMS, low end and CPU time; presets.md / .json and index.html (with\n"
+                 "        players) go in the folder. --compare: which presets sound different from an\n"
+                 "        earlier run, and by how much. --state: play these plugin states (a song's\n"
+                 "        <PLUGIN> element, a .carvepreset) instead (see tests/PresetAudition.cpp)\n"
                  "  carve-render --sing-english <out.wav> \"<lyrics>\"\n"
                  "        sing English lyrics with Modelled Voice (EN), print where each sound falls,\n"
                  "        and write the song beside the WAV as .carve (see tests/EnglishSinging.cpp)\n"
@@ -471,6 +474,37 @@ int main (int argc, char* argv[])
     if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args))
         return 1;
 
+    // --audition-presets' own options, wherever they are on the line.
+    carve::test::AuditionOptions audition;
+
+    for (int i = 1; i < args.size();)
+    {
+        if ((args[i] == "--compare" || args[i] == "--state") && i + 1 < args.size())
+        {
+            if (args[i] == "--compare")
+                audition.compareWith = resolveFile (args[i + 1]);
+            else
+                audition.states.add (resolveFile (args[i + 1]));
+
+            args.removeRange (i, 2);
+        }
+        else if (args[i] == "--compare" || args[i] == "--state")
+        {
+            std::cerr << args[i] << " needs a path\n";
+            return 1;
+        }
+        else
+        {
+            ++i;
+        }
+    }
+
+    if (args[0] != "--audition-presets" && (audition.compareWith != juce::File() || ! audition.states.isEmpty()))
+    {
+        std::cerr << "--compare and --state are for --audition-presets\n";
+        return 1;
+    }
+
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--check-signal-path"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
@@ -558,7 +592,11 @@ int main (int argc, char* argv[])
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
             return renderSongToWav (engine, song, file) == 0;
-        }, resolveFile (args[1]), args[2]);
+        }, resolveFile (args[1]), [&]
+        {
+            audition.filter = args[2];
+            return audition;
+        }());
     }
 
     if (args[0] == "--sing-english")

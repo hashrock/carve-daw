@@ -335,6 +335,18 @@ FetchContent_Declare(signalsmith-stretch
     GIT_TAG        a670068d9aeb64913331d5cc29337b19a457a7df)   # 1.4.0
 FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
 
+# The generators' kernels (src/kernels): their sound, their state's layout
+# and their MIDI handling, with neither the engine nor a GUI. A plugin in
+# src/plugins wraps one as a te::Plugin; the dev hosts (src/devhost) run one
+# on its own. Built as a library of their own, carve-kernels, below.
+set(CARVE_KERNEL_SOURCES
+    src/kernels/wavetable/WavetableDsp.h
+    src/kernels/wavetable/WavetableDsp.cpp
+    src/kernels/wavetable/WavetableParams.h
+    src/kernels/wavetable/WavetableParams.cpp
+    src/kernels/wavetable/WavetableEngine.h
+    src/kernels/wavetable/WavetableEngine.cpp)
+
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
@@ -424,8 +436,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/PianoModel.cpp
     src/plugins/PianoPlugin.h
     src/plugins/PianoPlugin.cpp
-    src/plugins/WavetableDsp.h
-    src/plugins/WavetableDsp.cpp
     src/plugins/WavetablePlugin.h
     src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
@@ -435,6 +445,17 @@ set(CARVE_CORE_SOURCES
     src/plugins/EffectId.h
     src/plugins/FactoryPresets.h
     src/plugins/FactoryPresets.cpp
+    src/plugins/presets/AcousticDrumsPresets.cpp
+    src/plugins/presets/BassModelPresets.cpp
+    src/plugins/presets/DrumModelPresets.cpp
+    src/plugins/presets/DrumSynthPresets.cpp
+    src/plugins/presets/DuckerPresets.cpp
+    src/plugins/presets/ElectricBassPresets.cpp
+    src/plugins/presets/FactoryBanks.h
+    src/plugins/presets/PianoPresets.cpp
+    src/plugins/presets/SlatePresets.cpp
+    src/plugins/presets/VocalModelPresets.cpp
+    src/plugins/presets/WavetablePresets.cpp
     src/plugins/DrumModel.h
     src/plugins/DrumModelBessel.h
     src/plugins/DrumModelSimd.h
@@ -643,6 +664,48 @@ target_include_directories(carve-engine SYSTEM INTERFACE
 target_compile_definitions(carve-engine INTERFACE
     $<TARGET_PROPERTY:carve-engine,COMPILE_DEFINITIONS>)
 
+# --- Kernels ---
+#
+# The generators' kernels (CARVE_KERNEL_SOURCES, src/kernels): compiled once,
+# against the JUCE modules they may use and nothing else. Neither tracktion
+# nor a GUI module is on their include path, so a kernel that reaches for
+# either does not compile -- the boundary is the compiler's to keep, not a
+# reviewer's -- and src/kernels is their only include directory of ours, so
+# one cannot include a header of the layers above it either.
+#
+# They take JUCE's headers and definitions from carve-kernel-juce without
+# linking it: what links carve-kernels brings its own JUCE (carve-engine in
+# the app, carve-tests-juce, carve-playground-juce) and two copies would
+# collide. Nothing links carve-kernel-juce and it is never built: it is
+# there for the include path and definitions of exactly the modules a
+# kernel may use, which no other target has on its own.
+add_library(carve-kernel-juce STATIC EXCLUDE_FROM_ALL)
+target_compile_definitions(carve-kernel-juce PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_STANDALONE_APPLICATION=1)
+target_link_libraries(carve-kernel-juce PRIVATE
+    juce::juce_audio_formats
+    juce::juce_data_structures
+    juce::juce_dsp
+    juce::juce_recommended_config_flags)
+target_compile_options(carve-kernel-juce PRIVATE -w)
+target_include_directories(carve-kernel-juce SYSTEM INTERFACE
+    $<TARGET_PROPERTY:carve-kernel-juce,INCLUDE_DIRECTORIES>)
+target_compile_definitions(carve-kernel-juce INTERFACE
+    $<TARGET_PROPERTY:carve-kernel-juce,COMPILE_DEFINITIONS>)
+
+add_library(carve-kernels STATIC ${CARVE_KERNEL_SOURCES})
+target_include_directories(carve-kernels SYSTEM PRIVATE
+    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(carve-kernels PRIVATE
+    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_COMPILE_DEFINITIONS>)
+# What includes a kernel does so as "kernels/<name>/...", from src.
+target_include_directories(carve-kernels INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(carve-kernels PRIVATE
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
@@ -656,6 +719,7 @@ target_include_directories(carve-core SYSTEM PUBLIC
 target_link_libraries(carve-core
     PUBLIC
         carve-engine
+        carve-kernels
         world
         carve-instrument-data
     PRIVATE
@@ -1170,7 +1234,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
-        src/plugins/WavetableDsp.cpp
         src/plugins/BassModel.cpp
         src/plugins/DrumModelModal.cpp
         src/plugins/DrumModelSnare.cpp
@@ -1242,6 +1305,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         $<TARGET_PROPERTY:carve-tests-juce,COMPILE_DEFINITIONS>)
     target_link_libraries(carve-tests PRIVATE
         carve-instrument-data
+        carve-kernels
         carve-tests-juce
         world
         Catch2::Catch2WithMain
@@ -1337,6 +1401,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
         src/app/SampleBrowser.cpp
+        src/app/WavetableEditor.cpp
+        # The Wavetable editor's synth: the kernel's, with no engine.
+        src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
         src/model/GeneratorTypes.cpp
@@ -1388,6 +1455,38 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         <juce_audio_utils/juce_audio_utils.h>)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
+        carve-kernels
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
+
+    # --- Dev host: the Wavetable synth on its own ---
+    #
+    # Its editor and kernel in a window, playing through the audio device
+    # from a MIDI keyboard or the one on screen: for the sound and the editor
+    # without the engine or the rest of the app (docs/kernels.md). Built as
+    # the playground is (its JUCE library, no optimiser on our sources, JUCE's
+    # headers precompiled), so an edit to the editor or the kernel is a
+    # rebuild in seconds.
+    #
+    #   cmake --build build --target carve-wavetable-host --parallel
+    juce_add_gui_app(carve-wavetable-host
+        PRODUCT_NAME "carve-wavetable-host"
+        BUNDLE_ID    "com.hashrock.carve.wavetable-host"
+        COMPANY_NAME "hashrock"
+        MICROPHONE_PERMISSION_ENABLED FALSE)
+    target_sources(carve-wavetable-host PRIVATE
+        src/devhost/WavetableHostMain.cpp
+        src/devhost/StandaloneWavetable.cpp
+        src/app/WavetableEditor.cpp)
+    target_include_directories(carve-wavetable-host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_options(carve-wavetable-host PRIVATE
+        $<IF:$<CXX_COMPILER_ID:MSVC>,/Od,-O0>)
+    target_precompile_headers(carve-wavetable-host PRIVATE
+        <juce_gui_basics/juce_gui_basics.h>
+        <juce_audio_utils/juce_audio_utils.h>)
+    target_link_libraries(carve-wavetable-host PRIVATE
+        carve-playground-juce
+        carve-kernels
+        juce::juce_recommended_warning_flags)
 endif()
+

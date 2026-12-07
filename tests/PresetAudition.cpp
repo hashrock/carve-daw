@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 #include "plugins/FactoryPresets.h"
@@ -251,88 +252,421 @@ namespace
     }
 
     juce::String fixed (double v, int decimals)  { return v <= -199.0 ? juce::String ("-inf") : juce::String (v, decimals); }
+
+    // A state file as --state takes it: a preset file (<CARVEPRESET> around
+    // the plugin's tree) or the <PLUGIN> element itself. Invalid if neither.
+    juce::ValueTree readState (const juce::File& file, juce::String& name)
+    {
+        auto xml = juce::parseXML (file);
+
+        if (xml == nullptr)
+            return {};
+
+        name = file.getFileNameWithoutExtension();
+
+        if (xml->hasTagName ("CARVEPRESET"))
+        {
+            name = xml->getStringAttribute ("name", name);
+
+            if (auto* plugin = xml->getChildByName (te::IDs::PLUGIN.toString()))
+                return juce::ValueTree::fromXml (*plugin);
+
+            return {};
+        }
+
+        return xml->hasTagName (te::IDs::PLUGIN.toString()) ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
+    }
+
+    // One preset to play: a factory one, or a state from a file.
+    struct Entry
+    {
+        const Instrument* instrument = nullptr;
+        int number = 0;           // 1-based, in its instrument's list (or the file's place on the command line)
+        juce::String name;
+        juce::ValueTree state;
+        juce::StringArray notes;
+    };
+
+    struct Result
+    {
+        Entry entry;
+        juce::File file;
+        Measured measured;
+        double cpu = 0.0;
+    };
+
+    //==============================================================================
+    // How two renders of the same preset compare.
+    struct Comparison
+    {
+        enum class Kind { same, changed, added, gone };
+
+        Kind kind = Kind::added;
+        double differenceDb = -200.0;   // the largest sample of new - old, dBFS
+        double peakDb = 0.0, rmsDb = 0.0, lowDb = 0.0, cpu = 0.0;   // new - old
+        juce::String oldFile;            // relative to the new folder, for the player
+    };
+
+    double largestDifference (const juce::File& a, const juce::File& b)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> ra (formats.createReaderFor (a)), rb (formats.createReaderFor (b));
+
+        if (ra == nullptr || rb == nullptr)
+            return 0.0;
+
+        const int channels = (int) std::max (ra->numChannels, rb->numChannels);
+        const auto length = (int) std::max (ra->lengthInSamples, rb->lengthInSamples);
+        juce::AudioBuffer<float> x (channels, length), y (channels, length);
+        x.clear();
+        y.clear();
+        ra->read (&x, 0, (int) ra->lengthInSamples, 0, true, true);
+        rb->read (&y, 0, (int) rb->lengthInSamples, 0, true, true);
+
+        double worst = 0.0;
+
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < length; ++i)
+                worst = std::max (worst, (double) std::abs (x.getSample (c, i) - y.getSample (c, i)));
+
+        return toDb (worst);
+    }
+
+    juce::var toJson (const Result& r)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("instrument", r.entry.instrument->label);
+        o->setProperty ("number", r.entry.number);
+        o->setProperty ("preset", r.entry.name);
+        o->setProperty ("file", r.file.getFileName());
+        o->setProperty ("peakDb", r.measured.peakDb);
+        o->setProperty ("rmsDb", r.measured.rmsDb);
+        o->setProperty ("lowDb", r.measured.lowDb);
+        o->setProperty ("cpuPercent", r.cpu);
+        o->setProperty ("notes", r.entry.notes.joinIntoString ("; "));
+        return juce::var (o);
+    }
+
+    // Against an earlier run's folder (its presets.json and WAVs), by file name.
+    std::vector<Comparison> compare (const std::vector<Result>& results, const juce::File& folder, const juce::File& earlier,
+                                     juce::StringArray& gone)
+    {
+        std::map<juce::String, juce::var> before;
+        const auto json = juce::JSON::parse (earlier.getChildFile ("presets.json"));
+
+        if (auto* list = json.getArray())
+            for (const auto& item : *list)
+                before[item["file"].toString()] = item;
+
+        std::vector<Comparison> out;
+
+        for (const auto& r : results)
+        {
+            Comparison c;
+            const auto old = earlier.getChildFile (r.file.getFileName());
+            const auto found = before.find (r.file.getFileName());
+
+            if (! old.existsAsFile())
+            {
+                out.push_back (c);
+                continue;
+            }
+
+            c.oldFile = old.getRelativePathFrom (folder);
+
+            if (r.file.hasIdenticalContentTo (old))
+            {
+                c.kind = Comparison::Kind::same;
+            }
+            else
+            {
+                c.kind = Comparison::Kind::changed;
+                c.differenceDb = largestDifference (r.file, old);
+            }
+
+            if (found != before.end())
+            {
+                const auto& b = found->second;
+                c.peakDb = r.measured.peakDb - (double) b["peakDb"];
+                c.rmsDb = r.measured.rmsDb - (double) b["rmsDb"];
+                c.lowDb = r.measured.lowDb - (double) b["lowDb"];
+                c.cpu = r.cpu - (double) b["cpuPercent"];
+                before.erase (found);
+            }
+
+            out.push_back (c);
+        }
+
+        for (const auto& [file, item] : before)
+            gone.add (item["instrument"].toString() + " " + item["preset"].toString() + " (" + file + ")");
+
+        return out;
+    }
+
+    juce::String signedText (double v, int decimals)  { return (v > 0.0 ? "+" : "") + juce::String (v, decimals); }
+
+    //==============================================================================
+    juce::String html (const std::vector<Result>& results, const std::vector<Comparison>& comparisons,
+                       const juce::StringArray& gone, const juce::File& earlier)
+    {
+        const bool comparing = ! comparisons.empty();
+        auto e = [] (const juce::String& t)
+        {
+            return t.replace ("&", "&amp;").replace ("<", "&lt;").replace (">", "&gt;").replace ("\"", "&quot;");
+        };
+
+        juce::String h;
+        h << "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Preset audition</title><style>\n"
+          << "body{font:13px -apple-system,system-ui,sans-serif;background:#1b1b20;color:#d8d8e0;margin:16px}\n"
+          << "table{border-collapse:collapse}td,th{padding:3px 8px;border-bottom:1px solid #2c2c33;text-align:right;white-space:nowrap}\n"
+          << "td.l,th.l{text-align:left}th{color:#8a8a94;font-weight:normal;position:sticky;top:0;background:#1b1b20}\n"
+          << "tr.changed td{background:#2e2a1c}tr.added td{background:#1c2a2e}.warn{color:#e06a5a}.dim{color:#6c6c76}\n"
+          << "audio{height:24px;width:220px;vertical-align:middle}.up{color:#e0a24f}.down{color:#6fc3ef}\n"
+          << "</style></head><body>\n";
+
+        int same = 0, changed = 0, added = 0;
+
+        for (const auto& c : comparisons)
+            (c.kind == Comparison::Kind::same ? same : c.kind == Comparison::Kind::changed ? changed : added)++;
+
+        h << "<h2>Preset audition</h2>\n";
+
+        if (comparing)
+        {
+            h << "<p>Against <code>" << e (earlier.getFullPathName()) << "</code>: "
+              << changed << " changed, " << same << " the same byte for byte, " << added << " new, " << gone.size() << " gone. "
+              << "<label><input type=checkbox id=only onchange=\"document.body.classList.toggle('only',this.checked)\"> changed and new only</label></p>\n"
+              << "<style>body.only tr.same{display:none}</style>\n";
+
+            if (! gone.isEmpty())
+                h << "<p class=warn>Gone: " << e (gone.joinIntoString (", ")) << "</p>\n";
+        }
+
+        h << "<table><tr><th class=l>Instrument</th><th>#</th><th class=l>Preset</th><th>Peak</th><th>RMS 400 ms</th><th>Low &lt;200 Hz</th><th>CPU %</th>";
+
+        if (comparing)
+            h << "<th class=l>vs before</th><th>Diff peak</th><th>&Delta;Peak</th><th>&Delta;RMS</th><th>&Delta;Low</th><th class=l>Before</th>";
+
+        h << "<th class=l>Now</th><th class=l>Notes</th></tr>\n";
+
+        auto delta = [] (double v)
+        {
+            if (std::abs (v) < 0.05)
+                return juce::String ("<span class=dim>0.0</span>");
+
+            return "<span class=" + juce::String (v > 0.0 ? "up" : "down") + ">" + signedText (v, 1) + "</span>";
+        };
+
+        for (size_t i = 0; i < results.size(); ++i)
+        {
+            const auto& r = results[i];
+            const Comparison* c = comparing ? &comparisons[i] : nullptr;
+            const juce::String kind = c == nullptr ? "" : c->kind == Comparison::Kind::same ? "same" : c->kind == Comparison::Kind::changed ? "changed" : "added";
+
+            h << "<tr class=" << kind << "><td class=l>" << e (r.entry.instrument->label) << "</td><td>" << r.entry.number
+              << "</td><td class=l>" << e (r.entry.name) << "</td><td>" << fixed (r.measured.peakDb, 1) << "</td><td>"
+              << fixed (r.measured.rmsDb, 1) << "</td><td>" << fixed (r.measured.lowDb, 1) << "</td><td>" << juce::String (r.cpu, 1) << "</td>";
+
+            if (c != nullptr)
+            {
+                h << "<td class=l>" << kind << "</td>";
+
+                if (c->kind == Comparison::Kind::added)
+                    h << "<td></td><td></td><td></td><td></td><td></td>";
+                else
+                    h << "<td>" << (c->kind == Comparison::Kind::changed ? fixed (c->differenceDb, 1) : juce::String ("<span class=dim>-</span>"))
+                      << "</td><td>" << delta (c->peakDb) << "</td><td>" << delta (c->rmsDb) << "</td><td>" << delta (c->lowDb)
+                      << "</td><td class=l><audio controls preload=none src=\"" << e (juce::URL::addEscapeChars (c->oldFile, false))
+                      << "\"></audio></td>";
+            }
+
+            h << "<td class=l><audio controls preload=none src=\"" << e (juce::URL::addEscapeChars (r.file.getFileName(), false))
+              << "\"></audio></td><td class=\"l warn\">" << e (r.entry.notes.joinIntoString ("; ")) << "</td></tr>\n";
+        }
+
+        h << "</table></body></html>\n";
+        return h;
+    }
 } // namespace
 
-int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce::File& folder, const juce::String& filter)
+int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce::File& folder, const AuditionOptions& options)
 {
     folder.createDirectory();
 
     auto scratch = te::Edit::createSingleTrackEdit (engine);
+
+    //==============================================================================
+    // What to play: the factory presets, or the states given.
+    std::vector<Entry> entries;
+
+    if (options.states.isEmpty())
+    {
+        for (const auto& instrument : instruments)
+        {
+            auto plugin = scratch->getPluginCache().createNewPlugin (instrument.pluginType, {});
+
+            if (plugin == nullptr)
+                continue;
+
+            const auto names = plugins::presets::getFactoryPresetNames (*plugin);
+
+            for (int i = 0; i < names.size(); ++i)
+            {
+                if (options.filter.isNotEmpty() && ! juce::String (instrument.label).containsIgnoreCase (options.filter)
+                     && ! names[i].containsIgnoreCase (options.filter))
+                    continue;
+
+                Entry entry { &instrument, i + 1, names[i], {}, {} };
+
+                // The preset bar's tick: applied, it should read as itself.
+                plugins::presets::applyFactoryPreset (*plugin, i);
+
+                if (plugins::presets::findMatchingFactoryPreset (*plugin) != i)
+                    entry.notes.add ("not recognised after loading");
+
+                entry.state = capturePreset (*scratch, instrument.pluginType, i);
+                entries.push_back (std::move (entry));
+            }
+        }
+    }
+    else
+    {
+        int number = 0;
+
+        for (const auto& file : options.states)
+        {
+            ++number;
+            juce::String name;
+            auto state = readState (file, name);
+            const auto type = state[te::IDs::type].toString();
+            const Instrument* instrument = nullptr;
+
+            for (const auto& candidate : instruments)
+                if (type == candidate.pluginType)
+                    instrument = &candidate;
+
+            if (! state.isValid() || instrument == nullptr)
+            {
+                std::fprintf (stderr, "%s: not the state of a built-in instrument (a <PLUGIN type=...> or a .carvepreset)\n",
+                              file.getFullPathName().toRawUTF8());
+                return 1;
+            }
+
+            state.removeProperty (te::IDs::id, nullptr);
+            state.removeProperty (sync::effectIdProperty, nullptr);
+            entries.push_back ({ instrument, number, name, state, {} });
+        }
+    }
+
+    //==============================================================================
+    std::vector<Result> results;
     int problems = 0;
 
+    std::printf ("%-15s %3s  %-32s %7s %7s %7s %7s  %s\n", "instrument", "#", "preset", "peak", "rms", "low", "cpu%", "note");
+
+    for (auto& entry : entries)
+    {
+        const auto& instrument = *entry.instrument;
+
+        auto song = model::Song::create (juce::String (instrument.label) + " - " + entry.name);
+        song.setTempo (110.0, nullptr);
+        auto generator = song.addGenerator (instrument.label, instrument.generatorType, nullptr);
+        generator.setInternalState (entry.state, nullptr);
+        writePhrase (generator, song.getPlaylist(), phraseFor (instrument, entry.name));
+
+        const auto file = folder.getChildFile (juce::File::createLegalFileName (juce::String (instrument.label) + " "
+                                                                                 + juce::String (entry.number).paddedLeft ('0', 2)
+                                                                                 + " " + entry.name) + ".wav");
+
+        const auto started = std::chrono::steady_clock::now();
+        const bool rendered = render (song, file, 44100.0);
+        const auto elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
+
+        Result r { entry, file, rendered ? measure (file) : Measured {}, 0.0 };
+        r.cpu = r.measured.seconds > 0.0 ? 100.0 * elapsed / r.measured.seconds : 0.0;
+
+        if (! r.measured.valid)
+            r.entry.notes.add ("render failed");
+        else if (r.measured.rmsDb < -40.0)
+            r.entry.notes.add ("near silent");
+        else if (r.measured.peakDb > -0.1)
+            r.entry.notes.add ("clips");
+
+        if (r.entry.notes.size() > 0)
+            ++problems;
+
+        std::printf ("%-15s %3d  %-32s %7s %7s %7s %7.1f  %s\n", instrument.label, entry.number,
+                     entry.name.substring (0, 32).toRawUTF8(), fixed (r.measured.peakDb, 1).toRawUTF8(),
+                     fixed (r.measured.rmsDb, 1).toRawUTF8(), fixed (r.measured.lowDb, 1).toRawUTF8(), r.cpu,
+                     r.entry.notes.joinIntoString ("; ").toRawUTF8());
+        std::fflush (stdout);
+
+        results.push_back (std::move (r));
+    }
+
+    //==============================================================================
     juce::String markdown;
     markdown << "| Instrument | # | Preset | Peak dBFS | RMS dBFS (400 ms max) | Low <200 Hz (dB of total) | CPU (% of real time) | File |\n"
              << "|---|---|---|---|---|---|---|---|\n";
 
-    std::printf ("%-15s %3s  %-32s %7s %7s %7s %7s  %s\n", "instrument", "#", "preset", "peak", "rms", "low", "cpu%", "note");
+    juce::Array<juce::var> json;
 
-    for (const auto& instrument : instruments)
+    for (const auto& r : results)
     {
-        auto plugin = scratch->getPluginCache().createNewPlugin (instrument.pluginType, {});
+        markdown << "| " << r.entry.instrument->label << " | " << r.entry.number << " | " << r.entry.name
+                 << " | " << fixed (r.measured.peakDb, 1) << " | " << fixed (r.measured.rmsDb, 1) << " | " << fixed (r.measured.lowDb, 1)
+                 << " | " << juce::String (r.cpu, 1) << " | " << r.file.getFileName()
+                 << (r.entry.notes.isEmpty() ? juce::String() : " (" + r.entry.notes.joinIntoString ("; ") + ")") << " |\n";
+        json.add (toJson (r));
+    }
 
-        if (plugin == nullptr)
-            continue;
+    std::vector<Comparison> comparisons;
+    juce::StringArray gone;
 
-        const auto names = plugins::presets::getFactoryPresetNames (*plugin);
+    if (options.compareWith != juce::File())
+    {
+        // When the filter or --state played only some, the rest of the
+        // earlier run is not "gone": only what was asked for is compared.
+        comparisons = compare (results, folder, options.compareWith, gone);
 
-        for (int i = 0; i < names.size(); ++i)
+        if (options.filter.isNotEmpty() || ! options.states.isEmpty())
+            gone.clear();
+
+        int same = 0;
+        std::printf ("\nAgainst %s:\n", options.compareWith.getFullPathName().toRawUTF8());
+
+        for (size_t i = 0; i < results.size(); ++i)
         {
-            if (filter.isNotEmpty() && ! juce::String (instrument.label).containsIgnoreCase (filter)
-                 && ! names[i].containsIgnoreCase (filter))
+            const auto& c = comparisons[i];
+            const auto& r = results[i];
+
+            if (c.kind == Comparison::Kind::same)
+            {
+                ++same;
                 continue;
+            }
 
-            juce::StringArray notes;
-
-            // The preset bar's tick: applied, it should read as itself.
-            plugins::presets::applyFactoryPreset (*plugin, i);
-
-            if (plugins::presets::findMatchingFactoryPreset (*plugin) != i)
-                notes.add ("not recognised after loading");
-
-            const auto stored = capturePreset (*scratch, instrument.pluginType, i);
-
-            auto song = model::Song::create (juce::String (instrument.label) + " - " + names[i]);
-            song.setTempo (110.0, nullptr);
-            auto generator = song.addGenerator (instrument.label, instrument.generatorType, nullptr);
-            generator.setInternalState (stored, nullptr);
-            writePhrase (generator, song.getPlaylist(), phraseFor (instrument, names[i]));
-
-            const auto file = folder.getChildFile (juce::File::createLegalFileName (juce::String (instrument.label) + " "
-                                                                                     + juce::String (i + 1).paddedLeft ('0', 2)
-                                                                                     + " " + names[i]) + ".wav");
-
-            const auto started = std::chrono::steady_clock::now();
-            const bool rendered = render (song, file, 44100.0);
-            const auto elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count();
-
-            const auto m = rendered ? measure (file) : Measured {};
-            const auto cpu = m.seconds > 0.0 ? 100.0 * elapsed / m.seconds : 0.0;
-
-            if (! m.valid)
-                notes.add ("render failed");
-            else if (m.rmsDb < -40.0)
-                notes.add ("near silent");
-            else if (m.peakDb > -0.1)
-                notes.add ("clips");
-
-            if (notes.size() > 0)
-                ++problems;
-
-            std::printf ("%-15s %3d  %-32s %7s %7s %7s %7.1f  %s\n", instrument.label, i + 1,
-                         names[i].substring (0, 32).toRawUTF8(), fixed (m.peakDb, 1).toRawUTF8(),
-                         fixed (m.rmsDb, 1).toRawUTF8(), fixed (m.lowDb, 1).toRawUTF8(), cpu,
-                         notes.joinIntoString ("; ").toRawUTF8());
-            std::fflush (stdout);
-
-            markdown << "| " << instrument.label << " | " << (i + 1) << " | " << names[i]
-                     << " | " << fixed (m.peakDb, 1) << " | " << fixed (m.rmsDb, 1) << " | " << fixed (m.lowDb, 1)
-                     << " | " << juce::String (cpu, 1) << " | " << file.getFileName()
-                     << (notes.isEmpty() ? juce::String() : " (" + notes.joinIntoString ("; ") + ")") << " |\n";
+            if (c.kind == Comparison::Kind::added)
+                std::printf ("  new      %s %s\n", r.entry.instrument->label, r.entry.name.toRawUTF8());
+            else
+                std::printf ("  changed  %-15s %-32s diff peak %7s dBFS   peak %+5.1f  rms %+5.1f  low %+5.1f dB\n",
+                             r.entry.instrument->label, r.entry.name.substring (0, 32).toRawUTF8(),
+                             fixed (c.differenceDb, 1).toRawUTF8(), c.peakDb, c.rmsDb, c.lowDb);
         }
+
+        for (const auto& g : gone)
+            std::printf ("  gone     %s\n", g.toRawUTF8());
+
+        std::printf ("  %d the same byte for byte, %d changed or new, %d gone\n",
+                     same, (int) results.size() - same, gone.size());
     }
 
     folder.getChildFile ("presets.md").replaceWithText (markdown);
-    std::printf ("\n%d problem(s). Table: %s\n", problems, folder.getChildFile ("presets.md").getFullPathName().toRawUTF8());
+    folder.getChildFile ("presets.json").replaceWithText (juce::JSON::toString (juce::var (json)));
+    folder.getChildFile ("index.html").replaceWithText (html (results, comparisons, gone, options.compareWith));
+
+    std::printf ("\n%d problem(s). Report: %s\n", problems, folder.getChildFile ("index.html").getFullPathName().toRawUTF8());
     return problems;
 }
 

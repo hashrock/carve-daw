@@ -5,16 +5,14 @@
 #include <memory>
 
 #include "Fonts.h"
-#include "KnobPanel.h"
-#include "PresetManager.h"
+#include "Knobs.h"
 #include "TouchUi.h"
-#include "plugins/WavetableDsp.h"
-#include "plugins/WavetablePlugin.h"
+#include "WavetableControls.h"
 
 namespace carve::app
 {
 
-namespace wt = plugins::wt;
+namespace wt = kernels::wt;
 
 // The Wavetable synth's editor. Across the top, the two oscillators, each a
 // picture of its table -- the frames stacked back to front, the one being
@@ -23,6 +21,11 @@ namespace wt = plugins::wt;
 //
 // A table is picked from a menu of the factory ones by category, or imported
 // from an audio file (a Serum or WaveEdit table, an AKWF single cycle).
+//
+// It edits the synth through WavetableControls, so it knows nothing of the
+// engine: in the app that is the plugin in the song
+// (WavetablePluginControls.h), in the stand-alone host (src/devhost) and the
+// UI playground a synth of their own.
 class WavetableEditor : public juce::Component,
                         private juce::Timer
 {
@@ -30,7 +33,7 @@ public:
     // Plays a note through the generator's track. Wired by the generator window.
     std::function<void (int note, int velocity)> onPreviewNote;
 
-    explicit WavetableEditor (plugins::WavetablePlugin& synthToEdit);
+    explicit WavetableEditor (std::unique_ptr<WavetableControls>);
 
     void paint (juce::Graphics& g) override;
 
@@ -39,8 +42,6 @@ public:
 private:
     static constexpr int minWidth = 720;
     static constexpr int margin = 6;
-
-    plugins::WavetablePlugin* getSynth() const  { return dynamic_cast<plugins::WavetablePlugin*> (plugin.get()); }
 
     //==========================================================================
     // A table, drawn as its frames receding back and up to the right, with
@@ -110,8 +111,11 @@ private:
 
     void timerCallback() override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
+    int getPresetBarHeight() const  { return presetBar != nullptr ? presetBar->getHeight() : 0; }
+
+    // First, so the knobs, which hold its parameters, go before it.
+    std::unique_ptr<WavetableControls> controls;
+    std::unique_ptr<juce::Component> presetBar;   // may be null
     std::array<std::unique_ptr<OscPanel>, 2> oscPanels;
     KnobPage page;
 

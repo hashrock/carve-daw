@@ -3,6 +3,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -363,6 +364,102 @@ private:
     ValueBubble bubble;   // on a touch screen only
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Knob)
+};
+
+
+//==============================================================================
+// A value a knob edits through 0..1, owning its own taper and value text:
+// what a plugin parameter looks like to its editor, with the engine left
+// out. KnobPanel.h has the one over a te::AutomatableParameter; a host
+// without the engine (src/devhost) brings its own.
+//
+// Every call is from the message thread. Once isAvailable() says false (the
+// plugin was deleted under an open editor) the knob calls nothing else.
+class KnobParameter
+{
+public:
+    virtual ~KnobParameter() = default;
+
+    virtual bool isAvailable() const                    { return true; }
+
+    virtual float getNormalisedValue() const = 0;
+    virtual void setNormalisedValue (float) = 0;
+    virtual std::optional<float> getNormalisedDefault() const = 0;
+
+    // Its range crosses zero: the knob fills from the top.
+    virtual bool isBipolar() const = 0;
+
+    // The value as text, with its unit.
+    virtual juce::String getValueText() const = 0;
+
+    // A drag, so it can be one undo step and one automation write.
+    virtual void beginGesture()                         {}
+    virtual void endGesture()                           {}
+};
+
+// A KnobParameter as a knob.
+class NormalisedKnob : public Knob
+{
+public:
+    NormalisedKnob (std::shared_ptr<KnobParameter> parameterToEdit, const juce::String& displayName, KnobSize knobSize)
+        : Knob (displayName, knobSize),
+          parameter (std::move (parameterToEdit))
+    {
+        dial.setRange (0.0, 1.0);
+
+        if (parameter->isAvailable())
+        {
+            dial.setBipolar (parameter->isBipolar());
+
+            if (const auto defaultValue = parameter->getNormalisedDefault())
+                dial.setDoubleClickReturnValue (true, *defaultValue);
+        }
+
+        dial.onDragStart = [this]
+        {
+            if (parameter->isAvailable())
+                parameter->beginGesture();
+        };
+        dial.onDragEnd = [this]
+        {
+            if (parameter->isAvailable())
+                parameter->endGesture();
+
+            updateLabel();
+        };
+        dial.onValueChange = [this]
+        {
+            if (isRefreshing || ! parameter->isAvailable())
+                return;
+
+            parameter->setNormalisedValue ((float) dial.getValue());
+            updateLabel();
+        };
+
+        refresh();
+    }
+
+    void refresh() override
+    {
+        if (! parameter->isAvailable() || dial.isMouseButtonDown())
+            return;
+
+        const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
+        dial.setValue (parameter->getNormalisedValue(), juce::dontSendNotification);
+
+        if (dial.isMouseOver())
+            updateLabel();
+    }
+
+protected:
+    juce::String getValueText() override
+    {
+        return parameter->isAvailable() ? parameter->getValueText() : juce::String();
+    }
+
+private:
+    std::shared_ptr<KnobParameter> parameter;
+    bool isRefreshing = false;
 };
 
 

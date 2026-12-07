@@ -3,7 +3,7 @@
 
 Reads the table the preset audition writes (carve-render --audition-presets
 <folder> Wavetable), and moves each preset's volume (...) in
-src/plugins/FactoryPresets.cpp so its loudest 400 ms lands on its category's
+src/plugins/presets/WavetablePresets.cpp so its loudest 400 ms lands on its category's
 target -- without letting the peak above -1 dBFS. The volume is a plain gain
 after the synth, so one pass lands within a fraction of a dB; run the
 audition again to check.
@@ -17,7 +17,7 @@ import sys
 TARGETS = {"Init": -18.0, "Bass": -16.0, "Lead": -19.0, "Pluck": -22.0,
            "Pad": -20.0, "Keys": -20.0, "FX": -20.0}
 PEAK_CEILING = -1.0
-SOURCE = "src/plugins/FactoryPresets.cpp"
+SOURCE = "src/plugins/presets/WavetablePresets.cpp"
 
 
 def main(table_path):

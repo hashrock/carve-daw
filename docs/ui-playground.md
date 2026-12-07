@@ -178,7 +178,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 載っているストーリー（39 個・196 バリエーション）
+## 載っているストーリー（43 個・215 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
@@ -193,6 +193,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Controls/ParameterKnob | Small / Large（フェイクの `AutomatableParameter`） |
 | Controls/ParameterSliderRow | Rows / Narrow |
 | Effects/Ducker | Classic pump (playing) / Synced 1/4, slow swell / Hardcore: hold, steep / Gentle, springs back / No trigger (passes through)（エフェクト画面の上部: トリガー・`DuckerGraph`・スライダー。パラメータはプラグインと同じ範囲のダミー） |
+| Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `devhost::StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
 | Flipbook/FlipbookColourPicker | Palette colour |
 | Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |
 | Flipbook/FlipbookSizePicker | Pen's size / Thickest |
@@ -281,13 +282,19 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 | コンポーネント | 依存しているもの | 載せるには |
 |---|---|---|
-| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Wavetable` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生。DSP 本体ごと）の `getParam (P::xxx)`・`state`・`getParamInfo`、`PresetBar`（`PresetManager.cpp` が `te::Engine` / `te::ExternalPlugin` を使う） | (1) 各プラグインヘッダから **パラメータの enum と `ParamInfo` 表だけ**を `plugins/XxxParams.h`（tracktion なし）に機械的に切り出す。(2) エディタは `XxxPlugin&` の代わりに、`getParam (Param)` と `state` を持つ型をテンプレート引数か小さな基底で受ける（CompressorPanel と同じ形）。(3) Playground ではフェイクの `AutomatableParameter` を enum の数だけ並べたダミープラグインを渡し、`PresetBar` は `PresetManager.cpp` の代わりに何もしない実装を Playground 側でリンクする。エディタのヘッダ → .cpp 分割は済んでいるので、(1)(2) はそれと衝突しない。プラグインのヘッダを丸ごとフェイクにする手もあるが、enum の複製が本物とずれても気づけないので勧めない |
+| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生。DSP 本体ごと）の `getParam (P::xxx)`・`state`・`getParamInfo`、`PresetBar`（`PresetManager.cpp` が `te::Engine` / `te::ExternalPlugin` を使う） | (1) 各プラグインヘッダから **パラメータの enum と `ParamInfo` 表だけ**を `plugins/XxxParams.h`（tracktion なし）に機械的に切り出す。(2) エディタは `XxxPlugin&` の代わりに、`getParam (Param)` と `state` を持つ型をテンプレート引数か小さな基底で受ける（CompressorPanel と同じ形）。(3) Playground ではフェイクの `AutomatableParameter` を enum の数だけ並べたダミープラグインを渡し、`PresetBar` は `PresetManager.cpp` の代わりに何もしない実装を Playground 側でリンクする。エディタのヘッダ → .cpp 分割は済んでいるので、(1)(2) はそれと衝突しない。プラグインのヘッダを丸ごとフェイクにする手もあるが、enum の複製が本物とずれても気づけないので勧めない |
 | `InstrumentFxPanels.h` の `BassAmpPanel<Plugin>` | ElectricBassPlugin のアンプのパラメータと設定 | CompressorPanel と同じく、ダミー型をストーリーに書けばアプリ側の変更なしで載る見込み（未検証。アンプのパラメータと設定を返すメンバが要る） |
 | `MixerComponent`, `MixerWindow` | `te::Edit` を直接たどる（トラック、プラグイン、`te::CompressorPlugin`、`EditItemID`）。`MixerComponent.cpp` で 30 か所ほど | ストリップ 1 本分の表示（フェーダー・パン・メーター・M/S）は FaderStrip のとおり部品だけで組める。ミキサー全体は、ストリップ一覧を `model::Song` + 「トラック ID → メーター / プラグイン名」を返す小さなインターフェイスから作るよう `MixerComponent` を分ける必要がある（表示と `te::Edit` 操作の分離。作業量: 大） |
 | `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | Ducker の画面（`DuckerGraph` とスライダー）は Effects/Ducker に載せた。ほかのグラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
 | `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 枠（タブ行と Split）は Song/GeneratorWindow に、中のピアノロール（PianoRollContent）は Song/PianoRollWindow に載せた。楽器のところはノブのダミー。本物の楽器エディタは上の楽器エディタが載ってから |
 | `VideoWindow.h` の `VideoWindow` | `te::Edit` の再生位置 | 中身の `VideoView` は Video/VideoView に載せた。残るのはウィンドウの枠だけ（他のウィンドウと同じく作らない） |
 | `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
+
+Wavetable はこの案 (1)(2) で載った: パラメータ表と状態の形は `src/kernels/wavetable/WavetableParams.h`、
+エディタは `app::WavetableControls`（小さな基底）だけを見て、本番では `WavetablePluginControls`、
+Playground と単体ホストではカーネルの `devhost::StandaloneWavetable` がそれを実装する。フェイクの
+`AutomatableParameter` は使っていない（ノブは `KnobParameter` / `NormalisedKnob`）。ほかの楽器も
+同じ形で移せる。手順は [kernels.md](kernels.md)。
 
 ## ビルド時間
 
