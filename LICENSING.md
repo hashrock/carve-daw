@@ -19,6 +19,7 @@ binary under the AGPL. It hosts no third-party plugins.
 | Carve DAW | AGPL-3.0-or-later | Not AGPL. App Store terms, built with the commercial licences below |
 | tracktion_engine 3.2.0 | GPL-3.0-or-later | Tracktion Engine Personal (free, individual) |
 | JUCE 8.0.17-security (in place of the one inside tracktion_engine) | AGPL-3.0 | JUCE 8 Starter (free, individual) |
+| ASIO SDK 2.3.4 (Windows build only) | GPL-3.0 (combined with the AGPL under section 13 of each) | Not included: the App Store build is the Mac and the iPad |
 | Third-party plugins | VST3 and Audio Unit hosting | None |
 | Configure | default | `-DCARVE_APP_STORE=ON` |
 

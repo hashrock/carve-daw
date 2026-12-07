@@ -335,6 +335,24 @@ FetchContent_Declare(signalsmith-stretch
     GIT_TAG        a670068d9aeb64913331d5cc29337b19a457a7df)   # 1.4.0
 FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
 
+# ASIO on Windows: the drivers audio interfaces come with, for the latency
+# WASAPI cannot reach. JUCE's ASIO device type needs three headers from
+# Steinberg's SDK (common/iasiodrv.h and the two it includes). Since 2.3.4 the
+# SDK is offered under the GPL v3 as well as Steinberg's own licence; the
+# Windows build is distributed under the AGPL, which may be combined with the
+# GPL v3 (section 13 of each), so that is the one it is used under -- see
+# LICENSING.md. Fetched rather than kept here: Steinberg's archive, pinned by
+# its hash. The App Store build is the Mac and the iPad only, so never sees it.
+if(WIN32)
+    option(CARVE_ASIO "Offer ASIO audio devices (Windows)" ON)
+endif()
+if(WIN32 AND CARVE_ASIO)
+    FetchContent_Declare(asiosdk
+        URL      https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip
+        URL_HASH SHA256=d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca)
+    FetchContent_MakeAvailable(asiosdk)
+endif()
+
 # The generators' kernels (src/kernels): their sound, their state's layout
 # and their MIDI handling, with neither the engine nor a GUI. A plugin in
 # src/plugins wraps one as a te::Plugin; the dev hosts (src/devhost) run one
@@ -631,6 +649,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         -DJUCE_LOAD_CURL_SYMBOLS_LAZILY=1
         ${CARVE_LIBCURL_CFLAGS_OTHER})
     target_include_directories(carve-engine SYSTEM PRIVATE ${CARVE_LIBCURL_INCLUDE_DIRS})
+endif()
+# ASIO (see the SDK's fetch above). As compile options, like curl's, so the
+# switch stays on the one target that compiles JUCE's device code. JUCE lists
+# ASIO after WASAPI and DirectSound, so a machine with no ASIO driver starts on
+# WASAPI as before; with one, the settings' device type menu offers it, and
+# its selector a button for the driver's own control panel.
+if(WIN32 AND CARVE_ASIO)
+    target_compile_options(carve-engine PRIVATE -DJUCE_ASIO=1)
+    target_include_directories(carve-engine SYSTEM PRIVATE "${asiosdk_SOURCE_DIR}/common")
 endif()
 target_link_libraries(carve-engine PRIVATE
     tracktion::tracktion_engine

@@ -14,6 +14,7 @@ App Store 版は Mac (Apple silicon / Intel のユニバーサル) と iPad (iPa
 Windows 版 (x64、`.zip`) と Linux 版 (x86_64、`.tar.gz`) も同じリリースページにある。
 Windows 版はコード署名をしていないので、初回起動で SmartScreen の
 「Windows によって PC が保護されました」が出る。「詳細情報」→「実行」で起動できる。
+オーディオインターフェースの ASIO ドライバーがあれば、設定画面で ASIO を選べる。
 Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmpeg` など。
 同梱はしていない)。
 

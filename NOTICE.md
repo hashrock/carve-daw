@@ -12,6 +12,7 @@ The choice is not really a choice: it follows from what the app is built on.
 | [tracktion_engine](https://github.com/Tracktion/tracktion_engine) | 3.2.0 | GPL-3.0-or-later, or a commercial licence from Tracktion |
 | [JUCE](https://juce.com) (in place of the one tracktion_engine pins) | 8.0.17-security | AGPL-3.0, or a commercial JUCE licence |
 | [VST3 SDK](https://steinbergmedia.github.io/vst3_dev_portal/) (inside JUCE, for hosting) | bundled | MIT |
+| [ASIO SDK](https://www.steinberg.net/asiosdk) (Windows build only, for ASIO devices) | 2.3.4 | GPL-3.0, or Steinberg's ASIO licence |
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont) (the SF2 player) | commit 853a0a1 | MIT |
 | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (the pitch shifter) | 1.4.0 | MIT |
 | [WORLD](https://github.com/mmorise/World) (the UTAU singer's vocoder) | commit c794856 | modified BSD |

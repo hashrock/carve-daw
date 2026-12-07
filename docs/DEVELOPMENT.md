@@ -166,6 +166,7 @@ $BIN song.carve out.m4a           # .m4a / .mp3 はこのマシンのエンコ�
 $BIN --game-loop song.carve bgm.ogg  # 曲頭〜LOOP の終わり、LOOPSTART/LOOPLENGTH 付き
 $BIN --no-mastering song.carve out.wav  # マスタリングチェーンを通さない (既定は通す。アプリの書き出しと同じ)
 $BIN --check-video check.mp4      # このビルドの動画エンコーダで 2 秒のテストカードを書く
+$BIN --list-device-types          # このビルドのオーディオデバイスの種類 (Windows なら ASIO も) と出力
 ```
 
 `--check-video` はエンジンを使わず、赤 (上) / 青 (下) の画面に白い棒が流れる
