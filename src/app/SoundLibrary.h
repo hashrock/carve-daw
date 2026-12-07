@@ -8,6 +8,8 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
+#include "SoundLibraryPack.h"
+
 namespace carve::app
 {
 
@@ -32,24 +34,9 @@ namespace carve::app
 class SoundLibrary : public juce::ChangeBroadcaster
 {
 public:
-    enum class Kind { voicebank, soundFont };
-
-    struct Pack
-    {
-        juce::String id;
-        Kind kind = Kind::voicebank;
-        juce::String name, nameEn, version, author, homepage, description, licenseSummary, credit;
-        juce::String entry;      // the voicebank folder or .sf2, relative to the pack's folder
-        juce::URL url, readmeUrl;
-        juce::int64 size = 0, installedSize = 0;
-        juce::String sha256;     // lower-case hex
-
-        // "足立レイ (Adachi Rei)", or the one name when the two are the same.
-        juce::String displayName() const;
-
-        static std::optional<Pack> fromVar (const juce::var&);
-        juce::var toVar() const;
-    };
+    // Its entries, and the rules they are held to, are SoundLibraryPack.h.
+    using Kind = LibraryKind;
+    using Pack = LibraryPack;
 
     enum class State
     {

@@ -40,11 +40,11 @@ endif()
 
 # The default build is the AGPL binary described in LICENSE. The App Store
 # binary is a different licence (JUCE 8 Starter and Tracktion Engine Personal):
-# its About text says so, and it hosts no third-party plugins at all. VST3 is
-# out because JUCE 8.0.6 ships that SDK under Steinberg's proprietary terms or
-# GPL-3.0 only, and this tree has no Steinberg SDK agreement; Audio Units are
-# out because the App Sandbox will not load other vendors' code into the
-# process. See LICENSING.md.
+# its About text says so, and it hosts no third-party plugins at all: the App
+# Sandbox will not load other vendors' code into the process, so neither a
+# VST3 nor an Audio Unit host would have anything it could load. (The VST3
+# SDK's own licence is no longer the reason: the JUCE in this tree ships it
+# under MIT -- format_types/VST3_SDK/LICENSE.txt.) See LICENSING.md.
 #
 # Do not define JUCE_DISPLAY_SPLASH_SCREEN or JUCE_USE_DARK_SPLASH_SCREEN.
 # JUCE 8.0.6 ignores both and warns if they are defined. JUCE_REPORT_APP_USAGE
@@ -572,7 +572,9 @@ target_compile_definitions(carve-engine PUBLIC
     # as 0 so nobody reads its absence as an oversight.
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=0
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
+    # libcurl is for Linux alone (below); JUCE uses the system's own
+    # networking everywhere else.
+    $<$<NOT:$<PLATFORM_ID:Linux>>:JUCE_USE_CURL=0>
     JUCE_PLUGINHOST_VST3=${CARVE_PLUGIN_HOSTING}
     $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=${CARVE_PLUGIN_HOSTING}>
     # Always defined, including as 0: the sources branch on them with #if,
@@ -580,6 +582,32 @@ target_compile_definitions(carve-engine PUBLIC
     CARVE_PLUGIN_HOSTING=${CARVE_PLUGIN_HOSTING}
     CARVE_APP_STORE=$<BOOL:${CARVE_APP_STORE}>
     JUCE_MODAL_LOOPS_PERMITTED=1)
+# https on Linux. Without curl, JUCE's Linux networking is a socket of its
+# own that speaks plain http and nothing else (juce_Network_linux.cpp), so
+# the sound library -- https throughout -- could never be listed there.
+#
+# libcurl is opened when the first URL is read rather than linked
+# (JUCE_LOAD_CURL_SYMBOLS_LAZILY), so the app still starts on a system
+# without it; src/app/SoundLibrary.cpp checks for it before reading one and
+# says it is missing. So only its header is needed here: libcurl4-openssl-dev
+# (or any libcurl's -dev package), which pkg-config is asked for, so that a
+# machine without it is told so at configure time.
+#
+# As compile options, not definitions: the definitions are handed on to
+# every target that links this one (below), and juce_add_gui_app and
+# juce_add_console_app define JUCE_USE_CURL=0 for their own sources on
+# Linux. The two would disagree on the same command line. Those sources
+# compile no JUCE module code -- it is all in here -- so what they see of
+# the switch changes nothing.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(CARVE_LIBCURL REQUIRED libcurl)
+    target_compile_options(carve-engine PRIVATE
+        -DJUCE_USE_CURL=1
+        -DJUCE_LOAD_CURL_SYMBOLS_LAZILY=1
+        ${CARVE_LIBCURL_CFLAGS_OTHER})
+    target_include_directories(carve-engine SYSTEM PRIVATE ${CARVE_LIBCURL_INCLUDE_DIRS})
+endif()
 target_link_libraries(carve-engine PRIVATE
     tracktion::tracktion_engine
     # SHA-256, to check the sound library's downloads (src/app/SoundLibrary).
@@ -880,6 +908,8 @@ target_sources(carve PRIVATE
     src/app/TouchUi.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
+    src/app/SoundLibraryPack.h
+    src/app/SoundLibraryPack.cpp
     src/app/SoundLibrary.cpp
     src/app/SoundLibraryWindow.h
     src/app/SoundLibraryWindow.cpp
@@ -1141,6 +1171,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
         src/app/FfmpegVideoPlan.cpp
+        src/app/SoundLibraryPack.cpp
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
@@ -1171,6 +1202,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
         tests/BrowserPlacesTests.cpp
+        tests/SoundLibraryPackTests.cpp
         tests/NoteClipboardTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp)
@@ -1293,6 +1325,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
         src/app/SoundLibrary.cpp
+        src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
         src/app/SampleBrowser.cpp
         # What those read: the song model and the singer's voicebank.

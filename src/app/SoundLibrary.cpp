@@ -11,91 +11,46 @@ namespace
     constexpr int maxAttempts = 3;
     constexpr int connectTimeoutMs = 15000;
 
-    juce::String kindName (SoundLibrary::Kind kind)
+    // On Linux JUCE fetches http and https through libcurl, which it opens
+    // the first time a URL is read (JUCE_LOAD_CURL_SYMBOLS_LAZILY, in
+    // CMakeLists.txt) so that the app still starts where libcurl is not
+    // installed. Where it is not, though, JUCE's WebInputStream goes on to
+    // call through a null pointer: there is only a jassert in the way. So
+    // the library looks for it first, the way JUCE does
+    // (juce_Network_curl.cpp), and says what is missing instead.
+    bool canFetch (const juce::URL& url)
     {
-        return kind == SoundLibrary::Kind::soundFont ? "soundfont" : "voicebank";
+        if (url.isLocalFile())
+            return true;
+
+       #if defined (JUCE_LINUX) || defined (JUCE_BSD)
+        static const bool haveCurl = []
+        {
+            for (auto name : { "libcurl.so", "libcurl.so.4", "libcurl.so.3", "libcurl-gnutls.so.4", "libcurl-gnutls.so.3" })
+            {
+                juce::DynamicLibrary lib;
+
+                if (lib.open (name) && lib.getFunction ("curl_multi_init") != nullptr)
+                    return true;
+            }
+
+            return false;
+        }();
+
+        return haveCurl;
+       #else
+        return true;
+       #endif
     }
 
-    // A pack's id names its folder, so it is held to what a folder name can
-    // safely be everywhere.
-    bool isSafeId (const juce::String& id)
+    juce::String noCurlMessage()
     {
-        return id.isNotEmpty() && id.length() <= 64
-               && id.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789-");
-    }
-
-    bool isSafeRelativePath (const juce::String& path)
-    {
-        return path.isNotEmpty() && ! path.startsWithChar ('/') && ! path.contains ("..")
-               && ! path.containsChar ('\\') && ! path.containsChar (':');
+        return TRANS ("Downloading needs libcurl, which is not installed. Install it and try again.");
     }
 
     juce::File downloadsFolder (const juce::File& root)  { return root.getChildFile (".downloads"); }
     juce::File stagingFolder (const juce::File& root)    { return root.getChildFile (".staging"); }
 } // namespace
-
-//==============================================================================
-juce::String SoundLibrary::Pack::displayName() const
-{
-    if (nameEn.isEmpty() || nameEn == name)
-        return name;
-
-    return name + " (" + nameEn + ")";
-}
-
-std::optional<SoundLibrary::Pack> SoundLibrary::Pack::fromVar (const juce::var& v)
-{
-    if (! v.isObject())
-        return std::nullopt;
-
-    Pack p;
-    p.id = v["id"].toString();
-    p.kind = v["kind"].toString() == "soundfont" ? Kind::soundFont : Kind::voicebank;
-    p.name = v["name"].toString();
-    p.nameEn = v["nameEn"].toString();
-    p.version = v["version"].toString();
-    p.author = v["author"].toString();
-    p.homepage = v["homepage"].toString();
-    p.description = v["description"].toString();
-    p.licenseSummary = v["licenseSummary"].toString();
-    p.credit = v["credit"].toString();
-    p.entry = v["entry"].toString();
-    p.url = juce::URL (v["url"].toString());
-    p.readmeUrl = juce::URL (v["readmeUrl"].toString());
-    p.size = (juce::int64) v["size"];
-    p.installedSize = (juce::int64) v["installedSize"];
-    p.sha256 = v["sha256"].toString().toLowerCase();
-
-    if (! isSafeId (p.id) || ! isSafeRelativePath (p.entry) || p.version.isEmpty())
-        return std::nullopt;
-
-    if (p.name.isEmpty())
-        p.name = p.nameEn.isNotEmpty() ? p.nameEn : p.id;
-
-    return p;
-}
-
-juce::var SoundLibrary::Pack::toVar() const
-{
-    auto* o = new juce::DynamicObject();
-    o->setProperty ("id", id);
-    o->setProperty ("kind", kindName (kind));
-    o->setProperty ("name", name);
-    o->setProperty ("nameEn", nameEn);
-    o->setProperty ("version", version);
-    o->setProperty ("author", author);
-    o->setProperty ("homepage", homepage);
-    o->setProperty ("description", description);
-    o->setProperty ("licenseSummary", licenseSummary);
-    o->setProperty ("credit", credit);
-    o->setProperty ("entry", entry);
-    o->setProperty ("url", url.toString (false));
-    o->setProperty ("readmeUrl", readmeUrl.toString (false));
-    o->setProperty ("size", size);
-    o->setProperty ("installedSize", installedSize);
-    o->setProperty ("sha256", sha256);
-    return juce::var (o);
-}
 
 //==============================================================================
 // One pack's download, check and install, on a thread of its own.
@@ -172,6 +127,9 @@ private:
     {
         if (pack.url.isEmpty())
             return TRANS ("The library list gives no address for this pack.");
+
+        if (! canFetch (pack.url))
+            return noCurlMessage();
 
         auto have = part.existsAsFile() ? part.getSize() : (juce::int64) 0;
 
@@ -254,7 +212,8 @@ private:
         if (part.getSize() != pack.size)
             return TRANS ("The download is the wrong size.");
 
-        if (pack.sha256.isNotEmpty() && juce::SHA256 (part).toHexString() != pack.sha256)
+        // Every listed pack has one: LibraryPack::fromVar drops those without.
+        if (juce::SHA256 (part).toHexString() != pack.sha256)
             return TRANS ("The download did not match its checksum.");
 
         return {};
@@ -450,6 +409,14 @@ void SoundLibrary::refreshList()
     if (listThread != nullptr && listThread->isThreadRunning())
         return;
 
+    if (! canFetch (listUrl))
+    {
+        listState = ListState::offline;
+        listError = noCurlMessage();
+        sendChangeMessage();
+        return;
+    }
+
     listState = ListState::loading;
     sendChangeMessage();
 
@@ -632,7 +599,7 @@ void SoundLibrary::cancel (const juce::String& id)
 
 bool SoundLibrary::remove (const juce::String& id)
 {
-    if (jobs.count (id) != 0 || ! isSafeId (id))
+    if (jobs.count (id) != 0 || ! library::isSafeId (id))
         return false;
 
     const auto folder = getPackFolder (id);
@@ -685,7 +652,7 @@ void SoundLibrary::fetchReadme (const juce::String& id, std::function<void (cons
 
     const auto pack = findPack (id);
 
-    if (! pack || pack->readmeUrl.isEmpty())
+    if (! pack || pack->readmeUrl.isEmpty() || ! canFetch (pack->readmeUrl))
     {
         done ({});
         return;

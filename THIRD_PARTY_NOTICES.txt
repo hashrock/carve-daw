@@ -15,7 +15,7 @@ LICENSING.md in the source tree describes both, including the revenue caps.
 
 The notices below name the components that are, or can be, linked into the
 application. Versions are the ones this tree builds: tracktion_engine v3.2.0
-and the JUCE 8.0.6 submodule inside it.
+and JUCE 8.0.17-security, checked out in place of the submodule inside it.
 
 
 Carve DAW
@@ -122,6 +122,9 @@ Local modifications applied at build time, still under the engine's licence:
     patches/tracktion-deterministic-osc-phase.patch
     patches/tracktion-live-midi-survives-note-edit-rebuild.patch
     patches/tracktion-soundtouch-optional.patch
+    patches/tracktion-wave-clip-sinc-only-when-resampling.patch
+    patches/tracktion-pan-law-3db-unity-centre.patch
+    patches/tracktion-juce-8.0.17-api.patch
 
 Tracktion Engine in turn contains the following, as listed by its v3.2.0
 README. Their licence texts are in those upstream repositories:
@@ -131,6 +134,11 @@ README. Their licence texts are in those upstream repositories:
     moodycamel::ConcurrentQueue
         Simplified BSD or the Boost Software License 1.0.
         https://github.com/cameron314/concurrentqueue
+    moodycamel LightweightSemaphore
+        Beside the queue, at modules/tracktion_graph/3rd_party/
+        lightweightsemaphore.h, and compiled in (tracktion_Semaphore.cpp).
+        Cameron Desrochers' extension of Jeff Preshing's semaphore, whose
+        zlib licence the file carries; its text is reproduced below.
     choc
         ISC. https://github.com/Tracktion/choc
     crill
@@ -154,6 +162,26 @@ README. Their licence texts are in those upstream repositories:
 
 SoundTouch (LGPL-2.1-or-later) is also inside the engine's source tree. It
 is not compiled into Carve; see "Not linked into the application" below.
+
+The licence of Jeff Preshing's semaphore, as lightweightsemaphore.h gives it:
+
+    Copyright (c) 2015 Jeff Preshing
+
+    This software is provided 'as-is', without any express or implied
+    warranty. In no event will the authors be held liable for any damages
+    arising from the use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+    1. The origin of this software must not be misrepresented; you must not
+       claim that you wrote the original software. If you use this software
+       in a product, an acknowledgement in the product documentation would be
+       appreciated but is not required.
+    2. Altered source versions must be plainly marked as such, and must not be
+       misrepresented as being the original software.
+    3. This notice may not be removed or altered from any source distribution.
 
 
 Signalsmith Stretch
@@ -213,9 +241,6 @@ JUCE is built as that release ships. This tree applies no patch to it.
 JUCE bundles further components. On the macOS application the ones in use are
 drawn from this set (licence texts live beside the code in the JUCE modules):
 
-    AudioUnit SDK
-        Apache License 2.0.
-        modules/juce_audio_plugin_client/AU/AudioUnitSDK/
     FLAC
         BSD. Xiph.Org.
         modules/juce_audio_formats/codecs/flac/
@@ -240,8 +265,9 @@ drawn from this set (licence texts live beside the code in the JUCE modules):
 
 Oboe (Apache-2.0) and ASIO (Steinberg proprietary or GPL-3.0) are in the JUCE
 tree for Android and Windows. They are not part of the macOS build. AAX is
-not enabled. GLEW, Mesa and Khronos headers ship inside juce_opengl under BSD
-and MIT terms; they are linked only if that module is pulled in by the engine.
+not enabled. The AudioUnit SDK (juce_audio_plugin_client) and GLEW, Mesa and
+Khronos headers (juce_opengl) are in the JUCE tree too, but no Carve target
+links either module: Carve is not a plugin, and draws without OpenGL.
 
 The VST3 SDK is separate, below.
 

@@ -356,6 +356,7 @@ R"ja(
 "The library list could not be read." = "ライブラリの一覧を読み込めませんでした。"
 "The library server answered <status>." = "ライブラリのサーバーがエラー <status> を返しました。"
 "Could not reach the library server." = "ライブラリのサーバーに接続できませんでした。"
+"Downloading needs libcurl, which is not installed. Install it and try again." = "ダウンロードには libcurl が必要ですが、インストールされていません。インストールしてからもう一度お試しください。"
 
 // SoundLibraryWindow.cpp (more)
 "<n> packs" = "<n> 個のパック"
