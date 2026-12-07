@@ -342,8 +342,8 @@ set(CARVE_CORE_SOURCES
     src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
-    src/voice/UstImport.h
-    src/voice/UstImport.cpp
+    src/model/UstImport.h
+    src/model/UstImport.cpp
     src/voice/UtauLayout.h
     src/voice/VoiceStyle.h
     src/voice/SungDynamics.h
@@ -1127,7 +1127,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
-        src/voice/UstImport.cpp
+        src/model/UstImport.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
         src/voice/EnglishLyric.cpp

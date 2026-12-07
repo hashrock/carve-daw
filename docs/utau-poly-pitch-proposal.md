@@ -113,7 +113,7 @@ UTAU パートで和音（同時に鳴るノート）を書くと、ピアノロ
 | `src/app/PianoRollComponent.cpp` | `paintSungPitch`: 区間で線を切り、ピッチツールのときは帯を描く。`drawPitchStroke`: 同時発音区間を除いて書く（リセットは除外しない）。`getMouseCursorFor`: 帯の上のカーソル（任意） |
 | `src/app/ShortcutHelpBar.h` / `Translations_ja.h` | 帯の説明文（出す場合） |
 | `src/sync/EditSync.cpp` | 変更しない。ただし「鳴る区間」の定義が `UtauLayout` の `hasNext` 切断と一致することを、コメントで `Singing.h` から参照する |
-| `src/voice/UstImport.cpp` | 変更しない（UST は単旋律）。和音を含むパターンへの取り込みでは、ずれが基準を失う点だけ確認する |
+| `src/model/UstImport.cpp` | 変更しない（UST は単旋律）。和音を含むパターンへの取り込みでは、ずれが基準を失う点だけ確認する |
 
 `src/plugins/UtauPlugin.*` と `src/voice/UtauLayout.*` は変更しない。
 
@@ -196,7 +196,7 @@ UTAU パートで和音（同時に鳴るノート）を書くと、ピアノロ
 
 変えていないもの:
 
-- `voice/UstImport.cpp`: UST のノート列（UTAU の形式上、単旋律）の隣どうしを見ている。
+- `model/UstImport.cpp`: UST のノート列（UTAU の形式上、単旋律）の隣どうしを見ている。
 - モデル歌声（`wantedVocalTriggersFor` / `voice::vocal`）: パート全体を一度に計画する別の合成器で、今回の対象外。
 - `UtauEditor` のピッチ設定のデモ線: 固定の 3 音で、和音はない。
 
