@@ -1,10 +1,10 @@
-// How Linux's video export drives the user's ffmpeg (src/app/FfmpegVideoPlan.h):
+// How Linux's video export drives the user's ffmpeg (src/export/FfmpegVideoPlan.h):
 // reading its list of encoders, choosing among them, and the command line.
 // No ffmpeg is run here; the listings are what real ones print.
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "app/FfmpegVideoPlan.h"
+#include "export/FfmpegVideoPlan.h"
 
 using namespace carve::app::ffmpeg;
 

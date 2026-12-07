@@ -13,10 +13,10 @@ on:
       - .github/workflows/build-linux.yml
       - scripts/package-linux.sh
       # The video encoder, which only the Linux build runs.
-      - src/app/VideoEncoder.h
-      - src/app/VideoEncoderCommon.*
-      - src/app/VideoEncoderFfmpeg.cpp
-      - src/app/FfmpegVideoPlan.*
+      - src/export/VideoEncoder.h
+      - src/export/VideoEncoderCommon.*
+      - src/export/VideoEncoderFfmpeg.cpp
+      - src/export/FfmpegVideoPlan.*
       - scripts/check-video-file.sh
       - tests/VideoExportCheck.*
 
@@ -87,7 +87,7 @@ jobs:
         run: ./build-linux/carve-render_artefacts/Release/carve-render --demo demo.wav && test -s demo.wav
 
       # The video export through the ffmpeg a user would have installed
-      # (src/app/VideoEncoderFfmpeg.cpp): Ubuntu's, with libx264 and AAC, so
+      # (src/export/VideoEncoderFfmpeg.cpp): Ubuntu's, with libx264 and AAC, so
       # an MP4. Then its codecs, length and orientation from outside.
       - name: Video export check
         run: |

@@ -916,7 +916,7 @@ else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
 
-# Video export (see src/app/VideoEncoder.h and docs/video-export-xplat.md):
+# Video export (see src/export/VideoEncoder.h and docs/video-export-xplat.md):
 # the system's own encoders on the Mac, the iPad and Windows, the user's
 # ffmpeg on Linux. Nothing is fetched for any of them. FFMPEG can be chosen
 # on the Mac too, to try the Linux path without a Linux machine.
@@ -933,10 +933,10 @@ set_property(CACHE CARVE_VIDEO_ENCODER PROPERTY STRINGS APPLE MEDIA_FOUNDATION F
 
 function(carve_add_video_encoder target)
     if(CARVE_VIDEO_ENCODER STREQUAL "APPLE")
-        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderApple.mm)
+        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderApple.mm)
         target_link_libraries(${target} PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
     elseif(CARVE_VIDEO_ENCODER STREQUAL "MEDIA_FOUNDATION")
-        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderWindows.cpp)
+        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderWindows.cpp)
         target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32)
         # The N editions have no mfplat.dll until the Media Feature Pack is
         # installed: imported the usual way, the app would not start there.
@@ -946,10 +946,10 @@ function(carve_add_video_encoder target)
             target_link_options(${target} PRIVATE "/DELAYLOAD:mfplat.dll" "/DELAYLOAD:mfreadwrite.dll")
         endif()
     elseif(CARVE_VIDEO_ENCODER STREQUAL "FFMPEG")
-        target_sources(${target} PRIVATE src/app/VideoEncoderCommon.cpp src/app/FfmpegVideoPlan.cpp
-            src/app/VideoEncoderFfmpeg.cpp)
+        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/FfmpegVideoPlan.cpp
+            src/export/VideoEncoderFfmpeg.cpp)
     else()
-        target_sources(${target} PRIVATE src/app/VideoEncoder.cpp)
+        target_sources(${target} PRIVATE src/export/VideoEncoder.cpp)
     endif()
 endfunction()
 
@@ -1143,7 +1143,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
-        src/app/FfmpegVideoPlan.cpp
+        src/export/FfmpegVideoPlan.cpp
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp

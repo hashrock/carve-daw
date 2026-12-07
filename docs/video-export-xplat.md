@@ -20,13 +20,13 @@
 
 | ファイル | 中身 |
 | --- | --- |
-| `src/app/VideoEncoder.h` | `getVideoFormat()`（形式名と拡張子、無ければ `nullopt`）、`getVideoUnavailableReason()`、`VideoEncodeJob::paint`（テストカード用） |
-| `src/app/VideoEncoderCommon.*` | `FrameRenderer`、`MixdownReader`（float / int16 でインターリーブ）、`totalFramesFor` / `frameTime` / `progressFor` |
-| `src/app/VideoEncoderApple.mm` | 共通部品を使う形に整理（動作は従来どおり） |
-| `src/app/VideoEncoderWindows.cpp` | Media Foundation Sink Writer。`mfplat.dll` / `mfreadwrite.dll` は遅延ロードし、`LoadLibraryExW` で存在を確かめてから使う |
-| `src/app/FfmpegVideoPlan.*` | ffmpeg の `-encoders` の解析、エンコーダ選択、コマンドライン組み立て（juce_core のみ。`tests/FfmpegVideoPlanTests.cpp` で検査） |
-| `src/app/VideoEncoderFfmpeg.cpp` | ffmpeg の検出（`$CARVE_FFMPEG` → `PATH` → 定番の場所）、`posix_spawn` + パイプでの起動、SIGPIPE 対策、`.carve-partial` に書いて完了時にリネーム |
-| `src/app/VideoEncoder.cpp` | どのバックエンドも無いときのスタブ（`CARVE_VIDEO_ENCODER=NONE`） |
+| `src/export/VideoEncoder.h` | `getVideoFormat()`（形式名と拡張子、無ければ `nullopt`）、`getVideoUnavailableReason()`、`VideoEncodeJob::paint`（テストカード用） |
+| `src/export/VideoEncoderCommon.*` | `FrameRenderer`、`MixdownReader`（float / int16 でインターリーブ）、`totalFramesFor` / `frameTime` / `progressFor` |
+| `src/export/VideoEncoderApple.mm` | 共通部品を使う形に整理（動作は従来どおり） |
+| `src/export/VideoEncoderWindows.cpp` | Media Foundation Sink Writer。`mfplat.dll` / `mfreadwrite.dll` は遅延ロードし、`LoadLibraryExW` で存在を確かめてから使う |
+| `src/export/FfmpegVideoPlan.*` | ffmpeg の `-encoders` の解析、エンコーダ選択、コマンドライン組み立て（juce_core のみ。`tests/FfmpegVideoPlanTests.cpp` で検査） |
+| `src/export/VideoEncoderFfmpeg.cpp` | ffmpeg の検出（`$CARVE_FFMPEG` → `PATH` → 定番の場所）、`posix_spawn` + パイプでの起動、SIGPIPE 対策、`.carve-partial` に書いて完了時にリネーム |
+| `src/export/VideoEncoder.cpp` | どのバックエンドも無いときのスタブ（`CARVE_VIDEO_ENCODER=NONE`） |
 | `tests/VideoExportCheck.*` + `carve-render --check-video` | 2 秒のテストカード（上が赤・下が青・白い棒）を書き出す |
 | `scripts/check-video-file.sh` | ffprobe / ffmpeg でコーデック・サイズ・長さ・上下と色を確認 |
 | CMake | `CARVE_VIDEO_ENCODER`（`APPLE` / `MEDIA_FOUNDATION` / `FFMPEG` / `NONE`）と `carve_add_video_encoder()`。carve と carve-render の両方に付ける |
@@ -46,7 +46,7 @@
 
 ## 1. 現状の構成と差し替え点
 
-### インターフェース（`src/app/VideoEncoder.h`）
+### インターフェース（`src/export/VideoEncoder.h`）
 
 ```cpp
 bool canEncodeVideo();                       // MP4 を出せるか（形式メニューに出すかどうか）
@@ -64,7 +64,7 @@ juce::String encodeVideo (const VideoEncodeJob&, std::atomic<float>& progress,
 1. `canEncodeVideo()` が「コンパイル時に決まる定数」から「実行時に調べる」ものになる（Windows N エディション、Linux の ffmpeg 有無）。`ExportComponent` のコンストラクタで呼ばれている（`ExportComponent.cpp:106`）ので、重い検査は初回だけにしてキャッシュする。
 2. 形式名と拡張子が固定（`"MP4 video (H.264 / AAC)"` と `".mp4"`、`ExportComponent.cpp:107, 403`）。Linux の WebM フォールバックを入れるならバックエンドから返す必要がある。
 
-### Apple 実装（`src/app/VideoEncoderApple.mm`, 316 行）
+### Apple 実装（`src/export/VideoEncoderApple.mm`, 316 行）
 
 AVAssetWriter に H.264 8 Mbps / キーフレーム 2 秒、AAC 256k(stereo)/128k(mono) を渡し、映像と音声を 0.5 秒以内の差で交互に供給している。ロジックのうち AVFoundation 固有なのは writer / pixel buffer / CMSampleBuffer の扱いで、それ以外（フレーム描画、WAV 読み、インターリーブ、進捗計算、中断処理）は他 OS でも同じになる。
 
@@ -72,10 +72,10 @@ AVAssetWriter に H.264 8 Mbps / キーフレーム 2 秒、AAC 256k(stereo)/128
 
 ```cmake
 if(APPLE)
-    target_sources(carve PRIVATE src/app/VideoEncoderApple.mm)
+    target_sources(carve PRIVATE src/export/VideoEncoderApple.mm)
     target_link_libraries(carve PRIVATE "-framework AVFoundation" ...)
 else()
-    target_sources(carve PRIVATE src/app/VideoEncoder.cpp)   # canEncodeVideo() == false のスタブ
+    target_sources(carve PRIVATE src/export/VideoEncoder.cpp)   # canEncodeVideo() == false のスタブ
 endif()
 ```
 
@@ -161,12 +161,12 @@ Linux には OS 標準のエンコード API が無い（GStreamer はデスク�
 ### 3.1 ファイル構成
 
 ```
-src/app/VideoEncoder.h            // 既存。canEncodeVideo() を実行時判定に。VideoFormat を追加
-src/app/VideoEncoderCommon.h/.cpp // 新規。全 OS 共通の部品
-src/app/VideoEncoderApple.mm      // 既存。（任意）Common の部品を使う形に寄せる
-src/app/VideoEncoderWindows.cpp   // 新規。Media Foundation Sink Writer
-src/app/VideoEncoderFfmpeg.cpp    // 新規。ffmpeg 子プロセス（Linux。Windows N のフォールバックにも流用可）
-src/app/VideoEncoder.cpp          // 既存スタブ（どれにも当たらない OS 用。残す）
+src/export/VideoEncoder.h            // 既存。canEncodeVideo() を実行時判定に。VideoFormat を追加
+src/export/VideoEncoderCommon.h/.cpp // 新規。全 OS 共通の部品
+src/export/VideoEncoderApple.mm      // 既存。（任意）Common の部品を使う形に寄せる
+src/export/VideoEncoderWindows.cpp   // 新規。Media Foundation Sink Writer
+src/export/VideoEncoderFfmpeg.cpp    // 新規。ffmpeg 子プロセス（Linux。Windows N のフォールバックにも流用可）
+src/export/VideoEncoder.cpp          // 既存スタブ（どれにも当たらない OS 用。残す）
 ```
 
 ### 3.2 `VideoEncoder.h` の変更
@@ -272,7 +272,7 @@ CMake:
 
 ```cmake
 elseif(WIN32)
-    target_sources(carve PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderWindows.cpp)
+    target_sources(carve PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderWindows.cpp)
     target_link_libraries(carve PRIVATE mfplat mfreadwrite mfuuid ole32 delayimp)
     target_link_options(carve PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
 ```
@@ -316,11 +316,11 @@ CMake:
 
 ```cmake
 else()   # Linux 等
-    target_sources(carve PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderFfmpeg.cpp)
+    target_sources(carve PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderFfmpeg.cpp)
 endif()
 ```
 
-`src/app/VideoEncoder.cpp`（スタブ）は Linux でも使わなくなるが、CMake の条件に当たらない OS 用に残すか削除するかは好みで。
+`src/export/VideoEncoder.cpp`（スタブ）は Linux でも使わなくなるが、CMake の条件に当たらない OS 用に残すか削除するかは好みで。
 
 ### 3.6 CI とテスト
 
