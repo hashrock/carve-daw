@@ -60,6 +60,22 @@
 //     check-translations.py が未翻訳と数える）。
 //   - 訳が英語より長くて決まった幅に入らないときは、詰めて押し込まない:
 //     幅を測って広げる（TextFit.h の widthFor）か、短い言い方にする。
+//
+// 概念名の機械用の写し。check-translations.py がここを読み、英語に concepts
+// の名前（大文字始まりの語として）がある行は日本語にも同じ綴りで出ているか、
+// 日本語に katakana の書き方が出ていないかを確かめる。上の方針を変えたら
+// ここも変える。Song は「Song モード」と「Song」1 語のボタンだけが概念名で、
+// ファイルとしての Song は「曲」なので Song mode と書いている（括弧の中は
+// 日本語に出ていればよい綴り:「Song モード」）。Video も書き出す
+// 形式としては「動画」なので一覧には Video track だけを置く。tempo は一般の
+// 言葉（テンポ）で、概念名はラベルの TEMPO だけ。
+//   concepts: Mixer, Sample Browser, Browser, Generator, Pattern Editor, Pattern, Song mode (Song), Playlist,
+//   concepts: Piano Roll, Clip, TEMPO, SIG, Sound Library, Flipbook, Video track, Audio track,
+//   concepts: Reference track, Master, Group, Mastering
+//   katakana: ジェネレーター, ジェネレータ, パターン, プレイリスト, ピアノロール, ピアノ・ロール, クリップ,
+//   katakana: ミキサー, ブラウザー, ブラウザ, フリップブック, マスタリングモード, マスタリング モード,
+//   katakana: リファレンストラック, ビデオトラック, オーディオトラック, サウンドライブラリ, マスター,
+//   katakana: グループ, ソングモード, ソング モード
 namespace carve::app::translations
 {
 
@@ -1011,7 +1027,7 @@ R"ja(
 "Trim on the reference, on top of the loudness match" = "ラウドネスを合わせたうえでの、Reference の音量の微調整"
 "Mastering mode (shift-cmd-M): hear the mastering chain. Off, it is bypassed -- no CPU, no latency -- but a mixdown export still goes through it" = "Mastering モード (Shift+Cmd+M)：マスタリングチェーンを通して聴きます。オフのときはバイパスされ（CPU も遅延も使いません）、ミックスダウンの書き出しだけがチェーンを通ります"
 "Delete this return: the sends to it go too" = "このリターンを削除（ここへのセンドも消えます）"
-"Ungroup: the tracks go back to the master" = "グループ解除：トラックは Master に戻ります"
+"Ungroup: the tracks go back to the master" = "Group を解除：トラックは Master に戻ります"
 "No generators" = "Generator がありません"
 
 // PlaylistComponent.cpp

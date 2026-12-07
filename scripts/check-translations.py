@@ -21,6 +21,17 @@ argument is a quoted literal with a word in it. A literal that is meant to
 stay as it is -- a name, a unit, a format -- is let through by a
 "// notrans" comment on its line, or by NOT_TRANSLATED below when it is the
 same everywhere.
+
+And fails on a table line that breaks the naming policy at the top of
+Translations_ja.h: Carve's concept names (Generator, Pattern, Playlist ...)
+stay English in Japanese too. The names are read from the "concepts:" and
+"katakana:" lines of that header, the one place they are listed:
+  - a concept name in the English (a capitalised whole word) has to be in
+    the Japanese, spelled the same;
+  - the Japanese may not have a katakana rendering of one (パターン,
+    ミキサー ...). マスタリングチェーン and テンポ are general words and are
+    not on the list.
+A line that is right to differ goes in CONCEPT_EXCEPTIONS, with its reason.
 """
 
 import pathlib
@@ -151,6 +162,53 @@ NOT_TRANSLATED = {"WAV", "Ogg Vorbis", "English", "Cmd+L", "+ FX", "MASTER", "KI
                   "Powered by Tracktion Engine"}
 
 
+# Table lines allowed to break the concept-name rule, by English key, with
+# why. Empty for now: the header's list was written so that the table as it
+# stands passes.
+CONCEPT_EXCEPTIONS = {}
+
+
+def concept_lists():
+    """The header's "concepts:" and "katakana:" lines, each list joined."""
+    concepts, katakana = [], []
+
+    for line in TABLE.read_text(encoding="utf-8").split("\n"):
+        m = re.match(r"\s*//\s+(concepts|katakana):\s*(.*)$", line)
+
+        if m:
+            names = [n.strip() for n in m.group(2).split(",") if n.strip()]
+            (concepts if m.group(1) == "concepts" else katakana).extend(names)
+
+    return concepts, katakana
+
+
+def concept_problems(entries):
+    concepts, katakana = concept_lists()
+    problems = []
+
+    if not concepts or not katakana:
+        return ["the concepts: / katakana: lines are missing from the table's header"]
+
+    for english, japanese in entries.items():
+        if english in CONCEPT_EXCEPTIONS:
+            continue
+
+        for concept in concepts:
+            # "Song mode (Song)": the English to look for, and what the
+            # Japanese has to keep of it ("Song モード").
+            m = re.fullmatch(r"(.*?)\s*\((.*)\)", concept)
+            name, kept = (m.group(1), m.group(2)) if m else (concept, concept)
+
+            if re.search(r"(?<![A-Za-z])" + re.escape(name) + r"(?![A-Za-z])", english) and kept not in japanese:
+                problems.append(f"concept {name!r} is not kept in English: {english!r} -> {japanese!r}")
+
+        for word in katakana:
+            if word in japanese:
+                problems.append(f"katakana {word!r} for a concept name: {english!r} -> {japanese!r}")
+
+    return problems
+
+
 def unwrapped_literals(folder="src/app"):
     found = []
 
@@ -177,6 +235,7 @@ def main():
     used = trans_calls()
     help_used = help_literals()
     unwrapped = unwrapped_literals()
+    problems += concept_problems(entries)
 
     # The plugins TRANS a few messages of their own (WavetablePlugin's load
     # errors, which the editor shows): a key they use is not unused. They
