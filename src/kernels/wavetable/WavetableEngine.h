@@ -12,8 +12,7 @@
 
 // The Wavetable synth as a host drives it, whichever host that is: MIDI in,
 // a block of audio out. WavetablePlugin (src/plugins) runs one inside
-// tracktion; the stand-alone host and the renderer (src/devhost) run one on
-// their own.
+// tracktion; the stand-alone host (src/devhost) runs one on its own.
 namespace carve::kernels::wt
 {
 

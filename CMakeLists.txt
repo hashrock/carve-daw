@@ -665,8 +665,9 @@ target_compile_definitions(carve-engine INTERFACE
 # They take JUCE's headers and definitions from carve-kernel-juce without
 # linking it: what links carve-kernels brings its own JUCE (carve-engine in
 # the app, carve-tests-juce, carve-playground-juce) and two copies would
-# collide. carve-kernel-juce is linked only by what has no other JUCE: the
-# headless dev tools (src/devhost). It is not built unless one of them is.
+# collide. Nothing links carve-kernel-juce and it is never built: it is
+# there for the include path and definitions of exactly the modules a
+# kernel may use, which no other target has on its own.
 add_library(carve-kernel-juce STATIC EXCLUDE_FROM_ALL)
 target_compile_definitions(carve-kernel-juce PUBLIC
     JUCE_WEB_BROWSER=0
@@ -1478,22 +1479,3 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         juce::juce_recommended_warning_flags)
 endif()
 
-# --- Dev tool: the Wavetable synth rendered from the command line ---
-#
-# The kernel alone, a state and some notes in, a WAV out, with the peak, RMS
-# and render speed printed (docs/kernels.md). Links nothing but the kernels
-# and the JUCE modules they use, so it builds without tracktion: on a clean
-# build directory it is the kernel and those modules, and after an edit to a
-# kernel, that file and a link.
-#
-#   cmake --build build --target carve-wavetable-render --parallel
-#   ./build/carve-wavetable-render --state sound.xml -o out.wav
-if(NOT CARVE_IOS)
-    add_executable(carve-wavetable-render src/devhost/WavetableRenderMain.cpp)
-    target_link_libraries(carve-wavetable-render PRIVATE
-        carve-kernels
-        carve-kernel-juce
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags)
-    target_include_directories(carve-wavetable-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-endif()

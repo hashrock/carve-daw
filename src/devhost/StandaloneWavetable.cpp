@@ -48,28 +48,12 @@ namespace
 
         juce::String importTable (int osc, const juce::File& file) override
         {
-            auto imported = wt::importTable (osc, file);
-
-            if (! imported.tree.isValid())
-                return imported.error;
-
-            auto& state = synth.getState();
-
-            if (auto existing = state.getChildWithName (wt::ids::importedTable (osc)); existing.isValid())
-                state.removeChild (existing, nullptr);
-
-            state.appendChild (imported.tree, nullptr);
-            return {};
+            return wt::importTable (synth.getState(), osc, file, nullptr);
         }
 
         void selectFactoryTable (int osc, int index) override
         {
-            auto& state = synth.getState();
-
-            if (auto child = state.getChildWithName (wt::ids::importedTable (osc)); child.isValid())
-                state.removeChild (child, nullptr);
-
-            state.setProperty (wt::ids::oscTable (osc), juce::jlimit (0, wt::getNumFactoryTables() - 1, index), nullptr);
+            wt::selectFactoryTable (synth.getState(), osc, index, nullptr);
         }
 
         float getLivePosition (int osc) const override  { return synth.getLivePosition (osc); }

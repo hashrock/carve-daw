@@ -96,15 +96,13 @@ CI は Playground をビルドしないので、コンポーネントの API を
 ## ジェネレーターを単体で開発する (カーネル)
 
 ジェネレーターの音・状態・MIDI 処理を `src/kernels/<名前>/` に切り出したものは、エンジンなしで
-鳴らせる・書き出せる (いまは Wavetable)。詳細と、ほかのジェネレーターを移す手順は [kernels.md](kernels.md)。
+エディタごと鳴らせる (いまは Wavetable)。詳細と、ほかのジェネレーターを移す手順は [kernels.md](kernels.md)。
 
 ```sh
-cmake --build build --target carve-wavetable-render --parallel 10   # tracktion なしでビルドできる
-./build/carve-wavetable-render --set cutoff=600 -o out.wav           # WAV とピーク・RMS・速度
 cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
 ```
 
-CI はこれらもビルドしないので、カーネルやエディタの API を変えたら両方通すこと。
+CI はこれをビルドしないので、カーネルやエディタの API を変えたら通すこと。
 
 ## テスト
 

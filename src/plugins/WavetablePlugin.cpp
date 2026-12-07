@@ -110,30 +110,15 @@ void WavetablePlugin::reloadTable (int osc)
 
 void WavetablePlugin::selectFactoryTable (int osc, int index)
 {
-    auto um = getUndoManager();
-
-    if (auto child = state.getChildWithName (wt::ids::importedTable (osc)); child.isValid())
-        state.removeChild (child, um);
-
-    state.setProperty (wt::ids::oscTable (osc), juce::jlimit (0, wt::getNumFactoryTables() - 1, index), um);
+    wt::selectFactoryTable (state, osc, index, getUndoManager());
     reloadTable (osc);
 }
 
 juce::String WavetablePlugin::importTable (int osc, const juce::File& file)
 {
-    auto imported = wt::importTable (osc, file);
-
-    if (! imported.tree.isValid())
-        return imported.error;
-
-    auto um = getUndoManager();
-
-    if (auto existing = state.getChildWithName (wt::ids::importedTable (osc)); existing.isValid())
-        state.removeChild (existing, um);
-
-    state.appendChild (imported.tree, um);
+    auto error = wt::importTable (state, osc, file, getUndoManager());
     reloadTable (osc);
-    return {};
+    return error;
 }
 
 void WavetablePlugin::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id)

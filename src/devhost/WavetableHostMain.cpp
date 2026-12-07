@@ -7,7 +7,7 @@
 //
 // Load and Save read and write the synth's state as XML, the same as a
 // song's <PLUGIN type="carveWavetable"> element, so a sound goes from here to
-// the app (and to carve-wavetable-render) and back.
+// the app and back.
 
 #include <juce_audio_utils/juce_audio_utils.h>
 

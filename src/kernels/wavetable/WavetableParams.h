@@ -12,8 +12,8 @@
 // ranges and value text), the plain choices (tables, warp modes, filter type,
 // matrix routings...) and the imported tables, as a juce::ValueTree holds
 // them. The same tree is a song's plugin state, a factory preset, and what
-// the stand-alone host and the renderer load (src/devhost), so a sound made
-// in one plays the same in the others.
+// the stand-alone host (src/devhost) loads and saves, so a sound made in one
+// plays the same in the others.
 //
 // Free of the engine and of the GUI: WavetablePlugin (src/plugins) maps it
 // onto te::AutomatableParameters, the editor onto knobs, and nothing here
@@ -128,13 +128,11 @@ Settings makeSettings (const ParamValues&, const Choices&, double bpm);
 // The table the state says the osc plays.
 std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc);
 
-struct ImportedTable
-{
-    juce::ValueTree tree;      // the child to put in the state; invalid on failure
-    juce::String error;        // why not, translated
-};
+// Reads a WAV (or AIFF, FLAC...) into the state as the osc's table: the
+// error, translated, or empty. Through `undo` if there is one.
+juce::String importTable (juce::ValueTree& state, int osc, const juce::File&, juce::UndoManager* undo);
 
-// Reads a WAV (or AIFF, FLAC...) as a table for the osc.
-ImportedTable importTable (int osc, const juce::File&);
+// Back to a factory table, dropping an imported one.
+void selectFactoryTable (juce::ValueTree& state, int osc, int index, juce::UndoManager* undo);
 
 } // namespace carve::kernels::wt

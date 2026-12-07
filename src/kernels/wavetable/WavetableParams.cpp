@@ -343,7 +343,7 @@ std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc)
     return getFactoryTable (juce::jlimit (0, getNumFactoryTables() - 1, index));
 }
 
-ImportedTable importTable (int osc, const juce::File& file)
+juce::String importTable (juce::ValueTree& state, int osc, const juce::File& file, juce::UndoManager* undo)
 {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
@@ -351,12 +351,12 @@ ImportedTable importTable (int osc, const juce::File& file)
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
 
     if (reader == nullptr)
-        return { {}, TRANS ("Could not read the file as audio.") };
+        return TRANS ("Could not read the file as audio.");
 
     const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) maxFrames * 4096);
 
     if (length < 8)
-        return { {}, TRANS ("The file is too short to be a wavetable.") };
+        return TRANS ("The file is too short to be a wavetable.");
 
     juce::AudioBuffer<float> buffer ((int) reader->numChannels, length);
     reader->read (&buffer, 0, length, 0, true, true);
@@ -370,14 +370,27 @@ ImportedTable importTable (int osc, const juce::File& file)
     const auto frames = framesFromAudio (mono.data(), length);
 
     if (frames.empty())
-        return { {}, TRANS ("No single cycles found in the file.") };
+        return TRANS ("No single cycles found in the file.");
 
     const auto table = Table::build (file.getFileNameWithoutExtension(), frames);
 
     juce::ValueTree child (ids::importedTable (osc));
     child.setProperty ("name", file.getFileNameWithoutExtension(), nullptr);
     child.setProperty ("data", encodeFrames (table->raw), nullptr);
-    return { child, {} };
+
+    if (auto existing = state.getChildWithName (ids::importedTable (osc)); existing.isValid())
+        state.removeChild (existing, undo);
+
+    state.appendChild (child, undo);
+    return {};
+}
+
+void selectFactoryTable (juce::ValueTree& state, int osc, int index, juce::UndoManager* undo)
+{
+    if (auto child = state.getChildWithName (ids::importedTable (osc)); child.isValid())
+        state.removeChild (child, undo);
+
+    state.setProperty (ids::oscTable (osc), juce::jlimit (0, getNumFactoryTables() - 1, index), undo);
 }
 
 } // namespace carve::kernels::wt
