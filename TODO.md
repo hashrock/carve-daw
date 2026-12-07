@@ -11,6 +11,22 @@
       レーン UI は直線描画のみ)
 - [ ] オーディオ録音
       着手前に docs/DEVELOPMENT.md の「オーディオ入力を開かない理由」を読むこと
+- [ ] Ducker: MIDI キーボードでその場で叩いたキック (クリップにないノート) では下がらない。
+      トリガーはモデルのノートから作っている (DuckerPlugin.h)
+- [ ] Flipbook のキャンバス: zoom < 1 では medium 補間にする
+      (FlipbookEditor.cpp の `paintCanvas` は low 固定で、縮小すると網点が間引かれてモアレになる。
+      網点の作り方は scripts/flipbook-tone-previews.py)
+- [ ] 動画書き出し (Windows / Linux) の未確認事項。詳細は docs/video-export-xplat.md の 3 章
+  - GitHub Actions の Windows ランナーで MF の H.264 / AAC エンコーダ MFT が使えるか
+  - MF Sink Writer に RGB32 を渡したときの上下の向き (`MF_MT_DEFAULT_STRIDE`) と、
+    色変換が BT.709 / limited range になるか (Mac 版との色差)
+  - `MF_MPEG4SINK_MOOV_BEFORE_MDAT` (faststart 相当) の有効な Windows バージョン。
+    いまは入れていないので Windows 版の MP4 は moov が末尾
+  - Fedora `ffmpeg-free` のネイティブ `aac` エンコーダの有無
+  - Windows 11 の新 Media Player の WebM (VP9 / Opus) 対応
+- [ ] tests/NoteGestureProperties.cpp の性質「an odd division lands (2 * swing - 1)
+      divisions late」が、乱数によってまれに失敗する (grid が 1/3 拍のとき)。
+      浮動小数点の誤差か、量子化の境界かは未調査
 
 ## 既知の不具合
 
