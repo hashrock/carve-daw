@@ -42,6 +42,9 @@ src/playground/stories/Wavetable  Playground のストーリー
 cmake --build build --target carve-wavetable-host --parallel 10
 open build/carve-wavetable-host_artefacts/Release/carve-wavetable-host.app
 
+# ホストで作った音を、ファクトリープリセットと同じフレーズ・同じ測り方で
+carve-render --audition-presets out/ --state my-sound.xml
+
 # Playground: エディタの見た目だけ (音は出ない)
 $PG --story WavetableEditor --variant Busy --snapshot wt.png
 ```

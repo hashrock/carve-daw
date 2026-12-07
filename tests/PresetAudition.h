@@ -16,12 +16,31 @@ namespace carve::test
 //              (how "thick" the sound is, the complaint the presets answer)
 //   CPU        render time against the audio's length, single-threaded
 //
-// and the same as a Markdown table in folder/presets.md. Also checks that a
-// preset, once applied, is recognised as itself (the preset bar's tick).
+// and the same in folder/presets.md (a table), folder/presets.json (for
+// scripts, and for the next run's --compare) and folder/index.html (the
+// table with a player on every row). Also checks that a preset, once
+// applied, is recognised as itself (the preset bar's tick).
 //
 // `filter`, when not empty, is a substring of the instrument or preset name.
 // Returns the number of presets that were silent, clipped, or not recognised.
 // Run by carve-render --audition-presets.
-int runPresetAudition (tracktion::Engine&, RenderSong render, const juce::File& folder, const juce::String& filter);
+struct AuditionOptions
+{
+    juce::String filter;
+
+    // An earlier run's folder. Each preset is then reported as the same
+    // (its WAV byte for byte), changed (with how far the two WAVs part, and
+    // what moved in the measurements), new, or gone; index.html plays the
+    // earlier one beside the new.
+    juce::File compareWith;
+
+    // Plugin states to audition in place of the factory presets: a
+    // <PLUGIN type="..."> element saved from a song, a preset file or the
+    // Wavetable host. Played with the phrase their instrument gets, and
+    // named after the file.
+    juce::Array<juce::File> states;
+};
+
+int runPresetAudition (tracktion::Engine&, RenderSong render, const juce::File& folder, const AuditionOptions&);
 
 }
