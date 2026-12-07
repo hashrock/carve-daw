@@ -2301,7 +2301,15 @@ bool Song::isPatternUsedInPlaylist (const Pattern& pattern) const
     return false;
 }
 
+bool Song::hasPatternNotes() const
+{
+    for (const auto& generator : getGenerators())
+        for (const auto& pattern : generator.getPatterns())
+            if (! pattern.isEmpty())
+                return true;
 
+    return false;
+}
 
 //==============================================================================
 // MasterBus
