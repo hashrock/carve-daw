@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check src/app/Translations_ja.h against the TRANS() calls in src/app.
+"""Check src/app/Translations_ja.h against the TRANS() calls in src/app (and
+src/export, whose video encoders' messages the export panel shows).
 
   python3 scripts/check-translations.py
 
@@ -132,6 +133,12 @@ def help_literals():
 def main():
     entries, problems = table_entries()
     used = trans_calls()
+
+    # The video encoders (src/export) say why there is no video export, and
+    # the export panel shows it: their strings are the app's.
+    for key, where in trans_calls("src/export").items():
+        used.setdefault(key, where)
+
     help_used = help_literals()
 
     # The plugins TRANS a few messages of their own (WavetablePlugin's load
