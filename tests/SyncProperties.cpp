@@ -41,6 +41,7 @@
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"
 #include "plugins/FactoryPresets.h"
+#include "model/SampleSongs.h"
 
 namespace
 {
@@ -941,6 +942,189 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
         auto* instrument = sync::findInstrumentPlugin (*track);
         REQUIRE (instrument != nullptr);
         CHECK (instrument->getPluginType() == sync::findInstrumentPluginType (generator.getType()));
+    }
+}
+
+//==============================================================================
+// The capture before a save is not in the undo history, and the history is
+// full of edits it must not disturb. It used to take the INSTRUMENT node out
+// and append a new one, which the history -- it remembers a child by its
+// index -- never heard about: tweak a synth, replace it with a wavetable,
+// save, undo, save, reopen, and the synth was back at its factory sound.
+namespace
+{
+const juce::Identifier knobMark ("carveTestKnob");
+
+te::Plugin* liveInstrument (te::Edit& edit)
+{
+    const auto tracks = generatorTracks (edit);
+    return tracks.isEmpty() ? nullptr : sync::findInstrumentPlugin (*tracks[0]);
+}
+
+juce::var liveKnob (te::Edit& edit)
+{
+    auto* plugin = liveInstrument (edit);
+    return plugin != nullptr ? plugin->state[knobMark] : juce::var();
+}
+} // namespace
+
+TEST_CASE ("A save keeps the knobs the instrument was playing with, whatever was undone", "[sync][capture][undo]")
+{
+    REQUIRE (rc::check ("save, reopen: the same instrument at the same settings", [] {
+        auto song = Song::create ("Knobs");
+        juce::UndoManager um (1000 * 1000 * 1000, 1);
+        auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
+        generator.createPattern (nullptr, 4.0);
+
+        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (song, *edit);
+        int nextKnob = 0;
+
+        enum { turnKnob, capture, replace, undo, redo, addPattern, numSteps };
+
+        for (const auto step : *rc::gen::container<std::vector<int>> (rc::gen::inRange (0, (int) numSteps)))
+        {
+            switch (step)
+            {
+                case turnKnob:
+                    if (auto* plugin = liveInstrument (*edit))
+                        plugin->state.setProperty (knobMark, ++nextKnob, nullptr);
+                    break;
+
+                case capture:      // a save, an export, a duplicate
+                    sync::captureLivePluginState (song, *edit);
+                    break;
+
+                case replace:      // GeneratorController captures first, as here
+                    sync::captureLivePluginState (song, *edit);
+                    um.beginNewTransaction();
+                    generator.replaceInstrument (generator.getType() == Generator::synthType ? Generator::wavetableType
+                                                                                          : Generator::synthType,
+                                                 nullptr, &um);
+                    break;
+
+                case undo:  um.undo(); break;
+                case redo:  um.redo(); break;
+
+                case addPattern:
+                    um.beginNewTransaction();
+                    generator.createPattern (&um, 4.0);
+                    break;
+
+                default: break;
+            }
+
+            sync::syncSongToEdit (song, *edit);
+
+            // Never two stored states for one plugin type.
+            juce::StringArray types;
+
+            for (const auto& child : generator.state)
+                if (child.hasType (ids::INSTRUMENT))
+                {
+                    const auto type = child.getChildWithName ("PLUGIN")[ids::type].toString();
+                    RC_ASSERT (! types.contains (type));
+                    types.add (type);
+                }
+        }
+
+        // Save and reopen.
+        const auto heard = liveKnob (*edit);
+        const auto type = generator.getType();
+        sync::captureLivePluginState (song, *edit);
+
+        auto reloaded = Song::fromXml (song.toXmlString());
+        RC_ASSERT (reloaded.has_value());
+        sync::dropStaleInstrumentStates (*reloaded);
+        RC_ASSERT (reloaded->getGenerator (0).getNumInternalStates() <= 1);
+
+        auto again = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (*reloaded, *again);
+
+        RC_ASSERT (reloaded->getGenerator (0).getType() == type);
+        RC_ASSERT (liveKnob (*again) == heard);
+    }));
+}
+
+// What "unsaved" compares: the song with the live plugins captured into it.
+// A knob is a difference; a parameter automation drives is not, because
+// playback moves it on its own.
+TEST_CASE ("A knob turned is an unsaved change, an automated one is not", "[sync][capture][dirty]")
+{
+    auto song = Song::create ("Dirty");
+    juce::UndoManager um;
+    auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+    sync::syncSongToEdit (song, *edit);
+
+    auto captured = [&]
+    {
+        auto document = song.state.createCopy();
+        sync::captureLivePluginState (Song (document), *edit, sync::CaptureFor::comparing);
+        return document;
+    };
+
+    auto* plugin = liveInstrument (*edit);
+    REQUIRE (plugin != nullptr);
+    auto parameters = plugin->getAutomatableParameters();
+    REQUIRE (parameters.size() >= 2);
+    auto* turned = parameters[0];
+    auto* automated = parameters[1];
+    const auto was = turned->getCurrentValue();
+    const auto range = turned->getValueRange();
+
+    // Written once as it is, so the property is in the tree on both sides:
+    // a value the plugin has never stored reads as a difference from one it
+    // has, however equal.
+    turned->setParameter (was, juce::sendNotification);
+    const auto saved = captured();
+    CHECK (isSameDocument (saved, captured()));
+
+    turned->setParameter (was == range.getStart() ? range.getEnd() : range.getStart(), juce::sendNotification);
+    CHECK (! isSameDocument (saved, captured()));
+
+    turned->setParameter (was, juce::sendNotification);
+    CHECK (isSameDocument (saved, captured()));
+
+    // A lane on the second, and playback moving it.
+    um.beginNewTransaction();
+    generator.addAutomationLane (AutomationLane::instrumentTarget, automated->paramID, &um).addPoint (0.0, 0.25f, &um);
+    sync::syncSongToEdit (song, *edit);
+    REQUIRE (automated->hasAutomationPoints());
+
+    const auto savedWithLane = captured();
+    plugin->state.setProperty (juce::Identifier (automated->paramID), 0.123, nullptr);
+    CHECK (isSameDocument (savedWithLane, captured()));
+}
+
+// What the app pays for each "unsaved?" check (MainComponent::
+// refreshUnsavedChanges, at most four a second while things change): a copy
+// of the song, every live plugin captured into it, a comparison. Hidden;
+// run with "[bench]".
+TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
+{
+    for (int index = 0; index < carve::model::sampleSongNames().size(); ++index)
+    {
+        auto song = carve::model::buildSampleSong (index);
+        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (song, *edit);
+
+        const auto saved = song.state.createCopy();
+        constexpr int runs = 20;
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+
+        for (int i = 0; i < runs; ++i)
+        {
+            auto document = song.state.createCopy();
+            sync::captureLivePluginState (Song (document), *edit, sync::CaptureFor::comparing);
+            juce::ignoreUnused (isSameDocument (saved, document));
+        }
+
+        std::printf ("%-28s %6d bytes of XML  %.2f ms per check\n",
+                     carve::model::sampleSongNames()[index].toRawUTF8(),
+                     (int) song.toXmlString().getNumBytesAsUTF8(),
+                     (juce::Time::getMillisecondCounterHiRes() - start) / runs);
     }
 }
 

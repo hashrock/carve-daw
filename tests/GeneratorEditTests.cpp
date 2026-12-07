@@ -121,8 +121,11 @@ TEST_CASE ("Replacing the instrument keeps the notes and what they play through"
     CHECK (f.source.getType() == Generator::pianoType);
     CHECK (f.source.getName() == "Lead");
 
-    // The old instrument's settings, and what was aimed at its parameters.
-    CHECK (! f.source.getInternalState().isValid());
+    // The old instrument's settings are not the new one's (they stay, kept
+    // for the old type, for an undo to find), and what was aimed at its
+    // parameters goes.
+    CHECK (f.source.getInternalState ("4osc").isValid());
+    CHECK (! f.source.getInternalState ("piano").isValid());
     CHECK (! f.source.findAutomationLane (AutomationLane::instrumentTarget, "cutoff").has_value());
     REQUIRE (f.source.getModifiers().size() == 1);
     REQUIRE (f.source.getModifiers()[0].getAssigns().size() == 1);
@@ -309,4 +312,34 @@ TEST_CASE ("A song keeps its row order through a save", "[song][generators][xml]
     const auto loaded = Song::fromXml (song.toXmlString());
     REQUIRE (loaded);
     CHECK (namesInOrder (*loaded) == std::vector<juce::String> { "C", "A", "B" });
+}
+
+TEST_CASE ("Solo is not an edit, and a reference's solo is the only one", "[song][generators][undo]")
+{
+    Song song = Song::create ("Solo");
+    juce::UndoManager um;
+    auto lead = song.addGenerator ("Lead", Generator::synthType, &um);
+    auto first = song.addGenerator ("Ref A", Generator::referenceType, &um);
+    auto second = song.addGenerator ("Ref B", Generator::referenceType, &um);
+    um.clearUndoHistory();
+
+    lead.setSoloed (true);
+    first.setSoloed (true);
+    CHECK (first.isSoloed());
+    CHECK (lead.isSoloed());   // the mix's solos are not the references' business
+
+    // Soloing B takes A's away in the same click, so there is no moment --
+    // and no undo -- that leaves both, or neither, playing.
+    um.beginNewTransaction();
+    second.setSoloed (true);
+    CHECK (second.isSoloed());
+    CHECK (! first.isSoloed());
+    CHECK (! um.canUndo());
+
+    // Mute is part of the mix, and stays undoable.
+    um.beginNewTransaction();
+    lead.setMuted (true, &um);
+    REQUIRE (um.undo());
+    CHECK (! lead.isMuted());
+    CHECK (second.isSoloed());
 }

@@ -115,6 +115,11 @@ enum Op
     duplicateGenerator,
     replaceInstrument,
     moveGenerator,
+    // Not an edit: what the app does before a save, an export, a duplicate
+    // or a replace -- the live instrument's knobs copied into the song
+    // without the undo manager. It shares the history with every edit above,
+    // and a history that remembers children by index must not notice it.
+    captureInstrument,
     numOps
 };
 
@@ -417,6 +422,21 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
             return;
         }
 
+        case captureInstrument:
+        {
+            // Stands in for the sync's capture: a plugin tree of the type the
+            // generator plays (its own type name will do here), holding the
+            // knob value `x`.
+            if (auto generator = pickGenerator (song, a, [] (const Generator& g) { return g.keepsPluginState(); }))
+            {
+                juce::ValueTree knobs ("PLUGIN");
+                knobs.setProperty (ids::type, generator->getType(), nullptr);
+                knobs.setProperty ("knob", x, nullptr);
+                generator->setInternalState (knobs, nullptr);
+            }
+            return;
+        }
+
         case moveGenerator:
         {
             // A row dragged to anywhere, its own place included -- which
@@ -501,7 +521,7 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
                     case 0:  generator->setVolumeDb ((float) (x * 12.0 - 60.0), &um); break;
                     case 1:  generator->setPan ((float) (x * 2.0 - 1.0), &um); break;
                     case 2:  generator->setMuted (c % 2 == 0, &um); break;
-                    default: generator->setSoloed (c % 2 == 0, &um); break;
+                    default: generator->setSoloed (c % 2 == 0); break;
                 }
             }
             return;
@@ -712,7 +732,7 @@ juce::String describe (const Song& song)
         out << " gen " << generator.getId() << " " << generator.getName()
             << " " << generator.getType()
             << " vol " << generator.getVolumeDb() << " pan " << generator.getPan()
-            << (generator.isMuted() ? " mute" : "") << (generator.isSoloed() ? " solo" : "") << "\n";
+            << (generator.isMuted() ? " mute" : "") << "\n";   // not solo: undo leaves it (Generator::setSoloed)
 
         for (const auto& pattern : generator.getPatterns())
         {
@@ -893,6 +913,16 @@ void checkInvariants (const Song& song)
             requireUnique (sendTargets, send.getReturnId());
             RC_ASSERT (song.findReturn (send.getReturnId()).has_value());
         }
+
+        // At most one stored instrument state per plugin type. There may be
+        // two of different types (a capture of the replacement, and the
+        // replaced one's put back by undo), but two of one type would have
+        // the next load choose between them.
+        std::vector<juce::String> storedTypes;
+
+        for (const auto& child : generator.state)
+            if (child.hasType (ids::INSTRUMENT))
+                requireUnique (storedTypes, child.getChildWithName ("PLUGIN")[ids::type].toString());
 
         // One lane per parameter: addAutomationLane hands back the existing
         // one, and two lanes for one parameter would fight over the curve.
@@ -1126,6 +1156,117 @@ TEST_CASE ("Undoing one step undoes one step", "[song][undo]")
 
         RC_ASSERT (describe (edited.song) == before);
     }));
+}
+
+//==============================================================================
+// Unsaved changes: the title's "*" is isSameDocument against the song as it
+// was saved, so it has to come back clean when the edits do.
+
+TEST_CASE ("Undoing back to the save point leaves nothing unsaved", "[song][undo][dirty]")
+{
+    REQUIRE (rc::check ("the document is the saved one again", [] {
+        Edited edited;
+        edited.run (*genSteps());
+
+        const auto saved = edited.song.state.createCopy();
+        const auto savedText = describe (edited.song);
+
+        // Edits after the save, kept in a history of their own so that
+        // undoing all of it lands exactly on the save point.
+        auto after = makeUndoManager();
+
+        for (const auto& step : *genSteps())
+        {
+            // Solo is the one change undo does not take back (see
+            // Generator::setSoloed), so the save point is not behind it.
+            if (std::get<0> (step) == setMixer && std::get<2> (step) % 4 == 3)
+                continue;
+
+            apply (edited.song, after, step);
+
+            // Anything that reads differently is a difference.
+            if (describe (edited.song) != savedText)
+                RC_ASSERT (! isSameDocument (saved, edited.song.state));
+        }
+
+        while (after.undo())
+        {}
+
+        RC_ASSERT (isSameDocument (saved, edited.song.state));
+    }));
+}
+
+TEST_CASE ("A document is not the same as one with a value changed", "[song][dirty]")
+{
+    auto song = Song::create ("Dirty");
+    auto generator = song.addGenerator ("Bass", Generator::synthType, nullptr);
+    const auto saved = song.state.createCopy();
+
+    CHECK (isSameDocument (saved, song.state));
+
+    // An empty container made on first look is not a change...
+    generator.getEffects();
+    song.state.getChild (0).appendChild (juce::ValueTree ("EMPTYTHING"), nullptr);
+    CHECK (isSameDocument (saved, song.state));
+
+    // ...a property in it is,
+    auto changed = song.state.createCopy();
+    Song (changed).getGenerator (0).setVolumeDb (-3.0f, nullptr);
+    CHECK (! isSameDocument (saved, changed));
+
+    // and so is the live instrument's knob, captured.
+    juce::ValueTree knobs ("PLUGIN");
+    knobs.setProperty (ids::type, "4osc", nullptr);
+    generator.setInternalState (knobs, nullptr);
+    CHECK (! isSameDocument (saved, song.state));
+}
+
+//==============================================================================
+// The capture before a save is not an edit, and the history it shares with the
+// edits must not notice it. It used to remove the instrument node and append a
+// new one, so undoing a replaced instrument after a save put the old node back
+// next to the new one -- and the reload after the next save read the wrong one.
+
+TEST_CASE ("A capture between a replace and its undo keeps both instruments' knobs", "[song][undo][capture]")
+{
+    auto song = Song::create ("Capture");
+    juce::UndoManager um;
+    auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
+    generator.createPattern (nullptr, 4.0);
+
+    auto knobs = [] (const char* type, double value)
+    {
+        juce::ValueTree tree ("PLUGIN");
+        tree.setProperty (ids::type, type, nullptr);
+        tree.setProperty ("knob", value, nullptr);
+        return tree;
+    };
+
+    generator.setInternalState (knobs ("4osc", 0.25), nullptr);                // tweak, captured
+    um.beginNewTransaction();
+    generator.setInternalState (knobs ("4osc", 0.5), nullptr);                 // capture before the replace
+    generator.replaceInstrument (Generator::wavetableType, nullptr, &um);
+    generator.setInternalState (knobs ("wavetable", 0.75), nullptr);           // ⌘S
+    REQUIRE (um.undo());                                                        // ⌘Z
+    REQUIRE (generator.getType() == Generator::synthType);
+
+    CHECK (generator.getInternalState ("4osc")["knob"] == juce::var (0.5));
+    generator.setInternalState (knobs ("4osc", 0.625), nullptr);               // ⌘S again
+    CHECK (generator.getNumInternalStates() == 2);
+
+    // Reopened: one instrument state, the one that was playing.
+    auto reloaded = Song::fromXml (song.toXmlString());
+    REQUIRE (reloaded.has_value());
+    auto reopened = reloaded->getGenerator (0);
+    reopened.dropInternalStatesOtherThan ("4osc", nullptr);
+    CHECK (reopened.getNumInternalStates() == 1);
+    CHECK (reopened.getInternalState ("4osc")["knob"] == juce::var (0.625));
+
+    // And redo still takes the synth away, not the patterns.
+    REQUIRE (um.redo());
+    CHECK (generator.getType() == Generator::wavetableType);
+    CHECK (generator.getNumPatterns() == 1);
+    CHECK (generator.getInternalState ("wavetable")["knob"] == juce::var (0.75));
 }
 
 //==============================================================================

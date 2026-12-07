@@ -3819,7 +3819,7 @@ void PlaylistComponent::toggleRowSwitch (int row, RowSwitch kind)
     if (kind == RowSwitch::mute)
         generator.setMuted (! generator.isMuted(), &undoManager);
     else if (kind == RowSwitch::solo)
-        generator.setSoloed (! generator.isSoloed(), &undoManager);
+        generator.setSoloed (! generator.isSoloed());   // not an edit: see Generator::setSoloed
     else if (kind == RowSwitch::match)
         generator.setReferenceLevelMatched (! generator.isReferenceLevelMatched(), &undoManager);
 

@@ -79,7 +79,18 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
 // because it is the other half of the same relationship -- and because the two
 // of them together are what the sync properties can then drive without a
 // message loop to run an EditSync in.
-void captureLivePluginState (const model::Song& song, te::Edit& edit);
+//
+// `comparing`: for a song that is only compared with an earlier capture (see
+// MainComponent::refreshUnsavedChanges), not written anywhere -- values that
+// automation and modulators drive are left out, since playback moves them.
+enum class CaptureFor { saving, comparing };
+void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor = CaptureFor::saving);
+
+// Keeps, of each generator's stored instrument states, only the one its type
+// plays (see model::Generator::getInternalState). For a song that has just
+// been loaded: it removes children without the undo manager, which is only
+// harmless while there is no history that remembers where they were.
+void dropStaleInstrumentStates (const model::Song& song);
 
 // Samplers pick their sounds up out of their own state from a message-loop
 // callback, so anything that renders straight after syncing would get silence.
@@ -105,6 +116,10 @@ public:
     ~EditSync() override;
 
     void resyncNow();
+
+    // Whether the song has changed since the Edit last caught up with it. A
+    // capture then would read tracks that still belong to the old song.
+    bool isResyncPending() const  { return isUpdatePending() || isTimerRunning(); }
 
     // Switches between the playlist and the auditioned patterns (see Audition),
     // and resyncs on the spot: a mode switch should be heard on the next beat.

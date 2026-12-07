@@ -217,8 +217,7 @@ namespace
 
         te::Plugin::Ptr plugin;
 
-        if (auto stored = generator.getInternalState();
-            stored.isValid() && stored[te::IDs::type].toString() == typeName)
+        if (auto stored = generator.getInternalState (typeName); stored.isValid())
         {
             auto copy = stored.createCopy();
             copy.removeProperty (te::IDs::id, nullptr);   // files saved before ids were stripped
@@ -1310,7 +1309,27 @@ namespace
         return captured;
     }
 
-    void captureEffectState (model::Effect effect, te::Plugin& plugin)
+    // For a comparison with an earlier capture (whether the song has unsaved
+    // changes): a parameter that automation or a modulator drives is written
+    // into the plugin's tree by playback, which is not the user changing it,
+    // and its stored value is overridden on every play anyway.
+    juce::ValueTree forComparison (juce::ValueTree captured, te::Plugin& plugin)
+    {
+        for (auto* parameter : plugin.getAutomatableParameters())
+            if (parameter->paramID.isNotEmpty()
+                 && (parameter->hasAutomationPoints() || parameter->isAutomationActive()))
+                captured.removeProperty (juce::Identifier (parameter->paramID), nullptr);
+
+        return captured;
+    }
+
+    juce::ValueTree captureInternalState (te::Plugin& plugin, CaptureFor purpose)
+    {
+        auto captured = captureInternalState (plugin);
+        return purpose == CaptureFor::comparing ? forComparison (captured, plugin) : captured;
+    }
+
+    void captureEffectState (model::Effect effect, te::Plugin& plugin, CaptureFor purpose)
     {
         if (auto external = dynamic_cast<te::ExternalPlugin*> (&plugin))
         {
@@ -1325,7 +1344,7 @@ namespace
             return;
         }
 
-        effect.setInternalState (captureInternalState (plugin), nullptr);
+        effect.setInternalState (captureInternalState (plugin, purpose), nullptr);
     }
 
     // Applies the model's automation lanes to the live plugins' curves.
@@ -2915,7 +2934,7 @@ void EditSync::captureLivePluginState()
     sync::captureLivePluginState (song, edit);
 }
 
-void captureLivePluginState (const model::Song& song, te::Edit& edit)
+void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor purpose)
 {
     // Every chain the song has, from one enumeration: a kind of chain that is
     // not in that list is not in the app either, which is the only way this
@@ -2925,7 +2944,7 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
     for (auto& site : sync::getEffectChainSites (song, edit))
         for (auto effect : site.effects)
             if (auto plugin = site.findPlugin (effect.getId()))
-                captureEffectState (effect, *plugin);
+                captureEffectState (effect, *plugin, purpose);
 
     // The instruments, which belong to a generator rather than to a chain.
     const auto generators = song.getSoundingGenerators();
@@ -2940,9 +2959,15 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
         // defaults on reload.
         if (generator.keepsPluginState())
         {
+            // Only the instrument the generator's type plays: a track not yet
+            // rebuilt for a replaced instrument still holds the old one, whose
+            // knobs are not the new type's.
+            const char* typeName = sync::findInstrumentPluginType (generator.getType());
+
             if (auto instrument = findInstrument (*tracks[i]))
-                if (dynamic_cast<te::ExternalPlugin*> (instrument) == nullptr)
-                    generator.setInternalState (captureInternalState (*instrument), nullptr);
+                if (dynamic_cast<te::ExternalPlugin*> (instrument) == nullptr
+                     && typeName != nullptr && instrument->getPluginType() == typeName)
+                    generator.setInternalState (captureInternalState (*instrument, purpose), nullptr);
 
             continue;
         }
@@ -2960,6 +2985,23 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit)
                     generator.setPluginState (block.toBase64Encoding(), nullptr);
             }
         }
+    }
+}
+
+void dropStaleInstrumentStates (const model::Song& song)
+{
+    for (auto generator : song.getGenerators())
+    {
+        if (generator.getNumInternalStates() == 0)
+            continue;
+
+        // A type that keeps none (an external plugin, a sampler) keeps none of
+        // them: replaceInstrument would have taken them all, so they can only
+        // be left over from a file written before it did.
+        const char* typeName = generator.keepsPluginState() ? sync::findInstrumentPluginType (generator.getType())
+                                                            : nullptr;
+        generator.dropInternalStatesOtherThan (typeName != nullptr ? juce::String (typeName) : juce::String(),
+                                               nullptr);
     }
 }
 
