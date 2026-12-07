@@ -628,6 +628,29 @@ void GeneratorController::setVoiceStyleValueForSelected (const juce::Identifier&
     generator->setVoiceStyleValue (id, value, &undoManager);
 }
 
+void GeneratorController::setPadParameterForSelected (int pad, int parameter, double value)
+{
+    if (auto generator = getSelectedGenerator())
+        if (auto sound = drumkit::findSoundForPad (*generator, pad))
+        {
+            undoManager.beginNewTransaction();
+            if (parameter == 0) sound->setGainDb ((float) value, &undoManager);
+            if (parameter == 1) sound->setRootNote (drumkit::getNoteForPad (pad) - (int) value, &undoManager);
+            if (parameter == 2) sound->setLengthSeconds (value, &undoManager);
+        }
+}
+
+void GeneratorController::openSoundLibrary()
+{
+    if (onOpenSoundLibrary)
+        onOpenSoundLibrary();
+}
+
+double GeneratorController::getBeatsPerBar() const
+{
+    return song.getTimeSigAt (0.0).getBeatsPerBar();
+}
+
 void GeneratorController::voicebankDroppedOnSelected (const juce::File& folder)
 {
     if (auto generator = getSelectedGenerator())

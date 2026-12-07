@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "EditorHost.h"
+#include "InstrumentEditorBase.h"
 #include "RecentMediaList.h"
 #include "plugins/SoundFontPlugin.h"
 
@@ -20,20 +22,20 @@ namespace carve::app
 // That round trip is why the list is refreshed from a timer rather than right
 // after a click: the plugin is the one that knows which preset ended up
 // playing, a fallback included, and it knows a beat after the model does.
-class SoundFontEditor : public juce::Component,
+class SoundFontEditor : public InstrumentEditorBase<plugins::SoundFontPlugin>,
                         public juce::FileDragAndDropTarget,
-                        private juce::ListBoxModel,
-                        private juce::Timer
+                        private juce::ListBoxModel
 {
 public:
     std::function<void()> onLoadSoundFont;
     std::function<void (const juce::File&)> onSoundFontDropped;
     std::function<void (int bank, int program)> onPresetChosen;
-    std::function<void (int note, int velocity)> onPreviewNote;
     std::function<void (const juce::File&)> onRecentChosen;
 
     // The fonts used lately, offered while this player has none.
     void setRecentItems (std::vector<RecentMediaList::Item> items)  { recent.setItems (std::move (items)); }
+
+    void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::soundFont)); }
 
     explicit SoundFontEditor (plugins::SoundFontPlugin& player);
 
@@ -73,20 +75,13 @@ private:
     void preview (const plugins::SoundFontPlugin::Preset& preset);
 
     //==============================================================================
-    void timerCallback() override  { refreshFromPlugin(); }
-
-    void refreshFromPlugin();
+    void refreshFromPlugin (plugins::SoundFontPlugin&) override;
 
     void rebuildRows();
 
     void syncSelection (bool scroll);
 
     void setDragOver (bool over);
-
-    // Gone with its track, which an undo of the generator's creation does.
-    te::SafeSelectable<te::Plugin> plugin;
-
-    plugins::SoundFontPlugin* player() const  { return dynamic_cast<plugins::SoundFontPlugin*> (plugin.get()); }
 
     std::vector<plugins::SoundFontPlugin::Preset> rows;   // the filtered list
     bool shownOnce = false;

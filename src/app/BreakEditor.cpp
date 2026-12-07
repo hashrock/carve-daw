@@ -1,5 +1,6 @@
 #include "BreakEditor.h"
 #include "KeyNames.h"
+#include "model/SongModel.h"
 
 namespace carve::app
 {
@@ -468,7 +469,8 @@ void BreakSliceView::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)
     }
 }
 
-BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
+BreakEditor::BreakEditor (plugins::BreakPlugin& slicer)
+    : InstrumentEditorBase (slicer, Presets::none)
 {
     setSize (760, 340);
 
@@ -586,8 +588,8 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     dropHint.setJustificationType (juce::Justification::centred);
     addChildComponent (dropHint);
 
-    refreshFromPlugin();
-    startTimerHz (30);
+    poll();
+    startPolling (30);
 }
 
 void BreakEditor::setModel (const std::vector<double>& cuts, int bars, bool repitch, double beatsPerBar)
@@ -604,9 +606,16 @@ void BreakEditor::setModel (const std::vector<double>& cuts, int bars, bool repi
     updateLabels();
 }
 
+void BreakEditor::refreshFromModel (const model::Generator* generator, const juce::String&, const EditorHost& host)
+{
+    if (generator != nullptr)
+        setModel (generator->getBreakSlices(), generator->getBreakBars(),
+                  generator->isBreakRepitched(), host.getBeatsPerBar());
+}
+
 void BreakEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff232327));
+    InstrumentEditorBase::paint (g);
 
     if (dragOver)
     {
@@ -680,19 +689,10 @@ void BreakEditor::filesDropped (const juce::StringArray& files, int, int)
         }
 }
 
-void BreakEditor::refreshFromPlugin()
+void BreakEditor::refreshFromPlugin (plugins::BreakPlugin& slicer)
 {
-    auto* slicer = dynamic_cast<plugins::BreakPlugin*> (plugin.get());
-
-    if (slicer == nullptr)
-    {
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
-    auto audio = slicer->getAudio();
-    const auto error = slicer->getLoadError();
+    auto audio = slicer.getAudio();
+    const auto error = slicer.getLoadError();
 
     if (! shownOnce || audio != shownAudio || error != shownError)
     {
@@ -717,7 +717,7 @@ void BreakEditor::refreshFromPlugin()
         updateLabels();
     }
 
-    slices.setPlaying (slicer->getPlayingSlice(), slicer->getPlayingSeconds());
+    slices.setPlaying (slicer.getPlayingSlice(), slicer.getPlayingSeconds());
 }
 
 void BreakEditor::updateLabels()

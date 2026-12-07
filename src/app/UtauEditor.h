@@ -4,7 +4,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "EditorHost.h"
 #include "Fonts.h"
+#include "InstrumentEditorBase.h"
 #include "KnobPanel.h"
 #include "RecentMediaList.h"
 #include "model/Singing.h"
@@ -31,9 +33,8 @@ namespace carve::app
 //
 // Like the SoundFont editor, it reports gestures and reads the plugin's state
 // on a timer; the voicebank itself is the model's (GeneratorController).
-class UtauEditor : public juce::Component,
-                   public juce::FileDragAndDropTarget,
-                   private juce::Timer
+class UtauEditor : public InstrumentEditorBase<plugins::UtauPlugin>,
+                   public juce::FileDragAndDropTarget
 {
 public:
     std::function<void()> onLoadVoicebank;
@@ -49,6 +50,8 @@ public:
     // sung with lately.
     void setRecentItems (std::vector<RecentMediaList::Item> items)  { recent.setItems (std::move (items)); }
 
+    void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::voicebank)); }
+
     // The same list, asked for as the singer menu opens: reading the names
     // means reading each voicebank's character.txt, which is not for every
     // model change.
@@ -63,6 +66,10 @@ public:
     // here -- the roll marks them, this says how many there are.
     void setPattern (std::optional<model::Pattern> newPattern);
 
+    // Both of those, from the generator, on every refresh of the window.
+    void refreshFromModel (const model::Generator* generator, const juce::String& selectedPatternId,
+                           const EditorHost& host) override;
+
     void paint (juce::Graphics& g) override;
 
     // It fills the window it is given (GeneratorWindow sizes it), down to
@@ -71,6 +78,9 @@ public:
     int getMinWidth() const;
 
     int getMinHeightFor (int width) const;
+
+    // Sizes it to the Inst tab's area, down to those minimums.
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override;
 
     void resized() override;
 
@@ -88,8 +98,6 @@ private:
 
     bool sideBySide (int width) const;
 
-    void timerCallback() override  { refreshFromPlugin(); }
-
     // The singer's name, large, and a caret: the way to another singer.
     struct SingerButton : juce::Button
     {
@@ -104,7 +112,7 @@ private:
 
     juce::File currentFolder() const;
 
-    void refreshFromPlugin();
+    void refreshFromPlugin (plugins::UtauPlugin&) override;
 
     int countSilentNotes (const voice::Voicebank* bank) const;
 
@@ -157,7 +165,6 @@ private:
     };
 
     OwnTooltips tooltips { *this };
-    te::SafeSelectable<te::Plugin> plugin;   // gone with its track
     bool dragOver = false;
 
     SingerButton singerButton;

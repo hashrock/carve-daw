@@ -7,6 +7,7 @@
 
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/DrumSynthPlugin.h"
 
@@ -22,15 +23,10 @@ namespace carve::app
 //
 // Small on purpose -- the synth is (see DrumSynthPlugin.h). The three toms
 // share one column, since they share their decay and level.
-class DrumSynthEditor : public juce::Component,
-                        private juce::Timer
+class DrumSynthEditor : public InstrumentEditorBase<plugins::DrumSynthPlugin>
 {
 public:
     using Drum = plugins::DrumSynthPlugin::Drum;
-
-    // Plays a drum through the generator's track, the way the piano roll's
-    // previews do. Wired by the generator window.
-    std::function<void (int note, int velocity)> onPreviewNote;
 
     explicit DrumSynthEditor (plugins::DrumSynthPlugin& drums);
 
@@ -100,10 +96,8 @@ private:
 
     Column& addColumn (std::initializer_list<Drum> drums, int units);
 
-    void timerCallback() override;
+    void refreshFromPlugin (plugins::DrumSynthPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     std::vector<std::unique_ptr<Column>> columns;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumSynthEditor)

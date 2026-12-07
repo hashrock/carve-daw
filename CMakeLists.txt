@@ -1043,6 +1043,7 @@ target_sources(carve PRIVATE
     src/app/DrumModelEditor.cpp
     src/app/FlipbookEditor.cpp
     src/app/PianoRollWindow.cpp
+    src/app/InstrumentEditors.cpp
     src/app/GeneratorWindow.cpp
     src/app/AnalyzerWindow.cpp
     src/app/AppFiles.h)

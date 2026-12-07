@@ -170,11 +170,11 @@ namespace
 
 //==============================================================================
 SlateEditor::SlateEditor (te::FourOscPlugin& synth)
-    : plugin (synth), presetBar (synth)
+    : InstrumentEditorBase (synth, Presets::bar)
 {
     // The plugin can be deleted under an open window -- EditSync rebuilds the
     // track when a generator changes, and the window is only closed afterwards.
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     auto state = synth.state;
 
     // The signal path.
@@ -276,36 +276,21 @@ SlateEditor::SlateEditor (te::FourOscPlugin& synth)
         }
     }
 
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (page);
 
     setSize (page.getPreferredWidth(), PresetBar::height + page.getPreferredHeight());
-    startTimerHz (15);
-}
-
-void SlateEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff232327));
+    startPolling (15);
 }
 
 void SlateEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     page.setBounds (area);
 }
 
-void SlateEditor::timerCallback()
+void SlateEditor::refreshFromPlugin (te::FourOscPlugin&)
 {
-    if (plugin == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     page.refresh();
 }
 

@@ -9,6 +9,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "EditorHost.h"
+#include "InstrumentEditorBase.h"
 #include "RecentMediaList.h"
 #include "TouchUi.h"
 #include "plugins/BreakAnalysis.h"
@@ -147,9 +149,8 @@ private:
 // Like the SoundFont editor, it reports gestures and reads the plugin's state
 // from a timer: the plugin is what has the loop's audio and knows which slice
 // is sounding. The cuts it draws are the model's, handed in by setModel.
-class BreakEditor : public juce::Component,
-                    public juce::FileDragAndDropTarget,
-                    private juce::Timer
+class BreakEditor : public InstrumentEditorBase<plugins::BreakPlugin>,
+                    public juce::FileDragAndDropTarget
 {
 public:
     std::function<void()> onLoadBreak;
@@ -164,7 +165,6 @@ public:
     std::function<void (int index)> onCutRemoved;
     std::function<void (int bars)> onBarsChanged;
     std::function<void (bool)> onRepitchChanged;
-    std::function<void (int note, int velocity)> onPreviewNote;
     std::function<std::vector<std::pair<juce::String, juce::String>>()> getDrumKits;
     std::function<void (const std::vector<int>& slices, const juce::String& kitId)> onSendSlicesToKit;
 
@@ -175,6 +175,12 @@ public:
     // The model's half: where it is cut, how many bars, repitched or not, and
     // the bar length to turn bars into a tempo with.
     void setModel (const std::vector<double>& cuts, int bars, bool repitch, double beatsPerBar);
+
+    // The same, from the generator, on every refresh of the window.
+    void refreshFromModel (const model::Generator* generator, const juce::String& selectedPatternId,
+                           const EditorHost& host) override;
+
+    void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::breakLoop)); }
 
     void paint (juce::Graphics& g) override;
 
@@ -188,9 +194,7 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
-    void timerCallback() override  { refreshFromPlugin(); }
-
-    void refreshFromPlugin();
+    void refreshFromPlugin (plugins::BreakPlugin&) override;
 
     void updateLabels();
 
@@ -199,9 +203,6 @@ private:
     void detect();
 
     void setDragOver (bool over);
-
-    // Gone with its track, which an undo of the generator's creation does.
-    te::SafeSelectable<te::Plugin> plugin;
 
     bool shownOnce = false;
     std::shared_ptr<const plugins::BreakPlugin::Audio> shownAudio;

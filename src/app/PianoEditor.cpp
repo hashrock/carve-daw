@@ -4,9 +4,9 @@ namespace carve::app
 {
 
 PianoEditor::PianoEditor (plugins::PianoPlugin& pianoToEdit)
-    : plugin (pianoToEdit), presetBar (pianoToEdit)
+    : InstrumentEditorBase (pianoToEdit, Presets::bar)
 {
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     using S = KnobSize;
 
     auto knob = [&isAlive] (te::AutomatableParameter::Ptr parameter, const juce::String& name, KnobSize size)
@@ -35,7 +35,6 @@ PianoEditor::PianoEditor (plugins::PianoPlugin& pianoToEdit)
         s.addKnob (knob (pianoToEdit.volume, "Volume", S::large));
     }
 
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (page);
 
     keyboard.onKey = [this] (int note, int velocity)
@@ -45,7 +44,7 @@ PianoEditor::PianoEditor (plugins::PianoPlugin& pianoToEdit)
     };
     keyboard.onPedalClicked = [this]
     {
-        if (auto* piano = dynamic_cast<plugins::PianoPlugin*> (plugin.get()))
+        if (auto* piano = getPlugin())
         {
             auto& parameter = *piano->pedal;
             parameter.parameterChangeGestureBegin();
@@ -58,18 +57,13 @@ PianoEditor::PianoEditor (plugins::PianoPlugin& pianoToEdit)
     setSize (juce::jmax (minWidth, page.getPreferredWidth()),
              PresetBar::height + page.getPreferredHeight() + keyboardHeight + margin);
 
-    startTimerHz (30);
-}
-
-void PianoEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff232327));
+    startPolling (30);
 }
 
 void PianoEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     page.setBounds (area.removeFromTop (page.getPreferredHeight()));
     keyboard.setBounds (area.reduced (margin, 0).withTrimmedBottom (margin));
 }
@@ -195,22 +189,11 @@ int PianoEditor::Keyboard::noteAt (juce::Point<float> p) const
     return -1;
 }
 
-void PianoEditor::timerCallback()
+void PianoEditor::refreshFromPlugin (plugins::PianoPlugin& piano)
 {
-    auto* piano = dynamic_cast<plugins::PianoPlugin*> (plugin.get());
-
-    if (piano == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     page.refresh();
-    keyboard.setState (piano->getKeysDown (0), piano->getKeysDown (1), piano->pedal->getCurrentValue() >= 0.5f,
-                       piano->isPedalDown(), piano->getVoiceCount());
+    keyboard.setState (piano.getKeysDown (0), piano.getKeysDown (1), piano.pedal->getCurrentValue() >= 0.5f,
+                       piano.isPedalDown(), piano.getVoiceCount());
 }
 
 } // namespace carve::app

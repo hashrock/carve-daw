@@ -2,21 +2,12 @@
 #include "KeyNames.h"
 
 #include "sync/EngineIds.h"
-#include "DrumSynthEditor.h"
-#include "GabberKickEditor.h"
-#include "AcousticDrumsEditor.h"
-#include "ElectricBassEditor.h"
-#include "PianoEditor.h"
-#include "WavetableEditor.h"
-#include "WavetablePluginControls.h"
-#include "BassModelEditor.h"
-#include "DrumModelEditor.h"
-#include "SlateEditor.h"
-#include "SoundFontEditor.h"
-#include "BreakEditor.h"
-#include "UtauEditor.h"
-#include "VocalModelEditor.h"
+#include "InstrumentEditors.h"
+#include "plugins/AcousticDrumsPlugin.h"
+#include "plugins/DrumModelPlugin.h"
+#include "plugins/DrumSynthPlugin.h"
 #include "plugins/InstrumentData.h"
+#include "plugins/VocalModelPlugin.h"
 #include "voice/Arpasing.h"
 #include "voice/VocalScore.h"
 
@@ -120,13 +111,10 @@ std::optional<juce::Point<int>> InstrumentView::getPreferredSize() const
     if (shownKind == Kind::visualSampler)
         return juce::Point<int> (560, 160);
 
-    // The built-in editors size themselves -- but for the kick designer,
-    // which fills the window it is given, from this size up.
-    if (gabberKick != nullptr)
-        return juce::Point<int> (GabberKickEditor::defaultWidth, GabberKickEditor::getMinHeight());
-
+    // The built-in editors size themselves, or say what they would like
+    // to be when they fill the window they are given.
     if (builtInEditor != nullptr)
-        return juce::Point<int> (builtInEditor->getWidth(), builtInEditor->getHeight());
+        return builtInEditor->getPreferredSize();
 
     return std::nullopt;
 }
@@ -151,32 +139,35 @@ void InstrumentView::childBoundsChanged (juce::Component* child)
     }
 }
 
-InstrumentView::InstrumentView()
+InstrumentView::InstrumentView (EditorHost& hostToUse)
+    : host (hostToUse)
 {
     info.setJustificationType (juce::Justification::centred);
     info.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
     addAndMakeVisible (info);
 
+    // The controller hangs its replace/clear menu off the pad itself.
     pads.onPadClicked = [this] (int pad)
     {
         selectPad (pad);
-        if (onPadClicked)
-            onPadClicked (pad, pads.localAreaToGlobal (pads.getPadBounds (pad)));
+        host.padClicked (pad, pads.localAreaToGlobal (pads.getPadBounds (pad)));
     };
     pads.onPadTriggered = [this] (int pad)
     {
         selectPad (pad);
-        if (onPadTriggered)
-            onPadTriggered (pad);
+
+        // The same guide-note path the piano roll previews through, on the
+        // note the pad is mapped to.
+        if (onPreviewNote)
+            onPreviewNote (drumkit::getNoteForPad (pad), drumkit::previewVelocity);
     };
     pads.onFilesDropped = [this] (int startPad, const juce::StringArray& files)
     {
-        if (onPadFilesDropped)
-            onPadFilesDropped (startPad, files);
+        host.padFilesDropped (startPad, files);
     };
     pads.isInterestedInFiles = [this] (const juce::StringArray& files)
     {
-        return isInterestedInAudioFiles && isInterestedInAudioFiles (files);
+        return host.canImportAudioFiles (files);
     };
     addChildComponent (pads);
 
@@ -196,14 +187,11 @@ InstrumentView::InstrumentView()
         slider.setTextValueSuffix (units[i]);
         slider.onValueChange = [this, i]
         {
-            if (onPadParameterChanged)
-            {
-                const auto value = padControls[(size_t) i].getValue();
-                // Keep the document's seconds representation; zero means
-                // the whole source, including when that source is replaced.
-                onPadParameterChanged (selectedPad, i,
-                    i == 2 ? (value >= 100.0 ? 0.0 : padSourceSeconds * value / 100.0) : value);
-            }
+            const auto value = padControls[(size_t) i].getValue();
+            // Keep the document's seconds representation; zero means
+            // the whole source, including when that source is replaced.
+            host.setPadParameterForSelected (selectedPad, i,
+                i == 2 ? (value >= 100.0 ? 0.0 : padSourceSeconds * value / 100.0) : value);
         };
         addChildComponent (slider);
         addChildComponent (padLabels[(size_t) i]);
@@ -212,11 +200,7 @@ InstrumentView::InstrumentView()
     addChildComponent (padTitle);
 
 
-    loadSampleButton.onClick = [this]
-    {
-        if (onLoadSample)
-            onLoadSample();
-    };
+    loadSampleButton.onClick = [this] { host.chooseSampleForSelected(); };
     addChildComponent (loadSampleButton);
 
     sampleName.setJustificationType (juce::Justification::centred);
@@ -225,8 +209,7 @@ InstrumentView::InstrumentView()
 
     recentSamples.onChosen = [this] (const juce::File& file)
     {
-        if (onRecentMediaChosen)
-            onRecentMediaChosen (MediaKind::sample, file);
+        host.recentMediaChosen (MediaKind::sample, file);
     };
     addChildComponent (recentSamples);
 
@@ -238,15 +221,13 @@ InstrumentView::InstrumentView()
 
 bool InstrumentView::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return shownKind == Kind::sampler && isInterestedInAudioFiles && isInterestedInAudioFiles (files);
+    return shownKind == Kind::sampler && host.canImportAudioFiles (files);
 }
 
 void InstrumentView::filesDropped (const juce::StringArray& files, int, int)
 {
     setSampleDragOver (false);
-
-    if (onSampleFilesDropped)
-        onSampleFilesDropped (files);
+    host.sampleFilesDropped (files);
 }
 
 void InstrumentView::paint (juce::Graphics& g)
@@ -320,8 +301,17 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
 
     if (kind == Kind::instrument)
     {
-        if (auto editor = createBuiltInEditor (instrument, generator))
+        if (auto editor = instrument != nullptr ? createInstrumentEditor (*instrument, generator ? &*generator : nullptr, host)
+                                                : nullptr)
         {
+            // Every editor with something to play previews it the same way.
+            editor->onPreviewNote = [this] (int note, int velocity)
+            {
+                if (onPreviewNote)
+                    onPreviewNote (note, velocity);
+            };
+            editor->showRecentMedia (host);
+
             builtInEditor = std::move (editor);
             viewport.setViewedComponent (builtInEditor.get(), false);
             viewport.setScrollBarsShown (true, true);
@@ -377,34 +367,19 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
 {
     currentGenerator = generator;
 
-    if (breakEditor != nullptr && generator)
-        breakEditor->setModel (generator->getBreakSlices(), generator->getBreakBars(),
-                               generator->isBreakRepitched(), getBeatsPerBar ? getBeatsPerBar() : 4.0);
-
-    if (utau != nullptr)
-    {
-        utau->setPattern (generator ? generator->findPattern (selectedPatternId) : std::nullopt);
-
-        if (generator)
-            utau->setVoiceStyle (generator->getVoiceStyle());
-    }
+    if (builtInEditor != nullptr)
+        builtInEditor->refreshFromModel (generator ? &*generator : nullptr, selectedPatternId, host);
 
     // The histories, which loading anything has just added to.
     const bool emptyInstrument = generator && generator->getSounds().empty();
 
-    if (getRecentMedia && emptyInstrument)
+    if (emptyInstrument)
     {
-        if (utau != nullptr)
-            utau->setRecentItems (getRecentMedia (MediaKind::voicebank));
-
-        if (soundFont != nullptr)
-            soundFont->setRecentItems (getRecentMedia (MediaKind::soundFont));
-
-        if (breakEditor != nullptr)
-            breakEditor->setRecentItems (getRecentMedia (MediaKind::breakLoop));
+        if (builtInEditor != nullptr)
+            builtInEditor->showRecentMedia (host);
 
         if (shownKind == Kind::sampler)
-            recentSamples.setItems (getRecentMedia (MediaKind::sample));
+            recentSamples.setItems (host.getRecentMedia (MediaKind::sample));
     }
 
     const bool showRecentSamples = shownKind == Kind::sampler && emptyInstrument;
@@ -509,37 +484,11 @@ void InstrumentView::resized()
     }
 
     if (builtInEditor != nullptr)
-        viewport.setBounds (area);   // the editor sized itself
-
-    // ...except this one, which fills the window it is given.
-    if (gabberKick != nullptr)
     {
-        const auto minWidth = GabberKickEditor::minWidth, minHeight = GabberKickEditor::getMinHeight();
-        const auto bar = viewport.getScrollBarThickness();
+        viewport.setBounds (area);   // the editor sized itself...
 
-        gabberKick->setSize (juce::jmax (minWidth, area.getWidth() - (area.getHeight() < minHeight ? bar : 0)),
-                             juce::jmax (minHeight, area.getHeight() - (area.getWidth() < minWidth ? bar : 0)));
-    }
-
-    // ...and the singer's, down to its knobs.
-    if (utau != nullptr)
-    {
-        const auto bar = viewport.getScrollBarThickness();
-        const auto width = juce::jmax (utau->getMinWidth(), area.getWidth());
-        auto minHeight = utau->getMinHeightFor (width);
-
-        // A scroll bar along the bottom takes from the height, one down
-        // the side from the width (which may then stack the sections).
-        const auto across = width > area.getWidth();
-        auto fitWidth = width;
-
-        if (minHeight > area.getHeight() - (across ? bar : 0))
-        {
-            fitWidth = juce::jmax (utau->getMinWidth(), area.getWidth() - bar);
-            minHeight = utau->getMinHeightFor (fitWidth);
-        }
-
-        utau->setSize (fitWidth, juce::jmax (minHeight, area.getHeight() - (fitWidth > area.getWidth() ? bar : 0)));
+        // ...unless it is one that fills the window it is given.
+        builtInEditor->fitTo (area, viewport.getScrollBarThickness());
     }
 
     if (externalEditor != nullptr || presetBar != nullptr)
@@ -580,153 +529,6 @@ InstrumentView::Kind InstrumentView::kindFor (const std::optional<model::Generat
     return Kind::instrument;
 }
 
-std::unique_ptr<juce::Component> InstrumentView::createBuiltInEditor (te::Plugin* instrument,
-                                                      const std::optional<model::Generator>& generator)
-{
-    // Every editor with something to play previews it the same way.
-    auto previewing = [this] (auto editor) -> std::unique_ptr<juce::Component>
-    {
-        editor->onPreviewNote = [this] (int note, int velocity)
-        {
-            if (onPreviewNote)
-                onPreviewNote (note, velocity);
-        };
-        return editor;
-    };
-
-    if (auto p = dynamic_cast<te::FourOscPlugin*> (instrument))         return std::make_unique<SlateEditor> (*p);
-    if (auto p = dynamic_cast<plugins::VocalModelPlugin*> (instrument)) return std::make_unique<VocalModelEditor> (*p);
-    if (auto p = dynamic_cast<plugins::DrumSynthPlugin*> (instrument))     return previewing (std::make_unique<DrumSynthEditor> (*p));
-    if (auto p = dynamic_cast<plugins::AcousticDrumsPlugin*> (instrument)) return previewing (std::make_unique<AcousticDrumsEditor> (*p));
-    if (auto p = dynamic_cast<plugins::ElectricBassPlugin*> (instrument))  return previewing (std::make_unique<ElectricBassEditor> (*p));
-    if (auto p = dynamic_cast<plugins::WavetablePlugin*> (instrument))     return previewing (std::make_unique<WavetableEditor> (std::make_unique<WavetablePluginControls> (*p)));
-    if (auto p = dynamic_cast<plugins::PianoPlugin*> (instrument))         return previewing (std::make_unique<PianoEditor> (*p));
-    if (auto p = dynamic_cast<plugins::BassModelPlugin*> (instrument))     return previewing (std::make_unique<BassModelEditor> (*p));
-    if (auto p = dynamic_cast<plugins::DrumModelPlugin*> (instrument))     return previewing (std::make_unique<DrumModelEditor> (*p));
-
-    // The four the window goes on talking to after building them.
-    if (auto kick = dynamic_cast<plugins::GabberKickPlugin*> (instrument))
-    {
-        auto editor = std::make_unique<GabberKickEditor> (*kick);
-        gabberKick = editor.get();
-        return previewing (std::move (editor));
-    }
-
-    if (auto player = dynamic_cast<plugins::SoundFontPlugin*> (instrument))
-    {
-        auto editor = std::make_unique<SoundFontEditor> (*player);
-        editor->onLoadSoundFont = [this] { if (onLoadSoundFont) onLoadSoundFont(); };
-        editor->onSoundFontDropped = [this] (const juce::File& file)
-        {
-            if (onSoundFontDropped)
-                onSoundFontDropped (file);
-        };
-        editor->onPresetChosen = [this] (int bank, int program)
-        {
-            if (onSoundFontPresetChosen)
-                onSoundFontPresetChosen (bank, program);
-        };
-        editor->onRecentChosen = [this] (const juce::File& file)
-        {
-            if (onRecentMediaChosen)
-                onRecentMediaChosen (MediaKind::soundFont, file);
-        };
-
-        if (getRecentMedia)
-            editor->setRecentItems (getRecentMedia (MediaKind::soundFont));
-
-        soundFont = editor.get();
-        return previewing (std::move (editor));
-    }
-
-    if (auto slicer = dynamic_cast<plugins::BreakPlugin*> (instrument))
-    {
-        auto editor = std::make_unique<BreakEditor> (*slicer);
-        editor->onLoadBreak = [this] { if (onLoadBreak) onLoadBreak(); };
-        editor->onBreakDropped = [this] (const juce::File& file) { if (onBreakDropped) onBreakDropped (file); };
-        editor->isInterestedInAudioFiles = [this] (const juce::StringArray& files)
-        {
-            return isInterestedInAudioFiles && isInterestedInAudioFiles (files);
-        };
-        editor->onRecentChosen = [this] (const juce::File& file)
-        {
-            if (onRecentMediaChosen)
-                onRecentMediaChosen (MediaKind::breakLoop, file);
-        };
-        editor->onCutsReplaced = [this] (const std::vector<double>& cuts)
-        {
-            if (onBreakCutsReplaced)
-                onBreakCutsReplaced (cuts);
-        };
-        editor->onCutMoved = [this] (int index, double seconds)
-        {
-            if (onBreakCutMoved)
-                onBreakCutMoved (index, seconds);
-        };
-        editor->onCutAdded = [this] (double seconds) { if (onBreakCutAdded) onBreakCutAdded (seconds); };
-        editor->onCutRemoved = [this] (int index) { if (onBreakCutRemoved) onBreakCutRemoved (index); };
-        editor->onBarsChanged = [this] (int bars) { if (onBreakBarsChanged) onBreakBarsChanged (bars); };
-        editor->onRepitchChanged = [this] (bool on) { if (onBreakRepitchChanged) onBreakRepitchChanged (on); };
-        editor->getDrumKits = [this]
-        {
-            return getDrumKits ? getDrumKits() : std::vector<std::pair<juce::String, juce::String>>();
-        };
-        editor->onSendSlicesToKit = [this] (const std::vector<int>& chosen, const juce::String& kitId)
-        {
-            if (onSendBreakSlicesToKit)
-                onSendBreakSlicesToKit (chosen, kitId);
-        };
-
-        if (getRecentMedia)
-            editor->setRecentItems (getRecentMedia (MediaKind::breakLoop));
-
-        if (generator)
-            editor->setModel (generator->getBreakSlices(), generator->getBreakBars(),
-                              generator->isBreakRepitched(), getBeatsPerBar ? getBeatsPerBar() : 4.0);
-
-        breakEditor = editor.get();
-        return previewing (std::move (editor));
-    }
-
-    if (auto singer = dynamic_cast<plugins::UtauPlugin*> (instrument))
-    {
-        auto editor = std::make_unique<UtauEditor> (*singer);
-        editor->onLoadVoicebank = [this] { if (onLoadVoicebank) onLoadVoicebank(); };
-        editor->onOpenSoundLibrary = [this] { if (onOpenSoundLibrary) onOpenSoundLibrary(); };
-        editor->getSingers = [this]
-        {
-            return getRecentMedia ? getRecentMedia (MediaKind::voicebank)
-                                  : std::vector<RecentMediaList::Item>();
-        };
-        editor->onVoicebankDropped = [this] (const juce::File& folder)
-        {
-            if (onVoicebankDropped)
-                onVoicebankDropped (folder);
-        };
-        editor->onVoiceStyleChanged = [this] (const juce::Identifier& id, double value)
-        {
-            if (onVoiceStyleChanged)
-                onVoiceStyleChanged (id, value);
-        };
-        editor->onRecentChosen = [this] (const juce::File& folder)
-        {
-            if (onRecentMediaChosen)
-                onRecentMediaChosen (MediaKind::voicebank, folder);
-        };
-
-        if (getRecentMedia)
-            editor->setRecentItems (getRecentMedia (MediaKind::voicebank));
-
-        if (generator)
-            editor->setVoiceStyle (generator->getVoiceStyle());
-
-        utau = editor.get();
-        return editor;
-    }
-
-    return nullptr;
-}
-
 void InstrumentView::showInfo (const juce::String& text)
 {
     info.setVisible (true);
@@ -748,10 +550,6 @@ void InstrumentView::clearEditors()
     presetBar.reset();
     viewport.setViewedComponent (nullptr, false);
     removeChildComponent (&viewport);
-    gabberKick = nullptr;
-    soundFont = nullptr;
-    breakEditor = nullptr;
-    utau = nullptr;
     builtInEditor.reset();
     shownInstrument = nullptr;
     shownKind = Kind::none;
@@ -796,7 +594,7 @@ void InstrumentView::refreshPadControls()
                             juce::dontSendNotification);
 }
 
-GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
+GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um, EditorHost& host,
                  std::function<void()> onCloseCallback,
                  std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow ("Generator",
@@ -805,8 +603,17 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
       onClose (std::move (onCloseCallback)),
       onKey (std::move (keyHandler)),
       appSettings (engine.getPropertyStorage().getPropertiesFile()),
+      instrumentView (host),
       rollContent (engine, um)
 {
+    // The window only reports gestures; the host stays the selection and
+    // model-edit authority, and its refresh comes back around through
+    // updatePatterns to restock the picker and recolour the pads.
+    patternPicker.onPatternPicked = [&host] (const juce::String& patternId) { host.selectPattern (patternId); };
+    patternPicker.onNewPattern = [&host] { host.createPattern(); };
+    patternPicker.onClonePattern = [&host] { host.clonePattern(); };
+    patternPicker.onPatternMenu = [&host] (juce::Rectangle<int> screenArea) { host.showPatternMenu (screenArea); };
+
     splitPreferred = appSettings.getBoolValue (generatorSplitSettingKey, false);
     appSettings.addChangeListener (this);
 

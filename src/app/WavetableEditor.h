@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "Fonts.h"
+#include "InstrumentEditor.h"
 #include "Knobs.h"
 #include "TouchUi.h"
 #include "WavetableControls.h"
@@ -25,14 +26,12 @@ namespace wt = kernels::wt;
 // It edits the synth through WavetableControls, so it knows nothing of the
 // engine: in the app that is the plugin in the song
 // (WavetablePluginControls.h), in the stand-alone host (src/devhost) and the
-// UI playground a synth of their own.
-class WavetableEditor : public juce::Component,
+// UI playground a synth of their own. So it is an InstrumentEditor, which
+// knows nothing of the engine either, rather than an InstrumentEditorBase.
+class WavetableEditor : public InstrumentEditor,
                         private juce::Timer
 {
 public:
-    // Plays a note through the generator's track. Wired by the generator window.
-    std::function<void (int note, int velocity)> onPreviewNote;
-
     explicit WavetableEditor (std::unique_ptr<WavetableControls>);
 
     void paint (juce::Graphics& g) override;

@@ -7,6 +7,7 @@
 #include "AppFiles.h"
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/GabberKickPlugin.h"
 
@@ -26,16 +27,19 @@ namespace gabber = plugins::gabber;
 // the panel. The drive stages share one panel under a row of tabs, so a long
 // chain costs a tab rather than a screen; the panel is addressed by index in
 // the chain, and picking a tab just points it somewhere else.
-class GabberKickEditor : public juce::Component,
-                         private juce::Timer
+class GabberKickEditor : public InstrumentEditorBase<plugins::GabberKickPlugin>
 {
 public:
-    std::function<void (int note, int velocity)> onPreviewNote;
-
     // The window opens at the default and can be pulled larger; the graphs
     // take up whatever it is given. Below the minimum, the viewport scrolls.
     static constexpr int defaultWidth = 860, minWidth = 720;
     static int getMinHeight()  { return minHeight; }
+
+    // Unlike the other editors it fills the window it is given, from the
+    // default size up.
+    juce::Point<int> getPreferredSize() const override  { return { defaultWidth, getMinHeight() }; }
+
+    void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override;
 
     explicit GabberKickEditor (plugins::GabberKickPlugin& kick);
 
@@ -199,8 +203,6 @@ private:
     };
 
     //==========================================================================
-    plugins::GabberKickPlugin* getKick() const  { return dynamic_cast<plugins::GabberKickPlugin*> (plugin.get()); }
-
     Patch readPatch() const;
 
     int getStageCount() const  { return (int) readPatch().stages.size(); }
@@ -217,10 +219,8 @@ private:
 
     void selectStage (int index);
 
-    void timerCallback() override;
+    void refreshFromPlugin (plugins::GabberKickPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     juce::TextButton hit { "HIT" }, exportButton { TRANS ("Export WAV") };
     juce::ToggleButton normalize { "Normalize" };
     juce::Label status, noStages;
