@@ -14,6 +14,13 @@ Lists, without failing, the TRANS() strings in src/app that the table does
 not have: those show in English, which is allowed, but is usually an
 oversight. JUCE's own keys (OK, Cancel, Hide...) are used inside JUCE, so
 they are exempt from the unused check.
+
+Also warns, without failing, about English that never reaches TRANS at all:
+a display call (setText, setTooltip, addItem, drawText ...) whose first
+argument is a quoted literal with a word in it. A literal that is meant to
+stay as it is -- a name, a unit, a format -- is let through by a
+"// notrans" comment on its line, or by NOT_TRANSLATED below when it is the
+same everywhere.
 """
 
 import pathlib
@@ -129,10 +136,47 @@ def help_literals():
     return found
 
 
+# The calls that put text in front of the user, with the literal as their
+# first argument -- or second, after a receiver such as a Graphics or a
+# ComboBox id (addItem ("x", 1) has it first, addSectionHeading too).
+DISPLAY_CALL = re.compile(
+    r"\b(setText|setButtonText|setTooltip|setTitle|setDescription|setHelpText|setTextToShowWhenEmpty"
+    r"|addItem|addSectionHeading|addSubMenu|drawText|drawFittedText|drawMultiLineText"
+    r"|showMessageBoxAsync)\s*\(\s*" + LITERAL)
+
+# Literals that are the same in every language: formats, units and names that
+# are written in English on purpose (see the table's policy).
+NOT_TRANSLATED = {"WAV", "Ogg Vorbis", "English", "Cmd+L", "+ FX", "MASTER", "KICK", "OUTPUT", "DRIVE STAGES",
+                  "DRIVE", "EQ", "GR ", "Pitch", "Reduction", "Copyright (C) 2026 hashrock",
+                  "Powered by Tracktion Engine"}
+
+
+def unwrapped_literals(folder="src/app"):
+    found = []
+
+    for path in sorted((ROOT / folder).glob("*.[hc]*")):
+        if path.name == TABLE.name:
+            continue
+
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+            if line.lstrip().startswith("//") or "// notrans" in line:
+                continue
+
+            for m in DISPLAY_CALL.finditer(line):
+                text = unescape_cpp(m.group(2))
+
+                # A word, two letters or more: "-", "+", "L" and "%" are not English.
+                if re.search(r"[A-Za-z]{2,}", text) and text not in NOT_TRANSLATED:
+                    found.append(f"{path.relative_to(ROOT)}:{number}: {m.group(1)} ({text!r})")
+
+    return found
+
+
 def main():
     entries, problems = table_entries()
     used = trans_calls()
     help_used = help_literals()
+    unwrapped = unwrapped_literals()
 
     # The plugins TRANS a few messages of their own (WavetablePlugin's load
     # errors, which the editor shows): a key they use is not unused. They
@@ -150,11 +194,14 @@ def main():
     for where, key in sorted(missing):
         print(f"untranslated: {where}: {key!r}")
 
+    for where in unwrapped:
+        print(f"not in TRANS: {where}")
+
     for p in problems:
         print(f"error: {p}")
 
     print(f"{len(entries)} translations, {len(used)} TRANS strings in src/app, "
-          f"{len(missing)} untranslated, {len(problems)} errors")
+          f"{len(missing)} untranslated, {len(unwrapped)} not in TRANS, {len(problems)} errors")
     return 1 if problems else 0
 
 
