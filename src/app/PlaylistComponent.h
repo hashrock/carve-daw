@@ -372,6 +372,14 @@ private:
     double snapFine (double beat) const;
     double nearestFine (double beat) const;
 
+    // Where an audio or picture clip, or an automation point, lands: the fine
+    // grid, or exactly where the pointer is while the snap override (Alt,
+    // SelectionModifiers.h) is held. Pattern clips never come here: they are
+    // laid out in bars, and a pattern off the bar line is a mistake rather
+    // than a placement.
+    double nearestFree (double beat, const juce::ModifierKeys&) const;
+    static bool snapsToBars (const juce::ValueTree& clip)  { return clip.hasType (model::ids::CLIP); }
+
     // How long a click of the paint tool on this row would make a clip, or
     // nothing when it makes none: the pattern's length on a pattern row, a
     // bar (of new flipbook) on a video track's row.
@@ -654,7 +662,7 @@ private:
 
     void showLaneParamMenu (int row);
     void paintAutomationLane (juce::Graphics&, int row, const model::Generator&, juce::Colour rowColour);
-    void dragAutoPointTo (juce::Point<float> position);
+    void dragAutoPointTo (juce::Point<float> position, const juce::ModifierKeys&);
 
     bool isSelected (const juce::ValueTree& clip) const;
     void selectClip (const juce::ValueTree&, bool extend);
@@ -808,8 +816,8 @@ private:
     bool hoverLabel = false;
     double dragGrabOffsetBeats = 0.0;    // where in the grabbed clip the pointer went down
 
-    // Whether the move under way is of picture clips alone, which follow the
-    // fine grid; anything with a pattern or audio clip in it keeps to bars.
+    // Whether the move under way is of audio and picture clips alone, which
+    // follow the fine grid; anything with a pattern clip in it keeps to bars.
     bool dragFine = false;
 
 

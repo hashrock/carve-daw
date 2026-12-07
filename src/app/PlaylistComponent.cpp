@@ -775,7 +775,7 @@ void PlaylistComponent::dragLengthBy (float pixels)
     else if (trimClip.hasType (model::ids::VISUALCLIP))
         trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else if (trimClip.hasType (model::ids::AUDIOCLIP))
-        trimSelectionTo (std::max (start + 1.0, std::round (beat)));
+        trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
     else
         trimSelectionTo (std::max (nearestBar (beat), start + barLengthAt (start)));
 }
@@ -821,8 +821,7 @@ void PlaylistComponent::beginDuplicateDrag()
     dragAnchorOriginStart = *anchor;
     dragLastStart = *anchor;
     originCopies.clear();
-    dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
-                            [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+    dragFine = std::none_of (selectedClips.begin(), selectedClips.end(), snapsToBars);
 }
 
 void PlaylistComponent::dragDuplicateBy (float pixels)
@@ -882,6 +881,11 @@ double PlaylistComponent::nearestFine (double beat) const
 {
     const auto step = fineStep();
     return std::max (0.0, std::round (beat / step) * step);
+}
+
+double PlaylistComponent::nearestFree (double beat, const juce::ModifierKeys& mods) const
+{
+    return selection::isSnapOverrideModifier (mods) ? std::max (0.0, beat) : nearestFine (beat);
 }
 
 std::pair<double, double> PlaylistComponent::flipbookRange (const model::Generator& generator,
@@ -1303,6 +1307,7 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "click", "add automation point" });
         entries.push_back ({ "right-click", "delete point" });
         entries.push_back ({ "double click", "add point on the line" });
+        entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
     else
     {
@@ -1349,6 +1354,11 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut" });
         entries.push_back ({ "right-click", "delete selected" });
         entries.push_back ({ "arrow keys", "move a bar" });
+
+        // Only audio and picture clips leave the grid: patterns stay on bars.
+        if (std::any_of (selectedClips.begin(), selectedClips.end(),
+                         [] (const juce::ValueTree& clip) { return ! snapsToBars (clip); }))
+            entries.push_back ({ "Alt", selection::isSnapOverrideModifier (mods) ? "ignoring snap" : "ignore snap" });
     }
 
     // Paste is worth listing whenever there is something to paste, selection or
@@ -3992,7 +4002,7 @@ void PlaylistComponent::showLaneParamMenu (int row)
     });
 }
 
-void PlaylistComponent::dragAutoPointTo (juce::Point<float> position)
+void PlaylistComponent::dragAutoPointTo (juce::Point<float> position, const juce::ModifierKeys& mods)
 {
     if (! dragAutoPoint.isValid())
         return;
@@ -4001,11 +4011,13 @@ void PlaylistComponent::dragAutoPointTo (juce::Point<float> position)
     if (curveArea.isEmpty())
         return;
 
-    // Beats land on the grid the way a tempo change does: the nearest beat is
-    // fine enough for a curve and coarse enough that a drag writes once per
-    // beat -- and point writes take EditSync's cheap path anyway. The value is
-    // never snapped; the mapping clamps it to the parameter's range instead.
-    const auto beat = std::max (0.0, std::round (xToBeat (position.x)));
+    // Beats land on the fine grid the clips use -- a beat, or half or a
+    // quarter of one as the zoom allows -- so a filter sweep can open on the
+    // last sixteenth before a drop; Alt frees it entirely. A drag still writes
+    // only when the beat changes, and point writes take EditSync's cheap path
+    // anyway. The value is never snapped; the mapping clamps it to the
+    // parameter's range instead.
+    const auto beat = nearestFree (xToBeat (position.x), mods);
     const auto value = laneYToValue (position.y, dragAutoInfo, curveArea);
 
     model::AutomationPoint point (dragAutoPoint);
@@ -4379,7 +4391,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
 
         if (! point)
         {
-            const auto beat = std::max (0.0, std::round (xToBeat (e.position.x)));
+            const auto beat = nearestFree (xToBeat (e.position.x), e.mods);
             const auto value = laneYToValue (e.position.y, info, curveArea);
 
             // The first point is what materialises the lane in the model.
@@ -4582,8 +4594,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
             if (auto selected = placementFor (state))
                 dragOriginStarts.push_back (selected->start);
 
-        dragFine = std::all_of (selectedClips.begin(), selectedClips.end(),
-                                [] (const juce::ValueTree& s) { return s.hasType (model::ids::VISUALCLIP); });
+        dragFine = std::none_of (selectedClips.begin(), selectedClips.end(), snapsToBars);
         return;
     }
 
@@ -4694,21 +4705,23 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
             // two directions alike, with half a bar of slack around standing
             // still. The grab offset is already taken off, so this measures
             // from where the clip is rather than from the pointer.
-            dragSelectionTo (dragFine ? nearestFine (beat - dragGrabOffsetBeats)
+            //
+            // Audio and picture clips follow the fine grid instead, and while
+            // Alt is held, the pointer itself: a sample is placed against what
+            // it sounds with, which is rarely a bar line.
+            dragSelectionTo (dragFine ? nearestFree (beat - dragGrabOffsetBeats, e.mods)
                                       : nearestBar (beat - dragGrabOffsetBeats), e.mods);
             break;
 
         case DragMode::trim:
-            if (trimClip.hasType (model::ids::VISUALCLIP))
+            if (! snapsToBars (trimClip))
             {
+                // The fine grid, not bars: a dropped file is almost never a
+                // whole number of bars long, and a picture is cut to the music,
+                // so bar-snapping a trim would only ever be in the way.
                 const auto start = (double) trimClip[model::ids::start];
-                trimSelectionTo (std::max (nearestFine (beat), start + fineStep()));
-            }
-            else if (trimClip.hasType (model::ids::AUDIOCLIP))
-            {
-                // Beats, not bars: a dropped file is almost never a whole number
-                // of bars long, so bar-snapping a trim would only ever be in the way.
-                trimSelectionTo (std::max (0.0, std::round (beat)));
+                const auto shortest = selection::isSnapOverrideModifier (e.mods) ? 1.0 / 16.0 : fineStep();
+                trimSelectionTo (std::max (nearestFree (beat, e.mods), start + shortest));
             }
             else
             {
@@ -4736,7 +4749,7 @@ void PlaylistComponent::mouseDrag (const juce::MouseEvent& event)
             break;
 
         case DragMode::autoPoint:
-            dragAutoPointTo (e.position);
+            dragAutoPointTo (e.position, e.mods);
             break;
 
         case DragMode::rubberBand:
@@ -5046,7 +5059,7 @@ void PlaylistComponent::mouseDoubleClick (const juce::MouseEvent& event)
         if (! lane || ! isNearCurveSegment (laneRow, e.position))
             return;
 
-        const auto beat = std::max (0.0, std::round (xToBeat (e.position.x)));
+        const auto beat = nearestFree (xToBeat (e.position.x), e.mods);
 
         // The first click of this double click may already have added a point
         // here; a second one on the same beat would only stack.
@@ -5211,7 +5224,11 @@ std::optional<PlaylistComponent::FileDropTarget> PlaylistComponent::fileDropTarg
 
     FileDropTarget target;
     target.pictures = pictures;
-    target.startBeats = pictures ? snapFine (xToBeat (position.x)) : snapToBar (xToBeat (position.x));
+    // On the fine grid, pictures and audio alike (a sample is placed against
+    // what it sounds with, which is rarely a bar line), or where the pointer
+    // is while Alt is held. A file drag carries no modifiers of its own, so
+    // they are asked of the system.
+    target.startBeats = nearestFree (xToBeat (position.x), juce::ModifierKeys::getCurrentModifiersRealtime());
 
     // Only an audio generator's row can hold audio files, and only a visual
     // sampler's pictures; a drop anywhere else makes one. The preview still
