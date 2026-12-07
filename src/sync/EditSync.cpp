@@ -8,11 +8,8 @@
 #include "EffectChains.h"
 #include "EngineIds.h"
 #include "model/Singing.h"
-#include "../plugins/DistortionPlugin.h"
 #include "../plugins/DuckerPlugin.h"
-#include "../plugins/MeteredCompressorPlugin.h"
-#include "../plugins/PitchShifterPlugin.h"
-#include "../plugins/SaturationPlugin.h"
+#include "../plugins/EffectTypes.h"
 
 namespace carve::sync
 {
@@ -536,37 +533,6 @@ namespace
         return true;
     }
 
-    // The type the engine builds for a model effect type. The model keeps
-    // tracktion's "compressor" -- it is what the menu offers and what every
-    // saved song says -- but the plugin that gets built is our subclass with
-    // the gain-reduction reading, which the registry only accepts under a
-    // name of its own. A song saved since carries the subclass's name in its
-    // stored state, which passes through unchanged.
-    juce::String engineTypeFor (const juce::String& modelType)
-    {
-        if (modelType == te::CompressorPlugin::xmlTypeName)
-            return plugins::MeteredCompressorPlugin::xmlTypeName;
-
-        // tracktion's pitch shifter needs a time-stretcher the build no longer
-        // has (see PitchShifterPlugin.h); ours reads the same saved state.
-        if (modelType == plugins::PitchShifterPlugin::legacyXmlTypeName)
-            return plugins::PitchShifterPlugin::xmlTypeName;
-
-        return modelType;
-    }
-
-    // Settings a brand new insert starts from where they differ from the
-    // property defaults that saved songs depend on. Through setParameter, which
-    // moves the parameter and its tree together -- a bare property write moves
-    // only the tree (see applyNewSynthDefaults).
-    void applyInsertedEffectDefaults (te::Plugin& plugin)
-    {
-        if (auto distortion = dynamic_cast<plugins::DistortionPlugin*> (&plugin))
-            distortion->outputDb->setParameter (plugins::DistortionPlugin::insertedOutputDb, juce::sendNotificationSync);
-        else if (auto saturation = dynamic_cast<plugins::SaturationPlugin*> (&plugin))
-            saturation->outputDb->setParameter (plugins::SaturationPlugin::insertedOutputDb, juce::sendNotificationSync);
-    }
-
     te::Plugin::Ptr createEffectPlugin (te::Edit& edit, const model::Effect& effect)
     {
         te::Plugin::Ptr plugin;
@@ -582,15 +548,17 @@ namespace
             // Rebuild it from the state we saved, so its parameters come back.
             auto copy = stored.createCopy();
             copy.removeProperty (te::IDs::id, nullptr);   // see captureInternalState
-            copy.setProperty (te::IDs::type, engineTypeFor (copy[te::IDs::type].toString()), nullptr);
+            copy.setProperty (te::IDs::type, plugins::getEngineEffectType (copy[te::IDs::type].toString()), nullptr);
             plugin = edit.getPluginCache().createNewPlugin (copy);
         }
         else
         {
-            plugin = edit.getPluginCache().createNewPlugin (engineTypeFor (effect.getType()), {});
+            // The engine's type for it, and how a new one starts: both from
+            // the effect's row (see plugins/EffectTypes.h).
+            plugin = edit.getPluginCache().createNewPlugin (plugins::getEngineEffectType (effect.getType()), {});
 
             if (plugin != nullptr)
-                applyInsertedEffectDefaults (*plugin);
+                plugins::applyInsertedEffectDefaults (effect.getType(), *plugin);
         }
 
         if (plugin != nullptr)

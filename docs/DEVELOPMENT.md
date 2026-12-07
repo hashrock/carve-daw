@@ -334,6 +334,20 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
    `GeneratorWindow::buildDrumMap`。
 8. ピアノロールのレーン: 音符ごとの値を楽器が読むなら `src/app/NoteLanes.h` の `kindsFor`。
 
+### インサートエフェクトを足すとき
+
+`src/plugins/EffectTypes.cpp` の表に 1 行足す。行に書くもの: モデルに保存する型名
+(自前のプラグインはクラスの `xmlTypeName`)、追加メニューの名前とスロットの短い名前、
+エンジンが別の型で作るならその型 (`engineType`)、古い曲の型名 (`legacyType`)、
+サイドチェーン入力の種類、自前のクラスの登録関数、新しく挿したときだけの初期値。
+追加メニュー・スロット名・エンジンへの登録・EditSync での作り方・ミキサーの
+サイドチェーン選択はこの表から決まる。
+
+表にないままのもの: エフェクト画面のグラフ (`src/app/EffectGraphs.cpp` の
+`createEffectGraph`。型ごとに別の画面を作るので、表にしても名前が変わるだけ) と、
+コンプレッサーのサイドチェーンのトリガーのフラグ (`EditSync.cpp` の `syncSidechains`。
+tracktion のコンプレッサー固有のプロパティ)。
+
 ## ライセンス
 
 ソースと GitHub Releases は **AGPL-3.0-or-later** ([LICENSE](../LICENSE))。依存関係と

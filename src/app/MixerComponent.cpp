@@ -10,7 +10,7 @@
 
 #include "LevelMeterView.h"
 #include "plugins/BackgroundLoad.h"
-#include "plugins/DuckerPlugin.h"
+#include "plugins/EffectTypes.h"
 
 #include "sync/EngineIds.h"
 
@@ -1580,8 +1580,10 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
         // another generator into it. The choice is written to the model, so it
         // saves and undoes like everything else; EditSync routes the audio.
         std::optional<SidechainPicker> picker;
+        const auto* row = plugins::findEffectDescriptor (*plugin);
+        const auto sidechain = row != nullptr ? row->sidechain : plugins::EffectSidechain::none;
 
-        if (dynamic_cast<te::CompressorPlugin*> (plugin) != nullptr)
+        if (sidechain == plugins::EffectSidechain::audio)
         {
             if (auto generator = song.findGenerator (generatorId))
             {
@@ -1614,7 +1616,7 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
             }
         }
 
-        if (dynamic_cast<plugins::DuckerPlugin*> (plugin) != nullptr)
+        if (sidechain == plugins::EffectSidechain::kickTrigger)
             picker = makeDuckerTriggerPicker (generatorId, effectId);
 
         window = std::make_unique<EffectParameterWindow> (*plugin, std::move (onClose), std::move (picker));

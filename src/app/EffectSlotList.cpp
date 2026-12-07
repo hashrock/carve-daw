@@ -1,16 +1,7 @@
 #include "EffectSlotList.h"
 #include "Fonts.h"
 
-#include "../plugins/DelayPlugin.h"
-#include "../plugins/BusCompressorPlugin.h"
-#include "../plugins/StereoImagerPlugin.h"
-#include "../plugins/LimiterPlugin.h"
-#include "../plugins/OvertopPlugin.h"
-#include "../plugins/PitchShifterPlugin.h"
-#include "../plugins/DistortionPlugin.h"
-#include "../plugins/SaturationPlugin.h"
-#include "../plugins/BitcrusherPlugin.h"
-#include "../plugins/DuckerPlugin.h"
+#include "../plugins/EffectTypes.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -18,41 +9,11 @@ namespace carve::app
 
 namespace
 {
-    // The internal plugins worth offering as inserts -- tracktion's and our
-    // own -- in the order they appear in the menu. `type` is the plugin's
-    // xmlTypeName, which is what the model stores and EditSync creates from.
-    //
-    // Our own are named through the class rather than spelled out: the
-    // distortion went missing from this menu for a while because nothing
-    // tied the two spellings together.
-    struct InternalEffect
-    {
-        const char* type;
-        const char* menuName;
-        const char* shortName;   // what fits on a 100px slot row
-    };
+    // The internal plugins worth offering as inserts, in the order they
+    // appear in the menu: their rows in plugins/EffectTypes.h.
+    const std::vector<plugins::EffectDescriptor>& internalEffects()  { return plugins::getEffectDescriptors(); }
 
-    const InternalEffect internalEffects[] =
-    {
-        { "compressor",   "Compressor",           "Comp" },
-        { plugins::BusCompressorPlugin::xmlTypeName, "Bus Compressor (parallel)", "BusComp" },
-        { plugins::LimiterPlugin::xmlTypeName, "Limiter", "Limit" },
-        { plugins::OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop" },
-        { "4bandEq",      "4-Band EQ",            "EQ" },
-        { plugins::StereoImagerPlugin::xmlTypeName, "Stereo Imager", "Imager" },
-        { "lowpass",      "Low / High Pass",      "Filter" },
-        { plugins::DistortionPlugin::xmlTypeName, "Distortion", "Dist" },
-        { plugins::SaturationPlugin::xmlTypeName, "Saturation", "Sat" },
-        { plugins::BitcrusherPlugin::xmlTypeName, "Bitcrusher", "Crush" },
-        { plugins::DuckerPlugin::xmlTypeName, "Ducker (Kick Designer)", "Duck" },
-        { "reverb",       "Reverb",               "Reverb" },
-        { plugins::DelayPlugin::xmlTypeName, "Delay", "Delay" },
-        { "chorus",       "Chorus",               "Chorus" },
-        { "phaser",       "Phaser",               "Phaser" },
-        { plugins::PitchShifterPlugin::xmlTypeName, "Pitch Shifter", "Pitch" },
-    };
-
-    constexpr int numInternalEffects = (int) (sizeof (internalEffects) / sizeof (internalEffects[0]));
+    int numInternalEffects()  { return (int) internalEffects().size(); }
 
     // Menu id ranges. Effect types and scanned plugins share one menu, so they
     // get separate blocks rather than an index the caller has to disambiguate.
@@ -92,13 +53,10 @@ namespace
 
         const auto type = effect.getType();
 
-        // A song from before our own pitch shifter stores tracktion's type.
-        if (type == plugins::PitchShifterPlugin::legacyXmlTypeName)
-            return "Pitch";
-
-        for (const auto& internal : internalEffects)
-            if (type == internal.type)
-                return internal.shortName;
+        // A song from before our own pitch shifter stores tracktion's type,
+        // which finds the same row.
+        if (const auto* internal = plugins::findEffectDescriptor (type))
+            return internal->shortName;
 
         // Something the menu never offered -- an older song, or a type added
         // later. Its xmlTypeName is at least recognisable.
@@ -439,8 +397,8 @@ void EffectSlotList::showAddMenu()
     juce::PopupMenu menu;
     menu.addSectionHeader (TRANS ("Insert Effect"));
 
-    for (int i = 0; i < numInternalEffects; ++i)
-        menu.addItem (internalMenuIdBase + i, internalEffects[i].menuName);
+    for (int i = 0; i < numInternalEffects(); ++i)
+        menu.addItem (internalMenuIdBase + i, internalEffects()[(size_t) i].menuName);
 
     const auto plugins = getScannedEffects (engine);
 
@@ -469,9 +427,9 @@ void EffectSlotList::showAddMenu()
             const auto& description = plugins.getReference (result - externalMenuIdBase);
             safe->chain.add (model::Effect::externalType, &description);
         }
-        else if (result >= internalMenuIdBase && result < internalMenuIdBase + numInternalEffects)
+        else if (result >= internalMenuIdBase && result < internalMenuIdBase + numInternalEffects())
         {
-            safe->chain.add (internalEffects[result - internalMenuIdBase].type, nullptr);
+            safe->chain.add (internalEffects()[(size_t) (result - internalMenuIdBase)].type, nullptr);
         }
     });
 }

@@ -5,6 +5,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "plugins/DelayPlugin.h"
+#include "plugins/EffectTypes.h"
 #include "plugins/DistortionPlugin.h"
 #include "plugins/DrumSynthPlugin.h"
 #include "plugins/GabberKickPlugin.h"
@@ -194,19 +195,11 @@ inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour
 
     // Our own plugins, registered like tracktion's own internal ones so they
     // are created from a song by type name and need no plugin scan.
-    engine->getPluginManager().createBuiltInType<plugins::DistortionPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::DelayPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::SaturationPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::BitcrusherPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::DuckerPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::MeteredCompressorPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::LimiterPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::BusCompressorPlugin>();
+    // Every insert of our own, from its row (see plugins/EffectTypes.h).
+    plugins::registerEffectTypes (engine->getPluginManager());
+
     engine->getPluginManager().createBuiltInType<plugins::ReferencePlayerPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::MasterAnalyzerPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::StereoImagerPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::OvertopPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::PitchShifterPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::DrumSynthPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::GabberKickPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::AcousticDrumsPlugin>();
