@@ -68,6 +68,12 @@ jobs:
       - name: Check translations
         run: python3 scripts/check-translations.py
 
+      # Seconds too: an #include from a layer into one above it (the model
+      # reaching for the engine, a plugin for the song model) fails here,
+      # before it grows into a cycle (docs/DEVELOPMENT.md, レイヤ構成).
+      - name: Check layers
+        run: python3 scripts/check-layers.py
+
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
