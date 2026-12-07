@@ -7,6 +7,7 @@
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
 #include "sync/RenderPreroll.h"
+#include "export/AudioEncoder.h"
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
@@ -91,7 +92,8 @@ void printUsage()
                  "                 default, as an export from the app does)\n"
                  "\n"
                  "The output's extension picks the format: .ogg writes Ogg Vorbis (192 kbps),\n"
-                 "anything else 24-bit WAV.\n";
+                 ".m4a AAC and .mp3 MP3 where this machine has an encoder for them (exits 2\n"
+                 "when it has not), anything else 24-bit WAV.\n";
 }
 
 // The rate every render in this process runs at. Set once from the command
@@ -279,6 +281,26 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
     {
         output.format = engine.getAudioFileFormatManager().getOggFormat();
         output.qualityIndex = carve::sync::defaultOggQualityIndex;
+    }
+    else if (outputFile.hasFileExtension ("m4a;mp3"))
+    {
+        // This build's AAC or MP3 encoder, at its default bitrate.
+        const auto codec = outputFile.hasFileExtension ("m4a") ? carve::app::AudioCodec::aac
+                                                               : carve::app::AudioCodec::mp3;
+        const auto format = carve::app::getAudioCodecFormat (codec);
+
+        if (! format)
+        {
+            std::cerr << "This build has no " << (codec == carve::app::AudioCodec::aac ? "AAC" : "MP3")
+                      << " encoder on this machine\n";
+            return 2;
+        }
+
+        output.encode = [codec, kbps = format->defaultBitrate]
+            (const juce::File& floatWav, const juce::File& destination, const std::function<bool()>& shouldStop)
+        {
+            return carve::app::encodeAudio (codec, floatWav, destination, kbps, shouldStop);
+        };
     }
 
     if (renderGameLoop)

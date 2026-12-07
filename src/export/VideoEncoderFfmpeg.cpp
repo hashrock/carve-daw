@@ -1,5 +1,6 @@
 #include "VideoEncoder.h"
 
+#include "FfmpegProgram.h"
 #include "FfmpegVideoPlan.h"
 #include "VideoEncoderCommon.h"
 
@@ -24,38 +25,6 @@ namespace carve::app
 
 namespace
 {
-    bool isExecutable (const juce::File& file)
-    {
-        return file.existsAsFile() && ::access (file.getFullPathName().toRawUTF8(), X_OK) == 0;
-    }
-
-    // Where ffmpeg is: $CARVE_FFMPEG if it is set, else the first on the
-    // PATH, else the usual places a desktop session's PATH may have missed.
-    juce::File findFfmpeg()
-    {
-        const auto chosen = juce::SystemStats::getEnvironmentVariable ("CARVE_FFMPEG", {});
-
-        if (chosen.isNotEmpty())
-            return juce::File::isAbsolutePath (chosen) && isExecutable (juce::File (chosen)) ? juce::File (chosen)
-                                                                                             : juce::File();
-
-        auto directories = juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), ":", "");
-        directories.addArray ({ "/usr/local/bin", "/usr/bin", "/snap/bin", "/opt/homebrew/bin" });
-
-        for (const auto& directory : directories)
-        {
-            if (! juce::File::isAbsolutePath (directory))
-                continue;
-
-            const auto candidate = juce::File (directory).getChildFile ("ffmpeg");
-
-            if (isExecutable (candidate))
-                return candidate;
-        }
-
-        return {};
-    }
-
     struct Probe
     {
         juce::File program;
@@ -66,7 +35,8 @@ namespace
     Probe probe()
     {
         Probe result;
-        result.program = findFfmpeg();
+        const auto& installed = ffmpeg::getInstalled();
+        result.program = installed.program;
 
         if (result.program == juce::File())
         {
@@ -74,19 +44,7 @@ namespace
             return result;
         }
 
-        juce::ChildProcess process;
-
-        if (! process.start (juce::StringArray { result.program.getFullPathName(), "-hide_banner", "-encoders" },
-                             juce::ChildProcess::wantStdOut))
-        {
-            result.reason = NEEDS_TRANS ("Install ffmpeg to export video");
-            return result;
-        }
-
-        const auto listing = process.readAllProcessOutput();
-        process.waitForProcessToFinish (5000);
-
-        result.plan = ffmpeg::choosePlan (ffmpeg::parseEncoders (listing));
+        result.plan = ffmpeg::choosePlan (installed.encoders);
 
         if (! result.plan)
             result.reason = NEEDS_TRANS ("This ffmpeg has no H.264 or VP9 encoder");

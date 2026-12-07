@@ -24,6 +24,9 @@
     いまは入れていないので Windows 版の MP4 は moov が末尾
   - Fedora `ffmpeg-free` のネイティブ `aac` エンコーダの有無
   - Windows 11 の新 Media Player の WebM (VP9 / Opus) 対応
+- [ ] AAC / MP3 書き出し (Windows) の実機確認: CI はビルドだけ。MF の MP3 エンコーダが
+      出力型 (`MF_MT_AUDIO_BLOCK_ALIGNMENT` = 1、16 bit PCM 入力) を受けるか、
+      .m4a の先頭のエンコーダ遅延 (priming) が他のプレイヤーで詰められるか
 - [ ] tests/NoteGestureProperties.cpp の性質「an odd division lands (2 * swing - 1)
       divisions late」が、乱数によってまれに失敗する (grid が 1/3 拍のとき)。
       浮動小数点の誤差か、量子化の境界かは未調査

@@ -104,6 +104,12 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
     if (edit.engine.getAudioFileFormatManager().getOggFormat() != nullptr)
         formatBox.addItem ("Ogg Vorbis", (int) Format::ogg);
 
+    if (const auto aac = getAudioCodecFormat (AudioCodec::aac))
+        formatBox.addItem (aac->name, (int) Format::aac);
+
+    if (const auto mp3 = getAudioCodecFormat (AudioCodec::mp3))
+        formatBox.addItem (mp3->name, (int) Format::mp3);
+
     // Where there is an encoder; offered only while the song has something
     // to watch (see refreshOptions). Where there could be one -- Linux, with
     // ffmpeg installed -- the item is there, greyed, saying what to do.
@@ -114,17 +120,6 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     formatBox.setSelectedId ((int) Format::wav, juce::dontSendNotification);
     formatBox.onChange = [this] { refreshOptions(); };
-
-    if (auto* ogg = edit.engine.getAudioFileFormatManager().getOggFormat())
-    {
-        const auto qualities = ogg->getQualityOptions();
-
-        for (int i = 0; i < qualities.size(); ++i)
-            qualityBox.addItem (qualities[i], i + 1);   // ids are 1-based; the index is id - 1
-
-        qualityBox.setSelectedId (sync::defaultOggQualityIndex + 1, juce::dontSendNotification);
-    }
-
     qualityBox.onChange = [this] { updateRangeSummary(); };
 
     rangeBox.addItem (TRANS ("Whole song"), (int) Range::wholeSong);
@@ -258,6 +253,8 @@ void ExportComponent::refreshOptions()
     rangeBox.setItemEnabled ((int) Range::loopRange, hasLoop);
     rangeBox.setItemEnabled ((int) Range::gameLoop, hasLoop);
 
+    fillQualityBox();
+
     // A video needs a video track to show, is one file, and its AAC goes no
     // higher than 48 kHz.
     formatBox.setItemEnabled ((int) Format::mp4, songHasVideo() && canEncodeVideo());
@@ -271,17 +268,22 @@ void ExportComponent::refreshOptions()
     if (mp4 && isStemExport())
         contentBox.setSelectedId ((int) Content::mixdown, juce::dontSendNotification);
 
-    for (const auto rate : candidateSampleRates)
-        sampleRateBox.setItemEnabled (rate, ! mp4 || rate <= 48000);
+    // AAC and MP3 stop at 48 kHz too.
+    const auto codec = getSelectedCodec();
+    const auto codecFormat = codec ? getAudioCodecFormat (*codec) : std::nullopt;
+    const auto maxRate = mp4 ? 48000 : codecFormat ? codecFormat->maxSampleRate : std::numeric_limits<int>::max();
 
-    if (mp4 && sampleRateBox.getSelectedId() > 48000)
-        sampleRateBox.setSelectedId (48000, juce::dontSendNotification);
+    for (const auto rate : candidateSampleRates)
+        sampleRateBox.setItemEnabled (rate, rate <= maxRate);
+
+    if (sampleRateBox.getSelectedId() > maxRate)
+        sampleRateBox.setSelectedId (maxRate, juce::dontSendNotification);
 
     exportButton.setButtonText (isStemExport() ? TRANS ("Export stems...") : TRANS ("Export..."));
 
-    // Ogg has no bit depth to choose, and a bitrate instead; an MP4's sound
-    // is AAC, which has neither to choose.
-    const bool ogg = isOggExport();
+    // Ogg, AAC and MP3 have no bit depth to choose, and a bitrate instead;
+    // an MP4's sound is AAC at a bitrate of its own, so it has neither.
+    const bool ogg = isOggExport() || codec.has_value();
     bitDepthBox.setVisible (! ogg && ! mp4);
     qualityBox.setVisible (ogg);
     bitDepthLabel.setText (ogg ? TRANS ("Quality") : (mp4 ? juce::String() : TRANS ("Bit depth")), juce::dontSendNotification);
@@ -401,6 +403,49 @@ bool ExportComponent::isMp4Export() const
     return formatBox.getSelectedId() == (int) Format::mp4;
 }
 
+std::optional<AudioCodec> ExportComponent::getSelectedCodec() const
+{
+    switch (formatBox.getSelectedId())
+    {
+        case (int) Format::aac: return AudioCodec::aac;
+        case (int) Format::mp3: return AudioCodec::mp3;
+        default:                return std::nullopt;
+    }
+}
+
+void ExportComponent::fillQualityBox()
+{
+    // Kept as it is across formats that share it: Ogg's choice survives a
+    // look at WAV and back.
+    const auto format = getSelectedCodec() ? formatBox.getSelectedId() : (int) Format::ogg;
+
+    if (format == qualityBoxFormat)
+        return;
+
+    qualityBoxFormat = format;
+    qualityBox.clear (juce::dontSendNotification);
+
+    if (const auto codec = getSelectedCodec())
+    {
+        if (const auto found = getAudioCodecFormat (*codec))
+        {
+            for (const auto kbps : found->bitrates)
+                qualityBox.addItem (juce::String (kbps) + " kbps", kbps);
+
+            qualityBox.setSelectedId (found->defaultBitrate, juce::dontSendNotification);
+        }
+    }
+    else if (auto* ogg = edit.engine.getAudioFileFormatManager().getOggFormat())
+    {
+        const auto qualities = ogg->getQualityOptions();
+
+        for (int i = 0; i < qualities.size(); ++i)
+            qualityBox.addItem (qualities[i], i + 1);   // ids are 1-based; the index is id - 1
+
+        qualityBox.setSelectedId (sync::defaultOggQualityIndex + 1, juce::dontSendNotification);
+    }
+}
+
 bool ExportComponent::songHasVideo() const
 {
     for (const auto& generator : song.getGenerators())
@@ -426,6 +471,10 @@ juce::String ExportComponent::getSelectedExtension() const
 {
     if (const auto video = getVideoFormat(); video && isMp4Export())
         return video->extension;
+
+    if (const auto codec = getSelectedCodec())
+        if (const auto found = getAudioCodecFormat (*codec))
+            return found->extension;
 
     const auto* format = getSelectedFormat();
     const auto extension = format != nullptr && ! format->getFileExtensions().isEmpty()
@@ -455,7 +504,17 @@ sync::RenderOutput ExportComponent::getRenderOutput() const
     const auto choice = isStemExport() ? 0 : juce::jlimit (0, 4, loudnessBox.getSelectedId() - 1);
     output.loudnessTarget = targets[choice];
     output.truePeakCeilingDb = ceilings[choice];
-    output.dither = ditherButton.getToggleState() && ! isOggExport() && ! isMp4Export() && output.bitDepth == 16;
+    output.dither = ditherButton.getToggleState() && ! isOggExport() && ! isMp4Export() && ! getSelectedCodec()
+                     && output.bitDepth == 16;
+
+    if (const auto codec = getSelectedCodec())
+    {
+        output.encode = [codec = *codec, kbps = qualityBox.getSelectedId()]
+            (const juce::File& floatWav, const juce::File& destination, const std::function<bool()>& shouldStop)
+        {
+            return encodeAudio (codec, floatWav, destination, kbps, shouldStop);
+        };
+    }
 
     if (const auto loop = getSelectedGameLoop())
     {
@@ -517,7 +576,8 @@ void ExportComponent::updateRangeSummary()
                     + " - " + formatDuration (range.getEnd().inSeconds())
                     + "  (" + juce::String (seconds, 1) + " s, "
                     + (isMp4Export() ? juce::String ("1280x720, 30 fps")
-                                     : isOggExport() ? qualityBox.getText() : juce::String (bitDepthBox.getSelectedId()) + " bit")
+                                     : isOggExport() || getSelectedCodec() ? qualityBox.getText()
+                                                                           : juce::String (bitDepthBox.getSelectedId()) + " bit")
                     + " / " + juce::String (sampleRateBox.getSelectedId() / 1000.0, 1) + " kHz)";
 
     // Where the loop starts, in the units a game engine's import settings
@@ -526,7 +586,9 @@ void ExportComponent::updateRangeSummary()
         text += "\n" + TRANS ("Loop from <n> s").replace ("<n>", juce::String ((double) loop->loopStart / sampleRateBox.getSelectedId(), 3))
                     + "  (LOOPSTART " + juce::String (loop->loopStart)
                     + ", LOOPLENGTH " + juce::String (loop->loopLength) + ")"
-                    + (isOggExport() ? juce::String() : "  -  " + TRANS ("not written into a WAV"));
+                    + (isOggExport() ? juce::String()
+                                    : "  -  " + (getSelectedCodec() ? TRANS ("not written into this file")
+                                                                    : TRANS ("not written into a WAV")));
 
     if (isStemExport())
     {

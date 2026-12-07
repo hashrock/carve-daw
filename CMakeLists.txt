@@ -947,7 +947,8 @@ else()
     target_sources(carve PRIVATE src/app/SandboxAccess.cpp)
 endif()
 
-# Video export (see src/export/VideoEncoder.h and docs/video-export-xplat.md):
+# Video export (see src/export/VideoEncoder.h and docs/video-export-xplat.md)
+# and AAC / MP3 export (src/export/AudioEncoder.h), from one backend:
 # the system's own encoders on the Mac, the iPad and Windows, the user's
 # ffmpeg on Linux. Nothing is fetched for any of them. FFMPEG can be chosen
 # on the Mac too, to try the Linux path without a Linux machine.
@@ -959,15 +960,18 @@ else()
     set(_carve_video_default FFMPEG)
 endif()
 set(CARVE_VIDEO_ENCODER "${_carve_video_default}" CACHE STRING
-    "Video export backend: APPLE, MEDIA_FOUNDATION, FFMPEG or NONE")
+    "Video and AAC/MP3 export backend: APPLE, MEDIA_FOUNDATION, FFMPEG or NONE")
 set_property(CACHE CARVE_VIDEO_ENCODER PROPERTY STRINGS APPLE MEDIA_FOUNDATION FFMPEG NONE)
 
 function(carve_add_video_encoder target)
     if(CARVE_VIDEO_ENCODER STREQUAL "APPLE")
-        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderApple.mm)
-        target_link_libraries(${target} PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderApple.mm
+            src/export/AudioEncoderApple.mm)
+        target_link_libraries(${target} PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+            "-framework AudioToolbox")
     elseif(CARVE_VIDEO_ENCODER STREQUAL "MEDIA_FOUNDATION")
-        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderWindows.cpp)
+        target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/VideoEncoderWindows.cpp
+            src/export/AudioEncoderWindows.cpp)
         target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32)
         # The N editions have no mfplat.dll until the Media Feature Pack is
         # installed: imported the usual way, the app would not start there.
@@ -978,9 +982,9 @@ function(carve_add_video_encoder target)
         endif()
     elseif(CARVE_VIDEO_ENCODER STREQUAL "FFMPEG")
         target_sources(${target} PRIVATE src/export/VideoEncoderCommon.cpp src/export/FfmpegVideoPlan.cpp
-            src/export/VideoEncoderFfmpeg.cpp)
+            src/export/FfmpegProgram.cpp src/export/VideoEncoderFfmpeg.cpp src/export/AudioEncoderFfmpeg.cpp)
     else()
-        target_sources(${target} PRIVATE src/export/VideoEncoder.cpp)
+        target_sources(${target} PRIVATE src/export/VideoEncoder.cpp src/export/AudioEncoder.cpp)
     endif()
 endfunction()
 

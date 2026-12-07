@@ -42,7 +42,7 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
 - **映像**: ビデオトラック (動画・GIF・静止画を曲に合わせて流す) と Flipbook
   (コマ単位で描くパラパラ漫画。8 段階のブラシ、網点のトーン、背景色)。
   プレイリストの「+ Generator > Visual」から足し、Video ウィンドウで見る
-- **書き出し**: WAV / Ogg Vorbis、ミックスダウンかステム。ゲーム用の
+- **書き出し**: WAV / Ogg Vorbis / AAC / MP3、ミックスダウンかステム。ゲーム用の
   イントロ付きループ (`LOOPSTART` / `LOOPLENGTH`) にも対応。ビデオトラックの
   ある曲は MP4 (H.264 / AAC、720p30) にも書き出せる。macOS / iPad / Windows は
   OS のエンコーダ、Linux はインストール済みの ffmpeg を使う
@@ -59,7 +59,7 @@ Windows / Linux では ⌘ を Ctrl に読み替える (アプリ内の表記も
 
 | キー | 動作 |
 |---|---|
-| ⌘E | 書き出し (WAV / Ogg / MP4、ゲームループ) |
+| ⌘E | 書き出し (WAV / Ogg / AAC / MP3 / MP4、ゲームループ) |
 | ⌘R | MIDI 録音の開始 / 停止 (停まっていれば再生も始まる) |
 | ⇧⌘R | Capture: 直前に弾いたフレーズを新しいパターンにする |
 | ⌘K | PC キーボードで弾く / やめる |
