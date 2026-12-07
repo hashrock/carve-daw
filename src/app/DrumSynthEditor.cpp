@@ -4,9 +4,9 @@ namespace carve::app
 {
 
 DrumSynthEditor::DrumSynthEditor (plugins::DrumSynthPlugin& drums)
-    : plugin (drums), presetBar (drums)
+    : InstrumentEditorBase (drums, Presets::bar)
 {
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     using S = KnobSize;
 
     auto knob = [&isAlive] (te::AutomatableParameter::Ptr parameter, const juce::String& name, KnobSize size)
@@ -67,8 +67,6 @@ DrumSynthEditor::DrumSynthEditor (plugins::DrumSynthPlugin& drums)
         column.section->addKnob (knob (drums.cowbellLevel, "Level", S::large));
     }
 
-    addAndMakeVisible (presetBar);
-
     int width = margin * 2 - columnGap;
     int columnHeight = 0;
 
@@ -84,12 +82,12 @@ DrumSynthEditor::DrumSynthEditor (plugins::DrumSynthPlugin& drums)
         for (auto& pad : column->pads)
             pad->resetActivity (drums.getActivity (pad->getDrum()).hits);
 
-    startTimerHz (refreshHz);
+    startPolling (refreshHz);
 }
 
 void DrumSynthEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff232327));
+    InstrumentEditorBase::paint (g);
 
     g.setColour (juce::Colour (0xff2a2a31));
 
@@ -100,7 +98,7 @@ void DrumSynthEditor::paint (juce::Graphics& g)
 void DrumSynthEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     area.reduce (margin, margin);
 
     for (auto& column : columns)
@@ -214,28 +212,16 @@ DrumSynthEditor::Column& DrumSynthEditor::addColumn (std::initializer_list<Drum>
     return *columns.back();
 }
 
-void DrumSynthEditor::timerCallback()
+void DrumSynthEditor::refreshFromPlugin (plugins::DrumSynthPlugin& drums)
 {
-    if (plugin == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     for (auto& column : columns)
         column->section->refresh();
 
-    if (auto* drums = dynamic_cast<plugins::DrumSynthPlugin*> (plugin.get()))
-    {
-        const auto now = juce::Time::getMillisecondCounterHiRes();
+    const auto now = juce::Time::getMillisecondCounterHiRes();
 
-        for (auto& column : columns)
-            for (auto& pad : column->pads)
-                pad->showActivity (drums->getActivity (pad->getDrum()), now);
-    }
+    for (auto& column : columns)
+        for (auto& pad : column->pads)
+            pad->showActivity (drums.getActivity (pad->getDrum()), now);
 }
 
 } // namespace carve::app

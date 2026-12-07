@@ -5,6 +5,7 @@
 
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/DrumModelPlugin.h"
 
@@ -16,17 +17,10 @@ namespace carve::app
 // levels, and the mics, room and volume; under them a strip of pads, one per
 // note the kit answers to, that play it when clicked and light while their
 // drum is still moving.
-class DrumModelEditor : public juce::Component,
-                        private juce::Timer
+class DrumModelEditor : public InstrumentEditorBase<plugins::DrumModelPlugin>
 {
 public:
-    // Plays a note through the generator's track, the way the piano roll's
-    // previews do. Wired by the generator window.
-    std::function<void (int note, int velocity)> onPreviewNote;
-
     explicit DrumModelEditor (plugins::DrumModelPlugin& kitToEdit);
-
-    void paint (juce::Graphics& g) override;
 
     void resized() override;
 
@@ -52,10 +46,8 @@ private:
         juce::Rectangle<float> padBounds (int i) const;
     };
 
-    void timerCallback() override;
+    void refreshFromPlugin (plugins::DrumModelPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     KnobPage page;
     Pads pads;
 

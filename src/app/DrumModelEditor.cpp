@@ -4,11 +4,11 @@ namespace carve::app
 {
 
 DrumModelEditor::DrumModelEditor (plugins::DrumModelPlugin& kitToEdit)
-    : plugin (kitToEdit), presetBar (kitToEdit)
+    : InstrumentEditorBase (kitToEdit, Presets::bar)
 {
     using P = plugins::DrumModelPlugin;
     using S = KnobSize;
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
 
     auto knob = [&] (P::Param p, const juce::String& name, KnobSize size = S::medium)
     {
@@ -63,7 +63,6 @@ DrumModelEditor::DrumModelEditor (plugins::DrumModelPlugin& kitToEdit)
         s.addKnob (knob (P::volume, "Volume", S::large));
     }
 
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (page);
 
     pads.onPlay = [this] (int note, int velocity)
@@ -76,18 +75,13 @@ DrumModelEditor::DrumModelEditor (plugins::DrumModelPlugin& kitToEdit)
     setSize (juce::jmax (minWidth, page.getPreferredWidth()),
              PresetBar::height + page.getPreferredHeight() + padsHeight + margin);
 
-    startTimerHz (30);
-}
-
-void DrumModelEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff232327));
+    startPolling (30);
 }
 
 void DrumModelEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     page.setBounds (area.removeFromTop (page.getPreferredHeight()));
     pads.setBounds (area.reduced (margin, 0).withTrimmedBottom (margin));
 }
@@ -134,23 +128,12 @@ juce::Rectangle<float> DrumModelEditor::Pads::padBounds (int i) const
     return { (float) i * (w + gap), 0.0f, w, (float) getHeight() - 20.0f };
 }
 
-void DrumModelEditor::timerCallback()
+void DrumModelEditor::refreshFromPlugin (plugins::DrumModelPlugin& kit)
 {
-    auto* kit = dynamic_cast<plugins::DrumModelPlugin*> (plugin.get());
-
-    if (kit == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     page.refresh();
 
     using Piece = plugins::drummodel::Piece;
-    const auto& a = kit->getActivity();
+    const auto& a = kit.getActivity();
     const int toms[] { a.toms[0].load(), a.toms[1].load(), a.toms[2].load() };
     const bool cymbals = a.cymbals.load() > 0;
     bool changed = false;
@@ -171,8 +154,8 @@ void DrumModelEditor::timerCallback()
         pads.glow[i] = std::abs (next - target) < 1e-3f ? target : next;
     }
 
-    const juce::String status = kit->failedToLoad() ? juce::String ("The kit's models could not be loaded.")
-                              : kit->isLoaded() ? juce::String ("Kick, snare and toms computed from their models, each stroke once; cymbals sampled from the same model.")
+    const juce::String status = kit.failedToLoad() ? juce::String ("The kit's models could not be loaded.")
+                              : kit.isLoaded() ? juce::String ("Kick, snare and toms computed from their models, each stroke once; cymbals sampled from the same model.")
                                                 : juce::String ("Settling the snare wires...");
     if (status != pads.status)
     {

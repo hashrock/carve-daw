@@ -5,6 +5,7 @@
 
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "model/SongModel.h"
 #include "plugins/VocalModelPlugin.h"
@@ -19,15 +20,12 @@ namespace carve::app
 // knob positions each), the vowel shapes, and the lyric a live key sings.
 //
 // The words of the song are the notes' lyrics, typed in the piano roll.
-class VocalModelEditor : public juce::Component,
-                         private juce::Timer
+class VocalModelEditor : public InstrumentEditorBase<plugins::VocalModelPlugin>
 {
 public:
     using Plugin = plugins::VocalModelPlugin;
 
     explicit VocalModelEditor (Plugin& singer);
-
-    void paint (juce::Graphics& g) override;
 
     void resized() override;
 
@@ -37,16 +35,12 @@ private:
     static constexpr int hintHeight = 24;
     static constexpr int margin = 8;
 
-    Plugin* getSinger()  { return dynamic_cast<Plugin*> (plugin.get()); }
-
     void commitLyric();
 
     void refreshControls();
 
-    void timerCallback() override;
+    void refreshFromPlugin (Plugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     KnobPage page;
     juce::Label characterLabel, vowelLabel, lyricLabel, hint, status;
     juce::ComboBox characterBox, vowelBox;

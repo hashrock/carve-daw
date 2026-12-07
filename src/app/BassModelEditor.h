@@ -6,6 +6,7 @@
 
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/BassModel.h"
 #include "plugins/BassModelPlugin.h"
@@ -18,17 +19,10 @@ namespace carve::app
 // pickups and the amp -- over a picture of the neck: the four strings as they
 // actually move (magnified, from the stopped fret to the bridge), where each
 // is stopped, and the two pickups. Clicking a string at a fret plays it.
-class BassModelEditor : public juce::Component,
-                        private juce::Timer
+class BassModelEditor : public InstrumentEditorBase<plugins::BassModelPlugin>
 {
 public:
-    // Plays a note through the generator's track, the way the piano roll's
-    // previews do. Wired by the generator window.
-    std::function<void (int note, int velocity)> onPreviewNote;
-
     explicit BassModelEditor (plugins::BassModelPlugin& bassToEdit);
-
-    void paint (juce::Graphics& g) override;
 
     void resized() override;
 
@@ -58,10 +52,8 @@ private:
         float yOf (int si) const  { return bottom() - (bottom() - top()) * (float) si / 3.0f; }
     };
 
-    void timerCallback() override;
+    void refreshFromPlugin (plugins::BassModelPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     KnobPage page;
     Neck neck;
 

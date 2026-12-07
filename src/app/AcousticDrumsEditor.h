@@ -10,6 +10,7 @@
 #include "Fonts.h"
 #include "InstrumentGraphs.h"
 #include "InstrumentFxPanels.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/AcousticDrumsPlugin.h"
 
@@ -46,14 +47,11 @@ namespace carve::app
 // The envelope is the real thing: the decoder renders the hit part by part
 // on a worker thread whenever a knob moves, so the drawing is what will be
 // heard, not a sketch of it.
-class AcousticDrumsEditor : public juce::Component,
-                            private juce::Timer
+class AcousticDrumsEditor : public InstrumentEditorBase<plugins::AcousticDrumsPlugin>
 {
 public:
     using Plugin = plugins::AcousticDrumsPlugin;
     using Param = Plugin::Param;
-
-    std::function<void (int note, int velocity)> onPreviewNote;
 
     static constexpr int defaultWidth = 920, defaultHeight = 424 + 6 + CompressorPanel<plugins::AcousticDrumsPlugin>::preferredHeight;
 
@@ -68,8 +66,6 @@ public:
 private:
     static constexpr int margin = 6, kitWidth = 7 * 50 + 6 * 4 + 16, padHeight = 42, padGap = 4, groupLabelHeight = 16;
 
-    Plugin* getPlugin() const  { return dynamic_cast<Plugin*> (plugin.get()); }
-
     void play (int pad, int velocity);
 
     void select (int pad);
@@ -82,7 +78,7 @@ private:
     void layoutDrum();
 
     //==========================================================================
-    void timerCallback() override;
+    void refreshFromPlugin (Plugin&) override;
 
     // Pulls the knobs and the drawings into line with the plugin, and asks
     // for a new envelope when what it would show has changed.
@@ -237,8 +233,6 @@ private:
     };
 
     //==========================================================================
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     std::vector<std::unique_ptr<PadButton>> pads;
     juce::Label drumName, drumNote, legend, kitHint;
     juce::TextButton resetButton { "Reset" }, playButton { "Play" };

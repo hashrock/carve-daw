@@ -4,10 +4,8 @@ namespace carve::app
 {
 
 GabberKickEditor::GabberKickEditor (plugins::GabberKickPlugin& kick)
-    : plugin (&kick), presetBar (kick)
+    : InstrumentEditorBase (kick, Presets::bar)
 {
-    addAndMakeVisible (presetBar);
-
     hit.onClick = [this]
     {
         if (onPreviewNote)
@@ -36,12 +34,12 @@ GabberKickEditor::GabberKickEditor (plugins::GabberKickPlugin& kick)
 
     setSize (defaultWidth, minHeight);
     selectStage (0);
-    startTimerHz (30);
+    startPolling (30);
 }
 
 void GabberKickEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff232327));
+    InstrumentEditorBase::paint (g);
     g.setColour (juce::Colour (panelColour));
 
     for (auto area : { sourceArea, outputArea, stageArea })
@@ -62,10 +60,16 @@ void GabberKickEditor::paint (juce::Graphics& g)
     g.fillRect (stageArea.withHeight (2));
 }
 
+void GabberKickEditor::fitTo (juce::Rectangle<int> area, int bar)
+{
+    setSize (juce::jmax (minWidth, area.getWidth() - (area.getHeight() < minHeight ? bar : 0)),
+             juce::jmax (minHeight, area.getHeight() - (area.getWidth() < minWidth ? bar : 0)));
+}
+
 void GabberKickEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     area.reduce (margin, margin);
 
     auto top = area.removeFromTop (rowHeight);
@@ -653,7 +657,7 @@ void GabberKickEditor::Waveform::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (plotColour));
 
-    const auto kick = editor.getKick() != nullptr ? editor.getKick()->getRenderedKick() : nullptr;
+    const auto kick = editor.getPlugin() != nullptr ? editor.getPlugin()->getRenderedKick() : nullptr;
 
     if (kick == nullptr || kick->samples.empty())
         return;
@@ -683,7 +687,7 @@ void GabberKickEditor::Waveform::paint (juce::Graphics& g)
 
 GabberKickEditor::Patch GabberKickEditor::readPatch() const
 {
-    if (auto* k = getKick())
+    if (auto* k = getPlugin())
         return k->getPatch();
 
     return {};
@@ -691,7 +695,7 @@ GabberKickEditor::Patch GabberKickEditor::readPatch() const
 
 void GabberKickEditor::edit (const std::function<void (Patch&)>& apply)
 {
-    if (auto* k = getKick())
+    if (auto* k = getPlugin())
     {
         auto patch = k->getPatch();
         apply (patch);
@@ -822,7 +826,7 @@ void GabberKickEditor::buildOutput()
 
 void GabberKickEditor::exportWav()
 {
-    auto* k = getKick();
+    auto* k = getPlugin();
 
     if (k == nullptr)
         return;
@@ -902,18 +906,9 @@ void GabberKickEditor::selectStage (int index)
     stageTabs->repaint();
 }
 
-void GabberKickEditor::timerCallback()
+void GabberKickEditor::refreshFromPlugin (plugins::GabberKickPlugin& k)
 {
-    auto* k = getKick();
-
-    if (k == nullptr)
-    {
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
-    if (const auto revision = k->getPatchRevision(); revision != seenRevision)
+    if (const auto revision = k.getPatchRevision(); revision != seenRevision)
     {
         seenRevision = revision;
 
@@ -928,7 +923,7 @@ void GabberKickEditor::timerCallback()
         normalize.setToggleState (readPatch().normalize, juce::dontSendNotification);
     }
 
-    if (const auto kick = k->getRenderedKick(); kick != seenKick)
+    if (const auto kick = k.getRenderedKick(); kick != seenKick)
     {
         seenKick = kick;
         waveform->repaint();

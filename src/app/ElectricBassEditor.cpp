@@ -4,12 +4,11 @@ namespace carve::app
 {
 
 ElectricBassEditor::ElectricBassEditor (Plugin& bass)
-    : plugin (&bass), presetBar (bass), string (*this), spectrum (*this), envelope (*this), legato (*this), amp (bass)
+    : InstrumentEditorBase (bass, Presets::bar, juce::Colour (graphs::colours::background)), string (*this), spectrum (*this), envelope (*this), legato (*this), amp (bass)
 {
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (amp);
 
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     auto knob = [&] (te::AutomatableParameter::Ptr p, const juce::String& name)
     {
         auto k = std::make_unique<ParameterKnob> (*p, name, KnobSize::medium, isAlive);
@@ -89,12 +88,12 @@ ElectricBassEditor::ElectricBassEditor (Plugin& bass)
 
     setSize (defaultWidth, defaultHeight);
     refresh();
-    startTimerHz (30);
+    startPolling (30);
 }
 
 void ElectricBassEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (graphs::colours::background));
+    InstrumentEditorBase::paint (g);
 
     for (const auto& [title, area] : panels)
         graphs::drawPanel (g, area, title);
@@ -104,7 +103,7 @@ void ElectricBassEditor::resized()
 {
     panels.clear();
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     area.reduce (margin, margin);
 
     // The amp across the bottom, last in the chain as on stage.
@@ -210,15 +209,8 @@ void ElectricBassEditor::resetParameter (te::AutomatableParameter& p)
     }
 }
 
-void ElectricBassEditor::timerCallback()
+void ElectricBassEditor::refreshFromPlugin (Plugin&)
 {
-    if (getPlugin() == nullptr)
-    {
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     refresh();
 }
 
