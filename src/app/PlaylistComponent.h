@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -294,21 +295,158 @@ private:
     static constexpr float autoSegmentHitDistance = 5.0f;
     static constexpr float autoLaneValuePad = 4.0f;   // top/bottom inset of the value range
 
-    enum class DragMode
+    // Beats are doubles, so every "is this the same bar / does this overlap"
+    // test needs a little slack.
+    static constexpr double beatTolerance = 1.0e-9;
+
+    // What a press goes on to do while the button is held, one struct per kind
+    // of drag holding only what that drag needs to remember, so none of it
+    // outlives the drag or can be read by another (`drag` below; the press,
+    // move and release of each live in PlaylistDrags.cpp).
+
+    // The paint tool laying the row's pattern into each empty slot it
+    // crosses, and the erase gesture taking away each clip it crosses.
+    struct PaintDrag {};
+    struct EraseDrag {};
+
+    // The paint tool on a video track's row: the stretch a new flipbook will
+    // cover, from the bar of the press -- a bar for a click, or as far as it
+    // is dragged -- never over a clip already there.
+    struct FlipbookDrag
     {
-        none,
-        paint,
-        flipbookRange,   // paint tool on a video track's row
-        erase,
-        move,
-        trim,        // a clip's right edge
-        patternLength, // ⌘ on a pattern clip's right edge: the pattern itself
-        loopRange,   // on the ruler
-        marker,      // a tempo or time signature change on the lane above it
-        autoPoint,   // a point on a row's automation lane
-        rubberBand,  // select tool on empty space, or ⇧ anywhere with the paint tool
-        row          // a row's label, up or down: its place in the generator order
+        int row = -1;
+        double anchor = 0.0;
+        bool dragged = false;   // the pointer has travelled: the range follows it
     };
+
+    // The selection carried along by the clip that was grabbed.
+    struct MoveDrag
+    {
+        double grabOffsetBeats = 0.0;     // where in the grabbed clip the pointer went down
+        double anchorOriginStart = 0.0;   // that clip's start when the drag began
+        double lastStart = 0.0;           // last start we wrote, so a drag only writes on a change
+        std::vector<double> originStarts; // parallel to selectedClips
+
+        // Whether the move is of audio and picture clips alone, which follow
+        // the fine grid; anything with a pattern clip in it keeps to bars.
+        bool fine = false;
+
+        // ⌘ went down on a clip that was already selected. Which gesture that
+        // is depends on what happens next: a drag copies the selection and
+        // moves it, a click without one takes the clip out of the selection.
+        // So it is held here until the mouse says which.
+        juce::ValueTree pendingToggle;
+
+        // The copies a duplicate drag has put down at the selection's origin,
+        // so that letting go of ⌘ before the mouse can take them back again.
+        std::vector<juce::ValueTree> originCopies;
+    };
+
+    // A clip's right edge: the clip whose edge was grabbed, every clip the
+    // drag writes to (the selected clips of its kind when the grabbed one is
+    // selected, otherwise just that clip), and the end we last wrote, so
+    // dragging within the same beat writes nothing.
+    struct TrimDrag
+    {
+        juce::ValueTree clip;
+        std::vector<juce::ValueTree> targets;
+        double lastEnd = 0.0;
+    };
+
+    // A pattern clip's right edge without ⌘: the pattern itself. The clips
+    // that follow the pattern are fixed when the drag starts so they do not
+    // change as lengths do during it.
+    struct PatternLengthDrag
+    {
+        juce::ValueTree clip;
+        std::vector<juce::ValueTree> followers;
+        double lastEnd = 0.0;
+    };
+
+    // The ruler: the end of the loop range that stays put, plus whether the
+    // pointer ever left the bar it went down in (a click without a drag seeks
+    // instead) and the bar the press itself landed on, which is where the
+    // seek goes -- the anchor may be the far loop edge when the press grabbed
+    // the near one.
+    struct LoopDrag
+    {
+        double anchorBeats = 0.0;
+        double pressBeats = 0.0;
+        bool moved = false;
+    };
+
+    // A tempo or time signature change on the lane above the ruler: the change
+    // being moved, where in it the pointer went down, and the beat we last
+    // wrote so dragging within one beat writes nothing.
+    struct MarkerDrag
+    {
+        juce::ValueTree marker;
+        double grabOffsetBeats = 0.0;
+        double lastBeat = 0.0;
+    };
+
+    // A point on a row's automation lane: the PT being moved, the lane's
+    // parameter and row as they were at the press, and the last beat/value
+    // written so dragging within one beat writes nothing.
+    struct AutoPointDrag
+    {
+        juce::ValueTree point;
+        AutomatableParamInfo info;
+        int row = -1;
+        double lastBeat = 0.0;
+        float lastValue = 0.0f;
+    };
+
+    // The select tool on empty space, or ⇧ anywhere with the paint tool: the
+    // band, the corner it grows from, and the selection it started from so ⌘
+    // adds to it.
+    struct RubberBandDrag
+    {
+        juce::Rectangle<float> band;
+        juce::Point<float> anchor;
+        std::vector<juce::ValueTree> baseSelection;
+
+        // ⇧ went down on a clip with the paint tool up: a drag is the band,
+        // a click without one adds the clip to the selection or takes it out.
+        juce::ValueTree pendingToggle;
+    };
+
+    // A row's label, up or down: its place in the generator order. The row
+    // being dragged, the gap it would drop into (-1 until the pointer has
+    // moved far enough to mean it), and the pointer.
+    struct RowDrag
+    {
+        juce::String generatorId;
+        int gap = -1;
+        float y = 0.0f;
+    };
+
+    using Drag = std::variant<std::monostate, PaintDrag, EraseDrag, FlipbookDrag, MoveDrag, TrimDrag,
+                              PatternLengthDrag, LoopDrag, MarkerDrag, AutoPointDrag, RubberBandDrag, RowDrag>;
+
+    // The drag under way, when it is one of this kind; null otherwise.
+    template <typename Kind> Kind* dragAs()              { return std::get_if<Kind> (&drag); }
+    template <typename Kind> const Kind* dragAs() const  { return std::get_if<Kind> (&drag); }
+    bool isDragging() const  { return ! std::holds_alternative<std::monostate> (drag); }
+
+    // What a move of the pointer does to each kind of drag, with the button
+    // held (see mouseDrag).
+    void continueDrag (std::monostate&, const juce::MouseEvent&)  {}
+    void continueDrag (PaintDrag&, const juce::MouseEvent&);
+    void continueDrag (EraseDrag&, const juce::MouseEvent&);
+    void continueDrag (FlipbookDrag&, const juce::MouseEvent&);
+    void continueDrag (MoveDrag&, const juce::MouseEvent&);
+    void continueDrag (TrimDrag&, const juce::MouseEvent&);
+    void continueDrag (PatternLengthDrag&, const juce::MouseEvent&);
+    void continueDrag (LoopDrag&, const juce::MouseEvent&);
+    void continueDrag (MarkerDrag&, const juce::MouseEvent&);
+    void continueDrag (AutoPointDrag&, const juce::MouseEvent&);
+    void continueDrag (RubberBandDrag&, const juce::MouseEvent&);
+    void continueDrag (RowDrag&, const juce::MouseEvent&)  {}   // before the rack's early return; see mouseDrag
+
+    // The row under a paint or erase drag, or -1 when the pointer is off the
+    // grid: over the labels, the header, or no row.
+    int gridRowUnder (juce::Point<float>) const;
 
     // One tempo or time signature change as the lane draws and hit-tests it.
     // Both kinds differ only in what they say and where they may land, so the
@@ -397,10 +535,10 @@ private:
     // A video track's row has no pattern to paint: the paint tool marks out
     // a stretch for a new flipbook instead -- a bar for a click, or as far as
     // it is dragged -- never over a clip already there.
-    std::pair<double, double> flipbookRange (const model::Generator&, double anchorBeat, double beat) const;
-    int flipbookRow = -1;
-    double flipbookAnchor = 0.0;
-    bool flipbookDragged = false;
+    // `dragged` once the pointer has travelled: until then the range is the
+    // click's bar.
+    std::pair<double, double> flipbookRange (const model::Generator&, double anchorBeat, double beat,
+                                             bool dragged) const;
     double snapForRow (const model::Generator&, double beat) const;
     double nextBarAfter (double beat) const;
     double barLengthAt (double beat) const;
@@ -462,8 +600,18 @@ private:
     void beginLengthGesture();
     void dragLengthBy (float pixels);
     void endLengthGesture();
-    double lengthGestureEnd = 0.0;   // where the grabbed clip ended when the handle came down
-    bool lengthGestureIsPattern = false;   // the handle holds a pattern clip: it resizes the pattern
+
+    // The length handle's drag (touch build). Not one of `drag`'s: it is a
+    // finger on the bar, not a press on the grid, and the grid's gestures
+    // carry on around it. A pattern clip's handle resizes the pattern, any
+    // other clip's resizes the clips of its kind.
+    struct LengthGesture
+    {
+        double end = 0.0;   // where the grabbed clip ended when the handle came down
+        std::variant<TrimDrag, PatternLengthDrag> edge;
+    };
+
+    std::optional<LengthGesture> lengthGesture;
     void beginDuplicateDrag();
     void dragDuplicateBy (float pixels);
     void endDuplicateDrag();
@@ -531,13 +679,13 @@ private:
 
     // Gives every clip the trim drag is touching the same length in beats,
     // each one refused on its own if it would run into a neighbour.
-    void trimSelectionTo (double targetEnd);
+    void trimSelectionTo (TrimDrag&, double targetEnd);
 
-    // The pattern-length drag: the pattern trimClip plays becomes as long as
-    // targetEnd is from that clip's start. All or nothing: if any follower
-    // would run into a neighbour, nothing changes.
-    void dragPatternLengthTo (double targetEnd);
-    void paintPatternLengthHint (juce::Graphics&) const;
+    // The pattern-length drag: the pattern the grabbed clip plays becomes as
+    // long as targetEnd is from that clip's start. All or nothing: if any
+    // follower would run into a neighbour, nothing changes.
+    void dragPatternLengthTo (PatternLengthDrag&, double targetEnd);
+    void paintPatternLengthHint (juce::Graphics&, const PatternLengthDrag&) const;
 
     // The clips that should keep playing a pattern whole when its length
     // changes: those with no length of their own, and those whose own length
@@ -562,8 +710,9 @@ private:
 
     // Moves the selection so the grabbed clip starts at targetStart, keeping
     // the set's shape. The modifiers say whether this is a duplicate drag; see
-    // syncDragDuplicate.
-    void dragSelectionTo (double targetStart, const juce::ModifierKeys& mods);
+    // syncDragDuplicate, which the callers that are a drag go on to when this
+    // has moved anything (true).
+    bool dragSelectionTo (MoveDrag&, double targetStart, const juce::ModifierKeys& mods);
 
     // The modifier pressed part way through a move (or held from the press):
     // the clips being dragged carry on, and copies are put down where they
@@ -573,7 +722,7 @@ private:
     // left its origin slots -- and until they have, dragSelectionTo refuses
     // any move that would keep overlapping them, so a ⌘-drag can never end as
     // a plain move by accident.
-    void syncDragDuplicate (const juce::ModifierKeys& mods);
+    void syncDragDuplicate (MoveDrag&, const juce::ModifierKeys& mods);
 
     // The clipboard. It goes through the app clipboard (AppClipboard.h) as XML rather than
     // through a member of ours, so a copy made here survives being pasted from
@@ -609,8 +758,8 @@ private:
     // clip then plays. One undo step covers making it and switching to it.
     void makePatternForClip (juce::ValueTree clipState, bool clone);
 
-    void dragLoopTo (double beat);
-    void updateRubberBand (juce::Point<float> position);
+    void dragLoopTo (LoopDrag&, double beat);
+    void updateRubberBand (RubberBandDrag&, juce::Point<float> position);
 
     // The tempo lane. Markers are rebuilt from the model on demand rather than
     // cached: there are a handful of them, and a cache would be one more thing
@@ -626,7 +775,7 @@ private:
     void addTempoChangeAt (double beat, double bpm);
     void addTimeSigChangeAt (double beat, model::TimeSignature);
     void removeMarker (const juce::ValueTree&);
-    void dragMarkerTo (double beat);
+    void dragMarkerTo (MarkerDrag&, double beat);
 
     // Asks for a value, then writes it. Editing an existing change passes its
     // tree; adding one passes an empty tree and the beat it would go on, so a
@@ -670,9 +819,15 @@ private:
     std::optional<model::AutomationPoint> autoPointAt (int row, juce::Point<float> position) const;
     bool isNearCurveSegment (int row, juce::Point<float> position) const;
 
+    // The curve's value at a beat. Segments are straight lines here -- the
+    // model's bend value is deliberately ignored this pass -- and the curve is
+    // flat before the first point and after the last, which is also how the
+    // engine plays it.
+    static float curveValueAtBeat (const std::vector<model::AutomationPoint>&, double beat);
+
     void showLaneParamMenu (int row);
     void paintAutomationLane (juce::Graphics&, int row, const model::Generator&, juce::Colour rowColour);
-    void dragAutoPointTo (juce::Point<float> position, const juce::ModifierKeys&);
+    void dragAutoPointTo (AutoPointDrag&, juce::Point<float> position, const juce::ModifierKeys&);
 
     bool isSelected (const juce::ValueTree& clip) const;
     void selectClip (const juce::ValueTree&, bool extend);
@@ -719,7 +874,7 @@ private:
     int rowGapAt (float y) const;
     static int indexForGap (int from, int gap)  { return gap > from ? gap - 1 : gap; }
     void beginRowDrag (const model::Generator&, juce::Point<float>);
-    void dragRowTo (const juce::MouseEvent&);
+    void dragRowTo (RowDrag&, const juce::MouseEvent&);
     void dropRow();
     void paintRowDrag (juce::Graphics&);
     void paintVisualClip (juce::Graphics&, const model::Generator&, const model::VisualClip&,
@@ -814,89 +969,22 @@ private:
     std::vector<juce::ValueTree> notifiedSelection;
     std::vector<ShortcutHelpBar::Entry> notifiedShortcuts;
 
-    DragMode dragMode = DragMode::none;
-
-    // The row being dragged by its label, the gap it would drop into (-1
-    // until the pointer has moved far enough to mean it), and the pointer.
-    juce::String rowDragGeneratorId;
-    int rowDragGap = -1;
-    float rowDragY = 0.0f;
+    // The drag the last press started, until the release (or Esc) ends it.
+    Drag drag;
 
     // Over a row's name, where the help bar lists what a label does.
     bool hoverLabel = false;
-    double dragGrabOffsetBeats = 0.0;    // where in the grabbed clip the pointer went down
-
-    // Whether the move under way is of audio and picture clips alone, which
-    // follow the fine grid; anything with a pattern clip in it keeps to bars.
-    bool dragFine = false;
-
-
-    double dragAnchorOriginStart = 0.0;  // that clip's start when the drag began
-    double dragLastStart = 0.0;          // last start we wrote, so a drag only writes on a change
-    std::vector<double> dragOriginStarts;   // parallel to selectedClips
-
-    // ⌘ went down on a clip that was already selected, or ⇧ went down on a
-    // clip with the paint tool up. Which gesture that is depends on what
-    // happens next: a drag copies the selection and moves it (⌘) or starts a
-    // rubber band (⇧), a click without one is the toggle -- ⌘ takes the clip
-    // out of the selection, ⇧ adds or removes it. So it is held here until
-    // the mouse says which.
-    juce::ValueTree pendingToggleClip;
-
-    // The copies a duplicate drag has put down at the selection's origin, so
-    // that letting go of ⌘ before the mouse can take them back again.
-    std::vector<juce::ValueTree> originCopies;
-
-    // Trim drag: the clip whose edge was grabbed, every clip the drag writes
-    // to (the selected clips of its kind when the grabbed one is selected,
-    // otherwise just that clip), and the end we last wrote, so dragging within
-    // the same beat writes nothing.
-    juce::ValueTree trimClip;
-    std::vector<juce::ValueTree> trimTargets;
-    double trimLastEnd = 0.0;
-
-    // Pattern-length drag: the clips that follow the pattern, fixed when the
-    // drag starts so they do not change as lengths do during it.
-    std::vector<juce::ValueTree> patternFollowers;
 
     // A file drag currently over us, and where it would land.
     std::optional<FileDropTarget> fileDropTarget;
 
     std::map<juce::String, WaveformPeaks> peakCache;
 
-    // Loop drag: the end of the range that stays put, plus whether the pointer
-    // ever left the bar it went down in (a click without a drag seeks instead)
-    // and the bar the press itself landed on, which is where the seek goes --
-    // the anchor may be the far loop edge when the press grabbed the near one.
-    double loopAnchorBeats = 0.0;
-    double rulerPressBeats = 0.0;
-    bool loopDragMoved = false;
-
-    // Marker drag: the change being moved, where in it the pointer went down,
-    // and the beat we last wrote so dragging within one beat writes nothing.
-    juce::ValueTree dragMarker;
-    double markerGrabOffsetBeats = 0.0;
-    double markerLastBeat = 0.0;
-
     // Which generators show their automation lane, and which parameter each
     // one shows. Both keyed by id, like the selection, so neither touches the
     // model or the undo history.
     std::vector<juce::String> expandedGenerators;
     std::map<juce::String, std::pair<juce::String, juce::String>> laneParamChoices;   // id -> (target, param)
-
-    // Automation point drag: the PT being moved, the lane's parameter and row
-    // as they were at the press, and the last beat/value written so dragging
-    // within one beat writes nothing.
-    juce::ValueTree dragAutoPoint;
-    AutomatableParamInfo dragAutoInfo;
-    int dragAutoRow = -1;
-    double autoPointLastBeat = 0.0;
-    float autoPointLastValue = 0.0f;
-
-    // Rubber band, plus the selection it started from so ⌘ adds to it.
-    juce::Rectangle<float> rubberBand;
-    juce::Point<float> rubberBandAnchor;
-    std::vector<juce::ValueTree> rubberBandBaseSelection;
 
     // Where the pointer is, and the bar the paint tool would fill from there.
     // Kept snapped so hovering only repaints when crossing into another slot.

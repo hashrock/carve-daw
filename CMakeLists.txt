@@ -995,6 +995,7 @@ target_sources(carve PRIVATE
     src/app/SampleBrowser.cpp
     src/app/PlaylistComponent.h
     src/app/PlaylistComponent.cpp
+    src/app/PlaylistDrags.cpp
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
@@ -1426,6 +1427,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/ClipPropertiesPanel.cpp
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
+        src/app/PlaylistDrags.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
