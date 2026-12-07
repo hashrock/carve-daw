@@ -401,6 +401,19 @@ set(CARVE_CORE_SOURCES
     src/model/SampleSongs.cpp
     src/sync/EditSync.h
     src/sync/EditSync.cpp
+    src/sync/InstrumentSync.h
+    src/sync/InstrumentSync.cpp
+    src/sync/EffectSync.h
+    src/sync/EffectSync.cpp
+    src/sync/MixerSync.h
+    src/sync/MixerSync.cpp
+    src/sync/AutomationSync.h
+    src/sync/AutomationSync.cpp
+    src/sync/ClipSync.h
+    src/sync/ClipSync.cpp
+    src/sync/ClipContent.h
+    src/sync/ClipContent.cpp
+    src/sync/TriggerContent.cpp
     src/sync/EffectChains.h
     src/sync/EffectChains.cpp
     src/sync/RenderPreroll.h
