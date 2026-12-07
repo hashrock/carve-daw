@@ -1,5 +1,5 @@
 #include "SoundLibrary.h"
-#include "PerfProbe.h"
+#include "base/PerfProbe.h"
 
 #include <juce_cryptography/juce_cryptography.h>
 
