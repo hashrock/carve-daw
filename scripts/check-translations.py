@@ -244,11 +244,17 @@ def main():
     unwrapped = unwrapped_literals()
     problems += concept_problems(entries)
 
-    # The plugins TRANS a few messages of their own (WavetablePlugin's load
-    # errors, which the editor shows): a key they use is not unused. They
+    # The plugins TRANS a few messages of their own (parameter names, and
+    # the Wavetable kernel's load errors, which the editor shows): a key they use is not unused. They
     # count for that only; what they leave untranslated (parameter names,
     # mostly) is not listed as missing below, which stays about src/app.
     plugin_used = trans_calls("src/plugins")
+
+    # The kernels too, one folder each (src/kernels/<name>): the Wavetable
+    # table import's errors are in its WavetableParams.cpp.
+    for kernel in sorted(p for p in (ROOT / "src/kernels").iterdir() if p.is_dir()):
+        for key, where in trans_calls(str(kernel.relative_to(ROOT))).items():
+            plugin_used.setdefault(key, where)
 
     for english in entries:
         if (english not in used and english not in plugin_used

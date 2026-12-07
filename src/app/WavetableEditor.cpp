@@ -3,17 +3,17 @@
 namespace carve::app
 {
 
-WavetableEditor::WavetableEditor (plugins::WavetablePlugin& synthToEdit)
-    : plugin (synthToEdit), presetBar (synthToEdit)
+WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToUse)
+    : controls (std::move (controlsToUse)), presetBar (controls->createPresetBar())
 {
-    using P = plugins::WavetablePlugin;
+    namespace ids = wt::ids;
     using S = KnobSize;
-    auto isAlive = [this] { return plugin != nullptr; };
-    auto state = synthToEdit.state;
+    auto isAlive = [this] { return controls->isAlive(); };
+    auto state = controls->getState();
 
-    auto knob = [&synthToEdit, isAlive] (P::Param p, const juce::String& name, KnobSize size = KnobSize::small)
+    auto knob = [this] (wt::Param p, const juce::String& name, KnobSize size = KnobSize::small)
     {
-        return std::make_unique<ParameterKnob> (synthToEdit.getParam (p), name, size, isAlive);
+        return std::make_unique<NormalisedKnob> (controls->getParameter (p), name, size);
     };
 
     auto choice = [state, isAlive] (const juce::Identifier& id, const juce::StringArray& names, int defaultValue = 0)
@@ -30,25 +30,25 @@ WavetableEditor::WavetableEditor (plugins::WavetablePlugin& synthToEdit)
     for (int o = 0; o < 2; ++o)
     {
         auto& panel = *(oscPanels[(size_t) o] = std::make_unique<OscPanel> (*this, o));
-        auto p = [o] (P::Param ofA) { return P::oscParam (o, ofA); };
+        auto p = [o] (wt::Param ofA) { return wt::oscParam (o, ofA); };
 
         auto& s = panel.section;
-        s.addHeaderControl (toggle (P::oscOn (o), "On", o == 0));
-        s.addHeaderControl (choice (P::oscWarp (o), wt::getWarpNames()));
-        s.addKnob (knob (p (P::aPosition), "Position", S::medium));
-        s.addKnob (knob (p (P::aWarpAmount), "Warp", S::medium));
-        s.addKnob (knob (p (P::aSemitones), "Semi"));
-        s.addKnob (knob (p (P::aCents), "Fine"));
-        s.addKnob (knob (p (P::aLevel), "Level", S::medium));
-        s.addKnob (knob (p (P::aPan), "Pan"));
+        s.addHeaderControl (toggle (ids::oscOn (o), "On", o == 0));
+        s.addHeaderControl (choice (ids::oscWarp (o), wt::getWarpNames()));
+        s.addKnob (knob (p (wt::aPosition), "Position", S::medium));
+        s.addKnob (knob (p (wt::aWarpAmount), "Warp", S::medium));
+        s.addKnob (knob (p (wt::aSemitones), "Semi"));
+        s.addKnob (knob (p (wt::aCents), "Fine"));
+        s.addKnob (knob (p (wt::aLevel), "Level", S::medium));
+        s.addKnob (knob (p (wt::aPan), "Pan"));
         s.newRow();
-        s.addKnob (std::make_unique<PropertyKnob> (state, P::oscVoices (o), "Unison", S::small,
+        s.addKnob (std::make_unique<PropertyKnob> (state, ids::oscVoices (o), "Unison", S::small,
                                                    1.0, (double) wt::maxUnison, 1.0, "", isAlive, 1.0));
-        s.addKnob (knob (p (P::aDetune), "Detune"));
-        s.addKnob (knob (p (P::aBlend), "Blend"));
-        s.addKnob (knob (p (P::aWidth), "Width"));
-        s.addKnob (knob (p (P::aPhase), "Phase"));
-        s.addKnob (knob (p (P::aRandomPhase), "Rand"));
+        s.addKnob (knob (p (wt::aDetune), "Detune"));
+        s.addKnob (knob (p (wt::aBlend), "Blend"));
+        s.addKnob (knob (p (wt::aWidth), "Width"));
+        s.addKnob (knob (p (wt::aPhase), "Phase"));
+        s.addKnob (knob (p (wt::aRandomPhase), "Rand"));
 
         addAndMakeVisible (panel);
     }
@@ -60,22 +60,22 @@ WavetableEditor::WavetableEditor (plugins::WavetablePlugin& synthToEdit)
         s.addHeaderControl (choice ("subShape", { "Sine", "Triangle", "Saw", "Square" }));
         s.addHeaderControl (std::make_unique<PropertyChoiceBox> (state, "subOctave", juce::StringArray { "-2 oct", "-1 oct", "0 oct" },
                                                                  juce::Array<int> { -2, -1, 0 }, isAlive, -1));
-        s.addKnob (knob (P::subLevel, "Level", S::medium));
+        s.addKnob (knob (wt::subLevel, "Level", S::medium));
     }
     {
         auto& s = page.add (std::make_unique<KnobSection> ("Noise"));
         s.addHeaderControl (toggle ("noiseOn", "On", false));
-        s.addKnob (knob (P::noiseLevel, "Level", S::medium));
-        s.addKnob (knob (P::noiseColour, "Colour"));
+        s.addKnob (knob (wt::noiseLevel, "Level", S::medium));
+        s.addKnob (knob (wt::noiseColour, "Colour"));
     }
     {
         auto& s = page.add (std::make_unique<KnobSection> ("Filter"));
         s.addHeaderControl (choice ("filterType", wt::getFilterTypeNames()));
-        s.addKnob (knob (P::cutoff, "Cutoff", S::large));
-        s.addKnob (knob (P::resonance, "Res", S::medium));
-        s.addKnob (knob (P::drive, "Drive"));
-        s.addKnob (knob (P::keyTrack, "Key"));
-        s.addKnob (knob (P::filterEnv, "Env 2"));
+        s.addKnob (knob (wt::cutoff, "Cutoff", S::large));
+        s.addKnob (knob (wt::resonance, "Res", S::medium));
+        s.addKnob (knob (wt::drive, "Drive"));
+        s.addKnob (knob (wt::keyTrack, "Key"));
+        s.addKnob (knob (wt::filterEnv, "Env 2"));
     }
     {
         auto& s = page.add (std::make_unique<KnobSection> ("Voice"));
@@ -83,33 +83,33 @@ WavetableEditor::WavetableEditor (plugins::WavetablePlugin& synthToEdit)
                                                                  juce::StringArray { "Mono", "2", "4", "6", "8", "12", "16" },
                                                                  juce::Array<int> { 1, 2, 4, 6, 8, 12, 16 }, isAlive, 8));
         s.addHeaderControl (toggle ("legato", "Legato", false));
-        s.addKnob (knob (P::glide, "Glide"));
-        s.addKnob (knob (P::velocity, "Velocity"));
-        s.addKnob (knob (P::volume, "Volume", S::large));
+        s.addKnob (knob (wt::glide, "Glide"));
+        s.addKnob (knob (wt::velocity, "Velocity"));
+        s.addKnob (knob (wt::volume, "Volume", S::large));
     }
 
     page.newRow();
 
-    auto envelope = [&] (const juce::String& title, P::Param attack)
+    auto envelope = [&] (const juce::String& title, wt::Param attack)
     {
         auto& s = page.add (std::make_unique<KnobSection> (title));
         s.addKnob (knob (attack, "A"));
-        s.addKnob (knob ((P::Param) (attack + 1), "D"));
-        s.addKnob (knob ((P::Param) (attack + 2), "S"));
-        s.addKnob (knob ((P::Param) (attack + 3), "R"));
+        s.addKnob (knob ((wt::Param) (attack + 1), "D"));
+        s.addKnob (knob ((wt::Param) (attack + 2), "S"));
+        s.addKnob (knob ((wt::Param) (attack + 3), "R"));
     };
 
-    envelope ("Amp", P::ampAttack);
-    envelope ("Env 2", P::env2Attack);
-    envelope ("Env 3", P::env3Attack);
+    envelope ("Amp", wt::ampAttack);
+    envelope ("Env 2", wt::env2Attack);
+    envelope ("Env 3", wt::env3Attack);
 
     for (int i = 0; i < 2; ++i)
     {
         auto& s = page.add (std::make_unique<KnobSection> ("LFO " + juce::String (i + 1)));
-        s.addHeaderControl (choice (P::lfoShape (i), wt::getLfoShapeNames()));
-        s.addHeaderControl (choice (P::lfoSync (i), P::getLfoSyncNames()));
-        s.addHeaderControl (toggle (P::lfoRetrigger (i), "Retrig", true));
-        s.addKnob (knob (i == 0 ? P::lfo1Rate : P::lfo2Rate, "Rate", S::medium));
+        s.addHeaderControl (choice (ids::lfoShape (i), wt::getLfoShapeNames()));
+        s.addHeaderControl (choice (ids::lfoSync (i), wt::getLfoSyncNames()));
+        s.addHeaderControl (toggle (ids::lfoRetrigger (i), "Retrig", true));
+        s.addKnob (knob (i == 0 ? wt::lfo1Rate : wt::lfo2Rate, "Rate", S::medium));
     }
 
     page.newRow();
@@ -120,17 +120,19 @@ WavetableEditor::WavetableEditor (plugins::WavetablePlugin& synthToEdit)
             page.newRow();
 
         auto& s = page.add (std::make_unique<KnobSection> (juce::String (i + 1)));
-        s.addHeaderControl (choice (P::modSource (i), wt::getModSourceNames()));
-        s.addHeaderControl (choice (P::modDest (i), wt::getModDestNames()));
-        s.addKnob (knob ((P::Param) (P::mod1Amount + i), "Amount"));
+        s.addHeaderControl (choice (ids::modSource (i), wt::getModSourceNames()));
+        s.addHeaderControl (choice (ids::modDest (i), wt::getModDestNames()));
+        s.addKnob (knob ((wt::Param) (wt::mod1Amount + i), "Amount"));
     }
 
-    addAndMakeVisible (presetBar);
+    if (presetBar != nullptr)
+        addAndMakeVisible (*presetBar);
+
     addAndMakeVisible (page);
 
     const int oscWidth = juce::jmax (oscPanels[0]->getPreferredWidth(), oscPanels[1]->getPreferredWidth());
     const int width = juce::jmax (minWidth, page.getPreferredWidth(), 2 * oscWidth + 3 * margin);
-    setSize (width, PresetBar::height + oscPanels[0]->getPreferredHeight() + margin + page.getPreferredHeight());
+    setSize (width, getPresetBarHeight() + oscPanels[0]->getPreferredHeight() + margin + page.getPreferredHeight());
 
     startTimerHz (30);
 }
@@ -143,7 +145,8 @@ void WavetableEditor::paint (juce::Graphics& g)
 void WavetableEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    if (presetBar != nullptr)
+        presetBar->setBounds (area.removeFromTop (getPresetBarHeight()));
 
     auto top = area.removeFromTop (oscPanels[0]->getPreferredHeight() + margin).reduced (margin, 0).withTrimmedTop (margin);
     const int half = (top.getWidth() - margin) / 2;
@@ -301,12 +304,12 @@ void WavetableEditor::WaveView::rebuildFrames()
 
 void WavetableEditor::WaveView::showTableMenu()
 {
-    auto* synth = editor.getSynth();
+    auto& c = *editor.controls;
 
-    if (synth == nullptr)
+    if (! c.isAlive())
         return;
 
-    const int current = synth->hasImportedTable (osc) ? -1 : synth->tableValue[osc].get();
+    const int current = c.hasImportedTable (osc) ? -1 : wt::readChoices (c.getState()).table[(size_t) osc];
     juce::PopupMenu menu;
     juce::StringArray categories;
 
@@ -339,16 +342,16 @@ void WavetableEditor::WaveView::showTableMenu()
         if (safe == nullptr || result == 0)
             return;
 
-        auto* s = safe->editor.getSynth();
+        auto& chosen = *safe->editor.controls;
 
-        if (s == nullptr)
+        if (! chosen.isAlive())
             return;
 
         if (result == importId)
             safe->chooseFile();
         else
         {
-            s->selectFactoryTable (safe->osc, result - 1);
+            chosen.selectFactoryTable (safe->osc, result - 1);
             safe->setMessage ({});
         }
     });
@@ -365,8 +368,8 @@ void WavetableEditor::WaveView::chooseFile()
         if (safe == nullptr || fc.getResult() == juce::File())
             return;
 
-        if (auto* s = safe->editor.getSynth())
-            safe->setMessage (s->importTable (safe->osc, fc.getResult()));
+        if (auto& c = *safe->editor.controls; c.isAlive())
+            safe->setMessage (c.importTable (safe->osc, fc.getResult()));
     });
 }
 
@@ -386,9 +389,7 @@ void WavetableEditor::OscPanel::resized()
 
 void WavetableEditor::timerCallback()
 {
-    auto* synth = getSynth();
-
-    if (synth == nullptr)
+    if (! controls->isAlive())
     {
         // EditSync deleted the plugin under us; the window is about to close.
         setEnabled (false);
@@ -402,9 +403,10 @@ void WavetableEditor::timerCallback()
     {
         auto& panel = *oscPanels[(size_t) o];
         panel.section.refresh();
-        panel.view.update (synth->getTable (o),
-                           synth->getParam (plugins::WavetablePlugin::oscParam (o, plugins::WavetablePlugin::aPosition)).getCurrentValue(),
-                           synth->getLivePosition (o), synth->oscOnValue[o].get());
+        panel.view.update (controls->getTable (o),
+                           controls->getParameterValue (wt::oscParam (o, wt::aPosition)),
+                           controls->getLivePosition (o),
+                           wt::readChoices (controls->getState()).oscOn[(size_t) o]);
     }
 }
 

@@ -93,6 +93,19 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 CI は Playground をビルドしないので、コンポーネントの API を変えたら
 `cmake --build build --target carve-playground` も通すこと。
 
+## ジェネレーターを単体で開発する (カーネル)
+
+ジェネレーターの音・状態・MIDI 処理を `src/kernels/<名前>/` に切り出したものは、エンジンなしで
+鳴らせる・書き出せる (いまは Wavetable)。詳細と、ほかのジェネレーターを移す手順は [kernels.md](kernels.md)。
+
+```sh
+cmake --build build --target carve-wavetable-render --parallel 10   # tracktion なしでビルドできる
+./build/carve-wavetable-render --set cutoff=600 -o out.wav           # WAV とピーク・RMS・速度
+cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
+```
+
+CI はこれらもビルドしないので、カーネルやエディタの API を変えたら両方通すこと。
+
 ## テスト
 
 Catch2 + RapidCheck による property-based test。既定で有効なので、追加のフラグなしに走る。
@@ -220,15 +233,21 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 | 層 | 中身 | 使ってよい層 |
 |---|---|---|
 | `base` | `PerfProbe.h` など、juce_core だけの道具 | — |
+| `kernels` | ジェネレーターの音・状態の形・MIDI 処理 (`kernels/<名前>/`)。エンジンも GUI も使わない ([kernels.md](kernels.md)) | `base` |
 | `voice` / `visual` | 歌声の DSP と歌詞、画像・GIF・パラパラ漫画 (葉。juce_core / juce_graphics 程度) | `base` |
 | `model` | 曲のドキュメント (`SongModel` ほか) | `base`, `voice`, `visual` |
-| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual` (モデルは見ない) |
+| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual`, `kernels` (モデルは見ない) |
 | `sync` | モデルをエンジンへ写す (`EditSync`) | 上記すべて |
 | `export` | 動画エンコーダ (`VideoEncoder*`, `FfmpegVideoPlan`) | `base`, `visual` |
 | `src/` 直下 | `EngineSetup.h`、`RenderMain.cpp` | 上記すべて |
-| `app` → `playground` | GUI、UI Playground | 下のすべて |
+| `app` | GUI | 下のすべて |
+| `devhost` | カーネルとそのエディタを単体で動かす開発用ツール ([kernels.md](kernels.md)) | `base`, `kernels`, `app` (ただしエンジンに届かないヘッダだけ) |
+| `playground` | UI Playground | 下のすべて |
 
-`base`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`base`・`kernels`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`kernels` はさらに CMake でも閉じている: `carve-kernels` のインクルードパスには JUCE の一部のモジュールと
+`src/kernels` しかなく、tracktion や上の層のヘッダを読もうとするとコンパイルが通らない。
+`devhost` から `#include` をたどって `<tracktion_engine/...>` に届いたらエラー (エディタがエンジンなしで済んでいるかの検査)。
 `scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
 `EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
 `RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を

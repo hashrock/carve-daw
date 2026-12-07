@@ -6,6 +6,7 @@
 The layers, bottom up (docs/DEVELOPMENT.md, "レイヤ構成"):
 
   base        src/base       juce_core only (PerfProbe)
+  kernels     src/kernels    the generators' sound, state and MIDI: no engine, no GUI
   voice       src/voice      the singers' DSP and text: leaves
   visual      src/visual     pictures, flipbooks, GIFs: a leaf
   model       src/model      the song document (may use voice and visual)
@@ -14,6 +15,7 @@ The layers, bottom up (docs/DEVELOPMENT.md, "レイヤ構成"):
   export      src/export     the video encoders (visual, and the audio formats)
   engine      src/*.h|.cpp   EngineSetup.h and the headless renderer
   app         src/app        the GUI
+  devhost     src/devhost    a kernel and its editor on their own (stand-alone host, renderer)
   playground  src/playground the UI playground
 
 A file may include its own layer and the ones its row allows below. It fails
@@ -33,20 +35,25 @@ TESTS = ROOT / "tests"
 
 ALLOWED = {
     "base":       {"base"},
+    "kernels":    {"base", "kernels"},
     "voice":      {"base", "voice"},
     "visual":     {"base", "visual"},
     "model":      {"base", "voice", "visual", "model"},
-    "plugins":    {"base", "voice", "visual", "plugins"},
-    "sync":       {"base", "voice", "visual", "model", "plugins", "sync"},
+    "plugins":    {"base", "voice", "visual", "kernels", "plugins"},
+    "sync":       {"base", "voice", "visual", "kernels", "model", "plugins", "sync"},
     "export":     {"base", "visual", "export"},
-    "engine":     {"base", "voice", "visual", "model", "plugins", "sync", "export", "engine"},
-    "app":        {"base", "voice", "visual", "model", "plugins", "sync", "export", "engine", "app"},
-    "playground": {"base", "voice", "visual", "model", "plugins", "sync", "export", "engine", "app", "playground"},
+    "engine":     {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine"},
+    "app":        {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine", "app"},
+    # The app's editors are what it shows, but never the parts of the app
+    # that need the engine: check_devhost_includes below.
+    "devhost":    {"base", "kernels", "app", "devhost"},
+    "playground": {"base", "voice", "visual", "kernels", "model", "plugins", "sync", "export", "engine", "app",
+                   "devhost", "playground"},
 }
 
 # Layers that stay headless and engine-free: the model's tests link them
 # without tracktion or a GUI (docs/DEVELOPMENT.md, テスト).
-HEADLESS = {"base", "voice", "visual", "model", "export"}
+HEADLESS = {"base", "kernels", "voice", "visual", "model", "export"}
 HEAVY_MODULE = re.compile(r"^(tracktion_engine/|juce_gui_|juce_audio_processors/)")
 
 # (including file, included file), both relative to the repository, and why
@@ -81,8 +88,47 @@ def resolve(including, name):
     return None
 
 
-def main():
+def quoted_includes(path):
+    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+        m = INCLUDE.match(line)
+
+        if m:
+            yield m.groups()
+
+
+def check_devhost_includes():
+    """A dev host runs without the engine, so nothing it includes, however
+    deep, may include <tracktion_engine/...>: an editor it shows has to stay
+    engine-free (WavetableEditor.h over WavetableControls.h, not the plugin)."""
     problems = []
+
+    for start in sorted((SRC / "devhost").rglob("*")):
+        if start.suffix not in (".h", ".cpp") or not start.is_file():
+            continue
+
+        seen, stack = set(), [(start, [start])]
+
+        while stack:
+            path, chain = stack.pop()
+
+            for quote, name in quoted_includes(path):
+                if quote == "<":
+                    if name.startswith("tracktion_engine/"):
+                        via = " -> ".join(str(c.relative_to(ROOT)) for c in chain)
+                        problems.append(f"{via} includes <{name}>: a dev host has no engine")
+                    continue
+
+                target = resolve(path, name)
+
+                if target is not None and target not in seen:
+                    seen.add(target)
+                    stack.append((target, chain + [target]))
+
+    return problems
+
+
+def main():
+    problems = check_devhost_includes()
     seen_exceptions = set()
 
     for path in sorted(SRC.rglob("*")):

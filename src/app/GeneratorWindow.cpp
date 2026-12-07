@@ -8,6 +8,7 @@
 #include "ElectricBassEditor.h"
 #include "PianoEditor.h"
 #include "WavetableEditor.h"
+#include "WavetablePluginControls.h"
 #include "BassModelEditor.h"
 #include "DrumModelEditor.h"
 #include "SlateEditor.h"
@@ -598,7 +599,7 @@ std::unique_ptr<juce::Component> InstrumentView::createBuiltInEditor (te::Plugin
     if (auto p = dynamic_cast<plugins::DrumSynthPlugin*> (instrument))     return previewing (std::make_unique<DrumSynthEditor> (*p));
     if (auto p = dynamic_cast<plugins::AcousticDrumsPlugin*> (instrument)) return previewing (std::make_unique<AcousticDrumsEditor> (*p));
     if (auto p = dynamic_cast<plugins::ElectricBassPlugin*> (instrument))  return previewing (std::make_unique<ElectricBassEditor> (*p));
-    if (auto p = dynamic_cast<plugins::WavetablePlugin*> (instrument))     return previewing (std::make_unique<WavetableEditor> (*p));
+    if (auto p = dynamic_cast<plugins::WavetablePlugin*> (instrument))     return previewing (std::make_unique<WavetableEditor> (std::make_unique<WavetablePluginControls> (*p)));
     if (auto p = dynamic_cast<plugins::PianoPlugin*> (instrument))         return previewing (std::make_unique<PianoEditor> (*p));
     if (auto p = dynamic_cast<plugins::BassModelPlugin*> (instrument))     return previewing (std::make_unique<BassModelEditor> (*p));
     if (auto p = dynamic_cast<plugins::DrumModelPlugin*> (instrument))     return previewing (std::make_unique<DrumModelEditor> (*p));

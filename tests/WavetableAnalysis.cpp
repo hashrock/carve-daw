@@ -8,14 +8,14 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_dsp/juce_dsp.h>
 
-#include "plugins/WavetableDsp.h"
+#include "kernels/wavetable/WavetableDsp.h"
 
 namespace carve::test
 {
 
 namespace
 {
-    namespace wt = plugins::wt;
+    namespace wt = kernels::wt;
 
     constexpr double fs = 48000.0;
     constexpr int note = 48;   // C3

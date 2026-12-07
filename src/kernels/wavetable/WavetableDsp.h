@@ -10,7 +10,9 @@
 
 // The Wavetable synth's sound, free of the engine so the tests can render it
 // on their own: tables, oscillators, filter, envelopes, LFOs and the
-// modulation matrix. WavetablePlugin wraps it as a te::Plugin.
+// modulation matrix. WavetableParams.h says what its state is and
+// WavetableEngine.h drives it from MIDI; WavetablePlugin (src/plugins) wraps
+// those as a te::Plugin.
 //
 // A table is up to 256 single-cycle frames of 2048 samples. Each frame is kept
 // as a ladder of band-limited copies, an octave apart (512 harmonics, 256,
@@ -20,7 +22,7 @@
 // smooth. The limit lets harmonics past Nyquist only as far as they fold back
 // above 18 kHz: a little more top end than a strict cut, and nothing audible
 // folds into the band.
-namespace carve::plugins::wt
+namespace carve::kernels::wt
 {
 
 constexpr int frameSize = 2048;
@@ -221,4 +223,4 @@ private:
     std::array<std::atomic<float>, 2> livePosition;
 };
 
-} // namespace carve::plugins::wt
+} // namespace carve::kernels::wt

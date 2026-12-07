@@ -1,4 +1,4 @@
-// The Wavetable synth's sound (src/plugins/WavetableDsp), free of the engine:
+// The Wavetable synth's sound (src/kernels/wavetable/WavetableDsp), free of the engine:
 // the tables and their band-limited ladders, the aliasing a high note leaves,
 // pitch, unison width, the filter, voice handling, and what it costs.
 //
@@ -12,12 +12,15 @@
 #include <set>
 #include <vector>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <juce_dsp/juce_dsp.h>
 
-#include "plugins/WavetableDsp.h"
+#include "kernels/wavetable/WavetableDsp.h"
+#include "kernels/wavetable/WavetableEngine.h"
+#include "kernels/wavetable/WavetableParams.h"
 
-using namespace carve::plugins::wt;
+using namespace carve::kernels::wt;
 
 namespace
 {
@@ -454,4 +457,110 @@ TEST_CASE ("Wavetable: what a thick patch costs", "[wavetable][!benchmark]")
     WARN ("8 notes x 2 osc x 7 unison: " << percent << "% of one core in real time");
     CHECK (out.finite());
     CHECK (percent < 60.0);   // a Debug build; Release is several times faster
+}
+
+//==============================================================================
+// The kernel around the synth (WavetableParams.h, WavetableEngine.h): what the
+// plugin, the dev hosts and the renderer all read the state through.
+
+TEST_CASE ("Wavetable: an empty state reads as the defaults", "[wavetable]")
+{
+    const juce::ValueTree empty ("PLUGIN");
+    const auto values = readParamValues (empty);
+    const auto defaults = getDefaultParamValues();
+
+    for (int p = 0; p < numParams; ++p)
+    {
+        INFO (getParamDef ((Param) p).id);
+        CHECK (values[(size_t) p] == defaults[(size_t) p]);
+        CHECK (defaults[(size_t) p] >= getParamDef ((Param) p).minimum);
+        CHECK (defaults[(size_t) p] <= getParamDef ((Param) p).maximum);
+    }
+
+    const auto choices = readChoices (empty);
+    const Choices fallback;
+    CHECK (choices.oscOn == fallback.oscOn);
+    CHECK (choices.table == fallback.table);
+    CHECK (choices.polyphony == fallback.polyphony);
+    CHECK (choices.subOctave == fallback.subOctave);
+
+    // What the editor and a fresh plugin show: A on, B off.
+    CHECK (choices.oscOn[0]);
+    CHECK (! choices.oscOn[1]);
+}
+
+TEST_CASE ("Wavetable: the state's values reach the synth's settings", "[wavetable]")
+{
+    juce::ValueTree state ("PLUGIN");
+    state.setProperty (getParamDef (cutoff).id, 640.0f, nullptr);
+    state.setProperty (getParamDef (oscParam (1, aSemitones)).id, 6.6f, nullptr);
+    state.setProperty (ids::filterType, 2, nullptr);
+    state.setProperty (ids::oscVoices (0), 99, nullptr);
+    state.setProperty (ids::lfoSync (0), 5, nullptr);   // 1/4
+
+    const auto s = makeSettings (readParamValues (state), readChoices (state), 150.0);
+    CHECK (s.cutoff == 640.0f);
+    CHECK (s.osc[1].semitones == 7.0f);                 // whole semitones
+    CHECK (s.filter == FilterType::lp24);
+    CHECK (s.osc[0].voices == maxUnison);               // held to the range
+    CHECK (s.lfo[0].rateHz == Catch::Approx (2.5f));    // a quarter note at 150 bpm
+}
+
+TEST_CASE ("Wavetable: the engine holds notes under the sustain pedal", "[wavetable]")
+{
+    Engine engine;
+    engine.prepare (fs);
+    const auto table = getFactoryTable (0);
+    engine.setTables (table.get(), nullptr);
+
+    auto settings = sawSettings();
+    settings.amp.release = 0.01f;
+    engine.setSettings (settings);
+
+    std::vector<float> l (4800), r (4800);
+    auto block = [&] { engine.render (l.data(), r.data(), (int) l.size()); };
+
+    engine.handle (juce::MidiMessage::controllerEvent (1, 64, 127));
+    engine.handle (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100));
+    engine.handle (juce::MidiMessage::noteOff (1, 60));
+    block();
+    block();
+    CHECK (engine.getVoiceCount() == 1);    // let go of, but the pedal is down
+
+    engine.handle (juce::MidiMessage::controllerEvent (1, 64, 0));
+    block();
+    block();
+    CHECK (engine.getVoiceCount() == 0);
+}
+
+TEST_CASE ("Wavetable: the engine writes its block, mono as the two sides mixed", "[wavetable]")
+{
+    auto run = [] (bool stereo)
+    {
+        Engine engine;
+        engine.prepare (fs);
+        const auto table = getFactoryTable (0);
+        engine.setTables (table.get(), nullptr);
+        engine.setSettings (sawSettings());
+
+        // Garbage in the buffer: render writes, it does not add.
+        std::vector<float> l (2000, 7.0f), r (2000, 7.0f);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 500);
+        engine.render (l.data(), stereo ? r.data() : nullptr, (int) l.size(), midi);
+        return std::make_pair (l, r);
+    };
+
+    const auto [sl, sr] = run (true);
+    const auto [ml, unused] = run (false);
+
+    for (int i = 0; i < 500; ++i)
+        REQUIRE (sl[(size_t) i] == 0.0f);   // nothing before the note
+
+    double worst = 0.0;
+
+    for (size_t i = 0; i < sl.size(); ++i)
+        worst = std::max (worst, (double) std::abs (ml[i] - 0.5f * (sl[i] + sr[i])));
+
+    CHECK (worst < 1.0e-6);
 }

@@ -19,69 +19,48 @@ namespace carve::app
 // The parameter is held by Ptr and guarded by an "is the plugin still there?"
 // callback: EditSync can delete the plugin under an open editor window, and
 // the window is only closed afterwards.
-class ParameterKnob : public Knob
+class EngineKnobParameter : public KnobParameter
 {
 public:
-    ParameterKnob (te::AutomatableParameter& parameterToEdit, const juce::String& displayName,
-                   KnobSize knobSize, std::function<bool()> isAliveCheck)
-        : Knob (displayName, knobSize),
-          parameter (&parameterToEdit),
-          isAlive (std::move (isAliveCheck))
+    EngineKnobParameter (te::AutomatableParameter& parameterToEdit, std::function<bool()> isAliveCheck)
+        : parameter (&parameterToEdit), isAlive (std::move (isAliveCheck)) {}
+
+    bool isAvailable() const override               { return isAlive == nullptr || isAlive(); }
+    float getNormalisedValue() const override       { return parameter->getCurrentNormalisedValue(); }
+    void setNormalisedValue (float v) override      { parameter->setNormalisedParameter (v, juce::sendNotification); }
+
+    std::optional<float> getNormalisedDefault() const override
     {
-        dial.setRange (0.0, 1.0);
+        if (const auto defaultValue = parameter->getDefaultValue())
+            return parameter->valueRange.convertTo0to1 (*defaultValue);
 
-        const auto range = parameterToEdit.getValueRange();
-        dial.setBipolar (range.getStart() < 0.0f && range.getEnd() > 0.0f);
-
-        if (const auto defaultValue = parameterToEdit.getDefaultValue())
-            dial.setDoubleClickReturnValue (true, parameterToEdit.valueRange.convertTo0to1 (*defaultValue));
-
-        dial.onDragStart = [this]
-        {
-            if (isAlive())
-                parameter->parameterChangeGestureBegin();
-        };
-        dial.onDragEnd = [this]
-        {
-            if (isAlive())
-                parameter->parameterChangeGestureEnd();
-
-            updateLabel();
-        };
-        dial.onValueChange = [this]
-        {
-            if (isRefreshing || ! isAlive())
-                return;
-
-            parameter->setNormalisedParameter ((float) dial.getValue(), juce::sendNotification);
-            updateLabel();
-        };
-
-        refresh();
+        return {};
     }
 
-    void refresh() override
+    bool isBipolar() const override
     {
-        if (! isAlive() || dial.isMouseButtonDown())
-            return;
-
-        const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
-        dial.setValue (parameter->getCurrentNormalisedValue(), juce::dontSendNotification);
-
-        if (dial.isMouseOver())
-            updateLabel();
+        const auto range = parameter->getValueRange();
+        return range.getStart() < 0.0f && range.getEnd() > 0.0f;
     }
 
-protected:
-    juce::String getValueText() override
-    {
-        return isAlive() ? parameter->getCurrentValueAsStringWithLabel() : juce::String();
-    }
+    juce::String getValueText() const override      { return parameter->getCurrentValueAsStringWithLabel(); }
+    void beginGesture() override                    { parameter->parameterChangeGestureBegin(); }
+    void endGesture() override                      { parameter->parameterChangeGestureEnd(); }
 
 private:
     te::AutomatableParameter::Ptr parameter;
     std::function<bool()> isAlive;
-    bool isRefreshing = false;
+};
+
+class ParameterKnob : public NormalisedKnob
+{
+public:
+    ParameterKnob (te::AutomatableParameter& parameterToEdit, const juce::String& displayName,
+                   KnobSize knobSize, std::function<bool()> isAliveCheck)
+        : NormalisedKnob (std::make_shared<EngineKnobParameter> (parameterToEdit, std::move (isAliveCheck)),
+                          displayName, knobSize)
+    {
+    }
 };
 
 } // namespace carve::app

@@ -8,7 +8,7 @@
 
 #include <juce_dsp/juce_dsp.h>
 
-namespace carve::plugins::wt
+namespace carve::kernels::wt
 {
 
 namespace
@@ -1462,4 +1462,4 @@ void Synth::renderVoice (Voice& v, float* left, float* right, int numSamples)
     }
 }
 
-} // namespace carve::plugins::wt
+} // namespace carve::kernels::wt
