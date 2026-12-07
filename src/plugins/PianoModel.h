@@ -27,6 +27,25 @@ namespace carve::plugins::piano
 // constants are Chaigne & Askenfelt (1994)'s C2 / C4 / C7, interpolated
 // across the keyboard.
 //
+// Implementation comparison with Modartt/Pianoteq patent US7915515B2,
+// independent claims 1 and 24 (reviewed 2026-12-08):
+// https://patents.google.com/patent/US7915515B2/en#C1
+// Those claims describe presynthesis of each partial's frequency and
+// exponential-damping coefficients from string and soundboard physical
+// parameters, followed by realtime sound generation using those coefficients.
+// Here, designDispersion()/designKey() design delay lengths and waveguide
+// filters; target partial frequencies are used to fit dispersion, not passed
+// to a per-partial oscillator bank. Voice::stepWith()/hammer() evolve the
+// travelling waves and nonlinear hammer contact sample by sample.
+// prepare() builds the soundboard's fixed resonators and short FDN separately
+// from the string design, without deriving joint string/soundboard modal
+// coefficients. In process(), strings share a bridge junction, but the
+// soundboard output is not fed back into the strings; Options::board scales
+// its output mix rather than recalculating the coupled system's modes.
+// These are architectural distinctions, not a legal non-infringement opinion:
+// waveguide filters also determine modal frequencies and damping implicitly.
+// Revisit this comparison if the synthesis architecture changes.
+//
 // Realtime-safe once prepared: prepare() allocates every voice and buffer,
 // and nothing after it allocates or locks.
 
