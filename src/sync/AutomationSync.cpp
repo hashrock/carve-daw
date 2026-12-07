@@ -8,6 +8,35 @@
 namespace carve::sync::detail
 {
 
+namespace
+{
+    // The parameter an automation lane or a modifier assignment drives, or
+    // null. Both name it the same way -- the fader's volume or pan, the
+    // instrument's parameter, or an insert effect's by the effect's id -- so
+    // they are resolved by the same code, and a new kind of target cannot be
+    // taught to one and forgotten by the other.
+    te::AutomatableParameter::Ptr findTargetParameter (te::AudioTrack& track, const juce::String& target,
+                                                       const juce::String& param)
+    {
+        te::Plugin* plugin = nullptr;
+        juce::String paramId;
+
+        if (target == model::AutomationLane::volumeTarget)
+            { plugin = track.getVolumePlugin(); paramId = "volume"; }
+        else if (target == model::AutomationLane::panTarget)
+            { plugin = track.getVolumePlugin(); paramId = "pan"; }
+        else if (target == model::AutomationLane::instrumentTarget)
+            { plugin = findInstrument (track); paramId = param; }
+        else
+            { plugin = findEffectPlugin (track, target); paramId = param; }
+
+        if (plugin == nullptr || paramId.isEmpty())
+            return {};
+
+        return plugin->getAutomatableParameterByID (paramId);
+    }
+} // namespace
+
 // Applies the model's automation lanes to the live plugins' curves.
 //
 // Points go through AutomatableParameter::getCurve() rather than into the
@@ -31,33 +60,11 @@ void syncAutomation (const model::Song& song, te::Edit& edit,
         const auto& generator = generators[(size_t) i];
         auto& track = *tracks[i];
 
-        auto resolve = [&] (const model::AutomationLane& lane)
-            -> std::pair<te::Plugin*, juce::String>
-        {
-            const auto target = lane.getTarget();
-
-            if (target == model::AutomationLane::volumeTarget)
-                return { track.getVolumePlugin(), "volume" };
-
-            if (target == model::AutomationLane::panTarget)
-                return { track.getVolumePlugin(), "pan" };
-
-            if (target == model::AutomationLane::instrumentTarget)
-                return { findInstrument (track), lane.getParam() };
-
-            return { findEffectPlugin (track, target), lane.getParam() };
-        };
-
         std::map<te::AutomatableParameter*, std::vector<WantedPoint>> wanted;
 
         for (const auto& lane : generator.getAutomationLanes())
         {
-            auto [plugin, paramId] = resolve (lane);
-
-            if (plugin == nullptr || paramId.isEmpty())
-                continue;
-
-            auto param = plugin->getAutomatableParameterByID (paramId);
+            auto param = findTargetParameter (track, lane.getTarget(), lane.getParam());
             if (param == nullptr)
                 continue;
 
@@ -221,31 +228,9 @@ void syncModifiers (const model::Song& song,
                 param->updateFromAttachedValue();
 
             // Assignments: same target addressing as automation lanes.
-            auto resolve = [&] (const model::ModifierAssign& assign)
-                -> te::AutomatableParameter::Ptr
-            {
-                const auto target = assign.getTarget();
-                te::Plugin* plugin = nullptr;
-                juce::String paramId;
-
-                if (target == model::AutomationLane::volumeTarget)
-                    { plugin = track.getVolumePlugin(); paramId = "volume"; }
-                else if (target == model::AutomationLane::panTarget)
-                    { plugin = track.getVolumePlugin(); paramId = "pan"; }
-                else if (target == model::AutomationLane::instrumentTarget)
-                    { plugin = findInstrument (track); paramId = assign.getParam(); }
-                else
-                    { plugin = findEffectPlugin (track, target); paramId = assign.getParam(); }
-
-                if (plugin == nullptr || paramId.isEmpty())
-                    return {};
-
-                return plugin->getAutomatableParameterByID (paramId);
-            };
-
             for (const auto& assign : modifier.getAssigns())
             {
-                if (auto param = resolve (assign))
+                if (auto param = findTargetParameter (track, assign.getTarget(), assign.getParam()))
                 {
                     // addModifier answers the existing assignment if one
                     // is already there, so this is idempotent by itself.
