@@ -1,6 +1,6 @@
 # 動画書き出しの Windows / Linux 対応 — 調査と推奨
 
-調査日: 2026-12-05 / 対象: `video-export-xplat` ブランチ（0.27.0 時点）
+調査日: 2026-12-05（0.27.0 時点）。実装済み。
 
 ## TL;DR（推奨）
 
@@ -16,7 +16,7 @@
 
 ## 実装の状況
 
-このブランチで推奨案を実装した。以下の §1〜§3 は実装前の調査と設計で、実装はほぼそのとおり。違いと補足:
+推奨案を実装した (154bfc0)。実装前の構成の調査と実装の設計は git の履歴にある。ファイルと、設計からの差分:
 
 | ファイル | 中身 |
 | --- | --- |
@@ -44,58 +44,15 @@
 
 ---
 
-## 1. 現状の構成と差し替え点
-
-### インターフェース（`src/app/VideoEncoder.h`）
-
-```cpp
-bool canEncodeVideo();                       // MP4 を出せるか（形式メニューに出すかどうか）
-struct VideoEncodeJob { audioFile; destination; scene; startSeconds; lengthSeconds; };
-juce::String encodeVideo (const VideoEncodeJob&, std::atomic<float>& progress,
-                          std::function<bool()> shouldStop);   // 呼び出しスレッドで完了まで走る
-```
-
-- 映像は `visual::renderFrame()` で `juce::Image`（ARGB = メモリ上 BGRA）に 1 フレームずつ描く。固定 1280×720 / 30fps（`src/visual/VisualRenderer.h:17` の `videoWidth/videoHeight/videoFps`）。
-- 音声は **レンダリング済みの一時 WAV**（`ExportComponent` が先に書く）を `AudioFormatReader` で読み、float インターリーブで渡す。MP4 選択時はサンプルレートが 48 kHz 以下（= 44.1k / 48k の 2 択）、ステム書き出し不可に制限済み（`ExportComponent.cpp:248-266`）。
-- 中断時はファイルを残さず空文字を返す。進捗は 0..1。
-
-この契約はバックエンドに依存しない形になっていて、**インターフェースはほぼそのまま使える**。変える必要があるのは次の 2 点だけ:
-
-1. `canEncodeVideo()` が「コンパイル時に決まる定数」から「実行時に調べる」ものになる（Windows N エディション、Linux の ffmpeg 有無）。`ExportComponent` のコンストラクタで呼ばれている（`ExportComponent.cpp:106`）ので、重い検査は初回だけにしてキャッシュする。
-2. 形式名と拡張子が固定（`"MP4 video (H.264 / AAC)"` と `".mp4"`、`ExportComponent.cpp:107, 403`）。Linux の WebM フォールバックを入れるならバックエンドから返す必要がある。
-
-### Apple 実装（`src/app/VideoEncoderApple.mm`, 316 行）
-
-AVAssetWriter に H.264 8 Mbps / キーフレーム 2 秒、AAC 256k(stereo)/128k(mono) を渡し、映像と音声を 0.5 秒以内の差で交互に供給している。ロジックのうち AVFoundation 固有なのは writer / pixel buffer / CMSampleBuffer の扱いで、それ以外（フレーム描画、WAV 読み、インターリーブ、進捗計算、中断処理）は他 OS でも同じになる。
-
-### CMake（`CMakeLists.txt:794-801`）
-
-```cmake
-if(APPLE)
-    target_sources(carve PRIVATE src/app/VideoEncoderApple.mm)
-    target_link_libraries(carve PRIVATE "-framework AVFoundation" ...)
-else()
-    target_sources(carve PRIVATE src/app/VideoEncoder.cpp)   # canEncodeVideo() == false のスタブ
-endif()
-```
-
-ここに `elseif(WIN32)` と Linux 用の分岐を足すのが差し替え点。
-
-### CI
-
-- `windows.yml`: windows-latest + MSVC + Ninja。`carve-render --demo` のスモークテストのみ。
-- `build-linux.yml`: ubuntu-24.04、apt で JUCE 依存を入れて tar.gz を作る。
-- どちらも `_deps` をキャッシュしているが、tracktion + JUCE が支配的。依存を FetchContent で足すとキャッシュキー（`hashFiles('CMakeLists.txt', ...)`）が変わって一度だけ冷えたビルドになる程度。
-
-### ライセンス上の前提
+## ライセンス上の前提
 
 GitHub 配布物は AGPL-3.0-or-later（`LICENSING.md`）。GPL 系ライブラリをリンクすること自体は問題ないが、**特許**（H.264 / AAC のプール）は著作権ライセンスとは別の問題で、自前でエンコーダを同梱・配布すると配布者側の問題になりうる。App Store ビルドは Apple のみなので今回の検討対象外（AVFoundation のまま）。
 
 ---
 
-## 2. 候補の比較
+## 1. 候補の比較
 
-### 2.1 Windows
+### 1.1 Windows
 
 | 案 | 依存 | ビルド | ライセンス / 特許 | 再生互換 | 速度 | 備考 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -109,7 +66,7 @@ MF の要点（出典: [MPEG-4 Support in Media Foundation](https://learn.micros
 - MS の AAC エンコーダは入力が **16-bit PCM、44.1k / 48k、ビットレートは 96/128/160/192 kbps のみ**（`MF_MT_AUDIO_AVG_BYTES_PER_SECOND` = 12000/16000/20000/24000）。Mac 版の 256 kbps は出せないので Windows はステレオ 192 kbps にする。サンプルレート制約は既存の「MP4 なら 48k 以下」で満たされている。
 - N / KN エディションには MF が入っておらず、Media Feature Pack（Windows 10/11 では「オプション機能」）が必要。導入に失敗する報告もある（[Media Feature Pack for Windows N](https://support.microsoft.com/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407), [Media Feature Pack list for Windows N editions](https://support.microsoft.com/en-us/help/3145500)）。→ `canEncodeVideo()` で `MFStartup` と H.264 / AAC エンコーダ MFT の列挙が通るかを見て、無ければメニューに出さない（または無効化して理由を出す）。
 
-### 2.2 Linux
+### 1.2 Linux
 
 Linux には OS 標準のエンコード API が無い（GStreamer はデスクトップに入っていることが多いが、H.264 エンコーダ `x264enc` は plugins-ugly で既定では入っていないことが多く、結局 ffmpeg 案と同じ「ユーザー環境次第」になるうえ API が重い）。
 
@@ -136,7 +93,7 @@ Linux には OS 標準のエンコード API が無い（GStreamer はデスク�
 
 **ffmpeg のエンコーダ事情**: ディストリによって入っている H.264 エンコーダが違う。Fedora 標準の `ffmpeg-free` は `libx264` を含まず `libopenh264` のみ（RPM Fusion 版に差し替えれば libx264）([Fedora devel ML](https://lists.fedoraproject.org/archives/list/devel@lists.fedoraproject.org/thread/QHM7FLJZJZ7UQDU3ICGVCXQ2W55TXYLX/), [Fedora Discussion](https://discussion.fedoraproject.org/t/h-264-support-in-fedora-workstation-by-default/114521))。KDE の KPipeWire も同じ理由で libopenh264 フォールバックを持っている ([KDE bug 476187](https://bugs.kde.org/show_bug.cgi?id=476187))。→ `ffmpeg -hide_banner -encoders` を 1 回読み、`libx264` → `libopenh264` → （H.264 無し）`libvpx-vp9` + `libopus` で WebM、の順に選ぶ。Fedora ffmpeg-free でネイティブ `aac` エンコーダが有効かは**要確認**（無ければ `libopus` を MP4 に入れる案も ffmpeg なら容易だが SNS 互換は落ちる）。
 
-### 2.3 再生互換性のまとめ
+### 1.3 再生互換性のまとめ
 
 | 形式 | X / Instagram | YouTube / Discord | Chrome / Firefox / Edge | Safari | Windows 標準プレイヤー |
 | --- | --- | --- | --- | --- | --- |
@@ -149,196 +106,14 @@ Linux には OS 標準のエンコード API が無い（GStreamer はデスク�
 
 この DAW の動画書き出しは「曲 + 絵を SNS に上げる」用途が中心と考えられるので、MP4 (H.264 / AAC) を出せない案は第 1 候補にしない。
 
-### 2.4 全 OS 共通実装にする価値
+### 1.4 全 OS 共通実装にする価値
 
 - 共通にできるのは「ffmpeg 外部プロセス」か「自前組み込み」だが、前者は Mac / iPad（サンドボックス・App Store）で使えず、後者は上記のとおり Linux でも割に合わない。
 - AVFoundation と Media Foundation はどちらも OS が HW エンコーダとコーデック特許を面倒みてくれるので、**エンコード API は OS ごと、周辺ロジックだけ共通**が最適。
 
 ---
 
-## 3. 推奨案の実装概略
-
-### 3.1 ファイル構成
-
-```
-src/app/VideoEncoder.h            // 既存。canEncodeVideo() を実行時判定に。VideoFormat を追加
-src/app/VideoEncoderCommon.h/.cpp // 新規。全 OS 共通の部品
-src/app/VideoEncoderApple.mm      // 既存。（任意）Common の部品を使う形に寄せる
-src/app/VideoEncoderWindows.cpp   // 新規。Media Foundation Sink Writer
-src/app/VideoEncoderFfmpeg.cpp    // 新規。ffmpeg 子プロセス（Linux。Windows N のフォールバックにも流用可）
-src/app/VideoEncoder.cpp          // 既存スタブ（どれにも当たらない OS 用。残す）
-```
-
-### 3.2 `VideoEncoder.h` の変更
-
-```cpp
-struct VideoFormat
-{
-    juce::String name;        // "MP4 video (H.264 / AAC)" / "WebM video (VP9 / Opus)"
-    juce::String extension;   // ".mp4" / ".webm"
-};
-
-// 出せないときは std::nullopt。初回だけ調べてキャッシュする（ffmpeg の起動や
-// MFT の列挙を伴うので、メッセージスレッドで毎回呼ばない）。
-std::optional<VideoFormat> getVideoFormat();
-bool canEncodeVideo();   // = getVideoFormat().has_value()。互換のため残す
-
-// 出せない理由（"Install ffmpeg to export video" 等）。メニュー項目を無効化して
-// ツールチップに出す用。任意。
-juce::String getVideoUnavailableReason();
-```
-
-`ExportComponent` は `".mp4"` と形式名の直書き（`ExportComponent.cpp:107, 403`）を `getVideoFormat()` に置き換える。`Format::mp4` の enum 名はそのままでよい（中身が「動画」になるだけ）。
-
-### 3.3 `VideoEncoderCommon`（共通部品）
-
-```cpp
-// 1 フレームを描いて BGRA（上→下）で読めるようにする。Apple 版 drawFrame の前半。
-class FrameRenderer
-{
-public:
-    explicit FrameRenderer (const visual::VisualScene&);
-    const juce::Image::BitmapData& render (double songSeconds);   // juce ARGB = BGRA in memory
-};
-
-// ミックスダウン WAV を順に読み、インターリーブして返す。
-class MixdownReader
-{
-public:
-    static std::unique_ptr<MixdownReader> open (const juce::File&, juce::String& error);
-    double sampleRate() const; int channels() const; juce::int64 totalSamples() const;
-    int readFloat (std::vector<float>& interleaved, int maxFrames);   // AVFoundation / ffmpeg 用
-    int readInt16 (std::vector<int16_t>& interleaved, int maxFrames); // Media Foundation の AAC 用
-};
-
-int totalFramesFor (const VideoEncodeJob&);           // ceil(length * fps), 最低 1
-float progressFor (int frame, int totalFrames, juce::int64 sample, juce::int64 totalSamples); // 0.9/0.1 配分
-```
-
-### 3.4 Windows: `VideoEncoderWindows.cpp`（Media Foundation）
-
-骨子:
-
-```cpp
-// canEncodeVideo(): CoInitializeEx → MFStartup(MF_VERSION, MFSTARTUP_LITE) が成功し、
-// MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, ..., {MFMediaType_Video, MFVideoFormat_H264}) と
-// MFTEnumEx(MFT_CATEGORY_AUDIO_ENCODER, ..., {MFMediaType_Audio, MFAudioFormat_AAC}) が
-// 1 つ以上返れば true。N エディション（Media Feature Pack 無し）は mfplat.dll 自体が無いので
-// mfplat は /DELAYLOAD にして、ロード失敗を「出せない」として扱う。
-
-juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progress, std::function<bool()> shouldStop)
-{
-    // COM はこのスレッド（VideoThread）で MTA 初期化。MFStartup / MFShutdown も対で。
-    IMFAttributes* attrs;  MFCreateAttributes(&attrs, 2);
-    attrs->SetUINT32 (MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);  // GPU エンコーダを許可
-    attrs->SetUINT32 (MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);        // 非リアルタイム
-    // （Windows 10+）MF_MPEG4SINK_MOOV_BEFORE_MDAT = TRUE で faststart 相当。要検証。
-    MFCreateSinkWriterFromURL (path, nullptr, attrs, &writer);
-
-    // 映像: 出力 H.264 High, 8 Mbps, 1280x720, 30/1, progressive, GOP 60
-    out->SetGUID (MF_MT_SUBTYPE, MFVideoFormat_H264);
-    out->SetUINT32 (MF_MT_AVG_BITRATE, 8'000'000);
-    out->SetUINT32 (MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-    out->SetUINT32 (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
-    MFSetAttributeSize (out, MF_MT_FRAME_SIZE, w, h);  MFSetAttributeRatio (out, MF_MT_FRAME_RATE, 30, 1);
-    MFSetAttributeRatio (out, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-    writer->AddStream (out, &videoStream);
-    // 入力 RGB32（= BGRA）。MF の RGB は既定でボトムアップなので
-    // MF_MT_DEFAULT_STRIDE = +w*4 を明示してトップダウンにする（向きは要実機確認）。
-    // RGB32 → NV12 の色変換は Sink Writer が Video Processor MFT を自動で挟む（Win8+）。
-    writer->SetInputMediaType (videoStream, in, nullptr);
-    // ICodecAPI で CODECAPI_AVEncMPVGOPSize = 60 を設定（任意）。
-
-    // 音声: 出力 AAC-LC, 44.1k/48k, ch 1/2, 24000 B/s(192k) or 16000 B/s(128k)
-    //       入力 PCM 16-bit（MS AAC エンコーダは float を受けない）
-    writer->BeginWriting();
-
-    // ループは Apple 版と同じ構造: 映像が音声より 0.5 s 以上先行しないよう交互に供給。
-    //   映像: MFCreateMemoryBuffer(w*h*4) → Lock → MFCopyImage(dst, w*4, bitmap.data, bitmap.lineStride, w*4, h)
-    //         sample->SetSampleTime(frame * 10'000'000 / 30); SetSampleDuration(10'000'000 / 30)
-    //   音声: MixdownReader::readInt16 → 同様にバッファ化、時刻は 100ns 単位
-    //   WriteSample が失敗したら HRESULT を文字列化してエラーに。
-    // 中断: writer を Finalize せず Release → ファイル削除。完了: writer->Finalize()。
-}
-```
-
-注意点:
-
-- **N エディション**: `mfplat.dll` / `mfreadwrite.dll` が存在しないので、静的インポートだと**アプリ自体が起動しなくなる**。`/DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll` + `delayimp.lib` にして、`canEncodeVideo()` では `LoadLibraryW(L"mfplat.dll")` を先に試す。
-- AAC は 192 kbps 上限。UI の説明文に Mac と違うビットレートを出すなら `VideoFormat` に持たせる。
-- GitHub の windows-latest（Windows Server）に MF の H.264 エンコーダ MFT が入っているかは**要確認**。入っていればスモークテスト（下記）を CI に足せる。
-
-CMake:
-
-```cmake
-elseif(WIN32)
-    target_sources(carve PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderWindows.cpp)
-    target_link_libraries(carve PRIVATE mfplat mfreadwrite mfuuid ole32 delayimp)
-    target_link_options(carve PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
-```
-
-### 3.5 Linux: `VideoEncoderFfmpeg.cpp`（ffmpeg 外部プロセス）
-
-検出（初回のみ、結果をキャッシュ）:
-
-1. 実行ファイル: 環境変数 `CARVE_FFMPEG` → 設定項目（任意で後から）→ `PATH` 上の `ffmpeg`。
-2. `ffmpeg -hide_banner -encoders` の出力から選ぶ:
-   - `libx264` があれば: `-c:v libx264 -preset veryfast -b:v 8M -maxrate 8M -bufsize 16M -g 60 -pix_fmt yuv420p`
-   - 無くて `libopenh264` があれば: `-c:v libopenh264 -b:v 8M -g 60 -pix_fmt yuv420p`
-   - どちらも無く `libvpx-vp9` + `libopus` があれば WebM に切り替え: `-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 -b:v 8M` / `-c:a libopus -b:a 192k`
-   - 音声（MP4）: `aac` があれば `-c:a aac -b:a 256k`（mono 128k）
-3. どれも満たさなければ `canEncodeVideo() == false`、理由は「ffmpeg が見つからない / H.264 エンコーダが無い」。
-
-起動するコマンド（映像は stdin に生 BGRA、音声は既にある WAV をそのまま渡す）:
-
-```
-ffmpeg -hide_banner -nostdin -loglevel error -y
-  -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i pipe:0
-  -i <mixdown.wav>
-  -map 0:v -map 1:a  <映像エンコーダ設定>  <音声エンコーダ設定>
-  -movflags +faststart   (MP4 のみ)
-  <destination.tmp>
-```
-
-Apple 版は映像 `totalFrames` 枚と WAV 全体をそれぞれ最後まで書いているので、それに合わせて `-shortest` / `-t` は付けず、映像は `totalFrames` 枚書いたら stdin を閉じる。
-
-- **音声を自前でエンコード・インターリーブしなくてよい**のがこの案の大きな利点（WAV は既にディスクにある）。進捗は映像フレームを書いた数だけで計算できる。
-- 出力は `destination` と同じフォルダの一時名に書き、成功したらリネーム（中断・失敗時に半端な動画を残さない契約を守るため）。
-- 子プロセス: JUCE の `juce::ChildProcess` は stdout を読むだけで stdin に書けないので、`posix_spawnp` + `pipe()` を自前で書く（~100 行）。
-  - stdin: パイプ（書き込み側を保持し、1 フレーム = 1280×720×4 = 3.7 MB を `write` ループ）
-  - stderr: 一時ファイルへ `posix_spawn_file_actions_addopen`（パイプにすると読み手が要る。失敗時に末尾数行をエラー文に含める）
-  - `SIGPIPE` は `signal(SIGPIPE, SIG_IGN)` か `send`/`MSG_NOSIGNAL` 相当で殺されないように（ffmpeg が先に死ぬと書き込みで SIGPIPE）。`EPIPE` を見たら `waitpid` して stderr を読む。
-  - 中断: stdin を閉じずに `kill(pid, SIGTERM)` → `waitpid` → 一時ファイル削除。
-  - 完了: stdin を閉じる → `waitpid` → 終了コード 0 ならリネーム。
-- 同じコードは Windows でも `CreateProcess` 版を足せば動く（N エディションで MF が無いときのフォールバック）。初版は Linux 専用でよい。
-
-CMake:
-
-```cmake
-else()   # Linux 等
-    target_sources(carve PRIVATE src/app/VideoEncoderCommon.cpp src/app/VideoEncoderFfmpeg.cpp)
-endif()
-```
-
-`src/app/VideoEncoder.cpp`（スタブ）は Linux でも使わなくなるが、CMake の条件に当たらない OS 用に残すか削除するかは好みで。
-
-### 3.6 CI とテスト
-
-- ビルド時依存が増えないので `windows.yml` / `build-linux.yml` / `test.yml` は変更不要。
-- 追加するとよいもの: `carve-render` に `--video <out>` 相当（デモ曲 + 映像トラックを数秒書き出す）を足し、
-  - Linux: `sudo apt-get install -y ffmpeg` を入れて書き出し → `ffprobe` でストリームが H.264 / AAC であることを確認。
-  - Windows: MF のエンコーダがランナーにあれば同様（無ければ `canEncodeVideo()==false` を確認するだけ）。
-- 単体テスト（Catch2）では ffmpeg コマンドライン組み立てと `-encoders` 出力のパースを純関数にしてテストできる。
-
-### 3.7 ドキュメント・UI
-
-- `VideoEncoder.h` 冒頭コメント（「AVFoundation の Mac と iPad だけ」）を更新。
-- Linux 版の README / GUIDE に「動画書き出しには ffmpeg が必要（`sudo apt install ffmpeg` / Fedora は ffmpeg-free でも可）」を追記。
-- 形式メニューは「出せない」ときに項目を消すより、無効化して理由を出したほうが Linux では親切（ffmpeg を入れれば出せると分かる）。
-
----
-
-## 4. 第 2 段階の選択肢（ffmpeg 必須をやめたくなったら）
+## 2. 第 2 段階の選択肢（ffmpeg 必須をやめたくなったら）
 
 Linux のみ、**libvpx (VP9) + libwebm + libopus を静的リンクして WebM** を内蔵する。
 
@@ -349,7 +124,7 @@ Linux のみ、**libvpx (VP9) + libwebm + libopus を静的リンクして WebM*
 
 ---
 
-## 5. 未確認・要検証事項
+## 3. 未確認・要検証事項
 
 - GitHub Actions の Windows Server ランナーで MF の H.264 / AAC エンコーダ MFT が使えるか。
 - MF Sink Writer に RGB32 を渡したときの上下の向き（`MF_MT_DEFAULT_STRIDE`）と、色変換が BT.709 / limited range になるか（Mac 版との色差）。

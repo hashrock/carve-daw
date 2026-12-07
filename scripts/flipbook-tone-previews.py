@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Flipbook の粗いトーン案のプレビュー画像を作る。
 
-    python3 docs/flipbook-tone/make_previews.py
+    python3 scripts/flipbook-tone-previews.py [出力先ディレクトリ]
+
+出力先を省くとカレントディレクトリに書く。案B (丸網点 n=6) が採用され、
+dot_rank(6) の表が src/visual/Flipbook.cpp の dotScreen になっている。
+網点を変えるときはこの表を作り直して貼り直す。
 
 キャンバス (640x360, 1 ピクセル = パレット 1 index) に、各案のトーンで
 同じ絵とトーン見本を描き、等倍・1/2・1/4 に縮小して並べる。縮小は 2 通り:
@@ -17,12 +21,13 @@
 import math
 import os
 import random
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 640, 360
-OUT = os.path.dirname(os.path.abspath(__file__))
+OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 INK = (26, 26, 30)       # パレット 1
 PAPER = (255, 255, 255)  # パレット 4
 

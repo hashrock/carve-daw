@@ -108,8 +108,8 @@ src/playground/
   ストーリーが与えた値を返すだけ）。見た目と配置の確認用。
 
   なぜ「インターフェイスを切り出す」のではなくフェイクか: ヘッダを tracktion 非依存に
-  分割するとアプリ側の変更が大きく、別ブランチで進んでいるエディタのヘッダ → .cpp
-  分割と衝突する。フェイクならアプリ側はほぼ無変更（下の 2 点だけ）で、依存している
+  分割するとアプリ側の変更が大きい（作った当時は、並行していたエディタのヘッダ → .cpp
+  分割とも衝突した）。フェイクならアプリ側はほぼ無変更（下の 2 点だけ）で、依存している
   API が小さい（PianoRollWindow.h は `te::Engine` の設定フォルダ 1 か所、TransportBar は
   トランスポートの 10 メンバほど）ものから順に載せられる。依存が大きいもの（Mixer、
   楽器エディタ）は、下の「残り」のとおり分割と組み合わせる。
@@ -178,19 +178,24 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 コンポーネントが `.cpp` を持つ場合は、CMakeLists.txt の Playground ブロックの
 `target_sources` にその `.cpp`（と、リンクエラーになったモデル層のファイル）を足す。
 
-## 載っているストーリー（34 個・167 バリエーション）
+## 載っているストーリー（39 個・196 バリエーション）
 
 | ストーリー | バリエーション |
 |---|---|
 | Bars/ClipActionBar | Can open / Cannot open |
+| Bars/NoteActionBar | Default（ピアノロールのノート操作バー。タッチ版で出る） |
 | Bars/OnScreenKeyboard | Middle C / Chord held / Kick (C1) / iPad mini portrait / Phone width / Wide / Top of range |
 | Bars/ShortcutHelpBar | Piano roll / Narrow / One entry / Empty / Very narrow / Wide / Long text / Japanese |
+| Controls/Buttons | Enabled / Disabled（`app/Palette.h` のボタンの共通ルール: 3 種類、スイッチの入切、チェックボックス・スライダー・ステッパー） |
 | Controls/IconButton | 全アイコン × Bordered / Bordered on / Flat / Flat filled when on、With a word、Disabled |
 | Controls/Knob | Sizes / Values / Long name / Japanese names |
 | Controls/KnobPage | One section / Page / Many sections |
 | Controls/ParameterKnob | Small / Large（フェイクの `AutomatableParameter`） |
 | Controls/ParameterSliderRow | Rows / Narrow |
-| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Fill 50% tone / Small window / Below the limit（リサイズ下限未満） / Large window |
+| Effects/Ducker | Classic pump (playing) / Synced 1/4, slow swell / Hardcore: hold, steep / Gentle, springs back / No trigger (passes through)（エフェクト画面の上部: トリガー・`DuckerGraph`・スライダー。パラメータはプラグインと同じ範囲のダミー） |
+| Flipbook/FlipbookColourPicker | Palette colour |
+| Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |
+| Flipbook/FlipbookSizePicker | Pen's size / Thickest |
 | Instruments/CompressorPanel | Working / Off / Limiting / Graphs only / Narrow（プラグイン型をストーリーのダミーで渡す） |
 | Instruments/DrumPadGrid | Empty kit / Filled / Used by pattern / Pads playing（フェイクのノートモニタ） / Bank B / Long sample names / Narrow / Wide |
 | Mixer/FaderStrip | Kinds and states（track / bus / master、mute / solo、0 dB 超え、-inf。FaderLookAndFeel + LevelMeterView をストーリーで組んだ 1 ストリップ） |
@@ -199,15 +204,16 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Parts/CarveLogo | Sizes / Colours |
 | Parts/HandleGraph | Envelope / As recorded (hollow) / Extremes / Tiny / Wide（`InstrumentGraphs.h` の `HandleGraph` をストーリーで派生） |
 | Parts/PlayModeGlyphs | Off / On / Ramped / Disabled |
+| Parts/SampleBrowser | Places and favourites / In a place / No favourites yet / iPad places |
 | Singer/PhonemeBand | CV bank / CVVC bank / One note selected / No lyrics / Narrow |
 | Singer/PianoRoll | Empty / Melody / Selected / Lyrics and sung pitch / Drum rows / Selected drums / Narrow / Wide |
 | Singer/SingBar | Nothing selected / One note / Several differing / Squeezed / Narrow |
 | Song/ClipPropertiesPanel | Nothing selected / Pattern clip / Four pattern clips / Audio clip / Missing audio file / Picture clip / Pattern and audio / Short |
 | Song/GeneratorWindow | Split / Split, short window / Split, divider dragged up / Split, instrument closed / Inst tab / Pianoroll tab / No roll (audio track)（Generator ウィンドウの枠: `GeneratorTabBar` と `InstrumentRollSplit`。楽器はノブのダミー、下は `PianoRollContent`。Split は設定 > Generator ウィンドウをオンにした状態でタブ行がない。short window と dragged up は楽器が縮まずにスクロールする状態） |
-| Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
-| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Many generators / Long names / Japanese names / Narrow / Wide |
-| Video/VideoView | Flipbook on clear paper over a backdrop（上の行が手前、透明部分から下の行が見える） / Backdrop row moved to the top（背景の行を上へ動かすと全面を覆う） / Flipbook on white paper over a backdrop（白い紙の Flipbook は下を全部隠す） |
+| Song/PianoRollWindow | Synth / Empty pattern / Drum kit / UTAU singer / Break slicer (play modes) / Electric bass (techniques) / Small window / Large window / Notes selected (copy) / Pasted at the playhead（`PianoRollContent` 全体: ツールバー、歌詞バー、SingBar、プレイモード / 奏法バー、ルーラー、ベロシティレーン、ショートカットバー） |
+| Song/Playlist | Empty song / Generators, no clips / Arrangement / Clip selected / Mute and solo / Row dragged by its name（行ラベルを持って 3 行目の下まで運んでいる途中: 落ちる位置の線と持ち上げたラベル） / Row dropped（離した後: 1 行目が 3 行目の下へ） / Clip hovered（ポインタが乗ったクリップだけシェブロンとグリップが出る） / Corner tapped（タッチ版: 選択していないクリップの右上をタップすると選択になる） / Tempo, metre and loop / Pattern mode (rack) / Pattern mode, row tapped / Many generators / Long names / Japanese names / Narrow / Wide |
 | Song/TransportBar | Stopped (Pattern mode) / Song mode / Playing, loop, meter / Clipping / Reference soloed / Recording / No MIDI input / Unsaved, long name / Japanese name / Browser shown / iPad portrait / Narrow (strip folds) / Wide |
+| Video/VideoView | Flipbook on clear paper over a backdrop（上の行が手前、透明部分から下の行が見える） / Backdrop row moved to the top（背景の行を上へ動かすと全面を覆う） / Flipbook on white paper over a backdrop（白い紙の Flipbook は下を全部隠す） |
 | Windows/About | Default / With sound credits / Long version |
 | Windows/BounceProgress | Starting / Halfway / Long name |
 | Windows/MissingMedia | One file / Several / Many (scrolls) |
@@ -221,7 +227,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 `CARVE_FORCE_TOUCH_UI` のビルドで全ストーリーがタッチ版になる（上の「設計」）。
 
 確認: macOS で `--snapshot-all --lang en,ja` と、タッチ版ビルドの `--snapshot-all` を撮って
-目視した（CompressorPanel は後から足したので英語版だけ）。見つかったものは末尾の「スナップショットで見つかったもの」。
+目視した（CompressorPanel は後から足したので英語版だけ）。見つかった表示の問題は dfdde4a で直した。
 
 ## 分類表（src/app）
 
@@ -275,12 +281,12 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 | コンポーネント | 依存しているもの | 載せるには |
 |---|---|---|
-| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Wavetable` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生。DSP 本体ごと）の `getParam (P::xxx)`・`state`・`getParamInfo`、`PresetBar`（`PresetManager.cpp` が `te::Engine` / `te::ExternalPlugin` を使う） | (1) 各プラグインヘッダから **パラメータの enum と `ParamInfo` 表だけ**を `plugins/XxxParams.h`（tracktion なし）に機械的に切り出す。(2) エディタは `XxxPlugin&` の代わりに、`getParam (Param)` と `state` を持つ型をテンプレート引数か小さな基底で受ける（CompressorPanel と同じ形）。(3) Playground ではフェイクの `AutomatableParameter` を enum の数だけ並べたダミープラグインを渡し、`PresetBar` は `PresetManager.cpp` の代わりに何もしない実装を Playground 側でリンクする。(1)(2) はエディタのヘッダ → .cpp 分割（別ブランチ）が入った後にやると衝突しない。プラグインのヘッダを丸ごとフェイクにする手もあるが、enum の複製が本物とずれても気づけないので勧めない |
+| 楽器エディタ（`AcousticDrums` / `BassModel` / `DrumModel` / `DrumSynth` / `ElectricBass` / `GabberKick` / `Piano` / `Wavetable` / `Slate` / `SoundFont` / `Break` / `Utau` / `VocalModel`） | 各 `plugins::*Plugin`（`te::Plugin` 派生。DSP 本体ごと）の `getParam (P::xxx)`・`state`・`getParamInfo`、`PresetBar`（`PresetManager.cpp` が `te::Engine` / `te::ExternalPlugin` を使う） | (1) 各プラグインヘッダから **パラメータの enum と `ParamInfo` 表だけ**を `plugins/XxxParams.h`（tracktion なし）に機械的に切り出す。(2) エディタは `XxxPlugin&` の代わりに、`getParam (Param)` と `state` を持つ型をテンプレート引数か小さな基底で受ける（CompressorPanel と同じ形）。(3) Playground ではフェイクの `AutomatableParameter` を enum の数だけ並べたダミープラグインを渡し、`PresetBar` は `PresetManager.cpp` の代わりに何もしない実装を Playground 側でリンクする。エディタのヘッダ → .cpp 分割は済んでいるので、(1)(2) はそれと衝突しない。プラグインのヘッダを丸ごとフェイクにする手もあるが、enum の複製が本物とずれても気づけないので勧めない |
 | `InstrumentFxPanels.h` の `BassAmpPanel<Plugin>` | ElectricBassPlugin のアンプのパラメータと設定 | CompressorPanel と同じく、ダミー型をストーリーに書けばアプリ側の変更なしで載る見込み（未検証。アンプのパラメータと設定を返すメンバが要る） |
 | `MixerComponent`, `MixerWindow` | `te::Edit` を直接たどる（トラック、プラグイン、`te::CompressorPlugin`、`EditItemID`）。`MixerComponent.cpp` で 30 か所ほど | ストリップ 1 本分の表示（フェーダー・パン・メーター・M/S）は FaderStrip のとおり部品だけで組める。ミキサー全体は、ストリップ一覧を `model::Song` + 「トラック ID → メーター / プラグイン名」を返す小さなインターフェイスから作るよう `MixerComponent` を分ける必要がある（表示と `te::Edit` 操作の分離。作業量: 大） |
-| `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | グラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
-| `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 中身のピアノロール（PianoRollContent）は載っている。ウィンドウ全体は楽器エディタが載ってから |
-| `VideoWindow.h` | `VisualRenderer`（フェイクで足りる）と `te::Edit` の再生位置 | TransportBar と同じフェイクの `Edit` で載る見込み |
+| `EffectGraphs`, `EffectParameterWindow`, `EffectSlotList` | `te::Plugin`, `te::EqualiserPlugin`, `te::Engine`（プラグイン一覧） | Ducker の画面（`DuckerGraph` とスライダー）は Effects/Ducker に載せた。ほかのグラフは CompressorPanel と同じく曲線計算に要る値だけを持つ型で受ければ載る。スロット一覧は `te::Engine` をプラグイン名一覧の供給関数に |
+| `GeneratorWindow.h` | `te::Engine`、各プラグイン（楽器エディタを中に持つ）、`GeneratorController` | 枠（タブ行と Split）は Song/GeneratorWindow に、中のピアノロール（PianoRollContent）は Song/PianoRollWindow に載せた。楽器のところはノブのダミー。本物の楽器エディタは上の楽器エディタが載ってから |
+| `VideoWindow.h` の `VideoWindow` | `te::Edit` の再生位置 | 中身の `VideoView` は Video/VideoView に載せた。残るのはウィンドウの枠だけ（他のウィンドウと同じく作らない） |
 | `SettingsComponent`（言語の欄 `LanguageSettings` と Generator ウィンドウの欄 `GeneratorWindowSettings` は切り出して Windows/SettingsLanguage / SettingsGeneratorWindow に載せた）, `PluginWindows`, `PresetManager`, `ExportComponent`, `AnalyzerWindow`, `GeneratorController`, `MidiInputController`, `MainComponent` | `te::Engine` / `te::Edit` そのもの（デバイス、プラグインスキャン、レンダリング） | 実質エンジンが要る。表示だけなら子コンポーネントを上のように切り出して載せる |
 
 ## ビルド時間
@@ -317,26 +323,12 @@ M2 Pro（10 コア）、Release 構成の `build/`。**ccache を無効にして
   ccache なしで 36 秒、ccache が温まっていれば 8 秒（増やす前の値）。
 - `--story X --snapshot` は起動から PNG まで約 0.3〜0.5 秒。`--snapshot-all` は 144 枚で約 42 秒
   （1 枚ごとに 150ms 以上待つのと PNG 書き出し）、`--lang en,ja` ならその倍。
-- ccache と PCH: 別の worktree で作られた PCH が ccache から返ってくると「malformed or corrupted
-  precompiled file」で止まることがある。`find build -name 'cmake_pch.hxx.pch' -delete` して
-  `CCACHE_DISABLE=1` で一度ビルドし直せば直る。
+- ccache と PCH: 別の worktree で作られた PCH が ccache から返る問題は 52fa6ad で直した
+  （[DEVELOPMENT.md](DEVELOPMENT.md) の ccache の段落）。
 
-## スナップショットで見つかったもの
+## スナップショットで問題に見えるが意図どおりのもの
 
-アプリ側の表示の問題（直していない）:
-
-- **OnScreenKeyboard**: Oct+ を押し切る（最低音 108）と、127 より上の鍵盤の場所が白い空白になる
-  （Bars/OnScreenKeyboard の Top of range）。
-- **MissingMediaComponent**（日本語）: 1 行の説明文が途中で「…」に切られる。
-- **ClipPropertiesPanel**: 高さが足りないと Loop / Speed の行がはみ出して切れ、スクロールもしない
-  （Song/ClipPropertiesPanel の Short、高さ 300）。
-- **ClipPropertiesPanel**: パターンクリップとオーディオクリップを同時に選ぶと、パターンの方しか
-  表示しない（意図どおりかもしれない）。
-- 日本語 UI で未翻訳の文字列: SoundLibrary（「Could not reach the library server.」, packs,
-  Voicebank, Installed, Credit, Terms in short）、ClipPropertiesPanel の行ラベル、SingBar /
-  TransportBar のラベルの一部。
-
-問題ではなかったもの: TransportBar は幅 600 以下でマスターメーターを隠す（意図的な分岐）。
+TransportBar は幅 600 以下でマスターメーターを隠す（意図的な分岐）。
 Playlist とピアノロールのグリッドは曲 / パターンの終わりで止まる。Flipbook の Below the limit が
 重なるのはリサイズ下限（720×560）未満だから。ParameterSliderRow を幅 200 にするとスライダーが潰れる。
 

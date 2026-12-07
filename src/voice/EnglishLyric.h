@@ -17,6 +17,13 @@
 // modelled one moves its tongue and lips (VocalScore's consonants and vowel
 // shapes).
 //
+// So, deliberately, does which syllable a consonant between two vowels joins.
+// ARPAsing puts them all at the head of the next syllable, because its
+// recordings join one sound to the next; the modelled singer does that for
+// one, but of two or more it ends the syllable before with the first (so
+// twinkle's ng sounds on the first note). Both are ways to sing it; sharing
+// one rule would lose either.
+//
 // No JUCE: the modelled singer's planning is plain C++.
 namespace carve::voice::english
 {

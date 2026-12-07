@@ -31,7 +31,7 @@ namespace
     // The dot screen: a 12x12 tile holding two dots, each pixel's number
     // the count painted before it. A tone of n% paints the pixels numbered
     // below n% of the tile, so a darker tone paints all a lighter one does
-    // and both dots grow alike. Made by docs/flipbook-tone/make_previews.py
+    // and both dots grow alike. Made by scripts/flipbook-tone-previews.py
     // (dot_rank): a cos+cos spot function, ties ordered round the dot.
     constexpr int screenSize = 12;
     constexpr std::uint8_t dotScreen[screenSize][screenSize]
