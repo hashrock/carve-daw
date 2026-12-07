@@ -132,7 +132,7 @@ private:
         if (forcedSet)
         {
             // For whoever set it: a development aid, so not translated.
-            notice.setText ("CARVE_LANG=" + juce::String (forced) + " is set and decides the language.",
+            notice.setText ("CARVE_LANG=" + juce::String (forced) + " is set and decides the language.",   // notrans
                             juce::dontSendNotification);
         }
         else if (pending)

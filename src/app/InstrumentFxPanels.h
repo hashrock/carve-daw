@@ -104,7 +104,7 @@ public:
             return;
 
         fxpanels::styleSwitch (onButton);
-        onButton.setTooltip ("Compress the whole kit");
+        onButton.setTooltip (TRANS ("Compress the whole kit"));
         onButton.onClick = [this]
         {
             if (auto* d = get())
@@ -134,7 +134,7 @@ public:
         {
             g.setColour (juce::Colour (graphs::colours::faint));
             g.setFont (uiFont (fonts::small));
-            g.drawText ("off -- the kit as recorded", getLocalBounds().reduced (8, 0).removeFromTop (20).withTrimmedLeft (190),
+            g.drawText (TRANS ("off -- the kit as recorded"), getLocalBounds().reduced (8, 0).removeFromTop (20).withTrimmedLeft (190),
                         juce::Justification::centredLeft);
         }
     }
@@ -214,7 +214,7 @@ private:
     public:
         explicit Transfer (CompressorPanel& o) : owner (o)
         {
-            setTooltip ("Drag the knee along the diagonal for the threshold, the right-hand end up or down for the ratio");
+            setTooltip (TRANS ("Drag the knee along the diagonal for the threshold, the right-hand end up or down for the ratio"));
         }
 
     protected:
@@ -326,7 +326,7 @@ private:
     public:
         explicit History (CompressorPanel& o) : owner (o)
         {
-            setTooltip ("The kit's level (grey) and the gain the compressor takes off it (orange). Drag the line for the threshold.");
+            setTooltip (TRANS ("The kit's level (grey) and the gain the compressor takes off it (orange). Drag the line for the threshold."));
         }
 
     protected:
@@ -447,7 +447,7 @@ public:
     explicit BassAmpPanel (Plugin& p) : plugin (&p), drive (*this), eq (*this)
     {
         fxpanels::styleSwitch (onButton);
-        onButton.setTooltip ("Play the bass through the amp");
+        onButton.setTooltip (TRANS ("Play the bass through the amp"));
         onButton.onClick = [this]
         {
             if (auto* b = get())
@@ -477,7 +477,7 @@ public:
         {
             g.setColour (juce::Colour (graphs::colours::faint));
             g.setFont (uiFont (fonts::small));
-            g.drawText ("off -- straight from the DI", getLocalBounds().reduced (8, 0).removeFromTop (20).withTrimmedLeft (110),
+            g.drawText (TRANS ("off -- straight from the DI"), getLocalBounds().reduced (8, 0).removeFromTop (20).withTrimmedLeft (110),
                         juce::Justification::centredLeft);
         }
     }
@@ -540,7 +540,7 @@ private:
     public:
         explicit Drive (BassAmpPanel& o) : owner (o)
         {
-            setTooltip ("The curve the bass goes through. Drag the handle up for more drive.");
+            setTooltip (TRANS ("The curve the bass goes through. Drag the handle up for more drive."));
         }
 
     protected:
@@ -631,7 +631,7 @@ private:
     public:
         explicit Eq (BassAmpPanel& o) : owner (o)
         {
-            setTooltip ("Bass and Treble up or down; Mid anywhere -- across for its frequency, up or down for its gain");
+            setTooltip (TRANS ("Bass and Treble up or down; Mid anywhere -- across for its frequency, up or down for its gain"));
         }
 
     protected:

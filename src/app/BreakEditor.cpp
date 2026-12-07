@@ -478,7 +478,7 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     fileLabel.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (fileLabel);
 
-    barsLabel.setText ("Bars", juce::dontSendNotification);
+    barsLabel.setText (TRANS ("Bars"), juce::dontSendNotification);
     barsLabel.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     addAndMakeVisible (barsLabel);
 
@@ -495,8 +495,8 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     bpmLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
     addAndMakeVisible (bpmLabel);
 
-    repitchToggle.setTooltip ("Play the whole loop faster or slower with the song's tempo, pitch and all. "
-                              "Off, each slice plays as recorded and only its start follows the beat.");
+    repitchToggle.setTooltip (TRANS ("Play the whole loop faster or slower with the song's tempo, pitch and all. "
+                                    "Off, each slice plays as recorded and only its start follows the beat."));
     repitchToggle.onClick = [this]
     {
         if (onRepitchChanged)
@@ -504,7 +504,7 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     };
     addAndMakeVisible (repitchToggle);
 
-    slicesLabel.setText ("Slice", juce::dontSendNotification);
+    slicesLabel.setText (TRANS ("Slice"), juce::dontSendNotification);
     slicesLabel.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     addAndMakeVisible (slicesLabel);
 
@@ -513,12 +513,12 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
         const int count = 4 << i;   // 4, 8, 16, 32
         auto& button = divideButtons[(size_t) i];
         button.setButtonText (juce::String (count));
-        button.setTooltip ("Cut the loop into " + juce::String (count) + " equal slices");
+        button.setTooltip (TRANS ("Cut the loop into <n> equal slices").replace ("<n>", juce::String (count)));
         button.onClick = [this, count] { divideEvenly (count); };
         addAndMakeVisible (button);
     }
 
-    detectButton.setTooltip ("Cut at the hits: wherever the loop gets suddenly louder");
+    detectButton.setTooltip (TRANS ("Cut at the hits: wherever the loop gets suddenly louder"));
     detectButton.onClick = [this] { detect(); };
     addAndMakeVisible (detectButton);
 
@@ -526,13 +526,13 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     sensitivity.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     sensitivity.setRange (0.0, 1.0, 0.01);
     sensitivity.setValue (0.5, juce::dontSendNotification);
-    sensitivity.setTooltip ("How quiet a hit Detect still cuts at: left for only the big hits, right for every ghost note");
+    sensitivity.setTooltip (TRANS ("How quiet a hit Detect still cuts at: left for only the big hits, right for every ghost note"));
     sensitivity.setColour (juce::Slider::trackColourId, juce::Colour (0xffe0a24f));
     addAndMakeVisible (sensitivity);
 
-    zoomOutButton.setTooltip ("Zoom out (cmd-scroll or pinch on the waveform)");
-    zoomInButton.setTooltip ("Zoom in (cmd-scroll or pinch on the waveform)");
-    fitButton.setTooltip ("Show the whole loop");
+    zoomOutButton.setTooltip (TRANS ("Zoom out (cmd-scroll or pinch on the waveform)"));
+    zoomInButton.setTooltip (TRANS ("Zoom in (cmd-scroll or pinch on the waveform)"));
+    fitButton.setTooltip (TRANS ("Show the whole loop"));
     zoomOutButton.onClick = [this] { slices.zoomBy (0.5); };
     zoomInButton.onClick = [this] { slices.zoomBy (2.0); };
     fitButton.onClick = [this] { slices.zoomToFit(); };
@@ -569,8 +569,8 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     };
     addAndMakeVisible (slices);
 
-    hint.setText ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
-                  "right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move.",
+    hint.setText (TRANS ("Click a slice to hear it.  Double-click to cut, drag a cut to move it (Alt: no snap), "
+                        "right-click to remove.  Cmd-scroll or pinch to zoom, scroll to move."),
                   juce::dontSendNotification);
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     hint.setJustificationType (juce::Justification::centred);
@@ -580,7 +580,7 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer) : plugin (&slicer)
     recent.onChosen = [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); };
     addChildComponent (recent);
 
-    dropHint.setText ("Load a drum loop, or drop one here", juce::dontSendNotification);
+    dropHint.setText (TRANS ("Load a drum loop, or drop one here"), juce::dontSendNotification);
     dropHint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     dropHint.setJustificationType (juce::Justification::centred);
     addChildComponent (dropHint);
@@ -726,7 +726,7 @@ void BreakEditor::updateLabels()
     if (shownError.isNotEmpty())
         fileLabel.setText (shownError, juce::dontSendNotification);
     else if (shownAudio == nullptr)
-        fileLabel.setText ("No loop loaded", juce::dontSendNotification);
+        fileLabel.setText (TRANS ("No loop loaded"), juce::dontSendNotification);
     else
         fileLabel.setText (shownAudio->file.getFileName() + "   (" + juce::String (length, 2) + " s)",
                            juce::dontSendNotification);

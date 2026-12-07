@@ -119,8 +119,8 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
     lyricEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff3a3a42));
     lyricEditor.setIndents (4, 0);
     lyricEditor.setJustification (juce::Justification::centredLeft);
-    lyricEditor.setTooltip ("What a key on a MIDI keyboard (or a preview in the piano roll) sings: "
-                            "kana or romaji, a mora per key press, round and round");
+    lyricEditor.setTooltip (TRANS ("What a key on a MIDI keyboard (or a preview in the piano roll) sings: "
+                                  "kana or romaji, a mora per key press, round and round"));
     lyricEditor.setText (singer.liveLyric.get(), juce::dontSendNotification);
     lyricEditor.onReturnKey = [this] { commitLyric(); unfocusAllComponents(); };
     lyricEditor.onEscapeKey = [this]
@@ -133,8 +133,8 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
     lyricEditor.onFocusLost = [this] { commitLyric(); };
     addAndMakeVisible (lyricEditor);
 
-    hint.setText ("Lyrics: double-click a note in the Pianoroll and type kana or romaji (Tab moves on). "
-                  "A note without one sings " + model::Note::getDefaultLyric() + ".",
+    hint.setText (TRANS ("Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). "
+                        "A note without one sings <lyric>.").replace ("<lyric>", model::Note::getDefaultLyric()),
                   juce::dontSendNotification);
     hint.setFont (uiFont (fonts::small));
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));

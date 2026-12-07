@@ -13,7 +13,7 @@ GabberKickEditor::GabberKickEditor (plugins::GabberKickPlugin& kick)
         if (onPreviewNote)
             onPreviewNote (plugins::GabberKickPlugin::rootNote, 127);
     };
-    hit.setTooltip ("Play the kick (MIDI note 36; other notes repitch it)");
+    hit.setTooltip (TRANS ("Play the kick (MIDI note 36; other notes repitch it)"));
     addAndMakeVisible (hit);
 
     status.setFont (uiFont (fonts::small));
@@ -31,7 +31,7 @@ GabberKickEditor::GabberKickEditor (plugins::GabberKickPlugin& kick)
     noStages.setFont (uiFont (fonts::small));
     noStages.setJustificationType (juce::Justification::centred);
     noStages.setColour (juce::Label::textColourId, juce::Colour (dimText));
-    noStages.setText ("No drive stages: the kick goes straight to the output. + adds one.", juce::dontSendNotification);
+    noStages.setText (TRANS ("No drive stages: the kick goes straight to the output. + adds one."), juce::dontSendNotification);
     addChildComponent (noStages);
 
     setSize (defaultWidth, minHeight);
@@ -54,7 +54,7 @@ void GabberKickEditor::paint (juce::Graphics& g)
     g.drawText ("DRIVE STAGES", stagesLabelArea.withTrimmedLeft (8), juce::Justification::centredLeft);
 
     g.setFont (uiFont (fonts::small));
-    g.drawText ("EQ -> Shaper, left to right. Drag a tab to reorder.",
+    g.drawText (TRANS ("EQ -> Shaper, left to right. Drag a tab to reorder."),
                 stagesLabelArea.withTrimmedLeft (104), juce::Justification::centredLeft);
 
     // Ties the selected tab to the panel it opens.
@@ -291,8 +291,8 @@ GabberKickEditor::StagePanel::StagePanel (GabberKickEditor& editorToUse) : edito
 
     up.onClick = [this] { swapWith (index - 1); };
     down.onClick = [this] { swapWith (index + 1); };
-    up.setTooltip ("Move this stage earlier in the chain");
-    down.setTooltip ("Move this stage later in the chain");
+    up.setTooltip (TRANS ("Move this stage earlier in the chain"));
+    down.setTooltip (TRANS ("Move this stage later in the chain"));
     duplicate.onClick = [this]
     {
         const auto i = index;
@@ -524,7 +524,7 @@ void GabberKickEditor::StagePanel::buildShaper()
 GabberKickEditor::StageTabs::StageTabs (GabberKickEditor& editorToUse) : editor (editorToUse)
 {
     setRepaintsOnMouseActivity (true);
-    setTooltip ("Click to edit a stage, drag to change its place in the chain");
+    setTooltip (TRANS ("Click to edit a stage, drag to change its place in the chain"));
 }
 
 void GabberKickEditor::StageTabs::paint (juce::Graphics& g)
@@ -808,7 +808,7 @@ void GabberKickEditor::buildOutput()
         [this] (double v) { edit ([v] (Patch& p) { p.gain = v; }); }));
     addAndMakeVisible (*outputKnobs);
 
-    normalize.setTooltip ("Normalize the kick's peak to -1 dBFS");
+    normalize.setTooltip (TRANS ("Normalize the kick's peak to -1 dBFS"));
     normalize.onClick = [this]
     {
         const auto on = normalize.getToggleState();

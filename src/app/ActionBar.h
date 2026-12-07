@@ -268,11 +268,11 @@ public:
         deleteButton.onTap = [this] { if (onDelete) onDelete(); };
         doneButton.onTap = [this] { if (onDone) onDone(); };
 
-        openButton.setTitle ("Open in editor");
-        lengthHandle.setTitle ("Length");
-        duplicateButton.setTitle ("Duplicate");
-        deleteButton.setTitle ("Delete");
-        doneButton.setTitle ("Deselect");
+        openButton.setTitle (TRANS ("Open in editor"));
+        lengthHandle.setTitle (TRANS ("Length"));
+        duplicateButton.setTitle (TRANS ("Duplicate"));
+        deleteButton.setTitle (TRANS ("Delete"));
+        doneButton.setTitle (TRANS ("Deselect"));
 
         for (auto* c : pads())
             addAndMakeVisible (*c);
@@ -327,8 +327,8 @@ public:
         openButton.onTap = [this] { if (onOpen) onOpen(); };
         doneButton.onTap = [this] { if (onDone) onDone(); };
 
-        openButton.setTitle ("Open in editor");
-        doneButton.setTitle ("Deselect");
+        openButton.setTitle (TRANS ("Open in editor"));
+        doneButton.setTitle (TRANS ("Deselect"));
 
         addAndMakeVisible (openButton);
         addAndMakeVisible (doneButton);
@@ -364,8 +364,8 @@ class LatchedKeyButtons
 public:
     LatchedKeyButtons()
     {
-        erase.setTooltip ("Eraser: drag over items to delete them");
-        erase.setTitle ("Eraser");
+        erase.setTooltip (TRANS ("Eraser: drag over items to delete them"));
+        erase.setTitle (TRANS ("Eraser"));
         erase.setClickingTogglesState (true);
         erase.setWantsKeyboardFocus (false);
         erase.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));

@@ -14,7 +14,7 @@ SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player) : plugin (&p
     fileLabel.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (fileLabel);
 
-    filter.setTextToShowWhenEmpty ("Filter presets", juce::Colour (0xff5e5e68));
+    filter.setTextToShowWhenEmpty (TRANS ("Filter presets"), juce::Colour (0xff5e5e68));
     filter.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1c1c20));
     filter.setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff3a3a40));
     filter.onTextChange = [this] { rebuildRows(); };
@@ -28,7 +28,7 @@ SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player) : plugin (&p
     list.setOutlineThickness (1);
     addAndMakeVisible (list);
 
-    hint.setText ("Click a preset to hear it.  Drop an .sf2 anywhere here to load it.",
+    hint.setText (TRANS ("Click a preset to hear it.  Drop an .sf2 anywhere here to load it."),
                   juce::dontSendNotification);
     hint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     hint.setJustificationType (juce::Justification::centred);
@@ -188,7 +188,7 @@ void SoundFontEditor::refreshFromPlugin()
         if (error.isNotEmpty())
             fileLabel.setText (error, juce::dontSendNotification);
         else if (file == juce::File())
-            fileLabel.setText ("No SF2 loaded", juce::dontSendNotification);
+            fileLabel.setText (TRANS ("No SF2 loaded"), juce::dontSendNotification);
         else
             fileLabel.setText (file.getFileName() + "   (" + juce::String ((int) sf->getPresets().size())
                                    + " presets)", juce::dontSendNotification);

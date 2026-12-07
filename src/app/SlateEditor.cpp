@@ -86,7 +86,7 @@ namespace
                 addItem (destination.name, getNumItems() + 1);
 
             setWantsKeyboardFocus (false);
-            setTooltip ("What LFO 1 moves");
+            setTooltip (TRANS ("What LFO 1 moves"));
 
             onChange = [this]
             {
