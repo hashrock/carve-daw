@@ -95,6 +95,17 @@ jobs:
           ./build-linux/carve-render_artefacts/Release/carve-render --check-video check-video.mp4
           ./scripts/check-video-file.sh check-video.mp4
 
+      # AAC and MP3 through the same ffmpeg (src/export/AudioEncoderFfmpeg.cpp):
+      # the codec and the demo song's 9 s, read back.
+      - name: AAC / MP3 export check
+        run: |
+          for pair in m4a:aac mp3:mp3; do
+            ext=${pair%%:*} codec=${pair##*:}
+            ./build-linux/carve-render_artefacts/Release/carve-render --demo "demo.$ext"
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "demo.$ext" | grep -qx "$codec"
+            ffprobe -v error -show_entries format=duration -of csv=p=0 "demo.$ext" | awk '{ exit !($1 > 8.9 && $1 < 9.1) }'
+          done
+
       # The same script a local package is made with, so the two cannot drift.
       - name: Package Linux release
         run: ./scripts/package-linux.sh build-linux Release
