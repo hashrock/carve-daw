@@ -880,6 +880,7 @@ target_sources(carve PRIVATE
     src/app/OnScreenKeyboard.h
     src/app/TypingKeyboard.cpp
     src/app/TimeSigSupport.h
+    src/app/TouchMetrics.h
     src/app/TouchUi.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
@@ -963,7 +964,7 @@ carve_configure_target(carve)
 carve_precompile_engine(carve)
 
 # The touch (iPad) layout in the desktop build, for looking at it without a
-# simulator: see isTouchUi in src/app/TouchUi.h. A development aid only;
+# simulator: see isTouchUi in src/app/TouchMetrics.h. A development aid only;
 # nothing that ships sets it.
 option(CARVE_FORCE_TOUCH_UI "Build the desktop app with the iPad's touch layout" OFF)
 if(CARVE_FORCE_TOUCH_UI)
