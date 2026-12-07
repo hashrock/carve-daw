@@ -4,8 +4,12 @@
 Synapse Audio の **Orion** を参考にした、Generator 中心・パターンベースの作り。
 **パターンが第一級**で、パターンを直せば曲中の全配置に反映される。
 
-**[ダウンロード (macOS 12 以降、署名・公証済み)](https://github.com/hashrock/carve-daw/releases/latest)**
+**[ダウンロード (macOS 12 以降、Apple silicon のみ、署名・公証済み)](https://github.com/hashrock/carve-daw/releases/latest)**
+・ [App Store (Mac・iPad)](https://apps.apple.com/app/carve-daw/id6833316222)
 ・ [紹介ページ](https://hashrock.github.io/carve-daw/)
+
+App Store 版は Mac (Apple silicon / Intel のユニバーサル) と iPad (iPadOS 16 以降) で、
+内蔵の楽器とエフェクトだけを使う (プラグインは読み込めない)。
 
 Windows 版 (x64、`.zip`) と Linux 版 (x86_64、`.tar.gz`) も同じリリースページにある。
 Windows 版はコード署名をしていないので、初回起動で SmartScreen の
@@ -35,6 +39,9 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
   書き出し時のラウドネス正規化と 16 bit ディザー
 - **演奏と録音**: MIDI キーボードと PC キーボードで弾き、録音する。録音して
   いなくても直前のフレーズを拾える (Capture)
+- **映像**: ビデオトラック (動画・GIF・静止画を曲に合わせて流す) と Flipbook
+  (コマ単位で描くパラパラ漫画。8 段階のブラシ、網点のトーン、背景色)。
+  プレイリストの「+ Generator > Visual」から足し、Video ウィンドウで見る
 - **書き出し**: WAV / Ogg Vorbis、ミックスダウンかステム。ゲーム用の
   イントロ付きループ (`LOOPSTART` / `LOOPLENGTH`) にも対応。ビデオトラックの
   ある曲は MP4 (H.264 / AAC、720p30) にも書き出せる。macOS / iPad / Windows は
@@ -80,27 +87,8 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
 
 ### Linux (Ubuntu 22.04/24.04)
 
-Linux でのビルドには ALSA / JACK / X11 / FreeType などの依存パッケージが必要:
-
-```sh
-# 依存関係のインストール (Ubuntu/Debian)
-sudo apt-get install -y \
-  libasound2-dev libfreetype-dev libfontconfig1-dev \
-  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
-  libxcomposite-dev libxrender-dev mesa-common-dev libglu1-mesa-dev \
-  libjack-jackd2-dev ladspa-sdk
-
-# ビルド
-cmake -B build-linux -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux --target carve carve-render --parallel $(nproc)
-
-# 実行
-./build-linux/carve_artefacts/Release/Carve\ DAW
-```
-
-ビルド成果物は `build-linux/carve_artefacts/Release/` に生成される。
-`Content/` フォルダ、`THIRD_PARTY_NOTICES.txt`、`powered-by-tracktion-engine.png` も
-同じフォルダにコピーされる。
+依存パッケージ (ALSA / X11 / FreeType / curl など) の一覧とビルド手順は
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#linux-ubuntu-22042404)。
 
 テスト・ヘッドレスレンダラ (`carve-render`)・配布の手順と実装メモは
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
@@ -111,5 +99,4 @@ cmake --build build-linux --target carve carve-render --parallel $(nproc)
 Mac App Store 向けは別ビルドで、JUCE Starter と Tracktion Engine Personal を使う。
 表示義務 (Powered by Tracktion Engine)、売上の上限、`-DCARVE_APP_STORE=ON` は
 [LICENSING.md](LICENSING.md)。依存関係の文言は [NOTICE.md](NOTICE.md) と
-[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。経緯の短い方は
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。経緯も NOTICE.md にある。

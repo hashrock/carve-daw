@@ -34,20 +34,26 @@ PCH を消し、`CCACHE_DISABLE=1 cmake --build build` で作り直す。
 
 ### Linux (Ubuntu 22.04/24.04)
 
-Linux でビルドするには JUCE の依存パッケージが必要。以下のコマンドでインストールできる:
+Linux でビルドするには JUCE の依存パッケージが必要 (README の手順はここにしかない):
 
 ```sh
 sudo apt-get install -y \
   libasound2-dev libfreetype-dev libfontconfig1-dev \
   libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
-  libxcomposite-dev libxrender-dev mesa-common-dev libglu1-mesa-dev \
-  libjack-jackd2-dev ladspa-sdk
+  libcurl4-openssl-dev
+
+cmake -B build-linux -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux --target carve carve-render --parallel $(nproc)
+./build-linux/carve_artefacts/Release/Carve\ DAW
 ```
 
-ビルドは macOS と同じコマンドで行える。`./run.sh` は Linux と macOS の両方で動作する。
+`./run.sh` も Linux と macOS の両方で動く。ビルド成果物は `build-linux/carve_artefacts/Release/`
+にでき、`Content/` フォルダ、`THIRD_PARTY_NOTICES.txt`、`powered-by-tracktion-engine.png` も
+同じフォルダにコピーされる。動画の書き出しには実行時に ffmpeg が要る (同梱しない)。
 
-Linux 配布物は `tar.gz` として CI でビルドされ、GitHub Actions の Artifacts からダウンロードできる。
-配布物には以下が含まれる:
+Linux 配布物は `tar.gz` として CI (`build-linux.yml`) でビルドされ、GitHub Actions の
+Artifacts からダウンロードできる。`v*` タグの push では、そのタグのドラフトの Release にも
+添付される (Windows の zip と同じリリース)。配布物には以下が含まれる:
 - `Carve DAW` (GUI アプリ)
 - `carve-render` (ヘッドレスレンダラ)
 - `Content/` (ファクトリードラムキット)
@@ -55,7 +61,7 @@ Linux 配布物は `tar.gz` として CI でビルドされ、GitHub Actions の
 
 **Linux での既知の制限:**
 - VST3 プラグインのホスティングは有効だが、Audio Units (AU) は macOS のみ
-- ALSA または JACK を通じてオーディオを再生する
+- オーディオは ALSA で再生する (JACK には対応していない。`JUCE_JACK` は 0 のまま)
 - サンドボックスアクセス関連の機能は不要（macOS 専用）
 
 ロゴを変更するときは `carve.svg` を編集して `python3 scripts/generate-icons.py` を実行する。
@@ -113,15 +119,18 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 たびに assert される**。つまり Debug で GUI を触っているだけでこの種のバグを
 探していることになる。
 
-対象は「モデル層の算術」「ドキュメントの編集操作（undo/redo・XML 往復を含む）」「ピアノロールのノート移動ジェスチャ」。エンジン（tracktion）と GUI コンポーネントは対象外で、テストバイナリは engine をリンクしない。フェッチを避けたいときは `-DCARVE_BUILD_TESTS=OFF`。
+対象は「モデル層の算術」「ドキュメントの編集操作（undo/redo・XML 往復を含む）」「ピアノロールのノート移動ジェスチャ」と、エンジンなしで回せる DSP・合成の単体テスト（Ducker、Wavetable、物理モデルの楽器と歌声、UTAU の合成、Flipbook など）。エンジン（tracktion）と GUI コンポーネントは対象外で、テストバイナリは engine をリンクしない。フェッチを避けたいときは `-DCARVE_BUILD_TESTS=OFF`。
 
-エンジンを通す検査は二つある。
+エンジンを通す検査と計測は `carve-render` の次のコマンド (`carve-render` を引数なしで起動すると一覧が出る)。
 
 - `carve-render --check-note-offs`（`tests/NoteOffPlayback.cpp`）。再生中にノート・クリップ・パターンを消して、鳴っていた音のノートオフが楽器に届くかを、ホスト型オーディオデバイスでブロック単位に回して確かめる。終了コードは鳴りっぱなしになったシナリオ数。
 - `carve-render --audition-presets <フォルダ> [絞り込み]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする (フォルダの `presets.md` にも書く)。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
 - `carve-render --check-utau-resynthesis <音源フォルダ>`（`tests/UtauResynthesis.cpp`）。2 句 12 ノートの歌を実際の UTAU 音源で EditSync に通し、ノートごとの値・歌詞・声のつまみ・描いたピッチ・Undo を 1 つずつ変えて、合成し直したノート数が「その編集で変わりうるノート」と一致するかを見る。続けてレーンのドラッグとピッチのペンを 60 Hz で再生し、送った数・合成した数・未着手で捨てた数・ワーカーの CPU 時間を出す。480 ノートのパートで、1 回の同期で全ノートをなめる処理 (どのノートを合成し直すか決める) のメッセージスレッドでの時間も出す。終了コードは想定外の件数。合成のキー (`UtauPlugin::prepare`) や間引き (`flushQueued`) を触ったら回す。
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
+- `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
+- `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
+- `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
 
 ## CLI
 
@@ -132,12 +141,14 @@ $BIN --sample                     # 付属サンプル曲の一覧
 $BIN --sample "Neon Streets" a.wav  # サンプル曲をレンダリング (番号でも可)
 $BIN --write-demo demo.carve      # デモ曲を .carve として書き出し
 $BIN song.carve out.wav           # .carve をレンダリング
+$BIN edit.tracktionedit out.wav   # tracktion の edit ファイルをそのままレンダリング
 $BIN --scan                       # VST3/AU をスキャン (GUI と設定を共有)
 $BIN --plugin-demo <名前> out.wav  # 名前でマッチした VSTi でデモ曲をレンダ
 $BIN --audition-presets out/      # 内蔵音源のファクトリープリセットを全部書き出して測る
 $BIN --rate 48000 song.carve out.wav  # レートを指定 (既定 44100)
 $BIN song.carve out.ogg           # 拡張子 .ogg なら Ogg Vorbis (192 kbps)
 $BIN --game-loop song.carve bgm.ogg  # 曲頭〜LOOP の終わり、LOOPSTART/LOOPLENGTH 付き
+$BIN --no-mastering song.carve out.wav  # マスタリングチェーンを通さない (既定は通す。アプリの書き出しと同じ)
 $BIN --check-video check.mp4      # このビルドの動画エンコーダで 2 秒のテストカードを書く
 ```
 
@@ -155,7 +166,7 @@ $BIN --check-video check.mp4      # このビルドの動画エンコーダで 2
 (Homebrew の ffmpeg を `/opt/homebrew/bin` から拾う)。どれを選ぶ理由かは
 [video-export-xplat.md](video-export-xplat.md)。
 
-`--rate` はどのコマンドにも付けられる。既定は 44100 Hz 固定で、オーディオ
+`--rate` / `--game-loop` / `--no-mastering` はどのレンダリングにも付けられる。拡張子が .ogg 以外なら 24 bit WAV。既定は 44100 Hz 固定で、オーディオ
 デバイスの設定には左右されない — GUI がデバイスを掴んでいるかどうかで
 同じ曲が 44.1k/48k に振れると、md5 比較の回帰チェックが成立しないため。
 ブロックサイズも同じ理由で固定 (512)。
@@ -180,6 +191,26 @@ GitHub Release (draft) に添付する。証明書 (.p12 を base64) と公証�
 Hardened Runtime で動かすので、他社の
 AU / VST3 を読み込むための `disable-library-validation` だけを
 `scripts/Carve.entitlements` で許可している。
+
+### スクリーンショット
+
+- `python3 scripts/compose-screenshots.py`: `website/img` のウィンドウのキャプチャ
+  (`shot-*.png`) を重ねて、紹介ページのヒーロー画像と Mac App Store 用 (1440x900) を
+  `dist/appstore` に作る。キャプチャを撮り直したら回す。`shot-4osc.png` /
+  `shot-808.png` は今の Slate Synth / Drum Synth の画面で、名前は昔のまま
+- `python3 scripts/prepare-ipad-screenshots.py <フォルダ>`: iPad で撮ったスクリーン
+  ショットのサイズを確かめ、アルファを外して `dist/appstore/ipad` に番号順で書く
+  (App Store Connect の 13 インチ iPad 枠用)
+
+### スクリプトが使う開発用ツール
+
+アプリのビルドには要らないが、`scripts/` の一部が使う:
+
+- Pillow: `compose-screenshots.py`、`prepare-ipad-screenshots.py`、`flipbook-tone-previews.py`
+- numpy: `generate-drums.py`、`build-modelled-drums.py`、`flipbook-tone-previews.py`
+- rsvg-convert (librsvg): `generate-icons.py`
+- ffmpeg / ffprobe: `build-modelled-drums.py` (libvorbis 付き)、`check-video-file.sh`
+- wrangler (Cloudflare): `package-library.py` のアップロード
 
 ## 実装メモ
 
@@ -260,26 +291,9 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
    `GeneratorWindow::buildDrumMap`。
 8. ピアノロールのレーン: 音符ごとの値を楽器が読むなら `src/app/NoteLanes.h` の `kindsFor`。
 
-## ライセンスの経緯
+## ライセンス
 
-ソースと GitHub Releases は **AGPL-3.0-or-later**。全文は [LICENSE](LICENSE)。
-依存関係は [NOTICE.md](NOTICE.md)。Mac App Store 向けの別ビルド (JUCE Starter と
-Tracktion Engine Personal、売上の上限、`-DCARVE_APP_STORE=ON`) は
-[LICENSING.md](LICENSING.md)。アプリが表示する第三者表記は
-[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
-
-土台はデュアルライセンスのまま: tracktion_engine 3.2.0 が GPL3 / 商用、
-JUCE 8.0.17-security (tracktion が持つ 8.0.6 と差し替えて使う) が AGPL3 / 商用。ソースと公証済み dmg はコピーレフト側で、いちばん強い
-AGPL に揃う。App Store のバイナリだけ商用側で組む。リポジトリの LICENSE は変えない。
-
-AGPL のネットワーク条項 (13条) はネットワーク越しに使わせるソフトの話で、本アプリは
-何処とも通信しないデスクトップアプリなので、実際の義務は普通の GPL と同じ
-「受け取った人がソースを手に入れられること」= このリポジトリ。
-
-配布の本線は今も **GitHub Releases の公証済み .dmg** (`scripts/release.sh`)。
-このバイナリは AGPL のままなので App Store には出さない。App Store 用は
-`-DCARVE_APP_STORE=ON` の別ビルドで、VST3 ホストはそこで外れる。サンドボックスで
-他人のプラグインを読む問題はライセンスとは別に残る。
-
-同梱の AirWindows (189 種、`TRACKTION_AIR_WINDOWS` で有効化可) は同梱コピーに
-ライセンス文が無いため未使用のまま。
+ソースと GitHub Releases は **AGPL-3.0-or-later** ([LICENSE](../LICENSE))。依存関係と
+経緯は [NOTICE.md](../NOTICE.md)、Mac App Store 向けの別ビルド (JUCE Starter と
+Tracktion Engine Personal、`-DCARVE_APP_STORE=ON`) は [LICENSING.md](../LICENSING.md)、
+アプリが表示する第三者表記は [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)。
