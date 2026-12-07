@@ -430,7 +430,7 @@ public:
     void setRowZoom (double zoom);
 
     // Modifier keys held down for every press, from toggles in the touch
-    // build's toolbar: Alt is the eraser, Shift adds a tapped note to the
+    // build's toolbar: Alt is the eraser there, Shift adds a tapped note to the
     // selection (see SelectionModifiers.h). None on the desktop.
     void setTouchModifiers (juce::ModifierKeys mods)  { touchModifiers = mods; }
 

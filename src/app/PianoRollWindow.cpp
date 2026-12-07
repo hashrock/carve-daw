@@ -810,7 +810,7 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
 
     pianoRoll.setSnapEnabled (settings->getBoolValue (snapKey, pianoRoll.isSnapEnabled()));
     snapButton.setClickingTogglesState (true);
-    snapButton.setTooltip (TRANS ("Snap to the grid (hold Ctrl to ignore it)"));
+    snapButton.setTooltip (TRANS ("Snap to the grid (hold Alt to ignore it)"));
     snapButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     snapButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe08a3c));
     snapButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
@@ -826,7 +826,7 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
     drawToolButton.setTooltip (TRANS ("Draw (D): click empty grid to add a note"));
     selectToolButton.setTooltip (TRANS ("Select (E): rubber-band notes, then move or delete them"));
     pitchToolButton.setTooltip (TRANS ("Pitch (P): draw the line the singer sings over the notes; "
-                                       "alt-drag or right-drag puts it back to the singer's own"));
+                                       "right-drag puts it back to the singer's own"));
     zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
     zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
     rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
@@ -1746,17 +1746,13 @@ void PianoRollContent::updateShortcutBar()
 
     std::vector<ShortcutHelpBar::Entry> entries;
 
-    // The pitch tool has gestures of its own: alt resets the line rather
-    // than erasing notes, and nothing here selects, snaps or pastes.
+    // The pitch tool has gestures of its own: the erase gesture resets the
+    // line rather than erasing notes, and nothing here selects, snaps or
+    // pastes.
     if (pianoRoll.singsPitch() && pianoRoll.getEffectiveTool (mods) == PianoRollComponent::Tool::pitch)
     {
-        if (mods.isAltDown())
-            entries.push_back ({ "drag", "back to the singer's own pitch" });
-        else
-            entries.push_back ({ "drag", "draw the sung pitch" });
-
-        if (! mods.isAltDown())
-            entries.push_back ({ "Alt/right-drag", "back to the singer's own" });
+        entries.push_back ({ "drag", "draw the sung pitch" });
+        entries.push_back ({ "right-drag", "back to the singer's own" });
 
         entries.push_back ({ "Shift", "select tool" });
         entries.push_back ({ "D / E", "draw / select tool" });
@@ -1765,12 +1761,7 @@ void PianoRollContent::updateShortcutBar()
         return;
     }
 
-    if (mods.isAltDown())
-    {
-        // alt beats the tool: whichever one is active, the drag erases
-        entries.push_back ({ "drag", "erase notes" });
-    }
-    else if (selectTool)
+    if (selectTool)
     {
         // Cmd is the only key that makes a band add: Shift asked for the
         // select tool, and a Shift-band starts a fresh selection.
@@ -1800,21 +1791,18 @@ void PianoRollContent::updateShortcutBar()
     // patterns -- a phrase copied here pastes into any other generator's
     // piano roll -- is not something the toolbar shows, so this line is
     // where it is found, and the bar drops what no longer fits from the right.
-    if (! mods.isAltDown())
-    {
-        if (hasSelection)
-            entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut to any Pattern" });
+    if (hasSelection)
+        entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut to any Pattern" });
 
-        // Listed whether or not there is anything to paste: this bar is
-        // rebuilt on every selection change, so a rubber-band drag would be
-        // reading the system clipboard once per mouse event to find out.
-        entries.push_back ({ "Cmd+V", "paste at pointer" });
-    }
+    // Listed whether or not there is anything to paste: this bar is
+    // rebuilt on every selection change, so a rubber-band drag would be
+    // reading the system clipboard once per mouse event to find out.
+    entries.push_back ({ "Cmd+V", "paste at pointer" });
 
     // Only while the toolbar has snap on: with it off there is nothing for
     // the key to override, and listing it would suggest otherwise.
-    if (pianoRoll.isSnapEnabled() && ! mods.isAltDown())
-        entries.push_back ({ "Ctrl", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
+    if (pianoRoll.isSnapEnabled())
+        entries.push_back ({ "Alt", pianoRoll.isSnapActive (mods) ? "ignore snap" : "ignoring snap" });
 
     if (! lanes::isPerNote (velocityLane.getKind()))
         entries.push_back ({ "right-drag lane", "erase" });
@@ -1826,8 +1814,7 @@ void PianoRollContent::updateShortcutBar()
 
     entries.push_back ({ selectTool ? "D" : "E", selectTool ? "draw tool" : "select tool" });
 
-    if (! mods.isAltDown())
-        entries.push_back ({ "Alt+drag", "erase" });
+    entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
 

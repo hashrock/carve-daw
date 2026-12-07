@@ -2368,11 +2368,11 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     undoManager.beginNewTransaction();
 
     // The pitch tool draws the sung line wherever the pointer goes, over
-    // notes or not; alt or a right drag puts it back to the singer's own.
+    // notes or not; a right drag puts it back to the singer's own.
     if (singsPitch() && getEffectiveTool (e.mods) == Tool::pitch)
     {
         dragMode = DragMode::pitch;
-        pitchResetting = isEraseGesture (e.mods) || e.mods.isRightButtonDown();
+        pitchResetting = isEraseGesture (e.mods);
         lastPitchPosition = e.position;
         drawPitchStroke (e.position, e.position);
         return;
@@ -2391,7 +2391,7 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     // the rest selected. The outline is what the user is aiming at, so it
     // counts. Nor does an unselected note lying over a selected one get in
     // the way, as it did with noteAt: the selection is what is asked about.
-    if (e.mods.isRightButtonDown() && isOnSelectedNote (e.position))
+    if (isEraseGesture (e.mods) && isOnSelectedNote (e.position))
     {
         deleteSelection();
         updateCursor (e);
@@ -3398,7 +3398,7 @@ void PianoRollVelocityLane::mouseDown (const juce::MouseEvent& e)
 
     if (! lanes::isPerNote (kind))
     {
-        erasing = e.mods.isPopupMenu() || e.mods.isAltDown();
+        erasing = selection::isEraseGesture (e.mods);
         applyStroke (e.position, e.position);
         updateReadout (e.position);
         return;

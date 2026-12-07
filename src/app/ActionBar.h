@@ -356,7 +356,8 @@ private:
 
 //==============================================================================
 // A toolbar toggle for a touch screen, which has no keys to hold: the eraser
-// latches Alt, so every drag erases what it sweeps, as an Alt-drag does. The
+// latches Alt, so every drag erases what it sweeps, as a right-drag does on
+// the desktop (on a touch screen Alt is the eraser: SelectionModifiers.h). The
 // editor passes its mouse events through withModifiers (TouchUi.h) with what
 // it says. It is not shown on the desktop.
 class LatchedKeyButtons

@@ -106,10 +106,10 @@ private:
 
         for (auto& entry : all)
         {
-            // Alt with the left button is the same erase gesture as the right
-            // button (SelectionModifiers.h), so it is a long press as well:
-            // the item under the finger goes.
-            if (entry.keys.equalsIgnoreCase ("Alt+drag") || entry.keys.equalsIgnoreCase ("Alt+click"))
+            // The erase gesture is the latched eraser on a touch screen
+            // (SelectionModifiers.h), and a long press takes the item under
+            // the finger, so the right-drag that erases is a long press here.
+            if (entry.keys.equalsIgnoreCase ("right-drag") && entry.action == "erase")
                 entry.keys = "long press";
 
             const auto keys = entry.keys.toLowerCase();

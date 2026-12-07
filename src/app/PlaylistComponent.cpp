@@ -1295,21 +1295,14 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "drag", "move tempo / time sig" });
         entries.push_back ({ "double click", "edit, or add a tempo change" });
         entries.push_back ({ "right click", "add or remove" });
-        entries.push_back ({ "Alt+click", "remove" });
     }
     else if (hoverLaneRow >= 0)
     {
         // Same treatment for an automation lane: its gestures exist nowhere
         // else, so the bar lists them alone while the pointer is over one.
         entries.push_back ({ "click", "add automation point" });
-        entries.push_back ({ "Alt+click", "delete point" });
+        entries.push_back ({ "right-click", "delete point" });
         entries.push_back ({ "double click", "add point on the line" });
-    }
-    else if (mods.isAltDown())
-    {
-        // Alt takes the drag over from whichever tool is active, so leading
-        // with the tool's own drag here would be a lie.
-        entries.push_back ({ "drag", "erase clips" });
     }
     else
     {
@@ -1344,7 +1337,7 @@ void PlaylistComponent::updateShortcutHelp()
         }
     }
 
-    if (! hoverMarkerLane && hoverLaneRow < 0 && ! mods.isAltDown())
+    if (! hoverMarkerLane && hoverLaneRow < 0)
     {
         entries.push_back ({ "drag clip edge", "pattern length" });
         entries.push_back ({ "Cmd+drag clip edge", "clip length" });
@@ -1369,8 +1362,7 @@ void PlaylistComponent::updateShortcutHelp()
     entries.push_back ({ "double click", "edit pattern" });
     entries.push_back ({ "right-click label", "rename / delete" });
 
-    if (! mods.isAltDown())
-        entries.push_back ({ "Alt+drag", "erase" });
+    entries.push_back ({ "right-drag", "erase" });
 
     entries.push_back ({ "Cmd+scroll", "zoom" });
 
@@ -4081,7 +4073,7 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
 
         const auto point = autoPointAt (laneRow, position);
 
-        if (mods.isRightButtonDown() || mods.isAltDown())
+        if (selection::isEraseGesture (mods))
             return point ? eraseCursor : juce::MouseCursor::NormalCursor;
 
         return point ? juce::MouseCursor::DraggingHandCursor
@@ -4105,8 +4097,8 @@ juce::MouseCursor PlaylistComponent::cursorFor (juce::Point<float> position,
     const auto beat = xToBeat (position.x);
     const auto placement = placementAt (generator, beat);
 
-    // Right button and alt erase whichever tool is active.
-    if (mods.isRightButtonDown() || mods.isAltDown())
+    // The erase gesture beats whichever tool is active.
+    if (selection::isEraseGesture (mods))
         return placement ? eraseCursor : juce::MouseCursor::NormalCursor;
 
     if (placement)
@@ -4225,7 +4217,8 @@ void PlaylistComponent::mouseExit (const juce::MouseEvent&)
 
 void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
 {
-    // So that holding alt shows the erase cursor without moving the mouse.
+    // So that holding Ctrl (a right click, on the Mac) shows the erase cursor
+    // without moving the mouse.
     if (mouseIsOver)
         setMouseCursor (cursorFor (lastMousePosition, mods));
 
@@ -4234,7 +4227,7 @@ void PlaylistComponent::modifierKeysChanged (const juce::ModifierKeys& mods)
     if (dragMode == DragMode::move)
         syncDragDuplicate (mods);
 
-    // Alt, ⌘ and ⇧ all re-point the next drag, so the help bar has to follow
+    // Alt, ⌘ and ⇧ all change the next drag, so the help bar has to follow
     // the key. This is called for every modifier; the entries only change for
     // the ones that matter, and updateShortcutHelp stays quiet for the rest.
     updateShortcutHelp();
@@ -4267,13 +4260,6 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     if (markerLaneBounds().contains (e.position))
     {
         const auto marker = markerAt (e.position);
-
-        // Alt erases on the grid, so it erases here too.
-        if (marker && e.mods.isAltDown() && ! e.mods.isPopupMenu())
-        {
-            removeMarker (marker->state);
-            return;
-        }
 
         if (e.mods.isPopupMenu())
         {
@@ -4366,10 +4352,10 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
         const auto curveArea = automationCurveBounds (laneRow);
         auto point = autoPointAt (laneRow, e.position);
 
-        // Alt or right-click deletes, the same gesture that erases clips. The
+        // A right click deletes, the same gesture that erases clips. The
         // empty AUTOCURVE is left behind on the last point: undo of the delete
         // should put the point back, not have to resurrect the lane too.
-        if (e.mods.isRightButtonDown() || e.mods.isAltDown() || e.mods.isPopupMenu())
+        if (selection::isEraseGesture (e.mods))
         {
             if (point)
                 if (auto lane = displayedLaneFor (generator))
@@ -4455,7 +4441,7 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& event)
     // selection away. Sweeping clips out one by one is what the erase gesture
     // below is for; once a set has been picked out deliberately, "delete this"
     // is the only thing a right click on it can mean.
-    if (e.mods.isRightButtonDown() && selectedClips.size() > 1
+    if (selection::isEraseGesture (e.mods) && selectedClips.size() > 1
             && placement && isSelected (placement->state))
     {
         deleteSelection();
