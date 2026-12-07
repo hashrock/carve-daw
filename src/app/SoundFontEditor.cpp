@@ -8,7 +8,7 @@ namespace
     // Outside the editor's own scope: inside it, Timer's name is reached
     // through InstrumentEditorBase's private Timer base, and MSVC refuses
     // the static call there even spelled juce::Timer::callAfterDelay.
-    void callAfterDelay (int milliseconds, std::function<void()> function)
+    void runAfterDelay (int milliseconds, std::function<void()> function)
     {
         juce::Timer::callAfterDelay (milliseconds, std::move (function));
     }
@@ -170,7 +170,7 @@ void SoundFontEditor::preview (const plugins::SoundFontPlugin::Preset& preset)
 {
     const int note = preset.bank == 128 ? 38 : 60;   // a kit's snare, or middle C
 
-    callAfterDelay (120, [safe = juce::Component::SafePointer<SoundFontEditor> (this), note]
+    runAfterDelay (120, [safe = juce::Component::SafePointer<SoundFontEditor> (this), note]
     {
         if (safe != nullptr && safe->onPreviewNote)
             safe->onPreviewNote (note, 100);
