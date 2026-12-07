@@ -11,6 +11,43 @@ namespace
     constexpr int maxAttempts = 3;
     constexpr int connectTimeoutMs = 15000;
 
+    // On Linux JUCE fetches http and https through libcurl, which it opens
+    // the first time a URL is read (JUCE_LOAD_CURL_SYMBOLS_LAZILY, in
+    // CMakeLists.txt) so that the app still starts where libcurl is not
+    // installed. Where it is not, though, JUCE's WebInputStream goes on to
+    // call through a null pointer: there is only a jassert in the way. So
+    // the library looks for it first, the way JUCE does
+    // (juce_Network_curl.cpp), and says what is missing instead.
+    bool canFetch (const juce::URL& url)
+    {
+        if (url.isLocalFile())
+            return true;
+
+       #if defined (JUCE_LINUX) || defined (JUCE_BSD)
+        static const bool haveCurl = []
+        {
+            for (auto name : { "libcurl.so", "libcurl.so.4", "libcurl.so.3", "libcurl-gnutls.so.4", "libcurl-gnutls.so.3" })
+            {
+                juce::DynamicLibrary lib;
+
+                if (lib.open (name) && lib.getFunction ("curl_multi_init") != nullptr)
+                    return true;
+            }
+
+            return false;
+        }();
+
+        return haveCurl;
+       #else
+        return true;
+       #endif
+    }
+
+    juce::String noCurlMessage()
+    {
+        return TRANS ("Downloading needs libcurl, which is not installed. Install it and try again.");
+    }
+
     juce::File downloadsFolder (const juce::File& root)  { return root.getChildFile (".downloads"); }
     juce::File stagingFolder (const juce::File& root)    { return root.getChildFile (".staging"); }
 } // namespace
@@ -90,6 +127,9 @@ private:
     {
         if (pack.url.isEmpty())
             return TRANS ("The library list gives no address for this pack.");
+
+        if (! canFetch (pack.url))
+            return noCurlMessage();
 
         auto have = part.existsAsFile() ? part.getSize() : (juce::int64) 0;
 
@@ -369,6 +409,14 @@ void SoundLibrary::refreshList()
     if (listThread != nullptr && listThread->isThreadRunning())
         return;
 
+    if (! canFetch (listUrl))
+    {
+        listState = ListState::offline;
+        listError = noCurlMessage();
+        sendChangeMessage();
+        return;
+    }
+
     listState = ListState::loading;
     sendChangeMessage();
 
@@ -604,7 +652,7 @@ void SoundLibrary::fetchReadme (const juce::String& id, std::function<void (cons
 
     const auto pack = findPack (id);
 
-    if (! pack || pack->readmeUrl.isEmpty())
+    if (! pack || pack->readmeUrl.isEmpty() || ! canFetch (pack->readmeUrl))
     {
         done ({});
         return;

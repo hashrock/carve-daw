@@ -572,7 +572,9 @@ target_compile_definitions(carve-engine PUBLIC
     # as 0 so nobody reads its absence as an oversight.
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=0
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
+    # libcurl is for Linux alone (below); JUCE uses the system's own
+    # networking everywhere else.
+    $<$<NOT:$<PLATFORM_ID:Linux>>:JUCE_USE_CURL=0>
     JUCE_PLUGINHOST_VST3=${CARVE_PLUGIN_HOSTING}
     $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=${CARVE_PLUGIN_HOSTING}>
     # Always defined, including as 0: the sources branch on them with #if,
@@ -580,6 +582,32 @@ target_compile_definitions(carve-engine PUBLIC
     CARVE_PLUGIN_HOSTING=${CARVE_PLUGIN_HOSTING}
     CARVE_APP_STORE=$<BOOL:${CARVE_APP_STORE}>
     JUCE_MODAL_LOOPS_PERMITTED=1)
+# https on Linux. Without curl, JUCE's Linux networking is a socket of its
+# own that speaks plain http and nothing else (juce_Network_linux.cpp), so
+# the sound library -- https throughout -- could never be listed there.
+#
+# libcurl is opened when the first URL is read rather than linked
+# (JUCE_LOAD_CURL_SYMBOLS_LAZILY), so the app still starts on a system
+# without it; src/app/SoundLibrary.cpp checks for it before reading one and
+# says it is missing. So only its header is needed here: libcurl4-openssl-dev
+# (or any libcurl's -dev package), which pkg-config is asked for, so that a
+# machine without it is told so at configure time.
+#
+# As compile options, not definitions: the definitions are handed on to
+# every target that links this one (below), and juce_add_gui_app and
+# juce_add_console_app define JUCE_USE_CURL=0 for their own sources on
+# Linux. The two would disagree on the same command line. Those sources
+# compile no JUCE module code -- it is all in here -- so what they see of
+# the switch changes nothing.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(CARVE_LIBCURL REQUIRED libcurl)
+    target_compile_options(carve-engine PRIVATE
+        -DJUCE_USE_CURL=1
+        -DJUCE_LOAD_CURL_SYMBOLS_LAZILY=1
+        ${CARVE_LIBCURL_CFLAGS_OTHER})
+    target_include_directories(carve-engine SYSTEM PRIVATE ${CARVE_LIBCURL_INCLUDE_DIRS})
+endif()
 target_link_libraries(carve-engine PRIVATE
     tracktion::tracktion_engine
     # SHA-256, to check the sound library's downloads (src/app/SoundLibrary).

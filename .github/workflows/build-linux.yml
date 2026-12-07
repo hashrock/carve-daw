@@ -44,7 +44,12 @@ jobs:
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
-      # JUCE dependencies for Linux
+      # JUCE dependencies for Linux: what the modules the app links include
+      # with the switches CMakeLists.txt sets. No JACK, LADSPA, XRender or
+      # OpenGL -- those are off (JUCE_JACK, JUCE_PLUGINHOST_LADSPA and
+      # JUCE_USE_XRENDER default to 0; juce_opengl is not linked). libcurl's
+      # header is for https (JUCE_USE_CURL); the library itself is opened at
+      # run time.
       - name: Install JUCE dependencies
         run: |
           sudo apt-get update
@@ -56,12 +61,7 @@ jobs:
             libxrandr-dev \
             libxinerama-dev \
             libxcursor-dev \
-            libxcomposite-dev \
-            libxrender-dev \
-            mesa-common-dev \
-            libglu1-mesa-dev \
-            libjack-jackd2-dev \
-            ladspa-sdk
+            libcurl4-openssl-dev
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
