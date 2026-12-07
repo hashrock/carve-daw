@@ -4,9 +4,9 @@ namespace carve::app
 {
 
 BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
-    : plugin (bassToEdit), presetBar (bassToEdit)
+    : InstrumentEditorBase (bassToEdit, Presets::bar)
 {
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     auto& state = bassToEdit.state;
     using S = KnobSize;
 
@@ -49,7 +49,6 @@ BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
         s.addKnob (knob (bassToEdit.volume, "Volume", S::large));
     }
 
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (page);
 
     neck.onPlay = [this] (int note, int velocity)
@@ -62,18 +61,13 @@ BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
     setSize (juce::jmax (minWidth, page.getPreferredWidth()),
              PresetBar::height + page.getPreferredHeight() + neckHeight + margin);
 
-    startTimerHz (30);
-}
-
-void BassModelEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff232327));
+    startPolling (30);
 }
 
 void BassModelEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     page.setBounds (area.removeFromTop (page.getPreferredHeight()));
     neck.setBounds (area.reduced (margin, 0).withTrimmedBottom (margin));
 }
@@ -169,26 +163,15 @@ float BassModelEditor::Neck::xAt (double d) const
     return r - (r - l) * (float) d;
 }
 
-void BassModelEditor::timerCallback()
+void BassModelEditor::refreshFromPlugin (plugins::BassModelPlugin& bass)
 {
-    auto* bass = dynamic_cast<plugins::BassModelPlugin*> (plugin.get());
-
-    if (bass == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     page.refresh();
 
     bool moving = false;
 
     for (int si = 0; si < plugins::bassmodel::numStrings; ++si)
     {
-        const auto& from = bass->getStringState (si);
+        const auto& from = bass.getStringState (si);
         auto& to = neck.strings[(size_t) si];
         const int fret = from.fret.load (std::memory_order_relaxed), held = from.held.load (std::memory_order_relaxed);
         moving = moving || fret != to.fret || held != to.held;

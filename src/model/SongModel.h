@@ -580,6 +580,47 @@ public:
     juce::ValueTree state;
 };
 
+// An insert chain: the EFFECTS list of whatever owns it. A generator, a group,
+// a return, the master bus and the mastering chain all carry the same EFFECT
+// nodes with the same ids and the same order semantics, so they share this
+// rather than each spelling out the list again -- which they once did, five
+// times over, and which is how one of them ends up missing a fix.
+//
+// Wraps the owner rather than the EFFECTS node itself, because that node is
+// not there until the first effect is: a chain that has never had anything in
+// it reads as empty and creates nothing.
+class EffectChain
+{
+public:
+    // The chain under the owner's EFFECTS child.
+    explicit EffectChain (juce::ValueTree ownerState) : owner (std::move (ownerState)) {}
+
+    // The chain one node further down, under the owner's `viaChild` (the
+    // mastering chain, MASTER/MASTERING/EFFECTS). Both nodes are made on the
+    // first add rather than on any read, so a song that never uses the chain
+    // saves exactly as it did before the chain existed.
+    EffectChain (juce::ValueTree ownerState, const juce::Identifier& viaChild)
+        : owner (std::move (ownerState)), via (viaChild) {}
+
+    // In signal order.
+    std::vector<Effect> getEffects() const;
+    std::optional<Effect> findEffect (const juce::String& effectId) const;
+
+    // `type` is a tracktion xmlTypeName, or Effect::externalType with a
+    // description for a VST3/AU.
+    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
+    void removeEffect (const Effect&, juce::UndoManager*);
+    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+
+    // The EFFECTS node, or an invalid tree while the chain has never had
+    // anything in it.
+    juce::ValueTree getState() const;
+
+private:
+    juce::ValueTree owner;
+    juce::Identifier via;   // null: EFFECTS hangs off the owner directly
+};
+
 
 // One point on an automation lane. The value is the parameter's own value --
 // fader position for volume, -1..1 for pan -- because that is what tracktion's
@@ -1131,14 +1172,7 @@ public:
 
     // Insert effects, in signal order, sitting between the instrument and the
     // track fader.
-    std::vector<Effect> getEffects() const;
-    std::optional<Effect> findEffect (const juce::String& effectId) const;
-
-    // `type` is a tracktion xmlTypeName, or Effect::externalType with a
-    // description for a VST3/AU.
-    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
-    void removeEffect (const Effect&, juce::UndoManager*);
-    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+    EffectChain getEffectChain() const  { return EffectChain (state); }
 
     int getNumPatterns() const;
     Pattern getPattern (int index) const;
@@ -1559,11 +1593,7 @@ public:
     void setVolumeDb (float db, juce::UndoManager* um)           { state.setProperty (ids::volumeDb, db, um); }
     void setMuted (bool m, juce::UndoManager* um)                { state.setProperty (ids::mute, m, um); }
 
-    std::vector<Effect> getEffects() const;
-    std::optional<Effect> findEffect (const juce::String& effectId) const;
-    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
-    void removeEffect (const Effect&, juce::UndoManager*);
-    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+    EffectChain getEffectChain() const  { return EffectChain (state); }
 
     juce::ValueTree state;
 };
@@ -1604,11 +1634,7 @@ public:
                 || property == ids::mute || property == ids::solo;
     }
 
-    std::vector<Effect> getEffects() const;
-    std::optional<Effect> findEffect (const juce::String& effectId) const;
-    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
-    void removeEffect (const Effect&, juce::UndoManager*);
-    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+    EffectChain getEffectChain() const  { return EffectChain (state); }
 
     juce::ValueTree state;
 };
@@ -1630,12 +1656,7 @@ public:
     float getVolumeDb() const  { return state.getProperty (ids::volumeDb, defaultVolumeDb); }
     void setVolumeDb (float db, juce::UndoManager* um)  { state.setProperty (ids::volumeDb, db, um); }
 
-    std::vector<Effect> getEffects() const;
-    std::optional<Effect> findEffect (const juce::String& effectId) const;
-
-    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
-    void removeEffect (const Effect&, juce::UndoManager*);
-    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+    EffectChain getEffectChain() const  { return EffectChain (state); }
 
     juce::ValueTree state;
 };
@@ -1668,12 +1689,7 @@ public:
     // are UUIDs, and never start with '#').
     static constexpr const char* ownerId = "#mastering";
 
-    std::vector<Effect> getEffects() const;
-    std::optional<Effect> findEffect (const juce::String& effectId) const;
-
-    Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
-    void removeEffect (const Effect&, juce::UndoManager*);
-    void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
+    EffectChain getEffectChain() const  { return EffectChain (master, ids::MASTERING); }
 
     // The MASTERING node, or an invalid tree while the chain has never had
     // anything in it.
@@ -1923,7 +1939,7 @@ public:
     // group's, each return's, the master bus's and the mastering chain's. For
     // what has to reach every effect (a reference to something being
     // removed) without listing the owners again at each such place.
-    void forEachEffectChain (const std::function<void (std::vector<Effect>)>&) const;
+    void forEachEffectChain (const std::function<void (EffectChain)>&) const;
 
     std::vector<Return> getReturns() const;
     std::optional<Return> findReturn (const juce::String& returnId) const;

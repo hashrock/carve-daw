@@ -10,6 +10,7 @@
 #include "InstrumentGraphs.h"
 #include "KnobPanel.h"
 #include "InstrumentFxPanels.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/ElectricBassPlugin.h"
 
@@ -35,14 +36,11 @@ namespace bass = plugins::bass;
 //
 // Every drawing is computed by the plugin's own decoder for the last note
 // played (E1 until one is), so what it shows is what that note will do.
-class ElectricBassEditor : public juce::Component,
-                           private juce::Timer
+class ElectricBassEditor : public InstrumentEditorBase<plugins::ElectricBassPlugin>
 {
 public:
     using Plugin = plugins::ElectricBassPlugin;
     using Technique = Plugin::Technique;
-
-    std::function<void (int note, int velocity)> onPreviewNote;
 
     static constexpr int defaultWidth = 920, defaultHeight = 560 + 6 + BassAmpPanel<plugins::ElectricBassPlugin>::preferredHeight;
 
@@ -54,8 +52,6 @@ public:
 
 private:
     static constexpr int margin = 6;
-
-    Plugin* getPlugin() const  { return dynamic_cast<Plugin*> (plugin.get()); }
 
     //==========================================================================
     // Dragging one of the plugin's parameters from a drawing: a gesture per
@@ -75,7 +71,7 @@ private:
     static void resetParameter (te::AutomatableParameter& p);
 
     //==========================================================================
-    void timerCallback() override;
+    void refreshFromPlugin (Plugin&) override;
 
     void refresh();
 
@@ -249,8 +245,6 @@ private:
     };
 
     //==========================================================================
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     StringGraph string;
     SpectrumGraph spectrum;
     EnvelopeGraph envelope;

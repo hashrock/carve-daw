@@ -6,6 +6,7 @@
 
 #include "Fonts.h"
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/PianoModel.h"
 #include "plugins/PianoPlugin.h"
@@ -18,17 +19,10 @@ namespace carve::app
 // over the keyboard it plays, which lights up the keys held down and plays a
 // key when one is clicked. The pedal switch above it holds the dampers up:
 // MIDI keyboards here send notes only, so this is the piano's pedal.
-class PianoEditor : public juce::Component,
-                    private juce::Timer
+class PianoEditor : public InstrumentEditorBase<plugins::PianoPlugin>
 {
 public:
-    // Plays a note through the generator's track, the way the piano roll's
-    // previews do. Wired by the generator window.
-    std::function<void (int note, int velocity)> onPreviewNote;
-
     explicit PianoEditor (plugins::PianoPlugin& pianoToEdit);
-
-    void paint (juce::Graphics& g) override;
 
     void resized() override;
 
@@ -79,10 +73,8 @@ private:
         int voiceCount = 0;
     };
 
-    void timerCallback() override;
+    void refreshFromPlugin (plugins::PianoPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-    PresetBar presetBar;
     KnobPage page;
     Keyboard keyboard;
 

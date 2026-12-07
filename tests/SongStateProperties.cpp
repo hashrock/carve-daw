@@ -223,7 +223,7 @@ std::optional<GeneratorAndEffect> pickEffect (const Song& song, int generatorInd
                                               int effectIndex)
 {
     if (auto generator = pick (song.getGenerators(), generatorIndex))
-        if (auto effect = pick (generator->getEffects(), effectIndex))
+        if (auto effect = pick (generator->getEffectChain().getEffects(), effectIndex))
             return GeneratorAndEffect { *generator, *effect };
 
     return std::nullopt;
@@ -482,16 +482,16 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
             // exists once something is in it -- which undo has to take away
             // again with the first effect.
             if (c % 5 == 4)
-                song.getMasteringChain().addEffect (types[b % 4], nullptr, &um);
+                song.getMasteringChain().getEffectChain().addEffect (types[b % 4], nullptr, &um);
             else if (auto generator = pick (song.getGenerators(), a))
-                generator->addEffect (types[b % 4], nullptr, &um);
+                generator->getEffectChain().addEffect (types[b % 4], nullptr, &um);
             return;
         }
 
         case moveEffect:
         {
             if (auto picked = pickEffect (song, a, b))
-                picked->generator.moveEffect (picked->effect, c, &um);
+                picked->generator.getEffectChain().moveEffect (picked->effect, c, &um);
             return;
         }
 
@@ -499,7 +499,7 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
         {
             if (c % 5 == 4)
             {
-                auto chain = song.getMasteringChain();
+                auto chain = song.getMasteringChain().getEffectChain();
 
                 if (auto effect = pick (chain.getEffects(), b))
                     chain.removeEffect (*effect, &um);
@@ -508,7 +508,7 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
             }
 
             if (auto picked = pickEffect (song, a, b))
-                picked->generator.removeEffect (picked->effect, &um);
+                picked->generator.getEffectChain().removeEffect (picked->effect, &um);
             return;
         }
 
@@ -744,7 +744,7 @@ juce::String describe (const Song& song)
                     << " " << note.getPitch() << " " << note.getVelocity() << "\n";
         }
 
-        describeEffects (out, generator.getEffects());
+        describeEffects (out, generator.getEffectChain().getEffects());
 
         for (const auto& lane : generator.getAutomationLanes())
         {
@@ -764,13 +764,13 @@ juce::String describe (const Song& song)
         out << " ret " << ret.getId() << " " << ret.getName() << " bus " << ret.getBusNumber()
             << " vol " << ret.getVolumeDb() << (ret.isMuted() ? " mute" : "") << "\n";
 
-        describeEffects (out, ret.getEffects());
+        describeEffects (out, ret.getEffectChain().getEffects());
     }
 
     out << " master vol " << song.getMasterBus().getVolumeDb() << "\n";
-    describeEffects (out, song.getMasterBus().getEffects());
+    describeEffects (out, song.getMasterBus().getEffectChain().getEffects());
     out << " mastering\n";
-    describeEffects (out, song.getMasteringChain().getEffects());
+    describeEffects (out, song.getMasteringChain().getEffectChain().getEffects());
 
     const auto playlist = song.getPlaylist();
 
@@ -845,7 +845,7 @@ void checkInvariants (const Song& song)
             for (const auto& pattern : generator.getPatterns())
                 requireUnique (patternIds, pattern.getId());
 
-            for (const auto& effect : generator.getEffects())
+            for (const auto& effect : generator.getEffectChain().getEffects())
                 requireUnique (effectIds, effect.getId());
         }
     }
@@ -892,7 +892,7 @@ void checkInvariants (const Song& song)
         // found first.
         std::vector<juce::String> effectIds;
 
-        for (const auto& effect : generator.getEffects())
+        for (const auto& effect : generator.getEffectChain().getEffects())
         {
             RC_ASSERT (effect.getId().isNotEmpty());
             requireUnique (effectIds, effect.getId());
@@ -1205,7 +1205,7 @@ TEST_CASE ("A document is not the same as one with a value changed", "[song][dir
     CHECK (isSameDocument (saved, song.state));
 
     // An empty container made on first look is not a change...
-    generator.getEffects();
+    generator.getEffectChain().getEffects();
     song.state.getChild (0).appendChild (juce::ValueTree ("EMPTYTHING"), nullptr);
     CHECK (isSameDocument (saved, song.state));
 
@@ -1321,26 +1321,26 @@ TEST_CASE ("An unused mastering chain leaves no trace in the file", "[song][xml]
 
     // Reading the chain -- the mixer does it the moment it opens -- is not
     // a reason for the file to change.
-    CHECK (song.getMasteringChain().getEffects().empty());
+    CHECK (song.getMasteringChain().getEffectChain().getEffects().empty());
     CHECK (! song.toXmlString().contains ("MASTERING"));
 
     // The first effect brings the node with it; undoing it takes both away.
     um.beginNewTransaction();
-    auto limiter = song.getMasteringChain().addEffect ("carveLimiter", nullptr, &um);
+    auto limiter = song.getMasteringChain().getEffectChain().addEffect ("carveLimiter", nullptr, &um);
 
-    CHECK (song.getMasteringChain().getEffects().size() == 1);
-    CHECK (song.getMasteringChain().findEffect (limiter.getId()).has_value());
+    CHECK (song.getMasteringChain().getEffectChain().getEffects().size() == 1);
+    CHECK (song.getMasteringChain().getEffectChain().findEffect (limiter.getId()).has_value());
 
     // It is its own chain, not the master's.
-    for (const auto& effect : song.getMasterBus().getEffects())
+    for (const auto& effect : song.getMasterBus().getEffectChain().getEffects())
         CHECK (effect.getId() != limiter.getId());
 
     const auto loaded = Song::fromXml (song.toXmlString());
     REQUIRE (loaded.has_value());
-    CHECK (loaded->getMasteringChain().getEffects().size() == 1);
+    CHECK (loaded->getMasteringChain().getEffectChain().getEffects().size() == 1);
 
     um.undo();
-    CHECK (song.getMasteringChain().getEffects().empty());
+    CHECK (song.getMasteringChain().getEffectChain().getEffects().empty());
     CHECK (! song.toXmlString().contains ("MASTERING"));
 }
 

@@ -4,9 +4,8 @@ namespace carve::app
 {
 
 AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
-    : plugin (&drums), presetBar (drums), sound (*this), pitchTone (*this), compressor (drums)
+    : InstrumentEditorBase (drums, Presets::bar, juce::Colour (graphs::colours::background)), sound (*this), pitchTone (*this), compressor (drums)
 {
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (compressor);
 
     for (int i = 0; i < Plugin::numPads; ++i)
@@ -78,7 +77,7 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
     worker.startThread();
     setSize (defaultWidth, defaultHeight);
     select (0);
-    startTimerHz (30);
+    startPolling (30);
 }
 
 AcousticDrumsEditor::~AcousticDrumsEditor()
@@ -88,7 +87,7 @@ AcousticDrumsEditor::~AcousticDrumsEditor()
 
 void AcousticDrumsEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (graphs::colours::background));
+    InstrumentEditorBase::paint (g);
     graphs::drawPanel (g, kitArea, "Kit");
     graphs::drawPanel (g, drumArea, {});
 
@@ -109,7 +108,7 @@ void AcousticDrumsEditor::paint (juce::Graphics& g)
 void AcousticDrumsEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
     area.reduce (margin, margin);
 
     // The bus compressor across the bottom: it is the whole kit's.
@@ -234,22 +233,12 @@ void AcousticDrumsEditor::layoutDrum()
     legend.setBounds (bottom.withTrimmedTop (4));
 }
 
-void AcousticDrumsEditor::timerCallback()
+void AcousticDrumsEditor::refreshFromPlugin (Plugin& p)
 {
-    auto* p = getPlugin();
-
-    if (p == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to go.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     const auto now = juce::Time::getMillisecondCounterHiRes();
 
     for (auto& pad : pads)
-        pad->poll (*p, now);
+        pad->poll (p, now);
 
     refresh();
 }

@@ -5,6 +5,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "EditorHost.h"
 #include "FlipbookEditor.h"
 #include "RecentMediaList.h"
 #include "SoundLibrary.h"
@@ -22,7 +23,11 @@ namespace carve::app
 // here is everything those views call back into -- which generator and
 // pattern are selected, making and cloning and deleting patterns, the
 // add-generator menu, sample and drum-pad assignment, and pattern MIDI in/out.
-class GeneratorController : private juce::ValueTree::Listener,
+//
+// It is the generator window's EditorHost: the picker, the pads and the
+// built-in editors call the methods marked override below directly.
+class GeneratorController : public EditorHost,
+                            private juce::ValueTree::Listener,
                             private juce::AsyncUpdater
 {
 public:
@@ -45,7 +50,7 @@ public:
 
     // What each kind of instrument was last given, newest first, and only
     // what is still on disk. For the empty Inst tabs' Recent lists.
-    std::vector<RecentMediaList::Item> getRecentMedia (MediaKind) const;
+    std::vector<RecentMediaList::Item> getRecentMedia (MediaKind) const override;
 
     // The sound library's installed packs join the recent ones in the Inst
     // tabs' lists, and its window's Use button comes through addFromLibrary:
@@ -55,7 +60,7 @@ public:
 
     // A Recent entry clicked: loads it into the selected generator, if that
     // is the kind it is for.
-    void recentMediaChosen (MediaKind, const juce::File&);
+    void recentMediaChosen (MediaKind, const juce::File&) override;
 
     // Fired after every refresh, which any change to the song tree triggers,
     // so the generator window can restock its pattern picker and recolour its
@@ -68,7 +73,7 @@ public:
     // Selects one of the current generator's patterns. Call after
     // selectGenerator: selecting a generator picks the pattern it was last
     // left on (its first, to begin with), so the order matters.
-    void selectPattern (const juce::String& patternId);
+    void selectPattern (const juce::String& patternId) override;
 
     juce::String getSelectedGeneratorId() const;
     juce::String getSelectedPatternId() const;
@@ -88,13 +93,13 @@ public:
     // The picker's New button: a fresh, empty, automatically named pattern on
     // the selected generator, selected on the spot. Nothing to type, so a new
     // pattern costs one click.
-    void createPattern();
+    void createPattern() override;
 
     // The picker's Clone button (and cmd-D): a copy of the selected pattern,
     // named after it, selected on the spot. The same one click -- cloning is
     // the middle of "make one, clone it, vary it", and a dialog there is what
     // breaks the take.
-    void clonePattern();
+    void clonePattern() override;
 
     // Capture: the last phrase of what was played becomes a new pattern of the
     // selected generator, selected on the spot, as one undoable step. False
@@ -103,7 +108,7 @@ public:
 
     // The picker's menu button: rename, delete, copy to another generator,
     // MIDI in and out. screenArea is where to hang the menu.
-    void showPatternMenu (juce::Rectangle<int> screenArea);
+    void showPatternMenu (juce::Rectangle<int> screenArea) override;
 
     // The add-generator menu (synth / sampler / drum kit / plugin / audio),
     // hung off screenArea -- the playlist's "+ Generator" button.
@@ -132,18 +137,18 @@ public:
     // The plain sampler's "one sample across the whole keyboard" chooser, for
     // the generator window's Load Sample button. Ignored unless the selected
     // generator is a plain sampler -- a drum kit's sounds are its pads.
-    void chooseSampleForSelected();
+    void chooseSampleForSelected() override;
 
     // The drum pads in the generator window's Inst tab. A click on an empty
     // pad opens the sample chooser; on a filled one, a replace/clear menu hung
     // off screenArea. Drops fill pads from startPad on.
-    void padClicked (int pad, juce::Rectangle<int> screenArea);
-    void padFilesDropped (int startPad, const juce::StringArray& files);
+    void padClicked (int pad, juce::Rectangle<int> screenArea) override;
+    void padFilesDropped (int startPad, const juce::StringArray& files) override;
 
     // Files dropped on a plain sampler's Inst tab: the first one the engine
     // can read replaces its sample. Ignored for every other kind, whose
     // drops land elsewhere (a kit's on its pads).
-    void sampleFilesDropped (const juce::StringArray& files);
+    void sampleFilesDropped (const juce::StringArray& files) override;
 
     // The browser's double-click. What "load" means depends on what is
     // selected: a plain sampler takes the file as its sample, a drum kit
@@ -161,36 +166,36 @@ public:
     // The SF2 player's Inst tab: its Load button, an .sf2 dropped on it, and
     // a preset picked from its list. All three are ignored unless the
     // selected generator is a SoundFont one, and each is one undoable step.
-    void chooseSoundFontForSelected();
-    void soundFontDroppedOnSelected (const juce::File& soundFont);
-    void setSoundFontPresetForSelected (int bank, int program);
+    void chooseSoundFontForSelected() override;
+    void soundFontDroppedOnSelected (const juce::File& soundFont) override;
+    void setSoundFontPresetForSelected (int bank, int program) override;
 
     // The singer's Inst tab: its Load button and a voicebank folder dropped
     // on it. Ignored unless the selected generator is a UTAU one.
-    void chooseVoicebankForSelected();
-    void voicebankDroppedOnSelected (const juce::File& folder);
+    void chooseVoicebankForSelected() override;
+    void voicebankDroppedOnSelected (const juce::File& folder) override;
 
     // The break slicer's Inst tab. A loop comes from the Load button, a drop
     // or the browser; each edit of its cuts, bars or repitch is one undo
     // step. All are ignored unless the selected generator is a slicer.
-    void chooseBreakForSelected();
-    void breakDroppedOnSelected (const juce::File& loop);
-    void setBreakCutsForSelected (const std::vector<double>& cuts);
-    void moveBreakCutForSelected (int index, double seconds);
-    void addBreakCutForSelected (double seconds);
-    void removeBreakCutForSelected (int index);
-    void setBreakBarsForSelected (int bars);
-    void setBreakRepitchForSelected (bool repitch);
+    void chooseBreakForSelected() override;
+    void breakDroppedOnSelected (const juce::File& loop) override;
+    void setBreakCutsForSelected (const std::vector<double>& cuts) override;
+    void moveBreakCutForSelected (int index, double seconds) override;
+    void addBreakCutForSelected (double seconds) override;
+    void removeBreakCutForSelected (int index) override;
+    void setBreakBarsForSelected (int bars) override;
+    void setBreakRepitchForSelected (bool repitch) override;
 
     // The slicer's right-click: slices of the selected slicer put on a drum
     // kit's empty pads, in order -- each pad that stretch of the loop, not a
     // file of its own (SamplerSound::setRegion). An empty kitId makes a new
     // kit named after the slicer. One undo step; the slicer stays selected.
     // Returns how many slices found a pad.
-    int sendBreakSlicesToKit (const std::vector<int>& slices, const juce::String& kitId);
+    int sendBreakSlicesToKit (const std::vector<int>& slices, const juce::String& kitId) override;
 
     // Every drum kit in the song, as { id, name }, for that menu.
-    std::vector<std::pair<juce::String, juce::String>> getDrumKits() const;
+    std::vector<std::pair<juce::String, juce::String>> getDrumKits() const override;
 
     // A bounce's other half: a new slicer playing `loop`, which is exactly
     // lengthBeats of the song, cut on its sixteenths (at most
@@ -203,11 +208,24 @@ public:
     void rememberBounce (const juce::File&);
 
     // One of the singer's voice knobs, let go of: one undo step.
-    void setVoiceStyleValueForSelected (const juce::Identifier&, double value);
+    void setVoiceStyleValueForSelected (const juce::Identifier&, double value) override;
+
+    // The selected drum kit pad's Volume, Pitch or Length knob (parameter 0,
+    // 1, 2) turned: an undo step for each change the knob reports. Ignored
+    // for a pad with no sound.
+    void setPadParameterForSelected (int pad, int parameter, double value) override;
+
+    // The singer's "Get More Singers...": onOpenSoundLibrary, as the Add
+    // menu's Browse does.
+    void openSoundLibrary() override;
+
+    // The bar length the slicer turns its bars into a tempo with: the
+    // song's, at its start.
+    double getBeatsPerBar() const override;
 
     // Whether the engine can read any of these as audio, for the pad grid's
     // drag-over test.
-    bool canImportAudioFiles (const juce::StringArray& files) const;
+    bool canImportAudioFiles (const juce::StringArray& files) const override;
 
     // A flipbook, drawn in a window of its own. A new one is made in the
     // flipbooks folder and placed on the video track's row before the window

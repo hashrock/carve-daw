@@ -15,46 +15,14 @@ namespace carve::app
 {
 
 // One row of a slot list: everything needed to paint it and to name what the
-// gestures act on. Flat rather than a model::Effect because not every chain has
-// model Effects behind it -- the master bus's inserts live in the Edit.
+// gestures act on, copied out of the chain at the last refresh. Painting and
+// hit-testing go by these copies rather than the tree (see EffectSlotList).
 struct EffectSlot
 {
     juce::String id;
     juce::String name;
     bool enabled = true;
 };
-
-// Where a slot list's rows come from, and what its gestures do to them.
-//
-// The generator chains are model-backed and undoable; the master chain is not
-// (see makeMasterEffectChain). Indices are never passed across this boundary:
-// a model edit calls its listeners synchronously, so by the time an operation
-// runs the row it came from may already have moved.
-struct EffectChain
-{
-    std::function<std::vector<EffectSlot>()> getSlots;
-    std::function<void (const juce::String& type, const juce::PluginDescription*)> add;
-    std::function<void (const juce::String& id, bool enabled)> setEnabled;
-    std::function<void (const juce::String& id)> remove;
-    std::function<void (const juce::String& id, int newIndex)> move;
-};
-
-// One generator's chain, out of the song model, through the UndoManager.
-EffectChain makeGeneratorEffectChain (model::Generator, juce::UndoManager&);
-
-// The master bus chain, out of the song model, through the UndoManager -- the
-// same EFFECT nodes a generator carries, so it is undoable and saved with the
-// song like everything else.
-EffectChain makeMasterEffectChain (model::MasterBus, juce::UndoManager&);
-
-// The mastering chain, after the master's -- the same shape again.
-EffectChain makeMasteringEffectChain (model::MasteringChain, juce::UndoManager&);
-
-// A return bus's chain -- the same shape again.
-EffectChain makeReturnEffectChain (model::Return, juce::UndoManager&);
-
-// A group bus's chain -- and again.
-EffectChain makeGroupEffectChain (model::Group, juce::UndoManager&);
 
 // The insert-effect slots of one mixer channel strip: the chain in signal
 // order, plus a row at the bottom that adds to the end of it.
@@ -64,11 +32,16 @@ EffectChain makeGroupEffectChain (model::Group, juce::UndoManager&);
 // otherwise be deleting the very button the mouse is still inside; with nothing
 // but a cached vector to invalidate, that whole class of problem is gone.
 //
+// Every chain is a model::EffectChain -- a generator's, a group's, a return's,
+// the master's or the mastering chain's -- and every gesture goes through the
+// UndoManager as its own transaction. Gestures name an effect by id, never by
+// row: by the time one runs, the row it came from may already have moved.
+//
 // Sized to its content -- put it in a Viewport, the chain can outgrow the strip.
 class EffectSlotList : public juce::Component
 {
 public:
-    EffectSlotList (EffectChain, te::Engine&);
+    EffectSlotList (model::EffectChain, juce::UndoManager&, te::Engine&);
 
     static constexpr int rowHeight = forTouch (18, touchTarget::smallRow);   // a finger's row on a touch screen
 
@@ -106,11 +79,13 @@ private:
 
     void showAddMenu();
     void showSlotMenu (int row);
+    void addEffect (const juce::String& type, const juce::PluginDescription*);
     void toggleBypass (int row);
     void removeEffect (int row);
     void moveEffect (int row, int newIndex);
 
-    EffectChain chain;
+    model::EffectChain chain;
+    juce::UndoManager& undoManager;
     te::Engine& engine;
 
     std::vector<EffectSlot> slots;

@@ -401,6 +401,19 @@ set(CARVE_CORE_SOURCES
     src/model/SampleSongs.cpp
     src/sync/EditSync.h
     src/sync/EditSync.cpp
+    src/sync/InstrumentSync.h
+    src/sync/InstrumentSync.cpp
+    src/sync/EffectSync.h
+    src/sync/EffectSync.cpp
+    src/sync/MixerSync.h
+    src/sync/MixerSync.cpp
+    src/sync/AutomationSync.h
+    src/sync/AutomationSync.cpp
+    src/sync/ClipSync.h
+    src/sync/ClipSync.cpp
+    src/sync/ClipContent.h
+    src/sync/ClipContent.cpp
+    src/sync/TriggerContent.cpp
     src/sync/EffectChains.h
     src/sync/EffectChains.cpp
     src/sync/RenderPreroll.h
@@ -978,6 +991,11 @@ target_sources(carve PRIVATE
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
     src/app/PianoRollComponent.cpp
+    src/app/PianoRollDrawing.h
+    src/app/PianoRollRuler.h
+    src/app/PianoRollRuler.cpp
+    src/app/PianoRollVelocityLane.h
+    src/app/PianoRollVelocityLane.cpp
     src/app/PhonemeBand.h
     src/app/PhonemeBand.cpp
     src/app/SingBar.h
@@ -995,6 +1013,7 @@ target_sources(carve PRIVATE
     src/app/SampleBrowser.cpp
     src/app/PlaylistComponent.h
     src/app/PlaylistComponent.cpp
+    src/app/PlaylistDrags.cpp
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
@@ -1024,6 +1043,7 @@ target_sources(carve PRIVATE
     src/app/DrumModelEditor.cpp
     src/app/FlipbookEditor.cpp
     src/app/PianoRollWindow.cpp
+    src/app/InstrumentEditors.cpp
     src/app/GeneratorWindow.cpp
     src/app/AnalyzerWindow.cpp
     src/app/AppFiles.h)
@@ -1277,6 +1297,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/GabberKickTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
+        tests/EffectChainTests.cpp
         tests/PianoTests.cpp
         tests/WavetableTests.cpp
         tests/BassModelTests.cpp
@@ -1418,6 +1439,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollRuler.cpp
+        src/app/PianoRollVelocityLane.cpp
         src/app/PianoRollWindow.cpp
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp
@@ -1426,6 +1449,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/ClipPropertiesPanel.cpp
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
+        src/app/PlaylistDrags.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp

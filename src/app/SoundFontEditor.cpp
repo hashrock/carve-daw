@@ -3,7 +3,8 @@
 namespace carve::app
 {
 
-SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player) : plugin (&player)
+SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player)
+    : InstrumentEditorBase (player, Presets::none)
 {
     setSize (560, 440);
 
@@ -37,8 +38,8 @@ SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player) : plugin (&p
     recent.onChosen = [this] (const juce::File& file) { if (onRecentChosen) onRecentChosen (file); };
     addChildComponent (recent);
 
-    refreshFromPlugin();
-    startTimerHz (8);
+    poll();
+    startPolling (8);
 }
 
 SoundFontEditor::~SoundFontEditor()
@@ -48,7 +49,7 @@ SoundFontEditor::~SoundFontEditor()
 
 void SoundFontEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff232327));
+    InstrumentEditorBase::paint (g);
 
     if (dragOver)
     {
@@ -165,19 +166,10 @@ void SoundFontEditor::preview (const plugins::SoundFontPlugin::Preset& preset)
     });
 }
 
-void SoundFontEditor::refreshFromPlugin()
+void SoundFontEditor::refreshFromPlugin (plugins::SoundFontPlugin& sf)
 {
-    auto* sf = player();
-
-    if (sf == nullptr)
-    {
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
-    const auto file = sf->getLoadedFile();
-    const auto error = sf->getLoadError();
+    const auto file = sf.getLoadedFile();
+    const auto error = sf.getLoadError();
 
     if (! shownOnce || file != shownFile || error != shownError)
     {
@@ -190,7 +182,7 @@ void SoundFontEditor::refreshFromPlugin()
         else if (file == juce::File())
             fileLabel.setText (TRANS ("No SF2 loaded"), juce::dontSendNotification);
         else
-            fileLabel.setText (file.getFileName() + "   (" + juce::String ((int) sf->getPresets().size())
+            fileLabel.setText (file.getFileName() + "   (" + juce::String ((int) sf.getPresets().size())
                                    + " presets)", juce::dontSendNotification);
 
         fileLabel.setColour (juce::Label::textColourId,
@@ -205,10 +197,10 @@ void SoundFontEditor::refreshFromPlugin()
         rebuildRows();
     }
 
-    if (sf->getPlayingBank() != shownBank || sf->getPlayingProgram() != shownProgram)
+    if (sf.getPlayingBank() != shownBank || sf.getPlayingProgram() != shownProgram)
     {
-        shownBank = sf->getPlayingBank();
-        shownProgram = sf->getPlayingProgram();
+        shownBank = sf.getPlayingBank();
+        shownProgram = sf.getPlayingProgram();
         syncSelection (true);
     }
 }
@@ -217,7 +209,7 @@ void SoundFontEditor::rebuildRows()
 {
     rows.clear();
 
-    if (auto* sf = player())
+    if (auto* sf = getPlugin())
     {
         const auto words = juce::StringArray::fromTokens (filter.getText(), true);
 

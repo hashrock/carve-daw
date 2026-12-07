@@ -61,12 +61,25 @@ struct GeneratorTypeInfo
     bool readsSingDynamics = false;
 
     // Which of a note's own fields its instrument reads, past pitch, timing
-    // and velocity: a note's play mode (Note::PlayMode -- reverse, tape stop,
-    // buzz...) and how it is reached (Note::Technique -- hammer-on, slide).
-    // The piano roll offers the bar for one only where it is read; the
-    // engine's table (sync/EngineIds.h) says which compiler sends it.
+    // and velocity. The piano roll offers the bar or the lane for one only
+    // where it is read; the engine's table (sync/EngineIds.h) says which
+    // compiler sends it.
+    //
+    // A note's play mode (Note::PlayMode -- reverse, tape stop, buzz...), and
+    // the pitch a buzz plays at.
     bool readsPlayModes = false;
+
+    // How a note is reached (Note::Technique -- hammer-on, slide), and the
+    // slide a note can end with.
     bool readsTechniques = false;
+
+    // A slice's own settings: its tune, and a roll (Note::getRetrigger) with
+    // the climb along it.
+    bool readsSliceSettings = false;
+
+    // How a note is sung (Note::SingParam -- vibrato, portamento and the
+    // three timings of its consonant).
+    bool readsSingParams = false;
 };
 
 // The row for `type`. A type this build does not know -- a song from a newer

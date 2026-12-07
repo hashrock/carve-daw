@@ -62,141 +62,23 @@ namespace
         // later. Its xmlTypeName is at least recognisable.
         return type;
     }
+
+    std::vector<EffectSlot> readSlots (const model::EffectChain& chain)
+    {
+        std::vector<EffectSlot> result;
+
+        for (const auto& effect : chain.getEffects())
+            result.push_back ({ effect.getId(), getSlotName (effect), effect.isEnabled() });
+
+        return result;
+    }
 } // namespace
 
 //==============================================================================
-EffectChain makeGeneratorEffectChain (model::Generator generatorToShow, juce::UndoManager& undoManager)
+EffectSlotList::EffectSlotList (model::EffectChain chainToShow, juce::UndoManager& um, te::Engine& e)
+    : chain (std::move (chainToShow)), undoManager (um), engine (e)
 {
-    EffectChain chain;
-
-    chain.getSlots = [generator = generatorToShow]
-    {
-        std::vector<EffectSlot> result;
-
-        for (const auto& effect : generator.getEffects())
-            result.push_back ({ effect.getId(), getSlotName (effect), effect.isEnabled() });
-
-        return result;
-    };
-
-    chain.add = [generator = generatorToShow, &undoManager]
-                (const juce::String& type, const juce::PluginDescription* description) mutable
-    {
-        undoManager.beginNewTransaction();
-        generator.addEffect (type, description, &undoManager);
-    };
-
-    chain.setEnabled = [generator = generatorToShow, &undoManager]
-                       (const juce::String& id, bool enabled)
-    {
-        if (auto effect = generator.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            effect->setEnabled (enabled, &undoManager);
-        }
-    };
-
-    chain.remove = [generator = generatorToShow, &undoManager] (const juce::String& id) mutable
-    {
-        if (auto effect = generator.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            generator.removeEffect (*effect, &undoManager);
-        }
-    };
-
-    chain.move = [generator = generatorToShow, &undoManager] (const juce::String& id, int newIndex) mutable
-    {
-        if (auto effect = generator.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            generator.moveEffect (*effect, newIndex, &undoManager);
-        }
-    };
-
-    return chain;
-}
-
-//==============================================================================
-// The master and return chains are the generator chain with a different owner:
-// same EFFECT nodes, same ids, same undo. Only the node they hang off differs.
-template <typename Owner>
-static EffectChain makeOwnedEffectChain (Owner ownerToShow, juce::UndoManager& undoManager)
-{
-    EffectChain chain;
-
-    chain.getSlots = [owner = ownerToShow]
-    {
-        std::vector<EffectSlot> result;
-
-        for (const auto& effect : owner.getEffects())
-            result.push_back ({ effect.getId(), getSlotName (effect), effect.isEnabled() });
-
-        return result;
-    };
-
-    chain.add = [owner = ownerToShow, &undoManager] (const juce::String& type,
-                                                     const juce::PluginDescription* description) mutable
-    {
-        undoManager.beginNewTransaction();
-        owner.addEffect (type, description, &undoManager);
-    };
-
-    chain.setEnabled = [owner = ownerToShow, &undoManager] (const juce::String& id, bool enabled) mutable
-    {
-        if (auto effect = owner.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            effect->setEnabled (enabled, &undoManager);
-        }
-    };
-
-    chain.remove = [owner = ownerToShow, &undoManager] (const juce::String& id) mutable
-    {
-        if (auto effect = owner.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            owner.removeEffect (*effect, &undoManager);
-        }
-    };
-
-    chain.move = [owner = ownerToShow, &undoManager] (const juce::String& id, int newIndex) mutable
-    {
-        if (auto effect = owner.findEffect (id))
-        {
-            undoManager.beginNewTransaction();
-            owner.moveEffect (*effect, newIndex, &undoManager);
-        }
-    };
-
-    return chain;
-}
-
-EffectChain makeMasterEffectChain (model::MasterBus busToShow, juce::UndoManager& undoManager)
-{
-    return makeOwnedEffectChain (std::move (busToShow), undoManager);
-}
-
-EffectChain makeMasteringEffectChain (model::MasteringChain chainToShow, juce::UndoManager& undoManager)
-{
-    return makeOwnedEffectChain (std::move (chainToShow), undoManager);
-}
-
-EffectChain makeReturnEffectChain (model::Return returnToShow, juce::UndoManager& undoManager)
-{
-    return makeOwnedEffectChain (std::move (returnToShow), undoManager);
-}
-
-EffectChain makeGroupEffectChain (model::Group groupToShow, juce::UndoManager& undoManager)
-{
-    return makeOwnedEffectChain (std::move (groupToShow), undoManager);
-}
-
-//==============================================================================
-EffectSlotList::EffectSlotList (EffectChain chainToShow, te::Engine& e)
-    : chain (std::move (chainToShow)), engine (e)
-{
-    slots = chain.getSlots();
+    slots = readSlots (chain);
 }
 
 int EffectSlotList::getPreferredHeight() const
@@ -207,7 +89,7 @@ int EffectSlotList::getPreferredHeight() const
 void EffectSlotList::refreshFromChain()
 {
     const auto previousHeight = getPreferredHeight();
-    slots = chain.getSlots();
+    slots = readSlots (chain);
 
     // A drag whose rows moved under it has lost its meaning; drop it rather
     // than committing a move the user can no longer see.
@@ -425,11 +307,11 @@ void EffectSlotList::showAddMenu()
         if (result >= externalMenuIdBase && result < externalMenuIdBase + plugins.size())
         {
             const auto& description = plugins.getReference (result - externalMenuIdBase);
-            safe->chain.add (model::Effect::externalType, &description);
+            safe->addEffect (model::Effect::externalType, &description);
         }
         else if (result >= internalMenuIdBase && result < internalMenuIdBase + numInternalEffects())
         {
-            safe->chain.add (internalEffects()[(size_t) (result - internalMenuIdBase)].type, nullptr);
+            safe->addEffect (internalEffects()[(size_t) (result - internalMenuIdBase)].type, nullptr);
         }
     });
 }
@@ -478,6 +360,12 @@ void EffectSlotList::showSlotMenu (int row)
     });
 }
 
+void EffectSlotList::addEffect (const juce::String& type, const juce::PluginDescription* description)
+{
+    undoManager.beginNewTransaction();
+    chain.addEffect (type, description, &undoManager);
+}
+
 void EffectSlotList::toggleBypass (int row)
 {
     if (row < 0 || row >= (int) slots.size())
@@ -486,7 +374,12 @@ void EffectSlotList::toggleBypass (int row)
     // By value: the edit calls back into refreshFromChain(), which replaces
     // the vector this row came out of.
     const auto slot = slots[(size_t) row];
-    chain.setEnabled (slot.id, ! slot.enabled);
+
+    if (auto effect = chain.findEffect (slot.id))
+    {
+        undoManager.beginNewTransaction();
+        effect->setEnabled (! slot.enabled, &undoManager);
+    }
 }
 
 void EffectSlotList::removeEffect (int row)
@@ -500,7 +393,11 @@ void EffectSlotList::removeEffect (int row)
     if (onEffectAboutToBeRemoved != nullptr)
         onEffectAboutToBeRemoved (id);
 
-    chain.remove (id);
+    if (auto effect = chain.findEffect (id))
+    {
+        undoManager.beginNewTransaction();
+        chain.removeEffect (*effect, &undoManager);
+    }
 }
 
 void EffectSlotList::moveEffect (int row, int newIndex)
@@ -508,7 +405,11 @@ void EffectSlotList::moveEffect (int row, int newIndex)
     if (row < 0 || row >= (int) slots.size())
         return;
 
-    chain.move (slots[(size_t) row].id, newIndex);
+    if (auto effect = chain.findEffect (slots[(size_t) row].id))
+    {
+        undoManager.beginNewTransaction();
+        chain.moveEffect (*effect, newIndex, &undoManager);
+    }
 }
 
 } // namespace carve::app

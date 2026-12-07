@@ -4,9 +4,9 @@ namespace carve::app
 {
 
 VocalModelEditor::VocalModelEditor (Plugin& singer)
-    : plugin (&singer), presetBar (singer)
+    : InstrumentEditorBase (singer, Presets::bar)
 {
-    auto isAlive = [this] { return plugin != nullptr; };
+    auto isAlive = [this] { return isPluginAlive(); };
     using S = KnobSize;
 
     auto knob = [&isAlive] (te::AutomatableParameter::Ptr parameter, const juce::String& name, KnobSize size)
@@ -63,7 +63,6 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
         s.addKnob (knob (singer.volume, "Volume", S::large));
     }
 
-    addAndMakeVisible (presetBar);
     addAndMakeVisible (page);
 
     auto setUpLabel = [this] (juce::Label& label, const juce::String& text)
@@ -88,7 +87,7 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
         if (refreshing)
             return;
 
-        if (auto* target = getSinger())
+        if (auto* target = getPlugin())
             if (const int index = characterBox.getSelectedItemIndex(); index >= 0)
                 target->applyCharacter (index);
     };
@@ -103,7 +102,7 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
         if (refreshing)
             return;
 
-        if (auto* target = getSinger())
+        if (auto* target = getPlugin())
         {
             auto& parameter = *target->vowelPreset;
             parameter.parameterChangeGestureBegin();
@@ -125,7 +124,7 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
     lyricEditor.onReturnKey = [this] { commitLyric(); unfocusAllComponents(); };
     lyricEditor.onEscapeKey = [this]
     {
-        if (auto* target = getSinger())
+        if (auto* target = getPlugin())
             lyricEditor.setText (target->liveLyric.get(), juce::dontSendNotification);
 
         unfocusAllComponents();
@@ -149,18 +148,13 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
              PresetBar::height + stripHeight + page.getPreferredHeight() + hintHeight);
 
     refreshControls();
-    startTimerHz (30);
-}
-
-void VocalModelEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff232327));
+    startPolling (30);
 }
 
 void VocalModelEditor::resized()
 {
     auto area = getLocalBounds();
-    presetBar.setBounds (area.removeFromTop (PresetBar::height));
+    layOutPresetBar (area);
 
     auto strip = area.removeFromTop (stripHeight).reduced (margin, 4);
     auto place = [&strip] (juce::Component& c, int width)
@@ -183,14 +177,14 @@ void VocalModelEditor::resized()
 
 void VocalModelEditor::commitLyric()
 {
-    if (auto* singer = getSinger())
+    if (auto* singer = getPlugin())
         if (lyricEditor.getText().trim() != singer->liveLyric.get())
             singer->liveLyric = lyricEditor.getText().trim();
 }
 
 void VocalModelEditor::refreshControls()
 {
-    auto* singer = getSinger();
+    auto* singer = getPlugin();
 
     if (singer == nullptr)
         return;
@@ -222,17 +216,8 @@ void VocalModelEditor::refreshControls()
                     juce::dontSendNotification);
 }
 
-void VocalModelEditor::timerCallback()
+void VocalModelEditor::refreshFromPlugin (Plugin&)
 {
-    if (getSinger() == nullptr)
-    {
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
     page.refresh();
     refreshControls();
 }

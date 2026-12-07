@@ -24,7 +24,7 @@ struct DuckFixture
     Generator kick = song.addGenerator ("Kick", Generator::gabberKickType, &um);
     Generator bass = song.addGenerator ("Bass", Generator::synthType, &um);
     Generator hats = song.addGenerator ("Hats", Generator::drumKitType, &um);
-    Effect duck = bass.addEffect (Effect::duckerType, nullptr, &um);
+    Effect duck = bass.getEffectChain().addEffect (Effect::duckerType, nullptr, &um);
 };
 
 std::vector<juce::String> idsOf (const std::vector<Generator>& generators)
@@ -63,7 +63,7 @@ TEST_CASE ("Only a Kick Designer can trigger a ducker", "[ducker][song]")
 TEST_CASE ("A compressor is not a ducker and takes no ducker trigger", "[ducker][song]")
 {
     DuckFixture f;
-    auto compressor = f.bass.addEffect ("compressor", nullptr, &f.um);
+    auto compressor = f.bass.getEffectChain().addEffect ("compressor", nullptr, &f.um);
 
     CHECK_FALSE (compressor.isDucker());
     CHECK_FALSE (f.song.setDuckerTrigger (compressor, f.kick.getId(), &f.um));
@@ -75,29 +75,29 @@ TEST_CASE ("A kick cannot pump itself", "[ducker][song]")
     DuckFixture f;
 
     // On the kick's own track.
-    auto onKick = f.kick.addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onKick = f.kick.getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
     CHECK (f.song.getDuckerTriggerCandidates (f.kick.getId()).empty());
     CHECK_FALSE (f.song.setDuckerTrigger (onKick, f.kick.getId(), &f.um));
 
     // On a group the kick plays through.
     auto group = f.song.addGroup ("Drums", &f.um);
     f.kick.setGroupId (group.getId(), &f.um);
-    auto onGroup = group.addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onGroup = group.getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
     CHECK (f.song.getDuckerTriggerCandidates (group.getId()).empty());
     CHECK_FALSE (f.song.setDuckerTrigger (onGroup, f.kick.getId(), &f.um));
 
     // On the master, which carries everything.
-    auto onMaster = f.song.getMasterBus().addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onMaster = f.song.getMasterBus().getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
     CHECK (f.song.getDuckerTriggerCandidates ({}).empty());
     CHECK_FALSE (f.song.setDuckerTrigger (onMaster, f.kick.getId(), &f.um));
 
     // A group without the kick in it, and a return, may duck to it.
     auto pads = f.song.addGroup ("Pads", &f.um);
-    auto onPads = pads.addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onPads = pads.getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
     CHECK (f.song.setDuckerTrigger (onPads, f.kick.getId(), &f.um));
 
     auto reverb = f.song.addReturn ("Reverb", &f.um);
-    auto onReturn = reverb.addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onReturn = reverb.getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
     CHECK (f.song.setDuckerTrigger (onReturn, f.kick.getId(), &f.um));
 }
 
@@ -105,7 +105,7 @@ TEST_CASE ("Deleting the kick lets go of every ducker on it, and undo brings the
 {
     DuckFixture f;
     auto pads = f.song.addGroup ("Pads", &f.um);
-    auto onPads = pads.addEffect (Effect::duckerType, nullptr, &f.um);
+    auto onPads = pads.getEffectChain().addEffect (Effect::duckerType, nullptr, &f.um);
 
     REQUIRE (f.song.setDuckerTrigger (f.duck, f.kick.getId(), &f.um));
     REQUIRE (f.song.setDuckerTrigger (onPads, f.kick.getId(), &f.um));
@@ -140,9 +140,9 @@ TEST_CASE ("A copied bass keeps ducking to the same kick", "[ducker][song]")
     REQUIRE (f.song.setDuckerTrigger (f.duck, f.kick.getId(), &f.um));
 
     auto copy = f.song.duplicateGenerator (f.bass, &f.um);
-    REQUIRE (copy.getEffects().size() == 1);
+    REQUIRE (copy.getEffectChain().getEffects().size() == 1);
 
-    const auto copied = copy.getEffects()[0];
+    const auto copied = copy.getEffectChain().getEffects()[0];
     CHECK (copied.isDucker());
     CHECK (copied.getId() != f.duck.getId());
     CHECK (f.song.findDuckerTrigger (copied)->getId() == f.kick.getId());
@@ -158,9 +158,9 @@ TEST_CASE ("A ducker's trigger survives saving and loading", "[ducker][song]")
 
     auto bass = loaded->findGenerator (f.bass.getId());
     REQUIRE (bass);
-    REQUIRE (bass->getEffects().size() == 1);
+    REQUIRE (bass->getEffectChain().getEffects().size() == 1);
 
-    const auto duck = bass->getEffects()[0];
+    const auto duck = bass->getEffectChain().getEffects()[0];
     CHECK (duck.isDucker());
     REQUIRE (loaded->findDuckerTrigger (duck));
     CHECK (loaded->findDuckerTrigger (duck)->getId() == f.kick.getId());

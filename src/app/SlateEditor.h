@@ -3,6 +3,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "KnobPanel.h"
+#include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 
 namespace te = tracktion;
@@ -46,21 +47,16 @@ namespace carve::app
 // the LFO's destination is a subtree of it. That tree is the patch either way,
 // so every control writes to the same place, and EditSync copies the lot into
 // the song on save.
-class SlateEditor : public juce::Component,
-                    private juce::Timer
+class SlateEditor : public InstrumentEditorBase<te::FourOscPlugin>
 {
 public:
     explicit SlateEditor (te::FourOscPlugin&);
 
-    void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    void timerCallback() override;
+    void refreshFromPlugin (te::FourOscPlugin&) override;
 
-    te::SafeSelectable<te::Plugin> plugin;
-
-    PresetBar presetBar;
     KnobPage page;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SlateEditor)
