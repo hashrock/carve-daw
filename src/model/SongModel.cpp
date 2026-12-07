@@ -1280,7 +1280,20 @@ juce::ValueTree Effect::getInternalState() const
 
 void Effect::setInternalState (const juce::ValueTree& pluginState, juce::UndoManager* um)
 {
-    state.removeChild (state.getChildWithName (te_pluginStateType), um);
+    auto existing = state.getChildWithName (te_pluginStateType);
+
+    // In place when there is one already. The capture before every save comes
+    // through here without the undo manager, and swapping the node for a new
+    // one would leave any undoable edit made to it acting on the old node.
+    if (existing.isValid() && pluginState.isValid())
+    {
+        if (! existing.isEquivalentTo (pluginState))
+            existing.copyPropertiesAndChildrenFrom (pluginState, um);
+
+        return;
+    }
+
+    state.removeChild (existing, um);
 
     if (pluginState.isValid())
         state.appendChild (pluginState.createCopy(), um);
@@ -1427,7 +1440,12 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
 {
     jassert (canReplaceInstrument() && getGeneratorTypeInfo (type).family == GeneratorFamily::instrument);
 
-    for (const auto& node : { ids::PLUGIN, ids::INSTRUMENT, ids::SOUNDS, ids::SLICES })
+    // Not INSTRUMENT: the stored state of a built-in instrument is kept per
+    // plugin type (see getInternalState), and the type now set simply reads
+    // another one, or none. Taking it out here -- with the undo manager --
+    // while the capture before a save puts states in without it is what let
+    // an undo bring back a second state for one type beside the first.
+    for (const auto& node : { ids::PLUGIN, ids::SOUNDS, ids::SLICES })
         if (auto child = state.getChildWithName (node); child.isValid())
             state.removeChild (child, um);
 
@@ -1450,6 +1468,16 @@ void Generator::replaceInstrument (const juce::String& type, const juce::PluginD
 
     if (description != nullptr)
         setPlugin (*description, um);
+}
+
+void Generator::setSoloed (bool s)
+{
+    state.setProperty (ids::solo, s, nullptr);
+
+    if (s && isReference())
+        for (auto sibling : state.getParent())
+            if (sibling != state && Generator (sibling).isReference())
+                sibling.setProperty (ids::solo, false, nullptr);
 }
 
 void Generator::setPlugin (const juce::PluginDescription& description, juce::UndoManager* um)
@@ -1489,16 +1517,63 @@ juce::ValueTree Generator::getInternalState() const
     return state.getChildWithName (ids::INSTRUMENT).getChildWithName (te_pluginStateType);
 }
 
+juce::ValueTree Generator::getInternalState (const juce::String& pluginTypeName) const
+{
+    // One per type (see setInternalState); from the end, so a file with two
+    // (written before that held) reads the one a capture wrote last.
+    for (int i = state.getNumChildren(); --i >= 0;)
+        if (auto holder = state.getChild (i); holder.hasType (ids::INSTRUMENT))
+            if (auto stored = holder.getChildWithName (te_pluginStateType);
+                stored.isValid() && stored[ids::type].toString() == pluginTypeName)
+                return stored;
+
+    return {};
+}
+
 void Generator::setInternalState (const juce::ValueTree& pluginState, juce::UndoManager* um)
 {
-    state.removeChild (state.getChildWithName (ids::INSTRUMENT), um);
-
-    if (pluginState.isValid())
+    // Called with no undo manager on every save, before an export and around
+    // a duplicate or a replace. It used to take the first INSTRUMENT out and
+    // append a new one, which the history -- it remembers a child by its
+    // index -- did not hear about: undoing a replaced instrument then put the
+    // old node back beside the new one, and the next load read whichever came
+    // first. So the holder for this type is written in place, and nothing
+    // else moves.
+    if (! pluginState.isValid())
     {
-        juce::ValueTree holder (ids::INSTRUMENT);
-        holder.appendChild (pluginState.createCopy(), nullptr);
-        state.appendChild (holder, um);
+        for (auto holder = state.getChildWithName (ids::INSTRUMENT); holder.isValid();
+             holder = state.getChildWithName (ids::INSTRUMENT))
+            state.removeChild (holder, um);
+
+        return;
     }
+
+    if (auto stored = getInternalState (pluginState[ids::type].toString()); stored.isValid())
+    {
+        if (! stored.isEquivalentTo (pluginState))
+            stored.copyPropertiesAndChildrenFrom (pluginState, um);
+
+        return;
+    }
+
+    // On the end, where it shifts the index of nothing the history knows.
+    juce::ValueTree holder (ids::INSTRUMENT);
+    holder.appendChild (pluginState.createCopy(), nullptr);
+    state.appendChild (holder, um);
+}
+
+void Generator::dropInternalStatesOtherThan (const juce::String& pluginTypeName, juce::UndoManager* um)
+{
+    const auto keep = getInternalState (pluginTypeName).getParent();
+
+    for (int i = state.getNumChildren(); --i >= 0;)
+        if (auto holder = state.getChild (i); holder.hasType (ids::INSTRUMENT) && holder != keep)
+            state.removeChild (i, um);
+}
+
+int Generator::getNumInternalStates() const
+{
+    return countChildren (state, ids::INSTRUMENT);
 }
 
 //==============================================================================
@@ -3106,6 +3181,58 @@ double Song::beatOfBar (int bar) const
     }
 
     return cursor + (bar - barCursor) * sig.getBeatsPerBar();
+}
+
+//==============================================================================
+namespace
+{
+    bool saysNothing (const juce::ValueTree& node)
+    {
+        if (node.getNumProperties() > 0)
+            return false;
+
+        for (const auto& child : node)
+            if (! saysNothing (child))
+                return false;
+
+        return true;
+    }
+}
+
+bool isSameDocument (const juce::ValueTree& a, const juce::ValueTree& b)
+{
+    if (a.getType() != b.getType())
+        return false;
+
+    // Same names and values, in any order (NamedValueSet's own comparison).
+    if (a.getNumProperties() != b.getNumProperties())
+        return false;
+
+    for (int i = 0; i < a.getNumProperties(); ++i)
+    {
+        const auto name = a.getPropertyName (i);
+
+        if (! b.hasProperty (name) || a[name] != b[name])
+            return false;
+    }
+
+    // Children in order, skipping the empty ones on either side.
+    int i = 0, j = 0;
+
+    for (;;)
+    {
+        while (i < a.getNumChildren() && saysNothing (a.getChild (i)))
+            ++i;
+
+        while (j < b.getNumChildren() && saysNothing (b.getChild (j)))
+            ++j;
+
+        if (i == a.getNumChildren() || j == b.getNumChildren())
+            return i == a.getNumChildren() && j == b.getNumChildren();
+
+        if (! isSameDocument (a.getChild (i++), b.getChild (j++)))
+            return false;
+    }
 }
 
 } // namespace carve::model

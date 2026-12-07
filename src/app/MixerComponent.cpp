@@ -255,8 +255,7 @@ public:
         {
             if (isRefreshing)
                 return;
-            undoManager.beginNewTransaction();
-            generator.setSoloed (soloButton.getToggleState(), &undoManager);
+            generator.setSoloed (soloButton.getToggleState());   // not an edit: see Generator::setSoloed
         };
 
         // The slot list is as tall as its chain; the viewport gives it whatever
@@ -1021,8 +1020,7 @@ public:
             if (isRefreshing)
                 return;
 
-            undoManager.beginNewTransaction();
-            group.setSoloed (soloButton.getToggleState(), &undoManager);
+            group.setSoloed (soloButton.getToggleState());   // not an edit: see Generator::setSoloed
         };
 
         removeButton.onClick = [this] { if (onRemove) onRemove(); };

@@ -21,6 +21,10 @@ namespace
     // Plenty for a phrase, and a bound on a session spent noodling.
     constexpr size_t maxPlayedNotes = 4096;
 
+    // The take's transaction, by name: how writeNote tells whether it is
+    // still the current one.
+    constexpr const char* recordTransactionName = "Record MIDI";
+
     int toVelocity (float normalised)
     {
         return juce::jlimit (1, 127, juce::roundToInt (normalised * 127.0f));
@@ -88,8 +92,8 @@ void MidiInputController::setRecording (bool shouldRecord)
     if (recording)
     {
         // One transaction for the take, so undo takes the pass rather than
-        // the last note of it.
-        undoManager.beginNewTransaction ("Record MIDI");
+        // the last note of it (see writeNote for when it cannot be one).
+        undoManager.beginNewTransaction (recordTransactionName);
     }
     else
     {
@@ -233,7 +237,10 @@ void MidiInputController::handleAsyncUpdate()
 
 void MidiInputController::handleEvent (const Event& event, double nowMs, double playheadSeconds)
 {
-    sound (event.pitch, event.velocity, event.isNoteOn);
+    // A release goes where its press went.
+    const auto press = std::find_if (held.begin(), held.end(), [&] (const Held& h) { return h.pitch == event.pitch; });
+    sound (! event.isNoteOn && press != held.end() ? press->target : currentTarget(),
+           event.pitch, event.velocity, event.isNoteOn);
 
     const bool rolling = edit.getTransport().isPlaying() && playheadSeconds >= 0.0;
 
@@ -253,7 +260,8 @@ void MidiInputController::handleEvent (const Event& event, double nowMs, double 
     if (event.isNoteOn)
     {
         held.push_back ({ event.pitch, event.velocity, beat, recording && rolling, captureBeat,
-                          rolling ? std::optional (song.toBarsAndBeats (beat).beat) : std::nullopt });
+                          rolling ? std::optional (song.toBarsAndBeats (beat).beat) : std::nullopt,
+                          currentTarget() });
         return;
     }
 
@@ -299,14 +307,9 @@ void MidiInputController::timerCallback()
 }
 
 //==============================================================================
-te::AudioTrack* MidiInputController::targetTrack() const
+void MidiInputController::sound (const Target& target, int pitch, int velocity, bool noteOn)
 {
-    return sync::findGeneratorTrack (edit, targetGeneratorId);
-}
-
-void MidiInputController::sound (int pitch, int velocity, bool noteOn)
-{
-    auto* track = targetTrack();
+    auto* track = sync::findGeneratorTrack (edit, target.generatorId);
 
     if (track == nullptr)
         return;
@@ -325,16 +328,17 @@ void MidiInputController::sound (int pitch, int velocity, bool noteOn)
 }
 
 //==============================================================================
-std::optional<MidiInputController::Destination> MidiInputController::destinationFor (double editBeat) const
+std::optional<MidiInputController::Destination> MidiInputController::destinationFor (const Target& target,
+                                                                                    double editBeat) const
 {
-    const auto generator = song.findGenerator (targetGeneratorId);
+    const auto generator = song.findGenerator (target.generatorId);
 
     if (! generator)
         return {};
 
-    if (patternMode)
+    if (target.patternMode)
     {
-        const auto pattern = generator->findPattern (targetPatternId);
+        const auto pattern = generator->findPattern (target.patternId);
 
         if (! pattern)
             return {};
@@ -352,7 +356,7 @@ std::optional<MidiInputController::Destination> MidiInputController::destination
 
     for (const auto& clip : song.getPlaylist().getClips())
     {
-        if (clip.getGeneratorId() != targetGeneratorId)
+        if (clip.getGeneratorId() != target.generatorId)
             continue;
 
         const auto pattern = generator->findPattern (clip.getPatternId());
@@ -382,7 +386,7 @@ std::optional<MidiInputController::Destination> MidiInputController::destination
 
 void MidiInputController::writeNote (const Held& note, double endBeat)
 {
-    auto destination = destinationFor (note.startBeat);
+    auto destination = destinationFor (note.target, note.startBeat);
 
     if (! destination)
         return;
@@ -396,6 +400,16 @@ void MidiInputController::writeNote (const Held& note, double endBeat)
     length = juce::jlimit (minNoteLengthBeats, destination->patternLength, length);
 
     const auto pitch = juce::jlimit (0, 127, note.pitch - destination->transpose);
+
+    // Into the take's transaction -- unless something else has opened one of
+    // its own since (a fader moved mid-take, an undo). The note then starts
+    // the take's next transaction rather than joining that one, where ⌘Z on
+    // the fader would have taken it too. A take interrupted that way is more
+    // than one ⌘Z; it cannot be one without writing the notes outside the
+    // undo manager, which the history (it finds children by index) does not
+    // survive.
+    if (undoManager.getCurrentTransactionName() != recordTransactionName)
+        undoManager.beginNewTransaction (recordTransactionName);
 
     destination->pattern.addNote (destination->beat, length, pitch, note.velocity, &undoManager);
 }

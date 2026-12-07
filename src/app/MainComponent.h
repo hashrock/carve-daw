@@ -68,8 +68,10 @@ private:
     void checkForMissingMedia();
     void selectionChanged (const juce::String& generatorId, const juce::String& patternId);
 
-    // Any edit at all reaches the song tree, so that is what "dirty" watches.
-    // The video is drawn from the song too, so it is told the same way.
+    // Any edit at all reaches the song tree, so that is one thing that sends
+    // "unsaved" to be worked out again (the other is a plugin's knob, see
+    // timerCallback). The video is drawn from the song too, so it is told
+    // the same way.
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { markDirty(); videoChanged(); }
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override              { markDirty(); videoChanged(); }
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override       { markDirty(); videoChanged(); }
@@ -78,6 +80,16 @@ private:
 
     void markDirty();
     void updateDocumentDisplay();
+
+    // "Unsaved" is not a flag that edits raise and a save lowers: it is
+    // whether the song, with the live plugins' state copied in, differs from
+    // what was last loaded or saved (model::isSameDocument). So undoing back
+    // to the save point is clean again, and a knob turned on an instrument --
+    // which changes only the plugin, never the song tree -- is a change.
+    juce::ValueTree capturedDocument();
+    void refreshUnsavedChanges();
+    void markSaved();
+    void updateUnsavedState();   // from the timer
 
     // onDone is told whether the song actually reached disk: a cancelled file
     // chooser and a failed write both answer false, so a caller that was going
@@ -254,7 +266,44 @@ private:
     // The file the song came from / goes back to on Cmd-S; empty until it has
     // been saved once.
     juce::File currentFile;
-    bool hasUnsavedChanges = false;
+    bool hasUnsavedChanges = false;      // as of the last refreshUnsavedChanges
+    juce::ValueTree savedDocument;       // capturedDocument() at the last load or save
+    bool unsavedCheckPending = false;
+    juce::uint32 lastUnsavedCheckMs = 0;
+
+    // A load's baseline is taken again once, a moment later, unless the user
+    // has edited meanwhile: some instruments settle their own tree from a
+    // message-loop callback after they are built (a sampler reading its
+    // sounds), and that is not something the user did.
+    juce::uint32 settleBaselineAtMs = 0;
+
+    // A knob on a built-in plugin, or a preset picked in one, changes the
+    // plugin's own tree in the Edit and nothing in the song. An external
+    // plugin's knob reaches the Edit as its changed flag (polled in
+    // timerCallback).
+    struct PluginStateWatcher : juce::ValueTree::Listener
+    {
+        std::function<void()> onChange;
+
+        void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&) override  { heard (tree); }
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override            { heard (parent); }
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override     { heard (parent); }
+
+        void heard (juce::ValueTree tree)
+        {
+            for (; tree.isValid(); tree = tree.getParent())
+                if (tree.hasType (te::IDs::PLUGIN))
+                {
+                    if (onChange)
+                        onChange();
+
+                    return;
+                }
+        }
+    };
+
+    PluginStateWatcher pluginStateWatcher;
+    juce::ValueTree watchedEditState;   // after the watcher: let go of it first
 
     // While the live plugin state is copied into the song for an export:
     // the tree changes, the document does not (see openExport).

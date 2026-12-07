@@ -105,6 +105,15 @@ private:
         double wallClockMs = 0.0;
     };
 
+    // Where a key's note goes: the target as it was when the key went down.
+    // A selection change while the key is held must not send the release --
+    // the note-off, or the recorded note -- somewhere else.
+    struct Target
+    {
+        juce::String generatorId, patternId;
+        bool patternMode = true;
+    };
+
     // A key that is down: where it started, so the release can write the note.
     struct Held
     {
@@ -114,6 +123,7 @@ private:
         bool recorded = false;    // false when the press was not being recorded
         double captureBeat = 0.0; // on the capture clock, see captureClock
         std::optional<double> barPhase;
+        Target target;
     };
 
     // Where a note played at a given moment belongs.
@@ -138,10 +148,10 @@ private:
     void push (Event);
     void handleEvent (const Event&, double nowMs, double playheadSeconds);
 
-    te::AudioTrack* targetTrack() const;
-    void sound (int pitch, int velocity, bool noteOn);
+    Target currentTarget() const  { return { targetGeneratorId, targetPatternId, patternMode }; }
+    void sound (const Target&, int pitch, int velocity, bool noteOn);
 
-    std::optional<Destination> destinationFor (double editBeat) const;
+    std::optional<Destination> destinationFor (const Target&, double editBeat) const;
     void writeNote (const Held&, double endBeat);
     void finishHeldNotes (double endBeat);
 

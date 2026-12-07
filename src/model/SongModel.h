@@ -1024,7 +1024,16 @@ public:
     void setVolumeDb (float db, juce::UndoManager* um)  { state.setProperty (ids::volumeDb, db, um); }
     void setPan (float p, juce::UndoManager* um)        { state.setProperty (ids::pan, p, um); }
     void setMuted (bool m, juce::UndoManager* um)       { state.setProperty (ids::mute, m, um); }
-    void setSoloed (bool s, juce::UndoManager* um)      { state.setProperty (ids::solo, s, um); }
+
+    // Solo is a way of listening to the mix, not a change to it, so it is
+    // never in the undo history (as in Logic, Live and FL Studio): ⌘Z after a
+    // solo undoes the last edit, not the solo. It is still saved, and still an
+    // unsaved change. Mute, which is part of the mix, stays undoable.
+    //
+    // A reference track's solo is exclusive among the references -- the A/B
+    // switch is between the mix and one reference -- and is made so here, in
+    // the same click, rather than tidied up after.
+    void setSoloed (bool s);
 
     // The group bus this generator feeds, or empty for straight to the master.
     // Not a mixer property: it moves audio from one bus to another, which is a
@@ -1061,8 +1070,30 @@ public:
     // load, the same way an internal effect keeps its settings. Kept under an
     // INSTRUMENT node of our own so it can never be mistaken for the PLUGIN
     // node that describes an external instrument.
-    juce::ValueTree getInternalState() const;
+    //
+    // There is one INSTRUMENT per plugin type the generator has played this
+    // session. The live state is captured without the undo manager (it is
+    // not an edit), so nothing undoable may add or remove these nodes: the
+    // history finds children by index, and a node it does not know about
+    // moves them. replaceInstrument therefore leaves them, the sync asks for
+    // the one its type plays (getInternalState (pluginType)) -- so undoing a
+    // replace finds the old instrument's knobs where they were -- and a load,
+    // which has no history to keep, drops the rest.
+    juce::ValueTree getInternalState() const;   // the first, whatever its type
+    juce::ValueTree getInternalState (const juce::String& pluginTypeName) const;
+
+    // Writes the state into the INSTRUMENT holding that plugin type, in
+    // place: the holder keeps its position among the generator's children,
+    // which the undo history remembers children by. A type with no holder
+    // yet gets one on the end. An invalid tree removes every holder.
     void setInternalState (const juce::ValueTree& pluginState, juce::UndoManager*);
+
+    // Every INSTRUMENT but the one holding `pluginType`. Only for a song
+    // with no undo history (a load):
+    // removing a child behind the history's back moves the children it
+    // remembers by position.
+    void dropInternalStatesOtherThan (const juce::String& pluginTypeName, juce::UndoManager*);
+    int getNumInternalStates() const;
 
     // For type "sampler": the samples it plays, in the order the sampler gets
     // them. Empty for every other type, and the SOUNDS node stays out of the
@@ -1563,7 +1594,7 @@ public:
     void setVolumeDb (float db, juce::UndoManager* um)  { state.setProperty (ids::volumeDb, db, um); }
     void setPan (float p, juce::UndoManager* um)        { state.setProperty (ids::pan, juce::jlimit (-1.0f, 1.0f, p), um); }
     void setMuted (bool m, juce::UndoManager* um)       { state.setProperty (ids::mute, m, um); }
-    void setSoloed (bool s, juce::UndoManager* um)      { state.setProperty (ids::solo, s, um); }
+    void setSoloed (bool s)                             { state.setProperty (ids::solo, s, nullptr); }   // see Generator::setSoloed
 
     // The same set a generator calls its mixer properties, so a fader drag on
     // a group takes the same cheap path a fader drag on a track does.
@@ -1947,5 +1978,14 @@ public:
 
     juce::ValueTree state;
 };
+
+// Whether two song trees are the same document: what the title's "*" and the
+// question before closing are about. A tree the song is back to by undo
+// counts as the same even where the bytes differ: an effect chain, a send
+// list or an automation list is made on first use without the undo manager
+// (so that looking at one is not an edit), and undoing back past the first
+// effect leaves an empty <EFFECTS/> that was not there before. A node with
+// nothing in it says nothing, so both sides are compared without them.
+bool isSameDocument (const juce::ValueTree& a, const juce::ValueTree& b);
 
 } // namespace carve::model

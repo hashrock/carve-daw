@@ -34,6 +34,10 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     // the Edit, so it outlives the songs loaded into it.
     sync::setMasteringActive (*edit, false);
 
+    pluginStateWatcher.onChange = [this] { unsavedCheckPending = true; };
+    watchedEditState = edit->state;
+    watchedEditState.addListener (&pluginStateWatcher);
+
     // The reference player, last on the master, for as long as the Edit lasts.
     referencePlayerPlugin = edit->getPluginCache().createNewPlugin (plugins::ReferencePlayerPlugin::xmlTypeName, {});
     referencePlayer = dynamic_cast<plugins::ReferencePlayerPlugin*> (referencePlayerPlugin.get());
@@ -402,9 +406,14 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     exportWindow.reset();
     missingMediaWindow.reset();   // it was about the song that just went away
     undoManager.clearUndoHistory();
+    lastSoloedReference.clear();   // an id from the song going away
 
     song.state.removeListener (this);
     song = std::move (newSong);
+
+    // With the history empty, the one moment instrument states left over from
+    // a replace-and-undo can be dropped (see Generator::getInternalState).
+    sync::dropStaleInstrumentStates (song);
     song.state.addListener (this);
 
     // Before the sync: a recording still running would otherwise write its
@@ -453,8 +462,8 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // Last, because handing the song to the views can write to the tree and a
     // song that has just been loaded has nothing unsaved by definition.
     currentFile = std::move (sourceFile);
-    hasUnsavedChanges = false;
-    updateDocumentDisplay();
+    markSaved();
+    settleBaselineAtMs = juce::Time::getMillisecondCounter() + 1000;
 
     // After the flags above on purpose: a relink is a change to the document
     // the file on disk does not have, so it should count as unsaved.
@@ -500,10 +509,79 @@ void MainComponent::markDirty()
     if (capturingPluginState)
         return;
 
-    if (hasUnsavedChanges)
-        return;   // a fader drag arrives here on every mouse move
+    // Worked out on the next timer tick rather than here: a fader drag
+    // arrives on every mouse move.
+    unsavedCheckPending = true;
+    settleBaselineAtMs = 0;   // the user's doing, not an instrument settling
+}
 
-    hasUnsavedChanges = true;
+juce::ValueTree MainComponent::capturedDocument()
+{
+    auto document = song.state.createCopy();
+
+    if (editSync != nullptr)
+    {
+        // The capture matches generators to tracks by position, which only
+        // holds once the Edit has caught up with the song.
+        if (editSync->isResyncPending())
+            editSync->resyncNow();
+
+        sync::captureLivePluginState (model::Song (document), *edit, sync::CaptureFor::comparing);
+    }
+
+    return document;
+}
+
+void MainComponent::refreshUnsavedChanges()
+{
+    unsavedCheckPending = false;
+    lastUnsavedCheckMs = juce::Time::getMillisecondCounter();
+
+    const bool unsaved = ! model::isSameDocument (savedDocument, capturedDocument());
+
+    if (unsaved != hasUnsavedChanges)
+    {
+        hasUnsavedChanges = unsaved;
+        updateDocumentDisplay();
+    }
+}
+
+void MainComponent::updateUnsavedState()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool editCaughtUp = editSync == nullptr || ! editSync->isResyncPending();
+
+    if (settleBaselineAtMs != 0 && now >= settleBaselineAtMs && editCaughtUp)
+    {
+        settleBaselineAtMs = 0;
+        markSaved();
+        return;
+    }
+
+    if (settleBaselineAtMs != 0)
+        return;   // still settling: no "*" for what the instruments did on their own
+
+    // An external plugin's knob: tracktion hears it from the plugin and marks
+    // its Edit changed half a second later. (So do some of the sync's own
+    // writes; the check then finds nothing, which is all that costs.)
+    if (edit->hasChangedSinceSaved())
+    {
+        edit->resetChangedStatus();
+        unsavedCheckPending = true;
+    }
+
+    // A few times a second at most, and once the Edit has caught up: each
+    // check copies the song and asks every live plugin for its state.
+    if (unsavedCheckPending && editCaughtUp && now - lastUnsavedCheckMs >= 250)
+        refreshUnsavedChanges();
+}
+
+void MainComponent::markSaved()
+{
+    savedDocument = capturedDocument();
+    edit->resetChangedStatus();
+    unsavedCheckPending = false;
+    hasUnsavedChanges = false;
     updateDocumentDisplay();
 }
 
@@ -1415,7 +1493,10 @@ void MainComponent::updateReferencePlayer()
         if (generator.isReference() && generator.isSoloed())
             soloed.push_back (generator);
 
-    // The newly soloed one wins; the one that was already playing gives way.
+    // A solo click keeps the references exclusive itself (Generator::setSoloed).
+    // Two can still arrive together -- from a file, or an undone delete
+    // bringing a soloed one back -- and then the one that was not already
+    // playing wins.
     if (soloed.size() > 1)
     {
         auto keep = std::find_if (soloed.begin(), soloed.end(),
@@ -1423,7 +1504,7 @@ void MainComponent::updateReferencePlayer()
 
         for (auto& g : soloed)
             if (g.getId() != keep->getId())
-                g.setSoloed (false, nullptr);
+                g.setSoloed (false);
 
         soloed = { *keep };
     }
@@ -1469,18 +1550,34 @@ void MainComponent::updateReferencePlayer()
 }
 
 // Backslash: the last soloed reference's solo, flipped -- A/B from the keys.
+// The first reference when that one has been deleted (or none was soloed
+// yet): it used to do nothing at all once the last soloed one was gone.
 void MainComponent::toggleReferenceSolo()
 {
+    std::optional<model::Generator> target;
+
     for (auto generator : song.getGenerators())
-        if (generator.isReference() && (lastSoloedReference.isEmpty() || generator.getId() == lastSoloedReference))
+        if (generator.isReference())
         {
-            lastSoloedReference = generator.getId();
-            generator.setSoloed (! generator.isSoloed(), nullptr);
-            updateReferencePlayer();
-            return;
+            if (! target)
+                target = generator;
+
+            if (generator.getId() == lastSoloedReference)
+            {
+                target = generator;
+                break;
+            }
         }
 
-    showTransientMessage (TRANS ("No reference track: add one with + Generator > Reference track"));
+    if (! target)
+    {
+        showTransientMessage (TRANS ("No reference track: add one with + Generator > Reference track"));
+        return;
+    }
+
+    lastSoloedReference = target->getId();
+    target->setSoloed (! target->isSoloed());
+    updateReferencePlayer();
 }
 
 void MainComponent::setMasteringMode (bool on)
@@ -1790,8 +1887,13 @@ void MainComponent::exportSongBundle()
 void MainComponent::writeSongBundleTo (const juce::File& zipFile)
 {
     // The live plugins' state goes into the song first, as every save does.
+    // Not an edit, and not a save of the song either: it is as unsaved
+    // afterwards as it was before.
     if (editSync != nullptr)
+    {
+        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
         editSync->captureLivePluginState();
+    }
 
     auto bundle = model::planSongBundle (song);
     const auto name = zipFile.getFileNameWithoutExtension();
@@ -1961,7 +2063,10 @@ bool MainComponent::writeSongTo (const juce::File& file)
     // An external plugin's state only exists inside the live instance until
     // this copies it into the model, so every save has to come through here.
     if (editSync != nullptr)
+    {
+        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
         editSync->captureLivePluginState();
+    }
 
     if (! song.saveToFile (file))
     {
@@ -1975,13 +2080,15 @@ bool MainComponent::writeSongTo (const juce::File& file)
     sandbox::rememberAccess (file);   // so the next launch can save over it, and reopen it
     rememberSongDirectory (file);
     rememberRecentSong (file);
-    hasUnsavedChanges = false;   // captureLivePluginState above will have set it
-    updateDocumentDisplay();
+    markSaved();
     return true;
 }
 
 void MainComponent::confirmDiscardChanges (std::function<void (bool)> onResolved)
 {
+    // Asked now, not as of the last tick: a knob may have moved since.
+    refreshUnsavedChanges();
+
     if (! hasUnsavedChanges)
     {
         onResolved (true);
@@ -2311,6 +2418,7 @@ void MainComponent::timerCallback()
 
     playlist.setPlayheadBeats (songBeat);
     updateReferencePlayer();
+    updateUnsavedState();
 
     // The analyzer reads before the master fader, which comes after it.
     if (analyzer != nullptr)

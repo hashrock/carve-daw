@@ -60,7 +60,7 @@ namespace
                 if (options.muteSolo)
                 {
                     if (i == 1) generator.setMuted (true, nullptr);
-                    if (i == 2) generator.setSoloed (true, nullptr);
+                    if (i == 2) generator.setSoloed (true);
                 }
 
                 if (! options.clips)
