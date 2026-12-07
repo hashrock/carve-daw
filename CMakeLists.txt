@@ -430,6 +430,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/BassModel.cpp
     src/plugins/BassModelPlugin.h
     src/plugins/BassModelPlugin.cpp
+    src/plugins/EffectId.h
     src/plugins/FactoryPresets.h
     src/plugins/FactoryPresets.cpp
     src/plugins/DrumModel.h

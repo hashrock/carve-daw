@@ -9,12 +9,12 @@
 #include "DrumModelPlugin.h"
 #include "DrumSynthPlugin.h"
 #include "DuckerPlugin.h"
+#include "EffectId.h"
 #include "ElectricBassPlugin.h"
 #include "GabberKickPlugin.h"
 #include "PianoPlugin.h"
 #include "WavetablePlugin.h"
 #include "VocalModelPlugin.h"
-#include "sync/EngineIds.h"
 
 namespace carve::plugins::presets
 {
@@ -766,7 +766,7 @@ bool isStructuralProperty (const juce::Identifier& property)
             || property == te::IDs::windowY
             || property == te::IDs::windowLocked
             || property == te::IDs::quickParamName
-            || property == sync::effectIdProperty;
+            || property == effectIdProperty;
 }
 
 // Automation belongs to the song, not to the sound: a preset load should

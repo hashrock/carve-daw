@@ -15,6 +15,7 @@
 #include "plugins/BreakPlugin.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
+#include "plugins/EffectId.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -22,12 +23,9 @@ namespace te = tracktion;
 namespace carve::sync
 {
 
-// Stamped by EditSync onto the tracktion plugin it builds for a model Effect.
-// It is what lets a resync reconcile the chain instead of rebuilding it, and
-// it is also how anything else tells an insert effect apart from the track's
-// instrument -- an insert can be an ExternalPlugin too, so "is it external?"
-// is not the question.
-inline const juce::Identifier effectIdProperty ("carveEffectId");
+// What EditSync stamps on the plugin it builds for a model Effect
+// (plugins/EffectId.h).
+using plugins::effectIdProperty;
 
 inline juce::String getEffectId (const te::Plugin& plugin)
 {
