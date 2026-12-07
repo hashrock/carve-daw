@@ -16,6 +16,7 @@
 #include "voice/SungPitch.h"
 #include "NoteLanes.h"
 #include "NoteClipboard.h"
+#include "NudgeTransactions.h"
 
 namespace carve::app
 {
@@ -378,10 +379,10 @@ public:
     double getQuantiseStrength() const  { return quantiseStrength; }
     double getQuantiseSwing() const     { return quantiseSwing; }
 
-    // Quantises the whole pattern, selection or no selection. Fixing the
-    // timing is something you do to a part rather than to the handful of notes
-    // that happen to be picked out, and a quantise that did only those left
-    // the rest of the pattern behind -- which is the one result nobody wants.
+    // Quantises the selected notes, or the whole pattern when nothing is
+    // selected -- what every other DAW's Q does. With nothing picked out the
+    // part is what is meant; with a selection, it is what was picked out, so
+    // a pushed fill or a deliberately late note can be left alone.
     void quantiseNotes();
 
     //==============================================================================
@@ -453,6 +454,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
     void modifierKeysChanged (const juce::ModifierKeys&) override;
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -572,6 +574,17 @@ private:
     TwoFingerScroll twoFingerScroll;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+
+    // Esc during a drag: whatever it did so far is taken back, and the rest of
+    // the drag does nothing. False when no drag was under way.
+    bool cancelDrag();
+
+    // The arrow keys: the selection moved by whole steps -- deltaBeats in
+    // time, deltaPitch in semitones -- clamped the way a drag is. Presses in
+    // quick succession are one step of undo (NudgeTransactions.h).
+    bool nudgeSelection (double deltaBeats, int deltaPitch);
+    NudgeTransactions nudgeTransactions { "Nudge notes" };
+
     void setPixelsPerBeat (double newPixelsPerBeat, float anchorX);
 
     // Which key means what is shared with the playlist: SelectionModifiers.h.

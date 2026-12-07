@@ -1,4 +1,5 @@
 #include "MixerComponent.h"
+#include "KeyNames.h"
 
 #include <map>
 
@@ -529,9 +530,9 @@ public:
         masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff8a5a1f));
         masteringButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
         masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff2d2a0));
-        masteringButton.setTooltip ("Mastering mode (shift-cmd-M): hear the mastering chain. "
-                                    "Off, it is bypassed -- no CPU, no latency -- "
-                                    "but a mixdown export still goes through it");
+        masteringButton.setTooltip (keynames::forPlatform ("Mastering mode (shift-cmd-M): hear the mastering chain. "
+                                                         "Off, it is bypassed -- no CPU, no latency -- "
+                                                         "but a mixdown export still goes through it"));
         masteringButton.onClick = [this]
         {
             if (onMasteringModeChanged != nullptr)

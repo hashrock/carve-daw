@@ -130,7 +130,7 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     editor.onEscapeKey = [this] { dismiss(); };
     editor.onCommandReturn = [this] { apply(); };
 
-    applyButton.setTooltip (TRANS ("Write the lyrics to the notes (Cmd+Return)"));
+    applyButton.setTooltip (keynames::forPlatform (TRANS ("Write the lyrics to the notes (Cmd+Return)")));
     applyButton.onClick = [this] { apply(); };
     cancelButton.onClick = [this] { dismiss(); };
 
@@ -244,8 +244,8 @@ void LyricsPanel::dismiss()
 LyricsBar::LyricsBar()
 {
     field.onClick = [this] { if (onEdit) onEdit(); };
-    field.setTooltip (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
-                             "the selected ones, or from the selected one on, or all of them"));
+    field.setTooltip (keynames::forPlatform (TRANS ("Lyrics (Cmd+L): type or paste a line of lyrics over the notes -- "
+                                                    "the selected ones, or from the selected one on, or all of them")));
     field.setWantsKeyboardFocus (false);
     addAndMakeVisible (field);
 
@@ -319,7 +319,7 @@ void LyricsBar::Field::paintButton (juce::Graphics& g, bool highlighted, bool do
     auto inner = getLocalBounds().reduced (8, 0);
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText ("Cmd+L", inner.removeFromRight (44), juce::Justification::centredRight, false);
+    g.drawText (keynames::forPlatform ("Cmd+L"), inner.removeFromRight (44), juce::Justification::centredRight, false);
 
     const bool empty = text.isEmpty();
     g.setFont (uiFont (fonts::normal));
@@ -827,11 +827,11 @@ PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
     selectToolButton.setTooltip (TRANS ("Select (E): rubber-band notes, then move or delete them"));
     pitchToolButton.setTooltip (TRANS ("Pitch (P): draw the line the singer sings over the notes; "
                                        "right-drag puts it back to the singer's own"));
-    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
-    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
     rowsShorterButton.setTooltip (TRANS ("Shorter rows"));
     rowsTallerButton.setTooltip (TRANS ("Taller rows"));
-    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the whole pattern's note starts onto the grid, with swing"));
+    quantiseButton.setTooltip (TRANS ("Quantise (Q): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing"));
 
     quantiseButton.setWantsKeyboardFocus (false);
     quantiseButton.onClick = [this] { showQuantisePanel(); };
@@ -1808,9 +1808,12 @@ void PianoRollContent::updateShortcutBar()
         entries.push_back ({ "right-drag lane", "erase" });
 
     if (hasSelection)
+    {
         entries.push_back ({ "right-click", "delete selected" });
+        entries.push_back ({ "arrow keys", "transpose / nudge" });
+    }
 
-    entries.push_back ({ "Q", "quantise pattern" });
+    entries.push_back ({ "Q", hasSelection ? "quantise selection" : "quantise pattern" });
 
     entries.push_back ({ selectTool ? "D" : "E", selectTool ? "draw tool" : "select tool" });
 

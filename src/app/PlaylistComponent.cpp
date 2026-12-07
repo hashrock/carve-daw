@@ -190,8 +190,8 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     selectToolButton.setTooltip (TRANS ("Select (E): click and drag clips, or rubber-band empty space"));
     // Plain ASCII: a char* literal with anything else in it trips a jassert in
     // juce::String.
-    zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
-    zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
+    zoomOutButton.setTooltip (keynames::forPlatform (TRANS ("Zoom out (- key, or cmd-scroll)")));
+    zoomInButton.setTooltip (keynames::forPlatform (TRANS ("Zoom in (= key, or cmd-scroll)")));
     addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
@@ -1348,6 +1348,7 @@ void PlaylistComponent::updateShortcutHelp()
         entries.push_back ({ "Cmd+D", "duplicate" });
         entries.push_back ({ "Cmd+C / Cmd+X", "copy / cut" });
         entries.push_back ({ "right-click", "delete selected" });
+        entries.push_back ({ "arrow keys", "move a bar" });
     }
 
     // Paste is worth listing whenever there is something to paste, selection or
@@ -4833,6 +4834,115 @@ void PlaylistComponent::mouseUp (const juce::MouseEvent& event)
     repaint();
 }
 
+bool PlaylistComponent::cancelDrag()
+{
+    switch (dragMode)
+    {
+        case DragMode::none:
+            return false;
+
+        // These only ever changed the selection or what is drawn, so there
+        // is nothing in the song to take back -- and no transaction of their
+        // own was opened to take it back from.
+        case DragMode::rubberBand:
+            selectedClips = rubberBandBaseSelection;
+            selectionChanged();
+            break;
+
+        case DragMode::row:
+            rowDragGeneratorId = {};
+            rowDragGap = -1;
+            break;
+
+        // Everything else opened a transaction at the press and wrote into
+        // it; taking that back puts the song as it was before the press.
+        case DragMode::paint:
+        case DragMode::flipbookRange:
+        case DragMode::erase:
+        case DragMode::move:
+        case DragMode::trim:
+        case DragMode::patternLength:
+        case DragMode::loopRange:
+        case DragMode::marker:
+        case DragMode::autoPoint:
+            undoManager.undoCurrentTransactionOnly();
+            break;
+    }
+
+    // As mouseUp winds a drag up, but without what a release means: no
+    // toggle for an armed click, no flipbook made, no seek.
+    pendingToggleClip = {};
+    originCopies.clear();
+    flipbookRow = -1;
+    flipbookDragged = false;
+    dragMode = DragMode::none;
+    dragOriginStarts.clear();
+    dragMarker = {};
+    dragAutoPoint = {};
+    dragAutoRow = -1;
+    trimClip = {};
+    trimTargets.clear();
+    patternFollowers.clear();
+    rubberBand = {};
+    rubberBandBaseSelection.clear();
+    pruneSelection();
+    selectionChanged();
+    updateHover (lastMousePosition);
+    repaint();
+    return true;
+}
+
+bool PlaylistComponent::nudgeSelection (int direction)
+{
+    if (selectedClips.empty() || dragMode != DragMode::none)
+        return false;
+
+    // The earliest clip is the one a bar is measured from, as the grabbed clip
+    // is in a drag: a bar after the one it starts in, or the bar before.
+    dragOriginStarts.clear();
+
+    for (const auto& state : selectedClips)
+        if (auto placement = placementFor (state))
+            dragOriginStarts.push_back (placement->start);
+
+    if (dragOriginStarts.size() != selectedClips.size())
+    {
+        dragOriginStarts.clear();
+        return true;
+    }
+
+    const auto anchor = *std::min_element (dragOriginStarts.begin(), dragOriginStarts.end());
+    const auto barStart = snapToBar (anchor + beatTolerance);
+    const auto delta = direction > 0 ? nextBarAfter (barStart) - barStart
+                                     : -barLengthAt (std::max (0.0, barStart - beatTolerance));
+
+    nudgeTransactions.begin (undoManager, juce::Time::getMillisecondCounter());
+
+    dragAnchorOriginStart = anchor;
+    dragLastStart = anchor;
+    dragSelectionTo (anchor + delta, {});
+    dragOriginStarts.clear();
+    return true;
+}
+
+void PlaylistComponent::selectAllClips()
+{
+    std::vector<juce::ValueTree> all;
+
+    for (int row = 0; row < song.getNumGenerators(); ++row)
+        for (const auto& placement : placementsFor (song.getGenerator (row)))
+            all.push_back (placement.state);
+
+    selectedClips = std::move (all);
+    selectionChanged();
+}
+
+// A trackpad pinch zooms in time about the pointer, as Cmd+scroll does.
+void PlaylistComponent::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
+{
+    setPixelsPerBeat (pixelsPerBeat * (double) scaleFactor, e.position.x);
+}
+
 void PlaylistComponent::mouseWheelMove (const juce::MouseEvent& e,
                                         const juce::MouseWheelDetails& wheel)
 {
@@ -4978,11 +5088,36 @@ bool PlaylistComponent::keyPressed (const juce::KeyPress& key)
     if (rackMode)
         return false;
 
+    // Esc takes back the drag under way; with none, it lets go of the
+    // selection. With neither it is not ours.
+    if (key == juce::KeyPress::escapeKey)
+    {
+        if (cancelDrag())
+            return true;
+
+        if (selectedClips.empty())
+            return false;
+
+        clearSelection();
+        return true;
+    }
+
     if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
     {
         duplicateSelection();
         return true;
     }
+
+    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
+    {
+        selectAllClips();
+        return true;
+    }
+
+    // Left / right move the selection a bar; with nothing selected they are
+    // left to the viewport.
+    if (key == juce::KeyPress (juce::KeyPress::leftKey) || key == juce::KeyPress (juce::KeyPress::rightKey))
+        return nudgeSelection (key.getKeyCode() == juce::KeyPress::rightKey ? 1 : -1);
 
     if (key == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0))
     {

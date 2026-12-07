@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "Fonts.h"
+#include "KeyNames.h"
 #include "TouchUi.h"
 
 namespace carve::app
@@ -42,11 +43,13 @@ public:
         // Translated here, once for every bar, rather than where each list
         // is written: the touch rewording above works on the English, and a
         // key cap ("Cmd+D", "Space") has no entry in the table and stays as
-        // printed. See Localisation.h; the checker knows these lists.
+        // printed. See Localisation.h; the checker knows these lists. The
+        // keys are then spelled the platform's way: "Cmd+D" is "⌘D" on the
+        // Mac and "Ctrl+D" elsewhere (KeyNames.h).
         for (auto& entry : newEntries)
         {
-            entry.keys = TRANS (entry.keys);
-            entry.action = TRANS (entry.action);
+            entry.keys = keynames::forPlatform (TRANS (entry.keys));
+            entry.action = keynames::forPlatform (TRANS (entry.action));
         }
 
         if (newEntries == entries)
@@ -118,7 +121,8 @@ private:
             const bool rightDrag = keys.contains ("right") && keys.contains ("drag");
             const bool needsDesktop = rightDrag || keys.contains ("cmd") || keys.contains ("shift")
                                       || keys.contains ("alt") || keys.contains ("ctrl") || keys.contains ("scroll")
-                                      || keys.contains ("hover") || keys.startsWith ("drop");
+                                      || keys.contains ("hover") || keys.contains ("arrow")
+                                      || keys.startsWith ("drop");
 
             // A key on its own: one character, or one of the named ones. What
             // is left after these is a gesture or the name of something on

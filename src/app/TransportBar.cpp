@@ -3,6 +3,7 @@
 #include "model/SampleSongs.h"
 #include "Fonts.h"
 #include "TouchUi.h"
+#include "KeyNames.h"
 
 namespace carve::app
 {
@@ -414,7 +415,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
-    browserButton.setTooltip (TRANS ("Sample browser (cmd-B)"));
+    browserButton.setTooltip (keynames::forPlatform (TRANS ("Sample browser (cmd-B)")));
     browserButton.onClick = [this] { if (onToggleBrowser) onToggleBrowser(); };
 
     propertiesButton.setClickingTogglesState (false);   // MainComponent sets the state
@@ -433,8 +434,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     rewindButton.setTooltip (TRANS ("Back a bar"));
     forwardButton.setTooltip (TRANS ("Forward a bar"));
     playButton.setTooltip (TRANS ("Play / pause (Space)"));
-    recordButton.setTooltip (TRANS ("Record MIDI into the playing pattern (Cmd+R)"));
-    captureButton.setTooltip (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)"));
+    recordButton.setTooltip (keynames::forPlatform (TRANS ("Record MIDI into the playing pattern (Cmd+R)")));
+    captureButton.setTooltip (keynames::forPlatform (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)")));
     stopButton.setTooltip (TRANS ("Stop and return to the start"));
 
     // The top bar's buttons too: next to the document name and each other,
@@ -490,8 +491,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     // --- undo / redo
     undoButton.onClick = [this] { undoManager.undo(); };
     redoButton.onClick = [this] { undoManager.redo(); };
-    undoButton.setTooltip (TRANS ("Undo (cmd-Z)"));
-    redoButton.setTooltip (TRANS ("Redo (shift-cmd-Z)"));
+    undoButton.setTooltip (keynames::forPlatform (TRANS ("Undo (cmd-Z)")));
+    redoButton.setTooltip (keynames::forPlatform (TRANS ("Redo (shift-cmd-Z)")));
 
     // --- mixer, master
     mixerButton.onClick = [this] { if (onOpenMixer) onOpenMixer(); };

@@ -11,6 +11,7 @@
 #include "TouchUi.h"
 #include "ActionBar.h"
 #include "IconButton.h"
+#include "NudgeTransactions.h"
 #include "SelectionModifiers.h"
 #include "ShortcutHelpBar.h"
 #include "model/SongModel.h"
@@ -228,6 +229,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
     void modifierKeysChanged (const juce::ModifierKeys&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
@@ -409,6 +411,18 @@ private:
     TwoFingerScroll twoFingerScroll;
     juce::ModifierKeys touchModifiers;
     void cancelGesture (const juce::MouseEvent&);
+
+    // Esc during a drag: whatever it did so far is taken back, and the rest of
+    // the drag does nothing. False when no drag was under way.
+    bool cancelDrag();
+
+    // The arrow keys: the selected clips a bar later (direction 1) or earlier
+    // (-1), all or nothing as a drag is. Presses in quick succession are one
+    // step of undo (NudgeTransactions.h).
+    bool nudgeSelection (int direction);
+    NudgeTransactions nudgeTransactions { "Nudge clips" };
+
+    void selectAllClips();
 
     // The touch build's bar under the selected clips (see ActionBar.h), and
     // what its buttons do. Null on the desktop.

@@ -572,7 +572,7 @@ R"ja(
 "Zoom in (= key, or cmd-scroll)" = "拡大 (= キー、または Cmd+スクロール)"
 "Shorter rows" = "行を低く"
 "Taller rows" = "行を高く"
-"Quantise (Q): pull the whole pattern's note starts onto the grid, with swing" = "Quantise (Q)：Pattern 全体のノートの頭を Grid に合わせる（Swing も反映）"
+"Quantise (Q): pull the selected notes' starts onto the grid, or the whole pattern's when nothing is selected, with swing" = "Quantise (Q)：選択したノートの頭を Grid に合わせる。選択がなければ Pattern 全体（Swing も反映）"
 ", bars vary" = "、小節数は置く場所で変わる"
 
 // PianoRollWindow.cpp: the lyrics strip and panel
@@ -771,6 +771,10 @@ R"ja(
 "ignore snap" = "Snap を無視"
 "ignoring snap" = "Snap を無視中"
 "quantise pattern" = "Pattern を Quantise"
+"quantise selection" = "選択したノートを Quantise"
+"arrow keys" = "矢印キー"
+"transpose / nudge" = "移調 / 少しずらす"
+"move a bar" = "1 小節ずらす"
 "draw the sung pitch" = "歌うピッチを描く"
 "back to the singer's own" = "歌い手本来に戻す"
 "draw / select tool" = "描画 / 選択ツール"
