@@ -85,7 +85,7 @@ namespace
         return 0;
     }
 
-    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, const model::VisualHit& hit,
+    void drawHit (juce::Graphics& g, juce::Rectangle<float> area, VideoSize frame, const model::VisualHit& hit,
                   double beat, double seconds, double hitSeconds, MediaCache& cache)
     {
         const auto& look = hit.look;
@@ -99,7 +99,7 @@ namespace
         const auto& image = media->frames[frameFor (*media, look, sinceBeats, sinceSeconds)];
 
         // Laid out in video pixels, then scaled to the area.
-        const auto scale = area.getWidth() / (float) videoWidth;
+        const auto scale = area.getWidth() / (float) frame.width;
         const auto amount = look.getAmount();
         auto opacity = look.getOpacity();
 
@@ -109,7 +109,7 @@ namespace
         const auto fitted = juce::RectanglePlacement (juce::RectanglePlacement::centred
                                                       | (media->fillsFrame ? 0 : juce::RectanglePlacement::onlyReduceInSize))
                                 .appliedTo (juce::Rectangle<float> ((float) image.getWidth(), (float) image.getHeight()),
-                                            juce::Rectangle<float> ((float) videoWidth, (float) videoHeight));
+                                            juce::Rectangle<float> ((float) frame.width, (float) frame.height));
 
         const auto centre = fitted.getCentre();
         auto transform = juce::AffineTransform();
@@ -204,11 +204,20 @@ namespace
     }
 }
 
+VideoSize getVideoSize (model::Song::VideoShape shape)
+{
+    if (shape == model::Song::VideoShape::portrait)
+        return { videoHeight, videoWidth };
+
+    return { videoWidth, videoHeight };
+}
+
 VisualScene VisualScene::build (const model::Song& liveSong, const sync::Audition* audition)
 {
     VisualScene scene;
     scene.songCopy = liveSong.state.createCopy();
     const model::Song song (scene.songCopy);
+    scene.size = getVideoSize (song.getVideoShape());
 
     std::vector<model::Generator> visuals;
 
@@ -253,9 +262,9 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     if (scene.isEmpty())
         return;
 
-    // Letterboxed to 16:9 inside whatever it was given.
+    // Letterboxed to the frame's shape inside whatever it was given.
     const auto area = juce::RectanglePlacement (juce::RectanglePlacement::centred)
-                          .appliedTo (juce::Rectangle<float> ((float) videoWidth, (float) videoHeight), bounds);
+                          .appliedTo (juce::Rectangle<float> ((float) scene.size.width, (float) scene.size.height), bounds);
 
     const model::Song song (scene.songCopy);
     const auto beat = song.beatsFromSeconds (seconds);
@@ -267,7 +276,7 @@ void renderFrame (juce::Graphics& g, juce::Rectangle<float> bounds, const Visual
     for (const auto& layer : scene.layers)
         if (layer.drawn)
             for (const auto& hit : model::getShownVisualHits (layer.hits, beat))
-                drawHit (g, area, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
+                drawHit (g, area, scene.size, hit, beat, seconds, song.secondsFromBeats (hit.startBeat), cache);
 }
 
 juce::Image getThumbnail (MediaCache& cache, const juce::File& file)

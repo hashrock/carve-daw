@@ -1192,6 +1192,7 @@ void MainComponent::openExport()
     }
 
     exportWindow = std::make_unique<ExportWindow> (*edit, song, std::move (onClose));
+    exportWindow->setUndoManager (&undoManager);
 
     // An export is of the song, whichever mode the transport is in.
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
@@ -1344,6 +1345,14 @@ void MainComponent::openVideo()
     auto& view = videoWindow->getView();
     view.getPositionSeconds = [this] { return getPlayheadSeconds(); };
     view.getScene = [this]() -> const visual::VisualScene& { return getVisualScene(); };
+    view.onChooseShape = [this] (model::Song::VideoShape shape)
+    {
+        if (shape == song.getVideoShape())
+            return;
+
+        undoManager.beginNewTransaction (TRANS ("Video frame"));
+        song.setVideoShape (shape, &undoManager);
+    };
 }
 
 double MainComponent::getPlayheadSeconds() const

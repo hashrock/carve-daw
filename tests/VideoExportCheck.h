@@ -14,8 +14,9 @@ namespace carve::test
 // any frame red, the bottom-left blue, says the video is the right way up
 // and its colours not swapped. Run by carve-render --check-video.
 //
-// Then the same again, stopped a third of the way through, which has to
-// leave no file behind.
+// Then the same upright, as a short video, in 720x1280 beside it as
+// "<name>-portrait"; and the same again, stopped a third of the way through,
+// which has to leave no file behind.
 //
 // Returns 0 when the file is written, 1 when the encoder failed, and 2 when
 // this machine has no encoder (the reason is printed).

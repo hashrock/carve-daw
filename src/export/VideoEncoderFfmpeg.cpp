@@ -277,8 +277,8 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
     const auto log = juce::File::createTempFile (".log");
 
     ffmpeg::Job command;
-    command.width = video::width;
-    command.height = video::height;
+    command.width = job.size.width;
+    command.height = job.size.height;
     command.fps = video::fps;
     command.audioFile = job.audioFile;
     command.audioChannels = mixdown.getNumChannels();
@@ -310,18 +310,18 @@ juce::String encodeVideo (const VideoEncodeJob& job, std::atomic<float>& progres
             }
 
             const juce::Image::BitmapData pixels (frames.render (frame), juce::Image::BitmapData::readOnly);
-            const auto rowBytes = (size_t) video::width * 4;
+            const auto rowBytes = (size_t) job.size.width * 4;
             bool written = true;
 
             if ((size_t) pixels.lineStride == rowBytes && pixels.pixelStride == 4)
             {
-                written = process.write (pixels.data, rowBytes * (size_t) video::height);
+                written = process.write (pixels.data, rowBytes * (size_t) job.size.height);
             }
             else
             {
-                packed.resize (rowBytes * (size_t) video::height);
+                packed.resize (rowBytes * (size_t) job.size.height);
 
-                for (int y = 0; y < video::height; ++y)
+                for (int y = 0; y < job.size.height; ++y)
                     std::memcpy (packed.data() + (size_t) y * rowBytes, pixels.getLinePointer (y), rowBytes);
 
                 written = process.write (packed.data(), packed.size());

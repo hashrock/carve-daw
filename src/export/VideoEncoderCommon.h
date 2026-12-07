@@ -14,7 +14,7 @@
 namespace carve::app::video
 {
 
-constexpr int width = visual::videoWidth, height = visual::videoHeight, fps = visual::videoFps;
+constexpr int fps = visual::videoFps;
 
 // How many frames the job's range is: at least one.
 int totalFramesFor (const VideoEncodeJob&);

@@ -108,6 +108,29 @@ int runVideoExportCheck (const juce::File& destination)
     std::cout << "Wrote " << job.destination.getFullPathName() << " (" << job.destination.getSize() << " bytes, "
               << juce::String (took, 2) << " s, progress " << progress.load() << ")\n";
 
+    // Upright, as a short video is: the same card in 720x1280, beside it as
+    // "<name>-portrait".
+    if (! writeTone (tone))
+    {
+        std::cerr << "Could not write " << tone.getFullPathName() << "\n";
+        return 1;
+    }
+
+    auto portrait = job;
+    portrait.size = visual::getVideoSize (model::Song::VideoShape::portrait);
+    portrait.destination = job.destination.getSiblingFile (job.destination.getFileNameWithoutExtension() + "-portrait"
+                                                           + job.destination.getFileExtension());
+    std::atomic<float> portraitProgress { 0.0f };
+
+    if (const auto portraitError = app::encodeVideo (portrait, portraitProgress, [] { return false; });
+        portraitError.isNotEmpty() || portrait.destination.getSize() <= 0)
+    {
+        std::cerr << "Portrait video export failed: " << portraitError << "\n";
+        return 1;
+    }
+
+    std::cout << "Wrote " << portrait.destination.getFullPathName() << " (" << portrait.destination.getSize() << " bytes)\n";
+
     // Stopped part way, as the export window's Cancel does: no error, and
     // nothing left behind -- neither the video nor anything beside it.
     if (! writeTone (tone))

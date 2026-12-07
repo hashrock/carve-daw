@@ -48,6 +48,11 @@ public:
         content.setSong (std::move (song));
     }
 
+    void setUndoManager (juce::UndoManager* um)
+    {
+        content.setUndoManager (um);
+    }
+
     void setMasteringMode (bool on)
     {
         content.setMasteringMode (on);

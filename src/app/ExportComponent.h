@@ -40,7 +40,8 @@ namespace carve::app
 //
 // Sized to its content -- put it in a window of preferredWidth x preferredHeight.
 class ExportComponent : public juce::Component,
-                        private juce::Timer
+                        private juce::Timer,
+                        private juce::ValueTree::Listener
 {
 public:
     ExportComponent (te::Edit&, model::Song);
@@ -57,6 +58,11 @@ public:
     // The song is where the loop range and the default file name come from;
     // the Edit only knows about seconds.
     void setSong (model::Song);
+
+    // What choosing a video's frame in the dialog is undone through: the
+    // shape is the song's (Song::VideoShape), which the Video window shows
+    // too, so picking it here is an edit like any other.
+    void setUndoManager (juce::UndoManager* um)  { undoManager = um; }
 
     // Whether the mastering chain is being listened to, for the note that
     // says the file will sound different when it is not. Read from the Edit
@@ -203,6 +209,11 @@ private:
 
     te::Edit& edit;
     model::Song song;
+    juce::UndoManager* undoManager = nullptr;
+
+    // The frame box follows the song's shape however it changes: from the
+    // Video window, or an undo.
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
 
     // Written by the render thread, read by the timer, which folds it into the
     // batch's overall progress for the bar to show. Declared before the bar:
@@ -212,9 +223,10 @@ private:
 
     juce::Label headingLabel, contentLabel, formatLabel, rangeLabel, sampleRateLabel, bitDepthLabel;
 
-    // bitDepthBox and qualityBox share a row: WAV has a depth, Ogg, AAC and
-    // MP3 a bitrate.
-    juce::ComboBox contentBox, formatBox, rangeBox, sampleRateBox, bitDepthBox, qualityBox;
+    // bitDepthBox, qualityBox and frameBox share a row: WAV has a depth,
+    // Ogg, AAC and MP3 a bitrate, and a video its frame -- across, or upright
+    // for a short video (ids are 1 + Song::VideoShape).
+    juce::ComboBox contentBox, formatBox, rangeBox, sampleRateBox, bitDepthBox, qualityBox, frameBox;
     juce::ToggleButton tailButton { TRANS ("Add a 1 second tail") };
     juce::ToggleButton masteringButton { TRANS ("Through the mastering chain") };
 

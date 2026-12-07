@@ -117,3 +117,40 @@ TEST_CASE ("Rows that are not video tracks leave the stacking alone", "[visual]"
     CHECK (scene.layers[1].generatorId == f.upper.getId());
     CHECK (isRed (f.frame().getPixelAt (640, 360)));
 }
+
+TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "[visual][undo]")
+{
+    Fixture f;
+
+    // Every song before the choice existed is across, and stays so.
+    CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
+    CHECK (visual::VisualScene::build (f.song, nullptr).size == visual::VideoSize { 1280, 720 });
+
+    f.um.beginNewTransaction();
+    f.song.setVideoShape (Song::VideoShape::portrait, &f.um);
+
+    const auto scene = visual::VisualScene::build (f.song, nullptr);
+    REQUIRE (scene.size == visual::VideoSize { 720, 1280 });
+
+    juce::Image image (juce::Image::RGB, scene.size.width, scene.size.height, true);
+    {
+        juce::Graphics g (image);
+        visual::renderFrame (g, image.getBounds().toFloat(), scene, 0.5, f.cache);
+    }
+
+    // The 16:9 pictures fill the width, in the middle of the height: the
+    // square at the centre, the backdrop round it, black above and below.
+    CHECK (isRed (image.getPixelAt (360, 640)));
+    CHECK (isBlue (image.getPixelAt (20, 640)));
+    CHECK (image.getPixelAt (360, 100).getBrightness() < 0.05f);
+    CHECK (image.getPixelAt (360, 1180).getBrightness() < 0.05f);
+
+    // Saved with the song, and back across without a trace when undone.
+    const auto reloaded = Song::fromXml (f.song.toXmlString());
+    REQUIRE (reloaded);
+    CHECK (reloaded->getVideoShape() == Song::VideoShape::portrait);
+
+    f.um.undo();
+    CHECK (f.song.getVideoShape() == Song::VideoShape::landscape);
+    CHECK (! f.song.state.hasProperty (ids::videoShape));
+}

@@ -74,6 +74,7 @@ namespace
     {
         bool clearPaper = true;
         bool backdropOnTop = false;   // the backdrop's row dragged above the flipbook's
+        bool portrait = false;        // the song's frame upright, as a short video
     };
 
     class VideoHarness : public juce::Component
@@ -90,11 +91,14 @@ namespace
             if (options.backdropOnTop)
                 song.moveGenerator (back, 0, nullptr);
 
+            if (options.portrait)
+                song.setVideoShape (model::Song::VideoShape::portrait, nullptr);
+
             scene = visual::VisualScene::build (song, nullptr);
             view.getScene = [this]() -> const visual::VisualScene& { return scene; };
             view.getPositionSeconds = [] { return 0.5; };
             addAndMakeVisible (view);
-            setSize (640, 360);
+            setSize (scene.size.width / 2, scene.size.height / 2);
         }
 
         void resized() override  { view.setBounds (getLocalBounds()); }
@@ -116,4 +120,5 @@ CARVE_STORY ("Video", "VideoView")
     story.add ("Flipbook on clear paper over a backdrop", video ({}));
     story.add ("Backdrop row moved to the top", video ({ .backdropOnTop = true }));
     story.add ("Flipbook on white paper over a backdrop", video ({ .clearPaper = false }));
+    story.add ("Upright, as a short video", video ({ .portrait = true }));
 }

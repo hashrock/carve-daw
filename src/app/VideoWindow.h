@@ -32,10 +32,34 @@ public:
     // song or what plays changes.
     std::function<const visual::VisualScene&()> getScene;
 
+    // The scene's frame has changed shape (the song's Song::VideoShape): the
+    // window is resized to it.
+    std::function<void (visual::VideoSize)> onFrameSizeChanged;
+
+    // The menu's choice of shape, for the owner to write into the song.
+    std::function<void (model::Song::VideoShape)> onChooseShape;
+
     VideoView()
     {
         setOpaque (true);
         startTimerHz (visual::videoFps);
+    }
+
+    visual::VideoSize getFrameSize() const  { return frameSize; }
+
+    // Right-click: which way up the video is.
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu() || onChooseShape == nullptr)
+            return;
+
+        const bool portrait = frameSize.height > frameSize.width;
+        juce::PopupMenu menu;
+        menu.addItem (TRANS ("Landscape 16:9 (1280x720)"), true, ! portrait,
+                      [this] { onChooseShape (model::Song::VideoShape::landscape); });
+        menu.addItem (TRANS ("Portrait 9:16, short video (720x1280)"), true, portrait,
+                      [this] { onChooseShape (model::Song::VideoShape::portrait); });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void paint (juce::Graphics& g) override
@@ -51,8 +75,23 @@ public:
 private:
     void timerCallback() override
     {
+        if (getScene)
+        {
+            const auto size = getScene().size;
+
+            if (size != frameSize)
+            {
+                frameSize = size;
+
+                if (onFrameSizeChanged != nullptr)
+                    onFrameSizeChanged (size);
+            }
+        }
+
         repaint();
     }
+
+    visual::VideoSize frameSize;
 };
 
 class VideoWindow final : public juce::DocumentWindow
@@ -68,7 +107,17 @@ public:
         setContentNonOwned (&view, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (240, 135, 3840, 2160);
+        setResizeLimits (135, 135, 3840, 3840);
+
+        // Turned on its side when the song's frame is: a 16:9 window would
+        // show an upright video as a strip down the middle.
+        view.onFrameSizeChanged = [this] (visual::VideoSize size)
+        {
+            const auto longSide = juce::jmax (view.getWidth(), view.getHeight());
+            const auto scale = (float) longSide / (float) juce::jmax (size.width, size.height);
+            setContentComponentSize (juce::roundToInt ((float) size.width * scale),
+                                     juce::roundToInt ((float) size.height * scale));
+        };
 
         // Beside the main window rather than over the middle of it, which
         // is where the playlist being worked on is.

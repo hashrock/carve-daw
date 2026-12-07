@@ -123,6 +123,7 @@ jobs:
         run: |
           if command -v ffprobe > /dev/null; then
             ./scripts/check-video-file.sh check-video.mp4
+            ./scripts/check-video-file.sh check-video-portrait.mp4 h264 aac 720x1280
           else
             echo "No ffprobe on this runner: the file is uploaded for a look instead"
           fi
@@ -131,7 +132,9 @@ jobs:
         if: hashFiles('check-video.mp4') != ''
         with:
           name: check-video-windows
-          path: check-video.mp4
+          path: |
+            check-video.mp4
+            check-video-portrait.mp4
 
       - uses: actions/upload-artifact@v4
         with:

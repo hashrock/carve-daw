@@ -26,7 +26,7 @@ float progressFor (int frame, int totalFrames, std::int64_t sample, std::int64_t
 
 FrameRenderer::FrameRenderer (const VideoEncodeJob& j)
     : job (j),
-      canvas (juce::Image::ARGB, width, height, true, juce::SoftwareImageType())
+      canvas (juce::Image::ARGB, job.size.width, job.size.height, true, juce::SoftwareImageType())
 {
 }
 

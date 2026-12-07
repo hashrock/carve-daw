@@ -18,10 +18,20 @@ struct Audition;
 namespace carve::visual
 {
 
-// The video's fixed format: HD at thirty frames a second, whatever the
-// window or the device. Everything is laid out in these pixels and scaled
-// to the area it is drawn into.
+// The video's format: HD at thirty frames a second, whatever the window or
+// the device -- 1280x720 across, or 720x1280 upright when the song asks for
+// a short video (Song::VideoShape). Everything is laid out in these pixels
+// and scaled to the area it is drawn into.
 constexpr int videoWidth = 1280, videoHeight = 720, videoFps = 30;
+
+struct VideoSize
+{
+    int width = videoWidth, height = videoHeight;
+
+    bool operator== (const VideoSize&) const = default;
+};
+
+VideoSize getVideoSize (model::Song::VideoShape);
 
 // What a frame is drawn from: the song's visual samplers, each a layer, read
 // out of a private copy of the song so it can be drawn on any thread while
@@ -48,6 +58,9 @@ struct VisualScene
     // The song's tempo map, kept to turn the transport's seconds into beats.
     juce::ValueTree songCopy;
 
+    // The frame the pictures are laid out in: the song's shape.
+    VideoSize size;
+
     // Nothing to draw.
     bool isEmpty() const;
 
@@ -58,7 +71,8 @@ struct VisualScene
 };
 
 // Draws the frame at `seconds` on the edit's timeline into `area` (which
-// should be 16:9; it is letterboxed otherwise). The background is black.
+// should be the scene's shape; it is letterboxed otherwise). The background
+// is black.
 void renderFrame (juce::Graphics&, juce::Rectangle<float> area, const VisualScene&, double seconds, MediaCache&);
 
 // A picture, still, for its thumbnail: the first frame.

@@ -45,7 +45,7 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
   プレイリストの「+ Generator > Visual」から足し、Video ウィンドウで見る
 - **書き出し**: WAV / Ogg Vorbis / AAC / MP3、ミックスダウンかステム。ゲーム用の
   イントロ付きループ (`LOOPSTART` / `LOOPLENGTH`) にも対応。ビデオトラックの
-  ある曲は MP4 (H.264 / AAC、720p30) にも書き出せる。macOS / iPad / Windows は
+  ある曲は MP4 (H.264 / AAC、720p30。横長 16:9 か縦長 9:16 のショート動画) にも書き出せる。macOS / iPad / Windows は
   OS のエンコーダ、Linux はインストール済みの ffmpeg を使う
 - **付属**: サンプル曲 4 曲とドラムキット
 
