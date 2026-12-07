@@ -14,6 +14,7 @@
 
 #include "GeneratorTypes.h"
 #include "ModelIds.h"
+#include "voice/LyricText.h"
 #include "voice/SungDynamics.h"
 #include "voice/VoiceStyle.h"
 
@@ -80,7 +81,7 @@ public:
     // other generator carries it along untouched, so a pattern copied from a
     // vocal part to a synth and back keeps its words. Stored only when set,
     // so a song without singing writes no lyric anywhere.
-    static juce::String getDefaultLyric()  { return juce::String (juce::CharPointer_UTF8 ("\xe3\x81\x82")); }   // あ
+    static juce::String getDefaultLyric()  { return voice::lyrics::getDefaultLyric(); }   // あ
 
     juce::String getLyric() const  { return state[ids::lyric].toString(); }
 

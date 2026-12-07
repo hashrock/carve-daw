@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "model/SongModel.h"
+#include "LyricText.h"
 
 namespace carve::voice::utau
 {
@@ -60,7 +60,7 @@ AskedEdges askedEdges (const OtoEntry& entry, double anchorMs, const Timing& tim
 
 juce::String lyricOrDefault (const juce::String& lyric)
 {
-    return lyric.trim().isNotEmpty() ? lyric.trim() : model::Note::getDefaultLyric();
+    return lyric.trim().isNotEmpty() ? lyric.trim() : lyrics::getDefaultLyric();
 }
 
 double Part::consonantEndMs() const

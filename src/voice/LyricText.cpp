@@ -289,7 +289,7 @@ namespace
         if (trimmed.isNotEmpty() || reading == Reading::english)
             return trimmed;
 
-        return u8 ("\xe3\x81\x82");   // あ, model::Note::getDefaultLyric()
+        return getDefaultLyric();
     }
 
     juce::String bracketed (const juce::String& lyric)  { return "[" + lyric + "]"; }
