@@ -10,6 +10,62 @@ using app::PlaylistComponent;
 
 namespace
 {
+    // One step of a gesture played into the playlist, in its own coordinates:
+    // a press, a move with the button held, a release, a change of modifier
+    // keys with the pointer still, a key, or one step of undo.
+    struct Step
+    {
+        enum Kind { down, drag, up, modifiers, key, undo } kind;
+        juce::Point<float> at {};
+        juce::ModifierKeys mods {};
+        int keyCode = 0;
+    };
+
+    // Where the harness's song puts things, from the playlist's private layout
+    // constants (a 120-pixel label column, 14 pixels a beat, 44-pixel rows
+    // under the tool strip, the marker lane and the ruler). Change with
+    // PlaylistComponent.h if it moves them.
+    float beatX (double beat)  { return 120.0f + (float) beat * 14.0f; }
+    float rowTop (int row)     { return (float) (app::toolStrip::height + 20 + 20) + (float) row * 44.0f; }
+    float rowMid (int row)     { return rowTop (row) + 22.0f; }
+    float laneY (int row, float down)  { return rowTop (row) + 44.0f + down; }   // in an expanded row's lane
+    float rulerMid()           { return (float) (app::toolStrip::height + 20 + 10); }
+    float markerLaneMid()      { return (float) (app::toolStrip::height + 10); }
+
+    const auto leftButton = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+    const auto rightButton = juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier);
+    const auto commandLeft = leftButton.withFlags (juce::ModifierKeys::commandModifier);
+    const auto shiftLeft = leftButton.withFlags (juce::ModifierKeys::shiftModifier);
+
+    using Gesture = std::vector<Step>;
+
+    // A press at `from`, a drag through each of `via`, and a release at the
+    // last of them unless `release` is false (the drag is then shown held).
+    Gesture dragGesture (juce::Point<float> from, std::vector<juce::Point<float>> via,
+                         juce::ModifierKeys mods, bool release = true)
+    {
+        Gesture steps { { Step::down, from, mods } };
+
+        for (auto at : via)
+            steps.push_back ({ Step::drag, at, mods });
+
+        if (release)
+            steps.push_back ({ Step::up, via.empty() ? from : via.back(), mods.withoutMouseButtons() });
+
+        return steps;
+    }
+
+    Gesture operator+ (Gesture a, const Gesture& b)
+    {
+        a.insert (a.end(), b.begin(), b.end());
+        return a;
+    }
+
+    Gesture releaseAt (juce::Point<float> at)  { return { { Step::up, at, {} } }; }
+
+    const Gesture escape { { Step::key, {}, {}, juce::KeyPress::escapeKey } };
+    const Gesture undoOnce { { Step::undo } };
+
     struct PlaylistOptions
     {
         int generators = 5;          // 0: an empty song
@@ -27,6 +83,9 @@ namespace
         int dragRow = 0;             // the first row's label: 1 held over the gap under the third, 2 dropped there
         bool dragPatternEdge = false; // the second row's first clip's grip held, a bar in: the pattern-length hint
         bool thenEscape = false;     // ...and Esc pressed while it is held: the drag taken back
+        bool expandFirstRow = false; // the first row's automation lane shown
+        bool visualRow = false;      // a visual sampler's row under the others, for the flipbook range
+        Gesture gesture;             // played in once the playlist is laid out
         double playhead = -1.0;
         int width = 1100, height = 420;
     };
@@ -91,6 +150,9 @@ namespace
                 if (i == 0)
                     firstClipGenerator = generator.getId();
             }
+
+            if (options.visualRow)
+                song.addGenerator ("Pictures", model::Generator::visualSamplerType, nullptr);
 
             if (options.markers)
             {
@@ -223,6 +285,20 @@ namespace
                     playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
             }
 
+            // The disclosure at the right of the first row's name: its
+            // automation lane opens under it.
+            if (options.expandFirstRow && ! expanded && options.generators > 0)
+            {
+                expanded = true;
+                carve::playground::clickAt (playlist, { 120 - 13, (int) rowMid (0) });
+            }
+
+            if (! options.gesture.empty() && ! played)
+            {
+                played = true;
+                playGesture();
+            }
+
             // The pointer resting on a clip that is not selected: its chevron
             // and grip show only then.
             if (options.hoverClip && ! hovered && options.generators > 1)
@@ -238,6 +314,36 @@ namespace
         }
 
     private:
+        void playGesture()
+        {
+            auto source = juce::Desktop::getInstance().getMainMouseSource();
+            const auto now = juce::Time::getCurrentTime();
+            juce::Point<float> pressedAt;
+
+            auto event = [&] (juce::Point<float> at, juce::ModifierKeys mods, bool dragged)
+            {
+                return juce::MouseEvent (source, at, mods, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         &playlist, &playlist, now, pressedAt, now, 1, dragged);
+            };
+
+            for (const auto& step : options.gesture)
+            {
+                switch (step.kind)
+                {
+                    case Step::down:
+                        pressedAt = step.at;
+                        playlist.mouseDown (event (step.at, step.mods, false));
+                        break;
+
+                    case Step::drag:      playlist.mouseDrag (event (step.at, step.mods, true)); break;
+                    case Step::up:        playlist.mouseUp (event (step.at, step.mods, true)); break;
+                    case Step::modifiers: playlist.modifierKeysChanged (step.mods); break;
+                    case Step::key:       playlist.keyPressed (juce::KeyPress (step.keyCode)); break;
+                    case Step::undo:      undo.undo(); break;
+                }
+            }
+        }
+
         PlaylistOptions options;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
@@ -246,6 +352,8 @@ namespace
         juce::String firstClipGenerator;
         bool clicked = false;
         bool hovered = false;
+        bool expanded = false;
+        bool played = false;
     };
 
     carve::playground::Factory playlist (PlaylistOptions options)
@@ -266,6 +374,78 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Clip hovered", playlist ({ .hoverClip = true }));
     story.add ("Pattern length dragged", playlist ({ .dragPatternEdge = true }));
     story.add ("Pattern length drag, Esc", playlist ({ .dragPatternEdge = true, .thenEscape = true }));
+
+    // The drags, each played in with synthesised mouse events and shown let go
+    // -- or held, where what it draws while held is the point. The song is
+    // made without an undo manager, so a variant ending in undo shows exactly
+    // what one step takes back of the gesture: all of it, or the snapshot
+    // differs from the plain arrangement.
+    //
+    // The first row's verse (beats 0-4) carried a bar later, into the gap.
+    const auto moveFirstClip = dragGesture ({ beatX (2), rowMid (0) }, { { beatX (4), rowMid (0) }, { beatX (6), rowMid (0) } }, leftButton);
+    story.add ("Clip moved", playlist ({ .gesture = moveFirstClip }));
+    story.add ("Clip moved, undone", playlist ({ .gesture = moveFirstClip + undoOnce }));
+    story.add ("Clip move, Esc", playlist ({ .gesture = dragGesture ({ beatX (2), rowMid (0) }, { { beatX (6), rowMid (0) } }, leftButton, false) + escape }));
+    // A sampler's clip is still a pattern clip, so this one keeps to bars too.
+    story.add ("Clip moved with the select tool", playlist ({ .selectTool = true, .gesture = dragGesture ({ beatX (5), rowMid (2) }, { { beatX (11), rowMid (2) } }, leftButton) }));
+
+    const auto duplicateFirstClip = dragGesture ({ beatX (2), rowMid (0) }, { { beatX (6), rowMid (0) } }, commandLeft);
+    story.add ("Clip duplicated", playlist ({ .gesture = duplicateFirstClip }));
+    story.add ("Clip duplicated, undone", playlist ({ .gesture = duplicateFirstClip + undoOnce }));
+    story.add ("Duplicate drag, key let go", playlist ({ .gesture = dragGesture ({ beatX (2), rowMid (0) }, { { beatX (6), rowMid (0) } }, commandLeft, false)
+                                                                      + Gesture { { Step::modifiers, {}, leftButton } }
+                                                                      + releaseAt ({ beatX (6), rowMid (0) }) }));
+
+    // ⌘ on the grip of the second row's verse (beats 4-12): the placement
+    // itself, cut to a bar. Without ⌘, the pattern's length.
+    const auto trimSecondRow = dragGesture ({ beatX (12) - 3.0f, rowMid (1) }, { { beatX (10), rowMid (1) }, { beatX (8), rowMid (1) } }, commandLeft);
+    story.add ("Clip trimmed", playlist ({ .gesture = trimSecondRow }));
+    story.add ("Clip trimmed, undone", playlist ({ .gesture = trimSecondRow + undoOnce }));
+    const auto patternLength = dragGesture ({ beatX (12) - 3.0f, rowMid (1) }, { { beatX (8), rowMid (1) } }, leftButton);
+    story.add ("Pattern length let go", playlist ({ .gesture = patternLength }));
+    story.add ("Pattern length let go, undone", playlist ({ .gesture = patternLength + undoOnce }));
+
+    // From the first row's empty bar (beats 4-8) on to the next gap.
+    const auto paintAcross = dragGesture ({ beatX (5), rowMid (0) }, { { beatX (12), rowMid (0) }, { beatX (21), rowMid (0) } }, leftButton);
+    story.add ("Painted across", playlist ({ .gesture = paintAcross }));
+    story.add ("Painted across, undone", playlist ({ .gesture = paintAcross + undoOnce }));
+    story.add ("Paint, Esc", playlist ({ .gesture = dragGesture ({ beatX (5), rowMid (0) }, { { beatX (21), rowMid (0) } }, leftButton, false) + escape }));
+
+    const auto eraseAcross = dragGesture ({ beatX (6), rowMid (1) }, { { beatX (18), rowMid (1) }, { beatX (30), rowMid (1) } }, rightButton);
+    story.add ("Erased across", playlist ({ .gesture = eraseAcross }));
+    story.add ("Erased across, undone", playlist ({ .gesture = eraseAcross + undoOnce }));
+
+    // The select tool from the first row's empty bar down over three rows.
+    story.add ("Rubber band held", playlist ({ .selectTool = true, .gesture = dragGesture ({ beatX (5), rowMid (0) }, { { beatX (14), rowMid (1) }, { beatX (30), rowMid (2) } }, leftButton, false) }));
+    story.add ("Rubber band let go", playlist ({ .selectTool = true, .gesture = dragGesture ({ beatX (5), rowMid (0) }, { { beatX (30), rowMid (2) } }, leftButton) }));
+    story.add ("Rubber band adding, Esc", playlist ({ .selectClip = true, .selectTool = true, .gesture = dragGesture ({ beatX (5), rowMid (0) }, { { beatX (30), rowMid (2) } }, commandLeft, false) + escape }));
+    story.add ("Shift-band from a clip", playlist ({ .gesture = dragGesture ({ beatX (2), rowMid (0) }, { { beatX (30), rowMid (1) } }, shiftLeft) }));
+    story.add ("Shift-click on a clip", playlist ({ .gesture = dragGesture ({ beatX (2), rowMid (0) }, {}, shiftLeft) }));
+    story.add ("Command-click on a selected clip", playlist ({ .selectClip = true, .selectTool = true, .gesture = dragGesture ({ beatX (2), rowMid (0) }, {}, commandLeft) }));
+
+    story.add ("Loop dragged", playlist ({ .gesture = dragGesture ({ beatX (9), rulerMid() }, { { beatX (16), rulerMid() }, { beatX (25), rulerMid() } }, leftButton) }));
+    story.add ("Loop end dragged", playlist ({ .markers = true, .gesture = dragGesture ({ beatX (32), rulerMid() }, { { beatX (41), rulerMid() } }, leftButton) }));
+    story.add ("Loop dragged, undone", playlist ({ .markers = true, .gesture = dragGesture ({ beatX (9), rulerMid() }, { { beatX (25), rulerMid() } }, leftButton) + undoOnce }));
+
+    story.add ("Tempo change dragged", playlist ({ .markers = true, .gesture = dragGesture ({ beatX (32) + 4.0f, markerLaneMid() }, { { beatX (34) + 4.0f, markerLaneMid() }, { beatX (37) + 4.0f, markerLaneMid() } }, leftButton) }));
+    story.add ("Metre change held", playlist ({ .markers = true, .gesture = dragGesture ({ beatX (48) + 4.0f, markerLaneMid() }, { { beatX (57) + 4.0f, markerLaneMid() } }, leftButton, false) }));
+    story.add ("Metre change dragged, undone", playlist ({ .markers = true, .gesture = dragGesture ({ beatX (48) + 4.0f, markerLaneMid() }, { { beatX (57) + 4.0f, markerLaneMid() } }, leftButton) + undoOnce }));
+
+    // A press on the first row's empty lane adds a point and picks it up.
+    const auto lanePoint = dragGesture ({ beatX (10), laneY (0, 30.0f) }, { { beatX (12), laneY (0, 20.0f) }, { beatX (14), laneY (0, 8.0f) } }, leftButton, false);
+    story.add ("Automation point held", playlist ({ .expandFirstRow = true, .gesture = lanePoint }));
+    story.add ("Automation point let go", playlist ({ .expandFirstRow = true, .gesture = lanePoint + releaseAt ({ beatX (14), laneY (0, 8.0f) }) }));
+    story.add ("Automation point, undone", playlist ({ .expandFirstRow = true, .gesture = lanePoint + releaseAt ({ beatX (14), laneY (0, 8.0f) }) + undoOnce }));
+    story.add ("Automation point, Esc", playlist ({ .expandFirstRow = true, .gesture = lanePoint + escape }));
+
+    story.add ("Flipbook range held", playlist ({ .generators = 3, .visualRow = true, .gesture = dragGesture ({ beatX (5), rowMid (3) }, { { beatX (9), rowMid (3) }, { beatX (14.5), rowMid (3) } }, leftButton, false) }));
+    story.add ("Flipbook click held", playlist ({ .generators = 3, .visualRow = true, .gesture = dragGesture ({ beatX (5), rowMid (3) }, { { beatX (5.1), rowMid (3) } }, leftButton, false) }));
+
+    const Gesture nudgeRight { { Step::key, {}, {}, juce::KeyPress::rightKey } };
+    story.add ("Clip nudged", playlist ({ .selectClip = true, .selectTool = true, .gesture = nudgeRight + nudgeRight }));
+    story.add ("Clip nudged, undone", playlist ({ .selectClip = true, .selectTool = true, .gesture = nudgeRight + undoOnce }));
+    story.add ("Row dropped, undone", playlist ({ .dragRow = 2, .gesture = undoOnce }));
+
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
     story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));
