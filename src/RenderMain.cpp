@@ -83,6 +83,8 @@ void printUsage()
                  "  carve-render --analyse-wavetables <folder>\n"
                  "        measure how each factory wavetable changes along Position, and render a sweep\n"
                  "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
+                 "  carve-render --list-device-types\n"
+                 "        list the audio device types this build offers and the outputs each finds\n"
                  "  carve-render --check-video <out.mp4>\n"
                  "        write a two-second test card with this build's video encoder; exits 2 when\n"
                  "        there is none on this machine (see tests/VideoExportCheck.cpp)\n"
@@ -506,6 +508,7 @@ int main (int argc, char* argv[])
     }
 
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
+                              || args[0] == "--list-device-types"
                               || args[0] == "--check-signal-path"                   ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
@@ -534,6 +537,27 @@ int main (int argc, char* argv[])
     {
         printUsage();
         return args.isEmpty() ? 0 : 1;
+    }
+
+    // The audio device types this build offers (ASIO on Windows among them,
+    // when it is compiled in), and the outputs each finds. No engine: only
+    // what the settings' device type menu would list.
+    if (args[0] == "--list-device-types")
+    {
+        juce::AudioDeviceManager manager;
+        juce::OwnedArray<juce::AudioIODeviceType> types;
+        manager.createAudioDeviceTypes (types);
+
+        for (auto* type : types)
+        {
+            type->scanForDevices();
+            std::cout << type->getTypeName() << "\n";
+
+            for (const auto& name : type->getDeviceNames (false))
+                std::cout << "  " << name << "\n";
+        }
+
+        return 0;
     }
 
     // The encoder alone: no engine to start.

@@ -307,6 +307,25 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+ASIO SDK (Windows build only)
+-----------------------------
+
+Steinberg ASIO SDK 2.3.4 (2025-10-15), from
+https://www.steinberg.net/asiosdk. The Windows build compiles JUCE's ASIO
+device type against three of its headers (common/iasiodrv.h, asio.h,
+asiosys.h); the Mac, Linux and App Store builds do not contain it.
+
+(c) 2025, Steinberg Media Technologies GmbH, All Rights Reserved.
+
+The SDK is offered under the Steinberg ASIO License or, alternatively, under
+the GNU General Public License, version 3
+(https://www.gnu.org/licenses/gpl-3.0.html). Carve uses it under the GPL v3,
+which the Windows build's own licence, the GNU Affero General Public License
+version 3 or later, may be combined with (section 13 of each).
+
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
+
+
 TinySoundFont
 -------------
 

@@ -74,6 +74,14 @@ jobs:
         shell: bash
         run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
 
+      # ASIO is compiled in (CARVE_ASIO, JUCE_ASIO): the device type is
+      # offered, whether or not the runner has a driver for it -- it has none.
+      - name: ASIO device type check
+        shell: bash
+        run: |
+          ./build/carve-render_artefacts/Release/carve-render.exe --list-device-types | tee device-types.txt
+          grep -qx "ASIO" device-types.txt
+
       # The video export through Media Foundation: a two-second test card
       # (tests/VideoExportCheck.cpp). A runner without Windows' H.264 or AAC
       # encoder says so and exits 2, which is a warning here rather than a
