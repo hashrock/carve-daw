@@ -364,6 +364,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     }
 
     emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
+    emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
 
     playlist.onNothingToPaste = [this]
