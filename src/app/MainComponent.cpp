@@ -266,7 +266,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
             addParams (sync::findInstrumentPlugin (*track),
                        model::AutomationLane::instrumentTarget, " (inst)");
 
-            for (const auto& effect : generator->getEffects())
+            for (const auto& effect : generator->getEffectChain().getEffects())
                 for (auto plugin : track->pluginList.getPlugins())
                     if (plugin->state.getProperty (sync::effectIdProperty).toString() == effect.getId())
                         addParams (plugin, effect.getId(),

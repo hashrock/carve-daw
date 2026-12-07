@@ -119,6 +119,11 @@ namespace detail
     template <model::Pattern::Controller controller>
     bool reads (const model::Generator& generator)  { return generator.readsController (controller); }
 
+    // A per-note value's lane, by the type table's word for whether the
+    // instrument reads it.
+    template <bool model::GeneratorTypeInfo::* field>
+    bool readsField (const model::Generator& generator)  { return generator.getTypeInfo().*field; }
+
     inline juce::String signedNumber (int value)  { return (value > 0 ? "+" : "") + juce::String (value); }
 
     inline juce::String describeRollStep (int value)
@@ -174,6 +179,7 @@ inline std::span<const LaneDescriptor> laneTable()
 {
     using model::Note;
     using model::Generator;
+    using TypeInfo = model::GeneratorTypeInfo;
     using Controller = model::Pattern::Controller;
     using SingParam = Note::SingParam;
     using namespace detail;
@@ -187,57 +193,57 @@ inline std::span<const LaneDescriptor> laneTable()
 
         { .kind = Kind::singVibrato, .name = NEEDS_TRANS ("Vibrato"), .shortName = NEEDS_TRANS ("Vib"),
           .min = Note::minSingParam (SingParam::vibrato), .max = Note::maxSingParam (SingParam::vibrato), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isUtau(); },
+          .shownFor = readsField<&TypeInfo::readsSingParams>,
           .get = singStep<SingParam::vibrato>, .set = setSingStep<SingParam::vibrato>,
           .singParam = SingParam::vibrato, .describeStep = describeVibrato },
 
         { .kind = Kind::singPortamento, .name = NEEDS_TRANS ("Portamento"), .shortName = NEEDS_TRANS ("Port"),
           .min = Note::minSingParam (SingParam::portamento), .max = Note::maxSingParam (SingParam::portamento), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isUtau(); },
+          .shownFor = readsField<&TypeInfo::readsSingParams>,
           .get = singStep<SingParam::portamento>, .set = setSingStep<SingParam::portamento>,
           .singParam = SingParam::portamento, .describeStep = describeMilliseconds },
 
         { .kind = Kind::singConsonant, .name = NEEDS_TRANS ("Consonant Length"), .shortName = NEEDS_TRANS ("Cons"),
           .min = Note::minSingParam (SingParam::consonant), .max = Note::maxSingParam (SingParam::consonant), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isUtau(); },
+          .shownFor = readsField<&TypeInfo::readsSingParams>,
           .get = singStep<SingParam::consonant>, .set = setSingStep<SingParam::consonant>,
           .singParam = SingParam::consonant, .describeStep = describeConsonant },
 
         { .kind = Kind::singPreutter, .name = NEEDS_TRANS ("Preutterance"), .shortName = NEEDS_TRANS ("Pre"),
           .min = Note::minSingParam (SingParam::preutter), .max = Note::maxSingParam (SingParam::preutter), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isUtau(); },
+          .shownFor = readsField<&TypeInfo::readsSingParams>,
           .get = singStep<SingParam::preutter>, .set = setSingStep<SingParam::preutter>,
           .singParam = SingParam::preutter, .describeStep = describeMilliseconds },
 
         { .kind = Kind::singOverlap, .name = NEEDS_TRANS ("Overlap"), .shortName = NEEDS_TRANS ("Ovl"),
           .min = Note::minSingParam (SingParam::overlap), .max = Note::maxSingParam (SingParam::overlap), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isUtau(); },
+          .shownFor = readsField<&TypeInfo::readsSingParams>,
           .get = singStep<SingParam::overlap>, .set = setSingStep<SingParam::overlap>,
           .singParam = SingParam::overlap, .describeStep = describeMilliseconds },
 
         { .kind = Kind::tune, .name = NEEDS_TRANS ("Tune"), .shortName = NEEDS_TRANS ("Tune"),
           .min = -Note::maxTune, .max = Note::maxTune, .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isBreak(); },
+          .shownFor = readsField<&TypeInfo::readsSliceSettings>,
           .get = [] (const Note& n) { return n.getTune(); },
           .set = [] (Note& n, int v, juce::UndoManager* um) { n.setTune (v, um); },
           .describeStep = signedNumber },
 
         { .kind = Kind::retrigger, .name = NEEDS_TRANS ("Retrigger"), .shortName = NEEDS_TRANS ("Roll"),
           .min = 0, .max = (int) std::size (Note::retriggerDivisions),
-          .shownFor = [] (const Generator& g) { return g.isBreak(); },
+          .shownFor = readsField<&TypeInfo::readsSliceSettings>,
           .get = retriggerStep, .set = setRetriggerStep,
           .describeStep = describeRetrigger },
 
         { .kind = Kind::rollStep, .name = NEEDS_TRANS ("Roll Step"), .shortName = NEEDS_TRANS ("Step"),
           .min = -Note::maxRollStep, .max = Note::maxRollStep, .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isBreak(); },
+          .shownFor = readsField<&TypeInfo::readsSliceSettings>,
           .get = [] (const Note& n) { return n.getRollStep(); },
           .set = [] (Note& n, int v, juce::UndoManager* um) { n.setRollStep (v, um); },
           .describeStep = describeRollStep },
 
         { .kind = Kind::buzzPitch, .name = NEEDS_TRANS ("Buzz Pitch"), .shortName = NEEDS_TRANS ("Buzz"),
           .min = Note::lowestBuzzPitch, .max = Note::highestBuzzPitch,
-          .shownFor = [] (const Generator& g) { return g.isBreak(); },
+          .shownFor = readsField<&TypeInfo::readsPlayModes>,
           .get = [] (const Note& n) { return n.getBuzzPitch(); },
           .set = [] (Note& n, int v, juce::UndoManager* um) { n.setBuzzPitch (v, um); },
           .describeStep = describeBuzzPitch },
@@ -248,7 +254,7 @@ inline std::span<const LaneDescriptor> laneTable()
         { .kind = Kind::slideOut, .name = NEEDS_TRANS ("Slide Out"), .shortName = "Slide",
           .shortKey = NEEDS_TRANS ("Slide (lane gutter)"),
           .min = -(int) std::size (Note::slideLengths), .max = (int) std::size (Note::slideLengths), .bipolar = true,
-          .shownFor = [] (const Generator& g) { return g.isElectricBass(); },
+          .shownFor = readsField<&TypeInfo::readsTechniques>,
           .get = slideOutStep, .set = setSlideOutStep,
           .describeStep = describeSlideOut },
 

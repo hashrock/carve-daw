@@ -1299,30 +1299,66 @@ void Effect::setInternalState (const juce::ValueTree& pluginState, juce::UndoMan
         state.appendChild (pluginState.createCopy(), um);
 }
 
-std::vector<Effect> Generator::getEffects() const
+//==============================================================================
+// EffectChain
+
+juce::ValueTree EffectChain::getState() const
 {
-    return collectChildren<Effect> (state.getChildWithName (ids::EFFECTS), ids::EFFECT);
+    const auto host = via.isNull() ? owner : owner.getChildWithName (via);
+    return host.getChildWithName (ids::EFFECTS);
 }
 
-std::optional<Effect> Generator::findEffect (const juce::String& effectId) const
+std::vector<Effect> EffectChain::getEffects() const
 {
-    auto found = state.getChildWithName (ids::EFFECTS)
-                      .getChildWithProperty (ids::id, effectId);
-    if (! found.isValid())
-        return std::nullopt;
-
-    return Effect (found);
+    return collectChildren<Effect> (getState(), ids::EFFECT);
 }
 
-Effect Generator::addEffect (const juce::String& type,
-                             const juce::PluginDescription* description,
-                             juce::UndoManager* um)
+std::optional<Effect> EffectChain::findEffect (const juce::String& effectId) const
+{
+    auto found = getState().getChildWithProperty (ids::id, effectId);
+    return found.isValid() ? std::optional<Effect> (Effect (found)) : std::nullopt;
+}
+
+Effect EffectChain::addEffect (const juce::String& type,
+                               const juce::PluginDescription* description,
+                               juce::UndoManager* um)
 {
     juce::ValueTree effect (ids::EFFECT);
     effect.setProperty (ids::id, newId(), nullptr);
     effect.setProperty (ids::type, type, nullptr);
 
-    getOrCreateChild (state, ids::EFFECTS).appendChild (effect, um);
+    juce::ValueTree effects;
+
+    if (via.isNull())
+    {
+        // Made outside the UndoManager, as it always has been for these
+        // owners: undoing the first add leaves an empty EFFECTS behind, which
+        // reads exactly like no EFFECTS at all.
+        effects = getOrCreateChild (owner, ids::EFFECTS);
+    }
+    else
+    {
+        // Each level through the UndoManager, so undoing the first add takes
+        // the nodes it made away with it -- the mastering chain's promise
+        // that a song which never kept anything in it saves as before.
+        auto host = owner.getChildWithName (via);
+
+        if (! host.isValid())
+        {
+            host = juce::ValueTree (via);
+            owner.appendChild (host, um);
+        }
+
+        effects = host.getChildWithName (ids::EFFECTS);
+
+        if (! effects.isValid())
+        {
+            effects = juce::ValueTree (ids::EFFECTS);
+            host.appendChild (effects, um);
+        }
+    }
+
+    effects.appendChild (effect, um);
 
     Effect wrapper (effect);
     if (description != nullptr)
@@ -1331,14 +1367,14 @@ Effect Generator::addEffect (const juce::String& type,
     return wrapper;
 }
 
-void Generator::removeEffect (const Effect& effect, juce::UndoManager* um)
+void EffectChain::removeEffect (const Effect& effect, juce::UndoManager* um)
 {
-    state.getChildWithName (ids::EFFECTS).removeChild (effect.state, um);
+    getState().removeChild (effect.state, um);
 }
 
-void Generator::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
+void EffectChain::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
 {
-    auto effects = state.getChildWithName (ids::EFFECTS);
+    auto effects = getState();
     const auto from = effects.indexOf (effect.state);
 
     if (from < 0)
@@ -1773,7 +1809,7 @@ Song Song::create (const juce::String& name)
     // the output, and at its defaults it does nothing at all to a mix that
     // never reaches the ceiling. Only new songs get one: adding it to a song
     // that was mixed without it would change how that song sounds.
-    song.getMasterBus().addEffect (limiterEffectType, nullptr, nullptr);
+    song.getMasterBus().getEffectChain().addEffect (limiterEffectType, nullptr, nullptr);
 
     // Constant-power panning, for the same reason: new songs only.
     song.setPanLaw (Song::PanLaw::equalPower, nullptr);
@@ -2109,9 +2145,9 @@ void Song::removeGenerator (const Generator& generator, juce::UndoManager* um)
     // offer a picker today: a ducker can sit on a group, a return or the
     // master, and a song written by a later version must not be left naming a
     // generator that is gone.
-    forEachEffectChain ([&id, um] (std::vector<Effect> effects)
+    forEachEffectChain ([&id, um] (EffectChain chain)
     {
-        for (auto effect : effects)
+        for (auto effect : chain.getEffects())
             if (effect.getSidechainSourceId() == id)
                 effect.setSidechainSourceId ({}, um);
     });
@@ -2136,24 +2172,24 @@ bool Song::moveGenerator (const Generator& generator, int index, juce::UndoManag
     return true;
 }
 
-void Song::forEachEffectChain (const std::function<void (std::vector<Effect>)>& visit) const
+void Song::forEachEffectChain (const std::function<void (EffectChain)>& visit) const
 {
     for (const auto& generator : getGenerators())
-        visit (generator.getEffects());
+        visit (generator.getEffectChain());
 
     for (const auto& group : getGroups())
-        visit (group.getEffects());
+        visit (group.getEffectChain());
 
     for (const auto& ret : getReturns())
-        visit (ret.getEffects());
+        visit (ret.getEffectChain());
 
     // Read without materialising: getMasterBus makes the MASTER node on first
     // use, and a walk must not change the song. (MASTERING lives under it and
     // reads as empty until something is added.)
     if (state.getChildWithName (ids::MASTER).isValid())
     {
-        visit (getMasterBus().getEffects());
-        visit (getMasteringChain().getEffects());
+        visit (getMasterBus().getEffectChain());
+        visit (getMasteringChain().getEffectChain());
     }
 }
 
@@ -2387,137 +2423,15 @@ bool Song::hasPatternNotes() const
 }
 
 //==============================================================================
-// MasterBus
-//
-// The effect list is the generator's, verbatim: same node type, same ids, same
-// order semantics. Kept as its own set of methods rather than a shared base
-// because a Generator is not a MasterBus in any other respect.
-
-std::vector<Effect> MasterBus::getEffects() const
-{
-    return collectChildren<Effect> (state.getChildWithName (ids::EFFECTS), ids::EFFECT);
-}
-
-std::optional<Effect> MasterBus::findEffect (const juce::String& effectId) const
-{
-    auto found = state.getChildWithName (ids::EFFECTS).getChildWithProperty (ids::id, effectId);
-    return found.isValid() ? std::optional<Effect> (Effect (found)) : std::nullopt;
-}
-
-Effect MasterBus::addEffect (const juce::String& type,
-                             const juce::PluginDescription* description,
-                             juce::UndoManager* um)
-{
-    juce::ValueTree effect (ids::EFFECT);
-    effect.setProperty (ids::id, newId(), nullptr);
-    effect.setProperty (ids::type, type, nullptr);
-
-    getOrCreateChild (state, ids::EFFECTS).appendChild (effect, um);
-
-    Effect wrapper (effect);
-    if (description != nullptr)
-        wrapper.setPlugin (*description, um);
-
-    return wrapper;
-}
-
-void MasterBus::removeEffect (const Effect& effect, juce::UndoManager* um)
-{
-    state.getChildWithName (ids::EFFECTS).removeChild (effect.state, um);
-}
-
-void MasterBus::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
-{
-    auto effects = state.getChildWithName (ids::EFFECTS);
-    const auto from = effects.indexOf (effect.state);
-
-    if (from < 0)
-        return;
-
-    effects.moveChild (from, juce::jlimit (0, effects.getNumChildren() - 1, newIndex), um);
-}
-
 MasterBus Song::getMasterBus() const
 {
     return MasterBus (getOrCreateChild (state, ids::MASTER));
-}
-
-//==============================================================================
-// MasteringChain
-//
-// The master's effect list again, one node further down -- and that node made
-// on the first add rather than on the first read, so a song that never opens
-// the chain is saved byte for byte as before.
-
-std::vector<Effect> MasteringChain::getEffects() const
-{
-    return collectChildren<Effect> (getState().getChildWithName (ids::EFFECTS), ids::EFFECT);
-}
-
-std::optional<Effect> MasteringChain::findEffect (const juce::String& effectId) const
-{
-    auto found = getState().getChildWithName (ids::EFFECTS).getChildWithProperty (ids::id, effectId);
-    return found.isValid() ? std::optional<Effect> (Effect (found)) : std::nullopt;
-}
-
-Effect MasteringChain::addEffect (const juce::String& type,
-                                  const juce::PluginDescription* description,
-                                  juce::UndoManager* um)
-{
-    juce::ValueTree effect (ids::EFFECT);
-    effect.setProperty (ids::id, newId(), nullptr);
-    effect.setProperty (ids::type, type, nullptr);
-
-    // Each level through the UndoManager, so undoing the first add takes
-    // the nodes it made away with it.
-    auto chain = master.getChildWithName (ids::MASTERING);
-
-    if (! chain.isValid())
-    {
-        chain = juce::ValueTree (ids::MASTERING);
-        master.appendChild (chain, um);
-    }
-
-    auto effects = chain.getChildWithName (ids::EFFECTS);
-
-    if (! effects.isValid())
-    {
-        effects = juce::ValueTree (ids::EFFECTS);
-        chain.appendChild (effects, um);
-    }
-
-    effects.appendChild (effect, um);
-
-    Effect wrapper (effect);
-    if (description != nullptr)
-        wrapper.setPlugin (*description, um);
-
-    return wrapper;
-}
-
-void MasteringChain::removeEffect (const Effect& effect, juce::UndoManager* um)
-{
-    getState().getChildWithName (ids::EFFECTS).removeChild (effect.state, um);
-}
-
-void MasteringChain::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
-{
-    auto effects = getState().getChildWithName (ids::EFFECTS);
-    const auto from = effects.indexOf (effect.state);
-
-    if (from < 0)
-        return;
-
-    effects.moveChild (from, juce::jlimit (0, effects.getNumChildren() - 1, newIndex), um);
 }
 
 MasteringChain Song::getMasteringChain() const
 {
     return MasteringChain (getOrCreateChild (state, ids::MASTER));
 }
-
-
-
 
 //==============================================================================
 // Modifiers
@@ -2683,99 +2597,8 @@ void Generator::removeSend (const juce::String& returnId, juce::UndoManager* um)
         state.getChildWithName (ids::SENDS).removeChild (existing->state, um);
 }
 
-// The effect list is the generator's / master's, verbatim -- one node type,
-// one EditSync reconciliation.
-
-std::vector<Effect> Return::getEffects() const
-{
-    return collectChildren<Effect> (state.getChildWithName (ids::EFFECTS), ids::EFFECT);
-}
-
-std::optional<Effect> Return::findEffect (const juce::String& effectId) const
-{
-    auto found = state.getChildWithName (ids::EFFECTS).getChildWithProperty (ids::id, effectId);
-    return found.isValid() ? std::optional<Effect> (Effect (found)) : std::nullopt;
-}
-
-Effect Return::addEffect (const juce::String& type,
-                          const juce::PluginDescription* description,
-                          juce::UndoManager* um)
-{
-    juce::ValueTree effect (ids::EFFECT);
-    effect.setProperty (ids::id, newId(), nullptr);
-    effect.setProperty (ids::type, type, nullptr);
-
-    getOrCreateChild (state, ids::EFFECTS).appendChild (effect, um);
-
-    Effect wrapper (effect);
-    if (description != nullptr)
-        wrapper.setPlugin (*description, um);
-
-    return wrapper;
-}
-
-void Return::removeEffect (const Effect& effect, juce::UndoManager* um)
-{
-    state.getChildWithName (ids::EFFECTS).removeChild (effect.state, um);
-}
-
-void Return::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
-{
-    auto effects = state.getChildWithName (ids::EFFECTS);
-    const auto from = effects.indexOf (effect.state);
-
-    if (from < 0)
-        return;
-
-    effects.moveChild (from, juce::jlimit (0, effects.getNumChildren() - 1, newIndex), um);
-}
-
 //==============================================================================
-// Groups. Same effect list again -- see the note above Return's.
-
-std::vector<Effect> Group::getEffects() const
-{
-    return collectChildren<Effect> (state.getChildWithName (ids::EFFECTS), ids::EFFECT);
-}
-
-std::optional<Effect> Group::findEffect (const juce::String& effectId) const
-{
-    auto found = state.getChildWithName (ids::EFFECTS).getChildWithProperty (ids::id, effectId);
-    return found.isValid() ? std::optional<Effect> (Effect (found)) : std::nullopt;
-}
-
-Effect Group::addEffect (const juce::String& type,
-                         const juce::PluginDescription* description,
-                         juce::UndoManager* um)
-{
-    juce::ValueTree effect (ids::EFFECT);
-    effect.setProperty (ids::id, newId(), nullptr);
-    effect.setProperty (ids::type, type, nullptr);
-
-    getOrCreateChild (state, ids::EFFECTS).appendChild (effect, um);
-
-    Effect wrapper (effect);
-    if (description != nullptr)
-        wrapper.setPlugin (*description, um);
-
-    return wrapper;
-}
-
-void Group::removeEffect (const Effect& effect, juce::UndoManager* um)
-{
-    state.getChildWithName (ids::EFFECTS).removeChild (effect.state, um);
-}
-
-void Group::moveEffect (const Effect& effect, int newIndex, juce::UndoManager* um)
-{
-    auto effects = state.getChildWithName (ids::EFFECTS);
-    const auto from = effects.indexOf (effect.state);
-
-    if (from < 0)
-        return;
-
-    effects.moveChild (from, juce::jlimit (0, effects.getNumChildren() - 1, newIndex), um);
-}
+// Groups
 
 std::vector<Group> Song::getGroups() const
 {

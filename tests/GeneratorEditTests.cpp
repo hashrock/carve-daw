@@ -18,7 +18,7 @@ struct Fixture
     juce::UndoManager um;
     Generator source = song.addGenerator ("Lead", Generator::synthType, &um);
     Pattern pattern = source.createPattern (&um, 4.0);
-    Effect compressor = source.addEffect ("compressor", nullptr, &um);
+    Effect compressor = source.getEffectChain().addEffect ("compressor", nullptr, &um);
 
     Fixture()
     {
@@ -65,8 +65,8 @@ TEST_CASE ("A copied generator owns copies of everything in it", "[song][generat
     CHECK (copy.getInternalState()["type"].toString() == "4osc");
 
     // Its effect, under a fresh id, keyed from the copy rather than the source.
-    REQUIRE (copy.getEffects().size() == 1);
-    const auto copiedEffect = copy.getEffects()[0];
+    REQUIRE (copy.getEffectChain().getEffects().size() == 1);
+    const auto copiedEffect = copy.getEffectChain().getEffects()[0];
     CHECK (copiedEffect.getId() != f.compressor.getId());
     CHECK (copiedEffect.getSidechainSourceId() == copy.getId());
     CHECK (f.compressor.getSidechainSourceId() == f.source.getId());
@@ -134,7 +134,7 @@ TEST_CASE ("Replacing the instrument keeps the notes and what they play through"
     // Everything else.
     CHECK (f.source.getNumPatterns() == 1);
     CHECK (f.source.getPattern (0).getNumNotes() == 1);
-    CHECK (f.source.getEffects().size() == 1);
+    CHECK (f.source.getEffectChain().getEffects().size() == 1);
     CHECK (f.source.findAutomationLane (f.compressor.getId(), "threshold").has_value());
     CHECK (f.song.getPlaylist().getClips().size() == 1);
 }
@@ -188,10 +188,10 @@ TEST_CASE ("Removing a generator clears sidechains naming it on every chain", "[
     auto ret = song.addReturn ("Verb", &um);
 
     std::vector<Effect> keyed {
-        group.addEffect ("compressor", nullptr, &um),
-        ret.addEffect ("compressor", nullptr, &um),
-        song.getMasterBus().addEffect ("compressor", nullptr, &um),
-        song.getMasteringChain().addEffect ("compressor", nullptr, &um),
+        group.getEffectChain().addEffect ("compressor", nullptr, &um),
+        ret.getEffectChain().addEffect ("compressor", nullptr, &um),
+        song.getMasterBus().getEffectChain().addEffect ("compressor", nullptr, &um),
+        song.getMasteringChain().getEffectChain().addEffect ("compressor", nullptr, &um),
     };
 
     for (auto& effect : keyed)
@@ -219,6 +219,14 @@ TEST_CASE ("Every generator type is in the type table", "[song][generators]")
     {
         INFO (type);
         CHECK (juce::String (getGeneratorTypeInfo (type).type) == type);
+
+        // The note lanes these open in the piano roll are the singer's and
+        // the slicer's own, and were asked of the type by name before the
+        // table had a word for them.
+        CHECK (getGeneratorTypeInfo (type).readsSingParams == (type == Generator::utauType));
+        CHECK (getGeneratorTypeInfo (type).readsSliceSettings == (type == Generator::breakType));
+        CHECK (getGeneratorTypeInfo (type).readsPlayModes == (type == Generator::breakType));
+        CHECK (getGeneratorTypeInfo (type).readsTechniques == (type == Generator::electricBassType));
     }
 
     CHECK (juce::String (getGeneratorTypeInfo ("from-a-later-version").type).isEmpty());

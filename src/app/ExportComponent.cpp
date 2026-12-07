@@ -347,7 +347,7 @@ void ExportComponent::refreshOptions()
     // usually, and limited. Said before the export rather than found out
     // after, since the box that decides it reads like a detail.
     const bool chainInRender = masteringButton.getToggleState() && ! isStemExport()
-                                   && ! song.getMasteringChain().getEffects().empty();
+                                   && ! song.getMasteringChain().getEffectChain().getEffects().empty();
     masteringNoteLabel.setText (TRANS ("Mastering mode is off, so this will sound different from what you are hearing: "
                                        "the export goes through the mastering chain."),
                                 juce::dontSendNotification);
