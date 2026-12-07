@@ -46,11 +46,21 @@ public:
     ~ExportComponent() override;
 
     static constexpr int preferredWidth = 400;
-    static constexpr int preferredHeight = 368 + 30 + 26;
+
+    // The mastering note's row (see masteringNoteLabel), kept whether or not
+    // it is showing: a dialog that grows as a box is ticked jumps under the
+    // pointer.
+    static constexpr int masteringNoteHeight = 30;
+    static constexpr int preferredHeight = 368 + 30 + 26 + masteringNoteHeight;
 
     // The song is where the loop range and the default file name come from;
     // the Edit only knows about seconds.
     void setSong (model::Song);
+
+    // Whether the mastering chain is being listened to, for the note that
+    // says the file will sound different when it is not. Read from the Edit
+    // when the dialog opens; the owner passes on later changes.
+    void setMasteringMode (bool on)  { masteringMode = on; refreshOptions(); }
 
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
 
@@ -195,6 +205,11 @@ private:
     juce::ComboBox contentBox, formatBox, rangeBox, sampleRateBox, bitDepthBox, qualityBox;
     juce::ToggleButton tailButton { TRANS ("Add a 1 second tail") };
     juce::ToggleButton masteringButton { TRANS ("Through the mastering chain") };
+
+    // Under it: a warning, two lines at most, shown only when the render will
+    // put a chain in that playback leaves out (see refreshOptions).
+    juce::Label masteringNoteLabel;
+    bool masteringMode = false;
 
     // Loudness: as mixed, or normalised to a delivery target with its true
     // peak ceiling (mixdowns only: stems are parts of a mix, not finished

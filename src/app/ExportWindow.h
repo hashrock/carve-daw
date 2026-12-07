@@ -24,7 +24,7 @@ class ExportWindow : public juce::DocumentWindow
 {
 public:
     ExportWindow (te::Edit& edit, model::Song song, std::function<void()> onCloseCallback)
-        : juce::DocumentWindow ("Export Audio",
+        : juce::DocumentWindow (TRANS ("Export"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
@@ -46,6 +46,11 @@ public:
     void setSong (model::Song song)
     {
         content.setSong (std::move (song));
+    }
+
+    void setMasteringMode (bool on)
+    {
+        content.setMasteringMode (on);
     }
 
     // See ExportComponent::onRenderingChanged.

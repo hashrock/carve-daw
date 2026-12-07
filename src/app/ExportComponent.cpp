@@ -1,6 +1,7 @@
 #include "ExportComponent.h"
 #include "AppFiles.h"
 #include "sync/EditSync.h"
+#include "sync/EffectChains.h"
 #include "Fonts.h"
 #include "sync/EngineIds.h"
 #include "visual/VisualRenderer.h"
@@ -59,34 +60,36 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
     : edit (editToRender), song (std::move (songToRender))
 {
     styleLabel (headingLabel, textColour, fonts::title);
-    headingLabel.setText ("Export Audio", juce::dontSendNotification);
+    headingLabel.setText (TRANS ("Export"), juce::dontSendNotification);
 
     for (auto* label : { &contentLabel, &formatLabel, &rangeLabel, &sampleRateLabel, &bitDepthLabel, &loudnessLabel })
         styleLabel (*label, dimTextColour, fonts::small);
 
-    loudnessLabel.setText ("Loudness", juce::dontSendNotification);
-    loudnessBox.addItem ("As mixed", 1);
-    loudnessBox.addItem ("-14 LUFS, -1 dBTP  (streaming)", 2);
-    loudnessBox.addItem ("-16 LUFS, -1 dBTP  (Apple Music, podcasts)", 3);
-    loudnessBox.addItem ("-9 LUFS, -0.3 dBTP  (loud master)", 4);
-    loudnessBox.addItem ("-23 LUFS, -1 dBTP  (broadcast, EBU R128)", 5);
+    loudnessLabel.setText (TRANS ("Loudness"), juce::dontSendNotification);
+    // Each target led by what it is for: the numbers mean nothing yet to
+    // someone exporting their first song, the place it is going does.
+    loudnessBox.addItem (TRANS ("As mixed"), 1);
+    loudnessBox.addItem (TRANS ("Streaming (-14 LUFS, -1 dBTP)"), 2);
+    loudnessBox.addItem (TRANS ("Apple Music, podcasts (-16 LUFS, -1 dBTP)"), 3);
+    loudnessBox.addItem (TRANS ("Loud master (-9 LUFS, -0.3 dBTP)"), 4);
+    loudnessBox.addItem (TRANS ("Broadcast, EBU R128 (-23 LUFS, -1 dBTP)"), 5);
     loudnessBox.setSelectedId (1, juce::dontSendNotification);
-    loudnessBox.setTooltip ("Bring the mixdown to this integrated loudness with one gain over the whole file -- "
-                            "no limiting. If that would put the true peak over the ceiling, it stops at the ceiling.");
+    loudnessBox.setTooltip (TRANS ("Bring the mixdown to this integrated loudness with one gain over the whole file -- "
+                                   "no limiting. If that would put the true peak over the ceiling, it stops at the ceiling."));
 
     ditherButton.setToggleState (true, juce::dontSendNotification);
     ditherButton.setColour (juce::ToggleButton::textColourId, dimTextColour);
-    ditherButton.setTooltip ("Add a little noise as the floats are rounded to 16 bits, so quiet passages fade "
-                             "into hiss rather than into distortion");
+    ditherButton.setTooltip (TRANS ("Add a little noise as the floats are rounded to 16 bits, so quiet passages fade "
+                                    "into hiss rather than into distortion"));
 
-    contentLabel.setText ("Content", juce::dontSendNotification);
-    formatLabel.setText ("Format", juce::dontSendNotification);
-    rangeLabel.setText ("Range", juce::dontSendNotification);
-    sampleRateLabel.setText ("Sample rate", juce::dontSendNotification);
-    bitDepthLabel.setText ("Bit depth", juce::dontSendNotification);
+    contentLabel.setText (TRANS ("Content"), juce::dontSendNotification);
+    formatLabel.setText (TRANS ("Format"), juce::dontSendNotification);
+    rangeLabel.setText (TRANS ("Range"), juce::dontSendNotification);
+    sampleRateLabel.setText (TRANS ("Sample rate"), juce::dontSendNotification);
+    bitDepthLabel.setText (TRANS ("Bit depth"), juce::dontSendNotification);
 
-    contentBox.addItem ("Mixdown", (int) Content::mixdown);
-    contentBox.addItem ("Stems (one file per generator)", (int) Content::stems);
+    contentBox.addItem (TRANS ("Mixdown"), (int) Content::mixdown);
+    contentBox.addItem (TRANS ("Stems (one file per generator)"), (int) Content::stems);
     contentBox.setSelectedId ((int) Content::mixdown, juce::dontSendNotification);
     contentBox.onChange = [this]
     {
@@ -124,9 +127,9 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     qualityBox.onChange = [this] { updateRangeSummary(); };
 
-    rangeBox.addItem ("Whole song", (int) Range::wholeSong);
-    rangeBox.addItem ("Loop range", (int) Range::loopRange);
-    rangeBox.addItem ("Game loop (intro + loop)", (int) Range::gameLoop);
+    rangeBox.addItem (TRANS ("Whole song"), (int) Range::wholeSong);
+    rangeBox.addItem (TRANS ("Loop range"), (int) Range::loopRange);
+    rangeBox.addItem (TRANS ("Game loop (intro + loop)"), (int) Range::gameLoop);
     rangeBox.setSelectedId ((int) Range::wholeSong, juce::dontSendNotification);
     rangeBox.onChange = [this]
     {
@@ -167,8 +170,13 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     masteringButton.setToggleState (true, juce::dontSendNotification);
     masteringButton.setColour (juce::ToggleButton::textColourId, dimTextColour);
-    masteringButton.setTooltip ("Render the mixdown through the master's mastering chain, "
-                                "whether or not mastering mode is on");
+    masteringButton.setTooltip (TRANS ("Render the mixdown through the master's mastering chain, "
+                                       "whether or not mastering mode is on"));
+    masteringButton.onClick = [this] { refreshOptions(); };
+
+    styleLabel (masteringNoteLabel, juce::Colour (0xffe0b050), fonts::small);
+    masteringNoteLabel.setJustificationType (juce::Justification::topLeft);
+    masteringMode = sync::isMasteringActive (edit);
 
     styleLabel (summaryLabel, dimTextColour, fonts::small);
     summaryLabel.setJustificationType (juce::Justification::topLeft);
@@ -196,6 +204,8 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
              &masteringButton, &summaryLabel, &statusLabel, &progressBar, &exportButton, &closeButton,
              &loudnessLabel, &loudnessBox, &ditherButton })
         addAndMakeVisible (c);
+
+    addChildComponent (masteringNoteLabel);
 
     addChildComponent (qualityBox);
 
@@ -274,7 +284,7 @@ void ExportComponent::refreshOptions()
     const bool ogg = isOggExport();
     bitDepthBox.setVisible (! ogg && ! mp4);
     qualityBox.setVisible (ogg);
-    bitDepthLabel.setText (ogg ? "Quality" : (mp4 ? "" : "Bit depth"), juce::dontSendNotification);
+    bitDepthLabel.setText (ogg ? TRANS ("Quality") : (mp4 ? juce::String() : TRANS ("Bit depth")), juce::dontSendNotification);
 
     // A game loop ends exactly at the end of its loop: a tail would put the
     // loop's last note's release past the point the game jumps back from.
@@ -294,6 +304,17 @@ void ExportComponent::refreshOptions()
     // Normalising is for a finished track; dither for the one depth that needs it.
     loudnessBox.setEnabled (! rendering && ! isStemExport());
     ditherButton.setEnabled (! rendering && ! ogg && ! mp4 && bitDepthBox.getSelectedId() == 16);
+
+    // The chain is heard only in mastering mode but rendered by default, so
+    // with it off the file is not what was being listened to -- louder,
+    // usually, and limited. Said before the export rather than found out
+    // after, since the box that decides it reads like a detail.
+    const bool chainInRender = masteringButton.getToggleState() && ! isStemExport()
+                                   && ! song.getMasteringChain().getEffects().empty();
+    masteringNoteLabel.setText (TRANS ("Mastering mode is off, so this will sound different from what you are hearing: "
+                                       "the export goes through the mastering chain."),
+                                juce::dontSendNotification);
+    masteringNoteLabel.setVisible (chainInRender && ! masteringMode && ! rendering);
 
     closeButton.setButtonText (rendering ? TRANS ("Cancel") : TRANS ("Close"));
     progressBar.setVisible (rendering);
@@ -482,7 +503,12 @@ void ExportComponent::updateRangeSummary()
 
     if (seconds <= 0.0)
     {
-        summaryLabel.setText (TRANS ("Nothing to render - the song is empty"),
+        // In Pattern mode the patterns play, so "the song is empty" reads as
+        // wrong to someone who has just heard them: an export is of the
+        // Playlist, and that is what is missing.
+        summaryLabel.setText (song.hasPatternNotes()
+                                  ? TRANS ("The Playlist is empty. Place your patterns on it (Song mode) to export them.")
+                                  : TRANS ("Nothing to render - the song is empty"),
                               juce::dontSendNotification);
         return;
     }
@@ -1038,6 +1064,7 @@ void ExportComponent::resized()
     tailButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
     area.removeFromTop (4);
     masteringButton.setBounds (area.removeFromTop (22).withTrimmedLeft (labelColumnWidth));
+    masteringNoteLabel.setBounds (area.removeFromTop (masteringNoteHeight));
     area.removeFromTop (4);
     summaryLabel.setBounds (area.removeFromTop (32));   // two lines for a game loop
     area.removeFromTop (4);
