@@ -445,6 +445,17 @@ set(CARVE_CORE_SOURCES
     src/plugins/EffectId.h
     src/plugins/FactoryPresets.h
     src/plugins/FactoryPresets.cpp
+    src/plugins/presets/AcousticDrumsPresets.cpp
+    src/plugins/presets/BassModelPresets.cpp
+    src/plugins/presets/DrumModelPresets.cpp
+    src/plugins/presets/DrumSynthPresets.cpp
+    src/plugins/presets/DuckerPresets.cpp
+    src/plugins/presets/ElectricBassPresets.cpp
+    src/plugins/presets/FactoryBanks.h
+    src/plugins/presets/PianoPresets.cpp
+    src/plugins/presets/SlatePresets.cpp
+    src/plugins/presets/VocalModelPresets.cpp
+    src/plugins/presets/WavetablePresets.cpp
     src/plugins/DrumModel.h
     src/plugins/DrumModelBessel.h
     src/plugins/DrumModelSimd.h
