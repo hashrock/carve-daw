@@ -1,6 +1,6 @@
 #include "TransportBar.h"
 #include "PerfProbe.h"
-#include "model/SampleSongs.h"
+#include "SampleSongMenu.h"
 #include "Fonts.h"
 #include "TouchUi.h"
 
@@ -275,6 +275,14 @@ void NumberDisplay::timerCallback()
 }
 
 //==============================================================================
+PlayModeSwitch::PlayModeSwitch()
+{
+    // The two words do not explain themselves, and the difference is the
+    // first thing that trips someone up: a song placed on the playlist that
+    // will not play because the switch is on Pattern.
+    setTooltip (TRANS ("Pattern: loop the patterns you are working on. Song: play the Playlist as arranged."));
+}
+
 void PlayModeSwitch::setPatternMode (bool shouldBePattern, juce::NotificationType notify)
 {
     if (patternMode == shouldBePattern)
@@ -425,15 +433,21 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     propertiesButton.setVisible (isTouchUi);
 
     keyboardButton.setClickingTogglesState (false);   // MainComponent sets the state
-    keyboardButton.setTooltip (TRANS ("On-screen keyboard"));
-    keyboardButton.setTitle (TRANS ("On-screen keyboard"));
+    keyboardButton.setTooltip (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Play notes from the computer keyboard (Cmd+K)"));
+    keyboardButton.setTitle (isTouchUi ? TRANS ("On-screen keyboard") : TRANS ("Computer keyboard"));
     keyboardButton.onClick = [this] { if (onToggleKeyboard) onToggleKeyboard(); };
-    addChildComponent (keyboardButton);
-    keyboardButton.setVisible (isTouchUi);
+    addAndMakeVisible (keyboardButton);
+
+    masteringButton.setClickingTogglesState (false);   // MainComponent sets the state
+    masteringButton.setToggleState (true, juce::dontSendNotification);
+    masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (palette::accent));
+    masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (palette::onAccent));
+    masteringButton.setTooltip (TRANS ("Mastering mode is on: you are hearing the mastering chain. Click to turn it off (Shift+Cmd+M)"));
+    masteringButton.onClick = [this] { if (onToggleMastering) onToggleMastering(); };
+    addChildComponent (masteringButton);
     rewindButton.setTooltip (TRANS ("Back a bar"));
     forwardButton.setTooltip (TRANS ("Forward a bar"));
     playButton.setTooltip (TRANS ("Play / pause (Space)"));
-    recordButton.setTooltip (TRANS ("Record MIDI into the playing pattern (Cmd+R)"));
     captureButton.setTooltip (TRANS ("Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)"));
     stopButton.setTooltip (TRANS ("Stop and return to the start"));
 
@@ -542,7 +556,7 @@ void TransportBar::showFileMenu()
     // The recent songs get IDs of their own above the fixed items, so one
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
-           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId,
+           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
@@ -564,21 +578,13 @@ void TransportBar::showFileMenu()
     // grows an item is harder to learn than one whose item is dim at first.
     menu.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
 
-    menu.addItem (openDemoId, TRANS ("Open Demo Song"));
-
-    // The songs the app ships with, listed the same way the recents are.
-    const auto samples = model::sampleSongNames();
-    juce::PopupMenu sampleMenu;
-
-    for (int i = 0; i < samples.size(); ++i)
-        sampleMenu.addItem (firstSampleSongId + i, samples[i]);
-
-    menu.addSubMenu (TRANS ("Open Sample Song"), sampleMenu, ! samples.isEmpty());
+    // The demo and the songs the app ships with, in one list.
+    menu.addSubMenu (TRANS ("Open Sample Song"), samplesongmenu::build (openDemoId, firstSampleSongId));
     menu.addSeparator();
     menu.addItem (saveId, TRANS ("Save"));
     menu.addItem (saveAsId, TRANS ("Save As..."));
     menu.addSeparator();
-    menu.addItem (exportId, TRANS ("Export Audio..."));
+    menu.addItem (exportId, TRANS ("Export..."));
     menu.addItem (exportBundleId, TRANS ("Export Song with Media..."));
     menu.addItem (analyzerId, TRANS ("Analyzer..."));
     menu.addSeparator();
@@ -597,6 +603,7 @@ void TransportBar::showFileMenu()
     menu.addSeparator();
     menu.addItem (aboutId, TRANS ("About <name>").replace ("<name>", "Carve DAW"));
     menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
+    menu.addItem (guideId, TRANS ("Quick Start Guide"));
    #endif
 
     showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (logoButton),
@@ -618,6 +625,7 @@ void TransportBar::showFileMenu()
             case settingsId:  if (safe->onSettings) safe->onSettings(); break;
             case aboutId:     if (safe->onAbout)    safe->onAbout();    break;
             case noticesId:   if (safe->onNotices)  safe->onNotices();  break;
+            case guideId:     if (safe->onOpenGuide) safe->onOpenGuide(); break;
             case soundLibraryId: if (safe->onSoundLibrary) safe->onSoundLibrary(); break;
             case clearRecentId:  if (safe->onClearRecent)  safe->onClearRecent();  break;
 
@@ -789,6 +797,9 @@ void TransportBar::togglePlay()
         return;
     }
 
+    if (onAboutToPlay && ! onAboutToPlay())
+        return;
+
     // Pattern mode loops the patterns alone, from beat zero, and always
     // loops -- a one-shot of a bar is not what the mode is for.
     if (isPatternMode())
@@ -823,7 +834,24 @@ void TransportBar::setRecording (bool isRecording)
 
 void TransportBar::setRecordAvailable (bool available)
 {
+    if (recordButton.isEnabled() == available && ! recordButton.getTooltip().isEmpty())
+        return;
+
     recordButton.setEnabled (available);
+
+    // A disabled button's tooltip still shows: the one place to say why it
+    // is grey and what would light it.
+    recordButton.setTooltip (available ? TRANS ("Record MIDI into the playing pattern (Cmd+R)")
+                                       : TRANS ("Connect a MIDI keyboard, or play the computer keyboard (Cmd+K), to record"));
+}
+
+void TransportBar::setMasteringMode (bool on)
+{
+    if (masteringButton.isVisible() == on)
+        return;
+
+    masteringButton.setVisible (on);
+    resized();
 }
 
 void TransportBar::setCaptureAvailable (bool available)
@@ -989,7 +1017,8 @@ void TransportBar::resized()
     auto area = getLocalBounds().reduced (6, forTouch (5, 4));
     const int h = area.getHeight();
 
-    logoButton.setBounds (area.removeFromLeft (forTouch (52, 60)).withSizeKeepingCentre (forTouch (52, 60), h));
+    const auto logoWidth = logoButton.getIdealWidth (forTouch (52, 60));
+    logoButton.setBounds (area.removeFromLeft (logoWidth).withSizeKeepingCentre (logoWidth, h));
     area.removeFromLeft (10);
 
     // The right-hand group first, so whatever is left is the document's.
@@ -1003,6 +1032,14 @@ void TransportBar::resized()
 
     masterKnob.setBounds (area.removeFromRight (knobSize).withSizeKeepingCentre (knobSize, knobSize));
     area.removeFromRight (12);
+
+    // By the master it is about, and only while it is on.
+    if (masteringButton.isVisible())
+    {
+        const auto w = masteringButton.getBestWidthForHeight (buttonHeight - 6) + 8;
+        masteringButton.setBounds (area.removeFromRight (w).withSizeKeepingCentre (w, buttonHeight - 6));
+        area.removeFromRight (8);
+    }
 
     if (videoButton.isVisible())
     {

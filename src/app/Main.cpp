@@ -7,6 +7,7 @@
 #include "Localisation.h"
 #include "LongPress.h"
 #include "MainComponentActions.h"
+#include "SampleSongMenu.h"
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "TouchUi.h"
@@ -275,7 +276,7 @@ private:
     public:
         explicit Menu (Application& app) : owner (app) {}
 
-        juce::StringArray getMenuBarNames() override  { return { TRANS ("File"), TRANS ("Edit"), TRANS ("View") }; }
+        juce::StringArray getMenuBarNames() override  { return { TRANS ("File"), TRANS ("Edit"), TRANS ("View"), TRANS ("Help") }; }
 
         juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
         {
@@ -313,34 +314,34 @@ private:
                     m.addSubMenu (TRANS ("Open Recent"), recentMenu, ! recent.isEmpty());
                 }
 
-                add (Action::openDemoSong, TRANS ("Open Demo Song"));
-
-                // The songs that ship with the app, which the model names.
-                juce::PopupMenu sampleMenu;
-                const auto samples = model::sampleSongNames();
-
-                for (int i = 0; i < samples.size(); ++i)
-                    sampleMenu.addItem (firstSampleSongItemID + i, samples[i]);
-
-                m.addSubMenu (TRANS ("Open Sample Song"), sampleMenu, ! samples.isEmpty());
+                // The demo and the songs that ship with the app, in one list.
+                m.addSubMenu (TRANS ("Open Sample Song"),
+                              samplesongmenu::build (id (Action::openDemoSong), firstSampleSongItemID));
                 m.addSeparator();
                 add (Action::save, TRANS ("Save"), "Cmd+S");
                 add (Action::saveAs, TRANS ("Save As..."), "Shift+Cmd+S");
                 m.addSeparator();
-                add (Action::exportWav, TRANS ("Export WAV..."), "Cmd+E");
+                add (Action::exportWav, TRANS ("Export..."), "Cmd+E");
                 add (Action::exportBundle, TRANS ("Export Song with Media..."));
             }
             else if (index == 1)
             {
                 add (Action::undo, TRANS ("Undo"), "Cmd+Z");
                 add (Action::redo, TRANS ("Redo"), "Shift+Cmd+Z");
+                m.addSeparator();
+
+                // Ticked while on: the letters it takes over stop being
+                // shortcuts, and a menu is where to see why.
+                const auto main = owner.getMainComponent();
+                add (Action::toggleTypingKeyboard, TRANS ("Play from the Computer Keyboard"), "Cmd+K",
+                     main != nullptr && main->isTypingKeyboardOn());
             }
             else if (index == 2)
             {
                 const auto main = owner.getMainComponent();
                 add (Action::toggleBrowser, TRANS ("Sample Browser"), "Cmd+B", main != nullptr && main->isBrowserShown());
                 add (Action::openMixer, TRANS ("Mixer"));
-                add (Action::openPatternEditor, TRANS ("Pattern Editor"));
+                add (Action::openPatternEditor, TRANS ("Piano Roll"));
                 m.addSeparator();
                 add (Action::soundLibrary, TRANS ("Sound Library..."));
 
@@ -351,6 +352,10 @@ private:
                 add (Action::pluginManager, TRANS ("Plugins..."));
                #endif
                 add (Action::settings, TRANS ("Settings..."), "Cmd+,");
+            }
+            else if (index == 3)
+            {
+                add (Action::openGuide, TRANS ("Quick Start Guide"));
             }
 
             return m;

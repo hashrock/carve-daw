@@ -6,6 +6,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "CarveLogo.h"
+#include "Fonts.h"
 #include "IconButton.h"
 #include "KnobPanel.h"
 #include "LevelMeterView.h"
@@ -22,6 +23,10 @@ namespace carve::app
 // operations hang off it. They are the things done once a session -- open,
 // save, export -- and three permanent buttons for them were three more boxes
 // in a bar that is looked at all the time.
+//
+// Off the Mac the menu bar at the top of the screen is not there to hold
+// File, so this is the only way to open, save or export, and a logo is not
+// where anyone looks for that: the word "File" goes beside the mark there.
 class LogoButton : public juce::Button
 {
 public:
@@ -30,6 +35,20 @@ public:
           logo (createCarveLogo (juce::Colour (0xffe6e6ea)))
     {
         setTooltip (TRANS ("Open, save, export"));
+    }
+
+    // Whether "File" is written beside the mark; see the class comment. A
+    // setting rather than only the #if, so the Playground can show both.
+    void setShowsWord (bool shouldShow)  { showsWord = shouldShow; repaint(); }
+    bool showsWord = ! JUCE_MAC;
+
+    static juce::Font wordFont()  { return juce::Font (uiFont (fonts::normal)); }
+
+    // The mark alone, or the mark and the word.
+    int getIdealWidth (int markWidth) const
+    {
+        return showsWord ? markWidth + juce::GlyphArrangement::getStringWidthInt (wordFont(), TRANS ("File")) + 6
+                         : markWidth;
     }
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
@@ -42,6 +61,14 @@ public:
 
         auto area = getLocalBounds().toFloat().reduced (4.0f);
         auto caret = area.removeFromRight (10.0f);
+
+        if (showsWord)
+        {
+            const auto word = area.removeFromRight ((float) juce::GlyphArrangement::getStringWidthInt (wordFont(), TRANS ("File")) + 6.0f);
+            g.setColour (juce::Colour (0xffd8d8dc));
+            g.setFont (wordFont());
+            g.drawText (TRANS ("File"), word, juce::Justification::centred, false);
+        }
 
         if (logo != nullptr)
             logo->drawWithin (g, area.reduced (1.0f), juce::RectanglePlacement::centred, 1.0f);
@@ -127,9 +154,12 @@ private:
 //==============================================================================
 // Pattern / Song: a pair of segments, the chosen one lit. Pattern plays
 // every generator's current pattern, looped; Song plays the playlist.
-class PlayModeSwitch : public juce::Component
+class PlayModeSwitch : public juce::Component,
+                       public juce::SettableTooltipClient
 {
 public:
+    PlayModeSwitch();
+
     std::function<void (bool patternMode)> onChanged;
 
     bool isPatternMode() const  { return patternMode; }
@@ -178,7 +208,9 @@ public:
     std::function<void()> onToggleProperties;
     void setPropertiesShown (bool shown);
 
-    // The on-screen keyboard (OnScreenKeyboard.h), likewise touch-only.
+    // The keyboard button: on a touch screen the on-screen keyboard
+    // (OnScreenKeyboard.h); on the desktop the computer keyboard as a piano
+    // (Cmd+K, TypingKeyboard.h), lit while its letters are notes.
     std::function<void()> onToggleKeyboard;
     void setKeyboardShown (bool shown);
 
@@ -245,9 +277,19 @@ public:
     // or while stopped -- togglePlay sets the range afresh on the next play.
     void refreshPatternLoop();
 
+    // Help > Quick Start Guide, in the logo menu where there is no menu bar.
+    std::function<void()> onOpenGuide;
+
     // The mastering analyzer: File > Analyzer..., shift-cmd-A, or a click on
     // the master meter.
     std::function<void()> onOpenAnalyzer;
+
+    // Mastering mode, lit at the top while it is on: what comes out then is
+    // the mix through the mastering chain, louder and limited, and the only
+    // other place that said so was the mixer's header. A click turns it off
+    // (or on) the way Shift+Cmd+M does.
+    std::function<void()> onToggleMastering;
+    void setMasteringMode (bool on);
 
     // While a reference track is soloed, what comes out is the reference,
     // not the mix: the master meter turns the reference's colour so that is
@@ -274,12 +316,21 @@ public:
 
     void setSong (model::Song newSong);
 
+    // For the Playground: the logo's "File" word, which is otherwise there
+    // only off the Mac (see LogoButton).
+    void setFileWordShown (bool shown)  { logoButton.setShowsWord (shown); resized(); }
+
     // The window title is the authoritative place for this, but the title bar
     // is easy to lose behind the floating editors, so the transport bar shows
     // it too. Owned by MainComponent, which tracks the document.
     void setDocumentState (const juce::String& documentName, bool hasUnsavedChanges);
 
     void togglePlay();
+
+    // Asked before the transport starts, from Play, Space and Record alike:
+    // false and it stays stopped. The owner checks there is somewhere for
+    // the sound to go and says so if there is not.
+    std::function<bool()> onAboutToPlay;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -374,6 +425,7 @@ private:
     IconButton browserButton { TRANS ("Browser"), Icon::folder };
     IconButton propertiesButton { TRANS ("Clip"), Icon::sidePanel };
     IconButton keyboardButton { "", Icon::keyboard };
+    juce::TextButton masteringButton { TRANS ("MASTERING") };
     RotaryDial masterKnob;   // the same dial as every synth's, not the look and feel's
     // A click on the meter opens the analyzer. Declared before the meter, so
     // it outlives it.

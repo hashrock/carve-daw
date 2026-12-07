@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "PerfProbe.h"
+#include "SampleSongMenu.h"
 
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"
@@ -155,8 +156,26 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onToggleProperties = [this] { toggleProperties(); };
     transportBar->onToggleKeyboard = [this]
     {
-        setScreenKeyboardShown (screenKeyboard == nullptr || ! screenKeyboard->isVisible());
+        if (isTouchUi)
+            setScreenKeyboardShown (screenKeyboard == nullptr || ! screenKeyboard->isVisible());
+        else
+            toggleTypingKeyboard();
     };
+    transportBar->onToggleMastering = [this] { setMasteringMode (! masteringMode); };
+
+    // No output device -- none plugged in, or the one in the settings gone
+    // -- and Play used to start a transport nobody could hear, which looks
+    // exactly like a song that is silent.
+    transportBar->onAboutToPlay = [this]
+    {
+        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+            return true;
+
+        showTransientMessage (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."),
+                              [this] { openSettings(); });
+        return false;
+    };
+    transportBar->onOpenGuide = [this] { openGuide(); };
 
     playlist.onSelectGenerator = [this] (const juce::String& generatorId)
     {
@@ -326,6 +345,26 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     addChildComponent (browser);
     setPropertiesShown (propertiesShown);
     addAndMakeVisible (helpBar);
+    addChildComponent (emptyHint);
+
+    if (isTouchUi)
+    {
+        addAndMakeVisible (gestureHelpButton);
+        gestureHelpButton.setTitle (TRANS ("Gestures"));
+        gestureHelpButton.onClick = [this]
+        {
+            juce::CallOutBox::launchAsynchronously (std::make_unique<ShortcutHelpBar::HelpList> (helpBar.getEntries()),
+                                                    gestureHelpButton.getBounds(), this);
+        };
+    }
+
+    emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
+    addChildComponent (transientMessage);
+
+    playlist.onNothingToPaste = [this]
+    {
+        showTransientMessage (TRANS ("Nothing to paste: copy clips first (Cmd+C)"));
+    };
 
     helpBar.setEntries (globalShortcutHelp());
     playlistHelpEntries = globalShortcutHelp();
@@ -387,8 +426,15 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
         keepReferencePlayerLast();
     };
 
+    // A song that has been arranged opens in Song mode, so the first Space
+    // plays it as arranged rather than looping one pattern; one with nothing
+    // on the playlist opens in Pattern mode, the only mode that plays
+    // anything in it. The switch's callback re-runs the audition, so the
+    // call below only matters when the mode was already right.
+    if (const bool arranged = song.getLengthBeats() > 0.0; arranged == patternMode)
+        transportBar->setPatternMode (! arranged);
 
-    updateAudition();   // the mode outlives the song
+    updateAudition();
     videoChanged();
 
     // The playback context is allocated up front rather than lazily on the
@@ -1087,14 +1133,51 @@ void MainComponent::openExport()
 
 void MainComponent::capturePlayed()
 {
+    // Shift-Cmd-R reaches here whether or not the button is lit.
+    if (! midiInput->canCapture())
+    {
+        showTransientMessage (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first"));
+        return;
+    }
+
     if (generatorController->capturePattern (midiInput->getPlayed()))
         midiInput->clearPlayed();
+}
+
+void MainComponent::showTransientMessage (const juce::String& text, const juce::String& buttonText,
+                                          std::function<void()> buttonAction)
+{
+    transientMessage.show (text, buttonText, std::move (buttonAction));
 }
 
 void MainComponent::toggleTypingKeyboard()
 {
     auto& typing = midiInput->getTypingKeyboard();
     typing.setEnabled (! typing.isEnabled());
+
+    // The touch build's keyboard button is the on-screen keyboard's; on the
+    // desktop it is this one's, lit while the letters are notes.
+    if (! isTouchUi)
+        transportBar->setKeyboardShown (typing.isEnabled());
+
+    showTransientMessage (typing.isEnabled() ? TRANS ("The computer keyboard plays notes (Cmd+K to stop)")
+                                             : TRANS ("The computer keyboard is back to shortcuts"));
+}
+
+bool MainComponent::isTypingKeyboardOn() const
+{
+    return midiInput->getTypingKeyboard().isEnabled();
+}
+
+void MainComponent::openGuide()
+{
+    // The website's Quick Start, in the language the app is in: it is written
+    // for someone opening the app for the first time, where docs/GUIDE.md is
+    // the reference behind it.
+    const auto* mappings = juce::LocalisedStrings::getCurrentMappings();
+    const bool japanese = mappings != nullptr && mappings->getLanguageName() == "Japanese";
+    juce::URL (japanese ? "https://hashrock.github.io/carve-daw/manual.html"
+                        : "https://hashrock.github.io/carve-daw/manual-en.html").launchInDefaultBrowser();
 }
 
 void MainComponent::openSettings()
@@ -1395,6 +1478,8 @@ void MainComponent::toggleReferenceSolo()
             updateReferencePlayer();
             return;
         }
+
+    showTransientMessage (TRANS ("No reference track: add one with + Generator > Reference track"));
 }
 
 void MainComponent::setMasteringMode (bool on)
@@ -1408,6 +1493,11 @@ void MainComponent::setMasteringMode (bool on)
 
     if (mixerWindow != nullptr)
         mixerWindow->setMasteringMode (on);
+
+    if (exportWindow != nullptr)
+        exportWindow->setMasteringMode (on);
+
+    transportBar->setMasteringMode (on);
 }
 
 void MainComponent::toggleBrowser()
@@ -2026,6 +2116,8 @@ void MainComponent::perform (Action action)
         case Action::toggleBrowser:     toggleBrowser(); break;
         case Action::openMixer:         openMixer(); break;
         case Action::openPatternEditor: openPatternEditor(); break;
+        case Action::toggleTypingKeyboard: toggleTypingKeyboard(); break;
+        case Action::openGuide:         openGuide(); break;
         case Action::pluginManager:     openPluginManager(); break;
         case Action::settings:          openSettings(); break;
         case Action::soundLibrary:      openSoundLibrary(); break;
@@ -2205,6 +2297,7 @@ void MainComponent::timerCallback()
     // watched, but the button that greys itself out on it is here.
     transportBar->setRecordAvailable (midiInput->hasMidiInput());
     transportBar->setCaptureAvailable (midiInput->canCapture());
+    updateEmptyHint();
 
     if (generatorWindow != nullptr)
         generatorWindow->setPlayheadPatternBeat (patternBeatOfPlayhead (songBeat));
@@ -2274,6 +2367,52 @@ void MainComponent::resized()
         clipProperties.toFront (false);
 
     playlist.hostViewportResized();   // its minimum width is the viewport's
+
+    transientMessage.setArea (area);
+    updateEmptyHint();
+
+    if (isTouchUi)
+    {
+        constexpr int size = touchTarget::minimum;
+        gestureHelpButton.setBounds (area.getRight() - size - 12, area.getBottom() - size - 12, size, size);
+        gestureHelpButton.toFront (false);
+    }
+}
+
+void MainComponent::updateEmptyHint()
+{
+    using State = PlaylistEmptyHint::State;
+    const auto state = song.getNumGenerators() == 0                    ? State::noGenerators
+                     : ! patternMode && song.getLengthBeats() <= 0.0   ? State::noClips
+                                                                       : State::hidden;
+
+    // The viewport's space under the rows, which the playlist leaves empty.
+    auto area = playlistViewport.getBounds();
+    const auto rowsBottom = playlist.getContentHeight() - playlistViewport.getViewPositionY();
+    area = area.withTrimmedTop (juce::jlimit (0, area.getHeight(), rowsBottom + 8));
+
+    if (area != emptyHint.getBounds())
+        emptyHint.setBounds (area);
+
+    emptyHint.setState (area.getHeight() < 24 ? State::hidden : state);
+}
+
+void MainComponent::showSampleSongMenu (juce::Rectangle<int> screenArea)
+{
+    constexpr int demoId = 1, firstSampleId = 100;
+
+    showMenuForThisPlatform (samplesongmenu::build (demoId, firstSampleId),
+                             juce::PopupMenu::Options().withTargetScreenArea (screenArea),
+                             [safe = juce::Component::SafePointer (this)] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        if (result == demoId)
+            safe->openDemoSong();
+        else if (result >= firstSampleId)
+            safe->openSampleSong (result - firstSampleId);
+    });
 }
 
 std::unique_ptr<juce::Component> createMainComponent (te::Engine& engine)

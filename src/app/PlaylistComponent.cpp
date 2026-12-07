@@ -192,7 +192,7 @@ PlaylistComponent::PlaylistComponent (juce::UndoManager& um)
     // juce::String.
     zoomOutButton.setTooltip (TRANS ("Zoom out (- key, or cmd-scroll)"));
     zoomInButton.setTooltip (TRANS ("Zoom in (= key, or cmd-scroll)"));
-    addTrackButton.setTooltip (TRANS ("Add a generator: synth, sampler, drum kit, plugin or audio track"));
+    addTrackButton.setTooltip (TRANS ("Add a Generator: a row for an instrument (or for audio, or video)"));
 
     for (auto* b : { &paintToolButton, &selectToolButton, &zoomOutButton, &zoomInButton,
                      &addTrackButton })
@@ -3176,7 +3176,12 @@ void PlaylistComponent::pasteClips()
     const auto payload = readClipboardPayload();
 
     if (! payload.isValid())
+    {
+        if (onNothingToPaste)
+            onNothingToPaste();
+
         return;
+    }
 
     const auto target = pasteTargetBeat();
     const auto otherRow = rowForPastedMedia (payload);

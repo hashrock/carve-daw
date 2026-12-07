@@ -13,7 +13,7 @@ namespace carve::app
 
 // Settings > Generator window: whether the window shows the instrument and
 // the piano roll together, one above the other (see GeneratorSplit.h), or
-// one at a time behind its Inst / Pianoroll tabs.
+// one at a time behind its Inst / Piano Roll tabs.
 //
 // Laid out as the language section above it is (LanguageSettings): a
 // heading, the control, a line under it. Takes effect at once -- the open
@@ -76,7 +76,7 @@ private:
     void updateHint()
     {
         hint.setText (isSplit() ? TRANS ("The instrument above, the Piano Roll below. Drag the line between them to resize.")
-                                : TRANS ("One at a time, behind the Inst and Pianoroll tabs."),
+                                : TRANS ("One at a time, behind the Inst and Piano Roll tabs."),
                       juce::dontSendNotification);
     }
 

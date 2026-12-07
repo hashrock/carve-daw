@@ -356,6 +356,9 @@ namespace
         bool recordAvailable = true, recording = false, capture = false;
         bool browserShown = false;
         bool songMode = false;        // the app starts in Pattern mode
+        bool fileWord = false;        // the logo's "File", shown off the Mac
+        bool mastering = false;       // the MASTERING lamp
+        bool keyboardOn = false;      // the computer keyboard playing notes
         int width = 1200;
     };
 
@@ -390,6 +393,9 @@ namespace
             bar->setCaptureAvailable (o.capture);
             bar->setBrowserShown (o.browserShown);
             bar->setListeningToReference (o.reference);
+            bar->setFileWordShown (o.fileWord);
+            bar->setMasteringMode (o.mastering);
+            bar->setKeyboardShown (o.keyboardOn);
             bar->getAuditionLengthBeats = [] { return 8.0; };
 
             addAndMakeVisible (*bar);
@@ -459,6 +465,10 @@ CARVE_STORY ("Song", "TransportBar")
     story.add ("iPad portrait", transport ({ .width = 768 }));
     story.add ("Narrow (strip folds)", transport ({ .width = 640 }));
     story.add ("Wide", transport ({ .width = 1800 }));
+    story.add ("Off the Mac (File word)", transport ({ .fileWord = true }));
+    story.add ("Off the Mac, iPad portrait", transport ({ .fileWord = true, .width = 768 }));
+    story.add ("Mastering on, keyboard on", transport ({ .meter = true, .mastering = true, .keyboardOn = true }));
+    story.add ("Mastering on, narrow", transport ({ .mastering = true, .fileWord = true, .width = 900 }));
 }
 
 //==============================================================================
