@@ -63,6 +63,9 @@ public:
     void resized() override;
 
 private:
+    // What every strip shares -- the insert chain, the fader and its readout
+    // -- and the four kinds built on it.
+    class Strip;
     class ChannelStrip;
     class MasterStrip;
     class ReturnStrip;
@@ -112,6 +115,16 @@ private:
 
     void generatorListChanged (const juce::ValueTree& parent);
     void effectListChanged (const juce::ValueTree& parent);
+
+    // Every strip whose chain lives under an owner id in the song -- the
+    // generators', groups' and returns', in that order. Not the master, which
+    // listens to its own corner of the tree.
+    std::vector<Strip*> getChainStrips() const;
+
+    // Hands a slot list what it cannot know: how to open an effect's editor,
+    // and what to let go of before one is removed.
+    void wireEffectSlots (Strip&);
+    void wireEffectSlots (EffectSlotList&, const juce::String& ownerId);
 
     // Matching a slot to its live plugin is sync::findEffectPlugin's job, for
     // every kind of owner: the mixer having had its own idea of where a
