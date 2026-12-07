@@ -978,6 +978,11 @@ target_sources(carve PRIVATE
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
     src/app/PianoRollComponent.cpp
+    src/app/PianoRollDrawing.h
+    src/app/PianoRollRuler.h
+    src/app/PianoRollRuler.cpp
+    src/app/PianoRollVelocityLane.h
+    src/app/PianoRollVelocityLane.cpp
     src/app/PhonemeBand.h
     src/app/PhonemeBand.cpp
     src/app/SingBar.h
@@ -1418,6 +1423,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollRuler.cpp
+        src/app/PianoRollVelocityLane.cpp
         src/app/PianoRollWindow.cpp
         src/app/PhonemeBand.cpp
         src/app/FlipbookEditor.cpp

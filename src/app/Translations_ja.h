@@ -633,7 +633,7 @@ R"ja(
 "Add a Generator: a row for an instrument (or for audio, or video)" = "Generator を追加：楽器（またはオーディオ・映像）の行"
 "click to add a point" = "クリックでポイントを追加"
 
-// PianoRollComponent.cpp
+// PianoRollVelocityLane.cpp
 "Lane" = "レーン"
 
 )ja"
