@@ -35,9 +35,9 @@ PatternPicker::PatternPicker()
     newButton.onClick   = [this] { if (onNewPattern) onNewPattern(); };
     cloneButton.onClick = [this] { if (onClonePattern) onClonePattern(); };
 
-    newButton.setTooltip ("New pattern");
-    cloneButton.setTooltip ("Clone this pattern (cmd-D)");
-    menuButton.setTooltip ("Rename, delete, copy, MIDI in/out");
+    newButton.setTooltip (TRANS ("New pattern"));
+    cloneButton.setTooltip (TRANS ("Clone this pattern (cmd-D)"));
+    menuButton.setTooltip (TRANS ("Rename, delete, copy, MIDI in/out"));
 
     menuButton.onClick = [this]
     {
@@ -206,7 +206,7 @@ InstrumentView::InstrumentView()
         addChildComponent (slider);
         addChildComponent (padLabels[(size_t) i]);
     }
-    padControls[2].setTooltip ("Percentage of the sample to play. 100% plays all of it (the whole slice, for one sent from the Break Slicer). Double-click to reset.");
+    padControls[2].setTooltip (TRANS ("Percentage of the sample to play. 100% plays all of it (the whole slice, for one sent from the Break Slicer). Double-click to reset."));
     addChildComponent (padTitle);
 
 
@@ -228,7 +228,7 @@ InstrumentView::InstrumentView()
     };
     addChildComponent (recentSamples);
 
-    dropHint.setText ("or drop an audio file here", juce::dontSendNotification);
+    dropHint.setText (TRANS ("or drop an audio file here"), juce::dontSendNotification);
     dropHint.setJustificationType (juce::Justification::centred);
     dropHint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
     addChildComponent (dropHint);

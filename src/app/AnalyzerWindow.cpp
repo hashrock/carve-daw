@@ -10,22 +10,22 @@ AnalyzerComponent::AnalyzerComponent (plugins::MasterAnalyzerPlugin& analyzerToR
         targetBox.addItem (t.name, targetBox.getNumItems() + 1);
 
     targetBox.setSelectedId (1, juce::dontSendNotification);
-    targetBox.setTooltip ("What the readings are judged against");
+    targetBox.setTooltip (TRANS ("What the readings are judged against"));
     targetBox.onChange = [this] { repaint(); };
     addAndMakeVisible (targetBox);
 
-    resetButton.setTooltip ("Start the integrated loudness, range and true peak over");
+    resetButton.setTooltip (TRANS ("Start the integrated loudness, range and true peak over"));
     resetButton.onClick = [this] { if (auto* a = get()) a->requestReset(); };
     addAndMakeVisible (resetButton);
 
     resetOnPlay.setToggleState (true, juce::dontSendNotification);
-    resetOnPlay.setTooltip ("Start them over whenever playback starts");
+    resetOnPlay.setTooltip (TRANS ("Start them over whenever playback starts"));
     resetOnPlay.onClick = [this] { if (auto* a = get()) a->setResetOnPlay (resetOnPlay.getToggleState()); };
     addAndMakeVisible (resetOnPlay);
 
-    auto setupBox = [this] (juce::ComboBox& box, std::initializer_list<const char*> items, int selected, const char* tip)
+    auto setupBox = [this] (juce::ComboBox& box, std::initializer_list<juce::String> items, int selected, const juce::String& tip)
     {
-        for (auto* item : items)
+        for (const auto& item : items)
             box.addItem (item, box.getNumItems() + 1);
 
         box.setSelectedId (selected, juce::dontSendNotification);
@@ -34,16 +34,16 @@ AnalyzerComponent::AnalyzerComponent (plugins::MasterAnalyzerPlugin& analyzerToR
         addAndMakeVisible (box);
     };
 
-    setupBox (smoothingBox, { "1/3 oct", "1/6 oct", "1/12 oct" }, 2, "How wide a band each point of the curve averages");
-    setupBox (slopeBox, { "Flat", "3 dB/oct", "4.5 dB/oct" }, 3, "Tilt the curve up towards the top, so pink noise -- "
-                                                                   "and a balanced mix, roughly -- draws flat");
-    setupBox (speedBox, { "Fast", "Slow" }, 2, "How quickly the curve follows: fast to see a hit, slow for the balance");
+    setupBox (smoothingBox, { "1/3 oct", "1/6 oct", "1/12 oct" }, 2, TRANS ("How wide a band each point of the curve averages"));
+    setupBox (slopeBox, { TRANS ("Flat"), "3 dB/oct", "4.5 dB/oct" }, 3, TRANS ("Tilt the curve up towards the top, so pink noise -- "
+                                                                          "and a balanced mix, roughly -- draws flat"));
+    setupBox (speedBox, { TRANS ("Fast"), TRANS ("Slow") }, 2, TRANS ("How quickly the curve follows: fast to see a hit, slow for the balance"));
 
-    holdToggle.setTooltip ("Keep each band's highest level, falling slowly");
+    holdToggle.setTooltip (TRANS ("Keep each band's highest level, falling slowly"));
     holdToggle.setToggleState (true, juce::dontSendNotification);
     addAndMakeVisible (holdToggle);
 
-    referenceToggle.setTooltip ("Lay the reference's long-term spectrum over the mix's, at the level it is played at");
+    referenceToggle.setTooltip (TRANS ("Lay the reference's long-term spectrum over the mix's, at the level it is played at"));
     referenceToggle.setToggleState (true, juce::dontSendNotification);
     addAndMakeVisible (referenceToggle);
 
@@ -60,10 +60,10 @@ void AnalyzerComponent::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (background));
 
-    paintPanel (g, loudnessArea, "Loudness");
-    paintPanel (g, historyArea, "History");
-    paintPanel (g, spectrumArea, "Spectrum");
-    paintPanel (g, stereoArea, "Stereo");
+    paintPanel (g, loudnessArea, TRANS ("Loudness"));
+    paintPanel (g, historyArea, TRANS ("History"));
+    paintPanel (g, spectrumArea, TRANS ("Spectrum"));
+    paintPanel (g, stereoArea, TRANS ("Stereo"));
 
     paintLoudness (g);
     paintHistory (g);
@@ -158,11 +158,12 @@ void AnalyzerComponent::paintLoudness (juce::Graphics& g) const
     g.setFont (uiFont (fonts::normal));
     g.setColour (juce::Colour (dim));
     auto side = big;
-    g.drawText ("LUFS integrated", side.removeFromTop (30), juce::Justification::bottomLeft);
+    g.drawText ("LUFS integrated", side.removeFromTop (30), juce::Justification::bottomLeft);   // notrans: the meter's name
     g.setColour (colour);
-    g.drawText (! std::isfinite (r.integrated) ? juce::String ("play to measure")
-                : std::abs (diff) <= 1.0 ? juce::String ("on target")
-                : juce::String (std::abs (diff), 1) + (diff > 0.0 ? " LU louder than target" : " LU quieter than target"),
+    g.drawText (! std::isfinite (r.integrated) ? TRANS ("play to measure")
+                : std::abs (diff) <= 1.0 ? TRANS ("on target")
+                : (diff > 0.0 ? TRANS ("<n> LU louder than target") : TRANS ("<n> LU quieter than target"))
+                      .replace ("<n>", juce::String (std::abs (diff), 1)),
                 side, juce::Justification::topLeft);
 
     area.removeFromTop (8);
@@ -255,7 +256,7 @@ void AnalyzerComponent::paintHistory (juce::Graphics& g) const
     line (historyShortTerm, juce::Colour (accent), 2.0f);
 
     g.setColour (juce::Colour (faint));
-    g.drawText ("last 60 s  -  short-term (orange), momentary (grey), target band (green)",
+    g.drawText (TRANS ("last 60 s  -  short-term (orange), momentary (grey), target band (green)"),
                 historyArea.reduced (8, 0).removeFromBottom (18), juce::Justification::centredLeft);
 }
 
@@ -444,15 +445,15 @@ void AnalyzerComponent::paintStereo (juce::Graphics& g) const
         g.drawText (rightText, row.withY (row.getY() - 14).withHeight (14), juce::Justification::centredRight);
     };
 
-    bar (area.removeFromTop (42), "Correlation  " + juce::String (r.correlation, 2), r.correlation,
+    bar (area.removeFromTop (42), TRANS ("Correlation") + "  " + juce::String (r.correlation, 2), r.correlation,
          r.correlation < 0.0 ? juce::Colour (bad) : r.correlation < 0.3 ? juce::Colour (warn) : juce::Colour (good), "-1", "+1");
     area.removeFromTop (6);
-    bar (area.removeFromTop (42), "Balance", r.balance, juce::Colour (accent), "L", "R");
+    bar (area.removeFromTop (42), TRANS ("Balance"), r.balance, juce::Colour (accent), "L", "R");
     area.removeFromTop (6);
 
     // The peaks, as two bars.
     g.setColour (juce::Colour (dim));
-    g.drawText ("Peak  L " + lufsText (shownPeak[0]) + "  R " + lufsText (shownPeak[1]) + " dB",
+    g.drawText (TRANS ("Peak") + "  L " + lufsText (shownPeak[0]) + "  R " + lufsText (shownPeak[1]) + " dB",
                 area.removeFromTop (14), juce::Justification::centredLeft);
 
     for (int ch = 0; ch < 2; ++ch)

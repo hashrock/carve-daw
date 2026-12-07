@@ -123,7 +123,7 @@ DrumSynthEditor::Pad::Pad (Drum drumToPlay, const juce::String& drumName, int mi
     : juce::Button (drumName), drum (drumToPlay), name (drumName),
       note (juce::MidiMessage::getMidiNoteName (midiNote, true, true, 3))
 {
-    setTooltip ("MIDI note " + juce::String (midiNote));
+    setTooltip (TRANS ("MIDI note <n>").replace ("<n>", juce::String (midiNote)));
     setWantsKeyboardFocus (false);
 }
 

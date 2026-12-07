@@ -224,7 +224,7 @@ private:
     juce::Rectangle<int> lastEditorSize;
     juce::Label info;
     DrumPadGrid pads;
-    juce::TextButton loadSampleButton { "Load Sample..." };
+    juce::TextButton loadSampleButton { TRANS ("Load Sample...") };
     RecentMediaList recentSamples;
     juce::Label sampleName, dropHint;
     bool sampleDragOver = false;

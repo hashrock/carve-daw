@@ -67,7 +67,7 @@ public:
         {
             g.setColour (juce::Colour (0xff9a9aa4));
             g.setFont (uiFont (fonts::normal));
-            g.drawText ("This effect has no editable parameters.",
+            g.drawText (TRANS ("This effect has no editable parameters."),
                         getLocalBounds(), juce::Justification::centred);
         }
     }

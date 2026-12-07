@@ -46,11 +46,11 @@ ElectricBassEditor::ElectricBassEditor (Plugin& bass)
         addAndMakeVisible (b);
     }
 
-    techniqueButtons[0].setTooltip ("Every note plucked, overlapping or not");
-    techniqueButtons[1].setTooltip ("A note started over a held one hammers on (or pulls off, going down)");
-    techniqueButtons[2].setTooltip ("A note started over a held one is slid to");
+    techniqueButtons[0].setTooltip (TRANS ("Every note plucked, overlapping or not"));
+    techniqueButtons[1].setTooltip (TRANS ("A note started over a held one hammers on (or pulls off, going down)"));
+    techniqueButtons[2].setTooltip (TRANS ("A note started over a held one is slid to"));
 
-    monoButton.setTooltip ("A new note stops the one before, as on one string");
+    monoButton.setTooltip (TRANS ("A new note stops the one before, as on one string"));
     monoButton.onClick = [this]
     {
         if (auto* p = getPlugin())
@@ -58,7 +58,7 @@ ElectricBassEditor::ElectricBassEditor (Plugin& bass)
     };
     addAndMakeVisible (monoButton);
 
-    fretlessButton.setTooltip ("A slide glides instead of stepping through the frets it crosses");
+    fretlessButton.setTooltip (TRANS ("A slide glides instead of stepping through the frets it crosses"));
     fretlessButton.onClick = [this]
     {
         if (auto* p = getPlugin())
@@ -66,7 +66,7 @@ ElectricBassEditor::ElectricBassEditor (Plugin& bass)
     };
     addAndMakeVisible (fretlessButton);
 
-    playButton.setTooltip ("Play the note the drawings show");
+    playButton.setTooltip (TRANS ("Play the note the drawings show"));
     playButton.onClick = [this]
     {
         if (onPreviewNote)
@@ -260,7 +260,7 @@ void ElectricBassEditor::refresh()
         current.start (*kit, spec, kit->fs, options);
         recorded.start (*kit, spec, kit->fs, bass::Options {});
 
-        noteLabel.setText ("showing " + juce::MidiMessage::getMidiNoteName (shownNote, true, true, 3)
+        noteLabel.setText (TRANS ("showing <note>").replace ("<note>", juce::MidiMessage::getMidiNoteName (shownNote, true, true, 3))
                              + juce::String::formatted (" (%.1f Hz)", spec.f0),
                            juce::dontSendNotification);
     }
@@ -273,8 +273,8 @@ void ElectricBassEditor::refresh()
 
 ElectricBassEditor::StringGraph::StringGraph (ElectricBassEditor& e) : editor (e)
 {
-    setTooltip ("Drag the dot along the string to pluck somewhere else, the shaded edge to palm-mute. "
-                "Double-click either to put it back.");
+    setTooltip (TRANS ("Drag the dot along the string to pluck somewhere else, the shaded edge to palm-mute. "
+                       "Double-click either to put it back."));
 }
 
 float ElectricBassEditor::StringGraph::xFor (float position) const
@@ -313,7 +313,7 @@ void ElectricBassEditor::StringGraph::paintPlot (juce::Graphics& g, juce::Rectan
 
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (graphs::colours::faint));
-    g.drawText ("12th fret", juce::Rectangle<float> (70.0f, 14.0f).withPosition (xFor (0.5f) - 74.0f, y + 18.0f),
+    g.drawText (TRANS ("12th fret"), juce::Rectangle<float> (70.0f, 14.0f).withPosition (xFor (0.5f) - 74.0f, y + 18.0f),
                 juce::Justification::centredRight);
 
     for (auto [at, name] : { std::pair { 0.10f, "bridge PU" }, std::pair { 0.19f, "neck PU" } })
@@ -359,7 +359,7 @@ void ElectricBassEditor::StringGraph::paintPlot (juce::Graphics& g, juce::Rectan
     const auto barWidth = comb.getWidth() / (float) count;
 
     g.setColour (juce::Colour (graphs::colours::faint));
-    g.drawText ("harmonics 1-16", comb.withHeight (14.0f).translated (0.0f, -2.0f), juce::Justification::topRight);
+    g.drawText (TRANS ("harmonics 1-16"), comb.withHeight (14.0f).translated (0.0f, -2.0f), juce::Justification::topRight);
 
     for (int k = 1; k <= count; ++k)
     {
@@ -417,8 +417,8 @@ void ElectricBassEditor::StringGraph::resetHandle (int handle)
 
 ElectricBassEditor::SpectrumGraph::SpectrumGraph (ElectricBassEditor& e) : editor (e)
 {
-    setTooltip ("Drag the handles up or down: Tone tilts the spectrum, Body lifts the lowest harmonics, "
-                "Buzz the fret rattle. Grey is the note as recorded.");
+    setTooltip (TRANS ("Drag the handles up or down: Tone tilts the spectrum, Body lifts the lowest harmonics, "
+                       "Buzz the fret rattle. Grey is the note as recorded."));
 }
 
 float ElectricBassEditor::SpectrumGraph::xFor (double hz) const
@@ -583,7 +583,7 @@ void ElectricBassEditor::SpectrumGraph::resetHandle (int handle)
 
 ElectricBassEditor::EnvelopeGraph::EnvelopeGraph (ElectricBassEditor& e) : editor (e)
 {
-    setTooltip ("Drag the tail sideways to make the note ring longer or shorter. Grey is as recorded.");
+    setTooltip (TRANS ("Drag the tail sideways to make the note ring longer or shorter. Grey is as recorded."));
 }
 
 float ElectricBassEditor::EnvelopeGraph::xFor (double t) const
@@ -731,8 +731,8 @@ void ElectricBassEditor::EnvelopeGraph::resetHandle (int)
 
 ElectricBassEditor::LegatoGraph::LegatoGraph (ElectricBassEditor& e) : editor (e)
 {
-    setTooltip ("What a note started over a held one does. In the piano roll, notes can be marked "
-                "one by one instead (Into the note, Out)");
+    setTooltip (TRANS ("What a note started over a held one does. In the piano roll, notes can be marked "
+                       "one by one instead (Into the note, Out)"));
 }
 
 float ElectricBassEditor::LegatoGraph::xFor (double t) const
@@ -766,10 +766,10 @@ void ElectricBassEditor::LegatoGraph::paintPlot (juce::Graphics& g, juce::Rectan
     g.setFont (uiFont (fonts::small));
     g.setColour (juce::Colour (graphs::colours::faint));
     auto text = plot.reduced (8.0f, 4.0f);
-    g.drawText (tech == Technique::pluck ? "plucked again" : tech == Technique::hammer ? "hammered on" : "slid to",
+    g.drawText (tech == Technique::pluck ? TRANS ("plucked again") : tech == Technique::hammer ? TRANS ("hammered on") : TRANS ("slid to"),
                 text, juce::Justification::topRight);
-    g.drawText ("held note", juce::Rectangle<float> (90.0f, 14.0f).withPosition (xFor (0.0), lowY() + 4.0f), juce::Justification::left);
-    g.drawText ("next note, over it", juce::Rectangle<float> (140.0f, 14.0f).withPosition (xFor (changeAt) + 4.0f, highY() - 18.0f),
+    g.drawText (TRANS ("held note"), juce::Rectangle<float> (90.0f, 14.0f).withPosition (xFor (0.0), lowY() + 4.0f), juce::Justification::left);
+    g.drawText (TRANS ("next note, over it"), juce::Rectangle<float> (140.0f, 14.0f).withPosition (xFor (changeAt) + 4.0f, highY() - 18.0f),
                 juce::Justification::left);
 
     juce::Path pitch;
@@ -817,7 +817,7 @@ void ElectricBassEditor::LegatoGraph::paintPlot (juce::Graphics& g, juce::Rectan
         g.drawLine (x0, levelY (0.0f), x1, levelY (slideDropDb * (1.0f - hold)), 2.0f);
 
         g.setFont (uiFont (fonts::small));
-        g.drawText ("level", juce::Rectangle<float> (40.0f, 14.0f).withPosition (x0 - 44.0f, levelY (0.0f) - 7.0f),
+        g.drawText (TRANS ("level"), juce::Rectangle<float> (40.0f, 14.0f).withPosition (x0 - 44.0f, levelY (0.0f) - 7.0f),
                     juce::Justification::centredRight);
     }
 

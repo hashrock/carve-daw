@@ -105,8 +105,8 @@ private:
     plugins::ReferencePlayerPlugin* reference;
 
     juce::ComboBox targetBox, smoothingBox, slopeBox, speedBox;
-    juce::TextButton resetButton { "Reset" };
-    juce::ToggleButton resetOnPlay { "Reset on play" }, holdToggle { "Hold" }, referenceToggle { "Reference" };
+    juce::TextButton resetButton { TRANS ("Reset") };
+    juce::ToggleButton resetOnPlay { TRANS ("Reset on play") }, holdToggle { TRANS ("Hold") }, referenceToggle { TRANS ("Reference") };
 
     juce::Rectangle<int> loudnessArea, historyArea, spectrumArea, stereoArea;
 

@@ -213,13 +213,13 @@ public:
         effectViewport.setScrollBarsShown (true, false);
         effectViewport.setScrollBarThickness (mixerSlotScrollBarThickness);
 
-        groupButton.setButtonText ("- group -");
+        groupButton.setButtonText (TRANS ("- group -"));
         groupButton.onClick = [this]
         {
             if (onChooseGroup != nullptr)
                 onChooseGroup (groupButton.getScreenBounds());
         };
-        groupButton.setTooltip ("Which group bus this track plays through");
+        groupButton.setTooltip (TRANS ("Which group bus this track plays through"));
         FaderLookAndFeel::setKeyKind (groupButton, FaderLookAndFeel::KeyKind::plain);
 
         for (auto* c : std::initializer_list<juce::Component*> {
@@ -241,8 +241,8 @@ public:
                 row->slider.setVisible (false);
             }
 
-            soloButton.setTooltip ("Hear this reference instead of the mix (backslash)");
-            volumeSlider.setTooltip ("Trim on the reference, on top of the loudness match");
+            soloButton.setTooltip (TRANS ("Hear this reference instead of the mix (backslash)"));
+            volumeSlider.setTooltip (TRANS ("Trim on the reference, on top of the loudness match"));
         }
 
         refresh();
@@ -467,7 +467,7 @@ private:
     DoubleClickLabel nameLabel;
     juce::Label dbLabel, loadLabel;
     juce::Slider volumeSlider, panSlider;
-    juce::TextButton muteButton { "M" }, soloButton { "S" }, groupButton { "- group -" };
+    juce::TextButton muteButton { "M" }, soloButton { "S" }, groupButton { TRANS ("- group -") };
 
     static constexpr double sendOffDb = -60.0;
 
@@ -529,9 +529,9 @@ public:
         masteringButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff8a5a1f));
         masteringButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff8a8a94));
         masteringButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff2d2a0));
-        masteringButton.setTooltip ("Mastering mode (shift-cmd-M): hear the mastering chain. "
-                                    "Off, it is bypassed -- no CPU, no latency -- "
-                                    "but a mixdown export still goes through it");
+        masteringButton.setTooltip (TRANS ("Mastering mode (shift-cmd-M): hear the mastering chain. "
+                                          "Off, it is bypassed -- no CPU, no latency -- "
+                                          "but a mixdown export still goes through it"));
         masteringButton.onClick = [this]
         {
             if (onMasteringModeChanged != nullptr)
@@ -797,7 +797,7 @@ public:
         };
 
         removeButton.onClick = [this] { if (onRemove) onRemove(); };
-        removeButton.setTooltip ("Delete this return: the sends to it go too");
+        removeButton.setTooltip (TRANS ("Delete this return: the sends to it go too"));
         styleRemoveKey (removeButton);
 
         effectSlots.onPreferredHeightChanged = [this] { resized(); };
@@ -966,7 +966,7 @@ public:
         };
 
         removeButton.onClick = [this] { if (onRemove) onRemove(); };
-        removeButton.setTooltip ("Ungroup: the tracks go back to the master");
+        removeButton.setTooltip (TRANS ("Ungroup: the tracks go back to the master"));
         styleRemoveKey (removeButton);
 
         effectSlots.onPreferredHeightChanged = [this] { resized(); };
@@ -1665,7 +1665,7 @@ void MixerComponent::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xff707078));
         g.setFont (uiFont (fonts::normal));
-        g.drawText ("No generators",
+        g.drawText (TRANS ("No generators"),
                     getLocalBounds().withWidth (juce::jmax (stripWidth, getWidth() - stripWidth)),
                     juce::Justification::centred);
     }
