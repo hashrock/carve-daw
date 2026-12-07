@@ -258,6 +258,8 @@ R"ja(
 "plays <n>x through" = "<n> 回くり返す"
 "cut short" = "途中で切れる"
 "Pattern - affects all <n> placements" = "Pattern - <n> か所すべてに反映"
+"Pattern length - affects <n> placements" = "Pattern の長さ - <n> か所に反映"
+"Pattern length" = "Pattern の長さ"
 "(no file)" = "（ファイルなし）"
 "File not found" = "ファイルが見つかりません"
 "of <n> s in file" = "ファイル全体は <n> 秒"

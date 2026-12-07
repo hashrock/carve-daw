@@ -2261,6 +2261,14 @@ void PlaylistComponent::paint (juce::Graphics& g)
         g.drawRect (rubberBand, 1.0f);
     }
 
+    // While a pattern clip's edge is dragged, the length being set is the
+    // pattern's, and every placement that follows it changes too -- possibly
+    // far off screen. Each one in view is outlined, and a tag at the grabbed
+    // edge says how many there are, so the drag cannot be mistaken for
+    // trimming the one clip under the pointer (Cmd+drag does that).
+    if (trimClip.isValid() && ! patternFollowers.empty())
+        paintPatternLengthHint (g);
+
     // The value under the pointer while an automation point is dragged: the
     // readout is the only place the actual number shows, the curve itself is
     // only a shape.
@@ -2774,6 +2782,61 @@ std::vector<juce::ValueTree> PlaylistComponent::patternLengthFollowers (const mo
     }
 
     return result;
+}
+
+void PlaylistComponent::paintPatternLengthHint (juce::Graphics& g) const
+{
+    const model::PlaylistClip grabbed (trimClip);
+    const auto generatorId = grabbed.getGeneratorId();
+    int row = -1;
+
+    for (int i = 0; i < song.getNumGenerators(); ++i)
+        if (song.getGenerator (i).getId() == generatorId)
+            row = i;
+
+    if (row < 0)
+        return;
+
+    const auto accent = juce::Colour (0xffffd27a);
+    g.setColour (accent.withAlpha (0.9f));
+
+    for (const auto& state : patternFollowers)
+        if (state != trimClip)
+            if (auto placement = placementFor (state))
+                g.drawRoundedRectangle (slotBounds (row, placement->start, placement->length).reduced (0.5f),
+                                        3.0f, 1.5f);
+
+    const auto count = (int) patternFollowers.size();
+    const auto text = count > 1 ? TRANS ("Pattern length - affects <n> placements").replace ("<n>", juce::String (count))
+                                : TRANS ("Pattern length");
+
+    auto placement = placementFor (trimClip);
+
+    if (! placement)
+        return;
+
+    const auto clipBounds = slotBounds (row, placement->start, placement->length);
+    const auto font = juce::Font (uiFont (fonts::small, juce::Font::bold));
+    const auto width = juce::GlyphArrangement::getStringWidth (font, text) + 12.0f;
+    auto box = juce::Rectangle<float> (clipBounds.getRight() + 6.0f, clipBounds.getY() - 20.0f, width, 18.0f);
+
+    // Inside the view: to the left of the edge near the right, below the clip
+    // on the top row.
+    auto visible = getLocalBounds().toFloat();
+
+    if (auto* viewport = getViewport())
+        visible = viewport->getViewArea().toFloat();
+
+    if (box.getRight() > visible.getRight())
+        box.setX (clipBounds.getRight() - 6.0f - width);
+    if (box.getY() < headerBounds().getBottom())
+        box.setY (clipBounds.getBottom() + 2.0f);
+
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (accent);
+    g.setFont (font);
+    g.drawText (text, box, juce::Justification::centred, false);
 }
 
 bool PlaylistComponent::resizePattern (const model::Generator& generator, model::Pattern pattern,

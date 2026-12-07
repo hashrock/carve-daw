@@ -25,6 +25,8 @@ namespace
         bool tapRow = false;         // Pattern mode: a tap on the second row's band (touch: its bar)
         bool selectTool = false;
         int dragRow = 0;             // the first row's label: 1 held over the gap under the third, 2 dropped there
+        bool dragPatternEdge = false; // the second row's first clip's grip held, a bar in: the pattern-length hint
+        bool thenEscape = false;     // ...and Esc pressed while it is held: the drag taken back
         double playhead = -1.0;
         int width = 1100, height = 420;
     };
@@ -194,6 +196,33 @@ namespace
                     playlist.mouseUp (event (to, button.withoutMouseButtons(), true));
             }
 
+            // The grip at the right edge of the second row's first clip (its
+            // verse, beats 4 to 12) pressed and carried a bar to the left and
+            // held there: the drag sets the pattern's length, so every other
+            // placement of the verse is outlined and the tag counts them.
+            if (options.dragPatternEdge && ! clicked && options.generators > 1)
+            {
+                clicked = true;
+                const auto y = (float) (app::toolStrip::height + 40 + 44 + 22);
+                const auto from = juce::Point<float> (120.0f + 12.0f * 14.0f - 3.0f, y);
+                const auto to = juce::Point<float> (120.0f + 8.0f * 14.0f, y);
+                const auto now = juce::Time::getCurrentTime();
+                auto source = juce::Desktop::getInstance().getMainMouseSource();
+                const auto button = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+
+                auto event = [&] (juce::Point<float> at, juce::ModifierKeys mods, bool dragged)
+                {
+                    return juce::MouseEvent (source, at, mods, juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                             &playlist, &playlist, now, from, now, 1, dragged);
+                };
+
+                playlist.mouseDown (event (from, button, false));
+                playlist.mouseDrag (event (to, button, true));
+
+                if (options.thenEscape)
+                    playlist.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            }
+
             // The pointer resting on a clip that is not selected: its chevron
             // and grip show only then.
             if (options.hoverClip && ! hovered && options.generators > 1)
@@ -235,6 +264,8 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Row dragged by its name", playlist ({ .dragRow = 1 }));
     story.add ("Row dropped", playlist ({ .dragRow = 2 }));
     story.add ("Clip hovered", playlist ({ .hoverClip = true }));
+    story.add ("Pattern length dragged", playlist ({ .dragPatternEdge = true }));
+    story.add ("Pattern length drag, Esc", playlist ({ .dragPatternEdge = true, .thenEscape = true }));
     story.add ("Corner tapped", playlist ({ .tapCorner = true, .selectTool = true }));
     story.add ("Tempo, metre and loop", playlist ({ .markers = true }));
     story.add ("Pattern mode (rack)", playlist ({ .rack = true, .playhead = 2.0 }));

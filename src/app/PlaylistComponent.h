@@ -528,6 +528,7 @@ private:
     // targetEnd is from that clip's start. All or nothing: if any follower
     // would run into a neighbour, nothing changes.
     void dragPatternLengthTo (double targetEnd);
+    void paintPatternLengthHint (juce::Graphics&) const;
 
     // The clips that should keep playing a pattern whole when its length
     // changes: those with no length of their own, and those whose own length
