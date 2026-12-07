@@ -880,6 +880,8 @@ target_sources(carve PRIVATE
     src/app/TouchUi.h
     src/app/SandboxAccess.h
     src/app/SoundLibrary.h
+    src/app/SoundLibraryPack.h
+    src/app/SoundLibraryPack.cpp
     src/app/SoundLibrary.cpp
     src/app/SoundLibraryWindow.h
     src/app/SoundLibraryWindow.cpp
@@ -1141,6 +1143,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
         src/app/FfmpegVideoPlan.cpp
+        src/app/SoundLibraryPack.cpp
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
@@ -1171,6 +1174,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
         tests/BrowserPlacesTests.cpp
+        tests/SoundLibraryPackTests.cpp
         tests/NoteClipboardTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp)
@@ -1293,6 +1297,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
         src/app/SoundLibrary.cpp
+        src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
         src/app/SampleBrowser.cpp
         # What those read: the song model and the singer's voicebank.

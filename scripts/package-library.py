@@ -26,6 +26,7 @@ import os
 import subprocess
 import sys
 import unicodedata
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -149,6 +150,16 @@ def main():
     parser.add_argument("--upload", action="store_true")
     parser.add_argument("--only", action="append", help="pack ids to upload (all are still listed)")
     args = parser.parse_args()
+
+    # The app drops any pack whose url or readmeUrl is not https, except
+    # plain http to this machine for testing (src/app/SoundLibraryPack.h).
+    # A list it would show empty is better refused here.
+    base = urllib.parse.urlsplit(args.base_url)
+    local = base.hostname in ("localhost", "127.0.0.1", "::1")
+    if base.scheme != "https" and not (base.scheme == "http" and local):
+        sys.exit(f"--base-url must be https (or http://localhost for testing): {args.base_url}")
+    if args.upload and base.scheme != "https":
+        sys.exit("--upload publishes the list, which must point at https")
 
     out = Path(args.out)
     spec = json.loads(PACKS.read_text(encoding="utf-8"))
