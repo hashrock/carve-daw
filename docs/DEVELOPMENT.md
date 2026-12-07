@@ -330,9 +330,14 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
    `ensureInternalInstrument` が表から作るので何もしなくてよい (表の
    `keepsPluginState` が立っていれば、保存した状態から作り直す)。ファイルを読み込む
    楽器のように作り方が違うものだけ、`ensureInstrument` に分岐と専用の関数を足す。
-7. 編集画面: `src/app/GeneratorWindow.cpp` の `InstrumentView::createBuiltInEditor` に
-   プラグインの型からエディタを作る行を足す。ドラムのように鍵盤に名前を付けるなら
-   `GeneratorWindow::buildDrumMap`。
+7. 編集画面: エディタは `src/app/InstrumentEditorBase.h` の `InstrumentEditorBase<プラグイン>`
+   から派生する (プラグインの保持・タイマーでの更新・プラグインが消えたときの停止・
+   プリセットバー・背景はそこにある)。`src/app/InstrumentEditors.cpp` の表に、プラグインの
+   型からエディタを作る行を足す。ボタンやドロップの操作は、その行で `EditorHost`
+   (`src/app/EditorHost.h`、実体は GeneratorController) に繋ぐ。モデルの値を表示する
+   エディタは `InstrumentEditor::refreshFromModel`、ウィンドウいっぱいに広がるエディタは
+   `getPreferredSize` / `fitTo` を上書きする。Inst タブ (`InstrumentView`) は変えなくてよい。
+   ドラムのように鍵盤に名前を付けるなら `GeneratorWindow::buildDrumMap`。
 8. ピアノロールのレーン: 音符ごとの値を楽器が読むなら `src/app/NoteLanes.h` の `kindsFor`。
 
 ### インサートエフェクトを足すとき

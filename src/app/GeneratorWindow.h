@@ -9,9 +9,11 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "DrumPadGrid.h"
+#include "EditorHost.h"
 #include "GeneratorSplit.h"
 #include "TouchUi.h"
 #include "IconButton.h"
+#include "InstrumentEditor.h"
 #include "PianoRollWindow.h"
 #include "PresetManager.h"
 #include "RecentMediaList.h"
@@ -22,11 +24,6 @@ namespace carve::voice { class Voicebank; }
 
 namespace carve::app
 {
-
-class GabberKickEditor;
-class SoundFontEditor;
-class BreakEditor;
-class UtauEditor;
 
 // The pattern picker: which of the generator's patterns is being edited, and
 // the gestures that make more of them.
@@ -72,8 +69,9 @@ private:
 // The Inst tab's content: whichever editing surface the generator offers.
 // A 4OSC gets our editor, an external plugin its own hosted inline, a drum
 // kit its 16 pads, a plain sampler its Load Sample chooser; an audio row just
-// says what it is. The model edits behind the pads and the sample button live
-// in GeneratorController -- this view only reports gestures and shows state.
+// says what it is. The model edits behind the pads, the sample button and the
+// built-in editors live in GeneratorController -- this view only reports
+// gestures to its EditorHost and shows state.
 //
 // A plain sampler's whole surface takes a file drop, the way a pad does: the
 // Load Sample button is the same gesture with a chooser in it, and a browser
@@ -82,56 +80,9 @@ class InstrumentView : public juce::Component,
                        public juce::FileDragAndDropTarget
 {
 public:
-    // Pad gestures, forwarded from the grid with the pad's screen area so the
-    // controller can hang its replace/clear menu off the pad itself.
-    std::function<void (int pad, juce::Rectangle<int> screenArea)> onPadClicked;
-    std::function<void (int pad)> onPadTriggered;
-    std::function<void (int startPad, const juce::StringArray&)> onPadFilesDropped;
-    std::function<bool (const juce::StringArray&)> isInterestedInAudioFiles;
-    std::function<void()> onLoadSample;
-    std::function<void (int pad, int parameter, double value)> onPadParameterChanged;
-
-
-    // Files dropped on a plain sampler: the first readable one replaces its
-    // sample.
-    std::function<void (const juce::StringArray&)> onSampleFilesDropped;
-
-    // The drum synth's pads audition through this, the same route as the
-    // piano roll's previews.
+    // The pads, the built-in editors and a tapped pad audition through
+    // this, the same route as the piano roll's previews.
     std::function<void (int note, int velocity)> onPreviewNote;
-
-    // The SF2 player's gestures: its Load button, an .sf2 dropped on it, and
-    // a preset picked from its list.
-    std::function<void()> onLoadSoundFont;
-    std::function<void (const juce::File&)> onSoundFontDropped;
-    std::function<void (int bank, int program)> onSoundFontPresetChosen;
-
-    // The singer's: its Load button and a voicebank folder dropped on it.
-    std::function<void()> onLoadVoicebank;
-    std::function<void()> onOpenSoundLibrary;   // the singer's "Get More Singers..."
-    std::function<void (const juce::File&)> onVoicebankDropped;
-    std::function<void (const juce::Identifier&, double)> onVoiceStyleChanged;
-
-    // The break slicer's: its loop, and every edit of its cuts and tempo.
-    std::function<void()> onLoadBreak;
-    std::function<void (const juce::File&)> onBreakDropped;
-    std::function<void (const std::vector<double>&)> onBreakCutsReplaced;
-    std::function<void (int index, double seconds)> onBreakCutMoved;
-    std::function<void (double seconds)> onBreakCutAdded;
-    std::function<void (int index)> onBreakCutRemoved;
-    std::function<void (int bars)> onBreakBarsChanged;
-    std::function<void (bool)> onBreakRepitchChanged;
-    std::function<std::vector<std::pair<juce::String, juce::String>>()> getDrumKits;
-    std::function<void (const std::vector<int>& slices, const juce::String& kitId)> onSendBreakSlicesToKit;
-
-    // The song's bar length, which the slicer turns its bars into a tempo
-    // with. The view has no song of its own to ask.
-    std::function<double()> getBeatsPerBar;
-
-    // The history an empty instrument offers (see RecentMediaList), and a
-    // click on one of its entries.
-    std::function<std::vector<RecentMediaList::Item> (MediaKind)> getRecentMedia;
-    std::function<void (MediaKind, const juce::File&)> onRecentMediaChosen;
 
     // Fired when what the view would like to be has changed: a new editor was
     // put up, or a plugin's own UI changed its size. The window fits itself
@@ -156,7 +107,8 @@ public:
     // as a request to fit the window again.
     void childBoundsChanged (juce::Component* child) override;
 
-    InstrumentView();
+    // Every gesture goes to host, which must outlive the view.
+    explicit InstrumentView (EditorHost& host);
 
     // Only a plain sampler takes a drop on the view itself; a drum kit's
     // drops belong to its pads, which are a target of their own.
@@ -190,14 +142,6 @@ private:
 
     static Kind kindFor (const std::optional<model::Generator>& generator);
 
-    // The editor for a built-in instrument, wired to the window, or null for
-    // an instrument with none of its own (a hosted plugin, or nothing yet).
-    // Picked by the plugin rather than by the generator's type because the
-    // editor is built on the plugin; which plugin a type gets is the engine's
-    // table (sync/EngineIds.h).
-    std::unique_ptr<juce::Component> createBuiltInEditor (te::Plugin* instrument,
-                                                          const std::optional<model::Generator>& generator);
-
     void showInfo (const juce::String& text);
 
     void setSampleDragOver (bool over);
@@ -208,6 +152,7 @@ private:
 
     void refreshPadControls();
 
+    EditorHost& host;
     juce::Rectangle<int> padPanelBounds;
     juce::File padSourceFile;
     juce::Time padSourceStamp;
@@ -229,14 +174,9 @@ private:
     juce::Label sampleName, dropHint;
     bool sampleDragOver = false;
     BarScrolledViewport viewport;
-    // The built-in instrument's editor, whichever it is (createBuiltInEditor).
-    // The four below point into it, for the editors the window goes on
-    // talking to: null unless that is the one on show.
-    std::unique_ptr<juce::Component> builtInEditor;
-    GabberKickEditor* gabberKick = nullptr;
-    SoundFontEditor* soundFont = nullptr;
-    BreakEditor* breakEditor = nullptr;
-    UtauEditor* utau = nullptr;
+    // The built-in instrument's editor, whichever it is (see
+    // createInstrumentEditor), talked to only as an InstrumentEditor.
+    std::unique_ptr<InstrumentEditor> builtInEditor;
     std::unique_ptr<PresetBar> presetBar;
     std::unique_ptr<juce::AudioProcessorEditor> externalEditor;
 
@@ -261,13 +201,12 @@ public:
     enum class Tab { instrument, pianoRoll };
 
     // The engine is only passed through: the roll keeps its view settings in
-    // the engine's prefs folder, beside the rest of the app's.
-    GeneratorWindow (te::Engine& engine, juce::UndoManager& um,
+    // the engine's prefs folder, beside the rest of the app's. The pattern
+    // picker and the Inst tab report their gestures to host, which must
+    // outlive the window.
+    GeneratorWindow (te::Engine& engine, juce::UndoManager& um, EditorHost& host,
                      std::function<void()> onCloseCallback,
                      std::function<bool (const juce::KeyPress&)> keyHandler);
-
-    PatternPicker& getPatternPicker()    { return patternPicker; }
-    InstrumentView& getInstrumentView()  { return instrumentView; }
 
     // The roll's ruler asked for the transport to move to this pattern beat;
     // mapping that into a song position is the owner's job.

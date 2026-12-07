@@ -3,7 +3,8 @@
 namespace carve::app
 {
 
-UtauEditor::UtauEditor (plugins::UtauPlugin& singerToShow) : plugin (&singerToShow)
+UtauEditor::UtauEditor (plugins::UtauPlugin& singerToShow)
+    : InstrumentEditorBase (singerToShow, Presets::none)
 {
     const model::Generator::VoiceStyle defaults;
 
@@ -57,8 +58,8 @@ UtauEditor::UtauEditor (plugins::UtauPlugin& singerToShow) : plugin (&singerToSh
     // addKnob has made them. Sized first, they kept no bounds at all.
     setSize (getMinWidth() * 2, getMinHeightFor (getMinWidth() * 2));
 
-    refreshFromPlugin();
-    startTimerHz (4);
+    poll();
+    startPolling (4);
 }
 
 void UtauEditor::setVoiceStyle (const model::Generator::VoiceStyle& style)
@@ -82,18 +83,46 @@ void UtauEditor::setVoiceStyle (const model::Generator::VoiceStyle& style)
 void UtauEditor::setPattern (std::optional<model::Pattern> newPattern)
 {
     pattern = std::move (newPattern);
-    refreshFromPlugin();
+    poll();
+}
+
+void UtauEditor::refreshFromModel (const model::Generator* generator, const juce::String& selectedPatternId,
+                                   const EditorHost&)
+{
+    setPattern (generator != nullptr ? generator->findPattern (selectedPatternId) : std::nullopt);
+
+    if (generator != nullptr)
+        setVoiceStyle (generator->getVoiceStyle());
 }
 
 void UtauEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff232327));
+    InstrumentEditorBase::paint (g);
 
     if (dragOver)
     {
         g.setColour (juce::Colours::white);
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 6.0f, 2.0f);
     }
+}
+
+void UtauEditor::fitTo (juce::Rectangle<int> area, int bar)
+{
+    const auto width = juce::jmax (getMinWidth(), area.getWidth());
+    auto minHeight = getMinHeightFor (width);
+
+    // A scroll bar along the bottom takes from the height, one down
+    // the side from the width (which may then stack the sections).
+    const auto across = width > area.getWidth();
+    auto fitWidth = width;
+
+    if (minHeight > area.getHeight() - (across ? bar : 0))
+    {
+        fitWidth = juce::jmax (getMinWidth(), area.getWidth() - bar);
+        minHeight = getMinHeightFor (fitWidth);
+    }
+
+    setSize (fitWidth, juce::jmax (minHeight, area.getHeight() - (fitWidth > area.getWidth() ? bar : 0)));
 }
 
 int UtauEditor::getMinWidth() const
@@ -262,26 +291,17 @@ void UtauEditor::showSingerMenu()
 
 juce::File UtauEditor::currentFolder() const
 {
-    if (auto* singer = dynamic_cast<plugins::UtauPlugin*> (plugin.get()))
+    if (auto* singer = getPlugin())
         if (const auto bank = singer->getVoicebank())
             return bank->getFolder();
 
     return {};
 }
 
-void UtauEditor::refreshFromPlugin()
+void UtauEditor::refreshFromPlugin (plugins::UtauPlugin& singer)
 {
-    auto* singer = dynamic_cast<plugins::UtauPlugin*> (plugin.get());
-
-    if (singer == nullptr)
-    {
-        setEnabled (false);
-        stopTimer();
-        return;
-    }
-
-    const auto bank = singer->getVoicebank();
-    const auto loadError = singer->getLoadError();
+    const auto bank = singer.getVoicebank();
+    const auto loadError = singer.getLoadError();
 
     if (const auto name = bank != nullptr ? bank->getName() : juce::String(); name != singerButton.name)
     {
@@ -302,16 +322,16 @@ void UtauEditor::refreshFromPlugin()
     {
         status = "Pick a singer below, or drop a voicebank folder here";
     }
-    else if (const auto pending = singer->getNumPending(); pending > 0)
+    else if (const auto pending = singer.getNumPending(); pending > 0)
     {
         status = "Synthesising " + juce::String (pending) + (pending == 1 ? " note..." : " notes...");
     }
-    else if (const auto failed = singer->getNumFailed(); failed > 0)
+    else if (const auto failed = singer.getNumFailed(); failed > 0)
     {
         status = (failed == 1 ? TRANS ("<n> note could not be sung: <error>")
                               : TRANS ("<n> notes could not be sung: <error>"))
                      .replace ("<n>", juce::String (failed))
-                     .replace ("<error>", singer->getLastRenderError());
+                     .replace ("<error>", singer.getLastRenderError());
         colour = juce::Colour (0xffe0a060);
     }
     else if (const auto silent = countSilentNotes (bank.get()); silent > 0)
@@ -398,7 +418,7 @@ void UtauEditor::addKnob (KnobSection& section, const juce::Identifier& id, cons
     {
         if (id == model::ids::voiceGain)
         {
-            if (auto* singer = dynamic_cast<plugins::UtauPlugin*> (plugin.get()))
+            if (auto* singer = getPlugin())
                 singer->setOutputGainDb (value);
         }
         else
