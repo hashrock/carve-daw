@@ -9,3 +9,4 @@ build-*/
 dist/
 /build-library/
 __pycache__/
+_apalache-out/
