@@ -833,3 +833,39 @@ TEST_CASE ("Brush sizes", "[flipbook]")
         CHECK (cell[(size_t) (100 * Flipbook::width + 100)] == b.colour);
     }
 }
+
+// Found by the GIF fuzzer (fuzz/corpus/gif/frame-bigger-than-canvas.gif): a
+// frame's descriptor can claim 65535 x 65535 on a canvas of a few pixels,
+// and the decoder set out to make all four billion of them.
+TEST_CASE ("A GIF frame bigger than any canvas is not decoded", "[gif]")
+{
+    // An 8 x 6 canvas with a two-colour palette (red, green), then one frame
+    // of `w` x `h` at the top left, its LZW stream empty (all colour 0).
+    const auto gif = [] (int w, int h)
+    {
+        juce::MemoryOutputStream out;
+        out.write ("GIF89a", 6);
+        out.writeShort (8);
+        out.writeShort (6);
+        const std::uint8_t screen[] = { 0x80, 0, 0, 255, 0, 0, 0, 255, 0 };
+        out.write (screen, sizeof (screen));
+        out.writeByte (0x2c);
+        out.writeShort (0);
+        out.writeShort (0);
+        out.writeShort ((short) w);
+        out.writeShort ((short) h);
+        const std::uint8_t image[] = { 0, 2, 0, 0x3b };
+        out.write (image, sizeof (image));
+        return out.getMemoryBlock();
+    };
+
+    const auto huge = gif (0xffff, 0xffff);
+    CHECK (carve::visual::decodeGif (huge.getData(), huge.getSize(), 640, 360).frames.empty());
+
+    // Taller than the canvas, but not absurdly: its rows on the canvas are
+    // drawn, the ones below it are not decoded at all.
+    const auto tall = gif (8, 4000);
+    const auto decoded = carve::visual::decodeGif (tall.getData(), tall.getSize(), 640, 360);
+    REQUIRE (decoded.frames.size() == 1);
+    CHECK (decoded.frames[0].getPixelAt (7, 5) == juce::Colours::red);
+}
