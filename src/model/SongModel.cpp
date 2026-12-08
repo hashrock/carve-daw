@@ -2044,8 +2044,16 @@ void Song::clampValues() const
 
     // Through the setter, because the loop range is a pair: clamping the two
     // ends one at a time could leave them crossed over.
+    // An end at no finite beat ("1e309" reads as infinity) drops the range: a
+    // loop that never comes round is no loop, and the transport would turn
+    // it into an infinite time.
     if (state.hasProperty (ids::loopStart) || state.hasProperty (ids::loopEnd))
-        Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
+    {
+        if (std::isfinite (getLoopStart()) && std::isfinite (getLoopEnd()))
+            Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
+        else
+            Song (state).clearLoopRange (nullptr);
+    }
 }
 
 void Song::forEachMediaNode (const std::function<void (juce::ValueTree)>& visit) const

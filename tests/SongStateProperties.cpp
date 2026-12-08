@@ -2033,6 +2033,17 @@ TEST_CASE ("A song cut off inside a character reference is refused", "[song][xml
     CHECK_FALSE (Song::fromXml (R"(<SONG name="End">&#xe)").has_value());
 }
 
+// Found by the song fuzzer (fuzz/corpus/song/loop-end-infinite.carve): a loop
+// end of "1e309" was kept as infinity, which no undo could even compare equal
+// to itself. A range with an end at no finite beat is dropped.
+TEST_CASE ("A loop range ending at no finite beat is dropped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Endless" loopStart="4" loopEnd="1e309"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK_FALSE (loaded->hasLoopRange());
+    CHECK_FALSE (loaded->state.hasProperty (ids::loopEnd));
+}
+
 // Found by the song fuzzer (fuzz/corpus/song/tempo-change-infinite-bpm.carve):
 // a tempo change's bpm was read unclamped, so "1e310" made an infinite tempo.
 TEST_CASE ("A tempo change's bpm is clamped on load", "[song][xml]")
