@@ -1,4 +1,5 @@
 #include "WavetablePlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -195,6 +196,8 @@ void WavetablePlugin::initialise (const te::PluginInitialisationInfo& info)
 
 void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

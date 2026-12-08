@@ -1,4 +1,5 @@
 #include "ReferencePlayerPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 
@@ -303,6 +304,8 @@ void ReferencePlayerPlugin::initialise (const te::PluginInitialisationInfo& info
 
 void ReferencePlayerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

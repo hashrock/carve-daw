@@ -1,4 +1,5 @@
 #include "BassModelPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,6 +209,8 @@ void BassModelPlugin::endNote (int note)
 
 void BassModelPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

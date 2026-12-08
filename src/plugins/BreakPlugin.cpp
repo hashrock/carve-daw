@@ -1,4 +1,5 @@
 #include "BreakPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <cmath>
 #include <map>
@@ -525,6 +526,8 @@ void BreakPlugin::renderSegment (juce::AudioBuffer<float>& buffer, int startSamp
 
 void BreakPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

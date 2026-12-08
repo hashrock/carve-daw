@@ -1,4 +1,5 @@
 #include "AcousticDrumsPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <mutex>
 
@@ -628,6 +629,8 @@ void AcousticDrumsPlugin::renderVoices (float* out, int numSamples)
 
 void AcousticDrumsPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

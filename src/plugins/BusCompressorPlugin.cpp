@@ -1,4 +1,5 @@
 #include "BusCompressorPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -80,6 +81,8 @@ void BusCompressorPlugin::initialise (const te::PluginInitialisationInfo& info)
 
 void BusCompressorPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

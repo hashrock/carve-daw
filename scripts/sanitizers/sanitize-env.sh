@@ -14,6 +14,7 @@
 # each with the reason; nothing of src/ is.
 
 carve_sanitizer_dir="$(pwd)/scripts/sanitizers"
+carve_sanitizer_cxx_flags=
 carve_sanitizer_common="-fno-omit-frame-pointer -g"
 
 case "$1" in
@@ -57,9 +58,19 @@ case "$1" in
             return 2 2>/dev/null || exit 2
         fi
         build_dir=build-rtsan
+        # The SDK spelled out: Homebrew's clang looks for one named after the
+        # running macOS, which Xcode need not ship, and CMake 4 no longer
+        # picks one by itself. Apple's ar and ranlib, which take the flags
+        # CMakeLists.txt gives them. And the SDK's libc++ headers rather than
+        # Homebrew's: those are newer than the system libc++ the program
+        # runs against, and have dropped std::aligned_storage, which
+        # tracktion's MPMCQueue uses.
+        carve_sdk=$(xcrun --show-sdk-path)
         carve_sanitizer_flags="-fsanitize=realtime"
+        carve_sanitizer_cxx_flags="-nostdinc++ -isystem $carve_sdk/usr/include/c++/v1"
         carve_sanitizer_link="-fsanitize=realtime"
         carve_sanitizer_compiler=(-DCMAKE_C_COMPILER="$carve_llvm/bin/clang" -DCMAKE_CXX_COMPILER="$carve_llvm/bin/clang++")
+        carve_sanitizer_compiler+=(-DCMAKE_OSX_SYSROOT="$carve_sdk" -DCMAKE_AR=/usr/bin/ar -DCMAKE_RANLIB=/usr/bin/ranlib)
         # Every violation, not only the first: halt_on_error=0 lists each
         # distinct stack once. CI sets halt_on_error=1 to make one fail.
         export RTSAN_OPTIONS=${RTSAN_OPTIONS:-halt_on_error=0:print_stats_on_exit=1:suppressions=$carve_sanitizer_dir/rtsan.supp}
@@ -75,7 +86,7 @@ configure_args=(
     -DCMAKE_BUILD_TYPE=Debug
     "${carve_sanitizer_compiler[@]}"
     -DCMAKE_C_FLAGS="$carve_sanitizer_common $carve_sanitizer_flags"
-    -DCMAKE_CXX_FLAGS="$carve_sanitizer_common $carve_sanitizer_flags"
+    -DCMAKE_CXX_FLAGS="$carve_sanitizer_common $carve_sanitizer_flags $carve_sanitizer_cxx_flags"
     -DCMAKE_EXE_LINKER_FLAGS="$carve_sanitizer_link"
     -DCMAKE_SHARED_LINKER_FLAGS="$carve_sanitizer_link"
     # Not run under a sanitizer, so not configured here either.

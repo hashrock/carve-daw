@@ -1,4 +1,5 @@
 #include "StereoImagerPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -69,6 +70,8 @@ void StereoImagerPlugin::design (float hz)
 
 void StereoImagerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr || fc.destBuffer->getNumChannels() < 2)
         return;
 
