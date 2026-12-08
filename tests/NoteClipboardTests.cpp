@@ -114,7 +114,9 @@ TEST_CASE ("A paste lands on the grid line at or before the pointer or the playh
 
 TEST_CASE ("The paste target is always a grid line at most one division back", "[clipboard][notes]")
 {
-    rc::check ([]
+    // Its result checked: a bare rc::check() reports a counterexample and
+    // returns false, but fails no test.
+    const auto ok = rc::check ("The paste target is always a grid line at most one division back", []
     {
         const auto gridSteps = *rc::gen::inRange (1, 13);
         const auto grid = 1.0 / gridSteps;
@@ -125,6 +127,8 @@ TEST_CASE ("The paste target is always a grid line at most one division back", "
         RC_ASSERT (beat - target < grid + tolerance);
         RC_ASSERT (std::abs (std::remainder (target, grid)) < 1.0e-6);
     });
+
+    REQUIRE (ok);
 }
 
 TEST_CASE ("Notes copied from one generator paste into another's pattern", "[clipboard][notes]")

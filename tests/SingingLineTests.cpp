@@ -358,7 +358,7 @@ rc::Gen<std::vector<N>> genNotes()
 
 TEST_CASE ("Properties: the chords are exactly where two or more notes sound", "[sing][chords][properties]")
 {
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: the chords are exactly where two or more notes sound", []
     {
         const auto notes = *rc::gen::resize (8, genNotes());
         Fixture f;
@@ -392,7 +392,7 @@ TEST_CASE ("Properties: the chords are exactly where two or more notes sound", "
 
 TEST_CASE ("Properties: a tune has no chords, and its line is drawn whole", "[sing][chords][properties]")
 {
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: a tune has no chords, and its line is drawn whole", []
     {
         // Notes one after the other, overlapping the next by up to half
         // their length or not: never starting together.
@@ -416,7 +416,7 @@ TEST_CASE ("Properties: a tune has no chords, and its line is drawn whole", "[si
 
 TEST_CASE ("Properties: a stroke changes nothing within the chords and all of itself outside them", "[sing][chords][properties]")
 {
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: a stroke changes nothing within the chords and all of itself outside them", []
     {
         Fixture f;
         const auto pitch = Controller::singPitch;
@@ -556,7 +556,7 @@ bool sameShape (const carve::voice::sung::Shape& a, const carve::voice::sung::Sh
 
 TEST_CASE ("Properties: in a tune every note's neighbours are the notes either side, as before", "[sing][chords][properties]")
 {
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: in a tune every note's neighbours are the notes either side, as before", []
     {
         const auto notes = *rc::gen::resize (12, genTune());
         Fixture f;
@@ -609,7 +609,7 @@ TEST_CASE ("Properties: in a tune every note's neighbours are the notes either s
 
 TEST_CASE ("Properties: the line is the chords' tops and the lone notes, in order, and nothing else is joined", "[sing][chords][properties]")
 {
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: the line is the chords' tops and the lone notes, in order, and nothing else is joined", []
     {
         const auto notes = *rc::gen::resize (10, genNotes());
         Fixture f;
@@ -687,7 +687,7 @@ TEST_CASE ("Properties: an English tune's recordings are placed as before", "[si
 {
     carve::tests::useTestDictionary();
 
-    const auto ok = rc::check ([]
+    const auto ok = rc::check ("Properties: an English tune's recordings are placed as before", []
     {
         const auto notes = *rc::gen::resize (10, genTune());
         const char* words[] = { "hello", "world", "+", "ball", "sing", "a", "", "time" };

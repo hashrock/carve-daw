@@ -105,7 +105,7 @@ rc::Gen<int> genPitch()  { return rc::gen::inRange (20, 120); }
 
 TEST_CASE ("A new cut leaves every note playing what it played", "[break]")
 {
-    const bool ok = rc::check ([]
+    const bool ok = rc::check ("A new cut leaves every note playing what it played", []
     {
         auto song = Song::create ("Break");
         const auto divisions = *rc::gen::inRange (1, 33);
@@ -128,7 +128,7 @@ TEST_CASE ("A new cut leaves every note playing what it played", "[break]")
 
 TEST_CASE ("A removed cut hands its notes to the slice that grows over it", "[break]")
 {
-    const bool ok = rc::check ([]
+    const bool ok = rc::check ("A removed cut hands its notes to the slice that grows over it", []
     {
         auto song = Song::create ("Break");
         const auto divisions = *rc::gen::inRange (1, 33);
@@ -178,7 +178,7 @@ TEST_CASE ("A removed cut hands its notes to the slice that grows over it", "[br
 
 TEST_CASE ("Cuts stay a valid set under any sequence of edits, and undo all the way", "[break][undo]")
 {
-    const bool ok = rc::check ([]
+    const bool ok = rc::check ("Cuts stay a valid set under any sequence of edits, and undo all the way", []
     {
         auto song = Song::create ("Break");
         auto generator = makeBreak (song, *rc::gen::inRange (1, 33), {});
@@ -300,7 +300,7 @@ TEST_CASE ("Detect finds the hits of a loop, and cuts just before them", "[break
 
 TEST_CASE ("An untouched as-recorded pattern can follow the cuts, and a touched one is the user's", "[break]")
 {
-    const bool ok = rc::check ([]
+    const bool ok = rc::check ("An untouched as-recorded pattern can follow the cuts, and a touched one is the user's", []
     {
         auto song = Song::create ("Break");
         auto generator = makeBreak (song, *rc::gen::inRange (1, 33), {});
