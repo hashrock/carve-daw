@@ -64,6 +64,12 @@ public:
     // selection, so this is called wherever that moves.
     void setTarget (const juce::String& generatorId, const juce::String& patternId);
 
+    // Handles every key already queued, now rather than at the message
+    // thread's next turn. setTarget and setSong do this first: a key that
+    // went down before the selection moved sounds, and ends, where it was
+    // played. Tests use it so as not to depend on how long a pump takes.
+    void handlePendingEvents()  { handleUpdateNowIfNeeded(); }
+
     void setPatternMode (bool);
 
     bool isRecording() const  { return recording; }
