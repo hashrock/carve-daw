@@ -2317,6 +2317,12 @@ Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* 
         copy.setProperty (ids::name, name, nullptr);
     }
 
+    // A reference's solo is the A/B switch between the mix and one
+    // reference (setSoloed keeps it to one), so the copy of the soloed one
+    // comes in unsoloed rather than playing over it.
+    if (source.isReference())
+        copy.removeProperty (ids::solo, nullptr);
+
     // Fresh ids for everything inside, remembering old -> new so the
     // references among them can follow.
     std::map<juce::String, juce::String> renamed;

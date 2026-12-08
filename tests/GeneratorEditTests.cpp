@@ -353,3 +353,21 @@ TEST_CASE ("Solo is not an edit, and a reference's solo is the only one", "[song
     CHECK (! lead.isMuted());
     CHECK (second.isSoloed());
 }
+
+// A reference's solo is the A/B switch between the mix and one reference,
+// so setSoloed keeps it to one. A copy of the soloed reference used to come
+// soloed too -- two references playing over each other -- which
+// findModelProblems reports.
+TEST_CASE ("A copy of the soloed reference is not soloed", "[song][reference]")
+{
+    auto song = Song::create ("Refs");
+    juce::UndoManager um;
+    auto reference = song.addGenerator ("Ref", Generator::referenceType, &um);
+    reference.setSoloed (true);
+
+    auto copy = song.duplicateGenerator (reference, &um);
+
+    CHECK (reference.isSoloed());
+    CHECK (! copy.isSoloed());
+    CHECK (carve::test::describeModelProblems (song).toStdString() == "");
+}
