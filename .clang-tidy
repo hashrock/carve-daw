@@ -48,8 +48,8 @@
 #       struct padding and a GCD pattern: not bugs.
 #   clang-analyzer-optin.core.EnumCastOutOfRange
 #       a flags enum with its values or'ed together, JUCE's and Catch2's
-#       way. (Its one finding was in Catch2, through a test's CHECK macro,
-#       which the header filter below does not catch.)
+#       way. (Its one finding was in Catch2, reached through a test's CHECK
+#       macro, which no header filter keeps out.)
 #   clang-analyzer-security.insecureAPI.rand
 #       std::rand for noise in the voice models, seeded for repeatable output.
 #
@@ -87,8 +87,7 @@ Checks: >
 CheckOptions:
   performance-unnecessary-copy-initialization.AllowedTypes: 'juce::String;juce::var;juce::ValueTree;juce::Identifier;juce::File'
   bugprone-unused-return-value.AllowCastToVoid: true
-# Findings in this tree's headers, not JUCE's, tracktion's or the fetched
-# dependencies' (whose checkouts under a build directory's _deps have src/
-# directories of their own).
+# Findings in this tree's headers. JUCE's, tracktion's and the fetched
+# dependencies' are SYSTEM includes (CMakeLists.txt), which clang-tidy
+# leaves out anyway -- Catch2's under build*/_deps/.../src/ included.
 HeaderFilterRegex: '.*/(src|tests)/.*'
-ExcludeHeaderFilterRegex: '.*/_deps/.*'
