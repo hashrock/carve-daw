@@ -38,7 +38,10 @@ EXCEPTIONS = {
 }
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*[<"]([^">]+)[">]', re.MULTILINE)
-CMAKE_PATH = re.compile(r'(?:^|[\s"(/}])((?:src|tests)/[\w./+\-]+)')
+# A path from the top of the tree (${CMAKE_SOURCE_DIR}/src/...) is the
+# group "root", whichever CMakeLists.txt names it; any other is relative to
+# that file's directory.
+CMAKE_PATH = re.compile(r'(?:(?P<root>\$\{CMAKE_SOURCE_DIR\}/)|^|[\s"(/}])((?:src|tests)/[\w./+\-]+)')
 GLOB = re.compile(r'file\s*\(\s*GLOB(?:_RECURSE)?\b([^)]*)\)', re.DOTALL)
 
 
@@ -65,7 +68,7 @@ def listed_in_cmake():
         prefix = "" if base == "." else base + "/"
 
         for m in CMAKE_PATH.finditer(text):
-            listed.add(prefix + m.group(1))
+            listed.add(m.group(2) if m.group("root") else prefix + m.group(2))
 
         for m in GLOB.finditer(text):
             for word in m.group(1).split():
