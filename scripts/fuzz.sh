@@ -157,9 +157,13 @@ cmake --build "$build_dir" --target "${build_targets[@]}" --parallel "$build_job
 status=0
 for t in "${targets[@]}"; do
     mkdir -p "fuzz/generated/$t" "fuzz/artifacts/$t"
+    # A hang is one input running past -timeout. Every input here takes
+    # well under a second, but on a loaded machine (several fuzzers and
+    # builds at once) ones that took 0.1 s on their own hit 10 s, so the
+    # limit leaves that room; a real hang runs past any of it.
     args=(
         -max_total_time="$seconds"
-        -timeout=10
+        -timeout=30
         -rss_limit_mb=4096
         -max_len=65536
         -print_final_stats=1
