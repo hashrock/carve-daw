@@ -11,6 +11,7 @@
 #
 #   // quint-ci: run      --main=current --invariant=holds     --max-steps=20 --max-samples=50000
 #   // quint-ci: violates --main=legacy  --invariant=knobsKept --max-steps=5  --max-samples=50000
+#   // quint-ci: test     --main=fixed
 #
 # `run` must hold. `violates` must still be broken: it is for a module that
 # keeps an old, buggy version of the code (document.qnt's `legacy`), and is
@@ -19,9 +20,13 @@
 # The rest of the line goes to `quint run` as it is. Keep the samples modest:
 # the CI runner has four cores, and this whole script should stay at minutes.
 #
-# `quint test` runs when a spec has a definition whose name ends in Test
-# (quint's own default); with none, it says "no tests matched" and fails, so
-# it is skipped. A spec with no `run` line is typechecked only, with a warning.
+# `test` runs `quint test` with the rest of the line, once per line: a spec
+# whose modules take constants has to name the instance module to test, as
+# the default main (the file's name) is the uninstantiated one. A spec with
+# no `test` line gets a plain `quint test` when it has a definition whose
+# name ends in Test (quint's own default); with none, quint says "no tests
+# matched" and fails, so it is skipped. A spec with no `run` line is
+# typechecked only, with a warning.
 #
 # Exits non-zero on the first kind of problem in any spec, after checking all
 # of them. Needs quint on the PATH (mise.toml pins it: `mise install`).
@@ -52,7 +57,8 @@ for spec in "${specs[@]}"; do
         continue   # the rest would only repeat the same error
     fi
 
-    if grep -Eq '^\s*(pure\s+)?(val|def|run)\s+[A-Za-z_0-9]*Test\b' "$spec"; then
+    if ! grep -Eq '^\s*//\s*quint-ci:\s*test\b' "$spec" \
+        && grep -Eq '^\s*(pure\s+)?(val|def|run)\s+[A-Za-z_0-9]*Test\b' "$spec"; then
         echo "-- quint test $spec"
         quint test "$spec" || fail "$spec: quint test"
     fi
@@ -67,6 +73,10 @@ for spec in "${specs[@]}"; do
 
         case "$kind" in
             run|violates) ;;
+            test)
+                echo "-- quint test $spec ${argv[*]}"
+                quint test "$spec" "${argv[@]}" || fail "$spec: quint test ${argv[*]}"
+                continue ;;
             *) fail "$spec: unknown quint-ci directive '$kind'"; continue ;;
         esac
 
