@@ -56,7 +56,9 @@ MidiInputController::~MidiInputController()
 void MidiInputController::setSong (model::Song newSong)
 {
     // Nothing recorded into the old song's patterns from here on, and no
-    // note left hanging on its way out.
+    // note left hanging on its way out -- the queued ones included, which
+    // would otherwise start on the new song's generator and end nowhere.
+    handlePendingEvents();
     finishHeldNotes (lastPlayheadBeat);
     setRecording (false);
 
@@ -65,6 +67,8 @@ void MidiInputController::setSong (model::Song newSong)
 
 void MidiInputController::setTarget (const juce::String& generatorId, const juce::String& patternId)
 {
+    handlePendingEvents();
+
     if (generatorId != targetGeneratorId)
     {
         // The A key on the kick for a drum generator, on middle C otherwise

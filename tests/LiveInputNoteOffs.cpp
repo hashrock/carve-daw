@@ -78,8 +78,11 @@ struct Rig
     juce::String idOf (int i) const       { return song.getGenerators()[(size_t) i].getId(); }
     juce::String patternOf (int i) const  { return song.getGenerators()[(size_t) i].getPatterns()[0].getId(); }
 
-    void press (int note)    { keyboard().noteOn (1, note, 0.8f); pump(); }
-    void release (int note)  { keyboard().noteOff (1, note, 0.0f); pump(); }
+    // Handled at once rather than after a pump: under a sanitizer, the
+    // message thread had other work queued ahead of the key, and 20 ms of
+    // pumping left a press unhandled when the selection moved.
+    void press (int note)    { keyboard().noteOn (1, note, 0.8f); controller.handlePendingEvents(); pump(); }
+    void release (int note)  { keyboard().noteOff (1, note, 0.0f); controller.handlePendingEvents(); pump(); }
 
     juce::MidiKeyboardState& keyboard()  { return controller.getTypingKeyboard().state; }
 
@@ -128,6 +131,26 @@ TEST_CASE ("A key pressed again after the selection moved ends both notes", "[li
     rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
     rig.press (64);
     rig.release (64);
+
+    CHECK (rig.ears[0]->sounding.empty());
+    CHECK (rig.ears[1]->sounding.empty());
+}
+
+// A key still in the queue when the selection moves -- pressed, and the
+// message thread not yet round to it -- belongs to the generator that was
+// selected when it went down: setTarget handles the queue first, so the note
+// starts there and its release ends it there.
+TEST_CASE ("A key queued before the selection moved sounds and ends where it was played", "[live][noteoff]")
+{
+    Rig rig;
+
+    rig.keyboard().noteOn (1, 67, 0.8f);   // queued, not handled
+    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+
+    CHECK (rig.ears[0]->sounding.count (67) == 1);
+    CHECK (rig.ears[1]->sounding.empty());
+
+    rig.release (67);
 
     CHECK (rig.ears[0]->sounding.empty());
     CHECK (rig.ears[1]->sounding.empty());
