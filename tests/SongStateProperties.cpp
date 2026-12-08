@@ -2008,3 +2008,18 @@ TEST_CASE ("A song's NaN values load as missing ones", "[song][xml]")
     REQUIRE (again.has_value());
     CHECK (again->toXmlString() == loaded->toXmlString());
 }
+
+// Found by the song fuzzer (fuzz/corpus/song/change-at-no-beat.carve): a
+// tempo change at "8e309" beats, which reads as infinity, could never be
+// found again to edit or remove. Changes at no finite beat are dropped.
+TEST_CASE ("A tempo change at no finite beat is dropped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Nowhere" tempo="120"><TEMPOS>)"
+                                       R"(<TEMPO start="8" bpm="140"/><TEMPO start="8e309" bpm="90"/>)"
+                                       R"(<TEMPO start="nan" bpm="90"/></TEMPOS></SONG>)");
+    REQUIRE (loaded.has_value());
+    REQUIRE (loaded->getTempoChanges().size() == 1);
+
+    for (const auto& change : loaded->getTempoChanges())
+        CHECK (loaded->findTempoChangeAt (change.getStartBeat()).has_value());
+}

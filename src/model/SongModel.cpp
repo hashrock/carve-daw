@@ -1959,7 +1959,13 @@ void Song::dropDuplicateChanges() const
 
             const auto beat = (double) child.getProperty (ids::start);
 
-            if (std::any_of (kept.begin(), kept.end(),
+            // A change at no beat at all ("8e309" reads as infinity, "nan"
+            // as NaN) is never reached and can't be found again to edit or
+            // remove -- no beat is the same as infinity or NaN -- so it goes
+            // too.
+            if (! std::isfinite (beat))
+                parent.removeChild (i, nullptr);
+            else if (std::any_of (kept.begin(), kept.end(),
                              [beat] (double other) { return isSameBeat (other, beat); }))
                 parent.removeChild (i, nullptr);
             else
