@@ -1771,6 +1771,22 @@ TEST_CASE ("A song arriving out of range comes back inside it", "[song][xml]")
     }));
 }
 
+// Found by the song fuzzer (fuzz/corpus/song/repeated-attribute.carve). JUCE's
+// parser takes an element that names an attribute twice, and a ValueTree
+// built from it held both: the song was read (and clamped) with the first,
+// and saved with the second, unclamped.
+TEST_CASE ("A song naming an attribute twice is read and saved with the first", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Twice" tempo="5000" tempo="90"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getTempo() == TempoChange::clampBpm (5000.0));
+
+    const auto again = Song::fromXml (loaded->toXmlString());
+    REQUIRE (again.has_value());
+    CHECK (again->getTempo() == loaded->getTempo());
+    CHECK (again->toXmlString() == loaded->toXmlString());
+}
+
 
 //==============================================================================
 // Counting and indexing children by type

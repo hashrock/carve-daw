@@ -1817,9 +1817,52 @@ Song Song::create (const juce::String& name)
     return song;
 }
 
+namespace
+{
+    // An element that names one attribute twice. XML says it must not, but
+    // JUCE's parser takes it, and ValueTree::fromXml then holds both: every
+    // read sees the first, every write (clampValues included) changes the
+    // first, and a save writes them out one after the other into a single
+    // attribute -- the last one. So the song played with one value and was
+    // saved with the other, and the clamping the load did was undone by the
+    // save. The first is kept, which is the one the song was read with.
+    void dropRepeatedAttributes (juce::XmlElement& element)
+    {
+        std::vector<std::pair<juce::String, juce::String>> kept;
+        bool repeated = false;
+
+        for (int i = 0; i < element.getNumAttributes(); ++i)
+        {
+            const auto name = element.getAttributeName (i);
+
+            if (std::any_of (kept.begin(), kept.end(), [&name] (const auto& k) { return k.first == name; }))
+                repeated = true;
+            else
+                kept.emplace_back (name, element.getAttributeValue (i));
+        }
+
+        if (repeated)
+        {
+            element.removeAllAttributes();
+
+            for (const auto& [name, value] : kept)
+                element.setAttribute (name, value);
+        }
+
+        for (auto* child : element.getChildIterator())
+            dropRepeatedAttributes (*child);
+    }
+}
+
 std::optional<Song> Song::fromXml (const juce::String& xml)
 {
-    auto tree = juce::ValueTree::fromXml (xml);
+    auto parsed = juce::parseXML (xml);
+
+    if (parsed == nullptr)
+        return std::nullopt;
+
+    dropRepeatedAttributes (*parsed);
+    auto tree = juce::ValueTree::fromXml (*parsed);
     if (! tree.isValid() || ! tree.hasType (ids::SONG))
         return std::nullopt;
 
