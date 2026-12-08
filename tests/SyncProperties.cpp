@@ -28,6 +28,7 @@
 // The properties run 100 cases each by default; RC_PARAMS tunes that, as in
 // the other files.
 
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -1043,6 +1044,75 @@ TEST_CASE ("A save keeps the knobs the instrument was playing with, whatever was
 
         RC_ASSERT (reloaded->getGenerator (0).getType() == type);
         RC_ASSERT (liveKnob (*again) == heard);
+    }));
+}
+
+// An instrument an undo or redo brings back plays the knobs last turned on
+// it. MainComponent::undoOrRedo captures before either, as here; without
+// that, replace, turn a knob, undo, redo lost the turn (#153, and
+// spec/document.qnt's knobsKept).
+TEST_CASE ("Undo and redo bring an instrument back with the knobs last turned on it", "[sync][capture][undo]")
+{
+    REQUIRE (rc::check ("each instrument plays its last knob", [] {
+        auto song = Song::create ("Knobs");
+        juce::UndoManager um (1000 * 1000 * 1000, 1);
+        auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
+        generator.createPattern (nullptr, 4.0);
+
+        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (song, *edit);
+        int nextKnob = 0;
+        std::map<juce::String, juce::var> lastTurned;   // by plugin type
+
+        enum { turnKnob, capture, replace, undo, redo, addPattern, numSteps };
+
+        for (const auto step : *rc::gen::container<std::vector<int>> (rc::gen::inRange (0, (int) numSteps)))
+        {
+            switch (step)
+            {
+                case turnKnob:
+                    if (auto* plugin = liveInstrument (*edit))
+                    {
+                        plugin->state.setProperty (knobMark, ++nextKnob, nullptr);
+                        lastTurned[plugin->getPluginType()] = nextKnob;
+                    }
+                    break;
+
+                case capture:
+                    sync::captureLivePluginState (song, *edit);
+                    break;
+
+                case replace:
+                    sync::captureLivePluginState (song, *edit);
+                    um.beginNewTransaction();
+                    generator.replaceInstrument (generator.getType() == Generator::synthType ? Generator::wavetableType
+                                                                                          : Generator::synthType,
+                                                 nullptr, &um);
+                    break;
+
+                case undo:
+                    sync::captureLivePluginState (song, *edit);
+                    um.undo();
+                    break;
+
+                case redo:
+                    sync::captureLivePluginState (song, *edit);
+                    um.redo();
+                    break;
+
+                case addPattern:
+                    um.beginNewTransaction();
+                    generator.createPattern (&um, 4.0);
+                    break;
+
+                default: break;
+            }
+
+            sync::syncSongToEdit (song, *edit);
+
+            if (auto* plugin = liveInstrument (*edit))
+                RC_ASSERT (plugin->state[knobMark] == lastTurned[plugin->getPluginType()]);
+        }
     }));
 }
 

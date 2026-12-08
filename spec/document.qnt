@@ -10,11 +10,12 @@
 //   replace     GeneratorController::replaceInstrument, Generator::replaceInstrument
 //   capture     sync::captureLivePluginState, Generator::setInternalState
 //   sync        InstrumentSync's ensureInternalInstrument (reads getInternalState (type))
+//   undo, redo  MainComponent::undoOrRedo
 //   save        MainComponent::writeSongTo, markSaved, capturedDocument
 //   load        MainComponent (sync::dropStaleInstrumentStates, history cleared)
 //   unsaved     model::isSameDocument on capturedDocument copies
 //
-// `legacy` is the same with the capture and replace from before 754e660,
+// `legacy` is the same with the capture, replace and undo from before 754e660,
 // kept to show the model finds the bug that commit fixed.
 //
 // See spec/README.md for how to run it.
@@ -255,9 +256,14 @@ module document {
     },
   }
 
+  // MainComponent::undoOrRedo captures the live knobs first, as a replace
+  // does; before #153 nothing did, and a knob turned on a replaced
+  // instrument was gone after undo and redo.
+  val beforeUndoOrRedo: Doc = if (LEGACY) doc else capture(doc, liveType, liveKnob)
+
   action undo = all {
     pos > 0,
-    val r = applyAll(doc, reversed(history[pos - 1]).foldl([], (acc, op) => acc.append(inverse(op))))
+    val r = applyAll(beforeUndoOrRedo, reversed(history[pos - 1]).foldl([], (acc, op) => acc.append(inverse(op))))
     all {
       syncTo(r._1, liveKnob),
       corrupt' = (corrupt or r._2),
@@ -270,7 +276,7 @@ module document {
 
   action redo = all {
     pos < history.length(),
-    val r = applyAll(doc, history[pos])
+    val r = applyAll(beforeUndoOrRedo, history[pos])
     all {
       syncTo(r._1, liveKnob),
       corrupt' = (corrupt or r._2),
@@ -344,10 +350,8 @@ module document {
   // with the knob the user last had on it.
   val knobsKept: bool = keeps(liveType) implies liveKnob == lastKnob.get(liveType)
 
-  // Everything but knobsKept, which the current code does not hold (see
-  // spec/README.md).
   val holds: bool = and {
-    historyIntact, oneHolderPerType, saveReloadsAsSeen, noFalseUnsaved, noMissedUnsaved,
+    historyIntact, oneHolderPerType, saveReloadsAsSeen, noFalseUnsaved, noMissedUnsaved, knobsKept,
   }
 }
 

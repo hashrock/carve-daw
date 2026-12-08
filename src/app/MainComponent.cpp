@@ -55,6 +55,8 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar = std::make_unique<TransportBar> (*edit, song, undoManager);
     transportBar->onNew = [this] { newSong(); };
     transportBar->onSave = [this] { saveSong(); };
+    transportBar->onUndo = [this] { undo(); };
+    transportBar->onRedo = [this] { redo(); };
     transportBar->onSaveAs = [this] { saveSongAs(); };
     transportBar->onOpen = [this] { openSong(); };
     transportBar->onOpenDemo = [this] { openDemoSong(); };
@@ -581,6 +583,38 @@ void MainComponent::updateUnsavedState()
     // check copies the song and asks every live plugin for its state.
     if (unsavedCheckPending && editCaughtUp && now - lastUnsavedCheckMs >= 250)
         refreshUnsavedChanges();
+}
+
+void MainComponent::undo()
+{
+    undoOrRedo (true);
+}
+
+void MainComponent::redo()
+{
+    undoOrRedo (false);
+}
+
+void MainComponent::undoOrRedo (bool isUndo)
+{
+    // An undo or redo that changes a generator's instrument has the sync
+    // build another one, from the state the song keeps for its type. The
+    // knobs turned since the last capture are only in the live plugin, so
+    // they go into the song first, as before a replace: otherwise replace,
+    // turn a knob, undo, redo brought the new instrument back without the
+    // turn (#153; spec/document.qnt, knobsKept). The capture writes each
+    // type's state in place or on the end, which moves nothing the history
+    // remembers.
+    if (editSync != nullptr)
+    {
+        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
+        editSync->captureLivePluginState();
+    }
+
+    if (isUndo)
+        undoManager.undo();
+    else
+        undoManager.redo();
 }
 
 void MainComponent::markSaved()
@@ -2058,8 +2092,8 @@ void MainComponent::perform (Action action)
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
-        case Action::undo:              undoManager.undo(); break;
-        case Action::redo:              undoManager.redo(); break;
+        case Action::undo:              undo(); break;
+        case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;
         case Action::openMixer:         openMixer(); break;
         case Action::openPatternEditor: openPatternEditor(); break;
@@ -2145,13 +2179,13 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
 
     if (key == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0))
     {
-        undoManager.undo();
+        undo();
         return true;
     }
     if (key == juce::KeyPress ('z', juce::ModifierKeys::commandModifier
                                         | juce::ModifierKeys::shiftModifier, 0))
     {
-        undoManager.redo();
+        redo();
         return true;
     }
    #if ! JUCE_MAC && ! JUCE_IOS
@@ -2159,7 +2193,7 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
     // Not on the Mac, where Cmd+Y means nothing to anyone.
     if (key == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0))
     {
-        undoManager.redo();
+        redo();
         return true;
     }
    #endif
