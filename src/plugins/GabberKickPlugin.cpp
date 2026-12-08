@@ -1,4 +1,5 @@
 #include "GabberKickPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -289,6 +290,8 @@ void GabberKickPlugin::renderVoices (float* out, int numSamples)
 
 void GabberKickPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

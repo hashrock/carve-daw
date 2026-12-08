@@ -1,4 +1,5 @@
 #include "DrumModelPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <cmath>
 
@@ -252,6 +253,8 @@ void DrumModelPlugin::initialise (const te::PluginInitialisationInfo& info)
 
 void DrumModelPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

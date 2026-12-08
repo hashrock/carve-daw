@@ -1,4 +1,5 @@
 #include "PitchShifterPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <array>
 
@@ -106,6 +107,8 @@ double PitchShifterPlugin::getLatencySeconds()
 
 void PitchShifterPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

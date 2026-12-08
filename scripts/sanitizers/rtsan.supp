@@ -1,0 +1,3 @@
+# RealtimeSanitizer suppressions (RTSAN_OPTIONS=suppressions=...). Only
+# blocking calls tracktion or JUCE make inside one of our realtime scopes,
+# each with the reason it is left; see docs/DEVELOPMENT.md (RealtimeSanitizer).

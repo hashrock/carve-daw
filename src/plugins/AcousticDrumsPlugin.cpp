@@ -1,4 +1,5 @@
 #include "AcousticDrumsPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <mutex>
 
@@ -145,6 +146,11 @@ namespace
 
         return map;
     }
+
+    // Built when the program starts, after pads (above, in this file), not
+    // as a function-local static in getPadForNote: the audio thread is the
+    // first to ask, and the first call's guard takes a mutex.
+    const std::array<std::int8_t, 128> noteMap = makeNoteMap();
 } // namespace
 
 //==============================================================================
@@ -238,8 +244,7 @@ const char* AcousticDrumsPlugin::getGroupName (Group group)
 
 int AcousticDrumsPlugin::getPadForNote (int note)
 {
-    static const auto map = makeNoteMap();
-    return juce::isPositiveAndBelow (note, 128) ? map[(size_t) note] : -1;
+    return juce::isPositiveAndBelow (note, 128) ? noteMap[(size_t) note] : -1;
 }
 
 const AcousticDrumsPlugin::ParamSpec& AcousticDrumsPlugin::getParamSpec (Param p)
@@ -633,6 +638,8 @@ void AcousticDrumsPlugin::renderVoices (float* out, int numSamples)
 
 void AcousticDrumsPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

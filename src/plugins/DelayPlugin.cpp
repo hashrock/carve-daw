@@ -1,4 +1,5 @@
 #include "DelayPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -262,6 +263,8 @@ void DelayPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 //==============================================================================
 void DelayPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

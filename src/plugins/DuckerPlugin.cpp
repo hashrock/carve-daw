@@ -1,4 +1,5 @@
 #include "DuckerPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -150,6 +151,8 @@ bool DuckerPlugin::hasTriggers() const
 
 void DuckerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

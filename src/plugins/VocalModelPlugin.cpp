@@ -1,4 +1,5 @@
 #include "VocalModelPlugin.h"
+#include "base/RealtimeScope.h"
 #include "InstrumentData.h"
 
 #include <algorithm>
@@ -708,6 +709,8 @@ void VocalModelPlugin::render (float* left, float* right, int numSamples)
 
 void VocalModelPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr || synth == nullptr)
         return;
 

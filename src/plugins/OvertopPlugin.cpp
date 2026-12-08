@@ -1,4 +1,5 @@
 #include "OvertopPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -275,6 +276,8 @@ float OvertopPlugin::gainForLevel (float levelDb, float instantLevelDb, const Bl
 //==============================================================================
 void OvertopPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

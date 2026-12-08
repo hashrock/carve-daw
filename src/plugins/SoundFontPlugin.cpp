@@ -1,4 +1,5 @@
 #include "SoundFontPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <map>
@@ -371,6 +372,8 @@ void SoundFontPlugin::renderSegment (tsf& f, juce::AudioBuffer<float>& buffer, i
 
 void SoundFontPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

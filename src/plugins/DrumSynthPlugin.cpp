@@ -1,4 +1,5 @@
 #include "DrumSynthPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -540,6 +541,8 @@ void DrumSynthPlugin::render (float* out, int numSamples)
 
 void DrumSynthPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

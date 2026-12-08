@@ -1,4 +1,5 @@
 #include "NoteMonitorPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -48,6 +49,8 @@ NoteMonitorPlugin::NoteActivity NoteMonitorPlugin::getActivity (int midiNote) co
 
 void NoteMonitorPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     // The audio is left exactly as it arrived: PluginNode has already copied
     // the input into the output buffer before calling this.
     if (fc.bufferForMidiMessages == nullptr)

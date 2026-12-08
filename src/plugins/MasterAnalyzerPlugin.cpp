@@ -1,4 +1,5 @@
 #include "MasterAnalyzerPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -80,6 +81,8 @@ void MasterAnalyzerPlugin::copyHistory (float* momentary, float* shortTerm, int 
 
 void MasterAnalyzerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr || fc.isRendering)
         return;
 

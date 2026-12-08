@@ -14,6 +14,7 @@
 ./run.sh --playground   # UI Playground (コンポーネント単体の表示、下記)
 ./run.sh --check        # 速い検査一式 (下の「検査」)
 ./run.sh --check-full   # PR の前に: --check + エンジンを使う検査とビルド確認
+./run.sh --sanitize address --test   # テスト / レンダラを Sanitizer 付きで (下記「Sanitizer」)
 ```
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
@@ -147,6 +148,35 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
+
+### Sanitizer
+
+`carve-tests` / `carve-sync-tests` / `carve-render` を Sanitizer 付きでビルドして走らせる。
+`--sanitize <種類>` を `--test` / `--sync-test` / `--render` の前に置く。
+
+```sh
+./run.sh --sanitize address --test                      # ASan + UBSan (build-sanitize)
+./run.sh --sanitize address --sync-test
+./run.sh --sanitize thread --sync-test                  # TSan (build-tsan)
+./run.sh --sanitize thread --render --check-signal-path
+./run.sh --sanitize realtime --render --demo out.wav    # RTSan (build-rtsan、Homebrew の LLVM)
+```
+
+- 種類ごとに専用のビルドディレクトリを作り、tracktion / JUCE まで含めて全部を計装する (一部だけだと ASan のコンテナ検査や TSan の happens-before が誤る)。Debug なので JUCE の推奨フラグで `-O0` になり、遅い。エンジン込みのフルビルドは 1 種類あたり数 GB・数分〜20 分。使い終わったら `rm -rf build-sanitize build-tsan build-rtsan`。
+- フラグと実行時オプションは `scripts/sanitizers/sanitize-env.sh` 1 か所にある (CI もこれを `source` する)。`*SAN_OPTIONS` を自分で設定すると、スクリプトの既定のあとに足される (後ろが勝つ)。
+- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、tracktion / JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かない。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: tracktion のヘッダ定義の `juce::Identifier` が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
+- **thread**: `halt_on_error=1`。抑制は `scripts/sanitizers/tsan.supp` (tracktion / JUCE 内部のレースだけ、理由つき。`src/` のフレームを含むものは直す)。
+- **realtime**: RealtimeSanitizer は LLVM 20 以降にしかなく、Apple の clang にはないので Homebrew の LLVM (`brew install llvm`、`CARVE_LLVM_PREFIX` で別の場所も可) でビルドする。SDK を明示し、ar / ranlib は Apple のもの、libc++ のヘッダは SDK のもの (Homebrew のは実行時の system libc++ より新しく、tracktion の MPMCQueue が使う `std::aligned_storage` が消えている)。既定は最初の違反で失敗終了。全部を一覧したいときは `RTSAN_OPTIONS=halt_on_error=0` (違反のスタックをそれぞれ 1 回ずつ出し、終了時に件数を出す)。
+
+#### オーディオスレッドのリアルタイム安全性 (RTSan)
+
+自前の `te::Plugin::applyToBuffer` は全部、先頭に `CARVE_REALTIME_SCOPE;` (`src/base/RealtimeScope.h`) を置いている。RTSan ビルドではそこからブロックの終わりまで (カーネル・ボイス・そこから呼ぶ tracktion / JUCE も含めて) がリアルタイム文脈になり、malloc・ロック・ブロッキングなシステムコールがスタックつきで報告される。それ以外のビルドではマクロは何もしない。
+
+- `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、tracktion の `applyToBuffer` は属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。オフラインレンダー (呼び出し元スレッドでグラフが回る) でもそのまま効く。
+- プラグインを足したら `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
+- オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。`carve::RealtimeWake` (`src/base/RealtimeWake.h`) を使う。
+- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。SoundFont / Break / Reference Player は素材が要るので回していない。
+- 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる (Modelled Drums は毎回わずかに違う WAV になるので、同じビルド 2 回分の差と比べる)。
 
 ## 検査
 
