@@ -98,11 +98,11 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
 
     // The kana go in through markers: the source stays ASCII, and the
     // table's keys stay what scripts/check-translations.py can read.
-    auto withKana = [] (const juce::String& text)
+    auto withKana = [] (const juce::String& marked)
     {
-        return text.replace ("<tsu>", juce::String (juce::CharPointer_UTF8 ("\xe3\x81\xa3")))
-                   .replace ("<nn>", juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))
-                   .replace ("<bar>", juce::String (juce::CharPointer_UTF8 ("\xe3\x83\xbc")));
+        return marked.replace ("<tsu>", juce::String (juce::CharPointer_UTF8 ("\xe3\x81\xa3")))
+            .replace ("<nn>", juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))
+            .replace ("<bar>", juce::String (juce::CharPointer_UTF8 ("\xe3\x83\xbc")));
     };
 
     hint.setText (reading == voice::lyrics::Reading::english

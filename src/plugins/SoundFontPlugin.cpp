@@ -187,6 +187,7 @@ SoundFontPlugin::~SoundFontPlugin()
 const std::vector<SoundFontPlugin::Preset>& SoundFontPlugin::getPresets() const
 {
     static const std::vector<Preset> none;
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.UndefReturn): neither arm is null; the analyser loses the static.
     return font != nullptr ? font->presets : none;
 }
 

@@ -31,7 +31,7 @@ namespace
             if (auto out = file.createOutputStream())
                 if (auto writer = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (out.get(), 44100.0, 1, 16, {}, 0)))
                 {
-                    out.release();
+                    (void) out.release();   // the writer owns it now
                     writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
                 }
         }

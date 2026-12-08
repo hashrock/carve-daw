@@ -169,7 +169,7 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
         }
         else
         {
-            const auto shares = (double) role.syllables.size();
+            const auto syllableCount = (double) role.syllables.size();
 
             for (size_t s = 0; s < role.syllables.size(); ++s)
             {
@@ -180,8 +180,8 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
 
                 heldPrevious = previous();
                 heldVowel = syllable.vowel;
-                items.push_back ({ { heldPrevious, heldVowel, 0.0, false }, owner, true,
-                                   note.startMs + note.lengthMs * (double) s / shares });
+                const auto vowelStartMs = note.startMs + note.lengthMs * (double) s / syllableCount;
+                items.push_back ({ { heldPrevious, heldVowel, 0.0, false }, owner, true, vowelStartMs });
             }
         }
 

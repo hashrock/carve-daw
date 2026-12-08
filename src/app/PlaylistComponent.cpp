@@ -2016,6 +2016,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
 
     // playhead
     g.setColour (juce::Colours::orangered);
+    // NOLINTNEXTLINE(bugprone-swapped-arguments): drawVerticalLine (int x, float top, float bottom), as written.
     g.drawVerticalLine ((int) beatToX (playheadBeats), (float) headerHeight(), (float) getHeight());
 
     // Rubber band over the grid but under the header, so a band dragged up
@@ -2553,7 +2554,9 @@ bool PlaylistComponent::resizePattern (const model::Generator& generator, model:
             return false;
 
     // Every write calls back into refresh(), so work from our own copy.
-    const auto targets = followers;
+    // (clang-tidy cannot see that refresh() rebuilds `followers`, and would
+    // have this a reference into the vector being replaced.)
+    const auto targets = followers;   // NOLINT(performance-unnecessary-copy-initialization)
 
     if (std::abs (pattern.getLengthBeats() - lengthBeats) > beatTolerance)
         pattern.setLengthBeats (lengthBeats, &undoManager);

@@ -25,9 +25,9 @@ namespace
     void setBitrate (ExtAudioFileRef file, int kbps)
     {
         AudioConverterRef converter = nullptr;
-        UInt32 size = sizeof (converter);
+        UInt32 size = sizeof (AudioConverterRef);   // the property is the pointer itself
 
-        if (ExtAudioFileGetProperty (file, kExtAudioFileProperty_AudioConverter, &size, &converter) != noErr
+        if (ExtAudioFileGetProperty (file, kExtAudioFileProperty_AudioConverter, &size, static_cast<void*> (&converter)) != noErr
             || converter == nullptr)
             return;
 
@@ -60,7 +60,7 @@ namespace
         // The converter has been changed behind ExtAudioFile's back: it has
         // to be told to take the new settings.
         CFArrayRef config = nullptr;
-        ExtAudioFileSetProperty (file, kExtAudioFileProperty_ConverterConfig, sizeof (config), &config);
+        ExtAudioFileSetProperty (file, kExtAudioFileProperty_ConverterConfig, sizeof (CFArrayRef), static_cast<const void*> (&config));
     }
 } // namespace
 

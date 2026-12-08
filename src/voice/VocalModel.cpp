@@ -1207,7 +1207,7 @@ void Synth::process (float* out, int n)
             const double lo = c[0] * vv + lpS[0];
             lpS[0] = c[1] * vv - c[3] * lo + lpS[1];
             lpS[1] = c[2] * vv - c[4] * lo;
-            double lo2 = lo;
+            double lo2;
             {
                 const auto& e = lpC2;
                 lo2 = e[0] * lo + lpS[2];

@@ -14,12 +14,17 @@
  #pragma GCC diagnostic ignored "-Wconversion"
  #pragma GCC diagnostic ignored "-Wsign-conversion"
  #pragma GCC diagnostic ignored "-Wshadow"
+#elif defined(_MSC_VER)
+ #pragma warning(push)
+ #pragma warning(disable : 4458)   // a local named like a member, which carve_strict_warnings makes an error
 #endif
 #include "CtdDecoder.h"
 #if defined (__clang__)
  #pragma clang diagnostic pop
 #elif defined (__GNUC__)
  #pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+ #pragma warning(pop)
 #endif
 
 namespace carve::plugins
