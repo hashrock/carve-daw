@@ -3001,6 +3001,20 @@ double Song::beatsFromSeconds (double seconds) const
     return cursor + (seconds - elapsed) * bpm / 60.0;
 }
 
+namespace
+{
+    // A count of bars, as the int the rulers and the bar numbers take. A song
+    // can arrive with a beat no ruler reaches (a loop start of 2e11 beats in
+    // a hand-written .carve), and casting that many bars to an int was
+    // undefined behaviour; held to a billion bars, far past any song, it is
+    // just a very large bar number.
+    int toBarCount (double bars)
+    {
+        constexpr double most = 1.0e9;
+        return (int) juce::jlimit (-most, most, std::isnan (bars) ? 0.0 : bars);
+    }
+}
+
 Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
 {
     // A tolerance, because a bar line computed by division lands a hair either
@@ -3023,7 +3037,7 @@ Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
             // ceil, not floor: a change that lands mid-bar cuts that bar short
             // rather than being swallowed by it, which is what every DAW does
             // and what keeps this agreeing with beatOfBar.
-            bar += (int) std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance);
+            bar = toBarCount ((double) bar + std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance));
             cursor = at;
         }
 
@@ -3033,7 +3047,7 @@ Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
     const auto into = beat - cursor;
     const auto barsIn = std::floor (into / sig.getBeatsPerBar() + tolerance);
 
-    return { bar + (int) barsIn, into - barsIn * sig.getBeatsPerBar() };
+    return { toBarCount ((double) bar + barsIn), into - barsIn * sig.getBeatsPerBar() };
 }
 
 double Song::beatOfBar (int bar) const
@@ -3049,9 +3063,9 @@ double Song::beatOfBar (int bar) const
         const auto at = change.getStartBeat();
 
         // Matches toBarsAndBeats: a short bar before the change still counts.
-        const auto barsUntil = (int) std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance);
+        const auto barsUntil = toBarCount (std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance));
 
-        if (barCursor + barsUntil > bar)
+        if ((double) barCursor + barsUntil > bar)
             break;
 
         barCursor += barsUntil;
