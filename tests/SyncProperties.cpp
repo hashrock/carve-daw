@@ -888,6 +888,67 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
     CHECK (sync::findSyncProblems (song, *edit).empty());
 }
 
+//==============================================================================
+// EditSync's cheap path for a tempo marker (applyTempoOnly) moves clips and
+// rewrites none -- found by spec/editsync.qnt. It used to hand every
+// generator to syncAudioClips, which keeps only wave clips: a marker moved
+// took every MIDI clip off its track until some other edit resynced.
+namespace
+{
+    int countMidiClips (te::AudioTrack& track)
+    {
+        int n = 0;
+
+        for (auto clip : track.getClips())
+            if (dynamic_cast<te::MidiClip*> (clip) != nullptr)
+                ++n;
+
+        return n;
+    }
+}
+
+TEST_CASE ("A tempo marker moved keeps every clip, in either mode", "[sync][tempo]")
+{
+    auto song = Song::create ("Tempo");
+    auto lead = song.addGenerator ("Lead", Generator::synthType, nullptr);
+    auto pattern = lead.addPattern ("P", 16.0, nullptr);
+    pattern.addNote (0.0, 1.0, 60, 100, nullptr);
+    auto marker = song.addTempoChange (4.0, 140.0, nullptr);
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+
+    SECTION ("song mode")
+    {
+        song.getPlaylist().addClip (lead, pattern, 0.0, nullptr);
+        sync::EditSync editSync (song, *edit);
+        REQUIRE (countMidiClips (*generatorTracks (*edit)[0]) == 1);
+
+        marker.setBpm (90.0, nullptr);   // applyTempoOnly, synchronously
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+        CHECK (countMidiClips (*generatorTracks (*edit)[0]) == 1);
+    }
+
+    SECTION ("pattern mode, the pattern on no playlist")
+    {
+        sync::EditSync editSync (song, *edit);
+        sync::Audition audition;
+        audition.entries.push_back ({ lead.getId(), pattern.getId() });
+        editSync.setAudition (audition);
+
+        auto& track = *generatorTracks (*edit)[0];
+        REQUIRE (countMidiClips (track) == 1);
+
+        marker.setBpm (60.0, nullptr);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+        REQUIRE (countMidiClips (track) == 1);
+        auto* clip = dynamic_cast<te::MidiClip*> (track.getClips()[0]);
+        const auto wanted = edit->tempoSequence.toTime (te::BeatPosition::fromBeats (16.0));
+        CHECK (std::abs ((clip->getPosition().getEnd() - wanted).inSeconds()) < 1.0e-6);
+    }
+}
+
 // The engine's table of instrument plugins and the model's type table agree:
 // every instrument type has a plugin to be played by, and nothing else does.
 // A type added to one and forgotten in the other would sync to silence.
