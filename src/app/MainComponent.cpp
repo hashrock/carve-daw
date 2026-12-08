@@ -530,6 +530,12 @@ juce::ValueTree MainComponent::capturedDocument()
         sync::captureLivePluginState (model::Song (document), *edit, sync::CaptureFor::comparing);
     }
 
+    // A state for an instrument the generator no longer plays is read by
+    // nothing: one a capture wrote, without the undo manager, after a replace
+    // that was then undone would otherwise leave the song "unsaved" (#150).
+    // A copy, so taking them out touches no history.
+    sync::dropStaleInstrumentStates (model::Song (document));
+
     return document;
 }
 
