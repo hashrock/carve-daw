@@ -448,7 +448,7 @@ module playbackMidiNode {
 // events rather than grow behind a modal dialog, is a known way to lose a
 // note-off and is left out.
 //
-// BY_SOURCE selects the fix: `held` keyed by source and note, a second
+// BY_SOURCE selects the fix (6bf5d3e): `held` keyed by source and note, a second
 // note-on for a key the state already has down ending the first, and a
 // device's held notes ended when it stops being listened to. Without it,
 // as before the fix, a release ends the first press of the same pitch

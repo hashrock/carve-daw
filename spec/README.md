@@ -240,7 +240,7 @@ MIDI スレッドのキュー（`push` と `handleAsyncUpdate`）はモデルに
 1. 同じ鍵盤で同じ音を 2 回押す（A のあと Z で 1 オクターブ下げて K、または打鍵と画面の鍵盤）。state は 2 回とも note-on を知らせ、離鍵は 1 回しか知らせない。`held` に 1 つ残った押鍵が、次にその音高を離したときに使われる。選択を別の Generator に移してから同じ音を弾くと、note-off は前の Generator に行き、新しい Generator の音が鳴り続ける（`doublePressTest`）。押鍵を録音していれば、残った押鍵の開始位置から長い音符が書かれる。
 2. MIDI 機器で鍵を押したまま、その機器を設定で切る（または抜く）。離鍵はもう届かず、音が鳴り続ける（`deviceOffTest`）。
 
-1 は `carve-sync-tests` の `[live]`（`tests/LiveInputNoteOffs.cpp`）で、本物の `MidiInputController` を打鍵用の state から動かして確かめた。修正前の実装で失敗する。2 は物理 MIDI 機器がないと C++ では再現できないので、モデルとコードを読んだだけ。
+どちらも 6bf5d3e で直した。1 は `carve-sync-tests` の `[live]`（`tests/LiveInputNoteOffs.cpp`）で、本物の `MidiInputController` を打鍵用の state から動かして確かめた。修正前の実装で失敗する。2 は物理 MIDI 機器がないと C++ では再現できないので、モデルとコードを読んだだけ。
 
 ### モデルにないもの
 
