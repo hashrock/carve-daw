@@ -271,6 +271,14 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
 
     removeControllerPoints (controller, from, to, um);
 
+    // Where the search for the next point's place starts. The points almost
+    // always arrive in beat order, and then the next one's place is after
+    // this one's: searching from there rather than from the top keeps a
+    // long curve (a UST import draws thousands of points) from costing the
+    // square of its length.
+    int searchFrom = 0;
+    double previousBeat = -std::numeric_limits<double>::infinity();
+
     for (const auto& point : points)
     {
         if (point.beat < from || point.beat > to)
@@ -281,11 +289,14 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
         node.setProperty (ids::beat, point.beat, nullptr);
         node.setProperty (ids::value, clampValue (controller, point.value), nullptr);
 
+        if (point.beat < previousBeat)
+            searchFrom = 0;
+
         // In beat order among the curve's points, after the notes' position
         // in the list does not matter: readers pick CTRL children by type.
         int index = state.getNumChildren();
 
-        for (int i = 0; i < state.getNumChildren(); ++i)
+        for (int i = searchFrom; i < state.getNumChildren(); ++i)
         {
             const auto child = state.getChild (i);
 
@@ -297,6 +308,8 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
         }
 
         state.addChild (node, index, um);
+        searchFrom = index + 1;
+        previousBeat = point.beat;
     }
 }
 
