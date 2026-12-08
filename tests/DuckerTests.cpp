@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "ModelAssertions.h"
 #include "model/SongModel.h"
 #include "plugins/DuckerDsp.h"
 
@@ -155,6 +156,7 @@ TEST_CASE ("A ducker's trigger survives saving and loading", "[ducker][song]")
 
     auto loaded = Song::fromXml (f.song.toXmlString());
     REQUIRE (loaded);
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
 
     auto bass = loaded->findGenerator (f.bass.getId());
     REQUIRE (bass);

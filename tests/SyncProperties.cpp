@@ -43,6 +43,8 @@
 #include "sync/EngineIds.h"
 #include "plugins/FactoryPresets.h"
 #include "model/SampleSongs.h"
+#include "model/DemoSong.h"
+#include "ModelAssertions.h"
 
 namespace
 {
@@ -390,13 +392,17 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
                 }
             break;
 
+        // Not on an audio row: it plays files, and no gesture gives it a
+        // pattern (PlaylistComponent::patternForRow) -- the same rule
+        // SongStateProperties' driver keeps, and one findModelProblems
+        // holds the song to. The model would hang one on it all the same.
         case Op::addPattern:
-            if (auto generator = pickGenerator())
+            if (auto generator = pickGenerator(); generator && ! generator->isAudio())
                 generator->createPattern (&um, 4.0);
             break;
 
         case Op::addClip:
-            if (auto generator = pickGenerator())
+            if (auto generator = pickGenerator(); generator && ! generator->isAudio())
                 if (const auto patterns = generator->getPatterns(); ! patterns.empty())
                     song.getPlaylist().addClip (*generator,
                                                 patterns[(size_t) wrapIndex (b, (int) patterns.size())],
@@ -439,6 +445,7 @@ TEST_CASE ("The edit the sync builds agrees with the song that built it", "[sync
         {
             apply (song, um, *edit, step);
             sync::syncSongToEdit (song, *edit);
+            carve::test::requireNoModelProblems (song);
 
             const auto problems = sync::findSyncProblems (song, *edit);
 
@@ -465,6 +472,7 @@ TEST_CASE ("Undoing a sequence leaves an edit that still agrees", "[sync][undo]"
         while (um.undo())
         {
             sync::syncSongToEdit (song, *edit);
+            carve::test::requireNoModelProblems (song);
 
             const auto problems = sync::findSyncProblems (song, *edit);
 
@@ -645,6 +653,7 @@ TEST_CASE ("A generator keeps its live instrument while others come and go", "[s
         while (um.undo())
         {
             sync::syncSongToEdit (song, *edit);
+            carve::test::requireNoModelProblems (song);
 
             const auto stray = strayInstruments (song, *edit);
             RC_ASSERT (stray.empty());
@@ -1158,6 +1167,7 @@ TEST_CASE ("A save keeps the knobs the instrument was playing with, whatever was
             }
 
             sync::syncSongToEdit (song, *edit);
+            carve::test::requireNoModelProblems (song);
 
             // Never two stored states for one plugin type.
             juce::StringArray types;
@@ -1179,6 +1189,7 @@ TEST_CASE ("A save keeps the knobs the instrument was playing with, whatever was
         auto reloaded = Song::fromXml (song.toXmlString());
         RC_ASSERT (reloaded.has_value());
         sync::dropStaleInstrumentStates (*reloaded);
+        carve::test::requireNoModelProblems (*reloaded);
         RC_ASSERT (reloaded->getGenerator (0).getNumInternalStates() <= 1);
 
         auto again = te::Edit::createSingleTrackEdit (testEngine());
@@ -1251,6 +1262,7 @@ TEST_CASE ("Undo and redo bring an instrument back with the knobs last turned on
             }
 
             sync::syncSongToEdit (song, *edit);
+            carve::test::requireNoModelProblems (song);
 
             if (auto* plugin = liveInstrument (*edit))
                 RC_ASSERT (plugin->state[knobMark] == lastTurned[plugin->getPluginType()]);
@@ -1310,6 +1322,28 @@ TEST_CASE ("A knob turned is an unsaved change, an automated one is not", "[sync
     CHECK (isSameDocument (savedWithLane, captured()));
 }
 
+// The songs the app ships keep the model's rules, as built and as loaded
+// back. A Debug build asserts on findModelProblems after every sync, so a
+// broken one would stop the app the moment it was opened.
+TEST_CASE ("The demo and sample songs keep the model's rules", "[sync][model]")
+{
+    std::vector<std::pair<juce::String, Song>> songs { { "demo", carve::model::buildDemoSong() } };
+
+    for (int index = 0; index < carve::model::sampleSongNames().size(); ++index)
+        songs.emplace_back (carve::model::sampleSongNames()[index], carve::model::buildSampleSong (index));
+
+    for (const auto& [name, song] : songs)
+    {
+        INFO (name.toStdString());
+        CHECK (carve::test::describeModelProblems (song).toStdString() == "");
+
+        const auto loaded = Song::fromXml (song.toXmlString());
+        REQUIRE (loaded.has_value());
+        sync::dropStaleInstrumentStates (*loaded);
+        CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
+    }
+}
+
 // What the app pays for each "unsaved?" check (MainComponent::
 // refreshUnsavedChanges, at most four a second while things change): a copy
 // of the song, every live plugin captured into it, a comparison. Hidden;
@@ -1338,6 +1372,12 @@ TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
                      (int) song.toXmlString().getNumBytesAsUTF8(),
                      (juce::Time::getMillisecondCounterHiRes() - start) / runs);
     }
+}
+
+// For the other files of this suite (QuintTraceReplay.cpp).
+namespace carve::test
+{
+te::Engine& syncTestEngine()  { return testEngine(); }
 }
 
 // A function-local static is destroyed by atexit, after main has returned,

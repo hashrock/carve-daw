@@ -609,6 +609,9 @@ public:
     // `type` is a tracktion xmlTypeName, or Effect::externalType with a
     // description for a VST3/AU.
     Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
+
+    // Takes the owner's automation lanes and modulator assignments on the
+    // effect with it, so nothing is left driving a parameter that is gone.
     void removeEffect (const Effect&, juce::UndoManager*);
     void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
 
@@ -1780,6 +1783,17 @@ public:
     // is the same rule applied at the same boundary dropDuplicateChanges is.
     // Called by fromXml too.
     void clampValues() const;
+
+    // Takes out what names something the song does not have: a send into a
+    // return that is gone, an automation lane or a modulator's assignment on
+    // an effect that is gone, a group or a sidechain key naming nothing.
+    // Every edit now takes these with what they name (removeReturn,
+    // removeGroup, removeGenerator, EffectChain::removeEffect), but a song
+    // saved before removeReturn did, or before removeEffect did, still
+    // carries them -- and model::findModelProblems, which a Debug build
+    // asserts on, would stop at every one. Called by fromXml, so every load
+    // path gets it; like the passes above, not undoable.
+    void dropDanglingReferences() const;
 
     juce::String getName() const  { return state[ids::name]; }
     // The tempo until the first tempo change, clamped the same way one of

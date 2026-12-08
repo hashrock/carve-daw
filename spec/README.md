@@ -48,6 +48,17 @@ quint run spec/document.qnt --main=legacy --invariant=knobsKept --max-steps=5 --
 quint run spec/document.qnt --main=legacy --invariant=saveReloadsAsSeen --max-steps=8 --max-samples=50000
 ```
 
+### C++ へのリプレイ
+
+`tests/traces/document/` に `current` のトレース（ITF）を置いてある。`carve-sync-tests` の「Quint traces replay step for step on the app's code」（`tests/QuintTraceReplay.cpp`）が、各トレースの操作を実物の Song・UndoManager・Edit に順に行い、各ステップでモデルの状態と比べる（Generator の type、Instrument 状態の並びとつまみ、live のつまみ、undo/redo の可否、保存したファイル、「*」、開き直したときの見え方）。
+
+仕様を変えたら作り直してコミットする。同じ仕様と seed からは同じファイルができる。
+
+```sh
+python3 scripts/quint-traces.py            # 16 本 × 24 ステップ、seed 7
+./run.sh --sync-test "[quint]"
+```
+
 ### 性質
 
 | 名前 | 内容 |

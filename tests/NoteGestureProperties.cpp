@@ -291,6 +291,20 @@ TEST_CASE ("Swing delays the off-beats by its share of the pair", "[pianoroll][q
     REQUIRE (std::abs (quantisedStart (0.25, 0.25, triplet, 4.0) - (0.25 + 0.25 / 3.0)) < tolerance);
     REQUIRE (std::abs (quantisedStart (0.25, 0.25, dotted, 4.0) - (0.25 + 0.125)) < tolerance);
     REQUIRE (std::abs (quantisedStart (0.5, 0.25, triplet, 4.0) - 0.5) < tolerance);
+
+    // Full swing on a triplet grid, where the off-beat has reached the next
+    // on-beat and a straight off-beat is a tie between that and the on-beat
+    // behind it. In thirds of a beat the tie is an ulp off either way, and
+    // which way depended on the bar: 5/3 went back to 4/3 while 7/3 went on
+    // to 8/3. The property above found it about once in a few hundred runs.
+    const QuantiseSettings fullOnThirds { 1.0 / 3.0, 1.0, QuantiseSettings::maxSwing };
+
+    for (int pair = 0; pair < 64; ++pair)
+    {
+        const auto offBeat = (2 * pair + 1) / 3.0;
+        REQUIRE (std::abs (quantisedStart (offBeat, 0.25, fullOnThirds, 64.0) - (offBeat + 1.0 / 3.0))
+                     < tolerance);
+    }
 }
 
 TEST_CASE ("Swing never leaves the pair", "[pianoroll][quantise][swing]")
