@@ -10,3 +10,8 @@ dist/
 /build-library/
 __pycache__/
 _apalache-out/
+
+# What scripts/fuzz.sh generates: the corpus fuzzing grows and the inputs
+# that failed. Only fuzz/corpus (the seeds and reproducers) is committed.
+/fuzz/generated/
+/fuzz/artifacts/

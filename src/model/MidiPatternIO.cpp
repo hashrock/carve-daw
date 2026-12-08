@@ -91,6 +91,11 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     if (! stream.openedOk())
         return std::nullopt;
 
+    return read (stream, source.getFileNameWithoutExtension());
+}
+
+std::optional<ImportedPattern> read (juce::InputStream& stream, const juce::String& name)
+{
     juce::MidiFile file;
 
     if (! file.readFrom (stream) || file.getNumTracks() == 0)
@@ -122,7 +127,7 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     }
 
     ImportedPattern result;
-    result.name = source.getFileNameWithoutExtension();
+    result.name = name;
     result.numTracks = file.getNumTracks();
 
     // Every track merged into one. A Carve pattern plays a single generator, so

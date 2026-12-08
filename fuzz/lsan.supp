@@ -1,0 +1,9 @@
+# LeakSanitizer suppressions for the fuzz targets (scripts/fuzz.sh points
+# LSAN_OPTIONS here). Each one says why the leak is not ours to fix.
+
+# libFuzzer's own: the thread that watches the process's memory for
+# -rss_limit_mb is a std::thread it starts and never joins, by design. The
+# leak check after an input that allocated more than it freed (a static
+# initialised on first use, say) reports it as that input's leak, with no
+# frame of ours in the stack.
+leak:fuzzer::StartRssThread

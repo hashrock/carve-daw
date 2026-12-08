@@ -71,6 +71,11 @@ struct ImportedPattern
 // hands back the wrong thing changes nothing.
 std::optional<ImportedPattern> readFile (const juce::File& source);
 
+// The same from a stream, with the name the file would have given. What
+// readFile does once the file is open, apart so the fuzzer (fuzz/) can hand
+// it bytes without a file on disk.
+std::optional<ImportedPattern> read (juce::InputStream&, const juce::String& name);
+
 // Writes an import into a pattern, replacing every note it held. The pattern
 // grows to a whole number of bars of `beatsPerBar` if the import runs past its
 // current length -- dropping notes that did not fit would be the one thing an

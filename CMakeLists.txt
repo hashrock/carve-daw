@@ -1543,3 +1543,15 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         juce::juce_recommended_warning_flags)
 endif()
 
+
+# --- Fuzzing ---
+#
+# libFuzzer targets for the parsers and decoders (a .carve, a .ust, MIDI, GIF,
+# a voicebank's text files), and a replay of each that runs their corpora as
+# regression tests with any compiler. Off by default: scripts/fuzz.sh turns it
+# on in a build directory of its own (build-fuzz), with a clang that has
+# libFuzzer. See fuzz/CMakeLists.txt and docs/DEVELOPMENT.md.
+option(CARVE_BUILD_FUZZERS "Build the fuzz targets (fuzz/) and their corpus replays" OFF)
+if(CARVE_BUILD_FUZZERS AND NOT CARVE_IOS)
+    add_subdirectory(fuzz)
+endif()
