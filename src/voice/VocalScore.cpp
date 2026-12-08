@@ -975,7 +975,7 @@ static void planCoda (const SungNote& n, const SungNote* next, bool phraseEnd, P
     {
         const double vd = std::max (0.05, tv - t0);
         ev.push (vowelEvent (tv - std::min (0.15, 0.35 * vd), vowelOf (mora.v2), std::min (0.12, 0.3 * vd), m));
-        st.vowel = mora.v2;
+        st.vowel = (unsigned char) mora.v2;   // a vowel code is never negative
     }
 
     if (spans != nullptr)
@@ -1178,7 +1178,7 @@ void planNote (const SungNote& n, const SungNote* prev, const SungNote* next,
             ev.push (vowelEvent (t0 - std::min (lead, 0.07), vowelOf (vowel), 0.09, m));
         }
 
-        st.vowel = vowel;
+        st.vowel = (unsigned char) vowel;
 
         if (mora.en)
             planCoda (n, next, phraseEnd, st, psNote, narrowV, ev, spans);

@@ -25,8 +25,11 @@ void launchNewInstance()
                                               configuration: configuration
                                           completionHandler: ^(NSRunningApplication*, NSError* error)
                                           {
+                                              // Braced: DBG is nothing in a release build.
                                               if (error != nil)
+                                              {
                                                   DBG ("Relaunch failed: " << juce::String::fromUTF8 (error.localizedDescription.UTF8String));
+                                              }
 
                                               dispatch_semaphore_signal (launched);
                                           }];
