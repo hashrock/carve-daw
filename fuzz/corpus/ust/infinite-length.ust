@@ -1,0 +1,10 @@
+[#SETTING]
+Tempo=120
+[#0000]
+Length=1e999
+Lyric=R
+[#0001]
+Length=480
+Lyric=a
+NoteNum=60
+[#TRACKEND]

@@ -1,0 +1,9 @@
+[#SETTING]
+Tempo=1e-300
+[#0000]
+Length=480
+Lyric=a
+NoteNum=1e300
+PBS=-1e999;5
+PBW=1e308,1e308
+[#TRACKEND]

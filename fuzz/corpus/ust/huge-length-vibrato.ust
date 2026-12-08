@@ -1,0 +1,8 @@
+[#SETTING]
+Tempo=120
+[#0000]
+Length=1e300
+Lyric=a
+NoteNum=60
+VBR=65,180,35
+[#TRACKEND]
