@@ -949,6 +949,87 @@ TEST_CASE ("A tempo marker moved keeps every clip, in either mode", "[sync][temp
     }
 }
 
+// The cheap paths match generators to tracks by position, which holds only
+// once the Edit has caught up with the song's layout. A generator added or
+// removed and then, before the resync it schedules has run (one undo or
+// redo replaying several changes; two quick ones while playing), a tempo
+// marker or a fader moved: found by spec/editsync.qnt.
+namespace
+{
+    juce::File writeTestWav()
+    {
+        auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getNonexistentChildFile ("carve-sync-test", ".wav");
+        juce::AudioBuffer<float> audio (1, 44100);
+        audio.clear();
+
+        if (auto stream = file.createOutputStream())
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.release(), 44100.0, 1, 16, {}, 0));
+
+            if (writer != nullptr)
+                writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        }
+
+        return file;
+    }
+}
+
+TEST_CASE ("A cheap path waits for the resync a layout change is waiting on", "[sync][tempo][mixer]")
+{
+    auto song = Song::create ("Pending");
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+
+    SECTION ("an audio generator's clip never lands on a return's track")
+    {
+        song.addReturn ("Reverb", nullptr);
+        auto marker = song.addTempoChange (4.0, 140.0, nullptr);
+        sync::EditSync editSync (song, *edit);
+
+        const auto wav = writeTestWav();
+        auto audio = song.addGenerator ("Loop", Generator::audioType, nullptr);
+        song.getPlaylist().addAudioClip (audio, wav, 0.0, 1.0, nullptr);
+        marker.setBpm (90.0, nullptr);   // before the resync the two above scheduled
+
+        for (int i = 0; i < 100 && editSync.isResyncPending(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+        REQUIRE (! editSync.isResyncPending());
+
+        for (auto track : te::getAudioTracks (*edit))
+            if (sync::isBusTrack (*track))
+                CHECK (track->getClips().isEmpty());
+
+        for (const auto& problem : sync::findSyncProblems (song, *edit))
+            FAIL_CHECK (problem.toStdString());
+
+        wav.deleteFile();
+    }
+
+    SECTION ("a fader moves its own generator's track")
+    {
+        auto first = song.addGenerator ("A", Generator::synthType, nullptr);
+        auto second = song.addGenerator ("B", Generator::synthType, nullptr);
+        sync::EditSync editSync (song, *edit);
+
+        auto* firstTrack = sync::findGeneratorTrack (*edit, first.getId());
+        REQUIRE (firstTrack != nullptr);
+        const auto before = firstTrack->getVolumePlugin()->getVolumeDb();
+
+        song.removeGenerator (first, nullptr);
+        second.setVolumeDb (-12.0f, nullptr);
+
+        // Until the resync takes it away, A's track is still A's.
+        CHECK (std::abs (firstTrack->getVolumePlugin()->getVolumeDb() - before) < 0.01f);
+
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        auto* secondTrack = sync::findGeneratorTrack (*edit, second.getId());
+        REQUIRE (secondTrack != nullptr);
+        CHECK (std::abs (secondTrack->getVolumePlugin()->getVolumeDb() + 12.0f) < 0.01f);
+    }
+}
+
 // The engine's table of instrument plugins and the model's type table agree:
 // every instrument type has a plugin to be played by, and nothing else does.
 // A type added to one and forgotten in the other would sync to silence.
