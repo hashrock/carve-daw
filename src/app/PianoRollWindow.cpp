@@ -101,8 +101,8 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     auto withKana = [] (const juce::String& marked)
     {
         return marked.replace ("<tsu>", juce::String (juce::CharPointer_UTF8 ("\xe3\x81\xa3")))
-                   .replace ("<nn>", juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))
-                   .replace ("<bar>", juce::String (juce::CharPointer_UTF8 ("\xe3\x83\xbc")));
+            .replace ("<nn>", juce::String (juce::CharPointer_UTF8 ("\xe3\x82\x93")))
+            .replace ("<bar>", juce::String (juce::CharPointer_UTF8 ("\xe3\x83\xbc")));
     };
 
     hint.setText (reading == voice::lyrics::Reading::english

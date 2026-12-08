@@ -544,8 +544,7 @@ sync::RenderOutput ExportComponent::getRenderOutput() const
 
     if (const auto codec = getSelectedCodec())
     {
-        output.encode = [chosen = *codec, kbps = qualityBox.getSelectedId()]
-            (const juce::File& floatWav, const juce::File& destination, const std::function<bool()>& shouldStop)
+        output.encode = [chosen = *codec, kbps = qualityBox.getSelectedId()] (const juce::File& floatWav, const juce::File& destination, const std::function<bool()>& shouldStop)
         {
             return encodeAudio (chosen, floatWav, destination, kbps, shouldStop);
         };
