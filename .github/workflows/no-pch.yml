@@ -1,0 +1,94 @@
+name: Build without PCH
+
+# On the Mac, carve-core, the app and the renderer are compiled with
+# tracktion_engine.h precompiled and included ahead of every source
+# (CARVE_USE_PCH, CMakeLists.txt). A source that forgets an #include of JUCE
+# or tracktion therefore builds here and fails only on Linux and Windows --
+# whose builds run on a tag or by hand, so the forgotten #include turned up
+# at release time. This builds the same targets with the PCH off, on the PR
+# that forgets it.
+#
+# Its own workflow rather than a job in test.yml, for the path filter: only a
+# change to something these targets compile can break it, so a PR that
+# touches only the specs, the scripts or the workflows does not pay for it.
+# Not on a schedule instead, because a missing #include found a week later is
+# someone else's to fix. The cost is a compile of what changed: ccache keeps
+# the rest, seeded by the run on main (a PR can read main's cache, not
+# another PR's). Cold, about half an hour; nothing here runs, so no tests.
+on:
+  pull_request:
+    paths:
+      - src/**
+      - tests/**
+      - CMakeLists.txt
+      - patches/**
+      - .github/workflows/no-pch.yml
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - tests/**
+      - CMakeLists.txt
+      - patches/**
+      - .github/workflows/no-pch.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  no-pch:
+    # macOS for the reason in test.yml, and because the PCH is a Mac-only
+    # default: Linux and Windows build without it anyway.
+    runs-on: macos-latest
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # test.yml's cache of the fetched sources, the same path and key (see
+      # the comment there), rather than a second ~500MB copy of it. Only its
+      # shared/ directory is used (CARVE_DEPS_DIR below): tracktion and JUCE
+      # are plain clones there, with no FetchContent sub-build to tie them to
+      # a build directory, so this job's own build-nopch can read them.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build-tests/_deps
+          key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
+
+      # tracktion's JUCE submodule has an SSH URL; see test.yml.
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # A cache of its own: with no PCH, carve-core's objects are not the ones
+      # test.yml makes, and the two would evict each other from one cache.
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: ${{ runner.os }}-no-pch
+          max-size: 1G
+
+      # test.yml's flags (-O1, no -g: the cheapest compile that is still the
+      # optimiser's code), with the PCH off. The tests and the playground are
+      # off too: none of them uses this PCH (the playground has one of its
+      # own, of JUCE alone, which this does not cover).
+      - name: Configure
+        run: |
+          cmake -B build-nopch \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 \
+            -DCARVE_USE_PCH=OFF \
+            -DCARVE_BUILD_TESTS=OFF \
+            -DCARVE_BUILD_PLAYGROUND=OFF \
+            -DCARVE_DEPS_DIR="$PWD/build-tests/_deps/shared" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The targets that use the PCH: carve-core comes with both. An explicit
+      # job count, as in test.yml.
+      - name: Build
+        run: cmake --build build-nopch --target carve carve-render --parallel $(sysctl -n hw.ncpu)

@@ -12,6 +12,8 @@
 ./run.sh --test         # プロパティテスト (モデル層)
 ./run.sh --sync-test    # プロパティテスト (エンジンに同期した結果)
 ./run.sh --playground   # UI Playground (コンポーネント単体の表示、下記)
+./run.sh --check        # 速い検査一式 (下の「検査」)
+./run.sh --check-full   # PR の前に: --check + エンジンを使う検査とビルド確認
 ```
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
@@ -90,8 +92,8 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 書けば増える (CMakeLists.txt の変更は不要)。設計・載せ方・どのコンポーネントが
 載せられるかの分類・ビルド時間は [ui-playground.md](ui-playground.md)。
 
-CI は Playground をビルドしないので、コンポーネントの API を変えたら
-`cmake --build build --target carve-playground` も通すこと。
+Playground は CI (`test.yml`) と `./run.sh --check-full` でビルドだけ確かめている。
+コンポーネントの API を変えたら、手元でも `cmake --build build --target carve-playground` を通しておくと早い。
 
 ## ジェネレーターを単体で開発する (カーネル)
 
@@ -102,7 +104,7 @@ CI は Playground をビルドしないので、コンポーネントの API を
 cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
 ```
 
-CI はこれをビルドしないので、カーネルやエディタの API を変えたら通すこと。
+これも CI と `./run.sh --check-full` でビルドだけ確かめている。
 
 ## テスト
 
@@ -145,6 +147,79 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
+
+## 検査
+
+CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマンドで回せる。途中で失敗しても
+最後まで回し、失敗したものを最後に並べる (終了コードは失敗があれば 1)。
+
+```sh
+./run.sh --check        # 速い: 数分 (ビルド済みなら 1〜2 分)
+./run.sh --check-full   # PR の前に: --check + エンジンを使うもの
+```
+
+`--check` の中身:
+
+- `scripts/check-layers.py`: 下の層が上の層を `#include` していないか (「レイヤ構成」)
+- `scripts/check-translations.py`: 訳の抜けとマーカーの食い違い
+- `scripts/check-orphans.py`: どのターゲットもコンパイルしない `.cpp` / `.mm` と、どこからも
+  `#include` されないヘッダ。移動や削除の取り残しを見つける。意図して残すものはスクリプトの
+  `EXCEPTIONS` に理由つきで足す
+- `scripts/check-format.sh` / `scripts/check-tidy.sh`: origin/main との差分だけを見る。
+  まだ無いチェックアウトでは「skipped」と出して飛ばす
+- `carve-tests` (`build-tests` を Debug でビルド。`--test` と同じ)
+- `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。quint が無ければ飛ばす
+
+`--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
+`carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
+`carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs` を回す。
+エンジンをビルドするので、初回は時間がかかる。
+
+### Quint の仕様 (`spec/`)
+
+`scripts/check-specs.sh` は `spec/*.qnt` を全部見る。それぞれ `quint typecheck` のあと、
+仕様ファイルに書いた次の行を回す:
+
+```
+// quint-ci: run      --main=current --invariant=holds     --max-steps=20 --max-samples=50000
+// quint-ci: violates --main=legacy  --invariant=knobsKept --max-steps=5  --max-samples=50000
+// quint-ci: test     --main=fixed
+```
+
+`run` は成り立つこと、`violates` は反例が見つかること (昔のバグを再現するモジュールが、
+いまもそのバグを見つけられること) を確かめる。`test` はその `--main` で `quint test` を回す
+(定数を取るモジュールは、インスタンスのモジュールを名指ししないとテストできない)。`test` の行が
+無く、名前が `Test` で終わる定義があれば、素の `quint test` を回す。仕様を足すときはこの行も書く。書かなければ
+型検査だけになり、警告が出る。サンプル数は CI (4 コア) で全体が数分に収まる程度に。
+
+### ツールのバージョン (`mise.toml`)
+
+node と quint は `mise.toml` で固定している。チェックアウトで `mise install` すれば揃う。
+CI の quint も同じ行からバージョンを読む。clang-format / clang-tidy は Homebrew の llvm
+(`/opt/homebrew/opt/llvm/bin`) を使い、期待するメジャーバージョンを `mise.toml` の
+`CARVE_LLVM_MAJOR` に書いてある (版が違うと整形結果が変わるため)。Python は固定しない
+(検査は標準ライブラリだけで動くが、ほかのスクリプトが Pillow や numpy を使うので、
+素の Python を PATH の先頭に置きたくない)。
+
+### CI のジョブ
+
+| ワークフロー / ジョブ | いつ | 中身 | 目安 |
+|---|---|---|---|
+| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
+| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
+| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れを PR のうちに見つける) | 温まっていれば数分、冷えていると 30 分前後 |
+
+`carve-tests` ジョブのビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
+同期のたびに `sync::findSyncProblems` も assert される)。手元の `--check-full` は Release なので、
+assert に引っかかるものは CI で初めて出ることがある。そのときは
+`cmake -B build-ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1`
+で同じ構成を作る (ワークフローの Configure をそのまま写す)。
+
+プロパティが落ちたときは、ログの終わり近くの `Some of your RapidCheck properties had failures`
+の次の行 (`RC_PARAMS="reproduce=..."`) をそのまま付けて同じバイナリを走らせると再現する。
+この行が出るのは名前を付けた `rc::check ("名前", ...)` だけなので、プロパティには必ず名前を付ける。
+`rc::check` の戻り値は `REQUIRE` / `CHECK` で受けること (受けないと反例を出しても
+テストは通ってしまう)。ログの先頭の `Using configuration: seed=...` もその回の乱数の種。
 
 ## CLI
 

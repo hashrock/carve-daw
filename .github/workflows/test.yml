@@ -3,6 +3,9 @@ name: Test
 # Not for a change that cannot touch what the tests build: the docs, the
 # website, the Markdown at the top. A release PR only bumps the version in
 # CMakeLists.txt, so it still runs -- the cost of keeping the filter simple.
+#
+# `./run.sh --check-full` runs the same checks on a desk (docs/DEVELOPMENT.md,
+# 検査); a step added here belongs there too.
 on:
   pull_request:
     paths-ignore: [docs/**, website/**, '*.md']
@@ -18,6 +21,10 @@ concurrency:
 
 jobs:
   carve-tests:
+    # The job id is still the name of the one target it used to build, so a
+    # branch protection rule that requires it keeps working.
+    name: carve-tests (and the engine checks)
+
     # macOS rather than Ubuntu. FetchContent_MakeAvailable(tracktion) configures
     # tracktion's own bundled examples even though this build excludes them from
     # the default target, and JUCE runs its Linux pkg-config checks for every
@@ -27,7 +34,10 @@ jobs:
     # the project is built and rendered on, so it is the platform whose green is
     # worth something.
     runs-on: macos-latest
-    timeout-minutes: 45
+    # A cold cache compiles tracktion and carve-core as well as the tests now
+    # (the sync tests and the renderer link them): about half an hour on a
+    # three-core runner. A warm one is minutes.
+    timeout-minutes: 75
 
     steps:
       - uses: actions/checkout@v4
@@ -54,14 +64,6 @@ jobs:
           key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
 
-      # tracktion pins JUCE as a submodule with an SSH URL
-      # (git@github.com:juce-framework/JUCE.git), which clones only for someone
-      # with a key on the box. A runner has none, so the submodule step of the
-      # tracktion fetch fails on "Permission denied (publickey)" -- rewrite it
-      # to the anonymous HTTPS remote before anything fetches. CMakeLists.txt
-      # sets the same rewrite for the configure that fetches the submodule, so
-      # a local build does not depend on this step; the global config still
-      # covers any git command outside that configure.
       # Seconds, and first: a reworded menu item whose Japanese stopped
       # matching, or a <marker> lost on one side, fails here rather than
       # showing up as English (or as "<name>") on a student's screen.
@@ -74,9 +76,26 @@ jobs:
       - name: Check layers
         run: python3 scripts/check-layers.py
 
+      # And a .cpp no target compiles, or a header nothing includes: what a
+      # move or a deleted class leaves behind, which still reads as code the
+      # app runs. Known ones are listed in the script with the reason.
+      - name: Check for orphaned sources
+        run: python3 scripts/check-orphans.py
+
+      # tracktion pins JUCE as a submodule with an SSH URL
+      # (git@github.com:juce-framework/JUCE.git), which clones only for someone
+      # with a key on the box. A runner has none, so the submodule step of the
+      # tracktion fetch fails on "Permission denied (publickey)" -- rewrite it
+      # to the anonymous HTTPS remote before anything fetches. CMakeLists.txt
+      # sets the same rewrite for the configure that fetches the submodule, so
+      # a local build does not depend on this step; the global config still
+      # covers any git command outside that configure.
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
+      # 1G is room for all of this job's targets: -O1 with no -g (the flags
+      # below) makes small objects, ~120MB for everything uncompressed, and
+      # the three precompiled headers are most of the rest.
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
@@ -86,8 +105,14 @@ jobs:
       # Optimised a little rather than Debug's -O0: the DSP tests ran three
       # times slower without it (97 s against 32 s on a desk). A build type
       # JUCE does not count as Debug, so its -O0 is not added, with
-      # JUCE_FORCE_DEBUG keeping jassert and the rest of JUCE_DEBUG on.
+      # JUCE_FORCE_DEBUG keeping jassert and the rest of JUCE_DEBUG on --
+      # which for the sync tests also means sync::findSyncProblems is
+      # asserted after every sync, as in a Debug build of the app.
+      #
+      # One directory for every target below, so tracktion and carve-core are
+      # compiled once for the sync tests and the renderer together.
       - name: Configure
+        id: configure
         run: |
           cmake -B build-tests \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -99,14 +124,83 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+      # The model-layer tests first, on their own: they need no engine, so
+      # their verdict comes before the long compile below rather than after.
+      #
       # An explicit job count: bare --parallel hands make a -j with no number,
       # which is unlimited, and a JUCE link step is not something to run
       # unbounded on a three-core runner.
-      - name: Build
+      - name: Build carve-tests
         run: cmake --build build-tests --target carve-tests --parallel $(sysctl -n hw.ncpu)
 
       # Not ctest: enable_testing() would also register the tests tracktion
       # declares for its bundled examples, which this build excludes, so every
       # one of them would report as not run. See the comment in CMakeLists.txt.
+      #
+      # A failed property prints its counterexample, and at exit a line to
+      # replay it with -- RC_PARAMS="reproduce=..." -- under "Some of your
+      # RapidCheck properties had failures". The seed of the whole run is the
+      # first line ("Using configuration: seed=..."). Both need the property
+      # to be named (rc::check ("name", ...)): an unnamed one has no reproduce
+      # line.
       - name: Test
         run: ./build-tests/carve-tests_artefacts/RelWithDebInfo/carve-tests
+
+      # Everything that links the engine or opens a window. Still run after a
+      # failed test above (but not after a failed configure, or a cancel): a
+      # broken property should not hide a broken build. The playground and the
+      # Wavetable host are only built -- what they would catch is a component
+      # or kernel whose API changed under them (docs/DEVELOPMENT.md).
+      - name: Build the engine targets
+        id: engine
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: |
+          cmake --build build-tests \
+            --target carve-sync-tests carve-render carve-playground carve-wavetable-host \
+            --parallel $(sysctl -n hw.ncpu)
+
+      # The same properties one layer out: what the sync makes of a song
+      # (docs/DEVELOPMENT.md, テスト). The RapidCheck lines above apply.
+      - name: Sync tests
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-sync-tests_artefacts/RelWithDebInfo/carve-sync-tests
+
+      # Test signals through the mixer, the resamplers and the effects,
+      # compared with what went in. The exit status is the number of failed
+      # cases; each case's comment in tests/SignalPathChecks.cpp says what
+      # once broke there.
+      - name: Check the signal path
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-signal-path
+
+      # Notes, clips and patterns deleted while they sound, played block by
+      # block on a hosted device: every note-on must get its note-off. The
+      # exit status is the number of scenarios left hanging.
+      - name: Check note-offs
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
+
+  # The Quint models (spec/README.md). No C++ here, so Ubuntu, and a minute
+  # or two: what each spec simulates is written in the spec itself, and
+  # scripts/check-specs.sh picks up a new one without an edit here.
+  specs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The version mise.toml pins, so CI and a desk run the same quint.
+      # Its simulator (the Rust backend) is fetched on first use.
+      - name: Install Quint
+        run: |
+          version=$(sed -n 's|^"npm:@informalsystems/quint" *= *"\(.*\)"|\1|p' mise.toml)
+          npm install -g "@informalsystems/quint@${version:?no quint version in mise.toml}"
+          quint --version
+
+      - name: Check the specs
+        run: scripts/check-specs.sh
