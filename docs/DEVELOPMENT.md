@@ -165,8 +165,14 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 - `scripts/check-orphans.py`: どのターゲットもコンパイルしない `.cpp` / `.mm` と、どこからも
   `#include` されないヘッダ。移動や削除の取り残しを見つける。意図して残すものはスクリプトの
   `EXCEPTIONS` に理由つきで足す
-- `scripts/check-format.sh` / `scripts/check-tidy.sh`: origin/main との差分だけを見る。
-  まだ無いチェックアウトでは「skipped」と出して飛ばす
+- `scripts/check-format.sh`: origin/main から変えた行が `.clang-format` に沿っているか。
+  **参考表示で、失敗には数えない**。手で揃えた列や、続き行の演算子を括弧の 1 つ右に置く書き方など、
+  clang-format で表せない書き方も指摘するため (`.clang-format` の冒頭)。差分を見て、良くなるものだけ
+  `git clang-format` で当てる。clang-format 17 以降が要る (Homebrew の llvm、または
+  `pip install clang-format`)。18 は設定を読めないので 21 以降が無難
+- `scripts/check-tidy.sh`: origin/main から変えた `.cpp` に clang-tidy (`.clang-tidy`) をかける。
+  `build/compile_commands.json` を使うので、先に `build` を configure しておく。
+  ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
 - `carve-tests` (`build-tests` を Debug でビルド。`--test` と同じ)
 - `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。quint が無ければ飛ばす
 

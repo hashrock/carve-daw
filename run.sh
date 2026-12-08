@@ -63,6 +63,18 @@ check_optional_script() {
     fi
 }
 
+# Shown, never failed on: .clang-format cannot express some of the house
+# style (columns aligned by hand, a continued line's operator one past the
+# parenthesis -- see its header), so a branch written by hand in that style
+# is flagged too. Read the diff; apply what is an improvement.
+check_format_advisory() {
+    printf '\n== scripts/check-format.sh (advisory)\n'
+
+    if ! bash scripts/check-format.sh; then
+        echo "(advisory: not counted as a failure)"
+    fi
+}
+
 # A job count, always: see the build at the bottom.
 check_jobs() { echo "${CMAKE_BUILD_PARALLEL_LEVEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"; }
 
@@ -99,7 +111,7 @@ run_checks() {
     check_step "check-layers.py" python3 scripts/check-layers.py
     check_step "check-translations.py" python3 scripts/check-translations.py
     check_step "check-orphans.py" python3 scripts/check-orphans.py
-    check_optional_script scripts/check-format.sh
+    check_format_advisory
     check_optional_script scripts/check-tidy.sh
     check_step "carve-tests" check_tests
     check_step "check-specs.sh" check_specs
