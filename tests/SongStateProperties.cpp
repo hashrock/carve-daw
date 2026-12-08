@@ -2023,3 +2023,14 @@ TEST_CASE ("A tempo change at no finite beat is dropped on load", "[song][xml]")
     for (const auto& change : loaded->getTempoChanges())
         CHECK (loaded->findTempoChangeAt (change.getStartBeat()).has_value());
 }
+
+// Found by the song fuzzer (fuzz/corpus/song/tempo-change-infinite-bpm.carve):
+// a tempo change's bpm was read unclamped, so "1e310" made an infinite tempo.
+TEST_CASE ("A tempo change's bpm is clamped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Fast" tempo="120"><TEMPOS>)"
+                                       R"(<TEMPO start="8" bpm="1e310"/></TEMPOS></SONG>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getTempoAt (9.0) == TempoChange::maxBpm);
+    CHECK (std::isfinite (loaded->secondsFromBeats (12.0)));
+}

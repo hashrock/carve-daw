@@ -2037,6 +2037,11 @@ void Song::clampValues() const
 
     clamp (state, ids::tempo, [] (const juce::var& v) { return TempoChange::clampBpm (v); });
 
+    // The tempo changes too, as setBpm would have: a bpm of "1e310" reads as
+    // infinity, and an infinitely fast beat takes no time at all.
+    for (const auto& change : getTempoChanges())
+        clamp (change.state, ids::bpm, [] (const juce::var& v) { return TempoChange::clampBpm (v); });
+
     // Through the setter, because the loop range is a pair: clamping the two
     // ends one at a time could leave them crossed over.
     if (state.hasProperty (ids::loopStart) || state.hasProperty (ids::loopEnd))
