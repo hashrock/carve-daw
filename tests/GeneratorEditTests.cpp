@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ModelAssertions.h"
 #include "model/SongModel.h"
 
 using namespace carve::model;
@@ -319,6 +320,7 @@ TEST_CASE ("A song keeps its row order through a save", "[song][generators][xml]
 
     const auto loaded = Song::fromXml (song.toXmlString());
     REQUIRE (loaded);
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
     CHECK (namesInOrder (*loaded) == std::vector<juce::String> { "C", "A", "B" });
 }
 

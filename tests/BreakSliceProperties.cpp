@@ -20,6 +20,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
+#include "ModelAssertions.h"
 #include "model/SongModel.h"
 #include "plugins/BreakAnalysis.h"
 
@@ -65,8 +66,11 @@ std::vector<int> pitchesOf (const Generator& generator)
     return pitches;
 }
 
-void requireValidCuts (const Generator& generator)
+void requireValidCuts (const Song& song, const Generator& generator)
 {
+    // The song's own rules, which hold slices in order and apart too.
+    carve::test::requireNoModelProblems (song);
+
     const auto slices = generator.getBreakSlices();
     RC_ASSERT (! slices.empty());
     RC_ASSERT ((int) slices.size() <= Generator::maxBreakSlices);
@@ -120,7 +124,7 @@ TEST_CASE ("A new cut leaves every note playing what it played", "[break]")
             RC_ASSERT (std::abs (generator.getBreakSlices()[(size_t) index] - at) < 1.0e-9);
 
         RC_ASSERT (soundStartsOf (generator) == before);
-        requireValidCuts (generator);
+        requireValidCuts (song, generator);
     });
 
     REQUIRE (ok);
@@ -170,7 +174,7 @@ TEST_CASE ("A removed cut hands its notes to the slice that grows over it", "[br
             }
         }
 
-        requireValidCuts (generator);
+        requireValidCuts (song, generator);
     });
 
     REQUIRE (ok);
@@ -201,7 +205,7 @@ TEST_CASE ("Cuts stay a valid set under any sequence of edits, and undo all the 
                 default: generator.divideBreakEvenly (*rc::gen::inRange (1, 80), loopSeconds, &undo); break;
             }
 
-            requireValidCuts (generator);
+            requireValidCuts (song, generator);
         }
 
         while (undo.undo()) {}
@@ -238,6 +242,7 @@ TEST_CASE ("A loaded break opens on a pattern that plays it as recorded", "[brea
     // And it all comes back from a file.
     auto loaded = Song::fromXml (song.toXmlString());
     REQUIRE (loaded.has_value());
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
     auto restored = loaded->findGenerator (generator.getId());
     REQUIRE (restored.has_value());
     REQUIRE (restored->getBreakSlices() == generator.getBreakSlices());
@@ -357,6 +362,7 @@ TEST_CASE ("A note's play mode and roll survive saving, copying and undo", "[bre
     // Through a file.
     auto loaded = Song::fromXml (song.toXmlString());
     REQUIRE (loaded.has_value());
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
     const auto restored = loaded->findGenerator (generator.getId())->getPatterns().front().getNote (0);
     REQUIRE (restored.getPlayMode() == Note::PlayMode::tapeStop);
     REQUIRE (restored.getRetrigger() == 4);
@@ -389,6 +395,8 @@ TEST_CASE ("A note's play mode and roll survive saving, copying and undo", "[bre
     REQUIRE (copy.getRollStep() == 2);
 
     auto reloaded = Song::fromXml (song.toXmlString());
+    REQUIRE (reloaded.has_value());
+    CHECK (carve::test::describeModelProblems (*reloaded).toStdString() == "");
     const auto buzzed = reloaded->findGenerator (generator.getId())->getPatterns().front().getNote (0);
     REQUIRE (buzzed.getBuzzPitch() == 57);
     REQUIRE (buzzed.isBuzzRamped());
@@ -460,5 +468,6 @@ TEST_CASE ("A roll's dynamics ramp its restarts evenly, and a removed mode plays
         <PATTERNS><PATTERN id="p" name="B1" lengthBeats="4"><NOTE start="0" length="1" pitch="36" velocity="100" play="scratch"/>
         </PATTERN></PATTERNS></GENERATOR></GENERATORS><PLAYLIST/></SONG>)");
     REQUIRE (loaded.has_value());
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
     REQUIRE (loaded->findGenerator ("g")->getPatterns().front().getNote (0).getPlayMode() == Note::PlayMode::forward);
 }

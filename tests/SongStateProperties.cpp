@@ -35,6 +35,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
+#include "ModelAssertions.h"
 #include "PropertyGenerators.h"
 
 namespace
@@ -120,6 +121,10 @@ enum Op
     // without the undo manager. It shares the history with every edit above,
     // and a history that remembers children by index must not notice it.
     captureInstrument,
+    // A modulator, and what it drives -- addressed as a lane is, so it can
+    // name an effect that a later step removes.
+    addModifierAssign,
+    removeModifier,
     numOps
 };
 
@@ -246,6 +251,18 @@ std::optional<GeneratorAndEffect> pickEffect (const Song& song, int generatorInd
 juce::File audioFileFor (int index)
 {
     return juce::File ("/carve-property-test/take" + juce::String (index % 8) + ".wav");
+}
+
+// What a lane or a modulator's assignment drives: the fader, the pan or the
+// instrument.
+std::pair<juce::String, juce::String> automationTargetFor (const Generator&, int index)
+{
+    static const char* targets[] { AutomationLane::volumeTarget,
+                                   AutomationLane::panTarget,
+                                   AutomationLane::instrumentTarget };
+
+    const juce::String target (targets[index % 3]);
+    return { target, target == AutomationLane::instrumentTarget ? "cutoff" : "" };
 }
 
 //==============================================================================
@@ -628,19 +645,33 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
 
         case addAutomationPoint:
         {
-            static const char* targets[] { AutomationLane::volumeTarget,
-                                           AutomationLane::panTarget,
-                                           AutomationLane::instrumentTarget };
-
             if (auto generator = pick (song.getGenerators(), a))
             {
-                const auto target = targets[b % 3];
-                const juce::String param (target == AutomationLane::instrumentTarget
-                                              ? "cutoff" : "");
-
+                const auto [target, param] = automationTargetFor (*generator, b);
                 auto lane = generator->addAutomationLane (target, param, &um);
                 lane.addPoint (beat, (float) x, &um);
             }
+            return;
+        }
+
+        case addModifierAssign:
+        {
+            if (auto generator = pick (song.getGenerators(), a))
+            {
+                auto modifiers = generator->getModifiers();
+                auto modifier = modifiers.empty() || c % 3 == 0 ? generator->addModifier (GenModifier::lfoKind, &um)
+                                                                : *pick (modifiers, c);
+                const auto [target, param] = automationTargetFor (*generator, b);
+                modifier.addAssign (target, param, &um).setAmount ((float) (2.0 * x - 1.0), &um);
+            }
+            return;
+        }
+
+        case removeModifier:
+        {
+            if (auto generator = pick (song.getGenerators(), a))
+                if (auto modifier = pick (generator->getModifiers(), b))
+                    generator->removeModifier (*modifier, &um);
             return;
         }
 
@@ -761,6 +792,15 @@ juce::String describe (const Song& song)
 
         for (const auto& send : generator.getSends())
             out << "  send " << send.getReturnId() << " " << send.getGainDb() << "\n";
+
+        for (const auto& modifier : generator.getModifiers())
+        {
+            out << "  mod " << modifier.getId() << " " << modifier.getKind() << "\n";
+
+            for (const auto& assign : modifier.getAssigns())
+                out << "   assign " << assign.getTarget() << " " << assign.getParam()
+                    << " " << assign.getAmount() << "\n";
+        }
     }
 
     for (const auto& ret : song.getReturns())
@@ -836,6 +876,13 @@ void checkChangeList (const Changes& changes)
 
 void checkInvariants (const Song& song)
 {
+    // The model's own rules first (model::findModelProblems), which the app
+    // asserts on too. What follows are the ones particular to this driver --
+    // names nothing renames, a song nobody hand-wrote -- and a second
+    // statement of a few of the model's, kept as the plainer spelling of
+    // what the counterexamples here first found.
+    carve::test::requireNoModelProblems (song);
+
     // Ids are unique across the whole song, not just within their owner: a
     // copied generator renews every id inside it, and a clip, an automation
     // lane or the sync that finds one by id must never find two.
@@ -1333,6 +1380,8 @@ TEST_CASE ("A loaded song saves back to itself", "[song][xml]")
         const auto once = Song::fromXml (edited.song.toXmlString());
         RC_ASSERT (once.has_value());
 
+        carve::test::requireNoModelProblems (*once);
+
         const auto onceXml = once->toXmlString();
         const auto twice = Song::fromXml (onceXml);
 
@@ -1716,6 +1765,7 @@ TEST_CASE ("A song arriving with a duplicate loses it", "[song][changes][xml]")
         // had in force: both write over what they have for every change at or
         // before the beat. So the load drops only what nothing could hear.
         checkChangesMatch (loaded->getTempoChanges(), specs, true);
+        carve::test::requireNoModelProblems (*loaded);
     }));
 }
 

@@ -11,6 +11,7 @@
 #include "EngineIds.h"
 #include "InstrumentSync.h"
 #include "MixerSync.h"
+#include "model/ModelProblems.h"
 
 namespace carve::sync
 {
@@ -302,6 +303,16 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     for (const auto& problem : sync::findSyncProblems (song, edit))
     {
         DBG ("sync invariant broken: " << problem);
+        jassertfalse;
+    }
+
+    // And the song's own rules, here rather than at each transaction: a sync
+    // follows every edit, coalesced to one per message-loop tick, so this is
+    // as often as anything could look and no more. One walk of the tree,
+    // cheap beside the sync it rides on, and compiled out of a Release build.
+    for (const auto& problem : model::findModelProblems (song))
+    {
+        DBG ("model invariant broken: " << problem);
         jassertfalse;
     }
    #endif

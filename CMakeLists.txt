@@ -369,6 +369,8 @@ set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
     src/model/SongModel.cpp
+    src/model/ModelProblems.h
+    src/model/ModelProblems.cpp
     src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
@@ -1265,6 +1267,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/ModelProblems.cpp
         src/model/SongBundle.cpp
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
