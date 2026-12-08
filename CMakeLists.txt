@@ -1566,6 +1566,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         <juce_gui_basics/juce_gui_basics.h>
         <juce_audio_processors/juce_audio_processors.h>
         <juce_audio_utils/juce_audio_utils.h>)
+    # Not for its Objective-C++ (SandboxAccess.mm, ...), which cannot use a
+    # C++ PCH. With CARVE_USE_PCH on, carve_precompile_engine(carve) marks
+    # those same sources, and the mark is the source file's, so it held here
+    # too; with it off nothing did, and they failed to compile.
+    carve_skip_pch_for_objcxx(carve-playground)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
         carve-kernels
