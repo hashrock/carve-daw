@@ -500,6 +500,18 @@ bool EditSync::isMasteringActive() const
 
 void EditSync::applyTempoOnly()
 {
+    if (leaveToPendingResync())
+        return;
+
+    // Pattern mode's clips run from beat zero to the loop's length, and
+    // their ends are worked out in seconds: only a full sync writes them
+    // again (repositionPatternClips knows the playlist's clips only).
+    if (audition)
+    {
+        scheduleResync();
+        return;
+    }
+
     syncTempoSequence (song, edit);
 
     const auto generators = song.getSoundingGenerators();
@@ -527,8 +539,12 @@ void EditSync::applyTempoOnly()
         }
 
         // Audio placements move too: their start is musical even though their
-        // length is not. syncAudioClips already only writes what differs.
-        syncAudioClips (song, generator, edit, *tracks[i]);
+        // length is not. syncAudioClips already only writes what differs --
+        // and keeps nothing but wave clips, so it is for an audio
+        // generator's track alone: handed an instrument's, it took every
+        // MIDI clip off it (spec/editsync.qnt).
+        if (generator.isAudio())
+            syncAudioClips (song, generator, edit, *tracks[i]);
     }
 
     // Automation curves are written to the engine in seconds, so a tempo
@@ -541,6 +557,9 @@ void EditSync::applyTempoOnly()
 
 void EditSync::applySendsAndReturnsOnly()
 {
+    if (leaveToPendingResync())
+        return;
+
     syncReturns (song, edit);
 
     const auto generators = song.getSoundingGenerators();
@@ -556,6 +575,9 @@ void EditSync::applySendsAndReturnsOnly()
 
 void EditSync::applyAutomationOnly()
 {
+    if (leaveToPendingResync())
+        return;
+
     juce::Array<te::AudioTrack*> generatorTracks;
 
     for (auto track : te::getAudioTracks (edit))
@@ -567,6 +589,9 @@ void EditSync::applyAutomationOnly()
 
 void EditSync::applyMixerStateOnly()
 {
+    if (leaveToPendingResync())
+        return;
+
     const auto generators = song.getSoundingGenerators();
 
     juce::Array<te::AudioTrack*> generatorTracks;

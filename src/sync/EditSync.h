@@ -237,6 +237,24 @@ private:
     static constexpr int playingResyncIntervalMs = 150;
     juce::uint32 lastResyncMs = 0;
 
+    // The cheap paths below match generators to tracks by position, which
+    // holds only once the Edit has caught up with the song's layout. While a
+    // full resync is still due -- the tick after a generator came or went,
+    // which one undo replaying several changes does not wait for, or the
+    // Timer of a playing transport -- the tracks may be the old song's: a
+    // fader then moved another generator's track, and a tempo change put an
+    // audio generator's clips on a bus track, where nothing took them off.
+    // So the change is left to that resync, which applies it with the rest
+    // (spec/editsync.qnt).
+    bool leaveToPendingResync()
+    {
+        if (! isResyncPending())
+            return false;
+
+        scheduleResync();
+        return true;
+    }
+
     void applyMixerStateOnly();
     void applyTempoOnly();
     void applySendsAndReturnsOnly();
