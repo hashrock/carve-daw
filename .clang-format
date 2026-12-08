@@ -5,7 +5,7 @@
 # runs it over whole files: scripts/check-format.sh checks only the lines a
 # change touches (git clang-format), and those are what `git clang-format
 # origin/main` rewrites. Run over all of src/ and tests/ it would still change
-# about 8,700 of 135,000 lines (6%), almost all of them one of these, which
+# about 8,600 of 135,000 lines (6%), almost all of them one of these, which
 # clang-format has no setting for:
 #
 #   * hand-aligned columns: `int getPitch() const        { ... }` and the
@@ -18,11 +18,19 @@
 #     the next line. Taking the brace onto the [] line instead would rewrite
 #     the tree's ~750 multi-line lambdas; this is the smaller disagreement.
 #   * one-line enums, `enum class Glyph { move, stretch };`, which it opens up.
-#   * `   #if` indented inside a function, the JUCE way.
+#   * `   #if` indented inside a function, the JUCE way; `defined (X)` and
+#     `#pragma warning (push)`, which it closes up.
+#   * a line break inside a nested call or a braced list, or before
+#     `.method()` in a chain: these it joins back onto the line above. (One
+#     in the outermost call's arguments, or before a binary operator, stays.)
+#     Where the joined line is too long to read, name a part of it.
 #
 # No column limit (0): line breaks are left where they were written, which
 # is most of what makes it agree with the tree. Any limit, from 120 up, more
 # than doubles the lines it would change, because it reflows every call.
+#
+# Over the last 40 commits before it was added, the lines they changed that
+# it would have changed were about 1,700 of 20,800 (8%).
 #
 # Needs clang-format 17 or later (AlignConsecutiveShortCaseStatements,
 # AlignTrailingComments: Leave).
