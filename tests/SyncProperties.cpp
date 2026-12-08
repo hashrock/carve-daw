@@ -1228,6 +1228,12 @@ TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
     }
 }
 
+// For the other files of this suite (QuintTraceReplay.cpp).
+namespace carve::test
+{
+te::Engine& syncTestEngine()  { return testEngine(); }
+}
+
 // A function-local static is destroyed by atexit, after main has returned,
 // among every other static in the program -- Catch2's included. Torn down
 // there, a run where every property passed still ended in SIGABRT: the engine

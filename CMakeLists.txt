@@ -1375,8 +1375,13 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   cmake --build build --target carve-sync-tests --parallel
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
-    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp)
+    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp)
     carve_configure_target(carve-sync-tests)
+    # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
+    # writes them), read from the checkout rather than copied next to the
+    # binary.
+    target_compile_definitions(carve-sync-tests PRIVATE
+        CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces")
     # Catch2 without its main(): this suite writes its own, so that the engine
     # and JUCE are opened and closed in a scope rather than at atexit. See the
     # note at the bottom of SyncProperties.cpp.
