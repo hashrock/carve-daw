@@ -1,4 +1,5 @@
 #include "BitcrusherPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -92,6 +93,8 @@ void BitcrusherPlugin::reset()
 
 void BitcrusherPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

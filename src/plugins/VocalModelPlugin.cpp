@@ -1,4 +1,5 @@
 #include "VocalModelPlugin.h"
+#include "base/RealtimeScope.h"
 #include "InstrumentData.h"
 
 #include <algorithm>
@@ -708,6 +709,8 @@ void VocalModelPlugin::render (float* left, float* right, int numSamples)
 
 void VocalModelPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr || synth == nullptr)
         return;
 
@@ -778,7 +781,7 @@ void VocalModelPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 //==============================================================================
 // The room
 
-void VocalModelPlugin::Room::prepare (double sampleRate)
+void VocalModelPlugin::Room::prepare (double rate)
 {
     // Mutually prime-ish lengths, 30-75ms; decaying 60dB in about 2.3s, as
     // the prototype's impulse response (a 0.33s time constant) does.
@@ -787,11 +790,11 @@ void VocalModelPlugin::Room::prepare (double sampleRate)
 
     for (int i = 0; i < numLines; ++i)
     {
-        const auto length = juce::jmax (1, (int) std::lround (lengthsMs[i] * 0.001 * sampleRate));
+        const auto length = juce::jmax (1, (int) std::lround (lengthsMs[i] * 0.001 * rate));
         lines[(size_t) i].assign ((size_t) length, 0.0f);
         positions[(size_t) i] = 0;
-        feedback[(size_t) i] = (float) std::pow (10.0, -3.0 * (double) length / (rt60 * sampleRate));
-        damp[(size_t) i] = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * 6000.0 / sampleRate));
+        feedback[(size_t) i] = (float) std::pow (10.0, -3.0 * (double) length / (rt60 * rate));
+        damp[(size_t) i] = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * 6000.0 / rate));
         state[(size_t) i] = 0.0f;
     }
 }

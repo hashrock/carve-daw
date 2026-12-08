@@ -5,6 +5,8 @@
 // Kana are spelled out in UTF-8 bytes, so the file compiles the same whatever
 // the compiler's source encoding.
 
+#include <cmath>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -198,4 +200,36 @@ TEST_CASE ("A UST's preutterance and overlap, against the oto.ini's", "[ust]")
     CHECK (notes[0].getSingParam (P::overlap) == -20);
     CHECK (notes[1].getSingParam (P::preutter) == 0);   // the same as the oto.ini
     CHECK (notes[1].getSingParam (P::overlap) == 0);    // not in the UST
+}
+
+// Found by the UST fuzzer (fuzz/corpus/ust): numbers no UTAU writes, which
+// put notes at infinity, cast a double far outside an int's range, and made
+// the drawn pitch of one long note take for ever.
+TEST_CASE ("A UST's broken numbers stay numbers", "[ust]")
+{
+    const auto parsed = voice::ust::parse ("[#SETTING]\nTempo=1e-300\n"
+                                           "[#0000]\nLength=1e999\nLyric=R\n"
+                                           "[#0001]\nLength=1e300\nLyric=a\nNoteNum=1e300\nVBR=65,180,35\n"
+                                           "PBS=-1e999;5\nPBW=1e308,1e308\n");
+    REQUIRE (parsed);
+    REQUIRE (parsed->notes.size() == 1);
+
+    const auto& note = parsed->notes[0];
+    CHECK (note.pitch == 127);
+    CHECK (std::isfinite (note.start));
+    CHECK (std::isfinite (note.length));
+    CHECK (parsed->getTempo() == model::TempoChange::minBpm);
+
+    for (const auto& point : note.pitchPoints)
+        CHECK (std::isfinite (point.ms));
+
+    Fixture f;
+    voice::ust::applyToPattern (*parsed, f.pattern, {}, &f.um);
+    CHECK (std::isfinite (f.pattern.getLengthBeats()));
+
+    // The vibrato is drawn, but as a bounded number of points, not one every
+    // 1/64 of a beat for ten thousand bars.
+    const auto points = f.pattern.getControllerPoints (Controller::singPitch);
+    CHECK (! points.empty());
+    CHECK (points.size() < 10000);
 }

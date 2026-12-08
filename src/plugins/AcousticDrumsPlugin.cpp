@@ -1,4 +1,5 @@
 #include "AcousticDrumsPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <mutex>
 
@@ -14,12 +15,17 @@
  #pragma GCC diagnostic ignored "-Wconversion"
  #pragma GCC diagnostic ignored "-Wsign-conversion"
  #pragma GCC diagnostic ignored "-Wshadow"
+#elif defined(_MSC_VER)
+ #pragma warning(push)
+ #pragma warning(disable : 4458)   // a local named like a member, which carve_strict_warnings makes an error
 #endif
 #include "CtdDecoder.h"
 #if defined (__clang__)
  #pragma clang diagnostic pop
 #elif defined (__GNUC__)
  #pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+ #pragma warning(pop)
 #endif
 
 namespace carve::plugins
@@ -140,6 +146,11 @@ namespace
 
         return map;
     }
+
+    // Built when the program starts, after pads (above, in this file), not
+    // as a function-local static in getPadForNote: the audio thread is the
+    // first to ask, and the first call's guard takes a mutex.
+    const std::array<std::int8_t, 128> noteMap = makeNoteMap();
 } // namespace
 
 //==============================================================================
@@ -233,8 +244,7 @@ const char* AcousticDrumsPlugin::getGroupName (Group group)
 
 int AcousticDrumsPlugin::getPadForNote (int note)
 {
-    static const auto map = makeNoteMap();
-    return juce::isPositiveAndBelow (note, 128) ? map[(size_t) note] : -1;
+    return juce::isPositiveAndBelow (note, 128) ? noteMap[(size_t) note] : -1;
 }
 
 const AcousticDrumsPlugin::ParamSpec& AcousticDrumsPlugin::getParamSpec (Param p)
@@ -628,6 +638,8 @@ void AcousticDrumsPlugin::renderVoices (float* out, int numSamples)
 
 void AcousticDrumsPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

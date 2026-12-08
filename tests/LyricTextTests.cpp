@@ -130,7 +130,9 @@ TEST_CASE ("what join writes, split reads back as the notes", "[lyrics]")
     {
         const auto& pool = reading == Reading::english ? englishPool : kanaPool;
 
-        rc::check ("join then split", [&]
+        // One name per reading: RapidCheck keys its reproduce line by it.
+        // And the result checked, since a bare rc::check() fails no test.
+        const auto ok = rc::check ("join then split, reading " + std::to_string ((int) reading), [&]
         {
             const auto picks = *rc::gen::container<std::vector<std::size_t>> (rc::gen::inRange<std::size_t> (0, pool.size()));
             const auto breaths = *rc::gen::container<std::vector<bool>> (picks.size(), rc::gen::arbitrary<bool>());
@@ -148,5 +150,7 @@ TEST_CASE ("what join writes, split reads back as the notes", "[lyrics]")
 
             RC_ASSERT (split (join (notes, reading), reading) == wanted);
         });
+
+        CHECK (ok);
     }
 }

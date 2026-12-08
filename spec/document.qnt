@@ -19,6 +19,13 @@
 // kept to show the model finds the bug that commit fixed.
 //
 // See spec/README.md for how to run it.
+//
+// What CI simulates (scripts/check-specs.sh): `current` must hold, and
+// `legacy` must still break the properties the old code broke.
+//
+// quint-ci: run      --main=current --invariant=holds             --max-steps=20 --max-samples=50000
+// quint-ci: violates --main=legacy  --invariant=knobsKept         --max-steps=5  --max-samples=50000
+// quint-ci: violates --main=legacy  --invariant=saveReloadsAsSeen --max-steps=8  --max-samples=50000
 
 module document {
   const LEGACY: bool

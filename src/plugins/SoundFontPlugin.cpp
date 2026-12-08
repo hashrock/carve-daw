@@ -1,4 +1,5 @@
 #include "SoundFontPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <map>
@@ -187,6 +188,7 @@ SoundFontPlugin::~SoundFontPlugin()
 const std::vector<SoundFontPlugin::Preset>& SoundFontPlugin::getPresets() const
 {
     static const std::vector<Preset> none;
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.UndefReturn): neither arm is null; the analyser loses the static.
     return font != nullptr ? font->presets : none;
 }
 
@@ -370,6 +372,8 @@ void SoundFontPlugin::renderSegment (tsf& f, juce::AudioBuffer<float>& buffer, i
 
 void SoundFontPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

@@ -1,4 +1,5 @@
 #include "ElectricBassPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <mutex>
@@ -880,6 +881,8 @@ void ElectricBassPlugin::render (float* out, int numSamples)
 
 void ElectricBassPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

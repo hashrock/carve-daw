@@ -88,12 +88,12 @@ std::vector<Link> linksOf (size_t count, StartOf&& startOf, LengthOf&& lengthOf)
 
         if (last)
         {
-            links[i].before = *last;
+            links[i].before = last;
             links[*last].after = i;
 
             if (followsOn (startOf (*last), lengthOf (*last), startOf (i)))
             {
-                links[i].previous = *last;
+                links[i].previous = last;
                 links[*last].next = i;
             }
         }

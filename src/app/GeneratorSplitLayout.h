@@ -47,11 +47,9 @@ constexpr Size scrolledContentSize (int paneW, int paneH, int minW, int minH, in
         down = true;
     if (down)
         w -= bar;
+    // The bar down the side made it overflow across: a bar across too.
     if (! across && minW > w)
-    {
-        across = true;
         h -= bar;
-    }
 
     return { std::max (w, minW), std::max (h, minH) };
 }

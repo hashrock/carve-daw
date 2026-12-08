@@ -1,4 +1,5 @@
 #include "UtauPlugin.h"
+#include "base/RealtimeScope.h"
 #include "InstrumentData.h"
 #include "voice/VocalScore.h"
 
@@ -1011,6 +1012,8 @@ void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, i
 
 void UtauPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

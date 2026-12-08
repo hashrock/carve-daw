@@ -535,7 +535,7 @@ void FlipbookEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::Mous
 void FlipbookEditor::mouseMove (const juce::MouseEvent& e)
 {
     // With a selection tool: what a press would do, in the pointer's shape.
-    auto cursor = juce::MouseCursor::NormalCursor;
+    auto shape = juce::MouseCursor::NormalCursor;
 
     if (selectTool != SelectTool::none && viewBounds.contains (e.getPosition()))
     {
@@ -548,14 +548,14 @@ void FlipbookEditor::mouseMove (const juce::MouseEvent& e)
         };
 
         if (const auto handle = handleAt (e.getPosition()))
-            cursor = handleCursors[*handle];
+            shape = handleCursors[*handle];
         else if (const auto frame = selectionFrame(); frame && toScreen (*frame).contains (e.position))
-            cursor = juce::MouseCursor::DraggingHandCursor;
+            shape = juce::MouseCursor::DraggingHandCursor;
         else
-            cursor = juce::MouseCursor::CrosshairCursor;
+            shape = juce::MouseCursor::CrosshairCursor;
     }
 
-    setMouseCursor (cursor);
+    setMouseCursor (shape);
 
     const auto hover = canvasBounds.contains (e.getPosition()) ? std::optional (toCanvas (e.getPosition()))
                                                                : std::nullopt;

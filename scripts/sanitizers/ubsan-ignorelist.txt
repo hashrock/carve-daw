@@ -1,0 +1,17 @@
+# Compile-time ignorelist for the address build (-fsanitize-ignorelist):
+# UBSan's checks are fatal there (-fno-sanitize-recover=all), and a fatal
+# check cannot be suppressed at run time, so code that is not ours and
+# trips one is left uninstrumented here instead. Every entry names the
+# narrowest file or function that does it, and why it is left alone.
+
+# sanitize-env.sh puts this file's hash on the compile lines, so a change
+# here recompiles everything in build-sanitize on the next ./run.sh.
+
+[float-cast-overflow]
+# tracktion: DeviceManager::addContext resyncs a new playback context to
+# streamTime + blockSize / currentSampleRate. With no audio device open --
+# carve-render, carve-sync-tests -- both are 0, so the range is NaN and
+# graph::timeToSample casts NaN to int64. The value is thrown away when the
+# first block arrives (the context resyncs there), and our code never
+# hands timeToSample a time of its own. Only this check, only this function.
+fun:_ZN9tracktion5graph12timeToSample*

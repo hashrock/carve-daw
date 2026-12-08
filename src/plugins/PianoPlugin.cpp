@@ -1,4 +1,5 @@
 #include "PianoPlugin.h"
+#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,6 +120,8 @@ void PianoPlugin::setKey (int note, bool down)
 
 void PianoPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

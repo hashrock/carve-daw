@@ -1,4 +1,5 @@
 #include "MeteredCompressorPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -41,6 +42,8 @@ MeteredCompressorPlugin::~MeteredCompressorPlugin()
 
 void MeteredCompressorPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

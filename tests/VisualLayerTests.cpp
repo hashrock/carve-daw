@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ModelAssertions.h"
 #include "model/VisualSampler.h"
 #include "visual/VisualRenderer.h"
 
@@ -14,8 +15,9 @@ using namespace carve::model;
 namespace
 {
 // A PNG the size of the video frame: `colour` inside `opaque` (in video
-// pixels), clear everywhere else.
-juce::File writePicture (const juce::String& name, juce::Colour colour, juce::Rectangle<int> opaque)
+// pixels), clear everywhere else, written into `folder`.
+juce::File writePicture (const juce::File& folder, const juce::String& name, juce::Colour colour,
+                         juce::Rectangle<int> opaque)
 {
     juce::Image image (juce::Image::ARGB, visual::videoWidth, visual::videoHeight, true);
     {
@@ -24,10 +26,8 @@ juce::File writePicture (const juce::String& name, juce::Colour colour, juce::Re
         g.fillRect (opaque);
     }
 
-    auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                    .getChildFile ("carve-visual-layers").getChildFile (name + ".png");
+    auto file = folder.getChildFile (name + ".png");
     file.getParentDirectory().createDirectory();
-    file.deleteFile();
 
     juce::FileOutputStream out (file);
     juce::PNGImageFormat().writeImageToStream (image, out);
@@ -36,6 +36,14 @@ juce::File writePicture (const juce::String& name, juce::Colour colour, juce::Re
 
 struct Fixture
 {
+    // A folder of its own. These pictures used to go into one fixed folder
+    // under the system's temp directory, deleted and rewritten by every
+    // fixture -- so two test runs at once (two checkouts, or ctest -j) wrote
+    // over each other's squares, and now and then one drew a frame from a
+    // file the other had just deleted.
+    juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("carve-visual-layers-" + juce::Uuid().toString());
+
     Song song = Song::create ("Layers");
     juce::UndoManager um;
     visual::MediaCache cache;
@@ -47,12 +55,14 @@ struct Fixture
 
     Fixture()
     {
-        song.getPlaylist().addVisualClip (upper, writePicture ("square", juce::Colours::red, { 540, 260, 200, 200 }),
+        song.getPlaylist().addVisualClip (upper, writePicture (folder, "square", juce::Colours::red, { 540, 260, 200, 200 }),
                                           0.0, 4.0, &um);
-        song.getPlaylist().addVisualClip (lower, writePicture ("backdrop", juce::Colours::blue,
+        song.getPlaylist().addVisualClip (lower, writePicture (folder, "backdrop", juce::Colours::blue,
                                                                { 0, 0, visual::videoWidth, visual::videoHeight }),
                                           0.0, 4.0, &um);
     }
+
+    ~Fixture()  { folder.deleteRecursively(); }
 
     juce::Image frame()
     {
@@ -148,6 +158,7 @@ TEST_CASE ("A short video is laid out upright, the pictures fitted across it", "
     // Saved with the song, and back across without a trace when undone.
     const auto reloaded = Song::fromXml (f.song.toXmlString());
     REQUIRE (reloaded);
+    CHECK (carve::test::describeModelProblems (*reloaded).toStdString() == "");
     CHECK (reloaded->getVideoShape() == Song::VideoShape::portrait);
 
     f.um.undo();

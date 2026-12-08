@@ -5,6 +5,10 @@ project(CarveDAW VERSION 0.31.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# build/compile_commands.json, for clang-tidy (scripts/check-tidy.sh) and
+# editors. The Makefile and Ninja generators write it; Xcode ignores it.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # The sources are UTF-8 (the Japanese table, the punctuation in TRANS()
 # strings). MSVC otherwise reads them in the system code page -- CP932 on a
 # Japanese Windows -- and the literals that reach juce::String::fromUTF8 are
@@ -135,7 +139,13 @@ unset(_carve_git_config_next)
 # UIScene lifecycle, which iPadOS 27 requires, and the releases since carry
 # fixes to it. JUCE 9 would need tracktion's develop branch.
 # CARVE_JUCE_PATCHES, applied inside modules/juce after that checkout, is
-# for fixes to JUCE itself; there are none at the moment.
+# for fixes to JUCE itself:
+#   * a processing instruction in an element's text no longer hangs the
+#     XML parser (found by fuzz/, the song target)
+#   * reading a number too long for an int no longer overflows one
+#     (undefined behaviour; found by fuzz/ under UBSan)
+#   * a hex character reference at the very end of the text no longer
+#     reads past the document (found by fuzz/ under ASan)
 set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
@@ -145,7 +155,10 @@ set(CARVE_TRACKTION_PATCHES
     tracktion-wave-clip-sinc-only-when-resampling.patch
     tracktion-pan-law-3db-unity-centre.patch
     tracktion-juce-8.0.17-api.patch)
-set(CARVE_JUCE_PATCHES)
+set(CARVE_JUCE_PATCHES
+    juce-xml-processing-instruction-in-text.patch
+    juce-number-parsing-overflow.patch
+    juce-xml-hex-entity-at-end.patch)
 
 # The checkout (~500MB with JUCE) is kept outside any one build directory, in
 # a directory every checkout of this repository shares: a new worktree or
@@ -369,6 +382,8 @@ set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
     src/model/SongModel.cpp
+    src/model/ModelProblems.h
+    src/model/ModelProblems.cpp
     src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
@@ -706,6 +721,58 @@ target_include_directories(carve-engine SYSTEM INTERFACE
 target_compile_definitions(carve-engine INTERFACE
     $<TARGET_PROPERTY:carve-engine,COMPILE_DEFINITIONS>)
 
+# The warnings that are errors in this tree's own code: every target below
+# that compiles a source of src/ or tests/ calls this, and nothing that
+# compiles JUCE, tracktion or another project's code does (those are -w, and
+# their headers are SYSTEM includes, so a warning in one never reaches here).
+#
+#   switch         a switch over an enum that misses one of its values and
+#                  has no default. A new enumerator then fails the build at
+#                  every switch that has to learn about it.
+#   return-type    a function that can run off its end without returning.
+#   uninitialized  a variable read before anything is stored in it, where
+#                  the compiler can see it. (Not clang's
+#                  -Wconditional-uninitialized or GCC's
+#                  -Wmaybe-uninitialized: those guess, and say so.)
+#   shadow         a name that hides another in an enclosing scope. Most of
+#                  what this catches is harmless, but the rest is the bug
+#                  where an assignment meant for the outer one lands on the
+#                  inner.
+#
+# The compilers do not agree on what a shadow is. Clang's -Wshadow is a local
+# hiding a local, a field of its own class or a global; -Wshadow-field (a
+# member hiding a base class's member, always a mistake) is added to it. Not
+# the rest of -Wshadow-all, which JUCE's warning flags turn on as warnings for
+# most of these targets: -Wshadow-uncaptured-local fires on a lambda's
+# parameter named like a local the lambda does not capture, and
+# -Wshadow-field-in-constructor on the `x (x)` constructor idiom. GCC's
+# -Wshadow, one flag, reaches further: a lambda's parameter as above, a
+# constructor's parameter named like a member, and a local named like any
+# member of a base class, private ones included -- so a local called `text`
+# in a juce::Button, or `flags` in a juce::Component, is an error there and
+# not on the Mac. The tree is clean under both.
+#
+# MSVC, which CI builds on Windows: the same four where it has the same
+# warning. C4715 (not all paths return a value), C4700 (an uninitialized
+# local used), C4456/C4457/C4458 (a declaration hiding a local, a parameter,
+# a member -- for C4458 a member of an enclosing class too, which a nested
+# class's parameters must also keep clear of). Its C4062, the -Wswitch of MSVC, is off by default even at /W4,
+# so nobody has seen what it says of the Windows-only code; it is left off
+# rather than switched on as an error unseen. C4459 (hiding a global) is left
+# a warning: neither clang nor GCC calls a parameter hiding a global a shadow.
+function(carve_strict_warnings target)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set(_flags -Werror=switch -Werror=return-type -Werror=uninitialized
+                   -Werror=shadow -Werror=shadow-field)
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(_flags -Werror=switch -Werror=return-type -Werror=uninitialized
+                   -Werror=shadow)
+    elseif(MSVC)
+        set(_flags /we4715 /we4700 /we4456 /we4457 /we4458)
+    endif()
+    target_compile_options(${target} PRIVATE ${_flags})
+endfunction()
+
 # --- Kernels ---
 #
 # The generators' kernels (CARVE_KERNEL_SOURCES, src/kernels): compiled once,
@@ -747,6 +814,7 @@ target_include_directories(carve-kernels INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/s
 target_link_libraries(carve-kernels PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+carve_strict_warnings(carve-kernels)
 
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
@@ -768,6 +836,7 @@ target_link_libraries(carve-core
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 carve_link_iconv(carve-core)
+carve_strict_warnings(carve-core)
 
 # tracktion_engine.h, precompiled. It is the whole engine and the whole of
 # JUCE, and parsing it was ~3 s of every one of our sources that include it --
@@ -872,6 +941,7 @@ function(carve_configure_target target)
         carve-core
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+    carve_strict_warnings(${target})
 endfunction()
 
 # --- GUI app ---
@@ -1265,6 +1335,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/ModelProblems.cpp
         src/model/SongBundle.cpp
         src/model/Capture.cpp
         src/model/GeneratorTypes.cpp
@@ -1326,6 +1397,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/SoundLibraryPackTests.cpp
         tests/NoteClipboardTests.cpp
         tests/KeyNamesTests.cpp
+        tests/RealtimeWakeTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp)
     target_include_directories(carve-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -1362,6 +1434,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         rapidcheck
         juce::juce_recommended_config_flags)
     carve_link_iconv(carve-tests)
+    carve_strict_warnings(carve-tests)
 
     # The same properties, one layer out: what the sync makes of a song. This
     # one does link the engine -- that is the point of it -- which is why it
@@ -1372,8 +1445,13 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   cmake --build build --target carve-sync-tests --parallel
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
-    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp)
+    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp)
     carve_configure_target(carve-sync-tests)
+    # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
+    # writes them), read from the checkout rather than copied next to the
+    # binary.
+    target_compile_definitions(carve-sync-tests PRIVATE
+        CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces")
     # Catch2 without its main(): this suite writes its own, so that the engine
     # and JUCE are opened and closed in a scope rather than at atexit. See the
     # note at the bottom of SyncProperties.cpp.
@@ -1506,11 +1584,17 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         <juce_gui_basics/juce_gui_basics.h>
         <juce_audio_processors/juce_audio_processors.h>
         <juce_audio_utils/juce_audio_utils.h>)
+    # Not for its Objective-C++ (SandboxAccess.mm, ...), which cannot use a
+    # C++ PCH. With CARVE_USE_PCH on, carve_precompile_engine(carve) marks
+    # those same sources, and the mark is the source file's, so it held here
+    # too; with it off nothing did, and they failed to compile.
+    carve_skip_pch_for_objcxx(carve-playground)
     target_link_libraries(carve-playground PRIVATE
         carve-playground-juce
         carve-kernels
         juce::juce_recommended_warning_flags)
     carve_link_iconv(carve-playground)
+    carve_strict_warnings(carve-playground)
 
     # --- Dev host: the Wavetable synth on its own ---
     #
@@ -1541,5 +1625,18 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         carve-playground-juce
         carve-kernels
         juce::juce_recommended_warning_flags)
+    carve_strict_warnings(carve-wavetable-host)
 endif()
 
+
+# --- Fuzzing ---
+#
+# libFuzzer targets for the parsers and decoders (a .carve, a .ust, MIDI, GIF,
+# a voicebank's text files), and a replay of each that runs their corpora as
+# regression tests with any compiler. Off by default: scripts/fuzz.sh turns it
+# on in a build directory of its own (build-fuzz), with a clang that has
+# libFuzzer. See fuzz/CMakeLists.txt and docs/DEVELOPMENT.md.
+option(CARVE_BUILD_FUZZERS "Build the fuzz targets (fuzz/) and their corpus replays" OFF)
+if(CARVE_BUILD_FUZZERS AND NOT CARVE_IOS)
+    add_subdirectory(fuzz)
+endif()

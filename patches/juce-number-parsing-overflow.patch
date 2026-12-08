@@ -1,0 +1,44 @@
+Numbers too long for an int no longer overflow one while being read
+
+Two signed-integer overflows, both undefined behaviour, in the parsers
+every String::getIntValue and getDoubleValue goes through -- which is
+every number read from a .carve, a .ust or a preset:
+
+- readDoubleValue gathered an exponent's digits into an int with no
+  limit, so "1e99999999999" overflowed it. The exponent now stops
+  growing at 100000, past anything a double has: the result is the same
+  infinity (or zero) it was meant to be.
+- getIntValue negated the value as a signed int, so "-2147483648" (and
+  any longer negative number) overflowed. It is negated unsigned, where
+  it wraps, and then converted.
+
+Found by Carve's song and UST fuzzers under UBSan
+(fuzz/corpus/song/long-exponent.carve, fuzz/corpus/ust/long-exponent.ust).
+The file has CRLF line endings, and so does the diff below.
+
+diff --git a/modules/juce_core/text/juce_CharacterFunctions.h b/modules/juce_core/text/juce_CharacterFunctions.h
+--- a/modules/juce_core/text/juce_CharacterFunctions.h
++++ b/modules/juce_core/text/juce_CharacterFunctions.h
+@@ -373,7 +373,10 @@
+             {
+                 auto digit = (int) text.getAndAdvance() - '0';
+ 
+-                if (digit != 0 || exponent != 0)
++                // Saturated: past any exponent a double has, more digits
++                // change nothing, and an int that kept growing overflowed
++                // (undefined behaviour) on "1e99999999999".
++                if ((digit != 0 || exponent != 0) && exponent < 100000)
+                     exponent = (exponent * 10) + digit;
+             }
+ 
+@@ -447,7 +450,9 @@
+                 break;
+         }
+ 
+-        return isNeg ? - (IntType) v : (IntType) v;
++        // Negated unsigned, where it wraps: negating the signed value
++        // overflowed (undefined behaviour) for "-2147483648" and beyond.
++        return isNeg ? (IntType) (UIntType (0) - v) : (IntType) v;
+     }
+ 
+     /** Parses a character string, to read a hexadecimal value. */

@@ -1,5 +1,6 @@
 #include "DrumModelKit.h"
 #include "InstrumentData.h"
+#include "base/RealtimeWake.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -214,11 +215,13 @@ public:
     ~Renderer()
     {
         quit.store (true);
-        event.signal();
+        wake();
         thread.join();
     }
 
-    void wake()   { event.signal(); }
+    // From the audio thread (playCached): see RealtimeWake for why not a
+    // juce::WaitableEvent.
+    void wake()   { wakeup.signal(); }
     std::size_t getBytes() const   { return bytes.load (std::memory_order_relaxed); }
 
 private:
@@ -294,7 +297,7 @@ private:
                 releaseEngines();
 
             if (! rendered)
-                event.wait (waitMs);
+                wakeup.wait (waitMs);
         }
     }
 
@@ -466,7 +469,7 @@ private:
     Kit& kit;
     std::thread thread;
     std::atomic<bool> quit { false };
-    juce::WaitableEvent event;
+    RealtimeWake wakeup;
 
     std::array<std::unique_ptr<ModalDrum>, 4> modals;   // the toms, the kick
     std::unique_ptr<Snare> snare;

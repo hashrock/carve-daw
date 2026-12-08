@@ -137,10 +137,10 @@ private:
     {
         chooser = std::make_unique<juce::FileChooser> (loading ? "Load a Wavetable state" : "Save the Wavetable state",
                                                        file != juce::File() ? file : juce::File::getCurrentWorkingDirectory(), "*.xml");
-        const auto flags = loading ? juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                                   : juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
+        const auto mode = loading ? juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                  : juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
 
-        chooser->launchAsync (flags, [this, loading] (const juce::FileChooser& fc)
+        chooser->launchAsync (mode, [this, loading] (const juce::FileChooser& fc)
         {
             const auto result = fc.getResult();
 

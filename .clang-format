@@ -1,0 +1,140 @@
+# The house style, as near as clang-format can say it: JUCE's (Allman braces,
+# a space before an argument list, `! x`, `(float) x`, 4-space indents).
+#
+# This is here to stop new edits drifting, not to reformat the tree. Nothing
+# runs it over whole files: scripts/check-format.sh checks only the lines a
+# change touches (git clang-format), and those are what `git clang-format
+# origin/main` rewrites. Run over all of src/ and tests/ it would still change
+# about 8,600 of 135,000 lines (6%), almost all of them one of these, which
+# clang-format has no setting for:
+#
+#   * hand-aligned columns: `int getPitch() const        { ... }` and the
+#     like, tables of braced rows, `case x:     return y;`, `p.moveTo (...);
+#     p.lineTo (...);` on one line. clang-format closes the gaps. Where a
+#     table is worth keeping, fence it with // clang-format off / on.
+#   * a one-line lambda, `button.onClick = [this] { play(); };`. With the
+#     brace of a multi-line lambda on its own line (BeforeLambdaBody, as the
+#     tree has it) and no column limit, clang-format moves a short body to
+#     the next line. Taking the brace onto the [] line instead would rewrite
+#     the tree's ~750 multi-line lambdas; this is the smaller disagreement.
+#   * one-line enums, `enum class Glyph { move, stretch };`, which it opens up.
+#   * `   #if` indented inside a function, the JUCE way; `defined (X)` and
+#     `#pragma warning (push)`, which it closes up.
+#   * a line break inside a nested call or a braced list, or before
+#     `.method()` in a chain: these it joins back onto the line above. (One
+#     in the outermost call's arguments, or before a binary operator, stays.)
+#     Where the joined line is too long to read, name a part of it.
+#
+# No column limit (0): line breaks are left where they were written, which
+# is most of what makes it agree with the tree. Any limit, from 120 up, more
+# than doubles the lines it would change, because it reflows every call.
+#
+# Over the last 40 commits before it was added, the lines they changed that
+# it would have changed were about 1,700 of 20,800 (8%).
+#
+# Needs clang-format 17 or later (AlignConsecutiveShortCaseStatements,
+# AlignTrailingComments: Leave).
+---
+Standard: c++20
+ColumnLimit: 0
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+# A lambda's body indents from the line it starts on, not from its [.
+LambdaBodyIndentation: OuterScope
+
+# `namespace carve::model {` is not indented; a namespace { } inside one is.
+NamespaceIndentation: Inner
+IndentCaseLabels: true
+IndentWrappedFunctionNames: true
+# ` #pragma` under an #if, one space before the hash.
+IndentPPDirectives: BeforeHash
+PPIndentWidth: 1
+
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+AlignEscapedNewlines: Left
+# A trailing comment stays where it was put: the tree spaces them by hand.
+AlignTrailingComments:
+  Kind: Leave
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
+  AlignCaseColons: false
+
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+AlwaysBreakTemplateDeclarations: Leave
+
+BinPackArguments: true
+BinPackParameters: true
+# `a\n    && b`: a wrapped condition starts with its operator.
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+BreakStringLiterals: false
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: BinPack
+# `{ 1, 2 }`, with the spaces.
+Cpp11BracedListStyle: false
+
+DerivePointerAlignment: false
+PointerAlignment: Left
+FixNamespaceComments: false
+KeepEmptyLinesAtTheStartOfBlocks: true
+MaxEmptyLinesToKeep: 2
+ReflowComments: false
+# The include order is deliberate in places (a source's own header first,
+# JUCE before the headers that assume it): left as written.
+SortIncludes: Never
+SortUsingDeclarations: Never
+
+SpaceAfterCStyleCast: true
+SpaceAfterLogicalNot: true
+SpaceAfterTemplateKeyword: true
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeCpp11BracedList: true
+SpaceBeforeInheritanceColon: true
+# `foo (x)` but `foo()`.
+SpaceBeforeParens: NonEmptyParentheses
+SpaceInEmptyParentheses: false
+SpacesBeforeTrailingComments: 1
+SpacesInAngles: Never
+SpacesInContainerLiterals: true
+InsertBraces: false
+---
+# Objective-C++ (the .mm sources): not formatted. They are JUCE-style C++
+# around a few message sends written the way Apple's examples write them,
+# and clang-format's Objective-C rules rewrite both.
+Language: ObjC
+DisableFormat: true
+...

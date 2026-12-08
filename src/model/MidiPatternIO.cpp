@@ -91,6 +91,11 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     if (! stream.openedOk())
         return std::nullopt;
 
+    return read (stream, source.getFileNameWithoutExtension());
+}
+
+std::optional<ImportedPattern> read (juce::InputStream& stream, const juce::String& name)
+{
     juce::MidiFile file;
 
     if (! file.readFrom (stream) || file.getNumTracks() == 0)
@@ -107,6 +112,14 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     {
         toBeats = 1.0 / (double) file.getTimeFormat();
     }
+    else if ((file.getTimeFormat() & 0xff) == 0)
+    {
+        // SMPTE with no ticks in a frame (or a time format of 0, which is
+        // neither kind): there is no time in such a file at all. JUCE divides
+        // by the ticks per frame regardless, which put every event at
+        // infinity and the pattern's length with them.
+        return std::nullopt;
+    }
     else
     {
         juce::MidiMessageSequence tempoEvents;
@@ -122,7 +135,7 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     }
 
     ImportedPattern result;
-    result.name = source.getFileNameWithoutExtension();
+    result.name = name;
     result.numTracks = file.getNumTracks();
 
     // Every track merged into one. A Carve pattern plays a single generator, so

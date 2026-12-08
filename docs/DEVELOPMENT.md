@@ -12,6 +12,9 @@
 ./run.sh --test         # プロパティテスト (モデル層)
 ./run.sh --sync-test    # プロパティテスト (エンジンに同期した結果)
 ./run.sh --playground   # UI Playground (コンポーネント単体の表示、下記)
+./run.sh --check        # 速い検査一式 (下の「検査」)
+./run.sh --check-full   # PR の前に: --check + エンジンを使う検査とビルド確認
+./run.sh --sanitize address --test   # テスト / レンダラを Sanitizer 付きで (下記「Sanitizer」)
 ```
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
@@ -90,8 +93,8 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 書けば増える (CMakeLists.txt の変更は不要)。設計・載せ方・どのコンポーネントが
 載せられるかの分類・ビルド時間は [ui-playground.md](ui-playground.md)。
 
-CI は Playground をビルドしないので、コンポーネントの API を変えたら
-`cmake --build build --target carve-playground` も通すこと。
+Playground は CI (`test.yml`) と `./run.sh --check-full` でビルドだけ確かめている。
+コンポーネントの API を変えたら、手元でも `cmake --build build --target carve-playground` を通しておくと早い。
 
 ## ジェネレーターを単体で開発する (カーネル)
 
@@ -102,7 +105,7 @@ CI は Playground をビルドしないので、コンポーネントの API を
 cmake --build build --target carve-wavetable-host --parallel 10     # エディタ + 鍵盤で鳴らす単体アプリ
 ```
 
-CI はこれをビルドしないので、カーネルやエディタの API を変えたら通すこと。
+これも CI と `./run.sh --check-full` でビルドだけ確かめている。
 
 ## テスト
 
@@ -145,6 +148,169 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
+
+### Sanitizer
+
+`carve-tests` / `carve-sync-tests` / `carve-render` を Sanitizer 付きでビルドして走らせる。
+`--sanitize <種類>` を `--test` / `--sync-test` / `--render` の前に置く。
+
+```sh
+./run.sh --sanitize address --test                      # ASan + UBSan (build-sanitize)
+./run.sh --sanitize address --sync-test
+./run.sh --sanitize thread --sync-test                  # TSan (build-tsan)
+./run.sh --sanitize thread --render --check-signal-path
+./run.sh --sanitize realtime --render --demo out.wav    # RTSan (build-rtsan、Homebrew の LLVM)
+```
+
+- 種類ごとに専用のビルドディレクトリを作り、tracktion / JUCE まで含めて全部を計装する (一部だけだと ASan のコンテナ検査や TSan の happens-before が誤る)。Debug なので JUCE の推奨フラグで `-O0` になり、遅い。エンジン込みのフルビルドは 1 種類あたり数 GB・数分〜20 分。使い終わったら `rm -rf build-sanitize build-tsan build-rtsan`。
+- フラグと実行時オプションは `scripts/sanitizers/sanitize-env.sh` 1 か所にある (CI もこれを `source` する)。`*SAN_OPTIONS` を自分で設定すると、スクリプトの既定のあとに足される (後ろが勝つ)。
+- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、tracktion / JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かない。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: tracktion のヘッダ定義の `juce::Identifier` が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
+- **thread**: `halt_on_error=1`。抑制は `scripts/sanitizers/tsan.supp` (tracktion / JUCE 内部のレースだけ、理由つき。`src/` のフレームを含むものは直す)。
+- **realtime**: RealtimeSanitizer は LLVM 20 以降にしかなく、Apple の clang にはないので Homebrew の LLVM (`brew install llvm`、`CARVE_LLVM_PREFIX` で別の場所も可) でビルドする。SDK を明示し、ar / ranlib は Apple のもの、libc++ のヘッダは SDK のもの (Homebrew のは実行時の system libc++ より新しく、tracktion の MPMCQueue が使う `std::aligned_storage` が消えている)。既定は最初の違反で失敗終了。全部を一覧したいときは `RTSAN_OPTIONS=halt_on_error=0` (違反のスタックをそれぞれ 1 回ずつ出し、終了時に件数を出す)。
+
+#### オーディオスレッドのリアルタイム安全性 (RTSan)
+
+自前の `te::Plugin::applyToBuffer` は全部、先頭に `CARVE_REALTIME_SCOPE;` (`src/base/RealtimeScope.h`) を置いている。RTSan ビルドではそこからブロックの終わりまで (カーネル・ボイス・そこから呼ぶ tracktion / JUCE も含めて) がリアルタイム文脈になり、malloc・ロック・ブロッキングなシステムコールがスタックつきで報告される。それ以外のビルドではマクロは何もしない。
+
+- `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、tracktion の `applyToBuffer` は属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。オフラインレンダー (呼び出し元スレッドでグラフが回る) でもそのまま効く。
+- プラグインを足したら `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
+- オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。`carve::RealtimeWake` (`src/base/RealtimeWake.h`) を使う。
+- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。SoundFont / Break / Reference Player は素材が要るので回していない。
+- 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる (Modelled Drums は毎回わずかに違う WAV になるので、同じビルド 2 回分の差と比べる)。
+
+## 検査
+
+CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマンドで回せる。途中で失敗しても
+最後まで回し、失敗したものを最後に並べる (終了コードは失敗があれば 1)。
+
+```sh
+./run.sh --check        # 速い: 数分 (ビルド済みなら 1〜2 分)
+./run.sh --check-full   # PR の前に: --check + エンジンを使うもの
+```
+
+`--check` の中身:
+
+- `scripts/check-layers.py`: 下の層が上の層を `#include` していないか (「レイヤ構成」)
+- `scripts/check-translations.py`: 訳の抜けとマーカーの食い違い
+- `scripts/check-orphans.py`: どのターゲットもコンパイルしない `.cpp` / `.mm` と、どこからも
+  `#include` されないヘッダ。移動や削除の取り残しを見つける。意図して残すものはスクリプトの
+  `EXCEPTIONS` に理由つきで足す
+- `scripts/check-format.sh`: origin/main から変えた行が `.clang-format` に沿っているか。
+  **参考表示で、失敗には数えない**。手で揃えた列や、続き行の演算子を括弧の 1 つ右に置く書き方など、
+  clang-format で表せない書き方も指摘するため (`.clang-format` の冒頭)。差分を見て、良くなるものだけ
+  `git clang-format` で当てる。clang-format が要る (Homebrew の llvm、または
+  `pip install clang-format`)。18 は設定を読めない。確かめたのは 23
+- `scripts/check-tidy.sh`: origin/main から変えた `.cpp` に clang-tidy (`.clang-tidy`) をかける。
+  `build/compile_commands.json` を使うので、先に `build` を configure しておく。
+  ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
+- `carve-tests` (`build-tests` を Debug でビルド。`--test` と同じ)
+- `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。quint が無ければ飛ばす
+
+`--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
+`carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
+`carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs` を回す。
+エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
+fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
+
+PR の CI (`test.yml`) は、これに加えて変えた `.cpp` に clang-tidy をかけ、`fuzz-replay` ジョブで
+同じコーパスを流す。PR ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを
+10 分 (見つけた入力は夜をまたいでキャッシュ。落ちた入力は artifact として残る)、ASan + UBSan の
+`carve-tests` / `carve-sync-tests`、TSan の `carve-sync-tests`、RTSan の demo・全プリセット・
+note-off の検査。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
+画面から `workflow_dispatch`。
+
+### Quint の仕様 (`spec/`)
+
+`scripts/check-specs.sh` は `spec/*.qnt` を全部見る。それぞれ `quint typecheck` のあと、
+仕様ファイルに書いた次の行を回す:
+
+```
+// quint-ci: run      --main=current --invariant=holds     --max-steps=20 --max-samples=50000
+// quint-ci: violates --main=legacy  --invariant=knobsKept --max-steps=5  --max-samples=50000
+// quint-ci: test     --main=fixed
+```
+
+`run` は成り立つこと、`violates` は反例が見つかること (昔のバグを再現するモジュールが、
+いまもそのバグを見つけられること) を確かめる。`test` はその `--main` で `quint test` を回す
+(定数を取るモジュールは、インスタンスのモジュールを名指ししないとテストできない)。`test` の行が
+無く、名前が `Test` で終わる定義があれば、素の `quint test` を回す。仕様を足すときはこの行も書く。書かなければ
+型検査だけになり、警告が出る。サンプル数は CI (4 コア) で全体が数分に収まる程度に。
+
+### ツールのバージョン (`mise.toml`)
+
+node と quint は `mise.toml` で固定している。チェックアウトで `mise install` すれば揃う。
+CI の quint も同じ行からバージョンを読む。clang-format / clang-tidy は Homebrew の llvm
+(`/opt/homebrew/opt/llvm/bin`) を使い、期待するメジャーバージョンを `mise.toml` の
+`CARVE_LLVM_MAJOR` に書いてある (版が違うと整形結果が変わるため)。Python は固定しない
+(検査は標準ライブラリだけで動くが、ほかのスクリプトが Pillow や numpy を使うので、
+素の Python を PATH の先頭に置きたくない)。
+
+### CI のジョブ
+
+| ワークフロー / ジョブ | いつ | 中身 | 目安 |
+|---|---|---|---|
+| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
+| `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
+| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れを PR のうちに見つける) | 温まっていれば数分、冷えていると 30 分前後 |
+
+`carve-tests` ジョブのビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
+同期のたびに `sync::findSyncProblems` も assert される)。手元の `--check-full` は Release なので、
+assert に引っかかるものは CI で初めて出ることがある。そのときは
+`cmake -B build-ci -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -DCMAKE_CXX_FLAGS=-DJUCE_FORCE_DEBUG=1`
+で同じ構成を作る (ワークフローの Configure をそのまま写す)。
+
+プロパティが落ちたときは、ログの終わり近くの `Some of your RapidCheck properties had failures`
+の次の行 (`RC_PARAMS="reproduce=..."`) をそのまま付けて同じバイナリを走らせると再現する。
+この行が出るのは名前を付けた `rc::check ("名前", ...)` だけなので、プロパティには必ず名前を付ける。
+`rc::check` の戻り値は `REQUIRE` / `CHECK` で受けること (受けないと反例を出しても
+テストは通ってしまう)。ログの先頭の `Using configuration: seed=...` もその回の乱数の種。
+
+## ファジング
+
+ユーザーが外から持ち込むファイルを読むコード (パーサとデコーダ) を libFuzzer + ASan + UBSan で叩く。対象は `fuzz/targets/` に 1 ファイル 1 ターゲットで、どれもエンジンをリンクしない (`carve-tests` と同じく JUCE のモジュールとモデル層のソースだけ)。
+
+| ターゲット | 入口 | 読んだあとにやること |
+|---|---|---|
+| `song` | `Song::fromXml` (`.carve`) | アプリと同じようにモデルを全部読み、`clampValues` の範囲・保存して読み直すと同じ文書になること・ジェネレータの複製と削除を Undo すると元に戻ることを確かめる |
+| `ust` | `voice::ust::parse` (`.ust`、Shift_JIS/UTF-8) | UTAU のパターンに `applyToPattern` で書き込み、ノートと描いたピッチがモデルの範囲内で有限か見る |
+| `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
+| `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
+| `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン) と `utau::layoutNote` |
+
+`voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
+
+```sh
+scripts/fuzz.sh                           # 全ターゲットを 10 分ずつ
+scripts/fuzz.sh --seconds 3600 song       # 曲ファイルだけ 1 時間
+scripts/fuzz.sh --jobs 4 song             # 4 プロセスで (-fork)
+scripts/fuzz.sh --replay                  # コミット済みコーパスを 1 回ずつ流す (回帰テスト)
+scripts/fuzz.sh --replay --generated      # ファジングで育ったコーパスも流す
+scripts/fuzz.sh --minimize song fuzz/artifacts/song/crash-...   # 落ちる入力を最小化
+```
+
+Apple の clang には libFuzzer がないので、ファジングは Homebrew の LLVM (`brew install llvm`、別の場所なら `FUZZ_CXX`) で `build-fuzz` にビルドする。`--replay` は既定のコンパイラで `build-fuzz-replay` にビルドする (同じターゲットを `fuzz/ReplayMain.cpp` の `main` でリンクしたもの。ASan/UBSan は付く)。CMake からは `-DCARVE_BUILD_FUZZERS=ON` で `carve-fuzz-<名前>` (libFuzzer があるときだけ) と `carve-fuzz-<名前>-replay` ができる。まとめてビルドするターゲットは `carve-fuzzers` と `carve-fuzz-replays`。
+
+コーパスの置き場所:
+
+- `fuzz/corpus/<名前>/` シードと、見つかった不具合の再現入力。コミットする。小さく、手で作ったものだけ (サードパーティの音源や曲は置かない)。`--replay` が毎回流す
+- `fuzz/generated/<名前>/` ファジングが見つけた入力。git に入れない
+- `fuzz/artifacts/<名前>/` 落ちた入力 (`crash-*`・`leak-*`・`timeout-*`)。git に入れない
+- `fuzz/dict/<名前>.dict` libFuzzer の辞書 (あれば自動で使う)。曲のスキーマにノードやプロパティを足したら `song.dict` にも足す
+
+落ちたときの流れ: `--minimize` で小さくする → 直す → 最小化した入力を分かりやすい名前で `fuzz/corpus/<名前>/` に置く → 自然に書けるなら `carve-tests` にも回帰テストを足す (例: `SongStateProperties.cpp` の「属性を 2 回書いた曲」、`UstImportTests.cpp` の「壊れた数値」)。修正の前にその入力で replay が落ち、後で通ることを確かめてからコミットする。
+
+ターゲットの性質チェックは `CARVE_FUZZ_CHECK` (`fuzz/FuzzSupport.h`) で書く。ビルドは NDEBUG で `jassert` は黙っているので、ファザーに不具合として拾わせたい条件は必ずこれで書く。
+
+リーク検出 (LeakSanitizer) は Linux でだけ有効にしている。Mac では Apple の ASan にそもそもなく、Homebrew の方はシステムのデマングラのバッファをリークとして報告するうえ、libFuzzer が「確保が解放より多かった入力」のたびにヒープ全体を走査するので (JUCE の文字列プールが育つだけで該当する) voicebank が毎秒 1 入力まで落ちた。抑制は `fuzz/lsan.supp` にあり、1 行ごとに理由を書く (今あるのは libFuzzer 自身のスレッドだけ)。
+
+JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。パッチを足すと共有の tracktion チェックアウトが新しく作られ、エンジンも全部コンパイルし直しになる。
+
+ターゲットを足すとき:
+
+1. `fuzz/targets/<Name>Fuzz.cpp` に `LLVMFuzzerTestOneInput` を書く。パースで終わらせず、アプリが読んだあとにやること (モデルへの書き込み・正規化・Undo など) まで通し、守るべき性質を `CARVE_FUZZ_CHECK` で書く。ファイルしか受け付けない入口は、ストリームやメモリを受ける版を切り出す (`midiio::read` がその例)
+2. `fuzz/CMakeLists.txt` の `CARVE_FUZZ_TARGETS` に名前を足し、新しいソースが要るなら `carve-fuzz-sources` に足す
+3. `fuzz/corpus/<名前>/` にシードを 1〜2 個、`scripts/fuzz.sh` の `all_targets` に名前を足す
+4. `scripts/fuzz.sh --replay <名前>` が通り、`scripts/fuzz.sh --seconds 600 <名前>` で何も出なくなるまで回す
 
 ## CLI
 

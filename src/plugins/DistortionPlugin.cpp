@@ -1,4 +1,5 @@
 #include "DistortionPlugin.h"
+#include "base/RealtimeScope.h"
 
 namespace carve::plugins
 {
@@ -76,6 +77,8 @@ void DistortionPlugin::deinitialise()
 
 void DistortionPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
+    CARVE_REALTIME_SCOPE;
+
     if (fc.destBuffer == nullptr)
         return;
 

@@ -1,0 +1,142 @@
+name: Nightly
+
+# What is too slow for every PR: fuzzing, and the suites under the
+# sanitizers. Each is a minute's command on a desk too (docs/DEVELOPMENT.md,
+# Sanitizer and ファジング); a failure here is reproduced with the same one.
+#
+# Nightly rather than weekly: in the session that wrote the fuzzers they
+# found new bugs in the song file after 10 to 40 minutes, and a finding is
+# cheapest to fix the day after the change that caused it. Only on main's
+# head: a night with no new commit re-runs the same tree, which still grows
+# the fuzzing corpus (cached between runs) but not much else.
+on:
+  schedule:
+    - cron: '17 18 * * *'   # 03:17 in Japan
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # Ten minutes a target under ASan and UBSan, from the corpus last night
+  # left. A failing input is uploaded: scripts/fuzz.sh --minimize it, fix,
+  # and copy it into fuzz/corpus (DEVELOPMENT.md has the steps).
+  fuzz:
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # Apple's clang has no libFuzzer.
+      - name: Install LLVM
+        run: brew install llvm
+
+      # What fuzzing found on earlier nights, so coverage keeps growing
+      # rather than starting from the seeds each time. Saved under a new key
+      # every run (a cache key cannot be overwritten) and restored by prefix.
+      - name: Restore the generated corpus
+        uses: actions/cache@v4
+        with:
+          path: fuzz/generated
+          key: fuzz-generated-${{ github.run_id }}
+          restore-keys: fuzz-generated-
+
+      - name: Fuzz
+        run: scripts/fuzz.sh --seconds 600
+
+      - name: Upload the failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
+  # The engine-free suite and the sync suite under ASan + UBSan, tracktion
+  # and JUCE included. A Debug build at -O0, so the properties run fewer
+  # cases than on a PR.
+  address:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      RC_PARAMS: max_success=30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: sanitize-address-${{ runner.os }}
+          max-size: 2G
+
+      - name: carve-tests
+        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize address --test
+
+      - name: carve-sync-tests
+        if: ${{ !cancelled() }}
+        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize address --sync-test
+
+  # The sync suite under TSan: it plays while the song changes, which is
+  # where the message thread and the audio thread meet. Fewer cases again:
+  # at full size it took ~25 minutes on a desk.
+  thread:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      RC_PARAMS: max_success=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: sanitize-thread-${{ runner.os }}
+          max-size: 2G
+
+      - name: carve-sync-tests
+        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize thread --sync-test
+
+  # Every applyToBuffer is a realtime scope (CARVE_REALTIME_SCOPE): a lock,
+  # an allocation or a blocking call in one, with its stack, fails here.
+  realtime:
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # RealtimeSanitizer is LLVM 20 and later; Apple's clang has none.
+      - name: Install LLVM
+        run: brew install llvm
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: sanitize-realtime-${{ runner.os }}
+          max-size: 2G
+
+      - name: Render the demo
+        run: CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu) ./run.sh --sanitize realtime --render --demo "$RUNNER_TEMP/demo.wav"
+
+      - name: Audition every preset
+        if: ${{ !cancelled() }}
+        run: ./run.sh --sanitize realtime --render --audition-presets "$RUNNER_TEMP/presets"
+
+      - name: Check note-offs
+        if: ${{ !cancelled() }}
+        run: ./run.sh --sanitize realtime --render --check-note-offs

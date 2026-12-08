@@ -127,10 +127,20 @@ inline double quantisedStart (double start, double lengthBeats,
 
     // Nearest of the three, and the later one when the note lies exactly
     // between two, so that a note halfway never goes away from zero.
+    //
+    // "Exactly" with a hair of slack. A triplet grid's divisions are thirds
+    // of a beat, which no double holds, so a note that is halfway between two
+    // of them in the music is an ulp nearer one or the other depending on
+    // which bar it is in -- and the plain comparison then sent it back a
+    // division in one bar and forward in the next. At full swing, where the
+    // off-beat has reached the next on-beat, that is every straight off-beat
+    // of a 1/3, 1/6 or 1/12 grid, pulled a division early instead of
+    // pushed one late in about half the bars.
+    constexpr double tieBeats = 1.0e-9;
     auto target = pair.onBeat;
 
     for (const auto candidate : { pair.offBeat, pair.nextOnBeat })
-        if (std::abs (candidate - start) <= std::abs (target - start))
+        if (std::abs (candidate - start) <= std::abs (target - start) + tieBeats)
             target = candidate;
 
     // Partial strength moves the note towards the grid rather than onto it,
