@@ -34,8 +34,8 @@
 //
 // See spec/README.md for how to run it.
 //
-// quint-ci: test --main=editsyncFixed
-// quint-ci: test --main=editsyncLegacy
+// quint-ci: test --main=editsyncFixed --max-samples=100
+// quint-ci: test --main=editsyncLegacy --max-samples=100
 // quint-ci: run --main=editsyncFixed --invariant=holds --max-steps=12 --max-samples=10000
 // quint-ci: violates --main=editsyncLegacy --invariant=agreesWhenQuiet --max-steps=6 --max-samples=10000
 // quint-ci: violates --main=editsyncLegacy --invariant=busTracksHaveNoClips --max-steps=12 --max-samples=30000

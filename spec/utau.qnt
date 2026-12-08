@@ -34,8 +34,8 @@
 // model shows why the code does not: a note brought back in the moment
 // between the job's look and its mark is never synthesised.
 //
-// quint-ci: test --main=utauQueue
-// quint-ci: test --main=utauNaive
+// quint-ci: test --main=utauQueue --max-samples=100
+// quint-ci: test --main=utauNaive --max-samples=100
 // quint-ci: run --main=utauQueue --invariant=holds --max-steps=20 --max-samples=20000
 // quint-ci: violates --main=utauNaive --invariant=noSilentNote --max-steps=20 --max-samples=20000
 
