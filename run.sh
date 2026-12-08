@@ -13,7 +13,8 @@
 #   ./run.sh --check                  the fast checks: scripts, format, tidy,
 #                                     the property tests and the Quint specs
 #   ./run.sh --check-full             --check, then what needs the engine (sync
-#                                     tests, render checks, dev builds): before a PR
+#                                     tests, render checks, dev builds) and the
+#                                     fuzz corpus replay: before a PR
 #   ./run.sh --sanitize KIND --test   a suite or the renderer under a sanitizer, in
 #                                     a build directory of its own: KIND is address
 #                                     (ASan+UBSan), thread (TSan) or realtime (RTSan);
@@ -28,7 +29,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,20p' "$0" | cut -c3-; }
+usage() { sed -n '3,21p' "$0" | cut -c3-; }
 
 # --- --check / --check-full ---
 #
@@ -129,6 +130,10 @@ run_checks() {
             check_step "carve-render --check-signal-path" "$render" --check-signal-path
             check_step "carve-render --check-note-offs" "$render" --check-note-offs
         fi
+
+        # Its own build (build-fuzz-replay: the model sources and a cut-down
+        # JUCE, no engine), so it runs whether or not the one above built.
+        check_step "fuzz.sh --replay" scripts/fuzz.sh --replay
     fi
 
     echo

@@ -41,6 +41,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, for the clang-tidy step: it checks the files
+          # changed since this branch left main, which needs the merge base.
+          fetch-depth: 0
 
       # The fetched sources, which are the slow half of a cold run: tracktion
       # carries JUCE as a submodule and lands at ~500MB. Its shared directory
@@ -146,6 +150,20 @@ jobs:
       - name: Test
         run: ./build-tests/carve-tests_artefacts/RelWithDebInfo/carve-tests
 
+      # The .cpp files this PR changed, through .clang-tidy (bugprone-*, the
+      # static analyser). The tree is clean, so anything reported is the
+      # PR's own: fix it, or NOLINT it with the reason. Apple's toolchain has
+      # no clang-tidy; Homebrew's LLVM, the one the script was checked with.
+      # The configure above wrote the compile database it reads.
+      - name: clang-tidy on the changed files
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.configure.outcome == 'success' }}
+        env:
+          CARVE_TIDY_BUILD_DIR: build-tests
+          CARVE_FORMAT_BASE: origin/${{ github.base_ref }}
+        run: |
+          brew install llvm
+          scripts/check-tidy.sh
+
       # Everything that links the engine or opens a window. Still run after a
       # failed test above (but not after a failed configure, or a cancel): a
       # broken property should not hide a broken build. The playground and the
@@ -179,6 +197,55 @@ jobs:
       - name: Check note-offs
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
+
+  # Every input in fuzz/corpus through the parsers and decoders it was found
+  # in, under ASan and UBSan: the seeds, and the reproducer of each bug the
+  # fuzzers found (docs/DEVELOPMENT.md, ファジング). Seconds of running; the
+  # cost is the build, which links no engine -- the model sources and a
+  # cut-down JUCE -- and needs no libFuzzer, so Apple's clang will do. The
+  # fuzzing itself is in nightly.yml.
+  fuzz-replay:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build-fuzz-replay/_deps
+          key: deps-fuzz-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-fuzz-${{ runner.os }}-${{ github.repository }}-
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: fuzz-replay-${{ runner.os }}
+          max-size: 500M
+
+      - name: Configure
+        run: |
+          cmake -B build-fuzz-replay \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCARVE_BUILD_FUZZERS=ON \
+            -DCARVE_BUILD_TESTS=OFF \
+            -DCARVE_BUILD_PLAYGROUND=OFF \
+            -DCARVE_DEPS_DIR="$PWD/build-fuzz-replay/_deps/shared" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build the replay programs
+        run: cmake --build build-fuzz-replay --target carve-fuzz-replays --parallel $(sysctl -n hw.ncpu)
+
+      - name: Replay the corpora
+        run: |
+          for t in song ust midi gif voicebank; do
+            build-fuzz-replay/fuzz/carve-fuzz-$t-replay fuzz/corpus/$t
+          done
 
   # The Quint models (spec/README.md). No C++ here, so Ubuntu, and a minute
   # or two: what each spec simulates is written in the spec itself, and

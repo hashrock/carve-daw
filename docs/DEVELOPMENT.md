@@ -209,7 +209,15 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 `--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
 `carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
 `carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs` を回す。
-エンジンをビルドするので、初回は時間がかかる。
+エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
+fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
+
+PR の CI (`test.yml`) は、これに加えて変えた `.cpp` に clang-tidy をかけ、`fuzz-replay` ジョブで
+同じコーパスを流す。PR ごとには重すぎるものは `nightly.yml` が毎晩 main で回す: 各 fuzz ターゲットを
+10 分 (見つけた入力は夜をまたいでキャッシュ。落ちた入力は artifact として残る)、ASan + UBSan の
+`carve-tests` / `carve-sync-tests`、TSan の `carve-sync-tests`、RTSan の demo・全プリセット・
+note-off の検査。Sanitizer のジョブは `RC_PARAMS` で回数を減らしている。手で回すときは Actions の
+画面から `workflow_dispatch`。
 
 ### Quint の仕様 (`spec/`)
 
