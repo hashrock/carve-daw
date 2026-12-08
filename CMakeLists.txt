@@ -140,6 +140,8 @@ unset(_carve_git_config_next)
 #     XML parser (found by fuzz/, the song target)
 #   * reading a number too long for an int no longer overflows one
 #     (undefined behaviour; found by fuzz/ under UBSan)
+#   * a hex character reference at the very end of the text no longer
+#     reads past the document (found by fuzz/ under ASan)
 set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
@@ -151,7 +153,8 @@ set(CARVE_TRACKTION_PATCHES
     tracktion-juce-8.0.17-api.patch)
 set(CARVE_JUCE_PATCHES
     juce-xml-processing-instruction-in-text.patch
-    juce-number-parsing-overflow.patch)
+    juce-number-parsing-overflow.patch
+    juce-xml-hex-entity-at-end.patch)
 
 # The checkout (~500MB with JUCE) is kept outside any one build directory, in
 # a directory every checkout of this repository shares: a new worktree or

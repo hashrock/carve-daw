@@ -1,0 +1,30 @@
+A hex character reference at the very end no longer reads past the document
+
+XmlDocument::readEntity, reading "&#x...", stops at the first character
+that is not a hex digit and then steps over it, as it would over the ';'.
+When the reference was the last thing in the text ("<a>&#xe" and nothing
+after), that character was the terminator, and stepping over it left the
+parser reading beyond the end of the document: a heap-buffer-overflow
+read. Found by Carve's song fuzzer under ASan
+(fuzz/corpus/song/hex-entity-at-end.carve).
+
+The step is now taken only when not at the end. The file has CRLF line
+endings, and so does the diff below.
+
+diff --git a/modules/juce_core/xml/juce_XmlDocument.cpp b/modules/juce_core/xml/juce_XmlDocument.cpp
+--- a/modules/juce_core/xml/juce_XmlDocument.cpp
++++ b/modules/juce_core/xml/juce_XmlDocument.cpp
+@@ -754,7 +754,12 @@
+                 ++input;
+             }
+ 
+-            ++input;
++            // Past the ';', or the character that ended the sequence --
++            // but never past the end: "&#x1" as the last of the text
++            // stopped at the terminator, and stepping over it read on
++            // beyond the document.
++            if (! input.isEmpty())
++                ++input;
+         }
+         else if (input[0] >= '0' && input[0] <= '9')
+         {

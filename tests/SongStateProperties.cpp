@@ -2024,6 +2024,15 @@ TEST_CASE ("A tempo change at no finite beat is dropped on load", "[song][xml]")
         CHECK (loaded->findTempoChangeAt (change.getStartBeat()).has_value());
 }
 
+// Found by the song fuzzer under ASan (fuzz/corpus/song/hex-entity-at-end.carve):
+// JUCE's parser read past the end of a document that stopped in the middle
+// of a hex character reference. patches/juce-xml-hex-entity-at-end.patch;
+// without it this reads beyond the string (silently, outside a sanitizer).
+TEST_CASE ("A song cut off inside a character reference is refused", "[song][xml]")
+{
+    CHECK_FALSE (Song::fromXml (R"(<SONG name="End">&#xe)").has_value());
+}
+
 // Found by the song fuzzer (fuzz/corpus/song/tempo-change-infinite-bpm.carve):
 // a tempo change's bpm was read unclamped, so "1e310" made an infinite tempo.
 TEST_CASE ("A tempo change's bpm is clamped on load", "[song][xml]")
