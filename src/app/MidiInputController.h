@@ -96,13 +96,16 @@ public:
     void clearPlayed()  { played.clear(); }
 
 private:
-    // One key press or release, as it arrived.
+    // One key press or release, as it arrived, and from which keyboard: the
+    // typing keyboard's state or a device's.
     struct Event
     {
         bool isNoteOn = false;
         int pitch = 0;
         int velocity = 0;
         double wallClockMs = 0.0;
+        const juce::MidiKeyboardState* source = nullptr;
+        int channel = 1;
     };
 
     // Where a key's note goes: the target as it was when the key went down.
@@ -115,8 +118,13 @@ private:
     };
 
     // A key that is down: where it started, so the release can write the note.
+    // A key is a note on a channel of one keyboard, the same thing its
+    // MidiKeyboardState keeps a bit for: a release ends the press on the same
+    // keyboard, never one of the same pitch on another (spec/notes.qnt).
     struct Held
     {
+        const juce::MidiKeyboardState* source = nullptr;
+        int channel = 1;
         int pitch = 0;
         int velocity = 0;
         double startBeat = 0.0;   // edit beats, not pattern beats
@@ -146,7 +154,10 @@ private:
     void stopListening();
 
     void push (Event);
+    void handleEvents (const std::vector<Event>&);
     void handleEvent (const Event&, double nowMs, double playheadSeconds);
+    void release (std::vector<Held>::iterator, double endBeat, double captureEndBeat);
+    void releaseHeldFrom (const std::vector<const juce::MidiKeyboardState*>&);
 
     Target currentTarget() const  { return { targetGeneratorId, targetPatternId, patternMode }; }
     void sound (const Target&, int pitch, int velocity, bool noteOn);
