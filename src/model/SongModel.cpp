@@ -1976,9 +1976,18 @@ void Song::clampValues() const
     // Written straight onto the tree with a null UndoManager, like the two
     // passes above: what a load fixes up is not an edit the user made, and not
     // one they should be able to undo.
+    // A value that reads as NaN ("nan" in a hand-edited file) is removed, so
+    // the default is read in its place: a clamp passes NaN straight through,
+    // and a NaN written back as a double could not even be saved (JUCE casts
+    // it to int on the way out, which is undefined behaviour).
     auto clamp = [] (juce::ValueTree node, const juce::Identifier& property, auto clamped)
     {
-        if (node.hasProperty (property))
+        if (! node.hasProperty (property))
+            return;
+
+        if (std::isnan ((double) node.getProperty (property)))
+            node.removeProperty (property, nullptr);
+        else
             node.setProperty (property, clamped (node.getProperty (property)), nullptr);
     };
 

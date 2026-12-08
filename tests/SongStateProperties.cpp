@@ -28,6 +28,7 @@
 // the header comment there for why not its Catch integration.
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -1991,4 +1992,19 @@ TEST_CASE ("A pad taken from a break slice keeps its stretch of the file", "[son
     REQUIRE (undo.undo());
     REQUIRE (pad.getStartSeconds() == 0.0);
     REQUIRE_FALSE (pad.state.hasProperty (ids::span));
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/nan-values.carve): a value that
+// reads as NaN came through the load's clamps unchanged and could not be
+// saved again. It is now read as if the file had left it out.
+TEST_CASE ("A song's NaN values load as missing ones", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="NaN" tempo="nan" loopStart="nan"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK_FALSE (loaded->state.hasProperty (ids::tempo));
+    CHECK (std::isfinite (loaded->getTempo()));
+
+    const auto again = Song::fromXml (loaded->toXmlString());
+    REQUIRE (again.has_value());
+    CHECK (again->toXmlString() == loaded->toXmlString());
 }
