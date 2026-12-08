@@ -258,7 +258,7 @@ namespace
         if (writer == nullptr)
             return false;
 
-        stream.release();
+        (void) stream.release();   // the writer owns it now
         const float* channels[] { left.data(), right.data() };
         return writer->writeFromFloatArrays (channels, 2, (int) left.size());
     }

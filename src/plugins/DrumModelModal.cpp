@@ -952,6 +952,7 @@ struct ModalDrum::Impl
                 for (std::size_t mi = 0; mi < nmic; ++mi)
                 {
                     // mic = sum sa a_n + sum sb a_n-1 (the sb sum of the previous step)
+                    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): tapSums sets a3[0, nmic), and load() keeps nmic <= MAXMIC.
                     mic[mi].ring[(p0 + (std::size_t) H.Dc[mi]) & MASK] += a3[mi] + H.SB[mi];
                     H.SB[mi] = b3[mi];
                 }

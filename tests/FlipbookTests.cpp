@@ -290,7 +290,7 @@ TEST_CASE ("A file that is not a flipbook is not read as one", "[flipbook]")
     const auto gif = book.toGif (0.1);
     const auto* bytes = static_cast<const char*> (gif.getData());
     const auto at = juce::String (juce::CharPointer_ASCII ("CARVEFLP"));
-    juce::MemoryBlock other (gif);
+    juce::MemoryBlock other (gif);   // NOLINT(performance-unnecessary-copy-initialization): written through getData() below
     for (size_t i = 0; i + 8 < other.getSize(); ++i)
         if (std::memcmp (bytes + i, "CARVEFLP", 8) == 0)
             static_cast<char*> (other.getData())[i] = 'X';

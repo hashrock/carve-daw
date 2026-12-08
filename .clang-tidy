@@ -1,0 +1,94 @@
+# clang-tidy for this tree's own sources: run it with scripts/check-tidy.sh,
+# which checks the .cpp files a change touches (or --all of them).
+#
+# Narrow on purpose: bug-finding checks only (bugprone-*, which includes
+# what was misc-use-after-move, now bugprone-use-after-move; the static
+# analyser), plus one cheap performance check. Every check left on was clean
+# over the whole of src/ and tests/ when this was written, so a finding is
+# news about the change that brought it, not about the file it is in.
+#
+# Turned off, with why. Most of them fire on JUCE's idioms or on DSP code
+# written the way DSP code is, and say nothing a reader could act on:
+#
+#   bugprone-easily-swappable-parameters
+#       (double start, double length): half of every API here.
+#   bugprone-throwing-static-initialization
+#       `static const juce::Identifier x ("...")` and the like, everywhere.
+#       JUCE does not throw out of these, and a throw at static
+#       initialisation is a crash at launch nobody would miss.
+#   bugprone-signed-bitwise
+#       int flags and masks: JUCE's own (Justification, modifier keys) are int.
+#   bugprone-narrowing-conversions, bugprone-misplaced-widening-cast,
+#   bugprone-implicit-widening-of-multiplication-result
+#       index arithmetic in int with a cast at the end,
+#       `buffer[(size_t) (i * channels + c)]`. The compiler's own
+#       -Wconversion family (JUCE's warning flags) is on for these sources.
+#   bugprone-integer-division
+#       pixel arithmetic, `(float) (getWidth() / 2)`, meant as written.
+#   bugprone-float-loop-counter, clang-analyzer-security.FloatLoopCounter
+#       `for (float x = left; x < right; x += step)`: how a grid is drawn.
+#   bugprone-unchecked-optional-access
+#       cannot see a check made by another member function (an early return
+#       in one, a dereference in the next); ~150 findings, none a bug.
+#   bugprone-exception-escape
+#       a destructor or callback that calls something not marked noexcept.
+#       Nothing here throws on purpose; exceptions are not how JUCE fails.
+#   bugprone-assignment-in-if-condition, bugprone-branch-clone
+#       style, both: an assignment in a condition is deliberate here, and
+#       two branches that do the same thing are often clearer than one.
+#   clang-analyzer-cplusplus.NewDeleteLeaks
+#       JUCE takes ownership of raw pointers all over its API
+#       (LocalisedStrings::setCurrentMappings, ModalCallbackFunction,
+#       `delete this` in a thread's completion) and the analyser cannot
+#       follow it: every finding was one of those.
+#   clang-analyzer-optin.cplusplus.VirtualCall
+#       resized() from a constructor, to lay the children out: the JUCE way,
+#       and the call it makes is the one meant.
+#   clang-analyzer-optin.performance.*
+#       struct padding and a GCD pattern: not bugs.
+#   clang-analyzer-optin.core.EnumCastOutOfRange
+#       a flags enum with its values or'ed together, JUCE's and Catch2's
+#       way. (Its one finding was in Catch2, through a test's CHECK macro,
+#       which the header filter below does not catch.)
+#   clang-analyzer-security.insecureAPI.rand
+#       std::rand for noise in the voice models, seeded for repeatable output.
+#
+# performance-unnecessary-copy-initialization ignores JUCE's reference-
+# counted handles (String, var, ValueTree, Identifier, File): copying one is
+# a counter increment, and a const reference to one is a reference into
+# something that may change under it.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-unnecessary-copy-initialization,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-throwing-static-initialization,
+  -bugprone-signed-bitwise,
+  -bugprone-narrowing-conversions,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-integer-division,
+  -bugprone-float-loop-counter,
+  -bugprone-unchecked-optional-access,
+  -bugprone-exception-escape,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-branch-clone,
+  -clang-analyzer-security.FloatLoopCounter,
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -clang-analyzer-optin.cplusplus.VirtualCall,
+  -clang-analyzer-optin.performance.*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-security.insecureAPI.rand
+#
+# bugprone-unused-return-value takes `(void) f()` as "ignored on purpose":
+# `(void) stream.release()` after handing a stream to a JUCE writer that now
+# owns it.
+CheckOptions:
+  performance-unnecessary-copy-initialization.AllowedTypes: 'juce::String;juce::var;juce::ValueTree;juce::Identifier;juce::File'
+  bugprone-unused-return-value.AllowCastToVoid: true
+# Findings in this tree's headers, not JUCE's, tracktion's or the fetched
+# dependencies' (whose checkouts under a build directory's _deps have src/
+# directories of their own).
+HeaderFilterRegex: '.*/(src|tests)/.*'
+ExcludeHeaderFilterRegex: '.*/_deps/.*'
