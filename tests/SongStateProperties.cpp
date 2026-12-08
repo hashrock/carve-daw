@@ -253,10 +253,15 @@ juce::File audioFileFor (int index)
     return juce::File ("/carve-property-test/take" + juce::String (index % 8) + ".wav");
 }
 
-// What a lane or a modulator's assignment drives: the fader, the pan or the
-// instrument.
-std::pair<juce::String, juce::String> automationTargetFor (const Generator&, int index)
+// What a lane or a modulator's assignment drives: the fader, the pan, the
+// instrument, or -- one time in four, when there is one -- an effect in the
+// generator's own chain, which a later removeEffect may take away.
+std::pair<juce::String, juce::String> automationTargetFor (const Generator& generator, int index)
 {
+    if (index % 4 == 3)
+        if (auto effect = pick (generator.getEffectChain().getEffects(), index / 4))
+            return { effect->getId(), "mix" };
+
     static const char* targets[] { AutomationLane::volumeTarget,
                                    AutomationLane::panTarget,
                                    AutomationLane::instrumentTarget };

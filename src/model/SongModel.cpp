@@ -1369,6 +1369,25 @@ Effect EffectChain::addEffect (const juce::String& type,
 
 void EffectChain::removeEffect (const Effect& effect, juce::UndoManager* um)
 {
+    // What drives one of its parameters goes with it, in the same
+    // transaction: an automation lane or a modulator's assignment names its
+    // effect by id, and one left naming nothing drives nothing, shows a lane
+    // for a parameter no chain has, and rides along in every save. Undo
+    // brings the effect and what drove it back together. Only a generator
+    // carries either today; the owner is asked rather than assumed, so a bus
+    // given automation later is covered too.
+    const auto id = effect.getId();
+
+    if (auto lanes = owner.getChildWithName (ids::AUTOMATION); lanes.isValid())
+        for (int i = lanes.getNumChildren(); --i >= 0;)
+            if (const auto lane = lanes.getChild (i); lane.hasType (ids::AUTOCURVE) && lane[ids::target].toString() == id)
+                lanes.removeChild (i, um);
+
+    for (auto modifier : owner.getChildWithName (ids::MODIFIERS))
+        for (int i = modifier.getNumChildren(); --i >= 0;)
+            if (const auto assign = modifier.getChild (i); assign.hasType (ids::ASSIGN) && assign[ids::target].toString() == id)
+                modifier.removeChild (i, um);
+
     getState().removeChild (effect.state, um);
 }
 

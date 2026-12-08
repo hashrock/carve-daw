@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ModelAssertions.h"
 #include "model/SongModel.h"
 
 using namespace carve::model;
@@ -171,4 +172,42 @@ TEST_CASE ("forEachEffectChain visits every owner's chain", "[song][effects]")
     f.song.forEachEffectChain ([&visited] (EffectChain chain) { visited.addArray (typesOf (chain)); });
 
     CHECK (visited == juce::StringArray { "generator", "group", "return", "master", "mastering" });
+}
+
+// An automation lane and a modulator's assignment name their effect by id.
+// Removing the effect used to leave both behind, driving nothing: a lane the
+// editor still listed, and a dead node in every save after.
+// model::findModelProblems found it once the property driver aimed a lane at
+// an effect and then removed the effect.
+TEST_CASE ("Removing an effect takes what drives it along, and undo brings both back", "[song][effects][undo]")
+{
+    Owners f;
+    auto chain = f.generator.getEffectChain();
+    auto kept = chain.addEffect ("reverb", nullptr, &f.um);
+    auto removed = chain.addEffect ("chorus", nullptr, &f.um);
+
+    f.generator.addAutomationLane (removed.getId(), "mix", &f.um).addPoint (0.0, 0.5f, &f.um);
+    f.generator.addAutomationLane (kept.getId(), "mix", &f.um).addPoint (0.0, 0.5f, &f.um);
+    f.generator.addAutomationLane (AutomationLane::volumeTarget, {}, &f.um).addPoint (0.0, 0.5f, &f.um);
+
+    auto lfo = f.generator.addModifier (GenModifier::lfoKind, &f.um);
+    lfo.addAssign (removed.getId(), "mix", &f.um);
+    lfo.addAssign (kept.getId(), "mix", &f.um);
+
+    f.um.beginNewTransaction();
+    chain.removeEffect (removed, &f.um);
+
+    CHECK (! f.generator.findAutomationLane (removed.getId(), "mix").has_value());
+    CHECK (f.generator.findAutomationLane (kept.getId(), "mix").has_value());
+    CHECK (f.generator.findAutomationLane (AutomationLane::volumeTarget, {}).has_value());
+    REQUIRE (lfo.getAssigns().size() == 1);
+    CHECK (lfo.getAssigns().front().getTarget() == kept.getId());
+    CHECK (carve::test::describeModelProblems (f.song).toStdString() == "");
+
+    // One press of undo: the effect, its lane and its assignment.
+    REQUIRE (f.um.undo());
+    CHECK (chain.findEffect (removed.getId()).has_value());
+    CHECK (f.generator.findAutomationLane (removed.getId(), "mix").has_value());
+    CHECK (lfo.getAssigns().size() == 2);
+    CHECK (carve::test::describeModelProblems (f.song).toStdString() == "");
 }

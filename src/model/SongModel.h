@@ -609,6 +609,9 @@ public:
     // `type` is a tracktion xmlTypeName, or Effect::externalType with a
     // description for a VST3/AU.
     Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
+
+    // Takes the owner's automation lanes and modulator assignments on the
+    // effect with it, so nothing is left driving a parameter that is gone.
     void removeEffect (const Effect&, juce::UndoManager*);
     void moveEffect (const Effect&, int newIndex, juce::UndoManager*);
 
