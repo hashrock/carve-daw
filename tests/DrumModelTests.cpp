@@ -21,6 +21,19 @@ using namespace carve::plugins::drummodel;
 
 namespace
 {
+    // Strokes are rendered on the kit's own thread. A minute rather than a
+    // few seconds: under a loaded machine (a full build beside the tests)
+    // ten seconds ran out, and a passing run returns as soon as it is ready.
+    bool waitForCache (Kit& kit, Piece p, double velocity)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (60);
+
+        while (! kit.isCached (p, velocity) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for (std::chrono::milliseconds (25));
+
+        return kit.isCached (p, velocity);
+    }
+
     struct Render
     {
         std::vector<float> l, r;
@@ -52,19 +65,15 @@ namespace
             kit.process (out.l.data() + i, out.r.data() + i, (int) std::min<size_t> ((size_t) block, n - i));
         return out;
     }
-
-    Kit& loadedKit()
-    {
-        static Kit kit;
-        static const bool ok = kit.load();
-        REQUIRE (ok);
-        return kit;
-    }
 }
 
 TEST_CASE ("Modelled Drums: every piece sounds at a sensible level", "[drummodel]")
 {
-    auto& kit = loadedKit();
+    // One kit a test, not one static for all: its room convolution holds
+    // JUCE FFTs, and a static kit outlives JUCE's leak counter for them,
+    // which then reports them leaked at exit.
+    Kit kit;
+    REQUIRE (kit.load());
     REQUIRE (kit.isLoaded());
 
     const Piece pieces[] { Piece::kick, Piece::snare, Piece::rimshot, Piece::tomHigh, Piece::tomMid, Piece::tomFloor,
@@ -111,7 +120,8 @@ TEST_CASE ("Modelled Drums: every piece sounds at a sensible level", "[drummodel
 
 TEST_CASE ("Modelled Drums: a tom rings down and goes to sleep", "[drummodel]")
 {
-    auto& kit = loadedKit();
+    Kit kit;
+    REQUIRE (kit.load());
     kit.prepare (48000, 512);
     kit.allNotesOff();
     kit.hit (Piece::tomHigh, 0.7);
@@ -123,7 +133,8 @@ TEST_CASE ("Modelled Drums: a tom rings down and goes to sleep", "[drummodel]")
 
 TEST_CASE ("Modelled Drums: a closed hat chokes an open one", "[drummodel]")
 {
-    auto& kit = loadedKit();
+    Kit kit;
+    REQUIRE (kit.load());
     kit.prepare (48000, 512);
     kit.allNotesOff();
 
@@ -144,7 +155,8 @@ TEST_CASE ("Modelled Drums: a closed hat chokes an open one", "[drummodel]")
 
 TEST_CASE ("Modelled Drums: the knobs at their extremes stay finite", "[drummodel]")
 {
-    auto& kit = loadedKit();
+    Kit kit;
+    REQUIRE (kit.load());
     kit.prepare (48000, 512);
 
     for (int corner = 0; corner < 2; ++corner)
@@ -218,12 +230,6 @@ TEST_CASE ("Modelled Drums: a cached stroke sounds as the live one", "[drummodel
     s.volume = 0.3;   // under the limiter
     kit.setSettings (s);
 
-    auto waitForCache = [&kit] (Piece p, double velocity)
-    {
-        for (int i = 0; i < 400 && ! kit.isCached (p, velocity); ++i)
-            std::this_thread::sleep_for (std::chrono::milliseconds (25));
-        return kit.isCached (p, velocity);
-    };
 
     const double velocity = 4.0 / 7.0;   // on a layer: no gain between layers
 
@@ -241,7 +247,7 @@ TEST_CASE ("Modelled Drums: a cached stroke sounds as the live one", "[drummodel
         CHECK (! kit.isCached (p, velocity));
         kit.hit (p, velocity);   // live, and asks for it
         render (kit, 48000, 0.1);
-        REQUIRE (waitForCache (p, velocity));
+        REQUIRE (waitForCache (kit, p, velocity));
 
         kit.allNotesOff();
         kit.hit (p, velocity);
@@ -269,7 +275,7 @@ TEST_CASE ("Modelled Drums: a cached stroke sounds as the live one", "[drummodel
     s.toms[1].tune = 2;
     kit.setSettings (s);
     CHECK (! kit.isCached (Piece::tomMid, velocity));
-    CHECK (waitForCache (Piece::tomMid, velocity));
+    CHECK (waitForCache (kit, Piece::tomMid, velocity));
     CHECK (kit.isCached (Piece::kick, velocity));   // the others keep theirs
 }
 
@@ -282,12 +288,6 @@ TEST_CASE ("Modelled Drums: kept strokes are ready before they are played", "[dr
     s.room = 0;
     kit.setSettings (s);
 
-    auto waitFor = [&kit] (Piece p, double velocity)
-    {
-        for (int i = 0; i < 400 && ! kit.isCached (p, velocity); ++i)
-            std::this_thread::sleep_for (std::chrono::milliseconds (25));
-        return kit.isCached (p, velocity);
-    };
 
     CHECK (Kit::strokeIndex (Piece::crash, 0.5, false) < 0);
     CHECK (Kit::strokeIndex (Piece::snare, 0.5, true) == Kit::strokeIndex (Piece::rimshot, 0.5, false));
@@ -297,15 +297,15 @@ TEST_CASE ("Modelled Drums: kept strokes are ready before they are played", "[dr
     strokes.set ((size_t) Kit::strokeIndex (Piece::kick, 0.3, false));
     kit.keepStrokes (strokes);
 
-    CHECK (waitFor (Piece::tomFloor, 0.9));
-    CHECK (waitFor (Piece::kick, 0.3));
+    CHECK (waitForCache (kit, Piece::tomFloor, 0.9));
+    CHECK (waitForCache (kit, Piece::kick, 0.3));
     CHECK (! kit.isCached (Piece::tomFloor, 0.3));   // not kept, not played
 
     // a knob turned: rendered again without a hit
     s.kick.tune = -3;
     kit.setSettings (s);
     CHECK (! kit.isCached (Piece::kick, 0.3));
-    CHECK (waitFor (Piece::kick, 0.3));
+    CHECK (waitForCache (kit, Piece::kick, 0.3));
 }
 
 TEST_CASE ("Modelled Drums: the resampler passes the band at unity", "[drummodel]")
