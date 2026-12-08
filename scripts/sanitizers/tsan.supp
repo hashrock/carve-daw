@@ -1,0 +1,3 @@
+# ThreadSanitizer suppressions (TSAN_OPTIONS=suppressions=...). Races inside
+# tracktion_engine or JUCE only, each with the reason it is not ours to fix;
+# a race with a frame of src/ in it is fixed, never listed here.

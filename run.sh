@@ -10,6 +10,10 @@
 #   ./run.sh --sync-test              the property tests that need the engine
 #   ./run.sh --playground             the UI playground, arguments passed through
 #                                     (docs/ui-playground.md: --story, --snapshot)
+#   ./run.sh --sanitize KIND --test   a suite or the renderer under a sanitizer, in
+#                                     a build directory of its own: KIND is address
+#                                     (ASan+UBSan), thread (TSan) or realtime (RTSan);
+#                                     then --test, --sync-test or --render ...
 #
 # The first configure on a machine downloads tracktion_engine and JUCE (~500MB)
 # and takes a while. It goes to a directory every checkout and build directory
@@ -20,14 +24,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,12p' "$0" | cut -c3-; }
+usage() { sed -n '3,16p' "$0" | cut -c3-; }
 
 mode=release
 target=carve
+sanitize=
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --asan)     mode=asan; shift ;;
+        --sanitize) sanitize=${2:?--sanitize takes address, thread or realtime}; shift 2 ;;
         --render)   target=carve-render; shift; break ;;
         --test)     mode=test; target=carve-tests; shift; break ;;
         --sync-test) mode=sync-test; target=carve-sync-tests; shift; break ;;
@@ -37,7 +43,17 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ $mode == test ]]; then
+if [[ -n $sanitize ]]; then
+    # Sanitizer builds of the suites and the renderer: docs/DEVELOPMENT.md
+    # (Sanitizer). The flags and runtime options live in the script, so CI
+    # and this share one definition.
+    [[ $target == carve-tests || $target == carve-sync-tests || $target == carve-render ]] \
+        || { echo "--sanitize goes with --test, --sync-test or --render" >&2; exit 2; }
+    # shellcheck source=scripts/sanitizers/sanitize-env.sh
+    source scripts/sanitizers/sanitize-env.sh "$sanitize"
+    # Every time, not only the first: the flags carry the ignorelist's hash.
+    cmake -B "$build_dir" "${configure_args[@]}" > /dev/null
+elif [[ $mode == test ]]; then
     # Its own directory at Debug, so the assertions the properties rely on are
     # live and the app's Release build is left alone.
     build_dir=build-tests
