@@ -1985,16 +1985,28 @@ void Song::clampValues() const
     // A value that reads as NaN ("nan" in a hand-edited file) is removed, so
     // the default is read in its place: a clamp passes NaN straight through,
     // and a NaN written back as a double could not even be saved (JUCE casts
-    // it to int on the way out, which is undefined behaviour).
+    // it to int on the way out, which is undefined behaviour). So is one
+    // still infinite after its clamp ("1e309" for a note's start, where only
+    // the bottom is clamped): nothing in the song sits at infinity.
     auto clamp = [] (juce::ValueTree node, const juce::Identifier& property, auto clamped)
     {
         if (! node.hasProperty (property))
             return;
 
-        if (std::isnan ((double) node.getProperty (property)))
+        const auto value = node.getProperty (property);
+
+        if (std::isnan ((double) value))
+        {
             node.removeProperty (property, nullptr);
+            return;
+        }
+
+        const auto result = clamped (value);
+
+        if (std::isfinite ((double) result))
+            node.setProperty (property, result, nullptr);
         else
-            node.setProperty (property, clamped (node.getProperty (property)), nullptr);
+            node.removeProperty (property, nullptr);
     };
 
     for (const auto& generator : getGenerators())

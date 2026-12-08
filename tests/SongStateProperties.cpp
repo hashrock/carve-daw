@@ -2044,6 +2044,24 @@ TEST_CASE ("A loop range ending at no finite beat is dropped on load", "[song][x
     CHECK_FALSE (loaded->state.hasProperty (ids::loopEnd));
 }
 
+// Found by the song fuzzer (fuzz/corpus/song/note-at-infinity.carve): a note's
+// start is clamped only from below, so "1e309" stayed infinite.
+TEST_CASE ("A note at infinity loads at its default place", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Far"><GENERATORS><GENERATOR id="g" type="sampler">)"
+                                       R"(<PATTERNS><PATTERN id="p"><NOTE start="1e309" length="1e309" pitch="60"/>)"
+                                       R"(</PATTERN></PATTERNS></GENERATOR></GENERATORS></SONG>)");
+    REQUIRE (loaded.has_value());
+
+    for (const auto& generator : loaded->getGenerators())
+        for (const auto& pattern : generator.getPatterns())
+            for (const auto& note : pattern.getNotes())
+            {
+                CHECK (std::isfinite (note.getStart()));
+                CHECK (std::isfinite (note.getLength()));
+            }
+}
+
 // Found by the song fuzzer (fuzz/corpus/song/tempo-change-infinite-bpm.carve):
 // a tempo change's bpm was read unclamped, so "1e310" made an infinite tempo.
 TEST_CASE ("A tempo change's bpm is clamped on load", "[song][xml]")
