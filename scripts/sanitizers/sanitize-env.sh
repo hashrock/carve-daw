@@ -1,7 +1,8 @@
 # Sourced by run.sh (and usable from CI) with one argument -- address, thread
 # or realtime -- from the repository root. Sets build_dir, config and
 # configure_args for a sanitizer build of carve-tests, carve-sync-tests and
-# carve-render, and exports the sanitizer's runtime options. See
+# carve-render, and exports the sanitizer's runtime options -- this
+# script's, then whatever *SAN_OPTIONS already held, which win. See
 # docs/DEVELOPMENT.md (Sanitizer).
 #
 # Every kind compiles the whole tree with the sanitizer, tracktion and JUCE
@@ -39,15 +40,15 @@ case "$1" in
         # which reads a juce::Atomic in juce_Time.cpp that is dynamically
         # initialised (to the 0 it already holds) -- JUCE's order, harmless,
         # and not suppressible by file in Apple's ASan.
-        export ASAN_OPTIONS=${ASAN_OPTIONS:-halt_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1:print_stacktrace=1}
-        export UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}
+        export ASAN_OPTIONS="halt_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1:print_stacktrace=1${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
+        export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1${UBSAN_OPTIONS:+:$UBSAN_OPTIONS}"
         ;;
     thread)
         build_dir=build-tsan
         carve_sanitizer_flags="-fsanitize=thread"
         carve_sanitizer_link="-fsanitize=thread"
         carve_sanitizer_compiler=()
-        export TSAN_OPTIONS=${TSAN_OPTIONS:-halt_on_error=1:second_deadlock_stack=1:suppressions=$carve_sanitizer_dir/tsan.supp}
+        export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1:suppressions=$carve_sanitizer_dir/tsan.supp${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
         ;;
     realtime)
         # RealtimeSanitizer is LLVM 20 and later; Apple's clang does not have
@@ -71,9 +72,10 @@ case "$1" in
         carve_sanitizer_link="-fsanitize=realtime"
         carve_sanitizer_compiler=(-DCMAKE_C_COMPILER="$carve_llvm/bin/clang" -DCMAKE_CXX_COMPILER="$carve_llvm/bin/clang++")
         carve_sanitizer_compiler+=(-DCMAKE_OSX_SYSROOT="$carve_sdk" -DCMAKE_AR=/usr/bin/ar -DCMAKE_RANLIB=/usr/bin/ranlib)
-        # Every violation, not only the first: halt_on_error=0 lists each
-        # distinct stack once. CI sets halt_on_error=1 to make one fail.
-        export RTSAN_OPTIONS=${RTSAN_OPTIONS:-halt_on_error=0:print_stats_on_exit=1:suppressions=$carve_sanitizer_dir/rtsan.supp}
+        # The first violation ends the run with a failing status, as the
+        # other kinds do; RTSAN_OPTIONS=halt_on_error=0 instead lists every
+        # distinct stack once and exits 0 (the counts are printed at exit).
+        export RTSAN_OPTIONS="halt_on_error=1:print_stats_on_exit=1:suppressions=$carve_sanitizer_dir/rtsan.supp${RTSAN_OPTIONS:+:$RTSAN_OPTIONS}"
         ;;
     *)
         echo "--sanitize takes address, thread or realtime, not '$1'" >&2
