@@ -1787,6 +1787,17 @@ TEST_CASE ("A song naming an attribute twice is read and saved with the first", 
     CHECK (again->toXmlString() == loaded->toXmlString());
 }
 
+// Found by the song fuzzer (fuzz/corpus/song/processing-instruction-in-text.carve):
+// JUCE's parser went round for ever on a processing instruction between two
+// runs of text. patches/juce-xml-processing-instruction-in-text.patch; this
+// hangs without it.
+TEST_CASE ("A song with a processing instruction in its text opens", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Text" tempo="120">x<?pi?>y</SONG>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getName() == "Text");
+}
+
 
 //==============================================================================
 // Counting and indexing children by type

@@ -135,7 +135,9 @@ unset(_carve_git_config_next)
 # UIScene lifecycle, which iPadOS 27 requires, and the releases since carry
 # fixes to it. JUCE 9 would need tracktion's develop branch.
 # CARVE_JUCE_PATCHES, applied inside modules/juce after that checkout, is
-# for fixes to JUCE itself; there are none at the moment.
+# for fixes to JUCE itself:
+#   * a processing instruction in an element's text no longer hangs the
+#     XML parser (found by fuzz/, the song target)
 set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
@@ -145,7 +147,8 @@ set(CARVE_TRACKTION_PATCHES
     tracktion-wave-clip-sinc-only-when-resampling.patch
     tracktion-pan-law-3db-unity-centre.patch
     tracktion-juce-8.0.17-api.patch)
-set(CARVE_JUCE_PATCHES)
+set(CARVE_JUCE_PATCHES
+    juce-xml-processing-instruction-in-text.patch)
 
 # The checkout (~500MB with JUCE) is kept outside any one build directory, in
 # a directory every checkout of this repository shares: a new worktree or
