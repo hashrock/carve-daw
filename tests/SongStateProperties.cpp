@@ -126,6 +126,17 @@ enum Op
 using Step = std::tuple<int, int, int, int, double>;
 using Steps = std::vector<Step>;
 
+// What the sync's capture writes, standing in for it: a plugin tree of the
+// type the generator plays (its own type name will do here), holding the
+// knob value `x`.
+void captureKnobs (Generator& generator, double x)
+{
+    juce::ValueTree knobs ("PLUGIN");
+    knobs.setProperty (ids::type, generator.getType(), nullptr);
+    knobs.setProperty ("knob", x, nullptr);
+    generator.setInternalState (knobs, nullptr);
+}
+
 rc::Gen<Step> genStep()
 {
     return rc::gen::tuple (rc::gen::inRange (0, (int) numOps),
@@ -424,16 +435,9 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
 
         case captureInstrument:
         {
-            // Stands in for the sync's capture: a plugin tree of the type the
-            // generator plays (its own type name will do here), holding the
-            // knob value `x`.
+            // Stands in for the sync's capture (see captureKnobs).
             if (auto generator = pickGenerator (song, a, [] (const Generator& g) { return g.keepsPluginState(); }))
-            {
-                juce::ValueTree knobs ("PLUGIN");
-                knobs.setProperty (ids::type, generator->getType(), nullptr);
-                knobs.setProperty ("knob", x, nullptr);
-                generator->setInternalState (knobs, nullptr);
-            }
+                captureKnobs (*generator, x);
             return;
         }
 
@@ -1162,37 +1166,67 @@ TEST_CASE ("Undoing one step undoes one step", "[song][undo]")
 // Unsaved changes: the title's "*" is isSameDocument against the song as it
 // was saved, so it has to come back clean when the edits do.
 
+namespace
+{
+    // The document as MainComponent::capturedDocument compares it: without
+    // the instrument states the generators' types do not read (#150). Here a
+    // capture names its state after the generator's own type (see
+    // captureInstrument), where the sync uses the plugin's.
+    juce::ValueTree comparable (const juce::ValueTree& songState)
+    {
+        auto copy = songState.createCopy();
+
+        for (auto generator : Song (copy).getGenerators())
+            generator.dropInternalStatesOtherThan (generator.keepsPluginState() ? generator.getType() : juce::String(),
+                                                   nullptr);
+
+        return copy;
+    }
+}
+
 TEST_CASE ("Undoing back to the save point leaves nothing unsaved", "[song][undo][dirty]")
 {
     REQUIRE (rc::check ("the document is the saved one again", [] {
         Edited edited;
         edited.run (*genSteps());
 
-        const auto saved = edited.song.state.createCopy();
+        // A save captures every instrument first (MainComponent::markSaved),
+        // and nothing after it turns a knob: the edits below are the song's
+        // own, so a capture among them finds the knobs where the save did.
+        constexpr double liveKnob = 0.5;
+
+        for (auto generator : edited.song.getGenerators())
+            if (generator.keepsPluginState())
+                captureKnobs (generator, liveKnob);
+
+        const auto saved = comparable (edited.song.state);
         const auto savedText = describe (edited.song);
 
         // Edits after the save, kept in a history of their own so that
         // undoing all of it lands exactly on the save point.
         auto after = makeUndoManager();
 
-        for (const auto& step : *genSteps())
+        for (auto step : *genSteps())
         {
             // Solo is the one change undo does not take back (see
             // Generator::setSoloed), so the save point is not behind it.
             if (std::get<0> (step) == setMixer && std::get<2> (step) % 4 == 3)
                 continue;
 
+            if (std::get<0> (step) == captureInstrument)
+                std::get<4> (step) = liveKnob;
+
             apply (edited.song, after, step);
 
             // Anything that reads differently is a difference.
             if (describe (edited.song) != savedText)
-                RC_ASSERT (! isSameDocument (saved, edited.song.state));
+                RC_ASSERT (! isSameDocument (saved, comparable (edited.song.state)));
         }
 
         while (after.undo())
         {}
 
-        RC_ASSERT (isSameDocument (saved, edited.song.state));
+        RC_ASSERT (isSameDocument (saved, comparable (edited.song.state)));
     }));
 }
 
