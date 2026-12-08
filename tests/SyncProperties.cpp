@@ -392,13 +392,17 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
                 }
             break;
 
+        // Not on an audio row: it plays files, and no gesture gives it a
+        // pattern (PlaylistComponent::patternForRow) -- the same rule
+        // SongStateProperties' driver keeps, and one findModelProblems
+        // holds the song to. The model would hang one on it all the same.
         case Op::addPattern:
-            if (auto generator = pickGenerator())
+            if (auto generator = pickGenerator(); generator && ! generator->isAudio())
                 generator->createPattern (&um, 4.0);
             break;
 
         case Op::addClip:
-            if (auto generator = pickGenerator())
+            if (auto generator = pickGenerator(); generator && ! generator->isAudio())
                 if (const auto patterns = generator->getPatterns(); ! patterns.empty())
                     song.getPlaylist().addClip (*generator,
                                                 patterns[(size_t) wrapIndex (b, (int) patterns.size())],
