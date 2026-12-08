@@ -146,6 +146,53 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
 
+## ファジング
+
+ユーザーが外から持ち込むファイルを読むコード (パーサとデコーダ) を libFuzzer + ASan + UBSan で叩く。対象は `fuzz/targets/` に 1 ファイル 1 ターゲットで、どれもエンジンをリンクしない (`carve-tests` と同じく JUCE のモジュールとモデル層のソースだけ)。
+
+| ターゲット | 入口 | 読んだあとにやること |
+|---|---|---|
+| `song` | `Song::fromXml` (`.carve`) | アプリと同じようにモデルを全部読み、`clampValues` の範囲・保存して読み直すと同じ文書になること・ジェネレータの複製と削除を Undo すると元に戻ることを確かめる |
+| `ust` | `voice::ust::parse` (`.ust`、Shift_JIS/UTF-8) | UTAU のパターンに `applyToPattern` で書き込み、ノートと描いたピッチがモデルの範囲内で有限か見る |
+| `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
+| `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
+| `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン) と `utau::layoutNote` |
+
+`voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
+
+```sh
+scripts/fuzz.sh                           # 全ターゲットを 10 分ずつ
+scripts/fuzz.sh --seconds 3600 song       # 曲ファイルだけ 1 時間
+scripts/fuzz.sh --jobs 4 song             # 4 プロセスで (-fork)
+scripts/fuzz.sh --replay                  # コミット済みコーパスを 1 回ずつ流す (回帰テスト)
+scripts/fuzz.sh --replay --generated      # ファジングで育ったコーパスも流す
+scripts/fuzz.sh --minimize song fuzz/artifacts/song/crash-...   # 落ちる入力を最小化
+```
+
+Apple の clang には libFuzzer がないので、ファジングは Homebrew の LLVM (`brew install llvm`、別の場所なら `FUZZ_CXX`) で `build-fuzz` にビルドする。`--replay` は既定のコンパイラで `build-fuzz-replay` にビルドする (同じターゲットを `fuzz/ReplayMain.cpp` の `main` でリンクしたもの。ASan/UBSan は付く)。CMake からは `-DCARVE_BUILD_FUZZERS=ON` で `carve-fuzz-<名前>` (libFuzzer があるときだけ) と `carve-fuzz-<名前>-replay` ができる。まとめてビルドするターゲットは `carve-fuzzers` と `carve-fuzz-replays`。
+
+コーパスの置き場所:
+
+- `fuzz/corpus/<名前>/` シードと、見つかった不具合の再現入力。コミットする。小さく、手で作ったものだけ (サードパーティの音源や曲は置かない)。`--replay` が毎回流す
+- `fuzz/generated/<名前>/` ファジングが見つけた入力。git に入れない
+- `fuzz/artifacts/<名前>/` 落ちた入力 (`crash-*`・`leak-*`・`timeout-*`)。git に入れない
+- `fuzz/dict/<名前>.dict` libFuzzer の辞書 (あれば自動で使う)。曲のスキーマにノードやプロパティを足したら `song.dict` にも足す
+
+落ちたときの流れ: `--minimize` で小さくする → 直す → 最小化した入力を分かりやすい名前で `fuzz/corpus/<名前>/` に置く → 自然に書けるなら `carve-tests` にも回帰テストを足す (例: `SongStateProperties.cpp` の「属性を 2 回書いた曲」、`UstImportTests.cpp` の「壊れた数値」)。修正の前にその入力で replay が落ち、後で通ることを確かめてからコミットする。
+
+ターゲットの性質チェックは `CARVE_FUZZ_CHECK` (`fuzz/FuzzSupport.h`) で書く。ビルドは NDEBUG で `jassert` は黙っているので、ファザーに不具合として拾わせたい条件は必ずこれで書く。
+
+リーク検出 (LeakSanitizer) は Linux でだけ有効にしている。Mac では Apple の ASan にそもそもなく、Homebrew の方はシステムのデマングラのバッファをリークとして報告するうえ、libFuzzer が「確保が解放より多かった入力」のたびにヒープ全体を走査するので (JUCE の文字列プールが育つだけで該当する) voicebank が毎秒 1 入力まで落ちた。抑制は `fuzz/lsan.supp` にあり、1 行ごとに理由を書く (今あるのは libFuzzer 自身のスレッドだけ)。
+
+JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。パッチを足すと共有の tracktion チェックアウトが新しく作られ、エンジンも全部コンパイルし直しになる。
+
+ターゲットを足すとき:
+
+1. `fuzz/targets/<Name>Fuzz.cpp` に `LLVMFuzzerTestOneInput` を書く。パースで終わらせず、アプリが読んだあとにやること (モデルへの書き込み・正規化・Undo など) まで通し、守るべき性質を `CARVE_FUZZ_CHECK` で書く。ファイルしか受け付けない入口は、ストリームやメモリを受ける版を切り出す (`midiio::read` がその例)
+2. `fuzz/CMakeLists.txt` の `CARVE_FUZZ_TARGETS` に名前を足し、新しいソースが要るなら `carve-fuzz-sources` に足す
+3. `fuzz/corpus/<名前>/` にシードを 1〜2 個、`scripts/fuzz.sh` の `all_targets` に名前を足す
+4. `scripts/fuzz.sh --replay <名前>` が通り、`scripts/fuzz.sh --seconds 600 <名前>` で何も出なくなるまで回す
+
 ## CLI
 
 ```sh

@@ -52,10 +52,21 @@ done
 
 build_jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 
-# ASan's leak checker as well, where the platform has one; abort rather than
-# exit on a report so libFuzzer keeps the input. Leaks inside JUCE's
-# never-freed singletons are suppressed in fuzz/lsan.supp, each with why.
-export ASAN_OPTIONS=${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=1:print_stacktrace=1}
+# Abort rather than exit on a report, so libFuzzer keeps the input.
+#
+# The leak checker only off the Mac. Apple's ASan has none (and refuses to
+# start when asked for one); Homebrew's has, but there it reports its own
+# symbolizer's buffers, and libFuzzer runs a whole-heap leak scan after
+# every input that allocated more than it freed -- which, with JUCE's string
+# pool growing as it should, is most of them: the voicebank target ran at 1
+# input a second with it, 236 without. On Linux it is on, with what it must
+# not report in fuzz/lsan.supp, each with why.
+if [[ $(uname) == Darwin ]]; then
+    leaks=0
+else
+    leaks=1
+fi
+export ASAN_OPTIONS=${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=$leaks:print_stacktrace=1}
 export UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}
 export LSAN_OPTIONS=${LSAN_OPTIONS:-suppressions=$PWD/fuzz/lsan.supp}
 
@@ -70,20 +81,31 @@ if [[ $mode == replay ]]; then
     for t in "${targets[@]}"; do build_targets+=("carve-fuzz-$t-replay"); done
     cmake --build "$build_dir" --target "${build_targets[@]}" --parallel "$build_jobs"
 
+    status=0
     for t in "${targets[@]}"; do
         dirs=("fuzz/corpus/$t")
         [[ $generated == 1 && -d fuzz/generated/$t ]] && dirs+=("fuzz/generated/$t")
-        echo "== $t: ${dirs[*]}"
-        "$build_dir/fuzz/carve-fuzz-$t-replay" "${dirs[@]}" 2>&1 | tail -n 1
-        [[ ${PIPESTATUS[0]} == 0 ]] || exit 1
+        log="$build_dir/replay-$t.log"
+        if "$build_dir/fuzz/carve-fuzz-$t-replay" "${dirs[@]}" > "$log" 2>&1; then
+            echo "== $t: $(tail -n 1 "$log")"
+        else
+            # The last "Running:" line names the input; the report follows it.
+            echo "== $t: FAILED" >&2
+            tail -n 40 "$log" >&2
+            status=1
+        fi
     done
-    exit 0
+    exit $status
 fi
 
-cxx=${FUZZ_CXX:-/opt/homebrew/opt/llvm/bin/clang++}
+if [[ $(uname) == Darwin ]]; then
+    cxx=${FUZZ_CXX:-/opt/homebrew/opt/llvm/bin/clang++}
+else
+    cxx=${FUZZ_CXX:-clang++}
+fi
 cc=${FUZZ_CC:-${cxx%++}}
 
-if [[ ! -x $cxx ]]; then
+if ! command -v "$cxx" > /dev/null; then
     echo "No clang with libFuzzer at $cxx: brew install llvm, or set FUZZ_CXX." >&2
     exit 1
 fi

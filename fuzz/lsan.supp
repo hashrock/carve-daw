@@ -1,5 +1,10 @@
 # LeakSanitizer suppressions for the fuzz targets (scripts/fuzz.sh points
 # LSAN_OPTIONS here). Each one says why the leak is not ours to fix.
+#
+# The leak checker runs on Linux only (see scripts/fuzz.sh). On the Mac,
+# Homebrew's LSan reports the system demangler's buffers -- every report
+# there was __cxa_demangle under libFuzzer's or LSan's own symbolizing, with
+# no frame of ours -- and would need its internals listed here.
 
 # libFuzzer's own: the thread that watches the process's memory for
 # -rss_limit_mb is a std::thread it starts and never joins, by design. The
