@@ -86,7 +86,7 @@ esac
 config=Debug
 configure_args=(
     -DCMAKE_BUILD_TYPE=Debug
-    "${carve_sanitizer_compiler[@]}"
+    ${carve_sanitizer_compiler[@]+"${carve_sanitizer_compiler[@]}"}
     -DCMAKE_C_FLAGS="$carve_sanitizer_common $carve_sanitizer_flags"
     -DCMAKE_CXX_FLAGS="$carve_sanitizer_common $carve_sanitizer_flags $carve_sanitizer_cxx_flags"
     -DCMAKE_EXE_LINKER_FLAGS="$carve_sanitizer_link"

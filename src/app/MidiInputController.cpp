@@ -158,15 +158,27 @@ void MidiInputController::refreshDevices()
         return ! device->isEnabled();
     });
 
+    std::vector<const juce::MidiKeyboardState*> dropped;
+
     for (auto& device : listeningTo)
+    {
         if (std::find (wanted.begin(), wanted.end(), device) == wanted.end())
+        {
             device->keyboardState.removeListener (this);
+            dropped.push_back (&device->keyboardState);
+        }
+    }
 
     for (auto& device : wanted)
         if (std::find (listeningTo.begin(), listeningTo.end(), device) == listeningTo.end())
             device->keyboardState.addListener (this);
 
     listeningTo = std::move (wanted);
+
+    // A key still down on a device switched off or unplugged will never be
+    // heard coming up, so its note is ended here or not at all.
+    if (! dropped.empty())
+        releaseHeldFrom (dropped);
 }
 
 void MidiInputController::stopListening()
@@ -180,14 +192,14 @@ void MidiInputController::stopListening()
 //==============================================================================
 // The MIDI thread
 
-void MidiInputController::handleNoteOn (juce::MidiKeyboardState*, int, int midiNoteNumber, float velocity)
+void MidiInputController::handleNoteOn (juce::MidiKeyboardState* source, int midiChannel, int midiNoteNumber, float velocity)
 {
-    push ({ true, midiNoteNumber, toVelocity (velocity), juce::Time::getMillisecondCounterHiRes() });
+    push ({ true, midiNoteNumber, toVelocity (velocity), juce::Time::getMillisecondCounterHiRes(), source, midiChannel });
 }
 
-void MidiInputController::handleNoteOff (juce::MidiKeyboardState*, int, int midiNoteNumber, float)
+void MidiInputController::handleNoteOff (juce::MidiKeyboardState* source, int midiChannel, int midiNoteNumber, float)
 {
-    push ({ false, midiNoteNumber, 0, juce::Time::getMillisecondCounterHiRes() });
+    push ({ false, midiNoteNumber, 0, juce::Time::getMillisecondCounterHiRes(), source, midiChannel });
 }
 
 void MidiInputController::push (Event event)
@@ -219,6 +231,11 @@ void MidiInputController::handleAsyncUpdate()
         pending.swap (events);
     }
 
+    handleEvents (pending);
+}
+
+void MidiInputController::handleEvents (const std::vector<Event>& pending)
+{
     if (pending.empty())
         return;
 
@@ -237,11 +254,6 @@ void MidiInputController::handleAsyncUpdate()
 
 void MidiInputController::handleEvent (const Event& event, double nowMs, double playheadSeconds)
 {
-    // A release goes where its press went.
-    const auto press = std::find_if (held.begin(), held.end(), [&] (const Held& h) { return h.pitch == event.pitch; });
-    sound (! event.isNoteOn && press != held.end() ? press->target : currentTarget(),
-           event.pitch, event.velocity, event.isNoteOn);
-
     const bool rolling = edit.getTransport().isPlaying() && playheadSeconds >= 0.0;
 
     // Back to where it was played: the playhead as it is now, less however
@@ -257,39 +269,73 @@ void MidiInputController::handleEvent (const Event& event, double nowMs, double 
     const auto captureBeat = captureClock (event.wallClockMs,
                                            edit.tempoSequence.getBpmAt (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat))));
 
+    // The press this ends: the same key of the same keyboard. A note-on can
+    // end one too. A MidiKeyboardState reports every note-on, even for a key
+    // it already has down -- two typed keys an octave apart reach the same
+    // note, and the on-screen keyboard plays into the typing keyboard's state
+    // -- but keeps one bit per key, so it reports only one release. The
+    // second press ends the first, as far as the state is concerned, and so
+    // here too: kept, the first would take the next release of its pitch,
+    // and send that note-off to wherever it had gone.
+    const auto press = std::find_if (held.begin(), held.end(), [&] (const Held& h)
+    {
+        return h.source == event.source && h.channel == event.channel && h.pitch == event.pitch;
+    });
+
+    if (press != held.end())
+        release (press, beat, captureBeat);
+    else if (! event.isNoteOn)
+        sound (currentTarget(), event.pitch, 0, false);   // a press from before this listened
+
     if (event.isNoteOn)
     {
-        held.push_back ({ event.pitch, event.velocity, beat, recording && rolling, captureBeat,
-                          rolling ? std::optional (song.toBarsAndBeats (beat).beat) : std::nullopt,
+        sound (currentTarget(), event.pitch, event.velocity, true);
+        held.push_back ({ event.source, event.channel, event.pitch, event.velocity, beat, recording && rolling,
+                          captureBeat, rolling ? std::optional (song.toBarsAndBeats (beat).beat) : std::nullopt,
                           currentTarget() });
-        return;
-    }
-
-    for (auto it = held.begin(); it != held.end(); ++it)
-    {
-        if (it->pitch != event.pitch)
-            continue;
-
-        if (it->recorded)
-            writeNote (*it, beat);
-
-        // Dropped a quarter at a time, so a long session at the cap is not
-        // shifting the whole buffer on every note.
-        if (played.size() >= maxPlayedNotes)
-            played.erase (played.begin(), played.begin() + (std::ptrdiff_t) (maxPlayedNotes / 4));
-
-        // Releases come almost in order of the starts, so this lands at or
-        // near the end.
-        const model::capture::PlayedNote note { it->captureBeat, captureBeat, it->pitch, it->velocity, it->barPhase };
-        played.insert (std::upper_bound (played.begin(), played.end(), note,
-                                         [] (const auto& a, const auto& b) { return a.startBeat < b.startBeat; }),
-                       note);
-
-        held.erase (it);
-        return;
     }
 }
 
+void MidiInputController::release (std::vector<Held>::iterator press, double endBeat, double captureEndBeat)
+{
+    // A release goes where its press went.
+    sound (press->target, press->pitch, 0, false);
+
+    if (press->recorded)
+        writeNote (*press, endBeat);
+
+    // Dropped a quarter at a time, so a long session at the cap is not
+    // shifting the whole buffer on every note.
+    if (played.size() >= maxPlayedNotes)
+        played.erase (played.begin(), played.begin() + (std::ptrdiff_t) (maxPlayedNotes / 4));
+
+    // Releases come almost in order of the starts, so this lands at or near
+    // the end.
+    const model::capture::PlayedNote note { press->captureBeat, captureEndBeat, press->pitch, press->velocity, press->barPhase };
+    played.insert (std::upper_bound (played.begin(), played.end(), note,
+                                     [] (const auto& a, const auto& b) { return a.startBeat < b.startBeat; }),
+                   note);
+
+    held.erase (press);
+}
+
+void MidiInputController::releaseHeldFrom (const std::vector<const juce::MidiKeyboardState*>& sources)
+{
+    // What those keyboards sent before they went comes first, so a press
+    // still in the queue is not left behind to be held for ever.
+    handleAsyncUpdate();
+
+    std::vector<Event> releases;
+    const auto nowMs = juce::Time::getMillisecondCounterHiRes();
+
+    for (const auto& h : held)
+        if (std::find (sources.begin(), sources.end(), h.source) != sources.end())
+            releases.push_back ({ false, h.pitch, 0, nowMs, h.source, h.channel });
+
+    handleEvents (releases);
+}
+
+//==============================================================================
 void MidiInputController::timerCallback()
 {
     if (! recording)

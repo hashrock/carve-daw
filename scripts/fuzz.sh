@@ -128,7 +128,7 @@ if [[ ! -f $build_dir/CMakeCache.txt ]]; then
           -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g" \
           -DCMAKE_C_COMPILER="$cc" \
           -DCMAKE_CXX_COMPILER="$cxx" \
-          "${archive_tools[@]}" \
+          ${archive_tools[@]+"${archive_tools[@]}"} \
           -DCARVE_USE_PCH=OFF \
           -DCARVE_BUILD_FUZZERS=ON \
           -DCARVE_BUILD_TESTS=OFF \

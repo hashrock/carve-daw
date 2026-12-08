@@ -1445,7 +1445,12 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   cmake --build build --target carve-sync-tests --parallel
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
-    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp)
+    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
+        tests/LiveInputNoteOffs.cpp
+        # The live keyboard path, built again here: LiveInputNoteOffs.cpp
+        # drives the app's own MidiInputController (spec/notes.qnt).
+        src/app/MidiInputController.cpp
+        src/app/TypingKeyboard.cpp)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
     # writes them), read from the checkout rather than copied next to the

@@ -188,7 +188,12 @@ TEST_CASE ("Cuts stay a valid set under any sequence of edits, and undo all the 
         auto generator = makeBreak (song, *rc::gen::inRange (1, 33), {});
         const auto originalXml = song.toXmlString();
 
-        juce::UndoManager undo;
+        // Room for every step, as in SongStateProperties' makeUndoManager:
+        // by default an UndoManager drops its oldest transactions past 30
+        // once they add up to 30000 units, and with dozens of slices each
+        // edit renumbers dozens of notes, so undo could not go all the way
+        // back whatever the edits did.
+        juce::UndoManager undo (1000 * 1000 * 1000, 1);
         const auto steps = *rc::gen::inRange (1, 40);
 
         for (int step = 0; step < steps; ++step)

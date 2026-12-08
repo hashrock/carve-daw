@@ -238,7 +238,8 @@ note-off の検査。Sanitizer のジョブは `RC_PARAMS` で回数を減らし
 
 ### ツールのバージョン (`mise.toml`)
 
-node と quint は `mise.toml` で固定している。チェックアウトで `mise install` すれば揃う。
+node と quint は `mise.toml` で固定している。チェックアウトで `mise trust` (設定ファイルを信頼する。
+チェックアウトとワークツリーごとに 1 回) のあと `mise install` すれば揃う。
 CI の quint も同じ行からバージョンを読む。clang-format / clang-tidy は Homebrew の llvm
 (`/opt/homebrew/opt/llvm/bin`) を使い、期待するメジャーバージョンを `mise.toml` の
 `CARVE_LLVM_MAJOR` に書いてある (版が違うと整形結果が変わるため)。Python は固定しない
