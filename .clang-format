@@ -123,4 +123,10 @@ SpacesBeforeTrailingComments: 1
 SpacesInAngles: Never
 SpacesInContainerLiterals: true
 InsertBraces: false
+---
+# Objective-C++ (the .mm sources): not formatted. They are JUCE-style C++
+# around a few message sends written the way Apple's examples write them,
+# and clang-format's Objective-C rules rewrite both.
+Language: ObjC
+DisableFormat: true
 ...
