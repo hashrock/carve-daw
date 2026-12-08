@@ -1,0 +1,26 @@
+# The tools the checks run with, pinned so a machine and CI agree on them
+# (docs/DEVELOPMENT.md, 検査). `mise install` in the checkout fetches them.
+#
+# Not here: the compiler, CMake and ccache. The build takes Xcode's clang and
+# whatever CMake (>= 3.24) and ccache are on the PATH, as CI's runner does;
+# pinning CMake here would point existing build directories at a different
+# cmake and regenerate them.
+#
+# Nor Python. The checks need only its standard library (any python3 >= 3.9
+# runs them), but the other scripts want Pillow and numpy
+# (docs/DEVELOPMENT.md, スクリプトが使う開発用ツール), and a pinned Python
+# would put a bare interpreter without them first on the PATH in this
+# directory.
+
+[tools]
+# For quint, and nothing else in the repository.
+node = "22"
+# scripts/check-specs.sh. CI installs the same version, read from this line.
+"npm:@informalsystems/quint" = "0.35.0"
+
+[env]
+# clang-format and clang-tidy come from Homebrew's llvm
+# (/opt/homebrew/opt/llvm/bin), which mise does not install. Their output
+# changes between major versions, so the format and tidy checks compare
+# against this one and say so when the installed one differs.
+CARVE_LLVM_MAJOR = "23"

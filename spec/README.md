@@ -24,6 +24,8 @@ quint run spec/document.qnt --main=legacy --invariant=knobsKept --max-steps=5 --
 quint run spec/document.qnt --main=legacy --invariant=saveReloadsAsSeen --max-steps=8 --max-samples=50000
 ```
 
+CI（`.github/workflows/test.yml` の `specs`）と `./run.sh --check` は `scripts/check-specs.sh` で、`document.qnt` の冒頭にある `// quint-ci:` の行（`current` の `holds` と、`legacy` で破れるはずの性質）を回す。サンプル数は上より少ない。新しい仕様を足すときも同じ行を書く（[DEVELOPMENT.md](../docs/DEVELOPMENT.md) の「検査」）。
+
 `quint verify`（Apalache）は使えない。モデルが長さの変わるリストを `range(0, length)` で回すため、Apalache が受け付けない。検証はシミュレータによるランダム探索で行う。
 
 ## 性質
