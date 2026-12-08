@@ -137,6 +137,12 @@ private:
     void toggleTypingKeyboard();
     void openGuide();
 
+    // Every undo and redo in the app, which first put the live instruments'
+    // knobs into the song (see undoOrRedo).
+    void undo();
+    void redo();
+    void undoOrRedo (bool isUndo);
+
     // One window per selection, the tab picking which half is in front. The
     // pattern editor above and the playlist's label double-click land here.
     void openGeneratorWindow (GeneratorWindow::Tab);

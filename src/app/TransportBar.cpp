@@ -504,8 +504,8 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     loopLengthDisplay.onEdited = [this] (const juce::String& t) { setLoopBars (getLoopStartBar(), t.getIntValue()); };
 
     // --- undo / redo
-    undoButton.onClick = [this] { undoManager.undo(); };
-    redoButton.onClick = [this] { undoManager.redo(); };
+    undoButton.onClick = [this] { if (onUndo) onUndo(); else undoManager.undo(); };
+    redoButton.onClick = [this] { if (onRedo) onRedo(); else undoManager.redo(); };
     undoButton.setTooltip (keynames::forPlatform (TRANS ("Undo (cmd-Z)")));
     redoButton.setTooltip (keynames::forPlatform (TRANS ("Redo (shift-cmd-Z)")));
 

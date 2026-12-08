@@ -210,6 +210,9 @@ public:
     // The clip properties panel's switch, on a touch screen (see
     // MainComponent::setPropertiesShown). The button is not there otherwise.
     std::function<void()> onToggleProperties;
+
+    // The undo and redo buttons. Unset, they go to the undo manager straight.
+    std::function<void()> onUndo, onRedo;
     void setPropertiesShown (bool shown);
 
     // The keyboard button: on a touch screen the on-screen keyboard
