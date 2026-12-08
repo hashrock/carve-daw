@@ -194,6 +194,10 @@ namespace
 
 DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int maxHeight)
 {
+    // The largest canvas, and the largest frame, decoded: past this a GIF is
+    // not a picture anyone made to be shown.
+    constexpr int maxSide = 8192;
+
     DecodedAnimation result;
     Reader in { static_cast<const uint8_t*> (rawData), size };
 
@@ -206,7 +210,7 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
     const int background = in.byte();
     in.byte();   // aspect ratio
 
-    if (canvasWidth <= 0 || canvasHeight <= 0 || canvasWidth > 8192 || canvasHeight > 8192 || packed < 0)
+    if (canvasWidth <= 0 || canvasHeight <= 0 || canvasWidth > maxSide || canvasHeight > maxSide || packed < 0)
         return result;
 
     Palette globalPalette {};
@@ -277,7 +281,40 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
         if (width <= 0 || height <= 0)
             continue;
 
-        const auto indices = decodeLzw (stream, minCodeSize, (size_t) width * (size_t) height);
+        // A frame bigger than any canvas is broken in the same way: its
+        // descriptor (two bytes a side) can claim 65535 x 65535, four billion
+        // pixels, and the decoder set out to make every one of them for a
+        // canvas of a few hundred. A file broken after its first frame keeps
+        // the frames it got.
+        if (width > maxSide || height > maxSide)
+            break;
+
+        // Interlaced images store rows in four passes.
+        auto rowFor = [&] (int stored)
+        {
+            if (! interlaced)
+                return stored;
+
+            const int pass1 = (height + 7) / 8, pass2 = (height + 3) / 8, pass3 = (height + 1) / 4;
+
+            if (stored < pass1)                  return stored * 8;
+            stored -= pass1;
+            if (stored < pass2)                  return 4 + stored * 8;
+            stored -= pass2;
+            if (stored < pass3)                  return 2 + stored * 4;
+            stored -= pass3;
+            return 1 + stored * 2;
+        };
+
+        // Only as far into the image as its last row that lands on the
+        // canvas: the rest would be decoded to be thrown away.
+        int storedRows = 0;
+
+        for (int stored = 0; stored < height; ++stored)
+            if (const int y = top + rowFor (stored); y >= 0 && y < canvasHeight)
+                storedRows = stored + 1;
+
+        const auto indices = decodeLzw (stream, minCodeSize, (size_t) width * (size_t) storedRows);
 
         if (disposal == 3)
             saved = canvas.createCopy();
@@ -285,24 +322,7 @@ DecodedAnimation decodeGif (const void* rawData, size_t size, int maxWidth, int 
         {
             juce::Image::BitmapData bitmap (canvas, juce::Image::BitmapData::readWrite);
 
-            // Interlaced images store rows in four passes.
-            auto rowFor = [&] (int stored)
-            {
-                if (! interlaced)
-                    return stored;
-
-                const int pass1 = (height + 7) / 8, pass2 = (height + 3) / 8, pass3 = (height + 1) / 4;
-
-                if (stored < pass1)                  return stored * 8;
-                stored -= pass1;
-                if (stored < pass2)                  return 4 + stored * 8;
-                stored -= pass2;
-                if (stored < pass3)                  return 2 + stored * 4;
-                stored -= pass3;
-                return 1 + stored * 2;
-            };
-
-            for (int stored = 0; stored < height; ++stored)
+            for (int stored = 0; stored < storedRows; ++stored)
             {
                 const int y = top + rowFor (stored);
 

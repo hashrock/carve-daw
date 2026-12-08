@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SONG name="Seed" tempo="128.0" loopStart="0.0" loopEnd="16.0" panLaw="equalPower">
+  <RETURNS>
+    <RETURN id="r1" name="Reverb" busNumber="1" volumeDb="-3.0">
+      <EFFECTS>
+        <EFFECT id="e3" type="reverb" enabled="1"/>
+      </EFFECTS>
+    </RETURN>
+  </RETURNS>
+  <GROUPS>
+    <GROUP id="g1" name="Drums" volumeDb="0.0" pan="0.0"/>
+  </GROUPS>
+  <MASTER volumeDb="-1.0">
+    <EFFECTS>
+      <EFFECT id="e4" type="ducker" enabled="1" sidechainSource="k1"/>
+    </EFFECTS>
+    <MASTERING>
+      <EFFECTS>
+        <EFFECT id="e5" type="limiter"/>
+      </EFFECTS>
+    </MASTERING>
+  </MASTER>
+  <TEMPOS>
+    <TEMPO start="8.0" bpm="140.0"/>
+    <TEMPO start="8.0" bpm="150.0"/>
+  </TEMPOS>
+  <TIMESIGS>
+    <TIMESIG start="4.0" numerator="3" denominator="4"/>
+  </TIMESIGS>
+  <GENERATORS>
+    <GENERATOR id="k1" name="Kick" type="gabber-kick" groupId="g1">
+      <PATTERNS>
+        <PATTERN id="p1" name="A1" lengthBeats="4.0" slot="A1">
+          <NOTE start="0.0" length="0.5" pitch="36" velocity="127"/>
+          <NOTE start="1.0" length="0.5" pitch="36" velocity="100"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+    <GENERATOR id="s1" name="Lead" type="internal-synth" volumeDb="-6.0" pan="0.2">
+      <AUTOMATION>
+        <AUTOCURVE target="volume" param="">
+          <PT beat="0.0" value="0.5" curve="0.0"/>
+          <PT beat="4.0" value="0.8" curve="0.3"/>
+        </AUTOCURVE>
+      </AUTOMATION>
+      <MODIFIERS>
+        <MODIFIER id="m1" kind="lfo" rate="2.0" depth="0.5">
+          <ASSIGN target="instrument" param="cutoff" amount="0.4"/>
+        </MODIFIER>
+      </MODIFIERS>
+      <SENDS>
+        <SEND returnId="r1" gainDb="-12.0"/>
+      </SENDS>
+      <EFFECTS>
+        <EFFECT id="e1" type="delay" enabled="0"/>
+        <EFFECT id="e2" type="compressor" sidechainSource="k1"/>
+      </EFFECTS>
+      <PATTERNS>
+        <PATTERN id="p2" name="Riff" lengthBeats="8.0">
+          <CTRL kind="bend" beat="0.0" value="0.0"/>
+          <CTRL kind="bend" beat="2.0" value="0.5"/>
+          <CTRL kind="mod" beat="1.0" value="1.0"/>
+          <NOTE start="0.0" length="1.0" pitch="60" velocity="90"/>
+          <NOTE start="1.0" length="1.0" pitch="64" velocity="90" tech="slide" slideLen="0.25"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+    <GENERATOR id="u1" name="Singer" type="utau" voiceVibrato="30" voicePortamento="60">
+      <SOUNDS>
+        <SOUND id="v1" name="Teto" file="/nonexistent/Teto" relPath="Media/Teto"/>
+      </SOUNDS>
+      <PATTERNS>
+        <PATTERN id="p3" name="Verse" lengthBeats="4.0">
+          <CTRL kind="pitch" beat="0.5" value="1.5"/>
+          <NOTE start="0.0" length="1.0" pitch="62" velocity="100" lyric="ka" singCons="20" singPre="-10"/>
+          <NOTE start="1.0" length="2.0" pitch="64" velocity="100" lyric="a" singVib="50"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+    <GENERATOR id="b1" name="Break" type="break" breakBars="2" breakRepitch="1">
+      <SOUNDS>
+        <SOUND id="bs" name="amen" file="/nonexistent/amen.wav" length="3.2"/>
+      </SOUNDS>
+      <SLICES>
+        <SLICE start="0.0"/>
+        <SLICE start="0.4"/>
+      </SLICES>
+      <PATTERNS>
+        <PATTERN id="p4" name="Chop" lengthBeats="4.0">
+          <NOTE start="0.0" length="0.25" pitch="36" velocity="100" play="reverse" retrig="4"/>
+          <NOTE start="0.5" length="0.25" pitch="37" velocity="100" play="buzz" buzz="50" buzzRamp="1" tune="-3" rollDyn="cresc" rollStep="2"/>
+        </PATTERN>
+      </PATTERNS>
+    </GENERATOR>
+    <GENERATOR id="a1" name="Audio" type="audio"/>
+    <GENERATOR id="vs" name="Pictures" type="visual-sampler"/>
+  </GENERATORS>
+  <PLAYLIST>
+    <CLIP generatorId="k1" patternId="p1" start="0.0"/>
+    <CLIP id="c2" generatorId="s1" patternId="p2" start="4.0" length="6.0" transpose="2"/>
+    <CLIP id="c3" generatorId="u1" patternId="p3" start="8.0"/>
+    <AUDIOCLIP id="c4" generatorId="a1" file="/nonexistent/vox.wav" relPath="Media/vox.wav" start="2.0" length="4.5" offset="0.5"/>
+    <VISUALCLIP id="c5" generatorId="vs" file="/nonexistent/cut.gif" start="0.0" length="8.0" visualEffect="shake" amount="0.7" playMode="pingpong" rate="source"/>
+  </PLAYLIST>
+</SONG>

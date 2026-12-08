@@ -272,6 +272,14 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
 
     removeControllerPoints (controller, from, to, um);
 
+    // Where the search for the next point's place starts. The points almost
+    // always arrive in beat order, and then the next one's place is after
+    // this one's: searching from there rather than from the top keeps a
+    // long curve (a UST import draws thousands of points) from costing the
+    // square of its length.
+    int searchFrom = 0;
+    double previousBeat = -std::numeric_limits<double>::infinity();
+
     for (const auto& point : points)
     {
         if (point.beat < from || point.beat > to)
@@ -282,11 +290,14 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
         node.setProperty (ids::beat, point.beat, nullptr);
         node.setProperty (ids::value, clampValue (controller, point.value), nullptr);
 
+        if (point.beat < previousBeat)
+            searchFrom = 0;
+
         // In beat order among the curve's points, after the notes' position
         // in the list does not matter: readers pick CTRL children by type.
         int index = state.getNumChildren();
 
-        for (int i = 0; i < state.getNumChildren(); ++i)
+        for (int i = searchFrom; i < state.getNumChildren(); ++i)
         {
             const auto child = state.getChild (i);
 
@@ -298,6 +309,8 @@ void Pattern::replaceControllerPoints (Controller controller, double from, doubl
         }
 
         state.addChild (node, index, um);
+        searchFrom = index + 1;
+        previousBeat = point.beat;
     }
 }
 
@@ -1837,9 +1850,52 @@ Song Song::create (const juce::String& name)
     return song;
 }
 
+namespace
+{
+    // An element that names one attribute twice. XML says it must not, but
+    // JUCE's parser takes it, and ValueTree::fromXml then holds both: every
+    // read sees the first, every write (clampValues included) changes the
+    // first, and a save writes them out one after the other into a single
+    // attribute -- the last one. So the song played with one value and was
+    // saved with the other, and the clamping the load did was undone by the
+    // save. The first is kept, which is the one the song was read with.
+    void dropRepeatedAttributes (juce::XmlElement& element)
+    {
+        std::vector<std::pair<juce::String, juce::String>> kept;
+        bool repeated = false;
+
+        for (int i = 0; i < element.getNumAttributes(); ++i)
+        {
+            const auto name = element.getAttributeName (i);
+
+            if (std::any_of (kept.begin(), kept.end(), [&name] (const auto& k) { return k.first == name; }))
+                repeated = true;
+            else
+                kept.emplace_back (name, element.getAttributeValue (i));
+        }
+
+        if (repeated)
+        {
+            element.removeAllAttributes();
+
+            for (const auto& [name, value] : kept)
+                element.setAttribute (name, value);
+        }
+
+        for (auto* child : element.getChildIterator())
+            dropRepeatedAttributes (*child);
+    }
+}
+
 std::optional<Song> Song::fromXml (const juce::String& xml)
 {
-    auto tree = juce::ValueTree::fromXml (xml);
+    auto parsed = juce::parseXML (xml);
+
+    if (parsed == nullptr)
+        return std::nullopt;
+
+    dropRepeatedAttributes (*parsed);
+    auto tree = juce::ValueTree::fromXml (*parsed);
     if (! tree.isValid() || ! tree.hasType (ids::SONG))
         return std::nullopt;
 
@@ -1924,7 +1980,13 @@ void Song::dropDuplicateChanges() const
 
             const auto beat = (double) child.getProperty (ids::start);
 
-            if (std::any_of (kept.begin(), kept.end(),
+            // A change at no beat at all ("8e309" reads as infinity, "nan"
+            // as NaN) is never reached and can't be found again to edit or
+            // remove -- no beat is the same as infinity or NaN -- so it goes
+            // too.
+            if (! std::isfinite (beat))
+                parent.removeChild (i, nullptr);
+            else if (std::any_of (kept.begin(), kept.end(),
                              [beat] (double other) { return isSameBeat (other, beat); }))
                 parent.removeChild (i, nullptr);
             else
@@ -1941,10 +2003,31 @@ void Song::clampValues() const
     // Written straight onto the tree with a null UndoManager, like the two
     // passes above: what a load fixes up is not an edit the user made, and not
     // one they should be able to undo.
+    // A value that reads as NaN ("nan" in a hand-edited file) is removed, so
+    // the default is read in its place: a clamp passes NaN straight through,
+    // and a NaN written back as a double could not even be saved (JUCE casts
+    // it to int on the way out, which is undefined behaviour). So is one
+    // still infinite after its clamp ("1e309" for a note's start, where only
+    // the bottom is clamped): nothing in the song sits at infinity.
     auto clamp = [] (juce::ValueTree node, const juce::Identifier& property, auto clamped)
     {
-        if (node.hasProperty (property))
-            node.setProperty (property, clamped (node.getProperty (property)), nullptr);
+        if (! node.hasProperty (property))
+            return;
+
+        const auto value = node.getProperty (property);
+
+        if (std::isnan ((double) value))
+        {
+            node.removeProperty (property, nullptr);
+            return;
+        }
+
+        const auto result = clamped (value);
+
+        if (std::isfinite ((double) result))
+            node.setProperty (property, result, nullptr);
+        else
+            node.removeProperty (property, nullptr);
     };
 
     for (const auto& generator : getGenerators())
@@ -1987,10 +2070,23 @@ void Song::clampValues() const
 
     clamp (state, ids::tempo, [] (const juce::var& v) { return TempoChange::clampBpm (v); });
 
+    // The tempo changes too, as setBpm would have: a bpm of "1e310" reads as
+    // infinity, and an infinitely fast beat takes no time at all.
+    for (const auto& change : getTempoChanges())
+        clamp (change.state, ids::bpm, [] (const juce::var& v) { return TempoChange::clampBpm (v); });
+
     // Through the setter, because the loop range is a pair: clamping the two
     // ends one at a time could leave them crossed over.
+    // An end at no finite beat ("1e309" reads as infinity) drops the range: a
+    // loop that never comes round is no loop, and the transport would turn
+    // it into an infinite time.
     if (state.hasProperty (ids::loopStart) || state.hasProperty (ids::loopEnd))
-        Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
+    {
+        if (std::isfinite (getLoopStart()) && std::isfinite (getLoopEnd()))
+            Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
+        else
+            Song (state).clearLoopRange (nullptr);
+    }
 }
 
 void Song::dropDanglingReferences() const
@@ -3036,6 +3132,20 @@ double Song::beatsFromSeconds (double seconds) const
     return cursor + (seconds - elapsed) * bpm / 60.0;
 }
 
+namespace
+{
+    // A count of bars, as the int the rulers and the bar numbers take. A song
+    // can arrive with a beat no ruler reaches (a loop start of 2e11 beats in
+    // a hand-written .carve), and casting that many bars to an int was
+    // undefined behaviour; held to a billion bars, far past any song, it is
+    // just a very large bar number.
+    int toBarCount (double bars)
+    {
+        constexpr double most = 1.0e9;
+        return (int) juce::jlimit (-most, most, std::isnan (bars) ? 0.0 : bars);
+    }
+}
+
 Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
 {
     // A tolerance, because a bar line computed by division lands a hair either
@@ -3058,7 +3168,7 @@ Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
             // ceil, not floor: a change that lands mid-bar cuts that bar short
             // rather than being swallowed by it, which is what every DAW does
             // and what keeps this agreeing with beatOfBar.
-            bar += (int) std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance);
+            bar = toBarCount ((double) bar + std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance));
             cursor = at;
         }
 
@@ -3068,7 +3178,7 @@ Song::BarsAndBeats Song::toBarsAndBeats (double beat) const
     const auto into = beat - cursor;
     const auto barsIn = std::floor (into / sig.getBeatsPerBar() + tolerance);
 
-    return { bar + (int) barsIn, into - barsIn * sig.getBeatsPerBar() };
+    return { toBarCount ((double) bar + barsIn), into - barsIn * sig.getBeatsPerBar() };
 }
 
 double Song::beatOfBar (int bar) const
@@ -3084,9 +3194,9 @@ double Song::beatOfBar (int bar) const
         const auto at = change.getStartBeat();
 
         // Matches toBarsAndBeats: a short bar before the change still counts.
-        const auto barsUntil = (int) std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance);
+        const auto barsUntil = toBarCount (std::ceil ((at - cursor) / sig.getBeatsPerBar() - tolerance));
 
-        if (barCursor + barsUntil > bar)
+        if ((double) barCursor + barsUntil > bar)
             break;
 
         barCursor += barsUntil;

@@ -14,7 +14,7 @@
 | `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py` でトレースを作り直す |
 | 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー) | `./run.sh --render --check-signal-path`、`--check-note-offs`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
 | `applyToBuffer` を足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
-| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | fuzz のコーパスを回す (DEVELOPMENT.md の fuzz の節) |
+| ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 600 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |
 | 文言 (`TRANS`) | `Translations_ja.h` に訳を足す。DAW / Carve の概念名 (Generator、Pattern、Mixer など) は訳さず英語のまま (ファイル冒頭の方針) |
 

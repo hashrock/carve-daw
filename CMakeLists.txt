@@ -139,7 +139,13 @@ unset(_carve_git_config_next)
 # UIScene lifecycle, which iPadOS 27 requires, and the releases since carry
 # fixes to it. JUCE 9 would need tracktion's develop branch.
 # CARVE_JUCE_PATCHES, applied inside modules/juce after that checkout, is
-# for fixes to JUCE itself; there are none at the moment.
+# for fixes to JUCE itself:
+#   * a processing instruction in an element's text no longer hangs the
+#     XML parser (found by fuzz/, the song target)
+#   * reading a number too long for an int no longer overflows one
+#     (undefined behaviour; found by fuzz/ under UBSan)
+#   * a hex character reference at the very end of the text no longer
+#     reads past the document (found by fuzz/ under ASan)
 set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
@@ -149,7 +155,10 @@ set(CARVE_TRACKTION_PATCHES
     tracktion-wave-clip-sinc-only-when-resampling.patch
     tracktion-pan-law-3db-unity-centre.patch
     tracktion-juce-8.0.17-api.patch)
-set(CARVE_JUCE_PATCHES)
+set(CARVE_JUCE_PATCHES
+    juce-xml-processing-instruction-in-text.patch
+    juce-number-parsing-overflow.patch
+    juce-xml-hex-entity-at-end.patch)
 
 # The checkout (~500MB with JUCE) is kept outside any one build directory, in
 # a directory every checkout of this repository shares: a new worktree or
@@ -1619,3 +1628,15 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     carve_strict_warnings(carve-wavetable-host)
 endif()
 
+
+# --- Fuzzing ---
+#
+# libFuzzer targets for the parsers and decoders (a .carve, a .ust, MIDI, GIF,
+# a voicebank's text files), and a replay of each that runs their corpora as
+# regression tests with any compiler. Off by default: scripts/fuzz.sh turns it
+# on in a build directory of its own (build-fuzz), with a clang that has
+# libFuzzer. See fuzz/CMakeLists.txt and docs/DEVELOPMENT.md.
+option(CARVE_BUILD_FUZZERS "Build the fuzz targets (fuzz/) and their corpus replays" OFF)
+if(CARVE_BUILD_FUZZERS AND NOT CARVE_IOS)
+    add_subdirectory(fuzz)
+endif()

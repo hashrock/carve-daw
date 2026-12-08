@@ -28,6 +28,7 @@
 // the header comment there for why not its Catch integration.
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -1826,6 +1827,33 @@ TEST_CASE ("A song arriving out of range comes back inside it", "[song][xml]")
     }));
 }
 
+// Found by the song fuzzer (fuzz/corpus/song/repeated-attribute.carve). JUCE's
+// parser takes an element that names an attribute twice, and a ValueTree
+// built from it held both: the song was read (and clamped) with the first,
+// and saved with the second, unclamped.
+TEST_CASE ("A song naming an attribute twice is read and saved with the first", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Twice" tempo="5000" tempo="90"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getTempo() == TempoChange::clampBpm (5000.0));
+
+    const auto again = Song::fromXml (loaded->toXmlString());
+    REQUIRE (again.has_value());
+    CHECK (again->getTempo() == loaded->getTempo());
+    CHECK (again->toXmlString() == loaded->toXmlString());
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/processing-instruction-in-text.carve):
+// JUCE's parser went round for ever on a processing instruction between two
+// runs of text. patches/juce-xml-processing-instruction-in-text.patch; this
+// hangs without it.
+TEST_CASE ("A song with a processing instruction in its text opens", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Text" tempo="120">x<?pi?>y</SONG>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getName() == "Text");
+}
+
 
 //==============================================================================
 // Counting and indexing children by type
@@ -2058,4 +2086,83 @@ TEST_CASE ("A song arriving with dangling references loses them", "[song][xml]")
     CHECK (generator.getModifiers().front().getAssigns().front().getTarget() == "pan");
     CHECK (generator.getEffectChain().findEffect ("key")->getSidechainSourceId().isEmpty());
     CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/nan-values.carve): a value that
+// reads as NaN came through the load's clamps unchanged and could not be
+// saved again. It is now read as if the file had left it out.
+TEST_CASE ("A song's NaN values load as missing ones", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="NaN" tempo="nan" loopStart="nan"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK_FALSE (loaded->state.hasProperty (ids::tempo));
+    CHECK (std::isfinite (loaded->getTempo()));
+
+    const auto again = Song::fromXml (loaded->toXmlString());
+    REQUIRE (again.has_value());
+    CHECK (again->toXmlString() == loaded->toXmlString());
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/change-at-no-beat.carve): a
+// tempo change at "8e309" beats, which reads as infinity, could never be
+// found again to edit or remove. Changes at no finite beat are dropped.
+TEST_CASE ("A tempo change at no finite beat is dropped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Nowhere" tempo="120"><TEMPOS>)"
+                                       R"(<TEMPO start="8" bpm="140"/><TEMPO start="8e309" bpm="90"/>)"
+                                       R"(<TEMPO start="nan" bpm="90"/></TEMPOS></SONG>)");
+    REQUIRE (loaded.has_value());
+    REQUIRE (loaded->getTempoChanges().size() == 1);
+
+    for (const auto& change : loaded->getTempoChanges())
+        CHECK (loaded->findTempoChangeAt (change.getStartBeat()).has_value());
+}
+
+// Found by the song fuzzer under ASan (fuzz/corpus/song/hex-entity-at-end.carve):
+// JUCE's parser read past the end of a document that stopped in the middle
+// of a hex character reference. patches/juce-xml-hex-entity-at-end.patch;
+// without it this reads beyond the string (silently, outside a sanitizer).
+TEST_CASE ("A song cut off inside a character reference is refused", "[song][xml]")
+{
+    CHECK_FALSE (Song::fromXml (R"(<SONG name="End">&#xe)").has_value());
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/loop-end-infinite.carve): a loop
+// end of "1e309" was kept as infinity, which no undo could even compare equal
+// to itself. A range with an end at no finite beat is dropped.
+TEST_CASE ("A loop range ending at no finite beat is dropped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Endless" loopStart="4" loopEnd="1e309"/>)");
+    REQUIRE (loaded.has_value());
+    CHECK_FALSE (loaded->hasLoopRange());
+    CHECK_FALSE (loaded->state.hasProperty (ids::loopEnd));
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/note-at-infinity.carve): a note's
+// start is clamped only from below, so "1e309" stayed infinite.
+TEST_CASE ("A note at infinity loads at its default place", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Far"><GENERATORS><GENERATOR id="g" type="sampler">)"
+                                       R"(<PATTERNS><PATTERN id="p"><NOTE start="1e309" length="1e309" pitch="60"/>)"
+                                       R"(</PATTERN></PATTERNS></GENERATOR></GENERATORS></SONG>)");
+    REQUIRE (loaded.has_value());
+
+    for (const auto& generator : loaded->getGenerators())
+        for (const auto& pattern : generator.getPatterns())
+            for (const auto& note : pattern.getNotes())
+            {
+                CHECK (std::isfinite (note.getStart()));
+                CHECK (std::isfinite (note.getLength()));
+            }
+}
+
+// Found by the song fuzzer (fuzz/corpus/song/tempo-change-infinite-bpm.carve):
+// a tempo change's bpm was read unclamped, so "1e310" made an infinite tempo.
+TEST_CASE ("A tempo change's bpm is clamped on load", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Fast" tempo="120"><TEMPOS>)"
+                                       R"(<TEMPO start="8" bpm="1e310"/></TEMPOS></SONG>)");
+    REQUIRE (loaded.has_value());
+    CHECK (loaded->getTempoAt (9.0) == TempoChange::maxBpm);
+    CHECK (std::isfinite (loaded->secondsFromBeats (12.0)));
 }

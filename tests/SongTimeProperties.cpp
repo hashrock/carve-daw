@@ -306,3 +306,14 @@ TEST_CASE ("A bar-aligned signature change lands on a bar line", "[song][bars]")
             RC_ASSERT (std::abs (song.toBarsAndBeats (beat).beat) < tolerance);
     }));
 }
+
+// Found by the song fuzzer (fuzz/corpus/song/bars-beyond-int.carve): a song
+// can arrive with a beat further out than an int counts bars, and casting
+// that many to one was undefined behaviour.
+TEST_CASE ("A beat past any song still has a bar number", "[song][bars]")
+{
+    const auto song = Song::create ("Far");
+    CHECK (song.toBarsAndBeats (1.0e12).bar == 1000000000);
+    CHECK (song.toBarsAndBeats (-1.0e12).bar == -1000000000);
+    CHECK (song.toBarsAndBeats (8.0).bar == 2);
+}

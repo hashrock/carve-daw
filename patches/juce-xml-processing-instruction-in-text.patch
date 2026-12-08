@@ -1,0 +1,33 @@
+A processing instruction inside an element's text no longer hangs the parser
+
+XmlDocument::readChildElements reads a run of text by first rolling back
+over what skipNextWhiteSpace skipped, to keep the leading whitespace. That
+skip steps over processing instructions too, and the text loop stops at
+one, so <a>x<?pi?>y</a> read no text, skipped the instruction again and
+rolled back again: the parse never returned. A .carve, a preset or a
+clipboard payload holding one hung the app on opening it. Found by Carve's
+song fuzzer (fuzz/corpus/song/processing-instruction-in-text.carve).
+
+Rolled back only when what was skipped holds no instruction; at worst the
+whitespace ahead of one is not kept. (The file has CRLF line endings, and
+so does the diff below.)
+
+diff --git a/modules/juce_core/xml/juce_XmlDocument.cpp b/modules/juce_core/xml/juce_XmlDocument.cpp
+--- a/modules/juce_core/xml/juce_XmlDocument.cpp
++++ b/modules/juce_core/xml/juce_XmlDocument.cpp
+@@ -597,7 +597,14 @@
+         }
+         else  // must be a character block
+         {
+-            input = preWhitespaceInput; // roll back to include the leading whitespace
++            // roll back to include the leading whitespace -- unless what was
++            // skipped holds a processing instruction. The loop below steps
++            // over comments but stops at "<?", so rolling back past one
++            // would read no text, skip the same instruction again and land
++            // back here, for ever ("<a>x<?pi?>y</a>").
++            if (! String (preWhitespaceInput, input).contains ("<?"))
++                input = preWhitespaceInput;
++
+             MemoryOutputStream textElementContent;
+             bool contentShouldBeUsed = ! ignoreEmptyTextElements;
+ 

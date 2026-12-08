@@ -14,6 +14,24 @@ namespace
     constexpr double ticksPerBeat = 480.0;   // UTAU's, whatever the file
     constexpr double pointSpacingBeats = 1.0 / 64.0;
 
+    // A note (or rest) longer than ten thousand bars of 4/4 is a broken
+    // number, not a note: held to that, so the song's length stays a number
+    // too. Nothing UTAU writes comes near it.
+    constexpr double maxLengthTicks = ticksPerBeat * 4.0 * 10000.0;
+
+    // At most this many points drawn for one note's pitch: every
+    // pointSpacingBeats for 64 beats, more thinly for a note longer than that.
+    // Without it, a note thousands of bars long was millions of points, and
+    // the import never finished.
+    constexpr int maxPointsPerNote = 4096;
+
+    // "inf", "nan" and a number too big for a double: not numbers UTAU
+    // writes, and nothing downstream can place a note at infinity.
+    double finiteOrZero (double value)
+    {
+        return std::isfinite (value) ? value : 0.0;
+    }
+
     bool isRest (const juce::String& lyric)
     {
         const auto trimmed = lyric.trim();
@@ -29,7 +47,7 @@ namespace
             return numbers;
 
         for (const auto& item : juce::StringArray::fromTokens (text, ",", {}))
-            numbers.push_back (item.trim().getDoubleValue());
+            numbers.push_back (finiteOrZero (item.trim().getDoubleValue()));
 
         return numbers;
     }
@@ -41,7 +59,10 @@ namespace
         if (it == keys.end() || it->second.trim().isEmpty())
             return std::nullopt;
 
-        return it->second.trim().getDoubleValue();
+        if (const auto value = it->second.trim().getDoubleValue(); std::isfinite (value))
+            return value;
+
+        return std::nullopt;
     }
 
     juce::String valueOf (const std::map<juce::String, juce::String>& keys, const char* key)
@@ -191,7 +212,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
         if (name == "#SETTING")
         {
             if (const auto t = numberIfSet (keys, "Tempo"); t && *t > 0.0)
-                ust.tempos.front().second = tempo = *t;
+                ust.tempos.front().second = tempo = model::TempoChange::clampBpm (*t);
 
             ust.name = valueOf (keys, "ProjectName").trim();
             continue;
@@ -202,13 +223,14 @@ std::optional<ImportedUst> parse (const juce::String& text)
         if (! name.startsWithChar ('#') || ! name.substring (1).containsOnly ("0123456789") || name.length() < 2)
             continue;
 
-        const auto ticks = numberIfSet (keys, "Length").value_or (0.0);
+        const auto ticks = juce::jmin (maxLengthTicks, numberIfSet (keys, "Length").value_or (0.0));
         const auto start = tick / ticksPerBeat;
         tick += juce::jmax (0.0, ticks);
 
-        if (const auto t = numberIfSet (keys, "Tempo"); t && *t > 0.0 && std::abs (*t - tempo) > 1.0e-6)
+        if (const auto t = numberIfSet (keys, "Tempo"); t && *t > 0.0
+             && std::abs (model::TempoChange::clampBpm (*t) - tempo) > 1.0e-6)
         {
-            tempo = *t;
+            tempo = model::TempoChange::clampBpm (*t);
 
             if (start <= 1.0e-9)
                 ust.tempos.front().second = tempo;
@@ -228,7 +250,7 @@ std::optional<ImportedUst> parse (const juce::String& text)
         ImportedUst::Note note;
         note.start = start;
         note.length = ticks / ticksPerBeat;
-        note.pitch = juce::jlimit (0, 127, (int) numberIfSet (keys, "NoteNum").value_or (60.0));
+        note.pitch = (int) juce::jlimit (0.0, 127.0, numberIfSet (keys, "NoteNum").value_or (60.0));
         note.lyric = lyric;
         note.velocity = model::Note::clampVelocity (juce::roundToInt (numberIfSet (keys, "Intensity").value_or (100.0)));
         note.consonant = juce::jlimit (-100, 100, juce::roundToInt (100.0 - numberIfSet (keys, "Velocity").value_or (100.0)));
@@ -240,8 +262,8 @@ std::optional<ImportedUst> parse (const juce::String& text)
         // shapes.
         if (const auto pbs = valueOf (keys, "PBS").trim(); pbs.isNotEmpty())
         {
-            const auto firstMs = pbs.upToFirstOccurrenceOf (";", false, false).getDoubleValue();
-            auto firstY = pbs.containsChar (';') ? pbs.fromFirstOccurrenceOf (";", false, false).getDoubleValue() / 10.0 : 0.0;
+            const auto firstMs = finiteOrZero (pbs.upToFirstOccurrenceOf (";", false, false).getDoubleValue());
+            auto firstY = pbs.containsChar (';') ? finiteOrZero (pbs.fromFirstOccurrenceOf (";", false, false).getDoubleValue()) / 10.0 : 0.0;
 
             if (pitchBefore)
                 firstY = (double) (*pitchBefore - note.pitch);
@@ -261,6 +283,11 @@ std::optional<ImportedUst> parse (const juce::String& text)
 
             for (size_t i = 0; i < widths.size(); ++i)
             {
+                // Widths each a number, and still too many of them to add up
+                // to one: the line ends at the last point that is.
+                if (! std::isfinite (ms + widths[i]))
+                    break;
+
                 ms += widths[i];
                 note.pitchPoints.push_back ({ ms, i < heights.size() ? heights[i] / 10.0 : 0.0, shapeAt (i + 1) });
             }
@@ -450,9 +477,20 @@ ApplyResult applyToPattern (const ImportedUst& ust, model::Pattern& pattern, con
         // Evenly spaced, and on each of the UST's own points too, so a turn
         // sharper than the spacing still comes out where it was put.
         std::vector<double> beats;
+        const auto spacing = juce::jmax (pointSpacingBeats, (to - from) / maxPointsPerNote);
 
-        for (auto beat = from; beat < to - 1.0e-9; beat += pointSpacingBeats)
+        // Counted rather than stepped: far enough out, a beat plus the
+        // spacing is the same beat, and a loop adding one to the other never
+        // ends.
+        for (int k = 0; k < maxPointsPerNote; ++k)
+        {
+            const auto beat = from + k * spacing;
+
+            if (beat >= to - 1.0e-9)
+                break;
+
             beats.push_back (beat);
+        }
 
         for (const auto& p : u.pitchPoints)
             if (const auto beat = ust.beatAt (noteStartMs + p.ms); beat > from && beat < to - 1.0e-9)
