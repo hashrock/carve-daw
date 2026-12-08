@@ -227,28 +227,28 @@ public:
 
     /** キット中で最大のモード数・FFT長・トランジェント長・倍音数に合わせて作業領域を確保する */
     void reserve(const Kit& kit) {
-        size_t K = 0, ts = 0, J = 0, B = 0, P = 0;
+        size_t K = 0, ts = 0, maxJ = 0, maxB = 0, P = 0;
         for (auto& in : kit.instruments) {
             for (auto& l : in.layers) for (auto& h : l) {
                 K = std::max(K, (size_t)h.nModes);
                 ts = std::max(ts, (size_t)std::lround(h.ta * kit.fs) + 1);
             }
-            J = std::max(J, (size_t)in.J); B = std::max(B, (size_t)in.B); P = std::max(P, in.partialF.size());
+            maxJ = std::max(maxJ, (size_t)in.J); maxB = std::max(maxB, (size_t)in.B); P = std::max(P, in.partialF.size());
         }
-        const size_t N = (size_t)kit.nfft, nbs = N / 2;
+        const size_t maxN = (size_t)kit.nfft, nbs = maxN / 2;
         for (auto* v : { &mR, &mR2, &mC1, &mC2, &mY1, &mY2, &mCW, &mW, &mPH, &mEnv, &energy, &perm, &hY1, &hY2, &hC1, &hC2, &hCW })
             v->reserve(K);
         mLen.reserve(K); mSw.reserve(K); iperm.reserve(K); order.reserve(K); hOn.reserve(K);
         tI.reserve(ts);
         for (auto& r : rows) r.reserve(nbs + 1);
-        re.reserve(N); im.reserve(N); ring.reserve(2 * N); win.reserve(N); xt.reserve(N);
+        re.reserve(maxN); im.reserve(maxN); ring.reserve(2 * maxN); win.reserve(maxN); xt.reserve(maxN);
         amp.reserve(nbs); ampQ.reserve(nbs); zr.reserve(nbs); zi.reserve(nbs);
-        tg.reserve(J); centers.reserve(B);
+        tg.reserve(maxJ); centers.reserve(maxB);
         bandOf.reserve(nbs + 1); nsc.reserve(nbs + 1);
-        pSumR.reserve(B); pT.reserve(B);
+        pSumR.reserve(maxB); pT.reserve(maxB);
         for (auto* v : { &pInc, &pPos, &pShare, &pCorr }) v->reserve(P);
         pK.reserve(P); pBand.reserve(P);
-        prepareFft((int)N);
+        prepareFft((int)maxN);
         phTable(false); phTable(true);
     }
 

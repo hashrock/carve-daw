@@ -1703,21 +1703,21 @@ namespace
             const auto missing = bundle.missing;
             const bool written = ok;
 
-            juce::String message;
+            juce::String report;
 
             if (! written)
-                message = TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file));
+                report = TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file));
             else if (! missing.isEmpty())
-                message = TRANS ("Exported to <file>, without these files, which could not be found:")
-                              .replace ("<file>", appfiles::describe (file))
-                          + "\n\n" + missing.joinIntoString ("\n");
+                report = TRANS ("Exported to <file>, without these files, which could not be found:")
+                             .replace ("<file>", appfiles::describe (file))
+                         + "\n\n" + missing.joinIntoString ("\n");
             else if (appfiles::writesIntoDocuments)
-                message = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
+                report = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
 
-            if (message.isNotEmpty())
+            if (report.isNotEmpty())
                 juce::NativeMessageBox::showMessageBoxAsync (written ? juce::MessageBoxIconType::InfoIcon
                                                                      : juce::MessageBoxIconType::WarningIcon,
-                                                             TRANS ("Export Song with Media"), message);
+                                                             TRANS ("Export Song with Media"), report);
             else
                 file.revealToUser();
 

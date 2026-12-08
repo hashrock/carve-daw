@@ -217,7 +217,7 @@ private:
     // convolution with decaying noise (1.8s, a 0.33s time constant).
     struct Room
     {
-        void prepare (double sampleRate);
+        void prepare (double rate);
         void process (const float* in, float* left, float* right, int n, float wet);
 
         static constexpr int numLines = 8;

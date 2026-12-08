@@ -69,7 +69,7 @@ public:
             }
         }
 
-        const auto text = selected ? juce::Colour (0xfff0f0f4) : juce::Colour (highlighted ? 0xffc8c8d0 : 0xff8a8a94);
+        const auto ink = selected ? juce::Colour (0xfff0f0f4) : juce::Colour (highlighted ? 0xffc8c8d0 : 0xff8a8a94);
         const auto font = uiFont (fonts::normal, selected ? juce::Font::bold : juce::Font::plain);
         const auto label = getButtonText();
         const auto textWidth = juce::GlyphArrangement::getStringWidth (font, label);
@@ -77,7 +77,7 @@ public:
         const auto x = area.getCentreX() - (iconSize + gap + textWidth) * 0.5f;
         const auto cy = area.getCentreY() + 1.0f;
 
-        g.setColour (text);
+        g.setColour (ink);
         g.fillPath (icons::make (icon, { x, cy - iconSize * 0.5f, iconSize, iconSize }));
         g.setFont (font);
         g.drawText (label, juce::Rectangle<float> (x + iconSize + gap, area.getY(), textWidth + 2.0f, area.getHeight()).translated (0.0f, 1.0f),
