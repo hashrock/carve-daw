@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <set>
 #include <type_traits>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -1847,6 +1848,7 @@ std::optional<Song> Song::fromXml (const juce::String& xml)
     song.dropPatternSlots();
     song.dropDuplicateChanges();
     song.clampValues();
+    song.dropDanglingReferences();
     return song;
 }
 
@@ -1989,6 +1991,70 @@ void Song::clampValues() const
     // ends one at a time could leave them crossed over.
     if (state.hasProperty (ids::loopStart) || state.hasProperty (ids::loopEnd))
         Song (state).setLoopRange (getLoopStart(), getLoopEnd(), nullptr);
+}
+
+void Song::dropDanglingReferences() const
+{
+    std::set<juce::String> generatorIds, groupIds, returnIds;
+
+    for (const auto& generator : getGenerators())
+        generatorIds.insert (generator.getId());
+
+    for (const auto& group : getGroups())
+        groupIds.insert (group.getId());
+
+    for (const auto& ret : getReturns())
+        returnIds.insert (ret.getId());
+
+    // Each list walked from the end, so a removal leaves the rest where the
+    // walk expects them.
+    auto dropChildren = [] (juce::ValueTree parent, auto&& dangling)
+    {
+        for (int i = parent.getNumChildren(); --i >= 0;)
+            if (dangling (parent.getChild (i)))
+                parent.removeChild (i, nullptr);
+    };
+
+    for (auto generator : getGenerators())
+    {
+        if (const auto group = generator.getGroupId(); group.isNotEmpty() && groupIds.count (group) == 0)
+            generator.state.removeProperty (ids::groupId, nullptr);
+
+        dropChildren (generator.state.getChildWithName (ids::SENDS), [&returnIds] (const juce::ValueTree& send)
+        {
+            return send.hasType (ids::SEND) && returnIds.count (send[ids::returnId].toString()) == 0;
+        });
+
+        // The same targets AutomationSync resolves: the fader, the pan, the
+        // instrument, or an effect in the generator's own chain.
+        std::set<juce::String> effects;
+
+        for (const auto& effect : generator.getEffectChain().getEffects())
+            effects.insert (effect.getId());
+
+        auto drivesNothing = [&effects] (const juce::ValueTree& node, const juce::Identifier& type)
+        {
+            if (! node.hasType (type))
+                return false;
+
+            const auto target = node[ids::target].toString();
+            return target != AutomationLane::volumeTarget && target != AutomationLane::panTarget
+                    && target != AutomationLane::instrumentTarget && effects.count (target) == 0;
+        };
+
+        dropChildren (generator.state.getChildWithName (ids::AUTOMATION),
+                      [&] (const juce::ValueTree& lane) { return drivesNothing (lane, ids::AUTOCURVE); });
+
+        for (auto modifier : generator.state.getChildWithName (ids::MODIFIERS))
+            dropChildren (modifier, [&] (const juce::ValueTree& assign) { return drivesNothing (assign, ids::ASSIGN); });
+    }
+
+    forEachEffectChain ([&generatorIds] (EffectChain chain)
+    {
+        for (auto effect : chain.getEffects())
+            if (const auto source = effect.getSidechainSourceId(); source.isNotEmpty() && generatorIds.count (source) == 0)
+                effect.setSidechainSourceId ({}, nullptr);
+    });
 }
 
 void Song::forEachMediaNode (const std::function<void (juce::ValueTree)>& visit) const

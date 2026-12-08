@@ -2020,3 +2020,42 @@ TEST_CASE ("A pad taken from a break slice keeps its stretch of the file", "[son
     REQUIRE (pad.getStartSeconds() == 0.0);
     REQUIRE_FALSE (pad.state.hasProperty (ids::span));
 }
+
+// What a song saved by an older version can still name: a return deleted
+// before removeReturn took its sends, an effect deleted before removeEffect
+// took its lanes, a group or a sidechain key naming nothing. A load drops
+// them, so the song keeps the model's rules from its first moment.
+TEST_CASE ("A song arriving with dangling references loses them", "[song][xml]")
+{
+    const auto loaded = Song::fromXml (R"(<SONG name="Old" tempo="120">
+        <GENERATORS>
+          <GENERATOR id="g" name="Lead" type="internal-synth" groupId="gone-group">
+            <PATTERNS/>
+            <EFFECTS><EFFECT id="fx" type="reverb"/><EFFECT id="key" type="compressor" sidechainSource="gone-gen"/></EFFECTS>
+            <SENDS><SEND returnId="r" gainDb="-6"/><SEND returnId="gone-return" gainDb="-6"/></SENDS>
+            <AUTOMATION>
+              <AUTOCURVE target="volume"><PT beat="0" value="0.5"/></AUTOCURVE>
+              <AUTOCURVE target="fx" param="mix"><PT beat="0" value="0.5"/></AUTOCURVE>
+              <AUTOCURVE target="gone-fx" param="mix"><PT beat="0" value="0.5"/></AUTOCURVE>
+            </AUTOMATION>
+            <MODIFIERS><MODIFIER id="m" kind="lfo"><ASSIGN target="gone-fx" param="mix"/><ASSIGN target="pan"/></MODIFIER></MODIFIERS>
+          </GENERATOR>
+        </GENERATORS>
+        <RETURNS><RETURN id="r" name="Verb" busNumber="1"/></RETURNS>
+        <PLAYLIST/>
+      </SONG>)");
+
+    REQUIRE (loaded.has_value());
+    const auto generator = loaded->getGenerator (0);
+
+    CHECK (generator.getGroupId().isEmpty());
+    REQUIRE (generator.getSends().size() == 1);
+    CHECK (generator.getSends().front().getReturnId() == "r");
+    CHECK (generator.getAutomationLanes().size() == 2);
+    CHECK (! generator.findAutomationLane ("gone-fx", "mix").has_value());
+    REQUIRE (generator.getModifiers().size() == 1);
+    REQUIRE (generator.getModifiers().front().getAssigns().size() == 1);
+    CHECK (generator.getModifiers().front().getAssigns().front().getTarget() == "pan");
+    CHECK (generator.getEffectChain().findEffect ("key")->getSidechainSourceId().isEmpty());
+    CHECK (carve::test::describeModelProblems (*loaded).toStdString() == "");
+}

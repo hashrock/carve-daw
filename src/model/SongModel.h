@@ -1784,6 +1784,17 @@ public:
     // Called by fromXml too.
     void clampValues() const;
 
+    // Takes out what names something the song does not have: a send into a
+    // return that is gone, an automation lane or a modulator's assignment on
+    // an effect that is gone, a group or a sidechain key naming nothing.
+    // Every edit now takes these with what they name (removeReturn,
+    // removeGroup, removeGenerator, EffectChain::removeEffect), but a song
+    // saved before removeReturn did, or before removeEffect did, still
+    // carries them -- and model::findModelProblems, which a Debug build
+    // asserts on, would stop at every one. Called by fromXml, so every load
+    // path gets it; like the passes above, not undoable.
+    void dropDanglingReferences() const;
+
     juce::String getName() const  { return state[ids::name]; }
     // The tempo until the first tempo change, clamped the same way one of
     // those is. The floor on the way out matches TempoChange::getBpm's, and
