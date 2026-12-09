@@ -1780,6 +1780,29 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     carve_strict_warnings(carve-wavetable-host)
 endif()
 
+# carve-core playing a VST3 / AU instrument hosted by JUCE (src/devhost/
+# CoreHostProbe.cpp): an experiment for replacing tracktion with carve-core.
+# Its own JUCE with plugin hosting on, whatever CARVE_PLUGIN_HOSTING says.
+#
+#   cmake --build build --target carve-core-host-probe --parallel 8
+if(CARVE_RUST_WAVETABLE AND APPLE AND NOT CARVE_IOS)
+    juce_add_gui_app(carve-core-host-probe
+        PRODUCT_NAME "carve-core-host-probe"
+        BUNDLE_ID    "com.hashrock.carve.core-host-probe"
+        COMPANY_NAME "hashrock"
+        MICROPHONE_PERMISSION_ENABLED FALSE)
+    target_sources(carve-core-host-probe PRIVATE src/devhost/CoreHostProbe.cpp)
+    target_compile_definitions(carve-core-host-probe PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_AU=1)
+    target_link_libraries(carve-core-host-probe PRIVATE
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags
+        carve-core-rust-lib)
+endif()
+
 
 # --- Fuzzing ---
 #
