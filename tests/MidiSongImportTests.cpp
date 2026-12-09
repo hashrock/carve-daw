@@ -301,3 +301,58 @@ TEST_CASE ("Whatever a file holds, the imported song plays its notes", "[model][
         }
     }));
 }
+
+TEST_CASE ("An imported song plays at the file's tempo on every beat", "[model][midi]")
+{
+    // The same rules as spec/midiimport.qnt's tempoImport, on the real code.
+    const auto importInto = [] (Song& song, const std::vector<std::pair<double, int>>& tempos,
+                                const std::vector<int>& trackOfTempo)
+    {
+        std::vector<juce::MidiMessageSequence> tracks (2);
+
+        for (size_t i = 0; i < tempos.size(); ++i)
+            tracks[(size_t) trackOfTempo[i]].addEvent (
+                juce::MidiMessage::tempoMetaEvent ((int) std::llround (60.0e6 / tempos[i].second)),
+                tempos[i].first * tpq);
+
+        addNotes (tracks[1], 1, { { 0.0, 1.0, 60, 100 } });
+        const auto imported = readBack (tracks);
+        REQUIRE (imported.has_value());
+        midiio::addToSong (*imported, song, {}, nullptr);
+    };
+
+    SECTION ("a file with no tempo until later plays at 120 until then")
+    {
+        auto song = Song::create ("Import");
+        song.setTempo (150.0, nullptr);
+        importInto (song, { { 8.0, 140 } }, { 0 });
+
+        CHECK_THAT (song.getTempoAt (0.0), WithinAbs (120.0, 0.01));
+        CHECK_THAT (song.getTempoAt (7.0), WithinAbs (120.0, 0.01));
+        CHECK_THAT (song.getTempoAt (8.0), WithinAbs (140.0, 0.01));
+    }
+
+    SECTION ("of two tempos on the first beat, the later in the file wins")
+    {
+        auto song = Song::create ("Import");
+        importInto (song, { { 0.0, 120 }, { 0.0, 90 } }, { 0, 1 });
+
+        CHECK_THAT (song.getTempoAt (0.0), WithinAbs (90.0, 0.01));
+        CHECK (song.getTempoChanges().empty());
+    }
+
+    SECTION ("the song's own tempo map goes")
+    {
+        auto song = Song::create ("Import");
+        song.setTempo (150.0, nullptr);
+        song.addTempoChange (8.0, 80.0, nullptr);
+        song.addTimeSigChange (0.0, { 3, 4 }, nullptr);
+        importInto (song, {}, {});
+
+        CHECK_THAT (song.getTempoAt (0.0), WithinAbs (120.0, 0.01));
+        CHECK_THAT (song.getTempoAt (12.0), WithinAbs (120.0, 0.01));
+        CHECK (song.getTempoChanges().empty());
+        CHECK (song.getTimeSigChanges().empty());
+        CHECK (song.getTimeSigAt (0.0) == TimeSignature {});
+    }
+}

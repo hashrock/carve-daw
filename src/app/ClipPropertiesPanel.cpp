@@ -26,14 +26,14 @@ namespace
     }
 
     // A stepper clamps what it is told to show, so a length past its ceiling
-    // (a hand-written file; the model has none) would read as the ceiling --
-    // and the first step would then write that, shortening the pattern. The
-    // ceiling moves out to the value instead.
+    // (an import too long to cut up; the model has none) would read as the
+    // ceiling -- and the first step would then write that, shortening the
+    // pattern. The ceiling moves out to the value instead, for this value
+    // only: the next clip shown sets it again (spec/midiimport.qnt,
+    // lengthLimits).
     void showLength (juce::Slider& slider, double bars)
     {
-        if (bars > slider.getMaximum())
-            slider.setRange (slider.getMinimum(), bars, slider.getInterval());
-
+        slider.setRange (slider.getMinimum(), juce::jmax (maxEditableBars, bars), slider.getInterval());
         slider.setValue (bars, juce::dontSendNotification);
     }
 

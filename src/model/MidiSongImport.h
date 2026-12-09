@@ -27,8 +27,10 @@ struct SongImportOptions
     // How long each piece is. 0 leaves every part as one pattern.
     int barsPerPiece = 4;
 
-    // Whether the file's tempo and time signatures replace the song's. The
-    // caller decides: into an empty song they should, while into one already
+    // Whether the file's tempo and time signatures replace the song's -- its
+    // tempo changes and signature changes all go, and where the file states
+    // none the song plays at 120bpm in 4/4, as the file means. The caller
+    // decides: into an empty song they should, while into one already
     // arranged they would move everything there.
     bool takeTempoAndSignature = true;
 };

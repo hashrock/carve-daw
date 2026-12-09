@@ -323,6 +323,9 @@ std::optional<SplitResult> splitClip (const Song& song, const PlaylistClip& clip
             pieces.push_back (*run);
     }
 
+    if (pieces.size() > (size_t) maxPieces)
+        return std::nullopt;
+
     SplitResult result;
     auto playlist = song.getPlaylist();
     const auto transpose = clip.getTranspose();

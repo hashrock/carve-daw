@@ -100,7 +100,11 @@ void PianoRollRuler::mouseDrag (const juce::MouseEvent& e)
     // bars, and the roll's grid lines are where the pointer is aimed.
     const auto beatsPerBar = roll.getBeatsPerBar();
     const auto beat = roll.xToBeat (e.position.x + (float) scrollOffset);
-    const auto bars = juce::jlimit (1.0, maxEditableBars, std::round (beat / beatsPerBar));
+    // Never below what the pattern already is, though: an import can make one
+    // longer than the limit, and a drag that reached it would cut the pattern
+    // short (spec/midiimport.qnt, lengthLimits).
+    const auto ceiling = juce::jmax (maxEditableBars, std::ceil (roll.getLengthBeats() / beatsPerBar));
+    const auto bars = juce::jlimit (1.0, ceiling, std::round (beat / beatsPerBar));
     const auto beats = bars * beatsPerBar;
 
     if (! juce::exactlyEqual (beats, roll.getLengthBeats()))

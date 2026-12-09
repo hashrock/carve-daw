@@ -2,12 +2,17 @@
 
 #include "PatternSplit.h"
 
+#include <cmath>
+
 namespace carve::model::midiio
 {
 
 namespace
 {
     constexpr double beatEpsilon = 1.0e-6;
+
+    // What a MIDI file plays at until it says otherwise.
+    constexpr double midiDefaultBpm = 120.0;
 
     // General MIDI programs (0-based) by family, and the built-in instrument
     // each family starts on. Anything not here starts on the synth, which
@@ -23,28 +28,59 @@ namespace
         { 32, 39, Generator::electricBassType },    // basses
     };
 
-    void takeTempoAndSignature (const ImportedSong& imported, Song& song, juce::UndoManager* um)
+    // Of several events on one beat, the last in the file is the one in
+    // force: the list is in beat order and keeps the file's order within a
+    // beat, so that is the last of each run. Beats within beatEpsilon are one.
+    template <typename Event>
+    std::vector<Event> lastOnEachBeat (const std::vector<Event>& events)
     {
-        if (! imported.tempos.empty())
-        {
-            song.setTempo (imported.tempos.front().bpm, um);
+        std::vector<Event> result;
 
-            for (size_t i = 1; i < imported.tempos.size(); ++i)
-                if (imported.tempos[i].beat > beatEpsilon)
-                    song.addTempoChange (imported.tempos[i].beat, imported.tempos[i].bpm, um)
-                        .setBpm (imported.tempos[i].bpm, um);
+        for (const auto& event : events)
+        {
+            if (! result.empty() && std::abs (result.back().beat - event.beat) <= beatEpsilon)
+                result.back() = event;
+            else
+                result.push_back (event);
         }
 
-        for (const auto& signature : imported.signatures)
+        return result;
+    }
+
+    // The song's tempo map and signatures replaced by the file's -- not added
+    // to: a change the song already had would otherwise play on in the middle
+    // of the file. What the file does not say is what a MIDI file means by
+    // silence: 120bpm until its first tempo, 4/4 until its first signature.
+    // spec/midiimport.qnt (tempoImport) is this, checked.
+    void takeTempoAndSignature (const ImportedSong& imported, Song& song, juce::UndoManager* um)
+    {
+        for (const auto& change : song.getTempoChanges())
+            song.removeTempoChange (change, um);
+
+        for (const auto& change : song.getTimeSigChanges())
+            song.removeTimeSigChange (change, um);
+
+        const auto tempos = lastOnEachBeat (imported.tempos);
+        const auto startsAtZero = ! tempos.empty() && tempos.front().beat <= beatEpsilon;
+        song.setTempo (startsAtZero ? tempos.front().bpm : midiDefaultBpm, um);
+
+        for (size_t i = startsAtZero ? 1 : 0; i < tempos.size(); ++i)
+            song.addTempoChange (tempos[i].beat, tempos[i].bpm, um).setBpm (tempos[i].bpm, um);
+
+        // A change only where the signature actually changes: a file may
+        // restate the one it is in, and that would be a marker nobody asked
+        // for. With every change gone the song is in 4/4 until the first.
+        TimeSignature current;
+
+        for (const auto& signature : lastOnEachBeat (imported.signatures))
         {
             const TimeSignature sig { signature.numerator, signature.denominator };
 
-            // A file may restate the signature it is already in, and a change
-            // to what is already there would only be a marker nobody asked for.
-            if (sig == song.getTimeSigAt (signature.beat))
+            if (sig == current)
                 continue;
 
             song.addTimeSigChange (signature.beat, sig, um).setSignature (sig, um);
+            current = sig;
         }
     }
 

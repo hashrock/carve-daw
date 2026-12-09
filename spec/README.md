@@ -8,6 +8,7 @@
 | `editsync.qnt` | EditSync の増分同期（リスナーの安い経路と遅延フル resync）と undo/redo |
 | `utau.qnt` | UTAU シンガーの非同期再合成キュー（wanted / skipped の受け渡し） |
 | `notes.qnt` | note-on / note-off（再生中の編集でクリップが鳴らす音符、ライブ入力の鍵盤） |
+| `midiimport.qnt` | MIDI を曲として読み込むときのテンポ・拍子、長いパターンの長さの上限、分割で作る配置の数 |
 
 ## CI での実行
 

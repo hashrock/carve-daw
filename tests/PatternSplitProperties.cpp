@@ -326,3 +326,28 @@ TEST_CASE ("Merging leaves alone the patterns it was not given", "[model][split]
 
     CHECK (clip.getPatternId() == piece.getId());
 }
+
+TEST_CASE ("A split that would make more than maxPieces placements is refused", "[model][split]")
+{
+    // A cut inside every other repeat makes three placements per cut,
+    // so the cuts are well under maxPieces and the placements are not
+    // (spec/midiimport.qnt, splitPieces).
+    Fixture f;
+    auto pattern = f.synth.addPattern ("Ba1", 1.0, nullptr);
+    pattern.addNote (0.0, 0.5, 60, 100, nullptr);
+
+    ClipPlacement placement;
+    placement.length = 2000.0;
+    auto clip = f.song.getPlaylist().addClip (f.synth, pattern, 0.0, placement, nullptr);
+
+    std::vector<double> cuts;
+
+    for (int repeat = 0; repeat < 800; repeat += 2)   // ~400 cuts, ~1200 placements
+        cuts.push_back (repeat + 0.5);
+
+    REQUIRE (cuts.size() < (size_t) patternsplit::maxPieces);
+    const auto original = f.song.state.createCopy();
+
+    CHECK_FALSE (patternsplit::splitClip (f.song, clip, cuts, &f.um).has_value());
+    CHECK (f.song.state.isEquivalentTo (original));
+}

@@ -35,7 +35,7 @@ namespace carve::model::patternsplit
 // carry their value across both cuts with a point at each end.
 void copySpan (const Pattern& source, double from, double to, Pattern& target, juce::UndoManager*);
 
-// The most pieces one split makes. Past this it refuses: a long enough
+// The most placements one split makes. Past this it refuses: a long enough
 // placement cut every bar would otherwise fill the generator with patterns
 // faster than anything could show them -- and a damaged MIDI file can say a
 // song is millions of bars long.
@@ -54,8 +54,10 @@ struct SplitResult
 };
 
 // Cuts a pattern placement at each of `songBeats`. Cuts on or outside its
-// ends are ignored; with none left, or more than maxPieces would be made,
-// nothing is touched and the result is empty. A cut exactly where a repeat of the pattern starts needs no new
+// ends are ignored; with none left, or more than maxPieces placements to make,
+// nothing is touched and the result is empty. Counted as placements rather
+// than cuts: a cut inside a repeat of a repeating placement makes up to four
+// (spec/midiimport.qnt, splitPieces). A cut exactly where a repeat of the pattern starts needs no new
 // pattern, so it makes none.
 //
 // When the placement was the original pattern's last one, and the generator
