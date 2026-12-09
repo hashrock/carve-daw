@@ -295,7 +295,7 @@ public:
         callback.rate = rate;
         engine = carve_engine_new (rate, &callback.audio);
 
-        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy, hostLatency };
+        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy, hostLatency, nullptr };
         char err[512] {};
         if (carve_set_instrument_host (&host, err, sizeof (err)) != 0)
             return fail (err);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <cmath>
 #include <optional>
 
@@ -110,6 +111,7 @@ namespace
         te::MidiMessageArray midi;
         std::int64_t position = 0;   // samples rendered: the edit time of the next block
         bool effect = false;         // processes the block in place, rather than writing it
+        juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
     };
 
@@ -152,6 +154,8 @@ namespace
         return instance;
     }
 
+    void process (Instance&, juce::AudioBuffer<float>&);
+
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
@@ -168,13 +172,62 @@ namespace
         juce::AudioBuffer<float> buffer (channels, 2, n);
         if (! i.effect)
             buffer.clear();
+        process (i, buffer);
+    }
 
+    void process (Instance& i, juce::AudioBuffer<float>& buffer)
+    {
+        const int n = buffer.getNumSamples();
         const auto start = te::TimePosition::fromSamples (i.position, i.sampleRate);
         const auto end = te::TimePosition::fromSamples (i.position + n, i.sampleRate);
-        te::PluginRenderContext context (&buffer, juce::AudioChannelSet::stereo(), 0, n, &i.midi, 0.0,
-                                         te::TimeRange (start, end), true, false, true, false);
+        te::PluginRenderContext context (&buffer, juce::AudioChannelSet::canonicalChannelSet (buffer.getNumChannels()), 0, n,
+                                         &i.midi, 0.0, te::TimeRange (start, end), true, false, true, false);
         i.plugin->applyToBufferWithAutomation (context);
         i.position += n;
+    }
+
+    // The channels a sidechained plugin gets, as tracktion's graph lays them
+    // out (EditNodeBuilder createSidechainInputNodeForPlugin, PluginNode):
+    // each wire adds a source channel -- the track's own first, then the
+    // sidechain source's -- into a plugin channel. None at all: the track
+    // as it is.
+    int sidechainChannels (te::Plugin& plugin)
+    {
+        int inputs = 2;
+        for (int w = 0; w < plugin.getNumWires(); ++w)
+            if (auto* wire = plugin.getWire (w))
+                inputs = juce::jmax (inputs, wire->destChannelIndex + 1);
+        return juce::jmax (inputs, plugin.getNumOutputChannelsGivenInputs (inputs));
+    }
+
+    void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
+    {
+        auto& i = *static_cast<Instance*> (instance);
+        const int n = (int) numSamples;
+        i.midi.clear();
+
+        auto& plugin = *i.plugin;
+        if (plugin.getNumWires() == 0 || i.sidechain.getNumChannels() == 0)
+        {
+            float* channels[] = { left, right };
+            juce::AudioBuffer<float> buffer (channels, 2, n);
+            return process (i, buffer);
+        }
+
+        juce::AudioBuffer<float> buffer (i.sidechain.getArrayOfWritePointers(), i.sidechain.getNumChannels(), n);
+        buffer.clear();
+        const float* sources[] = { left, right, sideLeft, sideRight };
+        for (int w = 0; w < plugin.getNumWires(); ++w)
+            if (auto* wire = plugin.getWire (w))
+            {
+                const int from = wire->sourceChannelIndex, to = wire->destChannelIndex;
+                if (juce::isPositiveAndBelow (from, 4) && juce::isPositiveAndBelow (to, buffer.getNumChannels()))
+                    buffer.addFrom (to, 0, sources[from], n);
+            }
+
+        process (i, buffer);
+        juce::FloatVectorOperations::copy (left, buffer.getReadPointer (0), n);
+        juce::FloatVectorOperations::copy (right, buffer.getReadPointer (1), n);
     }
 
     void prepare (void* instance, double sampleRate, uint32_t maxBlock)
@@ -183,6 +236,8 @@ namespace
         i.sampleRate = sampleRate;
         i.maxBlock = (int) maxBlock;
         i.midi.reserve (1024);
+        if (i.effect && i.plugin->getSidechainSourceID().isValid())
+            i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
 
@@ -338,7 +393,8 @@ namespace
     // The effects EditSync put in `plugins`, in their order, as carve-core
     // specs; bypassed ones left out, as tracktion leaves them out. Why the
     // chain cannot be carried yet, if it cannot.
-    juce::Array<juce::var> effectsOf (te::PluginList& plugins, const juce::String& generatorId, juce::String& why)
+    juce::Array<juce::var> effectsOf (te::PluginList& plugins, const juce::String& generatorId, juce::String& why,
+                                      const std::map<te::EditItemID, juce::String>& generatorOfTrack)
     {
         juce::Array<juce::var> effects;
         for (auto* plugin : plugins)
@@ -346,9 +402,17 @@ namespace
             const auto effectId = getEffectId (*plugin);
             if (effectId.isEmpty() || ! plugin->isEnabled())
                 continue;
-            if (plugin->getSidechainSourceID().isValid())
-                why = "a sidechain";
-            effects.add (object ({ { "type", "hosted" }, { "generator", generatorId }, { "effect", effectId } }));
+            auto spec = object ({ { "type", "hosted" }, { "generator", generatorId }, { "effect", effectId } });
+            // The generator whose track it hears. One that names no track
+            // hears nothing, as in tracktion.
+            if (const auto source = plugin->getSidechainSourceID(); source.isValid())
+            {
+                if (generatorId.isEmpty())
+                    why = "a sidechain";
+                else if (auto found = generatorOfTrack.find (source); found != generatorOfTrack.end())
+                    spec.getDynamicObject()->setProperty ("sidechain", found->second);
+            }
+            effects.add (spec);
         }
         return effects;
     }
@@ -361,6 +425,37 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
     for (const auto& g : generators)
         anySolo = anySolo || g.isSoloed();
 
+    std::map<te::EditItemID, juce::String> generatorOfTrack;
+    for (const auto& generator : generators)
+        if (auto* track = findGeneratorTrack (edit, generator.getId()))
+            generatorOfTrack[track->itemID] = generator.getId();
+
+    // A sound this does not carry yet leaves the track out, said so, rather
+    // than played wrong -- and so does a sidechain that hears such a track.
+    std::map<juce::String, juce::String> whyOf;
+    std::map<juce::String, juce::Array<juce::var>> effectsOfGenerator;
+    for (const auto& generator : generators)
+        if (auto* track = findGeneratorTrack (edit, generator.getId()))
+        {
+            auto why = notCarried (generator);
+            effectsOfGenerator[generator.getId()] = effectsOf (track->pluginList, generator.getId(), why, generatorOfTrack);
+            if (instrumentOf (*track) == nullptr)
+                why = "no instrument (audio clips)";
+            whyOf[generator.getId()] = why;
+        }
+    for (bool changed = true; changed;)
+    {
+        changed = false;
+        for (auto& [id, effects] : effectsOfGenerator)
+            for (const auto& effect : effects)
+                if (const auto source = effect["sidechain"].toString();
+                    source.isNotEmpty() && whyOf[source].isNotEmpty() && whyOf[id].isEmpty())
+                {
+                    whyOf[id] = "a sidechain from a track left out";
+                    changed = true;
+                }
+    }
+
     juce::Array<juce::var> tracks;
     for (const auto& generator : generators)
     {
@@ -368,13 +463,9 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
         if (track == nullptr)
             continue;
 
-        // A sound this does not carry yet leaves the track out, said so,
-        // rather than played wrong.
         auto mute = generator.isMuted() || (anySolo && ! generator.isSoloed());
-        auto why = notCarried (generator);
-        const auto effects = effectsOf (track->pluginList, generator.getId(), why);
-        if (instrumentOf (*track) == nullptr)
-            why = "no instrument (audio clips)";
+        const auto& why = whyOf[generator.getId()];
+        const auto& effects = effectsOfGenerator[generator.getId()];
         if (why.isNotEmpty() && ! mute)
         {
             skipped.add (generator.getName() + ": " + why);
@@ -394,7 +485,7 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
     }
 
     juce::String masterWhy;
-    auto masterEffects = effectsOf (edit.getMasterPluginList(), {}, masterWhy);
+    auto masterEffects = effectsOf (edit.getMasterPluginList(), {}, masterWhy, generatorOfTrack);
     if (masterWhy.isNotEmpty())
     {
         skipped.add ("master effects: " + masterWhy);
@@ -433,7 +524,7 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
         // numPreRenderBlocks): everything an instrument hears before the song.
         const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
         host = new Host { edit, sampleRate, getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock };
-        table = { host, create, prepare, render, destroy, latency };
+        table = { host, create, prepare, render, destroy, latency, renderSidechain };
         char err[512] {};
         if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
         {

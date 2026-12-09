@@ -397,7 +397,8 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
         bool found = false;
         for (auto generator : song.getGenerators())
         {
-            const bool keep = generator.getName() == renderOnly;
+            // Several names, comma-separated, keep several.
+            const bool keep = juce::StringArray::fromTokens (renderOnly, ",", {}).contains (generator.getName());
             found = found || keep;
             generator.setMuted (! keep, nullptr);
         }
