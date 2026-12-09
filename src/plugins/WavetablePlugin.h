@@ -96,8 +96,8 @@ private:
 
 #ifdef CARVE_RUST_WAVETABLE
     // carve-core's synth (Rust) in place of the C++ one: the same MIDI,
-    // settings and output. It plays tables of its own, built from the same
-    // source; `tables` still holds the C++ ones, which the editor draws.
+    // settings and output. It plays carve-core's tables; `tables` holds
+    // views of their frames (wt::Table::view), which the editor draws.
     wt::rust::Engine kernel;
     wt::TableExchangeOf<wt::rust::RustTable> rustTables;
 #else

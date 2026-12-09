@@ -29,9 +29,17 @@ namespace carve::kernels::wt::rust
 using RustTable = CarveWtTable;
 
 // The table the state says the osc plays, built by carve-core from the same
-// source the C++ loadTable uses (the imported frames, or the factory index).
-// Message thread: building one takes a while.
-std::shared_ptr<const RustTable> loadTable (const juce::ValueTree& state, int osc);
+// source the C++ loadTable uses (the imported frames, or the factory index),
+// and a wt::Table viewing its frames for the editor to draw. Only carve-core
+// builds anything: the view borrows the frames and keeps the table alive.
+// Message thread: building a table takes a while.
+struct LoadedTable
+{
+    std::shared_ptr<const RustTable> synth;
+    std::shared_ptr<const Table> view;
+};
+
+LoadedTable loadTable (const juce::ValueTree& state, int osc);
 
 //==============================================================================
 class Engine

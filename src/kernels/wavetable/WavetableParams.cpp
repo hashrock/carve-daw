@@ -81,7 +81,7 @@ namespace
     static_assert (std::size (defs) == (size_t) numParams);
 
     // An imported table as the song keeps it: 16-bit frames, gzipped, in base64.
-    juce::String encodeFrames (const std::vector<float>& frames)
+    juce::String encodeFrames (std::span<const float> frames)
     {
         juce::MemoryOutputStream compressed;
 

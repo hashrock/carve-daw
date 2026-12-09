@@ -67,16 +67,31 @@ namespace
     static_assert (numModSlots == CARVE_WT_NUM_MOD_SLOTS);
 }
 
-std::shared_ptr<const RustTable> loadTable (const juce::ValueTree& state, int osc)
+LoadedTable loadTable (const juce::ValueTree& state, int osc)
 {
+    LoadedTable loaded;
+    juce::String name;
+
     // The frames as stored, not wt::Table::raw: that is already normalised,
     // and normalising it a second time would not give the same bits.
     if (const auto frames = loadImportedFrames (state, osc); ! frames.empty())
-        if (auto table = share (carve_wt_table_from_frames (frames.data(), frames.size())))
-            return table;
+    {
+        loaded.synth = share (carve_wt_table_from_frames (frames.data(), frames.size()));
+        name = state.getChildWithName (ids::importedTable (osc))["name"].toString();
+    }
 
-    const int index = (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB);
-    return share (carve_wt_table_factory (juce::jlimit (0, carve_wt_num_factory_tables() - 1, index)));
+    if (loaded.synth == nullptr)
+    {
+        const int index = juce::jlimit (0, carve_wt_num_factory_tables() - 1,
+                                        (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB));
+        loaded.synth = share (carve_wt_table_factory (index));
+        name = getFactoryTableName (index);
+    }
+
+    size_t numFrames = 0;
+    const auto* frames = carve_wt_table_raw (loaded.synth.get(), &numFrames);
+    loaded.view = Table::view (name, (int) numFrames, frames, loaded.synth);
+    return loaded;
 }
 
 //==============================================================================

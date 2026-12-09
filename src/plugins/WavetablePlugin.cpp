@@ -103,15 +103,22 @@ void WavetablePlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 void WavetablePlugin::reloadTable (int osc)
 {
     // Straight from the tree: the CachedValues may not have heard yet.
+   #ifdef CARVE_RUST_WAVETABLE
+    // Only carve-core builds the table; `tables` gets a view of its frames
+    // for the editor, so no table is built or held twice.
+    auto loaded = wt::rust::loadTable (state, osc);
+
+    if (loaded.synth.get() != rustTables.get (osc).get())
+    {
+        rustTables.publish (osc, std::move (loaded.synth));
+        tables.publish (osc, std::move (loaded.view));
+    }
+   #else
     auto table = wt::loadTable (state, osc);
 
     if (table != tables.get (osc))
-    {
         tables.publish (osc, std::move (table));
-       #ifdef CARVE_RUST_WAVETABLE
-        rustTables.publish (osc, wt::rust::loadTable (state, osc));
-       #endif
-    }
+   #endif
 }
 
 void WavetablePlugin::selectFactoryTable (int osc, int index)
