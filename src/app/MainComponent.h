@@ -59,6 +59,8 @@ public:
     void clearRecentSongs() override;
     void openSampleSong (int index) override;
 
+    void startCoreSongBench (const juce::File& song, double seconds, int bufferSize) override;
+
 private:
     void timerCallback() override;
 
@@ -289,6 +291,7 @@ private:
 
     te::Engine& engine;
     std::unique_ptr<te::Edit> edit;
+    std::unique_ptr<juce::Timer> coreSongBench;   // see startCoreSongBench
     juce::UndoManager undoManager;
     model::Song song { model::Song::create ("Untitled") };
     std::unique_ptr<sync::EditSync> editSync;

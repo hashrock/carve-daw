@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "EngineSetup.h"
@@ -81,6 +82,19 @@ public:
         {
             main->onShowAbout = [this] { showAbout(); };
             main->onShowNotices = [this] { showNotices(); };
+
+            // carve-core's engine comparison (CoreSongBench.cpp): only when
+            // launched with the variable set, as a benchmark run is.
+            if (const auto* path = std::getenv ("CARVE_BENCH_CORE_SONG"))
+            {
+                auto env = [] (const char* name, double fallback) { const auto* v = std::getenv (name); return v != nullptr ? std::atof (v) : fallback; };
+                const juce::String p (path);
+                const auto file = juce::File::isAbsolutePath (p) ? juce::File (p)
+                                : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (p);
+                const auto seconds = env ("CARVE_BENCH_SECONDS", 20.0);
+                const auto buffer = (int) env ("CARVE_BENCH_BUFFER", 256.0);
+                juce::Timer::callAfterDelay (2000, [main, file, seconds, buffer] { main->startCoreSongBench (file, seconds, buffer); });
+            }
 
            #if JUCE_MAC
             main->onRestart = [this] { restart(); };

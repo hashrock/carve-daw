@@ -1152,6 +1152,7 @@ target_sources(carve PRIVATE
     src/app/MainComponent.h
     src/app/MainComponentActions.h
     src/app/MainComponent.cpp
+    src/app/CoreSongBench.cpp
     src/app/TransportBar.h
     src/app/TransportBar.cpp
     src/app/ClipPropertiesPanel.h
