@@ -209,6 +209,25 @@ TEST_CASE ("A song imported without its tempo keeps the song's", "[model][midi]"
     CHECK (song.getTimeSigChanges().empty());
 }
 
+TEST_CASE ("Preparing an import says after each part how many are built", "[model][midi]")
+{
+    std::vector<juce::MidiMessageSequence> tracks (3);
+
+    for (int i = 0; i < 3; ++i)
+        addNotes (tracks[(size_t) i], i + 1, { { 0.0, 1.0, 60 + i, 100 } });
+
+    const auto imported = readBack (tracks);
+    REQUIRE (imported.has_value());
+    REQUIRE (imported->parts.size() == 3);
+
+    auto song = Song::create ("Import");
+    std::vector<std::pair<int, int>> heard;
+    midiio::prepare (*imported, midiio::makeScratchFor (song), {}, {},
+                     [&] (int done, int numParts) { heard.emplace_back (done, numParts); });
+
+    CHECK (heard == std::vector<std::pair<int, int>> { { 1, 3 }, { 2, 3 }, { 3, 3 } });
+}
+
 TEST_CASE ("Whatever a file holds, the imported song plays its notes", "[model][midi]")
 {
     REQUIRE (rc::check ("addToSong keeps every note in place", [] {

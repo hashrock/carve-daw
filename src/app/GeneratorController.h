@@ -67,6 +67,10 @@ public:
     // pads without listening to the tree itself.
     std::function<void()> onPatternsChanged;
 
+    // Runs work that will hold the message thread (reading a voicebank) once
+    // `text` saying so is on screen; unset, the work runs straight away.
+    std::function<void (const juce::String& text, std::function<void()> work)> runAfterShowing;
+
     void setSong (model::Song newSong);
     void selectGenerator (const juce::String& generatorId);
 
@@ -279,6 +283,8 @@ private:
     void launchVoicebankChooser (std::function<void (const juce::File&)> onChosen);
     void addUtauGenerator (const juce::File& folder);
     void assignVoicebank (model::Generator, const juce::File& folder);
+    void assignVoicebankNow (model::Generator, const juce::File& folder);
+    void showingVoicebankLoad (const juce::File& folder, std::function<void()> work);
 
     // The slicer's: a loop chooser that remembers its own folder (loops are
     // a library of their own), and the load, which cuts the loop evenly and

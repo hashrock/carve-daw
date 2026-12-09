@@ -97,6 +97,10 @@ MainComponent::MainComponent (te::Engine& engineToUse)
         selectionChanged (generatorId, patternId);
     };
     generatorController->onManagePlugins = [this] { openPluginManager(); };
+    generatorController->runAfterShowing = [this] (const juce::String& text, std::function<void()> work)
+    {
+        activity.runAfterShowing (text, std::move (work));
+    };
     generatorController->onOpenSoundLibrary = [this] { openSoundLibrary(); };
 
     // Before a generator is copied: the copy is made from the song, and the
@@ -380,6 +384,8 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
     emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
+    addChildComponent (activity);
+    addActivitySources();
 
     playlist.onMidiFileDropped = [this] (const juce::File& file) { importMidiSongFrom (file); };
     playlist.onNothingToPaste = [this]
@@ -1990,7 +1996,52 @@ void MainComponent::importMidiSongFrom (const juce::File& file)
             safe->finishMidiImport (std::move (outcome));
     });
 
-    showTransientMessage (TRANS ("Importing <file>...").replace ("<file>", file.getFileName()));
+    // How far it has got is the activity indicator's to say (addActivitySources).
+}
+
+void MainComponent::addActivitySources()
+{
+    using Activity = ActivityIndicator::Activity;
+
+    // A MIDI file being cut up and built on its own thread (MidiImportThread).
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        if (midiImport == nullptr)
+            return std::nullopt;
+
+        return Activity { TRANS ("Importing <file>...").replace ("<file>", ActivityIndicator::shortName (midiImport->getFile().getFileName())),
+                          midiImport->getProgress() };
+    });
+
+    // The samplers read their sounds' files a moment after a sync asks for
+    // them, one instrument at a time.
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        const auto sounds = sync::countSamplerSounds (*edit);
+
+        if (sounds.loaded >= sounds.total)
+            return std::nullopt;
+
+        return Activity { TRANS ("Loading samples <done> of <total>")
+                              .replace ("<done>", juce::String (sounds.loaded))
+                              .replace ("<total>", juce::String (sounds.total)),
+                          (float) sounds.loaded / (float) sounds.total };
+    });
+
+    // Notes the singers are still synthesising: a song with a sung part just
+    // opened, or a UST just imported, plays with holes where these go.
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        const auto notes = voiceNotesLeft.update (sync::countPendingVoiceNotes (*edit));
+
+        if (! notes)
+            return std::nullopt;
+
+        return Activity { TRANS ("Synthesising notes <done> of <total>")
+                              .replace ("<done>", juce::String (notes->first))
+                              .replace ("<total>", juce::String (notes->second)),
+                          (float) notes->first / (float) notes->second };
+    });
 }
 
 void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
@@ -2268,7 +2319,11 @@ void MainComponent::openDemoSong()
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this)] (bool goAhead)
     {
         if (safe != nullptr && goAhead)
-            safe->loadSong (model::buildDemoSong());
+            safe->activity.runAfterShowing (TRANS ("Opening the demo song..."), [safe]
+            {
+                if (safe != nullptr)
+                    safe->loadSong (model::buildDemoSong());
+            });
     });
 }
 
@@ -2280,7 +2335,11 @@ void MainComponent::openSampleSong (int index)
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this), index] (bool goAhead)
     {
         if (safe != nullptr && goAhead)
-            safe->loadSong (model::buildSampleSong (index));
+            safe->activity.runAfterShowing (TRANS ("Opening the sample song..."), [safe, index]
+            {
+                if (safe != nullptr)
+                    safe->loadSong (model::buildSampleSong (index));
+            });
     });
 }
 
@@ -2306,6 +2365,18 @@ void MainComponent::openSong()
 }
 
 void MainComponent::openSongFile (const juce::File& file)
+{
+    // Reading the file and building the song's instruments hold the message
+    // thread, so the line saying so has to be drawn before they start.
+    activity.runAfterShowing (TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName (file.getFileName())),
+                              [safe = juce::Component::SafePointer (this), file]
+    {
+        if (safe != nullptr)
+            safe->openSongFileNow (file);
+    });
+}
+
+void MainComponent::openSongFileNow (const juce::File& file)
 {
     if (auto loaded = model::Song::loadFromFile (file))
     {
@@ -2628,6 +2699,10 @@ void MainComponent::resized()
         gestureHelpButton.setBounds (area.getRight() - size - 12, area.getBottom() - size - 12, size, size);
         gestureHelpButton.toFront (false);
     }
+
+    // Beside the gesture help on a touch screen, which has that corner.
+    activity.setArea (area, isTouchUi ? touchTarget::minimum + 12 : 0);
+    activity.toFront (false);
 }
 
 void MainComponent::updateEmptyHint()

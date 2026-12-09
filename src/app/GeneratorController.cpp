@@ -1,4 +1,5 @@
 #include "GeneratorController.h"
+#include "ActivityIndicator.h"
 #include "MessageBoxes.h"
 
 #include <algorithm>
@@ -583,10 +584,25 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
 
 void GeneratorController::addUtauGenerator (const juce::File& folder)
 {
-    auto generator = addGenerator (voice::Voicebank::readName (folder), model::Generator::utauType, nullptr);
-    generator.setVoicebankFolder (folder, &undoManager);
-    rememberMedia (MediaKind::voicebank, folder);
-    refresh();
+    showingVoicebankLoad (folder, [this, folder]
+    {
+        auto generator = addGenerator (voice::Voicebank::readName (folder), model::Generator::utauType, nullptr);
+        generator.setVoicebankFolder (folder, &undoManager);
+        rememberMedia (MediaKind::voicebank, folder);
+        refresh();
+    });
+}
+
+void GeneratorController::showingVoicebankLoad (const juce::File& folder, std::function<void()> work)
+{
+    if (! runAfterShowing)
+    {
+        work();
+        return;
+    }
+
+    runAfterShowing (TRANS ("Loading the voicebank <name>...").replace ("<name>", ActivityIndicator::shortName (voice::Voicebank::readName (folder))),
+                     std::move (work));
 }
 
 void GeneratorController::assignVoicebank (model::Generator generator, const juce::File& folder)
@@ -594,6 +610,17 @@ void GeneratorController::assignVoicebank (model::Generator generator, const juc
     if (! generator.isUtau() || ! folder.isDirectory())
         return;
 
+    // By id, not the generator itself: the song can change while the line
+    // saying so is being drawn.
+    showingVoicebankLoad (folder, [this, id = generator.getId(), folder]
+    {
+        if (auto target = song.findGenerator (id); target && target->isUtau())
+            assignVoicebankNow (*target, folder);
+    });
+}
+
+void GeneratorController::assignVoicebankNow (model::Generator generator, const juce::File& folder)
+{
     undoManager.beginNewTransaction();
     const bool wasEmpty = generator.getSounds().empty();
     generator.setVoicebankFolder (folder, &undoManager);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <optional>
 
@@ -46,6 +47,11 @@ public:
 
     bool isRunning() const  { return isThreadRunning(); }
 
+    // The file being read, and how much of it is built: 0 while it is read,
+    // then the share of its parts done. From any thread.
+    const juce::File& getFile() const  { return file; }
+    float getProgress() const          { return progress.load(); }
+
 private:
     void run() override
     {
@@ -55,7 +61,11 @@ private:
 
         if (outcome.imported && ! outcome.imported->parts.empty() && ! threadShouldExit())
             outcome.prepared = model::midiio::prepare (*outcome.imported, scratch, options,
-                                                       [this] { return threadShouldExit(); });
+                                                       [this] { return threadShouldExit(); },
+                                                       [this] (int done, int numParts)
+                                                       {
+                                                           progress = (float) done / (float) juce::jmax (1, numParts);
+                                                       });
 
         if (threadShouldExit())
             return;
@@ -72,6 +82,7 @@ private:
     model::Song scratch;
     const model::midiio::SongImportOptions options;
     const std::function<void (Outcome)> onDone;
+    std::atomic<float> progress { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MidiImportThread)
 };

@@ -2,6 +2,7 @@
 // MainComponent lays over the playlist's viewport. Each on the playlist's
 // background, at the size the viewport's empty space would give it.
 
+#include "app/ActivityIndicator.h"
 #include "app/PlaylistEmptyHint.h"
 #include "app/TransientMessage.h"
 #include "app/ShortcutHelpBar.h"
@@ -43,6 +44,28 @@ namespace
         TransientMessage message;
     };
 
+    // The indicator in the bottom right of a playlist-sized space, showing
+    // whatever lines it is handed.
+    class ActivityHarness : public juce::Component
+    {
+    public:
+        ActivityHarness (std::vector<ActivityIndicator::Activity> lines, int w, int rightInset = 0)
+        {
+            addChildComponent (indicator);
+
+            for (auto& line : lines)
+                indicator.addSource ([line] { return std::optional<ActivityIndicator::Activity> (line); }, 0.0);
+
+            setSize (w, 200);
+            indicator.setArea (getLocalBounds(), rightInset);
+            indicator.update();
+        }
+
+        void paint (juce::Graphics& g) override  { g.fillAll (juce::Colour (0xff232327)); }
+
+        ActivityIndicator indicator;
+    };
+
     class HelpListHarness : public juce::Component
     {
     public:
@@ -75,6 +98,26 @@ CARVE_STORY ("Song", "TransientMessage")
     story.add ("Text", [] { return std::make_unique<MessageHarness> (TRANS ("No reference track: add one with + Generator > Reference track"), "", 1000); });
     story.add ("With button", [] { return std::make_unique<MessageHarness> (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."), 1000); });
     story.add ("Long, narrow", [] { return std::make_unique<MessageHarness> (TRANS ("Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first"), "", 480); });
+}
+
+CARVE_STORY ("Song", "ActivityIndicator")
+{
+    using A = ActivityIndicator::Activity;
+    const auto notes = [] (int done, int total)
+    {
+        return A { TRANS ("Synthesising notes <done> of <total>").replace ("<done>", juce::String (done))
+                                                                   .replace ("<total>", juce::String (total)),
+                   (float) done / (float) total };
+    };
+
+    story.add ("Singing", [=] { return std::make_unique<ActivityHarness> (std::vector<A> { notes (12, 54) }, 1000); });
+    story.add ("Several", [=] { return std::make_unique<ActivityHarness> (std::vector<A> {
+        { TRANS ("Importing <file>...").replace ("<file>", "song.mid"), 0.4f },
+        { TRANS ("Loading samples <done> of <total>").replace ("<done>", "3").replace ("<total>", "8"), 3.0f / 8.0f },
+        notes (40, 54) }, 1000); });
+    story.add ("Opening (no progress)", [] { return std::make_unique<ActivityHarness> (std::vector<A> {
+        { TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName ("My Long Song Name With Many Words.carve")), -1.0f } }, 1000); });
+    story.add ("Narrow, beside gesture help", [=] { return std::make_unique<ActivityHarness> (std::vector<A> { notes (3, 9) }, 360, 56); });
 }
 
 CARVE_STORY ("Bars", "GestureHelpCallout")

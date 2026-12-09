@@ -104,6 +104,17 @@ void flushSamplerLoads (te::Edit& edit);
 // was not. flushSamplerLoads waits for these too.
 bool waitForVoiceRenders (te::Edit& edit, int timeoutMs);
 
+// The same two, counted rather than waited for, so a GUI can say how far
+// they have got: the samplers' sounds whose files are read, of those that
+// name one, and the notes the singers have still to synthesise.
+struct SoundsLoaded
+{
+    int loaded = 0, total = 0;
+};
+
+SoundsLoaded countSamplerSounds (te::Edit& edit);
+int countPendingVoiceNotes (te::Edit& edit);
+
 // Keeps an Edit continuously in sync with a song model: any change to the
 // song tree triggers a debounced (coalesced per message-loop tick) full
 // resync. Message thread only.
