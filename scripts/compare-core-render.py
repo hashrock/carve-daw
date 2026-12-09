@@ -85,8 +85,12 @@ def render(binary, song_args, out, rate, core, only=None):
 
 
 def compare(a_path, b_path):
-    a, _ = read_wav(a_path)
-    b, _ = read_wav(b_path)
+    # tracktion's file is 24-bit and so clipped at full scale; carve-core's
+    # float file is not. Clip both alike, or a mix that goes over says
+    # nothing but that.
+    top = 1.0 - 2.0 ** -23
+    a = np.clip(read_wav(a_path)[0], -1.0, top)
+    b = np.clip(read_wav(b_path)[0], -1.0, top)
     n = min(len(a), len(b))
     d = a[:n] - b[:n]
     rms = lambda x: np.sqrt(np.mean(x ** 2)) if x.size else 0.0

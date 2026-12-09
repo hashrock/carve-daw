@@ -1,6 +1,7 @@
 #include "CoreRender.h"
 
 #include <algorithm>
+#include <optional>
 
 #include "carve_engine.h"
 #include "EngineIds.h"
@@ -134,11 +135,14 @@ namespace
 //==============================================================================
 namespace
 {
+    // The block size of an export (and of renderWithCore).
+    constexpr std::int64_t exportBlock = 512;
+
     // A generator's clips as EditSync compiled them into tracktion's MIDI
     // clips -- notes, controllers and SysEx triggers alike -- so that every
     // instrument gets what it would get from tracktion, without this
     // repeating how each one's content is made (ClipContent.h).
-    juce::Array<juce::var> clipsOf (te::AudioTrack& track, juce::StringArray& skipped, const juce::String& name)
+    juce::Array<juce::var> clipsOf (te::AudioTrack& track, double sampleRate, juce::StringArray& skipped, const juce::String& name)
     {
         juce::Array<juce::var> clips;
 
@@ -171,37 +175,82 @@ namespace
             const auto end = midiClip->getEndBeat().inBeats();
             const auto offset = midiClip->getOffsetInBeats().inBeats();
 
+            auto& tempo = midiClip->edit.tempoSequence;
+            const auto endSample = (std::int64_t) std::llround (tempo.toTime (midiClip->getEndBeat()).inSeconds() * sampleRate);
+            const auto lastSample = tempo.toBeats (te::TimePosition::fromSamples (endSample - 1, sampleRate)).inBeats();
+
             // Beats of the clip's own list, as tracktion's playback reads it.
             auto sequence = midiClip->getSequence().exportToPlaybackMidiSequence (*midiClip, te::MidiList::TimeBase::beatsRaw, false);
-            sequence.updateMatchedPairs();
-
-            juce::Array<juce::var> notes, midi;
+            // Only what plays inside the clip: tracktion's playback releases
+            // whatever is still held at its end.
+            std::vector<std::pair<double, const juce::MidiMessage*>> events;
             for (int i = 0; i < sequence.getNumEvents(); ++i)
             {
-                const auto* event = sequence.getEventPointer (i);
-                const auto& message = event->message;
+                const auto& message = sequence.getEventPointer (i)->message;
                 const auto beat = message.getTimeStamp() - offset;   // from the clip start
+                if (! message.isMetaEvent() && beat >= 0.0 && start + beat < end)
+                    events.emplace_back (beat, &message);
+            }
 
-                if (message.isNoteOff() || message.isMetaEvent() || beat < 0.0 || start + beat >= end)
-                    continue;
+            // A note-on becomes a note when the next event for its key is
+            // its own note-off, or when its key is never released in the clip
+            // (it then ends with the clip). tracktion leaves out the note-off
+            // of a note overlapped by another on the same key, so one
+            // release ends both; such a note-on, and the release that is
+            // not its own, go across as they are rather than be paired up
+            // into something tracktion never sent.
+            juce::Array<juce::var> notes, midi;
+            std::vector<bool> paired (events.size(), false);
 
-                if (message.isNoteOn())
-                {
-                    // Cut off at the clip end, where tracktion's playback
-                    // releases whatever is still held.
-                    const auto off = event->noteOffObject != nullptr ? event->noteOffObject->message.getTimeStamp() - offset
-                                                                     : end - start;
-                    notes.add (object ({ { "beat", beat },
-                                         { "length", juce::jmax (0.0, juce::jmin (off, end - start) - beat) },
-                                         { "note", message.getNoteNumber() },
-                                         { "velocity", (int) message.getVelocity() } }));
-                    continue;
-                }
-
+            auto raw = [&] (double beat, const juce::MidiMessage& message)
+            {
                 juce::Array<juce::var> bytes;
                 for (int b = 0; b < message.getRawDataSize(); ++b)
                     bytes.add ((int) message.getRawData()[b]);
                 midi.add (object ({ { "beat", beat }, { "data", bytes } }));
+            };
+
+            for (size_t i = 0; i < events.size(); ++i)
+            {
+                const auto [beat, message] = events[i];
+
+                if (message->isNoteOff())
+                {
+                    if (! paired[i])
+                        raw (beat, *message);
+                    continue;
+                }
+                if (! message->isNoteOn())
+                {
+                    raw (beat, *message);
+                    continue;
+                }
+
+                std::optional<size_t> next;
+                for (size_t j = i + 1; j < events.size() && ! next; ++j)
+                    if ((events[j].second->isNoteOn() || events[j].second->isNoteOff())
+                         && events[j].second->getNoteNumber() == message->getNoteNumber())
+                        next = j;
+
+                if (next && events[*next].second->isNoteOn())
+                {
+                    raw (beat, *message);
+                    continue;
+                }
+
+                if (next)
+                    paired[*next] = true;
+                auto off = next ? events[*next].first : end - start;
+
+                // tracktion's playback releases what is still held at the
+                // clip's end one sample before it (LoopingMidiNode,
+                // isLastBlockOfClip), a note's own release there included.
+                off = std::min (off, lastSample - start);
+
+                notes.add (object ({ { "beat", beat },
+                                     { "length", off - beat },
+                                     { "note", message->getNoteNumber() },
+                                     { "velocity", (int) message->getVelocity() } }));
             }
 
             clips.add (object ({ { "start", start }, { "length", end - start }, { "notes", notes }, { "midi", midi } }));
@@ -241,7 +290,7 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
             { "volumeDb", generator.getVolumeDb() },
             { "pan", generator.getPan() },
             { "mute", mute },
-            { "clips", clipsOf (*track, skipped, generator.getName()) },
+            { "clips", clipsOf (*track, sampleRate, skipped, generator.getName()) },
         }));
     }
 
@@ -277,8 +326,8 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
         // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
         // renderer runs before even that (NodeRenderContext's
         // numPreRenderBlocks): everything an instrument hears before the song.
-        const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / 512 + 1);
-        host = new Host { edit, sampleRate, getPrerollSamples (512, sampleRate) + preRenderBlocks * 512 };
+        const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
+        host = new Host { edit, sampleRate, getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock };
         table = { host, create, prepare, render, destroy };
         char err[512] {};
         if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
@@ -309,7 +358,7 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
     // Reaches the audio half with the song, at the start of the first block.
     carve_engine_set_playing (engine, 1);
 
-    constexpr int block = 512;
+    constexpr int block = (int) exportBlock;
     for (int at = 0; at < total; at += block)
         carve_engine_process (audio, result.audio.getWritePointer (0, at), result.audio.getWritePointer (1, at),
                               (uint32_t) std::min (block, total - at));
