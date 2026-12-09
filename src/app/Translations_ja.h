@@ -79,7 +79,13 @@
 namespace carve::app::translations
 {
 
-inline constexpr const char* japanese = R"ja(language: Japanese
+// The table, in pieces japaneseTable() (Localisation.h) joins. MSVC refuses
+// a single string literal over 16KB, so each piece is several adjacent
+// literals -- which C++ joins into one string, and MSVC refuses one of those
+// past 64KB too, so past that a piece of its own starts. scripts/
+// check-translations.py reads every literal, in order.
+inline constexpr const char* japaneseParts[] = {
+R"ja(language: Japanese
 countries: jp
 
 // JUCE's own: the alerts' buttons, the Apple menu.
@@ -446,7 +452,7 @@ R"ja(
 "by <name>" = "作者: <name>"
 "Credit" = "クレジット"
 "Terms in short" = "利用規約の要約"
-)ja"
+)ja",
 R"ja(
 // LegalNotices.h
 "Sound Library Credits..." = "Sound Library のクレジット..."
@@ -625,6 +631,23 @@ R"ja(
 "Import MIDI as Song" = "MIDI を曲として読み込む"
 "<file> has no notes in it." = "<file> にはノートがありません。"
 "Still importing the last MIDI file" = "前の MIDI ファイルをまだ読み込んでいます"
+"Check for Updates..." = "アップデートを確認..."
+"Check for Updates" = "アップデートの確認"
+"Check for updates automatically?" = "アップデートを自動で確認しますか？"
+"Carve DAW can check once a day whether a newer version is out. It reads a small file from hashrock.github.io; nothing about you or this computer is sent. You can change this in Settings." = "Carve DAW は、新しいバージョンが出ていないかを 1 日 1 回確認できます。hashrock.github.io から小さなファイルを読み込むだけで、あなたやこのコンピューターについての情報は送りません。あとから設定で変えられます。"
+"Check Automatically" = "自動で確認する"
+"Don't Check" = "確認しない"
+"Carve DAW <version> is available" = "Carve DAW <version> が出ています"
+"Details..." = "詳しく..."
+"This version cannot read the update information. See the website for the latest version." = "このバージョンではアップデートの情報を読み取れません。最新版は Web サイトで確認してください。"
+"Carve DAW <version> is the latest version." = "Carve DAW <version> は最新のバージョンです。"
+"You have <running>. The download page says what is new; replace this copy of the app with the new one, and your songs and settings stay as they are." = "今のバージョンは <running> です。新しくなった点はダウンロードページにあります。このアプリを新しいものに置き換えても、曲と設定はそのまま残ります。"
+"Download" = "ダウンロード"
+"Skip This Version" = "このバージョンをスキップ"
+"Later" = "あとで"
+"Updates" = "アップデート"
+"Check for updates automatically" = "アップデートを自動で確認する"
+"Once a day, from hashrock.github.io. Nothing about you is sent." = "1 日 1 回 hashrock.github.io を確認します。あなたの情報は送りません。"
 "Importing <file>..." = "<file> を読み込んでいます..."
 "Imported <file>" = "<file> を読み込みました"
 "At Playhead" = "再生位置で"
@@ -1077,6 +1100,7 @@ R"ja(
 "Choose who sings: a voicebank from the sound library, one sung with lately, or a folder" = "歌い手を選ぶ：Sound Library のボイスバンク、最近使ったもの、またはフォルダー"
 "What a key on a MIDI keyboard (or a preview in the piano roll) sings: kana or romaji, a mora per key press, round and round" = "MIDI キーボードの鍵盤（や Piano Roll での試聴）で歌う言葉：かなかローマ字で、1 回押すごとに 1 拍ずつ、くり返し"
 "Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルクリックし、かなかローマ字で入力します (Tab で次へ)。歌詞のないノートは「<lyric>」と歌います。"
-)ja";
+)ja"
+};
 
 } // namespace carve::app::translations

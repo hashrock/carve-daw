@@ -39,7 +39,16 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
                            // An open Generator window hears this through
                            // the settings file and lays itself out again.
                            store.getPropertyStorage().getPropertiesFile().setValue (generatorSplitSettingKey, split);
-                       })
+                       }),
+      updateSettings (engineToUse.getPropertyStorage().getPropertiesFile().getBoolValue (updates::automaticKey, false),
+                      [&store = engineToUse] (bool automatic)
+                      {
+                          // Also the answer to the question asked at first
+                          // launch, so that is not asked after this.
+                          auto& settings = store.getPropertyStorage().getPropertiesFile();
+                          settings.setValue (updates::automaticKey, automatic);
+                          settings.saveIfNeeded();
+                      })
 {
     // No heading: the window is called Settings, and saying it twice in the
     // same 20 pixels is not saying it twice as clearly.
@@ -71,6 +80,9 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
     for (auto* c : std::initializer_list<juce::Component*> {
              &language, &generatorWindow, &audioLabel, &midiLabel, &midiHintLabel, &midiViewport })
         addAndMakeVisible (c);
+
+    if constexpr (updates::available)
+        addAndMakeVisible (updateSettings);
 
     addAndMakeVisible (*audioSelector);
 
@@ -170,6 +182,9 @@ void SettingsComponent::paint (juce::Graphics& g)
     // And the one under the language, where resized() leaves room for it.
     g.drawHorizontalLine (language.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
     g.drawHorizontalLine (generatorWindow.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
+
+    if (updateSettings.isVisible())
+        g.drawHorizontalLine (updateSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 }
 
 void SettingsComponent::resized()
@@ -180,6 +195,12 @@ void SettingsComponent::resized()
     area.removeFromTop (21);
     generatorWindow.setBounds (area.removeFromTop (GeneratorWindowSettings::preferredHeight));
     area.removeFromTop (21);
+
+    if constexpr (updates::available)
+    {
+        updateSettings.setBounds (area.removeFromTop (UpdateSettings::preferredHeight));
+        area.removeFromTop (21);
+    }
 
     // The MIDI half takes what it needs from the bottom; the audio selector
     // gets the rest, because it is the half with a table in it.

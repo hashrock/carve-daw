@@ -15,3 +15,5 @@ _apalache-out/
 # that failed. Only fuzz/corpus (the seeds and reproducers) is committed.
 /fuzz/generated/
 /fuzz/artifacts/
+# The update feed, written at deploy by scripts/update-feed.py.
+/website/update.json
