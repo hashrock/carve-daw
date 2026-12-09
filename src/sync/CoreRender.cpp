@@ -202,20 +202,36 @@ namespace
     // The latency of the plugins up to and including this one on its track:
     // PluginNode reads a plugin's automation that much earlier
     // (automationAdjustmentTime), so it moves with the sound it acts on.
+    std::int64_t latencyOf (te::Plugin& plugin, double sampleRate)
+    {
+        return plugin.isEnabled() ? juce::jmax (0, juce::roundToInt (plugin.getLatencySeconds() * sampleRate)) : 0;
+    }
+
+    // The plugins in `list` up to and including `plugin` (all of them when
+    // it is not there), and whether it was.
+    std::pair<std::int64_t, bool> latencyUpTo (te::PluginList& list, te::Plugin* plugin, double sampleRate)
+    {
+        std::int64_t total = 0;
+        for (auto* p : list)
+        {
+            total += latencyOf (*p, sampleRate);
+            if (p == plugin)
+                return { total, true };
+        }
+        return { total, false };
+    }
+
     std::int64_t latencyBefore (te::Plugin& plugin, double sampleRate)
     {
-        auto* track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack());
-        if (track == nullptr)
-            return 0;
-        std::int64_t total = 0;
-        for (auto* p : track->pluginList)
-        {
-            if (p->isEnabled())
-                total += juce::jmax (0, juce::roundToInt (p->getLatencySeconds() * sampleRate));
-            if (p == &plugin)
-                break;
-        }
-        return total;
+        auto& edit = plugin.edit;
+        if (auto* track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack()))
+            return latencyUpTo (track->pluginList, &plugin, sampleRate).first;
+
+        // A master plugin: its input is the tracks, lined up with the slowest.
+        std::int64_t slowest = 0;
+        for (auto* track : te::getAudioTracks (edit))
+            slowest = std::max (slowest, latencyUpTo (track->pluginList, nullptr, sampleRate).first);
+        return slowest + latencyUpTo (edit.getMasterPluginList(), &plugin, sampleRate).first;
     }
 
     void process (Instance& i, juce::AudioBuffer<float>& buffer)
@@ -327,6 +343,31 @@ namespace
             i.subMidi.reserve (1024);
         }
 
+        // What tracktion's renderer does to a plugin from outside before an
+        // export (Renderer::RenderTask's setAllPluginsRealtime and
+        // flushAllPlugins): told it is not running in real time -- a
+        // mastering plugin may work differently then -- reset, and fed
+        // silence until it gives silence back.
+        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
+        {
+            if (auto* pluginInstance = external->getAudioPluginInstance())
+                pluginInstance->setNonRealtime (true);
+            external->reset();
+            if (external->getNumInputs() > 0 || external->getNumOutputs() > 0)
+            {
+                juce::AudioBuffer<float> silence (std::max (external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
+                const auto blocks = (int) (20.0 / (maxBlock / sampleRate) + 1);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    silence.clear();
+                    external->applyToBuffer (te::PluginRenderContext (&silence, juce::AudioChannelSet::canonicalChannelSet (silence.getNumChannels()),
+                                                                      0, (int) maxBlock, nullptr, 0.0, te::TimeRange(), false, false, true, true));
+                    if (te::isAudioDataAlmostSilent (silence.getReadPointer (0), (int) maxBlock))
+                        break;
+                }
+            }
+        }
+
         // An export starts early and throws the start away, so an instrument
         // has run that much silence before the song: a resampler's phase, say,
         // depends on it. Run the same here.
@@ -349,6 +390,9 @@ namespace
     void destroy (void* instance)
     {
         auto* i = static_cast<Instance*> (instance);
+        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i->plugin.get()))
+            if (auto* pluginInstance = external->getAudioPluginInstance())
+                pluginInstance->setNonRealtime (false);
         if (! i->plugin->baseClassNeedsInitialising())
             i->plugin->baseClassDeinitialise();
         delete i;
