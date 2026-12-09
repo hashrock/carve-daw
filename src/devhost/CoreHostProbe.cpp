@@ -150,6 +150,11 @@ namespace
         std::copy_n (block.getReadPointer (std::min (1, block.getNumChannels() - 1)), n, right);
     }
 
+    uint32_t hostLatency (void* instance)
+    {
+        return (uint32_t) juce::jmax (0, static_cast<HostedPlugin*> (instance)->plugin->getLatencySamples());
+    }
+
     void hostDestroy (void* instance)
     {
         auto* h = static_cast<HostedPlugin*> (instance);
@@ -290,7 +295,7 @@ public:
         callback.rate = rate;
         engine = carve_engine_new (rate, &callback.audio);
 
-        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy };
+        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy, hostLatency };
         char err[512] {};
         if (carve_set_instrument_host (&host, err, sizeof (err)) != 0)
             return fail (err);

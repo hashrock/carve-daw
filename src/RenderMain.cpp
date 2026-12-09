@@ -417,6 +417,9 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     carve::sync::flushSamplerLoads (*edit);
 
    #ifdef CARVE_RUST_WAVETABLE
+    if (std::getenv ("CARVE_LOG_MIDI") != nullptr && ! renderWithCarveCore)
+        carve::sync::logInstrumentMidi (*edit);
+
     if (renderWithCarveCore)
     {
         juce::String error;

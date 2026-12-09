@@ -38,4 +38,9 @@ struct CoreRender
 std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& song, double sampleRate,
                                           double lengthSeconds, juce::String& error);
 
+// Puts a plugin in front of every generator's instrument that logs the MIDI
+// it is handed to stderr ("MIDI <generator id> <sample> <bytes>"), as
+// renderWithCore's host does under CARVE_LOG_MIDI: the two logs diff.
+void logInstrumentMidi (te::Edit&);
+
 } // namespace carve::sync
