@@ -14,6 +14,7 @@
 #include "BounceProgressWindow.h"
 #include "MidiInputController.h"
 #include "MidiImportThread.h"
+#include "UpdateChecker.h"
 #include "SettingsWindow.h"
 #include "SoundLibrary.h"
 #include "SoundLibraryWindow.h"
@@ -161,6 +162,16 @@ private:
     // the playlist. One undo step. Read and built on a thread of its own
     // (MidiImportThread); finishMidiImport puts it in the song.
     void importMidiSong();
+
+    // Whether a newer Carve DAW is out (UpdateFeed.h). userAsked: from the
+    // menu, so it says what it found either way, skip or not; otherwise the
+    // daily check of its own, which says something only about a new version,
+    // and only if the user allowed it -- askAboutUpdateChecks asks that once.
+    void checkForUpdates (bool userAsked);
+    void finishUpdateCheck (UpdateChecker::Outcome, bool userAsked);
+    void offerUpdate (const updates::Release&);
+    void startupUpdateCheck();
+    void askAboutUpdateChecks();
     void importMidiSongFrom (const juce::File&);
     void finishMidiImport (MidiImportThread::Outcome);
 
@@ -371,6 +382,10 @@ private:
     // The import under way, and the song it was started for: a song opened
     // meanwhile does not get it.
     std::unique_ptr<MidiImportThread> midiImport;
+
+    // The update check under way, if one is.
+    std::unique_ptr<UpdateChecker> updateChecker;
+    bool updateCheckUserAsked = false;
     juce::ValueTree midiImportTarget;
 
     std::unique_ptr<TrackBouncer> bouncer;   // after the Edit it renders, so it goes first

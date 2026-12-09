@@ -11,6 +11,7 @@
 #include "Relaunch.h"
 #include "SandboxAccess.h"
 #include "TouchUi.h"
+#include "UpdateChecker.h"
 #include "KeyNames.h"
 #include "model/SampleSongs.h"
 
@@ -97,6 +98,12 @@ public:
         juce::PopupMenu appleMenu;
         appleMenu.addItem (Menu::aboutItemID, TRANS ("About <name>").replace ("<name>", getApplicationName()));
         appleMenu.addItem (Menu::noticesItemID, TRANS ("Third-Party Notices..."));
+
+        // Below About, where Mac apps put it. Not in the App Store build:
+        // the store updates that one (UpdateFeed.h).
+        if constexpr (carve::app::updates::available)
+            appleMenu.addItem (Menu::checkForUpdatesItemID, TRANS ("Check for Updates..."));
+
         appleMenu.addSeparator();
 
         // Where macOS users look for it, shortcut and all. It is in the View
@@ -368,6 +375,7 @@ private:
         static constexpr int aboutItemID = 9000;
         static constexpr int settingsItemID = 9001;
         static constexpr int noticesItemID = 9002;
+        static constexpr int checkForUpdatesItemID = 9003;
 
         void menuItemSelected (int itemID, int) override
         {
@@ -383,10 +391,11 @@ private:
                 return;
             }
 
-            if (itemID == settingsItemID)
+            if (itemID == settingsItemID || itemID == checkForUpdatesItemID)
             {
                 if (auto main = owner.getMainComponent())
-                    main->perform (MainComponentActions::Action::settings);
+                    main->perform (itemID == settingsItemID ? MainComponentActions::Action::settings
+                                                            : MainComponentActions::Action::checkForUpdates);
 
                 return;
             }

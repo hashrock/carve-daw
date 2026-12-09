@@ -3,7 +3,11 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [website/**, .github/workflows/pages.yml]
+    paths: [website/**, scripts/update-feed.py, .github/workflows/pages.yml]
+  # A release published changes the update feed (website/update.json), which
+  # is written here from it rather than kept in the tree.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +28,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
+      # The feed the app's update check reads (src/app/UpdateFeed.h): the
+      # latest published release, never a draft. A failure here stops the
+      # deploy rather than publishing a site whose feed has gone missing.
+      - name: Write the update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases/latest" > "$RUNNER_TEMP/release.json"
+          python3 scripts/update-feed.py "$RUNNER_TEMP/release.json" > website/update.json
+          cat website/update.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website

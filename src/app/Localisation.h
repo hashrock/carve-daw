@@ -32,6 +32,17 @@ namespace carve::app
 // launch -- see install() and LanguageSettings.h.
 namespace localisation
 {
+    // The Japanese table, its pieces (Translations_ja.h) joined.
+    inline juce::String japaneseTable()
+    {
+        juce::String table;
+
+        for (const auto* part : translations::japaneseParts)
+            table << juce::String::fromUTF8 (part);
+
+        return table;
+    }
+
     // What the user picked in Settings, kept in the engine's Settings.xml
     // under languageSettingKey as "system", "en" or "ja". Anything else --
     // nothing stored yet, a value from a later version -- is System.
@@ -111,7 +122,7 @@ namespace localisation
     {
         if (wantsJapanese (chosenLanguage (setting)))
             juce::LocalisedStrings::setCurrentMappings (
-                new juce::LocalisedStrings (juce::String::fromUTF8 (translations::japanese), false));
+                new juce::LocalisedStrings (japaneseTable(), false));
     }
 } // namespace localisation
 

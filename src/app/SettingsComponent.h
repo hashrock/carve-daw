@@ -8,6 +8,8 @@
 
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
+#include "UpdateChecker.h"
+#include "UpdateSettings.h"
 
 namespace te = tracktion;
 
@@ -40,10 +42,11 @@ public:
     ~SettingsComponent() override;
 
     static constexpr int preferredWidth = 560;
-    // Below the device lists: the two sections at the top, each with the
-    // gap and line under it.
+    // Below the device lists: the sections at the top, each with the gap and
+    // line under it. Updates only in a build that checks for them.
     static constexpr int sectionsHeight = LanguageSettings::preferredHeight + 21
-                                        + GeneratorWindowSettings::preferredHeight + 21;
+                                        + GeneratorWindowSettings::preferredHeight + 21
+                                        + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
     static constexpr int preferredHeight = 460 + sectionsHeight;
 
     void paint (juce::Graphics&) override;
@@ -60,6 +63,7 @@ private:
 
     LanguageSettings language;
     GeneratorWindowSettings generatorWindow;
+    UpdateSettings updateSettings;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
 

@@ -40,7 +40,7 @@ namespace
 
         if (japanese)
             juce::LocalisedStrings::setCurrentMappings (
-                new juce::LocalisedStrings (juce::String::fromUTF8 (app::translations::japanese), false));
+                new juce::LocalisedStrings (app::localisation::japaneseTable(), false));
         else
             juce::LocalisedStrings::setCurrentMappings (nullptr);
     }

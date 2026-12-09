@@ -36,7 +36,7 @@ public:
         newSong, openSong, openDemoSong, save, saveAs, exportWav, exportBundle, importMidi,
         undo, redo,
         toggleBrowser, openMixer, openPatternEditor, pluginManager, settings, soundLibrary,
-        toggleTypingKeyboard, openGuide
+        toggleTypingKeyboard, openGuide, checkForUpdates
     };
 
     virtual void perform (Action) = 0;

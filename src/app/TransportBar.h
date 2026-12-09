@@ -287,6 +287,10 @@ public:
     // Help > Quick Start Guide, in the logo menu where there is no menu bar.
     std::function<void()> onOpenGuide;
 
+    // Check for Updates..., in the logo menu where there is no menu bar --
+    // and only in a build that checks (updates::available).
+    std::function<void()> onCheckForUpdates;
+
     // The mastering analyzer: File > Analyzer..., shift-cmd-A, or a click on
     // the master meter.
     std::function<void()> onOpenAnalyzer;

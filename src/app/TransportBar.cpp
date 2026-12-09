@@ -558,7 +558,7 @@ void TransportBar::showFileMenu()
     // The recent songs get IDs of their own above the fixed items, so one
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
-           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId,
+           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
@@ -607,6 +607,9 @@ void TransportBar::showFileMenu()
     menu.addItem (aboutId, TRANS ("About <name>").replace ("<name>", "Carve DAW"));
     menu.addItem (noticesId, TRANS ("Third-Party Notices..."));
     menu.addItem (guideId, TRANS ("Quick Start Guide"));
+
+    if (onCheckForUpdates != nullptr)
+        menu.addItem (checkForUpdatesId, TRANS ("Check for Updates..."));
    #endif
 
     showMenuForThisPlatform (menu, juce::PopupMenu::Options().withTargetComponent (logoButton),
@@ -630,6 +633,7 @@ void TransportBar::showFileMenu()
             case aboutId:     if (safe->onAbout)    safe->onAbout();    break;
             case noticesId:   if (safe->onNotices)  safe->onNotices();  break;
             case guideId:     if (safe->onOpenGuide) safe->onOpenGuide(); break;
+            case checkForUpdatesId: if (safe->onCheckForUpdates) safe->onCheckForUpdates(); break;
             case soundLibraryId: if (safe->onSoundLibrary) safe->onSoundLibrary(); break;
             case clearRecentId:  if (safe->onClearRecent)  safe->onClearRecent();  break;
 

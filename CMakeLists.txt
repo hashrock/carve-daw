@@ -1101,6 +1101,10 @@ target_sources(carve PRIVATE
     src/app/SoundLibraryPack.h
     src/app/SoundLibraryPack.cpp
     src/app/SoundLibrary.cpp
+    src/app/UpdateFeed.h
+    src/app/UpdateFeed.cpp
+    src/app/UpdateChecker.h
+    src/app/UpdateSettings.h
     src/app/SoundLibraryWindow.h
     src/app/SoundLibraryWindow.cpp
     src/app/GabberKickEditor.cpp
@@ -1370,6 +1374,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/sync/VorbisComments.cpp
         src/export/FfmpegVideoPlan.cpp
         src/app/SoundLibraryPack.cpp
+        src/app/UpdateFeed.cpp
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
@@ -1402,6 +1407,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/GeneratorSplitTests.cpp
         tests/BrowserPlacesTests.cpp
         tests/SoundLibraryPackTests.cpp
+        tests/UpdateFeedTests.cpp
         tests/NoteClipboardTests.cpp
         tests/KeyNamesTests.cpp
         tests/RealtimeWakeTests.cpp

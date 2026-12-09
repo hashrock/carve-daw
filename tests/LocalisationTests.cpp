@@ -52,3 +52,24 @@ TEST_CASE ("Each choice is stored as a value that reads back as itself", "[local
     CHECK (settingValue (Choice::japanese) == "ja");
     CHECK (settingValue (Choice::system) == "system");
 }
+
+TEST_CASE ("The Japanese table reads whole from its pieces", "[localisation]")
+{
+    // Translations_ja.h is in pieces for MSVC; a piece left out, or two run
+    // together without their line break, loses the lines where they meet.
+    const juce::LocalisedStrings table (japaneseTable(), false);
+
+    CHECK (table.translate ("Cancel") == juce::String::fromUTF8 ("キャンセル"));
+    CHECK (table.translate ("Check for Updates...") == juce::String::fromUTF8 ("アップデートを確認..."));
+    CHECK (table.getLanguageName() == "Japanese");
+
+    // Every line the checker counts is one JUCE reads.
+    int lines = 0;
+
+    for (const auto* part : carve::app::translations::japaneseParts)
+        for (const auto& line : juce::StringArray::fromLines (juce::String::fromUTF8 (part)))
+            if (line.trimStart().startsWithChar ('"'))
+                ++lines;
+
+    CHECK (table.getMappings().size() == lines);
+}

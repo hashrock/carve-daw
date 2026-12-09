@@ -372,6 +372,13 @@ GitHub Release (draft) に添付する。証明書 (.p12 を base64) と公証�
 (App Store Connect API キー、または Apple ID + App 用パスワード) を
 リポジトリの Secrets に置く。名前はワークフロー冒頭のコメントにある。
 
+アプリのアップデート確認 (`src/app/UpdateFeed.h`) が読む `update.json` は、
+Pages のワークフロー (`.github/workflows/pages.yml`) が最新の**公開済み**リリースから
+`scripts/update-feed.py` で書き、サイトと一緒にデプロイする。リリースを公開すると
+それだけでワークフローが走るので、手で書くものはない。ドラフトのあいだは載らないので、
+配布物が揃う前のバージョンをアプリが知らせることはない。形式を古いアプリが読み違える
+ように変えるときは `schema` を上げる (古いアプリは何も言わなくなる)。
+
 Hardened Runtime で動かすので、他社の
 AU / VST3 を読み込むための `disable-library-validation` だけを
 `scripts/Carve.entitlements` で許可している。
