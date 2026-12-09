@@ -85,11 +85,32 @@ namespace
     {
         if (! generator.getSends().empty())
             return "sends";
-        if (! generator.getAutomationLanes().empty())
-            return "automation";
+        // Curves are read by the plugins themselves (the host below) or by
+        // carve-core's fader; a modifier's LFO runs in tracktion's graph.
+        for (const auto& modifier : generator.getModifiers())
+            if (! modifier.getAssigns().empty())
+                return "modifiers";
         if (generator.getGroupId().isNotEmpty())
             return "a group";
         return {};
+    }
+
+    // The points of a generator's volume or pan curve, as carve-core's track
+    // takes them: { beat, value, curve }, in time order.
+    juce::var automationOf (const model::Generator& generator, const char* target)
+    {
+        std::vector<model::AutomationPoint> points;
+        for (const auto& lane : generator.getAutomationLanes())
+            if (lane.getTarget() == target)
+                for (const auto& point : lane.getPoints())
+                    points.push_back (point);
+        std::stable_sort (points.begin(), points.end(),
+                          [] (const auto& a, const auto& b) { return a.getBeat() < b.getBeat(); });
+
+        juce::Array<juce::var> out;
+        for (const auto& point : points)
+            out.add (object ({ { "beat", point.getBeat() }, { "value", point.getValue() }, { "curve", point.getCurve() } }));
+        return out;
     }
 
     //==============================================================================
@@ -112,6 +133,9 @@ namespace
         std::int64_t position = 0;   // samples rendered: the edit time of the next block
         bool effect = false;         // processes the block in place, rather than writing it
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
+        te::MidiMessageArray subMidi;         // a sub-block's share of `midi`
+        int subBlock = 0;                     // samples per automation read; 0 the whole block
+        std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
     };
 
@@ -175,14 +199,69 @@ namespace
         process (i, buffer);
     }
 
+    // The latency of the plugins up to and including this one on its track:
+    // PluginNode reads a plugin's automation that much earlier
+    // (automationAdjustmentTime), so it moves with the sound it acts on.
+    std::int64_t latencyBefore (te::Plugin& plugin, double sampleRate)
+    {
+        auto* track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack());
+        if (track == nullptr)
+            return 0;
+        std::int64_t total = 0;
+        for (auto* p : track->pluginList)
+        {
+            if (p->isEnabled())
+                total += juce::jmax (0, juce::roundToInt (p->getLatencySeconds() * sampleRate));
+            if (p == &plugin)
+                break;
+        }
+        return total;
+    }
+
     void process (Instance& i, juce::AudioBuffer<float>& buffer)
     {
+        if (! i.shift)
+            i.shift = latencyBefore (*i.plugin, i.sampleRate);
+
         const int n = buffer.getNumSamples();
-        const auto start = te::TimePosition::fromSamples (i.position, i.sampleRate);
-        const auto end = te::TimePosition::fromSamples (i.position + n, i.sampleRate);
-        te::PluginRenderContext context (&buffer, juce::AudioChannelSet::canonicalChannelSet (buffer.getNumChannels()), 0, n,
-                                         &i.midi, 0.0, te::TimeRange (start, end), true, false, true, false);
-        i.plugin->applyToBufferWithAutomation (context);
+        const auto blockStart = te::TimePosition::fromSamples (i.position, i.sampleRate);
+        const auto blockLength = te::TimePosition::fromSamples (i.position + n, i.sampleRate) - blockStart;
+        const auto adjust = te::TimeDuration::fromSamples (-*i.shift, i.sampleRate);
+
+        // PluginNode::process: an automated plugin goes in sub-blocks, each
+        // reading its parameters at its own start, with the MIDI split to
+        // match.
+        const int subBlock = i.subBlock > 0 ? i.subBlock : n;
+        int midiIndex = 0;
+        for (int done = 0; done < n;)
+        {
+            const int len = std::min (subBlock, n - done);
+            const auto propStart = done / (double) n;
+            const auto propEnd = (done + len) / (double) n;
+            const auto subStart = te::toPosition (blockLength) * propStart;
+            const auto subEnd = te::toPosition (blockLength) * propEnd;
+
+            auto* midi = &i.midi;
+            if (len < n)
+            {
+                i.subMidi.clear();
+                for (; midiIndex < i.midi.size(); ++midiIndex)
+                {
+                    const auto& m = i.midi[midiIndex];
+                    if (m.getTimeStamp() >= subEnd.inSeconds())
+                        break;
+                    i.subMidi.addMidiMessage (m, m.getTimeStamp() - subStart.inSeconds(), m.mpeSourceID);
+                }
+                midi = &i.subMidi;
+            }
+
+            juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
+            const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
+            te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
+                                             midi, 0.0, time, true, false, true, false);
+            i.plugin->applyToBufferWithAutomation (context);
+            done += len;
+        }
         i.position += n;
     }
 
@@ -240,6 +319,13 @@ namespace
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
+        // shouldUseFineGrainAutomation: automation (curves or modifiers)
+        // makes tracktion read a plugin's parameters every 128 samples.
+        if (i.plugin->isAutomationNeeded())
+        {
+            i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
+            i.subMidi.reserve (1024);
+        }
 
         // An export starts early and throws the start away, so an instrument
         // has run that much silence before the song: a resampler's phase, say,
@@ -478,6 +564,8 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
             { "instrument", object ({ { "type", "hosted" }, { "generator", generator.getId() } }) },
             { "volumeDb", generator.getVolumeDb() },
             { "pan", generator.getPan() },
+            { "volumeAutomation", automationOf (generator, model::AutomationLane::volumeTarget) },
+            { "panAutomation", automationOf (generator, model::AutomationLane::panTarget) },
             { "mute", mute },
             { "clips", clipsOf (*track, sampleRate, skipped, generator.getName()) },
             { "effects", effects },
