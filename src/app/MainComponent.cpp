@@ -1795,15 +1795,9 @@ void MainComponent::importMidiSong()
 
 void MainComponent::importMidiSongFrom (const juce::File& file)
 {
-    const auto imported = model::midiio::readSongFile (file);
-
-    if (! imported || imported->parts.empty())
+    if (midiImport != nullptr)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     TRANS ("Import failed"),
-                                                     imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
-                                                              : TRANS ("Could not read <file> as a MIDI file.")
-                                                                    .replace ("<file>", file.getFileName()));
+        showTransientMessage (TRANS ("Still importing the last MIDI file"));
         return;
     }
 
@@ -1812,8 +1806,40 @@ void MainComponent::importMidiSongFrom (const juce::File& file)
     model::midiio::SongImportOptions options;
     options.takeTempoAndSignature = song.getPlaylist().getItems().empty();
 
+    midiImportTarget = song.state;
+    midiImport = std::make_unique<MidiImportThread> (file, model::midiio::makeScratchFor (song), options,
+                                                     [safe = juce::Component::SafePointer (this)] (MidiImportThread::Outcome outcome)
+    {
+        if (safe != nullptr)
+            safe->finishMidiImport (std::move (outcome));
+    });
+
+    showTransientMessage (TRANS ("Importing <file>...").replace ("<file>", file.getFileName()));
+}
+
+void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
+{
+    midiImport.reset();
+
+    // Another song was opened while it was read: this one is not its place.
+    if (song.state != std::exchange (midiImportTarget, {}))
+        return;
+
+    const auto& file = outcome.file;
+
+    if (! outcome.prepared)
+    {
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                     TRANS ("Import failed"),
+                                                     outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
+                                                                      : TRANS ("Could not read <file> as a MIDI file.")
+                                                                            .replace ("<file>", file.getFileName()));
+        return;
+    }
+
     undoManager.beginNewTransaction();
-    const auto result = model::midiio::addToSong (*imported, song, options, &undoManager);
+    const auto result = model::midiio::commit (*outcome.prepared, song, &undoManager);
+    showTransientMessage (TRANS ("Imported <file>").replace ("<file>", file.getFileName()));
 
     if (! result.generators.empty())
         generatorController->selectGenerator (result.generators.front().getId());

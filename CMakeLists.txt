@@ -1552,6 +1552,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
         src/model/GeneratorTypes.cpp
+        src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp
         src/model/SampleSongs.cpp
         src/model/DemoSong.cpp

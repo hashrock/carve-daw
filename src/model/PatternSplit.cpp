@@ -31,14 +31,29 @@ namespace
     // the noise of being reached by different sums are the same.
     long long beatKey (double beat)  { return std::llround (beat / beatEpsilon); }
 
-    void copyCurves (const Pattern& source, double from, double to, Pattern& target, juce::UndoManager* um)
+    // A source's curves, read once, in allControllers' order.
+    using Curves = std::vector<std::vector<Pattern::ControllerPoint>>;
+
+    Curves curvesOf (const Pattern& source)
     {
-        const auto length = to - from;
-        const auto atSourceEnd = to >= source.getLengthBeats() - beatEpsilon;
+        Curves curves;
 
         for (auto controller : allControllers)
+            curves.push_back (source.getControllerPoints (controller));
+
+        return curves;
+    }
+
+    void copyCurves (const Curves& curves, double sourceLength, double from, double to,
+                     Pattern& target, juce::UndoManager* um)
+    {
+        const auto length = to - from;
+        const auto atSourceEnd = to >= sourceLength - beatEpsilon;
+
+        for (size_t c = 0; c < curves.size(); ++c)
         {
-            const auto points = source.getControllerPoints (controller);
+            const auto controller = allControllers[c];
+            const auto& points = curves[c];
 
             if (points.empty())
                 continue;
@@ -53,7 +68,11 @@ namespace
 
             // Pinned at both ends with the value the curve had there, so a
             // bend held across a cut is still bent on the far side of it.
-            if (! hasPointAt (from))
+            // Not at the start of a stretch before the curve's first point:
+            // the curve rests there anyway, and a point would join the rest
+            // to the first point with a line -- a bend that jumped would
+            // ramp (spec/midiimport.qnt, curveSplit).
+            if (! hasPointAt (from) && from >= points.front().beat - beatEpsilon)
                 out.push_back ({ 0.0, Pattern::valueOn (points, from) });
 
             for (const auto& point : points)
@@ -129,16 +148,18 @@ namespace
 
 namespace
 {
-    // A source's notes in start order, read once for every piece cut from it:
-    // a long part cut into hundreds of pieces would otherwise walk all of its
-    // notes for each one.
+    // A source's notes in start order, and its curves, read once for every
+    // piece cut from it: a long part cut into hundreds of pieces would
+    // otherwise walk all of its notes for each one -- and reading a curve
+    // walks them too.
     struct SortedNotes
     {
         std::vector<Note> notes;
         std::vector<double> starts;
         double longest = 0.0;
+        Curves curves;
 
-        explicit SortedNotes (const Pattern& source) : notes (source.getNotes())
+        explicit SortedNotes (const Pattern& source) : notes (source.getNotes()), curves (curvesOf (source))
         {
             std::stable_sort (notes.begin(), notes.end(),
                               [] (const Note& a, const Note& b) { return a.getStart() < b.getStart(); });
@@ -192,7 +213,7 @@ namespace
     {
         target.setLengthBeats (to - from, um);
         copyNotes (notes, from, to, to >= source.getLengthBeats() - beatEpsilon, target, um);
-        copyCurves (source, from, to, target, um);
+        copyCurves (notes.curves, source.getLengthBeats(), from, to, target, um);
     }
 
     // makeUniquePatternName's names, for many patterns in a row: the names
@@ -229,51 +250,9 @@ void copySpan (const Pattern& source, double from, double to, Pattern& target, j
     copySpan (source, SortedNotes (source), from, to, target, um);
 }
 
-std::optional<SplitResult> splitClip (const Song& song, const PlaylistClip& clip, std::vector<double> songBeats,
-                                      juce::UndoManager* um)
+namespace
 {
-    auto generator = song.findGenerator (clip.getGeneratorId());
-
-    if (! generator)
-        return std::nullopt;
-
-    const auto source = generator->findPattern (clip.getPatternId());
-
-    if (! source)
-        return std::nullopt;
-
-    const auto patternLength = source->getLengthBeats();
-    const auto clipLength = clip.getLength (patternLength);
-    const auto clipStart = clip.getStart();
-
-    // Cuts in beats from the clip's start, inside it, in order, once each.
-    std::vector<double> cuts;
-
-    for (auto beat : songBeats)
-        if (const auto local = beat - clipStart; local > beatEpsilon && local < clipLength - beatEpsilon)
-            cuts.push_back (local);
-
-    std::sort (cuts.begin(), cuts.end());
-    cuts.erase (std::unique (cuts.begin(), cuts.end(), near), cuts.end());
-
-    if (cuts.empty() || cuts.size() >= (size_t) maxPieces)
-        return std::nullopt;
-
-    const auto repeatOf = [patternLength] (double beat)
-    {
-        return (long long) std::floor ((beat + beatEpsilon) / patternLength);
-    };
-
-    // The repeats a cut lands inside. Those are the ones that become new
-    // patterns; a cut on a repeat's first beat splits nothing of the pattern.
-    std::set<long long> cutRepeats;
-
-    for (auto cut : cuts)
-        if (const auto phase = cut - (double) repeatOf (cut) * patternLength;
-            phase > beatEpsilon && phase < patternLength - beatEpsilon)
-            cutRepeats.insert (repeatOf (cut));
-
-    // The pieces, in time order. Each is either a run of the original
+    // One piece of a split, in time order. Either a run of the original
     // pattern -- whole repeats, and the shortened last one if the clip
     // already ended inside a repeat -- or a stretch of one cut repeat.
     struct Piece
@@ -282,49 +261,151 @@ std::optional<SplitResult> splitClip (const Song& song, const PlaylistClip& clip
         std::optional<std::pair<double, double>> span;   // in beats into the pattern
     };
 
-    std::vector<Piece> pieces;
-    std::vector<double> bounds { 0.0 };
-    bounds.insert (bounds.end(), cuts.begin(), cuts.end());
-    bounds.push_back (clipLength);
-
-    for (size_t i = 0; i + 1 < bounds.size(); ++i)
+    struct Plan
     {
-        const auto segmentEnd = bounds[i + 1];
-        std::optional<Piece> run;
+        Generator generator;
+        Pattern source;
+        std::vector<Piece> pieces;
+    };
 
-        for (auto at = bounds[i]; at < segmentEnd - beatEpsilon;)
+    // The cuts a split can use, in order: each one far enough from the clip's
+    // ends, from the cut kept before it and from the edges of its repeat that
+    // no stretch it leaves is shorter than a pattern can be. A shorter one
+    // would get a pattern of that minimum, and its placement would grow past
+    // the next (spec/midiimport.qnt, splitPieces).
+    std::vector<double> usableCuts (const std::vector<double>& cuts, double clipLength, double patternLength)
+    {
+        constexpr auto shortest = Pattern::minLengthBeats - beatEpsilon;
+        std::vector<double> kept;
+        double last = 0.0;
+
+        for (auto cut : cuts)
         {
-            const auto repeat = repeatOf (at);
-            const auto repeatStart = (double) repeat * patternLength;
-            const auto until = std::min (segmentEnd, repeatStart + patternLength);
+            const auto phase = cut - std::floor ((cut + beatEpsilon) / patternLength) * patternLength;
+            const auto onRepeatEdge = phase <= beatEpsilon || patternLength - phase <= beatEpsilon;
 
-            if (cutRepeats.count (repeat) > 0)
+            if (cut - last >= shortest && clipLength - cut >= shortest
+                 && (onRepeatEdge || (phase >= shortest && patternLength - phase >= shortest)))
             {
-                if (run)
-                    pieces.push_back (*std::exchange (run, std::nullopt));
-
-                pieces.push_back ({ at, until - at,
-                                    std::make_pair (juce::jlimit (0.0, patternLength, at - repeatStart),
-                                                    juce::jlimit (0.0, patternLength, until - repeatStart)) });
+                kept.push_back (cut);
+                last = cut;
             }
-            else if (run)
-            {
-                run->length += until - at;
-            }
-            else
-            {
-                run = Piece { at, until - at, std::nullopt };
-            }
-
-            at = until;
         }
 
-        if (run)
-            pieces.push_back (*run);
+        return kept;
     }
 
-    if (pieces.size() > (size_t) maxPieces)
+    // What splitClip would make, without making it.
+    std::optional<Plan> planSplit (const Song& song, const PlaylistClip& clip, std::vector<double> songBeats)
+    {
+        auto generator = song.findGenerator (clip.getGeneratorId());
+
+        if (! generator)
+            return std::nullopt;
+
+        const auto source = generator->findPattern (clip.getPatternId());
+
+        if (! source)
+            return std::nullopt;
+
+        const auto patternLength = source->getLengthBeats();
+        const auto clipLength = clip.getLength (patternLength);
+        const auto clipStart = clip.getStart();
+
+        // Cuts in beats from the clip's start, inside it, in order, once each.
+        std::vector<double> cuts;
+
+        for (auto beat : songBeats)
+            if (const auto local = beat - clipStart; local > beatEpsilon && local < clipLength - beatEpsilon)
+                cuts.push_back (local);
+
+        std::sort (cuts.begin(), cuts.end());
+        cuts.erase (std::unique (cuts.begin(), cuts.end(), near), cuts.end());
+        cuts = usableCuts (cuts, clipLength, patternLength);
+
+        if (cuts.empty() || cuts.size() >= (size_t) maxPieces)
+            return std::nullopt;
+
+        const auto repeatOf = [patternLength] (double beat)
+        {
+            return (long long) std::floor ((beat + beatEpsilon) / patternLength);
+        };
+
+        // The repeats a cut lands inside. Those are the ones that become new
+        // patterns; a cut on a repeat's first beat splits nothing of the pattern.
+        std::set<long long> cutRepeats;
+
+        for (auto cut : cuts)
+            if (const auto phase = cut - (double) repeatOf (cut) * patternLength;
+                phase > beatEpsilon && phase < patternLength - beatEpsilon)
+                cutRepeats.insert (repeatOf (cut));
+
+        std::vector<Piece> pieces;
+        std::vector<double> bounds { 0.0 };
+        bounds.insert (bounds.end(), cuts.begin(), cuts.end());
+        bounds.push_back (clipLength);
+
+        for (size_t i = 0; i + 1 < bounds.size(); ++i)
+        {
+            const auto segmentEnd = bounds[i + 1];
+            std::optional<Piece> run;
+
+            for (auto at = bounds[i]; at < segmentEnd - beatEpsilon;)
+            {
+                const auto repeat = repeatOf (at);
+                const auto repeatStart = (double) repeat * patternLength;
+                const auto until = std::min (segmentEnd, repeatStart + patternLength);
+
+                if (cutRepeats.count (repeat) > 0)
+                {
+                    if (run)
+                        pieces.push_back (*std::exchange (run, std::nullopt));
+
+                    pieces.push_back ({ at, until - at,
+                                        std::make_pair (juce::jlimit (0.0, patternLength, at - repeatStart),
+                                                        juce::jlimit (0.0, patternLength, until - repeatStart)) });
+                }
+                else if (run)
+                {
+                    run->length += until - at;
+                }
+                else
+                {
+                    run = Piece { at, until - at, std::nullopt };
+                }
+
+                at = until;
+            }
+
+            if (run)
+                pieces.push_back (*run);
+        }
+
+        if (pieces.size() > (size_t) maxPieces)
+            return std::nullopt;
+
+        return Plan { *generator, *source, std::move (pieces) };
+    }
+} // namespace
+
+bool wouldSplit (const Song& song, const PlaylistClip& clip, std::vector<double> songBeats)
+{
+    return planSplit (song, clip, std::move (songBeats)).has_value();
+}
+
+std::optional<SplitResult> splitClip (const Song& song, const PlaylistClip& clip, std::vector<double> songBeats,
+                                      juce::UndoManager* um)
+{
+    auto plan = planSplit (song, clip, std::move (songBeats));
+
+    if (! plan)
         return std::nullopt;
+
+    auto generator = std::optional<Generator> (plan->generator);
+    const auto source = std::optional<Pattern> (plan->source);
+    const auto& pieces = plan->pieces;
+    const auto patternLength = source->getLengthBeats();
+    const auto clipStart = clip.getStart();
 
     SplitResult result;
     auto playlist = song.getPlaylist();

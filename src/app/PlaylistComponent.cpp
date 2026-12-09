@@ -2974,22 +2974,22 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
         menu.addItem (patternFromClipId, TRANS ("Set Pattern Length to This Clip"), differs);
         menu.addItem (clipFromPatternId, TRANS ("Fit Clip to Pattern Length"), differs);
 
-        // Split, at the playhead or into even pieces. Only offered where it
-        // would cut something: a cut on the clip's own ends makes nothing.
+        // Split, at the playhead or into even pieces. Each offered only where
+        // the model would cut something with it -- it, not a count here, is
+        // what decides, so an item that is offered always does what it says.
         const auto clipStart = clip.getStart();
         const auto clipEnd = clipStart + clip.getLength (patternLength);
-        const auto playheadCut = nearestBar (playheadBeats);
-        const bool playheadInside = playheadCut > clipStart + beatTolerance && playheadCut < clipEnd - beatTolerance;
 
         juce::PopupMenu splitMenu;
-        splitMenu.addItem (splitAtPlayheadId, TRANS ("At Playhead"), playheadInside);
+        splitMenu.addItem (splitAtPlayheadId, TRANS ("At Playhead"),
+                           model::patternsplit::wouldSplit (song, clip, { nearestBar (playheadBeats) }));
         splitMenu.addSeparator();
 
         for (const auto bars : splitBarChoices)
             splitMenu.addItem (splitEveryBarsId + bars,
                                bars == 1 ? TRANS ("Every Bar")
                                          : TRANS ("Every <n> Bars").replace ("<n>", juce::String (bars)),
-                               ! splitCuts (clipStart, clipEnd, bars).empty());
+                               model::patternsplit::wouldSplit (song, clip, splitCuts (clipStart, clipEnd, bars)));
 
         menu.addSubMenu (TRANS ("Split"), splitMenu);
 

@@ -2462,6 +2462,15 @@ std::optional<Generator> Song::findDuckerTrigger (const Effect& effect) const
     return std::nullopt;
 }
 
+Generator Song::adoptGenerator (const Generator& madeElsewhere, juce::UndoManager* um)
+{
+    jassert (! findGenerator (madeElsewhere.getId()));
+
+    auto copy = madeElsewhere.state.createCopy();
+    getOrCreateChild (state, ids::GENERATORS).appendChild (copy, um);
+    return Generator (copy);
+}
+
 Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* um)
 {
     const auto sourceId = source.getId();

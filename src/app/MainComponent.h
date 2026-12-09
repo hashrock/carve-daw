@@ -13,6 +13,7 @@
 #include "TrackBouncer.h"
 #include "BounceProgressWindow.h"
 #include "MidiInputController.h"
+#include "MidiImportThread.h"
 #include "SettingsWindow.h"
 #include "SoundLibrary.h"
 #include "SoundLibraryWindow.h"
@@ -157,9 +158,11 @@ private:
 
     // A MIDI file added to the song, a generator per part (see
     // model/MidiSongImport.h): from the File menu's chooser, or dropped on
-    // the playlist. One undo step.
+    // the playlist. One undo step. Read and built on a thread of its own
+    // (MidiImportThread); finishMidiImport puts it in the song.
     void importMidiSong();
     void importMidiSongFrom (const juce::File&);
+    void finishMidiImport (MidiImportThread::Outcome);
 
     // The Video window, and keeping it (and the button that opens it) in
     // step with the song and with what plays.
@@ -361,6 +364,11 @@ private:
     visual::VisualScene visualScene;
     bool visualSceneIsStale = true;
     std::unique_ptr<ExportWindow> exportWindow;
+    // The import under way, and the song it was started for: a song opened
+    // meanwhile does not get it.
+    std::unique_ptr<MidiImportThread> midiImport;
+    juce::ValueTree midiImportTarget;
+
     std::unique_ptr<TrackBouncer> bouncer;   // after the Edit it renders, so it goes first
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs
 

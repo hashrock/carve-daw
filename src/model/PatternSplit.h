@@ -54,7 +54,9 @@ struct SplitResult
 };
 
 // Cuts a pattern placement at each of `songBeats`. Cuts on or outside its
-// ends are ignored; with none left, or more than maxPieces placements to make,
+// ends are ignored, and so are cuts that would leave a stretch shorter than
+// Pattern::minLengthBeats (its pattern would be longer than the stretch, and
+// the placement would grow); with none left, or more than maxPieces placements to make,
 // nothing is touched and the result is empty. Counted as placements rather
 // than cuts: a cut inside a repeat of a repeating placement makes up to four
 // (spec/midiimport.qnt, splitPieces). A cut exactly where a repeat of the pattern starts needs no new
@@ -65,6 +67,11 @@ struct SplitResult
 // the pattern, and the pieces are what is left of it.
 std::optional<SplitResult> splitClip (const Song&, const PlaylistClip&, std::vector<double> songBeats,
                                       juce::UndoManager*);
+
+// Whether splitClip would do anything with these cuts, without doing it:
+// what the Split menu enables its items by, so an item it offers is never
+// one the model then refuses.
+bool wouldSplit (const Song&, const PlaylistClip&, std::vector<double> songBeats);
 
 // Whether two patterns would play the same thing: the same length, the same
 // notes with everything a note carries, and the same curves. Names and ids

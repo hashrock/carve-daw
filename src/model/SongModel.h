@@ -46,9 +46,8 @@ public:
     // PianoRollComponent::setNoteVelocity for the velocity one -- but MIDI
     // import, a pasted clipboard and a hand-written .carve all reach a note
     // without going past it.
-    // Named for MIDI rather than for a keyboard: PianoRollComponent has its
-    // own lowestPitch/highestPitch, which are the rows it draws (C1..C7) and a
-    // good deal narrower than this.
+    // Named for MIDI rather than for a keyboard. PianoRollComponent draws a
+    // row for each of these.
     static constexpr int lowestMidiNote = 0;
     static constexpr int highestMidiNote = 127;
     static constexpr int quietestVelocity = 1;
@@ -1899,6 +1898,12 @@ public:
     // itself at -- the returns it sends to, its group, a sidechain key.
     // Named "<name> copy", or "copy 2" and on if that is taken.
     Generator duplicateGenerator (const Generator&, juce::UndoManager*);
+
+    // A generator made in another song -- one nothing listens to, so it could
+    // be built off the message thread -- appended here whole, as the last.
+    // Ids are kept: they are Uuids, so they are new here too, and clips made
+    // alongside it in that song can be placed here naming the same patterns.
+    Generator adoptGenerator (const Generator& madeElsewhere, juce::UndoManager*);
 
     // Moves the generator to `index` in the generator order, clamped to it:
     // its row on the playlist, its strip in the mixer, its track in the

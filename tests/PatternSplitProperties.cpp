@@ -94,8 +94,11 @@ TEST_CASE ("A split placement sounds what it did, struck again only at its cuts"
         const auto before = soundedBy (f.song, f.synth);
         const auto original = f.song.state.createCopy();
 
+        const auto offered = patternsplit::wouldSplit (f.song, clip, cuts);
+
         f.um.beginNewTransaction();
         const auto result = patternsplit::splitClip (f.song, clip, cuts, &f.um);
+        RC_ASSERT (offered == result.has_value());
         carve::test::requireNoModelProblems (f.song);
 
         const auto anyInside = std::any_of (cuts.begin(), cuts.end(), [&] (double c)
@@ -350,4 +353,54 @@ TEST_CASE ("A split that would make more than maxPieces placements is refused", 
 
     CHECK_FALSE (patternsplit::splitClip (f.song, clip, cuts, &f.um).has_value());
     CHECK (f.song.state.isEquivalentTo (original));
+}
+
+TEST_CASE ("A bend that jumps still jumps after a cut before it", "[model][split]")
+{
+    // spec/midiimport.qnt, curveSplit: no point is pinned at the start of a
+    // piece the curve has not reached yet, or the rest would ramp into it.
+    Fixture f;
+    auto pattern = f.synth.addPattern ("Ba1", 8.0, nullptr);
+    pattern.replaceControllerPoints (Pattern::Controller::pitchBend, 0.0, 8.0, { { 5.0, 0.5f } }, nullptr);
+    auto clip = f.song.getPlaylist().addClip (f.synth, pattern, 0.0, nullptr);
+
+    const auto result = patternsplit::splitClip (f.song, clip, { 2.0, 4.0 }, &f.um);
+    REQUIRE (result.has_value());
+    REQUIRE (result->createdPatterns.size() == 3);
+
+    const auto& first = result->createdPatterns[0];
+    const auto& middle = result->createdPatterns[1];
+    const auto& last = result->createdPatterns[2];
+
+    // Pieces the bend never reaches have no curve at all.
+    CHECK_FALSE (first.hasControllerPoints (Pattern::Controller::pitchBend));
+    CHECK_FALSE (middle.hasControllerPoints (Pattern::Controller::pitchBend));
+
+    // And the last is at rest until the jump, a beat in.
+    CHECK_THAT (last.getControllerValue (Pattern::Controller::pitchBend, 0.5), WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (last.getControllerValue (Pattern::Controller::pitchBend, 0.99), WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (last.getControllerValue (Pattern::Controller::pitchBend, 1.0), WithinAbs (0.5, 1.0e-6));
+}
+
+TEST_CASE ("A cut that would leave a piece too short for a pattern is not made", "[model][split]")
+{
+    // spec/midiimport.qnt, splitPieces: the piece's pattern would be held to
+    // Pattern::minLengthBeats and its placement would grow past the next.
+    Fixture f;
+    auto pattern = f.synth.addPattern ("Ba1", 8.0, nullptr);
+    pattern.addNote (0.0, 1.0, 60, 100, nullptr);
+    ClipPlacement placement;
+    placement.length = 4.02;   // just past a bar line
+    auto clip = f.song.getPlaylist().addClip (f.synth, pattern, 0.0, placement, nullptr);
+
+    CHECK_FALSE (patternsplit::wouldSplit (f.song, clip, { 4.0 }));
+    CHECK_FALSE (patternsplit::splitClip (f.song, clip, { 4.0 }, &f.um).has_value());
+
+    // With a usable cut beside it, that one is made and the short one is not.
+    const auto result = patternsplit::splitClip (f.song, clip, { 2.0, 4.0 }, &f.um);
+    REQUIRE (result.has_value());
+    REQUIRE (result->clips.size() == 2);
+    CHECK_THAT (result->clips[1].getStart() + 2.02, WithinAbs (4.02, 1.0e-9));
+    CHECK_THAT (result->clips[1].getLength (f.synth.findPattern (result->clips[1].getPatternId())->getLengthBeats()),
+                WithinAbs (2.02, 1.0e-9));
 }

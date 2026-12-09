@@ -21,7 +21,6 @@
 
 using namespace carve::model;
 using Catch::Matchers::WithinAbs;
-using carve::test::cellOf;
 using carve::test::occupancy;
 using carve::test::onsets;
 using carve::test::soundedBy;
@@ -154,6 +153,10 @@ TEST_CASE ("A MIDI file comes in as a generator per part, folded into its loops"
     CHECK (drumGen.getName() == "Drums");
     CHECK (drumGen.getType() == Generator::acousticDrumsType);
 
+    // Anything the type table gives no range to starts on the synth.
+    CHECK (juce::String (generatorTypeForGeneralMidi (80, false)) == Generator::synthType);
+    CHECK (juce::String (generatorTypeForGeneralMidi (-1, false)) == Generator::synthType);
+
     // Four-bar pieces: the bass's two are the same, the piano's second is
     // silent and left off, the drums' differ.
     CHECK (bassGen.getNumPatterns() == 1);
@@ -267,24 +270,9 @@ TEST_CASE ("Whatever a file holds, the imported song plays its notes", "[model][
         const auto actual = soundedByAll (song, result.generators);
         RC_ASSERT (occupancy (actual) == occupancy (expected));
 
-        // Struck again only where a piece starts.
-        std::set<long long> cutCells;
-
-        if (options.barsPerPiece > 0)
-            for (int bar = options.barsPerPiece; bar < 1000; bar += options.barsPerPiece)
-                cutCells.insert (cellOf (song.beatOfBar (bar)));
-
-        const auto before = onsets (expected), after = onsets (actual);
-
-        for (const auto& [key, n] : after)
-        {
-            const auto was = before.count (key) > 0 ? before.at (key) : 0;
-            const auto holds = cutCells.count (std::get<2> (key)) > 0 ? n >= was : n == was;
-            RC_ASSERT (holds);
-        }
-
-        for (const auto& [key, n] : before)
-            RC_ASSERT (after.count (key) > 0);
+        // And struck exactly as often as the file strikes it: no bar line a
+        // note is held across is cut at, so nothing is played again there.
+        RC_ASSERT (onsets (actual) == onsets (expected));
 
         // No pattern was left that plays nothing, and none is repeated.
         for (const auto& generator : result.generators)
@@ -355,4 +343,34 @@ TEST_CASE ("An imported song plays at the file's tempo on every beat", "[model][
         CHECK (song.getTimeSigChanges().empty());
         CHECK (song.getTimeSigAt (0.0) == TimeSignature {});
     }
+}
+
+TEST_CASE ("A note held across a bar line keeps that line uncut", "[model][midi]")
+{
+    // A pad held from bar 3 into bar 6 (4/4): cut at bar 5 it would be struck
+    // again there, so the first piece runs on to bar 9 instead.
+    juce::MidiMessageSequence track;
+    addNotes (track, 1, { { 0.0, 1.0, 60, 100 }, { 8.0, 12.0, 64, 100 }, { 31.0, 1.0, 67, 100 },
+                          { 40.0, 1.0, 60, 100 } });
+    track.sort();
+    track.updateMatchedPairs();
+
+    const auto imported = readBack ({ track });
+    REQUIRE (imported.has_value());
+
+    auto song = Song::create ("Import");
+    juce::UndoManager um;
+    const auto result = midiio::addToSong (*imported, song, {}, &um);
+    REQUIRE (result.generators.size() == 1);
+
+    std::vector<double> starts;
+
+    for (const auto& clip : song.getPlaylist().getClips())
+        starts.push_back (clip.getStart());
+
+    std::sort (starts.begin(), starts.end());
+    CHECK (starts == std::vector<double> { 0.0, 32.0 });
+    CHECK (onsets (soundedBy (song, result.generators.front()))
+           == onsets (asSounded ({ { 0.0, 1.0, 60, 100 }, { 8.0, 12.0, 64, 100 }, { 31.0, 1.0, 67, 100 },
+                                   { 40.0, 1.0, 60, 100 } })));
 }
