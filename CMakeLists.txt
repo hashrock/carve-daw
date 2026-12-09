@@ -883,7 +883,7 @@ if(CARVE_RUST_WAVETABLE)
     foreach(_triple IN LISTS _rust_triples)
         list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/libcarve_core.a")
         list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS ${_rust_env}
-            "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE}
+            "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE} --no-default-features
             --manifest-path "${CARVE_CORE_DIR}/Cargo.toml" --target ${_triple} --target-dir "${_rust_dir}")
     endforeach()
     list(LENGTH _rust_libs _rust_count)
@@ -913,10 +913,10 @@ if(CARVE_RUST_WAVETABLE)
         IMPORTED_LOCATION "${CARVE_RUST_LIB}"
         INTERFACE_INCLUDE_DIRECTORIES "${CARVE_CORE_DIR}/include"
         # What rustc says the library needs (cargo rustc -- --print
-        # native-static-libs): the frameworks are for vDSP's FFT and for
-        # cpal, carve-core's audio output, which the synth does not use but
-        # the one library carries.
-        INTERFACE_LINK_LIBRARIES "-framework Accelerate;-framework AudioToolbox;-framework CoreAudio;-framework Foundation;-framework CoreFoundation;iconv;objc")
+        # native-static-libs): Accelerate, for vDSP's FFT. Built without
+        # carve-core's "device" feature, so its audio output (cpal) and
+        # player are left out: the app has its own device.
+        INTERFACE_LINK_LIBRARIES "-framework Accelerate")
     add_dependencies(carve-core-rust-lib carve-core-rust)
 
     target_sources(carve-kernels PRIVATE
