@@ -820,6 +820,136 @@ target_link_libraries(carve-kernels PRIVATE
     juce::juce_recommended_warning_flags)
 carve_strict_warnings(carve-kernels)
 
+# Experiment: the Wavetable synth's sound from carve-core, a Rust port of
+# src/kernels/wavetable (bit-exact with the C++ built without FMA), linked as
+# a static library. WavetablePlugin then plays wt::rust::Engine
+# (src/kernels/wavetable/RustWavetableEngine.h) in place of wt::Engine; the
+# parameters, state, presets and editor are unchanged. Off by default: it
+# needs cargo and a carve-core checkout, and is tried on macOS (arm64,
+# x86_64 and universal) and iOS only.
+#
+#   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON [-DCARVE_CORE_DIR=...]
+option(CARVE_RUST_WAVETABLE "Play the Wavetable synth with carve-core's Rust port (needs cargo)" OFF)
+if(CARVE_RUST_WAVETABLE)
+    set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../carve-core" CACHE PATH "carve-core's checkout")
+    # release: the sound as shipped. dev: unoptimised, and the library then
+    # aborts on any allocation inside its audio-thread entry points
+    # (assert_no_alloc), the Rust counterpart of CARVE_REALTIME_SCOPE.
+    set(CARVE_RUST_PROFILE "release" CACHE STRING "cargo profile for carve-core (release or dev)")
+    find_program(CARVE_CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
+    if(NOT EXISTS "${CARVE_CORE_DIR}/Cargo.toml")
+        message(FATAL_ERROR "CARVE_RUST_WAVETABLE: no carve-core at CARVE_CORE_DIR (${CARVE_CORE_DIR})")
+    endif()
+
+    # One Rust target per architecture built; several are joined with lipo.
+    # In the build directory, so checkouts and carve-core's own builds do not
+    # wait on each other's cargo lock or overwrite each other's library.
+    set(_rust_dir "${CMAKE_BINARY_DIR}/carve-core-target")
+    set(_rust_env)
+    if(CARVE_IOS)
+        if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+            set(_rust_triples aarch64-apple-ios-sim)
+        else()
+            set(_rust_triples aarch64-apple-ios)
+        endif()
+        list(APPEND _rust_env "IPHONEOS_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    elseif(APPLE)
+        set(_rust_archs ${CMAKE_OSX_ARCHITECTURES})
+        if(NOT _rust_archs)
+            set(_rust_archs ${CMAKE_HOST_SYSTEM_PROCESSOR})
+        endif()
+        set(_rust_triples)
+        foreach(_arch IN LISTS _rust_archs)
+            if(_arch STREQUAL "arm64")
+                list(APPEND _rust_triples aarch64-apple-darwin)
+            else()
+                list(APPEND _rust_triples ${_arch}-apple-darwin)
+            endif()
+        endforeach()
+        # Else the linker warns that each Rust object is for a newer macOS.
+        list(APPEND _rust_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    else()
+        message(FATAL_ERROR "CARVE_RUST_WAVETABLE is only wired up for macOS and iOS so far")
+    endif()
+
+    if(CARVE_RUST_PROFILE STREQUAL "dev")
+        set(_rust_profile_dir debug)
+    else()
+        set(_rust_profile_dir ${CARVE_RUST_PROFILE})
+    endif()
+
+    set(_rust_libs)
+    set(_rust_commands)
+    foreach(_triple IN LISTS _rust_triples)
+        list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/libcarve_core.a")
+        list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS ${_rust_env}
+            "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE}
+            --manifest-path "${CARVE_CORE_DIR}/Cargo.toml" --target ${_triple} --target-dir "${_rust_dir}")
+    endforeach()
+    list(LENGTH _rust_libs _rust_count)
+    if(_rust_count GREATER 1)
+        set(CARVE_RUST_LIB "${_rust_dir}/universal/libcarve_core.a")
+        list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E make_directory "${_rust_dir}/universal"
+                                   COMMAND lipo -create ${_rust_libs} -output "${CARVE_RUST_LIB}")
+    else()
+        set(CARVE_RUST_LIB "${_rust_libs}")
+    endif()
+
+    # Cargo knows what it depends on, but a custom command has to be told:
+    # every .rs and the manifests, globbed again at each build so a new file
+    # counts too. Cargo itself then decides how much to rebuild.
+    file(GLOB_RECURSE _rust_sources CONFIGURE_DEPENDS
+        "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
+    add_custom_command(OUTPUT "${CARVE_RUST_LIB}"
+        ${_rust_commands}
+        DEPENDS ${_rust_sources}
+        COMMENT "cargo build carve-core (${_rust_triples}, ${CARVE_RUST_PROFILE})"
+        USES_TERMINAL
+        VERBATIM)
+    add_custom_target(carve-core-rust DEPENDS "${CARVE_RUST_LIB}")
+
+    add_library(carve-core-rust-lib STATIC IMPORTED GLOBAL)
+    set_target_properties(carve-core-rust-lib PROPERTIES
+        IMPORTED_LOCATION "${CARVE_RUST_LIB}"
+        INTERFACE_INCLUDE_DIRECTORIES "${CARVE_CORE_DIR}/include"
+        # What rustc says the library needs (cargo rustc -- --print
+        # native-static-libs): the frameworks are for vDSP's FFT and for
+        # cpal, carve-core's audio output, which the synth does not use but
+        # the one library carries.
+        INTERFACE_LINK_LIBRARIES "-framework Accelerate;-framework AudioToolbox;-framework CoreAudio;-framework Foundation;-framework CoreFoundation;iconv;objc")
+    add_dependencies(carve-core-rust-lib carve-core-rust)
+
+    target_sources(carve-kernels PRIVATE
+        src/kernels/wavetable/RustWavetableEngine.h
+        src/kernels/wavetable/RustWavetableEngine.cpp)
+    # PUBLIC: WavetablePlugin.h's members depend on it, so every source that
+    # includes it has to agree. Defined only when on (the sources test it
+    # with #ifdef), so an off build's compile lines -- and ccache's hits --
+    # are those of a tree without the option.
+    target_compile_definitions(carve-kernels PUBLIC CARVE_RUST_WAVETABLE=1)
+    target_link_libraries(carve-kernels PUBLIC carve-core-rust-lib)
+    unset(_rust_dir)
+    unset(_rust_env)
+    unset(_rust_archs)
+    unset(_rust_triples)
+    unset(_rust_profile_dir)
+    unset(_rust_libs)
+    unset(_rust_commands)
+    unset(_rust_count)
+    unset(_rust_sources)
+endif()
+
+# To compare the two synths through the real engine: carve-core matches the
+# C++ kernel to the bit only when the C++ fuses no multiply-adds, which clang
+# does by default on arm64. With this on (and CARVE_RUST_WAVETABLE off) the
+# C++ kernel is built as carve-core's reference/wavetable builds it.
+option(CARVE_WAVETABLE_NO_FMA "Build the C++ Wavetable kernel with -ffp-contract=off (for comparing with carve-core)" OFF)
+if(CARVE_WAVETABLE_NO_FMA)
+    set_source_files_properties(src/kernels/wavetable/WavetableDsp.cpp src/kernels/wavetable/WavetableEngine.cpp
+        src/kernels/wavetable/WavetableParams.cpp
+        PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
+endif()
+
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})

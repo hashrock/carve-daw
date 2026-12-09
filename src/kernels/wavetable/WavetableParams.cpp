@@ -328,16 +328,20 @@ Settings makeSettings (const ParamValues& values, const Choices& c, double bpm)
 }
 
 //==============================================================================
-std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc)
+std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc)
 {
     if (auto child = state.getChildWithName (ids::importedTable (osc)); child.isValid())
-    {
-        const auto frames = decodeFrames (child["data"].toString());
+        if (auto frames = decodeFrames (child["data"].toString()); frames.size() >= (size_t) frameSize)
+            return frames;
 
-        if (frames.size() >= (size_t) frameSize)
-            if (auto table = Table::build (child["name"].toString(), frames))
-                return table;
-    }
+    return {};
+}
+
+std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc)
+{
+    if (const auto frames = loadImportedFrames (state, osc); ! frames.empty())
+        if (auto table = Table::build (state.getChildWithName (ids::importedTable (osc))["name"].toString(), frames))
+            return table;
 
     const int index = (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB);
     return getFactoryTable (juce::jlimit (0, getNumFactoryTables() - 1, index));

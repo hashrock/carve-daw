@@ -8,6 +8,9 @@
 
 #include "kernels/wavetable/WavetableEngine.h"
 #include "kernels/wavetable/WavetableParams.h"
+#ifdef CARVE_RUST_WAVETABLE
+ #include "kernels/wavetable/RustWavetableEngine.h"
+#endif
 
 namespace te = tracktion;
 
@@ -91,7 +94,15 @@ private:
     std::vector<std::unique_ptr<juce::CachedValue<float>>> values;
     std::vector<te::AutomatableParameter::Ptr> params;
 
+#ifdef CARVE_RUST_WAVETABLE
+    // carve-core's synth (Rust) in place of the C++ one: the same MIDI,
+    // settings and output. It plays tables of its own, built from the same
+    // source; `tables` still holds the C++ ones, which the editor draws.
+    wt::rust::Engine kernel;
+    wt::TableExchangeOf<wt::rust::RustTable> rustTables;
+#else
     wt::Engine kernel;
+#endif
     wt::TableExchange tables;
 
     te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };

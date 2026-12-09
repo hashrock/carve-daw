@@ -128,6 +128,11 @@ Settings makeSettings (const ParamValues&, const Choices&, double bpm);
 // The table the state says the osc plays.
 std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc);
 
+// The frames of the osc's imported table as the state keeps them (before
+// Table::build normalises them), or none if it plays a factory table. For a
+// synth that builds its own copy of the table (CARVE_RUST_WAVETABLE).
+std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc);
+
 // Reads a WAV (or AIFF, FLAC...) into the state as the osc's table: the
 // error, translated, or empty. Through `undo` if there is one.
 juce::String importTable (juce::ValueTree& state, int osc, const juce::File&, juce::UndoManager* undo);

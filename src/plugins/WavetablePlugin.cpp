@@ -106,7 +106,12 @@ void WavetablePlugin::reloadTable (int osc)
     auto table = wt::loadTable (state, osc);
 
     if (table != tables.get (osc))
+    {
         tables.publish (osc, std::move (table));
+       #ifdef CARVE_RUST_WAVETABLE
+        rustTables.publish (osc, wt::rust::loadTable (state, osc));
+       #endif
+    }
 }
 
 void WavetablePlugin::selectFactoryTable (int osc, int index)
@@ -191,7 +196,11 @@ wt::Choices WavetablePlugin::readChoices() const
 void WavetablePlugin::initialise (const te::PluginInitialisationInfo& info)
 {
     kernel.prepare (info.sampleRate);
+   #ifdef CARVE_RUST_WAVETABLE
+    rustTables.pickUpNow();
+   #else
     tables.pickUpNow();
+   #endif
 }
 
 void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
@@ -210,7 +219,11 @@ void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
     if (numChannels == 0)
         return;
 
+   #ifdef CARVE_RUST_WAVETABLE
+    const auto [tableA, tableB] = rustTables.pickUp();
+   #else
     const auto [tableA, tableB] = tables.pickUp();
+   #endif
     kernel.setTables (tableA, tableB);
 
     const auto choices = readChoices();
