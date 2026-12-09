@@ -83,15 +83,11 @@ namespace
     // Why a generator's sound would not be the one tracktion makes, or empty.
     juce::String notCarried (const model::Generator& generator)
     {
-        if (! generator.getSends().empty())
-            return "sends";
         // Curves are read by the plugins themselves (the host below) or by
         // carve-core's fader; a modifier's LFO runs in tracktion's graph.
         for (const auto& modifier : generator.getModifiers())
             if (! modifier.getAssigns().empty())
                 return "modifiers";
-        if (generator.getGroupId().isNotEmpty())
-            return "a group";
         return {};
     }
 
@@ -169,6 +165,17 @@ namespace
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
     };
 
+    // A group's or a return's track, by carve-core's name for it:
+    // "group:<id>" or "return:<id>".
+    te::AudioTrack* findBusTrack (te::Edit& edit, const juce::String& busId)
+    {
+        for (auto* track : te::getAudioTracks (edit))
+            if ((isGroupTrack (*track) && busId == "group:" + getGroupTrackId (*track))
+                || (isReturnTrack (*track) && busId == "return:" + getReturnTrackId (*track)))
+                return track;
+        return nullptr;
+    }
+
     te::Plugin* instrumentOf (te::AudioTrack& track)
     {
         for (auto* plugin : track.pluginList)
@@ -182,14 +189,16 @@ namespace
         auto& host = *static_cast<Host*> (context);
         const auto spec = juce::JSON::parse (juce::String::fromUTF8 (specJson));
         const juce::String generatorId = spec["generator"];
+        const juce::String busId = spec["bus"];
         const juce::String effectId = spec["effect"];
-        auto* track = findGeneratorTrack (host.edit, generatorId);
+        auto* track = busId.isNotEmpty() ? findBusTrack (host.edit, busId) : findGeneratorTrack (host.edit, generatorId);
 
-        // { "effect": id, "generator": its track's generator, or none for the master's }
+        // { "effect": id, "generator" or "bus": its track's owner, or neither for the master's }
         te::Plugin* plugin = nullptr;
         if (effectId.isNotEmpty())
-            plugin = generatorId.isEmpty() ? detail::findEffectPlugin (host.edit.getMasterPluginList(), effectId)
-                                           : track != nullptr ? detail::findEffectPlugin (*track, effectId) : nullptr;
+            plugin = generatorId.isEmpty() && busId.isEmpty() ? detail::findEffectPlugin (host.edit.getMasterPluginList(), effectId)
+                     : track != nullptr                       ? detail::findEffectPlugin (*track, effectId)
+                                                              : nullptr;
         else if (track != nullptr)
             plugin = instrumentOf (*track);
 
@@ -251,16 +260,47 @@ namespace
         return { total, false };
     }
 
+    std::int64_t outputLatency (te::AudioTrack&, double sampleRate);
+
+    // What reaches a track's plugins from other tracks, lined up with the
+    // slowest of them: the tracks routed into it (a group's members) and,
+    // for a return, the sends into its bus.
+    std::int64_t inputLatency (te::AudioTrack& track, double sampleRate)
+    {
+        auto* auxReturn = track.pluginList.findFirstPluginOfType<te::AuxReturnPlugin>();
+        std::int64_t slowest = 0;
+        for (auto* other : te::getAudioTracks (track.edit))
+        {
+            if (other == &track)
+                continue;
+            if (other->getOutput().getDestinationTrack() == &track)
+                slowest = std::max (slowest, outputLatency (*other, sampleRate));
+            if (auxReturn != nullptr)
+                for (auto* p : other->pluginList)
+                    if (auto* send = dynamic_cast<te::AuxSendPlugin*> (p); send != nullptr && send->isEnabled()
+                                                                           && send->busNumber.get() == auxReturn->busNumber.get())
+                        slowest = std::max (slowest, latencyUpTo (other->pluginList, send, sampleRate).first);
+        }
+        return slowest;
+    }
+
+    std::int64_t outputLatency (te::AudioTrack& track, double sampleRate)
+    {
+        return inputLatency (track, sampleRate) + latencyUpTo (track.pluginList, nullptr, sampleRate).first;
+    }
+
     std::int64_t latencyBefore (te::Plugin& plugin, double sampleRate)
     {
         auto& edit = plugin.edit;
         if (auto* track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack()))
-            return latencyUpTo (track->pluginList, &plugin, sampleRate).first;
+            return inputLatency (*track, sampleRate) + latencyUpTo (track->pluginList, &plugin, sampleRate).first;
 
-        // A master plugin: its input is the tracks, lined up with the slowest.
+        // A master plugin: its input is the tracks that reach the master,
+        // lined up with the slowest.
         std::int64_t slowest = 0;
         for (auto* track : te::getAudioTracks (edit))
-            slowest = std::max (slowest, latencyUpTo (track->pluginList, nullptr, sampleRate).first);
+            if (track->getOutput().getDestinationTrack() == nullptr)
+                slowest = std::max (slowest, outputLatency (*track, sampleRate));
         return slowest + latencyUpTo (edit.getMasterPluginList(), &plugin, sampleRate).first;
     }
 
@@ -556,7 +596,7 @@ namespace
     // The effects EditSync put in `plugins`, in their order, as carve-core
     // specs; bypassed ones left out, as tracktion leaves them out. Why the
     // chain cannot be carried yet, if it cannot.
-    juce::Array<juce::var> effectsOf (te::PluginList& plugins, const juce::String& generatorId, juce::String& why,
+    juce::Array<juce::var> effectsOf (te::PluginList& plugins, const char* ownerKind, const juce::String& ownerId,
                                       const std::map<te::EditItemID, juce::String>& generatorOfTrack)
     {
         juce::Array<juce::var> effects;
@@ -565,28 +605,44 @@ namespace
             const auto effectId = getEffectId (*plugin);
             if (effectId.isEmpty() || ! plugin->isEnabled())
                 continue;
-            auto spec = object ({ { "type", "hosted" }, { "generator", generatorId }, { "effect", effectId } });
+            auto spec = object ({ { "type", "hosted" }, { "effect", effectId } });
+            if (ownerKind != nullptr)
+                spec.getDynamicObject()->setProperty (ownerKind, ownerId);
             // The generator whose track it hears. One that names no track
             // hears nothing, as in tracktion.
             if (const auto source = plugin->getSidechainSourceID(); source.isValid())
-            {
-                if (generatorId.isEmpty())
-                    why = "a sidechain";
-                else if (auto found = generatorOfTrack.find (source); found != generatorOfTrack.end())
+                if (auto found = generatorOfTrack.find (source); found != generatorOfTrack.end())
                     spec.getDynamicObject()->setProperty ("sidechain", found->second);
-            }
             effects.add (spec);
         }
         return effects;
+    }
+
+    // The generator the first of `effects` that hears a track left out
+    // hears, or empty.
+    juce::String hearsLeftOut (const juce::Array<juce::var>& effects, std::map<juce::String, juce::String>& whyOf)
+    {
+        for (const auto& effect : effects)
+            if (const auto source = effect["sidechain"].toString(); source.isNotEmpty() && whyOf[source].isNotEmpty())
+                return source;
+        return {};
     }
 }
 
 juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, juce::StringArray& skipped)
 {
     const auto generators = song.getGenerators();
+
+    // A soloed group is its members soloed (see applyMixerState); the
+    // busses themselves are solo-isolated.
+    auto soloed = [&song] (const model::Generator& generator)
+    {
+        const auto group = song.findGroup (generator.getGroupId());
+        return generator.isSoloed() || (group && group->isSoloed());
+    };
     bool anySolo = false;
     for (const auto& g : generators)
-        anySolo = anySolo || g.isSoloed();
+        anySolo = anySolo || soloed (g);
 
     std::map<te::EditItemID, juce::String> generatorOfTrack;
     for (const auto& generator : generators)
@@ -602,7 +658,7 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
         if (auto* track = findGeneratorTrack (edit, generator.getId()))
         {
             auto why = notCarried (generator);
-            effectsOfGenerator[generator.getId()] = effectsOf (track->pluginList, generator.getId(), why, generatorOfTrack);
+            effectsOfGenerator[generator.getId()] = effectsOf (track->pluginList, "generator", generator.getId(), generatorOfTrack);
             audioClipsOfGenerator[generator.getId()] = audioClipsOf (*track, why);
             whyOf[generator.getId()] = why;
         }
@@ -610,13 +666,56 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
     {
         changed = false;
         for (auto& [id, effects] : effectsOfGenerator)
-            for (const auto& effect : effects)
-                if (const auto source = effect["sidechain"].toString();
-                    source.isNotEmpty() && whyOf[source].isNotEmpty() && whyOf[id].isEmpty())
-                {
-                    whyOf[id] = "a sidechain from a track left out";
-                    changed = true;
-                }
+            if (whyOf[id].isEmpty() && hearsLeftOut (effects, whyOf).isNotEmpty())
+            {
+                whyOf[id] = "a sidechain from a track left out";
+                changed = true;
+            }
+    }
+
+    // The busses, as carve-core takes them. One whose effects hear a track
+    // left out is left out with what plays through it.
+    juce::Array<juce::var> groups, returns;
+    std::map<juce::String, juce::String> busWhy;
+    for (const auto& group : song.getGroups())
+        if (auto* track = findBusTrack (edit, "group:" + group.getId()))
+        {
+            const auto effects = effectsOf (track->pluginList, "bus", "group:" + group.getId(), generatorOfTrack);
+            if (hearsLeftOut (effects, whyOf).isNotEmpty())
+                busWhy[group.getId()] = "a group with a sidechain from a track left out";
+            groups.add (object ({
+                { "id", group.getId() },
+                { "name", group.getName() },
+                { "volumeDb", group.getVolumeDb() },
+                { "pan", group.getPan() },
+                { "mute", group.isMuted() },
+                { "effects", effects },
+            }));
+        }
+    for (const auto& ret : song.getReturns())
+        if (auto* track = findBusTrack (edit, "return:" + ret.getId()))
+        {
+            const auto effects = effectsOf (track->pluginList, "bus", "return:" + ret.getId(), generatorOfTrack);
+            if (hearsLeftOut (effects, whyOf).isNotEmpty())
+                busWhy[ret.getId()] = "a return with a sidechain from a track left out";
+            returns.add (object ({
+                { "id", ret.getId() },
+                { "name", ret.getName() },
+                { "volumeDb", ret.getVolumeDb() },
+                { "mute", ret.isMuted() },
+                // EditSync gives a return's fader no pan law: tracktion's default.
+                { "panLaw", "linear" },
+                { "effects", effects },
+            }));
+        }
+    for (const auto& generator : generators)
+    {
+        auto& why = whyOf[generator.getId()];
+        if (why.isEmpty())
+            why = busWhy[generator.getGroupId()];
+        for (const auto& send : generator.getSends())
+            if (why.isEmpty())
+                why = busWhy[send.getReturnId()];
     }
 
     juce::Array<juce::var> tracks;
@@ -626,7 +725,7 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
         if (track == nullptr)
             continue;
 
-        auto mute = generator.isMuted() || (anySolo && ! generator.isSoloed());
+        auto mute = generator.isMuted() || (anySolo && ! soloed (generator));
         const auto& why = whyOf[generator.getId()];
         const auto& effects = effectsOfGenerator[generator.getId()];
         if (why.isNotEmpty() && ! mute)
@@ -635,7 +734,11 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
             mute = true;
         }
 
-        tracks.add (object ({
+        juce::Array<juce::var> sends;
+        for (const auto& send : generator.getSends())
+            sends.add (object ({ { "to", send.getReturnId() }, { "gainDb", send.getGainDb() } }));
+
+        auto spec = object ({
             { "id", generator.getId() },
             { "name", generator.getName() },
             // A track of audio clips only plays them, over silence.
@@ -649,14 +752,18 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
             { "clips", clipsOf (*track, sampleRate, skipped, generator.getName()) },
             { "effects", effects },
             { "audioClips", audioClipsOfGenerator[generator.getId()] },
-        }));
+            { "sends", sends },
+        });
+        // Where tracktion routes it: a group's track, or the master.
+        if (auto* destination = track->getOutput().getDestinationTrack(); destination != nullptr && isGroupTrack (*destination))
+            spec.getDynamicObject()->setProperty ("group", getGroupTrackId (*destination));
+        tracks.add (spec);
     }
 
-    juce::String masterWhy;
-    auto masterEffects = effectsOf (edit.getMasterPluginList(), {}, masterWhy, generatorOfTrack);
-    if (masterWhy.isNotEmpty())
+    auto masterEffects = effectsOf (edit.getMasterPluginList(), nullptr, {}, generatorOfTrack);
+    if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
-        skipped.add ("master effects: " + masterWhy);
+        skipped.add ("master effects: a sidechain from a track left out");
         masterEffects.clear();
     }
 
@@ -672,6 +779,8 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
         { "panLaw", song.getPanLaw() == model::Song::PanLaw::equalPower ? "equalPower" : "linear" },
         { "tempoChanges", tempoChanges },
         { "tracks", tracks },
+        { "groups", groups },
+        { "returns", returns },
         { "masterEffects", masterEffects },
     });
 }
