@@ -153,6 +153,12 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
     transportBar->onPlayModeChanged = [this] (bool on)
     {
+        // Kept in the song, so it opens this way again -- unless this is
+        // loadSong putting back what the song already says, or choosing for
+        // one that says nothing, which is no reason to write to it.
+        if (! restoringPlayMode)
+            song.setSavedPatternMode (on);
+
         patternMode = on;
         midiInput->setPatternMode (on);
         updateAudition();
@@ -442,13 +448,18 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
         keepReferencePlayerLast();
     };
 
-    // A song that has been arranged opens in Song mode, so the first Space
-    // plays it as arranged rather than looping one pattern; one with nothing
-    // on the playlist opens in Pattern mode, the only mode that plays
-    // anything in it. The switch's callback re-runs the audition, so the
-    // call below only matters when the mode was already right.
-    if (const bool arranged = song.getLengthBeats() > 0.0; arranged == patternMode)
-        transportBar->setPatternMode (! arranged);
+    // A song opens in the mode it was left in. One that never said: if it
+    // has been arranged, Song mode, so the first Space plays it as arranged
+    // rather than looping one pattern; with nothing on the playlist, Pattern
+    // mode, the only mode that plays anything in it. The switch's callback
+    // re-runs the audition, so the call below only matters when the mode
+    // was already right.
+    if (const auto wanted = song.getSavedPatternMode().value_or (song.getLengthBeats() <= 0.0);
+        wanted != patternMode)
+    {
+        const juce::ScopedValueSetter<bool> restoring (restoringPlayMode, true);
+        transportBar->setPatternMode (wanted);
+    }
 
     updateAudition();
     videoChanged();

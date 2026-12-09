@@ -238,3 +238,29 @@ TEST_CASE ("hasPatternNotes: patterns made but not placed are told apart from no
     um.undo();
     CHECK_FALSE (song.hasPatternNotes());
 }
+
+TEST_CASE ("A song keeps the play mode it was left in", "[model][playmode]")
+{
+    auto song = Song::create ("Mode");
+    CHECK_FALSE (song.getSavedPatternMode().has_value());   // the app decides
+
+    const auto before = song.state.createCopy();
+    juce::UndoManager um;
+    um.beginNewTransaction();
+    song.setSavedPatternMode (false);
+
+    // Saved, and so something to save, but nothing to undo.
+    CHECK_FALSE (isSameDocument (before, song.state));
+    CHECK_FALSE (um.canUndo());
+
+    const auto reloaded = Song::fromXml (song.toXmlString());
+    REQUIRE (reloaded.has_value());
+    CHECK (reloaded->getSavedPatternMode() == std::optional<bool> (false));
+
+    song.setSavedPatternMode (true);
+    CHECK (Song::fromXml (song.toXmlString())->getSavedPatternMode() == std::optional<bool> (true));
+
+    // A value this build does not know reads as never set.
+    song.state.setProperty (ids::transportMode, "arrangement", nullptr);
+    CHECK_FALSE (song.getSavedPatternMode().has_value());
+}

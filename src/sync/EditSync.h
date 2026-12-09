@@ -168,8 +168,10 @@ private:
     void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property) override
     {
         // The transport reads the loop range off the model itself, so nothing
-        // here has to change for it.
-        if (tree.hasType (model::ids::SONG) && model::Song::isLoopProperty (property))
+        // here has to change for it; the play mode is the app's to act on
+        // (setAudition), not this tree's.
+        if (tree.hasType (model::ids::SONG)
+             && (model::Song::isLoopProperty (property) || model::Song::isTransportModeProperty (property)))
             return;
 
         // A tempo or signature change moves every clip but changes none of

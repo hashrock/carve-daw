@@ -238,16 +238,20 @@ private:
     // Pattern mode is where the work happens: a part is written by looping it
     // against the others, and the playlist is what it is arranged into
     // afterwards. Starting in Song mode meant a new song's first Play was
-    // silence, because nothing has been placed yet.
+    // silence, because nothing has been placed yet. Each song keeps the one
+    // it was left in (Song::getSavedPatternMode), and loadSong puts it back.
     bool patternMode = true;
+
+    // While loadSong sets the switch from the song: see onPlayModeChanged.
+    bool restoringPlayMode = false;
 
     // While an export renders: the Edit plays the song even in Pattern mode
     // (see ExportComponent::onRenderingChanged).
     bool exportingSong = false;
 
     // Mastering mode (shift-cmd-M, the mixer's MASTERING header): whether the song's mastering chain is heard.
-    // Off by default and not saved -- it is a way of listening, like Pattern
-    // mode. A mixdown export goes through the chain either way.
+    // Off by default and not saved -- it is a way of listening. A mixdown
+    // export goes through the chain either way.
     bool masteringMode = false;
     void setMasteringMode (bool on);
     void updateAudition();

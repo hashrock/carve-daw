@@ -1872,6 +1872,20 @@ public:
         return property == ids::loopStart || property == ids::loopEnd;
     }
 
+    // Pattern or Song -- the transport's switch -- as the song was left, so
+    // it opens the way it was being worked on: true for Pattern. Nothing for
+    // a song never switched (or saved before this was kept); the app then
+    // goes by whether anything is on the playlist.
+    //
+    // Saved with the song, so switching leaves it unsaved, but no undo step:
+    // it is how the song is listened to, and undoing an edit should not also
+    // flip what plays.
+    std::optional<bool> getSavedPatternMode() const;
+    void setSavedPatternMode (bool patternMode);
+
+    // Nothing in the engine follows it: the app switches what plays itself.
+    static bool isTransportModeProperty (const juce::Identifier& property)  { return property == ids::transportMode; }
+
     int getNumGenerators() const;
     Generator getGenerator (int index) const;
     std::vector<Generator> getGenerators() const;
