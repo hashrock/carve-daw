@@ -181,7 +181,8 @@ there, since iOS has no application menu.
 
 `scripts/appstore-ios.sh` builds it for a device, checks it the way
 `scripts/appstore.sh` checks the Mac app, and cloud-signs the `.ipa` for
-Transporter (`--check-only` stops before anything is signed for the store).
+the store (`--check-only` stops before anything is signed for the store;
+`--upload` sends it to App Store Connect, as on the Mac).
 For the simulator:
 
 ```sh
@@ -239,8 +240,9 @@ it, no plugin host left in the binary, the About wording, the notices --
 and has `xcodebuild -exportArchive` sign it with Apple's cloud-managed
 distribution certificate, embed the provisioning profile and make the
 signed installer package in `dist/appstore/`. `--check-only` stops before
-anything is sent to Apple. The upload itself is not scripted: that is
-Transporter, by hand.
+anything is sent to Apple. `--upload` goes on to send the package to App
+Store Connect, once it has passed the checks, as the Apple ID signed in to
+Xcode (no API key); without it, the upload is Transporter, by hand.
 
 ## Notices that ship with the binary
 
