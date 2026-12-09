@@ -131,11 +131,11 @@ namespace
 
         h.midi.clear();
         for (size_t i = 0; i < numEvents; ++i)
-            h.midi.addEvent (events[i].bytes, events[i].size, (int) events[i].offset);
+            h.midi.addEvent (events[i].data, (int) events[i].size, (int) events[i].offset);
 
         static std::atomic<int> eventsSeen { 0 };
         if (numEvents > 0 && eventsSeen.fetch_add ((int) numEvents) == 0)
-            std::printf ("first events reach the plugin: %d, status %02x note %d at %u\n", (int) numEvents, events[0].bytes[0], events[0].bytes[1], events[0].offset);
+            std::printf ("first events reach the plugin: %d, status %02x note %d at %u\n", (int) numEvents, events[0].data[0], events[0].data[1], events[0].offset);
 
         juce::AudioBuffer<float> block (h.buffer.getArrayOfWritePointers(), h.buffer.getNumChannels(), n);
         block.clear();

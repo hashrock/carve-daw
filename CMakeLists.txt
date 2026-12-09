@@ -953,6 +953,10 @@ endif()
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
+if(CARVE_RUST_WAVETABLE)
+    # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
+    target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp)
+endif()
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.

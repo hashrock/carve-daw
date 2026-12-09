@@ -4,6 +4,9 @@
 #include "EngineSetup.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
+#ifdef CARVE_RUST_WAVETABLE
+ #include "sync/CoreRender.h"
+#endif
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
 #include "sync/RenderPreroll.h"
@@ -122,6 +125,38 @@ bool takeMasteringOption (juce::StringArray& args)
     {
         renderMastering = false;
         args.remove (index);
+    }
+
+    return true;
+}
+
+// --core: render through carve-core (sync/CoreRender.h) rather than
+// tracktion's graph. Only in a build with CARVE_RUST_WAVETABLE.
+bool renderWithCarveCore = false;
+
+// --only <generator name>: every other generator muted, to compare one
+// track's sound at a time.
+juce::String renderOnly;
+
+bool takeCoreOption (juce::StringArray& args)
+{
+    const auto index = args.indexOf ("--core");
+
+    if (index >= 0)
+    {
+        renderWithCarveCore = true;
+        args.remove (index);
+    }
+
+    if (const auto only = args.indexOf ("--only"); only >= 0)
+    {
+        if (only + 1 >= args.size())
+        {
+            std::cerr << "--only needs a generator name\n";
+            return false;
+        }
+        renderOnly = args[only + 1];
+        args.removeRange (only, 2);
     }
 
     return true;
@@ -357,6 +392,22 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
 int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const juce::File& outputFile)
 {
+    if (renderOnly.isNotEmpty())
+    {
+        bool found = false;
+        for (auto generator : song.getGenerators())
+        {
+            const bool keep = generator.getName() == renderOnly;
+            found = found || keep;
+            generator.setMuted (! keep, nullptr);
+        }
+        if (! found)
+        {
+            std::cerr << "No generator named \"" << renderOnly << "\"\n";
+            return 1;
+        }
+    }
+
     auto edit = te::Edit::createSingleTrackEdit (engine);
     carve::sync::setMasteringActive (*edit, renderMastering);
     carve::sync::syncSongToEdit (song, *edit);
@@ -364,6 +415,41 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     // No message loop is running here, so nothing would otherwise deliver the
     // callback a sampler waits on and it would render silence.
     carve::sync::flushSamplerLoads (*edit);
+
+   #ifdef CARVE_RUST_WAVETABLE
+    if (renderWithCarveCore)
+    {
+        juce::String error;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto rendered = carve::sync::renderWithCore (*edit, song, renderSampleRate, edit->getLength().inSeconds() + 1.0, error);
+        if (! rendered)
+        {
+            std::cerr << "carve-core render failed: " << error << "\n";
+            return 1;
+        }
+        for (const auto& generator : song.getGenerators())
+            std::cout << "  generator: " << generator.getName() << "\n";
+        for (const auto& s : rendered->skipped)
+            std::cout << "  left out (not carried yet): " << s << "\n";
+
+        outputFile.deleteFile();
+        juce::WavAudioFormat wav;
+        auto stream = outputFile.createOutputStream();
+        std::unique_ptr<juce::OutputStream> out (stream.release());
+        auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (renderSampleRate)
+                                                    .withNumChannels (2).withBitsPerSample (32)
+                                                    .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (rendered->audio, 0, rendered->audio.getNumSamples()))
+        {
+            std::cerr << "Could not write " << outputFile.getFullPathName() << "\n";
+            return 1;
+        }
+        std::cout << "Rendered \"" << song.getName() << "\" through carve-core in "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s -> "
+                  << outputFile.getFullPathName() << "\n";
+        return 0;
+    }
+   #endif
 
     return renderEditToWav (*edit, outputFile, song.getName(), &song);
 }
@@ -473,7 +559,7 @@ int main (int argc, char* argv[])
     for (int i = 1; i < argc; ++i)
         args.add (juce::String::fromUTF8 (argv[i]));
 
-    if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args))
+    if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args) || ! takeCoreOption (args))
         return 1;
 
     // --audition-presets' own options, wherever they are on the line.
