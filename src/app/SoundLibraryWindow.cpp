@@ -1,4 +1,5 @@
 #include "SoundLibraryWindow.h"
+#include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 
 #include "Fonts.h"
@@ -436,8 +437,8 @@ void SoundLibraryComponent::confirmDelete()
                 return;
 
             if (! library.remove (id))
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Could not delete"),
-                                                        TRANS ("Part of the pack could not be deleted. Is a file in it open?"));
+                showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Could not delete"),
+                             TRANS ("Part of the pack could not be deleted. Is a file in it open?"));
         }));
 }
 

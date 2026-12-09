@@ -1,4 +1,5 @@
 #include "GabberKickEditor.h"
+#include "MessageBoxes.h"
 
 namespace carve::app
 {
@@ -865,8 +866,8 @@ void GabberKickEditor::exportWav()
         const auto file = appfiles::freshChild (appfiles::exports(), "gabber-kick", ".wav");
 
         if (write (file))
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
-                                                         TRANS ("Saved to <place>").replace ("<place>", appfiles::describe (file)));
+            showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
+                               TRANS ("Saved to <place>").replace ("<place>", appfiles::describe (file)));
         return;
     }
 

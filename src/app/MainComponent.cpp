@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
 #include "KeyNames.h"
@@ -919,8 +920,8 @@ void MainComponent::bounceGenerator (const juce::String& generatorId, bool toSli
     if (const auto range = bounceRangeFor (generatorId, whyNot))
         startBounce (generatorId, *range, toSlicer);
     else if (whyNot.isNotEmpty())
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"),
-                                                     TRANS ("<reason>.").replace ("<reason>", whyNot));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"),
+                           TRANS ("<reason>.").replace ("<reason>", whyNot));
 }
 
 void MainComponent::bounceClip (const model::PlaylistClip& clip, bool toSlicer)
@@ -945,7 +946,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 {
     auto fail = [] (const juce::String& message)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"), message);
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"), message);
     };
 
     const auto generator = song.findGenerator (generatorId);
@@ -1264,7 +1265,7 @@ void MainComponent::finishUpdateCheck (UpdateChecker::Outcome outcome, bool user
                        : ! outcome.release  ? TRANS ("This version cannot read the update information. See the website for the latest version.")
                                             : TRANS ("Carve DAW <version> is the latest version.").replace ("<version>", running);
 
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Check for Updates"), message);
+    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Check for Updates"), message);
 }
 
 void MainComponent::offerUpdate (const updates::Release& release)
@@ -1893,9 +1894,9 @@ namespace
                 report = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
 
             if (report.isNotEmpty())
-                juce::NativeMessageBox::showMessageBoxAsync (written ? juce::MessageBoxIconType::InfoIcon
-                                                                     : juce::MessageBoxIconType::WarningIcon,
-                                                             TRANS ("Export Song with Media"), report);
+                showNativeMessage (written ? juce::MessageBoxIconType::InfoIcon
+                                           : juce::MessageBoxIconType::WarningIcon,
+                                   TRANS ("Export Song with Media"), report);
             else
                 file.revealToUser();
 
@@ -2004,11 +2005,11 @@ void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
 
     if (! outcome.prepared)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     TRANS ("Import failed"),
-                                                     outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
-                                                                      : TRANS ("Could not read <file> as a MIDI file.")
-                                                                            .replace ("<file>", file.getFileName()));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                           TRANS ("Import failed"),
+                           outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
+                                            : TRANS ("Could not read <file> as a MIDI file.")
+                                                  .replace ("<file>", file.getFileName()));
         return;
     }
 
@@ -2187,9 +2188,9 @@ bool MainComponent::writeSongTo (const juce::File& file)
 
     if (! song.saveToFile (file))
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     TRANS ("Save failed"),
-                                                     TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file)));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                           TRANS ("Save failed"),
+                           TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file)));
         return false;
     }
 
@@ -2315,9 +2316,9 @@ void MainComponent::openSongFile (const juce::File& file)
         return;
     }
 
-    juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                 TRANS ("Open failed"),
-                                                 TRANS ("Could not read <file>").replace ("<file>", file.getFullPathName()));
+    showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                       TRANS ("Open failed"),
+                       TRANS ("Could not read <file>").replace ("<file>", file.getFullPathName()));
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)

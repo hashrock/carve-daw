@@ -1,4 +1,5 @@
 #include "GeneratorController.h"
+#include "MessageBoxes.h"
 
 #include <algorithm>
 #include <map>
@@ -1145,8 +1146,8 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
 
     if (! visual::Flipbook().save (file))
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                     TRANS ("Could not write") + " " + appfiles::describe (file));
         return;
     }
 
@@ -1177,8 +1178,8 @@ void GeneratorController::newFlipbookIn (const juce::File& folder)
 
     if (! visual::Flipbook().save (file))
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                     TRANS ("Could not write") + " " + appfiles::describe (file));
         return;
     }
 
@@ -1216,10 +1217,10 @@ void GeneratorController::editFlipbook (const juce::File& file)
     {
         // A damaged one still plays what could be read, but is not opened:
         // saving that over the file would make the damage permanent.
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
-                                                TRANS ("Could not read") + " " + appfiles::describe (file)
-                                                    + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
-                                                               : juce::String()));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
+                     TRANS ("Could not read") + " " + appfiles::describe (file)
+                         + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
+                                    : juce::String()));
         return;
     }
 
@@ -2017,9 +2018,9 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         if (! model::midiio::writePattern (*currentPattern, destination, song.getTempo(),
                                            song.getTimeSigAt (0.0)))
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Export failed"),
-                                                         TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (destination)));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Export failed"),
+                               TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (destination)));
             return false;
         }
 
@@ -2032,8 +2033,8 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         const auto destination = appfiles::freshChild (appfiles::exports(), name, ".mid");
 
         if (write (destination))
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
-                                                         TRANS ("Saved to <file>").replace ("<file>", appfiles::describe (destination)));
+            showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
+                               TRANS ("Saved to <file>").replace ("<file>", appfiles::describe (destination)));
         return;
     }
 
@@ -2069,10 +2070,10 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
 
         if (! imported)
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Import failed"),
-                                                         TRANS ("Could not read <file> as a MIDI file.")
-                                                             .replace ("<file>", source.getFileName()));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Import failed"),
+                               TRANS ("Could not read <file> as a MIDI file.")
+                                   .replace ("<file>", source.getFileName()));
             return;
         }
 
@@ -2123,10 +2124,10 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
 
         if (! imported)
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Import failed"),
-                                                         TRANS ("Could not read <file> as a UTAU sequence.")
-                                                             .replace ("<file>", source.getFileName()));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Import failed"),
+                               TRANS ("Could not read <file> as a UTAU sequence.")
+                                   .replace ("<file>", source.getFileName()));
             return;
         }
 
@@ -2193,8 +2194,8 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
             notes.add (TRANS ("No voicebank is loaded, so the UST's preutterance and overlap were not read."));
 
         if (! notes.isEmpty())
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"),
-                                                         notes.joinIntoString ("\n"));
+            showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"),
+                               notes.joinIntoString ("\n"));
     });
 }
 

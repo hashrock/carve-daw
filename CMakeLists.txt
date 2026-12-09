@@ -1021,6 +1021,7 @@ target_sources(carve PRIVATE
     src/app/Translations_ja.h
     src/app/MainComponent.h
     src/app/MainComponentActions.h
+    src/app/MessageBoxes.h
     src/app/MainComponent.cpp
     src/app/TransportBar.h
     src/app/TransportBar.cpp
