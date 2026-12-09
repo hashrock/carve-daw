@@ -11,6 +11,7 @@
 #include "AppFiles.h"
 #include "FactoryContent.h"
 #include "model/DemoSong.h"
+#include "model/MidiSongImport.h"
 #include "model/SampleSongs.h"
 #include "model/SongBundle.h"
 
@@ -152,6 +153,12 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
     transportBar->onPlayModeChanged = [this] (bool on)
     {
+        // Kept in the song, so it opens this way again -- unless this is
+        // loadSong putting back what the song already says, or choosing for
+        // one that says nothing, which is no reason to write to it.
+        if (! restoringPlayMode)
+            song.setSavedPatternMode (on);
+
         patternMode = on;
         midiInput->setPatternMode (on);
         updateAudition();
@@ -159,6 +166,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
     transportBar->onExport = [this] { openExport(); };
     transportBar->onExportBundle = [this] { exportSongBundle(); };
+    transportBar->onImportMidi = [this] { importMidiSong(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
     transportBar->onToggleProperties = [this] { toggleProperties(); };
     transportBar->onToggleKeyboard = [this]
@@ -369,6 +377,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
 
+    playlist.onMidiFileDropped = [this] (const juce::File& file) { importMidiSongFrom (file); };
     playlist.onNothingToPaste = [this]
     {
         showTransientMessage (TRANS ("Nothing to paste: copy clips first (Cmd+C)"));
@@ -439,13 +448,18 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
         keepReferencePlayerLast();
     };
 
-    // A song that has been arranged opens in Song mode, so the first Space
-    // plays it as arranged rather than looping one pattern; one with nothing
-    // on the playlist opens in Pattern mode, the only mode that plays
-    // anything in it. The switch's callback re-runs the audition, so the
-    // call below only matters when the mode was already right.
-    if (const bool arranged = song.getLengthBeats() > 0.0; arranged == patternMode)
-        transportBar->setPatternMode (! arranged);
+    // A song opens in the mode it was left in. One that never said: if it
+    // has been arranged, Song mode, so the first Space plays it as arranged
+    // rather than looping one pattern; with nothing on the playlist, Pattern
+    // mode, the only mode that plays anything in it. The switch's callback
+    // re-runs the audition, so the call below only matters when the mode
+    // was already right.
+    if (const auto wanted = song.getSavedPatternMode().value_or (song.getLengthBeats() <= 0.0);
+        wanted != patternMode)
+    {
+        const juce::ScopedValueSetter<bool> restoring (restoringPlayMode, true);
+        transportBar->setPatternMode (wanted);
+    }
 
     updateAudition();
     videoChanged();
@@ -1776,6 +1790,72 @@ void MainComponent::writeSongBundleTo (const juce::File& zipFile)
     writer->launchThread();
 }
 
+void MainComponent::importMidiSong()
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Import MIDI as Song"), songBrowseDirectory(),
+                                                       model::midiio::fileWildcard);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        const auto file = sandbox::claimChosen (chooser.getURLResult());
+
+        if (safe != nullptr && file.existsAsFile())
+            safe->importMidiSongFrom (file);
+    });
+}
+
+void MainComponent::importMidiSongFrom (const juce::File& file)
+{
+    if (midiImport != nullptr)
+    {
+        showTransientMessage (TRANS ("Still importing the last MIDI file"));
+        return;
+    }
+
+    // The file's tempo and signatures only into a song with nothing placed
+    // yet: in one already arranged they would move everything there.
+    model::midiio::SongImportOptions options;
+    options.takeTempoAndSignature = song.getPlaylist().getItems().empty();
+
+    midiImportTarget = song.state;
+    midiImport = std::make_unique<MidiImportThread> (file, model::midiio::makeScratchFor (song), options,
+                                                     [safe = juce::Component::SafePointer (this)] (MidiImportThread::Outcome outcome)
+    {
+        if (safe != nullptr)
+            safe->finishMidiImport (std::move (outcome));
+    });
+
+    showTransientMessage (TRANS ("Importing <file>...").replace ("<file>", file.getFileName()));
+}
+
+void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
+{
+    midiImport.reset();
+
+    // Another song was opened while it was read: this one is not its place.
+    if (song.state != std::exchange (midiImportTarget, {}))
+        return;
+
+    const auto& file = outcome.file;
+
+    if (! outcome.prepared)
+    {
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                     TRANS ("Import failed"),
+                                                     outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
+                                                                      : TRANS ("Could not read <file> as a MIDI file.")
+                                                                            .replace ("<file>", file.getFileName()));
+        return;
+    }
+
+    undoManager.beginNewTransaction();
+    const auto result = model::midiio::commit (*outcome.prepared, song, &undoManager);
+    showTransientMessage (TRANS ("Imported <file>").replace ("<file>", file.getFileName()));
+
+    if (! result.generators.empty())
+        generatorController->selectGenerator (result.generators.front().getId());
+}
+
 juce::File MainComponent::songBrowseDirectory() const
 {
     const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
@@ -2092,6 +2172,7 @@ void MainComponent::perform (Action action)
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
+        case Action::importMidi:        importMidiSong(); break;
         case Action::undo:              undo(); break;
         case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;

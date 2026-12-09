@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -142,6 +143,10 @@ public:
     // Cmd+V with nothing on the clipboard this playlist can paste, so the
     // host can say so rather than the key appearing to do nothing.
     std::function<void()> onNothingToPaste;
+
+    // A MIDI file dropped on the playlist: the host brings it in as a song
+    // (model/MidiSongImport.h). Left empty, such a drop is refused.
+    std::function<void (const juce::File&)> onMidiFileDropped;
 
     // Where the rows and the "+ Generator" band end: below it the viewport
     // shows nothing of this component, and the host's empty-state hint
@@ -758,6 +763,17 @@ private:
     // clip then plays. One undo step covers making it and switching to it.
     void makePatternForClip (juce::ValueTree clipState, bool clone);
 
+    // The Split items of that menu: the clip cut at the bar line nearest the
+    // playhead, or every `everyBars` bars from its first bar line (0 for the
+    // playhead). Pieces cut every few bars that play the same notes are folded
+    // into one pattern, which is what turns a long imported part back into
+    // its loops. One undo step; the pieces are left selected.
+    void splitClip (juce::ValueTree clipState, int everyBars);
+
+    // The bar lines a clip from `start` to `end` is cut at, every `everyBars`.
+    std::vector<double> splitCuts (double start, double end, int everyBars) const;
+    static constexpr std::array<int, 4> splitBarChoices { 1, 2, 4, 8 };
+
     void dragLoopTo (LoopDrag&, double beat);
     void updateRubberBand (RubberBandDrag&, juce::Point<float> position);
 
@@ -935,6 +951,7 @@ private:
 
     // Pictures when the drag holds any and no audio: they go to a visual
     // sampler's row, on its finer grid.
+    static bool isMidiDrop (const juce::StringArray& files);
     static bool isPictureDrop (const juce::StringArray& files);
     std::optional<FileDropTarget> fileDropTargetFor (juce::Point<float> position, bool pictures) const;
     void dropPictures (const std::vector<juce::File>&, const FileDropTarget&);

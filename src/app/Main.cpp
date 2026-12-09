@@ -324,6 +324,8 @@ private:
                 m.addSeparator();
                 add (Action::exportWav, TRANS ("Export..."), "Cmd+E");
                 add (Action::exportBundle, TRANS ("Export Song with Media..."));
+                m.addSeparator();
+                add (Action::importMidi, TRANS ("Import MIDI as Song..."));
             }
             else if (index == 1)
             {

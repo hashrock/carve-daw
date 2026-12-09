@@ -477,8 +477,12 @@ private:
 
     double rowZoom = defaultRowZoom;
 
-    static constexpr int lowestPitch = 24;    // C1
-    static constexpr int highestPitch = 96;   // C7
+    // Every note MIDI has. A narrower roll (it was C1..C7) left the notes of
+    // an imported song outside it heard but not seen, and out of reach; the
+    // view opens centred on the pattern's notes, so the extra rows cost
+    // nothing but scrolling.
+    static constexpr int lowestPitch = model::Note::lowestMidiNote;
+    static constexpr int highestPitch = model::Note::highestMidiNote;
     static constexpr float resizeZoneWidth = isTouchUi ? 14.0f : 6.0f;   // a fingertip is wider than a pointer
 
     // How far outside a selected note's bounds a right click still counts as

@@ -13,6 +13,7 @@
 #include "TrackBouncer.h"
 #include "BounceProgressWindow.h"
 #include "MidiInputController.h"
+#include "MidiImportThread.h"
 #include "SettingsWindow.h"
 #include "SoundLibrary.h"
 #include "SoundLibraryWindow.h"
@@ -155,6 +156,14 @@ private:
     void exportSongBundle();
     void writeSongBundleTo (const juce::File& zipFile);
 
+    // A MIDI file added to the song, a generator per part (see
+    // model/MidiSongImport.h): from the File menu's chooser, or dropped on
+    // the playlist. One undo step. Read and built on a thread of its own
+    // (MidiImportThread); finishMidiImport puts it in the song.
+    void importMidiSong();
+    void importMidiSongFrom (const juce::File&);
+    void finishMidiImport (MidiImportThread::Outcome);
+
     // The Video window, and keeping it (and the button that opens it) in
     // step with the song and with what plays.
     void openVideo();
@@ -229,16 +238,20 @@ private:
     // Pattern mode is where the work happens: a part is written by looping it
     // against the others, and the playlist is what it is arranged into
     // afterwards. Starting in Song mode meant a new song's first Play was
-    // silence, because nothing has been placed yet.
+    // silence, because nothing has been placed yet. Each song keeps the one
+    // it was left in (Song::getSavedPatternMode), and loadSong puts it back.
     bool patternMode = true;
+
+    // While loadSong sets the switch from the song: see onPlayModeChanged.
+    bool restoringPlayMode = false;
 
     // While an export renders: the Edit plays the song even in Pattern mode
     // (see ExportComponent::onRenderingChanged).
     bool exportingSong = false;
 
     // Mastering mode (shift-cmd-M, the mixer's MASTERING header): whether the song's mastering chain is heard.
-    // Off by default and not saved -- it is a way of listening, like Pattern
-    // mode. A mixdown export goes through the chain either way.
+    // Off by default and not saved -- it is a way of listening. A mixdown
+    // export goes through the chain either way.
     bool masteringMode = false;
     void setMasteringMode (bool on);
     void updateAudition();
@@ -355,6 +368,11 @@ private:
     visual::VisualScene visualScene;
     bool visualSceneIsStale = true;
     std::unique_ptr<ExportWindow> exportWindow;
+    // The import under way, and the song it was started for: a song opened
+    // meanwhile does not get it.
+    std::unique_ptr<MidiImportThread> midiImport;
+    juce::ValueTree midiImportTarget;
+
     std::unique_ptr<TrackBouncer> bouncer;   // after the Edit it renders, so it goes first
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs
 

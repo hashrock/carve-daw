@@ -37,6 +37,7 @@ namespace
             {
                 auto& synth = add (row (Generator::synthType));
                 synth.keepsPluginState = true;
+                synth.takesOtherGmPrograms = true;   // plays any line passably
                 synth.readsPitchBend = true;   // no route from the mod wheel in its editor
 
                 auto& wavetable = add (row (Generator::wavetableType));
@@ -50,15 +51,25 @@ namespace
                     auto& drums = add (row (type));
                     drums.keepsPluginState = true;
                     drums.typingHomeNote = drumHome;
+
+                    // Recorded, General MIDI's kit layout, and light to run
+                    // for every drum part a file has.
+                    drums.takesGmDrums = juce::String (type) == Generator::acousticDrumsType;
                 }
 
                 auto& bass = add (row (Generator::electricBassType));
                 bass.keepsPluginState = true;
                 bass.typingHomeNote = bassHome;
                 bass.readsTechniques = true;
+                bass.gmProgramFirst = 32;   // the basses
+                bass.gmProgramLast = 39;
 
-                for (auto type : { Generator::pianoType, Generator::bassModelType })
-                    add (row (type)).keepsPluginState = true;
+                auto& piano = add (row (Generator::pianoType));
+                piano.keepsPluginState = true;
+                piano.gmProgramFirst = 0;   // the pianos
+                piano.gmProgramLast = 7;
+
+                add (row (Generator::bassModelType)).keepsPluginState = true;
 
                 for (auto type : { Generator::vocalModelType, Generator::vocalModelEnType })
                 {
@@ -121,6 +132,32 @@ const GeneratorTypeInfo& getGeneratorTypeInfo (const juce::String& type)
 
     static const GeneratorTypeInfo unknown;
     return unknown;
+}
+
+const char* generatorTypeForGeneralMidi (int program, bool drums)
+{
+    const auto& table = getTable();
+
+    const auto first = [&table] (auto&& takes) -> const char*
+    {
+        for (const auto& info : table)
+            if (takes (info))
+                return info.type;
+
+        return nullptr;
+    };
+
+    if (drums)
+        if (auto* type = first ([] (const GeneratorTypeInfo& i) { return i.takesGmDrums; }))
+            return type;
+
+    if (auto* type = first ([program] (const GeneratorTypeInfo& i)
+                            { return program >= i.gmProgramFirst && program <= i.gmProgramLast && i.gmProgramFirst >= 0; }))
+        return type;
+
+    auto* rest = first ([] (const GeneratorTypeInfo& i) { return i.takesOtherGmPrograms; });
+    jassert (rest != nullptr);
+    return rest != nullptr ? rest : Generator::synthType;
 }
 
 } // namespace carve::model

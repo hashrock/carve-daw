@@ -46,9 +46,8 @@ public:
     // PianoRollComponent::setNoteVelocity for the velocity one -- but MIDI
     // import, a pasted clipboard and a hand-written .carve all reach a note
     // without going past it.
-    // Named for MIDI rather than for a keyboard: PianoRollComponent has its
-    // own lowestPitch/highestPitch, which are the rows it draws (C1..C7) and a
-    // good deal narrower than this.
+    // Named for MIDI rather than for a keyboard. PianoRollComponent draws a
+    // row for each of these.
     static constexpr int lowestMidiNote = 0;
     static constexpr int highestMidiNote = 127;
     static constexpr int quietestVelocity = 1;
@@ -1209,6 +1208,12 @@ public:
     // the UI uses; this is for the places that have a name already -- the demo
     // song and a MIDI import.
     Pattern addPattern (const juce::String& name, double lengthBeats, juce::UndoManager* um);
+
+    // The same, directly after `previous` in the list -- what a split does, so
+    // the pieces read in order in the picker beside the pattern they came
+    // from. Appended if `previous` is not one of this generator's.
+    Pattern addPatternAfter (const Pattern& previous, const juce::String& name, double lengthBeats,
+                             juce::UndoManager* um);
     void removePattern (const Pattern& pattern, juce::UndoManager* um);
 
     juce::ValueTree state;
@@ -1867,6 +1872,20 @@ public:
         return property == ids::loopStart || property == ids::loopEnd;
     }
 
+    // Pattern or Song -- the transport's switch -- as the song was left, so
+    // it opens the way it was being worked on: true for Pattern. Nothing for
+    // a song never switched (or saved before this was kept); the app then
+    // goes by whether anything is on the playlist.
+    //
+    // Saved with the song, so switching leaves it unsaved, but no undo step:
+    // it is how the song is listened to, and undoing an edit should not also
+    // flip what plays.
+    std::optional<bool> getSavedPatternMode() const;
+    void setSavedPatternMode (bool patternMode);
+
+    // Nothing in the engine follows it: the app switches what plays itself.
+    static bool isTransportModeProperty (const juce::Identifier& property)  { return property == ids::transportMode; }
+
     int getNumGenerators() const;
     Generator getGenerator (int index) const;
     std::vector<Generator> getGenerators() const;
@@ -1893,6 +1912,12 @@ public:
     // itself at -- the returns it sends to, its group, a sidechain key.
     // Named "<name> copy", or "copy 2" and on if that is taken.
     Generator duplicateGenerator (const Generator&, juce::UndoManager*);
+
+    // A generator made in another song -- one nothing listens to, so it could
+    // be built off the message thread -- appended here whole, as the last.
+    // Ids are kept: they are Uuids, so they are new here too, and clips made
+    // alongside it in that song can be placed here naming the same patterns.
+    Generator adoptGenerator (const Generator& madeElsewhere, juce::UndoManager*);
 
     // Moves the generator to `index` in the generator order, clamped to it:
     // its row on the playlist, its strip in the mixer, its track in the

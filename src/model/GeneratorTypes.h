@@ -80,11 +80,25 @@ struct GeneratorTypeInfo
     // How a note is sung (Note::SingParam -- vibrato, portamento and the
     // three timings of its consonant).
     bool readsSingParams = false;
+
+    // What a MIDI file brought in as a song starts each part on
+    // (midiio::instrumentFor): the General MIDI programs this type takes,
+    // 0-based and inclusive (-1 for none), the drum channel, or every program
+    // no row takes. A guess the user can undo with Replace Instrument, so one
+    // row each is enough.
+    int gmProgramFirst = -1, gmProgramLast = -1;
+    bool takesGmDrums = false;
+    bool takesOtherGmPrograms = false;
 };
 
 // The row for `type`. A type this build does not know -- a song from a newer
 // version -- gets an instrument row with no abilities, which plays nothing
 // and offers nothing, rather than a crash or a guess.
 const GeneratorTypeInfo& getGeneratorTypeInfo (const juce::String& type);
+
+// The type a MIDI part starts on, from the rows above: the one taking the drum
+// channel for drums, else the one whose program range holds `program`, else
+// the one taking the rest. `program` is -1 when the file never set one.
+const char* generatorTypeForGeneralMidi (int program, bool drums);
 
 } // namespace carve::model

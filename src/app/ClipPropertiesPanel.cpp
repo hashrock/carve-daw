@@ -3,6 +3,7 @@
 #include "ClipPropertiesPanel.h"
 #include "Fonts.h"
 #include "SandboxAccess.h"
+#include "TimelineView.h"
 #include "visual/Flipbook.h"
 
 namespace carve::app
@@ -22,6 +23,18 @@ namespace
         label.setText (text, juce::dontSendNotification);
         label.setFont (uiFont (fonts::normal));
         label.setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c0));
+    }
+
+    // A stepper clamps what it is told to show, so a length past its ceiling
+    // (an import too long to cut up; the model has none) would read as the
+    // ceiling -- and the first step would then write that, shortening the
+    // pattern. The ceiling moves out to the value instead, for this value
+    // only: the next clip shown sets it again (spec/midiimport.qnt,
+    // lengthLimits).
+    void showLength (juce::Slider& slider, double bars)
+    {
+        slider.setRange (slider.getMinimum(), juce::jmax (maxEditableBars, bars), slider.getInterval());
+        slider.setValue (bars, juce::dontSendNotification);
     }
 
     void styleStepper (juce::Slider& slider, double minimum, double maximum, double interval)
@@ -66,8 +79,8 @@ ClipPropertiesPanel::ClipPropertiesPanel (juce::UndoManager& um)
     // Bars, because the playlist grid and its snapping are bar-based. A quarter
     // of a bar is the finest step the playlist can show usefully -- one beat in
     // 4/4, and whatever a quarter of the bar is in anything else.
-    styleStepper (lengthSlider, 0.25, 256.0, 0.25);
-    styleStepper (patternLengthSlider, 0.25, 64.0, 0.25);
+    styleStepper (lengthSlider, 0.25, maxEditableBars, 0.25);
+    styleStepper (patternLengthSlider, 0.25, maxEditableBars, 0.25);
     styleStepper (transposeSlider, -48.0, 48.0, 1.0);
 
     // An audio placement's start is in beats and its length in seconds, the
@@ -383,14 +396,13 @@ void ClipPropertiesPanel::refreshPatternClip (const std::vector<model::PlaylistC
 
     // The clip sits at a known beat, so its length is measured along the song's
     // bars: four bars reads as four even if the signature changes inside it.
-    lengthSlider.setValue (barPositionOf (clipStart + clipLength) - barPositionOf (clipStart),
-                           juce::dontSendNotification);
+    showLength (lengthSlider, barPositionOf (clipStart + clipLength) - barPositionOf (clipStart));
     transposeSlider.setValue (first.getTranspose(), juce::dontSendNotification);
 
     // The pattern does not sit anywhere, so there is no bar map to measure it
     // along -- only the signature wherever the selected clip happens to be.
     const auto sig = selectedTimeSig();
-    patternLengthSlider.setValue (patternLength / sig.getBeatsPerBar(), juce::dontSendNotification);
+    showLength (patternLengthSlider, patternLength / sig.getBeatsPerBar());
 
     // ... which is why the beats the model actually stores are printed beside
     // it, and why a pattern also placed under another signature says so: its

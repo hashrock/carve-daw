@@ -1488,6 +1488,13 @@ Pattern Generator::addPattern (const juce::String& name, double lengthBeats, juc
     return insertPattern (-1, name, lengthBeats, um);
 }
 
+Pattern Generator::addPatternAfter (const Pattern& previous, const juce::String& name, double lengthBeats,
+                                    juce::UndoManager* um)
+{
+    const int index = state.getChildWithName (ids::PATTERNS).indexOf (previous.state);
+    return insertPattern (index >= 0 ? index + 1 : -1, name, lengthBeats, um);
+}
+
 Pattern Generator::insertPattern (int index, const juce::String& name, double lengthBeats,
                                   juce::UndoManager* um)
 {
@@ -2243,6 +2250,29 @@ int Song::relinkMissingMedia (const juce::File& folder, juce::UndoManager* um) c
     return relinked;
 }
 
+namespace
+{
+    const juce::String patternModeName ("pattern"), songModeName ("song");
+}
+
+std::optional<bool> Song::getSavedPatternMode() const
+{
+    const auto value = state[ids::transportMode].toString();
+
+    if (value == patternModeName)
+        return true;
+
+    if (value == songModeName)
+        return false;
+
+    return std::nullopt;   // absent, or a name a later version wrote
+}
+
+void Song::setSavedPatternMode (bool patternMode)
+{
+    state.setProperty (ids::transportMode, patternMode ? patternModeName : songModeName, nullptr);
+}
+
 void Song::setLoopRange (double startBeats, double endBeats, juce::UndoManager* um)
 {
     // Normalise so a right-to-left drag on the ruler still gives a valid range.
@@ -2453,6 +2483,15 @@ std::optional<Generator> Song::findDuckerTrigger (const Effect& effect) const
             return candidate;
 
     return std::nullopt;
+}
+
+Generator Song::adoptGenerator (const Generator& madeElsewhere, juce::UndoManager* um)
+{
+    jassert (! findGenerator (madeElsewhere.getId()));
+
+    auto copy = madeElsewhere.state.createCopy();
+    getOrCreateChild (state, ids::GENERATORS).appendChild (copy, um);
+    return Generator (copy);
 }
 
 Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* um)
