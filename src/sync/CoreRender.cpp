@@ -355,7 +355,8 @@ namespace
             external->reset();
             if (external->getNumInputs() > 0 || external->getNumOutputs() > 0)
             {
-                juce::AudioBuffer<float> silence (std::max (external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
+                juce::AudioBuffer<float> silence;
+                silence.setSize (juce::jmax (1, external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
                 const auto blocks = (int) (20.0 / (maxBlock / sampleRate) + 1);
                 for (int b = 0; b < blocks; ++b)
                 {
