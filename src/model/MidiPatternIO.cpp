@@ -1,5 +1,10 @@
 #include "MidiPatternIO.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
 namespace carve::model::midiio
 {
 
@@ -20,6 +25,9 @@ namespace
     constexpr double unmatchedNoteLengthBeats = 0.25;
 
     constexpr int trackNameMetaEventType = 3;
+
+    // A time signature's denominator is stored as a power of two: 6 is 1/64.
+    constexpr int maxDenominatorPower = 6;
 
     // Exports go out on channel 1. A pattern plays one generator, so there is
     // nothing for the other fifteen channels to mean.
@@ -94,45 +102,112 @@ std::optional<ImportedPattern> readFile (const juce::File& source)
     return read (stream, source.getFileNameWithoutExtension());
 }
 
+namespace
+{
+    // A file read, with what turns its timestamps into beats. The timestamps
+    // are left in ticks for a file counted in ticks and turned into seconds
+    // for a SMPTE one, and toBeats takes either to beats.
+    struct OpenedFile
+    {
+        juce::MidiFile file;
+        double toBeats = 0.0;
+        double smpteBpm = 0.0;   // the tempo a SMPTE file was read at; 0 for one in ticks
+    };
+
+    std::optional<OpenedFile> open (juce::InputStream& stream)
+    {
+        OpenedFile opened;
+        auto& file = opened.file;
+
+        if (! file.readFrom (stream) || file.getNumTracks() == 0)
+            return std::nullopt;
+
+        // A positive time format is ticks per quarter note, which is what almost
+        // every file uses and what converts to beats exactly. A negative one is
+        // SMPTE -- frames per second, with no musical grid in it at all -- so
+        // those go the long way round, through seconds and the file's own tempo,
+        // which is the closest to a beat such a file has.
+        if (file.getTimeFormat() > 0)
+        {
+            opened.toBeats = 1.0 / (double) file.getTimeFormat();
+        }
+        else if ((file.getTimeFormat() & 0xff) == 0)
+        {
+            // SMPTE with no ticks in a frame (or a time format of 0, which is
+            // neither kind): there is no time in such a file at all. JUCE divides
+            // by the ticks per frame regardless, which put every event at
+            // infinity and the pattern's length with them.
+            return std::nullopt;
+        }
+        else
+        {
+            juce::MidiMessageSequence tempoEvents;
+            file.findAllTempoEvents (tempoEvents);
+
+            double bpm = 120.0;   // what a file that never states a tempo means by one
+
+            if (auto* first = tempoEvents.getEventPointer (0))
+                bpm = 60.0 / juce::jmax (1.0e-6, first->message.getTempoSecondsPerQuarterNote());
+
+            file.convertTimestampTicksToSeconds();
+            opened.toBeats = bpm / 60.0;
+            opened.smpteBpm = bpm;
+        }
+
+        return opened;
+    }
+
+    // The notes of a sequence whose note offs have been matched, in this
+    // model's terms. `channel` 0 takes every channel.
+    std::vector<ImportedPattern::ImportedNote> notesOf (const juce::MidiMessageSequence& sequence,
+                                                        double toBeats, int channel)
+    {
+        std::vector<ImportedPattern::ImportedNote> notes;
+
+        for (int i = 0; i < sequence.getNumEvents(); ++i)
+        {
+            auto* event = sequence.getEventPointer (i);
+            const auto& message = event->message;
+
+            // isNoteOn() is false for velocity 0, which is how half the world
+            // writes a note off, so those never arrive here as notes.
+            if (! message.isNoteOn() || (channel != 0 && message.getChannel() != channel))
+                continue;
+
+            const auto start = juce::jmax (0.0, message.getTimeStamp() * toBeats);
+            const auto end = event->noteOffObject != nullptr
+                                 ? event->noteOffObject->message.getTimeStamp() * toBeats
+                                 : start + unmatchedNoteLengthBeats;
+
+            // Only the length floor is this file's: Pattern::addNote holds the
+            // pitch and the velocity to the model's own ranges on the way in.
+            notes.push_back ({ start, juce::jmax (minNoteLengthBeats, end - start),
+                               message.getNoteNumber(), (int) message.getVelocity() });
+        }
+
+        return notes;
+    }
+
+    double endOf (const std::vector<ImportedPattern::ImportedNote>& notes)
+    {
+        double end = 0.0;
+
+        for (const auto& note : notes)
+            end = juce::jmax (end, note.start + note.length);
+
+        return end;
+    }
+} // namespace
+
 std::optional<ImportedPattern> read (juce::InputStream& stream, const juce::String& name)
 {
-    juce::MidiFile file;
+    auto opened = open (stream);
 
-    if (! file.readFrom (stream) || file.getNumTracks() == 0)
+    if (! opened)
         return std::nullopt;
 
-    // A positive time format is ticks per quarter note, which is what almost
-    // every file uses and what converts to beats exactly. A negative one is
-    // SMPTE -- frames per second, with no musical grid in it at all -- so
-    // those go the long way round, through seconds and the file's own tempo,
-    // which is the closest to a beat such a file has.
-    double toBeats = 0.0;
-
-    if (file.getTimeFormat() > 0)
-    {
-        toBeats = 1.0 / (double) file.getTimeFormat();
-    }
-    else if ((file.getTimeFormat() & 0xff) == 0)
-    {
-        // SMPTE with no ticks in a frame (or a time format of 0, which is
-        // neither kind): there is no time in such a file at all. JUCE divides
-        // by the ticks per frame regardless, which put every event at
-        // infinity and the pattern's length with them.
-        return std::nullopt;
-    }
-    else
-    {
-        juce::MidiMessageSequence tempoEvents;
-        file.findAllTempoEvents (tempoEvents);
-
-        double bpm = 120.0;   // what a file that never states a tempo means by one
-
-        if (auto* first = tempoEvents.getEventPointer (0))
-            bpm = 60.0 / juce::jmax (1.0e-6, first->message.getTempoSecondsPerQuarterNote());
-
-        file.convertTimestampTicksToSeconds();
-        toBeats = bpm / 60.0;
-    }
+    const auto& file = opened->file;
+    const auto toBeats = opened->toBeats;
 
     ImportedPattern result;
     result.name = name;
@@ -141,7 +216,7 @@ std::optional<ImportedPattern> read (juce::InputStream& stream, const juce::Stri
     // Every track merged into one. A Carve pattern plays a single generator, so
     // the alternative would be to invent a generator per track and guess which
     // instrument each wanted -- and a file exported from here has one track
-    // anyway.
+    // anyway. (readSong is that alternative, for when it is asked for.)
     juce::MidiMessageSequence merged;
 
     for (int i = 0; i < file.getNumTracks(); ++i)
@@ -156,33 +231,130 @@ std::optional<ImportedPattern> read (juce::InputStream& stream, const juce::Stri
 
     merged.updateMatchedPairs();
 
-    for (int i = 0; i < merged.getNumEvents(); ++i)
-    {
-        auto* event = merged.getEventPointer (i);
-        const auto& message = event->message;
+    // Channel is dropped on purpose: a pattern plays one instrument, and a
+    // drum kit maps pads by note number, so the note is all that carries.
+    result.notes = notesOf (merged, toBeats, 0);
+    result.lengthBeats = juce::jmax (result.lengthBeats, endOf (result.notes));
 
-        // isNoteOn() is false for velocity 0, which is how half the world
-        // writes a note off, so those never arrive here as notes.
-        if (! message.isNoteOn())
+    return result;
+}
+
+std::optional<ImportedSong> readSongFile (const juce::File& source)
+{
+    juce::FileInputStream stream (source);
+
+    if (! stream.openedOk())
+        return std::nullopt;
+
+    return readSong (stream, source.getFileNameWithoutExtension());
+}
+
+std::optional<ImportedSong> readSong (juce::InputStream& stream, const juce::String& name)
+{
+    auto opened = open (stream);
+
+    if (! opened)
+        return std::nullopt;
+
+    const auto& file = opened->file;
+    const auto toBeats = opened->toBeats;
+
+    ImportedSong result;
+    result.name = name;
+
+    // The program each channel starts on: its first program change, in
+    // whichever track it is. Most files put it on the channel's own track,
+    // and some put them all in the first.
+    std::array<std::pair<double, int>, 17> programs;
+    programs.fill ({ std::numeric_limits<double>::infinity(), -1 });
+
+    for (int t = 0; t < file.getNumTracks(); ++t)
+        for (const auto* event : *file.getTrack (t))
+            if (const auto& m = event->message; m.isProgramChange() && m.getTimeStamp() < programs[(size_t) m.getChannel()].first)
+                programs[(size_t) m.getChannel()] = { m.getTimeStamp(), m.getProgramChangeNumber() };
+
+    for (int t = 0; t < file.getNumTracks(); ++t)
+    {
+        auto track = *file.getTrack (t);
+        track.updateMatchedPairs();
+        result.lengthBeats = juce::jmax (result.lengthBeats, track.getEndTime() * toBeats);
+
+        juce::String trackName;
+
+        for (const auto* event : track)
+            if (event->message.isTrackNameEvent())
+            {
+                trackName = event->message.getTextFromTextMetaEvent().trim();
+                break;
+            }
+
+        std::vector<ImportedSong::Part> parts;
+
+        for (int channel = 1; channel <= 16; ++channel)
+        {
+            ImportedSong::Part part;
+            part.channel = channel;
+            part.program = programs[(size_t) channel].second;
+            part.notes = notesOf (track, toBeats, channel);
+
+            if (! part.notes.empty())
+                parts.push_back (std::move (part));
+        }
+
+        for (auto& part : parts)
+        {
+            // The track's own name says which part it is only when it holds
+            // one; otherwise what the channel plays is the better name.
+            if (parts.size() == 1 && trackName.isNotEmpty())
+                part.name = trackName;
+            else if (part.isDrums())
+                part.name = "Drums";
+            else if (part.program >= 0)
+                part.name = juce::MidiMessage::getGMInstrumentName (part.program);
+
+            result.lengthBeats = juce::jmax (result.lengthBeats, endOf (part.notes));
+            result.parts.push_back (std::move (part));
+        }
+    }
+
+    if (opened->smpteBpm > 0.0)
+    {
+        // A SMPTE file was read at one tempo throughout, so that is its tempo.
+        result.tempos.push_back ({ 0.0, opened->smpteBpm });
+    }
+    else
+    {
+        juce::MidiMessageSequence tempoEvents;
+        file.findAllTempoEvents (tempoEvents);
+
+        for (const auto* event : tempoEvents)
+            result.tempos.push_back ({ juce::jmax (0.0, event->message.getTimeStamp() * toBeats),
+                                       60.0 / juce::jmax (1.0e-6, event->message.getTempoSecondsPerQuarterNote()) });
+    }
+
+    juce::MidiMessageSequence signatureEvents;
+    file.findAllTimeSigEvents (signatureEvents);
+
+    for (const auto* event : signatureEvents)
+    {
+        // Read here rather than through MidiMessage::getTimeSignatureInfo,
+        // which shifts 1 left by whatever the denominator's byte says -- up to
+        // 255 places in a damaged file -- and reads both bytes of an event
+        // that may hold fewer. The file stores the denominator as a power of
+        // two; past 1/64 is not a note value anyone writes a bar in.
+        const auto& message = event->message;
+        const auto* data = message.getMetaEventData();
+
+        if (message.getMetaEventLength() < 2 || data[0] == 0 || data[1] > maxDenominatorPower)
             continue;
 
-        const auto start = juce::jmax (0.0, message.getTimeStamp() * toBeats);
-        const auto end = event->noteOffObject != nullptr
-                             ? event->noteOffObject->message.getTimeStamp() * toBeats
-                             : start + unmatchedNoteLengthBeats;
-
-        // Channel is dropped on purpose: a pattern plays one instrument, and a
-        // drum kit maps pads by note number, so the note is all that carries.
-        // Only the length floor is this file's: Pattern::addNote holds the
-        // pitch and the velocity to the model's own ranges on the way in.
-        result.notes.push_back ({ start,
-                                  juce::jmax (minNoteLengthBeats, end - start),
-                                  message.getNoteNumber(),
-                                  (int) message.getVelocity() });
-
-        result.lengthBeats = juce::jmax (result.lengthBeats, result.notes.back().start
-                                                                 + result.notes.back().length);
+        result.signatures.push_back ({ juce::jmax (0.0, message.getTimeStamp() * toBeats),
+                                       (int) data[0], 1 << data[1] });
     }
+
+    const auto byBeat = [] (const auto& a, const auto& b) { return a.beat < b.beat; };
+    std::stable_sort (result.tempos.begin(), result.tempos.end(), byBeat);
+    std::stable_sort (result.signatures.begin(), result.signatures.end(), byBeat);
 
     return result;
 }

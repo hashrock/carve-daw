@@ -49,8 +49,6 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
-    static constexpr double maxBars = 256.0;
-
 private:
     void seekTo (float x);
     juce::Rectangle<float> lengthHandleBounds() const;

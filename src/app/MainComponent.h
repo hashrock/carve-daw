@@ -155,6 +155,12 @@ private:
     void exportSongBundle();
     void writeSongBundleTo (const juce::File& zipFile);
 
+    // A MIDI file added to the song, a generator per part (see
+    // model/MidiSongImport.h): from the File menu's chooser, or dropped on
+    // the playlist. One undo step.
+    void importMidiSong();
+    void importMidiSongFrom (const juce::File&);
+
     // The Video window, and keeping it (and the button that opens it) in
     // step with the song and with what plays.
     void openVideo();

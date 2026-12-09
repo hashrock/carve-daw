@@ -10,6 +10,13 @@
 namespace carve::app
 {
 
+// The most bars a length can be set to by hand -- the piano roll's ruler and
+// the clip panel's two length steppers. The model has no ceiling; this one
+// is only where the controls stop, and it is one number so that a pattern
+// the ruler can make is one the panel can show. A whole song imported from
+// MIDI is a single pattern before it is cut up, so it is generous.
+inline constexpr double maxEditableBars = 1024.0;
+
 // Zoom that keeps whatever is under anchorX under anchorX afterwards.
 //
 // The order is easy to get subtly wrong, which is the reason this is shared

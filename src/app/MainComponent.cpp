@@ -11,6 +11,7 @@
 #include "AppFiles.h"
 #include "FactoryContent.h"
 #include "model/DemoSong.h"
+#include "model/MidiSongImport.h"
 #include "model/SampleSongs.h"
 #include "model/SongBundle.h"
 
@@ -159,6 +160,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->getAuditionLengthBeats = [this] { return auditionLengthBeats(); };
     transportBar->onExport = [this] { openExport(); };
     transportBar->onExportBundle = [this] { exportSongBundle(); };
+    transportBar->onImportMidi = [this] { importMidiSong(); };
     transportBar->onToggleBrowser = [this] { toggleBrowser(); };
     transportBar->onToggleProperties = [this] { toggleProperties(); };
     transportBar->onToggleKeyboard = [this]
@@ -369,6 +371,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
 
+    playlist.onMidiFileDropped = [this] (const juce::File& file) { importMidiSongFrom (file); };
     playlist.onNothingToPaste = [this]
     {
         showTransientMessage (TRANS ("Nothing to paste: copy clips first (Cmd+C)"));
@@ -1776,6 +1779,46 @@ void MainComponent::writeSongBundleTo (const juce::File& zipFile)
     writer->launchThread();
 }
 
+void MainComponent::importMidiSong()
+{
+    fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Import MIDI as Song"), songBrowseDirectory(),
+                                                       model::midiio::fileWildcard);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        const auto file = sandbox::claimChosen (chooser.getURLResult());
+
+        if (safe != nullptr && file.existsAsFile())
+            safe->importMidiSongFrom (file);
+    });
+}
+
+void MainComponent::importMidiSongFrom (const juce::File& file)
+{
+    const auto imported = model::midiio::readSongFile (file);
+
+    if (! imported || imported->parts.empty())
+    {
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                     TRANS ("Import failed"),
+                                                     imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
+                                                              : TRANS ("Could not read <file> as a MIDI file.")
+                                                                    .replace ("<file>", file.getFileName()));
+        return;
+    }
+
+    // The file's tempo and signatures only into a song with nothing placed
+    // yet: in one already arranged they would move everything there.
+    model::midiio::SongImportOptions options;
+    options.takeTempoAndSignature = song.getPlaylist().getItems().empty();
+
+    undoManager.beginNewTransaction();
+    const auto result = model::midiio::addToSong (*imported, song, options, &undoManager);
+
+    if (! result.generators.empty())
+        generatorController->selectGenerator (result.generators.front().getId());
+}
+
 juce::File MainComponent::songBrowseDirectory() const
 {
     const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
@@ -2092,6 +2135,7 @@ void MainComponent::perform (Action action)
         case Action::saveAs:            saveSongAs(); break;
         case Action::exportWav:         openExport(); break;
         case Action::exportBundle:      exportSongBundle(); break;
+        case Action::importMidi:        importMidiSong(); break;
         case Action::undo:              undo(); break;
         case Action::redo:              redo(); break;
         case Action::toggleBrowser:     toggleBrowser(); break;

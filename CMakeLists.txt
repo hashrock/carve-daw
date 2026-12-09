@@ -387,6 +387,10 @@ set(CARVE_CORE_SOURCES
     src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
+    src/model/PatternSplit.h
+    src/model/PatternSplit.cpp
+    src/model/MidiSongImport.h
+    src/model/MidiSongImport.cpp
     src/model/UstImport.h
     src/model/UstImport.cpp
     src/voice/UtauLayout.h
@@ -1347,6 +1351,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/Voicebank.cpp
         src/voice/LyricText.cpp
         src/model/UstImport.cpp
+        src/model/PatternSplit.cpp
+        src/model/MidiPatternIO.cpp
+        src/model/MidiSongImport.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
         src/voice/EnglishLyric.cpp
@@ -1399,7 +1406,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/KeyNamesTests.cpp
         tests/RealtimeWakeTests.cpp
         tests/SongStateProperties.cpp
-        tests/SongTimeProperties.cpp)
+        tests/SongTimeProperties.cpp
+        tests/PatternSplitProperties.cpp
+        tests/MidiSongImportTests.cpp)
     target_include_directories(carve-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     # The JUCE modules it needs, compiled in a library of their own for the
     # same reason as carve-engine: so their warnings can be switched off

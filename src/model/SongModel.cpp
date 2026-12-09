@@ -1488,6 +1488,13 @@ Pattern Generator::addPattern (const juce::String& name, double lengthBeats, juc
     return insertPattern (-1, name, lengthBeats, um);
 }
 
+Pattern Generator::addPatternAfter (const Pattern& previous, const juce::String& name, double lengthBeats,
+                                    juce::UndoManager* um)
+{
+    const int index = state.getChildWithName (ids::PATTERNS).indexOf (previous.state);
+    return insertPattern (index >= 0 ? index + 1 : -1, name, lengthBeats, um);
+}
+
 Pattern Generator::insertPattern (int index, const juce::String& name, double lengthBeats,
                                   juce::UndoManager* um)
 {

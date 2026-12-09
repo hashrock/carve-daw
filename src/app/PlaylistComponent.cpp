@@ -5,6 +5,8 @@
 #include "Palette.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
+#include "model/MidiPatternIO.h"
+#include "model/PatternSplit.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
 
@@ -2944,9 +2946,10 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
     const auto currentId = clip.getPatternId();
 
     // New and Clone are ids of their own above the patterns', so one callback
-    // can tell "the third pattern" from them.
-    enum { newPatternId = 1000, clonePatternId, patternFromClipId, clipFromPatternId,
-           bounceToSlicerId, bounceToFileId };
+    // can tell "the third pattern" from them. Well above: a part cut into
+    // pieces can leave a generator with a thousand patterns.
+    enum { newPatternId = 1000000, clonePatternId, patternFromClipId, clipFromPatternId,
+           bounceToSlicerId, bounceToFileId, splitAtPlayheadId, splitEveryBarsId };
 
     juce::PopupMenu menu;
     for (int i = 0; i < (int) patterns.size(); ++i)
@@ -2970,6 +2973,25 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
         menu.addSeparator();
         menu.addItem (patternFromClipId, TRANS ("Set Pattern Length to This Clip"), differs);
         menu.addItem (clipFromPatternId, TRANS ("Fit Clip to Pattern Length"), differs);
+
+        // Split, at the playhead or into even pieces. Only offered where it
+        // would cut something: a cut on the clip's own ends makes nothing.
+        const auto clipStart = clip.getStart();
+        const auto clipEnd = clipStart + clip.getLength (patternLength);
+        const auto playheadCut = nearestBar (playheadBeats);
+        const bool playheadInside = playheadCut > clipStart + beatTolerance && playheadCut < clipEnd - beatTolerance;
+
+        juce::PopupMenu splitMenu;
+        splitMenu.addItem (splitAtPlayheadId, TRANS ("At Playhead"), playheadInside);
+        splitMenu.addSeparator();
+
+        for (const auto bars : splitBarChoices)
+            splitMenu.addItem (splitEveryBarsId + bars,
+                               bars == 1 ? TRANS ("Every Bar")
+                                         : TRANS ("Every <n> Bars").replace ("<n>", juce::String (bars)),
+                               ! splitCuts (clipStart, clipEnd, bars).empty());
+
+        menu.addSubMenu (TRANS ("Split"), splitMenu);
 
         // A visual sampler's clip makes no sound to bounce.
         if (onBounceClip && generator->makesSound())
@@ -3010,6 +3032,18 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
         if (result == newPatternId || result == clonePatternId)
         {
             safeThis->makePatternForClip (clipState, result == clonePatternId);
+            return;
+        }
+
+        if (result == splitAtPlayheadId)
+        {
+            safeThis->splitClip (clipState, 0);
+            return;
+        }
+
+        if (result > splitEveryBarsId && result <= splitEveryBarsId + splitBarChoices.back())
+        {
+            safeThis->splitClip (clipState, result - splitEveryBarsId);
             return;
         }
 
@@ -3084,6 +3118,70 @@ void PlaylistComponent::showPatternMenu (const model::PlaylistClip& clip,
         if (safeThis->onSelectPattern)
             safeThis->onSelectPattern (owner->getId(), chosen->getId());
     });
+}
+
+std::vector<double> PlaylistComponent::splitCuts (double start, double end, int everyBars) const
+{
+    // Counted from the bar the clip starts in, so a clip laid on the bar grid
+    // (as every pattern clip is) is cut into whole pieces of the same length.
+    std::vector<double> cuts;
+    const auto firstBar = start <= 0.0 ? 0 : song.toBarsAndBeats (start).bar;
+
+    for (int bar = firstBar + everyBars;; bar += everyBars)
+    {
+        const auto beat = song.beatOfBar (bar);
+
+        if (beat >= end - beatTolerance)
+            break;
+
+        if (beat > start + beatTolerance)
+            cuts.push_back (beat);
+
+        // More than a split makes: offered as nothing to cut.
+        if (cuts.size() >= (size_t) model::patternsplit::maxPieces)
+            return {};
+    }
+
+    return cuts;
+}
+
+void PlaylistComponent::splitClip (juce::ValueTree clipState, int everyBars)
+{
+    // Asynchronous menu: the clip may have gone, or the playhead moved.
+    if (! clipState.isAChildOf (song.getPlaylist().state))
+        return;
+
+    model::PlaylistClip target (clipState);
+    auto owner = song.findGenerator (target.getGeneratorId());
+    auto pattern = owner ? owner->findPattern (target.getPatternId()) : std::nullopt;
+
+    if (! owner || ! pattern)
+        return;
+
+    const auto start = target.getStart();
+    const auto end = start + target.getLength (pattern->getLengthBeats());
+    const auto cuts = everyBars > 0 ? splitCuts (start, end, everyBars)
+                                    : std::vector<double> { nearestBar (playheadBeats) };
+
+    undoManager.beginNewTransaction();
+    const auto result = model::patternsplit::splitClip (song, target, cuts, &undoManager);
+
+    if (! result)
+        return;
+
+    if (everyBars > 0)
+        model::patternsplit::mergeIdenticalPatterns (song, *owner, result->createdPatterns, &undoManager);
+
+    // The pieces that are still there: a merge may have folded some of the
+    // patterns they played, but never a placement.
+    selectedClips.clear();
+
+    for (const auto& piece : result->clips)
+        if (piece.state.isAChildOf (song.getPlaylist().state))
+            selectedClips.push_back (piece.state);
+
+    selectionChanged();
+    repaint();
 }
 
 void PlaylistComponent::makePatternForClip (juce::ValueTree clipState, bool clone)
@@ -4036,11 +4134,23 @@ bool PlaylistComponent::isInterestedInFileDrag (const juce::StringArray& files)
     if (rackMode)
         return false;
 
+    if (isMidiDrop (files))
+        return onMidiFileDropped != nullptr;
+
     for (const auto& path : files)
         if (isAudioFile (path) || visual::MediaCache::isSupported (juce::File (path)))
             return true;
 
     return false;
+}
+
+bool PlaylistComponent::isMidiDrop (const juce::StringArray& files)
+{
+    // A MIDI file is a whole song coming in, not a clip landing at a place,
+    // so it is taken only on its own: mixed with audio it would be unclear
+    // which of the two the drop was for.
+    return files.size() == 1
+        && juce::File (files[0]).hasFileExtension (juce::String (model::midiio::fileWildcard).removeCharacters ("*"));
 }
 
 bool PlaylistComponent::isPictureDrop (const juce::StringArray& files)
@@ -4097,6 +4207,10 @@ void PlaylistComponent::fileDragEnter (const juce::StringArray& files, int x, in
 
 void PlaylistComponent::fileDragMove (const juce::StringArray& files, int x, int y)
 {
+    // A song import has no slot to show: it adds rows of its own.
+    if (isMidiDrop (files))
+        return;
+
     draggingPictures = isPictureDrop (files);
     const auto target = fileDropTargetFor ({ (float) x, (float) y }, draggingPictures);
 
@@ -4118,6 +4232,14 @@ void PlaylistComponent::fileDragExit (const juce::StringArray&)
 
 void PlaylistComponent::filesDropped (const juce::StringArray& files, int x, int y)
 {
+    if (isMidiDrop (files))
+    {
+        if (onMidiFileDropped)
+            onMidiFileDropped (juce::File (files[0]));
+
+        return;
+    }
+
     const auto target = fileDropTargetFor ({ (float) x, (float) y }, isPictureDrop (files));
 
     fileDropTarget.reset();

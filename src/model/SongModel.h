@@ -1209,6 +1209,12 @@ public:
     // the UI uses; this is for the places that have a name already -- the demo
     // song and a MIDI import.
     Pattern addPattern (const juce::String& name, double lengthBeats, juce::UndoManager* um);
+
+    // The same, directly after `previous` in the list -- what a split does, so
+    // the pieces read in order in the picker beside the pattern they came
+    // from. Appended if `previous` is not one of this generator's.
+    Pattern addPatternAfter (const Pattern& previous, const juce::String& name, double lengthBeats,
+                             juce::UndoManager* um);
     void removePattern (const Pattern& pattern, juce::UndoManager* um);
 
     juce::ValueTree state;

@@ -15,11 +15,11 @@
 // an exported file is there for whatever opens it next, and the tempo in an
 // imported one is ignored, because neither changes where a note sits in beats.
 //
-// Deliberately one pattern at a time rather than a whole song. A pattern
-// belongs to one generator, and a MIDI file says nothing about which
-// instrument should play it -- so importing a multi-track file as several
-// generators would be guessing at every step. All of a file's tracks are
-// merged into the one pattern instead; see readFile.
+// readFile reads into one pattern: a pattern belongs to one generator, so all
+// of a file's tracks are merged into it. readSong is the other way in, part by
+// part, for MidiSongImport.h to give each part a generator of its own -- on an
+// instrument guessed from the file, which is why that is a separate, explicit
+// command rather than what reading a file into a pattern does.
 namespace carve::model::midiio
 {
 
@@ -75,6 +75,56 @@ std::optional<ImportedPattern> readFile (const juce::File& source);
 // readFile does once the file is open, apart so the fuzzer (fuzz/) can hand
 // it bytes without a file on disk.
 std::optional<ImportedPattern> read (juce::InputStream&, const juce::String& name);
+
+// A whole file read part by part, for bringing it in as a song (see
+// MidiSongImport.h) rather than into one pattern. A part is one channel of one
+// track: a format 1 file usually has one channel per track, and a format 0
+// file has every channel in its single track, so splitting by both gives
+// each instrument its own part either way. Parts with no notes are left out.
+struct ImportedSong
+{
+    struct Part
+    {
+        // The track's name when the track holds only this part, otherwise
+        // what the channel plays; empty when nothing says.
+        juce::String name;
+
+        int channel = 1;     // 1..16
+        int program = -1;    // the General MIDI program it starts on, or -1 if none is set
+
+        // On channel 10, which General MIDI keeps for the drum kit.
+        bool isDrums() const  { return channel == 10; }
+
+        std::vector<ImportedPattern::ImportedNote> notes;
+    };
+
+    std::vector<Part> parts;
+
+    // The latest end of track or end of note, as ImportedPattern's is.
+    double lengthBeats = 0.0;
+
+    struct Tempo
+    {
+        double beat = 0.0;
+        double bpm = 120.0;
+    };
+
+    struct Signature
+    {
+        double beat = 0.0;
+        int numerator = 4, denominator = 4;
+    };
+
+    // In beat order. Empty when the file states none, which means 120bpm in
+    // 4/4 for a MIDI file.
+    std::vector<Tempo> tempos;
+    std::vector<Signature> signatures;
+
+    juce::String name;
+};
+
+std::optional<ImportedSong> readSongFile (const juce::File& source);
+std::optional<ImportedSong> readSong (juce::InputStream&, const juce::String& name);
 
 // Writes an import into a pattern, replacing every note it held. The pattern
 // grows to a whole number of bars of `beatsPerBar` if the import runs past its

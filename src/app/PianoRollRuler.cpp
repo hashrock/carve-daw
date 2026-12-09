@@ -2,6 +2,7 @@
 
 #include "base/PerfProbe.h"
 #include "PianoRollRuler.h"
+#include "TimelineView.h"
 #include "PianoRollComponent.h"
 #include "PianoRollDrawing.h"
 #include "Fonts.h"
@@ -99,7 +100,7 @@ void PianoRollRuler::mouseDrag (const juce::MouseEvent& e)
     // bars, and the roll's grid lines are where the pointer is aimed.
     const auto beatsPerBar = roll.getBeatsPerBar();
     const auto beat = roll.xToBeat (e.position.x + (float) scrollOffset);
-    const auto bars = juce::jlimit (1.0, maxBars, std::round (beat / beatsPerBar));
+    const auto bars = juce::jlimit (1.0, maxEditableBars, std::round (beat / beatsPerBar));
     const auto beats = bars * beatsPerBar;
 
     if (! juce::exactlyEqual (beats, roll.getLengthBeats()))
