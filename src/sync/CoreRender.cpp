@@ -113,6 +113,36 @@ namespace
         return out;
     }
 
+    // A track's audio clips as carve-core plays them: { start (beats),
+    // length and offset (seconds), file }. A clip carve-core would play
+    // differently -- stretched, looped, faded, reversed, at another level,
+    // or not a WAV file -- leaves the track out, with `why` saying so.
+    juce::var audioClipsOf (te::AudioTrack& track, juce::String& why)
+    {
+        juce::Array<juce::var> out;
+        for (auto* clip : track.getClips())
+        {
+            auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
+            if (wave == nullptr)
+                continue;
+            const auto file = wave->getOriginalFile();
+            if (wave->isLooping() || wave->getFadeIn() > te::TimeDuration() || wave->getFadeOut() > te::TimeDuration()
+                || wave->getSpeedRatio() != 1.0 || wave->getIsReversed() || wave->getAutoTempo() || wave->getAutoPitch()
+                || wave->getPitchChange() != 0.0f || wave->getWarpTime() || wave->isMuted())
+                why = "an audio clip stretched, looped, faded or reversed";
+            else if (wave->getGainDB() != 0.0f || wave->getPan() != 0.0f)
+                why = "an audio clip with its own level";
+            else if (! file.hasFileExtension ("wav"))
+                why = "an audio clip that is not a WAV file";
+            const auto position = wave->getPosition();
+            out.add (object ({ { "start", wave->getStartBeat().inBeats() },
+                               { "length", position.getLength().inSeconds() },
+                               { "offset", position.getOffset().inSeconds() },
+                               { "file", file.getFullPathName() } }));
+        }
+        return out;
+    }
+
     //==============================================================================
     // carve-core's instrument host (carve_engine.h) over the plugins EditSync
     // made: the generator's instrument, found on its track, driven as
@@ -429,6 +459,8 @@ namespace
         {
             auto* clip = trackClips[index];
             auto* midiClip = dynamic_cast<te::MidiClip*> (clip);
+            if (dynamic_cast<te::WaveAudioClip*> (clip) != nullptr)
+                continue;   // audioClipsOf
             if (midiClip == nullptr)
             {
                 skipped.addIfNotAlreadyThere (name + ": a clip that is not MIDI");
@@ -565,13 +597,13 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
     // than played wrong -- and so does a sidechain that hears such a track.
     std::map<juce::String, juce::String> whyOf;
     std::map<juce::String, juce::Array<juce::var>> effectsOfGenerator;
+    std::map<juce::String, juce::var> audioClipsOfGenerator;
     for (const auto& generator : generators)
         if (auto* track = findGeneratorTrack (edit, generator.getId()))
         {
             auto why = notCarried (generator);
             effectsOfGenerator[generator.getId()] = effectsOf (track->pluginList, generator.getId(), why, generatorOfTrack);
-            if (instrumentOf (*track) == nullptr)
-                why = "no instrument (audio clips)";
+            audioClipsOfGenerator[generator.getId()] = audioClipsOf (*track, why);
             whyOf[generator.getId()] = why;
         }
     for (bool changed = true; changed;)
@@ -606,7 +638,9 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
         tracks.add (object ({
             { "id", generator.getId() },
             { "name", generator.getName() },
-            { "instrument", object ({ { "type", "hosted" }, { "generator", generator.getId() } }) },
+            // A track of audio clips only plays them, over silence.
+            { "instrument", instrumentOf (*track) != nullptr ? object ({ { "type", "hosted" }, { "generator", generator.getId() } })
+                                                              : object ({ { "type", "silence" } }) },
             { "volumeDb", generator.getVolumeDb() },
             { "pan", generator.getPan() },
             { "volumeAutomation", automationOf (generator, model::AutomationLane::volumeTarget) },
@@ -614,6 +648,7 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
             { "mute", mute },
             { "clips", clipsOf (*track, sampleRate, skipped, generator.getName()) },
             { "effects", effects },
+            { "audioClips", audioClipsOfGenerator[generator.getId()] },
         }));
     }
 
