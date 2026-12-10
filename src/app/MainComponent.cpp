@@ -424,6 +424,10 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
     edit->getTransport().stop (false, false);
 
+    // The edit outlives the song, and so does its transport: without this the
+    // new song opens wherever the last one was stopped, often past its end.
+    edit->getTransport().setPosition (te::TimePosition());
+
     // Its result would land in the song that replaces this one.
     if (bouncer != nullptr)
         bouncer->cancel();
