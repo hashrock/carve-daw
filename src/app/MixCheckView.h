@@ -1,8 +1,10 @@
 #pragma once
 
 // What Mix Check (MixCheckWindow.h) shows: carve-core's mix analysis report
-// (its analysis.rs, as JSON) laid out as rows -- every track's peak, where
-// each clips, which tracks share a low band -- under a status line. Apart
+// (its analysis.rs, as JSON): a chart of the master's tonal balance with the
+// tracks that make up each band, then rows -- every track's peak, where each
+// clips, who owns the low end, which tracks share a low band -- under a
+// status line. Apart
 // from the analysis that makes the report, so it can be drawn without one.
 
 #include <functional>
@@ -42,6 +44,19 @@ private:
     int getNumRows() override;
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+
+    void paintTonal (juce::Graphics&, juce::Rectangle<int> area) const;
+    juce::Rectangle<int> tonalArea() const;
+
+    // The report's spectrum (carve-core's spectrum.rs), as the chart needs it.
+    struct Tonal
+    {
+        std::vector<double> edges;                 // Hz, one more than the bands
+        std::vector<double> master;                // dB per octave, per band
+        juce::StringArray tracks;
+        std::vector<std::vector<double>> shares;   // per track, per band, 0..1
+    };
+    std::optional<Tonal> tonal;
 
     juce::String status;
     bool statusIsError = false;

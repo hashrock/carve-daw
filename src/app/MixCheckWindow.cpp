@@ -67,7 +67,7 @@ MixCheckComponent::MixCheckComponent (te::Engine& e, std::function<juce::ValueTr
     view.onSeek = std::move (seek);
     addAndMakeVisible (view);
 
-    setSize (620, 520);
+    setSize (640, 720);
     startTimerHz (10);
 }
 

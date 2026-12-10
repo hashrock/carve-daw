@@ -24,7 +24,22 @@ namespace
       "overlaps": [
         { "band": "sub", "tracks": ["Kick", "Bass"], "ids": ["k", "b"], "start_beat": 16.0, "end_beat": 31.75, "levels_db": [-14.2, -16.9] },
         { "band": "low", "tracks": ["Kick", "Bass"], "ids": ["k", "b"], "start_beat": 32.0, "end_beat": 47.5, "levels_db": [-12.0, -13.4] },
-        { "band": "low-mid", "tracks": ["Bass", "Pad"], "ids": ["b", "p"], "start_beat": 40.0, "end_beat": 44.0, "levels_db": [-22.5, -25.0] } ]
+        { "band": "low-mid", "tracks": ["Bass", "Pad"], "ids": ["b", "p"], "start_beat": 40.0, "end_beat": 44.0, "levels_db": [-22.5, -25.0] } ],
+      "spectrum": {
+        "edges_hz": [20, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000, 20000],
+        "bars": 0,
+        "master": { "id": "master", "name": "Master", "bars_db": [],
+          "db": [-18.5, -17.2, -22.0, -26.4, -28.1, -29.0, -27.5, -33.9, -38.2, -47.0],
+          "side_db": [-8.4, -15.2, -18.0, -12.5, -9.8, -8.0, -7.5, -7.1, -6.8, -7.4] },
+        "tracks": [
+          { "id": "k", "name": "Kick", "bars_db": [], "db": [], "side_db": [],
+            "share": [0.46, 0.58, 0.30, 0.10, 0.05, 0.06, 0.12, 0.10, 0.08, 0.05] },
+          { "id": "b", "name": "Bass", "bars_db": [], "db": [], "side_db": [],
+            "share": [0.52, 0.38, 0.45, 0.25, 0.10, 0.05, 0.02, 0.01, 0.0, 0.0] },
+          { "id": "p", "name": "Pad", "bars_db": [], "db": [], "side_db": [],
+            "share": [0.02, 0.03, 0.20, 0.45, 0.50, 0.39, 0.26, 0.29, 0.32, 0.35] },
+          { "id": "l", "name": "Lead", "bars_db": [], "db": [], "side_db": [],
+            "share": [0.0, 0.01, 0.05, 0.20, 0.35, 0.50, 0.60, 0.60, 0.60, 0.60] } ] }
     })json";
 
     const char* cleanReport = R"json({
@@ -43,7 +58,7 @@ namespace
         if (report != nullptr)
             v->show (juce::JSON::parse (report), skipped);
         v->setStatus (status, error);
-        v->setSize (620, 520);
+        v->setSize (640, 720);
         return v;
     }
 }
