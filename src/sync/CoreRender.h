@@ -98,7 +98,7 @@ public:
     bool replayDry (std::shared_ptr<Dry> dry, juce::String& error);
     // replayDry, re-rendering only the tracks marked in `changed` (the
     // report's track order) and those whose sidechains hear them; the rest
-    // are copied from `dry`. Every track whose effects or fader differ from
+    // are copied from `dry`, and their measurements reused, not measured. Every track whose effects or fader differ from
     // the render that made `dry` must be marked. How many tracks re-render,
     // or -1 with `error` filled.
     int replayChanged (std::shared_ptr<Dry> dry, const std::vector<bool>& changed, juce::String& error);
