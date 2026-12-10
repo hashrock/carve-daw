@@ -999,6 +999,8 @@ R"ja(
 "side <db> dB" = "サイド <db> dB"
 "wide: side <db> dB" = "広すぎ: サイド <db> dB"
 "Tonal balance" = "帯域バランス"
+"Timeline" = "時系列"
+"click a track's colour to see it" = "トラックの色をクリックすると、そのトラックを表示"
 "Lay the reference's long-term spectrum over the mix's, at the level it is played at" = "Reference の長時間スペクトルを、再生している音量でミックスに重ねる"
 "History" = "履歴"
 "Spectrum" = "スペクトラム"

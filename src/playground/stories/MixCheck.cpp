@@ -1,6 +1,9 @@
 // Mix Check's report (MixCheckView): carve-core's analysis JSON, here written
 // by hand in its shape (carve-core's analysis.rs), at the window's size.
 
+#include <cmath>
+#include <vector>
+
 #include "app/MixCheckView.h"
 #include "playground/Story.h"
 
@@ -51,14 +54,72 @@ namespace
       "overlaps": []
     })json";
 
+    // The spectrum's bar-by-bar levels, made up: 32 bars, the pad from the
+    // start, kick and bass at the drop (bar 9, the bass out for bars 17-20),
+    // the lead from bar 17. The master is the tracks' powers summed.
+    void addBars (juce::var& report)
+    {
+        auto& spectrum = *report["spectrum"].getDynamicObject();
+        const auto masterDb = spectrum.getProperty ("master")["db"];
+        const auto lines = spectrum.getProperty ("tracks");
+        const auto bands = masterDb.size();
+        const int bars = 32;
+        auto playing = [] (int track, int bar)
+        {
+            switch (track)
+            {
+                case 0:  return bar >= 8;
+                case 1:  return bar >= 8 && (bar < 16 || bar >= 20);
+                case 2:  return true;
+                default: return bar >= 16;
+            }
+        };
+        std::vector<std::vector<double>> sum ((size_t) bars, std::vector<double> ((size_t) bands, 0.0));
+        for (int i = 0; i < lines.size(); ++i)
+        {
+            juce::Array<juce::var> rows;
+            for (int bar = 0; bar < bars; ++bar)
+            {
+                juce::Array<juce::var> row;
+                for (int b = 0; b < bands; ++b)
+                {
+                    const auto share = (double) lines[i]["share"][b];
+                    // A little movement bar to bar: the fourth bar of a phrase busier.
+                    const auto db = playing (i, bar) && share > 0.0
+                                      ? (double) masterDb[b] + 10.0 * std::log10 (share) + (bar % 4 == 3 ? 2.0 : 0.0)
+                                      : -200.0;
+                    row.add (db);
+                    sum[(size_t) bar][(size_t) b] += std::pow (10.0, db / 10.0);
+                }
+                rows.add (row);
+            }
+            lines[i].getDynamicObject()->setProperty ("bars_db", rows);
+        }
+        juce::Array<juce::var> masterRows;
+        for (const auto& row : sum)
+        {
+            juce::Array<juce::var> r;
+            for (auto p : row)
+                r.add (p > 1e-20 ? 10.0 * std::log10 (p) : -200.0);
+            masterRows.add (r);
+        }
+        spectrum.getProperty ("master").getDynamicObject()->setProperty ("bars_db", masterRows);
+        spectrum.setProperty ("bars", bars);
+    }
+
     std::unique_ptr<juce::Component> view (const char* report, const juce::StringArray& skipped,
                                            const juce::String& status, bool error = false)
     {
         auto v = std::make_unique<MixCheckView>();
         if (report != nullptr)
-            v->show (juce::JSON::parse (report), skipped);
+        {
+            auto parsed = juce::JSON::parse (report);
+            if (parsed["spectrum"].isObject())
+                addBars (parsed);
+            v->show (parsed, skipped);
+        }
         v->setStatus (status, error);
-        v->setSize (640, 720);
+        v->setSize (680, 880);
         return v;
     }
 }

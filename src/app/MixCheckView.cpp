@@ -84,6 +84,25 @@ namespace
     }
 
     constexpr int tonalHeight = 216;
+    constexpr int timelineHeight = 160;
+
+    std::vector<std::vector<double>> rowsOfDoubles (const juce::var& v)
+    {
+        std::vector<std::vector<double>> out;
+        if (const auto* array = v.getArray())
+            for (const auto& row : *array)
+                out.push_back (doubles (row));
+        return out;
+    }
+
+    // The loudest value, up to the next 6 dB: the top of a scale.
+    double scaleTop (const std::vector<double>& values)
+    {
+        auto top = -200.0;
+        for (auto db : values)
+            top = std::max (top, db);
+        return std::ceil (top / 6.0) * 6.0;
+    }
 }
 
 MixCheckView::MixCheckView()
@@ -172,7 +191,11 @@ void MixCheckView::show (const juce::var& report, const juce::StringArray& skipp
         {
             t.tracks.add (lines[i]["name"].toString());
             t.shares.push_back (doubles (lines[i]["share"]));
+            t.trackBars.push_back (rowsOfDoubles (lines[i]["bars_db"]));
         }
+        t.masterBars = rowsOfDoubles (spectrum["master"]["bars_db"]);
+        if (timelineTrack >= t.tracks.size())
+            timelineTrack = -1;
         if (t.edges.size() == t.master.size() + 1)
             tonal = std::move (t);
 
@@ -273,7 +296,41 @@ juce::Rectangle<int> MixCheckView::tonalArea() const
 {
     if (! tonal)
         return {};
-    return getLocalBounds().withTrimmedTop (32).removeFromTop (tonalHeight);
+    return getLocalBounds().withTrimmedTop (32).removeFromTop (tonalHeight + (tonal->masterBars.empty() ? 0 : timelineHeight));
+}
+
+juce::Rectangle<int> MixCheckView::chartArea() const
+{
+    return tonalArea().removeFromTop (tonalHeight);
+}
+
+juce::Rectangle<int> MixCheckView::timelineArea() const
+{
+    return tonalArea().withTrimmedTop (tonalHeight);
+}
+
+juce::Rectangle<int> MixCheckView::timelinePlot() const
+{
+    auto area = timelineArea().reduced (12, 4);
+    area.removeFromTop (28);
+    area.removeFromBottom (16);   // bar numbers
+    return area.withTrimmedLeft (36);
+}
+
+// The chart's key, one line: as many tracks as fit.
+std::vector<juce::Rectangle<int>> MixCheckView::keyRects() const
+{
+    std::vector<juce::Rectangle<int>> out;
+    if (! tonal)
+        return out;
+    auto key = chartArea().reduced (12, 4).removeFromBottom (18);
+    const auto font = uiFont (12.0f);
+    for (const auto& name : tonal->tracks)
+    {
+        const auto w = 16 + juce::GlyphArrangement::getStringWidthInt (font, name) + 12;
+        out.push_back (w > key.getWidth() ? juce::Rectangle<int>() : key.removeFromLeft (w));
+    }
+    return out;
 }
 
 // The master's level per octave band as a curve (pink noise draws flat),
@@ -289,19 +346,24 @@ void MixCheckView::paintTonal (juce::Graphics& g, juce::Rectangle<int> area) con
     g.drawText (TRANS ("Tonal balance").toUpperCase(), area.removeFromTop (20), juce::Justification::bottomLeft);
     area.removeFromTop (12);   // room for the top label, centred on its line
 
-    // The key: as many tracks as fit on one line.
-    auto key = area.removeFromBottom (18);
+    // The key; a click on a track shows it in the timeline.
+    area.removeFromBottom (18);
     g.setFont (uiFont (12.0f));
+    const auto keys = keyRects();
     for (int i = 0; i < t.tracks.size(); ++i)
     {
-        const auto w = 16 + juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), t.tracks[i]) + 12;
-        if (w > key.getWidth())
-            break;
-        auto item = key.removeFromLeft (w);
+        auto item = keys[(size_t) i];
+        if (item.isEmpty())
+            continue;
+        if (i == timelineTrack)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.fillRoundedRectangle (item.toFloat().expanded (2.0f, 0.0f), 3.0f);
+        }
         g.setColour (trackColour (i));
         g.fillRect (item.removeFromLeft (10).withSizeKeepingCentre (10, 10));
         item.removeFromLeft (6);
-        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.setColour (juce::Colours::white.withAlpha (i == timelineTrack ? 1.0f : 0.7f));
         g.drawText (t.tracks[i], item, juce::Justification::centredLeft, false);
     }
 
@@ -312,10 +374,7 @@ void MixCheckView::paintTonal (juce::Graphics& g, juce::Rectangle<int> area) con
     const auto column = (float) plot.getWidth() / (float) bands;
 
     // The top: the loudest band, up to the next 6 dB; 36 dB below it.
-    auto top = -200.0;
-    for (auto db : t.master)
-        top = std::max (top, db);
-    top = std::ceil (top / 6.0) * 6.0;
+    const auto top = scaleTop (t.master);
     const auto range = 36.0;
     auto y = [&] (double db) { return (float) plot.getY() + (float) plot.getHeight() * (float) ((top - juce::jlimit (top - range, top, db)) / range); };
 
@@ -359,6 +418,88 @@ void MixCheckView::paintTonal (juce::Graphics& g, juce::Rectangle<int> area) con
         g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ (float) plot.getX() + column * ((float) b + 0.5f), y (t.master[(size_t) b]) }));
 }
 
+// Every band (low at the bottom) bar by bar, brighter for louder, on the
+// master's scale whichever line it shows: a quiet track stays dark.
+void MixCheckView::paintTimeline (juce::Graphics& g, juce::Rectangle<int> area) const
+{
+    const auto& t = *tonal;
+    const auto& bars = timelineTrack < 0 ? t.masterBars : t.trackBars[(size_t) timelineTrack];
+    const auto plot = timelinePlot();
+    area = area.reduced (12, 4);
+
+    g.setFont (uiFont (13.0f, juce::Font::bold));
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    const auto name = timelineTrack < 0 ? TRANS ("Master") : t.tracks[timelineTrack];
+    auto title = area.removeFromTop (20);
+    g.drawText (TRANS ("Timeline").toUpperCase() + "  " + name, title, juce::Justification::bottomLeft);
+    g.setFont (uiFont (11.0f));
+    g.setColour (juce::Colours::white.withAlpha (0.4f));
+    g.drawText (TRANS ("click a track's colour to see it"), title, juce::Justification::bottomRight);
+    area.removeFromTop (8);
+
+    if (bars.empty() || plot.isEmpty())
+        return;
+    const auto bands = (int) t.master.size();
+    const auto top = [&]
+    {
+        std::vector<double> all;
+        for (const auto& row : t.masterBars)
+            all.insert (all.end(), row.begin(), row.end());
+        return scaleTop (all);
+    }();
+    const auto range = 48.0;
+    juce::ColourGradient heat (juce::Colour (0xff232327), 0.0f, 0.0f, juce::Colour (0xffffe082), 1.0f, 0.0f, false);
+    heat.addColour (0.35, juce::Colour (0xff1e4f8f));
+    heat.addColour (0.7, juce::Colour (0xff26a69a));
+
+    const auto column = (float) plot.getWidth() / (float) bars.size();
+    const auto rowHeight = (float) plot.getHeight() / (float) bands;
+    for (size_t bar = 0; bar < bars.size(); ++bar)
+        for (int b = 0; b < bands && (size_t) b < bars[bar].size(); ++b)
+        {
+            const auto level = (bars[bar][(size_t) b] - (top - range)) / range;
+            g.setColour (heat.getColourAtPosition (juce::jlimit (0.0, 1.0, level)));
+            g.fillRect (juce::Rectangle<float> ((float) plot.getX() + column * (float) bar,
+                                                (float) plot.getBottom() - rowHeight * (float) (b + 1), column, rowHeight)
+                            .expanded (0.25f));
+        }
+
+    // Every other band's lower edge, and a bar number where there is room.
+    g.setColour (juce::Colours::white.withAlpha (0.4f));
+    for (int b = 0; b < bands; b += 2)
+        g.drawText (hertz (t.edges[(size_t) b]),
+                    juce::Rectangle<float> ((float) area.getX(), (float) plot.getBottom() - rowHeight * (float) (b + 1), 30.0f, rowHeight),
+                    juce::Justification::centredRight, false);
+    const auto every = juce::jmax (1, (int) std::ceil (32.0f / column / 4.0f) * 4);
+    for (int bar = 0; bar < (int) bars.size(); bar += every)
+        g.drawText (juce::String (bar + 1),
+                    juce::Rectangle<float> ((float) plot.getX() + column * (float) bar, (float) plot.getBottom() + 2.0f, 32.0f, 14.0f),
+                    juce::Justification::centredLeft, false);
+}
+
+void MixCheckView::mouseDown (const juce::MouseEvent& e)
+{
+    if (! tonal)
+        return;
+    const auto keys = keyRects();
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (keys[i].contains (e.getPosition()))
+        {
+            timelineTrack = timelineTrack == (int) i ? -1 : (int) i;
+            repaint();
+            return;
+        }
+
+    // A bar in the timeline: the playhead to its start.
+    const auto plot = timelinePlot();
+    const auto bars = tonal->masterBars.size();
+    if (bars > 0 && plot.contains (e.getPosition()) && onSeek != nullptr)
+    {
+        const auto bar = (int) ((float) (e.x - plot.getX()) * (float) bars / (float) plot.getWidth());
+        onSeek ((double) bar * beatsPerBar);
+    }
+}
+
 void MixCheckView::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff232327));
@@ -367,7 +508,11 @@ void MixCheckView::paint (juce::Graphics& g)
     g.drawText (status, getLocalBounds().removeFromTop (32).reduced (12, 0), juce::Justification::centredLeft, true);
 
     if (tonal)
-        paintTonal (g, tonalArea());
+    {
+        paintTonal (g, chartArea());
+        if (! tonal->masterBars.empty())
+            paintTimeline (g, timelineArea());
+    }
 }
 
 void MixCheckView::resized()
