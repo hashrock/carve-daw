@@ -154,7 +154,7 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
 
     // What keeping the dry signals costs: every track's, stereo floats over
     // the render (a stem's length and the master's latency).
-    size_t dryBytes = 0;
+    size_t dryBytes = 0, silentBytes = 0;
     for (size_t i = 0;; ++i)
     {
         const float* left = nullptr;
@@ -163,12 +163,22 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
         if (! dry->track (i, left, right, length))
             break;
         dryBytes += 2 * length * sizeof (float);
+        // Blocks of 512 silent in both channels: what storing only the
+        // blocks that sound would leave out.
+        for (size_t at = 0; at < length; at += 512)
+        {
+            const auto n = std::min<size_t> (512, length - at);
+            const auto silent = std::all_of (left + at, left + at + n, [] (float x) { return std::abs (x) <= 0.0f; })
+                             && std::all_of (right + at, right + at + n, [] (float x) { return std::abs (x) <= 0.0f; });
+            silentBytes += silent ? 2 * n * sizeof (float) : 0;
+        }
     }
     const auto stemBytes = (full->signals.size() - 2) * full->signals[0].size() * sizeof (float);
     const auto seconds = (double) full->signals[0].size() / sampleRate;
     std::cout << "  memory: dry signals " << juce::String ((double) dryBytes / 1048576.0, 1) << " MB, stems "
               << juce::String ((double) stemBytes / 1048576.0, 1) << " MB, for " << juce::String (seconds, 1) << " s"
-              << " (stereo float: " << juce::String (2.0 * sampleRate * 60.0 * 4.0 / 1048576.0, 1) << " MB a track-minute)\n"
+              << " (stereo float: " << juce::String (2.0 * sampleRate * 60.0 * 4.0 / 1048576.0, 1) << " MB a track-minute); "
+              << juce::String (juce::roundToInt (100.0 * (double) silentBytes / (double) std::max<size_t> (1, dryBytes))) << "% of the dry signals is silent blocks\n"
               << "  render speed: " << juce::String (seconds * 1000.0 / full->renderMs, 1) << "x realtime in full, "
               << juce::String (seconds * 1000.0 / replayed->renderMs, 1) << "x from dry signals\n";
 
