@@ -653,6 +653,11 @@ private:
             onShortcutContextChanged();
     }
 
+    // Plays the key under y in the keyboard column, unless it is the one the
+    // gesture played last (see lastKeyPlayed).
+    void playKeyAt (float y);
+    int lastKeyPlayed = -1;   // the key this keyboard gesture last played; -1 between gestures
+
     void previewNote (int pitch, int velocity) const
     {
         if (onPreviewNote)
@@ -670,7 +675,7 @@ private:
     std::optional<double> playheadBeat;
     Tool tool = Tool::draw;
 
-    enum class DragMode { none, move, resize, erase, rubberBand, pitch };
+    enum class DragMode { none, move, resize, erase, rubberBand, pitch, keyboard };
     DragMode dragMode = DragMode::none;
     std::optional<model::Note> draggedNote;
     double grabOffsetBeats = 0.0;
