@@ -45,6 +45,7 @@ public:
         for (auto& a : args)
             a = a.unquoted();
         // carve-lab <song> --snapshot <out.png> [--track N] [--knob K,P] [--view S,E]:
+        // [--low A,B: compare those tracks in the low end] [--roll: show the piano roll]
         // render, pick track N, [--add TYPE: add that effect to it,] pin, set the picked track's knob K to P (0..1),
         // show seconds S to E, write the window to the PNG and quit.
         auto option = [&args] (const juce::String& name)
@@ -61,6 +62,8 @@ public:
         const auto knob = option ("--knob");
         const auto view = option ("--view");
         const auto addType = option ("--add");
+        const auto low = option ("--low");
+        const auto roll = args.contains ("--roll");
         auto file = args.isEmpty() ? juce::File() : juce::File::getCurrentWorkingDirectory().getChildFile (args[0].unquoted());
         if (! file.existsAsFile())
         {
@@ -74,9 +77,18 @@ public:
 
         if (snapshot.isNotEmpty())
             if (auto* lab = dynamic_cast<carve::lab::LabComponent*> (window->getContentComponent()))
-                lab->onIdle = [this, lab, snapshot, track, knob, view, addType]
+                lab->onIdle = [this, lab, snapshot, track, knob, view, addType, low, roll]
                 {
-                    lab->selectLine (track.isEmpty() ? 0 : track.getIntValue());
+                    if (low.isNotEmpty())
+                    {
+                        std::vector<int> lines;
+                        for (const auto& t : juce::StringArray::fromTokens (low, ",", {}))
+                            lines.push_back (t.getIntValue());
+                        lab->setLowEnd (lines);
+                    }
+                    lab->showPianoRoll (roll);
+                    if (track.isNotEmpty())
+                        lab->selectLine (track.getIntValue());
                     auto turn = [this, lab, snapshot, knob, view]
                     {
                         auto finish = [this, lab, snapshot, view]

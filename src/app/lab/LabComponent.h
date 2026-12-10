@@ -7,13 +7,17 @@
 // ms, sync::CoreAnalysis::Dry) and redraws, over what it was before the
 // knob moved (pinned when a drag starts, or by the Pin button):
 //
-// - the low bands' levels over time (carve-core's spectrum.rs low_db), the
-//   master's and the picked track's;
+// - the low bands' levels over time (carve-core's spectrum.rs low_db): the
+//   master's and those of the 2-3 tracks marked as low end, with, under
+//   them, which of those leads the band at each moment and where two of them
+//   are close enough to be fighting over it -- what to weigh when deciding
+//   how the bass and the kick share the low end;
 // - the picked track's dynamics: its level before its effects and after,
 //   and the difference, which is what its compressor, transient shaper or
 //   limiter did;
-// - a piano roll of the picked track's notes over its spectrum, rows lined
-//   up with pitch, each note carrying the track's level as a line (as a
+// - optionally (the Piano roll toggle; off, nothing of it is computed), a
+//   piano roll of the picked track's notes over its spectrum, rows lined up
+//   with pitch, each note carrying the track's level as a line (as a
 //   singing synth draws pitch).
 //
 // All three share one time axis: the wheel zooms, a drag scrolls. An
@@ -52,6 +56,9 @@ public:
     // finished and none is waiting; then cleared.
     std::function<void()> onIdle;
     void selectLine (int line)  { select (line); }
+    // The lines (stems) compared in the low end panel; empty picks them.
+    void setLowEnd (std::vector<int> lines);
+    void showPianoRoll (bool on)  { setShowRoll (on); }
     // Calls onIdle (later, on the message thread) if nothing is running.
     void checkIdle();
     void pinBefore()            { pin(); }
@@ -110,6 +117,9 @@ private:
     void afterJob();
 
     void select (int line);
+    void pickLowEnd();
+    void toggleLowEnd (int line);
+    void setShowRoll (bool);
     void rebuildSidebar();
     void pin();
 
@@ -151,12 +161,15 @@ private:
 
     int selected = -1;      // a line: a stem, or mixLine() for the master
     int band = 0;           // the low band shown
+    std::vector<int> lowEnd;    // stems compared in the low end panel
+    bool showRoll = false;
     double viewStart = 0.0, viewEnd = 0.0;
     float dragFromX = 0.0f;
     double dragViewStart = 0.0;
     bool pinnedThisDrag = false;
 
     juce::TextButton pinButton { "Pin as before" };
+    juce::ToggleButton rollToggle { "Piano roll" };
     juce::Viewport sidebarView;
     juce::Component sidebar;
     juce::OwnedArray<juce::Component> sidebarItems;

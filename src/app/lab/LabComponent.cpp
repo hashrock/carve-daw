@@ -235,6 +235,8 @@ LabComponent::LabComponent (te::Engine& e, const juce::File& songFile)
 {
     pinButton.onClick = [this] { pin(); };
     addAndMakeVisible (pinButton);
+    rollToggle.onClick = [this] { setShowRoll (rollToggle.getToggleState()); };
+    addAndMakeVisible (rollToggle);
     sidebarView.setViewedComponent (&sidebar, false);
     sidebarView.setScrollBarsShown (true, false);
     addAndMakeVisible (sidebarView);
@@ -328,7 +330,7 @@ void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool ca
     if (worker.joinable())
         worker.join();
     worker = std::thread ([safe = juce::Component::SafePointer<LabComponent> (this), a = analysis.release(), capture, prepareMs,
-                           line = selected]
+                           line = selected, roll = showRoll]
     {
         juce::String error;
         auto result = std::make_shared<Result>();
@@ -386,7 +388,7 @@ void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool ca
                 }
             }
             const auto shown = line < 0 || (size_t) line > stems ? 0 : (size_t) line;
-            if (! result->lines.empty())
+            if (roll && ! result->lines.empty())
                 spectrum = makeSpectrogram (result->lines[shown], (int) shown);
             result->viewsMs = juce::Time::getMillisecondCounterHiRes() - t0;
         }
@@ -433,7 +435,9 @@ void LabComponent::finished (std::shared_ptr<Result> result, std::shared_ptr<syn
         {
             viewStart = 0.0;
             viewEnd = juce::jmax (1.0, (double) result->lines[0].left.size() / sampleRate);
-            select (selected < 0 ? 0 : selected);
+            if (lowEnd.empty())
+                pickLowEnd();
+            select (selected < 0 ? (lowEnd.empty() ? 0 : lowEnd.front()) : selected);
         }
 
         size_t dryBytes = 0;
@@ -493,7 +497,7 @@ void LabComponent::afterJob()
 {
     if (std::exchange (remixWanted, false))
         requestRemix();
-    else if (std::exchange (spectrogramWanted, false) || (spectrogram != nullptr && spectrogram->line != selected))
+    else if (showRoll && (std::exchange (spectrogramWanted, false) || spectrogram == nullptr || spectrogram->line != selected))
         requestSpectrogram();
     checkIdle();
 }
@@ -552,7 +556,65 @@ void LabComponent::select (int line)
                         notes.push_back ({ range.getStart().inSeconds(), range.getEnd().inSeconds(), n->getNoteNumber() });
                     }
     rebuildSidebar();
-    if (spectrogram == nullptr || spectrogram->line != selected)
+    if (showRoll && (spectrogram == nullptr || spectrogram->line != selected))
+        requestSpectrogram();
+    repaint();
+}
+
+void LabComponent::pickLowEnd()
+{
+    // The stems loudest across the sub and low bands: the two loudest, and a
+    // third within 12 dB of the loudest -- the ones there is a sharing to
+    // decide between.
+    lowEnd.clear();
+    if (current == nullptr)
+        return;
+    std::vector<std::pair<double, int>> loudness;
+    for (int line = 0; line < mixLine(); ++line)
+    {
+        double sum = 0.0;
+        size_t count = 0;
+        const auto& bands = current->low[(size_t) line];
+        for (size_t b = 0; b < 2 && b < bands.size(); ++b)
+            for (auto x : bands[b])
+            {
+                sum += std::isnan (x) ? 0.0 : std::pow (10.0, x / 10.0);
+                ++count;
+            }
+        loudness.emplace_back (count > 0 && sum > 0.0 ? 10.0 * std::log10 (sum / (double) count) : -200.0, line);
+    }
+    std::sort (loudness.begin(), loudness.end(), std::greater<>());
+    for (const auto& [db, line] : loudness)
+        if (lowEnd.size() < 3 && db > -100.0 && (lowEnd.size() < 2 || db >= loudness.front().first - 12.0))
+            lowEnd.push_back (line);
+}
+
+void LabComponent::toggleLowEnd (int line)
+{
+    if (const auto at = std::find (lowEnd.begin(), lowEnd.end(), line); at != lowEnd.end())
+        lowEnd.erase (at);
+    else
+        lowEnd.push_back (line);
+    rebuildSidebar();
+    repaint();
+}
+
+void LabComponent::setLowEnd (std::vector<int> lines)
+{
+    lowEnd = std::move (lines);
+    if (lowEnd.empty())
+        pickLowEnd();
+    rebuildSidebar();
+    repaint();
+}
+
+void LabComponent::setShowRoll (bool on)
+{
+    showRoll = on;
+    rollToggle.setToggleState (on, juce::dontSendNotification);
+    if (! on)
+        spectrogram.reset();   // its memory, and a stale one when it comes back
+    else if (spectrogram == nullptr || spectrogram->line != selected)
         requestSpectrogram();
     repaint();
 }
@@ -579,7 +641,7 @@ void LabComponent::rebuildSidebar()
         y += 24;
     };
 
-    heading ("TRACKS");
+    heading ("TRACKS  (LOW: compare in the low end)");
     for (int line = 0; line <= mixLine(); ++line)
     {
         auto* button = own (new juce::TextButton (lineName (line)));
@@ -589,8 +651,22 @@ void LabComponent::rebuildSidebar()
         button->setColour (juce::TextButton::buttonColourId, lineColour (line).withAlpha (0.12f));
         button->onClick = [this, line] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<LabComponent> (this), line]
                                                                           { if (auto* lab = safe.getComponent()) lab->select (line); }); };
-        button->setBounds (4, y, width, 24);
+        button->setBounds (4, y, line == mixLine() ? width : width - 52, 24);
         sidebar.addAndMakeVisible (button);
+        if (line != mixLine())
+        {
+            // Whether the line is one of the low end panel's.
+            const auto on = std::find (lowEnd.begin(), lowEnd.end(), line) != lowEnd.end();
+            auto* low = own (new juce::TextButton ("LOW"));
+            low->setToggleState (on, juce::dontSendNotification);
+            low->setColour (juce::TextButton::buttonOnColourId, lineColour (line).withAlpha (0.7f));
+            low->setColour (juce::TextButton::buttonColourId, juce::Colours::white.withAlpha (0.04f));
+            low->setTooltip ("Compare this track in the low end panel");
+            low->onClick = [this, line] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<LabComponent> (this), line]
+                                                                       { if (auto* lab = safe.getComponent()) lab->toggleLowEnd (line); }); };
+            low->setBounds (width - 44, y, 48, 24);
+            sidebar.addAndMakeVisible (low);
+        }
         y += 28;
     }
 
@@ -706,19 +782,22 @@ juce::Rectangle<int> LabComponent::mainArea() const
     return getLocalBounds().withTrimmedLeft (sidebarWidth).withTrimmedTop (36);
 }
 
+// Without the piano roll the low end takes most of the height: it is what
+// the window is for.
 juce::Rectangle<int> LabComponent::lowPanel() const
 {
-    return mainArea().removeFromTop (200);
+    return mainArea().removeFromTop (showRoll ? 290 : mainArea().getHeight() * 58 / 100);
 }
 
 juce::Rectangle<int> LabComponent::dynamicsPanel() const
 {
-    return mainArea().withTrimmedTop (200).removeFromTop (200);
+    const auto rest = mainArea().withTrimmedTop (lowPanel().getHeight());
+    return showRoll ? rest.withHeight (220) : rest;
 }
 
 juce::Rectangle<int> LabComponent::rollPanel() const
 {
-    return mainArea().withTrimmedTop (400);
+    return showRoll ? mainArea().withTrimmedTop (lowPanel().getHeight() + 220) : juce::Rectangle<int>();
 }
 
 std::vector<juce::Rectangle<int>> LabComponent::bandTabs() const
@@ -824,15 +903,87 @@ namespace
     }
 }
 
+namespace
+{
+    // Who has a low band at one moment, among the compared lines: the
+    // loudest of them, or "contested" when the next is within contestDb of
+    // it, or nobody when neither is within quietDb of the whole mix there
+    // (the band then belongs to something else, or to nothing).
+    constexpr float contestDb = 3.0f, quietDb = 10.0f;
+    constexpr int contested = -1, nobody = -2;
+
+    int ownerAt (const LabComponent::Result& r, const std::vector<int>& lines, int master, size_t band, size_t i)
+    {
+        auto at = [&] (int line)
+        {
+            const auto& bands = r.low[(size_t) line];
+            if (band >= bands.size() || i >= bands[band].size() || std::isnan (bands[band][i]))
+                return -200.0f;
+            return bands[band][i];
+        };
+        auto best = nobody;
+        auto first = -200.0f, second = -200.0f;
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            const auto db = at (lines[k]);
+            if (db > first)
+            {
+                second = first;
+                first = db;
+                best = (int) k;
+            }
+            else
+            {
+                second = std::max (second, db);
+            }
+        }
+        const auto whole = at (master);
+        if (best == nobody || first < whole - quietDb || first < -90.0f)
+            return nobody;
+        if (second >= first - contestDb && second >= whole - quietDb)
+            return contested;
+        return best;
+    }
+
+    // Per compared line, its share of the moments in [from, to) (points), and
+    // the contested share last.
+    std::vector<double> shares (const LabComponent::Result& r, const std::vector<int>& lines, int master, size_t band, size_t from, size_t to)
+    {
+        std::vector<double> out (lines.size() + 1, 0.0);
+        const auto n = r.low[(size_t) master].size() > band ? std::min (to, r.low[(size_t) master][band].size()) : 0;
+        if (n <= from)
+            return out;
+        for (auto i = from; i < n; ++i)
+        {
+            const auto o = ownerAt (r, lines, master, band, i);
+            if (o == contested)
+                out.back() += 1.0;
+            else if (o >= 0)
+                out[(size_t) o] += 1.0;
+        }
+        for (auto& x : out)
+            x /= (double) (n - from);
+        return out;
+    }
+}
+
 void LabComponent::paintLow (juce::Graphics& g, juce::Rectangle<int> area) const
 {
     const auto& lines = current->low;
     const auto master = mixLine();
     if ((size_t) master >= lines.size() || (size_t) band >= lines[(size_t) master].size())
         return;
+    // The scale from the loudest of the shown lines, in any band, so it
+    // holds still when the band changes.
     auto top = -200.0f;
     for (const auto& b : lines[(size_t) master])
         top = std::max (top, loudestOf (b));
+    for (auto line : lowEnd)
+        for (const auto& b : lines[(size_t) line])
+            top = std::max (top, loudestOf (b));
+
+    // Under the plot: who leads the band, and the shares in words.
+    auto below = area.removeFromBottom (112).reduced (plotRight, 0);
     std::function<float (float)> yOf;
     const auto plot = panelFrame (g, area, "LOW END OVER TIME", std::ceil (top / 6.0) * 6.0, 48.0, 12.0, yOf);
 
@@ -847,24 +998,108 @@ void LabComponent::paintLow (juce::Graphics& g, juce::Rectangle<int> area) const
         g.drawText (bandNames[b], tabs[b], juce::Justification::centred, false);
     }
 
+    const auto hasBefore = before != nullptr && before != current;
     g.saveState();
     g.reduceClipRegion (plot.toNearestInt());
     paintBars (g, plot, false);
     auto curve = [&] (const Result& r, int line, bool ghost)
     {
         if ((size_t) line < r.low.size() && (size_t) band < r.low[(size_t) line].size())
-            drawCurve (g, plot, r.low[(size_t) line][(size_t) band], viewStart, viewEnd, yOf, lineColour (line), line == master ? 1.4f : 1.8f, ghost);
+            drawCurve (g, plot, r.low[(size_t) line][(size_t) band], viewStart, viewEnd, yOf, lineColour (line), line == master ? 1.2f : 2.0f, ghost);
     };
-    if (before != nullptr && before != current)
-    {
-        curve (*before, master, true);
-        if (selected != master)
-            curve (*before, selected, true);
-    }
-    curve (*current, master, false);
-    if (selected != master)
-        curve (*current, selected, false);
+    if (hasBefore)
+        for (auto line : lowEnd)
+            curve (*before, line, true);
+    // The mix's band, faint: the total the compared lines make up part of.
+    if ((size_t) band < current->low[(size_t) master].size())
+        drawCurve (g, plot, current->low[(size_t) master][(size_t) band], viewStart, viewEnd, yOf, juce::Colours::white.withAlpha (0.45f), 1.0f, false);
+    for (auto line : lowEnd)
+        curve (*current, line, false);
     g.restoreState();
+
+    // The owner strip: a pixel column takes the commonest verdict of its
+    // points. Contested moments are drawn in both colours, striped.
+    const auto strip = juce::Rectangle<float> (plot.getX(), (float) below.getY() + 34.0f, plot.getWidth(), 14.0f);
+    auto stripRow = [&] (const Result& r, juce::Rectangle<float> row, float alpha)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.04f));
+        g.fillRect (row);
+        const auto width = (int) row.getWidth();
+        const auto span = viewEnd - viewStart;
+        for (int p = 0; p < width; ++p)
+        {
+            const auto from = (size_t) std::max (0.0, (viewStart + span * p / width) / curveHop);
+            const auto to = std::max (from + 1, (size_t) std::max (0.0, (viewStart + span * (p + 1) / width) / curveHop));
+            std::vector<int> votes (lowEnd.size() + 2, 0);   // nobody, contested, lines...
+            for (auto i = from; i < to; ++i)
+                ++votes[(size_t) (ownerAt (r, lowEnd, master, (size_t) band, i) + 2)];
+            const auto verdict = (int) (std::max_element (votes.begin(), votes.end()) - votes.begin()) - 2;
+            const auto x = row.getX() + (float) p;
+            if (verdict >= 0)
+            {
+                g.setColour (lineColour (lowEnd[(size_t) verdict]).withAlpha (alpha));
+                g.fillRect (x, row.getY(), 1.0f, row.getHeight());
+            }
+            else if (verdict == contested)
+            {
+                const auto h = row.getHeight() / 4.0f;
+                for (int k = 0; k < 4; ++k)
+                {
+                    // The two loudest at the column's middle point, alternating.
+                    g.setColour (juce::Colour (0xffffd54f).withAlpha (alpha));
+                    if (k % 2 == 1)
+                        g.setColour (juce::Colour (0xffff5252).withAlpha (alpha));
+                    g.fillRect (x, row.getY() + h * (float) k, 1.0f, h);
+                }
+            }
+        }
+    };
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.drawText (juce::String ("WHO LEADS ") + bandNames[band] + "   (striped: two within " + juce::String ((int) contestDb)
+                    + " dB of each other, contested; blank: neither near the mix's level" + (hasBefore ? "; thin row: before the knob)" : ")"),
+                juce::Rectangle<float> (plot.getX(), strip.getY() - 18.0f, plot.getWidth(), 16.0f), juce::Justification::centredLeft, false);
+    stripRow (*current, strip, 0.9f);
+    if (hasBefore)
+        stripRow (*before, strip.translated (0.0f, 17.0f).withHeight (6.0f), 0.35f);
+
+    // The shares in words, over the whole song, and against the pinned
+    // before when there is one: "Drums 4 62% (was 70%)".
+    if (lowEnd.empty())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.5f));
+        g.drawText ("Mark 2-3 tracks LOW in the sidebar to compare them", below.withTrimmedTop (44).toFloat(), juce::Justification::centredLeft, false);
+        return;
+    }
+    // One line a band, so how the bands are split between the lines reads at
+    // once: the kick the sub, the bass the low, say.
+    const auto all = std::numeric_limits<size_t>::max();
+    auto pct = [] (double x) { return juce::String (juce::roundToInt (x * 100.0)) + "%"; };
+    g.setFont (juce::FontOptions (13.0f));
+    for (size_t b = 0; b < std::size (bandNames); ++b)
+    {
+        const auto now = shares (*current, lowEnd, master, b, 0, all);
+        const auto was = hasBefore ? shares (*before, lowEnd, master, b, 0, all) : std::vector<double>();
+        const auto dim = (int) b == band ? 1.0f : 0.6f;
+        auto x = plot.getX();
+        const auto textY = strip.getBottom() + 14.0f + 19.0f * (float) b;
+        auto say = [&] (const juce::String& words, juce::Colour colour, float width)
+        {
+            g.setColour (colour.withMultipliedAlpha (dim));
+            const auto w = std::max (width, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), words) + 18.0f);
+            g.drawText (words, juce::Rectangle<float> (x, textY, w, 18.0f), juce::Justification::centredLeft, false);
+            x += w;
+        };
+        say (juce::String (bandNames[b]) + ((int) b == band ? "  <" : ""), juce::Colours::white.withAlpha (0.6f), 140.0f);
+        for (size_t k = 0; k <= lowEnd.size(); ++k)
+        {
+            const auto isFight = k == lowEnd.size();
+            auto words = (isFight ? juce::String ("contested") : lineName (lowEnd[k])) + " " + pct (now[k]);
+            if (! was.empty() && juce::roundToInt (was[k] * 100.0) != juce::roundToInt (now[k] * 100.0))
+                words << " (was " << pct (was[k]) << ")";
+            say (words, isFight ? juce::Colour (0xffffd54f) : lineColour (lowEnd[k]), 170.0f);
+        }
+    }
 }
 
 void LabComponent::paintDynamics (juce::Graphics& g, juce::Rectangle<int> area) const
@@ -1058,20 +1293,23 @@ void LabComponent::paint (juce::Graphics& g)
 
     g.setFont (juce::FontOptions (13.0f));
     g.setColour (juce::Colours::white.withAlpha (0.7f));
-    g.drawText (file.getFileName() + "   " + status, getLocalBounds().withTrimmedLeft (sidebarWidth + 12).removeFromTop (36).withTrimmedRight (150),
+    g.drawText (file.getFileName() + "   " + status, getLocalBounds().withTrimmedLeft (sidebarWidth + 12).removeFromTop (36).withTrimmedRight (260),
                 juce::Justification::centredLeft, true);
 
     if (current == nullptr || current->lines.empty())
         return;
     paintLow (g, lowPanel());
     paintDynamics (g, dynamicsPanel());
-    paintRoll (g, rollPanel());
+    if (showRoll)
+        paintRoll (g, rollPanel());
 }
 
 void LabComponent::resized()
 {
     sidebarView.setBounds (getLocalBounds().removeFromLeft (sidebarWidth).withTrimmedTop (8));
-    pinButton.setBounds (getLocalBounds().removeFromTop (36).removeFromRight (140).reduced (6));
+    auto top = getLocalBounds().removeFromTop (36);
+    pinButton.setBounds (top.removeFromRight (140).reduced (6));
+    rollToggle.setBounds (top.removeFromRight (110).reduced (6));
 }
 
 //==============================================================================
