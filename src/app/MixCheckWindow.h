@@ -38,8 +38,8 @@ public:
     void resized() override  { view.setBounds (getLocalBounds()); }
 
 private:
-    // One analysis in flight: its Edit and carve-core's prepared song, made
-    // and destroyed here, rendered on a worker thread.
+    // One analysis in flight: carve-core's prepared song, made and destroyed
+    // here, rendered on a worker thread.
     struct Job;
 
     void timerCallback() override;
@@ -48,6 +48,13 @@ private:
 
     te::Engine& engine;
     std::function<juce::ValueTree()> snapshot;
+
+    // The Edit every analysis plays, kept and synced to each snapshot as the
+    // app's own is: made once, its plugins made once. Making them is most of
+    // what an analysis would otherwise hold the message thread up for. Its
+    // plugins are reset before every render (sync/CoreRender.cpp), so a kept
+    // Edit measures a song as a new one would.
+    std::unique_ptr<te::Edit> edit;
 
     std::unique_ptr<Job> job;
     bool changedSinceStart = true;     // the first analysis is due at once

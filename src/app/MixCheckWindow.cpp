@@ -43,9 +43,9 @@ struct MixCheckComponent::Job
         std::atomic<bool> done { false };
     };
 
-    // Destroyed in this order: the worker (long finished), carve-core's song
-    // and its instruments, then the Edit whose plugins they played.
-    std::unique_ptr<te::Edit> edit;
+    // Destroyed in this order: the worker (long finished), then carve-core's
+    // song and its instruments. The Edit whose plugins they played outlives
+    // the job.
     std::unique_ptr<sync::CoreAnalysis> analysis;
     std::unique_ptr<Worker> worker;
     double prepareMs = 0.0;
@@ -56,7 +56,6 @@ struct MixCheckComponent::Job
             worker->waitForThreadToExit (-1);   // a render cannot be stopped part way
         worker.reset();
         analysis.reset();
-        edit.reset();
     }
 };
 
@@ -76,6 +75,7 @@ MixCheckComponent::~MixCheckComponent()
 {
     stopTimer();
     job.reset();
+    edit.reset();
 }
 
 void MixCheckComponent::songChanged()
@@ -109,17 +109,21 @@ void MixCheckComponent::start()
     if (rate <= 0.0)
         rate = 48000.0;
 
-    auto next = std::make_unique<Job>();
     // An Edit of its own, never played: the song's instruments set up as for
     // playback (and an export: through the mastering chain), then handed to
     // carve-core, which calls them itself.
-    next->edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-    sync::setMasteringActive (*next->edit, true);
-    sync::syncSongToEdit (song, *next->edit);
-    sync::flushSamplerLoads (*next->edit);
+    if (edit == nullptr)
+    {
+        edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
+        sync::setMasteringActive (*edit, true);
+    }
+    sync::syncSongToEdit (song, *edit);
+    sync::flushSamplerLoads (*edit);
+
+    auto next = std::make_unique<Job>();
 
     juce::String error;
-    next->analysis = sync::CoreAnalysis::prepare (*next->edit, song, rate, error);
+    next->analysis = sync::CoreAnalysis::prepare (*edit, song, rate, error);
     if (next->analysis == nullptr)
     {
         view.setStatus (TRANS ("Could not analyse the song: <error>").replace ("<error>", error), true);

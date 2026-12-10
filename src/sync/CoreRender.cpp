@@ -158,6 +158,9 @@ namespace
         te::MidiMessageArray midi;
         std::int64_t position = 0;   // samples rendered: the edit time of the next block
         bool effect = false;         // processes the block in place, rather than writing it
+        bool primed = false;         // run through what an export runs before the song (prime)
+        std::vector<float> primeLeft, primeRight;   // prime's silence, made in prepare
+        juce::AudioBuffer<float> flush;             // an external plugin's, likewise
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
         te::MidiMessageArray subMidi;         // a sub-block's share of `midi`
         int subBlock = 0;                     // samples per automation read; 0 the whole block
@@ -219,9 +222,50 @@ namespace
 
     void process (Instance&, juce::AudioBuffer<float>&);
 
+    void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples);
+
+    // The audio half of prepare, run at the first block, on whichever thread
+    // renders.
+    void prime (Instance& i)
+    {
+        i.primed = true;
+        // What tracktion's renderer does to a plugin from outside before an
+        // export (Renderer::RenderTask's setAllPluginsRealtime and
+        // flushAllPlugins), after prepare has told it it is not running in
+        // real time: reset, and fed silence until it gives silence back.
+        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
+        {
+            external->reset();
+            if (i.flush.getNumSamples() > 0)
+            {
+                const auto blocks = (int) (20.0 / (i.maxBlock / i.sampleRate) + 1);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    i.flush.clear();
+                    external->applyToBuffer (te::PluginRenderContext (&i.flush, juce::AudioChannelSet::canonicalChannelSet (i.flush.getNumChannels()),
+                                                                      0, i.maxBlock, nullptr, 0.0, te::TimeRange(), false, false, true, true));
+                    if (te::isAudioDataAlmostSilent (i.flush.getReadPointer (0), i.maxBlock))
+                        break;
+                }
+            }
+        }
+
+        // An export starts early and throws the start away, so an instrument
+        // has run that much silence before the song: a resampler's phase, say,
+        // depends on it. Run the same here.
+        while (i.position < 0)
+        {
+            std::fill (i.primeLeft.begin(), i.primeLeft.end(), 0.0f);
+            std::fill (i.primeRight.begin(), i.primeRight.end(), 0.0f);
+            render (&i, nullptr, 0, i.primeLeft.data(), i.primeRight.data(), (uint32_t) std::min<std::int64_t> (i.maxBlock, -i.position));
+        }
+    }
+
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
+        if (! i.primed)
+            prime (i);
         const int n = (int) numSamples;
 
         i.midi.clear();
@@ -368,18 +412,21 @@ namespace
     void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
+        if (! i.primed)
+            prime (i);
         const int n = (int) numSamples;
         i.midi.clear();
 
         auto& plugin = *i.plugin;
-        if (plugin.getNumWires() == 0 || i.sidechain.getNumChannels() == 0)
+        const int channelCount = i.sidechain.getNumChannels();
+        if (plugin.getNumWires() == 0 || channelCount <= 0)
         {
             float* channels[] = { left, right };
             juce::AudioBuffer<float> buffer (channels, 2, n);
             return process (i, buffer);
         }
 
-        juce::AudioBuffer<float> buffer (i.sidechain.getArrayOfWritePointers(), i.sidechain.getNumChannels(), n);
+        juce::AudioBuffer<float> buffer (i.sidechain.getArrayOfWritePointers(), channelCount, n);
         buffer.clear();
         const float* sources[] = { left, right, sideLeft, sideRight };
         for (int w = 0; w < plugin.getNumWires(); ++w)
@@ -405,6 +452,12 @@ namespace
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
+        // Initialising again leaves a plugin as it was (playback keeps a
+        // voice going through a graph rebuild); reset is what starts it over
+        // as a new one, so a kept Edit renders a song as a fresh one would
+        // (tests/ReinitialiseCheck.cpp). An external plugin's is in prime.
+        if (dynamic_cast<te::ExternalPlugin*> (i.plugin.get()) == nullptr)
+            i.plugin->reset();
         // shouldUseFineGrainAutomation: automation (curves or modifiers)
         // makes tracktion read a plugin's parameters every 128 samples.
         if (i.plugin->isAutomationNeeded())
@@ -413,41 +466,18 @@ namespace
             i.subMidi.reserve (1024);
         }
 
-        // What tracktion's renderer does to a plugin from outside before an
-        // export (Renderer::RenderTask's setAllPluginsRealtime and
-        // flushAllPlugins): told it is not running in real time -- a
-        // mastering plugin may work differently then -- reset, and fed
-        // silence until it gives silence back.
+        // The rest is audio, and waits for the first block (prime): this
+        // runs on the message thread, which a mix analysis must not hold up
+        // for what can take a few hundred milliseconds of rendering. Its
+        // buffers are made here, as the render must not allocate.
+        i.primeLeft.assign ((size_t) maxBlock, 0.0f);
+        i.primeRight.assign ((size_t) maxBlock, 0.0f);
         if (auto* external = dynamic_cast<te::ExternalPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
         {
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (true);
-            external->reset();
             if (maxBlock > 0 && (external->getNumInputs() > 0 || external->getNumOutputs() > 0))
-            {
-                juce::AudioBuffer<float> silence;
-                silence.setSize (juce::jmax (1, external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
-                const auto blocks = (int) (20.0 / (maxBlock / sampleRate) + 1);
-                for (int b = 0; b < blocks; ++b)
-                {
-                    silence.clear();
-                    external->applyToBuffer (te::PluginRenderContext (&silence, juce::AudioChannelSet::canonicalChannelSet (silence.getNumChannels()),
-                                                                      0, (int) maxBlock, nullptr, 0.0, te::TimeRange(), false, false, true, true));
-                    if (te::isAudioDataAlmostSilent (silence.getReadPointer (0), (int) maxBlock))
-                        break;
-                }
-            }
-        }
-
-        // An export starts early and throws the start away, so an instrument
-        // has run that much silence before the song: a resampler's phase, say,
-        // depends on it. Run the same here.
-        std::vector<float> l ((size_t) maxBlock), r ((size_t) maxBlock);
-        while (i.position < 0)
-        {
-            std::fill (l.begin(), l.end(), 0.0f);
-            std::fill (r.begin(), r.end(), 0.0f);
-            render (instance, nullptr, 0, l.data(), r.data(), (uint32_t) std::min<std::int64_t> (maxBlock, -i.position));
+                i.flush.setSize (juce::jmax (1, external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
         }
     }
 
