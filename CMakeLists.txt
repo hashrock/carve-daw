@@ -1817,6 +1817,24 @@ if(CARVE_RUST_WAVETABLE AND APPLE AND NOT CARVE_IOS)
 endif()
 
 
+# carve-lab: a playground for seeing what a mix knob does without listening
+# (src/app/lab/LabComponent.h). A song rendered once keeping its tracks' dry
+# signals, then re-rendered from them at every knob turn. Needs carve-core.
+#
+#   cmake --build build --target carve-lab --parallel 8
+#   build/carve-lab_artefacts/Release/carve-lab.app/Contents/MacOS/carve-lab <song.carve>
+if(CARVE_RUST_WAVETABLE AND NOT CARVE_IOS)
+    juce_add_gui_app(carve-lab
+        PRODUCT_NAME "carve-lab"
+        BUNDLE_ID    "com.hashrock.carve.lab"
+        COMPANY_NAME "hashrock"
+        MICROPHONE_PERMISSION_ENABLED FALSE)
+    target_sources(carve-lab PRIVATE src/app/lab/LabMain.cpp src/app/lab/LabComponent.cpp)
+    carve_configure_target(carve-lab)
+    carve_precompile_engine(carve-lab)
+endif()
+
+
 # --- Fuzzing ---
 #
 # libFuzzer targets for the parsers and decoders (a .carve, a .ust, MIDI, GIF,
