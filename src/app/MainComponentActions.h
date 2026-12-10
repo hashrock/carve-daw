@@ -72,6 +72,10 @@ public:
     // the menu bar, which is not part of this component, builds the list.
     virtual void openSampleSong (int index) = 0;
 
+    // A song the system handed the app: double-clicked in the Finder or
+    // dropped on the Dock icon. Asks about unsaved work first, as Open does.
+    virtual void openSongFromSystem (const juce::File&) = 0;
+
     // The Sound Library window, on `packId` if one is given; About opens it
     // on its credits.
     virtual void openSoundLibrary (const juce::String& packId = {}) = 0;

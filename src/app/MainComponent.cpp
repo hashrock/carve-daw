@@ -2368,6 +2368,15 @@ void MainComponent::openSong()
     });
 }
 
+void MainComponent::openSongFromSystem (const juce::File& file)
+{
+    confirmDiscardChanges ([safe = juce::Component::SafePointer (this), file] (bool goAhead)
+    {
+        if (safe != nullptr && goAhead)
+            safe->openSongFile (file);
+    });
+}
+
 void MainComponent::openSongFile (const juce::File& file)
 {
     // Reading the file and building the song's instruments hold the message

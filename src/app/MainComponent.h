@@ -59,6 +59,7 @@ public:
     void openRecentSong (int index) override;
     void clearRecentSongs() override;
     void openSampleSong (int index) override;
+    void openSongFromSystem (const juce::File&) override;
 
 private:
     void timerCallback() override;

@@ -986,6 +986,14 @@ if(APPLE AND NOT CARVE_IOS)
 endif()
 string(APPEND CARVE_PLIST_TO_MERGE "
 </dict></plist>")
+# A song double-clicked in the Finder opens in the app; without the type in
+# Info.plist the Finder offers the app only through Open With, and nothing
+# tells the app which file it was. The iPad has no Finder to ask, and an
+# iOS document type needs a UTI declared with it, so the Mac alone.
+set(CARVE_DOCUMENT_EXTENSIONS "")
+if(APPLE AND NOT CARVE_IOS)
+    set(CARVE_DOCUMENT_EXTENSIONS carve)
+endif()
 juce_add_gui_app(carve
     PRODUCT_NAME "Carve DAW"
     BUNDLE_ID    "com.hashrock.carve"
@@ -997,6 +1005,7 @@ juce_add_gui_app(carve
     ICON_BIG     "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png"
     BUILD_VERSION "${CARVE_BUILD_NUMBER}"
     PLIST_TO_MERGE "${CARVE_PLIST_TO_MERGE}"
+    DOCUMENT_EXTENSIONS ${CARVE_DOCUMENT_EXTENSIONS}
     # Never: the app opens no audio input on either system (see
     # EngineSetup.h), and an Info.plist that says why it wants the microphone
     # is a claim that it does -- one App Review holds an app to.
