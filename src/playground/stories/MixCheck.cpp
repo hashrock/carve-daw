@@ -54,56 +54,69 @@ namespace
       "overlaps": []
     })json";
 
-    // The spectrum's bar-by-bar levels, made up: 32 bars, the pad from the
-    // start, kick and bass at the drop (bar 9, the bass out for bars 17-20),
-    // the lead from bar 17. The master is the tracks' powers summed.
-    void addBars (juce::var& report)
+    // The low bands over time, made up: 32 bars at 120 BPM. The kick from
+    // bar 9, a hit a beat; the bass from bar 9 on eighths, ducked under each
+    // hit (a sidechain), out for bars 17-20; the pad a little low-mid. The
+    // master is the tracks' powers summed.
+    void addCurves (juce::var& report)
     {
         auto& spectrum = *report["spectrum"].getDynamicObject();
-        const auto masterDb = spectrum.getProperty ("master")["db"];
         const auto lines = spectrum.getProperty ("tracks");
-        const auto bands = masterDb.size();
-        const int bars = 32;
-        auto playing = [] (int track, int bar)
+        constexpr double hop = 0.025, secsPerBar = 2.0;
+        constexpr int bars = 32;
+        const auto points = (int) (bars * secsPerBar / hop);
+        // Track, band, seconds: dB.
+        auto level = [] (int track, int band, double t) -> double
         {
+            const auto bar = (int) (t / secsPerBar);
+            const auto sinceBeat = std::fmod (t, 0.5);
+            const auto sinceEighth = std::fmod (t, 0.25);
             switch (track)
             {
-                case 0:  return bar >= 8;
-                case 1:  return bar >= 8 && (bar < 16 || bar >= 20);
-                case 2:  return true;
-                default: return bar >= 16;
+                case 0: // kick: sub and low, falling fast
+                    if (bar < 8) return -200.0;
+                    return (band == 0 ? -10.0 : band == 1 ? -13.0 : -24.0) - 60.0 * sinceBeat;
+                case 1: // bass: held, ducked for 120 ms after each kick
+                {
+                    if (bar < 8 || (bar >= 16 && bar < 20)) return -200.0;
+                    const auto duck = bar >= 8 ? juce::jmax (0.0, 12.0 * (1.0 - sinceBeat / 0.12)) : 0.0;
+                    return (band == 0 ? -15.0 : band == 1 ? -14.0 : -20.0) - duck - 8.0 * sinceEighth;
+                }
+                case 2: return band == 2 ? -30.0 : -60.0;
+                default: return bar >= 16 && band == 2 ? -42.0 : -200.0;
             }
         };
-        std::vector<std::vector<double>> sum ((size_t) bars, std::vector<double> ((size_t) bands, 0.0));
+        std::vector<std::vector<double>> sum (3, std::vector<double> ((size_t) points, 0.0));
         for (int i = 0; i < lines.size(); ++i)
         {
-            juce::Array<juce::var> rows;
-            for (int bar = 0; bar < bars; ++bar)
+            juce::Array<juce::var> bands;
+            for (int b = 0; b < 3; ++b)
             {
-                juce::Array<juce::var> row;
-                for (int b = 0; b < bands; ++b)
+                juce::Array<juce::var> curve;
+                for (int p = 0; p < points; ++p)
                 {
-                    const auto share = (double) lines[i]["share"][b];
-                    // A little movement bar to bar: the fourth bar of a phrase busier.
-                    const auto db = playing (i, bar) && share > 0.0
-                                      ? (double) masterDb[b] + 10.0 * std::log10 (share) + (bar % 4 == 3 ? 2.0 : 0.0)
-                                      : -200.0;
-                    row.add (db);
-                    sum[(size_t) bar][(size_t) b] += std::pow (10.0, db / 10.0);
+                    const auto db = level (i, b, p * hop);
+                    curve.add (std::round (db * 10.0) / 10.0);
+                    sum[(size_t) b][(size_t) p] += std::pow (10.0, db / 10.0);
                 }
-                rows.add (row);
+                bands.add (curve);
             }
-            lines[i].getDynamicObject()->setProperty ("bars_db", rows);
+            lines[i].getDynamicObject()->setProperty ("low_db", bands);
         }
-        juce::Array<juce::var> masterRows;
-        for (const auto& row : sum)
+        juce::Array<juce::var> master;
+        for (const auto& band : sum)
         {
-            juce::Array<juce::var> r;
-            for (auto p : row)
-                r.add (p > 1e-20 ? 10.0 * std::log10 (p) : -200.0);
-            masterRows.add (r);
+            juce::Array<juce::var> curve;
+            for (auto p : band)
+                curve.add (p > 1e-20 ? std::round (100.0 * std::log10 (p)) / 10.0 : -200.0);
+            master.add (curve);
         }
-        spectrum.getProperty ("master").getDynamicObject()->setProperty ("bars_db", masterRows);
+        spectrum.getProperty ("master").getDynamicObject()->setProperty ("low_db", master);
+        juce::Array<juce::var> barSecs;
+        for (int b = 0; b <= bars; ++b)
+            barSecs.add (b * secsPerBar);
+        spectrum.setProperty ("bar_secs", barSecs);
+        spectrum.setProperty ("curve_hop_secs", hop);
         spectrum.setProperty ("bars", bars);
     }
 
@@ -115,7 +128,7 @@ namespace
         {
             auto parsed = juce::JSON::parse (report);
             if (parsed["spectrum"].isObject())
-                addBars (parsed);
+                addCurves (parsed);
             v->show (parsed, skipped);
         }
         v->setStatus (status, error);
@@ -130,6 +143,15 @@ CARVE_STORY ("Windows", "MixCheck")
     {
         return view (reportWithProblems, { "Singer: external plugin (not carried yet)" },
                      TRANS ("Analysed in <seconds> s (prepared in <prepare> s)").replace ("<seconds>", "0.42").replace ("<prepare>", "0.08"));
+    });
+    // As after a click on the Kick / Bass overlap: two bars of the sub, the
+    // kick's hits and the bass ducking under each.
+    story.add ("Zoomed", []
+    {
+        auto v = view (reportWithProblems, {}, TRANS ("Analysed in <seconds> s (prepared in <prepare> s)").replace ("<seconds>", "0.42").replace ("<prepare>", "0.08"));
+        if (auto* mix = dynamic_cast<MixCheckView*> (v.get()))
+            mix->focusTimeline (0, 32.0, 36.0);
+        return v;
     });
     story.add ("Clean", [] { return view (cleanReport, {}, TRANS ("Analysing...")); });
     story.add ("Error", []

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -84,14 +85,22 @@ namespace
     }
 
     constexpr int tonalHeight = 216;
-    constexpr int timelineHeight = 160;
+    constexpr int timelineHeight = 230;
 
-    std::vector<std::vector<double>> rowsOfDoubles (const juce::var& v)
+    std::vector<std::vector<float>> rowsOfFloats (const juce::var& v)
     {
-        std::vector<std::vector<double>> out;
+        std::vector<std::vector<float>> out;
         if (const auto* array = v.getArray())
             for (const auto& row : *array)
-                out.push_back (doubles (row));
+            {
+                auto& o = out.emplace_back();
+                if (const auto* points = row.getArray())
+                {
+                    o.reserve ((size_t) points->size());
+                    for (const auto& x : *points)
+                        o.push_back ((float) (double) x);
+                }
+            }
         return out;
     }
 
@@ -191,9 +200,21 @@ void MixCheckView::show (const juce::var& report, const juce::StringArray& skipp
         {
             t.tracks.add (lines[i]["name"].toString());
             t.shares.push_back (doubles (lines[i]["share"]));
-            t.trackBars.push_back (rowsOfDoubles (lines[i]["bars_db"]));
+            t.trackLow.push_back (rowsOfFloats (lines[i]["low_db"]));
         }
-        t.masterBars = rowsOfDoubles (spectrum["master"]["bars_db"]);
+        t.masterLow = rowsOfFloats (spectrum["master"]["low_db"]);
+        t.barSecs = doubles (spectrum["bar_secs"]);
+        if (const auto hop = (double) spectrum["curve_hop_secs"]; hop > 0.0)
+            t.curveHop = hop;
+        // The whole song at first; after that the zoom stays through every
+        // re-analysis (an edit), inside the song's new length.
+        if (! t.barSecs.empty())
+        {
+            const auto length = juce::jmax (1.0, t.barSecs.back());
+            const auto span = viewEnd > viewStart ? juce::jmin (viewEnd - viewStart, length) : length;
+            viewStart = juce::jlimit (0.0, length - span, viewStart);
+            viewEnd = viewStart + span;
+        }
         if (timelineTrack >= t.tracks.size())
             timelineTrack = -1;
         if (t.edges.size() == t.master.size() + 1)
@@ -237,6 +258,10 @@ void MixCheckView::show (const juce::var& report, const juce::StringArray& skipp
              bandName (o["band"].toString()) + "  " + juce::String ((double) levels[0], 1) + " / "
                  + juce::String ((double) levels[1], 1) + " dB",
              (double) o["start_beat"]);
+        const auto name = o["band"].toString();
+        const auto band = std::find_if (std::begin (lowBands), std::end (lowBands), [&] (const char* b) { return name == b; });
+        rows.back().band = band == std::end (lowBands) ? -1 : (int) std::distance (std::begin (lowBands), band);
+        rows.back().endBeat = (double) o["end_beat"];
     }
 
     if (! skipped.isEmpty())
@@ -288,15 +313,20 @@ void MixCheckView::paintListBoxItem (int index, juce::Graphics& g, int width, in
 
 void MixCheckView::listBoxItemClicked (int index, const juce::MouseEvent&)
 {
-    if (index >= 0 && index < (int) rows.size() && rows[(size_t) index].beat && onSeek != nullptr)
-        onSeek (*rows[(size_t) index].beat);
+    if (index < 0 || index >= (int) rows.size())
+        return;
+    const auto& row = rows[(size_t) index];
+    if (row.beat && row.band >= 0)
+        focusTimeline (row.band, *row.beat, row.endBeat);
+    if (row.beat && onSeek != nullptr)
+        onSeek (*row.beat);
 }
 
 juce::Rectangle<int> MixCheckView::tonalArea() const
 {
     if (! tonal)
         return {};
-    return getLocalBounds().withTrimmedTop (32).removeFromTop (tonalHeight + (tonal->masterBars.empty() ? 0 : timelineHeight));
+    return getLocalBounds().withTrimmedTop (32).removeFromTop (tonalHeight + (tonal->masterLow.empty() ? 0 : timelineHeight));
 }
 
 juce::Rectangle<int> MixCheckView::chartArea() const
@@ -313,6 +343,7 @@ juce::Rectangle<int> MixCheckView::timelinePlot() const
 {
     auto area = timelineArea().reduced (12, 4);
     area.removeFromTop (28);
+    area.removeFromBottom (14);   // how to zoom
     area.removeFromBottom (16);   // bar numbers
     return area.withTrimmedLeft (36);
 }
@@ -418,67 +449,225 @@ void MixCheckView::paintTonal (juce::Graphics& g, juce::Rectangle<int> area) con
         g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ (float) plot.getX() + column * ((float) b + 0.5f), y (t.master[(size_t) b]) }));
 }
 
-// Every band (low at the bottom) bar by bar, brighter for louder, on the
-// master's scale whichever line it shows: a quiet track stays dark.
+std::vector<juce::Rectangle<int>> MixCheckView::bandTabs() const
+{
+    std::vector<juce::Rectangle<int>> out;
+    auto title = timelineArea().reduced (12, 4).removeFromTop (20);
+    title.removeFromLeft (150);
+    const auto font = uiFont (12.0f);
+    for (const auto* band : lowBands)
+    {
+        const auto w = juce::GlyphArrangement::getStringWidthInt (font, bandName (band)) + 16;
+        out.push_back (title.removeFromLeft (w));
+        title.removeFromLeft (4);
+    }
+    return out;
+}
+
+double MixCheckView::timeAt (float x) const
+{
+    const auto plot = timelinePlot().toFloat();
+    return viewStart + (viewEnd - viewStart) * (double) ((x - plot.getX()) / plot.getWidth());
+}
+
+double MixCheckView::beatToSeconds (double beat) const
+{
+    const auto& bars = tonal->barSecs;
+    if (bars.size() < 2)
+        return 0.0;
+    const auto bar = juce::jlimit<std::size_t> (0, bars.size() - 2, (std::size_t) juce::jmax (0.0, std::floor (beat / beatsPerBar)));
+    return bars[bar] + (bars[bar + 1] - bars[bar]) * (beat / beatsPerBar - (double) bar);
+}
+
+void MixCheckView::focusTimeline (int band, double startBeat, double endBeat)
+{
+    if (! tonal || tonal->barSecs.empty() || band < 0 || band >= (int) std::size (lowBands))
+        return;
+    timelineBand = band;
+    const auto length = tonal->barSecs.back();
+    const auto from = beatToSeconds (startBeat), to = beatToSeconds (endBeat);
+    const auto span = juce::jlimit (1.0, length, (to - from) + 2.0);
+    viewStart = juce::jlimit (0.0, juce::jmax (0.0, length - span), from - 1.0);
+    viewEnd = viewStart + span;
+    repaint (timelineArea());
+}
+
+void MixCheckView::zoomAround (float x, double factor)
+{
+    if (! tonal || tonal->barSecs.empty())
+        return;
+    const auto length = tonal->barSecs.back();
+    const auto at = timeAt (x);
+    // Down to a second across: 25 ms points, 40 of them.
+    const auto span = juce::jlimit (1.0, length, (viewEnd - viewStart) * factor);
+    const auto ratio = (at - viewStart) / (viewEnd - viewStart);
+    viewStart = juce::jlimit (0.0, length - span, at - span * ratio);
+    viewEnd = viewStart + span;
+    repaint (timelineArea());
+}
+
+// The low band's level over time, a curve a line: the master white, the
+// tracks loud in the band in their colours, the track picked in the key on
+// top. Zooms to a second across, where a kick's hits and a sidechain's dips
+// show one by one.
 void MixCheckView::paintTimeline (juce::Graphics& g, juce::Rectangle<int> area) const
 {
     const auto& t = *tonal;
-    const auto& bars = timelineTrack < 0 ? t.masterBars : t.trackBars[(size_t) timelineTrack];
     const auto plot = timelinePlot();
     area = area.reduced (12, 4);
 
+    auto title = area.removeFromTop (20);
     g.setFont (uiFont (13.0f, juce::Font::bold));
     g.setColour (juce::Colours::white.withAlpha (0.55f));
-    const auto name = timelineTrack < 0 ? TRANS ("Master") : t.tracks[timelineTrack];
-    auto title = area.removeFromTop (20);
-    g.drawText (TRANS ("Timeline").toUpperCase() + "  " + name, title, juce::Justification::bottomLeft);
+    g.drawText (TRANS ("Low end over time").toUpperCase(), title, juce::Justification::bottomLeft);
+
+    const auto tabs = bandTabs();
+    g.setFont (uiFont (12.0f));
+    for (size_t b = 0; b < tabs.size(); ++b)
+    {
+        const auto on = (int) b == timelineBand;
+        g.setColour (juce::Colours::white.withAlpha (on ? 0.16f : 0.05f));
+        g.fillRoundedRectangle (tabs[b].toFloat().reduced (0.0f, 1.0f), 4.0f);
+        g.setColour (juce::Colours::white.withAlpha (on ? 0.95f : 0.55f));
+        g.drawText (bandName (lowBands[b]), tabs[b], juce::Justification::centred, false);
+    }
     g.setFont (uiFont (11.0f));
     g.setColour (juce::Colours::white.withAlpha (0.4f));
-    g.drawText (TRANS ("click a track's colour to see it"), title, juce::Justification::bottomRight);
-    area.removeFromTop (8);
+    g.drawText (TRANS ("wheel: zoom, drag: scroll, click: playhead"), area.removeFromBottom (14), juce::Justification::centredRight);
 
-    if (bars.empty() || plot.isEmpty())
+    if (plot.isEmpty() || t.masterLow.size() <= (size_t) timelineBand || t.barSecs.empty())
         return;
-    const auto bands = (int) t.master.size();
-    const auto top = [&]
-    {
-        std::vector<double> all;
-        for (const auto& row : t.masterBars)
-            all.insert (all.end(), row.begin(), row.end());
-        return scaleTop (all);
-    }();
+
+    // The scale: the master's loudest low point, up to 6 dB, and 48 below.
+    auto loudest = -200.0f;
+    for (const auto& band : t.masterLow)
+        for (auto x : band)
+            loudest = std::max (loudest, x);
+    const auto top = std::ceil ((double) loudest / 6.0) * 6.0;
     const auto range = 48.0;
-    juce::ColourGradient heat (juce::Colour (0xff232327), 0.0f, 0.0f, juce::Colour (0xffffe082), 1.0f, 0.0f, false);
-    heat.addColour (0.35, juce::Colour (0xff1e4f8f));
-    heat.addColour (0.7, juce::Colour (0xff26a69a));
+    const auto plotF = plot.toFloat();
+    auto y = [&] (double db) { return plotF.getY() + plotF.getHeight() * (float) ((top - juce::jlimit (top - range, top, db)) / range); };
+    const auto start = viewStart, span = viewEnd - viewStart;
+    auto x = [&] (double secs) { return plotF.getX() + plotF.getWidth() * (float) ((secs - start) / span); };
 
-    const auto column = (float) plot.getWidth() / (float) bars.size();
-    const auto rowHeight = (float) plot.getHeight() / (float) bands;
-    for (size_t bar = 0; bar < bars.size(); ++bar)
-        for (int b = 0; b < bands && (size_t) b < bars[bar].size(); ++b)
-        {
-            const auto level = (bars[bar][(size_t) b] - (top - range)) / range;
-            g.setColour (heat.getColourAtPosition (juce::jlimit (0.0, 1.0, level)));
-            g.fillRect (juce::Rectangle<float> ((float) plot.getX() + column * (float) bar,
-                                                (float) plot.getBottom() - rowHeight * (float) (b + 1), column, rowHeight)
-                            .expanded (0.25f));
-        }
-
-    // Every other band's lower edge, and a bar number where there is room.
-    g.setColour (juce::Colours::white.withAlpha (0.4f));
-    for (int b = 0; b < bands; b += 2)
-        g.drawText (hertz (t.edges[(size_t) b]),
-                    juce::Rectangle<float> ((float) area.getX(), (float) plot.getBottom() - rowHeight * (float) (b + 1), 30.0f, rowHeight),
+    g.setColour (juce::Colours::white.withAlpha (0.03f));
+    g.fillRect (plot);
+    g.setFont (uiFont (11.0f));
+    for (auto db = top; db >= top - range; db -= 12.0)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.drawLine (plotF.getX(), y (db), plotF.getRight(), y (db));
+        g.setColour (juce::Colours::white.withAlpha (0.4f));
+        g.drawText (juce::String ((int) db), juce::Rectangle<float> ((float) area.getX(), y (db) - 7.0f, 30.0f, 14.0f),
                     juce::Justification::centredRight, false);
-    const auto every = juce::jmax (1, (int) std::ceil (32.0f / column / 4.0f) * 4);
-    for (int bar = 0; bar < (int) bars.size(); bar += every)
-        g.drawText (juce::String (bar + 1),
-                    juce::Rectangle<float> ((float) plot.getX() + column * (float) bar, (float) plot.getBottom() + 2.0f, 32.0f, 14.0f),
-                    juce::Justification::centredLeft, false);
+    }
+
+    // Bar lines, numbered where there is room.
+    auto lastLabel = -1.0e9f;
+    for (size_t bar = 0; bar + 1 < t.barSecs.size(); ++bar)
+    {
+        const auto bx = x (t.barSecs[bar]);
+        if (bx < plotF.getX() || bx > plotF.getRight())
+            continue;
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.drawVerticalLine ((int) bx, plotF.getY(), plotF.getBottom());
+        if (bx - lastLabel >= 36.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.4f));
+            g.drawText (juce::String ((int) bar + 1), juce::Rectangle<float> (bx + 2.0f, plotF.getBottom() + 1.0f, 34.0f, 14.0f),
+                        juce::Justification::centredLeft, false);
+            lastLabel = bx;
+        }
+    }
+
+    // A curve: where points are denser than pixels, each pixel the loudest
+    // point under it, so no hit falls between two.
+    // A curve. Where points are denser than pixels, each pixel spans the
+    // quietest to the loudest point under it, filled: no hit falls between
+    // two pixels, and a kick's hits read as a band from dip to peak.
+    struct Curve
+    {
+        juce::Path line, range;
+    };
+    auto curve = [&] (const std::vector<float>& points)
+    {
+        Curve c;
+        if (points.empty())
+            return c;
+        const auto hop = t.curveHop;
+        const auto width = plot.getWidth();
+        if (span / hop / (double) width > 1.0)
+        {
+            std::vector<juce::Point<float>> low, high;
+            for (int p = 0; p < width; ++p)
+            {
+                const auto from = (size_t) juce::jmax (0.0, (start + span * p / width) / hop);
+                const auto to = juce::jmin (points.size(), (size_t) juce::jmax (0.0, (start + span * (p + 1) / width) / hop) + 1);
+                if (from >= to)
+                    continue;
+                const auto [quiet, loud] = std::minmax_element (points.begin() + (std::ptrdiff_t) from, points.begin() + (std::ptrdiff_t) to);
+                const auto px = (float) plot.getX() + (float) p + 0.5f;
+                low.emplace_back (px, y (*quiet));
+                high.emplace_back (px, y (*loud));
+            }
+            if (high.empty())
+                return c;
+            c.range.startNewSubPath (high.front());
+            for (const auto& h : high)
+                c.range.lineTo (h);
+            for (auto l = low.rbegin(); l != low.rend(); ++l)
+                c.range.lineTo (*l);
+            c.range.closeSubPath();
+            c.line.startNewSubPath (high.front());
+            for (const auto& h : high)
+                c.line.lineTo (h);
+        }
+        else
+        {
+            const auto first = (size_t) juce::jmax (0.0, std::floor (start / hop));
+            const auto last = juce::jmin (points.size(), (size_t) std::ceil ((start + span) / hop) + 2);
+            for (auto i = first; i < last; ++i)
+            {
+                // Path::isEmpty() means no area, true after the first point too.
+                if (i == first)
+                    c.line.startNewSubPath (x ((double) i * hop), y (points[i]));
+                else
+                    c.line.lineTo (x ((double) i * hop), y (points[i]));
+            }
+        }
+        return c;
+    };
+    auto draw = [&] (const Curve& c, juce::Colour colour, float thickness)
+    {
+        g.setColour (colour.withMultipliedAlpha (0.3f));
+        g.fillPath (c.range);
+        g.setColour (colour);
+        g.strokePath (c.line, juce::PathStrokeType (thickness));
+    };
+
+    g.saveState();
+    g.reduceClipRegion (plot);
+    auto drawTrack = [&] (size_t i, bool focused)
+    {
+        if (t.trackLow[i].size() <= (size_t) timelineBand)
+            return;
+        draw (curve (t.trackLow[i][(size_t) timelineBand]),
+              trackColour ((int) i).withAlpha (focused ? 1.0f : timelineTrack < 0 ? 0.85f : 0.3f), focused ? 2.0f : 1.3f);
+    };
+    for (size_t i = 0; i < t.trackLow.size(); ++i)
+        // Only the tracks with a part of this band worth a line.
+        if ((int) i != timelineTrack && (size_t) timelineBand < t.shares[i].size() && t.shares[i][(size_t) timelineBand] >= 0.02)
+            drawTrack (i, false);
+    draw (curve (t.masterLow[(size_t) timelineBand]), juce::Colours::white.withAlpha (0.9f), 1.6f);
+    if (timelineTrack >= 0 && (size_t) timelineTrack < t.trackLow.size())
+        drawTrack ((size_t) timelineTrack, true);
+    g.restoreState();
 }
 
 void MixCheckView::mouseDown (const juce::MouseEvent& e)
 {
+    dragFrom.reset();
+    dragged = false;
     if (! tonal)
         return;
     const auto keys = keyRects();
@@ -489,15 +678,60 @@ void MixCheckView::mouseDown (const juce::MouseEvent& e)
             repaint();
             return;
         }
-
-    // A bar in the timeline: the playhead to its start.
-    const auto plot = timelinePlot();
-    const auto bars = tonal->masterBars.size();
-    if (bars > 0 && plot.contains (e.getPosition()) && onSeek != nullptr)
+    const auto tabs = bandTabs();
+    for (size_t b = 0; b < tabs.size(); ++b)
+        if (tabs[b].contains (e.getPosition()))
+        {
+            timelineBand = (int) b;
+            repaint (timelineArea());
+            return;
+        }
+    if (timelinePlot().contains (e.getPosition()))
     {
-        const auto bar = (int) ((float) (e.x - plot.getX()) * (float) bars / (float) plot.getWidth());
-        onSeek ((double) bar * beatsPerBar);
+        dragFrom = e.position;
+        dragViewStart = viewStart;
     }
+}
+
+void MixCheckView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragFrom || ! tonal || tonal->barSecs.empty())
+        return;
+    const auto dx = e.position.x - dragFrom->x;
+    if (std::abs (dx) > 3.0f)
+        dragged = true;
+    if (! dragged)
+        return;
+    const auto span = viewEnd - viewStart;
+    viewStart = juce::jlimit (0.0, tonal->barSecs.back() - span, dragViewStart - span * (double) dx / (double) timelinePlot().getWidth());
+    viewEnd = viewStart + span;
+    repaint (timelineArea());
+}
+
+// A click (not a drag) in the curves: the playhead to that moment.
+void MixCheckView::mouseUp (const juce::MouseEvent& e)
+{
+    if (! dragFrom || dragged || ! tonal || tonal->barSecs.size() < 2 || onSeek == nullptr)
+        return;
+    const auto& bars = tonal->barSecs;
+    const auto secs = juce::jlimit (0.0, bars.back(), timeAt (e.position.x));
+    const auto next = std::upper_bound (bars.begin(), bars.end() - 1, secs);
+    const auto bar = (size_t) std::max<std::ptrdiff_t> (0, std::distance (bars.begin(), next) - 1);
+    const auto length = bars[bar + 1] - bars[bar];
+    const auto within = length > 0.0 ? (secs - bars[bar]) / length : 0.0;
+    onSeek (((double) bar + juce::jlimit (0.0, 1.0, within)) * beatsPerBar);
+}
+
+void MixCheckView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (tonal && timelinePlot().contains (e.getPosition()))
+        zoomAround (e.position.x, std::pow (2.0, (double) -wheel.deltaY * 2.0));
+}
+
+void MixCheckView::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    if (tonal && timelinePlot().contains (e.getPosition()) && scale > 0.0f)
+        zoomAround (e.position.x, 1.0 / (double) scale);
 }
 
 void MixCheckView::paint (juce::Graphics& g)
@@ -510,7 +744,7 @@ void MixCheckView::paint (juce::Graphics& g)
     if (tonal)
     {
         paintTonal (g, chartArea());
-        if (! tonal->masterBars.empty())
+        if (! tonal->masterLow.empty())
             paintTimeline (g, timelineArea());
     }
 }
