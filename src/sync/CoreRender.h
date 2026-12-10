@@ -10,6 +10,7 @@
 namespace te = tracktion;
 
 struct CarveAnalysis;   // carve_engine.h
+struct CarveDry;
 
 // An experiment toward replacing tracktion's playback with carve-core's (the
 // Rust engine in ../carve-core; docs/carve-core.md): a song rendered with
@@ -64,11 +65,43 @@ public:
     // What the analysis leaves out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }
 
+    // Every track's dry signal: what its instrument and audio clips made,
+    // before its effects. Kept by an analysis told to before it runs; played
+    // by another analysis of the same song in place of its instruments, so
+    // that only effects, faders and the mix render (the same bits, with the
+    // same settings). Shared by any number of analyses.
+    class Dry
+    {
+    public:
+        explicit Dry (::CarveDry* d) : handle (d) {}
+        ~Dry();
+        Dry (const Dry&) = delete;
+        Dry& operator= (const Dry&) = delete;
+
+        // Track `index` (the report's track order), lined up with its stem.
+        bool track (size_t index, const float*& left, const float*& right, size_t& length) const;
+
+    private:
+        friend class CoreAnalysis;
+        ::CarveDry* handle;
+    };
+
+    // Before run: keep the dry signals; after it, take them (null if none).
+    void captureDry();
+    std::shared_ptr<Dry> takeDry();
+    // Before run: play `dry` (kept from this song) instead of instruments.
+    bool replayDry (std::shared_ptr<Dry> dry, juce::String& error);
+
+    // After run: stem `index` (the report's track order), or the mix for
+    // SIZE_MAX. Valid while the analysis lives.
+    bool stem (size_t index, const float*& left, const float*& right, size_t& length) const;
+
 private:
     CoreAnalysis() = default;
 
     ::CarveAnalysis* handle = nullptr;
     juce::StringArray skipped;
+    std::shared_ptr<Dry> replaying;   // kept alive while this plays it
 };
 
 // Puts a plugin in front of every generator's instrument that logs the MIDI

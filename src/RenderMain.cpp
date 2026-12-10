@@ -14,6 +14,7 @@
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
+#include "DryReplayCheck.h"
 #include "ReinitialiseCheck.h"
 #include "WavetableAnalysis.h"
 #include "VideoExportCheck.h"
@@ -75,6 +76,10 @@ void printUsage()
                  "  carve-render --check-reinitialise      render every instrument and effect again after\n"
                  "        initialising it again, and with a second instance; exits with the number of types\n"
                  "        that sound different (see tests/ReinitialiseCheck.cpp)\n"
+                 "  carve-render --check-dry-replay <song.carve>\n"
+                 "        analyse the song in full and again from its tracks' dry signals (before the\n"
+                 "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
+                 "        the number of failed checks (see tests/DryReplayCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
                  "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
                  "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
@@ -636,6 +641,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-ducker"                            ? 2
+                           : args[0] == "--check-dry-replay"                        ? 2
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -696,6 +702,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-reinitialise")
         return carve::test::runReinitialiseChecks (engine);
+
+    if (args[0] == "--check-dry-replay")
+        return carve::test::runDryReplayCheck (engine, resolveFile (args[1]));
 
     if (args[0] == "--check-utau-resynthesis")
         return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));

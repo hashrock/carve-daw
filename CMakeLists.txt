@@ -1415,7 +1415,7 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
-    tests/ReinitialiseCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
+    tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
     tests/EnglishSinging.cpp tests/VideoExportCheck.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 # For --check-video, which writes a short test video with the app's encoder.

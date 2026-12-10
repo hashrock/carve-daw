@@ -934,4 +934,42 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error)
     return report;
 }
 
+CoreAnalysis::Dry::~Dry()
+{
+    carve_dry_free (handle);
+}
+
+bool CoreAnalysis::Dry::track (size_t index, const float*& left, const float*& right, size_t& length) const
+{
+    return carve_dry_track (handle, index, &left, &right, &length) == 0;
+}
+
+void CoreAnalysis::captureDry()
+{
+    carve_analysis_capture_dry (handle);
+}
+
+std::shared_ptr<CoreAnalysis::Dry> CoreAnalysis::takeDry()
+{
+    auto* dry = carve_analysis_take_dry (handle);
+    return dry == nullptr ? nullptr : std::make_shared<Dry> (dry);
+}
+
+bool CoreAnalysis::replayDry (std::shared_ptr<Dry> dry, juce::String& error)
+{
+    char err[512] {};
+    if (dry == nullptr || carve_analysis_replay_dry (handle, dry->handle, err, sizeof (err)) != 0)
+    {
+        error = dry == nullptr ? juce::String ("no dry signals") : juce::String (err);
+        return false;
+    }
+    replaying = std::move (dry);
+    return true;
+}
+
+bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, size_t& length) const
+{
+    return carve_analysis_stem (handle, index, &left, &right, &length) == 0;
+}
+
 } // namespace carve::sync
