@@ -2017,6 +2017,12 @@ void MainComponent::addActivitySources()
                           midiImport->getProgress() };
     });
 
+    // A voicebank's zip being unpacked on its own thread (#166).
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        return generatorController != nullptr ? generatorController->getVoicebankUnpacking() : std::nullopt;
+    });
+
     // The samplers read their sounds' files a moment after a sync asks for
     // them, one instrument at a time.
     activity.addSource ([this]() -> std::optional<Activity>

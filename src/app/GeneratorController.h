@@ -1,10 +1,12 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include "base/PerfProbe.h"
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "ActivityIndicator.h"
 #include "EditorHost.h"
 #include "FlipbookEditor.h"
 #include "RecentMediaList.h"
@@ -177,7 +179,12 @@ public:
     // The singer's Inst tab: its Load button and a voicebank folder dropped
     // on it. Ignored unless the selected generator is a UTAU one.
     void chooseVoicebankForSelected() override;
-    void voicebankDroppedOnSelected (const juce::File& folder) override;
+    void chooseVoicebankZipForSelected() override;
+    void voicebankDroppedOnSelected (const juce::File& folderOrZip) override;
+
+    // The line for the activity indicator while a voicebank's zip is being
+    // unpacked; nothing the rest of the time.
+    std::optional<ActivityIndicator::Activity> getVoicebankUnpacking() const;
 
     // The break slicer's Inst tab. A loop comes from the Load button, a drop
     // or the browser; each edit of its cuts, bars or repitch is one undo
@@ -285,6 +292,14 @@ private:
     void assignVoicebank (model::Generator, const juce::File& folder);
     void assignVoicebankNow (model::Generator, const juce::File& folder);
     void showingVoicebankLoad (const juce::File& folder, std::function<void()> work);
+
+    // A voicebank's zip, unpacked on a thread of its own into the app's
+    // folder of them (appfiles::unpackedVoicebanks) and then given to the
+    // generator with this id, if it is still there. One at a time: a second
+    // zip while one is unpacking is refused, and said so.
+    void installVoicebankZip (const juce::File& zip, const juce::String& generatorId);
+    class ZipInstall;
+    std::unique_ptr<ZipInstall> zipInstall;
 
     // The slicer's: a loop chooser that remembers its own folder (loops are
     // a library of their own), and the load, which cuts the loop evenly and

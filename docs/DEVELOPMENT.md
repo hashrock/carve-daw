@@ -277,6 +277,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 | `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
 | `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン) と `utau::layoutNote` |
+| `zip` | `archive::readEntries` (ボイスバンクの zip、名前は Shift_JIS/UTF-8) | 名前から作るパスがフォルダの外に出ないこと、各エントリーを展開できるか、宣言サイズが小さければ `archive::install` まで通して読み込む |
 
 `voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
 

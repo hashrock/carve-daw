@@ -527,6 +527,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/UtauPlugin.cpp
     src/voice/Voicebank.h
     src/voice/Voicebank.cpp
+    src/voice/VoicebankArchive.h
+    src/voice/VoicebankArchive.cpp
     src/voice/LyricText.h
     src/voice/LyricText.cpp
     src/voice/VoiceSynth.h
@@ -1363,6 +1365,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
+        src/voice/VoicebankArchive.cpp
         src/voice/LyricText.cpp
         src/model/UstImport.cpp
         src/model/PatternSplit.cpp
@@ -1398,6 +1401,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/VoicebankArchiveTests.cpp
         tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
         tests/EnglishLyricTests.cpp
@@ -1577,6 +1581,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
+        src/voice/VoicebankArchive.cpp
         src/voice/LyricText.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp

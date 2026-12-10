@@ -57,10 +57,12 @@ public:
     virtual void soundFontDroppedOnSelected (const juce::File& soundFont) = 0;
     virtual void setSoundFontPresetForSelected (int bank, int program) = 0;
 
-    // The singer: its Load button, a voicebank folder dropped on it, a voice
-    // knob let go of, and "Get More Singers...".
+    // The singer: its Load button, a voicebank's zip chosen, a voicebank
+    // folder or zip dropped on it, a voice knob let go of, and "Get More
+    // Singers...".
     virtual void chooseVoicebankForSelected() = 0;
-    virtual void voicebankDroppedOnSelected (const juce::File& folder) = 0;
+    virtual void chooseVoicebankZipForSelected() = 0;
+    virtual void voicebankDroppedOnSelected (const juce::File& folderOrZip) = 0;
     virtual void setVoiceStyleValueForSelected (const juce::Identifier&, double value) = 0;
     virtual void openSoundLibrary() = 0;
 

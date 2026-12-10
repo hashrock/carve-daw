@@ -49,6 +49,21 @@ inline juce::File freshChild (const juce::File& folder, const juce::String& name
     return folder.getNonexistentChildFile (juce::File::createLegalFileName (name), extension, true);
 }
 
+// The voicebanks the app unpacked from their zips (#166): beside the sound
+// library, in the app's own data rather than Documents, as they are the
+// app's working copies and not something the user made. Relocated with it
+// when the iPad's container changes (relocateIntoThisInstall).
+inline juce::File unpackedVoicebanks()
+{
+    const auto data = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+
+   #if JUCE_MAC || JUCE_IOS
+    return data.getChildFile ("Application Support/Carve DAW/Voicebanks");
+   #else
+    return data.getChildFile ("Carve DAW/Voicebanks");
+   #endif
+}
+
 inline bool isInDocuments (const juce::File& file)
 {
     return file.isAChildOf (documents());

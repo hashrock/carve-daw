@@ -104,6 +104,7 @@ namespace
     {
         auto editor = std::make_unique<UtauEditor> (singer);
         editor->onLoadVoicebank = [&host] { host.chooseVoicebankForSelected(); };
+        editor->onLoadVoicebankZip = [&host] { host.chooseVoicebankZipForSelected(); };
         editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
         editor->getSingers = [&host] { return host.getRecentMedia (MediaKind::voicebank); };
         editor->onVoicebankDropped = [&host] (const juce::File& folder) { host.voicebankDroppedOnSelected (folder); };
