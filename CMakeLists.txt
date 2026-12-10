@@ -124,7 +124,8 @@ unset(_carve_git_config_next)
 
 # tracktion_engine, with this tree's fixes to it. Each patch is explained in
 # its own header:
-#   * fixed-seed oscillator phase, so two renders of a song are identical
+#   * a seeded oscillator phase RNG per 4OSC, so two renders of a song are
+#     identical, in one process or two
 #   * pending live MIDI (note previews) survives the graph rebuild that
 #     every MIDI note edit triggers
 #   * SoundTouch (LGPL) is compiled only when its stretcher is asked
