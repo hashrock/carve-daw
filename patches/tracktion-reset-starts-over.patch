@@ -1,0 +1,68 @@
+A plugin reset starts it over as a new one: 4OSC's voices and the reverb
+
+carve's mix analysis keeps one Edit and resets its plugins before every
+render, so the same song measures the same however often it is analysed
+(carve's tests/ReinitialiseCheck.cpp). Two of tracktion's plugins kept
+something through a reset:
+
+- 4OSC turned its voices off but kept them, and a voice carries what it
+  last played into the next note (its glide, its oscillators' noise); its
+  parameter smoothers stayed where they were, where a new plugin's glide
+  in from zero; and its built-in reverb kept its smoothed gains (as below).
+  Its reset now makes new voices, as many as it had, and puts those back.
+  (Its phase RNG is seeded again in tracktion-deterministic-osc-phase.patch.)
+- The reverb cleared its buffers but kept its smoothed gains where the
+  last render left them, where a new plugin glides in from the defaults.
+  Its reset now puts it back as a new juce::Reverb starts.
+
+tracktion calls reset only on a MIDI panic (midiPanic with resetPlugins),
+which carve does not use, so playback is untouched.
+
+--- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
++++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
+@@ -1448,6 +1448,28 @@ void FourOscPlugin::reset()
+ {
+     turnOffAllVoices (false);
+     oscillatorPhases.setSeed (oscillatorPhaseSeed);   // carve: as a new instance
++
++    // carve: new voices too -- a voice keeps what it last played (its glide
++    // and its oscillators' noise among it) from one note to the next
++    juce::ScopedLock sl (voicesLock);
++    const auto numVoices = getNumVoices();
++    clearVoices();
++    for (int i = 0; i < numVoices; ++i)
++        addVoice (new FourOscVoice (*this));
++
++    // carve: and the parameters glide in from zero and the effects start
++    // from their defaults, as in a new plugin (whose smoothers start at zero,
++    // and whose reverb is a new juce::Reverb when initialise prepares it)
++    for (auto& itr : smoothers)
++    {
++        itr.second = {};
++        itr.second.reset (Plugin::sampleRate, 0.01f);
++    }
++    reverb.setParameters (juce::Reverb::Parameters());
++    reverb.setSampleRate (Plugin::sampleRate);
++    reverb.reset();
++    delay->reset();
++    chorus->reset();
+ }
+ 
+ void FourOscPlugin::midiPanic()
+--- a/modules/tracktion_engine/plugins/effects/tracktion_Reverb.cpp
++++ b/modules/tracktion_engine/plugins/effects/tracktion_Reverb.cpp
+@@ -85,7 +85,14 @@ void ReverbPlugin::deinitialise()
+ 
+ void ReverbPlugin::reset()
+ {
++    // carve: the reverb as a new one has it, not only its buffers cleared --
++    // its smoothed gains would otherwise start where the last render left
++    // them, where a new plugin's glide in from the defaults (juce::Reverb's
++    // constructor, then initialise)
++    reverb.setParameters (juce::Reverb::Parameters());
++    reverb.setSampleRate (sampleRate);
+     reverb.reset();
++    outputSilent = true;
+ }
+ 
+ static bool isNotSilent (float v) noexcept

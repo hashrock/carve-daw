@@ -116,6 +116,12 @@ void Engine::prepare (double sampleRate)
         p.store (-1.0f);
 }
 
+void Engine::reset (double sampleRate)
+{
+    engine.reset (carve_wt_engine_new());
+    prepare (sampleRate);
+}
+
 void Engine::setTables (const RustTable* a, const RustTable* b) noexcept
 {
     carve_wt_engine_set_tables (engine.get(), a, b);

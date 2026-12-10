@@ -14,6 +14,7 @@
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
+#include "ReinitialiseCheck.h"
 #include "WavetableAnalysis.h"
 #include "VideoExportCheck.h"
 #include "PresetAudition.h"
@@ -71,6 +72,9 @@ void printUsage()
                  "        sing a part and print how much memory the singer holds (see tests/UtauMemoryBench.cpp)\n"
                  "  carve-render --check-signal-path       render test signals through the mixer, resamplers\n"
                  "        and effects; exits with the number of failed checks (see tests/SignalPathChecks.cpp)\n"
+                 "  carve-render --check-reinitialise      render every instrument and effect again after\n"
+                 "        initialising it again, and with a second instance; exits with the number of types\n"
+                 "        that sound different (see tests/ReinitialiseCheck.cpp)\n"
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
                  "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
                  "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
@@ -624,7 +628,8 @@ int main (int argc, char* argv[])
 
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--list-device-types"
-                              || args[0] == "--check-signal-path"                   ? 1
+                              || args[0] == "--check-signal-path"
+                              || args[0] == "--check-reinitialise"                  ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
@@ -688,6 +693,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-note-offs")
         return carve::test::runNoteOffPlaybackChecks (engine);
+
+    if (args[0] == "--check-reinitialise")
+        return carve::test::runReinitialiseChecks (engine);
 
     if (args[0] == "--check-utau-resynthesis")
         return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));

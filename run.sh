@@ -129,6 +129,7 @@ run_checks() {
             check_step "carve-sync-tests" build/carve-sync-tests_artefacts/Release/carve-sync-tests
             check_step "carve-render --check-signal-path" "$render" --check-signal-path
             check_step "carve-render --check-note-offs" "$render" --check-note-offs
+            check_step "carve-render --check-reinitialise" "$render" --check-reinitialise
         fi
 
         # Its own build (build-fuzz-replay: the model sources and a cut-down

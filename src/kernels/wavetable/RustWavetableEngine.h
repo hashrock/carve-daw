@@ -51,6 +51,10 @@ public:
     // Not on the audio thread.
     void prepare (double sampleRate);
 
+    // Not on the audio thread: as a new engine, prepared. The tables are
+    // set again with the next block's.
+    void reset (double sampleRate);
+
     // Audio thread from here on: none of these allocate. The tables are
     // borrowed, kept alive by the caller until the next setTables.
     void setTables (const RustTable* a, const RustTable* b) noexcept;

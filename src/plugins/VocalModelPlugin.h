@@ -64,6 +64,11 @@ public:
 
     void initialise (const te::PluginInitialisationInfo&) override;
     void deinitialise() override {}
+    // Back to how a new instance starts: no voice sounding, the noise and
+    // random sources at their seeds. Message thread, while nothing plays it
+    // (tracktion calls it only on a MIDI panic); the mix analysis calls it
+    // before every render, so the same song measures the same.
+    void reset() override;
     void applyToBuffer (const te::PluginRenderContext&) override;
 
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
@@ -185,6 +190,7 @@ private:
     // The audio thread's.
     std::unique_ptr<voice::vocal::Synth> synth;
     double synthRate = 0.0;
+    void startSynth (double rate);   // a new voice, as at the first initialise
 
     struct Applied
     {

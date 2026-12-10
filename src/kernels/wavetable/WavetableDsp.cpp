@@ -862,6 +862,18 @@ void Synth::prepare (double newSampleRate)
     allNotesOff();
 }
 
+void Synth::reset (double newSampleRate)
+{
+    for (auto& v : voices)
+        v = std::make_unique<Voice>();
+
+    noteCounter = 0;
+    randomState = randomSeed;
+    pitchBend = modWheel = 0.0f;
+    freeLfoPhase = { 0.0, 0.0 };
+    prepare (newSampleRate);
+}
+
 void Synth::allNotesOff()
 {
     for (auto& v : voices)

@@ -199,6 +199,11 @@ public:
     ~Synth();
 
     void prepare (double sampleRate);
+
+    // Not on the audio thread: as a new synth, prepared. The tables and the
+    // settings stay; they are set again every block.
+    void reset (double sampleRate);
+
     void setTables (const Table* a, const Table* b) noexcept
     {
         // A view (Table::view) has frames to draw but nothing to play.
@@ -236,7 +241,8 @@ private:
     std::vector<std::unique_ptr<Voice>> voices;
     std::vector<int> heldNotes;   // mono: in the order pressed
     std::uint64_t noteCounter = 0;
-    std::uint32_t randomState = 0x9e3779b9u;
+    static constexpr std::uint32_t randomSeed = 0x9e3779b9u;
+    std::uint32_t randomState = randomSeed;
     float lastPitch = -1.0f;
     float pitchBend = 0.0f, modWheel = 0.0f;
     std::array<double, 2> freeLfoPhase { 0.0, 0.0 };

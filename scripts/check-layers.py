@@ -63,7 +63,7 @@ EXCEPTIONS = {
         "the renderer builds its scene from model::Song (VisualScene::build); "
         "splitting the scene from the model is a design change of its own",
     **{("src/RenderMain.cpp", f"tests/{name}"): "V5: the renderer's --check-* modes live in tests/"
-       for name in ["NoteOffPlayback.h", "SignalPathChecks.h", "DuckerCheck.h", "WavetableAnalysis.h",
+       for name in ["NoteOffPlayback.h", "SignalPathChecks.h", "DuckerCheck.h", "ReinitialiseCheck.h", "WavetableAnalysis.h",
                     "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h", "UtauMemoryBench.h",
                     "EnglishSinging.h"]},
 }

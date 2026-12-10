@@ -126,6 +126,8 @@ unset(_carve_git_config_next)
 # its own header:
 #   * a seeded oscillator phase RNG per 4OSC, so two renders of a song are
 #     identical, in one process or two
+#   * a reset 4OSC or reverb starts over as a new one (the mix analysis
+#     resets the plugins of the Edit it keeps)
 #   * pending live MIDI (note previews) survives the graph rebuild that
 #     every MIDI note edit triggers
 #   * SoundTouch (LGPL) is compiled only when its stretcher is asked
@@ -151,6 +153,7 @@ set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
     tracktion-deterministic-osc-phase.patch
+    tracktion-reset-starts-over.patch
     tracktion-live-midi-survives-note-edit-rebuild.patch
     tracktion-soundtouch-optional.patch
     tracktion-wave-clip-sinc-only-when-resampling.patch
@@ -1412,7 +1415,7 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
-    tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
+    tests/ReinitialiseCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
     tests/EnglishSinging.cpp tests/VideoExportCheck.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 # For --check-video, which writes a short test video with the app's encoder.

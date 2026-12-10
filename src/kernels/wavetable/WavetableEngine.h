@@ -24,6 +24,15 @@ class Engine
 {
 public:
     void prepare (double sampleRate)                           { synth.prepare (sampleRate); }
+
+    // Not on the audio thread: as a new engine, prepared.
+    void reset (double sampleRate)
+    {
+        synth.reset (sampleRate);
+        volume = 1.0f;
+        sustained.reset();
+        sustainDown = false;
+    }
     void setTables (const Table* a, const Table* b) noexcept   { synth.setTables (a, b); }
 
     // Per block, before rendering it. Its volume is applied by render().

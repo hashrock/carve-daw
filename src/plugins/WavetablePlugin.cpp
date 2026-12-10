@@ -210,6 +210,11 @@ void WavetablePlugin::initialise (const te::PluginInitialisationInfo& info)
    #endif
 }
 
+void WavetablePlugin::reset()
+{
+    kernel.reset (sampleRate);
+}
+
 void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
 {
     CARVE_REALTIME_SCOPE;

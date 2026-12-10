@@ -10,7 +10,9 @@ a render's phases depend on everything any 4OSC played before it in the
 process -- a second render of the same song (the mix analysis renders the
 song again after every edit) differs from the first. So the RNG moves into
 the plugin, seeded the same in every instance, and the voices draw from
-their own plugin's.
+their own plugin's. reset() seeds it again, so a plugin reset plays as a
+new one (the mix analysis resets the plugins of the Edit it keeps before
+every render).
 
 The random phase itself is the right behaviour (unison voices starting in
 phase collapse into one louder voice), so the phases still spread, in the
@@ -27,9 +29,17 @@ same way every run.
  
              filterFrequencySmoother.snapToValue();
  
+@@ -1447,6 +1447,7 @@ void FourOscPlugin::deinitialise()
+ void FourOscPlugin::reset()
+ {
+     turnOffAllVoices (false);
++    oscillatorPhases.setSeed (oscillatorPhaseSeed);   // carve: as a new instance
+ }
+ 
+ void FourOscPlugin::midiPanic()
 --- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.h
 +++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.h
-@@ -355,6 +355,14 @@ public:
+@@ -355,6 +355,15 @@ public:
      std::unordered_map<AutomatableParameter*, ModAssign> modMatrix;
      float controllerValues[128] = {0};
  
@@ -38,8 +48,9 @@ same way every run.
 +    // plays the same phases whatever else has played in the process. The
 +    // stock code drew from a process-wide static seeded from the clock; the
 +    // seed is the one that static had in carve before, so a song with one
-+    // 4OSC still renders as it did.
-+    juce::Random oscillatorPhases { 2 };
++    // 4OSC still renders as it did. reset() seeds it again.
++    static constexpr juce::int64 oscillatorPhaseSeed = 2;
++    juce::Random oscillatorPhases { oscillatorPhaseSeed };
 +
      float getLevel (int channel);
  

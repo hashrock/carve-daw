@@ -145,6 +145,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --check-utau-resynthesis <音源フォルダ>`（`tests/UtauResynthesis.cpp`）。2 句 12 ノートの歌を実際の UTAU 音源で EditSync に通し、ノートごとの値・歌詞・声のつまみ・描いたピッチ・Undo を 1 つずつ変えて、合成し直したノート数が「その編集で変わりうるノート」と一致するかを見る。続けてレーンのドラッグとピッチのペンを 60 Hz で再生し、送った数・合成した数・未着手で捨てた数・ワーカーの CPU 時間を出す。480 ノートのパートで、1 回の同期で全ノートをなめる処理 (どのノートを合成し直すか決める) のメッセージスレッドでの時間も出す。終了コードは想定外の件数。合成のキー (`UtauPlugin::prepare`) や間引き (`flushQueued`) を触ったら回す。
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
+- `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。楽器と内蔵エフェクトを 1 種類ずつ、同じ入力で 3 回鳴らしてサンプル単位で比べる: 新しいインスタンス、それを initialise と `reset()` し直したもの、2 つ目の新しいインスタンス。Mix Check は解析用の Edit を使い回し、書き出しのたびにプラグインを initialise と `reset()` し直すので (`sync/CoreRender.cpp`)、`reset()` で戻りきらない状態 (鳴り残ったボイス、ノイズの乱数の位置、平滑化中の値) があると、同じ曲を測るたびに結果が変わる。インスタンス同士で状態を共有していると、新しい Edit でも変わる。終了コードは違った種類の数。Modelled Drums は時刻から乱数を作るので、数えずに known と出す。
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
@@ -208,7 +209,8 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 
 `--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
 `carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
-`carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs` を回す。
+`carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs`、
+`carve-render --check-reinitialise` を回す。
 エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
 fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
@@ -250,7 +252,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
+| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-reinitialise` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
 | `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
 | `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れを PR のうちに見つける) | 温まっていれば数分、冷えていると 30 分前後 |
 
@@ -513,6 +515,10 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
    `getPreferredSize` / `fitTo` を上書きする。Inst タブ (`InstrumentView`) は変えなくてよい。
    ドラムのように鍵盤に名前を付けるなら `GeneratorWindow::buildDrumMap`。
 8. ピアノロールのレーン: 音符ごとの値を楽器が読むなら `src/app/NoteLanes.h` の `kindsFor`。
+9. `reset()`: 新しいインスタンスと同じ状態に戻す (ボイス、ノイズや乱数の位置、平滑化中の値)。
+   initialise は再生中のグラフの作り直しでも呼ばれ、音をつなぐために状態を残すので、
+   戻すのは `reset()` の役目。Mix Check が書き出しの前に呼ぶ。
+   `carve-render --check-reinitialise` が、表の楽器を全部鳴らして確かめる。
 
 ### インサートエフェクトを足すとき
 
@@ -522,6 +528,9 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 サイドチェーン入力の種類、自前のクラスの登録関数、新しく挿したときだけの初期値。
 追加メニュー・スロット名・エンジンへの登録・EditSync での作り方・ミキサーの
 サイドチェーン選択はこの表から決まる。
+
+プラグインの `reset()` は、楽器と同じく新しいインスタンスと同じ状態に戻す
+(「ジェネレーターの型を足す」の 9、`carve-render --check-reinitialise` が表のエフェクトを全部確かめる)。
 
 表にないままのもの: エフェクト画面のグラフ (`src/app/EffectGraphs.cpp` の
 `createEffectGraph`。型ごとに別の画面を作るので、表にしても名前が変わるだけ) と、
