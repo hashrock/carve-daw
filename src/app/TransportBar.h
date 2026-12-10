@@ -294,6 +294,8 @@ public:
     // The mastering analyzer: File > Analyzer..., shift-cmd-A, or a click on
     // the master meter.
     std::function<void()> onOpenAnalyzer;
+    // Mix Check (MixCheckWindow.h); its menu item only when set.
+    std::function<void()> onOpenMixCheck;
 
     // Mastering mode, lit at the top while it is on: what comes out then is
     // the mix through the mastering chain, louder and limited, and the only

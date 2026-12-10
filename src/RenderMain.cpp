@@ -131,7 +131,8 @@ bool takeMasteringOption (juce::StringArray& args)
 }
 
 // --core: render through carve-core (sync/CoreRender.h) rather than
-// tracktion's graph. Only in a build with CARVE_RUST_WAVETABLE.
+// tracktion's graph. Only in a build with CARVE_RUST_WAVETABLE. An output
+// ending in .json gets carve-core's mix analysis instead of the audio.
 bool renderWithCarveCore = false;
 
 // --only <generator name>: every other generator muted, to compare one
@@ -420,6 +421,30 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
    #ifdef CARVE_RUST_WAVETABLE
     if (std::getenv ("CARVE_LOG_MIDI") != nullptr && ! renderWithCarveCore)
         carve::sync::logInstrumentMidi (*edit);
+
+    if (renderWithCarveCore && outputFile.hasFileExtension ("json"))
+    {
+        juce::String error;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto analysis = carve::sync::CoreAnalysis::prepare (*edit, song, renderSampleRate, error);
+        auto report = analysis != nullptr ? analysis->run (error) : std::nullopt;
+        if (! report)
+        {
+            std::cerr << "carve-core analysis failed: " << error << "\n";
+            return 1;
+        }
+        for (const auto& s : analysis->getSkipped())
+            std::cout << "  left out (not carried yet): " << s << "\n";
+        if (! outputFile.replaceWithText (*report))
+        {
+            std::cerr << "Could not write " << outputFile.getFullPathName() << "\n";
+            return 1;
+        }
+        std::cout << "Analysed \"" << song.getName() << "\" through carve-core in "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s -> "
+                  << outputFile.getFullPathName() << "\n";
+        return 0;
+    }
 
     if (renderWithCarveCore)
     {

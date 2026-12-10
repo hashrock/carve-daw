@@ -145,7 +145,7 @@ namespace
     // tracktion's PluginNode would drive it.
     struct Host
     {
-        te::Edit& edit;
+        te::Edit* edit = nullptr;   // the edit whose plugins the next song plays
         double sampleRate = 48000.0;
         std::int64_t preroll = 0;   // samples of silence each instrument runs before the song
     };
@@ -191,12 +191,12 @@ namespace
         const juce::String generatorId = spec["generator"];
         const juce::String busId = spec["bus"];
         const juce::String effectId = spec["effect"];
-        auto* track = busId.isNotEmpty() ? findBusTrack (host.edit, busId) : findGeneratorTrack (host.edit, generatorId);
+        auto* track = busId.isNotEmpty() ? findBusTrack (*host.edit, busId) : findGeneratorTrack (*host.edit, generatorId);
 
         // { "effect": id, "generator" or "bus": its track's owner, or neither for the master's }
         te::Plugin* plugin = nullptr;
         if (effectId.isNotEmpty())
-            plugin = generatorId.isEmpty() && busId.isEmpty() ? detail::findEffectPlugin (host.edit.getMasterPluginList(), effectId)
+            plugin = generatorId.isEmpty() && busId.isEmpty() ? detail::findEffectPlugin (host.edit->getMasterPluginList(), effectId)
                      : track != nullptr                       ? detail::findEffectPlugin (*track, effectId)
                                                               : nullptr;
         else if (track != nullptr)
@@ -423,7 +423,7 @@ namespace
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (true);
             external->reset();
-            if (external->getNumInputs() > 0 || external->getNumOutputs() > 0)
+            if (maxBlock > 0 && (external->getNumInputs() > 0 || external->getNumOutputs() > 0))
             {
                 juce::AudioBuffer<float> silence;
                 silence.setSize (juce::jmax (1, external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
@@ -785,35 +785,48 @@ juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate
     });
 }
 
+namespace
+{
+    // One host for the process, as carve-core allows, pointed at the edit
+    // whose song is loaded next: its create runs only while a song is
+    // loaded (carve_engine_load, carve_analysis_new), on the message thread.
+    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error)
+    {
+        static Host host;
+        static CarveInstrumentHost table {};
+        static bool installed = false;
+
+        host.edit = &edit;
+        host.sampleRate = sampleRate;
+        // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
+        // renderer runs before even that (NodeRenderContext's
+        // numPreRenderBlocks): everything an instrument hears before the song.
+        const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
+        host.preroll = getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock;
+
+        if (installed)
+            return true;
+
+        table = { &host, create, prepare, render, destroy, latency, renderSidechain };
+        char err[512] {};
+        if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
+        {
+            error = err;
+            return false;
+        }
+        installed = true;
+        return true;
+    }
+}
+
 std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& song, double sampleRate,
                                           double lengthSeconds, juce::String& error)
 {
     CoreRender result;
     const auto coreSong = toCoreSong (edit, song, sampleRate, result.skipped);
 
-    // One host for the process, as carve-core allows: it reaches this edit.
-    static Host* host = nullptr;
-    static CarveInstrumentHost table {};
-    if (host == nullptr)
-    {
-        // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
-        // renderer runs before even that (NodeRenderContext's
-        // numPreRenderBlocks): everything an instrument hears before the song.
-        const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
-        host = new Host { edit, sampleRate, getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock };
-        table = { host, create, prepare, render, destroy, latency, renderSidechain };
-        char err[512] {};
-        if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
-        {
-            error = err;
-            return std::nullopt;
-        }
-    }
-    else if (&host->edit != &edit)
-    {
-        error = "carve-core's instrument host is tied to the first edit rendered";
+    if (! useHostFor (edit, sampleRate, error))
         return std::nullopt;
-    }
 
     CarveEngineAudio* audio = nullptr;
     auto* engine = carve_engine_new (sampleRate, &audio);
@@ -850,6 +863,45 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
     carve_engine_audio_free (audio);
     carve_engine_free (engine);
     return result;
+}
+
+//==============================================================================
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (te::Edit& edit, const model::Song& song, double sampleRate,
+                                                     juce::String& error)
+{
+    std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
+    const auto coreSong = toCoreSong (edit, song, sampleRate, analysis->skipped);
+
+    if (! useHostFor (edit, sampleRate, error))
+        return nullptr;
+
+    char err[512] {};
+    analysis->handle = carve_analysis_new (juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err));
+    if (analysis->handle == nullptr)
+    {
+        error = err;
+        return nullptr;
+    }
+    return analysis;
+}
+
+CoreAnalysis::~CoreAnalysis()
+{
+    carve_analysis_free (handle);
+}
+
+std::optional<juce::String> CoreAnalysis::run (juce::String& error)
+{
+    char err[512] {};
+    auto* json = carve_analysis_run (handle, err, sizeof (err));
+    if (json == nullptr)
+    {
+        error = err;
+        return std::nullopt;
+    }
+    auto report = juce::String::fromUTF8 (json);
+    carve_string_free (json);
+    return report;
 }
 
 } // namespace carve::sync

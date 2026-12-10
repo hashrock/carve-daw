@@ -1259,6 +1259,10 @@ target_sources(carve PRIVATE
     src/app/InstrumentEditors.cpp
     src/app/GeneratorWindow.cpp
     src/app/AnalyzerWindow.cpp
+    src/app/MixCheckView.h
+    src/app/MixCheckView.cpp
+    src/app/MixCheckWindow.h
+    src/app/MixCheckWindow.cpp
     src/app/AppFiles.h)
 # Security-scoped bookmarks are Foundation, so the real thing is Objective-C++.
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
@@ -1688,6 +1692,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/SoundLibraryWindow.cpp
         src/app/SampleBrowser.cpp
         src/app/WavetableEditor.cpp
+        src/app/MixCheckView.cpp
         # The Wavetable editor's synth: the kernel's, with no engine.
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.

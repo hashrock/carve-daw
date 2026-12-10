@@ -35,7 +35,11 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     // the Edit, so it outlives the songs loaded into it.
     sync::setMasteringActive (*edit, false);
 
-    pluginStateWatcher.onChange = [this] { unsavedCheckPending = true; };
+    pluginStateWatcher.onChange = [this]
+    {
+        unsavedCheckPending = true;
+        mixCheckSongChanged();
+    };
     watchedEditState = edit->state;
     watchedEditState.addListener (&pluginStateWatcher);
 
@@ -151,6 +155,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
+   #ifdef CARVE_RUST_WAVETABLE
+    transportBar->onOpenMixCheck = [this] { openMixCheck(); };
+   #endif
     transportBar->onPlayModeChanged = [this] (bool on)
     {
         // Kept in the song, so it opens this way again -- unless this is
@@ -438,6 +445,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // a replace-and-undo can be dropped (see Generator::getInternalState).
     sync::dropStaleInstrumentStates (song);
     song.state.addListener (this);
+    mixCheckSongChanged();
 
     // Before the sync: a recording still running would otherwise write its
     // last note into a pattern that has just been replaced.
@@ -536,6 +544,8 @@ void MainComponent::markDirty()
 {
     if (capturingPluginState)
         return;
+
+    mixCheckSongChanged();
 
     // Worked out on the next timer tick rather than here: a fader drag
     // arrives on every mouse move.
@@ -1527,6 +1537,63 @@ void MainComponent::openAnalyzer()
 
     analyzerWindow = std::make_unique<AnalyzerWindow> (engine, *analyzer, referencePlayer, std::move (onClose), std::move (keyHandler));
 }
+
+void MainComponent::mixCheckSongChanged()
+{
+   #ifdef CARVE_RUST_WAVETABLE
+    if (mixCheckWindow != nullptr)
+        mixCheckWindow->songChanged();
+   #endif
+}
+
+#ifdef CARVE_RUST_WAVETABLE
+void MainComponent::openMixCheck()
+{
+    if (mixCheckWindow != nullptr)
+    {
+        mixCheckWindow->toFront (true);
+        return;
+    }
+
+    // The song as it sounds now: a copy, with the knobs moved on the live
+    // plugins (which only the Edit holds) copied into it, as a save does.
+    auto snapshot = [this]
+    {
+        auto document = song.state.createCopy();
+
+        if (editSync != nullptr)
+        {
+            // The capture matches generators to tracks by position, which
+            // only holds once the Edit has caught up with the song.
+            if (editSync->isResyncPending())
+                editSync->resyncNow();
+
+            sync::captureLivePluginState (model::Song (document), *edit);
+        }
+        return document;
+    };
+    auto seek = [safe = juce::Component::SafePointer (this)] (double beat)
+    {
+        if (safe != nullptr)
+            safe->seekToSongBeat (beat);
+    };
+    auto onClose = [safe = juce::Component::SafePointer (this)]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                safe->mixCheckWindow.reset();
+        });
+    };
+    auto keyHandler = [safe = juce::Component::SafePointer (this)] (const juce::KeyPress& key)
+    {
+        return safe != nullptr && safe->handleGlobalKey (key);
+    };
+
+    mixCheckWindow = std::make_unique<MixCheckWindow> (engine, std::move (snapshot), std::move (seek),
+                                                       std::move (onClose), std::move (keyHandler));
+}
+#endif
 
 // What the reference player plays follows the song: the soloed reference
 // track's clips, at their places (from the first of them in Pattern mode, as

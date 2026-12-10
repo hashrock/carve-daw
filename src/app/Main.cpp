@@ -87,7 +87,7 @@ public:
             // launched with the variable set, as a benchmark run is.
             if (const auto* path = std::getenv ("CARVE_BENCH_CORE_SONG"))
             {
-                auto env = [] (const char* name, double fallback) { const auto* v = std::getenv (name); return v != nullptr ? std::atof (v) : fallback; };
+                auto env = [] (const char* name, double fallback) { const auto* v = std::getenv (name); return v != nullptr ? juce::String (v).getDoubleValue() : fallback; };
                 const juce::String p (path);
                 const auto file = juce::File::isAbsolutePath (p) ? juce::File (p)
                                 : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (p);

@@ -31,6 +31,7 @@
 #include "plugins/ReferencePlayerPlugin.h"
 #include "plugins/MasterAnalyzerPlugin.h"
 #include "AnalyzerWindow.h"
+#include "MixCheckWindow.h"
 #include "MainComponentActions.h"
 
 namespace carve::app
@@ -284,6 +285,14 @@ private:
     plugins::MasterAnalyzerPlugin* analyzer = nullptr;
     std::unique_ptr<AnalyzerWindow> analyzerWindow;
     void openAnalyzer();
+
+   #ifdef CARVE_RUST_WAVETABLE
+    // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,
+    // redone after each edit while the window is open.
+    std::unique_ptr<MixCheckWindow> mixCheckWindow;
+    void openMixCheck();
+   #endif
+    void mixCheckSongChanged();
 
     void keepReferencePlayerLast();
     void updateReferencePlayer();
