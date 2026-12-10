@@ -30,6 +30,8 @@ namespace
         std::vector<std::vector<float>> signals;   // per stem left, right, then the mix's
         double prepareMs = 0.0, runMs = 0.0;
         double renderMs = 0.0, measureMs = 0.0;   // runMs's parts, as carve-core timed them
+        juce::StringArray ids;                      // per stem, its generator's id
+        int redone = -1;                            // tracks re-rendered, from replayChanged
     };
 
     // Per signal, the largest difference between `a` and `b`'s samples.
@@ -92,16 +94,23 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     sync::syncSongToEdit (*song, *edit);
     sync::flushSamplerLoads (*edit);
 
-    auto analyse = [&] (std::shared_ptr<sync::CoreAnalysis::Dry> replay, std::shared_ptr<sync::CoreAnalysis::Dry>* keep)
-        -> std::optional<Analysed>
+    // `changed`: re-render only those tracks from `replay`, copying the rest.
+    auto analyse = [&] (std::shared_ptr<sync::CoreAnalysis::Dry> replay, std::shared_ptr<sync::CoreAnalysis::Dry>* keep,
+                        const std::vector<bool>* changed = nullptr) -> std::optional<Analysed>
     {
         Analysed out;
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
         auto analysis = sync::CoreAnalysis::prepare (*edit, *song, sampleRate, error);
-        if (analysis != nullptr && keep != nullptr)
+        if (analysis != nullptr && keep != nullptr && replay == nullptr)
             analysis->captureDry();
-        if (analysis != nullptr && replay != nullptr && ! analysis->replayDry (replay, error))
+        if (analysis != nullptr && replay != nullptr && changed != nullptr)
+        {
+            out.redone = analysis->replayChanged (replay, *changed, error);
+            if (out.redone < 0)
+                analysis.reset();
+        }
+        else if (analysis != nullptr && replay != nullptr && ! analysis->replayDry (replay, error))
             analysis.reset();
         const auto t1 = juce::Time::getMillisecondCounterHiRes();
         const auto report = analysis != nullptr ? analysis->run (error) : std::nullopt;
@@ -118,6 +127,8 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
         out.measureMs = parsed["timing"]["analyse_ms"];
 
         const auto stems = (size_t) parsed["tracks"].size();
+        for (int i = 0; i < (int) stems; ++i)
+            out.ids.add (parsed["tracks"][i]["id"].toString());
         for (size_t i = 0; i <= stems; ++i)
         {
             const float* left = nullptr;
@@ -192,11 +203,14 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     std::cout << "  two full renders differ by up to " << decibels (*std::max_element (noise.begin(), noise.end())) << "\n";
 
     // A knob that changes what comes out: each effect's parameters in turn,
-    // a third of the range on, until one does.
+    // a third of the range on, until one does. A track's effects first: what
+    // re-rendering only the changed track is for.
     te::AutomatableParameter* knob = nullptr;
     std::optional<Analysed> turned;
     int tried = 0;
-    for (auto* plugin : te::getAllPlugins (*edit, false))
+    auto plugins = te::getAllPlugins (*edit, false);
+    std::stable_partition (plugins.begin(), plugins.end(), [] (te::Plugin* p) { return dynamic_cast<te::AudioTrack*> (p->getOwnerTrack()) != nullptr; });
+    for (auto* plugin : plugins)
     {
         if (! sync::isEffectPlugin (*plugin))
             continue;
@@ -251,6 +265,30 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     check ("knob turned: from the dry signals, the same samples as in full (" + juce::String (same) + " of "
                + juce::String (compared) + " signals that repeat themselves)",
            same == compared);
+
+    // Re-rendering only the knob's track (none for a master knob: the
+    // master always renders), the others copied from the full render's
+    // signals after their faders: the same again.
+    std::vector<bool> changed ((size_t) full->ids.size(), false);
+    juce::String owner = "the master";
+    if (auto* track = knob->getPlugin() != nullptr ? knob->getPlugin()->getOwnerTrack() : nullptr)
+        if (const auto at = full->ids.indexOf (sync::getGeneratorTrackId (*track)); at >= 0)
+        {
+            changed[(size_t) at] = true;
+            owner = "stem " + juce::String (at);
+        }
+    const auto incremental = analyse (dry, nullptr, &changed);
+    if (! incremental)
+        return failures + 1;
+    std::cout << "  knob's track only (" << owner << "): " << incremental->redone << " of " << changed.size()
+              << " tracks re-rendered, render " << ms (incremental->renderMs) << ", measure " << ms (incremental->measureMs) << "\n";
+    const auto apartAgain = largestDifferences (*incremental, *turnedFull);
+    size_t sameAgain = 0;
+    for (size_t s = 0; s < apartAgain.size(); ++s)
+        sameAgain += noise[s] <= 0.0f && apartAgain[s] == 0.0f ? 1 : 0;
+    check ("knob's track only: the same samples as in full (" + juce::String (sameAgain) + " of " + juce::String (compared)
+               + " signals that repeat themselves)",
+           sameAgain == compared);
     return failures;
 }
 #else

@@ -89,6 +89,8 @@ public:
         std::vector<double> barSecs;
         double prepareMs = 0.0, renderMs = 0.0, measureMs = 0.0, viewsMs = 0.0;
         bool fromDry = false;
+        int redone = -1;                // tracks re-rendered, when from dry signals
+        int tracks = 0;
     };
     struct Spectrogram
     {
@@ -109,8 +111,9 @@ private:
     // idle, since every analysis plays the same ones.
     void startFull();
     void requestRemix();
+    void markChanged (int line);
     void requestSpectrogram();
-    void launch (std::unique_ptr<sync::CoreAnalysis>, bool capture, double prepareMs);
+    void launch (std::unique_ptr<sync::CoreAnalysis>, bool capture, double prepareMs, int redone = -1);
     void finished (std::shared_ptr<Result>, std::shared_ptr<sync::CoreAnalysis::Dry>, std::vector<std::vector<float>> dryLevels,
                    std::shared_ptr<Spectrogram>, sync::CoreAnalysis* done, juce::String error);
     void spectrogramFinished (std::shared_ptr<Spectrogram>);
@@ -147,7 +150,10 @@ private:
     std::unique_ptr<model::Song> song;
     std::unique_ptr<te::Edit> edit;
 
+    // The dry signals, with each track's signal after its fader from the
+    // last render: a remix re-renders only the tracks changed since.
     std::shared_ptr<sync::CoreAnalysis::Dry> dry;
+    std::vector<bool> changed;   // per stem, since `dry`'s render was prepared
     std::vector<std::vector<float>> dryLevel;   // per stem, dB every curveHop
     std::shared_ptr<Result> current, before;
     std::shared_ptr<Spectrogram> spectrogram;

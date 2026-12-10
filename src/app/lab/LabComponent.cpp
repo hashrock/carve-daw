@@ -315,22 +315,33 @@ void LabComponent::requestRemix()
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     auto analysis = sync::CoreAnalysis::prepare (*edit, *song, sampleRate, error);
-    if (analysis == nullptr || ! analysis->replayDry (dry, error))
+    const auto redone = analysis != nullptr ? analysis->replayChanged (dry, changed, error) : -1;
+    if (redone < 0)
     {
         status = "Could not re-render: " + error;
         repaint();
         return;
     }
-    launch (std::move (analysis), false, juce::Time::getMillisecondCounterHiRes() - t0);
+    // What changes from here on is after this render's settings: marked
+    // for the next.
+    std::fill (changed.begin(), changed.end(), false);
+    launch (std::move (analysis), false, juce::Time::getMillisecondCounterHiRes() - t0, redone);
 }
 
-void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool capture, double prepareMs)
+void LabComponent::markChanged (int line)
+{
+    // The master's effects always re-render: nothing to mark.
+    if (line >= 0 && (size_t) line < changed.size())
+        changed[(size_t) line] = true;
+}
+
+void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool capture, double prepareMs, int redone)
 {
     busy = true;
     if (worker.joinable())
         worker.join();
     worker = std::thread ([safe = juce::Component::SafePointer<LabComponent> (this), a = analysis.release(), capture, prepareMs,
-                           line = selected, roll = showRoll]
+                           redone, line = selected, roll = showRoll]
     {
         juce::String error;
         auto result = std::make_shared<Result>();
@@ -346,7 +357,9 @@ void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool ca
             result->renderMs = parsed["timing"]["render_ms"];
             result->measureMs = parsed["timing"]["analyse_ms"];
             result->fromDry = ! capture;
+            result->redone = redone;
             const auto tracks = parsed["tracks"];
+            result->tracks = tracks.size();
             for (int i = 0; i < tracks.size(); ++i)
             {
                 result->ids.add (tracks[i]["id"].toString());
@@ -375,9 +388,11 @@ void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool ca
                                                            : spectrumReport["tracks"][(int) i]["low_db"]));
             }
 
+            // From a replay: the same dry signals, with this render's
+            // signals after the faders for the next replay to copy.
+            keptDry = a->takeDry();
             if (capture)
             {
-                keptDry = a->takeDry();
                 for (size_t i = 0; keptDry != nullptr && i < stems; ++i)
                 {
                     const float* left = nullptr;
@@ -422,10 +437,12 @@ void LabComponent::finished (std::shared_ptr<Result> result, std::shared_ptr<syn
         const auto first = current == nullptr;
         current = result;
         if (keptDry != nullptr)
-        {
             dry = keptDry;
+        if (keptDry != nullptr && ! result->fromDry)
+        {
             dryLevel = std::move (dryLevels);
             fullRenderMs = result->renderMs;
+            changed.assign ((size_t) result->tracks, false);
         }
         if (before == nullptr)
             before = result;
@@ -450,7 +467,9 @@ void LabComponent::finished (std::shared_ptr<Result> result, std::shared_ptr<syn
                 break;
             dryBytes += 2 * length * sizeof (float);
         }
-        status = "full render " + ms (fullRenderMs) + "   |   " + (result->fromDry ? "from dry signals" : "in full") + ": prepare "
+        const auto how = ! result->fromDry ? juce::String ("in full")
+                                           : "from dry signals, " + juce::String (result->redone) + " of " + juce::String (result->tracks) + " tracks";
+        status = "full render " + ms (fullRenderMs) + "   |   " + how + ": prepare "
                  + ms (result->prepareMs) + ", render " + ms (result->renderMs) + ", measure " + ms (result->measureMs)
                  + ", views " + ms (result->viewsMs) + "   |   dry signals kept " + juce::String ((double) dryBytes / 1048576.0, 1)
                  + " MB";
@@ -726,6 +745,7 @@ void LabComponent::rebuildSidebar()
             slider->onValueChange = [this, param, slider]
             {
                 param->setParameter ((float) slider->getValue(), juce::sendNotificationSync);
+                markChanged (selected);
                 requestRemix();
             };
             slider->setBounds (4, y, width, 22);
@@ -769,6 +789,7 @@ void LabComponent::addEffect (const juce::String& type)
     else
         return;
     sync::syncSongToEdit (*song, *edit);
+    markChanged (selected);
     rebuildSidebar();
     pin();
     requestRemix();

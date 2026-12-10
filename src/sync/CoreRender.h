@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -69,7 +70,9 @@ public:
     // before its effects. Kept by an analysis told to before it runs; played
     // by another analysis of the same song in place of its instruments, so
     // that only effects, faders and the mix render (the same bits, with the
-    // same settings). Shared by any number of analyses.
+    // same settings). Shared by any number of analyses. It also holds each
+    // track's signal after its fader from the render that made it, which
+    // replayChanged copies the unchanged tracks from.
     class Dry
     {
     public:
@@ -87,10 +90,18 @@ public:
     };
 
     // Before run: keep the dry signals; after it, take them (null if none).
+    // After a replay, takeDry hands over the same dry signals with this
+    // render's signals after the faders: the Dry for the next replayChanged.
     void captureDry();
     std::shared_ptr<Dry> takeDry();
     // Before run: play `dry` (kept from this song) instead of instruments.
     bool replayDry (std::shared_ptr<Dry> dry, juce::String& error);
+    // replayDry, re-rendering only the tracks marked in `changed` (the
+    // report's track order) and those whose sidechains hear them; the rest
+    // are copied from `dry`. Every track whose effects or fader differ from
+    // the render that made `dry` must be marked. How many tracks re-render,
+    // or -1 with `error` filled.
+    int replayChanged (std::shared_ptr<Dry> dry, const std::vector<bool>& changed, juce::String& error);
 
     // After run: stem `index` (the report's track order), or the mix for
     // SIZE_MAX. Valid while the analysis lives.

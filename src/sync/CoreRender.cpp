@@ -967,6 +967,27 @@ bool CoreAnalysis::replayDry (std::shared_ptr<Dry> dry, juce::String& error)
     return true;
 }
 
+int CoreAnalysis::replayChanged (std::shared_ptr<Dry> dry, const std::vector<bool>& changed, juce::String& error)
+{
+    if (dry == nullptr)
+    {
+        error = "no dry signals";
+        return -1;
+    }
+    std::vector<uint8_t> marks (changed.size());
+    for (size_t i = 0; i < changed.size(); ++i)
+        marks[i] = changed[i] ? 1 : 0;
+    char err[512] {};
+    const auto redone = carve_analysis_replay_changed (handle, dry->handle, marks.data(), marks.size(), err, sizeof (err));
+    if (redone < 0)
+    {
+        error = juce::String (err);
+        return -1;
+    }
+    replaying = std::move (dry);
+    return redone;
+}
+
 bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, size_t& length) const
 {
     return carve_analysis_stem (handle, index, &left, &right, &length) == 0;
