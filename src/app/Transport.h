@@ -8,7 +8,7 @@ namespace carve::app
 {
 
 // Something other than tracktion playing the song: carve-core's playback
-// under CARVE_CORE_PLAYBACK (MainComponent sets it up). Seconds into the
+// (Settings > Experimental, or CARVE_CORE_PLAYBACK; MainComponent sets it up). Seconds into the
 // song, as tracktion's transport counts them.
 class OtherTransport
 {
@@ -31,13 +31,21 @@ class Transport
 public:
     explicit Transport (te::Edit& editToPlay) : edit (editToPlay) {}
 
-    // Plays through `other` from now on (nullptr: tracktion again). Not
-    // owned; it must outlive its use here.
+    // Plays through `other` from now on (nullptr: tracktion again), with
+    // the loop as the app last set it. Not owned; it must outlive its use
+    // here. The position is the caller's to carry over.
     void use (OtherTransport* other)
     {
         alternative = other;
         if (alternative != nullptr)
+        {
             alternative->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
+        }
+        else
+        {
+            edit.getTransport().looping = looping;
+            edit.getTransport().setLoopRange (loopRange);
+        }
     }
     bool isTracktion() const  { return alternative == nullptr; }
 

@@ -298,13 +298,17 @@ private:
     void openMixCheck();
 
     // carve-core playing the song in tracktion's place: an experiment, on
-    // with CARVE_CORE_PLAYBACK=1 at launch. The engine, the transport the
-    // bar drives it by, and the song handed to it again after each edit.
+    // from Settings > Experimental (kept for the next launch) or with
+    // CARVE_CORE_PLAYBACK=1. The engine, the transport the bar drives it
+    // by, and the song handed to it again after each edit.
     std::unique_ptr<sync::CorePlayback> corePlayback;
     std::unique_ptr<OtherTransport> coreTransport;
     bool coreReloadPending = false;
-    void startCorePlayback();
+    bool startCorePlayback();
+    void stopCorePlayback();
     void reloadCorePlayback();
+    // Switches engines now, playing or not; true when carve-core plays after.
+    bool setCorePlayback (bool on);
    #endif
     void coreSongChanged();
     void mixCheckSongChanged();

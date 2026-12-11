@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "CorePlaybackSettings.h"
 #include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
@@ -437,7 +438,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     setBrowserShown (browser.wasShownLastSession());
 
    #ifdef CARVE_RUST_WAVETABLE
-    startCorePlayback();
+    if (std::getenv ("CARVE_CORE_PLAYBACK") != nullptr
+        || engine.getPropertyStorage().getPropertiesFile().getBoolValue (corePlaybackSettingKey, false))
+        startCorePlayback();
    #endif
 
     // An empty song, not the demo: the app opens on the user's next piece,
@@ -465,6 +468,7 @@ MainComponent::~MainComponent()
     // Before the Edit whose plugins it plays, and before the bar stops
     // pointing at it.
     transportBar->getTransport().use (nullptr);
+    coreTransport.reset();
     corePlayback.reset();
    #endif
     edit->getTransport().stop (false, false);
@@ -581,18 +585,15 @@ void MainComponent::coreSongChanged()
 }
 
 #ifdef CARVE_RUST_WAVETABLE
-void MainComponent::startCorePlayback()
+bool MainComponent::startCorePlayback()
 {
-    if (std::getenv ("CARVE_CORE_PLAYBACK") == nullptr)
-        return;
-
     juce::String error;
     corePlayback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, error);
 
     if (corePlayback == nullptr)
     {
         juce::Logger::writeToLog ("carve-core playback did not start: " + error);
-        return;
+        return false;
     }
 
     // tracktion's graph would play the same plugins on the same device: it
@@ -603,7 +604,51 @@ void MainComponent::startCorePlayback()
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
     midiInput->setLiveSoundEnabled (false);
-    juce::Logger::writeToLog ("carve-core plays the song (CARVE_CORE_PLAYBACK)");
+    juce::Logger::writeToLog ("carve-core plays the song");
+    return true;
+}
+
+void MainComponent::stopCorePlayback()
+{
+    // The bar first, so nothing asks the engine about to go.
+    transportBar->getTransport().use (nullptr);
+    coreTransport.reset();
+    corePlayback.reset();
+    coreReloadPending = false;
+
+    midiInput->setLiveSoundEnabled (true);
+    // tracktion's graph back, for the meters and the keyboard.
+    transportBar->getTransport().ensureContextAllocated();
+    juce::Logger::writeToLog ("tracktion plays the song");
+}
+
+bool MainComponent::setCorePlayback (bool on)
+{
+    if (on == (corePlayback != nullptr))
+        return on;
+
+    // Where it was and whether it played: the other engine carries on
+    // from there (it starts from silence, not mid-note).
+    auto& transport = transportBar->getTransport();
+    const bool wasPlaying = transport.isPlaying();
+    const auto position = transport.getPosition();
+    transport.stop();
+
+    if (on)
+    {
+        if (startCorePlayback())
+            reloadCorePlayback();
+    }
+    else
+    {
+        stopCorePlayback();
+    }
+
+    transport.setPosition (position);
+    if (wasPlaying)
+        transport.play();
+
+    return corePlayback != nullptr;
 }
 
 void MainComponent::reloadCorePlayback()
@@ -1464,7 +1509,16 @@ void MainComponent::openSettings()
                 safe->onRestart();
         };
 
-    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart));
+    std::function<bool (bool)> switchEngine;
+   #ifdef CARVE_RUST_WAVETABLE
+    switchEngine = [safe = juce::Component::SafePointer (this)] (bool on)
+    {
+        return safe != nullptr && safe->setCorePlayback (on);
+    };
+   #endif
+
+    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart),
+                                                       std::move (switchEngine));
 }
 
 void MainComponent::openSoundLibrary (const juce::String& packId)

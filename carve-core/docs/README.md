@@ -192,7 +192,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 ### M2: carve-core で再生する (2026-12-12、ブランチ `carve-core-playback`)
 
-- 起動時に環境変数 `CARVE_CORE_PLAYBACK=1` があると、carve-daw は tracktion の再生グラフを使わず、carve-core で JUCE のオーディオデバイスに鳴らす (`src/sync/CoreRender.h` の `CorePlayback`)。楽器とエフェクトは、EditSync が作った本物の Edit のプラグインをそのまま使う。設定画面のスイッチはまだない。
+- 設定画面の「試験中の機能」のスイッチ (次の起動にも残る)、または起動時の環境変数 `CARVE_CORE_PLAYBACK=1` で、carve-daw は tracktion の再生グラフを使わず、carve-core で JUCE のオーディオデバイスに鳴らす (`src/sync/CoreRender.h` の `CorePlayback`)。楽器とエフェクトは、EditSync が作った本物の Edit のプラグインをそのまま使う。スイッチは再生中でも効き、再生位置とループを引き継ぐ (切り替えた瞬間は、鳴っている音が途切れる)。
   - トランスポートは `src/app/Transport.h` の窓口を通す。TransportBar、再生位置、シークはこれを見るので、どちらのエンジンでも同じに動く。
   - 編集は、EditSync が同期を終えるたびに (`EditSync::onEditChanged`) 1 メッセージ周期に 1 回まとめて曲を渡し直す。変わっていない楽器・エフェクト・オーディオクリップは、鳴っている状態のまま引き継ぐ。
   - `Instrument::locate` / `Effect::locate` を足した。シークやループで飛んだあと、ホストのプラグインが曲の位置を知るため。
@@ -207,4 +207,4 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   - ループの範囲から出ない。
 - 結果: サンプル曲 4 曲と、手元の曲 006、010_fuyu、008_chip、battle1 は全項目が通る。tracktion の再生とビット単位で一致し、外部プラグインのある battle1 も -130 dB 程度の差に収まる。013 だけは、tracktion との比較で -32 dB の差が出る。マスタリングの Ozone (外部プラグイン、遅延 9465 サンプル) が原因とみている。
 - tracktion の食い違い: 遅延のあるトラックをミュートしたとき、tracktion の再生はそのトラックの遅延を数えたまま、書き出しは数えない。carve-core は書き出しに合わせている。このため、ミュートと遅延が重なると、tracktion の再生と数サンプルずれる。
-- まだのもの: MIDI キーボードでの演奏と録音 (carve-core の再生中は鳴らさない)、マスターのメーター、再生位置の遅延補正、設定画面のスイッチ、大きな曲での渡し直しの時間、iPad。
+- まだのもの: MIDI キーボードでの演奏と録音 (carve-core の再生中は鳴らさない)、マスターのメーター、再生位置の遅延補正、大きな曲での渡し直しの時間、iPad。
