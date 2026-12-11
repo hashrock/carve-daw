@@ -161,7 +161,8 @@ Song makeScratchFor (const Song& target)
 }
 
 PreparedImport prepare (const ImportedSong& imported, Song song, const SongImportOptions& options,
-                        const std::function<bool()>& shouldStop)
+                        const std::function<bool()>& shouldStop,
+                        const std::function<void (int, int)>& onProgress)
 {
     // Nothing listens to the scratch song and commit adds it all as a few
     // steps, so nothing here goes through an undo manager.
@@ -216,6 +217,9 @@ PreparedImport prepare (const ImportedSong& imported, Song song, const SongImpor
         renumberPatterns (generator, um);
 
         result.generators.push_back (generator);
+
+        if (onProgress)
+            onProgress (partNumber, (int) imported.parts.size());
     }
 
     return result;

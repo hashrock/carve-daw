@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
 #include "KeyNames.h"
@@ -100,6 +101,10 @@ MainComponent::MainComponent (te::Engine& engineToUse)
         selectionChanged (generatorId, patternId);
     };
     generatorController->onManagePlugins = [this] { openPluginManager(); };
+    generatorController->runAfterShowing = [this] (const juce::String& text, std::function<void()> work)
+    {
+        activity.runAfterShowing (text, std::move (work));
+    };
     generatorController->onOpenSoundLibrary = [this] { openSoundLibrary(); };
 
     // Before a generator is copied: the copy is made from the song, and the
@@ -386,6 +391,8 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     emptyHint.onShowSampleSongs = [this] (juce::Rectangle<int> area) { showSampleSongMenu (area); };
     emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
+    addChildComponent (activity);
+    addActivitySources();
 
     playlist.onMidiFileDropped = [this] (const juce::File& file) { importMidiSongFrom (file); };
     playlist.onNothingToPaste = [this]
@@ -423,6 +430,10 @@ MainComponent::~MainComponent()
 void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
     edit->getTransport().stop (false, false);
+
+    // The edit outlives the song, and so does its transport: without this the
+    // new song opens wherever the last one was stopped, often past its end.
+    edit->getTransport().setPosition (te::TimePosition());
 
     // Its result would land in the song that replaces this one.
     if (bouncer != nullptr)
@@ -929,8 +940,8 @@ void MainComponent::bounceGenerator (const juce::String& generatorId, bool toSli
     if (const auto range = bounceRangeFor (generatorId, whyNot))
         startBounce (generatorId, *range, toSlicer);
     else if (whyNot.isNotEmpty())
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"),
-                                                     TRANS ("<reason>.").replace ("<reason>", whyNot));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"),
+                           TRANS ("<reason>.").replace ("<reason>", whyNot));
 }
 
 void MainComponent::bounceClip (const model::PlaylistClip& clip, bool toSlicer)
@@ -955,7 +966,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 {
     auto fail = [] (const juce::String& message)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"), message);
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Bounce"), message);
     };
 
     const auto generator = song.findGenerator (generatorId);
@@ -1274,7 +1285,7 @@ void MainComponent::finishUpdateCheck (UpdateChecker::Outcome outcome, bool user
                        : ! outcome.release  ? TRANS ("This version cannot read the update information. See the website for the latest version.")
                                             : TRANS ("Carve DAW <version> is the latest version.").replace ("<version>", running);
 
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Check for Updates"), message);
+    showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Check for Updates"), message);
 }
 
 void MainComponent::offerUpdate (const updates::Release& release)
@@ -1960,9 +1971,9 @@ namespace
                 report = TRANS ("Exported to <file>").replace ("<file>", appfiles::describe (file));
 
             if (report.isNotEmpty())
-                juce::NativeMessageBox::showMessageBoxAsync (written ? juce::MessageBoxIconType::InfoIcon
-                                                                     : juce::MessageBoxIconType::WarningIcon,
-                                                             TRANS ("Export Song with Media"), report);
+                showNativeMessage (written ? juce::MessageBoxIconType::InfoIcon
+                                           : juce::MessageBoxIconType::WarningIcon,
+                                   TRANS ("Export Song with Media"), report);
             else
                 file.revealToUser();
 
@@ -2056,7 +2067,58 @@ void MainComponent::importMidiSongFrom (const juce::File& file)
             safe->finishMidiImport (std::move (outcome));
     });
 
-    showTransientMessage (TRANS ("Importing <file>...").replace ("<file>", file.getFileName()));
+    // How far it has got is the activity indicator's to say (addActivitySources).
+}
+
+void MainComponent::addActivitySources()
+{
+    using Activity = ActivityIndicator::Activity;
+
+    // A MIDI file being cut up and built on its own thread (MidiImportThread).
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        if (midiImport == nullptr)
+            return std::nullopt;
+
+        return Activity { TRANS ("Importing <file>...").replace ("<file>", ActivityIndicator::shortName (midiImport->getFile().getFileName())),
+                          midiImport->getProgress() };
+    });
+
+    // A voicebank's zip being unpacked on its own thread (#166).
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        return generatorController != nullptr ? generatorController->getVoicebankUnpacking() : std::nullopt;
+    });
+
+    // The samplers read their sounds' files a moment after a sync asks for
+    // them, one instrument at a time.
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        const auto sounds = sync::countSamplerSounds (*edit);
+
+        if (sounds.loaded >= sounds.total)
+            return std::nullopt;
+
+        return Activity { TRANS ("Loading samples <done> of <total>")
+                              .replace ("<done>", juce::String (sounds.loaded))
+                              .replace ("<total>", juce::String (sounds.total)),
+                          (float) sounds.loaded / (float) sounds.total };
+    });
+
+    // Notes the singers are still synthesising: a song with a sung part just
+    // opened, or a UST just imported, plays with holes where these go.
+    activity.addSource ([this]() -> std::optional<Activity>
+    {
+        const auto notes = voiceNotesLeft.update (sync::countPendingVoiceNotes (*edit));
+
+        if (! notes)
+            return std::nullopt;
+
+        return Activity { TRANS ("Synthesising notes <done> of <total>")
+                              .replace ("<done>", juce::String (notes->first))
+                              .replace ("<total>", juce::String (notes->second)),
+                          (float) notes->first / (float) notes->second };
+    });
 }
 
 void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
@@ -2071,11 +2133,11 @@ void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
 
     if (! outcome.prepared)
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     TRANS ("Import failed"),
-                                                     outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
-                                                                      : TRANS ("Could not read <file> as a MIDI file.")
-                                                                            .replace ("<file>", file.getFileName()));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                           TRANS ("Import failed"),
+                           outcome.imported ? TRANS ("<file> has no notes in it.").replace ("<file>", file.getFileName())
+                                            : TRANS ("Could not read <file> as a MIDI file.")
+                                                  .replace ("<file>", file.getFileName()));
         return;
     }
 
@@ -2254,9 +2316,9 @@ bool MainComponent::writeSongTo (const juce::File& file)
 
     if (! song.saveToFile (file))
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                     TRANS ("Save failed"),
-                                                     TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file)));
+        showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                           TRANS ("Save failed"),
+                           TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (file)));
         return false;
     }
 
@@ -2334,7 +2396,11 @@ void MainComponent::openDemoSong()
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this)] (bool goAhead)
     {
         if (safe != nullptr && goAhead)
-            safe->loadSong (model::buildDemoSong());
+            safe->activity.runAfterShowing (TRANS ("Opening the demo song..."), [safe]
+            {
+                if (safe != nullptr)
+                    safe->loadSong (model::buildDemoSong());
+            });
     });
 }
 
@@ -2346,7 +2412,11 @@ void MainComponent::openSampleSong (int index)
     confirmDiscardChanges ([safe = juce::Component::SafePointer (this), index] (bool goAhead)
     {
         if (safe != nullptr && goAhead)
-            safe->loadSong (model::buildSampleSong (index));
+            safe->activity.runAfterShowing (TRANS ("Opening the sample song..."), [safe, index]
+            {
+                if (safe != nullptr)
+                    safe->loadSong (model::buildSampleSong (index));
+            });
     });
 }
 
@@ -2371,7 +2441,28 @@ void MainComponent::openSong()
     });
 }
 
+void MainComponent::openSongFromSystem (const juce::File& file)
+{
+    confirmDiscardChanges ([safe = juce::Component::SafePointer (this), file] (bool goAhead)
+    {
+        if (safe != nullptr && goAhead)
+            safe->openSongFile (file);
+    });
+}
+
 void MainComponent::openSongFile (const juce::File& file)
+{
+    // Reading the file and building the song's instruments hold the message
+    // thread, so the line saying so has to be drawn before they start.
+    activity.runAfterShowing (TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName (file.getFileName())),
+                              [safe = juce::Component::SafePointer (this), file]
+    {
+        if (safe != nullptr)
+            safe->openSongFileNow (file);
+    });
+}
+
+void MainComponent::openSongFileNow (const juce::File& file)
 {
     if (auto loaded = model::Song::loadFromFile (file))
     {
@@ -2382,9 +2473,9 @@ void MainComponent::openSongFile (const juce::File& file)
         return;
     }
 
-    juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                 TRANS ("Open failed"),
-                                                 TRANS ("Could not read <file>").replace ("<file>", file.getFullPathName()));
+    showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                       TRANS ("Open failed"),
+                       TRANS ("Could not read <file>").replace ("<file>", file.getFullPathName()));
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -2694,6 +2785,10 @@ void MainComponent::resized()
         gestureHelpButton.setBounds (area.getRight() - size - 12, area.getBottom() - size - 12, size, size);
         gestureHelpButton.toFront (false);
     }
+
+    // Beside the gesture help on a touch screen, which has that corner.
+    activity.setArea (area, isTouchUi ? touchTarget::minimum + 12 : 0);
+    activity.toFront (false);
 }
 
 void MainComponent::updateEmptyHint()

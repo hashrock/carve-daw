@@ -443,16 +443,38 @@ void ensureInstrument (te::Edit& edit, te::AudioTrack& track, const model::Song&
     ensureNoteMonitor (edit, track, generator.hasPads());
 }
 
-bool samplerSoundsAreLoaded (te::Edit& edit)
+} // namespace carve::sync::detail
+
+namespace carve::sync
 {
+
+SoundsLoaded countSamplerSounds (te::Edit& edit)
+{
+    SoundsLoaded count;
+
     for (auto track : te::getAudioTracks (edit))
         if (auto sampler = track->pluginList.findFirstPluginOfType<te::SamplerPlugin>())
             for (int i = 0; i < sampler->getNumSounds(); ++i)
-                if (getSoundSource (*sampler, i).isNotEmpty()
-                     && sampler->getSoundMedia (i).isEmpty())
-                    return false;
+                if (detail::getSoundSource (*sampler, i).isNotEmpty())
+                {
+                    ++count.total;
 
-    return true;
+                    if (sampler->getSoundMedia (i).isNotEmpty())
+                        ++count.loaded;
+                }
+
+    return count;
+}
+
+} // namespace carve::sync
+
+namespace carve::sync::detail
+{
+
+bool samplerSoundsAreLoaded (te::Edit& edit)
+{
+    const auto count = countSamplerSounds (edit);
+    return count.loaded == count.total;
 }
 
 } // namespace carve::sync::detail

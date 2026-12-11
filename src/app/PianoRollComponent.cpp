@@ -2250,8 +2250,12 @@ void PianoRollComponent::paint (juce::Graphics& g)
 juce::MouseCursor PianoRollComponent::cursorFor (juce::Point<float> position,
                                                  const juce::ModifierKeys& mods) const
 {
-    // the keyboard column is not editable, and neither is an empty editor
-    if (! pattern || position.x < (float) getKeyboardWidth())
+    // the keyboard column plays rather than edits
+    if (position.x < (float) getKeyboardWidth())
+        return juce::MouseCursor::PointingHandCursor;
+
+    // an empty editor has nothing to edit
+    if (! pattern)
         return juce::MouseCursor::NormalCursor;
 
     // Over notes sounding together the pen draws nothing; it only puts the
@@ -2349,6 +2353,24 @@ void PianoRollComponent::eraseAlong (juce::Point<float> from, juce::Point<float>
         eraseAt (from + (to - from) * ((float) i / (float) steps));
 }
 
+void PianoRollComponent::playKeyAt (float y)
+{
+    const auto pitch = juce::jlimit (lowestPitch, highestPitch, yToPitch (y));
+
+    // Once per key: a press, or a drag reaching a new one. A drag along one
+    // key would otherwise retrigger it on every pixel.
+    if (pitch == lastKeyPlayed)
+        return;
+
+    lastKeyPlayed = pitch;
+
+    // Outside a kit's lanes there is nothing to hear.
+    if (showsDrumRows() && drumMap.find (pitch) == drumMap.end())
+        return;
+
+    previewNote (pitch, defaultNoteVelocity);
+}
+
 void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
 {
     const auto e = withModifiers (event, touchModifiers);
@@ -2360,7 +2382,20 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
     if (isTouchUi)
         undoManager.beginNewTransaction();
 
-    if (! pattern || e.position.x < (float) getKeyboardWidth())
+    // The key names play their note, as a keyboard would: the quickest way to
+    // find which lane of a kit is the snare without writing a note to hear it.
+    if (e.position.x < (float) getKeyboardWidth())
+    {
+        if (! e.mods.isPopupMenu())
+        {
+            dragMode = DragMode::keyboard;
+            lastKeyPlayed = -1;   // a second press on the same key plays it again
+            playKeyAt (e.position.y);
+        }
+        return;
+    }
+
+    if (! pattern)
         return;
 
     grabKeyboardFocus();   // the tool keys and Backspace are ours once the roll is clicked
@@ -2550,6 +2585,13 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
     carve::perf::Scope perfProbe ("roll.drag");
     if (twoFingerScroll.mouseDrag (e, getViewport()))
         return;
+
+    // Running a finger down the keys plays each one it reaches.
+    if (dragMode == DragMode::keyboard)
+    {
+        playKeyAt (e.position.y);
+        return;
+    }
 
     if (! pattern)
         return;

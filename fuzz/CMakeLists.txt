@@ -90,6 +90,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/PatternSplit.cpp
     ${CMAKE_SOURCE_DIR}/src/model/UstImport.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Voicebank.cpp
+    ${CMAKE_SOURCE_DIR}/src/voice/VoicebankArchive.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/UtauLayout.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Arpasing.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/EnglishLyric.cpp
@@ -113,7 +114,8 @@ set(CARVE_FUZZ_TARGETS
     ust         # targets/UstFuzz.cpp        .ust import into a UTAU pattern
     midi        # targets/MidiFuzz.cpp       MIDI import into a pattern, and as a song
     gif         # targets/GifFuzz.cpp        animated GIFs and flipbooks
-    voicebank)  # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml
+    voicebank   # targets/VoicebankFuzz.cpp  oto.ini, prefix.map, character.txt/.yaml
+    zip)        # targets/ZipFuzz.cpp        a voicebank's zip: its names, its entries, the install
 
 add_custom_target(carve-fuzzers)
 add_custom_target(carve-fuzz-replays)

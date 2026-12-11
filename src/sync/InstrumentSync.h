@@ -23,7 +23,7 @@ te::Plugin* findInstrument (te::AudioTrack&);
 void restorePluginState (te::ExternalPlugin&, const juce::String& base64);
 
 // Whether every sampler has read the files its sounds name (see
-// flushSamplerLoads).
+// flushSamplerLoads and countSamplerSounds).
 bool samplerSoundsAreLoaded (te::Edit&);
 
 } // namespace carve::sync::detail

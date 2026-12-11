@@ -281,6 +281,33 @@ private:
         });
     }
 
+    // On macOS this is how the Finder hands over the files it opens with the
+    // app, at launch as well as later: JUCE's application:openFiles: calls it
+    // with their paths, quoted where they hold spaces. initialise has run by
+    // then, as the files come through the run loop it starts.
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        auto* main = getMainComponent();
+
+        if (main == nullptr)
+            return;
+
+        juce::StringArray paths;
+        paths.addTokens (commandLine, true);
+
+        // One song at a time: the first of several is the one opened.
+        for (auto path : paths)
+        {
+            path = path.unquoted();
+
+            if (juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile())
+            {
+                main->openSongFromSystem (juce::File (path));
+                return;
+            }
+        }
+    }
+
     MainComponentActions* getMainComponent() const
     {
         return mainWindow != nullptr ? dynamic_cast<MainComponentActions*> (mainWindow->getContentComponent())

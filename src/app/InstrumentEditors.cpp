@@ -1,4 +1,5 @@
 #include "InstrumentEditors.h"
+#include "MessageBoxes.h"
 
 #include "AcousticDrumsEditor.h"
 #include "BassModelEditor.h"
@@ -84,7 +85,7 @@ namespace
             const auto sent = host.sendBreakSlicesToKit (slices, kitId);
 
             if (sent < (int) slices.size())
-                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Send to Drum Kit"),
+                showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Send to Drum Kit"),
                     sent == 0 ? TRANS ("The kit has no empty pads.")
                               : TRANS ("<sent> of <total> slices sent - the kit ran out of empty pads.")
                                     .replace ("<sent>", juce::String (sent))
@@ -103,6 +104,7 @@ namespace
     {
         auto editor = std::make_unique<UtauEditor> (singer);
         editor->onLoadVoicebank = [&host] { host.chooseVoicebankForSelected(); };
+        editor->onLoadVoicebankZip = [&host] { host.chooseVoicebankZipForSelected(); };
         editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
         editor->getSingers = [&host] { return host.getRecentMedia (MediaKind::voicebank); };
         editor->onVoicebankDropped = [&host] (const juce::File& folder) { host.voicebankDroppedOnSelected (folder); };

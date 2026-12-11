@@ -38,6 +38,7 @@ class UtauEditor : public InstrumentEditorBase<plugins::UtauPlugin>,
 {
 public:
     std::function<void()> onLoadVoicebank;
+    std::function<void()> onLoadVoicebankZip;   // a voicebank as the zip it came in (#166)
     std::function<void()> onOpenSoundLibrary;
     std::function<void (const juce::File& folder)> onVoicebankDropped;
 

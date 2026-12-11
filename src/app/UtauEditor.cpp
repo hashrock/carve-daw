@@ -170,7 +170,9 @@ void UtauEditor::resized()
 
 bool UtauEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return files.size() == 1 && juce::File (files[0]).isDirectory();
+    // A voicebank's folder, or the zip it came in.
+    return files.size() == 1
+        && (juce::File (files[0]).isDirectory() || juce::File (files[0]).hasFileExtension ("zip"));
 }
 
 void UtauEditor::filesDropped (const juce::StringArray& files, int, int)
@@ -188,7 +190,7 @@ bool UtauEditor::sideBySide (int width) const
 
 UtauEditor::SingerButton::SingerButton() : juce::Button ("Singer")
 {
-    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, or a folder"));
+    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a folder, or a zip"));
     setWantsKeyboardFocus (false);
 }
 
@@ -262,8 +264,11 @@ void UtauEditor::showSingerMenu()
     if (! singers.empty())
         menu.addSeparator();
 
-    constexpr int chooseFolderId = 10000, libraryId = 10001;
+    // A zip as well as a folder: a voicebank comes as a zip, and unpacking
+    // one somewhere else can garble its Japanese names past singing (#166).
+    constexpr int chooseFolderId = 10000, libraryId = 10001, chooseZipId = 10002;
     menu.addItem (chooseFolderId, TRANS ("Choose Folder..."));
+    menu.addItem (chooseZipId, TRANS ("Choose Zip..."));
     menu.addItem (libraryId, TRANS ("Get More Singers..."));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&singerButton),
@@ -276,6 +281,11 @@ void UtauEditor::showSingerMenu()
         {
             if (safe->onLoadVoicebank)
                 safe->onLoadVoicebank();
+        }
+        else if (result == chooseZipId)
+        {
+            if (safe->onLoadVoicebankZip)
+                safe->onLoadVoicebankZip();
         }
         else if (result == libraryId)
         {

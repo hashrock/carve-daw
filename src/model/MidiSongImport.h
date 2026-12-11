@@ -71,9 +71,11 @@ Song makeScratchFor (const Song& target);
 // On any thread, as long as nothing else holds `scratch`. Where the options
 // take the file's tempo and signatures they replace the scratch's first.
 // `shouldStop` is asked between parts; once it says yes what comes back is
-// unfinished, for throwing away.
+// unfinished, for throwing away. `onProgress` hears, after each part, how
+// many of the file's parts are built, on the thread prepare runs on.
 PreparedImport prepare (const ImportedSong&, Song scratch, const SongImportOptions&,
-                        const std::function<bool()>& shouldStop = {});
+                        const std::function<bool()>& shouldStop = {},
+                        const std::function<void (int partsDone, int numParts)>& onProgress = {});
 
 // On the message thread: the prepared generators and clips added to `target`
 // (and its tempo map replaced, if the options said so). Quick next to

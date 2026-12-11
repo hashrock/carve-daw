@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# Build the App Store package of the iPad app. Like scripts/appstore.sh, its
-# Mac counterpart, it does not upload anything: Transporter does that, by hand.
+# Build the App Store package of the iPad app, and upload it if asked, as
+# scripts/appstore.sh, its Mac counterpart, does.
 #
 #   scripts/appstore-ios.sh               build, check, cloud-sign: dist/appstore/CarveDAW-iPad-<version>-<build>.ipa
 #   scripts/appstore-ios.sh --check-only  build and check only. Nothing is sent to Apple but
 #                                         the development signing a device build needs
+#   scripts/appstore-ios.sh --upload      all of the first, then send it to App Store Connect (no Transporter)
 #
 # The iPad build is always the store's licences (see LICENSING.md): there is
 # no AGPL iPad binary, and configuring for iOS turns CARVE_APP_STORE on.
@@ -34,9 +35,10 @@ mode=cloud
 case "${1-}" in
     "") ;;
     --check-only) mode=check ;;
-    *) echo "usage: $0 [--check-only]" >&2; exit 2 ;;
+    --upload) mode=upload ;;
+    *) echo "usage: $0 [--check-only | --upload]" >&2; exit 2 ;;
 esac
-[[ $# -le 1 ]] || { echo "usage: $0 [--check-only]" >&2; exit 2; }
+[[ $# -le 1 ]] || { echo "usage: $0 [--check-only | --upload]" >&2; exit 2; }
 
 product="Carve DAW"
 bundle_id=com.hashrock.carve
@@ -256,4 +258,24 @@ check_signed_app "$work/ipa/Payload/$product.app"
 
 echo "appstore-ios: the app inside the .ipa passed the same checks"
 echo "appstore-ios: $ipa ($(du -h "$ipa" | cut -f1))"
-echo "appstore-ios: upload it with Transporter. This script does not."
+[[ $mode == upload ]] || { echo "appstore-ios: upload it with Transporter, or run again with --upload"; exit 0; }
+
+# --- upload ------------------------------------------------------------------
+#
+# Only once the .ipa above has passed its checks. `destination = upload`
+# leaves no .ipa behind to check, so the same archive is exported a
+# second time, signed the same way, and xcodebuild sends that one to App
+# Store Connect as the Apple ID signed in to Xcode: no API key or password.
+
+/usr/libexec/PlistBuddy -c "Set :destination upload" "$options"
+upload_log="$build_dir/appstore-upload.log"
+
+echo "appstore-ios: uploading build $build_number of $version to App Store Connect..."
+
+if ! xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+        -exportPath "$work/upload" -allowProvisioningUpdates > "$upload_log" 2>&1; then
+    grep -E "error: " "$upload_log" | head -10 >&2 || true
+    die "the upload failed (log: $upload_log). A build number App Store Connect already has is refused: BUILD_NUMBER=<higher> $0 --upload"
+fi
+
+echo "appstore-ios: uploaded. App Store Connect processes it before it shows under TestFlight"

@@ -531,6 +531,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/UtauPlugin.cpp
     src/voice/Voicebank.h
     src/voice/Voicebank.cpp
+    src/voice/VoicebankArchive.h
+    src/voice/VoicebankArchive.cpp
     src/voice/LyricText.h
     src/voice/LyricText.cpp
     src/voice/VoiceSynth.h
@@ -1160,6 +1162,14 @@ if(APPLE AND NOT CARVE_IOS)
 endif()
 string(APPEND CARVE_PLIST_TO_MERGE "
 </dict></plist>")
+# A song double-clicked in the Finder opens in the app; without the type in
+# Info.plist the Finder offers the app only through Open With, and nothing
+# tells the app which file it was. The iPad has no Finder to ask, and an
+# iOS document type needs a UTI declared with it, so the Mac alone.
+set(CARVE_DOCUMENT_EXTENSIONS "")
+if(APPLE AND NOT CARVE_IOS)
+    set(CARVE_DOCUMENT_EXTENSIONS carve)
+endif()
 juce_add_gui_app(carve
     PRODUCT_NAME "Carve DAW"
     BUNDLE_ID    "com.hashrock.carve"
@@ -1171,6 +1181,7 @@ juce_add_gui_app(carve
     ICON_BIG     "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png"
     BUILD_VERSION "${CARVE_BUILD_NUMBER}"
     PLIST_TO_MERGE "${CARVE_PLIST_TO_MERGE}"
+    DOCUMENT_EXTENSIONS ${CARVE_DOCUMENT_EXTENSIONS}
     # Never: the app opens no audio input on either system (see
     # EngineSetup.h), and an Info.plist that says why it wants the microphone
     # is a claim that it does -- one App Review holds an app to.
@@ -1195,6 +1206,7 @@ target_sources(carve PRIVATE
     src/app/Translations_ja.h
     src/app/MainComponent.h
     src/app/MainComponentActions.h
+    src/app/MessageBoxes.h
     src/app/MainComponent.cpp
     src/app/CoreSongBench.cpp
     src/app/TransportBar.h
@@ -1532,6 +1544,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
+        src/voice/VoicebankArchive.cpp
         src/voice/LyricText.cpp
         src/model/UstImport.cpp
         src/model/PatternSplit.cpp
@@ -1567,6 +1580,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
+        tests/VoicebankArchiveTests.cpp
         tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
         tests/EnglishLyricTests.cpp
@@ -1747,6 +1761,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/visual/MediaCache.cpp
         src/visual/VisualRenderer.cpp
         src/voice/Voicebank.cpp
+        src/voice/VoicebankArchive.cpp
         src/voice/LyricText.cpp
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp

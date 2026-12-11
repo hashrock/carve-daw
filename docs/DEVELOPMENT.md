@@ -281,6 +281,7 @@ assert に引っかかるものは CI で初めて出ることがある。その
 | `midi` | `midiio::read` (`.mid`) | パターンに `applyToPattern` で書き込み、ノートがモデルの範囲内か見る |
 | `gif` | `decodeGif` / `Flipbook::fromGif` | `decodeMedia` と同じ分岐。フリップブックは描画して、保存し直して読めるかも見る |
 | `voicebank` | `Voicebank::load` (oto.ini・prefix.map・character.txt/.yaml) | 歌詞の解決 (`resolve`・VC・ARPAsing のダイフォン) と `utau::layoutNote` |
+| `zip` | `archive::readEntries` (ボイスバンクの zip、名前は Shift_JIS/UTF-8) | 名前から作るパスがフォルダの外に出ないこと、各エントリーを展開できるか、宣言サイズが小さければ `archive::install` まで通して読み込む |
 
 `voicebank` は入力を `\0\0` で区切って `oto.ini` / `sub/oto.ini` / `prefix.map` / `character.txt` / `character.yaml` の順にプロセスごとの一時フォルダへ書き、そのフォルダを読ませる。区切りが足りない分のファイルは存在しない扱い。
 
@@ -379,7 +380,8 @@ GitHub Release (draft) に添付する。証明書 (.p12 を base64) と公証�
 アプリのアップデート確認 (`src/app/UpdateFeed.h`) が読む `update.json` は、
 Pages のワークフロー (`.github/workflows/pages.yml`) が最新の**公開済み**リリースから
 `scripts/update-feed.py` で書き、サイトと一緒にデプロイする。リリースを公開すると
-それだけでワークフローが走るので、手で書くものはない。ドラフトのあいだは載らないので、
+それだけでワークフローが走るので、手で書くものはない (github-pages 環境は main からしか
+デプロイを受けないので、リリースで起動した実行は main での実行を起こすだけ)。ドラフトのあいだは載らないので、
 配布物が揃う前のバージョンをアプリが知らせることはない。形式を古いアプリが読み違える
 ように変えるときは `schema` を上げる (古いアプリは何も言わなくなる)。
 

@@ -328,6 +328,17 @@ void flushSamplerLoads (te::Edit& edit)
     waitForVoiceRenders (edit, 300000);
 }
 
+int countPendingVoiceNotes (te::Edit& edit)
+{
+    int pending = 0;
+
+    for (auto track : te::getAudioTracks (edit))
+        if (auto singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
+            pending += singer->getNumPending();
+
+    return pending;
+}
+
 bool waitForVoiceRenders (te::Edit& edit, int timeoutMs)
 {
     bool allDone = true;

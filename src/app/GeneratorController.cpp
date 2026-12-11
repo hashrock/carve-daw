@@ -1,6 +1,9 @@
 #include "GeneratorController.h"
+#include "ActivityIndicator.h"
+#include "MessageBoxes.h"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 
 #include "DrumPadGrid.h"
@@ -9,6 +12,7 @@
 #include "model/MidiPatternIO.h"
 #include "model/UstImport.h"
 #include "voice/Voicebank.h"
+#include "voice/VoicebankArchive.h"
 #include "SandboxAccess.h"
 #include "AppFiles.h"
 #include "TouchUi.h"
@@ -27,6 +31,7 @@ GeneratorController::GeneratorController (te::Engine& engineToUse, model::Song s
 GeneratorController::~GeneratorController()
 {
     song.state.removeListener (this);
+    zipInstall.reset();   // stops the unpacking, which removes what it had written
 }
 
 // One bar of whatever the song opens in, so a 6/8 song doesn't hand every new
@@ -582,10 +587,25 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
 
 void GeneratorController::addUtauGenerator (const juce::File& folder)
 {
-    auto generator = addGenerator (voice::Voicebank::readName (folder), model::Generator::utauType, nullptr);
-    generator.setVoicebankFolder (folder, &undoManager);
-    rememberMedia (MediaKind::voicebank, folder);
-    refresh();
+    showingVoicebankLoad (folder, [this, folder]
+    {
+        auto generator = addGenerator (voice::Voicebank::readName (folder), model::Generator::utauType, nullptr);
+        generator.setVoicebankFolder (folder, &undoManager);
+        rememberMedia (MediaKind::voicebank, folder);
+        refresh();
+    });
+}
+
+void GeneratorController::showingVoicebankLoad (const juce::File& folder, std::function<void()> work)
+{
+    if (! runAfterShowing)
+    {
+        work();
+        return;
+    }
+
+    runAfterShowing (TRANS ("Loading the voicebank <name>...").replace ("<name>", ActivityIndicator::shortName (voice::Voicebank::readName (folder))),
+                     std::move (work));
 }
 
 void GeneratorController::assignVoicebank (model::Generator generator, const juce::File& folder)
@@ -593,6 +613,17 @@ void GeneratorController::assignVoicebank (model::Generator generator, const juc
     if (! generator.isUtau() || ! folder.isDirectory())
         return;
 
+    // By id, not the generator itself: the song can change while the line
+    // saying so is being drawn.
+    showingVoicebankLoad (folder, [this, id = generator.getId(), folder]
+    {
+        if (auto target = song.findGenerator (id); target && target->isUtau())
+            assignVoicebankNow (*target, folder);
+    });
+}
+
+void GeneratorController::assignVoicebankNow (model::Generator generator, const juce::File& folder)
+{
     undoManager.beginNewTransaction();
     const bool wasEmpty = generator.getSounds().empty();
     generator.setVoicebankFolder (folder, &undoManager);
@@ -651,10 +682,159 @@ double GeneratorController::getBeatsPerBar() const
     return song.getTimeSigAt (0.0).getBeatsPerBar();
 }
 
-void GeneratorController::voicebankDroppedOnSelected (const juce::File& folder)
+void GeneratorController::voicebankDroppedOnSelected (const juce::File& folderOrZip)
 {
-    if (auto generator = getSelectedGenerator())
-        assignVoicebank (*generator, folder);
+    auto generator = getSelectedGenerator();
+
+    if (! generator || ! generator->isUtau())
+        return;
+
+    if (folderOrZip.existsAsFile() && folderOrZip.hasFileExtension ("zip"))
+        installVoicebankZip (folderOrZip, generator->getId());
+    else
+        assignVoicebank (*generator, folderOrZip);
+}
+
+//==============================================================================
+// A voicebank's zip
+
+// The unpacking, on a thread so the app stays usable through the seconds a
+// bank of a few hundred megabytes takes, and the result handed back on the
+// message thread. Destroying it stops the thread, and archive::install then
+// takes away what it had written.
+class GeneratorController::ZipInstall : private juce::Thread
+{
+public:
+    using Done = std::function<void (const voice::archive::InstallResult&)>;
+
+    ZipInstall (juce::File zipToUnpack, Done onDone)
+        : juce::Thread ("Carve voicebank zip"), zip (std::move (zipToUnpack)), done (std::move (onDone))
+    {
+        startThread();
+    }
+
+    ~ZipInstall() override
+    {
+        *alive = false;
+        stopThread (10000);
+    }
+
+    const juce::File& getZip() const  { return zip; }
+    float getProgress() const          { return progress.load(); }
+
+private:
+    void run() override
+    {
+        auto outcome = voice::archive::install (zip, appfiles::unpackedVoicebanks(), [this] (double fraction)
+        {
+            progress = (float) fraction;
+            return ! threadShouldExit();
+        });
+
+        juce::MessageManager::callAsync ([alivePtr = alive, onDone = done, result = std::move (outcome)]
+        {
+            if (*alivePtr)
+                onDone (result);
+        });
+    }
+
+    const juce::File zip;
+    const Done done;
+    std::atomic<float> progress { 0.0f };
+
+    // Read on the message thread only, after the thread has posted: false
+    // once this is gone, so a result that arrives after it is dropped.
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
+};
+
+static constexpr const char* lastVoicebankZipDirectoryKey = "lastVoicebankZipDirectory";
+
+void GeneratorController::chooseVoicebankZipForSelected()
+{
+    auto generator = getSelectedGenerator();
+
+    if (! generator || ! generator->isUtau())
+        return;
+
+    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+                                     .getValue (lastVoicebankZipDirectoryKey));
+
+    sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose a voicebank zip"),
+                                                         remembered.isDirectory() ? remembered
+                                                                                  : juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                                                                        .getChildFile ("Downloads"),
+                                                         "*.zip");
+
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                [this, generatorId = generator->getId()] (const juce::FileChooser& chooser)
+    {
+        if (const auto zip = sandbox::claimChosen (chooser.getURLResult()); zip.existsAsFile())
+        {
+            engine.getPropertyStorage().getPropertiesFile()
+                .setValue (lastVoicebankZipDirectoryKey, zip.getParentDirectory().getFullPathName());
+            installVoicebankZip (zip, generatorId);
+        }
+    });
+}
+
+void GeneratorController::installVoicebankZip (const juce::File& zip, const juce::String& generatorId)
+{
+    if (zipInstall != nullptr)
+    {
+        showMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Voicebank"),
+                     TRANS ("<file> is still being unpacked. Try again once it is done.")
+                         .replace ("<file>", zipInstall->getZip().getFileName()));
+        return;
+    }
+
+    zipInstall = std::make_unique<ZipInstall> (zip, [this, generatorId, zipName = zip.getFileName()]
+                                                    (const voice::archive::InstallResult& result)
+    {
+        zipInstall.reset();
+
+        using Problem = voice::archive::InstallResult::Problem;
+
+        if (result.problem == Problem::cancelled)
+            return;
+
+        if (result.problem != Problem::none)
+        {
+            const auto message = [&]
+            {
+                switch (result.problem)
+                {
+                    case Problem::notAZip:      return TRANS ("<file> is not a zip this can read.").replace ("<file>", zipName);
+                    case Problem::noOtoIni:     return TRANS ("<file> has no oto.ini in it, so it is not a UTAU voicebank.").replace ("<file>", zipName);
+                    case Problem::cannotCreate: return TRANS ("Could not create <folder>.").replace ("<folder>", result.detail);
+                    case Problem::cannotUnpack: return TRANS ("Could not unpack <name>. Is there room on the disk?").replace ("<name>", result.detail);
+                    case Problem::cannotMove:   return TRANS ("Could not move the voicebank into place.");
+                    case Problem::none:
+                    case Problem::cancelled:    break;
+                }
+
+                return juce::String();
+            }();
+
+            showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Could not add the voicebank"), message);
+            return;
+        }
+
+        // To the generator it was meant for, even if another is selected by
+        // now; if that one has gone, the bank is still in the recent list.
+        if (auto target = song.findGenerator (generatorId); target && target->isUtau())
+            assignVoicebank (*target, result.folder);
+        else
+            rememberMedia (MediaKind::voicebank, result.folder);
+    });
+}
+
+std::optional<ActivityIndicator::Activity> GeneratorController::getVoicebankUnpacking() const
+{
+    if (zipInstall == nullptr)
+        return std::nullopt;
+
+    return ActivityIndicator::Activity { TRANS ("Unpacking <file>...").replace ("<file>", ActivityIndicator::shortName (zipInstall->getZip().getFileName())),
+                      zipInstall->getProgress() };
 }
 
 //==============================================================================
@@ -1145,8 +1325,8 @@ void GeneratorController::newFlipbook (model::Generator generator, double startB
 
     if (! visual::Flipbook().save (file))
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                     TRANS ("Could not write") + " " + appfiles::describe (file));
         return;
     }
 
@@ -1177,8 +1357,8 @@ void GeneratorController::newFlipbookIn (const juce::File& folder)
 
     if (! visual::Flipbook().save (file))
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
-                                                TRANS ("Could not write") + " " + appfiles::describe (file));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("New Flipbook"),
+                     TRANS ("Could not write") + " " + appfiles::describe (file));
         return;
     }
 
@@ -1216,10 +1396,10 @@ void GeneratorController::editFlipbook (const juce::File& file)
     {
         // A damaged one still plays what could be read, but is not opened:
         // saving that over the file would make the damage permanent.
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
-                                                TRANS ("Could not read") + " " + appfiles::describe (file)
-                                                    + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
-                                                               : juce::String()));
+        showMessage (juce::MessageBoxIconType::WarningIcon, TRANS ("Edit Flipbook"),
+                     TRANS ("Could not read") + " " + appfiles::describe (file)
+                         + (damaged ? "\n\n" + TRANS ("Part of it is damaged, so it was not opened and nothing in it was changed.")
+                                    : juce::String()));
         return;
     }
 
@@ -2017,9 +2197,9 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         if (! model::midiio::writePattern (*currentPattern, destination, song.getTempo(),
                                            song.getTimeSigAt (0.0)))
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Export failed"),
-                                                         TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (destination)));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Export failed"),
+                               TRANS ("Could not write <file>").replace ("<file>", appfiles::describe (destination)));
             return false;
         }
 
@@ -2032,8 +2212,8 @@ void GeneratorController::exportPatternToMidi (const juce::String& generatorId,
         const auto destination = appfiles::freshChild (appfiles::exports(), name, ".mid");
 
         if (write (destination))
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
-                                                         TRANS ("Saved to <file>").replace ("<file>", appfiles::describe (destination)));
+            showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Exported"),
+                               TRANS ("Saved to <file>").replace ("<file>", appfiles::describe (destination)));
         return;
     }
 
@@ -2069,10 +2249,10 @@ void GeneratorController::importMidiIntoPattern (const juce::String& generatorId
 
         if (! imported)
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Import failed"),
-                                                         TRANS ("Could not read <file> as a MIDI file.")
-                                                             .replace ("<file>", source.getFileName()));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Import failed"),
+                               TRANS ("Could not read <file> as a MIDI file.")
+                                   .replace ("<file>", source.getFileName()));
             return;
         }
 
@@ -2123,10 +2303,10 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
 
         if (! imported)
         {
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
-                                                         TRANS ("Import failed"),
-                                                         TRANS ("Could not read <file> as a UTAU sequence.")
-                                                             .replace ("<file>", source.getFileName()));
+            showNativeMessage (juce::MessageBoxIconType::WarningIcon,
+                               TRANS ("Import failed"),
+                               TRANS ("Could not read <file> as a UTAU sequence.")
+                                   .replace ("<file>", source.getFileName()));
             return;
         }
 
@@ -2193,8 +2373,8 @@ void GeneratorController::importUstIntoPattern (const juce::String& generatorId,
             notes.add (TRANS ("No voicebank is loaded, so the UST's preutterance and overlap were not read."));
 
         if (! notes.isEmpty())
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"),
-                                                         notes.joinIntoString ("\n"));
+            showNativeMessage (juce::MessageBoxIconType::InfoIcon, TRANS ("Imported"),
+                               notes.joinIntoString ("\n"));
     });
 }
 

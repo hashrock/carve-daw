@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Build the Mac App Store package of Carve DAW. It does not upload anything:
-# that is Transporter's job, by hand.
+# Build the Mac App Store package of Carve DAW, and upload it if asked.
 #
 #   scripts/appstore.sh               build, check, cloud-sign: dist/appstore/CarveDAW-<version>-<build>.pkg
 #   scripts/appstore.sh --check-only  build and check only. No certificate, and nothing is sent to Apple
+#   scripts/appstore.sh --upload      all of the first, then send it to App Store Connect (no Transporter)
 #
 # This is not scripts/release.sh. That one makes the AGPL disk image with a
 # Developer ID; this one makes the other distribution described in
@@ -16,7 +16,8 @@
 # `xcodebuild -exportArchive -allowProvisioningUpdates` signs the app with the
 # certificate Apple keeps (Cloud Managed Apple Distribution), makes and embeds
 # the provisioning profile, and signs the installer package. That signing and
-# profile request is the only thing here that talks to Apple.
+# profile request is the only thing here that talks to Apple, but for the
+# upload --upload asks for, made as the same Apple ID.
 #
 # Environment:
 #   TEAM_ID        the developer team. Default: 5WLLZHK49R
@@ -32,9 +33,10 @@ mode=cloud
 case "${1-}" in
     "") ;;
     --check-only) mode=check ;;
-    *) echo "usage: $0 [--check-only]" >&2; exit 2 ;;
+    --upload) mode=upload ;;
+    *) echo "usage: $0 [--check-only | --upload]" >&2; exit 2 ;;
 esac
-[[ $# -le 1 ]] || { echo "usage: $0 [--check-only]" >&2; exit 2; }
+[[ $# -le 1 ]] || { echo "usage: $0 [--check-only | --upload]" >&2; exit 2; }
 
 product="Carve DAW"
 bundle_id=com.hashrock.carve
@@ -275,7 +277,7 @@ echo "appstore: checks passed (ad hoc signature, App Sandbox): $app"
 # export it for App Store Connect: it re-signs with the cloud certificate,
 # keeping the entitlements the app is already signed with, embeds the profile
 # it makes, and builds the signed package. `destination = export` is what
-# keeps it from uploading.
+# keeps it from uploading (--upload asks for that at the end).
 
 version=$(plist "$info" CFBundleShortVersionString)
 archive="$build_dir/CarveDAW.xcarchive"
@@ -336,4 +338,24 @@ cp "$export_dir/DistributionSummary.plist" "${pkg%.pkg}.DistributionSummary.plis
 check_pkg "$pkg"
 echo "appstore: the app inside the package passed the same checks"
 echo "appstore: $pkg ($(du -h "$pkg" | cut -f1))"
-echo "appstore: upload it with Transporter. This script does not."
+[[ $mode == upload ]] || { echo "appstore: upload it with Transporter, or run again with --upload"; exit 0; }
+
+# --- upload ------------------------------------------------------------------
+#
+# Only once the package above has passed its checks. `destination = upload`
+# leaves no package behind to check, so the same archive is exported a
+# second time, signed the same way, and xcodebuild sends that one to App
+# Store Connect as the Apple ID signed in to Xcode: no API key or password.
+
+/usr/libexec/PlistBuddy -c "Set :destination upload" "$options"
+upload_log="$build_dir/appstore-upload.log"
+
+echo "appstore: uploading build $build_number of $version to App Store Connect..."
+
+if ! xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+        -exportPath "$work/upload" -allowProvisioningUpdates > "$upload_log" 2>&1; then
+    grep -E "error: " "$upload_log" | head -10 >&2 || true
+    die "the upload failed (log: $upload_log). A build number App Store Connect already has is refused: BUILD_NUMBER=<higher> $0 --upload"
+fi
+
+echo "appstore: uploaded. App Store Connect processes it before it shows under TestFlight"

@@ -20,6 +20,7 @@
 #include "SoundLibraryWindow.h"
 #include "PlaylistComponent.h"
 #include "ShortcutHelpBar.h"
+#include "ActivityIndicator.h"
 #include "TransientMessage.h"
 #include "PlaylistEmptyHint.h"
 #include "PluginWindows.h"
@@ -59,6 +60,7 @@ public:
     void openRecentSong (int index) override;
     void clearRecentSongs() override;
     void openSampleSong (int index) override;
+    void openSongFromSystem (const juce::File&) override;
 
     void startCoreSongBench (const juce::File& song, double seconds, int bufferSize) override;
 
@@ -111,7 +113,8 @@ private:
     bool writeSongTo (const juce::File& file);
     void newSong();
     void openSong();
-    void openSongFile (const juce::File&);
+    void openSongFile (const juce::File&);   // says so first (ActivityIndicator::runAfterShowing)
+    void openSongFileNow (const juce::File&);
 
     // Where the song choosers open, kept apart from the folder the sample
     // choosers remember so that browsing samples does not drag the song's
@@ -374,6 +377,11 @@ private:
 
     // A shortcut's "nothing to do" and other passing news (TransientMessage.h).
     TransientMessage transientMessage;
+
+    // What is still being worked on in the background (ActivityIndicator.h).
+    ActivityIndicator activity;
+    RemainingWork voiceNotesLeft;
+    void addActivitySources();
     void showTransientMessage (const juce::String& text, const juce::String& buttonText = {},
                                std::function<void()> buttonAction = {});
 
