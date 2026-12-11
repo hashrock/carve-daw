@@ -829,8 +829,9 @@ carve_strict_warnings(carve-kernels)
 # a static library. WavetablePlugin then plays wt::rust::Engine
 # (src/kernels/wavetable/RustWavetableEngine.h) in place of wt::Engine; the
 # parameters, state, presets and editor are unchanged. Off by default: it
-# needs cargo and a carve-core checkout, and is tried on macOS (arm64,
-# x86_64 and universal) and iOS only.
+# needs cargo and a carve-core checkout. Wired up for macOS (arm64, x86_64
+# and universal), iOS, Linux and Windows (MSVC); built and run on the Apple
+# ones so far, the others only compiled for (cargo --target).
 #
 #   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON [-DCARVE_CORE_DIR=...]
 option(CARVE_RUST_WAVETABLE "Play the Wavetable synth with carve-core's Rust port (needs cargo)" OFF)
@@ -872,8 +873,32 @@ if(CARVE_RUST_WAVETABLE)
         endforeach()
         # Else the linker warns that each Rust object is for a newer macOS.
         list(APPEND _rust_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MSVC)
+        string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _rust_arch)
+        if(_rust_arch MATCHES "^(arm64|aarch64)$")
+            set(_rust_arch aarch64)
+        elseif(_rust_arch MATCHES "^(amd64|x86_64|x64)$")
+            set(_rust_arch x86_64)
+        else()
+            message(FATAL_ERROR "CARVE_RUST_WAVETABLE: no Rust target for ${CMAKE_SYSTEM_PROCESSOR}")
+        endif()
+        # MSVC: Rust links the release DLL runtime (msvcrt), CMake's default
+        # (/MD) for a release build; a debug build (/MDd) links, with a
+        # warning that two runtimes are in play.
+        if(MSVC)
+            set(_rust_triples ${_rust_arch}-pc-windows-msvc)
+        else()
+            set(_rust_triples ${_rust_arch}-unknown-linux-gnu)
+        endif()
+        unset(_rust_arch)
     else()
-        message(FATAL_ERROR "CARVE_RUST_WAVETABLE is only wired up for macOS and iOS so far")
+        message(FATAL_ERROR "CARVE_RUST_WAVETABLE is wired up for macOS, iOS, Linux and Windows (MSVC) only")
+    endif()
+    # What cargo names the static library.
+    if(MSVC)
+        set(_rust_lib_name carve_core.lib)
+    else()
+        set(_rust_lib_name libcarve_core.a)
     endif()
 
     if(CARVE_RUST_PROFILE STREQUAL "dev")
@@ -885,7 +910,7 @@ if(CARVE_RUST_WAVETABLE)
     set(_rust_libs)
     set(_rust_commands)
     foreach(_triple IN LISTS _rust_triples)
-        list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/libcarve_core.a")
+        list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/${_rust_lib_name}")
         list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS ${_rust_env}
             "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE} --no-default-features
             --manifest-path "${CARVE_CORE_DIR}/Cargo.toml" --target ${_triple} --target-dir "${_rust_dir}")
@@ -912,15 +937,24 @@ if(CARVE_RUST_WAVETABLE)
         VERBATIM)
     add_custom_target(carve-core-rust DEPENDS "${CARVE_RUST_LIB}")
 
+    # What rustc says the library needs (cargo rustc --crate-type staticlib
+    # -- --print native-static-libs), less what every program links anyway:
+    # Accelerate on Apple, for vDSP's FFT (elsewhere carve-core ports JUCE's
+    # fallback FFT, as JUCE uses there). Built without carve-core's "device"
+    # feature, so its audio output (cpal) and player are left out: the app
+    # has its own device.
+    if(APPLE)
+        set(_rust_link "-framework Accelerate")
+    elseif(MSVC)
+        set(_rust_link ntdll userenv ws2_32 dbghelp)
+    else()
+        set(_rust_link pthread dl m rt util gcc_s)
+    endif()
     add_library(carve-core-rust-lib STATIC IMPORTED GLOBAL)
     set_target_properties(carve-core-rust-lib PROPERTIES
         IMPORTED_LOCATION "${CARVE_RUST_LIB}"
         INTERFACE_INCLUDE_DIRECTORIES "${CARVE_CORE_DIR}/include"
-        # What rustc says the library needs (cargo rustc -- --print
-        # native-static-libs): Accelerate, for vDSP's FFT. Built without
-        # carve-core's "device" feature, so its audio output (cpal) and
-        # player are left out: the app has its own device.
-        INTERFACE_LINK_LIBRARIES "-framework Accelerate")
+        INTERFACE_LINK_LIBRARIES "${_rust_link}")
     add_dependencies(carve-core-rust-lib carve-core-rust)
 
     target_sources(carve-kernels PRIVATE
@@ -941,6 +975,8 @@ if(CARVE_RUST_WAVETABLE)
     unset(_rust_commands)
     unset(_rust_count)
     unset(_rust_sources)
+    unset(_rust_lib_name)
+    unset(_rust_link)
 endif()
 
 # To compare the two synths through the real engine: carve-core matches the
