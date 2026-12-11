@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 #include "carve_engine.h"
@@ -109,10 +110,77 @@ namespace
         return out;
     }
 
+    // The WAV file carve-core reads for a clip, which only reads WAV: the
+    // clip's own file if it is one, and otherwise that file decoded by the
+    // JUCE reader tracktion reads it with, written as 32-bit float so that
+    // carve-core gets the very samples. Kept in a cache by the source's
+    // path, size and time, so a song decodes each file once. Empty, with
+    // `why` filled, when it cannot be read.
+    //
+    // An AIFF comes out the same as in tracktion. A compressed file (FLAC,
+    // CAF, MP3, ...) does not: tracktion plays those through a buffered
+    // reader, and every clip of a file after its first sounds different from
+    // the same audio as an AIFF (up to -10 dBFS apart, in 006 with its clips
+    // converted); here a lossless file plays exactly as its AIFF does.
+    // tracktion's proxy file for such a file is not used either: it is made
+    // in the background and may be half written.
+    juce::File wavFor (te::WaveAudioClip& clip, juce::String& why)
+    {
+        const auto file = clip.getOriginalFile();
+        if (file.hasFileExtension ("wav"))
+            return file;
+
+        const auto key = file.getFullPathName() + "|" + juce::String (file.getSize()) + "|"
+                         + juce::String (file.getLastModificationTime().toMilliseconds());
+        const auto cached = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getChildFile ("carve-core-clips")
+                                .getChildFile (juce::String::toHexString (key.hashCode64()) + ".wav");
+        if (cached.existsAsFile())
+            return cached;
+
+        std::unique_ptr<juce::AudioFormatReader> reader (
+            clip.edit.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels <= 0
+            || reader->lengthInSamples > std::numeric_limits<int>::max())
+        {
+            why = "an audio clip whose file cannot be read";
+            return {};
+        }
+        juce::AudioBuffer<float> samples ((int) reader->numChannels, (int) reader->lengthInSamples);
+        reader->read (&samples, 0, samples.getNumSamples(), 0, true, true);
+
+        // Written beside, then moved into place: a render on another thread
+        // never reads half a file.
+        cached.getParentDirectory().createDirectory();
+        const auto partial = cached.getSiblingFile (cached.getFileNameWithoutExtension() + ".partial");
+        {
+            auto out = partial.createOutputStream();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> writer (
+                out != nullptr ? wav.createWriterFor (out.get(), reader->sampleRate, (unsigned int) reader->numChannels, 32, {}, 0) : nullptr);
+            if (writer == nullptr)
+            {
+                why = "an audio clip whose file cannot be decoded for it";
+                return {};
+            }
+            // The writer owns the stream now, and deletes it.
+            juce::ignoreUnused (out.release());
+            writer->writeFromAudioSampleBuffer (samples, 0, samples.getNumSamples());
+        }
+        if (! partial.moveFileTo (cached))
+        {
+            why = "an audio clip whose file cannot be decoded for it";
+            return {};
+        }
+        return cached;
+    }
+
     // A track's audio clips as carve-core plays them: { start (beats),
     // length and offset (seconds), file }. A clip carve-core would play
-    // differently -- stretched, looped, faded, reversed, at another level,
-    // or not a WAV file -- leaves the track out, with `why` saying so.
+    // differently -- stretched, looped, faded, reversed, or at another
+    // level -- leaves the track out, with `why` saying so. None of these
+    // can be set in Carve (ClipSync places a clip and nothing more); they
+    // are refused in case a song made elsewhere has them.
     juce::var audioClipsOf (te::AudioTrack& track, juce::String& why)
     {
         juce::Array<juce::var> out;
@@ -121,15 +189,13 @@ namespace
             auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
             if (wave == nullptr)
                 continue;
-            const auto file = wave->getOriginalFile();
             if (wave->isLooping() || wave->getFadeIn() > te::TimeDuration() || wave->getFadeOut() > te::TimeDuration()
                 || wave->getSpeedRatio() != 1.0 || wave->getIsReversed() || wave->getAutoTempo() || wave->getAutoPitch()
                 || wave->getPitchChange() != 0.0f || wave->getWarpTime() || wave->isMuted())
                 why = "an audio clip stretched, looped, faded or reversed";
             else if (wave->getGainDB() != 0.0f || wave->getPan() != 0.0f)
                 why = "an audio clip with its own level";
-            else if (! file.hasFileExtension ("wav"))
-                why = "an audio clip that is not a WAV file";
+            const auto file = why.isEmpty() ? wavFor (*wave, why) : juce::File();
             const auto position = wave->getPosition();
             out.add (object ({ { "start", wave->getStartBeat().inBeats() },
                                { "length", position.getLength().inSeconds() },
