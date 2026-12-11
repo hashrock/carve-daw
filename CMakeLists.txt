@@ -948,7 +948,10 @@ if(CARVE_RUST_WAVETABLE)
     if(APPLE)
         set(_rust_link "-framework Accelerate")
     elseif(MSVC)
-        set(_rust_link ntdll userenv ws2_32 dbghelp)
+        # synchronization: std's Mutex and Condvar wait with WaitOnAddress.
+        # rustc links it as a raw-dylib, which a static library does not
+        # carry, so --print native-static-libs leaves it out.
+        set(_rust_link ntdll userenv ws2_32 dbghelp synchronization)
     else()
         set(_rust_link pthread dl m rt util gcc_s)
     endif()
