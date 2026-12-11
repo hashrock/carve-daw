@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -402,7 +403,7 @@ namespace detail
         juce::String title;
     };
 
-    // IDs of the lines a walked menu adds, well above any the app gives its
+    // IDs of the lines a walked menu adds (every submenu line shares one), well above any the app gives its
     // own items.
     inline constexpr int menuBackId = 0x7ffe0000;
     inline constexpr int menuDimId = 0x7ffe0001;
@@ -414,6 +415,38 @@ namespace detail
         juce::String title;
     };
 
+    inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
+                               juce::PopupMenu::Options options,
+                               std::function<void (int)> callback);
+
+    // Moves a walked menu to another level from inside the tap that asked
+    // for it. JUCE asks this while the tapped menu is still on screen, so the
+    // next level is up before the old one goes; showing it from the old
+    // menu's result instead left a frame with no menu at all, and every step
+    // in and out flickered.
+    struct MenuStep final : juce::PopupMenu::CustomCallback
+    {
+        MenuStep (std::shared_ptr<std::vector<MenuLevel>> t, std::optional<MenuLevel> l,
+                  juce::PopupMenu::Options o, std::function<void (int)> c)
+            : trail (std::move (t)), into (std::move (l)), options (std::move (o)), callback (std::move (c)) {}
+
+        bool menuItemTriggered() override
+        {
+            if (into.has_value())
+                trail->push_back (*into);
+            else
+                trail->pop_back();
+
+            showMenuLevel (trail, options, callback);
+            return true;   // the old menu's result: its callback knows to ignore it
+        }
+
+        std::shared_ptr<std::vector<MenuLevel>> trail;
+        std::optional<MenuLevel> into;   // empty to go back
+        juce::PopupMenu::Options options;
+        std::function<void (int)> callback;
+    };
+
     // The last menu in the trail, its submenus turned into lines that show
     // them in its place.
     inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
@@ -422,13 +455,13 @@ namespace detail
     {
         const auto level = trail->back();
         juce::PopupMenu shown;
-        std::vector<MenuLevel> submenus;
 
         if (trail->size() > 1)
         {
             juce::PopupMenu::Item back (TRANS ("Back") + ": " + level.title);   // what a screen reader says
             back.itemID = menuBackId;
             back.customComponent = new MenuBackHeader (level.title);
+            back.customCallback = new MenuStep (trail, std::nullopt, options, callback);
             shown.addItem (std::move (back));
         }
 
@@ -445,8 +478,8 @@ namespace detail
                 }
                 else
                 {
-                    submenus.push_back ({ *item.subMenu, item.text });
-                    item.itemID = menuFirstSubmenuId + (int) submenus.size() - 1;
+                    item.itemID = menuFirstSubmenuId;
+                    item.customCallback = new MenuStep (trail, MenuLevel { *item.subMenu, item.text }, options, callback);
                     item.shortcutKeyDescription = submenuMarker();
                 }
 
@@ -456,22 +489,11 @@ namespace detail
             shown.addItem (std::move (item));
         }
 
-        shown.showMenuAsync (options, [trail, options, callback, submenus] (int result)
+        shown.showMenuAsync (options, [callback] (int result)
         {
-            if (result == menuBackId)
-            {
-                trail->pop_back();
-                showMenuLevel (trail, options, callback);
-            }
-            else if (result >= menuFirstSubmenuId && result < menuFirstSubmenuId + (int) submenus.size())
-            {
-                trail->push_back (submenus[(size_t) (result - menuFirstSubmenuId)]);
-                showMenuLevel (trail, options, callback);
-            }
-            else if (callback)
-            {
+            // Back and the submenu lines have already shown the next level.
+            if (result != menuBackId && result != menuFirstSubmenuId && callback)
                 callback (result);
-            }
         });
     }
 } // namespace detail
