@@ -914,6 +914,10 @@ Synth::Voice* Synth::startVoice (int note, float velocity)
                     chosen = v.get();
     }
 
+    // No voices at all (not prepared yet): nothing to start.
+    if (chosen == nullptr)
+        return nullptr;
+
     auto& v = *chosen;
     auto nextRandom = [this]
     {

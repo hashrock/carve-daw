@@ -66,6 +66,13 @@ jobs:
         with:
           arch: x64
 
+      # Git's coreutils ship a `link` that comes before MSVC's in bash's PATH,
+      # and cargo would link the build scripts with it.
+      - name: Hide Git's link
+        if: runner.os == 'Windows'
+        shell: bash
+        run: rm /usr/bin/link
+
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
