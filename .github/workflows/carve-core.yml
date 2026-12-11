@@ -1,0 +1,56 @@
+name: carve-core
+
+# carve-core (carve-core/, the Rust engine) on its own: its tests on the three
+# desktop platforms the app ships for. Minutes, so on every change to it.
+# Building the app with it is the heavier carve-core-bridge.yml.
+on:
+  pull_request:
+    paths: [carve-core/**, .github/workflows/carve-core.yml]
+  push:
+    branches: [main]
+    paths: [carve-core/**, .github/workflows/carve-core.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: carve-core
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Edition 2024 and let chains: stable 1.88 or later.
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core
+
+      # The default "device" feature plays through cpal, which on Linux is
+      # ALSA.
+      - name: Install ALSA headers
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      # Release: the sound as shipped, and the renders the tests make are
+      # many times faster. Not the doctests: assert_no_alloc's allocator is
+      # only there in a debug build, and lib.rs's doc example names it.
+      - name: Test
+        run: cargo test --release --lib --bins --tests
+
+      # The library as carve-daw links it (CMakeLists.txt,
+      # CARVE_RUST_WAVETABLE): without the device.
+      - name: Build without the device
+        run: cargo build --release --lib --no-default-features

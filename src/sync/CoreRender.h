@@ -14,7 +14,7 @@ struct CarveAnalysis;   // carve_engine.h
 struct CarveDry;
 
 // An experiment toward replacing tracktion's playback with carve-core's (the
-// Rust engine in ../carve-core; docs/carve-core.md): a song rendered with
+// Rust engine in carve-core/; carve-core/docs/README.md): a song rendered with
 // carve-core deciding when every note sounds and mixing the tracks, while
 // the instruments are still this app's plugins, set up by EditSync exactly as
 // for playback and called directly, outside tracktion's graph.

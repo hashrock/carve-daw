@@ -1,0 +1,75 @@
+//! The instruments, by the `type` a song names them with. One table, the same
+//! rule as carve-daw's GeneratorTypes.cpp: per-type differences live here and
+//! in each module, never in a branch on the type name elsewhere.
+
+use crate::instrument::{Instrument, Silence, Update};
+
+pub mod drum_synth;
+pub mod gabber_kick;
+pub mod hosted;
+pub mod test_tone;
+pub mod wavetable;
+
+type Factory = fn(&serde_json::Value) -> Result<Box<dyn Instrument>, String>;
+
+/// Turns a changed spec into new settings for an instrument of the same type
+/// that is already playing (`Instrument::apply_update`), at the given sample
+/// rate. Off the audio thread: may allocate and take its time. A type without
+/// one is rebuilt whenever its spec changes, cutting what it was playing.
+type UpdateFactory = fn(&serde_json::Value, f64) -> Result<Update, String>;
+
+struct Type {
+    name: &'static str,
+    create: Factory,
+    update: Option<UpdateFactory>,
+}
+
+const TYPES: &[Type] = &[
+    Type { name: "testTone", create: test_tone::from_json, update: Some(test_tone::prepare_update) },
+    Type { name: "wavetable", create: wavetable::from_json, update: Some(wavetable::prepare_update) },
+    Type { name: "drumSynth", create: drum_synth::from_json, update: Some(drum_synth::prepare_update) },
+    Type { name: "gabberKick", create: gabber_kick::from_json, update: Some(gabber_kick::prepare_update) },
+    // A plugin the host loads (hosted.rs). A changed spec rebuilds it.
+    Type { name: "hosted", create: hosted::create, update: None },
+];
+
+pub fn type_names() -> impl Iterator<Item = &'static str> {
+    TYPES.iter().map(|t| t.name)
+}
+
+fn type_name(spec: &serde_json::Value) -> Option<&str> {
+    spec.get("type").and_then(|t| t.as_str())
+}
+
+/// New settings for a playing instrument whose spec changed from `old` to
+/// `new`, or `None` when it has to be rebuilt: another type, or a type that
+/// cannot take updates.
+pub fn prepare_update(old: &serde_json::Value, new: &serde_json::Value, sample_rate: f64) -> Option<Result<Update, String>> {
+    let name = type_name(new)?;
+    if type_name(old) != Some(name) {
+        return None;
+    }
+    let f = TYPES.iter().find(|t| t.name == name)?.update?;
+    Some(f(new, sample_rate))
+}
+
+/// `spec` is `{ "type": "...", ...settings }`. An unknown type is an error
+/// rather than silence: this is a test bench, and a typo should be loud.
+pub fn create(spec: &serde_json::Value) -> Result<Box<dyn Instrument>, String> {
+    let name = type_name(spec).ok_or("instrument has no \"type\"")?;
+    match TYPES.iter().find(|t| t.name == name) {
+        Some(t) => (t.create)(spec),
+        None if name == "silence" => Ok(Box::new(Silence)),
+        None => Err(format!("unknown instrument type '{name}' (known: {})", type_names().collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// Reads an instrument's settings from its spec, ignoring the "type" key.
+/// Unknown keys are an error, missing ones take the default.
+pub fn settings_from_json<T: serde::de::DeserializeOwned>(spec: &serde_json::Value) -> Result<T, String> {
+    let mut v = spec.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("type");
+    }
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}

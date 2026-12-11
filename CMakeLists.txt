@@ -829,14 +829,14 @@ carve_strict_warnings(carve-kernels)
 # a static library. WavetablePlugin then plays wt::rust::Engine
 # (src/kernels/wavetable/RustWavetableEngine.h) in place of wt::Engine; the
 # parameters, state, presets and editor are unchanged. Off by default: it
-# needs cargo and a carve-core checkout. Wired up for macOS (arm64, x86_64
+# needs cargo; carve-core is in carve-core/. Wired up for macOS (arm64, x86_64
 # and universal), iOS, Linux and Windows (MSVC); built and run on the Apple
 # ones so far, the others only compiled for (cargo --target).
 #
-#   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON [-DCARVE_CORE_DIR=...]
+#   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON
 option(CARVE_RUST_WAVETABLE "Play the Wavetable synth with carve-core's Rust port (needs cargo)" OFF)
 if(CARVE_RUST_WAVETABLE)
-    set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../carve-core" CACHE PATH "carve-core's checkout")
+    set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/carve-core" CACHE PATH "carve-core's sources (the Rust engine, in this repository)")
     # release: the sound as shipped. dev: unoptimised, and the library then
     # aborts on any allocation inside its audio-thread entry points
     # (assert_no_alloc), the Rust counterpart of CARVE_REALTIME_SCOPE.

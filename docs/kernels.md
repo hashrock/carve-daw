@@ -91,11 +91,11 @@ iOS では作られない。
 ## 実験: Wavetable を Rust (carve-core) で鳴らす
 
 `-DCARVE_RUST_WAVETABLE=ON` (既定は OFF) で、WavetablePlugin の音だけを carve-core
-(`../carve-core`、`CARVE_CORE_DIR` で変更可) の Rust 版に差し替える。パラメータ・状態・プリセット・
-エディタは C++ のまま。cargo が要る。今は macOS と iOS だけ配線してある。
+(このリポジトリの `carve-core/`、`CARVE_CORE_DIR` で変更可) の Rust 版に差し替える。パラメータ・状態・プリセット・
+エディタは C++ のまま。cargo が要る。macOS、iOS、Linux、Windows (MSVC) に配線してある。Linux と Windows は CI でビルドとテストをしている。
 
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_RUST_WAVETABLE=ON -DCARVE_CORE_DIR=<carve-core>
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_RUST_WAVETABLE=ON
 cmake --build build --target carve-render --parallel 8    # cargo も一緒に走る (.rs を直すと再リンク)
 ```
 

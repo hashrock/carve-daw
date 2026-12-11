@@ -1,5 +1,5 @@
 // An experiment, not a feature: plays one of carve-core's JSON songs
-// (../carve-core/songs) through this app's engine and prints how long the
+// (carve-core/songs) through this app's engine and prints how long the
 // engine's audio callback takes, measured the way carve-core's iOS probe
 // measures its own (ios/main.m): each callback's time over the time its
 // audio lasts, the worst per second. Started by environment variables, so

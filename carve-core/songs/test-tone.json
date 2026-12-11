@@ -1,0 +1,21 @@
+{
+  "bpm": 120,
+  "tail": 0.5,
+  "tracks": [
+    {
+      "name": "Tone",
+      "instrument": { "type": "testTone" },
+      "volumeDb": -6,
+      "clips": [
+        {
+          "start": 0, "length": 8, "loop": 2,
+          "notes": [
+            { "beat": 0, "length": 0.5, "note": 60 },
+            { "beat": 0.5, "length": 0.5, "note": 64 },
+            { "beat": 1, "length": 1, "note": 67, "velocity": 80 }
+          ]
+        }
+      ]
+    }
+  ]
+}
