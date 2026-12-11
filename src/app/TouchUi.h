@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -402,7 +403,7 @@ namespace detail
         juce::String title;
     };
 
-    // IDs of the lines a walked menu adds, well above any the app gives its
+    // IDs of the lines a walked menu adds (every submenu line shares one), well above any the app gives its
     // own items.
     inline constexpr int menuBackId = 0x7ffe0000;
     inline constexpr int menuDimId = 0x7ffe0001;
@@ -414,21 +415,70 @@ namespace detail
         juce::String title;
     };
 
+    inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
+                               juce::PopupMenu::Options options,
+                               std::function<void (int)> callback,
+                               int slideFrom = 0);
+
+    // Brings a menu level in the way a navigation stack does: from the right
+    // going in, from the left going back, fading up as it comes. The whole
+    // window moves at its own size, so its lines are never laid out again on
+    // the way, as they would be if the menu grew or shrank.
+    inline void slideMenuIn (juce::Component& window, int from)
+    {
+        constexpr int distance = 24, milliseconds = 160;
+
+        const auto finalBounds = window.getBounds();
+        window.setBounds (finalBounds.translated (from * distance, 0));
+        window.setAlpha (0.0f);
+        juce::Desktop::getInstance().getAnimator().animateComponent (&window, finalBounds, 1.0f, milliseconds,
+                                                                     false, 2.0, 0.0);   // fast start, eased stop
+    }
+
+    // Moves a walked menu to another level from inside the tap that asked
+    // for it. JUCE asks this while the tapped menu is still on screen, so the
+    // next level is up before the old one goes; showing it from the old
+    // menu's result instead left a frame with no menu at all, and every step
+    // in and out flickered.
+    struct MenuStep final : juce::PopupMenu::CustomCallback
+    {
+        MenuStep (std::shared_ptr<std::vector<MenuLevel>> t, std::optional<MenuLevel> l,
+                  juce::PopupMenu::Options o, std::function<void (int)> c)
+            : trail (std::move (t)), into (std::move (l)), options (std::move (o)), callback (std::move (c)) {}
+
+        bool menuItemTriggered() override
+        {
+            if (into.has_value())
+                trail->push_back (*into);
+            else
+                trail->pop_back();
+
+            showMenuLevel (trail, options, callback, into.has_value() ? 1 : -1);
+            return true;   // the old menu's result: its callback knows to ignore it
+        }
+
+        std::shared_ptr<std::vector<MenuLevel>> trail;
+        std::optional<MenuLevel> into;   // empty to go back
+        juce::PopupMenu::Options options;
+        std::function<void (int)> callback;
+    };
+
     // The last menu in the trail, its submenus turned into lines that show
     // them in its place.
     inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
                                juce::PopupMenu::Options options,
-                               std::function<void (int)> callback)
+                               std::function<void (int)> callback,
+                               int slideFrom)
     {
         const auto level = trail->back();
         juce::PopupMenu shown;
-        std::vector<MenuLevel> submenus;
 
         if (trail->size() > 1)
         {
             juce::PopupMenu::Item back (TRANS ("Back") + ": " + level.title);   // what a screen reader says
             back.itemID = menuBackId;
             back.customComponent = new MenuBackHeader (level.title);
+            back.customCallback = new MenuStep (trail, std::nullopt, options, callback);
             shown.addItem (std::move (back));
         }
 
@@ -445,8 +495,8 @@ namespace detail
                 }
                 else
                 {
-                    submenus.push_back ({ *item.subMenu, item.text });
-                    item.itemID = menuFirstSubmenuId + (int) submenus.size() - 1;
+                    item.itemID = menuFirstSubmenuId;
+                    item.customCallback = new MenuStep (trail, MenuLevel { *item.subMenu, item.text }, options, callback);
                     item.shortcutKeyDescription = submenuMarker();
                 }
 
@@ -456,23 +506,16 @@ namespace detail
             shown.addItem (std::move (item));
         }
 
-        shown.showMenuAsync (options, [trail, options, callback, submenus] (int result)
+        shown.showMenuAsync (options, [callback] (int result)
         {
-            if (result == menuBackId)
-            {
-                trail->pop_back();
-                showMenuLevel (trail, options, callback);
-            }
-            else if (result >= menuFirstSubmenuId && result < menuFirstSubmenuId + (int) submenus.size())
-            {
-                trail->push_back (submenus[(size_t) (result - menuFirstSubmenuId)]);
-                showMenuLevel (trail, options, callback);
-            }
-            else if (callback)
-            {
+            // Back and the submenu lines have already shown the next level.
+            if (result != menuBackId && result != menuFirstSubmenuId && callback)
                 callback (result);
-            }
         });
+
+        // JUCE makes the menu's window the modal component before returning.
+        if (auto* window = juce::Component::getCurrentlyModalComponent(); slideFrom != 0 && window != nullptr)
+            slideMenuIn (*window, slideFrom);
     }
 } // namespace detail
 

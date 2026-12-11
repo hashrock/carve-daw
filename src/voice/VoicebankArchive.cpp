@@ -166,7 +166,7 @@ std::vector<Entry> readEntries (const juce::File& zipFile)
     juce::MemoryBlock tail;
     in.setPosition (total - tailSize);
 
-    if (in.readIntoMemoryBlock (tail, (ssize_t) tailSize) != (size_t) tailSize)
+    if (in.readIntoMemoryBlock (tail, (juce::pointer_sized_int) tailSize) != (size_t) tailSize)
         return {};
 
     const auto* data = static_cast<const juce::uint8*> (tail.getData());
@@ -186,7 +186,7 @@ std::vector<Entry> readEntries (const juce::File& zipFile)
     juce::MemoryBlock directory;
     in.setPosition (directoryOffset);
 
-    if (in.readIntoMemoryBlock (directory, (ssize_t) directorySize) != (size_t) directorySize)
+    if (in.readIntoMemoryBlock (directory, (juce::pointer_sized_int) directorySize) != (size_t) directorySize)
         return {};
 
     return parseDirectory (static_cast<const juce::uint8*> (directory.getData()), directory.getSize(), count);

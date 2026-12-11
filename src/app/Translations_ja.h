@@ -491,7 +491,8 @@ R"ja(
 "Choose a sample" = "サンプルを選択"
 "Choose an SF2 file" = "SF2 ファイルを選択"
 "Choose a voicebank folder" = "ボイスバンクのフォルダーを選択"
-"Choose Zip..." = "zip を選択..."
+"Choose Zip (Recommended)..." = "zip を選択 (おすすめ)..."
+"Pick a singer below, or drop a voicebank's zip here" = "下から歌い手を選ぶか、ボイスバンクの zip をここにドロップ"
 "Choose a voicebank zip" = "ボイスバンクの zip を選択"
 "Unpacking <file>..." = "<file> を展開しています..."
 "<file> is still being unpacked. Try again once it is done." = "<file> を展開しているところです。終わってからもう一度試してください。"
@@ -1140,7 +1141,7 @@ R"ja(
 
 // UtauEditor.cpp, VocalModelEditor.cpp
 "A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps." = "いまの Expression のつまみで歌う短いフレーズ：音程の移り、ビブラート、Snap の段。"
-"Choose who sings: a voicebank from the sound library, one sung with lately, a folder, or a zip" = "歌い手を選ぶ：Sound Library のボイスバンク、最近使ったもの、フォルダー、または zip"
+"Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder" = "歌い手を選ぶ：Sound Library のボイスバンク、最近使ったもの、zip、またはフォルダー"
 "What a key on a MIDI keyboard (or a preview in the piano roll) sings: kana or romaji, a mora per key press, round and round" = "MIDI キーボードの鍵盤（や Piano Roll での試聴）で歌う言葉：かなかローマ字で、1 回押すごとに 1 拍ずつ、くり返し"
 "Lyrics: double-click a note in the Piano Roll and type kana or romaji (Tab moves on). A note without one sings <lyric>." = "歌詞：Piano Roll でノートをダブルクリックし、かなかローマ字で入力します (Tab で次へ)。歌詞のないノートは「<lyric>」と歌います。"
 )ja"
