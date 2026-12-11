@@ -393,14 +393,11 @@ void LabComponent::launch (std::unique_ptr<sync::CoreAnalysis> analysis, bool ca
             keptDry = a->takeDry();
             if (capture)
             {
+                std::vector<float> left, right;
                 for (size_t i = 0; keptDry != nullptr && i < stems; ++i)
-                {
-                    const float* left = nullptr;
-                    const float* right = nullptr;
-                    size_t length = 0;
-                    dryLevels.push_back (keptDry->track (i, left, right, length) ? levelCurve (left, right, std::min (length, result->lines[0].left.size()))
-                                                                                  : std::vector<float>());
-                }
+                    dryLevels.push_back (keptDry->track (i, left, right)
+                                             ? levelCurve (left.data(), right.data(), std::min (left.size(), result->lines[0].left.size()))
+                                             : std::vector<float>());
             }
             const auto shown = line < 0 || (size_t) line > stems ? 0 : (size_t) line;
             if (roll && ! result->lines.empty())
@@ -457,21 +454,12 @@ void LabComponent::finished (std::shared_ptr<Result> result, std::shared_ptr<syn
             select (selected < 0 ? (lowEnd.empty() ? 0 : lowEnd.front()) : selected);
         }
 
-        size_t dryBytes = 0;
-        for (size_t i = 0; dry != nullptr; ++i)
-        {
-            const float* left = nullptr;
-            const float* right = nullptr;
-            size_t length = 0;
-            if (! dry->track (i, left, right, length))
-                break;
-            dryBytes += 2 * length * sizeof (float);
-        }
+        const auto dryBytes = dry != nullptr ? dry->bytes() : 0;
         const auto how = ! result->fromDry ? juce::String ("in full")
                                            : "from dry signals, " + juce::String (result->redone) + " of " + juce::String (result->tracks) + " tracks";
         status = "full render " + ms (fullRenderMs) + "   |   " + how + ": prepare "
                  + ms (result->prepareMs) + ", render " + ms (result->renderMs) + ", measure " + ms (result->measureMs)
-                 + ", views " + ms (result->viewsMs) + "   |   dry signals kept " + juce::String ((double) dryBytes / 1048576.0, 1)
+                 + ", views " + ms (result->viewsMs) + "   |   signals kept " + juce::String ((double) dryBytes / 1048576.0, 1)
                  + " MB";
     }
     busy = false;

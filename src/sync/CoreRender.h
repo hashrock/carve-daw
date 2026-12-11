@@ -81,8 +81,11 @@ public:
         Dry (const Dry&) = delete;
         Dry& operator= (const Dry&) = delete;
 
-        // Track `index` (the report's track order), lined up with its stem.
-        bool track (size_t index, const float*& left, const float*& right, size_t& length) const;
+        // Track `index` (the report's track order), lined up with its stem:
+        // copied out, as it is kept without its silent blocks.
+        bool track (size_t index, std::vector<float>& left, std::vector<float>& right) const;
+        // Bytes held, dry signals and signals after the faders together.
+        size_t bytes() const;
 
     private:
         friend class CoreAnalysis;

@@ -939,9 +939,19 @@ CoreAnalysis::Dry::~Dry()
     carve_dry_free (handle);
 }
 
-bool CoreAnalysis::Dry::track (size_t index, const float*& left, const float*& right, size_t& length) const
+bool CoreAnalysis::Dry::track (size_t index, std::vector<float>& left, std::vector<float>& right) const
 {
-    return carve_dry_track (handle, index, &left, &right, &length) == 0;
+    size_t length = 0;
+    if (carve_dry_length (handle, index, &length) != 0)
+        return false;
+    left.resize (length);
+    right.resize (length);
+    return carve_dry_read (handle, index, 0, left.data(), right.data(), length) == 0;
+}
+
+size_t CoreAnalysis::Dry::bytes() const
+{
+    return carve_dry_bytes (handle);
 }
 
 void CoreAnalysis::captureDry()
