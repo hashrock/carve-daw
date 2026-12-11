@@ -321,8 +321,8 @@ fn apply_domain(x: f64, fold: bool) -> f64 {
 fn peaking_coefficients(freq: f64, gain: f64, q: f64, rate: f64) -> [f64; 5] {
     let w = 2.0 * PI * clamp(freq, 20.0, cmin(18000.0, rate * 0.45)) / rate;
     let a = db(clamp(gain, -24.0, 24.0) / 2.0);
-    let alpha = w.sin() / (2.0 * clamp(q, 0.2, 10.0));
-    let c = w.cos();
+    let (sin, c) = crate::libm::sin_cos_f64(w);
+    let alpha = sin / (2.0 * clamp(q, 0.2, 10.0));
     let a0 = 1.0 + alpha / a;
     [(1.0 + alpha * a) / a0, -2.0 * c / a0, (1.0 - alpha * a) / a0, -2.0 * c / a0, (1.0 - alpha / a) / a0]
 }

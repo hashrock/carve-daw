@@ -66,7 +66,10 @@ reference/drums/compare.sh           # 85 ケース
 
 ## 未解決・まだやっていないこと
 
-- **Rust の出力が最適化レベルで変わる**: Wavetable の Pad パッチで、debug ビルドだけが 15 秒あたりから最大 8.9e-8 ずれる。release は C++ と一致している。原因はまだ追っていない。おそらく LLVM が数学関数の呼び出しを、最適化レベルによって違う形にしている (上の powf と同じ種類の問題)。回帰検査は release で回すこと。
+- ~~Rust の出力が最適化レベルで変わる~~ (2026-12-11 に解決): Wavetable で、パンが動くと debug ビルドだけが最大 1.2e-7 ずれていた。
+  - 原因: 同じ値の sin と cos を、release の LLVM は 1 回の `sincos` 呼び出しにまとめる (C++ の clang も同じ)。debug は別々に呼ぶ。Apple の `__sincosf_stret` は、`sinf`、`cosf` と最下位ビットが違うことがある。0〜π/2 の float のうち、sin で約 83 万個、cos で約 27 万個が違った。
+  - 直し方: sin と cos を両方取る 4 か所 (Wavetable のパン、Gabber Kick と解析の係数、portable FFT の回転因子) で、`libm::sin_cos_f32`/`f64` を通して sincos を明示的に呼ぶ。最適化レベルによらず、release と同じ関数が呼ばれる。
+  - 確かめたこと: release の出力が変わらないこと (Wavetable 67 ケース、Drums と Gabber Kick の比較表、サンプル曲の解析 JSON)。debug の出力が release と同じになったこと。C++ との比較が FMA なしの全ケースで一致したままであること。
 - **OS をまたいだビット一致**: Rust も C++ も、sin/exp/pow は OS の libm を呼んでいる。Wavetable の FFT も、macOS は vDSP、それ以外は fallback を使う。どの OS でも同じビットを出すには、純 Rust の libm と、FFT を 1 本に揃えることが要る。
 - **作っていないもの**: リアルタイム再生 (オーディオデバイス、トランスポート、ロックフリーなパラメータ変更)、`.carve` の読み込み、Wavetable の取り込みテーブル、テンポ同期の LFO、UI、VST3。
   - エフェクト、オートメーション (音量とパン)、オーディオクリップ、バス (グループとリターン、センド)、マスターのサイドチェインは、あとから入れた。

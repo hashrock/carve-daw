@@ -10,12 +10,12 @@
 # warnings), then linked against carve-daw's prebuilt libcarve-engine.a
 # (tracktion_engine + JUCE). Nothing in carve-daw is written to.
 #
-#   CARVE_DAW=<carve-daw checkout, built>   default: ../carve-daw next to carve-core
+#   CARVE_DAW=<carve-daw checkout, built>   default: the carve-daw checkout carve-core sits in
 #   BUILD_DIR=<where objects go>            default: $TMPDIR/carve-core-drums-ref
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-CARVE_DAW="${CARVE_DAW:-$(cd "$here/../../.." && pwd)/carve-daw}"
+CARVE_DAW="${CARVE_DAW:-$(cd "$here/../../.." && pwd)}"
 BUILD_DIR="${BUILD_DIR:-${TMPDIR:-/tmp}/carve-core-drums-ref}"
 mkdir -p "$BUILD_DIR"
 

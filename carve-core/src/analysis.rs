@@ -339,9 +339,10 @@ impl Biquad {
         let centre = (band.low * band.high).sqrt();
         let q = centre / (band.high - band.low);
         let w = std::f64::consts::TAU * centre / rate;
-        let alpha = w.sin() / (2.0 * q);
+        let (sin, cos) = crate::libm::sin_cos_f64(w);
+        let alpha = sin / (2.0 * q);
         let a0 = 1.0 + alpha;
-        Biquad { b0: alpha / a0, b2: -alpha / a0, a1: -2.0 * w.cos() / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
+        Biquad { b0: alpha / a0, b2: -alpha / a0, a1: -2.0 * cos / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
     }
 
     fn process(&mut self, x: f64) -> f64 {

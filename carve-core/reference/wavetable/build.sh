@@ -13,12 +13,12 @@
 # (from its compile_commands.json), minus warnings and the output arguments.
 # Nothing in carve-daw is written to.
 #
-#   CARVE_DAW=<carve-daw checkout, configured>  default: ../carve-daw next to carve-core
+#   CARVE_DAW=<carve-daw checkout, configured>  default: the carve-daw checkout carve-core sits in
 #   BUILD_DIR=<where objects go>                default: $TMPDIR/carve-core-wavetable-ref
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-CARVE_DAW="${CARVE_DAW:-$(cd "$here/../../.." && pwd)/carve-daw}"
+CARVE_DAW="${CARVE_DAW:-$(cd "$here/../../.." && pwd)}"
 BUILD_DIR="${BUILD_DIR:-${TMPDIR:-/tmp}/carve-core-wavetable-ref}"
 mkdir -p "$BUILD_DIR"
 
@@ -58,7 +58,8 @@ FLAGS=("${ALL[@]:1}")
 # The JUCE modules directory is the -isystem argument.
 juce=""
 for ((i = 0; i < ${#FLAGS[@]}; i++)); do
-    [ "${FLAGS[$i]}" = "-isystem" ] && juce="${FLAGS[$((i + 1))]}"
+    # Other -isystem dirs come too (carve-core/include): take JUCE's.
+    [ "${FLAGS[$i]}" = "-isystem" ] && [ -d "${FLAGS[$((i + 1))]}/juce_core" ] && juce="${FLAGS[$((i + 1))]}"
 done
 [ -d "$juce/juce_core" ] || { echo "JUCE modules not found (got '$juce')" >&2; exit 1; }
 

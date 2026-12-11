@@ -189,13 +189,13 @@ pub(crate) mod fallback {
 
             if size <= 4 {
                 for (i, t) in twiddle.iter_mut().enumerate() {
-                    let phase = i as f64 * inverse_factor;
-                    *t = C::new(phase.cos() as f32, phase.sin() as f32);
+                    let (sin, cos) = crate::libm::sin_cos_f64(i as f64 * inverse_factor);
+                    *t = C::new(cos as f32, sin as f32);
                 }
             } else {
                 for i in 0..size / 4 {
-                    let phase = i as f64 * inverse_factor;
-                    twiddle[i] = C::new(phase.cos() as f32, phase.sin() as f32);
+                    let (sin, cos) = crate::libm::sin_cos_f64(i as f64 * inverse_factor);
+                    twiddle[i] = C::new(cos as f32, sin as f32);
                 }
                 for i in size / 4..size / 2 {
                     let other = twiddle[i - size / 4];

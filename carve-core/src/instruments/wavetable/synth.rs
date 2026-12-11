@@ -1039,9 +1039,9 @@ fn render_voice(sh: &Shared, random_state: &mut u32, v: &mut Voice, left: &mut [
                 let j = if u % 2 == 0 { u / 2 } else { nv - 1 - u / 2 };
                 let t = spread_of(j);
                 let p = jlimit(-1.0, 1.0, pan + t * os.width);
-                let angle = (p + 1.0) * F32_PI * 0.25;
-                b.gain_l[u] = angle.cos() * F32_SQRT2 * weight[u] * norm;
-                b.gain_r[u] = angle.sin() * F32_SQRT2 * weight[u] * norm;
+                let (sin, cos) = crate::libm::sin_cos_f32((p + 1.0) * F32_PI * 0.25);
+                b.gain_l[u] = cos * F32_SQRT2 * weight[u] * norm;
+                b.gain_r[u] = sin * F32_SQRT2 * weight[u] * norm;
             }
 
             let mut top_increment = base_increment * f64::from((spread / 12.0).exp2());
