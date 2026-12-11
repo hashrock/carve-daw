@@ -190,7 +190,7 @@ bool UtauEditor::sideBySide (int width) const
 
 UtauEditor::SingerButton::SingerButton() : juce::Button ("Singer")
 {
-    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a folder, or a zip"));
+    setTooltip (TRANS ("Choose who sings: a voicebank from the sound library, one sung with lately, a zip, or a folder"));
     setWantsKeyboardFocus (false);
 }
 
@@ -264,11 +264,12 @@ void UtauEditor::showSingerMenu()
     if (! singers.empty())
         menu.addSeparator();
 
-    // A zip as well as a folder: a voicebank comes as a zip, and unpacking
-    // one somewhere else can garble its Japanese names past singing (#166).
+    // The zip first, and recommended over a folder: a voicebank comes as a
+    // zip, and unpacking one somewhere else can garble its Japanese names
+    // past singing (#166).
     constexpr int chooseFolderId = 10000, libraryId = 10001, chooseZipId = 10002;
+    menu.addItem (chooseZipId, TRANS ("Choose Zip (Recommended)..."));
     menu.addItem (chooseFolderId, TRANS ("Choose Folder..."));
-    menu.addItem (chooseZipId, TRANS ("Choose Zip..."));
     menu.addItem (libraryId, TRANS ("Get More Singers..."));
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&singerButton),
@@ -330,7 +331,7 @@ void UtauEditor::refreshFromPlugin (plugins::UtauPlugin& singer)
     }
     else if (bank == nullptr)
     {
-        status = "Pick a singer below, or drop a voicebank folder here";
+        status = TRANS ("Pick a singer below, or drop a voicebank's zip here");
     }
     else if (const auto pending = singer.getNumPending(); pending > 0)
     {
