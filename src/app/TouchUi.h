@@ -417,7 +417,23 @@ namespace detail
 
     inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
                                juce::PopupMenu::Options options,
-                               std::function<void (int)> callback);
+                               std::function<void (int)> callback,
+                               int slideFrom = 0);
+
+    // Brings a menu level in the way a navigation stack does: from the right
+    // going in, from the left going back, fading up as it comes. The whole
+    // window moves at its own size, so its lines are never laid out again on
+    // the way, as they would be if the menu grew or shrank.
+    inline void slideMenuIn (juce::Component& window, int from)
+    {
+        constexpr int distance = 24, milliseconds = 160;
+
+        const auto finalBounds = window.getBounds();
+        window.setBounds (finalBounds.translated (from * distance, 0));
+        window.setAlpha (0.0f);
+        juce::Desktop::getInstance().getAnimator().animateComponent (&window, finalBounds, 1.0f, milliseconds,
+                                                                     false, 2.0, 0.0);   // fast start, eased stop
+    }
 
     // Moves a walked menu to another level from inside the tap that asked
     // for it. JUCE asks this while the tapped menu is still on screen, so the
@@ -437,7 +453,7 @@ namespace detail
             else
                 trail->pop_back();
 
-            showMenuLevel (trail, options, callback);
+            showMenuLevel (trail, options, callback, into.has_value() ? 1 : -1);
             return true;   // the old menu's result: its callback knows to ignore it
         }
 
@@ -451,7 +467,8 @@ namespace detail
     // them in its place.
     inline void showMenuLevel (std::shared_ptr<std::vector<MenuLevel>> trail,
                                juce::PopupMenu::Options options,
-                               std::function<void (int)> callback)
+                               std::function<void (int)> callback,
+                               int slideFrom)
     {
         const auto level = trail->back();
         juce::PopupMenu shown;
@@ -495,6 +512,10 @@ namespace detail
             if (result != menuBackId && result != menuFirstSubmenuId && callback)
                 callback (result);
         });
+
+        // JUCE makes the menu's window the modal component before returning.
+        if (auto* window = juce::Component::getCurrentlyModalComponent(); slideFrom != 0 && window != nullptr)
+            slideMenuIn (*window, slideFrom);
     }
 } // namespace detail
 
