@@ -35,6 +35,8 @@
 #include "MixCheckWindow.h"
 #include "MainComponentActions.h"
 
+namespace carve::sync { class CorePlayback; }
+
 namespace carve::app
 {
 
@@ -294,7 +296,17 @@ private:
     // redone after each edit while the window is open.
     std::unique_ptr<MixCheckWindow> mixCheckWindow;
     void openMixCheck();
+
+    // carve-core playing the song in tracktion's place: an experiment, on
+    // with CARVE_CORE_PLAYBACK=1 at launch. The engine, the transport the
+    // bar drives it by, and the song handed to it again after each edit.
+    std::unique_ptr<sync::CorePlayback> corePlayback;
+    std::unique_ptr<OtherTransport> coreTransport;
+    bool coreReloadPending = false;
+    void startCorePlayback();
+    void reloadCorePlayback();
    #endif
+    void coreSongChanged();
     void mixCheckSongChanged();
 
     void keepReferencePlayerLast();

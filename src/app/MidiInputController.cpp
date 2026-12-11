@@ -361,7 +361,7 @@ void MidiInputController::sound (const Target& target, int pitch, int velocity, 
 {
     auto* track = sync::findGeneratorTrack (edit, target.generatorId);
 
-    if (track == nullptr)
+    if (track == nullptr || ! liveSound)
         return;
 
     // Live MIDI needs somewhere to go: there is no playback context until the

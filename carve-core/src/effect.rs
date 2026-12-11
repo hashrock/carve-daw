@@ -25,6 +25,9 @@ pub trait Effect: Send {
     /// Samples the effect delays its output by (a limiter's lookahead), once
     /// prepared. The player delays the other tracks to match, as tracktion's
     /// latency compensation does.
+    /// As `Instrument::locate`: where in the song the next `process` is.
+    fn locate(&mut self, _sample: i64) {}
+
     fn latency(&self) -> usize {
         0
     }

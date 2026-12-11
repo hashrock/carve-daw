@@ -53,6 +53,10 @@ pub struct CarveInstrumentHost {
     pub render_sidechain: Option<
         unsafe extern "C" fn(instance: *mut c_void, left: *mut f32, right: *mut f32, side_left: *const f32, side_right: *const f32, num_samples: u32),
     >,
+    /// Before every render: the song sample its first sample is at
+    /// (`Instrument::locate`). None: the host counts samples itself, which
+    /// is right only for a render that never jumps (an export).
+    pub locate: Option<unsafe extern "C" fn(instance: *mut c_void, sample: i64)>,
 }
 
 // SAFETY: the host promises its functions may be called from any thread the
@@ -148,6 +152,16 @@ impl Instrument for Hosted {
             unsafe { (host.render)(instance, ev.as_ptr(), ev.len(), left.as_mut_ptr(), right.as_mut_ptr(), n as u32) }
         });
     }
+
+    fn locate(&mut self, sample: i64) {
+        if let Some(locate) = self.host.locate {
+            let instance = self.instance;
+            assert_no_alloc::permit_alloc(|| {
+                // SAFETY: an instance the host created, on the audio thread.
+                unsafe { locate(instance, sample) }
+            });
+        }
+    }
 }
 
 impl Effect for Hosted {
@@ -169,6 +183,10 @@ impl Effect for Hosted {
             // SAFETY: the instance and four buffers of at least `n` samples.
             unsafe { render(instance, left.as_mut_ptr(), right.as_mut_ptr(), side_left.as_ptr(), side_right.as_ptr(), n as u32) }
         });
+    }
+
+    fn locate(&mut self, sample: i64) {
+        Instrument::locate(self, sample);
     }
 
     fn latency(&self) -> usize {

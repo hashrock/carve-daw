@@ -14,6 +14,8 @@ static CREATED: AtomicUsize = AtomicUsize::new(0);
 static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 /// (sample position, MIDI bytes) of every event, across renders.
 static SEEN: Mutex<Vec<(u64, Vec<u8>)>> = Mutex::new(Vec::new());
+/// Every `locate` an instance made with "logLocate" was given.
+static LOCATED: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 
 struct Fake {
     /// An effect's gain: then it scales what it is given instead of playing.
@@ -23,6 +25,7 @@ struct Fake {
     level: f32,
     gate: bool,
     at: u64,
+    log_locate: bool,
 }
 
 unsafe extern "C" fn create(_: *mut c_void, spec: *const c_char, err: *mut c_char, err_len: usize) -> *mut c_void {
@@ -36,7 +39,8 @@ unsafe extern "C" fn create(_: *mut c_void, spec: *const c_char, err: *mut c_cha
     let gain = spec["gain"].as_f64().map(|g| g as f32);
     let level = spec["level"].as_f64().unwrap_or(0.0) as f32;
     let delay = std::iter::repeat_n(0.0, spec["latency"].as_u64().unwrap_or(0) as usize).collect();
-    Box::into_raw(Box::new(Fake { gain, delay, level, gate: false, at: 0 })).cast()
+    let log_locate = spec["logLocate"] == true;
+    Box::into_raw(Box::new(Fake { gain, delay, level, gate: false, at: 0, log_locate })).cast()
 }
 
 unsafe extern "C" fn prepare(_: *mut c_void, _: f64, _: u32) {}
@@ -99,6 +103,18 @@ unsafe extern "C" fn render_sidechain(i: *mut c_void, l: *mut f32, r: *mut f32, 
     }
 }
 
+/// Where the song is: in an export, where the fake's own count has it.
+unsafe extern "C" fn locate(i: *mut c_void, sample: i64) {
+    let f = unsafe { &mut *i.cast::<Fake>() };
+    if f.gain.is_none() && !f.log_locate {
+        assert_eq!(f.at as i64, sample, "a render that never jumps locates where the samples counted are");
+    }
+    f.at = sample as u64;
+    if f.log_locate {
+        LOCATED.lock().unwrap().push(sample);
+    }
+}
+
 unsafe extern "C" fn destroy(i: *mut c_void) {
     DESTROYED.fetch_add(1, Ordering::SeqCst);
     drop(unsafe { Box::from_raw(i.cast::<Fake>()) });
@@ -126,8 +142,8 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     // Before the host exists: a clear error, not a crash.
     assert!(render::render(&song("fake")).err().unwrap().contains("no instrument host"));
 
-    hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain) }).unwrap();
-    assert!(hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain) }).is_err());
+    hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain), locate: Some(locate) }).unwrap();
+    assert!(hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain), locate: Some(locate) }).is_err());
 
     // The host's own error comes back as the song's.
     assert!(render::render(&song("missing")).err().unwrap().contains("no such plugin"));
@@ -207,7 +223,38 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     assert!(render::render(&looped).err().unwrap().contains("loop"));
 
     re_rendering_only_the_changed_tracks();
+    located_as_playback_jumps();
+    the_same_song_swapped_in_while_playing_changes_nothing();
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
+}
+
+/// Playback tells a hosted instrument where each block is in the song:
+/// straight on, then after a seek, then across a loop's jump (a block that
+/// wraps is located at its start; the next at the loop's start plus what
+/// played past the jump).
+fn located_as_playback_jumps() {
+    use carve_core::player::{self, Arrangement};
+
+    let mut s = song("fake");
+    s.tracks[0].instrument = serde_json::json!({ "type": "hosted", "level": 0.25, "logLocate": true });
+    let (mut controller, mut player) = player::new(512);
+    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    controller.play().unwrap();
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    let mut block = |player: &mut player::Player| player.process(&mut l, &mut r);
+
+    block(&mut player);
+    block(&mut player);
+    controller.seek(10_000).unwrap();
+    block(&mut player);
+    controller.seek(1000).unwrap();
+    controller.set_loop(Some((1000, 1600))).unwrap();
+    block(&mut player);
+    block(&mut player);
+    block(&mut player);
+    assert_eq!(*LOCATED.lock().unwrap(), [0, 512, 10_000, 1000, 1512, 1424]);
+    drop(player);
+    controller.collect_garbage();
 }
 
 /// Re-rendering from the kept signals with only the changed tracks run
@@ -273,4 +320,73 @@ fn re_rendering_only_the_changed_tracks() {
     let mut softer = base.clone();
     softer.tracks[2].volume_db = -6.0;
     assert_eq!(replay(&softer, &[false, false, true]), (vec![2], true));
+}
+
+/// Handing the player the same song while it plays, prepared against the
+/// playing one as the app does after every edit: not a sample changes,
+/// with a track whose effect has latency (so the others are delayed to
+/// match), a sidechain, a note held across the swap and an audio clip
+/// resampled as it plays.
+fn the_same_song_swapped_in_while_playing_changes_nothing() {
+    use carve_core::player::{self, Arrangement};
+
+    let mut s = song("fake");
+    let mut other = s.tracks[0].clone();
+    other.id = Some("other".into());
+    other.name = "Other".into();
+    other.instrument = serde_json::json!({ "type": "hosted", "level": 0.125 });
+    other.effects = vec![serde_json::json!({ "type": "hosted", "gain": 0.5, "sidechain": "Plugin" })];
+    s.tracks[0].effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 96 })];
+    s.tracks.push(other);
+
+    // A 44.1k file played at 48k, through a resampler with a history.
+    let wav = std::env::temp_dir().join(format!("carve-core-swap-{}.wav", std::process::id()));
+    let frames: Vec<i16> = (0..44100).map(|i| ((i as f32 * 0.031).sin() * 12000.0) as i16).collect();
+    let mut bytes = Vec::new();
+    let data = (frames.len() * 2) as u32;
+    for chunk in [&b"RIFF"[..], &(36 + data).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &44100u32.to_le_bytes(), &88200u32.to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &data.to_le_bytes()] {
+        bytes.extend_from_slice(chunk);
+    }
+    for f in &frames {
+        bytes.extend_from_slice(&f.to_le_bytes());
+    }
+    std::fs::write(&wav, bytes).unwrap();
+    let mut clips = s.tracks[0].clone();
+    clips.id = Some("clips".into());
+    clips.name = "Clips".into();
+    clips.instrument = serde_json::json!({ "type": "silence" });
+    clips.effects = Vec::new();
+    clips.clips = Vec::new();
+    clips.audio_clips = serde_json::from_value(serde_json::json!([{ "start": 0.5, "length": 0.9, "file": wav.to_str().unwrap() }])).unwrap();
+    s.tracks.push(clips);
+
+    let play = |swap_at: Option<usize>| {
+        let (mut controller, mut player) = player::new(512);
+        let (first, mut layout, _) = Arrangement::prepare_against(&s, 48000.0, 512, None).unwrap();
+        controller.replace(first).unwrap();
+        controller.play().unwrap();
+        let mut out = Vec::new();
+        let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+        for b in 0..200 {
+            if Some(b) == swap_at {
+                let (next, next_layout, reuse) = Arrangement::prepare_against(&s, 48000.0, 512, Some(&layout)).unwrap();
+                assert_eq!(reuse.created, 0, "{reuse:?}");
+                layout = next_layout;
+                controller.replace(next).unwrap();
+            }
+            player.process(&mut l, &mut r);
+            out.extend_from_slice(&l);
+            out.extend_from_slice(&r);
+        }
+        drop(player);
+        controller.collect_garbage();
+        out
+    };
+    let plain = play(None);
+    assert!(plain.iter().any(|&v| v != 0.0));
+    // Beat 1 is sample 24000: block 50 is mid-note.
+    let swapped = play(Some(50));
+    let first = plain.iter().zip(&swapped).position(|(a, b)| a.to_bits() != b.to_bits());
+    let _ = std::fs::remove_file(&wav);
+    assert_eq!(first, None, "first differs at {first:?} (block {})", first.unwrap_or(0) / 1024);
 }

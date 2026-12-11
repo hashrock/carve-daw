@@ -71,6 +71,33 @@ pub extern "C" fn carve_engine_set_playing(e: *mut CarveEngine, playing: c_int) 
         .map_or(-1, |_| 0)
 }
 
+/// Moves playback to `seconds` into the song, releasing what sounds. UI
+/// thread. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_seek(e: *mut CarveEngine, seconds: f64) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let sample = (seconds.max(0.0) * e.rate).round() as u64;
+    guard(|| e.session.controller().seek(sample), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
+}
+
+/// Loops `start..end` (seconds) when `looping` is not 0, else plays straight
+/// through. The jump at the end releases what sounds. UI thread. 0 on
+/// success; -1 for a loop shorter than a sample.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_set_loop(e: *mut CarveEngine, looping: c_int, start: f64, end: f64) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let at = |s: f64| (s.max(0.0) * e.rate).round() as u64;
+    let region = (looping != 0).then(|| (at(start), at(end)));
+    guard(|| e.session.controller().set_loop(region), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
+}
+
+/// 1 while the audio half plays, as of its last block. UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_is_playing(e: *mut CarveEngine) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return 0 };
+    c_int::from(e.session.controller().status().is_playing())
+}
+
 /// Samples the loaded song's output lags it by (its effects' latency, as
 /// compensated): an export drops this many from its start. UI thread.
 #[unsafe(no_mangle)]

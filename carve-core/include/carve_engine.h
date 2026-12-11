@@ -46,6 +46,12 @@ typedef struct CarveInstrumentHost
     // side_left and side_right too. May be NULL; render is used then.
     void (*render_sidechain) (void* instance, float* left, float* right,
                               const float* side_left, const float* side_right, uint32_t num_samples);
+    // Before every render, on the audio thread: the song sample (at the
+    // prepared rate) the render's first sample is at. It plays straight on
+    // from the last render except after a seek or a loop's jump. May be
+    // NULL: the host counts samples itself then, right only for a render
+    // that never jumps (an export).
+    void (*locate) (void* instance, int64_t sample);
 } CarveInstrumentHost;
 
 // Once per process, before a song with hosted instruments is loaded. 0 on success.
@@ -55,6 +61,13 @@ int carve_set_instrument_host (const CarveInstrumentHost* host, char* err, size_
 CarveEngine* carve_engine_new (double sample_rate, CarveEngineAudio** audio);
 int carve_engine_load (CarveEngine*, const char* song_json, char* err, size_t err_len);
 int carve_engine_set_playing (CarveEngine*, int playing);
+// Playback to `seconds` into the song, releasing what sounds.
+int carve_engine_seek (CarveEngine*, double seconds);
+// Loops start..end (seconds) while `looping` is not 0, else plays straight
+// through. -1 for a loop shorter than a sample.
+int carve_engine_set_loop (CarveEngine*, int looping, double start, double end);
+// 1 while the audio half plays, as of its last block.
+int carve_engine_is_playing (CarveEngine*);
 // Seconds played; also frees what the audio half let go of. Call it from a UI timer.
 double carve_engine_position (CarveEngine*);
 // Samples the loaded song's output lags it by (its effects' latency, as

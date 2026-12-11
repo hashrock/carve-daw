@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <utility>
 #include <map>
 #include <cmath>
 #include <limits>
 #include <optional>
 
+#include "base/RealtimeScope.h"
 #include "carve_engine.h"
 #include "EngineIds.h"
 #include "EffectSync.h"
@@ -214,6 +217,12 @@ namespace
         te::Edit* edit = nullptr;   // the edit whose plugins the next song plays
         double sampleRate = 48000.0;
         std::int64_t preroll = 0;   // samples of silence each instrument runs before the song
+        // Playback (CorePlayback) rather than an export: the plugins are the
+        // ones the user is playing and editing, so they are not reset,
+        // primed, switched to non-realtime or deinitialised, and they are
+        // told whether the transport runs rather than that they render.
+        bool playback = false;
+        std::atomic<bool> playing { false };
     };
 
     struct Instance
@@ -232,6 +241,7 @@ namespace
         int subBlock = 0;                     // samples per automation read; 0 the whole block
         std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
+        const Host* host = nullptr;  // the host it was made by, for its playback flags
     };
 
     // A group's or a return's track, by carve-core's name for it:
@@ -282,7 +292,9 @@ namespace
         instance->effect = effectId.isNotEmpty();
         if (! instance->effect && std::getenv ("CARVE_LOG_MIDI") != nullptr)
             instance->logAs = generatorId;
-        instance->position = -host.preroll;
+        instance->position = host.playback ? 0 : -host.preroll;
+        instance->primed = host.playback;   // playback starts where it is, with nothing to throw away
+        instance->host = &host;
         return instance;
     }
 
@@ -346,6 +358,17 @@ namespace
         if (! i.effect)
             buffer.clear();
         process (i, buffer);
+    }
+
+    // Where the next block is in the song. An export only ever plays on, so
+    // this is where the count already is -- after prime, which runs the
+    // silence before the song first, as render would have.
+    void locate (void* instance, std::int64_t sample)
+    {
+        auto& i = *static_cast<Instance*> (instance);
+        if (! i.primed)
+            prime (i);
+        i.position = sample;
     }
 
     // The latency of the plugins up to and including this one on its track:
@@ -453,8 +476,10 @@ namespace
 
             juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
             const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
+            const bool playback = i.host->playback;
             te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
-                                             midi, 0.0, time, true, false, true, false);
+                                             midi, 0.0, time, playback ? i.host->playing.load (std::memory_order_relaxed) : true,
+                                             false, ! playback, false);
             i.plugin->applyToBufferWithAutomation (context);
             done += len;
         }
@@ -518,6 +543,16 @@ namespace
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
+        if (i.host->playback)
+        {
+            // What follows starts a plugin over for an export. In playback it
+            // is the plugin the user hears and edits: a track re-made while
+            // playing (another instance over the same plugin) carries on.
+            if (i.plugin->isAutomationNeeded())
+                i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
+            i.subMidi.reserve (1024);
+            return;
+        }
         // Initialising again leaves a plugin as it was (playback keeps a
         // voice going through a graph rebuild); reset is what starts it over
         // as a new one, so a kept Edit renders a song as a fresh one would
@@ -557,6 +592,13 @@ namespace
     void destroy (void* instance)
     {
         auto* i = static_cast<Instance*> (instance);
+        // Playback leaves the plugin as it found it: the Edit still has it,
+        // and a newer instance (the song loaded again) may be playing it.
+        if (i->host->playback)
+        {
+            delete i;
+            return;
+        }
         if (auto* external = dynamic_cast<te::ExternalPlugin*> (i->plugin.get()))
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (false);
@@ -886,14 +928,22 @@ namespace
     // One host for the process, as carve-core allows, pointed at the edit
     // whose song is loaded next: its create runs only while a song is
     // loaded (carve_engine_load, carve_analysis_new), on the message thread.
-    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error)
+    // An instance keeps the playback flags it was made with.
+    Host& theHost()
     {
         static Host host;
+        return host;
+    }
+
+    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error, bool playback = false)
+    {
+        auto& host = theHost();
         static CarveInstrumentHost table {};
         static bool installed = false;
 
         host.edit = &edit;
         host.sampleRate = sampleRate;
+        host.playback = playback;
         // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
         // renderer runs before even that (NodeRenderContext's
         // numPreRenderBlocks): everything an instrument hears before the song.
@@ -903,7 +953,7 @@ namespace
         if (installed)
             return true;
 
-        table = { &host, create, prepare, render, destroy, latency, renderSidechain };
+        table = { &host, create, prepare, render, destroy, latency, renderSidechain, locate };
         char err[512] {};
         if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
         {
@@ -1067,6 +1117,188 @@ int CoreAnalysis::replayChanged (std::shared_ptr<Dry> dry, const std::vector<boo
 bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, size_t& length) const
 {
     return carve_analysis_stem (handle, index, &left, &right, &length) == 0;
+}
+
+
+//==============================================================================
+CorePlayback::CorePlayback (te::Edit& e, juce::AudioDeviceManager& d)
+    : edit (e), devices (d)
+{
+}
+
+std::unique_ptr<CorePlayback> CorePlayback::start (te::Edit& edit, juce::AudioDeviceManager& devices, juce::String& error)
+{
+    auto* device = devices.getCurrentAudioDevice();
+    if (device == nullptr)
+    {
+        error = "no audio device";
+        return nullptr;
+    }
+
+    std::unique_ptr<CorePlayback> playback (new CorePlayback (edit, devices));
+    if (! playback->open (device->getCurrentSampleRate(), error))
+        return nullptr;
+    return playback;
+}
+
+CorePlayback::~CorePlayback()
+{
+    cancelPendingUpdate();
+    close();
+    theHost().playing = false;
+}
+
+bool CorePlayback::open (double sampleRate, juce::String& error)
+{
+    rate = sampleRate;
+    deviceRate = sampleRate;
+    engine = carve_engine_new (sampleRate, &audio);
+    if (engine == nullptr)
+    {
+        error = "carve-core would not start";
+        return false;
+    }
+    devices.addAudioCallback (this);
+    return true;
+}
+
+void CorePlayback::close()
+{
+    // Off the device first: once removeAudioCallback returns, the callback
+    // is not running and will not run again, so its half can go.
+    devices.removeAudioCallback (this);
+    carve_engine_free (engine);
+    carve_engine_audio_free (audio);
+    engine = nullptr;
+    audio = nullptr;
+}
+
+bool CorePlayback::load (const model::Song& songToPlay, juce::String& error)
+{
+    song = songToPlay;
+    if (engine == nullptr)
+    {
+        error = "carve-core is not running";
+        return false;
+    }
+
+    juce::StringArray left;
+    const auto coreSong = toCoreSong (edit, songToPlay, rate, left);
+    if (! useHostFor (edit, rate, error, true))
+        return false;
+
+    char err[512] {};
+    if (carve_engine_load (engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
+    {
+        error = err;
+        return false;
+    }
+    skipped = left;
+    return true;
+}
+
+void CorePlayback::play()
+{
+    playing = true;
+    theHost().playing = true;
+    carve_engine_set_playing (engine, 1);
+}
+
+void CorePlayback::stop()
+{
+    playing = false;
+    theHost().playing = false;
+    carve_engine_set_playing (engine, 0);
+}
+
+void CorePlayback::setPosition (double seconds)
+{
+    renderedBeforeMove = carve_engine_position (engine);
+    movedTo = std::max (0.0, seconds);
+    carve_engine_seek (engine, *movedTo);
+}
+
+double CorePlayback::getPosition()
+{
+    // Also frees what the device let go of (a replaced song's instruments).
+    const auto rendered = carve_engine_position (engine);
+    // Until the device has rendered since a position was set, the one set:
+    // a bar stepped twice in a row steps from where the first put it.
+    if (movedTo && juce::exactlyEqual (rendered, renderedBeforeMove))
+        return *movedTo;
+    movedTo.reset();
+    return rendered;
+}
+
+int CorePlayback::getLatencySamples() const
+{
+    return engine != nullptr ? (int) carve_engine_latency (engine) : 0;
+}
+
+void CorePlayback::setLoop (bool shouldLoop, double start, double end)
+{
+    if (shouldLoop == looping && juce::exactlyEqual (start, loopStart) && juce::exactlyEqual (end, loopEnd))
+        return;
+    looping = shouldLoop;
+    loopStart = start;
+    loopEnd = end;
+    carve_engine_set_loop (engine, shouldLoop ? 1 : 0, start, end);
+}
+
+void CorePlayback::audioDeviceAboutToStart (juce::AudioIODevice* device)
+{
+    spare.assign ((size_t) juce::jmax (1, device->getCurrentBufferSizeSamples()) * 2, 0.0f);
+    deviceRate = device->getCurrentSampleRate();
+    if (! juce::exactlyEqual (deviceRate.load(), rate))
+        triggerAsyncUpdate();
+}
+
+void CorePlayback::handleAsyncUpdate()
+{
+    const auto newRate = deviceRate.load();
+    if (juce::exactlyEqual (newRate, rate) || newRate <= 0.0)
+        return;
+
+    // The song's place in seconds survives the new rate; its instruments are
+    // made again for it.
+    const auto at = getPosition();
+    const bool wasPlaying = playing;
+    close();
+    juce::String error;
+    if (! open (newRate, error))
+    {
+        DBG ("carve-core playback: " << error);
+        return;
+    }
+    if (song)
+        load (*song, error);
+    const bool wasLooping = std::exchange (looping, false);
+    setLoop (wasLooping, loopStart, loopEnd);
+    setPosition (at);
+    if (wasPlaying)
+        play();
+}
+
+void CorePlayback::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
+                                                     int numSamples, const juce::AudioIODeviceCallbackContext&)
+{
+    CARVE_REALTIME_SCOPE;
+    for (int ch = 0; ch < numOutputs; ++ch)
+        if (outputs[ch] != nullptr)
+            juce::FloatVectorOperations::clear (outputs[ch], numSamples);
+
+    // Made for another rate: silent until it is made again (handleAsyncUpdate).
+    if (audio == nullptr || numOutputs < 1 || outputs[0] == nullptr || ! juce::exactlyEqual (deviceRate.load(), rate))
+        return;
+
+    float* right = numOutputs > 1 && outputs[1] != nullptr ? outputs[1] : nullptr;
+    if (right == nullptr)
+    {
+        if ((size_t) numSamples > spare.size())
+            return;
+        right = spare.data();
+    }
+    carve_engine_process (audio, outputs[0], right, (uint32_t) numSamples);
 }
 
 } // namespace carve::sync

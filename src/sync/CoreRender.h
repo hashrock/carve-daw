@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -12,6 +13,8 @@ namespace te = tracktion;
 
 struct CarveAnalysis;   // carve_engine.h
 struct CarveDry;
+struct CarveEngine;
+struct CarveEngineAudio;
 
 // An experiment toward replacing tracktion's playback with carve-core's (the
 // Rust engine in carve-core/; carve-core/docs/README.md): a song rendered with
@@ -116,6 +119,74 @@ private:
     ::CarveAnalysis* handle = nullptr;
     juce::StringArray skipped;
     std::shared_ptr<Dry> replaying;   // kept alive while this plays it
+};
+
+// carve-core playing the song on the audio device in tracktion's place: the
+// experiment's second step (CARVE_CORE_PLAYBACK=1). It plays `edit`'s own
+// plugins -- the ones the user hears and edits, so a knob turned is heard at
+// once -- which tracktion must then leave alone: its playback context stays
+// freed while this lives. Everything but the device's callback on the
+// message thread.
+class CorePlayback : private juce::AudioIODeviceCallback,
+                     private juce::AsyncUpdater
+{
+public:
+    // Starts on `devices`' current device, silent until a song is loaded.
+    // Nothing (and `error`) if carve-core would not start.
+    static std::unique_ptr<CorePlayback> start (te::Edit& edit, juce::AudioDeviceManager& devices, juce::String& error);
+    ~CorePlayback() override;
+
+    CorePlayback (const CorePlayback&) = delete;
+    CorePlayback& operator= (const CorePlayback&) = delete;
+
+    // The song as `edit` has it now (sync it first): what did not change
+    // plays on through the swap. False, with `error`, if carve-core refused
+    // it; the last song it took plays on.
+    bool load (const model::Song& song, juce::String& error);
+    // What the last load left out, and why (as CoreRender::skipped).
+    const juce::StringArray& getSkipped() const  { return skipped; }
+
+    void play();
+    void stop();
+    bool isPlaying() const  { return playing; }
+    // Seconds into the song. Moving releases what sounds.
+    void setPosition (double seconds);
+    // Where playback is, as the device last rendered it (or as just set).
+    double getPosition();
+    // Loops start..end (seconds) while `looping`, else plays on through.
+    void setLoop (bool looping, double start, double end);
+    // Samples the device's sound lags the song by: the effects' latency, as
+    // carve-core lines the tracks up for it (an export drops as many).
+    int getLatencySamples() const;
+
+private:
+    CorePlayback (te::Edit&, juce::AudioDeviceManager&);
+
+    bool open (double sampleRate, juce::String& error);
+    void close();
+
+    void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
+                                           int numOutputs, int numSamples,
+                                           const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+    void audioDeviceStopped() override {}
+    // The device came back at another rate: the engine is made again at it.
+    void handleAsyncUpdate() override;
+
+    te::Edit& edit;
+    juce::AudioDeviceManager& devices;
+    ::CarveEngine* engine = nullptr;
+    ::CarveEngineAudio* audio = nullptr;   // the device's; freed only once it is off the device
+    double rate = 0.0;
+    std::atomic<double> deviceRate { 0.0 };
+    std::vector<float> spare;   // a second channel for a mono device
+    std::optional<model::Song> song;
+    juce::StringArray skipped;
+    bool playing = false;
+    bool looping = false;
+    double loopStart = 0.0, loopEnd = 0.0;
+    std::optional<double> movedTo;   // a position set that the device has not rendered from yet
+    double renderedBeforeMove = 0.0;
 };
 
 // Puts a plugin in front of every generator's instrument that logs the MIDI

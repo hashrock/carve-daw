@@ -11,6 +11,7 @@
 #include "KnobPanel.h"
 #include "LevelMeterView.h"
 #include "TouchUi.h"
+#include "Transport.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -340,6 +341,10 @@ public:
 
     void togglePlay();
 
+    // What plays the song: tracktion's transport, or carve-core's when the
+    // owner hands it over (Transport::use). Everything here plays through it.
+    Transport& getTransport()  { return transport; }
+
     // Asked before the transport starts, from Play, Space and Record alike:
     // false and it stays stopped. The owner checks there is somewhere for
     // the sound to go and says so if there is not.
@@ -389,6 +394,7 @@ private:
     void setMasterVolumeFromKnob();
 
     te::Edit& edit;
+    Transport transport { edit };
     model::Song song;
     juce::UndoManager& undoManager;
 

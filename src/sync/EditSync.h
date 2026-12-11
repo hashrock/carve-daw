@@ -154,6 +154,13 @@ public:
     // where it gets to look again.
     std::function<void()> onSynced;
 
+    // Fired after anything this changes in the Edit: a full sync and every
+    // cheap path (a fader, a send, the tempo, an automation point). For a
+    // reader of the whole Edit that must follow it all -- carve-core's
+    // playback (CorePlayback), which reads the song from the Edit again.
+    // Several may come in one message-loop tick; gather them.
+    std::function<void()> onEditChanged;
+
     // Copies each live plugin's state back into the model, for this Edit and
     // this song. Call before saving the song.
     void captureLivePluginState();
@@ -267,6 +274,8 @@ private:
         scheduleResync();
         return true;
     }
+
+    void editChanged()  { if (onEditChanged) onEditChanged(); }
 
     void applyMixerStateOnly();
     void applyTempoOnly();

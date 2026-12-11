@@ -27,6 +27,13 @@ pub trait Instrument: Send {
     fn apply_update(&mut self, _update: &mut Update) -> bool {
         false
     }
+
+    /// Audio thread, before every `render`: where in the song (in samples,
+    /// at the rate it was prepared at) its first sample is. Plays straight
+    /// on from the last call, except after a seek or a loop's jump. For an
+    /// instrument that reads something by song time (a host's plugin, its
+    /// automation); carve-core's own need nothing but their events.
+    fn locate(&mut self, _sample: i64) {}
 }
 
 /// Splits a block at each event's offset: render up to it, then handle it.

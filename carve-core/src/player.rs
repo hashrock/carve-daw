@@ -132,6 +132,8 @@ struct SendState {
 struct BusState {
     effects: Vec<Box<dyn Effect>>,
     effects_from: Option<usize>,
+    /// The playing version of this bus, whose fader this one carries on from.
+    strip_from: Option<usize>,
     sides: Vec<Option<Side>>,
     strip: ChannelStrip,
     /// Lines the bus up with the slowest way to the master.
@@ -187,6 +189,11 @@ struct TrackState {
     /// `effects_from` names the playing version's track with the same chain.
     effects: Vec<Box<dyn Effect>>,
     effects_from: Option<usize>,
+    /// The playing version of this track, whose fader this one carries on
+    /// from (`ChannelStrip::carry_on_from`), whatever else changed.
+    strip_from: Option<usize>,
+    /// For each of its audio clips, the playing version's same clip.
+    audio_from: Vec<Option<usize>>,
     /// Per effect, the track its sidechain input hears, if any.
     sides: Vec<Option<Side>>,
     /// False for a muted track kept only because a sidechain hears it.
@@ -234,7 +241,11 @@ struct TrackKey {
     effects: Vec<serde_json::Value>,
     /// What each of those effects delays the track by.
     latencies: Vec<usize>,
+    /// Its audio clips as played: file, then start, end and offset in seconds.
+    audio: Vec<ClipKey>,
 }
+
+type ClipKey = (String, f64, f64, f64);
 
 #[derive(Clone)]
 struct BusKey {
@@ -253,6 +264,9 @@ pub struct Layout {
     master_effects: Vec<serde_json::Value>,
     master_latencies: Vec<usize>,
     latency: usize,
+    /// The audio files its clips play, by path: what the next version reuses
+    /// rather than reads again.
+    files: Vec<(String, Arc<AudioFile>)>,
 }
 
 impl Layout {
@@ -397,8 +411,10 @@ impl Arrangement {
         let mut layout = Layout::default();
         let mut reuse = Reuse::default();
         let mut end = 0u64;
-        // Each file read once, however many clips play it.
+        // Each file read once, however many clips play it, and not again
+        // while the playing version has it.
         let mut files: Vec<(String, Arc<AudioFile>)> = Vec::new();
+        let mut old_files: Vec<(String, Arc<AudioFile>)> = playing.map_or_else(Vec::new, |l| l.files.clone());
         let mut latencies = Vec::new();
         // A group no track names makes no bus, as in tracktion (a track with
         // nothing to play has no node).
@@ -427,6 +443,9 @@ impl Arrangement {
             .filter(|t| !t.mute)
             .chain(song.tracks.iter().filter(|t| t.mute && heard.contains(&t.id())))
             .collect();
+        // Playback (a version to take over from): faders glide from where
+        // the playing version's got to. An export's never move.
+        let glide = |strip: ChannelStrip| if playing.is_some() { strip.gliding(sample_rate) } else { strip };
         let mut chains = Vec::new();
         for t in kept.iter().copied() {
             let from = playing.and_then(|l| l.tracks.iter().position(|k| k.id == t.id()));
@@ -468,7 +487,10 @@ impl Arrangement {
                     let file = match files.iter().find(|(p, _)| *p == c.file) {
                         Some((_, f)) => Arc::clone(f),
                         None => {
-                            let f = Arc::new(AudioFile::read_wav(std::path::Path::new(&c.file)).map_err(|e| format!("track '{}': {e}", t.name))?);
+                            let f = match old_files.iter().position(|(p, _)| *p == c.file) {
+                                Some(i) => old_files.swap_remove(i).1,
+                                None => Arc::new(AudioFile::read_wav(std::path::Path::new(&c.file)).map_err(|e| format!("track '{}': {e}", t.name))?),
+                            };
                             files.push((c.file.clone(), Arc::clone(&f)));
                             f
                         }
@@ -483,6 +505,25 @@ impl Arrangement {
                     end = end.max(c.end_sample().max(0) as u64);
                 }
             }
+            // A clip the playing version has too, unchanged, carries on
+            // where it is (its resampler's history and all).
+            let clip_keys: Vec<ClipKey> = t
+                .audio_clips
+                .iter()
+                .map(|c| {
+                    let start = tempo.beat_to_seconds(c.start);
+                    (c.file.clone(), start, start + c.length, c.offset)
+                })
+                .collect();
+            let mut unclaimed: Vec<Option<&ClipKey>> = from.map_or_else(Vec::new, |i| playing.unwrap().tracks[i].audio.iter().map(Some).collect());
+            let audio_from = clip_keys
+                .iter()
+                .map(|k| {
+                    let j = unclaimed.iter().position(|o| *o == Some(k))?;
+                    unclaimed[j] = None;
+                    Some(j)
+                })
+                .collect();
             let capacity = events.len() + 128;
             let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
@@ -496,6 +537,8 @@ impl Arrangement {
                     source,
                     effects,
                     effects_from,
+                    strip_from: from,
+                    audio_from,
                     sides: Vec::new(),
                     audible: !t.mute,
                     group,
@@ -503,14 +546,14 @@ impl Arrangement {
                     sends: Vec::new(),
                     audio,
                     latency: latencies[latencies.len() - 1],
-                    strip: ChannelStrip::automated(
+                    strip: glide(ChannelStrip::automated(
                         t.volume_db,
                         t.pan,
                         song.pan_law,
                         Automation::new(&t.volume_automation, 1.0, |b| tempo.beat_to_seconds(b)),
                         Automation::new(&t.pan_automation, 2.0, |b| tempo.beat_to_seconds(b)),
                         sample_rate,
-                    ),
+                    )),
                     events,
                     spans,
                     longest,
@@ -524,7 +567,7 @@ impl Arrangement {
                 },
                 sends,
             ));
-            layout.tracks.push(TrackKey { id: t.id().to_string(), spec: t.instrument.clone(), effects: t.effects.clone(), latencies: effect_latencies });
+            layout.tracks.push(TrackKey { id: t.id().to_string(), spec: t.instrument.clone(), effects: t.effects.clone(), latencies: effect_latencies, audio: clip_keys });
         }
 
         let mut busses = Vec::new();
@@ -540,8 +583,9 @@ impl Arrangement {
             busses.push(BusState {
                 effects,
                 effects_from,
+                strip_from: playing.and_then(|l| l.busses.iter().position(|k| k.id == *key)),
                 sides: Vec::new(),
-                strip: ChannelStrip::automated(b.volume_db, b.pan, b.pan_law.unwrap_or(song.pan_law), None, None, sample_rate),
+                strip: glide(ChannelStrip::automated(b.volume_db, b.pan, b.pan_law.unwrap_or(song.pan_law), None, None, sample_rate)),
                 delay: Delay::default(),
                 audible: !b.mute,
                 input: (vec![0.0; max_block], vec![0.0; max_block]),
@@ -679,6 +723,7 @@ impl Arrangement {
         layout.master_effects = song.master_effects.clone();
         layout.master_latencies = master_latencies;
         layout.latency = slowest + master_latency;
+        layout.files = files;
         let arrangement = Arrangement {
             sample_rate,
             tempo,
@@ -829,6 +874,7 @@ impl Arrangement {
         for t in &mut self.tracks {
             if let Some(o) = t.effects_from.and_then(|i| old.tracks.get_mut(i)) {
                 t.effects = std::mem::take(&mut o.effects);
+                carry_sides(&mut t.sides, &mut o.sides);
                 // What the delay holds is sound on its way out: keep it when
                 // it is still the length wanted (the old one is freed with
                 // the old arrangement either way).
@@ -840,6 +886,7 @@ impl Arrangement {
         for b in &mut self.busses {
             if let Some(o) = b.effects_from.and_then(|i| old.busses.get_mut(i)) {
                 b.effects = std::mem::take(&mut o.effects);
+                carry_sides(&mut b.sides, &mut o.sides);
                 if o.delay.len() == b.delay.len() {
                     std::mem::swap(&mut b.delay, &mut o.delay);
                 }
@@ -847,6 +894,22 @@ impl Arrangement {
         }
         if self.master_effects_taken {
             self.master_effects = std::mem::take(&mut old.master_effects);
+            carry_sides(&mut self.master_sides, &mut old.master_sides);
+        }
+        for t in &mut self.tracks {
+            if let Some(o) = t.strip_from.and_then(|i| old.tracks.get_mut(i)) {
+                t.strip.carry_on_from(&o.strip);
+                for (clip, from) in t.audio.iter_mut().zip(&t.audio_from) {
+                    if let Some(o) = from.and_then(|j| o.audio.get_mut(j)) {
+                        std::mem::swap(clip, o);
+                    }
+                }
+            }
+        }
+        for b in &mut self.busses {
+            if let Some(o) = b.strip_from.and_then(|i| old.busses.get(i)) {
+                b.strip.carry_on_from(&o.strip);
+            }
         }
         let mut missing = 0;
         for t in &mut self.tracks {
@@ -895,6 +958,19 @@ impl Arrangement {
             o.flush_pending = false;
         }
         missing
+    }
+}
+
+// A chain carried on into a new version: what each sidechain's delay holds
+// is sound the effect is still to hear, so it goes with the chain when the
+// delay is still the length wanted. Swapping neither allocates nor frees.
+fn carry_sides(new: &mut [Option<Side>], old: &mut [Option<Side>]) {
+    for (n, o) in new.iter_mut().zip(old.iter_mut()) {
+        if let (Some(n), Some(o)) = (n, o)
+            && n.delay.len() == o.delay.len()
+        {
+            std::mem::swap(&mut n.delay, &mut o.delay);
+        }
     }
 }
 
@@ -1299,6 +1375,7 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
         if let Dry::Replay(all, i) = &t.dry {
             all[*i].read(at, &mut sl[..len], &mut sr[..len]);
         } else {
+            instrument.locate(time.start + from as i64);
             instrument.render(&t.block_events[first..ev], &mut sl[..len], &mut sr[..len]);
             for clip in &mut t.audio {
                 clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
@@ -1308,7 +1385,7 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
                 copy_into(&sr[..len], cr, at);
             }
         }
-        run_effects(&mut t.effects, &mut t.sides, post, &mut sl[..len], &mut sr[..len], from);
+        run_effects(&mut t.effects, &mut t.sides, post, &mut sl[..len], &mut sr[..len], from, time.start + from as i64);
         // The fader, before the delay that lines the track up with the
         // others, as tracktion's chain has it: automation moves it in time.
         // Read as late as the effects make the track.
@@ -1333,10 +1410,11 @@ fn copy_into(x: &[f32], dst: &mut [f32], at: usize) {
 // A chain over `l`/`r`, which are samples `from..` of the block: each
 // effect with a sidechain hears its source's `post` over the same samples.
 // A source with nothing there (the track itself, while it renders) is not
-// heard.
-fn run_effects(effects: &mut [Box<dyn Effect>], sides: &mut [Option<Side>], post: &[(Vec<f32>, Vec<f32>)], l: &mut [f32], r: &mut [f32], from: usize) {
+// heard. `at`: where the samples are in the song (`Effect::locate`).
+fn run_effects(effects: &mut [Box<dyn Effect>], sides: &mut [Option<Side>], post: &[(Vec<f32>, Vec<f32>)], l: &mut [f32], r: &mut [f32], from: usize, at: i64) {
     let len = l.len();
     for (e, side) in effects.iter_mut().zip(sides.iter_mut()) {
+        e.locate(at);
         match side {
             Some(s) if !post[s.source].0.is_empty() => {
                 let (src_l, src_r) = (&post[s.source].0[from..from + len], &post[s.source].1[from..from + len]);
@@ -1411,7 +1489,7 @@ impl Arrangement {
             let mut from = 0;
             while from < n {
                 let len = SCRATCH.min(n - from);
-                run_effects(&mut b.effects, &mut b.sides, post, &mut il[from..from + len], &mut ir[from..from + len], from);
+                run_effects(&mut b.effects, &mut b.sides, post, &mut il[from..from + len], &mut ir[from..from + len], from, block_start + from as i64);
                 b.strip.apply(&mut il[from..from + len], &mut ir[from..from + len], time, from);
                 from += len;
             }
@@ -1432,7 +1510,7 @@ impl Arrangement {
                 }
             }
         }
-        run_effects(master_effects, master_sides, post, left, right, 0);
+        run_effects(master_effects, master_sides, post, left, right, 0, block_start);
         if *master != 1.0 {
             for s in left.iter_mut().chain(right.iter_mut()) {
                 *s *= *master;

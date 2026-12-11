@@ -85,6 +85,9 @@ struct Automated {
     left: Smoothed,
     right: Smoothed,
     started: bool,
+    /// A strip with no curves that glides only when a new version of it
+    /// takes over (`ChannelStrip::gliding`): the gains it glides to.
+    fixed: Option<(f32, f32)>,
 }
 
 // The first track sample of a block on the song's clock, and the block's
@@ -121,9 +124,54 @@ impl ChannelStrip {
                 left: Smoothed::new(steps),
                 right: Smoothed::new(steps),
                 started: false,
+                fixed: None,
             }));
         }
         strip
+    }
+
+    /// For playback: a strip that glides to its gains when it takes over
+    /// from the playing version of itself (`carry_on_from`), curves or not,
+    /// as tracktion's fader smooths every move over 50 ms. Once there it
+    /// applies the very gains the fixed strip would.
+    pub fn gliding(mut self, rate: f64) -> Self {
+        if self.automated.is_none() {
+            let steps = (0.05 * rate).floor() as i32;
+            self.automated = Some(Box::new(Automated {
+                volume: None,
+                pan: None,
+                position: 0.0,
+                static_pan: 0.0,
+                law: PanLaw::default(),
+                sub_block: 128usize.max(128 * (rate / 44100.0).round() as usize),
+                left: Smoothed::new(steps),
+                right: Smoothed::new(steps),
+                started: false,
+                fixed: Some((self.gain_l, self.gain_r)),
+            }));
+        }
+        self
+    }
+
+    /// Audio thread, when this strip replaces `old` on the same track while
+    /// it plays: starts from the gains `old` had got to (mid-glide, if it
+    /// was gliding), so the swap is heard as a fader moving, not a jump.
+    /// Never allocates.
+    pub fn carry_on_from(&mut self, old: &ChannelStrip) {
+        let Some(a) = self.automated.as_deref_mut() else { return };
+        match old.automated.as_deref() {
+            Some(o) if o.started => {
+                a.left = o.left;
+                a.right = o.right;
+                a.started = true;
+            }
+            Some(_) => {}
+            None => {
+                a.left.set_current_and_target(old.gain_l);
+                a.right.set_current_and_target(old.gain_r);
+                a.started = true;
+            }
+        }
     }
 
     pub fn gains(&self) -> (f32, f32) {
@@ -152,9 +200,14 @@ impl ChannelStrip {
             let at = from + done;
             let len = (a.sub_block - at % a.sub_block).min(l.len() - done);
             let t = block_start + block_length * (at as f64 / time.len as f64);
-            let position = a.volume.as_mut().map_or(a.position, |v| v.value_at(t));
-            let pan = a.pan.as_mut().map_or(a.static_pan, |p| p.value_at(t));
-            let (gl, gr) = pan_gains(position_gain(position), pan, a.law);
+            let (gl, gr) = match a.fixed {
+                Some(gains) => gains,
+                None => {
+                    let position = a.volume.as_mut().map_or(a.position, |v| v.value_at(t));
+                    let pan = a.pan.as_mut().map_or(a.static_pan, |p| p.value_at(t));
+                    pan_gains(position_gain(position), pan, a.law)
+                }
+            };
             if !a.started {
                 // The song's preroll has long since glided here in tracktion.
                 a.left.set_current_and_target(gl);
@@ -181,6 +234,7 @@ pub fn add_into(l: &[f32], r: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
 }
 
 /// JUCE's linear SmoothedValue, as tracktion's fader uses it.
+#[derive(Clone, Copy)]
 struct Smoothed {
     current: f32,
     target: f32,
@@ -319,5 +373,34 @@ mod tests {
         // Read every 128 samples: the glide's target moves only there.
         let first = out.iter().position(|&g| g < full).unwrap();
         assert_eq!(first % 128, 0);
+    }
+
+    #[test]
+    fn a_gliding_strip_taking_over_carries_on_from_the_old_gains() {
+        let rate = 48000.0;
+        let fixed = ChannelStrip::new(-6.0, 0.3, PanLaw::EqualPower);
+
+        // The same fader: the same bits as the strip it replaced.
+        let mut same = ChannelStrip::new(-6.0, 0.3, PanLaw::EqualPower).gliding(rate);
+        same.carry_on_from(&fixed);
+        assert!(run(&mut same, rate, 0.1).iter().all(|&g| g == fixed.gains().0));
+
+        // Moved: from the old gain to the new over 50 ms, never a jump.
+        let mut moved = ChannelStrip::new(-18.0, 0.3, PanLaw::EqualPower).gliding(rate);
+        moved.carry_on_from(&fixed);
+        let out = run(&mut moved, rate, 0.1);
+        let (from, to) = (fixed.gains().0, ChannelStrip::new(-18.0, 0.3, PanLaw::EqualPower).gains().0);
+        assert!(out[0] < from && out[0] > to, "{} not between {from} and {to}", out[0]);
+        assert!(out.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < (from - to) / 1000.0));
+        assert_eq!(out[(0.05 * rate) as usize], to);
+
+        // A gliding strip taking over from another carries its glide on.
+        let mut again = ChannelStrip::new(-18.0, 0.3, PanLaw::EqualPower).gliding(rate);
+        let mut half = ChannelStrip::new(-18.0, 0.3, PanLaw::EqualPower).gliding(rate);
+        half.carry_on_from(&fixed);
+        let started = run(&mut half, rate, 0.01);
+        again.carry_on_from(&half);
+        let rest = run(&mut again, rate, 0.1);
+        assert!(rest[0] < *started.last().unwrap() && rest[0] > to);
     }
 }
