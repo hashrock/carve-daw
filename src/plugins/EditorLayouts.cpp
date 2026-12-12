@@ -3,6 +3,11 @@
 #include "DrumSynthKernel.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+// Time and modulation.
+#include "kernels/delay/Delay.h"
+#include "kernels/effects/Chorus.h"
+#include "kernels/effects/Phaser.h"
+#include "kernels/effects/Reverb.h"
 
 namespace carve::plugins
 {
@@ -14,6 +19,11 @@ namespace
         &DrumSynthKernel::editorLayout,
         &kernels::bitcrusher::Bitcrusher::editorLayout,
         &kernels::effects::Filter::editorLayout,
+        // Time and modulation.
+        &kernels::delay::Delay::editorLayout,
+        &kernels::effects::Chorus::editorLayout,
+        &kernels::effects::Phaser::editorLayout,
+        &kernels::effects::Reverb::editorLayout,
     };
 } // namespace
 

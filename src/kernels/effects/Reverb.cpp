@@ -55,6 +55,25 @@ const std::array<ParameterInfo, 6> Reverb::parameters {{
       [] (const juce::String& s) { return s.containsIgnoreCase ("on") ? 1.0f : 0.0f; } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The room, then the levels it comes out at.
+    constexpr Item reverbItems[] {
+        section ("Room", 0, true),
+            toggle (Reverb::freeze, "Freeze"),
+            knob (Reverb::roomSize, "Room Size", Size::large), knob (Reverb::damping, "Damping", Size::medium),
+        section ("Output", 0, true),
+            knob (Reverb::wetLevel, "Wet Level", Size::large), knob (Reverb::dryLevel, "Dry Level", Size::medium),
+            knob (Reverb::width, "Width", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Reverb::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "reverb", .parameters = parameters, .items = reverbItems
+};
+
 void Reverb::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

@@ -5,7 +5,11 @@
 
 #include "app/LayoutPage.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
+#include "kernels/delay/Delay.h"
+#include "kernels/effects/Chorus.h"
 #include "kernels/effects/Filter.h"
+#include "kernels/effects/Phaser.h"
+#include "kernels/effects/Reverb.h"
 #include "kernels/plugin/RustPort.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
@@ -165,5 +169,23 @@ CARVE_STORY ("Effects", "LayoutEffects")
     {
         p.setValue (F::frequency, 200.0f);
         p.setValue (F::highPass, 1.0f);
+    }));
+
+    // Time and modulation.
+    story.add ("Delay", editor (kernels::delay::Delay::editorLayout));
+    story.add ("Delay, ping-pong in sync", editor (kernels::delay::Delay::editorLayout, [] (TableParameters& p)
+    {
+        using Delay = kernels::delay::Delay;
+        p.setValue (Delay::sync, 5.0f);
+        p.setValue (Delay::pingPong, 100.0f);
+        p.setValue (Delay::feedback, 60.0f);
+    }));
+    story.add ("Chorus", editor (kernels::effects::Chorus::editorLayout));
+    story.add ("Phaser", editor (kernels::effects::Phaser::editorLayout));
+    story.add ("Reverb", editor (kernels::effects::Reverb::editorLayout));
+    story.add ("Reverb, frozen", editor (kernels::effects::Reverb::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (kernels::effects::Reverb::freeze, 1.0f);
+        p.setValue (kernels::effects::Reverb::roomSize, 0.9f);
     }));
 }
