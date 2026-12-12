@@ -5,14 +5,20 @@ name: carve-core bridge
 # carve-render, and the engines compared on the sample songs
 # (scripts/compare-core-render.py: carve-core's render against tracktion's,
 # to tracktion's 24-bit rounding). A full build of the app's engine, so not
-# on every change: by hand, and on a change to what joins the two.
+# on every change: by hand, and on a change to what joins the two or to the
+# plugins and kernels carve-core plays. Those build differently with carve-core
+# (CARVE_RUST_WAVETABLE), and GCC and MSVC catch what the Mac build does not:
+# two such breaks reached main before the plugins were in this list.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/carve-core-bridge.yml
       - carve-core/include/**
-      - src/sync/CoreRender.*
+      - src/sync/Core*
+      - src/plugins/**
+      - src/kernels/**
+      - CMakeLists.txt
       - scripts/compare-core-render.py
 
 concurrency:
