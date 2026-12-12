@@ -3,7 +3,7 @@
 Carve DAW のエンジン (tracktion_engine + JUCE) のうち、曲を鳴らすのに要る部分だけを Rust で小さく作り直せるかの実験。
 まずはヘッドレスの書き出し (曲 → ノート → 楽器 → ミキサー → WAV) だけを作った。
 
-曲 A〜G は手元の曲で、名前は伏せている。試験曲はリポジトリにあるサンプル曲。
+曲 A〜H は手元の曲で、名前は伏せている。試験曲はリポジトリにあるサンプル曲。
 
 ## できたもの
 
@@ -192,7 +192,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   - carve-daw の `carve-lab` (試作アプリ) がこれを使って、つまみを回すたびに低域の取り合いとダイナミクスを描き直す。
 - ~~同じ曲を測り直すと結果が少し変わる~~ → 直した (2026-12-10)。4OSC の開始位相の乱数を、プロセス全体で 1 本からプラグインごとに 1 本に変えた (carve-daw の `patches/tracktion-deterministic-osc-phase.patch`)。シードは以前と同じ 2 なので、4OSC が 1 台の曲は前とビット単位で同じ音になる。2 台以上の曲は 2 台目から位相が変わる。同じプロセスで別の Edit を先に解析しておいても、2 回目の解析の JSON は 1 回目とバイト単位で一致した (試験曲 2 曲と曲 A)。曲 B は Pianoteq 8 (外部プラグイン) だけが 10⁻⁶ dB ほどずれた。外部プラグインの決定性はこちらでは保証できない。
 
-### M2: carve-core で再生する (2026-12-12、ブランチ `carve-core-playback`)
+### M2: carve-core で再生する (2026-12-12、#167)
 
 - 設定画面の「試験中の機能」のスイッチ (次の起動にも残る)、または起動時の環境変数 `CARVE_CORE_PLAYBACK=1` で、carve-daw は tracktion の再生グラフを使わず、carve-core で JUCE のオーディオデバイスに鳴らす (`src/sync/CoreRender.h` の `CorePlayback`)。楽器とエフェクトは、EditSync が作った本物の Edit のプラグインをそのまま使う。スイッチは再生中でも効き、再生位置とループを引き継ぐ (切り替えた瞬間は、鳴っている音が途切れる)。
   - トランスポートは `src/app/Transport.h` の窓口を通す。TransportBar、再生位置、シークはこれを見るので、どちらのエンジンでも同じに動く。
@@ -210,3 +210,72 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - 結果: サンプル曲 4 曲と、手元の曲 C、D、E、B は全項目が通る。tracktion の再生とビット単位で一致し、外部プラグインのある曲 B も -130 dB 程度の差に収まる。曲 F だけは、tracktion との比較で -32 dB の差が出る。マスタリングの Ozone (外部プラグイン、遅延 9465 サンプル) が原因とみている。
 - tracktion の食い違い: 遅延のあるトラックをミュートしたとき、tracktion の再生はそのトラックの遅延を数えたまま、書き出しは数えない。carve-core は書き出しに合わせている。このため、ミュートと遅延が重なると、tracktion の再生と数サンプルずれる。
 - まだのもの: MIDI キーボードでの演奏と録音 (carve-core の再生中は鳴らさない)、マスターのメーター、再生位置の遅延補正、大きな曲での渡し直しの時間、iPad。
+- 44.1 kHz でも確かめた (アプリの出力デバイスが 44.1 kHz だったため。検査の既定は 48 kHz、512 サンプル)。曲 H は 44.1 kHz、512 サンプルで曲の終わりまで tracktion の再生と -129 dB 以内で一致し、ボーカル (UTAU 2 トラック) だけを鳴らすと 1 サンプルも違わなかった。
+  - carve-core の出力はブロックの大きさ (128、512、1024) で 1 サンプルも変わらない。tracktion の再生は 1024 にすると、512 のときから -27 dB ずれる (曲 H)。
+  - サンプル曲の Back Room は、44.1 kHz だとヒットのいくつかが tracktion と 1 サンプルずれる。96 BPM の拍が 44.1 kHz ではサンプルの途中に落ち、丸め方が違うためとみている。48 kHz では一致する。
+  - 検査の弱点: tracktion との位置合わせを曲の頭 1 秒で探すので、頭が無音の曲 (ボーカルだけ、など) では探す範囲の端を選んで「失敗」と出る。
+- 速さ: 同じ hosted デバイスで 30 秒ぶん鳴らしたときの、音声処理の時間 (44.1 kHz、1 回ずつ)。ほとんどの曲で ±15% の範囲に収まり、曲 H だけが 4 割ほど軽い。時間の大半は楽器とエフェクトの中身で、それはまだ tracktion のプラグインをそのまま呼んでいるため、carve-core に替わった部分 (ミキサーとグラフ) の分しか変わらない。tracktion がグラフを複数のスレッドで回している分は、この経過時間には表れない。
+
+  | 曲 | 512 サンプル: tracktion → carve-core | 128 サンプル: tracktion → carve-core |
+  |---|---|---|
+  | Neon Streets | 521 → 412 ms | 1271 → 1258 ms |
+  | Boom Bap | 413 → 316 ms | 1125 → 958 ms |
+  | Slow Bloom | 924 → 775 ms | 2539 → 2237 ms |
+  | Back Room | 593 → 623 ms | 1631 → 1669 ms |
+  | 曲 H | 664 → 390 ms | 1286 → 1073 ms |
+  | 曲 C | 756 → 792 ms | 2403 → 2271 ms |
+  | 曲 D | 1104 → 1069 ms | 2976 → 3335 ms |
+  | 曲 E | 547 → 493 ms | 885 → 823 ms |
+  | 曲 B | 1684 → 1685 ms | 3601 → 3850 ms |
+
+- アプリの大きさ: 配布版は `CARVE_RUST_WAVETABLE` が既定でオフなので変わらない (設定のスイッチも出ない)。オンにすると、Rust の部分はコード約 1.24 MB、データ約 0.13 MB。C++ 側の橋渡しとシンボルを足して、2〜3 MB 増えると見ている。
+
+## M3 (tracktion を外す) までの段取り (2026-12-12)
+
+### いま tracktion に頼っているところ
+
+| 層 | tracktion の参照 |
+|---|---|
+| `plugins` | 58 ファイル、319 か所 |
+| `sync` | 22 ファイル、412 か所 |
+| `app` | 66 ファイル、319 か所 |
+| `model`、`voice`、`visual`、`export` | なし |
+
+- **楽器とエフェクト**: carve-core に渡す楽器とエフェクトは、全部 `"type": "hosted"`。Carve の楽器も外部の VST/AU も、tracktion の `te::Plugin` として作ったものを FFI で呼んでいる。carve-core にある Rust の Wavetable、Drum Synth、Gabber Kick は、アプリからはまだ使っていない。
+  - `plugins` が使っている tracktion の API は狭い。`te::Plugin` の殻 (`PluginCreationInfo`、`PluginInitialisationInfo`、`PluginRenderContext`)、`AutomatableParameter`、`copyPropertiesToCachedValues`、`te::IDs` くらいで、DSP の中身の多くはもともと `kernels` と `voice` にある。
+  - tracktion の組み込みをそのまま使っているもの: 4OSC、Sampler、Compressor (Metered Compressor の土台)、Low / High Pass、Reverb、Chorus、Phaser、EQ。
+- **曲の読み取り**: carve-core は `model::Song` を直接読まず、EditSync が作った Edit からトラック、プラグインの並び、遅延、クリップを読む。
+- **アプリ**: `te::Engine` と `te::DeviceManager` (デバイス、MIDI 入力)、書き出しとバウンス (`te::Renderer`)、メーター、外部プラグインのスキャン、音声ファイルの波形表示など。
+
+### 段取り
+
+どの段階でも tracktion の経路は残し、最後にまとめて外す。段階ごとに、音がビット単位で変わらないことを `--check-core-playback`、`scripts/compare-core-render.py`、`--audition-presets` の WAV の `cmp` で確かめる。
+
+**段階 1: M2 を仕上げ、carve-core だけで普段の作業ができるようにする**
+
+1. ライブの MIDI: MIDI キーボード、ピアノロールで鳴らす音、ガイドの音を carve-core の楽器に送る。これが無いと、スイッチをオンにしたまま作業できないので、最初にやる。
+2. 録音 (まず MIDI)。
+3. メーター: マスターとトラックごとのメーターを carve-core から取る。
+4. 再生位置の遅延補正と、大きな曲で編集したときの渡し直しの重さ。
+5. 書き出しの画面とトラックのバウンスを carve-core に切り替える (M1 の書き出しが土台)。
+6. 配布版 (Mac、Windows、Linux、iPad) で `CARVE_RUST_WAVETABLE` をオンにする。まずスイッチを既定でオンにして使ってもらい、問題がなければ tracktion のほうを予備にする。
+
+**段階 2: プラグインを tracktion から切り離す**
+
+7. Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。
+8. 自前の 26 個を 1 つずつ移す。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
+9. tracktion の組み込み 8 種を置き換える。
+10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
+
+段階 2 の 7〜8 は、段階 1 と並べて進めてもよい。
+
+**段階 3: sync と app から tracktion を外す**
+
+11. carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。
+12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
+13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
+
+### 決めること
+
+- **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
+- **楽器を Rust に移すかどうか**: 再生を速くするための作業で、M3 には要らない。M3 のあとに、重い楽器から順にやる。
