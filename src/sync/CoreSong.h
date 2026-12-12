@@ -43,10 +43,18 @@ inline constexpr const char* masterAnalyzerEffectId = "app-master-analyzer";
 // `instances` only answers for the singers, whose triggers name the notes
 // their instance has prepared; it is asked nothing else. The pass that
 // prepares them is EditSync's own when nothing has changed since
-// (detail::compileClipsPreparing), so a song made again re-plans nothing. `engine` reads the
-// audio clips' files: what they say of themselves (a loop tracktion would
-// stretch), and a file that is not a WAV decoded for carve-core.
+// (detail::compileClipsPreparing), so a song made again re-plans nothing. An audio
+// clip's file is read for what it says of itself (a loop tracktion would
+// stretch), and one that is not a WAV is decoded for carve-core.
+// Whether an audio file says it is a loop or a note, which tracktion's
+// insertClipWithState played to the song's tempo or key: its loop
+// information (a LOOPINFO of tracktion's own, an ACID or AIFF chunk, Core
+// Audio's tempo and key) is loopable -- not a one-shot, with beats and a time
+// signature -- or has a root note. carve-core plays neither, and leaves such
+// a clip's track out.
+bool saysItIsALoopOrANote (const juce::File&, juce::AudioFormatManager& readers);
+
 juce::var coreSongOf (const model::Song&, double sampleRate, const Listening&, CoreInstances& instances,
-                      te::Engine& engine, juce::StringArray& skipped);
+                      juce::StringArray& skipped);
 
 } // namespace carve::sync

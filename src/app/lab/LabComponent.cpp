@@ -7,8 +7,10 @@
 
 #include <juce_dsp/juce_dsp.h>
 
-#include "sync/EditSync.h"
-#include "sync/EffectChains.h"
+#include "sync/ClipContent.h"
+#include "sync/LiveSync.h"
+#include "sync/ModelInstances.h"
+#include "sync/SongTempo.h"
 #include "plugins/EffectTypes.h"
 #include "sync/EngineIds.h"
 
@@ -18,6 +20,8 @@ namespace carve::lab
 namespace
 {
     constexpr double sampleRate = 44100.0;
+    // The lab hears the song as an export does: the mastering chain on.
+    constexpr bool masteringOn = true;
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     // As carve-core's low_db (spectrum.rs CURVE_HOP_SECS), so every curve
     // here has the same points.
@@ -230,8 +234,8 @@ namespace
 }
 
 //==============================================================================
-LabComponent::LabComponent (te::Engine& e, const juce::File& songFile)
-    : engine (e), file (songFile)
+LabComponent::LabComponent (const juce::File& songFile)
+    : file (songFile)
 {
     pinButton.onClick = [this] { pin(); };
     addAndMakeVisible (pinButton);
@@ -252,7 +256,6 @@ LabComponent::~LabComponent()
     current.reset();
     before.reset();
     dry.reset();
-    edit.reset();
 }
 
 int LabComponent::mixLine() const
@@ -285,14 +288,12 @@ void LabComponent::startFull()
         status = "Could not read " + file.getFullPathName();
         return;
     }
-    edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-    sync::setMasteringActive (*edit, true);
-    sync::syncSongToEdit (*song, *edit);
-    sync::flushSamplerLoads (*edit, *song);
+    // What carve-core plays from beside the song's trees (LiveSync.h).
+    sync::fillLiveShared (*song, nullptr, sampleRate);
 
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
+    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, masteringOn);
     if (analysis == nullptr)
     {
         status = "Could not prepare: " + error;
@@ -314,7 +315,7 @@ void LabComponent::requestRemix()
     }
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
+    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, masteringOn);
     const auto redone = analysis != nullptr ? analysis->replayChanged (dry, changed, error) : -1;
     if (redone < 0)
     {
@@ -554,14 +555,17 @@ void LabComponent::select (int line)
     selected = line;
     notes.clear();
     if (current != nullptr && line >= 0 && line < mixLine())
-        if (auto* track = sync::findGeneratorTrack (*edit, current->ids[line]))
-            for (auto* clip : track->getClips())
-                if (auto* midi = dynamic_cast<te::MidiClip*> (clip))
-                    for (auto* n : midi->getSequence().getNotes())
-                    {
-                        const auto range = n->getEditTimeRange (*midi);
-                        notes.push_back ({ range.getStart().inSeconds(), range.getEnd().inSeconds(), n->getNoteNumber() });
-                    }
+        if (auto generator = song->findGenerator (current->ids[line]))
+        {
+            // The notes its clips play, as the sync compiles them for
+            // carve-core (ClipContent.h).
+            const auto tempo = sync::tempoSequenceOf (*song);
+            auto timeOf = [&tempo] (double beat) { return tempo.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); };
+            for (const auto& clip : sync::detail::compileClips (*song, *generator, tempo, nullptr, nullptr, nullptr, 0.0))
+                for (const auto& n : clip.notes)
+                    notes.push_back ({ timeOf (clip.startBeat + n.startBeats),
+                                       timeOf (clip.startBeat + n.startBeats + n.lengthBeats), n.pitch });
+        }
     rebuildSidebar();
     if (showRoll && (spectrogram == nullptr || spectrogram->line != selected))
         requestSpectrogram();
@@ -677,19 +681,19 @@ void LabComponent::rebuildSidebar()
         y += 28;
     }
 
-    // The picked track's effects (the master's chain for the master).
-    std::vector<te::Plugin*> effects;
+    // The picked track's effects (the master's chain, then the mastering
+    // chain, for the master), from the song.
+    std::vector<model::Effect> effects;
     if (selected == mixLine())
     {
-        for (auto* plugin : edit->getMasterPluginList())
-            if (sync::isEffectPlugin (*plugin))
-                effects.push_back (plugin);
+        for (const auto& chain : { song->getMasterBus().getEffectChain(), song->getMasteringChain().getEffectChain() })
+            for (const auto& effect : chain.getEffects())
+                effects.push_back (effect);
     }
-    else if (auto* track = sync::findGeneratorTrack (*edit, current->ids[selected]))
+    else if (auto generator = song->findGenerator (current->ids[selected]))
     {
-        for (auto* plugin : track->pluginList)
-            if (sync::isEffectPlugin (*plugin))
-                effects.push_back (plugin);
+        for (const auto& effect : generator->getEffectChain().getEffects())
+            effects.push_back (effect);
     }
 
     y += 8;
@@ -702,16 +706,16 @@ void LabComponent::rebuildSidebar()
         sidebar.addAndMakeVisible (none);
         y += 24;
     }
-    for (auto* plugin : effects)
+    for (const auto& effect : effects)
     {
-        auto* name = own (new juce::Label ({}, plugin->getName()));
+        auto* name = own (new juce::Label ({}, sync::effectShortName (*song, effect)));
         name->setFont (juce::FontOptions (14.0f, juce::Font::bold));
         name->setBounds (4, y, width, 22);
         sidebar.addAndMakeVisible (name);
         y += 22;
-        for (auto* param : plugin->getAutomatableParameters())
+        for (const auto& param : sync::effectParametersOf (*song, effect))
         {
-            auto* label = own (new juce::Label ({}, param->getParameterName()));
+            auto* label = own (new juce::Label ({}, param.name));
             label->setFont (juce::FontOptions (12.0f));
             label->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.7f));
             label->setBounds (4, y, width, 16);
@@ -719,9 +723,8 @@ void LabComponent::rebuildSidebar()
             y += 16;
 
             auto* slider = own (new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight));
-            const auto range = param->getValueRange();
-            slider->setRange (range.getStart(), juce::jmax (range.getStart() + 1.0e-6f, range.getEnd()), 0.0);
-            slider->setValue (param->getCurrentValue(), juce::dontSendNotification);
+            slider->setRange (param.minimum, juce::jmax (param.minimum + 1.0e-6f, param.maximum), 0.0);
+            slider->setValue (param.current, juce::dontSendNotification);
             slider->setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 18);
             slider->setNumDecimalPlacesToDisplay (2);
             slider->onDragStart = [this]
@@ -730,9 +733,9 @@ void LabComponent::rebuildSidebar()
                     pin();
             };
             slider->onDragEnd = [this] { pinnedThisDrag = false; };
-            slider->onValueChange = [this, param, slider]
+            slider->onValueChange = [this, effect, paramId = param.paramId, slider]
             {
-                param->setParameter ((float) slider->getValue(), juce::sendNotificationSync);
+                sync::setEffectParameter (*song, effect, paramId, (float) slider->getValue());
                 markChanged (selected);
                 requestRemix();
             };
@@ -776,7 +779,7 @@ void LabComponent::addEffect (const juce::String& type)
         generator->getEffectChain().addEffect (type, nullptr, nullptr);
     else
         return;
-    sync::syncSongToEdit (*song, *edit);
+    sync::fillLiveShared (*song, nullptr, sampleRate);
     markChanged (selected);
     rebuildSidebar();
     pin();

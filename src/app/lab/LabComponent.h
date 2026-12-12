@@ -42,7 +42,7 @@ namespace carve::lab
 class LabComponent : public juce::Component
 {
 public:
-    LabComponent (te::Engine&, const juce::File& songFile);
+    explicit LabComponent (const juce::File& songFile);
     ~LabComponent() override;
 
     void paint (juce::Graphics&) override;
@@ -145,10 +145,8 @@ private:
     double xToTime (float x) const;
     void zoomAround (float x, double factor);
 
-    te::Engine& engine;
     juce::File file;
     std::unique_ptr<model::Song> song;
-    std::unique_ptr<te::Edit> edit;
 
     // The dry signals, with each track's signal after its fader from the
     // last render: a remix re-renders only the tracks changed since.

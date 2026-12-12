@@ -10,9 +10,9 @@
 #ifdef CARVE_RUST_WAVETABLE
  #include "model/SongModel.h"
  #include "sync/CoreRender.h"
- #include "sync/EditSync.h"
- #include "sync/EffectChains.h"
- #include "sync/EngineIds.h"
+ #include "sync/LiveSync.h"
+ #include "sync/ModelInstances.h"
+ #include "sync/SongPlugins.h"
 #endif
 
 namespace te = tracktion;
@@ -88,11 +88,10 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
         return 1;
     }
 
-    // As Mix Check makes it.
-    auto edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-    sync::setMasteringActive (*edit, true);
-    sync::syncSongToEdit (*song, *edit);
-    sync::flushSamplerLoads (*edit, *song);
+    // As the lab makes it: from the song, the mastering chain on.
+    juce::ignoreUnused (engine);
+    sync::fillLiveShared (*song, nullptr, sampleRate);
+    constexpr bool mastering = true;
 
     // `changed`: re-render only those tracks from `replay`, copying the rest.
     auto analyse = [&] (std::shared_ptr<sync::CoreAnalysis::Dry> replay, std::shared_ptr<sync::CoreAnalysis::Dry>* keep,
@@ -101,7 +100,7 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
         Analysed out;
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
+        auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, mastering);
         if (analysis != nullptr && keep != nullptr && replay == nullptr)
             analysis->captureDry();
         if (analysis != nullptr && replay != nullptr && changed != nullptr)
@@ -193,36 +192,44 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     // A knob that changes what comes out: each effect's parameters in turn,
     // a third of the range on, until one does. A track's effects first: what
     // re-rendering only the changed track is for.
-    te::AutomatableParameter* knob = nullptr;
+    // The song's effects in turn, a generator's before the busses' and the
+    // master's, with their parameters as the lab turns them.
+    std::vector<std::pair<juce::String, model::Effect>> effects;   // owner generator id (empty: not a stem), effect
+    for (const auto& generator : song->getGenerators())
+        for (const auto& effect : generator.getEffectChain().getEffects())
+            effects.push_back ({ generator.getId(), effect });
+    sync::forEachEffect (*song, [&] (model::Effect effect)
+    {
+        if (std::none_of (effects.begin(), effects.end(), [&] (const auto& e) { return e.second.getId() == effect.getId(); }))
+            effects.push_back ({ {}, effect });
+    });
+
+    std::optional<juce::String> knobOwner;
     std::optional<Analysed> turned;
     int tried = 0;
-    auto plugins = te::getAllPlugins (*edit, false);
-    std::stable_partition (plugins.begin(), plugins.end(), [] (te::Plugin* p) { return dynamic_cast<te::AudioTrack*> (p->getOwnerTrack()) != nullptr; });
-    for (auto* plugin : plugins)
+    for (const auto& [ownerId, effect] : effects)
     {
-        if (! sync::isEffectPlugin (*plugin))
-            continue;
-        for (auto* param : plugin->getAutomatableParameters())
+        for (const auto& param : sync::effectParametersOf (*song, effect))
         {
             if (turned || tried >= 24)
                 break;
             ++tried;
-            const auto range = param->getValueRange();
-            const auto was = param->getCurrentValue();
-            const auto to = range.getStart() + std::fmod ((was - range.getStart()) / juce::jmax (1.0e-9f, range.getLength()) + 0.37f, 1.0f) * range.getLength();
-            param->setParameter (to, juce::sendNotificationSync);
+            const auto length = param.maximum - param.minimum;
+            const auto was = param.current;
+            const auto to = param.minimum + std::fmod ((was - param.minimum) / juce::jmax (1.0e-9f, length) + 0.37f, 1.0f) * length;
+            sync::setEffectParameter (*song, effect, param.paramId, to);
             auto result = analyse (dry, nullptr);
             if (result && differing (*result, *replayed) > 0)
             {
-                std::cout << "  turned " << plugin->getName() << " / " << param->getParameterName() << ": " << was << " -> " << to << "\n";
-                knob = param;
+                std::cout << "  turned " << sync::effectShortName (*song, effect) << " / " << param.name << ": " << was << " -> " << to << "\n";
+                knobOwner = ownerId;
                 turned = std::move (result);
             }
             else
-                param->setParameter (was, juce::sendNotificationSync);
+                sync::setEffectParameter (*song, effect, param.paramId, was);
         }
     }
-    if (knob == nullptr)
+    if (! knobOwner)
     {
         std::cout << "  (no effect parameter tried changed the sound: " << tried << " tried)\n";
         return failures;
@@ -259,8 +266,8 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     // signals after their faders: the same again.
     std::vector<bool> changed ((size_t) full->ids.size(), false);
     juce::String owner = "the master";
-    if (auto* track = knob->getPlugin() != nullptr ? knob->getPlugin()->getOwnerTrack() : nullptr)
-        if (const auto at = full->ids.indexOf (sync::getGeneratorTrackId (*track)); at >= 0)
+    if (knobOwner->isNotEmpty())
+        if (const auto at = full->ids.indexOf (*knobOwner); at >= 0)
         {
             changed[(size_t) at] = true;
             owner = "stem " + juce::String (at);

@@ -30,13 +30,13 @@ void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
         std::shared_ptr<Font> newFont;
 
         if (file == juce::File())
-            report->error = {};
+            loadError = {};
         else if (! file.existsAsFile())
-            report->error = "File not found: " + file.getFileName();
+            loadError = "File not found: " + file.getFileName();
         else if ((newFont = Font::load (file)) == nullptr)
-            report->error = "Not an SF2 file this can read: " + file.getFileName();
+            loadError = "Not an SF2 file this can read: " + file.getFileName();
         else
-            report->error = {};
+            loadError = {};
 
         font = std::move (newFont);
         loadedFile = font != nullptr ? file : juce::File();
@@ -58,11 +58,15 @@ void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
         if (const auto current = getShared().source.get(); current != nullptr && current->font == nullptr)
             return;
 
+    // Past whatever was published last, by this or by the sync filling the
+    // same Shared (sync/LiveSync.h): the kernel takes only a newer serial.
+    if (const auto current = getShared().source.get(); current != nullptr)
+        published = std::max (published, current->serial);
     auto source = soundfont::makeSource (font, bank, program, sampleRate > 0.0 ? sampleRate : 44100.0, ++published);
 
     if (source == nullptr)
     {
-        report->error = "Out of memory loading " + file.getFileName();
+        loadError = "Out of memory loading " + file.getFileName();
         font.reset();
         loadedFile = juce::File();
         loadedStamp = juce::Time();

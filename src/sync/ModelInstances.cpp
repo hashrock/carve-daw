@@ -163,13 +163,10 @@ CoreInstances::Singer ModelInstances::singer (const juce::String& generatorId)
 }
 
 //==============================================================================
-std::vector<AutomatableParameter> automatableParametersOf (const model::Song& song, const model::Generator& generator,
-                                                           const juce::String& instrumentSuffix)
+namespace
 {
-    std::vector<AutomatableParameter> result;
-    ModelInstances instances (song);
-
-    auto add = [&result] (const CorePluginRef& ref, const juce::String& target, const juce::String& suffix)
+    void addParameters (std::vector<AutomatableParameter>& result, const CorePluginRef& ref,
+                        const juce::String& target, const juce::String& suffix)
     {
         if (ref.hosted != nullptr)
         {
@@ -185,22 +182,71 @@ std::vector<AutomatableParameter> automatableParametersOf (const model::Song& so
             result.push_back ({ target, p.id, TRANS (p.name) + suffix, p.start, p.end,
                                 stored != nullptr ? static_cast<float> (*stored) : p.defaultValue });
         }
-    };
+    }
 
-    add (instances.instrument (generator.getId()), model::AutomationLane::instrumentTarget, instrumentSuffix);
+    juce::String shortNameOf (const CorePluginRef& ref)
+    {
+        if (ref.hosted != nullptr)
+            return ref.hosted->getDescription().name;
+        if (const auto* info = plugins::corePluginInfo (ref.state[te::IDs::type].toString()))
+            return info->shortName;
+        return {};
+    }
+} // namespace
+
+std::vector<AutomatableParameter> automatableParametersOf (const model::Song& song, const model::Generator& generator,
+                                                           const juce::String& instrumentSuffix)
+{
+    std::vector<AutomatableParameter> result;
+    ModelInstances instances (song);
+
+    addParameters (result, instances.instrument (generator.getId()), model::AutomationLane::instrumentTarget, instrumentSuffix);
 
     for (const auto& effect : generator.getEffectChain().getEffects())
     {
         const auto ref = instances.effect (generator.getId(), effect.getId());
-        juce::String shortName;
-        if (ref.hosted != nullptr)
-            shortName = ref.hosted->getDescription().name;
-        else if (const auto* info = plugins::corePluginInfo (ref.state[te::IDs::type].toString()))
-            shortName = info->shortName;
-        add (ref, effect.getId(), " (" + shortName + ")");
+        addParameters (result, ref, effect.getId(), " (" + shortNameOf (ref) + ")");
     }
 
     return result;
+}
+
+std::vector<AutomatableParameter> effectParametersOf (const model::Song& song, const model::Effect& effect)
+{
+    std::vector<AutomatableParameter> result;
+    ModelInstances instances (song);
+    addParameters (result, instances.effect ({}, effect.getId()), effect.getId(), {});
+    return result;
+}
+
+juce::String effectShortName (const model::Song& song, const model::Effect& effect)
+{
+    ModelInstances instances (song);
+    return shortNameOf (instances.effect ({}, effect.getId()));
+}
+
+void setEffectParameter (const model::Song& song, model::Effect effect, const juce::String& paramId, float value)
+{
+    ModelInstances instances (song);
+    const auto ref = instances.effect ({}, effect.getId());
+
+    if (ref.hosted != nullptr)
+    {
+        for (const auto& p : ref.hosted->getParameters())
+            if (p.id == paramId && p.parameter != nullptr)
+                p.parameter->setValueNotifyingHost (value);
+        return;
+    }
+
+    if (! ref.state.isValid())
+        return;
+    if (ref.madeUp)
+        effect.setInternalState (ref.state, nullptr);
+    auto stored = effect.getInternalState();
+
+    for (const auto& p : plugins::corePluginParameters (stored[te::IDs::type].toString()))
+        if (juce::String (p.id) == paramId)
+            stored.setProperty (juce::Identifier (p.property), value, nullptr);
 }
 
 } // namespace carve::sync

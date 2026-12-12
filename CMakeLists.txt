@@ -478,6 +478,7 @@ set(CARVE_CORE_SOURCES
     src/sync/ModelInstances.h
     src/sync/ModelInstances.cpp
     src/sync/SongPlugins.cpp
+    src/sync/LiveSync.cpp
     src/sync/MixerSync.h
     src/sync/MixerSync.cpp
     src/sync/AutomationSync.h
@@ -1730,6 +1731,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
+        tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).

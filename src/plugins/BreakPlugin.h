@@ -19,6 +19,15 @@ namespace carve::plugins
 // The loop is read once per file however many slicers play it, and read
 // synchronously on the message thread, for the same reason the SoundFont
 // player is: a render that started before it was in would open on silence.
+// The loop and its cuts into `shared`, as BreakPlugin::setSource takes them,
+// for whichever plays from that Shared: the app's plugin, or carve-core with
+// the one the sync keeps for the generator's model id (sync/LiveSync.h).
+// Re-reads the file only when it is a different one, or the same one
+// rewritten since. Returns why the file did not load, or empty. Message
+// thread only.
+juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared&, const juce::File&,
+                             const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm);
+
 class BreakPlugin : public KernelPlugin<kernels::breakslicer::BreakSlicer>
 {
 public:
@@ -52,10 +61,10 @@ public:
 
     // What setSource last managed to load, or null. For the editor's waveform
     // and its zero-crossing snap.
-    std::shared_ptr<const Audio> getAudio() const  { return audio; }
+    std::shared_ptr<const Audio> getAudio() const;
 
     // Why the last file did not load, or empty when it did.
-    juce::String getLoadError() const  { return report->error; }
+    juce::String getLoadError() const  { return loadError; }
 
     // The slice sounding now and how far into the loop it is, for the
     // editor's playhead; -1 when nothing is.
@@ -63,9 +72,7 @@ public:
     double getPlayingSeconds() const  { return getShared().playingSeconds.load (std::memory_order_relaxed); }
 
 private:
-    std::shared_ptr<const Audio> audio;
-    // Under the model id the sync made this for, for the window (LoadReport).
-    std::shared_ptr<LoadReport> report { LoadReport::obtain (LiveShared::ScopedCreation::creatingFor()) };
+    juce::String loadError;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BreakPlugin)
 };

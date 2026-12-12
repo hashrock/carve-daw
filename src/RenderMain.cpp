@@ -10,6 +10,7 @@
 #endif
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
+#include "sync/LiveSync.h"
 #include "sync/RenderPreroll.h"
 #include "sync/SongPlugins.h"
 #include "sync/SongTempo.h"
@@ -411,7 +412,7 @@ int renderSongFile (const juce::File& outputFile, const juce::String& name, cons
     return 0;
 }
 
-int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const juce::File& outputFile)
+int renderSongToWav (const carve::model::Song& song, const juce::File& outputFile)
 {
     if (renderOnly.isNotEmpty())
     {
@@ -430,15 +431,11 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
         }
     }
 
-    // carve-core reads the song alone, but some of what it plays is still
-    // filled in by the tracktion shells the sync makes: an external plugin's
-    // instance, a break's audio, a ducker's triggers, a kick's drawing
-    // (plugins::LiveShared). So the song is synced to an Edit nobody plays,
-    // for them alone, until the sync fills those without one.
-    auto edit = te::Edit::createSingleTrackEdit (engine);
-    carve::sync::setMasteringActive (*edit, renderMastering);
-    carve::sync::syncSongToEdit (song, *edit);
-    carve::sync::flushSamplerLoads (*edit, song);
+    // What carve-core plays from beside the song's trees -- an external
+    // plugin's instance, a break's audio, a ducker's triggers -- filled from
+    // the song (sync/LiveSync.h). The rest it makes for itself at the rate
+    // it renders at.
+    carve::sync::fillLiveShared (song, nullptr, 0.0);
 
    #ifdef CARVE_RUST_WAVETABLE
     if (outputFile.hasFileExtension ("json"))
@@ -507,7 +504,7 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
 // By number as listed, or by any substring of the name -- the same courtesy
 // --plugin-demo does, and for the same reason: nobody wants to type "Neon
 // Streets" exactly to hear whether it still renders.
-int renderSampleSong (te::Engine& engine, const juce::String& nameOrNumber,
+int renderSampleSong (const juce::String& nameOrNumber,
                       const juce::File& outputFile)
 {
     const auto names = carve::model::sampleSongNames();
@@ -528,7 +525,7 @@ int renderSampleSong (te::Engine& engine, const juce::String& nameOrNumber,
         return 1;
     }
 
-    return renderSongToWav (engine, carve::model::buildSampleSong (index), outputFile);
+    return renderSongToWav (carve::model::buildSampleSong (index), outputFile);
 }
 
 int scanPlugins (te::Engine& engine)
@@ -561,7 +558,7 @@ int scanPlugins (te::Engine& engine)
     return 0;
 }
 
-int renderPluginDemo (te::Engine& engine, const juce::String& nameSubstring,
+int renderPluginDemo (const juce::String& nameSubstring,
                       const juce::File& outputFile)
 {
     const auto types = carve::plugins::PluginHost::Ptr()->known.getTypes();
@@ -593,7 +590,7 @@ int renderPluginDemo (te::Engine& engine, const juce::String& nameSubstring,
         generator.state.setProperty (carve::model::ids::type, "plugin", nullptr);
         generator.setPlugin (*match, nullptr);
     }
-    return renderSongToWav (engine, song, outputFile);
+    return renderSongToWav (song, outputFile);
 }
 
 } // namespace
@@ -741,11 +738,11 @@ int main (int argc, char* argv[])
                                                 args.size() > 4 ? args[4].getIntValue() : 0);
 
     if (args[0] == "--check-signal-path")
-        return carve::test::runSignalPathChecks ([&engine] (const carve::model::Song& song, const juce::File& file,
+        return carve::test::runSignalPathChecks ([] (const carve::model::Song& song, const juce::File& file,
                                                             double sampleRate)
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
-            return renderSongToWav (engine, song, file) == 0;
+            return renderSongToWav (song, file) == 0;
         });
 
     if (args[0] == "--check-ducker")
@@ -754,11 +751,11 @@ int main (int argc, char* argv[])
         // makes of it.
         renderMastering = false;
 
-        return carve::test::runDuckerChecks ([&engine] (const carve::model::Song& song, const juce::File& file,
+        return carve::test::runDuckerChecks ([] (const carve::model::Song& song, const juce::File& file,
                                                         double sampleRate)
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
-            return renderSongToWav (engine, song, file) == 0;
+            return renderSongToWav (song, file) == 0;
         }, resolveFile (args[1]));
     }
 
@@ -768,11 +765,11 @@ int main (int argc, char* argv[])
         // a preset that clips should be seen clipping.
         renderMastering = false;
 
-        return carve::test::runPresetAudition (engine, [&engine] (const carve::model::Song& song, const juce::File& file,
+        return carve::test::runPresetAudition (engine, [] (const carve::model::Song& song, const juce::File& file,
                                                                   double sampleRate)
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
-            return renderSongToWav (engine, song, file) == 0;
+            return renderSongToWav (song, file) == 0;
         }, resolveFile (args[1]), [&]
         {
             audition.filter = args[2];
@@ -781,11 +778,11 @@ int main (int argc, char* argv[])
     }
 
     if (args[0] == "--sing-english")
-        return carve::test::runEnglishSinging ([&engine] (const carve::model::Song& song, const juce::File& file,
+        return carve::test::runEnglishSinging ([] (const carve::model::Song& song, const juce::File& file,
                                                           double sampleRate)
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
-            return renderSongToWav (engine, song, file) == 0;
+            return renderSongToWav (song, file) == 0;
         }, resolveFile (args[1]), args[2]);
 
     if (args[0] == "--dump-web-generators")
@@ -795,13 +792,13 @@ int main (int argc, char* argv[])
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));
 
     if (args[0] == "--plugin-demo")
-        return renderPluginDemo (engine, args[1], resolveFile (args[2]));
+        return renderPluginDemo (args[1], resolveFile (args[2]));
 
     if (args[0] == "--demo")
-        return renderSongToWav (engine, carve::model::buildDemoSong(), resolveFile (args[1]));
+        return renderSongToWav (carve::model::buildDemoSong(), resolveFile (args[1]));
 
     if (args[0] == "--sample")
-        return renderSampleSong (engine, args[1], resolveFile (args[2]));
+        return renderSampleSong (args[1], resolveFile (args[2]));
 
     if (args[0] == "--write-demo")
     {
@@ -835,5 +832,5 @@ int main (int argc, char* argv[])
         std::cerr << "Could not parse project file: " << args[0] << "\n";
         return 1;
     }
-    return renderSongToWav (engine, *song, resolveFile (args[1]));
+    return renderSongToWav (*song, resolveFile (args[1]));
 }

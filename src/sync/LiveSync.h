@@ -1,0 +1,75 @@
+#pragma once
+
+#include <set>
+
+#include "Audition.h"
+#include "model/SongModel.h"
+
+// What carve-core plays from beside the song's own trees, filled from the
+// song alone: no Edit, no tracktion plugin. Each object is kept in
+// plugins::LiveShared under the model id of the plugin it belongs to, where
+// the core's instances (ModelInstances) find it, and where a tracktion shell
+// made for the same id while the Edit still exists finds it too and plays
+// from it.
+namespace carve::sync
+{
+
+// Fills, for every plugin of `song`:
+//   - an external plugin's instance (HostedInstance), made and restored from
+//     the song's stored state if the id has none of that plugin; one kept
+//     already plays on as it is, a state newer than the song's included;
+//   - a break slicer's loop and cuts;
+//   - a ducker's trigger times, from the Kick Designer it follows, as the
+//     clips play (the playlist, or Pattern mode's `audition`);
+//   - a sampler's sounds;
+//   - at `sampleRate`, when it is known (above 0): an SF2 player's font and a
+//     Kick Designer's rendered kick, which depend on the rate.
+// Returns the keys it filled, so a caller that runs it again can let go of
+// the ones the song no longer has (forgetLiveShared). Message thread.
+std::set<juce::String> fillLiveShared (const model::Song&, const Audition* audition, double sampleRate);
+
+// Only the ducker's trigger times, for a change that moves the clips but no
+// plugin: a tempo change, an audition.
+void syncDuckerTriggers (const model::Song&, const Audition* audition);
+
+// Keeps the song's playing objects in step with it: fills them now, and
+// again on every change to the song, coalesced to one per message-loop tick.
+// What a playback of carve-core needs alive while the song is edited.
+class LiveSync : private juce::ValueTree::Listener,
+                 private juce::AsyncUpdater
+{
+public:
+    explicit LiveSync (model::Song);
+    ~LiveSync() override;
+
+    // Pattern mode, as the playback plays it: the ducker's kick follows it.
+    void setAudition (std::optional<Audition>);
+    const std::optional<Audition>& getAudition() const  { return audition; }
+
+    // The rate the playback runs at: what an SF2 font and a rendered kick
+    // are made for.
+    void setSampleRate (double);
+
+    // Fills now, if a change is waiting: before a playback or an export
+    // starts from the song.
+    void flush();
+
+private:
+    model::Song song;
+    std::optional<Audition> audition;
+    double sampleRate = 0.0;
+    std::set<juce::String> filled;
+
+    void fill();
+    void handleAsyncUpdate() override  { fill(); }
+
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { triggerAsyncUpdate(); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override             { triggerAsyncUpdate(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override      { triggerAsyncUpdate(); }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override              { triggerAsyncUpdate(); }
+    void valueTreeRedirected (juce::ValueTree&) override                               { triggerAsyncUpdate(); }
+
+    JUCE_DECLARE_NON_COPYABLE (LiveSync)
+};
+
+} // namespace carve::sync

@@ -110,4 +110,18 @@ struct AutomatableParameter
 std::vector<AutomatableParameter> automatableParametersOf (const model::Song&, const model::Generator&,
                                                            const juce::String& instrumentSuffix);
 
+// One effect's (of any chain: a generator's, a bus's, the master's or the
+// mastering chain's), `target` its id, named as they are.
+std::vector<AutomatableParameter> effectParametersOf (const model::Song&, const model::Effect&);
+
+// The name an effect goes by where there is little room: its plugin's.
+juce::String effectShortName (const model::Song&, const model::Effect&);
+
+// Sets one of the effect's parameters (`paramId`, in the range
+// effectParametersOf gives): a Carve plugin's in the effect's tree in the
+// song, stored now if the song kept none; an external plugin's on the
+// instance the sync keeps for it. No undo: for a copy of a song nobody
+// edits otherwise (the lab's).
+void setEffectParameter (const model::Song&, model::Effect, const juce::String& paramId, float value);
+
 } // namespace carve::sync

@@ -1,56 +1,15 @@
 #include "MixerSync.h"
 
-#include <map>
 
 #include "EffectChains.h"
 #include "EffectSync.h"
 #include "EngineIds.h"
 #include "../plugins/DuckerPlugin.h"
 #include "../plugins/MeteredCompressorPlugin.h"
-#include "../plugins/LiveShared.h"
-#include "ClipContent.h"
-#include "SongTempo.h"
 
 namespace carve::sync::detail
 {
 
-namespace
-{
-    // When a Kick Designer's notes start, as the ducker wants them: from the
-    // kick's clips compiled as the sync compiles them for both engines
-    // (ClipContent.h), so that whatever plays -- the playlist, a placement
-    // longer than its pattern, Pattern mode's looped audition -- is what
-    // pumps, with no second copy of the rules that expand a placement into
-    // notes, and nothing read back from an Edit.
-    std::vector<plugins::ducker::Trigger> kickTriggers (const model::Song& song, const model::Generator& kick,
-                                                         const tracktion::tempo::Sequence& tempo,
-                                                         const Audition* audition, double auditionLoopBeats)
-    {
-        std::vector<plugins::ducker::Trigger> triggers;
-
-        for (const auto& clip : compileClips (song, kick, tempo, nullptr, nullptr, audition, auditionLoopBeats))
-        {
-            for (const auto& note : clip.notes)
-            {
-                if (note.startBeats < 0.0 || note.startBeats >= clip.lengthBeats)
-                    continue;
-
-                const auto time = tempo.toTime (te::BeatPosition::fromBeats (clip.startBeat + note.startBeats));
-                triggers.push_back ({ time.inSeconds(), 1.0 / tempo.getBeatsPerSecondAt (time).v });
-            }
-        }
-
-        std::sort (triggers.begin(), triggers.end(),
-                   [] (const auto& a, const auto& b) { return a.time < b.time; });
-
-        // A chord on the kick is one hit.
-        triggers.erase (std::unique (triggers.begin(), triggers.end(),
-                                     [] (const auto& a, const auto& b) { return std::abs (a.time - b.time) < 1.0e-9; }),
-                        triggers.end());
-        return triggers;
-    }
-
-} // namespace
 
 // The song's pan law, on a fader. Set on each plugin rather than through
 // tracktion's process-wide default, which belongs to no song.
@@ -138,7 +97,7 @@ void syncSidechains (const model::Song& song,
                 continue;
 
             // A ducker's "source" is the kick it follows by its notes,
-            // not audio to tap: syncDuckers deals with it.
+            // not audio to tap: syncDuckerTriggers deals with it (LiveSync.h).
             if (effect.isDucker())
                 continue;
 
@@ -168,48 +127,20 @@ void syncSidechains (const model::Song& song,
     }
 }
 
-// Hands every Ducker the note times of the Kick Designer it follows, or
-// nothing (which it passes its input through on), into the Shared kept for
-// the ducker's model id (plugins::LiveShared), which both engines play from.
-// Run after the clips are built, and again after a tempo change has moved
-// them. The Edit only for the window's name of the kick.
-void syncDuckers (const model::Song& song, te::Edit& edit, const Audition* audition)
+// Names, on each Ducker's window, the Kick Designer it follows. Its trigger
+// times are the song's, which syncDuckerTriggers (LiveSync.h) hands over
+// without the Edit.
+void syncDuckerNames (const model::Song& song, te::Edit& edit)
 {
     jassert (juce::String (plugins::DuckerPlugin::xmlTypeName) == model::Effect::duckerType);
-
-    const auto tempo = tempoSequenceOf (song);
-    const auto loopBeats = audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0;
-    std::map<juce::String, std::vector<plugins::ducker::Trigger>> byKick;
-
-    forEachEffect (song, [&] (model::Effect effect)
-    {
-        if (! effect.isDucker())
-            return;
-
-        auto shared = plugins::LiveShared::obtain<plugins::DuckerKernel> (plugins::LiveShared::effectKey (effect.getId()));
-        const auto kick = song.findDuckerTrigger (effect);
-
-        if (! kick)
-        {
-            shared->setTriggers ({});
-            return;
-        }
-
-        auto found = byKick.find (kick->getId());
-
-        if (found == byKick.end())
-            found = byKick.emplace (kick->getId(), kickTriggers (song, *kick, tempo, audition, loopBeats)).first;
-
-        shared->setTriggers (found->second);
-    });
 
     for (const auto& site : sync::getEffectChainSites (song, edit))
         for (const auto& effect : site.effects)
             if (auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (site.findPlugin (effect.getId())))
-                {
-                    const auto kick = song.findDuckerTrigger (effect);
-                    ducker->setTriggerName (kick ? kick->getName() : juce::String());
-                }
+            {
+                const auto kick = song.findDuckerTrigger (effect);
+                ducker->setTriggerName (kick ? kick->getName() : juce::String());
+            }
 }
 
 // The return tracks' own contents: an AuxReturn at the head, then the
