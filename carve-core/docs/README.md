@@ -363,7 +363,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 **段階 3: sync と app から tracktion を外す**
 
-11. carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。
+11. ~~carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。~~ 済んだ (上の「段階 3 の 11: 曲を model から」)。プラグインのインスタンスは、まだ Edit のものを使う。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
 
