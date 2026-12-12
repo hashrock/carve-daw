@@ -3,7 +3,8 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [website/**, scripts/update-feed.py, scripts/build-website.py, .github/workflows/pages.yml]
+    # carve-core/**: the playground and help under /docs/ (carve-core/web).
+    paths: [website/**, carve-core/**, scripts/update-feed.py, scripts/build-website.py, .github/workflows/pages.yml]
   # A release published changes the update feed (website/update.json), which
   # is written here from it rather than kept in the tree.
   release:
@@ -58,6 +59,33 @@ jobs:
           gh api "repos/${{ github.repository }}/releases/latest" > "$RUNNER_TEMP/release.json"
           python3 scripts/update-feed.py "$RUNNER_TEMP/release.json" > website/update.json
           cat website/update.json
+      # The web playground and the interactive help (carve-core/web/www) go
+      # under /docs/, beside the landing page, not over it: the app's "?"
+      # button opens /docs/help/<page>/ (src/app/HelpLink.h). One workflow
+      # deploys the whole site, since a Pages deploy replaces everything.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core/web -> ../target
+      - name: Build the playground and help
+        working-directory: carve-core/web
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/carve-core/target
+        run: |
+          cargo build --release --lib --target wasm32-unknown-unknown
+          node check.mjs "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/carve_web.wasm"
+      # www/ as committed, with the wasm beside it. build-id.txt is the
+      # playground's rebuild signal on localhost; the site has none.
+      - name: Put them under docs/
+        run: |
+          test ! -e website/docs
+          mkdir website/docs
+          cp -R carve-core/web/www/. website/docs/
+          cp carve-core/target/wasm32-unknown-unknown/release/carve_web.wasm website/docs/
+          rm -f website/docs/build-id.txt website/docs/.gitignore
+          touch website/.nojekyll
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website
