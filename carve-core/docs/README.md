@@ -25,6 +25,11 @@ reference/wavetable/compare.sh       # 66 ケース
 reference/drums/compare.sh           # 85 ケース
 ```
 
+### Web で試す
+
+Rust に移したジェネレーター (Wavetable、Drum Synth、Kick Designer) は、ブラウザーで鳴らしていじれる。
+音色、パッチ、UI を素早く試すためのもの。`./run.sh --web` で開く。詳しくは [web.md](web.md)。
+
 ## 結果
 
 ### 音は C++ とビット単位で一致する
