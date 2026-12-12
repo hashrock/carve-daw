@@ -25,19 +25,17 @@ namespace te = tracktion;
 namespace carve::app
 {
 
-// A generic editor for a tracktion internal plugin: one slider per
-// AutomatableParameter.
+// A generic editor for one of Carve's plugins: one slider per parameter.
 //
-// Internal plugins are not juce::AudioProcessors, so PluginEditorWindow's
+// Carve's plugins are not juce::AudioProcessors, so PluginEditorWindow's
 // GenericAudioProcessorEditor is not an option for them -- but they do publish
 // named parameters with real ranges and value strings, which is enough to build
 // the same thing by hand. Without it a compressor could only ever be inserted
 // at its defaults.
 //
-// Parameter moves go straight at the plugin rather than through the song model,
-// which is where the rest of the mixer's edits go: the plugin's own ValueTree
-// is the parameter store, and EditSync copies it back into the model when the
-// song is saved. The cost is that a knob move is not undoable.
+// A move is an edit of the song, like the rest of the mixer's: the parameter
+// writes the effect's tree in the model through the song's history, and the
+// sync has the plugin follow (plugins::Parameter, sync/PluginBinding.h).
 //
 // The 4OSC editor is the same rows in a structured layout; this one stays a
 // flat list, which is all the parameter list of an effect really is.
@@ -48,10 +46,10 @@ public:
     explicit EffectParameterPanel (te::Plugin& pluginToEdit)
         : plugin (pluginToEdit)
     {
-        for (auto* parameter : pluginToEdit.getAutomatableParameters())
-            if (parameter != nullptr)
+        if (auto* bound = dynamic_cast<plugins::ModelBound*> (&pluginToEdit))
+            for (size_t i = 0; i < bound->getNumParameters(); ++i)
                 rows.push_back (std::make_unique<ParameterSliderRow> (
-                                    *parameter, [this] { return plugin != nullptr; }));
+                                    bound->getParameter (i), [this] { return plugin != nullptr; }));
 
         for (auto& row : rows)
             addAndMakeVisible (*row);
@@ -140,9 +138,12 @@ public:
 private:
     std::shared_ptr<LayoutParameters> makeParameters (te::Plugin& p, const kernels::layout::EditorLayout& layout, bool withGraphs)
     {
+        // A layout is only ever a Carve plugin's (plugins/EditorLayouts).
+        auto* bound = dynamic_cast<plugins::ModelBound*> (&p);
+        jassert (bound != nullptr);
         auto parameters = std::make_shared<EngineLayoutParameters> (
-            [&p] (int index) -> te::AutomatableParameter& { return *p.getAutomatableParameter (index); },
-            [this] { return plugin != nullptr; });
+            [bound] (int index) -> plugins::Parameter& { return bound->getParameter ((size_t) index); },
+            [this, bound] { return bound != nullptr && plugin != nullptr; });
 
         // No graph source: getGraph says no, and the page leaves the box out.
         if (! withGraphs)

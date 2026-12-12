@@ -46,7 +46,7 @@ public:
 
     std::uint32_t getHitCount (int pad) const  { return getShared().hitCounts[(size_t) pad].load (std::memory_order_relaxed); }
 
-    const te::AutomatableParameter::Ptr compThreshold = getParameterPtr (K::compThreshold),
+    const ParameterPtr compThreshold = getParameterPtr (K::compThreshold),
         compRatio = getParameterPtr (K::compRatio), compAttack = getParameterPtr (K::compAttack),
         compRelease = getParameterPtr (K::compRelease), compMakeup = getParameterPtr (K::compMakeup),
         compMix = getParameterPtr (K::compMix);

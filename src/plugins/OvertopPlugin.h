@@ -34,7 +34,7 @@ public:
         return getShared().bandGainDb[(size_t) juce::jlimit (0, numBandsPublished - 1, band)].load (std::memory_order_relaxed);
     }
 
-    const te::AutomatableParameter::Ptr thresholdDb = getParameterPtr (kernels::overtop::Overtop::thresholdDb);
+    const ParameterPtr thresholdDb = getParameterPtr (kernels::overtop::Overtop::thresholdDb);
 };
 
 } // namespace carve::plugins

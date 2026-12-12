@@ -23,7 +23,7 @@ namespace
     {
     public:
         // `values` are the parameter values behind the entries, in order.
-        ParameterChoiceBox (te::AutomatableParameter& parameterToEdit, const juce::StringArray& names,
+        ParameterChoiceBox (plugins::Parameter& parameterToEdit, const juce::StringArray& names,
                             juce::Array<float> choiceValues, const juce::String& tip,
                             std::function<bool()> isAliveCheck)
             : parameter (parameterToEdit), values (std::move (choiceValues)), isAlive (std::move (isAliveCheck))
@@ -67,7 +67,7 @@ namespace
         }
 
     private:
-        te::AutomatableParameter& parameter;
+        plugins::Parameter& parameter;
         juce::Array<float> values;
         std::function<bool()> isAlive;
         int width = 60;
@@ -87,7 +87,7 @@ namespace
     {
     public:
         // "label", not "text": GCC counts Button's member of that name as shadowed.
-        ParameterToggle (te::AutomatableParameter& parameterToEdit, const juce::String& label,
+        ParameterToggle (plugins::Parameter& parameterToEdit, const juce::String& label,
                          std::function<bool()> isAliveCheck)
             : juce::ToggleButton (label), parameter (parameterToEdit), isAlive (std::move (isAliveCheck))
         {
@@ -116,7 +116,7 @@ namespace
         }
 
     private:
-        te::AutomatableParameter& parameter;
+        plugins::Parameter& parameter;
         std::function<bool()> isAlive;
         int width = 40;
         bool isRefreshing = false;
@@ -131,7 +131,7 @@ SlateEditor::SlateEditor (plugins::SlatePlugin& synth)
     // track when a generator changes, and the window is only closed afterwards.
     auto isAlive = [this] { return isPluginAlive(); };
 
-    auto param = [&synth] (int index) -> te::AutomatableParameter& { return synth.getParameter ((size_t) index); };
+    auto param = [&synth] (int index) -> plugins::Parameter& { return synth.getParameter ((size_t) index); };
 
     // Names inside a titled box do not repeat what the box says: "Tune", not
     // "Tune 1", inside a section already called "OSC 1".

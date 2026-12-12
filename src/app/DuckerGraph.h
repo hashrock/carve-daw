@@ -4,12 +4,9 @@
 #include <functional>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "InstrumentGraphs.h"
 #include "plugins/DuckerDsp.h"
-
-namespace te = tracktion;
+#include "plugins/Parameter.h"
 
 namespace carve::app
 {
@@ -31,7 +28,7 @@ namespace carve::app
 // kick note.
 //
 // Holds parameters rather than the plugin, so the playground can show it
-// with stand-ins (src/playground/fakes); DuckerGraph::forPlugin in
+// with stand-ins (playground/StandInParameter.h); DuckerGraph::forPlugin in
 // EffectGraphs.cpp fills the source in from the real one.
 class DuckerGraph : public graphs::HandleGraph,
                     private juce::Timer
@@ -39,7 +36,7 @@ class DuckerGraph : public graphs::HandleGraph,
 public:
     struct Source
     {
-        te::AutomatableParameter::Ptr depth, attack, hold, release, sync, curve;
+        plugins::ParameterPtr depth, attack, hold, release, sync, curve;
 
         // False once the plugin is gone: the graph stops touching it.
         std::function<bool()> isAlive = [] { return true; };
@@ -326,14 +323,14 @@ private:
         return juce::jlimit (0.0, 1.0, (double) juce::jmap (y, plot.getBottom(), plot.getY(), 0.0f, 1.0f));
     }
 
-    std::vector<te::AutomatableParameter::Ptr> parametersFor (int handle) const
+    std::vector<plugins::ParameterPtr> parametersFor (int handle) const
     {
         if (handle == 0) return { source.attack, source.depth };
         if (handle == 1) return { source.release, source.sync };
         return { source.curve };
     }
 
-    static void set (te::AutomatableParameter& p, float value)
+    static void set (plugins::Parameter& p, float value)
     {
         const auto range = p.getValueRange();
         p.setParameter (juce::jlimit (range.getStart(), range.getEnd(), value), juce::sendNotification);

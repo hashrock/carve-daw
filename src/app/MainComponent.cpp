@@ -521,6 +521,10 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
     editSync = std::make_unique<sync::EditSync> (song, *edit);
 
+    // Carve's plugins keep their settings in the song: a knob is an edit,
+    // and undoes as one.
+    editSync->setUndoManager (&undoManager);
+
     // A generator added or retyped gets its instrument from the sync, which
     // runs after the selection change that opened the window on it; point
     // the window at the instrument once it exists. Cheap when nothing

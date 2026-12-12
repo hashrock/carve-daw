@@ -37,7 +37,7 @@ public:
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
     //==============================================================================
-    te::AutomatableParameter& getParam (wt::Param p)  { return getParameter ((size_t) p); }
+    Parameter& getParam (wt::Param p)  { return getParameter ((size_t) p); }
 
     //==============================================================================
     // The table an oscillator plays, for drawing. Message thread.

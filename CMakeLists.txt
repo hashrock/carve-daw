@@ -473,6 +473,8 @@ set(CARVE_CORE_SOURCES
     src/sync/InstrumentSync.cpp
     src/sync/EffectSync.h
     src/sync/EffectSync.cpp
+    src/sync/PluginBinding.h
+    src/sync/PluginBinding.cpp
     src/sync/MixerSync.h
     src/sync/MixerSync.cpp
     src/sync/AutomationSync.h

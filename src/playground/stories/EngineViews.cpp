@@ -13,6 +13,7 @@
 #include "app/ParameterRows.h"
 #include "app/PianoRollWindow.h"
 #include "app/TransportBar.h"
+#include "playground/StandInParameter.h"
 #include "playground/Story.h"
 #include "playground/StoryData.h"
 
@@ -623,11 +624,11 @@ namespace
     {
         struct Holder : public Gallery
         {
-            std::vector<te::AutomatableParameter::Ptr> parameters;
+            std::vector<plugins::ParameterPtr> parameters;
         };
 
         auto holder = std::make_unique<Holder>();
-        const auto add = [&] (te::AutomatableParameter* p, const juce::String& name)
+        const auto add = [&] (plugins::ParameterPtr p, const juce::String& name)
         {
             holder->parameters.push_back (p);
             auto knob = std::make_unique<ParameterKnob> (*p, name, size, [] { return true; });
@@ -635,12 +636,12 @@ namespace
             holder->add (std::move (knob));
         };
 
-        add (new te::AutomatableParameter ("cutoff", { 20.0f, 20000.0f, 0.0f, 0.25f }, 2400.0f, 20000.0f, "Hz"), "Cutoff");
-        add (new te::AutomatableParameter ("resonance", { 0.0f, 1.0f }, 0.3f, 0.0f), "Resonance");
-        add (new te::AutomatableParameter ("pan", { -1.0f, 1.0f }, -0.4f, 0.0f), "Pan");
-        add (new te::AutomatableParameter ("gain", { -24.0f, 24.0f }, 6.0f, 0.0f, "dB"), "Gain");
-        add (new te::AutomatableParameter ("drive", { 0.0f, 1.0f }, 1.0f), "Drive");
-        add (new te::AutomatableParameter ("very long", { 0.0f, 1.0f }, 0.0f), "Very long parameter name");
+        add (playground::standInParameter ("cutoff", { 20.0f, 20000.0f, 0.0f, 0.25f }, 2400.0f, 20000.0f, "Hz"), "Cutoff");
+        add (playground::standInParameter ("resonance", { 0.0f, 1.0f }, 0.3f, 0.0f), "Resonance");
+        add (playground::standInParameter ("pan", { -1.0f, 1.0f }, -0.4f, 0.0f), "Pan");
+        add (playground::standInParameter ("gain", { -24.0f, 24.0f }, 6.0f, 0.0f, "dB"), "Gain");
+        add (playground::standInParameter ("drive", { 0.0f, 1.0f }, 1.0f), "Drive");
+        add (playground::standInParameter ("very long", { 0.0f, 1.0f }, 0.0f), "Very long parameter name");
         return holder;
     }
 
@@ -648,7 +649,7 @@ namespace
     {
         struct Holder : public juce::Component
         {
-            std::vector<te::AutomatableParameter::Ptr> parameters;
+            std::vector<plugins::ParameterPtr> parameters;
             std::vector<std::unique_ptr<ParameterSliderRow>> rows;
 
             void resized() override
@@ -661,17 +662,17 @@ namespace
         };
 
         auto holder = std::make_unique<Holder>();
-        const auto add = [&] (te::AutomatableParameter* p, const juce::String& name)
+        const auto add = [&] (plugins::ParameterPtr p, const juce::String& name)
         {
             holder->parameters.push_back (p);
             holder->rows.push_back (std::make_unique<ParameterSliderRow> (*p, name, [] { return true; }));
             holder->addAndMakeVisible (*holder->rows.back());
         };
 
-        add (new te::AutomatableParameter ("attack", { 0.0f, 2.0f }, 0.01f, {}, "s"), "Attack");
-        add (new te::AutomatableParameter ("release", { 0.0f, 5.0f }, 1.2f, {}, "s"), "Release");
-        add (new te::AutomatableParameter ("mix", { 0.0f, 100.0f }, 35.0f, {}, "%"), "Mix");
-        add (new te::AutomatableParameter ("threshold", { -60.0f, 0.0f }, -18.0f, {}, "dB"), "A threshold with a very long name");
+        add (playground::standInParameter ("attack", { 0.0f, 2.0f }, 0.01f, {}, "s"), "Attack");
+        add (playground::standInParameter ("release", { 0.0f, 5.0f }, 1.2f, {}, "s"), "Release");
+        add (playground::standInParameter ("mix", { 0.0f, 100.0f }, 35.0f, {}, "%"), "Mix");
+        add (playground::standInParameter ("threshold", { -60.0f, 0.0f }, -18.0f, {}, "dB"), "A threshold with a very long name");
         holder->setSize (width, 4 * EditorRow::height);
         return holder;
     }
@@ -777,15 +778,19 @@ namespace
 {
     struct FakeCompressor : public te::Plugin
     {
-        using Param = te::AutomatableParameter;
+        static plugins::ParameterPtr param (const char* id, juce::NormalisableRange<float> range, float value,
+                                            float defaultValue, const char* unit = "")
+        {
+            return playground::standInParameter (id, range, value, defaultValue, unit);
+        }
 
         FakeCompressor (bool on, float threshold, float ratio, float level)
-            : compThreshold (new Param ("threshold", { -60.0f, 0.0f }, threshold, -18.0f, "dB")),
-              compRatio (new Param ("ratio", { 1.0f, 20.0f }, ratio, 4.0f, ": 1")),
-              compAttack (new Param ("attack", { 0.1f, 100.0f }, 10.0f, 10.0f, "ms")),
-              compRelease (new Param ("release", { 10.0f, 1000.0f }, 120.0f, 120.0f, "ms")),
-              compMakeup (new Param ("makeup", { 0.0f, 24.0f }, 3.0f, 0.0f, "dB")),
-              compMix (new Param ("mix", { 0.0f, 1.0f }, 1.0f, 1.0f)),
+            : compThreshold (param ("threshold", { -60.0f, 0.0f }, threshold, -18.0f, "dB")),
+              compRatio (param ("ratio", { 1.0f, 20.0f }, ratio, 4.0f, ": 1")),
+              compAttack (param ("attack", { 0.1f, 100.0f }, 10.0f, 10.0f, "ms")),
+              compRelease (param ("release", { 10.0f, 1000.0f }, 120.0f, 120.0f, "ms")),
+              compMakeup (param ("makeup", { 0.0f, 24.0f }, 3.0f, 0.0f, "dB")),
+              compMix (param ("mix", { 0.0f, 1.0f }, 1.0f, 1.0f)),
               compressorOn (on)
         {
             // Hits every eighth of the history, decaying between.
@@ -814,7 +819,7 @@ namespace
             return s;
         }
 
-        Param::Ptr compThreshold, compRatio, compAttack, compRelease, compMakeup, compMix;
+        plugins::ParameterPtr compThreshold, compRatio, compAttack, compRelease, compMakeup, compMix;
         bool compressorOn;
         plugins::fx::LevelHistory history;
     };

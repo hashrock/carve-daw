@@ -21,7 +21,7 @@ public:
 
     explicit PianoPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
-    const te::AutomatableParameter::Ptr hardness = getParameterPtr (K::hardness), knock = getParameterPtr (K::knock),
+    const ParameterPtr hardness = getParameterPtr (K::hardness), knock = getParameterPtr (K::knock),
         detune = getParameterPtr (K::detune), sympathetic = getParameterPtr (K::sympathetic),
         brightness = getParameterPtr (K::brightness), board = getParameterPtr (K::board),
         reverb = getParameterPtr (K::reverb), volume = getParameterPtr (K::volume), pedal = getParameterPtr (K::pedal);

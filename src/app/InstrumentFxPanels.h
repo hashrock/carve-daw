@@ -4,9 +4,13 @@
 #include <memory>
 #include <vector>
 
+#include <tracktion_engine/tracktion_engine.h>
+
 #include "InstrumentGraphs.h"
 #include "KnobPanel.h"
 #include "plugins/InstrumentFx.h"
+
+namespace te = tracktion;
 
 namespace carve::app
 {
@@ -27,10 +31,10 @@ namespace fxpanels
     // Dragging an automatable parameter from a drawing: one gesture a drag.
     struct ParamDrag
     {
-        te::AutomatableParameter::Ptr parameter;
+        plugins::ParameterPtr parameter;
         float startValue = 0.0f;
 
-        void begin (te::AutomatableParameter::Ptr p)
+        void begin (plugins::ParameterPtr p)
         {
             parameter = std::move (p);
             startValue = parameter->getCurrentValue();
@@ -55,7 +59,7 @@ namespace fxpanels
         }
     };
 
-    inline void reset (te::AutomatableParameter& p)
+    inline void reset (plugins::Parameter& p)
     {
         if (const auto d = p.getDefaultValue())
         {

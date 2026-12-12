@@ -21,8 +21,8 @@ public:
 
     static constexpr float monoOff = kernels::stereoimager::StereoImager::monoOff;
 
-    const te::AutomatableParameter::Ptr width = getParameterPtr (kernels::stereoimager::StereoImager::width);           // percent
-    const te::AutomatableParameter::Ptr monoBelow = getParameterPtr (kernels::stereoimager::StereoImager::monoBelow);   // Hz (20 = off)
+    const ParameterPtr width = getParameterPtr (kernels::stereoimager::StereoImager::width);           // percent
+    const ParameterPtr monoBelow = getParameterPtr (kernels::stereoimager::StereoImager::monoBelow);   // Hz (20 = off)
 };
 
 } // namespace carve::plugins

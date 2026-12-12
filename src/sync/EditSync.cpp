@@ -12,6 +12,7 @@
 #include "plugins/HostedPlugin.h"
 #include "InstrumentSync.h"
 #include "MixerSync.h"
+#include "PluginBinding.h"
 #include "model/ModelProblems.h"
 
 namespace carve::sync
@@ -462,6 +463,7 @@ void EditSync::resyncNow()
     stopTimer();
     lastResyncMs = juce::Time::getMillisecondCounter();
     syncSongToEdit (song, edit, std::exchange (firstSync, false), audition ? &*audition : nullptr);
+    bindPlugins();
 
     if (onSynced)
     {
@@ -469,6 +471,28 @@ void EditSync::resyncNow()
         onSynced();
     }
     editChanged();
+}
+
+void EditSync::bindPlugins()
+{
+    // The trees it writes for plugins the song had none for are not changes
+    // for the sync to act on: the plugins were built from them.
+    const juce::ScopedValueSetter<bool> notAnEdit (binding, true);
+    bindPluginStates (song, edit, undoManager);
+}
+
+void EditSync::setUndoManager (juce::UndoManager* um)
+{
+    undoManager = um;
+    bindPlugins();
+}
+
+void EditSync::followPluginState (const juce::ValueTree& pluginState, const juce::Identifier* property)
+{
+    if (applyModelPluginState (edit, pluginState, property))
+        editChanged();
+    else
+        scheduleResync();   // no live plugin follows this tree yet: the resync builds one from it
 }
 
 void EditSync::reloadAudioClip (const juce::String& placementId)

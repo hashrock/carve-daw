@@ -98,7 +98,7 @@ src/playground/
 
   | フェイク | 本物 | 中身 | これで載ったもの |
   |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | TransportBar、LevelMeterView、FaderLookAndFeel、CompressorPanel |
   | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
 
   メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
@@ -170,8 +170,10 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
   `playground/StoryData.h` の `makeBank`、歌詞付きの旋律 `sakura` も同じファイル）。
 - ウィンドウ（`DocumentWindow`）は作らず、その中身のコンポーネントを返す（`stories/Windows.cpp`）。
 - tracktion の型を受け取るコンポーネントは、フェイクの型をその場で作って渡す
-  （`te::Edit`、`te::LevelMeasurer`、`te::AutomatableParameter`。`stories/EngineViews.cpp`）。
+  （`te::Edit`、`te::LevelMeasurer`。`stories/EngineViews.cpp`）。
   フェイクに無いメンバが要ったら `src/playground/fakes/` に足す。
+- ノブやスライダー行が編集するパラメータ（`plugins::Parameter`）はフェイクではなく本物で、
+  自分の木だけを持つものを `playground/StandInParameter.h` の `standInParameter` で作る。
 - クリックでしか行けない状態（Song モード、クリップの選択）は、ハーネスの `resized()` で
   一度だけ `clickAt` する（`stories/EngineViews.cpp` の TransportHarness）。
 
@@ -190,7 +192,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Controls/IconButton | 全アイコン × Bordered / Bordered on / Flat / Flat filled when on、With a word、Disabled |
 | Controls/Knob | Sizes / Values / Long name / Japanese names |
 | Controls/KnobPage | One section / Page / Many sections |
-| Controls/ParameterKnob | Small / Large（フェイクの `AutomatableParameter`） |
+| Controls/ParameterKnob | Small / Large（`standInParameter`） |
 | Controls/ParameterSliderRow | Rows / Narrow |
 | Effects/Ducker | Classic pump (playing) / Synced 1/4, slow swell / Hardcore: hold, steep / Gentle, springs back / No trigger (passes through)（エフェクト画面の上部: トリガー・`DuckerGraph`・スライダー。パラメータはプラグインと同じ範囲のダミー） |
 | Generators/LayoutPage | Drum Synth / Drum Synth, turned / Header controls and bands（配置表 `kernels/plugin/EditorLayout.h` から `app::LayoutPage` が作るパネル。値はストーリーが持つ。[carve-core/docs/web.md](../carve-core/docs/web.md)） |
@@ -271,7 +273,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `SampleBrowser`（Parts/SampleBrowser） | 試聴を鳴らす `AudioDeviceManager`（ストーリーが作る、デバイスを開かないもの）。設定ファイルの置き場所は `AppSettings`（Playground では一時フォルダー）、読める形式は `model::AudioFormats`。場所とフォルダーはストーリーが一時フォルダーに作る |
 | `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
 | `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
-| `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |
+| `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` は tracktion なし） |
 | `DrumPadGrid` | `plugins::NoteMonitorPlugin`、`te::SafeSelectable` |
 | `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |
 | `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |

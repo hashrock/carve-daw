@@ -22,7 +22,7 @@ public:
 
     explicit BassModelPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
-    const te::AutomatableParameter::Ptr style = getParameterPtr (K::style), pluck = getParameterPtr (K::pluck),
+    const ParameterPtr style = getParameterPtr (K::style), pluck = getParameterPtr (K::pluck),
         pickup = getParameterPtr (K::pickup), height = getParameterPtr (K::height), tone = getParameterPtr (K::tone),
         action = getParameterPtr (K::action), sustain = getParameterPtr (K::sustain), bright = getParameterPtr (K::bright),
         mute = getParameterPtr (K::mute), slide = getParameterPtr (K::slide), fretless = getParameterPtr (K::fretless),

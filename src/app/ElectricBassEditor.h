@@ -58,17 +58,17 @@ private:
     // drag, so automation recording sees one move.
     struct ParamDrag
     {
-        te::AutomatableParameter::Ptr parameter;
+        plugins::ParameterPtr parameter;
         float startValue = 0.0f;
 
-        void begin (te::AutomatableParameter::Ptr p);
+        void begin (plugins::ParameterPtr p);
 
         void set (float value);
 
         void end();
     };
 
-    static void resetParameter (te::AutomatableParameter& p);
+    static void resetParameter (plugins::Parameter& p);
 
     //==========================================================================
     void refreshFromPlugin (Plugin&) override;

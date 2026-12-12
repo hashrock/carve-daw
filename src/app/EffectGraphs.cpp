@@ -55,7 +55,7 @@ std::array<EqualiserGraph::Band, 4> EqualiserGraph::bands()
 
     auto band = [this] (const char* name, size_t first)
     {
-        return Band { name, &plugin->getParameter (first), &plugin->getParameter (first + 1), &plugin->getParameter (first + 2) };
+        return Band { name, plugin->getParameterPtr (first), plugin->getParameterPtr (first + 1), plugin->getParameterPtr (first + 2) };
     };
 
     return { band ("Low", 0), band ("Mid 1", 3), band ("Mid 2", 6), band ("High", 9) };

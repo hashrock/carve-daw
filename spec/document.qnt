@@ -6,10 +6,18 @@
 // into the song without the undo manager, and the unsaved check that compares
 // a captured copy with the one taken at the last save or load.
 //
+// Since the knobs moved into the song (m3-13a), the sync writes a state for
+// an instrument the song has none for (on the end, without the undo manager,
+// as the capture does), a knob is an undoable edit of that state, and the
+// live instrument follows the song. `legacy` keeps the knob in the plugin.
+//
 // Where each piece comes from:
 //   replace     GeneratorController::replaceInstrument, Generator::replaceInstrument
 //   capture     sync::captureLivePluginState, Generator::setInternalState
-//   sync        InstrumentSync's ensureInternalInstrument (reads getInternalState (type))
+//   sync        InstrumentSync's ensureInternalInstrument (reads getInternalState (type)),
+//               sync::bindPluginStates (writes one when there is none)
+//   turnKnob    plugins::Parameter (writes the song's state, undoably),
+//               sync::applyModelPluginState (the plugin follows)
 //   undo, redo  MainComponent::undoOrRedo
 //   save        MainComponent::writeSongTo, markSaved, capturedDocument
 //   load        MainComponent (sync::dropStaleInstrumentStates, history cleared)
@@ -41,11 +49,14 @@ module document {
 
   // A step of JUCE's history. Insert and Remove carry the index the history
   // remembers; Remove also the node it expects to find there.
+  // SetKnob is a property of one holder: JUCE's step keeps the node itself,
+  // which is the holder of that type (one per type, written in place).
   type Op =
     | SetType((str, str))
     | SetOther((int, int))
     | Insert((int, Node))
     | Remove((int, Node))
+    | SetKnob((str, int, int))
 
   pure val TYPES = Set("synth", "piano", "sampler")
   pure val KNOBS = 0.to(2)
@@ -101,6 +112,12 @@ module document {
       if (i >= 0) d.with("children", d.children.replaceAt(i, holder(liveType, knob)))
       else d.with("children", d.children.append(holder(liveType, knob)))
 
+  // The sync's state for an instrument the song keeps none for: the knob the
+  // plugin was built with, on the end. Before m3-13a nothing did this.
+  pure def seed(d: Doc, knob: int): Doc =
+    if (LEGACY or not(keeps(d.gtype)) or stored(d, d.gtype) >= 0) d
+    else d.with("children", d.children.append(holder(d.gtype, knob)))
+
   // Only the holder the generator's type reads (dropStaleInstrumentStates).
   // Before 754e660 nothing did this.
   pure def dropStale(d: Doc): Doc =
@@ -155,6 +172,10 @@ module document {
           if (p._1 < d.children.length())
             (d.with("children", d.children.removeAt(p._1)), d.children[p._1] != p._2)
           else (d, true)
+      | SetKnob(p) =>
+          val i = d.children.lastIndex(n => n.isHolder() and n.t == p._1)
+          if (i >= 0) (d.with("children", d.children.replaceAt(i, holder(p._1, p._3))), false)
+          else (d, true)
     }
 
   pure def inverse(op: Op): Op =
@@ -163,6 +184,7 @@ module document {
       | SetOther(p) => SetOther((p._2, p._1))
       | Insert(p) => Remove(p)
       | Remove(p) => Insert(p)
+      | SetKnob(p) => SetKnob((p._1, p._3, p._2))
     }
 
   pure def applyAll(d: Doc, ops: List[Op]): (Doc, bool) =
@@ -174,29 +196,39 @@ module document {
     ops.foldl([], (acc, op) => [op].concat(acc))
 
   // The sync: a generator whose type changed gets a new instrument, built
-  // from the state the song stores for that type.
+  // from the state the song stores for that type; then the song gets a state
+  // for it if it had none (seed), and the instrument follows what is stored.
   action syncTo(d: Doc, knobBefore: int): bool = all {
-    doc' = d,
-    if (d.gtype != liveType) all {
+    val built = if (d.gtype != liveType) knobFor(d, d.gtype) else knobBefore
+    val d2 = seed(d, built)
+    all {
+      doc' = d2,
       liveType' = d.gtype,
-      liveKnob' = knobFor(d, d.gtype),
-    } else all {
-      liveType' = liveType,
-      liveKnob' = knobBefore,
+      liveKnob' = if (LEGACY or not(keeps(d.gtype))) built else knobFor(d2, d.gtype),
     },
   }
+
+  // The knobs the user last had, after a step of history that moved some.
+  pure def knobsAfter(ops: List[Op], d: Doc, before: str -> int): str -> int =
+    TYPES.mapBy(t =>
+      if (ops.foldl(false, (acc, op) => acc or (match op { | SetKnob(p) => p._1 == t | _ => false })))
+        stored(d, t)
+      else before.get(t))
 
   //--------------------------------------------------------------------------
   // Actions
 
+  // The song as made, after its first sync.
+  pure val INITIAL: Doc = seed({ gtype: "synth", other: 0, children: [] }, 0)
+
   action init = all {
-    doc' = { gtype: "synth", other: 0, children: [] },
+    doc' = INITIAL,
     liveType' = "synth",
     liveKnob' = 0,
     history' = [],
     pos' = 0,
-    file' = { gtype: "synth", other: 0, children: [] },
-    savedCompare' = dropStale(capture({ gtype: "synth", other: 0, children: [] }, "synth", 0)),
+    file' = INITIAL,
+    savedCompare' = dropStale(capture(INITIAL, "synth", 0)),
     corrupt' = false,
     lastKnob' = TYPES.mapBy(_ => 0),
     justSaved' = false,
@@ -214,14 +246,20 @@ module document {
     },
   }
 
+  // Legacy: the plugin's own knob, which only a capture copies into the
+  // song. Now: an undoable edit of the song's state, which the plugin follows.
   action turnKnob = all {
     keeps(doc.gtype),
     nondet k = KNOBS.oneOf()
     all {
-      liveKnob' = k,
+      k != liveKnob,
       lastKnob' = lastKnob.set(liveType, k),
-      doc' = doc, liveType' = liveType, history' = history, pos' = pos,
-      file' = file, savedCompare' = savedCompare, corrupt' = corrupt,
+      if (LEGACY) all {
+        liveKnob' = k,
+        doc' = doc, liveType' = liveType, history' = history, pos' = pos, corrupt' = corrupt,
+      } else
+        commit([SetKnob((liveType, liveKnob, k))], doc, liveKnob),
+      file' = file, savedCompare' = savedCompare,
       justSaved' = false, lastAction' = "turnKnob",
     },
   }
@@ -270,14 +308,16 @@ module document {
 
   action undo = all {
     pos > 0,
-    val r = applyAll(beforeUndoOrRedo, reversed(history[pos - 1]).foldl([], (acc, op) => acc.append(inverse(op))))
+    val ops = reversed(history[pos - 1]).foldl([], (acc, op) => acc.append(inverse(op)))
+    val r = applyAll(beforeUndoOrRedo, ops)
     all {
       syncTo(r._1, liveKnob),
       corrupt' = (corrupt or r._2),
+      lastKnob' = knobsAfter(ops, r._1, lastKnob),
     },
     pos' = pos - 1,
     history' = history,
-    lastKnob' = lastKnob, file' = file, savedCompare' = savedCompare,
+    file' = file, savedCompare' = savedCompare,
     justSaved' = false, lastAction' = "undo",
   }
 
@@ -287,10 +327,11 @@ module document {
     all {
       syncTo(r._1, liveKnob),
       corrupt' = (corrupt or r._2),
+      lastKnob' = knobsAfter(history[pos], r._1, lastKnob),
     },
     pos' = pos + 1,
     history' = history,
-    lastKnob' = lastKnob, file' = file, savedCompare' = savedCompare,
+    file' = file, savedCompare' = savedCompare,
     justSaved' = false, lastAction' = "redo",
   }
 
@@ -317,7 +358,7 @@ module document {
   // Reopen the saved file: no history, the stale states dropped, the
   // instrument built from what is stored.
   action load = all {
-    val d = dropStale(file)
+    val d = seed(dropStale(file), 0)
     val k = knobFor(d, d.gtype)
     all {
       doc' = d,
@@ -354,11 +395,18 @@ module document {
   val noMissedUnsaved: bool = not(unsaved) implies reloadView(file) == viewNow
 
   // Undo, redo and replace never lose a knob: an instrument comes back
-  // with the knob the user last had on it.
+  // with the knob the user last had on it (or, now, the one an undo of a
+  // knob turn put back).
   val knobsKept: bool = keeps(liveType) implies liveKnob == lastKnob.get(liveType)
+
+  // The live instrument plays what the song stores for it (not legacy, where
+  // the plugin holds the knob until a capture).
+  val liveFollowsSong: bool =
+    LEGACY or not(keeps(liveType)) or liveType != doc.gtype or liveKnob == stored(doc, liveType)
 
   val holds: bool = and {
     historyIntact, oneHolderPerType, saveReloadsAsSeen, noFalseUnsaved, noMissedUnsaved, knobsKept,
+    liveFollowsSong,
   }
 }
 

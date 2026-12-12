@@ -46,6 +46,7 @@
 #include "plugins/CorePlugin.h"
 #include "kernels/distortion/Distortion.h"
 #include "plugins/FactoryPresets.h"
+#include "plugins/Parameter.h"
 #include "model/SampleSongs.h"
 #include "model/DemoSong.h"
 #include "ModelAssertions.h"
@@ -1419,6 +1420,85 @@ TEST_CASE ("A knob turned is an unsaved change, an automated one is not", "[sync
     const auto savedWithLane = captured();
     plugin->state.setProperty (juce::Identifier (automated->paramID), 0.123, nullptr);
     CHECK (isSameDocument (savedWithLane, captured()));
+}
+
+// A knob is a setting of the song (plugins::Parameter): the window writes the
+// plugin's tree in the model through the song's history, the live plugin
+// follows it, and an undo puts both back. A drag is one step, a preset is one.
+TEST_CASE ("A knob is an edit of the song, and undoes as one", "[sync][parameters][undo]")
+{
+    auto song = Song::create ("Knobs");
+    juce::UndoManager um;
+    auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
+    auto effect = generator.getEffectChain().addEffect ("reverb", nullptr, nullptr);
+
+    auto edit = te::Edit::createSingleTrackEdit (testEngine());
+    sync::EditSync editSync (song, *edit);
+    editSync.setUndoManager (&um);
+
+    auto check = [&] (te::Plugin& plugin, juce::ValueTree stored)
+    {
+        auto* bound = dynamic_cast<carve::plugins::ModelBound*> (&plugin);
+        REQUIRE (bound != nullptr);
+        REQUIRE (stored.isValid());
+        CHECK (bound->getEditState() == stored);
+
+        auto& parameter = bound->getParameter (0);
+        auto* engine = plugin.getAutomatableParameters()[0];
+        const auto was = parameter.getCurrentValue();
+        const auto range = parameter.getValueRange();
+        const auto to = was == range.getStart() ? range.getEnd() : range.getStart();
+
+        um.clearUndoHistory();
+        parameter.parameterChangeGestureBegin();
+        parameter.setParameter (juce::jmap (0.5f, was, to), juce::sendNotification);
+        parameter.setParameter (to, juce::sendNotification);
+        parameter.parameterChangeGestureEnd();
+
+        CHECK ((float) stored[parameter.property] == to);
+        CHECK (engine->getCurrentValue() == to);
+        CHECK (parameter.getCurrentValue() == to);
+
+        REQUIRE (um.undo());
+        CHECK (! um.canUndo());
+        CHECK (engine->getCurrentValue() == was);
+        CHECK (parameter.getCurrentValue() == was);
+
+        REQUIRE (um.redo());
+        CHECK (engine->getCurrentValue() == to);
+    };
+
+    SECTION ("an instrument's")
+    {
+        auto* plugin = liveInstrument (*edit);
+        REQUIRE (plugin != nullptr);
+        check (*plugin, generator.getInternalState (plugin->getPluginType()));
+    }
+
+    SECTION ("an effect's")
+    {
+        auto* plugin = sync::findEffectPlugin (song, *edit, generator.getId(), effect.getId());
+        REQUIRE (plugin != nullptr);
+        check (*plugin, effect.getInternalState());
+    }
+
+    SECTION ("a factory preset, as one step")
+    {
+        auto* plugin = liveInstrument (*edit);
+        REQUIRE (plugin != nullptr);
+        REQUIRE (carve::plugins::presets::hasFactoryPresets (*plugin));
+        const auto before = generator.getInternalState (plugin->getPluginType()).createCopy();
+
+        um.clearUndoHistory();
+        REQUIRE (carve::plugins::presets::applyFactoryPreset (*plugin, 1));
+        CHECK (carve::plugins::presets::findMatchingFactoryPreset (*plugin) == 1);
+        CHECK (! generator.getInternalState (plugin->getPluginType()).isEquivalentTo (before));
+
+        REQUIRE (um.undo());
+        CHECK (! um.canUndo());
+        CHECK (generator.getInternalState (plugin->getPluginType()).isEquivalentTo (before));
+        CHECK (carve::plugins::presets::findMatchingFactoryPreset (*plugin) != 1);
+    }
 }
 
 // The songs the app ships keep the model's rules, as built and as loaded

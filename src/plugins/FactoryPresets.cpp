@@ -7,6 +7,7 @@
 #include "EffectId.h"
 #include "GabberKickPlugin.h"
 #include "HostedPlugin.h"
+#include "Parameter.h"
 #include "presets/FactoryBanks.h"
 
 namespace carve::plugins::presets
@@ -67,6 +68,16 @@ namespace
     // removed, so one that is present has been set.
     bool isAtDefault (te::Plugin& plugin, const juce::Identifier& property)
     {
+        if (auto* bound = dynamic_cast<ModelBound*> (&plugin))
+        {
+            for (size_t i = 0; i < bound->getNumParameters(); ++i)
+                if (const auto& parameter = bound->getParameter (i); parameter.property == property)
+                    if (const auto value = parameter.getDefaultValue())
+                        return sameValue (bound->getEditState()[property], (double) *value);
+
+            return false;
+        }
+
         for (auto* parameter : plugin.getAutomatableParameters())
             if (parameter != nullptr && parameter->paramID == property.toString())
                 if (const auto value = parameter->getDefaultValue())
@@ -123,7 +134,14 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
     // app offers -- lowpass among them -- never override it. Writing the
     // properties is what the ones that do override it do anyway, because the
     // tree is the store.
-    auto state = plugin.state;
+    // A Carve plugin's settings are the song's (Parameter.h): written there,
+    // as one undo step, and the sync copies them into the plugin.
+    auto* bound = dynamic_cast<ModelBound*> (&plugin);
+    auto state = bound != nullptr ? bound->getEditState() : plugin.state;
+    auto* um = bound != nullptr ? bound->getEditUndoManager() : nullptr;
+
+    if (um != nullptr)
+        um->beginNewTransaction();
 
     auto leftAlone = [&keep] (const juce::Identifier& name)
     {
@@ -138,11 +156,11 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
     // behind.
     for (int i = state.getNumProperties(); --i >= 0;)
         if (const auto name = state.getPropertyName (i); ! leftAlone (name) && ! stored.hasProperty (name))
-            state.removeProperty (name, nullptr);
+            state.removeProperty (name, um);
 
     for (int i = 0; i < stored.getNumProperties(); ++i)
         if (const auto name = stored.getPropertyName (i); ! leftAlone (name))
-            state.setProperty (name, stored[name], nullptr);
+            state.setProperty (name, stored[name], um);
 
     // 4OSC keeps its modulation matrix in a child tree, and the same rule
     // applies to it: the preset's children replace the plugin's, and one the
@@ -151,15 +169,15 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
     for (int i = state.getNumChildren(); --i >= 0;)
         if (const auto type = state.getChild (i).getType();
             ! isStructuralChild (type) && ! stored.getChildWithName (type).isValid())
-            state.removeChild (i, nullptr);
+            state.removeChild (i, um);
 
     for (const auto& child : stored)
     {
         if (isStructuralChild (child.getType()))
             continue;
 
-        state.removeChild (state.getChildWithName (child.getType()), nullptr);
-        state.appendChild (child.createCopy(), nullptr);
+        state.removeChild (state.getChildWithName (child.getType()), um);
+        state.appendChild (child.createCopy(), um);
     }
 
     // The parameters cache their value alongside the tree, and a property write
@@ -229,7 +247,8 @@ int findMatchingFactoryPreset (te::Plugin& plugin)
         return -1;
 
     const auto keep = keepList (*bank);
-    const auto& state = plugin.state;
+    auto* bound = dynamic_cast<ModelBound*> (&plugin);
+    const auto state = bound != nullptr ? bound->getEditState() : plugin.state;
 
     for (int i = 0; i < (int) bank->presets.size(); ++i)
     {

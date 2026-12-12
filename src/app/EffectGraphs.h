@@ -69,7 +69,7 @@ private:
     struct Band
     {
         const char* name;
-        te::AutomatableParameter::Ptr frequency, gain, q;
+        plugins::ParameterPtr frequency, gain, q;
     };
 
     std::array<Band, 4> bands();

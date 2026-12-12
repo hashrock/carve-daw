@@ -30,7 +30,7 @@ public:
         return activity;
     }
 
-    const te::AutomatableParameter::Ptr kickTune = getParameterPtr (K::kickTune), kickDecay = getParameterPtr (K::kickDecay),
+    const ParameterPtr kickTune = getParameterPtr (K::kickTune), kickDecay = getParameterPtr (K::kickDecay),
         kickSweep = getParameterPtr (K::kickSweep), kickDrive = getParameterPtr (K::kickDrive),
         kickClick = getParameterPtr (K::kickClick), snareSnappy = getParameterPtr (K::snareSnappy),
         snareDecay = getParameterPtr (K::snareDecay), clapDecay = getParameterPtr (K::clapDecay),

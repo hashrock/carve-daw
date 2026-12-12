@@ -48,7 +48,7 @@ public:
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
     //==========================================================================
-    const te::AutomatableParameter::Ptr tractLength = getParameterPtr (K::tractLength), fold = getParameterPtr (K::fold),
+    const ParameterPtr tractLength = getParameterPtr (K::tractLength), fold = getParameterPtr (K::fold),
         resonance = getParameterPtr (K::resonance), breath = getParameterPtr (K::breath), press = getParameterPtr (K::press),
         registerMix = getParameterPtr (K::registerMix), jitter = getParameterPtr (K::jitter), shimmer = getParameterPtr (K::shimmer),
         throat = getParameterPtr (K::throat), pharynx = getParameterPtr (K::pharynx), twang = getParameterPtr (K::twang),

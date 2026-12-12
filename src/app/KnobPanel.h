@@ -3,30 +3,28 @@
 #include <functional>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "Knobs.h"
 #include "kernels/plugin/RustPort.h"
 #include "LayoutPage.h"
 #include "ParameterRows.h"
-
-namespace te = tracktion;
+#include "plugins/Parameter.h"
 
 namespace carve::app
 {
 
-// The knobs of Knobs.h, and the one of them that edits the engine: one
-// te::AutomatableParameter as a knob. Normalised: the parameter owns the
-// taper, and its own value string is what gets displayed anyway.
+// The knobs of Knobs.h, and the one of them that edits a plugin: one of its
+// parameters (plugins::Parameter, a setting in the song) as a knob.
+// Normalised: the parameter owns the taper, and its own value string is what
+// gets displayed anyway.
 //
-// The parameter is held by Ptr and guarded by an "is the plugin still there?"
+// The parameter is held shared and guarded by an "is the plugin still there?"
 // callback: EditSync can delete the plugin under an open editor window, and
 // the window is only closed afterwards.
 class EngineKnobParameter : public KnobParameter
 {
 public:
-    EngineKnobParameter (te::AutomatableParameter& parameterToEdit, std::function<bool()> isAliveCheck)
-        : parameter (&parameterToEdit), isAlive (std::move (isAliveCheck)) {}
+    EngineKnobParameter (plugins::Parameter& parameterToEdit, std::function<bool()> isAliveCheck)
+        : parameter (parameterToEdit.shared_from_this()), isAlive (std::move (isAliveCheck)) {}
 
     bool isAvailable() const override               { return isAlive == nullptr || isAlive(); }
     float getNormalisedValue() const override       { return parameter->getCurrentNormalisedValue(); }
@@ -51,14 +49,14 @@ public:
     void endGesture() override                      { parameter->parameterChangeGestureEnd(); }
 
 private:
-    te::AutomatableParameter::Ptr parameter;
+    plugins::ParameterPtr parameter;
     std::function<bool()> isAlive;
 };
 
 class ParameterKnob : public NormalisedKnob
 {
 public:
-    ParameterKnob (te::AutomatableParameter& parameterToEdit, const juce::String& displayName,
+    ParameterKnob (plugins::Parameter& parameterToEdit, const juce::String& displayName,
                    KnobSize knobSize, std::function<bool()> isAliveCheck)
         : NormalisedKnob (std::make_shared<EngineKnobParameter> (parameterToEdit, std::move (isAliveCheck)),
                           displayName, knobSize)
@@ -71,7 +69,7 @@ public:
 class EngineLayoutParameters : public LayoutParameters
 {
 public:
-    EngineLayoutParameters (std::function<te::AutomatableParameter& (int)> parameterAtIndex,
+    EngineLayoutParameters (std::function<plugins::Parameter& (int)> parameterAtIndex,
                             std::function<bool()> isAliveCheck)
         : parameterAt (std::move (parameterAtIndex)), isAlive (std::move (isAliveCheck)) {}
 
@@ -112,7 +110,7 @@ public:
     }
 
 private:
-    std::function<te::AutomatableParameter& (int)> parameterAt;
+    std::function<plugins::Parameter& (int)> parameterAt;
     std::function<bool()> isAlive;
     const char* pluginType = nullptr;
     std::vector<float> values;

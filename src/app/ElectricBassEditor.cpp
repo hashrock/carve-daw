@@ -9,7 +9,7 @@ ElectricBassEditor::ElectricBassEditor (Plugin& bass)
     addAndMakeVisible (amp);
 
     auto isAlive = [this] { return isPluginAlive(); };
-    auto knob = [&] (te::AutomatableParameter::Ptr p, const juce::String& name)
+    auto knob = [&] (plugins::ParameterPtr p, const juce::String& name)
     {
         auto k = std::make_unique<ParameterKnob> (*p, name, KnobSize::medium, isAlive);
         addAndMakeVisible (*k);
@@ -175,7 +175,7 @@ void ElectricBassEditor::resized()
     }
 }
 
-void ElectricBassEditor::ParamDrag::begin (te::AutomatableParameter::Ptr p)
+void ElectricBassEditor::ParamDrag::begin (plugins::ParameterPtr p)
 {
     parameter = std::move (p);
     startValue = parameter->getCurrentValue();
@@ -199,7 +199,7 @@ void ElectricBassEditor::ParamDrag::end()
     parameter = nullptr;
 }
 
-void ElectricBassEditor::resetParameter (te::AutomatableParameter& p)
+void ElectricBassEditor::resetParameter (plugins::Parameter& p)
 {
     if (const auto d = p.getDefaultValue())
     {

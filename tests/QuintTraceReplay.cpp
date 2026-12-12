@@ -27,9 +27,10 @@
 // caught, or the model is not the code it says it is, and its proofs are
 // about something else. Both are worth knowing.
 //
-// The knob is a property of the live plugin's state tree, as in the capture
-// properties in SyncProperties.cpp: a real parameter would do, but this one
-// can be read back without knowing which plugin it is on.
+// The knob is a property of the instrument's state tree in the song, which
+// the live plugin follows (sync::bindPluginStates, applyModelPluginState), as
+// a plugins::Parameter writes it: a real parameter would do, but this one can
+// be read back without knowing which plugin it is on.
 
 #include <cstdio>
 #include <map>
@@ -43,6 +44,7 @@
 #include "model/SongModel.h"
 #include "sync/EditSync.h"
 #include "sync/EngineIds.h"
+#include "sync/PluginBinding.h"
 
 namespace carve::test
 {
@@ -287,6 +289,21 @@ te::Plugin* liveInstrument (te::Edit& edit, const Song& song)
     return nullptr;
 }
 
+// EditSync's listener, as far as plugin states go: a change to one in the
+// song is copied into the plugin bound to it.
+struct PluginStateFollower : public juce::ValueTree::Listener
+{
+    explicit PluginStateFollower (te::Edit& e) : edit (e) {}
+
+    void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property) override
+    {
+        if (const auto pluginState = sync::findEnclosingPluginState (tree); pluginState.isValid())
+            sync::applyModelPluginState (edit, pluginState, pluginState == tree ? &property : nullptr);
+    }
+
+    te::Edit& edit;
+};
+
 struct App
 {
     Song song = Song::create ("Replay");
@@ -298,8 +315,11 @@ struct App
     // Where reopening the file is tried, every step.
     std::unique_ptr<te::Edit> reloadEdit = te::Edit::createSingleTrackEdit (carve::test::syncTestEngine());
 
+    PluginStateFollower follower { *edit };
+
     App()
     {
+        song.state.addListener (&follower);
         song.addGenerator (nameFor (0), Generator::synthType, nullptr).createPattern (nullptr, 4.0);
         sync (true);
 
@@ -308,6 +328,8 @@ struct App
         file = song.toXmlString();
         savedCompare = captured();
     }
+
+    ~App()  { song.state.removeListener (&follower); }
 
     Generator generator() const  { return song.getGenerator (0); }
 
@@ -320,10 +342,13 @@ struct App
             plugin->state.setProperty (knobMark, 0, nullptr);
     }
 
+    // EditSync::resyncNow: the sync, then the plugins pointed at their
+    // states in the song (one written for a plugin the song had none for).
     void sync (bool rebuildInstruments = false)
     {
         sync::syncSongToEdit (song, *edit, rebuildInstruments);
         settle (*edit, song);
+        sync::bindPluginStates (song, *edit, &um);
     }
 
     void captureLive()  { sync::captureLivePluginState (song, *edit); }
@@ -343,9 +368,11 @@ struct App
 
         if (action == "turnKnob")
         {
-            auto* plugin = liveInstrument (*edit, song);
-            REQUIRE (plugin != nullptr);
-            plugin->state.setProperty (knobMark, next.liveKnob, nullptr);
+            // A plugins::Parameter: the song's state, as one undo step.
+            auto stored = generator().getInternalState (pluginTypeFor (next.liveType));
+            REQUIRE (stored.isValid());
+            um.beginNewTransaction();
+            stored.setProperty (knobMark, next.liveKnob, &um);
         }
         else if (action == "editOther")
         {
@@ -392,7 +419,9 @@ struct App
             auto loaded = Song::fromXml (file);
             REQUIRE (loaded.has_value());
             um.clearUndoHistory();
+            song.state.removeListener (&follower);
             song = *loaded;
+            song.state.addListener (&follower);
             sync::dropStaleInstrumentStates (song);
             sync (true);
             savedCompare = captured();

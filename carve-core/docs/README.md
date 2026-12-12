@@ -866,7 +866,7 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 
 プラグインの値と Shared:
 
-- ツマミの値の置き場: セッション中のツマミの値は、まだ Edit の中の `PLUGIN` ツリーにある。`EditInstances` が Edit からそのツリーを探して `CoreInstances` に渡す。model の `PLUGIN` (`Generator::getInternalState`、`Effect` の状態) は保存と比較のときにしか取り込まれない (`EditSync` の `captureInternalState`)。model を唯一の置き場にするには、エディターが `te::AutomatableParameter` を通さずに model のツリーを書くこと、`isSameDocument` と undo の扱い (今はツマミの動きは undo に積まない)、Wavetable のテーブルのように状態を入れ直すと重いものの扱いを、同時に決める必要がある。今回は手を付けていない。
+- ツマミの値の置き場: セッション中のツマミの値は、まだ Edit の中の `PLUGIN` ツリーにある。`EditInstances` が Edit からそのツリーを探して `CoreInstances` に渡す。model の `PLUGIN` (`Generator::getInternalState`、`Effect` の状態) は保存と比較のときにしか取り込まれない (`EditSync` の `captureInternalState`)。model を唯一の置き場にするには、エディターが `te::AutomatableParameter` を通さずに model のツリーを書くこと、`isSameDocument` と undo の扱い (今はツマミの動きは undo に積まない)、Wavetable のテーブルのように状態を入れ直すと重いものの扱いを、同時に決める必要がある。今回は手を付けていない。 → 13a で片付けた (下の「段階 3 の 13a」)。
 - `LiveShared` に登録するのは `KernelPlugin` (tracktion の殻) だけ。殻をなくすときは、エディターと sync が読み書きする Shared を、model の id で持つ持ち主 (sync の層) に移す。
 - 歌い手の準備: `CoreInstances::singer` が `UtauPlugin` と `VocalModelPlugin` (殻) を返し、`compileClipsPreparing` が殻に音符を準備させる。準備を殻の外に出す必要がある。
 - Break の音声と Ducker のトリガーは、EditSync (`syncDuckers` は Edit のクリップから) が殻の Shared に入れる。
@@ -904,6 +904,49 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 | 端から端へ飛ばす (1/16 拍ごと、20 Hz〜20 kHz、±20 dB、Q 0.1〜4、曲がったカーブ) | -79.5 dBFS | -58.5 dBFS (6.537 s) | 1.4 s、5.8 s、6.5 s あたり。-60 dBFS を超えて違うのは 0.01% のサンプル |
 
 tracktion の経路と `--core` でほぼ同じ数字。動かしても差は浮動小数の丸めの範囲で、E1 が見た -15.9 dBFS の差は、この曲では出なかった。E1 の数字は、同じ曲でない (別の比べ方や、モジュレーターなど) ためと考えられる。
+
+### 段階 3 の 13a: ツマミの値を model に置く (2026-12-13)
+
+上の「残したもの」の最初の項目 (ツマミの値の置き場) を片付けた。Carve のプラグインのツマミは、model の `PLUGIN` ツリーを書く。undo に積まれ、「*」にもすぐ出る。
+
+**作り**
+
+- `src/plugins/Parameter.h`
+  - `plugins::Parameter`: プラグインの 1 つのパラメーター。値は木のプロパティにある。範囲、既定値、表示の文字列 (カーネルの `ParameterInfo` から) と、ジェスチャーを持つ。メソッドの名前は `te::AutomatableParameter` と同じにしたので、エディターの書き換えは型の付け替えで済んだ。
+  - sync が結び付けるまでは、プラグイン自身の木を undo なしで書く。結び付けたあとは、model の木を曲の `UndoManager` で書く。ドラッグ 1 回 (begin から end まで) が undo 1 回になる。
+  - 表示する値は、tracktion のオートメーションが動かしている今の値 (`setLiveValue`) を読む。書くのは保存される値。
+  - `plugins::ModelBound`: `KernelPlugin` が実装する。`dynamic_cast` で引けるので、編集する側は殻の型を知らなくてよい。
+- `KernelPlugin`: `getParameter` / `getParameterPtr` は `plugins::Parameter` を返す (`shared_ptr`。窓がプラグインより長く持っても安全)。`te::AutomatableParameter` は殻の中だけに残る (オートメーションと `applyToBuffer`)。
+- `src/sync/PluginBinding.h`
+  - `bindPluginStates`: 全体の同期のたびに、Edit の Carve のプラグインを model の木 (楽器は generator の `INSTRUMENT`、エフェクトは `EFFECT` の `PLUGIN`) に結び付ける。
+    - 曲に木がないプラグイン (既定値で作ったばかりのもの) は、その木を末尾に undo なしで書く。保存の前の取り込みと同じ書き方で、AGENTS.md の「末尾への追加ならよい」に当たる。
+    - 移行で名前の変わった古いエフェクトの木は、1 回だけ殻の木で置き換える。
+  - `applyModelPluginState`: model の木が変わったら (ツマミ、プリセット、undo)、結ばれた殻の木に写す。プロパティは 1 つずつ写す。子は違うものだけ入れ替える (Wavetable のテーブルのような重い読み直しは、変わったときだけ起こる)。そのあと tracktion のパラメーターに読み直させる。
+    - 写さないもの: 殻だけのもの (id、エンジンの型、バイパス、窓の位置、チェーンの id、サイドチェインの配線、オートメーションのカーブ)。
+- `EditSync`: `PLUGIN` の中の変更は、全体の同期ではなく上の写しで処理する。結ばれた殻がまだなければ、今までどおり全体の同期。`setUndoManager` で MainComponent の `UndoManager` を受け取る。
+- 書き先を model に変えたもの: ノブ (`EngineKnobParameter`、`ParameterKnob`)、`ParameterSliderRow`、LayoutPage (`EngineLayoutParameters`)、エフェクトの窓 (一覧もレイアウトも)、Slate のメニューとスイッチ、Electric Bass、Bass / Piano / Vocal のノブ、EQ のハンドル、Ducker の図、コンプレッサーの図、Wavetable のノブ。
+  - 工場出荷のプリセット (`replaceSettings`) とユーザーのプリセットの読み込みは、model の木を 1 回の undo で書く。Modelled Voice のキャラクターも 1 回の undo。
+- Playground: フェイクの `AutomatableParameter` を消した。ストーリーには、自分の木だけを持つ本物の `plugins::Parameter` (`playground/StandInParameter.h`) を渡す。
+- `spec/document.qnt`
+  - ツマミの操作は、model の木への undo できる編集 (`SetKnob`) になった。同期は、木のない楽器に木を書き (`seed`)、殻は model に従う。
+  - 不変条件に `liveFollowsSong` を足した。`knobsKept` は、ツマミの操作を undo したときにその値に戻ることを許すようにした。
+  - トレースを作り直した。C++ の再生 (`QuintTraceReplay.cpp`) は、ツマミを model に書き、EditSync と同じ写しで殻に届ける。
+
+**まだ殻と tracktion に残るもの**
+
+- ツマミ以外の設定: Wavetable の osc のスイッチやテーブル、Electric Bass の奏法、Acoustic Drums のパッドごとの値と Comp のスイッチ、Kick Designer のパッチ (`setPatch`)、Modelled Voice の `liveLyric`。
+  - これらは今も殻の木に `CachedValue` で書く。保存と比較のときの取り込み (`captureLivePluginState`) で model に入る。undo には積まれない (前と同じ)。
+  - 取り込みは、この残りのために、移るまでの間だけ残している。ツマミについては、殻と model が同じなので何も書かない。
+- 上の「残したもの」の 2 番目以降 (Shared の持ち主を model の id で持つこと、歌い手の準備、Break と Ducker の入力、ReferencePlayer のクリップ、GabberKick を描くスレッド) は手を付けていない。`LiveShared` も、まだ殻の木で引く。
+- tracktion のオートメーションは殻のパラメーターを動かす (model→殻の写しは一方向)。オートメーションの対象の一覧 (`MainComponent`) と Lab は、今も `getAutomatableParameters` を読む。
+
+**確かめたこと**
+
+- origin/main (0543aaf) のビルドと `carve-render --core` の WAV の `data` チャンクを比べた。サンプルの 4 曲、デモ、手元の 20 曲 (曲 A〜G を含む) で、外部プラグインの入った 1 曲 (曲 B) 以外すべて同じ。その曲は、origin/main どうしでも毎回違う。
+- Playground の全ストーリー (581 枚、英語と日本語) が、origin/main と `cmp` で一致した。
+- `--check-core-export` (27 項目)、`--check-core-playback` (56 項目)、`--check-signal-path` (61 項目)、`--check-note-offs` (6 通りで 0)、`--check-reinitialise` (30 型で 0)、`--check-rust-ports` (0)。
+- `--check` (carve-tests 367 件、Quint 5 本、変えた 15 ファイルの clang-tidy)、`--sync-test` (28 件。足したテスト: 「A knob is an edit of the song, and undoes as one」)、Quint のトレースの再生 (16 本、400 状態)、PCH なしの構文チェック (変えた 37 ファイル、Rust あり・なし)、RTSan の `--demo` (tracktion と `--core` で、どちらもエラー 0)。
+- 動いているアプリの確認 (Cua Driver) はできなかった。画面がロックされていて、入力を受け付けなかった。
 
 ### 決めること
 

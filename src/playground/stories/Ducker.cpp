@@ -5,6 +5,7 @@
 
 #include "app/DuckerGraph.h"
 #include "app/ParameterRows.h"
+#include "playground/StandInParameter.h"
 #include "playground/Story.h"
 
 using namespace carve;
@@ -26,32 +27,28 @@ namespace
         explicit DuckerWindowHarness (DuckerOptions o)
         {
             auto param = [this] (const char* id, juce::NormalisableRange<float> range, float value, float defaultValue,
-                                 const char* unit)
+                                 std::function<juce::String (float)> toText)
             {
-                parameters.push_back (new te::AutomatableParameter (id, range, value, defaultValue, unit));
+                parameters.push_back (playground::standInParameter (id, range, value, defaultValue, {}, std::move (toText)));
                 return parameters.back();
             };
 
-            DuckerGraph::Source source;
-            source.depth = param ("depth", { 0.0f, 100.0f }, o.depth, 80.0f, "%");
-            source.attack = param ("attack", { 0.5f, 50.0f, 0.0f, 0.5f }, o.attack, 3.0f, "ms");
-            source.hold = param ("hold", { 0.0f, 250.0f, 0.0f, 0.5f }, o.hold, 0.0f, "ms");
-            source.release = param ("release", { 10.0f, 1000.0f, 0.0f, 0.4f }, o.release, 200.0f, "ms");
-            source.sync = param ("sync", { 0.0f, (float) (plugins::ducker::numReleaseDivisions - 1), 1.0f }, o.sync, 0.0f, "");
-            source.curve = param ("curve", { -1.0f, 1.0f }, o.curve, 0.0f, "");
-
             // As the plugin formats them (kernels/ducker/Ducker.cpp).
             auto ms = [] (float v) { return juce::String (v, v < 10.0f ? 1 : 0) + " ms"; };
-            source.depth->valueToString = [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; };
-            source.attack->valueToString = ms;
-            source.hold->valueToString = ms;
-            source.release->valueToString = ms;
-            source.curve->valueToString = [] (float v) { return juce::String (v, 2); };
-            source.sync->valueToString = [] (float v)
-            {
-                const auto index = plugins::ducker::clampSync (juce::roundToInt (v));
-                return index == 0 ? TRANS ("Off") : juce::String (plugins::ducker::releaseDivisions[index].name);
-            };
+
+            DuckerGraph::Source source;
+            source.depth = param ("depth", { 0.0f, 100.0f }, o.depth, 80.0f,
+                                  [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; });
+            source.attack = param ("attack", { 0.5f, 50.0f, 0.0f, 0.5f }, o.attack, 3.0f, ms);
+            source.hold = param ("hold", { 0.0f, 250.0f, 0.0f, 0.5f }, o.hold, 0.0f, ms);
+            source.release = param ("release", { 10.0f, 1000.0f, 0.0f, 0.4f }, o.release, 200.0f, ms);
+            source.sync = param ("sync", { 0.0f, (float) (plugins::ducker::numReleaseDivisions - 1), 1.0f }, o.sync, 0.0f,
+                                 [] (float v)
+                                 {
+                                     const auto index = plugins::ducker::clampSync (juce::roundToInt (v));
+                                     return index == 0 ? TRANS ("Off") : juce::String (plugins::ducker::releaseDivisions[index].name);
+                                 });
+            source.curve = param ("curve", { -1.0f, 1.0f }, o.curve, 0.0f, [] (float v) { return juce::String (v, 2); });
             source.triggerName = [name = o.trigger] { return name; };
             source.secondsSinceTrigger = [age = o.secondsSinceTrigger] { return age; };
             source.secondsPerBeat = [bpm = o.bpm] { return 60.0 / bpm; };
@@ -90,7 +87,7 @@ namespace
         }
 
     private:
-        std::vector<te::AutomatableParameter::Ptr> parameters;
+        std::vector<plugins::ParameterPtr> parameters;
         std::vector<std::unique_ptr<ParameterSliderRow>> rows;
         std::unique_ptr<DuckerGraph> graph;
         juce::ComboBox trigger;

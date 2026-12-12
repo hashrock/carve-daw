@@ -11,7 +11,6 @@
 // against the real engine and never find it.
 //
 // What is here, and who needs it:
-//   AutomatableParameter                   KnobPanel.h (ParameterKnob), ParameterRows.h
 //   LevelMeasurer                          LevelMeterView.h
 //   decibelsToVolumeFaderPosition & co.    FaderLookAndFeel.h, TransportBar.cpp
 //   Edit, TransportControl, TempoSequence,
@@ -94,55 +93,6 @@ inline namespace engine
     {
         return position > 0.0f ? 20.0f * std::log (position) + 6.0f : -100.0f;
     }
-
-    //==========================================================================
-    // A parameter with a value and a range, and nothing behind it: a story
-    // sets it up and hands it to a ParameterKnob or a ParameterSliderRow.
-    class AutomatableParameter : public juce::ReferenceCountedObject
-    {
-    public:
-        using Ptr = juce::ReferenceCountedObjectPtr<AutomatableParameter>;
-
-        AutomatableParameter (juce::String parameterName, juce::NormalisableRange<float> range,
-                              float value, std::optional<float> defaultValueIn = {}, juce::String unit = {})
-            : valueRange (range), name (std::move (parameterName)), label (std::move (unit)),
-              current (value), defaultValue (defaultValueIn)
-        {
-        }
-
-        juce::NormalisableRange<float> valueRange;
-
-        juce::Range<float> getValueRange() const        { return valueRange.getRange(); }
-        std::optional<float> getDefaultValue() const    { return defaultValue; }
-        juce::String getParameterName() const           { return name; }
-
-        float getCurrentValue() const                   { return current; }
-        float getCurrentBaseValue() const               { return current; }
-        float getCurrentNormalisedValue() const         { return valueRange.convertTo0to1 (current); }
-        void setNormalisedParameter (float v, juce::NotificationType)  { current = valueRange.convertFrom0to1 (v); }
-        void setParameter (float v, juce::NotificationType)            { current = valueRange.snapToLegalValue (v); }
-
-        juce::String getCurrentValueAsStringWithLabel() const
-        {
-            if (valueToString)
-                return valueToString (current);
-
-            return juce::String (current, std::abs (current) < 10.0f ? 2 : 1) + (label.isNotEmpty() ? " " + label : juce::String());
-        }
-
-        // A story can give the plugin's own formatting (tracktion takes it as
-        // addParam's valueToStringFunction), for a value that is not a number:
-        // a note value, a mode.
-        std::function<juce::String (float)> valueToString;
-
-        void parameterChangeGestureBegin()  {}
-        void parameterChangeGestureEnd()    {}
-
-    private:
-        juce::String name, label;
-        float current;
-        std::optional<float> defaultValue;
-    };
 
     //==========================================================================
     // A meter source that reads whatever level the story gave it.

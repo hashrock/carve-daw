@@ -29,7 +29,7 @@ public:
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -11.0f;
 
-    const te::AutomatableParameter::Ptr outputDb = getParameterPtr (kernels::distortion::Distortion::outputDb);
+    const ParameterPtr outputDb = getParameterPtr (kernels::distortion::Distortion::outputDb);
 };
 
 } // namespace carve::plugins

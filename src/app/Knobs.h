@@ -28,8 +28,8 @@ namespace carve::app
 // mouse is over it, so the panel is not a grid of numbers that only matter
 // one at a time.
 //
-// Nothing here knows about the engine: the knob over a te::AutomatableParameter
-// is in KnobPanel.h, which is this plus that one. Kept apart so the UI
+// Nothing here knows about the engine: the knob over a plugin's parameter
+// (plugins::Parameter) is in KnobPanel.h, which is this plus that one. Kept apart so the UI
 // playground (src/playground) can show the knobs without tracktion.
 
 enum class KnobSize { small, medium, large, xlarge };
@@ -370,7 +370,7 @@ private:
 //==============================================================================
 // A value a knob edits through 0..1, owning its own taper and value text:
 // what a plugin parameter looks like to its editor, with the engine left
-// out. KnobPanel.h has the one over a te::AutomatableParameter; a host
+// out. KnobPanel.h has the one over a plugins::Parameter; a host
 // without the engine (src/devhost) brings its own.
 //
 // Every call is from the message thread. Once isAvailable() says false (the

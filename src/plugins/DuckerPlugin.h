@@ -39,7 +39,7 @@ public:
     float getCurrentGain() const noexcept           { return getShared().currentGain.load (std::memory_order_relaxed); }
     double getSecondsSinceTrigger() const noexcept  { return getShared().sinceTrigger.load (std::memory_order_relaxed); }
 
-    const te::AutomatableParameter::Ptr depth = getParameterPtr (Kernel::depth),
+    const ParameterPtr depth = getParameterPtr (Kernel::depth),
                                         attack = getParameterPtr (Kernel::attack),
                                         hold = getParameterPtr (Kernel::hold),
                                         release = getParameterPtr (Kernel::release),

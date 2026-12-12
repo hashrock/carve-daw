@@ -6,6 +6,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "model/SongModel.h"
+#include "PluginBinding.h"
 
 namespace te = tracktion;
 
@@ -165,6 +166,10 @@ public:
     // this song. Call before saving the song.
     void captureLivePluginState();
 
+    // The history Carve's plugins write their settings through, once the sync
+    // has pointed them at the song (PluginBinding.h). Null: no undo.
+    void setUndoManager (juce::UndoManager*);
+
     // Re-reads one audio placement's file from disk. A resync deliberately
     // leaves a wave clip it has already built alone, so a file re-exported
     // under the same name keeps playing as it was: this is the one way to
@@ -191,6 +196,17 @@ private:
         if (tree.hasType (model::ids::SONG)
              && (model::Song::isLoopProperty (property) || model::Song::isTransportModeProperty (property)))
             return;
+
+        if (binding)
+            return;
+
+        // A Carve plugin's setting (a knob, a preset, an undo of either): the
+        // plugin follows the song's tree, nothing else moves.
+        if (const auto pluginState = findEnclosingPluginState (tree); pluginState.isValid())
+        {
+            followPluginState (pluginState, pluginState == tree ? &property : nullptr);
+            return;
+        }
 
         // A tempo or signature change moves every clip but changes none of
         // them, and a marker drag writes once per beat crossed.
@@ -234,12 +250,27 @@ private:
     // everything else structural still takes the full resync.
     void childListChanged (const juce::ValueTree& parent)
     {
+        if (binding)
+            return;
+
+        if (const auto pluginState = findEnclosingPluginState (parent); pluginState.isValid())
+        {
+            followPluginState (pluginState, nullptr);
+            return;
+        }
+
         if (parent.hasType (model::ids::AUTOCURVE) || parent.hasType (model::ids::AUTOMATION))
             applyAutomationOnly();
         else
             scheduleResync();
     }
-    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override               { scheduleResync(); }
+    void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override
+    {
+        if (const auto pluginState = findEnclosingPluginState (parent); pluginState.isValid() && ! binding)
+            followPluginState (pluginState, nullptr);
+        else
+            scheduleResync();
+    }
     void valueTreeParentChanged (juce::ValueTree&) override                             {}
 
     void handleAsyncUpdate() override  { resyncNow(); }
@@ -276,6 +307,13 @@ private:
     }
 
     void editChanged()  { if (onEditChanged) onEditChanged(); }
+
+    // Points Carve's plugins at their trees in the song (PluginBinding.h).
+    void bindPlugins();
+    void followPluginState (const juce::ValueTree& pluginState, const juce::Identifier* property);
+
+    juce::UndoManager* undoManager = nullptr;
+    bool binding = false;
 
     void applyMixerStateOnly();
     void applyTempoOnly();

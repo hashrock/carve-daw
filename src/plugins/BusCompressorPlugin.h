@@ -25,7 +25,7 @@ class BusCompressorPlugin final : public KernelPlugin<BusCompressorKernel>,
 public:
     using KernelPlugin::KernelPlugin;
 
-    const te::AutomatableParameter::Ptr compThreshold = getParameterPtr (Kernel::threshold),
+    const ParameterPtr compThreshold = getParameterPtr (Kernel::threshold),
                                         compRatio = getParameterPtr (Kernel::ratio),
                                         compAttack = getParameterPtr (Kernel::attack),
                                         compRelease = getParameterPtr (Kernel::release),

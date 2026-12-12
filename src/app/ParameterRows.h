@@ -4,27 +4,23 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "Fonts.h"
 #include "TextFit.h"
-
-namespace te = tracktion;
+#include "plugins/Parameter.h"
 
 namespace carve::app
 {
 
 // The building block of a generated effect editor: a labelled row carrying one
-// slider. Internal tracktion plugins are not juce::AudioProcessors, so there
-// is no GenericAudioProcessorEditor to fall back on -- the effect windows are
+// slider. Carve's plugins are not juce::AudioProcessors, so there is no
+// GenericAudioProcessorEditor to fall back on -- the effect windows are
 // assembled out of these (the synth editors use the knobs in KnobPanel.h).
 //
-// An AutomatableParameter has a range, a taper and a value-to-text function,
+// A plugins::Parameter has a range, a taper and a value-to-text function,
 // so a normalised slider is enough.
 //
-// Rows are polled rather than listened to. AutomatableParameter's listener is
-// async anyway, and a control can also move from automation, a preset load or
-// the plugin itself.
+// Rows are polled rather than listened to: a control can also move from
+// automation, a preset load, an undo or the plugin itself.
 class EditorRow : public juce::Component
 {
 public:
@@ -71,19 +67,19 @@ protected:
 };
 
 //==============================================================================
-// One te::AutomatableParameter as a normalised slider plus its own value string.
+// One plugins::Parameter as a normalised slider plus its own value string.
 //
-// The parameter is held by Ptr and guarded by an "is the plugin still there?"
+// The parameter is held shared and guarded by an "is the plugin still there?"
 // callback: EditSync can delete the plugin under an open editor window, and the
 // window is only closed afterwards.
 class ParameterSliderRow : public EditorRow
 {
 public:
-    ParameterSliderRow (te::AutomatableParameter& parameterToEdit,
+    ParameterSliderRow (plugins::Parameter& parameterToEdit,
                         const juce::String& displayName,
                         std::function<bool()> isAliveCheck)
         : EditorRow (displayName),
-          parameter (&parameterToEdit),
+          parameter (parameterToEdit.shared_from_this()),
           isAlive (std::move (isAliveCheck))
     {
         valueLabel.setFont (uiFont (rowFontHeight));
@@ -120,7 +116,7 @@ public:
         refresh();
     }
 
-    ParameterSliderRow (te::AutomatableParameter& parameterToEdit, std::function<bool()> isAliveCheck)
+    ParameterSliderRow (plugins::Parameter& parameterToEdit, std::function<bool()> isAliveCheck)
         : ParameterSliderRow (parameterToEdit, parameterToEdit.getParameterName(), std::move (isAliveCheck))
     {
     }
@@ -145,7 +141,7 @@ protected:
 private:
     static constexpr int valueWidth = 64;
 
-    te::AutomatableParameter::Ptr parameter;
+    plugins::ParameterPtr parameter;
     std::function<bool()> isAlive;
 
     juce::Label valueLabel;

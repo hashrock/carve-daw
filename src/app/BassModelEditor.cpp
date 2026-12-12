@@ -10,7 +10,7 @@ BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
     auto& state = bassToEdit.state;
     using S = KnobSize;
 
-    auto knob = [&isAlive] (te::AutomatableParameter::Ptr parameter, const juce::String& name, KnobSize size)
+    auto knob = [&isAlive] (plugins::ParameterPtr parameter, const juce::String& name, KnobSize size)
     {
         return std::make_unique<ParameterKnob> (*parameter, name, size, isAlive);
     };

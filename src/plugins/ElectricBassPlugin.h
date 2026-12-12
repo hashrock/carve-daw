@@ -36,7 +36,7 @@ public:
     bool isFretless() const         { return getShared().fretless.load (std::memory_order_relaxed); }
     void setFretless (bool shouldBeFretless)  { fretlessValue = shouldBeFretless; }
 
-    const te::AutomatableParameter::Ptr pick = getParameterPtr (K::pick), mute = getParameterPtr (K::mute),
+    const ParameterPtr pick = getParameterPtr (K::pick), mute = getParameterPtr (K::mute),
         attack = getParameterPtr (K::attack), attackEq = getParameterPtr (K::attackEq), tone = getParameterPtr (K::tone),
         body = getParameterPtr (K::body), buzz = getParameterPtr (K::buzz), sustain = getParameterPtr (K::sustain),
         slideTime = getParameterPtr (K::slideTime), tap = getParameterPtr (K::tap), slideHold = getParameterPtr (K::slideHold),

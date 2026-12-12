@@ -6,7 +6,7 @@ namespace carve::app
 DrumSynthEditor::DrumSynthEditor (plugins::DrumSynthPlugin& drums)
     : InstrumentEditorBase (drums, Presets::bar),
       page (plugins::DrumSynthKernel::editorLayout,
-            std::make_shared<EngineLayoutParameters> ([&drums] (int index) -> te::AutomatableParameter&
+            std::make_shared<EngineLayoutParameters> ([&drums] (int index) -> plugins::Parameter&
                                                       { return drums.getParameter ((size_t) index); },
                                                       [this] { return isPluginAlive(); }))
 {

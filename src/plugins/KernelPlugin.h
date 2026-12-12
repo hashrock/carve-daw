@@ -9,6 +9,7 @@
 #include "kernels/plugin/PluginKernel.h"
 #include "kernels/plugin/RustPort.h"
 #include "LiveShared.h"
+#include "Parameter.h"
 
 namespace te = tracktion;
 
@@ -33,7 +34,8 @@ namespace carve::plugins
 // A kernel may also transpose the MIDI passing through it, as the pitch
 // shifter does: static int midiTranspose (std::span<const float> parameters).
 template <kernels::PluginKernel K>
-class KernelPlugin : public te::Plugin
+class KernelPlugin : public te::Plugin,
+                     public ModelBound
 {
 public:
     // The kernel's description: its parameter enums and helpers. For a port
@@ -60,6 +62,15 @@ public:
 
         for (size_t i = 0; i < numParameters; ++i)
             parameters[i]->attachToCurrentValue (values[i]);
+
+        // What everything outside this shell edits (Parameter.h), reading
+        // the live value tracktion's automation gives the parameter.
+        for (size_t i = 0; i < numParameters; ++i)
+        {
+            modelParameters[i] = std::make_shared<Parameter> (K::parameters[i], state);
+            modelParameters[i]->setLiveValue ([p = parameters[i]] { return p->getCurrentValue(); });
+            modelParameters[i]->setOnOwnWrite ([p = parameters[i]] { p->updateFromAttachedValue(); });
+        }
 
         if constexpr (K::info.takesMidi)
             midiScratch.reserve (maxMidiPerBlock);
@@ -175,9 +186,23 @@ public:
             parameter->updateFromAttachedValue();
     }
 
-    // Each parameter, in the order of K::parameters.
-    te::AutomatableParameter& getParameter (size_t index)  { return *parameters[index]; }
-    te::AutomatableParameter::Ptr getParameterPtr (size_t index) const  { return parameters[index]; }
+    // Each parameter, in the order of K::parameters, as windows and presets
+    // edit it: through the song model once the sync has bound this plugin.
+    Parameter& getParameter (size_t index) override  { return *modelParameters[index]; }
+    ParameterPtr getParameterPtr (size_t index) const  { return modelParameters[index]; }
+    size_t getNumParameters() const override  { return numParameters; }
+
+    // ModelBound: the sync points the parameters at the model's PLUGIN tree.
+    void bindModelState (juce::ValueTree modelState, juce::UndoManager* um) override
+    {
+        modelTree = modelState;
+        modelUndo = modelState.isValid() ? um : nullptr;
+        for (auto& parameter : modelParameters)
+            parameter->bindTo (modelState, um);
+    }
+
+    juce::ValueTree getEditState() const override  { return modelTree.isValid() ? modelTree : state; }
+    juce::UndoManager* getEditUndoManager() const override  { return modelUndo; }
 
     // What the kernel shares with the window and the sync (K::Shared).
     typename kernels::Instance<K>::Shared& getShared() noexcept  { return kernel.getShared(); }
@@ -199,6 +224,9 @@ private:
 
     std::array<juce::CachedValue<float>, numParameters> values;
     std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
+    std::array<ParameterPtr, numParameters> modelParameters;
+    juce::ValueTree modelTree;
+    juce::UndoManager* modelUndo = nullptr;
     std::vector<const juce::MidiMessage*> midiScratch;
     te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };
 
