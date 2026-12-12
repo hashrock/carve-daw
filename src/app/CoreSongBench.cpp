@@ -227,14 +227,12 @@ namespace
 
     struct Bench final : juce::Timer
     {
-        Bench (te::Engine& e, te::Edit& ed, double s, std::function<void()> play) : engine (e), edit (ed), seconds (s)
+        Bench (AudioDevices& d, te::Edit& ed, double s, std::function<void()> play) : devices (d), edit (ed), seconds (s)
         {
-            auto& dm = engine.getDeviceManager();
-            auto& adm = dm.deviceManager;
+            auto& adm = devices.getDeviceManager();
 
-            // tracktion's DeviceManager is the device callback, privately; a
-            // C-style cast reaches the base all the same.
-            tracktionCallback = (juce::AudioIODeviceCallback*) &dm;
+            // tracktion's half of the device: what is timed.
+            tracktionCallback = &devices.getTracktionCallback();
             timed = std::make_unique<TimedCallback> (*tracktionCallback);
             if (std::getenv ("CARVE_BENCH_NOSWAP") == nullptr)
             {
@@ -256,7 +254,7 @@ namespace
 
         ~Bench() override
         {
-            auto& adm = engine.getDeviceManager().deviceManager;
+            auto& adm = devices.getDeviceManager();
             if (std::getenv ("CARVE_BENCH_NOSWAP") == nullptr)
             {
                 adm.removeAudioCallback (timed.get());
@@ -271,7 +269,7 @@ namespace
                 return;
 
             nextReport += 1.0;
-            auto& adm = engine.getDeviceManager().deviceManager;
+            auto& adm = devices.getDeviceManager();
             const float p = timed->peak.exchange (0.0f);
             worst = std::max (worst, p);
             std::printf ("%6.2f s  rate %.0f  buffer %d  peak %5.1f%%  worst %5.1f%%  avg %5.1f%%  callbacks %llu  overruns %llu  xruns %d\n",
@@ -291,7 +289,7 @@ namespace
             }
         }
 
-        te::Engine& engine;
+        AudioDevices& devices;
         te::Edit& edit;
         const double seconds;
         juce::AudioIODeviceCallback* tracktionCallback = nullptr;
@@ -338,7 +336,7 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
     }
 
     // The probe's buffer, so the two are timed against the same deadline.
-    auto& adm = engine.getDeviceManager().deviceManager;
+    auto& adm = devices.getDeviceManager();
     auto setup = adm.getAudioDeviceSetup();
     setup.bufferSize = bufferSize;
     adm.setAudioDeviceSetup (setup, true);
@@ -363,7 +361,7 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
 
         // As the play button does, in song mode: the whole arrangement.
         transportBar->setPatternMode (false);
-        coreSongBench = std::make_unique<Bench> (engine, *edit, seconds, [this] { transportBar->togglePlay(); });
+        coreSongBench = std::make_unique<Bench> (devices, *edit, seconds, [this] { transportBar->togglePlay(); });
     });
 }
 

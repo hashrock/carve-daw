@@ -18,13 +18,13 @@ namespace carve::app
 class SettingsWindow : public juce::DocumentWindow
 {
 public:
-    SettingsWindow (te::Engine& engine, std::function<void()> onCloseCallback,
+    SettingsWindow (te::Engine& engine, AudioDevices& devices, std::function<void()> onCloseCallback,
                     std::function<void()> onRestart, std::function<bool (bool)> onCorePlayback = {})
         : juce::DocumentWindow (TRANS ("Settings"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (engine, std::move (onRestart), std::move (onCorePlayback))
+          content (engine, devices, std::move (onRestart), std::move (onCorePlayback))
     {
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);

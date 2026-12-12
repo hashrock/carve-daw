@@ -1251,6 +1251,10 @@ target_sources(carve PRIVATE
     src/app/KnobPanel.h
     src/app/MidiInputController.h
     src/app/MidiInputController.cpp
+    src/app/MidiInputs.h
+    src/app/MidiInputs.cpp
+    src/app/AudioDevices.h
+    src/app/AudioDevices.cpp
     src/app/MixerComponent.h
     src/app/MixerComponent.cpp
     src/app/MixerWindow.h
@@ -1666,9 +1670,12 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
+        tests/AudioDevicesTests.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
+        src/app/MidiInputs.cpp
+        src/app/AudioDevices.cpp
         src/app/TypingKeyboard.cpp)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py

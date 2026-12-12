@@ -96,7 +96,7 @@ namespace
 
             using Holder = carve::playground::Owning<te::Engine>;
             auto holder = std::make_unique<Holder>();
-            auto content = std::make_unique<SampleBrowser> (holder->owned);
+            auto content = std::make_unique<SampleBrowser> (holder->owned, holder->owned.getDeviceManager().deviceManager);
 
             content->setPlaces (fixture.places (setup.iPad));
 

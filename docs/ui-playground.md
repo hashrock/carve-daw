@@ -267,7 +267,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | コンポーネント | フェイクで代わりにしたもの |
 |---|---|
 | `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | `te::Engine`（設定ファイルの置き場所だけ） |
-| `SampleBrowser`（Parts/SampleBrowser） | `te::Engine`（設定ファイルの置き場所、JUCE の基本フォーマットだけの `AudioFormatManager`、デバイスを開かない `AudioDeviceManager`）。場所とフォルダーはストーリーが一時フォルダーに作る |
+| `SampleBrowser`（Parts/SampleBrowser） | `te::Engine`（設定ファイルの置き場所、JUCE の基本フォーマットだけの `AudioFormatManager`）と、試聴を鳴らす `AudioDeviceManager`（偽の Engine が持つ、デバイスを開かないもの）。場所とフォルダーはストーリーが一時フォルダーに作る |
 | `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
 | `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |

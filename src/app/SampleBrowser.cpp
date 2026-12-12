@@ -26,17 +26,17 @@ namespace
 //==============================================================================
 // SamplePreviewPlayer
 
-SamplePreviewPlayer::SamplePreviewPlayer (te::Engine& engineToUse)
-    : engine (engineToUse)
+SamplePreviewPlayer::SamplePreviewPlayer (te::Engine& engineToUse, juce::AudioDeviceManager& devicesToUse)
+    : engine (engineToUse), devices (devicesToUse)
 {
     readThread.startThread();
     player.setSource (&transport);
-    engine.getDeviceManager().deviceManager.addAudioCallback (&player);
+    devices.addAudioCallback (&player);
 }
 
 SamplePreviewPlayer::~SamplePreviewPlayer()
 {
-    engine.getDeviceManager().deviceManager.removeAudioCallback (&player);
+    devices.removeAudioCallback (&player);
     player.setSource (nullptr);
     transport.setSource (nullptr);
     readerSource.reset();
@@ -443,10 +443,10 @@ bool BrowserList::keyPressed (const juce::KeyPress& key)
 //==============================================================================
 // SampleBrowser
 
-SampleBrowser::SampleBrowser (te::Engine& engineToUse)
+SampleBrowser::SampleBrowser (te::Engine& engineToUse, juce::AudioDeviceManager& devices)
     : engine (engineToUse),
       settings (createSettingsFile (engine)),
-      preview (engine)
+      preview (engine, devices)
 {
     favouritesTitle.setText (TRANS ("Favorites"), juce::dontSendNotification);
     favouritesTitle.setColour (juce::Label::textColourId, dimColour);

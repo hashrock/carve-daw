@@ -67,8 +67,8 @@ namespace
 // never synced anywhere.
 static constexpr const char* recentSongsKey = "recentSongs";
 
-MainComponent::MainComponent (te::Engine& engineToUse)
-    : engine (engineToUse)
+MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUse)
+    : engine (engineToUse), devices (devicesToUse)
 {
     edit = te::Edit::createSingleTrackEdit (engine);
 
@@ -121,7 +121,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
 
     // Live MIDI in. Built before the controller below so that the selection
     // callbacks, which fire from it, always have somewhere to point.
-    midiInput = std::make_unique<MidiInputController> (engine, *edit, song, undoManager);
+    midiInput = std::make_unique<MidiInputController> (&devices.getMidiInputs(), *edit, song, undoManager);
     midiInput->onRecordingChanged = [this] (bool isRecording)
     {
         transportBar->setRecording (isRecording);
@@ -236,7 +236,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     // exactly like a song that is silent.
     transportBar->onAboutToPlay = [this]
     {
-        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+        if (devices.getDeviceManager().getCurrentAudioDevice() != nullptr)
             return true;
 
         showTransientMessage (TRANS ("No audio output device, so nothing can be heard"), TRANS ("Settings..."),
@@ -447,7 +447,7 @@ MainComponent::MainComponent (te::Engine& engineToUse)
 
    #ifdef CARVE_RUST_WAVETABLE
     if (std::getenv ("CARVE_CORE_PLAYBACK") != nullptr
-        || engine.getPropertyStorage().getPropertiesFile().getBoolValue (corePlaybackSettingKey, false))
+        || devices.getSettings().getBoolValue (corePlaybackSettingKey, false))
         startCorePlayback();
    #endif
 
@@ -597,7 +597,7 @@ void MainComponent::coreSongChanged()
 bool MainComponent::startCorePlayback()
 {
     juce::String error;
-    corePlayback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, error);
+    corePlayback = sync::CorePlayback::start (*edit, devices.getDeviceManager(), error);
 
     if (corePlayback == nullptr)
     {
@@ -1549,7 +1549,7 @@ void MainComponent::openSettings()
     };
    #endif
 
-    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart),
+    settingsWindow = std::make_unique<SettingsWindow> (engine, devices, std::move (onClose), std::move (restart),
                                                        std::move (switchEngine));
 }
 
@@ -3074,9 +3074,9 @@ void MainComponent::showSampleSongMenu (juce::Rectangle<int> screenArea)
     });
 }
 
-std::unique_ptr<juce::Component> createMainComponent (te::Engine& engine)
+std::unique_ptr<juce::Component> createMainComponent (te::Engine& engine, AudioDevices& devices)
 {
-    return std::make_unique<MainComponent> (engine);
+    return std::make_unique<MainComponent> (engine, devices);
 }
 
 } // namespace carve::app

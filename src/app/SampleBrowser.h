@@ -17,15 +17,15 @@ namespace carve::app
 {
 
 //==============================================================================
-// Click-to-audition playback for the browser. Runs straight on the audio
-// device beside tracktion's own callback -- JUCE's device manager sums every
+// Click-to-audition playback for the browser. Runs straight on the app's audio
+// device beside whatever plays the song -- JUCE's device manager sums every
 // callback it has -- so a preview never touches the edit, the transport, or
 // any track's effect chain. That is the point: hearing a file must cost
 // nothing and undo nothing.
 class SamplePreviewPlayer
 {
 public:
-    explicit SamplePreviewPlayer (te::Engine&);
+    SamplePreviewPlayer (te::Engine&, juce::AudioDeviceManager&);
     ~SamplePreviewPlayer();
 
     // Starts the file from the top, replacing whatever was playing. False
@@ -36,6 +36,7 @@ public:
 
 private:
     te::Engine& engine;
+    juce::AudioDeviceManager& devices;
     juce::TimeSliceThread readThread { "sample preview" };
     juce::AudioTransportSource transport;
     juce::AudioSourcePlayer player;
@@ -154,7 +155,8 @@ class SampleBrowser : public juce::Component,
                       private juce::Timer
 {
 public:
-    explicit SampleBrowser (te::Engine&);
+    // The preview plays on `devices` (the app's own, AudioDevices.h).
+    SampleBrowser (te::Engine&, juce::AudioDeviceManager& devices);
     ~SampleBrowser() override;
 
     static constexpr int preferredWidth = 240;

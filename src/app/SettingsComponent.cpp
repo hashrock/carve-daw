@@ -20,9 +20,10 @@ namespace
     }
 } // namespace
 
-SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<void()> onRestart,
+SettingsComponent::SettingsComponent (te::Engine& engineToUse, AudioDevices& devicesToUse,
+                                      std::function<void()> onRestart,
                                       std::function<bool (bool)> onCorePlaybackCallback)
-    : engine (engineToUse),
+    : devices (devicesToUse),
       language (localisation::choiceFromSetting (engineToUse.getPropertyStorage().getPropertiesFile()
                                                      .getValue (localisation::languageSettingKey)),
                 [&store = engineToUse] (localisation::Choice choice)
@@ -51,10 +52,10 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
                           settings.saveIfNeeded();
                       }),
       onCorePlayback (std::move (onCorePlaybackCallback)),
-      corePlayback (engineToUse.getPropertyStorage().getPropertiesFile().getBoolValue (corePlaybackSettingKey, false),
+      corePlayback (devicesToUse.getSettings().getBoolValue (corePlaybackSettingKey, false),
                     [this] (bool on)
                     {
-                        auto& settings = engine.getPropertyStorage().getPropertiesFile();
+                        auto& settings = devices.getSettings();
                         settings.setValue (corePlaybackSettingKey, on);
                         settings.saveIfNeeded();
 
@@ -79,7 +80,7 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
     // No inputs: 0 in, 1-2 out, no MIDI options (they are below, and JUCE's
     // are about recording into the device manager rather than about this app).
     audioSelector = std::make_unique<juce::AudioDeviceSelectorComponent> (
-        engine.getDeviceManager().deviceManager,
+        devices.getDeviceManager(),
         0, 0,     // input channels: none, ever
         1, 2,     // output channels
         false,    // no MIDI input list of its own
@@ -102,7 +103,7 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
 
     addAndMakeVisible (*audioSelector);
 
-    engine.getDeviceManager().addChangeListener (this);
+    devices.getMidiInputs().addChangeListener (this);
     rebuildMidiInputs();
 
     setSize (preferredWidth, preferredHeight);
@@ -110,7 +111,7 @@ SettingsComponent::SettingsComponent (te::Engine& engineToUse, std::function<voi
 
 SettingsComponent::~SettingsComponent()
 {
-    engine.getDeviceManager().removeChangeListener (this);
+    devices.getMidiInputs().removeChangeListener (this);
 }
 
 void SettingsComponent::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -120,51 +121,39 @@ void SettingsComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void SettingsComponent::rebuildMidiInputs()
 {
-    auto devices = engine.getDeviceManager().getMidiInDevices();
-
-    // Physical devices only: tracktion's "all MIDI ins" is a view of these
-    // rather than a device anybody plugged in, and offering both would be
-    // offering the same keyboard twice.
-    std::erase_if (devices, [] (const std::shared_ptr<te::MidiInputDevice>& device)
-    {
-        return device == nullptr
-                || device->getDeviceType() != te::InputDevice::physicalMidiDevice;
-    });
+    auto& midi = devices.getMidiInputs();
+    const auto& inputs = midi.getInputs();
 
     // The same devices in the same order: leave the buttons alone rather than
-    // rebuilding them under the pointer every time the engine rescans (which
-    // it does every few seconds).
-    bool sameList = devices.size() == midiRows.size();
+    // rebuilding them under the pointer.
+    bool sameList = inputs.size() == midiRows.size();
 
-    for (size_t i = 0; sameList && i < devices.size(); ++i)
-        sameList = midiRows[i].deviceID == devices[i]->getDeviceID();
+    for (size_t i = 0; sameList && i < inputs.size(); ++i)
+        sameList = midiRows[i].identifier == inputs[i]->info.identifier;
 
     if (sameList)
     {
-        for (size_t i = 0; i < devices.size(); ++i)
-            midiRows[i].button->setToggleState (devices[i]->isEnabled(), juce::dontSendNotification);
+        for (size_t i = 0; i < inputs.size(); ++i)
+            midiRows[i].button->setToggleState (inputs[i]->enabled, juce::dontSendNotification);
 
         return;
     }
 
     midiRows.clear();
 
-    for (const auto& device : devices)
+    for (const auto& input : inputs)
     {
         MidiRow row;
-        row.deviceID = device->getDeviceID();
-        row.button = std::make_unique<juce::ToggleButton> (device->getName());
-        row.button->setToggleState (device->isEnabled(), juce::dontSendNotification);
+        row.identifier = input->info.identifier;
+        row.button = std::make_unique<juce::ToggleButton> (input->info.name);
+        row.button->setToggleState (input->enabled, juce::dontSendNotification);
         row.button->setColour (juce::ToggleButton::textColourId, textColour);
 
-        // Held weakly on purpose: the device list is rebuilt by the engine
-        // whenever the hardware changes, so the device this row named may be
-        // gone by the time the button is clicked.
-        row.button->onClick = [this, deviceID = row.deviceID, button = row.button.get()]
+        // By identifier: the device this row named may be unplugged by the
+        // time the button is clicked, and then the click does nothing.
+        row.button->onClick = [&midi, identifier = row.identifier, button = row.button.get()]
         {
-            for (const auto& d : engine.getDeviceManager().getMidiInDevices())
-                if (d != nullptr && d->getDeviceID() == deviceID)
-                    d->setEnabled (button->getToggleState());
+            midi.setEnabled (identifier, button->getToggleState());
         };
 
         midiList.addAndMakeVisible (*row.button);
