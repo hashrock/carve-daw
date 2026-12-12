@@ -432,6 +432,31 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - `--check-reinitialise`: 移した 9 種類は「initialise したまま reset() だけ」でも新しいインスタンスと同じ音になった。known の一覧から Bus Compressor、Overtop、Delay、Pitch Shifter を外した。
 - `--check-signal-path`、`--check-core-playback`、`--check-core-export`、`--check-note-offs`、`--check-ducker`、`./run.sh --check` は通った。
 
+### 段階 2 の 8: 自前の楽器 (2026-12-12)
+
+自前の楽器 7 つを、上の型に移した。Piano、Bass Model、Drum Synth、Gabber Kick、Electric Bass、Modelled Voice (VocalModel)、Acoustic Drums。Modelled Drums は外す予定なので移していない。Wavetable、SoundFont、UTAU、Break、Reference Player はあとで移す。
+
+**型に足したもの** (`K::Shared`、殻の子クラス、`getParameterPtr` は上のエフェクトの節と同じものを使う)
+
+- **`K::Shared`** の使い道: 楽器の kernel も `K (Shared&)` で作り、参照を持つ。入れるものは 2 種類ある。
+  - 画面に出す値。音のスレッドが書き、エディターが読む atomic で、たとえば叩いた回数、鳴っている声の数、ゲインリダクションなど。
+  - メッセージスレッドから渡すもの。float のパラメーターではない状態のことで、たとえば Acoustic Drums のパッドごとのつまみ、Electric Bass のスイッチ、歌声の Plan の表など。
+- **`ProcessSpec::parameters`**: `prepare` の間だけ有効な、パラメーターの今の値。`prepare` でパラメーターから何かを作る楽器が使う (Bass Model の弦のモデル、Modelled Voice の声)。`Instance` は値を覚えている。そのため `reset` で作り直しても、同じ値で `prepare` できる。
+- **`MidiView`**: `ProcessBlock::midi` を、ホストのメッセージのコピーから、ホストのメッセージへのポインターに変えた。8 バイトを超える SysEx はコピーすると確保が起きる (歌声のトリガーは 11 バイト)。`const juce::MidiMessage&` として回せる。
+- **`ProcessBlock::rendering`**: 書き出し中か。Acoustic Drums は、書き出しのときに高品質で合成する。
+- **`kernels::Exchange<T>`** (`src/kernels/plugin/Exchange.h`): メッセージスレッドで作った値を、ロックなしで音のスレッドへ渡す。Wavetable の `TableExchange` を一般化したもので、Gabber Kick のレンダー済みのキックに使う。差し替えられた古い値は、音のスレッドが手放すまで (`use_count` が 1 になるまで) 残す。
+- 殻の `currentValues()` (protected): パラメーターの今の値。子クラスがエディター向けの設定 (`getAmpSettings` など) を kernel と同じ関数で作るのに使う。楽器は殻を継いで、パラメーターに名前を付ける (`const AutomatableParameter::Ptr hardness = getParameterPtr (K::hardness)`)。こうすればエディターはそのまま動く。パラメーターではない状態 (CachedValue と ValueTree の Listener) は子クラスが持ち、`Shared` に書く。
+
+**カーネルの置き場所**
+
+楽器のカーネルは `src/plugins/<名前>Kernel.h/.cpp` に置いた。`kernels` 層ではなく `plugins` 層になる。ただし tracktion は include しない。理由は、楽器の DSP が `plugins` 層と `voice` 層のファイル (`PianoModel`、`BassModel`、`BassDecoder`、`CtdDecoder`、`voice/VocalModel`) に依存しているから。`kernels` 層の `carve-kernels` ターゲットからは、これらを include できない。carve-core が tracktion なしでホストするときも、`Instance<K>` で持てる。DSP を `kernels` 層へ下ろすのは別の段階でやる。
+
+**音の変化**
+
+- `--audition-presets` の 126 本の WAV を、移す前のビルドと比べた。120 本がビット単位で一致した。違った 6 本は Modelled Drums で、同じビルドで 2 回描いても違う。移した 7 つの楽器のプリセットは、どれも同じ音のまま。
+- 変わったのは、作り直しのときの動きだけ。Modelled Voice は、前は initialise をまたいで声を鳴らし続けた (レートが変わったときだけ作り直した)。今は initialise のたびに新しい声になる。tracktion がグラフを組み直すとき (`initialiseWithoutStopping`) は initialise を呼ばないので、再生中の編集では声は切れない。
+- `--check-reinitialise` は、7 つとも 4 通りすべて same (reset だけのものを含む)。Acoustic Drums、Piano、Bass Model を known の一覧から外した。エフェクトの節で外したものと合わせて、Chorus と Phaser も段階 2 の 9 で書き直したので、一覧に残るのは Modelled Drums だけになった。
+
 ### 段階 2 の 9: tracktion の組み込みエフェクト (2026-12-12)
 
 tracktion の組み込みエフェクト 6 種を、Carve の型 (`kernels/plugin/PluginKernel.h`) で一から書き直した。tracktion のコードは写していない。

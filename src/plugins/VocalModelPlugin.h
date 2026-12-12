@@ -1,17 +1,11 @@
 #pragma once
 
-#include <array>
-#include <atomic>
 #include <map>
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-#include "voice/VocalModel.h"
-#include "voice/VocalScore.h"
-
-namespace te = tracktion;
+#include "KernelPlugin.h"
+#include "VocalModelKernel.h"
 
 namespace carve::plugins
 {
@@ -32,65 +26,37 @@ namespace carve::plugins
 // fixed-length queue. A part is keyed by its clip and repeat and a note by
 // its place in it, so an edit keeps the ids and replaces what they sing.
 //
-// The voice itself runs live, a sample at a time, on the audio thread:
-// stopping, seeking or looping (an all-notes-off) lets it go quiet, and the
-// next trigger takes it from there.
+// The voice itself runs live, a sample at a time, on the audio thread, in
+// VocalModelKernel: stopping, seeking or looping (an all-notes-off) lets it go
+// quiet, and the next trigger takes it from there.
 //
 // Live notes -- a keyboard, the piano roll's previews -- are planned on the
 // spot the way the prototype's keyboard is: the consonant delays the vowel
 // (nothing can be planned ahead), a key held into the next joins them, and
 // letting go fades the voice out. They sing the editor's live lyric, a mora
 // per key, "あ" when there is none.
-class VocalModelPlugin : public te::Plugin,
-                         private juce::Timer
+class VocalModelPlugin final : public KernelPlugin<VocalModelKernel>,
+                               private juce::Timer
 {
 public:
+    using K = VocalModelKernel;
+    using Plan = K::Plan;
+
     explicit VocalModelPlugin (te::PluginCreationInfo);
     ~VocalModelPlugin() override;
-
-    static const char* getPluginName()  { return NEEDS_TRANS ("Modelled Voice"); }
-    static const char* xmlTypeName;
-
-    juce::String getName() const override             { return "Modelled Voice"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "Voice"; }
-    juce::String getSelectableDescription() override  { return TRANS ("Modelled Voice"); }
-
-    int getNumOutputChannelsGivenInputs (int) override  { return 2; }
-    bool takesMidiInput() override                    { return true; }
-    bool takesAudioInput() override                   { return false; }
-    bool isSynth() override                           { return true; }
-    bool producesAudioWhenNoAudioInput() override     { return true; }
-
-    void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override {}
-    // Back to how a new instance starts: no voice sounding, the noise and
-    // random sources at their seeds. Message thread, while nothing plays it
-    // (tracktion calls it only on a MIDI panic); the mix analysis calls it
-    // before every render, so the same song measures the same.
-    void reset() override;
-    void applyToBuffer (const te::PluginRenderContext&) override;
 
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
     //==========================================================================
-    // The knobs, grouped as on the prototype's "voice design" panel.
-    juce::CachedValue<float> tractLengthValue, foldValue, resonanceValue,          // body
-                             breathValue, pressValue, registerValue,               // folds and breath
-                             jitterValue, shimmerValue,
-                             throatValue, pharynxValue, twangValue,                // throat
-                             nasalValue,                                           // nose
-                             clarityValue, vowelPresetValue,                       // mouth
-                             vibratoValue, vibratoRateValue, driftValue,           // singing
-                             brightnessValue, bodyValue, ringValue, airValue,      // mic and room
-                             reverbValue, volumeValue,
-                             strengthValue, speedValue;                            // expression, how quickly it moves
-    juce::CachedValue<bool> englishValue;
-
-    te::AutomatableParameter::Ptr tractLength, fold, resonance, breath, press, registerMix, jitter, shimmer,
-                                  throat, pharynx, twang,
-                                  nasal, clarity, vowelPreset, vibrato, vibratoRate, drift,
-                                  brightness, body, ring, air, reverb, volume, strength, speed;
+    const te::AutomatableParameter::Ptr tractLength = getParameterPtr (K::tractLength), fold = getParameterPtr (K::fold),
+        resonance = getParameterPtr (K::resonance), breath = getParameterPtr (K::breath), press = getParameterPtr (K::press),
+        registerMix = getParameterPtr (K::registerMix), jitter = getParameterPtr (K::jitter), shimmer = getParameterPtr (K::shimmer),
+        throat = getParameterPtr (K::throat), pharynx = getParameterPtr (K::pharynx), twang = getParameterPtr (K::twang),
+        nasal = getParameterPtr (K::nasal), clarity = getParameterPtr (K::clarity), vowelPreset = getParameterPtr (K::vowelPreset),
+        vibrato = getParameterPtr (K::vibrato), vibratoRate = getParameterPtr (K::vibratoRate), drift = getParameterPtr (K::drift),
+        brightness = getParameterPtr (K::brightness), body = getParameterPtr (K::body), ring = getParameterPtr (K::ring),
+        air = getParameterPtr (K::air), reverb = getParameterPtr (K::reverb), volume = getParameterPtr (K::volume),
+        strength = getParameterPtr (K::strength), speed = getParameterPtr (K::speed);
 
     // What a live key sings (not automatable: text).
     juce::CachedValue<juce::String> liveLyric;
@@ -129,40 +95,24 @@ public:
     std::vector<Prepared> preparePart (const juce::String& partKey, const std::vector<voice::vocal::PartNote>& notes);
     void endPreparing();
 
-    static juce::MidiMessage createTrigger (int id, double skipSec);
-    static bool parseTrigger (const juce::MidiMessage&, int& id, double& skipSec);
+    static juce::MidiMessage createTrigger (int id, double skipSec)                        { return K::createTrigger (id, skipSec); }
+    static bool parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)        { return K::parseTrigger (m, id, skipSec); }
 
     // For the editor.
-    bool isVoiced() const       { return voicedNow.load (std::memory_order_relaxed); }
-    float getSungHz() const     { return sungHz.load (std::memory_order_relaxed); }
-
-    // A note's movements, relative to the note's start.
-    struct Plan
-    {
-        std::vector<voice::vocal::Event> events;
-        double leadSec = 0.0;   // where its trigger is, ahead of the note
-    };
+    bool isVoiced() const       { return getShared().voiced.load (std::memory_order_relaxed); }
+    float getSungHz() const     { return getShared().sungHz.load (std::memory_order_relaxed); }
 
 private:
+    static constexpr int maxPlans = K::maxPlans;
+
     void timerCallback() override;
     void replanAll();
     double currentCenter() const;
     void retire (std::shared_ptr<const Plan>);
     void markUnwanted (int id, double now);
     void setLiveLyric (const juce::String&);
-    voice::vocal::Options readOptions() const;
-    void updateSynthOptions();
-    void liveNoteOn (int note);
-    void liveNoteOff (int note);
-    void stopAll();
-    void render (float* left, float* right, int numSamples);
 
-    //==========================================================================
-    // Plans, by id, for the audio thread. An id's plan is replaced whole and
-    // the old one kept a while before it is freed: the audio thread reads it
-    // only for as long as a trigger takes to copy it.
-    static constexpr int maxPlans = 1 << 16;
-    std::unique_ptr<std::atomic<const Plan*>[]> table;
+    juce::CachedValue<bool> englishValue;
 
     struct Slot
     {
@@ -185,59 +135,7 @@ private:
     juce::uint32 generation = 0;
     double plannedCenter = 0.0, plannedStrength = 1.0, plannedSpeed = 1.0;
     std::vector<std::pair<std::shared_ptr<const Plan>, double>> retired;
-
-    //==========================================================================
-    // The audio thread's.
-    std::unique_ptr<voice::vocal::Synth> synth;
-    double synthRate = 0.0;
-    void startSynth (double rate);   // a new voice, as at the first initialise
-
-    struct Applied
-    {
-        std::array<double, 21> values {};
-        int vowelPreset = 0;
-    };
-
-    Applied applied;
-
-    struct Live
-    {
-        bool active = false, held = false;
-        int midi = 60;
-        voice::vocal::Mora mora;
-        double t = 0, off = 0;
-    };
-
-    Live live;
-    voice::vocal::PlanState liveState;
-    voice::vocal::EventList scratchEvents;
-    int liveIndex = 0;
-
-    // The live lyric's moras, swapped in under a lock the audio thread only tries.
-    juce::SpinLock liveLock;
-    std::array<voice::vocal::Mora, 64> liveMoras {};
-    int numLiveMoras = 0;
     juce::String parsedLiveLyric;
-
-    // The room: a small feedback delay network, in place of the prototype's
-    // convolution with decaying noise (1.8s, a 0.33s time constant).
-    struct Room
-    {
-        void prepare (double rate);
-        void process (const float* in, float* left, float* right, int n, float wet);
-
-        static constexpr int numLines = 8;
-        std::array<std::vector<float>, numLines> lines;
-        std::array<int, numLines> positions {};
-        std::array<float, numLines> feedback {}, damp {};
-        std::array<float, numLines> state {};
-    };
-
-    Room room;
-    std::array<float, 512> mono {};
-
-    std::atomic<bool> voicedNow { false };
-    std::atomic<float> sungHz { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalModelPlugin)
 };
