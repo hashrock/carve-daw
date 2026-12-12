@@ -505,6 +505,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/CorePlugin.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginHost.cpp
+    src/plugins/HostedInstance.h
+    src/plugins/HostedInstance.cpp
     src/plugins/HostedPlugin.h
     src/plugins/HostedPlugin.cpp
     src/plugins/DuckerDsp.h

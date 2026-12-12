@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -11,6 +12,7 @@ namespace te = tracktion;
 
 namespace carve::plugins
 {
+class HostedInstance;
 class UtauPlugin;
 class VocalModelPlugin;
 }
@@ -21,13 +23,13 @@ namespace carve::sync
 // One plugin a song plays. For one of Carve's, carve-core plays its own
 // kernel (plugins/CorePlugin.h) from `state` alone -- its PLUGIN tree, the
 // knobs as last turned -- and, in playback, the Shared the app's plugin of
-// the same tree registered (plugins/LiveShared.h). `hosted` is the
-// te::Plugin, given only for one carve-core does not play itself: an
-// external plugin (HostedPlugin).
+// the same tree registered (plugins/LiveShared.h). `hosted` is given for an
+// external plugin: the instance hosting it (plugins/HostedInstance.h), which
+// carve-core plays as it is, and which the app's tracktion graph shares.
 struct CorePluginRef
 {
     juce::ValueTree state;
-    te::Plugin* hosted = nullptr;
+    std::shared_ptr<plugins::HostedInstance> hosted;
 
     bool exists() const  { return state.isValid(); }
 };

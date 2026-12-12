@@ -1,41 +1,35 @@
 #pragma once
 
-#include <array>
-#include <atomic>
-#include <bitset>
 #include <memory>
+#include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
 
-#include "PluginHost.h"
+#include "HostedInstance.h"
 
 namespace te = tracktion;
 
 namespace carve::plugins
 {
 
-// A third-party VST3 / AU plugin, loaded by JUCE (PluginHost) and shown to
-// tracktion as a te::Plugin, so it plays in both engines: tracktion's graph
-// calls applyToBuffer, and so does carve-core through sync/CoreRender.cpp.
-// It takes the place of tracktion's ExternalPlugin.
+// A third-party VST3 / AU plugin as tracktion sees it: a te::Plugin over the
+// HostedInstance that does the hosting (HostedInstance.h), so tracktion's
+// graph can play it while tracktion still plays songs. carve-core plays the
+// same HostedInstance directly, without this (sync/CoreRender.cpp), and goes
+// on with it when a song switches engines. It takes the place of tracktion's
+// ExternalPlugin, and goes when tracktion's playback does (M3 stage 3 13).
 //
-// Not a KernelPlugin: a kernel is Carve's own DSP, made new on reset, its
-// state a list of floats. Here the DSP and the state belong to the plugin --
-// a block of bytes only it can read, and an instance that is reset rather
-// than made again (loading one can take seconds). What this keeps is the
-// part a host has to do: MIDI in and out, channel counts, the play head,
-// latency, and the plugin's parameters as AutomatableParameters, under the
-// same ids ExternalPlugin gave them, so a song's automation lanes still find
-// them.
+// What is tracktion's here: the plugin's parameters as AutomatableParameters
+// (under the ids ExternalPlugin gave them, so a song's automation lanes still
+// find them), the counting of tracktion's initialisations as one user of the
+// instance, and the PLUGIN element.
 //
 // The song keeps the plugin's state itself (model::Generator and
 // model::Effect hold the description and the base64 chunk; the sync code
 // hands it over with restoreState and reads it back with saveState). The
 // PLUGIN element carries a copy too, written by flushPluginStateToValueTree
 // and read when one is built from it, so a copied Edit loses nothing.
-class HostedPlugin : public te::Plugin,
-                     private juce::AudioProcessorListener,
-                     private juce::AsyncUpdater
+class HostedPlugin : public te::Plugin
 {
 public:
     static constexpr const char* xmlTypeName = "carveHosted";
@@ -47,92 +41,58 @@ public:
     explicit HostedPlugin (te::PluginCreationInfo);
     ~HostedPlugin() override;
 
+    // The hosting itself, which carve-core plays without this te::Plugin.
+    const std::shared_ptr<HostedInstance>& getHosted() const  { return hosted; }
+
     // The plugin, or null if it did not load (not installed, or a build that
     // hosts no plugins); then it is silent, or passes its input through.
-    juce::AudioPluginInstance* getAudioPluginInstance() const  { return instance.get(); }
+    juce::AudioPluginInstance* getAudioPluginInstance() const  { return hosted->getPlugin(); }
 
     // The description it was made from: what the song names it by.
-    const juce::PluginDescription& getDescription() const  { return description; }
+    const juce::PluginDescription& getDescription() const  { return hosted->getDescription(); }
 
-    // The plugin's state as the song stores it (base64), and back. An empty
-    // or unreadable one leaves the plugin as it is.
-    juce::String saveState() const;
-    void restoreState (const juce::String& base64);
+    // The plugin's state as the song stores it (base64), and back.
+    juce::String saveState() const                 { return hosted->saveState(); }
+    void restoreState (const juce::String& base64)  { hosted->restoreState (base64); }
 
-    // Starts the plugin over for a render, as tracktion's renderer did for
-    // its ExternalPlugin: reset, then fed silence until it gives silence
-    // back (twenty seconds at most), so a reverb's tail or a voice left from
-    // playback is not in the file. Done before the first block when the Edit
-    // is rendering; carve-core's export asks for it itself (sync/CoreRender.cpp).
-    // Nothing if it has not played since it last started over. Message
-    // thread, or the render's own before its first block.
+    // HostedInstance::startOver, if the plugin is on.
     void startOver();
 
-    juce::String getName() const override              { return description.name; }
-    juce::String getVendor() override                  { return description.manufacturerName; }
+    juce::String getName() const override              { return getDescription().name; }
+    juce::String getVendor() override                  { return getDescription().manufacturerName; }
     juce::String getPluginType() override              { return xmlTypeName; }
-    juce::String getSelectableDescription() override   { return description.name; }
-    juce::String getIdentifierString() override        { return description.createIdentifierString(); }
+    juce::String getSelectableDescription() override   { return getDescription().name; }
+    juce::String getIdentifierString() override        { return getDescription().createIdentifierString(); }
 
     void initialise (const te::PluginInitialisationInfo&) override;
     void deinitialise() override;
     void reset() override;
-    void midiPanic() override;
+    void midiPanic() override  { hosted->panic(); }
     void applyToBuffer (const te::PluginRenderContext&) override;
     void flushPluginStateToValueTree() override;
 
-    bool isSynth() override                          { return description.isInstrument; }
-    bool takesMidiInput() override                   { return instance != nullptr && instance->acceptsMidi(); }
+    bool isSynth() override                          { return getDescription().isInstrument; }
+    bool takesMidiInput() override                   { return hosted->acceptsMidi(); }
     bool takesAudioInput() override                  { return ! isSynth(); }
     bool producesAudioWhenNoAudioInput() override    { return isAutomationNeeded() || isSynth() || ! noTail(); }
     bool noTail() override                           { return getTailLength() <= 0.0; }
-    double getTailLength() const override;
-    double getLatencySeconds() override              { return latencySeconds.load(); }
-    bool isMissing() override                        { return instance == nullptr; }
+    double getTailLength() const override            { return hosted->getTailSeconds(); }
+    double getLatencySeconds() override              { return hosted->getLatencySeconds(); }
+    bool isMissing() override                        { return ! hosted->isLoaded(); }
     int getNumOutputChannelsGivenInputs (int) override;
     void getChannelNames (juce::StringArray* ins, juce::StringArray* outs) override;
-    juce::AudioProcessor* getWrappedAudioProcessor() const override  { return instance.get(); }
+    juce::AudioProcessor* getWrappedAudioProcessor() const override  { return hosted->getPlugin(); }
 
-    int getNumInputs() const;
-    int getNumOutputs() const;
+    int getNumInputs() const   { return hosted->getNumInputs(); }
+    int getNumOutputs() const  { return hosted->getNumOutputs(); }
 
 private:
     class Parameter;
-    class PlayHead;
 
-    void buildParameters();
-    void prepareMidi (te::MidiMessageArray&, int numSamples, bool isPlaying);
-    void process (juce::AudioBuffer<float>&);
-
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override;
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override;
-    void handleAsyncUpdate() override;
-
-    PluginHost::Ptr host;
-    juce::PluginDescription description;
-    std::unique_ptr<juce::AudioPluginInstance> instance;
-    std::unique_ptr<PlayHead> playHead;
+    std::shared_ptr<HostedInstance> hosted;
     juce::Array<Parameter*> hostedParameters;
-
-    // Made in initialise, for the render: a plugin whose channel count is
-    // not the buffer's is processed in this one.
-    juce::AudioBuffer<float> scratch;
-    juce::MidiBuffer midi;
-    bool supportsMpe = false;
-    juce::MidiBuffer mpeLayout;
-
-    // Which notes the plugin is holding, per channel, so that an all-notes-
-    // off from the graph (a stop, a jump) can be sent as the note-offs a
-    // plugin is sure to understand, and a second note-on for a note already
-    // down is not sent at all.
-    std::array<std::bitset<128>, 16> activeNotes;
-    std::atomic<bool> panicNeeded { false }, fresh { false }, startOverPending { false };
-
-    std::atomic<double> latencySeconds { 0.0 };
-    bool prepared = false, renderingOffline = false;
-    double preparedRate = 0.0;
-    int preparedBlock = 0;
-    std::atomic<bool> latencyChanged { false }, parametersChanged { false }, processorChanged { false };
+    bool holding = false;   // tracktion's initialisations count as one user of `hosted`
+    std::vector<const juce::MidiMessage*> midiPointers;
     const te::MPESourceID midiSourceID = te::createUniqueMPESourceID();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HostedPlugin)
