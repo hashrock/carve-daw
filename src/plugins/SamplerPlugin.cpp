@@ -1,5 +1,7 @@
 #include "SamplerPlugin.h"
 
+#include <algorithm>
+#include <limits>
 #include <map>
 
 namespace carve::plugins
@@ -43,7 +45,7 @@ namespace
             return nullptr;
 
         auto audio = std::make_shared<AudioData>();
-        const auto length = (int) juce::jmin<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
+        const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
         const auto channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
         audio->buffer.setSize (channels, length);
         reader->read (&audio->buffer, 0, length, 0, true, channels > 1);

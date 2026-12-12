@@ -33,10 +33,11 @@ public:
 
     fx::BusCompressor::Settings getCompressorSettings() const
     {
-        std::array<float, numParameters> values;
+        // Not "values": MSVC counts the base's private member as shadowed (C4458).
+        std::array<float, numParameters> now;
         for (size_t i = 0; i < numParameters; ++i)
-            values[i] = getParameterPtr (i)->getCurrentValue();
-        return Kernel::settingsFor (values);
+            now[i] = getParameterPtr (i)->getCurrentValue();
+        return Kernel::settingsFor (now);
     }
 
     const fx::LevelHistory& getCompressorHistory() const  { return getShared().history; }
