@@ -94,7 +94,9 @@ cmake --build build --target carve --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(s
 
 built="build/carve_artefacts/Release/Carve DAW.app"
 [[ -d $built ]] || die "no app at $built"
-nm "$built/Contents/MacOS/Carve DAW" | grep -q " T _carve_engine_free$" \
+# grep reads all of nm's output (no -q): under pipefail, nm cut off early
+# by a closed pipe would fail the test.
+nm "$built/Contents/MacOS/Carve DAW" | grep " T _carve_engine_free$" > /dev/null \
     || die "the app has no carve-core in it: was the build configured with -DCARVE_RUST_WAVETABLE=ON?"
 
 version=$(plutil -extract CFBundleShortVersionString raw "$built/Contents/Info.plist")
