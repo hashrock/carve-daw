@@ -383,7 +383,17 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableEngine.cpp
     src/kernels/plugin/PluginKernel.h
     src/kernels/bitcrusher/Bitcrusher.h
-    src/kernels/bitcrusher/Bitcrusher.cpp)
+    src/kernels/bitcrusher/Bitcrusher.cpp
+    src/kernels/effects/Chorus.h
+    src/kernels/effects/Chorus.cpp
+    src/kernels/effects/Equaliser.h
+    src/kernels/effects/Equaliser.cpp
+    src/kernels/effects/Filter.h
+    src/kernels/effects/Filter.cpp
+    src/kernels/effects/Phaser.h
+    src/kernels/effects/Phaser.cpp
+    src/kernels/effects/Reverb.h
+    src/kernels/effects/Reverb.cpp)
 
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
@@ -451,6 +461,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/SaturationPlugin.h
     src/plugins/SaturationPlugin.cpp
     src/plugins/BitcrusherPlugin.h
+    src/plugins/BuiltinEffects.h
+    src/plugins/BuiltinEffects.cpp
     src/plugins/KernelPlugin.h
     src/plugins/DuckerDsp.h
     src/plugins/DuckerPlugin.h

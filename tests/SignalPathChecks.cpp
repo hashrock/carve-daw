@@ -562,6 +562,20 @@ int runSignalPathChecks (RenderSong render)
                       toDb (fitSine (*out, 0, 44100.0, 7.1, 7.9, 3000.0).amplitude / quietAmplitude), 5.5, 6.5, "dB",
                       "+6 dB");
 
+    // Our own filter in place of tracktion's (12 dB/octave), and a song saved
+    // with tracktion's, whose mode was the text "highpass": still a high pass.
+    if (auto out = renderSong ("low pass", makeSong ({ { "a", 0.0f, {}, effect ("lowpass", "frequency=\"4000\"") } }, source44)))
+    {
+        report.check ("low pass at 4kHz: 1kHz", gain1k (*out, 0), -1.0, 0.5, "dB", "passed");
+        report.check ("low pass at 4kHz: 15kHz",
+                      toDb (fitSine (*out, 0, 44100.0, 3.6, 4.4, 15000.0).amplitude / quietAmplitude), -40.0, -16.0, "dB",
+                      "cut, more so near Nyquist");
+    }
+
+    if (auto out = renderSong ("old high pass", makeSong ({ { "a", 0.0f, {}, effect ("lowpass", "mode=\"highpass\" frequency=\"4000\"") } },
+                                                          source44)))
+        report.check ("a song's tracktion high pass at 4kHz: 1kHz", gain1k (*out, 0), -30.0, -18.0, "dB", "about -24 dB");
+
     //--------------------------------------------------------------------------
     // A fresh synth: a square wave that starts at once. Its first defaults
     // once never reached the voices, leaving it behind a 440Hz low pass with

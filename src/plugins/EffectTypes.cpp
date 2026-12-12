@@ -1,6 +1,7 @@
 #include "EffectTypes.h"
 
 #include "BitcrusherPlugin.h"
+#include "BuiltinEffects.h"
 #include "BusCompressorPlugin.h"
 #include "DelayPlugin.h"
 #include "DistortionPlugin.h"
@@ -48,10 +49,12 @@ namespace
               S::none, &registerBuiltIn<LimiterPlugin> },
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
               S::none, &registerBuiltIn<OvertopPlugin> },
-            { "4bandEq", "4-Band EQ", "EQ" },
+            { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,
+              S::none, &registerBuiltIn<EqualiserPlugin> },
             { StereoImagerPlugin::xmlTypeName, "Stereo Imager", "Imager", nullptr, nullptr,
               S::none, &registerBuiltIn<StereoImagerPlugin> },
-            { "lowpass", "Low / High Pass", "Filter" },
+            { "lowpass", "Low / High Pass", "Filter", FilterPlugin::xmlTypeName, nullptr,
+              S::none, &registerBuiltIn<FilterPlugin>, nullptr, &migrateFilterState },
             { DistortionPlugin::xmlTypeName, "Distortion", "Dist", nullptr, nullptr,
               S::none, &registerBuiltIn<DistortionPlugin>, &startAtInsertedOutput<DistortionPlugin> },
             { SaturationPlugin::xmlTypeName, "Saturation", "Sat", nullptr, nullptr,
@@ -60,11 +63,14 @@ namespace
               S::none, &registerBuiltIn<BitcrusherPlugin> },
             { DuckerPlugin::xmlTypeName, "Ducker (Kick Designer)", "Duck", nullptr, nullptr,
               S::kickTrigger, &registerBuiltIn<DuckerPlugin> },
-            { "reverb", "Reverb", "Reverb" },
+            { "reverb", "Reverb", "Reverb", ReverbPlugin::xmlTypeName, nullptr,
+              S::none, &registerBuiltIn<ReverbPlugin> },
             { DelayPlugin::xmlTypeName, "Delay", "Delay", nullptr, nullptr,
               S::none, &registerBuiltIn<DelayPlugin> },
-            { "chorus", "Chorus", "Chorus" },
-            { "phaser", "Phaser", "Phaser" },
+            { "chorus", "Chorus", "Chorus", ChorusPlugin::xmlTypeName, nullptr,
+              S::none, &registerBuiltIn<ChorusPlugin> },
+            { "phaser", "Phaser", "Phaser", PhaserPlugin::xmlTypeName, nullptr,
+              S::none, &registerBuiltIn<PhaserPlugin> },
             { PitchShifterPlugin::xmlTypeName, "Pitch Shifter", "Pitch", nullptr, PitchShifterPlugin::legacyXmlTypeName,
               S::none, &registerBuiltIn<PitchShifterPlugin> },
         };
@@ -119,6 +125,13 @@ void applyInsertedEffectDefaults (const juce::String& type, te::Plugin& plugin)
     if (const auto* descriptor = findEffectDescriptor (type);
         descriptor != nullptr && descriptor->applyInsertDefaults != nullptr)
         descriptor->applyInsertDefaults (plugin);
+}
+
+void migrateEffectState (const juce::String& type, juce::ValueTree& state)
+{
+    if (const auto* descriptor = findEffectDescriptor (type);
+        descriptor != nullptr && descriptor->migrateState != nullptr)
+        descriptor->migrateState (state);
 }
 
 } // namespace carve::plugins

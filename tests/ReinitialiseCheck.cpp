@@ -191,7 +191,7 @@ int runReinitialiseChecks (te::Engine& engine)
     // played. Each leaves the list when it moves onto Carve's own plugin type
     // (kernels/plugin/PluginKernel.h), whose reset makes the kernel new.
     const std::set<juce::String> resetKnown { "carveDrumModel", "carveAcousticDrums", "carvePiano", "carveBassModel",
-                                              "carveBusCompressor", "carveOvertop", "carveDelay", "chorus", "phaser",
+                                              "carveBusCompressor", "carveOvertop", "carveDelay",
                                               "carvePitchShifter" };
 
     int failed = 0;
