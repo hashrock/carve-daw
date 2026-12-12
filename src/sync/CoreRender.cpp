@@ -113,7 +113,8 @@ namespace
     // instrument and each effect the song names, driven as tracktion's
     // PluginNode would drive it. Carve's own plugins are their kernels
     // (plugins::CorePlugin), read from their PLUGIN trees; an external
-    // plugin is the te::Plugin EditSync made (HostedPlugin).
+    // plugin is the HostedInstance hosting it, which the app's HostedPlugin
+    // (tracktion's view of it) shares. No te::Plugin is played here.
     struct Host
     {
         te::Edit* edit = nullptr;   // the edit whose plugin trees the next song plays
@@ -143,20 +144,12 @@ namespace
         std::vector<Kept> kept;
     };
 
-    // The rate and block size playback last prepared each te::Plugin for, by
-    // its id: an export of the same Edit's plugins initialises them for its
-    // own, and puts them back to these after. Message thread only.
-    std::map<te::EditItemID, std::pair<double, int>>& theHostFormats()
-    {
-        static std::map<te::EditItemID, std::pair<double, int>> formats;
-        return formats;
-    }
-
     struct Instance
     {
-        // One of the two: Carve's own plugin, or a te::Plugin.
+        // One of the two: Carve's own plugin, or an external one.
         std::shared_ptr<plugins::CorePlugin> core;
-        te::Plugin::Ptr plugin;
+        std::shared_ptr<plugins::HostedInstance> hosted;
+        bool enabled = true;         // an external plugin switched on (its tree's "enabled")
 
         juce::String key;            // in `live`
         std::shared_ptr<LiveInstances> live;
@@ -183,10 +176,11 @@ namespace
         // host's: the host is shared, and an analysis set up while the song
         // plays (Mix Check) turns the host's off under instances playing.
         bool playback = false;
-        bool initialised = false;    // counted in the plugin's initialiseCount, undone by destroy
+        bool initialised = false;    // counted as a user of the external plugin, undone by destroy
 
-        // A core plugin's parameters: one curve per automated one (null for
-        // the rest), and room for a block's values and MIDI.
+        // A plugin's parameters: one curve per automated one (null for the
+        // rest), and room for a block's values and MIDI. An external
+        // plugin's are its HostedInstance's, 0 to 1.
         std::vector<std::unique_ptr<plugins::AutomationStream>> automation;
         std::vector<std::optional<float>> fixed;   // a curve too short to follow: its one value
         std::vector<float> values;
@@ -195,17 +189,20 @@ namespace
 
         bool isAutomated() const
         {
-            if (plugin != nullptr)
-                return plugin->isAutomationNeeded();
+            // te::Plugin::isAutomationNeeded: a curve of even one point
+            // makes tracktion read an external plugin's parameters as it goes.
+            if (hosted != nullptr)
+                return std::any_of (automation.begin(), automation.end(), [] (const auto& a) { return a != nullptr; })
+                    || std::any_of (fixed.begin(), fixed.end(), [] (const auto& f) { return f.has_value(); });
             return std::any_of (automation.begin(), automation.end(), [] (const auto& a) { return a != nullptr; });
         }
 
         // In samples, as tracktion's PluginNode rounds it. `ifEnabled`: none
-        // for a bypassed te::Plugin, as the graph counts it.
+        // for a bypassed external plugin, as the graph counts it.
         std::int64_t latencySamples (bool ifEnabled = true) const
         {
-            if (plugin != nullptr)
-                return ! ifEnabled || plugin->isEnabled() ? juce::jmax (0, juce::roundToInt (plugin->getLatencySeconds() * sampleRate)) : 0;
+            if (hosted != nullptr)
+                return ! ifEnabled || enabled ? juce::jmax (0, juce::roundToInt (hosted->getLatencySeconds() * sampleRate)) : 0;
             if (core != nullptr)
                 return juce::jmax (0, juce::roundToInt (latencySeconds * sampleRate));
             return 0;
@@ -271,7 +268,8 @@ namespace
         {
             if (plugin == nullptr)
                 return {};
-            return { plugin->state, plugins::isCorePluginType (plugin->getPluginType()) ? nullptr : plugin };
+            auto* external = dynamic_cast<plugins::HostedPlugin*> (plugin);
+            return { plugin->state, external != nullptr ? external->getHosted() : nullptr };
         }
 
         te::Edit& edit;
@@ -302,6 +300,35 @@ namespace
             if (points.empty())
                 continue;
             auto stream = std::make_unique<plugins::AutomationStream> (std::move (points), juce::Range<float> (info.start, info.end));
+            if (stream->isEmpty())
+                i.fixed[p] = stream->fixedValue();
+            else
+                i.automation[p] = std::move (stream);
+        }
+    }
+
+    // The same for an external plugin's parameters, by the ids its
+    // HostedInstance gives them (those of tracktion's ExternalPlugin, which
+    // the lanes were saved with), 0 to 1.
+    void readHostedAutomation (Instance& i, const model::Song& song, const juce::String& generatorId, const juce::String& target)
+    {
+        const auto& parameters = i.hosted->getParameters();
+        i.automation.resize (parameters.size());
+        i.fixed.resize (parameters.size());
+        auto generator = song.findGenerator (generatorId);
+        if (! generator)
+            return;
+
+        for (size_t p = 0; p < parameters.size(); ++p)
+        {
+            std::vector<plugins::AutomationStream::Point> points;
+            for (const auto& lane : generator->getAutomationLanes())
+                if (lane.getTarget() == target && lane.getParam() == parameters[p].id)
+                    for (const auto& point : lane.getPoints())
+                        points.push_back ({ song.secondsFromBeats (point.getBeat()), point.getValue(), point.getCurve() });
+            if (points.empty())
+                continue;
+            auto stream = std::make_unique<plugins::AutomationStream> (std::move (points), juce::Range<float> (0.0f, 1.0f));
             if (stream->isEmpty())
                 i.fixed[p] = stream->fixedValue();
             else
@@ -351,9 +378,18 @@ namespace
         const auto owner = busId.isNotEmpty() ? busId : generatorId;
         const auto found = instance->effect ? instances.effect (owner, effectId) : instances.instrument (generatorId);
         if (found.hosted != nullptr)
-            instance->plugin = found.hosted;
+        {
+            instance->hosted = found.hosted;
+            instance->enabled = found.state.getProperty (te::IDs::enabled, true);
+            if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
+                readHostedAutomation (*instance, *host.song, generatorId,
+                                      instance->effect ? effectId : juce::String (model::AutomationLane::instrumentTarget));
+            instance->wires = plugins::sidechainWiresOf (found.state);
+        }
         else if (found.exists())
+        {
             instance->core = corePluginFor (host, found.state);
+        }
         if (instance->core != nullptr)
         {
             if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
@@ -397,7 +433,7 @@ namespace
 
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples);
 
-    bool hasPlugin (const Instance& i)  { return i.plugin != nullptr || i.core != nullptr; }
+    bool hasPlugin (const Instance& i)  { return i.hosted != nullptr || i.core != nullptr; }
 
     // The audio half of prepare, run at the first block, on whichever thread
     // renders.
@@ -408,10 +444,15 @@ namespace
         // export (Renderer::RenderTask's setAllPluginsRealtime and
         // flushAllPlugins), after prepare has told it it is not running in
         // real time: reset, and fed silence until it gives silence back
-        // (HostedPlugin::startOver, which a render of tracktion's has done
+        // (HostedInstance::startOver, which a render of tracktion's has done
         // already if this one follows it at once).
-        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()))
-            external->startOver();
+        if (i.hosted != nullptr)
+        {
+            if (i.enabled)
+                i.hosted->startOver();
+            else
+                i.hosted->takeStartOverPending();
+        }
 
         // An export starts early and throws the start away, so an instrument
         // has run that much silence before the song: a resampler's phase, say,
@@ -650,6 +691,38 @@ namespace
         plugin.process (block);
     }
 
+    // An external plugin's (sub-)block, as tracktion's PluginNode ran
+    // HostedPlugin: its automated parameters read at the block's start
+    // (applyToBufferWithAutomation), then the plugin.
+    void processHosted (Instance& i, juce::AudioBuffer<float>& part, const te::MidiMessageArray& midi, const te::TimeRange& time,
+                        bool playing) noexcept
+    {
+        if (! i.enabled || ! i.hosted->isLoaded())
+            return;
+
+        const auto& parameters = i.hosted->getParameters();
+        for (size_t p = 0; p < i.automation.size() && p < parameters.size(); ++p)
+            if (i.automation[p] != nullptr)
+                plugins::HostedInstance::setValue (parameters[p], i.automation[p]->valueAt (time.getStart().inSeconds()));
+            else if (i.fixed[p])
+                plugins::HostedInstance::setValue (parameters[p], *i.fixed[p]);
+
+        i.midiPointers.clear();
+        for (const auto& message : midi)
+            if (i.midiPointers.size() < i.midiPointers.capacity())
+                i.midiPointers.push_back (&message);
+
+        plugins::HostedInstance::Block block;
+        block.audio = &part;
+        block.numSamples = part.getNumSamples();
+        block.midi = i.midiPointers.data();
+        block.numMidi = i.midiPointers.size();
+        block.allNotesOff = midi.isAllNotesOff;
+        block.playing = playing;
+        block.timeSeconds = time.getStart().inSeconds();
+        i.hosted->process (block);
+    }
+
     void process (Instance& i, juce::AudioBuffer<float>& buffer)
     {
         const int n = buffer.getNumSamples();
@@ -689,31 +762,12 @@ namespace
             const bool playback = i.playback;
             const bool playing = playback ? i.host->playing.load (std::memory_order_relaxed) : true;
             if (i.core != nullptr)
-            {
                 processCore (i, part, *midi, time, playing, ! playback);
-            }
             else
-            {
-                te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
-                                                 midi, 0.0, time, playing, false, ! playback, false);
-                i.plugin->applyToBufferWithAutomation (context);
-            }
+                processHosted (i, part, *midi, time, playing);
             done += len;
         }
         i.position += n;
-    }
-
-    // The wires of a sidechained plugin: a core plugin's from its tree, a
-    // te::Plugin's from itself.
-    std::vector<plugins::SidechainWire> wiresOf (const Instance& i)
-    {
-        if (i.core != nullptr)
-            return i.wires;
-        std::vector<plugins::SidechainWire> wires;
-        for (int w = 0; w < i.plugin->getNumWires(); ++w)
-            if (auto* wire = i.plugin->getWire (w))
-                wires.push_back ({ wire->sourceChannelIndex, wire->destChannelIndex });
-        return wires;
     }
 
     // The channels a sidechained plugin gets, as tracktion's graph lays them
@@ -724,11 +778,11 @@ namespace
     int sidechainChannels (const Instance& i)
     {
         int inputs = 2;
-        for (const auto& wire : wiresOf (i))
+        for (const auto& wire : i.wires)
             inputs = juce::jmax (inputs, wire.dest + 1);
         if (i.core != nullptr)   // KernelPlugin: as many out as in, up to the kernel's most
             return juce::jmax (inputs, juce::jmin (inputs, i.core->getInfo().maxOutputChannels));
-        return juce::jmax (inputs, i.plugin->getNumOutputChannelsGivenInputs (inputs));
+        return juce::jmax (inputs, juce::jmax (1, i.hosted->getNumOutputs()));   // HostedPlugin's
     }
 
     void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
@@ -741,7 +795,7 @@ namespace
         const int n = (int) numSamples;
         i.midi.clear();
 
-        const int numWires = i.core != nullptr ? (int) i.wires.size() : i.plugin->getNumWires();
+        const int numWires = (int) i.wires.size();
         const int channelCount = i.sidechain.getNumChannels();
         if (numWires == 0 || channelCount <= 0)
         {
@@ -758,17 +812,8 @@ namespace
             if (juce::isPositiveAndBelow (from, 4) && juce::isPositiveAndBelow (to, buffer.getNumChannels()))
                 buffer.addFrom (to, 0, sources[from], n);
         };
-        if (i.core != nullptr)
-        {
-            for (const auto& w : i.wires)
-                wire (w.source, w.dest);
-        }
-        else
-        {
-            for (int w = 0; w < numWires; ++w)
-                if (auto* w2 = i.plugin->getWire (w))
-                    wire (w2->sourceChannelIndex, w2->destChannelIndex);
-        }
+        for (const auto& w : i.wires)
+            wire (w.source, w.dest);
 
         process (i, buffer);
         juce::FloatVectorOperations::copy (left, buffer.getReadPointer (0), n);
@@ -835,40 +880,48 @@ namespace
 
     void prepareHosted (Instance& i, double sampleRate, uint32_t maxBlock)
     {
-        const te::PluginInitialisationInfo format { te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock };
+        auto& hosted = *i.hosted;
+        const plugins::HostedInstance::Format format { sampleRate, (int) maxBlock, false };
+        i.midiPointers.reserve (1024);
+
+        // The song's tempo, for a plugin that follows it.
+        if (auto tempo = i.tempo)
+            hosted.setTimeDescriber ([tempo] (double seconds, juce::AudioPlayHead::PositionInfo& info)
+            {
+                auto position = te::tempo::Sequence::Position (*tempo);
+                position.set (te::TimePosition::fromSeconds (seconds));
+                const auto signature = position.getTimeSignature();
+                info.setBpm (position.getTempo());
+                info.setTimeSignature (juce::AudioPlayHead::TimeSignature { signature.numerator, signature.denominator });
+                info.setPpqPositionOfLastBarStart (position.getPPQTimeOfBarStart());
+                info.setPpqPosition (std::max (position.getPPQTimeOfBarStart(), position.getPPQTime()));
+            }, &i);
+
         if (i.playback)
         {
-            // Playback's instances share the plugin's one initialisation,
-            // which they never undo: a track re-made while playing carries on.
-            if (i.plugin->baseClassNeedsInitialising())
-                i.plugin->baseClassInitialise (format);
-            theHostFormats()[i.plugin->itemID] = { sampleRate, (int) maxBlock };
+            // Playback's instances share the plugin's one preparation, which
+            // they never undo: a track re-made while playing carries on.
+            if (! hosted.isInUse() && hosted.addUser (format))
+                hosted.reset();
+            hosted.playbackFormat = format;
             return;
         }
-        // Counted, so destroy's deinitialise leaves a plugin playback holds
-        // initialised; at this rate and block size even then (tracktion
-        // initialises again when they change), as tracktion's renderer does.
-        // Held by playback (the main Edit's, exported while carve-core plays
-        // it), it is started over as a new instance besides: initialising
-        // again would leave it as it was, and reset alone does not start
-        // every plugin over (--check-reinitialise, "reset while held").
-        const bool held = ! i.plugin->baseClassNeedsInitialising();
-        i.plugin->baseClassInitialise (format);
+        // Counted, so destroy leaves a plugin playback holds prepared; at
+        // this rate and block size even then (prepared again when they
+        // change, and reset, as te::Plugin did). Held by playback (the main
+        // Edit's, exported while carve-core plays it), it is started over as
+        // a new instance besides: preparing again would leave it as it was,
+        // and reset alone does not start every plugin over
+        // (--check-reinitialise, "reset while held"). Started over itself in
+        // prime.
+        const bool held = hosted.isInUse();
+        if (hosted.addUser (format))
+            hosted.reset();
         i.initialised = true;
         if (held)
-        {
-            i.plugin->deinitialise();
-            i.plugin->initialise (format);
-        }
-        // Initialising again leaves a plugin as it was (playback keeps a
-        // voice going through a graph rebuild); reset is what starts it over
-        // as a new one, so a kept Edit renders a song as a fresh one would
-        // (tests/ReinitialiseCheck.cpp). An external plugin's is in prime.
-        if (dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()) == nullptr)
-            i.plugin->reset();
-        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
-            if (auto* pluginInstance = external->getAudioPluginInstance())
-                pluginInstance->setNonRealtime (true);
+            hosted.initialiseAgain (format);
+        if (i.enabled)
+            hosted.setNonRealtime (true);
     }
 
     void prepare (void* instance, double sampleRate, uint32_t maxBlock)
@@ -899,33 +952,33 @@ namespace
         if (const auto found = i->live->byKey.find (i->key); found != i->live->byKey.end() && found->second == i)
             i->live->byKey.erase (found);
 
-        // Playback leaves the plugin as it found it: the Edit still has it,
+        // Playback leaves the plugin as it found it: the app still has it,
         // and a newer instance (the song loaded again) may be playing it.
         // A core plugin is the instance's own, or playback's (Host::kept).
-        if (i->playback || i->plugin == nullptr)
+        if (i->hosted != nullptr)
+            i->hosted->clearTimeDescriber (i);
+        if (i->playback || i->hosted == nullptr)
         {
             delete i;
             return;
         }
-        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i->plugin.get()))
-            if (auto* pluginInstance = external->getAudioPluginInstance())
-                pluginInstance->setNonRealtime (false);
+        auto& hosted = *i->hosted;
+        hosted.setNonRealtime (false);
         if (i->initialised)
-            i->plugin->baseClassDeinitialise();
+            hosted.removeUser();
         // Still held by playback (the main Edit's, exported meanwhile): back
         // to playback's rate and block size, and started over as a new
         // instance, so what the export left in it (voices, a reverb's tail)
         // is not heard when playback goes on.
-        if (! i->plugin->baseClassNeedsInitialising())
-            if (const auto f = theHostFormats().find (i->plugin->itemID); f != theHostFormats().end())
-            {
-                const te::PluginInitialisationInfo format { te::TimePosition(), f->second.first, f->second.second };
-                i->plugin->baseClassInitialise (format);   // the rate and block size it keeps
-                i->plugin->baseClassDeinitialise();
-                i->plugin->deinitialise();
-                i->plugin->initialise (format);
-                i->plugin->reset();
-            }
+        if (hosted.isInUse() && hosted.playbackFormat)
+        {
+            const auto format = *hosted.playbackFormat;
+            if (hosted.addUser (format))   // the rate and block size it keeps
+                hosted.reset();
+            hosted.removeUser();
+            hosted.initialiseAgain (format);
+            hosted.reset();
+        }
         delete i;
     }
 }

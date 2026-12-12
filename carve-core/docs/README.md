@@ -905,6 +905,41 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 
 tracktion の経路と `--core` でほぼ同じ数字。動かしても差は浮動小数の丸めの範囲で、E1 が見た -15.9 dBFS の差は、この曲では出なかった。E1 の数字は、同じ曲でない (別の比べ方や、モジュレーターなど) ためと考えられる。
 
+### 段階 3 の 13b: 外部プラグインを tracktion なしで (2026-12-13)
+
+外部プラグイン (VST3 / AU) を、carve-core が `te::Plugin` を通さずに鳴らすようにした。
+
+- `plugins::HostedInstance` (`src/plugins/HostedInstance.{h,cpp}`) が `juce::AudioPluginInstance` を直接持つ。tracktion の include はない。中身は、これまで `HostedPlugin` にあったホストの仕事のうち、tracktion に関わらないものすべて:
+  - 準備 (レートかブロックの大きさが変わったときだけ `prepareToPlay`。VST3 の MIDI 入力が閉じたままになるのを避ける)
+  - 書き出しの前の `startOver` (reset のあと、無音になるまで最長 20 秒、無音を流す。無音の判定は tracktion の `isAudioDataAlmostSilent` と同じしきい値 1/8000)
+  - MIDI (押さえている音の記録、全音停止を note-off で送る、MPE のゾーンの送り直し、パニック)、チャンネルの合わせ方 (モノラル → 両側、ステレオ → 平均)、MIDI の出力
+  - 状態 (base64)、レイテンシー、テール、チャンネル数
+  - パラメーターの一覧。id は tracktion の `ExternalPlugin` と同じ (パラメーターの id か番号、オートメーションできるものだけ、同じ名前には番号)。保存されたオートメーションのレーンがそのまま見つかる。
+  - 再生位置 (`PlayHead`)。テンポと拍子は、鳴らしている側が関数で渡す。
+- 初期化は数える。tracktion の `baseClassInitialise` と同じ数え方で、使う側 (tracktion のグラフ、carve-core の再生、書き出し) が `addUser` / `removeUser` する。最初の 1 つで初期化し、最後の 1 つが外れたら終わる。レートかブロックの大きさが変わったら初期化し直し、呼んだ側が reset する。再生中のものを書き出しが借りたときの「初期化し直し」は `initialiseAgain`。再生のレートとブロックの大きさは、tracktion の id で持っていた表 (`theHostFormats`) をやめて、インスタンス自身 (`playbackFormat`) が持つ。
+- `HostedPlugin` は、同じ `HostedInstance` を `std::shared_ptr` で持つ薄い `te::Plugin` になった。残っているのは、パラメーターを `te::AutomatableParameter` として見せること、tracktion の初期化をインスタンスの使い手 1 つとして数えること、`PLUGIN` 要素への状態の書き出し。アプリ (エディターのウィンドウ、プリセット、EditSync) が使う口 (`getAudioPluginInstance`、`getDescription`、`saveState`、`restoreState`、`startOver`) は名前を変えていない。
+- `CorePluginRef::hosted` は `te::Plugin*` から `std::shared_ptr<plugins::HostedInstance>` になった。`CoreRender` の外部プラグインの経路 (準備、`prime`、ブロックの処理、サイドチェーンの配線、チャンネル数、レイテンシー、片付け) は `HostedInstance` だけを使う。オートメーションは Carve のプラグインと同じく model のレーンから読み (0〜1)、サブブロックの頭でパラメーターに入れる。オンかオフかは `PLUGIN` ツリーの `enabled` から読む。
+- spec の `"type": "hosted"` と carve-core の FFI は変えていない。
+
+**外部プラグインがまだ tracktion に頼っているところ**
+
+- インスタンスを作るのは、いまも Edit の `HostedPlugin` (`EditSync` が `HostedPlugin::create` で作り、`EditInstances` がそこから `getHosted()` を取る)。model の plugin id で持つ持ち主 (sync の層) に移せば、Edit なしで作れる。
+- プラグインの一覧と読み込み (`PluginHost`) は Carve のものだが、`PluginHost::restore` は tracktion の `PropertyStorage` から読む。
+- エディターのウィンドウ (`PluginEditorWindow`) とプリセットバーは、`HostedPlugin` (`te::Plugin`) を受け取る。中で使うのは `getAudioPluginInstance` と状態だけなので、`HostedInstance` を受け取るように変えられる。
+- テンポと拍子: carve-core は曲の `te::tempo::Sequence` を、tracktion のグラフは `edit.tempoSequence` を渡す。
+- tracktion のグラフで鳴らすとき (carve-core のスイッチがオフ) のオートメーションは、`te::AutomatableParameter` のまま。
+- モジュレーター (LFO など) の割り当ては、carve-core では外部プラグインにも Carve のプラグインにも効かない (前から。`AutomationSync` が tracktion のパラメーターにだけ付ける)。
+
+**確かめたこと**
+
+- origin/main (0543aaf) のビルドと比べた。曲 F (Ozone) の `carve-render --core` の WAV はバイト単位で同じ。曲 B (Pianoteq) は、いつものゆらぎの範囲で違う。
+- `--check-core-export`: 曲 F は main と同じ 2 行が同じ dBFS で落ちる (前から)。曲 B は全部通る (差は -124〜-126 dBFS で main と同じ程度)。
+- `--check-core-playback`: 曲 F は main と同じ 2 行。曲 B は「止めて書き出したあとに続けて鳴らす」(前から) のほか、「同じ曲を渡し直す」「再生中のミックス解析」が -126〜-132 dBFS の差で通ったり落ちたりする。main のビルドでも同じ行が同じ程度で揺れる (Pianoteq のゆらぎ)。
+- `--check-reinitialise` (`carveHosted`: 初期化し直し、2 つ目のインスタンス、reset だけ、すべて同じ)、`--check-signal-path` (0)、`--check-note-offs` (6 通りで 0)。
+- `--check` (carve-tests 367 件、clang-tidy、Quint)、`--sync-test` (28 件。読み込めない外部プラグインのインスタンスのテストを足した)。変えた .cpp の clang-tidy。
+- PCH なしの構文チェックを、Rust あり・なし・App Store (`CARVE_PLUGIN_HOSTING=0`、VST3 / AU のホストなし) の 3 通りで、変えたファイルと `HostedPlugin` を使うアプリのファイルに回した。
+- 動いているアプリでの確かめ (曲 B を開いて Pianoteq のエディター、carve-core で再生、保存して開き直す) は、cua-driver のデーモンは動いたが、画面がロックされていてアクセシビリティが使えず、できていない。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

@@ -110,3 +110,36 @@ TEST_CASE ("A hosted plugin's PLUGIN element names the plugin it was made from",
     CHECK (read.isDuplicateOf (description));
     CHECK (read.isInstrument);
 }
+
+// A plugin that is not there (not installed, or a build hosting none) still
+// makes an instance carve-core can play: silent, nothing to start over, and
+// counted like any other.
+TEST_CASE ("A hosted instance of a plugin that does not load is silent and counts its users", "[plugins]")
+{
+    auto description = makeDescription ("Not Installed", true);
+    description.fileOrIdentifier = "/nowhere/Not Installed.vst3";
+    carve::plugins::HostedInstance hosted (description, 48000.0, 512);
+
+    CHECK_FALSE (hosted.isLoaded());
+    CHECK (hosted.saveState().isEmpty());
+    CHECK (hosted.getParameters().empty());
+
+    const carve::plugins::HostedInstance::Format format { 48000.0, 512, true };
+    CHECK (hosted.addUser (format));                // a size it had not had
+    CHECK_FALSE (hosted.addUser (format));
+    CHECK (hosted.isInUse());
+    hosted.removeUser();
+    CHECK (hosted.isInUse());
+    hosted.removeUser();
+    CHECK_FALSE (hosted.isInUse());
+    CHECK (juce::exactlyEqual (hosted.getLatencySeconds(), 0.0));
+
+    juce::AudioBuffer<float> audio (2, 64);
+    audio.clear();
+    audio.setSample (0, 0, 0.5f);
+    carve::plugins::HostedInstance::Block block;
+    block.audio = &audio;
+    block.numSamples = 64;
+    hosted.process (block);
+    CHECK (juce::exactlyEqual (audio.getSample (0, 0), 0.5f));   // what it was given, as it was
+}
