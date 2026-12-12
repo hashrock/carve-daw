@@ -68,24 +68,26 @@ double BreakPlugin::getPlaybackRate() const
     return current != nullptr ? current->rate : 1.0;
 }
 
-void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& sliceStarts,
-                             double repitchLoopBeats, double songBpm)
+juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared& shared, const juce::File& file,
+                             const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
+    using Audio = kernels::breakslicer::Audio;
+    const auto current = shared.program.get();
+    const std::shared_ptr<const Audio> audio = current != nullptr ? current->audio : nullptr;
+
     std::shared_ptr<const Audio> newAudio;
+    juce::String loadError;
 
     if (file == juce::File())
         loadError = {};
     else if (! file.existsAsFile())
         loadError = "File not found: " + file.getFileName();
     else if (audio != nullptr && audio->file == file && audio->stamp == file.getLastModificationTime())
-        newAudio = audio, loadError = {};
+        newAudio = audio;
     else
-    {
-        loadError = {};
         newAudio = loadAudio (file, loadError);
-    }
 
     auto next = std::make_shared<kernels::breakslicer::Program>();
     next->audio = newAudio;
@@ -106,18 +108,26 @@ void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& 
 
     // Nothing changed, nothing to hand over: the audio thread keeps playing
     // what it has.
-    if (const auto current = getShared().program.get();
-        current != nullptr && current->audio == next->audio && std::abs (current->rate - next->rate) < 1.0e-12
+    if (current != nullptr && current->audio == next->audio && std::abs (current->rate - next->rate) < 1.0e-12
          && current->sliceStartFrames == next->sliceStartFrames)
-    {
-        audio = newAudio;
-        return;
-    }
+        return loadError;
 
     // A different loop stops what was sounding: the kernel sees the new
     // audio and lets its voices go.
-    getShared().program.publish (std::move (next));
-    audio = newAudio;
+    shared.program.publish (std::move (next));
+    return loadError;
+}
+
+void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& sliceStarts,
+                             double repitchLoopBeats, double songBpm)
+{
+    loadError = setBreakSource (getShared(), file, sliceStarts, repitchLoopBeats, songBpm);
+}
+
+std::shared_ptr<const BreakPlugin::Audio> BreakPlugin::getAudio() const
+{
+    const auto current = getShared().program.get();
+    return current != nullptr ? current->audio : nullptr;
 }
 
 } // namespace carve::plugins

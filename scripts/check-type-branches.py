@@ -67,7 +67,7 @@ BASELINE = {
     "src/sync/EffectChains.cpp": 1,
     "src/sync/EffectSync.cpp": 1,
     "src/sync/InstrumentSync.cpp": 6,
-    "src/sync/MixerSync.cpp": 4,
+    "src/sync/MixerSync.cpp": 3,
     "src/visual/VisualRenderer.cpp": 1,
 }
 

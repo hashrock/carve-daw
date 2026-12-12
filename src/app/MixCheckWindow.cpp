@@ -8,8 +8,7 @@
 
 #include "TouchUi.h"
 #include "sync/CoreRender.h"
-#include "sync/EditSync.h"
-#include "sync/EffectChains.h"
+#include "sync/LiveSync.h"
 
 namespace carve::app
 {
@@ -62,9 +61,9 @@ struct MixCheckComponent::Job
 };
 
 //==============================================================================
-MixCheckComponent::MixCheckComponent (te::Engine& e, std::function<juce::ValueTree()> snapshotToTake,
+MixCheckComponent::MixCheckComponent (std::function<juce::ValueTree()> snapshotToTake,
                                       std::function<void (double)> seek)
-    : engine (e), snapshot (std::move (snapshotToTake))
+    : snapshot (std::move (snapshotToTake))
 {
     view.onSeek = std::move (seek);
     addAndMakeVisible (view);
@@ -77,7 +76,6 @@ MixCheckComponent::~MixCheckComponent()
 {
     stopTimer();
     job.reset();
-    edit.reset();
 }
 
 void MixCheckComponent::songChanged()
@@ -109,21 +107,14 @@ void MixCheckComponent::start()
     // The rate the device plays at, so what is measured is what is heard.
     const auto rate = AudioDevices::currentSampleRate();
 
-    // An Edit of its own, never played: the song's instruments set up as for
-    // playback (and an export: through the mastering chain), then handed to
-    // carve-core, which calls them itself.
-    if (edit == nullptr)
-    {
-        edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-        sync::setMasteringActive (*edit, true);
-    }
-    sync::syncSongToEdit (song, *edit);
-    sync::flushSamplerLoads (*edit, song);
+    // What carve-core plays from beside the song's trees, for the song as
+    // it is now (LiveSync.h); the analysis makes the rest itself.
+    sync::fillLiveShared (song, nullptr, rate);
 
     auto next = std::make_unique<Job>();
 
     juce::String error;
-    next->analysis = sync::CoreAnalysis::prepare (song, rate, error, sync::isMasteringActive (*edit));
+    next->analysis = sync::CoreAnalysis::prepare (song, rate, error, true /* as an export: through the mastering chain */);
     if (next->analysis == nullptr)
     {
         view.setStatus (TRANS ("Could not analyse the song: <error>").replace ("<error>", error), true);
@@ -160,12 +151,12 @@ void MixCheckComponent::finish()
 }
 
 //==============================================================================
-MixCheckWindow::MixCheckWindow (te::Engine& engine, std::function<juce::ValueTree()> snapshot,
+MixCheckWindow::MixCheckWindow (std::function<juce::ValueTree()> snapshot,
                                 std::function<void (double)> seekToBeat, std::function<void()> onCloseCallback,
                                 std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow (TRANS ("Mix Check"), juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseCallback)), onKey (std::move (keyHandler)),
-      content (engine, std::move (snapshot), std::move (seekToBeat))
+      content (std::move (snapshot), std::move (seekToBeat))
 {
     juce::PropertiesFile::Options options;
     options.storageFormat = juce::PropertiesFile::storeAsXML;

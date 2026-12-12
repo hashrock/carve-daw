@@ -18,6 +18,7 @@
  #include "plugins/ReferencePlayerKernel.h"
  #include "sync/CoreRender.h"
  #include "sync/EditSync.h"
+ #include "sync/LiveSync.h"
  #include "sync/EffectChains.h"
  #include "sync/RenderPreroll.h"
 #endif
@@ -123,6 +124,10 @@ namespace
         Pass pass;
         model::Song song (original.state.createCopy());
         auto edit = te::Edit::createSingleTrackEdit (engine);
+        // As MainComponent keeps them: what carve-core plays from beside the
+        // song filled first, the Edit's shells then playing from it.
+        sync::LiveSync liveSync (song);
+        liveSync.setSampleRate (engine.getDeviceManager().getSampleRate());
         sync::EditSync editSync (song, *edit);
         pump (20);
         sync::flushSamplerLoads (*edit, song);
@@ -138,6 +143,7 @@ namespace
         {
             ++pass.reloads;
             const auto started = juce::Time::getMillisecondCounterHiRes();
+            liveSync.flush();
             if (! playback->load (song, error))
                 pass.error = error;
             pass.slowestReloadMs = std::max (pass.slowestReloadMs, juce::Time::getMillisecondCounterHiRes() - started);

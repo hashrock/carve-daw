@@ -507,6 +507,12 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // song's plugins (plugins::LiveShared) before the new one keeps its own,
     // which may have the same ids (the same file, opened again).
     editSync.reset();
+    liveSync.reset();
+
+    // Ahead of the Edit's sync: the shells it makes play from the instances
+    // this keeps (an external plugin's, restored from the song).
+    liveSync = std::make_unique<sync::LiveSync> (song);
+    liveSync->setSampleRate (AudioDevices::currentSampleRate());
     editSync = std::make_unique<sync::EditSync> (song, *edit);
 
     // Carve's plugins keep their settings in the song: a knob is an edit,
@@ -607,12 +613,7 @@ void MainComponent::reloadCorePlayback()
 
     // While suspended the song waits: loading makes and prepares instances
     // of the plugins the render is calling. It is loaded when let go.
-    if (corePlayback == nullptr || editSync == nullptr || corePlayback->isSuspended())
-        return;
-
-    // Only an Edit that has caught up with the song reads as it: a sync
-    // still due brings another onEditChanged when it has run.
-    if (editSync->isResyncPending())
+    if (corePlayback == nullptr || liveSync == nullptr || corePlayback->isSuspended())
         return;
 
     const auto started = juce::Time::getMillisecondCounterHiRes();
@@ -621,9 +622,14 @@ void MainComponent::reloadCorePlayback()
     if (referencePlayer != nullptr)
         referencePlayer->setPlaybackRate (AudioDevices::currentSampleRate());
 
-    // How the user listens -- Pattern mode, mastering -- as the Edit was
-    // last synced for it: carve-core reads the song, not the Edit.
-    if (! corePlayback->load (song, error, { editSync->getAudition(), editSync->isMasteringActive(), true }))
+    // What it plays from beside the song, made for the song as it is now.
+    liveSync->setSampleRate (AudioDevices::currentSampleRate());
+    liveSync->flush();
+
+    // How the user listens -- Pattern mode, mastering: carve-core reads the
+    // song and what LiveSync keeps beside it, not the Edit. (An export, the
+    // one time the mastering differs, suspends the playback.)
+    if (! corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, true }))
         juce::Logger::writeToLog ("carve-core playback: " + error);
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
@@ -682,13 +688,11 @@ juce::ValueTree MainComponent::capturedDocument()
     auto document = song.state.createCopy();
 
     // What external plugins hold of their own, from the instances the sync
-    // keeps for the song's plugins (a resync first, so a plugin just added
+    // keeps for the song's plugins (filled first, so a plugin just added
     // has one).
-    if (editSync != nullptr)
+    if (liveSync != nullptr)
     {
-        if (editSync->isResyncPending())
-            editSync->resyncNow();
-
+        liveSync->flush();
         sync::storeHostedPluginStates (model::Song (document));
     }
 
@@ -854,9 +858,11 @@ void MainComponent::updateAudition()
     if (! patternMode || exportingSong)
     {
         editSync->setAudition (std::nullopt);
+        liveSync->setAudition (std::nullopt);
         return;
     }
 
+    liveSync->setAudition (audition);
     editSync->setAudition (std::move (audition));
 
     // Picking a longer pattern on any generator lengthens the loop; a running
@@ -1111,7 +1117,15 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
             safe->updateCoreSuspension();
 
             if (rendering && safe->bounceFromSong && safe->editSync != nullptr)
+            {
                 safe->editSync->setAudition (std::nullopt);   // synchronous: the render sees the song
+                safe->liveSync->setAudition (std::nullopt);
+            }
+
+            // What the render reads beside the song, caught up with it (as
+            // an export's start does).
+            if (rendering && safe->liveSync != nullptr)
+                safe->liveSync->flush();
 
             if (! rendering)
                 safe->updateAudition();
@@ -1121,8 +1135,8 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     const auto lengthBeats = endBeat - startBeat;
 
     // A pattern in Pattern mode, as it is auditioned; the song otherwise.
-    bouncer->audition = bounceFromSong ? std::nullopt : editSync->getAudition();
-    bouncer->mastering = editSync->isMasteringActive();
+    bouncer->audition = bounceFromSong ? std::nullopt : liveSync->getAudition();
+    bouncer->mastering = masteringMode;
 
     // The song now, not when the bouncer was made: the Edit outlives it.
     const auto error = bouncer->start (*generator, range, file, song,
@@ -1200,6 +1214,8 @@ void MainComponent::openExport()
         if (safe != nullptr)
         {
             safe->exportingSong = rendering;
+            if (rendering && safe->liveSync != nullptr)
+                safe->liveSync->flush();
             safe->updateCoreSuspension();
             safe->updateAudition();
 
@@ -1692,12 +1708,11 @@ void MainComponent::openMixCheck()
     {
         auto document = song.state.createCopy();
 
-        if (editSync != nullptr)
+        if (liveSync != nullptr)
         {
-            // The capture matches generators to tracks by position, which
-            // only holds once the Edit has caught up with the song.
-            if (editSync->isResyncPending())
-                editSync->resyncNow();
+            // The instances kept for the song's plugins, a plugin just added
+            // included.
+            liveSync->flush();
 
             sync::storeHostedPluginStates (model::Song (document));
         }
@@ -1721,7 +1736,7 @@ void MainComponent::openMixCheck()
         return safe != nullptr && safe->handleGlobalKey (key);
     };
 
-    mixCheckWindow = std::make_unique<MixCheckWindow> (engine, std::move (snapshot), std::move (seek),
+    mixCheckWindow = std::make_unique<MixCheckWindow> (std::move (snapshot), std::move (seek),
                                                        std::move (onClose), std::move (keyHandler));
 }
 #endif

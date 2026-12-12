@@ -1093,6 +1093,51 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 6. **音声クリップのループ情報**。`coreSongOf` は、伸縮するクリップを見分けるのに `te::AudioFile` (`te::Engine`) を使う (`toCoreSong` は `te::Engine::getEngines()` から取る)。JUCE のリーダーのメタデータで読み直す必要がある。
 7. **検査**。`carve-sync-tests` (EditSync の性質と、Quint のトレースを EditSync で再生する `[quint]`)。undo と「未保存」(`isSameDocument`) の検査を、model と carve-core だけで再生するものに移す。`--check-dry-replay`、`--check-reinitialise`、`--audition-presets`、`CorePlaybackCheck` / `CoreExportCheck` も Edit を作る。
 
+### 段階 3 の 13d の前に (B1): 持ち主を曲から埋める (2026-12-13)
+
+13c2 の「まだ止めているもの」の 1、3、6 を片付けた。`carve-render` は Edit を作らない。アプリの再生と書き出しは、Edit でなく曲と `LiveSync` を読む。
+
+- **`sync::LiveSync`** (`src/sync/LiveSync.{h,cpp}`)。carve-core が曲の木の外から読むものを、曲だけから `LiveShared` に埋める。キーは model id。殻はもう要らない。
+  - 外部プラグインの `HostedInstance`。そのキーに同じプラグインのものがなければ作り、曲が持つ状態を戻す。あればそのまま使う (曲より新しい状態も残る)。型が変わったら消す。
+  - Break の音と切り目 (`plugins::setBreakSource`。`BreakPlugin::setSource` も同じものを呼ぶ)。
+  - Ducker のトリガー (`syncDuckerTriggers`)。Pattern モードの audition に合わせる。窓に出すキックの名前だけが Edit 側に残った (`syncDuckerNames`)。
+  - サンプラーの音。
+  - レートが分かっているとき (0 より大きいとき) だけ: SF2 のフォントと、GabberKick の描いたキック。パッチかレートが変わったときだけ作り直す。SF2 の serial は、殻と sync のどちらが出したものからでも続ける (カーネルは新しい serial しか受け取らない)。
+  - 関数 `fillLiveShared (song, audition, rate)` と、曲を聞いて変わるたびに (メッセージループの 1 回にまとめて) 埋め直すクラス `LiveSync` がある。`LiveSync` は `setAudition`、`setSampleRate`、`flush` を持つ。
+- **`carve-render`** は `fillLiveShared` だけをして描く。`renderSongToWav` から Edit がなくなった。
+- **アプリ**。`MainComponent` は `EditSync` の隣に `LiveSync` を持つ。`EditSync` より先に作るので、まだ残る殻は `LiveSync` のインスタンスを使う。
+  - carve-core の再生は、`LiveSync` を追いつかせてから読み込む。audition は `LiveSync` から、マスタリングは `masteringMode` から取る。Edit の resync を待たなくなった。
+  - 書き出しの始めにも `LiveSync` を追いつかせる。
+  - 保存と Mix Check のスナップショットは、`LiveSync` のインスタンスから外部プラグインの状態を取る。
+  - Mix Check は自分の Edit を作らず、スナップショットで `fillLiveShared` を呼ぶ。
+- **Lab** は Edit を作らない。
+  - エフェクトのツマミは `effectParametersOf` から取る。`automatableParametersOf` と同じ表を読み、マスターとマスタリングのチェーンにも使える。
+  - ツマミを回すと、曲のエフェクトの木に書く (`setEffectParameter`)。外部プラグインなら、そのインスタンスに書く。
+  - ピアノロールのノートは、sync が carve-core のために組み立てるクリップから取る。
+- **音声クリップのループ情報**は JUCE のリーダーで読む (`sync::saysItIsALoopOrANote`)。tracktion の `LoopInfo::init` と同じ読み方をする。
+  - 読むもの: tracktion 自身の LOOPINFO、ACID、AIFF、Core Audio のテンポとキー。
+  - テンポの情報がないとき、tracktion はファイル名やキューからテンポを推し量り、小節がちょうどになれば 4/4 のループとみなしていた (`deduceTempo`)。これも同じにした。
+  - `coreSongOf` と `toCoreSong` は `te::Engine` を受け取らない。
+  - `carve-sync-tests "[loopinfo]"` で tracktion の結果と比べる。作ったファイル 15 個で比べ、`CARVE_LOOPINFO_DIR=<フォルダー>` を付ければ手元のファイルとも比べる (サンプルパックの 356 ファイルで一致した)。
+- **検査**
+  - `--check-dry-replay` は、曲のエフェクトのツマミを `effectParametersOf` で回すようにした。13c2 から、Edit のパラメーターを回しても曲に届かなくなっていた。そのため、音の変わるツマミが見つからず (「no effect parameter tried changed the sound」)、後半の検査が走っていなかった。いまは曲 A・E・F でツマミを回し、後半も通る。
+  - `--check-core-playback` は、アプリと同じく `LiveSync` を持って鳴らす。
+
+**確かめたこと**
+
+- サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main (dd5be0c) とバイト単位で同じ。曲 B は比べていない。
+- 曲 A・C〜G の Ogg の書き出しは、デコードした PCM が同じ。Ogg のファイルそのものは、ストリームの serial が毎回変わるので比べられない。
+- `--check-core-playback`、`--check-core-export`、`--check-reinitialise` (30 型で違いなし)、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports` がすべて通る。`--check-dry-replay` は曲 A・E・F で通る。`--check-utau-resynthesis` は手元の音源で 14 件の想定外が出るが、main でも同じ 14 件。
+- `./run.sh --check` (`carve-tests` 368 件)、`./run.sh --sync-test` (30 件)、`carve-sync-tests "[loopinfo]"`。
+- Lab のスナップショット (曲 E、ツマミを回したもの) で、エフェクトのツマミ、ピアノロール、変えたトラックだけの描き直しを目で確かめた。
+
+**まだ止めているもの** (13c2 の一覧のうち)
+
+- 2 (エディター)、4 (メーター)、5 (Transport、Export ウィンドウ、TrackBouncer、ミキサー、プレイリスト) は B2 と B3 の作業。
+- アプリはまだ `EditSync` を持つ。`EditSync` の resync が終わると `onEditChanged` が来て、それが carve-core の再読み込みのきっかけになっている。曲を聞くきっかけに替えるのは、`EditSync` を消すときにやる。
+- Mix Check の `fillLiveShared` は audition なしで Ducker のトリガーを書く。そのため、Pattern モードで再生中だと、次に曲が変わるまで再生側のトリガーが曲全体のものになる (前に Edit を写していたときも同じだった)。
+- 7 (検査) のうち、`[quint]` の EditSync の再生と、`CoreExportCheck`、`--check-reinitialise` は、まだ Edit を作る。
+
 ### 段階 3 の 13d (B3): トランスポート、メーター、書き出しを Edit から離す (2026-12-13)
 
 13c2 の「まだ止めているもの」の 4 と 5。アプリのこの部分は、もう `te::Edit` も tracktion の型も受け取らない。
@@ -1110,6 +1155,14 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
   - マスタリングを通すかは、ウィンドウのチェック (書き出し) か、そのときのマスタリングモード (バウンス) を要求に書く。前は Edit のフラグを経由していた。
   - リファレンスのトラックは、ミックスに入らない。これは型の表の `heardInMix` (`GeneratorTypes.cpp`) で読む。型の名前で分けない。
 - `CoreExportCheck` と `CorePlaybackCheck` も `CoreExportRequest` を組み立てる。ただし、まだ EditSync で曲を Edit に写している (13c2 の 1)。
+
+**確かめたこと**
+
+- サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV (ゲームループの WAV を含む) は、直す前の main (dd5be0c) とバイト単位で同じ。Ogg (ゲームループを含む) は、デコードした PCM が同じ。曲 B は比べていない。
+- Export ウィンドウのミックスダウンは、`carve-render` の書き出し (`renderSongFile`) と同じ要求になる (トラックの指定なし、範囲は曲の長さ + 1 秒の尾、ブロック 512 のとき)。実際のアプリでの書き出しは、画面がロックされていて Cua Driver で操作できず、確かめていない。
+- `--check-core-export` (ミックス、途中から、ステムを tracktion の参照と比べる)、`--check-core-playback`、`--check-note-offs`、`--check-signal-path`、`--check-reinitialise` が通る。
+- UI Playground の 289 枚のスナップショットは、main とバイト単位で同じ。
+- `./run.sh --check`、`carve-sync-tests`。PCH なしと `CARVE_APP_STORE=1` で、変えたファイルを構文検査した。
 
 **残っているもの**
 

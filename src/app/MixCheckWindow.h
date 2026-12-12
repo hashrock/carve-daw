@@ -29,7 +29,7 @@ class MixCheckComponent : public juce::Component,
 public:
     // `snapshot` gives the song to analyse, with the live plugins' state in
     // it; `seekToBeat` moves the playhead to a row's place.
-    MixCheckComponent (te::Engine&, std::function<juce::ValueTree()> snapshot, std::function<void (double)> seekToBeat);
+    MixCheckComponent (std::function<juce::ValueTree()> snapshot, std::function<void (double)> seekToBeat);
     ~MixCheckComponent() override;
 
     // The song changed: analysed again once the edits settle.
@@ -46,7 +46,6 @@ private:
     void start();
     void finish();
 
-    te::Engine& engine;
     std::function<juce::ValueTree()> snapshot;
 
     // The Edit every analysis plays, kept and synced to each snapshot as the
@@ -54,7 +53,6 @@ private:
     // what an analysis would otherwise hold the message thread up for. Its
     // plugins are reset before every render (sync/CoreRender.cpp), so a kept
     // Edit measures a song as a new one would.
-    std::unique_ptr<te::Edit> edit;
 
     std::unique_ptr<Job> job;
     bool changedSinceStart = true;     // the first analysis is due at once
@@ -66,7 +64,7 @@ private:
 class MixCheckWindow : public juce::DocumentWindow
 {
 public:
-    MixCheckWindow (te::Engine&, std::function<juce::ValueTree()> snapshot, std::function<void (double)> seekToBeat,
+    MixCheckWindow (std::function<juce::ValueTree()> snapshot, std::function<void (double)> seekToBeat,
                     std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler);
 
     void songChanged()  { content.songChanged(); }

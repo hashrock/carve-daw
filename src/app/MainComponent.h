@@ -31,6 +31,7 @@
 #include "model/SongModel.h"
 #include "sync/ModelInstances.h"
 #include "sync/EditSync.h"
+#include "sync/LiveSync.h"
 #include "plugins/ReferencePlayerPlugin.h"
 #include "plugins/MasterAnalyzerPlugin.h"
 #include "AnalyzerWindow.h"
@@ -327,6 +328,11 @@ private:
     juce::UndoManager undoManager;
     model::Song song { model::Song::create ("Untitled") };
     std::unique_ptr<sync::EditSync> editSync;
+
+    // What carve-core plays from beside the song's trees, kept in step with
+    // the song (sync/LiveSync.h): the playback and the exports read it, not
+    // the Edit.
+    std::unique_ptr<sync::LiveSync> liveSync;
 
     // The file the song came from / goes back to on Cmd-S; empty until it has
     // been saved once.

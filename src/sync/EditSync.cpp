@@ -13,6 +13,7 @@
 #include "EngineIds.h"
 #include "plugins/HostedPlugin.h"
 #include "InstrumentSync.h"
+#include "LiveSync.h"
 #include "MixerSync.h"
 #include "PluginBinding.h"
 #include "model/ModelProblems.h"
@@ -286,7 +287,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     { perf::Scope p ("sync.automation"); syncAutomation (song, edit, tracks); }
     { perf::Scope p ("sync.modifiers"); syncModifiers (song, tracks); }
     { perf::Scope p ("sync.returns"); syncReturns (song, edit); }
-    { perf::Scope p ("sync.duckers"); syncDuckers (song, edit, audition); }
+    { perf::Scope p ("sync.duckers"); syncDuckerNames (song, edit); syncDuckerTriggers (song, audition); }
 
    #if JUCE_DEBUG
     // Every debug session is a search for the class of bug this checks for:
@@ -503,7 +504,7 @@ void EditSync::applyTempoOnly()
     applyAutomationOnly();
 
     // As are a ducker's kick notes.
-    syncDuckers (song, edit, audition ? &*audition : nullptr);
+    syncDuckerTriggers (song, audition ? &*audition : nullptr);
     editChanged();
 }
 
