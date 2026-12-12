@@ -146,10 +146,13 @@ impl Peaks {
 /// comes later (tracktion's summing node lines the two up). Sooner is not
 /// lined up: tracktion would delay the track instead.
 struct Side {
-    source: usize,
+    /// None: a track the song does not have (a stem leaves it out), which
+    /// it hears as silence, as tracktion's graph does a track it does not
+    /// render.
+    source: Option<usize>,
     delay: Delay,
     /// Where the delayed signal goes: `max_block` samples when there is a
-    /// delay, empty otherwise.
+    /// delay (silence when there is no source), empty otherwise.
     buf: (Vec<f32>, Vec<f32>),
 }
 
@@ -248,10 +251,15 @@ struct TrackState {
     latency: usize,
     strip: ChannelStrip,
     events: Vec<(u64, Event)>,
-    /// Every note as (on, off, key), by `on`, and the longest: what a take-over
-    /// checks the notes it inherits against.
-    spans: Vec<(u64, u64, u8)>,
+    /// Every note as (on, off, key, note-on), by `on`, and the longest: what
+    /// a take-over checks the notes it inherits against, and what a start or
+    /// a seek strikes again.
+    spans: Vec<Span>,
     longest: u64,
+    /// MIDI sent as bytes that sets a channel up (pitch bend, controllers,
+    /// program): one lane per channel and kind, in the order a start sends
+    /// them again (`resend_controllers`).
+    controls: Vec<ControlLane>,
     /// Index of the next event to play.
     next: usize,
     /// Notes struck and not yet released, per key. A count, not a flag: the
@@ -358,14 +366,28 @@ pub struct Reuse {
     pub created: usize,
 }
 
+/// A note's (on, off, key, note-on); see `TrackState::spans`.
+type Span = (u64, u64, u8, Event);
+
+/// One channel's pitch bend, one of its controllers or its program: every
+/// message that sets it, by sample. Made off the audio thread, so a start
+/// finds each one's value with a search rather than a pass over the song.
+struct ControlLane {
+    /// (channel, then 0 the bend, 1 + number a controller, 129 the program):
+    /// the order JUCE's createControllerUpdatesForTime sends them in.
+    order: (u8, u8),
+    events: Vec<(u64, RawMidi)>,
+}
+
 /// A track's clips as a sorted list of events. Note-offs sort before note-ons
 /// at the same sample, so a note repeated back to back is released and struck
 /// again rather than struck and then cut.
 /// A track's notes and MIDI turned into sample-accurate events.
 struct Scheduled {
     events: Vec<(u64, Event)>,
-    /// (on, off, key) per note, by `on`.
-    spans: Vec<(u64, u64, u8)>,
+    /// One per note, by `on`.
+    spans: Vec<Span>,
+    controls: Vec<ControlLane>,
     /// The last event's sample.
     last: u64,
     /// What the `Event::Raw`s point into: must live as long as the events.
@@ -382,7 +404,7 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
             let off = tempo.beat_to_sample(n.beat + n.length).max(on + 1);
             events.push((on, Event::NoteOn { note: n.note, velocity: Event::velocity_from_midi(n.velocity) }));
             events.push((off, Event::NoteOff { note: n.note }));
-            spans.push((on, off, n.note));
+            spans.push((on, off, n.note, Event::NoteOn { note: n.note, velocity: Event::velocity_from_midi(n.velocity) }));
             last = last.max(off);
         }
     }
@@ -400,21 +422,42 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
         raw.extend_from_slice(data);
     }
     // Note-ons and releases sent as bytes are notes all the same: spans for
-    // a take-over to check, each on paired with the next release of its key.
-    // Clip after clip, so in time order only once sorted (stably: a clip's
-    // own order at one sample stays).
+    // a take-over to check and a start to strike again. Paired as JUCE's
+    // MidiMessageSequence::updateMatchedPairs pairs them for tracktion: a
+    // note ends at the next release of its key, or at the next note-on of
+    // it (two struck together: the first ends at once). Clip after clip, so
+    // in time order only once sorted (stably: a clip's own order at one
+    // sample stays).
     placed.sort_by_key(|p| p.0);
-    let mut open: [Vec<u64>; 128] = std::array::from_fn(|_| Vec::new());
+    // Each with the order it was struck in (pushed as they end), to sort by.
+    let mut ended: Vec<(usize, Span)> = Vec::new();
+    let mut open: [[Option<(u64, RawMidi, usize)>; 128]; 16] = [[None; 128]; 16];
+    let mut controls: Vec<ControlLane> = Vec::new();
     for (at, start, len) in placed {
         let midi = RawMidi::new(&raw[start..start + len]);
-        match midi.note() {
-            Some((true, key)) => open[key as usize].push(at),
-            Some((false, key)) => {
-                for on in open[key as usize].drain(..) {
-                    spans.push((on, at.max(on + 1), key));
-                }
+        let status = midi.bytes().first().copied().unwrap_or(0);
+        let channel = (status & 0x0f) as usize;
+        if let Some((struck, key)) = midi.note() {
+            // By key and channel, as JUCE pairs them.
+            if let Some((on, first, order)) = open[channel][key as usize].take() {
+                ended.push((order, (on, at.max(on + 1), key, Event::Raw(first))));
             }
-            None => {}
+            if struck {
+                open[channel][key as usize] = Some((at, midi, events.len()));
+            }
+        }
+        let kind = match status & 0xf0 {
+            0xe0 => Some(0),
+            0xb0 => Some(1 + (midi.bytes().get(1).copied().unwrap_or(0) & 127)),
+            0xc0 => Some(129),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let order = (channel as u8, kind);
+            match controls.iter_mut().find(|l| l.order == order) {
+                Some(lane) => lane.events.push((at, midi)),
+                None => controls.push(ControlLane { order, events: vec![(at, midi)] }),
+            }
         }
         events.push((at, Event::Raw(midi)));
         last = last.max(at);
@@ -429,8 +472,13 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
         Event::NoteOn { .. } => 2,
     };
     events.sort_by(|a, b| a.0.cmp(&b.0).then(rank(&a.1).cmp(&rank(&b.1))));
+    // By note-on, notes struck together in the order they were: the order a
+    // start strikes them again in, as tracktion does.
+    ended.sort_by_key(|(order, _)| *order);
+    spans.extend(ended.into_iter().map(|(_, span)| span));
     spans.sort_by_key(|s| s.0);
-    Scheduled { events, spans, last, raw }
+    controls.sort_by_key(|l| l.order);
+    Scheduled { events, spans, controls, last, raw }
 }
 
 impl Arrangement {
@@ -519,7 +567,7 @@ impl Arrangement {
             };
             latencies.push(effect_latencies.iter().sum::<usize>());
             chains.push(effect_latencies.clone());
-            let Scheduled { events, spans, last, raw } = schedule(t, &tempo);
+            let Scheduled { events, spans, controls, last, raw } = schedule(t, &tempo);
             let audio = t
                 .audio_clips
                 .iter()
@@ -597,6 +645,7 @@ impl Arrangement {
                     events,
                     spans,
                     longest,
+                    controls,
                     next: 0,
                     active: [0; 128],
                     flush_pending: false,
@@ -684,7 +733,7 @@ impl Arrangement {
         }
 
         // Where a track is heard from, by id, and how late it is there.
-        let source_of = |spec: &serde_json::Value| effect::sidechain_source(spec).and_then(|id| kept.iter().position(|k| k.id() == id));
+        let source_of = |spec: &serde_json::Value| effect::sidechain_source(spec).map(|id| kept.iter().position(|k| k.id() == id));
         let sides_for = |specs: &[serde_json::Value], lats: &[usize], input: usize| -> Vec<Option<Side>> {
             let mut direct = input;
             specs
@@ -692,8 +741,8 @@ impl Arrangement {
                 .zip(lats)
                 .map(|(spec, lat)| {
                     let side = source_of(spec).map(|source| {
-                        let wait = direct.saturating_sub(latencies[source]);
-                        let buf = if wait > 0 { (vec![0.0; max_block], vec![0.0; max_block]) } else { (Vec::new(), Vec::new()) };
+                        let wait = source.map_or(0, |source| direct.saturating_sub(latencies[source]));
+                        let buf = if wait > 0 || source.is_none() { (vec![0.0; max_block], vec![0.0; max_block]) } else { (Vec::new(), Vec::new()) };
                         Side { source, delay: Delay::new(wait), buf }
                     });
                     direct += lat;
@@ -744,7 +793,7 @@ impl Arrangement {
         // master's inputs as its summing node ends up holding them, into
         // each bus's (a return reaches its senders through their sends),
         // then whatever a bus's or the master's sidechains hear.
-        let side_sources = |sides: &[Option<Side>]| sides.iter().flatten().map(|s| s.source).collect::<Vec<_>>();
+        let side_sources = |sides: &[Option<Side>]| sides.iter().flatten().filter_map(|s| s.source).collect::<Vec<_>>();
         let mut graph: Vec<usize> = Vec::new();
         for input in &master_inputs {
             match *input {
@@ -866,7 +915,7 @@ impl Arrangement {
         loop {
             let mut grew = false;
             for i in 0..n {
-                if !redo[i] && self.tracks[i].sides.iter().flatten().any(|s| s.source < n && redo[s.source]) {
+                if !redo[i] && self.tracks[i].sides.iter().flatten().any(|s| s.source.is_some_and(|source| source < n && redo[source])) {
                     redo[i] = true;
                     grew = true;
                 }
@@ -975,7 +1024,7 @@ impl Arrangement {
             let mut alive = [0u8; 128];
             let before = t.spans.partition_point(|s| s.0 < position);
             let earliest = position.saturating_sub(t.longest);
-            for &(on, off, key) in t.spans[..before].iter().rev() {
+            for &(on, off, key, _) in t.spans[..before].iter().rev() {
                 if on < earliest {
                     break;
                 }
@@ -1044,6 +1093,43 @@ fn push_releases(t: &mut TrackState, offset: usize) {
         if t.active[note] > 0 {
             t.active[note] = 0;
             push_event(t, TimedEvent { offset, event: Event::NoteOff { note: note as u8 } });
+        }
+    }
+}
+
+/// Strikes again, at `offset`, the notes sounding at `position` that started
+/// before it: tracktion's MIDI clips do when playback starts or jumps (not at
+/// a loop's wrap, unless that falls on a block's start), so a held chord or a
+/// long bass note is heard from the middle. `margin`: a note ending this soon
+/// after is let go. The controllers, pitch bend and program set by then go
+/// first (`resend_controllers`).
+fn strike_held(t: &mut TrackState, position: u64, margin: f64, offset: usize) {
+    resend_controllers(t, position, offset);
+    let before = t.spans.partition_point(|s| s.0 < position);
+    let earliest = position.saturating_sub(t.longest);
+    let first = t.spans[..before].partition_point(|s| s.0 < earliest);
+    for i in first..before {
+        let (_, off, key, event) = t.spans[i];
+        if (off as f64) > position as f64 + margin {
+            t.active[key as usize] = t.active[key as usize].saturating_add(1);
+            push_event(t, TimedEvent { offset, event });
+        }
+    }
+}
+
+/// Sends again, at `offset`, what MIDI sent as bytes set up to `position`
+/// (inclusive), per channel: the pitch bend, each controller's last value
+/// by number, then the program -- the order JUCE's
+/// MidiMessageSequence::createControllerUpdatesForTime gives tracktion. Its
+/// care for (N)RPN and bank select is left out: they are sent as any other
+/// controller's last value.
+fn resend_controllers(t: &mut TrackState, position: u64, offset: usize) {
+    for l in 0..t.controls.len() {
+        let lane = &t.controls[l];
+        let before = lane.events.partition_point(|(at, _)| *at <= position);
+        if before > 0 {
+            let r = lane.events[before - 1].1;
+            push_event(t, TimedEvent { offset, event: Event::Raw(r) });
         }
     }
 }
@@ -1134,6 +1220,9 @@ pub struct Player {
     /// before it. Fixed size, the oldest dropped.
     marks: [(u64, u64); MARKS],
     mark_count: usize,
+    /// The next block playing starts where the last did not leave off: the
+    /// notes held there are struck again (`strike_held`).
+    jumped: bool,
 }
 
 /// More than enough marks for a latency's worth of loop wraps.
@@ -1166,6 +1255,7 @@ pub fn new(max_block: usize) -> (Controller, Player) {
         elapsed: 0,
         marks: [(0, 0); MARKS],
         mark_count: 0,
+        jumped: false,
     };
     (Controller { commands: cp, garbage: gc, status }, player)
 }
@@ -1243,6 +1333,7 @@ impl Player {
                     if !self.playing {
                         self.mark_count = 0;
                         self.mark();
+                        self.jumped = true;
                     }
                     self.playing = true;
                 }
@@ -1255,12 +1346,17 @@ impl Player {
                     self.playing = false;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
+                        // The events past the heard position were sent: from
+                        // there again, or playing on would strike a note
+                        // whose release has gone by (and miss what it skips).
+                        a.locate(self.position);
                     }
                 }
                 Command::Seek(s) => {
                     self.position = s;
                     self.mark_count = 0;
                     self.mark();
+                    self.jumped = true;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
                         a.locate(s);
@@ -1382,11 +1478,27 @@ impl Player {
                     _ => None,
                 };
                 let span_end = self.position + span as u64;
+                // tracktion sends the notes it strikes again 0.1 ms into
+                // the block, after the controllers it sends with them.
+                let margin = 0.0001 * a.sample_rate;
+                let strike = std::mem::take(&mut self.jumped).then(|| (offset + margin.round() as usize).min(offset + span - 1));
                 for t in &mut a.tracks {
-                    while t.next < t.events.len() && t.events[t.next].0 < span_end {
-                        let (at, event) = t.events[t.next];
+                    let mut strike = strike;
+                    loop {
+                        let due = t.next < t.events.len() && t.events[t.next].0 < span_end;
+                        let at_offset = due.then(|| offset + (t.events[t.next].0 - self.position) as usize);
+                        if let Some(o) = strike
+                            && at_offset.is_none_or(|e| e >= o)
+                        {
+                            strike_held(t, self.position, margin, o);
+                            strike = None;
+                        }
+                        if !due {
+                            break;
+                        }
+                        let (_, event) = t.events[t.next];
                         t.next += 1;
-                        let offset = offset + (at - self.position) as usize;
+                        let offset = at_offset.unwrap_or(offset);
                         let note = match event {
                             Event::NoteOn { note, .. } => Some((true, note)),
                             Event::NoteOff { note } => Some((false, note)),
@@ -1578,14 +1690,16 @@ fn copy_into(x: &[f32], dst: &mut [f32], at: usize) {
 // A chain over `l`/`r`, which are samples `from..` of the block: each
 // effect with a sidechain hears its source's `post` over the same samples.
 // A source with nothing there (the track itself, while it renders) is not
-// heard. `at`: where the samples are in the song (`Effect::locate`).
+// heard; one the song does not have is heard as silence. `at`: where the samples are in the song (`Effect::locate`).
 fn run_effects(effects: &mut [Box<dyn Effect>], sides: &mut [Option<Side>], post: &[(Vec<f32>, Vec<f32>)], l: &mut [f32], r: &mut [f32], from: usize, at: i64) {
     let len = l.len();
     for (e, side) in effects.iter_mut().zip(sides.iter_mut()) {
         e.locate(at);
         match side {
-            Some(s) if !post[s.source].0.is_empty() => {
-                let (src_l, src_r) = (&post[s.source].0[from..from + len], &post[s.source].1[from..from + len]);
+            Some(s @ Side { source: None, .. }) => e.process_sidechain(l, r, &s.buf.0[..len], &s.buf.1[..len]),
+            Some(s) if s.source.is_some_and(|source| !post[source].0.is_empty()) => {
+                let source = s.source.unwrap_or_default();
+                let (src_l, src_r) = (&post[source].0[from..from + len], &post[source].1[from..from + len]);
                 if s.buf.0.is_empty() {
                     e.process_sidechain(l, r, src_l, src_r);
                 } else {
@@ -1704,7 +1818,7 @@ fn render_order(tracks: &[TrackState], graph: &[usize]) -> Option<Vec<usize>> {
             _ => {}
         }
         state[i] = 1;
-        for s in tracks[i].sides.iter().flatten().map(|s| s.source) {
+        for s in tracks[i].sides.iter().flatten().filter_map(|s| s.source) {
             if s != i && !place(s, tracks, state, order) {
                 return false;
             }

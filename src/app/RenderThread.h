@@ -11,9 +11,10 @@ namespace carve::app
 {
 
 //==============================================================================
-// A render on a thread of its own: RenderTask::runJob does one block per call
-// and reports jobHasFinished when the file is complete. The export and a
-// bounce both run theirs here.
+// A render on a thread of its own: a step renders one block per call and
+// says when the file is complete -- tracktion's RenderTask::runJob, or
+// carve-core's (sync::CoreExport::renderNext). The export and a bounce both
+// run theirs here.
 //
 // Cancelling is safe even while the task is inside tracktion's callBlocking
 // (which it is for the first block, building the playback graph): that wait
@@ -27,9 +28,18 @@ public:
     // without an error or a cancel: the trim of the early start (see
     // RenderPreroll.h), which on a long render is too much copying for the
     // message thread. It is handed a "should I stop" to poll.
-    RenderThread (te::Renderer::RenderTask& taskToRun,
+    RenderThread (te::Renderer::RenderTask& task,
                   std::function<juce::String (std::function<bool()>)> afterRenderToRun)
-        : juce::Thread ("Carve Render"), task (taskToRun), afterRender (std::move (afterRenderToRun))
+        : RenderThread ([&task] { return task.runJob() == juce::ThreadPoolJob::jobHasFinished; },
+                        [&task] { return task.errorMessage; }, std::move (afterRenderToRun))
+    {
+    }
+
+    // `step` renders a block, true once done; `renderError` is then read.
+    RenderThread (std::function<bool()> stepToRun, std::function<juce::String()> renderErrorToRead,
+                  std::function<juce::String (std::function<bool()>)> afterRenderToRun)
+        : juce::Thread ("Carve Render"), step (std::move (stepToRun)), renderError (std::move (renderErrorToRead)),
+          afterRender (std::move (afterRenderToRun))
     {
     }
 
@@ -48,20 +58,21 @@ public:
         bool rendered = false;
 
         while (! threadShouldExit())
-            if (task.runJob() == juce::ThreadPoolJob::jobHasFinished)
+            if (step())
             {
                 rendered = true;
                 break;
             }
 
-        if (rendered && task.errorMessage.isEmpty() && afterRender)
+        if (rendered && renderError().isEmpty() && afterRender)
             afterRenderError = afterRender ([this] { return threadShouldExit(); });
 
         finished = true;
     }
 
 private:
-    te::Renderer::RenderTask& task;
+    std::function<bool()> step;
+    std::function<juce::String()> renderError;
     std::function<juce::String (std::function<bool()>)> afterRender;
     juce::String afterRenderError;
     std::atomic<bool> finished { false };

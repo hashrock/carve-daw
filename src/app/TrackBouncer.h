@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "RenderJob.h"
 #include "RenderThread.h"
 #include "sync/RenderPreroll.h"
 
@@ -35,11 +36,12 @@ public:
     bool isBouncing() const  { return renderThread != nullptr; }
 
     // Renders `track` over `range` into `destination` (a WAV, replaced if it
-    // is there). Returns an error, or empty when the render has started --
+    // is there). `song` is what the Edit plays: carve-core reads it to
+    // render. Returns an error, or empty when the render has started --
     // then onDone hears how it ended, on the message thread: empty for a file
     // written, otherwise why not.
     juce::String start (te::AudioTrack& track, te::TimeRange range, const juce::File& destination,
-                        std::function<void (const juce::String& error)> onDone);
+                        const model::Song& song, std::function<void (const juce::String& error)> onDone);
 
     // Stops a running bounce and throws its file away. onDone is not called.
     void cancel();
@@ -49,19 +51,22 @@ public:
     std::function<void (bool rendering)> onRenderingChanged;
 
     // 0..1 through the render, for whatever shows it.
-    float getProgress() const  { return progress.load(); }
+    float getProgress() const  { return renderJob != nullptr ? renderJob->getProgress() : 0.0f; }
+
+    // Asked as a bounce starts: whether carve-core plays the song, and so
+    // renders it too (see RenderJob). Empty: tracktion.
+    std::function<bool()> renderWithCarveCore;
 
 private:
     void timerCallback() override;
     void stop (bool deleteFile);
 
     te::Edit& edit;
-    std::atomic<float> progress { 0.0f };
     juce::File destination;
     std::function<void (const juce::String&)> onDone;
 
     std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
-    std::unique_ptr<te::Renderer::RenderTask> renderTask;
+    std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
     sync::PrerollRender preroll;
 

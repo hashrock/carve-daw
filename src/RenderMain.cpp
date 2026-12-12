@@ -15,6 +15,7 @@
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
 #include "DryReplayCheck.h"
+#include "CoreExportCheck.h"
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
 #include "WavetableAnalysis.h"
@@ -86,6 +87,10 @@ void printUsage()
                  "        CARVE_CORE_PLAYBACK does in the app: against its export, handed over again while\n"
                  "        it plays, a fader moved, a loop, silence while stopped, a key played live; exits\n"
                  "        with the number of failed checks (see tests/CorePlaybackCheck.cpp; needs carve-core)\n"
+                 "  carve-render --check-core-export [song.carve]\n"
+                 "        export the song (or each sample song) with carve-core and with tracktion, as the\n"
+                 "        Export window and a bounce do: the mix, a range from the middle, every stem; exits\n"
+                 "        with the number of failed checks (see tests/CoreExportCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
                  "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
                  "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
@@ -649,6 +654,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-ducker"                            ? 2
                            : args[0] == "--check-dry-replay"                        ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
+                           : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -715,6 +721,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-core-playback")
         return carve::test::runCorePlaybackCheck (engine, args.size() > 1 ? resolveFile (args[1]) : juce::File());
+
+    if (args[0] == "--check-core-export")
+        return carve::test::runCoreExportCheck (engine, args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-utau-resynthesis")
         return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));

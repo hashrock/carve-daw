@@ -49,6 +49,13 @@ impl RawMidi {
         RawMidi { ptr: bytes.as_ptr(), len: bytes.len() as u32, rank, key }
     }
 
+    /// The message's bytes.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        // SAFETY: `new`'s caller keeps the bytes where they are, unchanged,
+        // for as long as the event can be seen.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len as usize) }
+    }
+
     pub fn as_ptr(&self) -> *const u8 {
         self.ptr
     }
