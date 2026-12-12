@@ -384,6 +384,28 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/plugin/PluginKernel.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
+    # Our own effects (stage 2, item 8).
+    src/kernels/fx/InstrumentFx.h
+    src/kernels/distortion/Distortion.h
+    src/kernels/distortion/Distortion.cpp
+    src/kernels/saturation/Saturation.h
+    src/kernels/saturation/Saturation.cpp
+    src/kernels/stereoimager/StereoImager.h
+    src/kernels/stereoimager/StereoImager.cpp
+    src/kernels/limiter/Limiter.h
+    src/kernels/limiter/Limiter.cpp
+    src/kernels/delay/Delay.h
+    src/kernels/delay/Delay.cpp
+    src/kernels/buscompressor/BusCompressor.h
+    src/kernels/buscompressor/BusCompressor.cpp
+    src/kernels/overtop/Overtop.h
+    src/kernels/overtop/Overtop.cpp
+    src/kernels/pitchshifter/PitchShifter.h
+    src/kernels/pitchshifter/PitchShifter.cpp
+    src/kernels/ducker/DuckerDsp.h
+    src/kernels/ducker/Ducker.h
+    src/kernels/ducker/Ducker.cpp
+    # Our own Slate and Sampler (stage 2, item 9).
     src/kernels/slate/Slate.h
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.h
@@ -453,37 +475,29 @@ set(CARVE_CORE_SOURCES
     src/sync/VorbisComments.h
     src/sync/VorbisComments.cpp
     src/plugins/DistortionPlugin.h
-    src/plugins/DistortionPlugin.cpp
     src/plugins/SaturationPlugin.h
-    src/plugins/SaturationPlugin.cpp
     src/plugins/BitcrusherPlugin.h
     src/plugins/SlatePlugin.h
     src/plugins/SamplerPlugin.h
     src/plugins/SamplerPlugin.cpp
     src/plugins/KernelPlugin.h
     src/plugins/DuckerDsp.h
+    src/plugins/InstrumentFx.h
     src/plugins/DuckerPlugin.h
-    src/plugins/DuckerPlugin.cpp
     src/plugins/MeteredCompressorPlugin.h
     src/plugins/MeteredCompressorPlugin.cpp
     src/plugins/DelayPlugin.h
-    src/plugins/DelayPlugin.cpp
     src/plugins/GainReduction.h
     src/plugins/OvertopPlugin.h
-    src/plugins/OvertopPlugin.cpp
     src/plugins/PitchShifterPlugin.h
-    src/plugins/PitchShifterPlugin.cpp
     src/plugins/LimiterPlugin.h
-    src/plugins/LimiterPlugin.cpp
     src/plugins/BusCompressorPlugin.h
-    src/plugins/BusCompressorPlugin.cpp
     src/plugins/Loudness.h
     src/plugins/ReferencePlayerPlugin.h
     src/plugins/ReferencePlayerPlugin.cpp
     src/plugins/MasterAnalyzerPlugin.h
     src/plugins/MasterAnalyzerPlugin.cpp
     src/plugins/StereoImagerPlugin.h
-    src/plugins/StereoImagerPlugin.cpp
     src/plugins/DrumSynthPlugin.h
     src/plugins/DrumSynthPlugin.cpp
     src/plugins/GabberKickDsp.h
@@ -828,7 +842,10 @@ target_compile_definitions(carve-kernel-juce INTERFACE
 
 add_library(carve-kernels STATIC ${CARVE_KERNEL_SOURCES})
 target_include_directories(carve-kernels SYSTEM PRIVATE
-    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_INCLUDE_DIRECTORIES>)
+    $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_INCLUDE_DIRECTORIES>
+    # The Pitch Shifter's stretcher (kernels/pitchshifter), header-only.
+    ${signalsmith-stretch_SOURCE_DIR}/include
+    ${signalsmith-linear_SOURCE_DIR}/include)
 target_compile_definitions(carve-kernels PRIVATE
     $<TARGET_PROPERTY:carve-kernel-juce,INTERFACE_COMPILE_DEFINITIONS>)
 # What includes a kernel does so as "kernels/<name>/...", from src.

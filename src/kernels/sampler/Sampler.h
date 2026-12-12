@@ -93,7 +93,8 @@ public:
         JUCE_DECLARE_NON_COPYABLE (Shared)
     };
 
-    void attach (Shared& s)  { shared = &s; }
+    explicit Sampler (Shared& s) noexcept : shared (s) {}
+
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;
 
@@ -115,7 +116,7 @@ private:
     void stop (Voice&) noexcept;
     void render (float* left, float* right, int numSamples) noexcept;
 
-    Shared* shared = nullptr;
+    Shared& shared;
     const SoundSet* sounds = nullptr;
     std::array<Voice, maxVoices> voices {};
     double sampleRate = 44100.0;

@@ -27,7 +27,7 @@ class Slate
 {
 public:
     static constexpr PluginInfo info { .xmlTypeName = "carveSlate", .name = "Slate", .shortName = "Slate",
-                                       .instrument = true, .takesMidi = true };
+                                       .instrument = true, .takesMidi = true, .readsTempo = true };
 
     static constexpr int numOscillators = 4;
     static constexpr int maxUnison = 8;

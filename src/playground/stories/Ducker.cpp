@@ -1,7 +1,7 @@
 // The Ducker's effect window, as EffectParameterWindow lays it out under the
 // preset bar: the trigger picker, the curve (DuckerGraph), and a slider per
 // parameter. The parameters are the playground's stand-ins, set up with the
-// plugin's own ranges and defaults (src/plugins/DuckerPlugin.cpp).
+// plugin's own ranges and defaults (src/kernels/ducker/Ducker.cpp).
 
 #include "app/DuckerGraph.h"
 #include "app/ParameterRows.h"
@@ -40,7 +40,7 @@ namespace
             source.sync = param ("sync", { 0.0f, (float) (plugins::ducker::numReleaseDivisions - 1), 1.0f }, o.sync, 0.0f, "");
             source.curve = param ("curve", { -1.0f, 1.0f }, o.curve, 0.0f, "");
 
-            // As the plugin formats them (DuckerPlugin.cpp).
+            // As the plugin formats them (kernels/ducker/Ducker.cpp).
             auto ms = [] (float v) { return juce::String (v, v < 10.0f ? 1 : 0) + " ms"; };
             source.depth->valueToString = [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; };
             source.attack->valueToString = ms;

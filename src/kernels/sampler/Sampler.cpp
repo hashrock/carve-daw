@@ -153,10 +153,9 @@ void Sampler::process (const ProcessBlock& block) noexcept
     for (int c = 0; c < block.numChannels; ++c)
         std::fill_n (block.channels[c], block.numSamples, 0.0f);
 
-    if (shared != nullptr)
     {
         bool changed = false;
-        sounds = shared->acquire (changed);
+        sounds = shared.acquire (changed);
 
         // What the new set does not hold is about to be freed: stopped now,
         // without a fade, before anything reads it again.

@@ -409,6 +409,26 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 移す順番の案: 状態が float だけの小さなエフェクト (Distortion、Saturation、Stereo Imager、Limiter) から始める。次に `reset()` だけでは戻らないもの (Delay、Bus Compressor、Overtop、Pitch Shifter)。これらは移すだけで直る。そのあと楽器 (Gabber Kick、Drum Synth、Bass Model、Piano、Electric Bass)、ファイルを状態に持つものの順にする。tracktion の Chorus と Phaser は、段階 2 の 9 で書き直すときにこの型で書く。
 
+### 段階 2 の 8: 自前のエフェクト (2026-12-12)
+
+自前のエフェクト 9 種類を、Carve 自前のプラグインの型に移した: Distortion、Saturation、Stereo Imager、Limiter、Delay、Bus Compressor、Overtop、Pitch Shifter、Ducker。DSP は `src/kernels/<名前>/` にあり、`src/plugins/<名前>Plugin.h` はそれを tracktion に見せる殻 (`KernelPlugin` の子クラスか別名) だけになった。Compressor (`carveCompressor`) は tracktion の Compressor をそのまま使っているので、段階 2 の 9 で書き直すときにこの型で書く。
+
+**型に足したもの** (どれも移すときに要ったものだけ):
+
+- `K::Shared`: プラグインが生きているあいだ残るもの。reset で kernel を作り直しても、これは作り直さない。画面に出す値 (Limiter と Bus Compressor の減衰量、Bus Compressor の履歴、Overtop の帯域ごとのレベル、Ducker のゲイン) と、メッセージスレッドから音のスレッドへ渡すもの (Ducker のキックのノート表) を置く。スレッドをまたぐ安全は Shared 自身が持つ (atomic、try-lock での受け渡し)。Shared を持つ kernel は `K (Shared&)` で作る。
+- `PluginInfo::readsTempo` と `ProcessBlock::bpm`: ブロックの頭の曲のテンポ (Delay の拍に合わせた遅延)。
+- `K::midiTranspose (parameters)`: 通り抜ける MIDI のノート番号をずらす (Pitch Shifter が tracktion のものと同じくしていたこと)。
+- 遅延は、小数のサンプル数で返せるようにした (`double`)。Saturation のオーバーサンプラーの遅延は 1 サンプルと少しで、それを前と同じくエンジンに伝えるため。
+- 殻は子クラスを作れるようにした (`final` を外した)。画面や同期が名前で触るもの (`compThreshold`、`outputDb`、`setTriggers` など) は、子クラスが `getParameterPtr (i)` や `getShared()` から足す。
+- 型の外のこと: キットの出力段 (`InstrumentFx.h`) と Ducker の計算 (`DuckerDsp.h`) を `src/kernels/fx/` と `src/kernels/ducker/` に移した。`src/plugins/` の同名のヘッダーは、それを `plugins::fx` と `plugins::ducker` として見せるだけ。
+
+**確かめたこと**
+
+- 音: `carve-render --check-reinitialise` に `CARVE_REINITIALISE_DUMP=<フォルダー>` を足した。31 種類のプラグインそれぞれを 7 通り (既定値、全パラメーターを正規化値 0 / 0.2 / 0.55 / 0.9 / 1、ブロックごとに動かす) で描き、生の float で書き出す。移す前 (origin/plugin-type) と後のビルドで `cmp` すると、217 本のうち 209 本が一致した。違ったのは、Modelled Drums の 6 本 (乱数を時刻から作るので、同じビルドでも違う) と、次の 2 本。
+  - Overtop と Stereo Imager の「動かす」: 前は initialise の時点のつまみの位置から始め (Overtop のクロスオーバーの平滑化、Stereo Imager の幅の滑らかな移り)、今は最初のブロックの位置から始める。initialise と最初のブロックのあいだでつまみが動いたときだけ違う。Stereo Imager は最初のブロックだけ、Overtop は入力が途切れるまで (最大 -2.4 dBFS の差)。
+- `--check-reinitialise`: 移した 9 種類は「initialise したまま reset() だけ」でも新しいインスタンスと同じ音になった。known の一覧から Bus Compressor、Overtop、Delay、Pitch Shifter を外した。
+- `--check-signal-path`、`--check-core-playback`、`--check-core-export`、`--check-note-offs`、`--check-ducker`、`./run.sh --check` は通った。
+
 ### 段階 2 の 9: 4OSC と Sampler (2026-12-12)
 
 tracktion の 4OSC と SamplerPlugin を、自前の型で書いたものに置き換えた。どちらも tracktion のコードは持ってきていない。教科書どおりの部品で書いた。
@@ -418,7 +438,7 @@ tracktion の 4OSC と SamplerPlugin を、自前の型で書いたものに置�
 - オシレーター 4 つ (サイン、矩形 (パルス幅)、ノコギリ、三角、ノイズ。矩形とノコギリは polyBLEP)。ユニゾンは 8 声まで。
 - フィルターは Zavalishin の TPT 状態変数フィルター。24 dB は 2 段にする。ロー、ハイ、バンド、ノッチ。専用のエンベロープ、キー追従、ベロシティがある。
 - アンプのエンベロープは「Analog」で一次の曲線、オフで直線。
-- LFO は 1 つ。行き先はピッチ、フィルター、パルス幅。テンポに同期できる (`ProcessBlock::bpm` を足した)。
+- LFO は 1 つ。行き先はピッチ、フィルター、パルス幅。テンポに同期できる (`readsTempo` で `ProcessBlock::bpm` を受ける)。
 - 声の扱いはモノ、レガート (グライドあり)、ポリ (32 声まで)。サステインペダル、ピッチベンド (±2 半音) を受ける。
 - パラメーターは 4OSC のプロパティ名、範囲、既定値をそのまま使う。4OSC のパッチは、`PLUGIN` の `type` を変えるだけでほぼそのまま読める。
 - 4OSC から無くしたもの: LFO 2、モジュレーションのエンベロープとマトリクス、内蔵のディストーション、コーラス、ディレイ、リバーブ。どれも Slate のパネルには出していなかった。
@@ -431,7 +451,7 @@ tracktion の 4OSC と SamplerPlugin を、自前の型で書いたものに置�
 - ノートごとに、キーの範囲に入る音を、ルートからの音程で再生する。補間は 4 点のエルミート。
 - ベロシティ 0 で -20 dB、バランスのパン、同じノートをもう一度打つと前の音を止める。ここは tracktion の SamplerPlugin と同じにした。ノートの終わりは 3 ms でフェードする (前はそのまま切っていた)。
 - 音は曲のモデルから来る。プラグインの状態には入らない。`plugins::setSamplerSounds` がメッセージスレッドでファイルを読み、音のスレッドへロックなしで渡す。
-  - 型に `K::Shared` を足した (`HasShared`)。`Instance<K>` が持ち、作り直しても残る。
+  - 置き場所は段階 2 の 8 で足した `K::Shared`。kernel は `Sampler (Shared&)` で作られ、reset で作り直しても音の組は残る。
   - 渡すのは `SoundSet` を差すアトミックなポインター 1 つ。置き換えた古い組は、音のスレッドが retired に置き、次の `publish` でメッセージスレッドが解放する。音のスレッドは何も解放しない。新しい組に無い音を鳴らしている声は、古い組が解放される前に止める。
   - 同じファイルは 1 回だけ読む。1 つのブレイクから切った複数のパッドも、同じデータを共有する。ディスクで変わったファイルは読み直す。
 - 読み込みは同期になった。`flushSamplerLoads` で待つことはもう無い。
