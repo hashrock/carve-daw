@@ -424,24 +424,15 @@ namespace
         auto* instrument = content == NoteContent::voicebankTriggers || content == NoteContent::modelledTriggers
                                ? instances.instrument (generator.getId()) : nullptr;
 
-        // A singer's triggers name the notes its instance prepares: a pass
-        // over the same song as EditSync's last finds every one already
-        // prepared and hands back the same.
+        // A singer's triggers name the notes its instance prepares: the pass
+        // EditSync made last, unless something it reads has changed since
+        // (compileClipsPreparing), so a song built again re-plans nothing.
         auto* singer = dynamic_cast<plugins::UtauPlugin*> (instrument);
         auto* vocalModel = dynamic_cast<plugins::VocalModelPlugin*> (instrument);
-        if (singer != nullptr)
-            singer->beginPreparing();
-        if (vocalModel != nullptr)
-            vocalModel->beginPreparing();
 
         const auto* audition = listening.audition ? &*listening.audition : nullptr;
-        const auto compiled = detail::compileClips (song, generator, tempo, singer, vocalModel, audition,
-                                                    audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
-
-        if (singer != nullptr)
-            singer->endPreparing();
-        if (vocalModel != nullptr)
-            vocalModel->endPreparing();
+        const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer, vocalModel, audition,
+                                                             audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
 
         std::vector<juce::var> clips;
         for (const auto& clip : compiled)

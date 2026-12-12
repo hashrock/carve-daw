@@ -184,6 +184,11 @@ public:
     Prepared prepare (const NoteContext&);
     void endPreparing();
 
+    // Changes whenever the notes it has prepared are let go of all at once
+    // (another bank): a pass that would hand back the same as the last one
+    // does not, then, and has to be made again (detail::compileClipsPreparing).
+    std::uint32_t getPreparedEpoch() const  { return preparedEpoch; }
+
     // Notes still being synthesised. A render of the song has to wait for
     // these, or it would have holes where they go.
     int getNumPending() const   { return renderState->pending.load(); }
@@ -301,6 +306,7 @@ private:
     };
 
     std::map<juce::String, int> idsByKey;
+    std::uint32_t preparedEpoch = 0;
 
     // What each note's context came to in the last pass, by a fingerprint of
     // the context: a pass covers the whole part on every pointer move of a

@@ -94,6 +94,22 @@ std::vector<CompiledClip> compileClips (const model::Song&, const model::Generat
                                         plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
                                         const Audition* audition, double auditionLoopBeats);
 
+// compileClips for a generator whose instrument prepares its notes (a
+// singer: `singer` or `vocalModel`), bracketed by the singer's
+// beginPreparing and endPreparing -- unless nothing the pass reads has
+// changed since that singer's last one here (the generator's notes and
+// settings but not its mixer, its placements, the tempo, the audition, the
+// singer's own knobs and bank). Then it hands back what that pass made
+// without asking the singer again: the same pass finds every note prepared
+// and gives the same, but a Modelled Voice plans each note again on the
+// way. EditSync's passes and carve-core's song share it, so a song built
+// again after a fader move re-plans nothing. Plain compileClips for the
+// rest.
+std::vector<CompiledClip> compileClipsPreparing (const model::Song&, const model::Generator&,
+                                                 const tracktion::tempo::Sequence& tempo,
+                                                 plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                                 const Audition* audition, double auditionLoopBeats);
+
 // Whether a live clip already holds exactly this, so a steady-state resync
 // rewrites nothing.
 bool sequenceMatches (const te::MidiClip&, std::vector<WantedNote> wanted);
