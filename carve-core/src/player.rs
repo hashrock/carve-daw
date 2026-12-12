@@ -256,6 +256,10 @@ struct TrackState {
     /// a seek strikes again.
     spans: Vec<Span>,
     longest: u64,
+    /// MIDI sent as bytes that sets a channel up (pitch bend, controllers,
+    /// program): one lane per channel and kind, in the order a start sends
+    /// them again (`resend_controllers`).
+    controls: Vec<ControlLane>,
     /// Index of the next event to play.
     next: usize,
     /// Notes struck and not yet released, per key. A count, not a flag: the
@@ -365,6 +369,16 @@ pub struct Reuse {
 /// A note's (on, off, key, note-on); see `TrackState::spans`.
 type Span = (u64, u64, u8, Event);
 
+/// One channel's pitch bend, one of its controllers or its program: every
+/// message that sets it, by sample. Made off the audio thread, so a start
+/// finds each one's value with a search rather than a pass over the song.
+struct ControlLane {
+    /// (channel, then 0 the bend, 1 + number a controller, 129 the program):
+    /// the order JUCE's createControllerUpdatesForTime sends them in.
+    order: (u8, u8),
+    events: Vec<(u64, RawMidi)>,
+}
+
 /// A track's clips as a sorted list of events. Note-offs sort before note-ons
 /// at the same sample, so a note repeated back to back is released and struck
 /// again rather than struck and then cut.
@@ -373,6 +387,7 @@ struct Scheduled {
     events: Vec<(u64, Event)>,
     /// One per note, by `on`.
     spans: Vec<Span>,
+    controls: Vec<ControlLane>,
     /// The last event's sample.
     last: u64,
     /// What the `Event::Raw`s point into: must live as long as the events.
@@ -416,15 +431,32 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
     placed.sort_by_key(|p| p.0);
     // Each with the order it was struck in (pushed as they end), to sort by.
     let mut ended: Vec<(usize, Span)> = Vec::new();
-    let mut open: [Option<(u64, RawMidi, usize)>; 128] = [None; 128];
+    let mut open: [[Option<(u64, RawMidi, usize)>; 128]; 16] = [[None; 128]; 16];
+    let mut controls: Vec<ControlLane> = Vec::new();
     for (at, start, len) in placed {
         let midi = RawMidi::new(&raw[start..start + len]);
+        let status = midi.bytes().first().copied().unwrap_or(0);
+        let channel = (status & 0x0f) as usize;
         if let Some((struck, key)) = midi.note() {
-            if let Some((on, first, order)) = open[key as usize].take() {
+            // By key and channel, as JUCE pairs them.
+            if let Some((on, first, order)) = open[channel][key as usize].take() {
                 ended.push((order, (on, at.max(on + 1), key, Event::Raw(first))));
             }
             if struck {
-                open[key as usize] = Some((at, midi, events.len()));
+                open[channel][key as usize] = Some((at, midi, events.len()));
+            }
+        }
+        let kind = match status & 0xf0 {
+            0xe0 => Some(0),
+            0xb0 => Some(1 + (midi.bytes().get(1).copied().unwrap_or(0) & 127)),
+            0xc0 => Some(129),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let order = (channel as u8, kind);
+            match controls.iter_mut().find(|l| l.order == order) {
+                Some(lane) => lane.events.push((at, midi)),
+                None => controls.push(ControlLane { order, events: vec![(at, midi)] }),
             }
         }
         events.push((at, Event::Raw(midi)));
@@ -445,7 +477,8 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
     ended.sort_by_key(|(order, _)| *order);
     spans.extend(ended.into_iter().map(|(_, span)| span));
     spans.sort_by_key(|s| s.0);
-    Scheduled { events, spans, last, raw }
+    controls.sort_by_key(|l| l.order);
+    Scheduled { events, spans, controls, last, raw }
 }
 
 impl Arrangement {
@@ -534,7 +567,7 @@ impl Arrangement {
             };
             latencies.push(effect_latencies.iter().sum::<usize>());
             chains.push(effect_latencies.clone());
-            let Scheduled { events, spans, last, raw } = schedule(t, &tempo);
+            let Scheduled { events, spans, controls, last, raw } = schedule(t, &tempo);
             let audio = t
                 .audio_clips
                 .iter()
@@ -612,6 +645,7 @@ impl Arrangement {
                     events,
                     spans,
                     longest,
+                    controls,
                     next: 0,
                     active: [0; 128],
                     flush_pending: false,
@@ -1090,43 +1124,11 @@ fn strike_held(t: &mut TrackState, position: u64, margin: f64, offset: usize) {
 /// care for (N)RPN and bank select is left out: they are sent as any other
 /// controller's last value.
 fn resend_controllers(t: &mut TrackState, position: u64, offset: usize) {
-    let end = t.events.partition_point(|(at, _)| *at <= position);
-    let set_up = |e: &Event| match e {
-        Event::Raw(r) => match r.bytes() {
-            [s, ..] if matches!(s & 0xf0, 0xb0 | 0xc0 | 0xe0) => Some((s & 0x0f, s & 0xf0)),
-            _ => None,
-        },
-        _ => None,
-    };
-    let mut channels = 0u16;
-    for (_, e) in &t.events[..end] {
-        if let Some((channel, _)) = set_up(e) {
-            channels |= 1 << channel;
-        }
-    }
-    for channel in 0..16u8 {
-        if channels & (1 << channel) == 0 {
-            continue;
-        }
-        let mut bend = None;
-        let mut program = None;
-        let mut controllers = [None; 128];
-        for (_, e) in t.events[..end].iter().rev() {
-            let (Some((c, kind)), Event::Raw(r)) = (set_up(e), e) else { continue };
-            if c != channel {
-                continue;
-            }
-            match kind {
-                0xe0 => bend = bend.or(Some(*r)),
-                0xc0 => program = program.or(Some(*r)),
-                _ => {
-                    let number = r.bytes().get(1).copied().unwrap_or(0) & 127;
-                    let slot = &mut controllers[number as usize];
-                    *slot = slot.or(Some(*r));
-                }
-            }
-        }
-        for r in bend.into_iter().chain(controllers.into_iter().flatten()).chain(program) {
+    for l in 0..t.controls.len() {
+        let lane = &t.controls[l];
+        let before = lane.events.partition_point(|(at, _)| *at <= position);
+        if before > 0 {
+            let r = lane.events[before - 1].1;
             push_event(t, TimedEvent { offset, event: Event::Raw(r) });
         }
     }
@@ -1344,6 +1346,10 @@ impl Player {
                     self.playing = false;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
+                        // The events past the heard position were sent: from
+                        // there again, or playing on would strike a note
+                        // whose release has gone by (and miss what it skips).
+                        a.locate(self.position);
                     }
                 }
                 Command::Seek(s) => {

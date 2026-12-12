@@ -240,6 +240,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     the_same_song_swapped_in_while_playing_changes_nothing();
     the_playhead_shows_what_is_heard();
     a_seek_strikes_what_is_held();
+    playing_on_after_a_stop_releases_what_it_strikes();
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
 }
 
@@ -247,7 +248,8 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
 /// MIDI clips do, after the pitch bend and controllers set by then (by
 /// number); a note ending within that 0.1 ms is not. Notes struck together
 /// come again in the order they were struck, and a key struck twice at once
-/// once (JUCE pairs the first with the second's note-on).
+/// once (JUCE pairs the first with the second's note-on). Notes pair by key
+/// and channel: the same key on another channel does not end one.
 fn a_seek_strikes_what_is_held() {
     use carve_core::player::{self, Arrangement};
 
@@ -262,6 +264,8 @@ fn a_seek_strikes_what_is_held() {
                  { "beat": 1.5, "data": [0xb0, 7, 64] },
                  { "beat": 1.5, "data": [0xe0, 0, 70] },
                  { "beat": 1.25, "data": [0x90, 64, 90] },
+                 { "beat": 1.5, "data": [0x91, 62, 50] },
+                 { "beat": 1.6, "data": [0x81, 62, 0] },
                  { "beat": 1.75, "data": [0x90, 70, 90] },
                  { "beat": 1.75, "data": [0x90, 67, 90] },
                  { "beat": 1.75, "data": [0x90, 67, 91] },
@@ -291,6 +295,36 @@ fn a_seek_strikes_what_is_held() {
     assert_eq!(seen, expected, "{seen:?}");
     assert_eq!(l[4], 0.0);
     assert!(l[5] > 0.0, "the held notes were not struck again");
+    drop(player);
+    controller.collect_garbage();
+    LOCATED.lock().unwrap().clear();
+}
+
+/// Stop goes back to where the sound was heard (the output's latency
+/// behind): playing on from there strikes a note ending in between again,
+/// and its release comes again too.
+fn playing_on_after_a_stop_releases_what_it_strikes() {
+    use carve_core::player::{self, Arrangement};
+
+    let mut s = song("fake");
+    s.tracks[0].instrument = serde_json::json!({ "type": "hosted", "level": 0.25, "logLocate": true });
+    s.master_effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 1000 })];
+    let (mut controller, mut player) = player::new(512);
+    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    controller.play().unwrap();
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    // The note is beat 1 to 2: samples 24000 to 48000. Stopped at 48640,
+    // heard at 47640.
+    for _ in 0..95 {
+        player.process(&mut l, &mut r);
+    }
+    controller.stop().unwrap();
+    player.process(&mut l, &mut r);
+    controller.play().unwrap();
+    for _ in 0..20 {
+        player.process(&mut l, &mut r);
+    }
+    assert!(l.iter().all(|x| *x == 0.0), "the note struck again was never released: {}", l[0]);
     drop(player);
     controller.collect_garbage();
     LOCATED.lock().unwrap().clear();
