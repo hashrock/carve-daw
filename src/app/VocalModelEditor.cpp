@@ -179,7 +179,7 @@ void VocalModelEditor::commitLyric()
 {
     if (auto* singer = getPlugin())
         if (lyricEditor.getText().trim() != singer->liveLyric.get())
-            singer->liveLyric = lyricEditor.getText().trim();
+            singer->writeSetting ("liveLyric", lyricEditor.getText().trim(), "Lyric");   // an edit of the song
 }
 
 void VocalModelEditor::refreshControls()

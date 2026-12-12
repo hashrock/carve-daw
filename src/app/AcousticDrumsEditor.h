@@ -196,6 +196,7 @@ private:
         std::vector<Handle> getHandles() override;
 
         void beginDrag (int handle) override;
+        void endDrag (int handle) override;
 
         void dragHandle (int handle, juce::Point<float> position, juce::Point<float> delta) override;
 
@@ -229,6 +230,8 @@ private:
 
         int handleForEmptyClick (juce::Point<float>) override  { return 0; }
 
+        void beginDrag (int) override;
+        void endDrag (int) override;
         void dragHandle (int, juce::Point<float> position, juce::Point<float>) override;
 
         void resetHandle (int) override;

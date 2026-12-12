@@ -29,6 +29,7 @@
 #include "TransportBar.h"
 #include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
+#include "sync/ModelInstances.h"
 #include "sync/EditSync.h"
 #include "plugins/ReferencePlayerPlugin.h"
 #include "plugins/MasterAnalyzerPlugin.h"

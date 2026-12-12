@@ -31,6 +31,8 @@ public:
 
     // The state the choices are properties of (kernels::wt::ids).
     virtual juce::ValueTree getState() = 0;
+    // What edits of that tree go through: the song's, for a plugin in it.
+    virtual juce::UndoManager* getUndoManager()  { return nullptr; }
 
     // Tables. Message thread.
     virtual std::shared_ptr<const kernels::wt::Table> getTable (int osc) const = 0;

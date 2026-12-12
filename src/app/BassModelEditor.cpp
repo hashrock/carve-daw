@@ -7,7 +7,9 @@ BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
     : InstrumentEditorBase (bassToEdit, Presets::bar)
 {
     auto isAlive = [this] { return isPluginAlive(); };
-    auto& state = bassToEdit.state;
+    // Its tree in the song once bound: a switch is an edit of the song.
+    auto state = bassToEdit.getEditState();
+    auto* undo = bassToEdit.getEditUndoManager();
     using S = KnobSize;
 
     auto knob = [&isAlive] (plugins::ParameterPtr parameter, const juce::String& name, KnobSize size)
@@ -18,14 +20,14 @@ BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
     {
         auto& s = page.add (std::make_unique<KnobSection> ("Right Hand"));
         s.addHeaderControl (std::make_unique<PropertyChoiceBox> (
-            state, "style", juce::StringArray { "Fingers", "Pick", "Thumb", "Pop", "Slap & Pop" }, isAlive, 0));
+            state, "style", juce::StringArray { "Fingers", "Pick", "Thumb", "Pop", "Slap & Pop" }, isAlive, 0, undo));
         s.addKnob (knob (bassToEdit.pluck, "Position", S::large));
     }
     {
         auto& s = page.add (std::make_unique<KnobSection> ("Fretting Hand"));
         s.addHeaderControl (std::make_unique<PropertyChoiceBox> (
-            state, "legato", juce::StringArray { "Retrigger", "Hammer-on", "Slide" }, isAlive, 1));
-        s.addHeaderControl (std::make_unique<PropertyToggleButton> (state, "fretless", "Fretless", isAlive, false));
+            state, "legato", juce::StringArray { "Retrigger", "Hammer-on", "Slide" }, isAlive, 1, undo));
+        s.addHeaderControl (std::make_unique<PropertyToggleButton> (state, "fretless", "Fretless", isAlive, false, undo));
         s.addKnob (knob (bassToEdit.slide, "Slide", S::medium));
     }
     {

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+#include <set>
+
 #include <optional>
 #include <vector>
 
@@ -72,20 +75,17 @@ double auditionLengthBeats (const model::Song& song, const Audition& audition);
 void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstruments = false,
                      const Audition* audition = nullptr);
 
-// Copies what the live plugins hold back into the song: an internal plugin's
-// whole state tree, an external one's getStateInformation blob. Call before
-// saving, or the knobs moved since the last load are not in the file.
-//
-// A free function beside syncSongToEdit rather than only a method on EditSync,
-// because it is the other half of the same relationship -- and because the two
-// of them together are what the sync properties can then drive without a
-// message loop to run an EditSync in.
-//
-// `comparing`: for a song that is only compared with an earlier capture (see
-// MainComponent::refreshUnsavedChanges), not written anywhere -- values that
-// automation and modulators drive are left out, since playback moves them.
-enum class CaptureFor { saving, comparing };
-void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor = CaptureFor::saving);
+// Reads each external plugin's state (its getStateInformation blob) back into
+// the song: the one setting a plugin keeps outside the song, since a plugin's
+// own window changes it without telling anyone. Every setting of Carve's own
+// plugins is in the song already (PluginBinding.h). Call before saving the
+// song, or comparing it with the one saved. No Edit is asked: the instances
+// are the ones the sync keeps for the plugins' model ids (plugins::LiveShared).
+void storeHostedPluginStates (const model::Song&);
+
+// Every effect of the song: each generator's, each group's and return's, the
+// master's and the mastering chain's.
+void forEachEffect (const model::Song&, const std::function<void (model::Effect)>&);
 
 // Keeps, of each generator's stored instrument states, only the one its type
 // plays (see model::Generator::getInternalState). For a song that has just
@@ -162,9 +162,8 @@ public:
     // Several may come in one message-loop tick; gather them.
     std::function<void()> onEditChanged;
 
-    // Copies each live plugin's state back into the model, for this Edit and
-    // this song. Call before saving the song.
-    void captureLivePluginState();
+    // storeHostedPluginStates for this song. Call before saving it.
+    void storeHostedPluginStates();
 
     // The history Carve's plugins write their settings through, once the sync
     // has pointed them at the song (PluginBinding.h). Null: no undo.
@@ -314,6 +313,11 @@ private:
 
     juce::UndoManager* undoManager = nullptr;
     bool binding = false;
+
+    // The model ids of the plugins the song played at the last bind: what
+    // this sync keeps shared for them (plugins::LiveShared), and lets go of
+    // when a plugin leaves the song.
+    std::set<juce::String> sharedKeys;
 
     void applyMixerStateOnly();
     void applyTempoOnly();

@@ -1,5 +1,7 @@
 #include "GabberKickPlugin.h"
 
+#include <utility>
+
 #include <algorithm>
 #include <cmath>
 
@@ -85,20 +87,29 @@ std::uint64_t GabberKickPlugin::getPatchRevision() const
 
 void GabberKickPlugin::setPatch (const gabber::Patch& patch)
 {
+    // An edit of the kick's tree in the song, which this plugin follows (a
+    // run of them, as a drag makes, one undo step). Unbound, its own tree,
+    // read once all of it is written.
+    const bool own = getEditState() == state;
     {
-        // Not undoable, like every plugin parameter move in the app.
-        const juce::ScopedValueSetter<bool> svs (writingPatch, true);
+        const juce::ScopedValueSetter<bool> svs (writingPatch, own);
+        auto target = getEditState();
+        auto* um = getEditUndoManager();
+        const std::pair<juce::Identifier, juce::var> values[] {
+            { baseId, patch.base }, { sweepId, patch.sweep }, { pitchDecayId, patch.pitchDecay },
+            { attackId, patch.attack }, { durationId, patch.duration }, { clickId, patch.click },
+            { noiseId, patch.noise }, { gainId, patch.gain }, { normalizeId, patch.normalize },
+            { stagesId, gabber::stagesToJson (patch.stages) } };
 
-        state.setProperty (baseId, patch.base, nullptr);
-        state.setProperty (sweepId, patch.sweep, nullptr);
-        state.setProperty (pitchDecayId, patch.pitchDecay, nullptr);
-        state.setProperty (attackId, patch.attack, nullptr);
-        state.setProperty (durationId, patch.duration, nullptr);
-        state.setProperty (clickId, patch.click, nullptr);
-        state.setProperty (noiseId, patch.noise, nullptr);
-        state.setProperty (gainId, patch.gain, nullptr);
-        state.setProperty (normalizeId, patch.normalize, nullptr);
-        state.setProperty (stagesId, gabber::stagesToJson (patch.stages), nullptr);
+        bool begun = false;
+        for (const auto& [id, value] : values)
+        {
+            if (target.hasProperty (id) && target[id] == value)
+                continue;
+            if (! std::exchange (begun, true))
+                beginSettingStep ("Kick Designer");
+            target.setProperty (id, value, um);
+        }
     }
 
     stateChanged();

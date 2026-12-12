@@ -1,5 +1,7 @@
 #pragma once
 
+#include <set>
+
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "model/SongModel.h"
@@ -19,7 +21,9 @@ namespace carve::sync
 // its defaults): on the end of the generator or the effect, without the undo
 // manager, as the capture before a save always has. Then copies into each
 // plugin whatever of its tree it does not hold yet. After every full sync.
-void bindPluginStates (const model::Song&, te::Edit&, juce::UndoManager*);
+// Returns the model id of every plugin the song plays (LiveShared's keys),
+// external ones and Carve's alike: what the sync keeps shared for it.
+std::set<juce::String> bindPluginStates (const model::Song&, te::Edit&, juce::UndoManager*);
 
 // Copies a change to one model PLUGIN tree into the Carve plugin bound to it,
 // if there is one: what a change to that tree (a knob, a preset, an undo)

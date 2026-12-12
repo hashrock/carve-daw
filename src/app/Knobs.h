@@ -10,6 +10,7 @@
 
 #include "Fonts.h"
 #include "TouchUi.h"
+#include "plugins/Parameter.h"
 
 namespace carve::app
 {
@@ -469,26 +470,40 @@ private:
 class PropertyKnob : public Knob
 {
 public:
+    // `undo`: the song's UndoManager, for a property of a plugin's tree in
+    // the song (ModelBound::getEditState): a drag, or a run of wheel or key
+    // nudges, is one undo step.
     PropertyKnob (juce::ValueTree stateToEdit, const juce::Identifier& propertyToEdit,
                   const juce::String& displayName, KnobSize knobSize,
                   double minimum, double maximum, double interval, const juce::String& valueSuffix,
-                  std::function<bool()> isAliveCheck, double defaultValueToUse)
+                  std::function<bool()> isAliveCheck, double defaultValueToUse,
+                  juce::UndoManager* undo = nullptr)
         : Knob (displayName, knobSize),
           state (std::move (stateToEdit)),
           property (propertyToEdit),
           defaultValue (defaultValueToUse),
-          isAlive (std::move (isAliveCheck))
+          isAlive (std::move (isAliveCheck)),
+          undoManager (undo),
+          undoName (displayName)
     {
         dial.setRange (minimum, maximum, interval);
         dial.setTextValueSuffix (valueSuffix);
         dial.setDoubleClickReturnValue (true, defaultValue);
-        dial.onDragEnd = [this] { updateLabel(); };
+        dial.onDragStart = [this]
+        {
+            dragging = true;
+            if (undoManager != nullptr)
+                undoManager->beginNewTransaction (undoName);
+        };
+        dial.onDragEnd = [this] { dragging = false; updateLabel(); };
         dial.onValueChange = [this]
         {
             if (isRefreshing || ! isAlive())
                 return;
 
-            state.setProperty (property, dial.getValue(), nullptr);
+            if (undoManager != nullptr && ! dragging)
+                plugins::beginEditStep (*undoManager, this, undoName);
+            state.setProperty (property, dial.getValue(), undoManager);
             updateLabel();
         };
 
@@ -518,7 +533,9 @@ private:
     juce::Identifier property;
     double defaultValue = 0.0;
     std::function<bool()> isAlive;
-    bool isRefreshing = false;
+    juce::UndoManager* undoManager = nullptr;
+    juce::String undoName;
+    bool isRefreshing = false, dragging = false;
 };
 
 //==============================================================================
@@ -637,12 +654,14 @@ class PropertyChoiceBox : public juce::ComboBox,
 public:
     PropertyChoiceBox (juce::ValueTree stateToEdit, const juce::Identifier& propertyToEdit,
                        const juce::StringArray& choiceNames, juce::Array<int> choiceValues,
-                       std::function<bool()> isAliveCheck, int defaultValueToUse)
+                       std::function<bool()> isAliveCheck, int defaultValueToUse,
+                       juce::UndoManager* undo = nullptr)
         : state (std::move (stateToEdit)),
           property (propertyToEdit),
           values (std::move (choiceValues)),
           defaultValue (defaultValueToUse),
-          isAlive (std::move (isAliveCheck))
+          isAlive (std::move (isAliveCheck)),
+          undoManager (undo)
     {
         addItemList (choiceNames, 1);
         setWantsKeyboardFocus (false);
@@ -660,7 +679,11 @@ public:
             const int index = getSelectedItemIndex();
 
             if (juce::isPositiveAndBelow (index, values.size()))
-                state.setProperty (property, values[index], nullptr);
+            {
+                if (undoManager != nullptr)
+                    undoManager->beginNewTransaction (getText());
+                state.setProperty (property, values[index], undoManager);
+            }
         };
 
         refresh();
@@ -668,10 +691,11 @@ public:
 
     PropertyChoiceBox (juce::ValueTree stateToEdit, const juce::Identifier& propertyToEdit,
                        const juce::StringArray& choiceNames,
-                       std::function<bool()> isAliveCheck, int defaultValueToUse = 0)
+                       std::function<bool()> isAliveCheck, int defaultValueToUse = 0,
+                       juce::UndoManager* undo = nullptr)
         : PropertyChoiceBox (std::move (stateToEdit), propertyToEdit, choiceNames,
                              makeIndexValues (choiceNames.size()), std::move (isAliveCheck),
-                             defaultValueToUse)
+                             defaultValueToUse, undo)
     {
     }
 
@@ -704,6 +728,7 @@ private:
     juce::Array<int> values;
     int defaultValue = 0;
     std::function<bool()> isAlive;
+    juce::UndoManager* undoManager = nullptr;
     int width = 60;
     bool isRefreshing = false;
 };
@@ -714,12 +739,13 @@ class PropertyToggleButton : public juce::ToggleButton,
 public:
     PropertyToggleButton (juce::ValueTree stateToEdit, const juce::Identifier& propertyToEdit,
                           const juce::String& buttonText, std::function<bool()> isAliveCheck,
-                          bool defaultValueToUse = false)
+                          bool defaultValueToUse = false, juce::UndoManager* undo = nullptr)
         : juce::ToggleButton (buttonText),
           state (std::move (stateToEdit)),
           property (propertyToEdit),
           defaultValue (defaultValueToUse),
-          isAlive (std::move (isAliveCheck))
+          isAlive (std::move (isAliveCheck)),
+          undoManager (undo)
     {
         setWantsKeyboardFocus (false);
         width = juce::GlyphArrangement::getStringWidthInt (
@@ -730,7 +756,9 @@ public:
             if (isRefreshing || ! isAlive())
                 return;
 
-            state.setProperty (property, getToggleState(), nullptr);
+            if (undoManager != nullptr)
+                undoManager->beginNewTransaction (getButtonText());
+            state.setProperty (property, getToggleState(), undoManager);
         };
 
         refresh();
@@ -753,6 +781,7 @@ private:
     juce::Identifier property;
     bool defaultValue = false;
     std::function<bool()> isAlive;
+    juce::UndoManager* undoManager = nullptr;
     int width = 40;
     bool isRefreshing = false;
 };

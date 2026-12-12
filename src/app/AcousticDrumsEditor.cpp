@@ -56,6 +56,8 @@ AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
             if (auto* p = getPlugin())
                 p->setValue (selected, Param::level, (float) level.getValue());
     };
+    level.onDragStart = [this] { if (auto* p = getPlugin()) p->beginSettingGesture ("Acoustic Drums"); };
+    level.onDragEnd = [this] { if (auto* p = getPlugin()) p->endSettingGesture(); };
     addAndMakeVisible (level);
 
     kitHint.setFont (uiFont (fonts::small));
@@ -726,6 +728,9 @@ std::vector<AcousticDrumsEditor::SoundGraph::Handle> AcousticDrumsEditor::SoundG
 void AcousticDrumsEditor::SoundGraph::beginDrag (int handle)
 {
     if (auto* p = editor.getPlugin())
+        p->beginSettingGesture ("Acoustic Drums");
+
+    if (auto* p = editor.getPlugin())
     {
         startValue = p->getValue (editor.selected, handleParam (handle));
         startSeconds = decayHandleSeconds;
@@ -844,6 +849,25 @@ std::vector<AcousticDrumsEditor::PitchToneGraph::Handle> AcousticDrumsEditor::Pi
     return { { toScreen (tune, tone), juce::Colour (graphs::colours::rose), "Tune / Tone",
                Plugin::formatValue (Param::tune, tune) + ", " + Plugin::formatValue (Param::tone, tone),
                std::abs (tune) < 1.0e-4f && std::abs (tone) < 1.0e-4f } };
+}
+
+// A drag is one undo step.
+void AcousticDrumsEditor::SoundGraph::endDrag (int)
+{
+    if (auto* p = editor.getPlugin())
+        p->endSettingGesture();
+}
+
+void AcousticDrumsEditor::PitchToneGraph::beginDrag (int)
+{
+    if (auto* p = editor.getPlugin())
+        p->beginSettingGesture ("Acoustic Drums");
+}
+
+void AcousticDrumsEditor::PitchToneGraph::endDrag (int)
+{
+    if (auto* p = editor.getPlugin())
+        p->endSettingGesture();
 }
 
 void AcousticDrumsEditor::PitchToneGraph::dragHandle (int, juce::Point<float> position, juce::Point<float>)

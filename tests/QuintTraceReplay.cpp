@@ -351,13 +351,13 @@ struct App
         sync::bindPluginStates (song, *edit, &um);
     }
 
-    void captureLive()  { sync::captureLivePluginState (song, *edit); }
+    void captureLive()  { sync::storeHostedPluginStates (song); }
 
     // MainComponent::capturedDocument.
     juce::ValueTree captured()
     {
         auto document = song.state.createCopy();
-        sync::captureLivePluginState (Song (document), *edit, sync::CaptureFor::comparing);
+        sync::storeHostedPluginStates (Song (document));
         sync::dropStaleInstrumentStates (Song (document));
         return document;
     }

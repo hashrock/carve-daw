@@ -1,4 +1,6 @@
 #include "EditSync.h"
+#include "plugins/HostedInstance.h"
+#include "plugins/LiveShared.h"
 #include "base/PerfProbe.h"
 
 #include <map>
@@ -296,7 +298,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     { perf::Scope p ("sync.automation"); syncAutomation (song, edit, tracks); }
     { perf::Scope p ("sync.modifiers"); syncModifiers (song, tracks); }
     { perf::Scope p ("sync.returns"); syncReturns (song, edit); }
-    { perf::Scope p ("sync.duckers"); syncDuckers (song, edit); }
+    { perf::Scope p ("sync.duckers"); syncDuckers (song, edit, audition); }
 
    #if JUCE_DEBUG
     // Every debug session is a search for the class of bug this checks for:
@@ -352,58 +354,54 @@ bool waitForVoiceRenders (te::Edit& edit, int timeoutMs)
     return allDone;
 }
 
-void EditSync::captureLivePluginState()
+void EditSync::storeHostedPluginStates()
 {
-    sync::captureLivePluginState (song, edit);
+    sync::storeHostedPluginStates (song);
 }
 
-void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor purpose)
+void forEachEffect (const model::Song& song, const std::function<void (model::Effect)>& visit)
 {
-    // Every chain the song has, from one enumeration: a kind of chain that is
-    // not in that list is not in the app either, which is the only way this
-    // stays complete. It was three hand-written loops before, and the one that
-    // was missing -- the master's -- meant a limiter on the master came back
-    // at its defaults every time a song was reopened.
-    for (auto& site : sync::getEffectChainSites (song, edit))
-        for (auto effect : site.effects)
-            if (auto plugin = site.findPlugin (effect.getId()))
-                captureEffectState (effect, *plugin, purpose);
-
-    // The instruments, which belong to a generator rather than to a chain.
-    const auto generators = song.getSoundingGenerators();
-    const auto tracks = te::getAudioTracks (edit);
-
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
+    // EFFECTS lie at most this deep (SONG / MASTER / MASTERING / EFFECTS);
+    // a pattern's notes, far more of them, lie deeper and are not looked at.
+    std::function<void (const juce::ValueTree&, int)> walk = [&] (const juce::ValueTree& node, int depth)
     {
-        auto generator = generators[(size_t) i];
-
-        // The built-in instruments keep their knobs in their own tree, and
-        // until this copied it into the song every 4OSC came back at its
-        // defaults on reload.
-        if (generator.keepsPluginState())
+        for (const auto& child : node)
         {
-            // Only the instrument the generator's type plays: a track not yet
-            // rebuilt for a replaced instrument still holds the old one, whose
-            // knobs are not the new type's.
-            const char* typeName = sync::findInstrumentPluginType (generator.getType());
-
-            if (auto instrument = findInstrument (*tracks[i]))
-                if (dynamic_cast<plugins::HostedPlugin*> (instrument) == nullptr
-                     && typeName != nullptr && instrument->getPluginType() == typeName)
-                    generator.setInternalState (captureInternalState (*instrument, purpose), nullptr);
-
-            continue;
+            if (child.hasType (model::ids::EFFECTS))
+            {
+                for (const auto& effect : child)
+                    if (effect.hasType (model::ids::EFFECT))
+                        visit (model::Effect (effect));
+            }
+            else if (depth < 3)
+            {
+                walk (child, depth + 1);
+            }
         }
+    };
+    walk (song.state, 0);
+}
 
-        if (! generator.isPlugin())
-            continue;
+void storeHostedPluginStates (const model::Song& song)
+{
+    using plugins::LiveShared;
+    auto chunkOf = [] (const juce::String& key)
+    {
+        auto hosted = LiveShared::findObject<plugins::HostedInstance> (key);
+        return hosted != nullptr && hosted->isLoaded() ? hosted->saveState() : juce::String();
+    };
 
-        // The instrument, not the first hosted plugin: an insert effect can
-        // be one too.
-        if (auto external = dynamic_cast<plugins::HostedPlugin*> (findInstrument (*tracks[i])))
-            if (const auto chunk = external->saveState(); chunk.isNotEmpty())
+    forEachEffect (song, [&] (model::Effect effect)
+    {
+        // Only an external effect has an instance kept for it.
+        if (const auto chunk = chunkOf (LiveShared::effectKey (effect.getId())); chunk.isNotEmpty())
+            effect.setPluginState (chunk, nullptr);
+    });
+
+    for (auto generator : song.getGenerators())
+        if (generator.isPlugin())
+            if (const auto chunk = chunkOf (LiveShared::instrumentKey (generator.getId())); chunk.isNotEmpty())
                 generator.setPluginState (chunk, nullptr);
-    }
 }
 
 void dropStaleInstrumentStates (const model::Song& song)
@@ -435,6 +433,7 @@ EditSync::~EditSync()
     cancelPendingUpdate();
     stopTimer();
     song.state.removeListener (this);
+    plugins::LiveShared::forget (sharedKeys);
 }
 
 void EditSync::scheduleResync()
@@ -478,7 +477,12 @@ void EditSync::bindPlugins()
     // The trees it writes for plugins the song had none for are not changes
     // for the sync to act on: the plugins were built from them.
     const juce::ScopedValueSetter<bool> notAnEdit (binding, true);
-    bindPluginStates (song, edit, undoManager);
+    auto keys = bindPluginStates (song, edit, undoManager);
+
+    std::set<juce::String> gone;
+    std::set_difference (sharedKeys.begin(), sharedKeys.end(), keys.begin(), keys.end(), std::inserter (gone, gone.end()));
+    plugins::LiveShared::forget (gone);
+    sharedKeys = std::move (keys);
 }
 
 void EditSync::setUndoManager (juce::UndoManager* um)
@@ -595,7 +599,7 @@ void EditSync::applyTempoOnly()
     applyAutomationOnly();
 
     // As are a ducker's kick notes.
-    syncDuckers (song, edit);
+    syncDuckers (song, edit, audition ? &*audition : nullptr);
     editChanged();
 }
 

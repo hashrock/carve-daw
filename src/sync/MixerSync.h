@@ -18,6 +18,6 @@ void syncSends (const model::Song&, te::Edit&, te::AudioTrack&, const model::Gen
 // The generator tracks, in the order of getSoundingGenerators.
 void syncSidechains (const model::Song&, const juce::Array<te::AudioTrack*>& tracks);
 
-void syncDuckers (const model::Song&, te::Edit&);
+void syncDuckers (const model::Song&, te::Edit&, const Audition* audition);
 
 } // namespace carve::sync::detail

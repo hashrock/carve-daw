@@ -55,6 +55,11 @@ public:
     juce::String saveState() const                 { return hosted->saveState(); }
     void restoreState (const juce::String& base64)  { hosted->restoreState (base64); }
 
+    // Whether this shell made its instance, rather than taking over the one
+    // the sync kept for its model id (which holds a state newer than the
+    // song's, and is not to be handed the song's again).
+    bool madeItsInstance() const  { return madeInstance; }
+
     // HostedInstance::startOver, if the plugin is on.
     void startOver();
 
@@ -90,6 +95,7 @@ private:
     class Parameter;
 
     std::shared_ptr<HostedInstance> hosted;
+    bool madeInstance = true;
     juce::Array<Parameter*> hostedParameters;
     bool holding = false;   // tracktion's initialisations count as one user of `hosted`
     std::vector<const juce::MidiMessage*> midiPointers;

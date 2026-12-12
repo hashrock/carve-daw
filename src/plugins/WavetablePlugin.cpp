@@ -129,15 +129,21 @@ std::shared_ptr<const wt::Table> WavetablePlugin::getTable (int osc) const
    #endif
 }
 
+// Both are edits of the synth's tree in the song (one undo step each), which
+// this plugin then follows: its tree, and so its table, changes with the song's.
 void WavetablePlugin::selectFactoryTable (int osc, int index)
 {
-    wt::selectFactoryTable (state, osc, index, getUndoManager());
+    beginSettingStep ("Wavetable");
+    auto target = getEditState();
+    wt::selectFactoryTable (target, osc, index, getEditUndoManager());
     reloadTable (osc);
 }
 
 juce::String WavetablePlugin::importTable (int osc, const juce::File& file)
 {
-    auto error = wt::importTable (state, osc, file, getUndoManager());
+    beginSettingStep ("Wavetable");
+    auto target = getEditState();
+    auto error = wt::importTable (target, osc, file, getEditUndoManager());
     reloadTable (osc);
     return error;
 }

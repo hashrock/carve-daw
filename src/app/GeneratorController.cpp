@@ -1947,10 +1947,10 @@ void GeneratorController::duplicateGenerator (const juce::String& generatorId)
     if (! generator)
         return;
 
-    // The knobs turned since the last save are only in the live plugins; the
-    // copy is made from the song, so they go into it first.
-    if (onCaptureLivePluginState)
-        onCaptureLivePluginState();
+    // An external plugin's own state is in the plugin; the copy is made
+    // from the song, so it goes into it first.
+    if (onStoreHostedPluginStates)
+        onStoreHostedPluginStates();
 
     undoManager.beginNewTransaction();
     auto copy = song.duplicateGenerator (*generator, &undoManager);
@@ -2000,10 +2000,10 @@ void GeneratorController::replaceInstrument (const juce::String& generatorId, co
             newName = stem + rest;
     }
 
-    // The old instrument's knobs into the song first, so an undo brings it
-    // back as it was rather than as it was last saved.
-    if (onCaptureLivePluginState)
-        onCaptureLivePluginState();
+    // An external instrument's own state into the song first, so an undo
+    // brings it back as it was rather than as it was last saved.
+    if (onStoreHostedPluginStates)
+        onStoreHostedPluginStates();
 
     undoManager.beginNewTransaction();
     generator->replaceInstrument (type, description, &undoManager);

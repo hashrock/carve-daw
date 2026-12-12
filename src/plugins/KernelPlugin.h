@@ -75,7 +75,6 @@ public:
         if constexpr (K::info.takesMidi)
             midiScratch.reserve (maxMidiPerBlock);
 
-        LiveShared::add<K> (state, sharedOwner);
     }
 
     ~KernelPlugin() override
@@ -192,13 +191,19 @@ public:
     ParameterPtr getParameterPtr (size_t index) const  { return modelParameters[index]; }
     size_t getNumParameters() const override  { return numParameters; }
 
-    // ModelBound: the sync points the parameters at the model's PLUGIN tree.
-    void bindModelState (juce::ValueTree modelState, juce::UndoManager* um) override
+    // ModelBound: the sync points the parameters at the model's PLUGIN tree,
+    // and makes this plugin's Shared the one its model id shares (LiveShared):
+    // already so for a shell the sync made, under its ScopedCreation.
+    void bindModelState (juce::ValueTree modelState, juce::UndoManager* um, const juce::String& modelKey) override
     {
         modelTree = modelState;
         modelUndo = modelState.isValid() ? um : nullptr;
         for (auto& parameter : modelParameters)
             parameter->bindTo (modelState, um);
+
+        if constexpr (kernels::hasShared<K>)
+            if (modelKey.isNotEmpty() && LiveShared::find<K> (modelKey) != sharedOwner)
+                LiveShared::add<K> (modelKey, sharedOwner);
     }
 
     juce::ValueTree getEditState() const override  { return modelTree.isValid() ? modelTree : state; }
@@ -230,13 +235,18 @@ private:
     std::vector<const juce::MidiMessage*> midiScratch;
     te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };
 
-    // The Shared is held apart from the kernel and registered by this
-    // plugin's tree (LiveShared), so carve-core can play the same plugin from
-    // it with only the tree in hand. Before `kernel`, which borrows it.
+    // The Shared is held apart from the kernel: the one the sync keeps for
+    // the plugin's model id (LiveShared) when the sync is making this shell,
+    // so carve-core and the windows reach it with only the song in hand.
+    // Before `kernel`, which borrows it.
     static std::shared_ptr<kernels::SharedType<K>> makeShared()
     {
         if constexpr (kernels::hasShared<K>)
+        {
+            if (const auto key = LiveShared::ScopedCreation::creatingFor(); key.isNotEmpty())
+                return LiveShared::obtain<K> (key);
             return std::make_shared<kernels::SharedType<K>>();
+        }
         else
             return nullptr;
     }

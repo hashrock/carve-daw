@@ -28,13 +28,15 @@ public:
     static const bass::Kit* getKit()                   { return K::getKit(); }
 
     Technique getTechnique() const  { return (Technique) getShared().technique.load (std::memory_order_relaxed); }
+    // The switches are edits of the bass's tree in the song (writeSetting),
+    // which this plugin then follows.
     void setTechnique (Technique);
     bool isMono() const             { return getShared().mono.load (std::memory_order_relaxed); }
-    void setMono (bool shouldBeMono)  { monoValue = shouldBeMono; }
+    void setMono (bool shouldBeMono)  { writeSetting ("mono", shouldBeMono, "Mono"); }
 
     // A slide steps through the frets it crosses; fretless, it glides.
     bool isFretless() const         { return getShared().fretless.load (std::memory_order_relaxed); }
-    void setFretless (bool shouldBeFretless)  { fretlessValue = shouldBeFretless; }
+    void setFretless (bool shouldBeFretless)  { writeSetting ("fretless", shouldBeFretless, "Fretless"); }
 
     const ParameterPtr pick = getParameterPtr (K::pick), mute = getParameterPtr (K::mute),
         attack = getParameterPtr (K::attack), attackEq = getParameterPtr (K::attackEq), tone = getParameterPtr (K::tone),
@@ -48,7 +50,7 @@ public:
     // Amp: drive, then a three-band tone stack, then a level. Off until
     // switched on, so the bass as it comes is the recording.
     bool isAmpOn() const      { return getShared().ampOn.load (std::memory_order_relaxed); }
-    void setAmpOn (bool on)   { ampOnValue = on; }
+    void setAmpOn (bool on)   { writeSetting ("ampOn", on, "Amp"); }
     fx::BassAmp::Settings getAmpSettings() const;
 
     // For the editor's drawings: the knobs as the decoder takes them.

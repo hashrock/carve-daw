@@ -10,20 +10,21 @@ WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToU
     using S = KnobSize;
     auto isAlive = [this] { return controls->isAlive(); };
     auto state = controls->getState();
+    auto* undo = controls->getUndoManager();
 
     auto knob = [this] (wt::Param p, const juce::String& name, KnobSize size = KnobSize::small)
     {
         return std::make_unique<NormalisedKnob> (controls->getParameter (p), name, size);
     };
 
-    auto choice = [state, isAlive] (const juce::Identifier& id, const juce::StringArray& names, int defaultValue = 0)
+    auto choice = [state, isAlive, undo] (const juce::Identifier& id, const juce::StringArray& names, int defaultValue = 0)
     {
-        return std::make_unique<PropertyChoiceBox> (state, id, names, isAlive, defaultValue);
+        return std::make_unique<PropertyChoiceBox> (state, id, names, isAlive, defaultValue, undo);
     };
 
-    auto toggle = [state, isAlive] (const juce::Identifier& id, const juce::String& text, bool defaultValue)
+    auto toggle = [state, isAlive, undo] (const juce::Identifier& id, const juce::String& text, bool defaultValue)
     {
-        return std::make_unique<PropertyToggleButton> (state, id, text, isAlive, defaultValue);
+        return std::make_unique<PropertyToggleButton> (state, id, text, isAlive, defaultValue, undo);
     };
 
     //======================================================================
@@ -43,7 +44,7 @@ WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToU
         s.addKnob (knob (p (wt::aPan), "Pan"));
         s.newRow();
         s.addKnob (std::make_unique<PropertyKnob> (state, ids::oscVoices (o), "Unison", S::small,
-                                                   1.0, (double) wt::maxUnison, 1.0, "", isAlive, 1.0));
+                                                   1.0, (double) wt::maxUnison, 1.0, "", isAlive, 1.0, undo));
         s.addKnob (knob (p (wt::aDetune), "Detune"));
         s.addKnob (knob (p (wt::aBlend), "Blend"));
         s.addKnob (knob (p (wt::aWidth), "Width"));
@@ -59,7 +60,7 @@ WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToU
         s.addHeaderControl (toggle ("subOn", "On", false));
         s.addHeaderControl (choice ("subShape", { "Sine", "Triangle", "Saw", "Square" }));
         s.addHeaderControl (std::make_unique<PropertyChoiceBox> (state, "subOctave", juce::StringArray { "-2 oct", "-1 oct", "0 oct" },
-                                                                 juce::Array<int> { -2, -1, 0 }, isAlive, -1));
+                                                                 juce::Array<int> { -2, -1, 0 }, isAlive, -1, undo));
         s.addKnob (knob (wt::subLevel, "Level", S::medium));
     }
     {
@@ -81,7 +82,7 @@ WavetableEditor::WavetableEditor (std::unique_ptr<WavetableControls> controlsToU
         auto& s = page.add (std::make_unique<KnobSection> ("Voice"));
         s.addHeaderControl (std::make_unique<PropertyChoiceBox> (state, "polyphony",
                                                                  juce::StringArray { "Mono", "2", "4", "6", "8", "12", "16" },
-                                                                 juce::Array<int> { 1, 2, 4, 6, 8, 12, 16 }, isAlive, 8));
+                                                                 juce::Array<int> { 1, 2, 4, 6, 8, 12, 16 }, isAlive, 8, undo));
         s.addHeaderControl (toggle ("legato", "Legato", false));
         s.addKnob (knob (wt::glide, "Glide"));
         s.addKnob (knob (wt::velocity, "Velocity"));

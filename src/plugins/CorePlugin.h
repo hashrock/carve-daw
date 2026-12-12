@@ -22,14 +22,18 @@ namespace carve::plugins
 // Where its Shared (K::Shared: the meters a window reads, the non-float state
 // the message thread hands the kernel) lives is the one thing that differs by
 // type and by use. See makeCorePlugin. Nothing here is tracktion's te::Plugin:
-// a plugin is its tree, and the live Shared is found by the tree
-// (LiveShared.h).
+// a plugin is its tree, and the live Shared is found by the plugin's id in
+// the model (LiveShared.h).
 class CorePlugin
 {
 public:
     virtual ~CorePlugin() = default;
 
     virtual const kernels::PluginInfo& getInfo() const noexcept = 0;
+
+    // The input channels a sidechain's wires can reach: left, right, and a
+    // trigger for a compressor.
+    virtual int getNumInputChannels() const noexcept = 0;
     virtual size_t getNumParameters() const noexcept = 0;
     virtual const kernels::ParameterInfo& getParameterInfo (size_t index) const noexcept = 0;
 
@@ -65,10 +69,25 @@ struct SidechainWire
 };
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state);
 
+// The wires tracktion guesses when a sidechain source is set on a plugin with
+// none (MixerSync), by the plugin's input channels.
+std::vector<SidechainWire> guessSidechainWires (int numInputs);
+
+// Whether a compressor's detector hears its trigger channel: the song gives it
+// a sidechain source (MixerSync sets the same on the app's plugin). False for
+// any other plugin.
+bool setSidechainTrigger (CorePlugin&, bool trigger);
+
 // Whether carve-core plays a plugin of this PLUGIN type itself (a
 // CorePlugin): every one of Carve's. External plugins go through their
 // HostedPlugin still.
 bool isCorePluginType (const juce::String& xmlTypeName);
+
+// A type's description and its parameters (its kernel's table, in order),
+// as a window or a list of what can be automated reads them with no plugin
+// made; null and empty for a type carve-core does not play itself.
+const kernels::PluginInfo* corePluginInfo (const juce::String& xmlTypeName);
+std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String& xmlTypeName);
 
 // The plugin of type state[type], its knobs read from `state` (and kept in
 // step with it, on the message thread).
@@ -79,10 +98,10 @@ bool isCorePluginType (const juce::String& xmlTypeName);
 // suspended, cannot leave a voice or a tail in it). Otherwise, and for the
 // types whose Shared only the app's plugin can fill (the singers' prepared
 // notes, the break slicer's audio, the ducker's triggers), it plays from the
-// tree's live Shared (LiveShared): the window's meters keep moving, and what
-// the sync hands the plugin reaches the kernel. Null when the type is not a
+// Shared kept for its model id (`modelKey`, LiveShared): the window's meters
+// keep moving, and what the sync hands the plugin reaches the kernel. Null when the type is not a
 // core one, or it needs the live Shared and there is none.
-std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, bool ownShared);
+std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared);
 
 //==============================================================================
 // One automated parameter's curve, read as tracktion's AutomatableParameter

@@ -56,6 +56,10 @@ namespace
         // ducker's trigger times).
         static constexpr bool needsLiveShared = false;
 
+        // The input channels a sidechain's wires can reach (tracktion's
+        // getChannelNames): left and right, for most.
+        static constexpr int inputChannels = 2;
+
         // The non-float state in the tree, into the kernel's Shared: on
         // creation and whenever the tree changes. `borrowed`: the live
         // Shared, which its plugin keeps in step itself.
@@ -117,16 +121,14 @@ namespace
         }
     };
 
-    // The trigger switch is a property MixerSync sets; the app's plugin
-    // copies it in each block, which one that is not playing never does.
+    // A third input, for the trigger. Whether the trigger drives it is the
+    // song's to say, not the tree's: setSidechainTrigger.
     template <>
     struct CoreTraits<CompressorKernel>
     {
         static constexpr bool needsLiveShared = false;
-        static void fromState (const juce::ValueTree& state, kernels::compressor::Compressor::Shared& shared, bool)
-        {
-            shared.useSidechain.store ((bool) state.getProperty ("sidechainTrigger", false), std::memory_order_relaxed);
-        }
+        static constexpr int inputChannels = 3;
+        static void fromState (const juce::ValueTree&, kernels::compressor::Compressor::Shared&, bool) {}
     };
 
     // The choices and the tables, as WavetablePlugin hands them over. Only
@@ -194,6 +196,15 @@ namespace
         static void fromState (const juce::ValueTree&, ReferencePlayerKernel::Shared&, bool) {}
     };
 
+    template <typename K>
+    constexpr int inputChannelsOf()
+    {
+        if constexpr (requires { CoreTraits<K>::inputChannels; })
+            return CoreTraits<K>::inputChannels;
+        else
+            return 2;
+    }
+
     //==========================================================================
     template <kernels::PluginKernel K>
     class KernelCorePlugin final : public CorePlugin,
@@ -225,6 +236,7 @@ namespace
         }
 
         const kernels::PluginInfo& getInfo() const noexcept override  { return info; }
+        int getNumInputChannels() const noexcept override  { return inputChannelsOf<K>(); }
         size_t getNumParameters() const noexcept override  { return numParameters; }
         const kernels::ParameterInfo& getParameterInfo (size_t index) const noexcept override  { return K::parameters[index]; }
 
@@ -327,24 +339,28 @@ namespace
     //==========================================================================
     struct CoreType
     {
-        // `live`: play from the tree's live Shared, if it has one. Null when
-        // the type needs one and there is none.
-        std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, bool live)> make;
+        // `live`: play from the Shared kept for the plugin's model id, if
+        // there is one. Null when the type needs one and there is none.
+        std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, const juce::String& key, bool live)> make;
+        const kernels::PluginInfo* info = nullptr;
+        std::span<const kernels::ParameterInfo> parameters;
     };
 
     template <typename K>
     CoreType coreType()
     {
-        return { [] (const juce::ValueTree& state, bool live) -> std::unique_ptr<CorePlugin>
+        return { [] (const juce::ValueTree& state, const juce::String& key, bool live) -> std::unique_ptr<CorePlugin>
                  {
                      std::shared_ptr<kernels::SharedType<K>> shared;
                      if constexpr (kernels::hasShared<K>)
                          if (live || CoreTraits<K>::needsLiveShared)
-                             shared = LiveShared::find<K> (state);
+                             shared = LiveShared::find<K> (key);
                      if (CoreTraits<K>::needsLiveShared && shared == nullptr)
                          return nullptr;
                      return std::make_unique<KernelCorePlugin<K>> (state, std::move (shared));
-                 } };
+                 },
+                 &K::info,
+                 std::span<const kernels::ParameterInfo> (K::parameters.data(), kernels::numParameters<K>) };
     }
 
     // Every type carve-core plays itself, by the PLUGIN type its tree says.
@@ -396,13 +412,46 @@ bool isCorePluginType (const juce::String& xmlTypeName)
     return coreTypes().count (xmlTypeName) > 0;
 }
 
-std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, bool ownShared)
+const kernels::PluginInfo* corePluginInfo (const juce::String& xmlTypeName)
+{
+    const auto found = coreTypes().find (xmlTypeName);
+    return found != coreTypes().end() ? found->second.info : nullptr;
+}
+
+std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String& xmlTypeName)
+{
+    const auto found = coreTypes().find (xmlTypeName);
+    return found != coreTypes().end() ? found->second.parameters : std::span<const kernels::ParameterInfo>();
+}
+
+std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared)
 {
     const auto found = coreTypes().find (state[te::IDs::type].toString());
     if (found == coreTypes().end())
         return nullptr;
 
-    return found->second.make (state, ! ownShared);
+    return found->second.make (state, modelKey, ! ownShared);
+}
+
+std::vector<SidechainWire> guessSidechainWires (int numInputs)
+{
+    // te::Plugin::guessSidechainRouting's, by the plugin's input channels.
+    switch (numInputs)
+    {
+        case 1:  return { { 0, 0 }, { 1, 0 } };
+        case 2:  return { { 0, 0 }, { 1, 0 }, { 2, 1 }, { 3, 1 } };
+        case 3:  return { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 3, 2 } };
+        default: return { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 3, 3 } };
+    }
+}
+
+bool setSidechainTrigger (CorePlugin& plugin, bool trigger)
+{
+    auto* compressor = dynamic_cast<KernelCorePlugin<CompressorKernel>*> (&plugin);
+    if (compressor == nullptr)
+        return false;
+    compressor->getShared().useSidechain.store (trigger, std::memory_order_relaxed);
+    return true;
 }
 
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)

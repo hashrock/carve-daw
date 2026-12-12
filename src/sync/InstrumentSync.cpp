@@ -1,4 +1,5 @@
 #include "InstrumentSync.h"
+#include "plugins/LiveShared.h"
 
 #include "base/PerfProbe.h"
 
@@ -27,7 +28,7 @@ namespace
 
         track.pluginList.insertPlugin (plugin, 0, nullptr);
 
-        if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
+        if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()); external != nullptr && external->madeItsInstance())
             external->restoreState (generator.getPluginState());
     }
 
@@ -270,6 +271,9 @@ te::Plugin* findInstrument (te::AudioTrack& track)  { return sync::findInstrumen
 void ensureInstrument (te::Edit& edit, te::AudioTrack& track, const model::Song& song,
                        const model::Generator& generator)
 {
+    // A plugin made here plays from what the generator's id shares.
+    const plugins::LiveShared::ScopedCreation sharing (plugins::LiveShared::instrumentKey (generator.getId()));
+
     if (generator.isAudio())
     {
         // Nothing generates on an audio track: its wave clips already are

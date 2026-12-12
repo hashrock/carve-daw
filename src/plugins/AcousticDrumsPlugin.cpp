@@ -88,18 +88,28 @@ void AcousticDrumsPlugin::setValue (int pad, Param p, float value)
     value = juce::jlimit (spec.minimum, spec.maximum, value);
     const auto id = getPropertyId (pad, p);
 
-    // A knob at its default is no property at all, so a kit nobody touched
+    // An edit of the kit's tree in the song, which this plugin follows. A
+    // knob at its default is no property at all, so a kit nobody touched
     // stores nothing.
-    if (std::abs (value - spec.defaultValue) < 1.0e-6f)
-        state.removeProperty (id, nullptr);
+    auto target = getEditState();
+    const bool atDefault = std::abs (value - spec.defaultValue) < 1.0e-6f;
+    if (atDefault ? ! target.hasProperty (id) : target[id] == juce::var (value))
+        return;
+
+    beginSettingStep ("Acoustic Drums");
+    if (atDefault)
+        target.removeProperty (id, getEditUndoManager());
     else
-        state.setProperty (id, value, nullptr);
+        target.setProperty (id, value, getEditUndoManager());
 }
 
 void AcousticDrumsPlugin::resetPad (int pad)
 {
+    auto target = getEditState();
+    if (auto* um = getEditUndoManager())
+        um->beginNewTransaction ("Acoustic Drums");
     for (int p = 0; p < numParams; ++p)
-        state.removeProperty (getPropertyId (pad, (Param) p), nullptr);
+        target.removeProperty (getPropertyId (pad, (Param) p), getEditUndoManager());
 }
 
 void AcousticDrumsPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)

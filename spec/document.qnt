@@ -7,13 +7,16 @@
 // a captured copy with the one taken at the last save or load.
 //
 // Since the knobs moved into the song (m3-13a), the sync writes a state for
-// an instrument the song has none for (on the end, without the undo manager,
-// as the capture does), a knob is an undoable edit of that state, and the
-// live instrument follows the song. `legacy` keeps the knob in the plugin.
+// an instrument the song has none for (on the end, without the undo manager),
+// a knob is an undoable edit of that state, and the live instrument follows
+// the song; since m3-13a2 so is every other setting, and there is no capture
+// (only an external plugin's chunk is read back, which this does not model).
+// `legacy` keeps the knob in the plugin, and the capture.
 //
 // Where each piece comes from:
 //   replace     GeneratorController::replaceInstrument, Generator::replaceInstrument
-//   capture     sync::captureLivePluginState, Generator::setInternalState
+//   capture     legacy only: sync::captureLivePluginState, Generator::setInternalState
+//               (now sync::storeHostedPluginStates, external plugins only)
 //   sync        InstrumentSync's ensureInternalInstrument (reads getInternalState (type)),
 //               sync::bindPluginStates (writes one when there is none)
 //   turnKnob    plugins::Parameter (writes the song's state, undoably),
@@ -107,10 +110,9 @@ module document {
       val rest = if (i >= 0) d.children.removeAt(i) else d.children
       d.with("children", rest.append(holder(liveType, knob)))
     else
-      // In place for its own type, or on the end.
-      val i = d.children.lastIndex(n => n.isHolder() and n.t == liveType)
-      if (i >= 0) d.with("children", d.children.replaceAt(i, holder(liveType, knob)))
-      else d.with("children", d.children.append(holder(liveType, knob)))
+      // Gone (m3-13a2): every setting of Carve's plugins is in the song
+      // already, and a save or a comparison copies nothing of theirs.
+      d
 
   // The sync's state for an instrument the song keeps none for: the knob the
   // plugin was built with, on the end. Before m3-13a nothing did this.

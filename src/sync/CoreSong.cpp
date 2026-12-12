@@ -11,6 +11,10 @@
 #include "EngineIds.h"
 #include "SongTempo.h"
 #include "model/AudioFormats.h"
+#include "plugins/CorePlugin.h"
+#include "plugins/EffectTypes.h"
+#include "plugins/HostedInstance.h"
+#include "plugins/LiveShared.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 

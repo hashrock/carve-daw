@@ -11,6 +11,32 @@
 namespace carve::plugins
 {
 
+// Begins a new undo step for an edit by `who` (a knob, a switch) unless the
+// step open now is already its: the last write was `who`'s, under the same
+// name, no more than a short pause ago, and nothing else has begun a step
+// since. So a mouse wheel's or the arrow keys' run of nudges on one knob is
+// one undo, as a drag is. Message thread only.
+inline void beginEditStep (juce::UndoManager& um, const void* who, const juce::String& name)
+{
+    struct Last
+    {
+        const juce::UndoManager* um = nullptr;
+        const void* who = nullptr;
+        juce::uint32 ms = 0;
+    };
+    static Last last;
+    static constexpr juce::uint32 pauseMs = 700;
+
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool same = last.um == &um && last.who == who && now - last.ms <= pauseMs
+                      && um.getNumActionsInCurrentTransaction() > 0 && um.getCurrentTransactionName() == name;
+
+    if (! same)
+        um.beginNewTransaction (name);
+
+    last = { &um, who, now };
+}
+
 // One of a Carve plugin's parameters as the windows, presets and characters
 // edit it: a property of the plugin's PLUGIN tree in the song model, written
 // through the song's UndoManager. This is what replaces te::AutomatableParameter
@@ -92,11 +118,12 @@ public:
     float getCurrentNormalisedValue() const  { return valueRange.convertTo0to1 (getCurrentValue()); }
 
     // As AutomatableParameter::setParameter: clipped to the range. Outside a
-    // gesture each write is its own undo step.
+    // gesture a run of writes with no pause between (a wheel, the arrow keys)
+    // is one undo step.
     void setParameter (float value, juce::NotificationType = juce::sendNotification)
     {
         if (undoManager != nullptr && gestures == 0)
-            undoManager->beginNewTransaction (name);
+            beginEditStep (*undoManager, this, name);
         write (value);
     }
 
@@ -177,7 +204,9 @@ class ModelBound
 public:
     virtual ~ModelBound() = default;
 
-    virtual void bindModelState (juce::ValueTree modelState, juce::UndoManager*) = 0;
+    // `modelKey`: the plugin's id in the model (LiveShared::instrumentKey,
+    // effectKey), by which what it shares is found.
+    virtual void bindModelState (juce::ValueTree modelState, juce::UndoManager*, const juce::String& modelKey) = 0;
 
     // Where an edit of this plugin's state goes, and through which
     // UndoManager: the model's tree once bound, the plugin's own before.
@@ -187,6 +216,43 @@ public:
     virtual size_t getNumParameters() const = 0;
     virtual Parameter& getParameter (size_t index) = 0;
 
+    // One of the settings that are not knobs (a switch, a menu, a pad's
+    // values, a kick's patch), written where its knobs are: into the model's
+    // tree through the song's UndoManager once bound. A run of writes by the
+    // same control with no pause (`who`), or anything between
+    // beginSettingGesture and endSettingGesture (a slider's drag), is one
+    // undo step. Writes nothing when the value is there already.
+    void writeSetting (const juce::Identifier& property, const juce::var& value, const juce::String& undoName,
+                       const void* who = nullptr)
+    {
+        auto target = getEditState();
+        if (const auto* stored = target.getPropertyPointer (property); stored != nullptr && *stored == value)
+            return;
+
+        beginSettingStep (undoName, who != nullptr ? who : this);
+        target.setProperty (property, value, getEditUndoManager());
+    }
+
+    // As writeSetting, for a change of the tree's children (a table imported).
+    void beginSettingStep (const juce::String& undoName, const void* who = nullptr)
+    {
+        if (auto* um = getEditUndoManager(); um != nullptr && settingGestures == 0)
+            beginEditStep (*um, who != nullptr ? who : this, undoName);
+    }
+
+    void beginSettingGesture (const juce::String& undoName)
+    {
+        if (settingGestures++ == 0)
+            if (auto* um = getEditUndoManager())
+                um->beginNewTransaction (undoName);
+    }
+
+    void endSettingGesture()
+    {
+        if (settingGestures > 0)
+            --settingGestures;
+    }
+
     Parameter* findParameter (const juce::String& id)
     {
         for (size_t i = 0; i < getNumParameters(); ++i)
@@ -194,6 +260,9 @@ public:
                 return &getParameter (i);
         return nullptr;
     }
+
+private:
+    int settingGestures = 0;
 };
 
 } // namespace carve::plugins

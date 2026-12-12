@@ -160,6 +160,11 @@ public:
     std::function<void()> onLatencyChanged;
     std::function<void()> onChanged;
 
+    // Who set the callbacks above: the instance is the sync's (LiveShared)
+    // and outlives a tracktion shell, and a shell made in its place sets
+    // them before the old one goes, which must then leave them be.
+    const void* callbacksOwner = nullptr;
+
 private:
     class PlayHead;
 

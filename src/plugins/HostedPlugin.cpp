@@ -1,4 +1,5 @@
 #include "HostedPlugin.h"
+#include "LiveShared.h"
 
 #include <utility>
 
@@ -77,14 +78,32 @@ juce::ValueTree HostedPlugin::create (const juce::PluginDescription& description
 HostedPlugin::HostedPlugin (te::PluginCreationInfo creation)
     : te::Plugin (creation)
 {
-    const auto rate = edit.engine.getDeviceManager().getSampleRate();
-    const auto block = edit.engine.getDeviceManager().getBlockSize();
-    hosted = std::make_shared<HostedInstance> (readDescription (state), rate, block);
+    // The instance the sync keeps for the plugin's model id, if it is making
+    // this one and has one of the same plugin: it plays on as it was, a
+    // state newer than this tree's included. Otherwise a new one, kept for
+    // that id from now on.
+    const auto description = readDescription (state);
+    const auto key = LiveShared::ScopedCreation::creatingFor();
+    if (key.isNotEmpty())
+        if (auto kept = LiveShared::findObject<HostedInstance> (key);
+            kept != nullptr && kept->getDescription().createIdentifierString() == description.createIdentifierString())
+            hosted = std::move (kept);
+
+    madeInstance = hosted == nullptr;
+    if (madeInstance)
+    {
+        const auto rate = edit.engine.getDeviceManager().getSampleRate();
+        const auto block = edit.engine.getDeviceManager().getBlockSize();
+        hosted = std::make_shared<HostedInstance> (description, rate, block);
+        if (key.isNotEmpty())
+            LiveShared::addObject (key, hosted);
+    }
 
     if (! hosted->isLoaded())
         return;
 
-    hosted->restoreState (state[te::IDs::state].toString());
+    if (madeInstance)
+        hosted->restoreState (state[te::IDs::state].toString());
 
     for (const auto& p : hosted->getParameters())
     {
@@ -106,16 +125,22 @@ HostedPlugin::HostedPlugin (te::PluginCreationInfo creation)
     // one (a limiter's look-ahead switched on) means building it again.
     hosted->onLatencyChanged = [this] { edit.restartPlayback(); };
     hosted->onChanged = [this] { changed(); };
+    hosted->callbacksOwner = this;
 }
 
 HostedPlugin::~HostedPlugin()
 {
     notifyListenersOfDeletion();
 
-    // carve-core may play the instance on after this goes.
-    hosted->onParametersChanged = nullptr;
-    hosted->onLatencyChanged = nullptr;
-    hosted->onChanged = nullptr;
+    // carve-core may play the instance on after this goes, and a shell
+    // made in this one's place may have taken the callbacks over.
+    if (hosted->callbacksOwner == this)
+    {
+        hosted->onParametersChanged = nullptr;
+        hosted->onLatencyChanged = nullptr;
+        hosted->onChanged = nullptr;
+        hosted->callbacksOwner = nullptr;
+    }
     hosted->clearTimeDescriber (this);
 
     if (std::exchange (holding, false))

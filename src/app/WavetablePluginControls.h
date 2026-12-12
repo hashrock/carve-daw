@@ -23,7 +23,10 @@ public:
 
     float getParameterValue (kernels::wt::Param p) const override  { return getSynth()->getParam (p).getCurrentValue(); }
 
-    juce::ValueTree getState() override  { return getSynth()->state; }
+    // The synth's tree in the song once the sync has bound it: every
+    // setting is an edit of the song, undone as one.
+    juce::ValueTree getState() override  { return getSynth()->getEditState(); }
+    juce::UndoManager* getUndoManager() override  { return getSynth()->getEditUndoManager(); }
 
     std::shared_ptr<const kernels::wt::Table> getTable (int osc) const override  { return getSynth()->getTable (osc); }
     bool hasImportedTable (int osc) const override  { return getSynth()->hasImportedTable (osc); }

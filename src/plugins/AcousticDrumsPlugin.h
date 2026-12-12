@@ -36,7 +36,9 @@ public:
     static const ctd::Kit* getKit()                             { return K::getKit(); }
 
     float getValue (int pad, Param p) const  { return getShared().values[(size_t) pad][(size_t) p].load (std::memory_order_relaxed); }
-    void setValue (int pad, Param, float value);   // not undoable, as every knob in the app
+    // An edit of the song: a run of them with no pause, or a drag between
+    // beginSettingGesture and endSettingGesture, is one undo step.
+    void setValue (int pad, Param, float value);
     void resetPad (int pad);
 
     // For the editor's drawings: the kit's instrument for a pad (null if the
@@ -52,7 +54,7 @@ public:
         compMix = getParameterPtr (K::compMix);
 
     bool isCompressorOn() const        { return getShared().compressorOn.load (std::memory_order_relaxed); }
-    void setCompressorOn (bool on)     { compOnValue = on; }
+    void setCompressorOn (bool on)     { writeSetting ("compOn", on, "Compressor"); }
     fx::BusCompressor::Settings getCompressorSettings() const;
 
     float getGainReductionDb() const noexcept override

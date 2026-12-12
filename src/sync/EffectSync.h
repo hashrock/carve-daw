@@ -5,8 +5,7 @@
 #include "EditSync.h"
 #include "EffectChains.h"
 
-// EditSync's insert effects: reconciling a chain against the model, and
-// copying a live plugin's state back into the song.
+// EditSync's insert effects: reconciling a chain against the model.
 namespace carve::sync::detail
 {
 
@@ -22,8 +21,8 @@ void syncEffectChain (te::Edit&, const sync::EffectChainSite&,
 void syncEffects (te::Edit&, te::AudioTrack&, const model::Generator&);
 void syncMasterBus (const model::Song&, te::Edit&);
 
-// An internal plugin's state tree as the song keeps it.
-juce::ValueTree captureInternalState (te::Plugin&, CaptureFor);
-void captureEffectState (model::Effect, te::Plugin&, CaptureFor);
+// An internal plugin's state tree as the song keeps it: what the sync writes
+// into the song for a plugin the song has none for (PluginBinding).
+juce::ValueTree captureInternalState (te::Plugin&);
 
 } // namespace carve::sync::detail

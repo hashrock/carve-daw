@@ -136,7 +136,9 @@ namespace
         // same te::Plugin. Message thread.
         struct Kept
         {
-            juce::ValueTree state;
+            juce::String key;          // the plugin's model id
+            juce::ValueTree state;     // its tree; for a made-up one, the type's
+            bool madeUp = false;
             std::weak_ptr<plugins::CorePlugin> plugin;
             double sampleRate = 0.0;
             int maxBlock = 0;
@@ -209,72 +211,6 @@ namespace
         }
     };
 
-    // A group's or a return's track, by carve-core's name for it:
-    // "group:<id>" or "return:<id>".
-    te::AudioTrack* findBusTrack (te::Edit& edit, const juce::String& busId)
-    {
-        for (auto* track : te::getAudioTracks (edit))
-            if ((isGroupTrack (*track) && busId == "group:" + getGroupTrackId (*track))
-                || (isReturnTrack (*track) && busId == "return:" + getReturnTrackId (*track)))
-                return track;
-        return nullptr;
-    }
-
-    te::Plugin* instrumentOf (te::AudioTrack& track)
-    {
-        for (auto* plugin : track.pluginList)
-            if (plugin->isSynth())
-                return plugin;
-        return nullptr;
-    }
-
-    // The plugins EditSync made, found by the model's ids: what the song
-    // carve-core plays (CoreSong.h) names. Of a plugin of Carve's own, only
-    // its tree is handed on (CorePluginRef).
-    class EditInstances : public CoreInstances
-    {
-    public:
-        explicit EditInstances (te::Edit& e) : edit (e) {}
-
-        CorePluginRef instrument (const juce::String& generatorId) override
-        {
-            return refOf (instrumentPlugin (generatorId));
-        }
-
-        CorePluginRef effect (const juce::String& ownerId, const juce::String& effectId) override
-        {
-            if (ownerId.isEmpty())
-                return refOf (detail::findEffectPlugin (edit.getMasterPluginList(), effectId));
-            auto* track = ownerId.startsWith ("group:") || ownerId.startsWith ("return:") ? findBusTrack (edit, ownerId)
-                                                                                          : findGeneratorTrack (edit, ownerId);
-            return refOf (track != nullptr ? detail::findEffectPlugin (*track, effectId) : nullptr);
-        }
-
-        te::Plugin* singer (const juce::String& generatorId) override
-        {
-            auto* plugin = instrumentPlugin (generatorId);
-            return dynamic_cast<plugins::UtauPlugin*> (plugin) != nullptr || dynamic_cast<plugins::VocalModelPlugin*> (plugin) != nullptr
-                       ? plugin : nullptr;
-        }
-
-    private:
-        te::Plugin* instrumentPlugin (const juce::String& generatorId)
-        {
-            auto* track = findGeneratorTrack (edit, generatorId);
-            return track != nullptr ? instrumentOf (*track) : nullptr;
-        }
-
-        static CorePluginRef refOf (te::Plugin* plugin)
-        {
-            if (plugin == nullptr)
-                return {};
-            auto* external = dynamic_cast<plugins::HostedPlugin*> (plugin);
-            return { plugin->state, external != nullptr ? external->getHosted() : nullptr };
-        }
-
-        te::Edit& edit;
-    };
-
     //==============================================================================
     // The model's automation of one of a generator's plugins (`target`: the
     // effect's id, or the instrument's), as AutomationSync puts it on the
@@ -336,26 +272,29 @@ namespace
         }
     }
 
-    // A core plugin for a PLUGIN tree. Playback's plays on through a song
-    // loaded again (Host::kept), from the tree's live Shared (the one the
-    // app's windows read); an export's and an analysis's is a new one of its
-    // own (CorePlugin.h).
-    std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, const juce::ValueTree& state)
+    // A core plugin for a plugin of the song. Playback's plays on through a
+    // song loaded again (Host::kept) -- the same tree, or for a tree made up
+    // the same model id and type -- from the Shared kept for its model id
+    // (the one the app's windows read); an export's and an analysis's is a
+    // new one of its own (CorePlugin.h).
+    std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, const CorePluginRef& ref)
     {
+        const auto& state = ref.state;
         if (! plugins::isCorePluginType (state[te::IDs::type].toString()))
             return nullptr;
 
         if (! host.playback)
-            return plugins::makeCorePlugin (state, true);
+            return plugins::makeCorePlugin (state, ref.key, true);
 
         std::erase_if (host.kept, [] (const Host::Kept& k) { return k.plugin.expired(); });
         for (const auto& k : host.kept)
-            if (k.state == state)
+            if (k.key == ref.key
+                && (k.state == state || (ref.madeUp && k.madeUp && k.state[te::IDs::type] == state[te::IDs::type])))
                 return k.plugin.lock();
 
-        std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (state, false);
+        std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (state, ref.key, false);
         if (made != nullptr)
-            host.kept.push_back ({ state, made });
+            host.kept.push_back ({ ref.key, state, ref.madeUp, made });
         return made;
     }
 
@@ -372,7 +311,7 @@ namespace
         // has no plugin for -- an external plugin this machine cannot load,
         // say -- is still made, as tracktion's graph has it: an effect that
         // passes its input through, an instrument that is silent.
-        EditInstances instances (*host.edit);
+        ModelInstances instances (*host.song, host.edit);
         auto* instance = new Instance();
         instance->effect = effectId.isNotEmpty();
         const auto owner = busId.isNotEmpty() ? busId : generatorId;
@@ -380,15 +319,13 @@ namespace
         if (found.hosted != nullptr)
         {
             instance->hosted = found.hosted;
-            instance->enabled = found.state.getProperty (te::IDs::enabled, true);
             if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
                 readHostedAutomation (*instance, *host.song, generatorId,
                                       instance->effect ? effectId : juce::String (model::AutomationLane::instrumentTarget));
-            instance->wires = plugins::sidechainWiresOf (found.state);
         }
         else if (found.exists())
         {
-            instance->core = corePluginFor (host, found.state);
+            instance->core = corePluginFor (host, found);
         }
         if (instance->core != nullptr)
         {
@@ -412,9 +349,21 @@ namespace
                 instance->fixed.resize (instance->core->getNumParameters());
             }
             instance->values.resize (instance->core->getNumParameters());
-            instance->wires = plugins::sidechainWiresOf (found.state);
         }
         instance->hearsSidechain = spec["sidechain"].toString().isNotEmpty();
+
+        // The sidechain's wires: a song's own (from before Carve set them
+        // itself), or as tracktion guesses them when MixerSync sets a source
+        // on a plugin with none. And a compressor's trigger, which hears them.
+        if (instance->hearsSidechain && (instance->core != nullptr || instance->hosted != nullptr))
+        {
+            instance->wires = plugins::sidechainWiresOf (found.state);
+            if (instance->wires.empty())
+                instance->wires = plugins::guessSidechainWires (instance->core != nullptr ? instance->core->getNumInputChannels()
+                                                                                          : instance->hosted->getNumInputs());
+        }
+        if (instance->core != nullptr)
+            plugins::setSidechainTrigger (*instance->core, instance->hearsSidechain);
         instance->key = instance->effect ? effectKey (owner, effectId) : instrumentKey (generatorId);
         instance->live = host.live;
         instance->live->byKey[instance->key] = instance;
@@ -994,7 +943,7 @@ namespace
     juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, const Listening& listening,
                           juce::StringArray& skipped)
     {
-        EditInstances instances (edit);
+        ModelInstances instances (song, &edit);
         return coreSongOf (song, sampleRate, listening, instances, edit.engine, skipped);
     }
 

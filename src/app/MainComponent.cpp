@@ -166,12 +166,12 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
         bounceClip (clip, toSlicer);
     };
 
-    generatorController->onCaptureLivePluginState = [this]
+    generatorController->onStoreHostedPluginStates = [this]
     {
         if (editSync != nullptr)
         {
             const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-            editSync->captureLivePluginState();
+            editSync->storeHostedPluginStates();
         }
     };
 
@@ -298,7 +298,8 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
 
     addAndMakeVisible (*transportBar);
     // The automation lane's parameter menu: names and ranges come from the
-    // live plugins, which the playlist deliberately cannot reach.
+    // plugins' tables and the external plugins' instances (CoreSong.h), which
+    // the playlist deliberately cannot reach.
     playlist.getAutomatableParams = [this] (const juce::String& generatorId)
     {
         std::vector<PlaylistComponent::AutomatableParamInfo> result;
@@ -312,33 +313,8 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
         result.push_back ({ model::AutomationLane::volumeTarget, {}, "Volume", 0.0f, 1.0f, 0.65f });
         result.push_back ({ model::AutomationLane::panTarget, {}, "Pan", -1.0f, 1.0f, 0.0f });
 
-        if (auto* track = sync::findGeneratorTrack (*edit, generatorId))
-        {
-            auto addParams = [&result] (te::Plugin* plugin, const juce::String& target,
-                                        const juce::String& suffix)
-            {
-                if (plugin == nullptr)
-                    return;
-
-                for (auto param : plugin->getAutomatableParameters())
-                {
-                    const auto range = param->getValueRange();
-                    result.push_back ({ target, param->paramID,
-                                        param->getParameterName() + suffix,
-                                        range.getStart(), range.getEnd(),
-                                        param->getCurrentValue() });
-                }
-            };
-
-            addParams (sync::findInstrumentPlugin (*track),
-                       model::AutomationLane::instrumentTarget, " (inst)");
-
-            for (const auto& effect : generator->getEffectChain().getEffects())
-                for (auto plugin : track->pluginList.getPlugins())
-                    if (plugin->state.getProperty (sync::effectIdProperty).toString() == effect.getId())
-                        addParams (plugin, effect.getId(),
-                                   " (" + plugin->getShortName (6) + ")");
-        }
+        for (const auto& p : sync::automatableParametersOf (song, *generator, " (inst)"))
+            result.push_back ({ p.target, p.paramId, p.name, p.minimum, p.maximum, p.current });
 
         return result;
     };
@@ -519,6 +495,10 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // last note into a pattern that has just been replaced.
     midiInput->setSong (song);
 
+    // The old sync first: it lets go of what it kept shared for the old
+    // song's plugins (plugins::LiveShared) before the new one keeps its own,
+    // which may have the same ids (the same file, opened again).
+    editSync.reset();
     editSync = std::make_unique<sync::EditSync> (song, *edit);
 
     // Carve's plugins keep their settings in the song: a knob is an edit,
@@ -745,14 +725,15 @@ juce::ValueTree MainComponent::capturedDocument()
 {
     auto document = song.state.createCopy();
 
+    // What external plugins hold of their own, from the instances the sync
+    // keeps for the song's plugins (a resync first, so a plugin just added
+    // has one).
     if (editSync != nullptr)
     {
-        // The capture matches generators to tracks by position, which only
-        // holds once the Edit has caught up with the song.
         if (editSync->isResyncPending())
             editSync->resyncNow();
 
-        sync::captureLivePluginState (model::Song (document), *edit, sync::CaptureFor::comparing);
+        sync::storeHostedPluginStates (model::Song (document));
     }
 
     // A state for an instrument the generator no longer plays is read by
@@ -821,17 +802,14 @@ void MainComponent::redo()
 void MainComponent::undoOrRedo (bool isUndo)
 {
     // An undo or redo that changes a generator's instrument has the sync
-    // build another one, from the state the song keeps for its type. The
-    // knobs turned since the last capture are only in the live plugin, so
-    // they go into the song first, as before a replace: otherwise replace,
-    // turn a knob, undo, redo brought the new instrument back without the
-    // turn (#153; spec/document.qnt, knobsKept). The capture writes each
-    // type's state in place or on the end, which moves nothing the history
-    // remembers.
+    // build another one, from what the song keeps for it. Carve's plugins keep
+    // every setting in the song already (#153; spec/document.qnt, knobsKept);
+    // an external plugin's own state goes in first, as before a replace. It is
+    // written in place, which moves nothing the history remembers.
     if (editSync != nullptr)
     {
         const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->captureLivePluginState();
+        editSync->storeHostedPluginStates();
     }
 
     if (isUndo)
@@ -1275,23 +1253,6 @@ void MainComponent::openExport()
                 safe->exportWindow.reset();
         });
     };
-
-    // The live plugin state belongs in the model before anything renders from
-    // it, exactly as it does before a save.
-    //
-    // Not an edit, though. Copying it in rewrites every instrument's and
-    // effect's state node whether or not anything in it differs, and a song
-    // that never had them stored (a sample song, a new synth) gains them for
-    // the first time -- either way the tree hears a change and the document
-    // went unsaved just for opening this window. What it copies is not the
-    // user's doing either: turning a plugin's knob changes the plugin's own
-    // tree, never the song's, so it never made the document unsaved before
-    // the copy and does not after it.
-    if (editSync != nullptr)
-    {
-        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->captureLivePluginState();
-    }
 
     exportWindow = std::make_unique<ExportWindow> (*edit, song, std::move (onClose));
     exportWindow->setUndoManager (&undoManager);
@@ -1831,7 +1792,7 @@ void MainComponent::openMixCheck()
             if (editSync->isResyncPending())
                 editSync->resyncNow();
 
-            sync::captureLivePluginState (model::Song (document), *edit);
+            sync::storeHostedPluginStates (model::Song (document));
         }
         return document;
     };
@@ -2272,7 +2233,7 @@ void MainComponent::writeSongBundleTo (const juce::File& zipFile)
     if (editSync != nullptr)
     {
         const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->captureLivePluginState();
+        editSync->storeHostedPluginStates();
     }
 
     auto bundle = model::planSongBundle (song);
@@ -2562,7 +2523,7 @@ bool MainComponent::writeSongTo (const juce::File& file)
     if (editSync != nullptr)
     {
         const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->captureLivePluginState();
+        editSync->storeHostedPluginStates();
     }
 
     if (! song.saveToFile (file))

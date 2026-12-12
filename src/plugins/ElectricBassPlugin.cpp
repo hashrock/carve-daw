@@ -57,7 +57,7 @@ void ElectricBassPlugin::readSwitches (const juce::ValueTree& v, K::Shared& shar
 
 void ElectricBassPlugin::setTechnique (Technique t)
 {
-    techniqueValue = t == Technique::pluck ? "pluck" : t == Technique::slide ? "slide" : "hammer";
+    writeSetting ("technique", t == Technique::pluck ? "pluck" : t == Technique::slide ? "slide" : "hammer", "Technique");
 }
 
 fx::BassAmp::Settings ElectricBassPlugin::getAmpSettings() const  { return K::makeAmpSettings (currentValues()); }

@@ -2,6 +2,7 @@
 
 #include "EngineIds.h"
 #include "plugins/HostedPlugin.h"
+#include "plugins/LiveShared.h"
 #include "InstrumentSync.h"
 #include "../plugins/EffectTypes.h"
 
@@ -12,6 +13,8 @@ namespace
 {
     te::Plugin::Ptr createEffectPlugin (te::Edit& edit, const model::Effect& effect)
     {
+        // It plays from what the effect's id shares.
+        const plugins::LiveShared::ScopedCreation sharing (plugins::LiveShared::effectKey (effect.getId()));
         te::Plugin::Ptr plugin;
 
         if (effect.isExternal())
@@ -42,7 +45,7 @@ namespace
         {
             plugin->state.setProperty (effectIdProperty, effect.getId(), nullptr);
 
-            if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
+            if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()); external != nullptr && external->madeItsInstance())
                 external->restoreState (effect.getPluginState());
         }
 
@@ -134,20 +137,6 @@ namespace
                  || child.hasType (juce::Identifier ("MODIFIERASSIGNMENTS")))
                 captured.removeChild (i, nullptr);
         }
-
-        return captured;
-    }
-
-    // For a comparison with an earlier capture (whether the song has unsaved
-    // changes): a parameter that automation or a modulator drives is written
-    // into the plugin's tree by playback, which is not the user changing it,
-    // and its stored value is overridden on every play anyway.
-    juce::ValueTree forComparison (juce::ValueTree captured, te::Plugin& plugin)
-    {
-        for (auto* parameter : plugin.getAutomatableParameters())
-            if (parameter->paramID.isNotEmpty()
-                 && (parameter->hasAutomationPoints() || parameter->isAutomationActive()))
-                captured.removeProperty (juce::Identifier (parameter->paramID), nullptr);
 
         return captured;
     }
@@ -244,23 +233,9 @@ void syncMasterBus (const model::Song& song, te::Edit& edit)
             volume->setVolumeDb (master.getVolumeDb());
 }
 
-juce::ValueTree captureInternalState (te::Plugin& plugin, CaptureFor purpose)
+juce::ValueTree captureInternalState (te::Plugin& plugin)
 {
-    auto captured = captureInternalState (plugin);
-    return purpose == CaptureFor::comparing ? forComparison (captured, plugin) : captured;
-}
-
-void captureEffectState (model::Effect effect, te::Plugin& plugin, CaptureFor purpose)
-{
-    if (auto external = dynamic_cast<plugins::HostedPlugin*> (&plugin))
-    {
-        if (const auto chunk = external->saveState(); chunk.isNotEmpty())
-            effect.setPluginState (chunk, nullptr);
-
-        return;
-    }
-
-    effect.setInternalState (captureInternalState (plugin, purpose), nullptr);
+    return captureInternalState (static_cast<const te::Plugin&> (plugin));
 }
 
 } // namespace carve::sync::detail

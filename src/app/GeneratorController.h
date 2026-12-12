@@ -121,10 +121,11 @@ public:
     // hung off screenArea -- the playlist's "+ Generator" button.
     void showAddGeneratorMenu (juce::Rectangle<int> screenArea);
 
-    // Copies what the live plugins hold into the song (EditSync's capture).
-    // A duplicate is made from the song, and a knob turned since the last
-    // save is only in the plugin until this runs.
-    std::function<void()> onCaptureLivePluginState;
+    // Copies the external plugins' own states into the song
+    // (sync::storeHostedPluginStates): a duplicate is made from the song,
+    // and what a plugin's own window changed is only in the plugin until
+    // this runs.
+    std::function<void()> onStoreHostedPluginStates;
 
     // The generator menu's Bounce submenu: render this generator's track,
     // then make a slicer of it (toSlicer) or just keep the file. The owner
