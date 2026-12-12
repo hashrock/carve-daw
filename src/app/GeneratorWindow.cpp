@@ -1,4 +1,5 @@
 #include "GeneratorWindow.h"
+#include "AppSettings.h"
 
 #include "plugins/SamplerPlugin.h"
 #include "plugins/HostedPlugin.h"
@@ -596,7 +597,7 @@ void InstrumentView::refreshPadControls()
                             juce::dontSendNotification);
 }
 
-GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um, EditorHost& host,
+GeneratorWindow::GeneratorWindow (juce::UndoManager& um, EditorHost& host,
                  std::function<void()> onCloseCallback,
                  std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow ("Generator",
@@ -604,9 +605,9 @@ GeneratorWindow::GeneratorWindow (te::Engine& engine, juce::UndoManager& um, Edi
                             juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseCallback)),
       onKey (std::move (keyHandler)),
-      appSettings (engine.getPropertyStorage().getPropertiesFile()),
+      appSettings (AppSettings::get()),
       instrumentView (host),
-      rollContent (engine, um)
+      rollContent (um)
 {
     // The window only reports gestures; the host stays the selection and
     // model-edit authority, and its refresh comes back around through

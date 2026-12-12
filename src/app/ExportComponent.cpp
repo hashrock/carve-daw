@@ -1,4 +1,5 @@
 #include "ExportComponent.h"
+#include "AudioDevices.h"
 #include "AppFiles.h"
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
@@ -101,7 +102,7 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     formatBox.addItem ("WAV", (int) Format::wav);
 
-    if (edit.engine.getAudioFileFormatManager().getOggFormat() != nullptr)
+    if (formats->getOggFormat() != nullptr)
         formatBox.addItem ("Ogg Vorbis", (int) Format::ogg);
 
     if (const auto aac = getAudioCodecFormat (AudioCodec::aac))
@@ -136,7 +137,7 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
         refreshOptions();
     };
 
-    auto* format = edit.engine.getAudioFileFormatManager().getDefaultFormat();
+    auto* format = formats->getWavFormat();
     const auto possibleRates = format != nullptr ? format->getPossibleSampleRates()
                                                  : juce::Array<int>();
     const auto possibleDepths = format != nullptr ? format->getPossibleBitDepths()
@@ -152,7 +153,7 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     // Default to what the app is playing at, so an export matches what was
     // heard unless the user asks for something else.
-    const auto deviceRate = (int) edit.engine.getDeviceManager().getSampleRate();
+    const auto deviceRate = (int) AudioDevices::currentSampleRate();
     sampleRateBox.setSelectedId (sampleRateBox.indexOfItemId (deviceRate) >= 0 ? deviceRate : 44100,
                                  juce::dontSendNotification);
     bitDepthBox.setSelectedId (24, juce::dontSendNotification);
@@ -470,7 +471,7 @@ void ExportComponent::fillQualityBox()
             qualityBox.setSelectedId (found->defaultBitrate, juce::dontSendNotification);
         }
     }
-    else if (auto* ogg = edit.engine.getAudioFileFormatManager().getOggFormat())
+    else if (auto* ogg = formats->getOggFormat())
     {
         const auto qualities = ogg->getQualityOptions();
 
@@ -498,8 +499,7 @@ bool ExportComponent::isGameLoopExport() const
 juce::AudioFormat* ExportComponent::getSelectedFormat() const
 {
     // An MP4's sound is rendered to a WAV first.
-    auto& formats = edit.engine.getAudioFileFormatManager();
-    return isOggExport() ? formats.getOggFormat() : formats.getWavFormat();
+    return isOggExport() ? formats->getOggFormat() : formats->getWavFormat();
 }
 
 juce::String ExportComponent::getSelectedExtension() const
@@ -822,7 +822,7 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
     if (isRendering() || newJobs.empty())
         return;
 
-    if (edit.engine.getAudioFileFormatManager().getDefaultFormat() == nullptr)
+    if (formats->getWavFormat() == nullptr)
     {
         setStatus (TRANS ("No audio format available to write with"), errorColour);
         return;
@@ -871,21 +871,19 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
 
 bool ExportComponent::startCurrentJob()
 {
-    auto& engine = edit.engine;
     const auto& job = jobs[currentJob];
 
     job.destination.deleteFile();
 
     te::Renderer::Parameters params (edit);
     params.destFile = job.destination;
-    params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
+    params.audioFormat = formats->getWavFormat();
     params.bitDepth = isMp4Export() ? 24 : bitDepthBox.getSelectedId();
     params.sampleRateForAudio = (double) sampleRateBox.getSelectedId();
     // The device's, so a render lands on the same block boundaries playback
     // did -- but not its zero: a device that never opened would otherwise
     // leave the render asking for blocks of nothing.
-    const auto deviceBlockSize = engine.getDeviceManager().getBlockSize();
-    params.blockSizeForAudio = deviceBlockSize > 0 ? deviceBlockSize : 512;
+    params.blockSizeForAudio = AudioDevices::currentBlockSize();
     params.time = getTimeRange();
     params.usePlugins = true;
     params.useMasterPlugins = job.includeMasterPlugins;
@@ -894,7 +892,7 @@ bool ExportComponent::startCurrentJob()
 
     // Started early and trimmed afterwards: tracktion's first block is wrong
     // whenever the graph has latency -- the master limiter's is enough.
-    preroll = sync::applyPreroll (params, engine);
+    preroll = sync::applyPreroll (params);
 
     juce::String why;
     renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Export", why);
@@ -908,14 +906,14 @@ bool ExportComponent::startCurrentJob()
     }
 
     renderThread = renderJob->makeThread (
-        [&engine, render = preroll, output = [this]
+        [render = preroll, output = [this]
         {
             auto o = getRenderOutput();
             o.report = lastReport = std::make_shared<sync::RenderReport>();
             return o;
         }()] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (render, engine, output, std::move (shouldStop));
+            return sync::finishPreroll (render, output, std::move (shouldStop));
         });
     renderThread->startThread (juce::Thread::Priority::normal);
 

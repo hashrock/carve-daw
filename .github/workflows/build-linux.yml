@@ -69,12 +69,21 @@ jobs:
           key: linux
           max-size: 1G
 
+      # carve-core, the Rust engine every release build carries
+      # (CARVE_RUST_WAVETABLE, as macos.yml and scripts/release.sh).
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core -> ../build-linux/carve-core-target
+
       - name: Configure
         run: |
           cmake -B build-linux \
             -DCMAKE_BUILD_TYPE=Release \
             -DCARVE_DEPS_DIR="$PWD/build-linux/_deps/shared" \
             -DCARVE_BUILD_TESTS=OFF \
+            -DCARVE_RUST_WAVETABLE=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
@@ -85,6 +94,13 @@ jobs:
       # demo song proves the binary starts, loads its plugins and writes audio.
       - name: Smoke test
         run: ./build-linux/carve-render_artefacts/Release/carve-render --demo demo.wav && test -s demo.wav
+
+      # The same demo through carve-core, and each Rust port against its C++
+      # kernel: what the shipped app plays when carve-core playback is on.
+      - name: carve-core check
+        run: |
+          ./build-linux/carve-render_artefacts/Release/carve-render --core --demo demo-core.wav && test -s demo-core.wav
+          ./build-linux/carve-render_artefacts/Release/carve-render --check-rust-ports
 
       # The video export through the ffmpeg a user would have installed
       # (src/export/VideoEncoderFfmpeg.cpp): Ubuntu's, with libx264 and AAC, so

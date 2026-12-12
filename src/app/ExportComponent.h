@@ -8,6 +8,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "model/AudioFormats.h"
 #include "model/SongModel.h"
 #include "RenderJob.h"
 #include "RenderThread.h"
@@ -213,6 +214,7 @@ private:
     static constexpr int labelColumnWidth = 92;
 
     te::Edit& edit;
+    juce::SharedResourcePointer<model::AudioFormats> formats;
     model::Song song;
     juce::UndoManager* undoManager = nullptr;
 

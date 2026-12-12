@@ -98,7 +98,7 @@ src/playground/
 
   | フェイク | 本物 | 中身 | これで載ったもの |
   |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `Engine`（設定フォルダ、読めるオーディオ形式、開かないデバイス）、`AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | PianoRollWindow（PianoRollContent）、SampleBrowser、TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `AutomatableParameter`（値と範囲だけ）、`LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | TransportBar、LevelMeterView、FaderLookAndFeel、ParameterKnob、ParameterSliderRow、CompressorPanel |
   | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
 
   メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
@@ -110,7 +110,7 @@ src/playground/
   なぜ「インターフェイスを切り出す」のではなくフェイクか: ヘッダを tracktion 非依存に
   分割するとアプリ側の変更が大きい（作った当時は、並行していたエディタのヘッダ → .cpp
   分割とも衝突した）。フェイクならアプリ側はほぼ無変更（下の 2 点だけ）で、依存している
-  API が小さい（PianoRollWindow.h は `te::Engine` の設定フォルダ 1 か所、TransportBar は
+  API が小さい（TransportBar は
   トランスポートの 10 メンバほど）ものから順に載せられる。依存が大きいもの（Mixer、
   楽器エディタ）は、下の「残り」のとおり分割と組み合わせる。
 
@@ -267,8 +267,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 | コンポーネント | フェイクで代わりにしたもの |
 |---|---|
-| `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | `te::Engine`（設定ファイルの置き場所だけ） |
-| `SampleBrowser`（Parts/SampleBrowser） | `te::Engine`（設定ファイルの置き場所、JUCE の基本フォーマットだけの `AudioFormatManager`）と、試聴を鳴らす `AudioDeviceManager`（偽の Engine が持つ、デバイスを開かないもの）。場所とフォルダーはストーリーが一時フォルダーに作る |
+| `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | なし（設定ファイルの置き場所は `AppSettings`。Playground では一時フォルダー） |
+| `SampleBrowser`（Parts/SampleBrowser） | 試聴を鳴らす `AudioDeviceManager`（ストーリーが作る、デバイスを開かないもの）。設定ファイルの置き場所は `AppSettings`（Playground では一時フォルダー）、読める形式は `model::AudioFormats`。場所とフォルダーはストーリーが一時フォルダーに作る |
 | `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
 | `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | `te::AutomatableParameter` |

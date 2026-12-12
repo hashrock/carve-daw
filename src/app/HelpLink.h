@@ -11,7 +11,7 @@ namespace carve::app
 // type's own editor running beside an article on what it does
 // (carve-core/web/www/help). A type has a page when its layout table names
 // one (EditorLayout::helpPage).
-inline const char* const helpSite = "https://hashrock.github.io/carve-daw/help/";
+inline const char* const helpSite = "https://hashrock.github.io/carve-daw/docs/help/";
 
 // The page for a plugin type, or an empty URL when it has none.
 inline juce::URL helpPageFor (const juce::String& pluginType)

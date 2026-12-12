@@ -11,6 +11,7 @@
 #include "FlipbookEditor.h"
 #include "RecentMediaList.h"
 #include "SoundLibrary.h"
+#include "model/AudioFormats.h"
 #include "model/Capture.h"
 #include "model/SongModel.h"
 
@@ -33,7 +34,7 @@ class GeneratorController : public EditorHost,
                             private juce::AsyncUpdater
 {
 public:
-    GeneratorController (te::Engine& engineToUse, model::Song songModel, juce::UndoManager& um);
+    GeneratorController (model::Song songModel, juce::UndoManager& um);
     ~GeneratorController() override;
 
     // (generatorId, patternId) — patternId may be empty if none exists
@@ -371,7 +372,7 @@ private:
     // pitch (model/UstImport.h).
     void importUstIntoPattern (const juce::String& generatorId, const juce::String& patternId);
 
-    te::Engine& engine;
+    juce::SharedResourcePointer<model::AudioFormats> audioFormats;
     const SoundLibrary* soundLibrary = nullptr;
     model::Song song;
     juce::UndoManager& undoManager;

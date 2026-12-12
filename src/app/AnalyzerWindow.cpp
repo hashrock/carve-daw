@@ -1,4 +1,5 @@
 #include "AnalyzerWindow.h"
+#include "AppSettings.h"
 
 namespace carve::app
 {
@@ -519,7 +520,7 @@ void AnalyzerComponent::timerCallback()
     repaint();
 }
 
-AnalyzerWindow::AnalyzerWindow (te::Engine& engine, plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
+AnalyzerWindow::AnalyzerWindow (plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
                 std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow ("Analyzer", juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseCallback)), onKey (std::move (keyHandler)), content (analyzer, reference)
@@ -528,7 +529,7 @@ AnalyzerWindow::AnalyzerWindow (te::Engine& engine, plugins::MasterAnalyzerPlugi
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     options.millisecondsBeforeSaving = 500;
     settings = std::make_unique<juce::PropertiesFile> (
-        engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("windows.settings"), options);
+        AppSettings::getFolder().getChildFile ("windows.settings"), options);
 
     setContentNonOwned (&content, true);
     useSystemTitleBar (*this);

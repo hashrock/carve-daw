@@ -22,7 +22,7 @@ namespace carve::app
 // itself out, where the sound comes out, and which MIDI keyboards it listens
 // to.
 //
-// The language is kept in the engine's settings file and read at the next
+// The language is kept in the app's settings file (AppSettings.h) and read at the next
 // launch (see LanguageSettings.h); onRestart, when given, restarts the app
 // for it. The two device lists are the app's own (AudioDevices.h) -- the
 // audio half is JUCE's device selector pointed at the app's AudioDeviceManager,
@@ -45,7 +45,7 @@ class SettingsComponent : public juce::Component,
                           private juce::ChangeListener
 {
 public:
-    SettingsComponent (te::Engine&, AudioDevices&, std::function<void()> onRestart,
+    SettingsComponent (AudioDevices&, std::function<void()> onRestart,
                        std::function<bool (bool)> onCorePlayback = {});
     ~SettingsComponent() override;
 

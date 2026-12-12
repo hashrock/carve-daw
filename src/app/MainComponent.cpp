@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "AppSettings.h"
 #include "CorePlaybackSettings.h"
 #include "MessageBoxes.h"
 #include "base/PerfProbe.h"
@@ -134,7 +135,7 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
     transportBar->onCapture = [this] { capturePlayed(); };
 
     soundLibrary = std::make_unique<SoundLibrary>();
-    generatorController = std::make_unique<GeneratorController> (engine, song, undoManager);
+    generatorController = std::make_unique<GeneratorController> (song, undoManager);
     generatorController->setSoundLibrary (soundLibrary.get());
     generatorController->onSelectionChanged = [this] (const juce::String& generatorId,
                                              const juce::String& patternId)
@@ -965,7 +966,7 @@ void MainComponent::openGeneratorWindow (GeneratorWindow::Tab tab)
         // the editors' gestures go straight to it, and its refresh comes back
         // around through onPatternsChanged to restock the picker and recolour
         // the pads. It is made with this component and outlives the window.
-        generatorWindow = std::make_unique<GeneratorWindow> (engine, undoManager, *generatorController,
+        generatorWindow = std::make_unique<GeneratorWindow> (undoManager, *generatorController,
                                                              std::move (onClose), std::move (keyHandler));
 
         generatorWindow->setPreviewNoteCallback (
@@ -1368,7 +1369,7 @@ void MainComponent::startupUpdateCheck()
     if constexpr (! updates::available)
         return;
 
-    auto& settings = engine.getPropertyStorage().getPropertiesFile();
+    auto& settings = AppSettings::get();
 
     if (! settings.containsKey (updates::automaticKey))
     {
@@ -1399,7 +1400,7 @@ void MainComponent::askAboutUpdateChecks()
         if (safe == nullptr)
             return;
 
-        auto& settings = safe->engine.getPropertyStorage().getPropertiesFile();
+        auto& settings = AppSettings::get();
         settings.setValue (updates::automaticKey, result == 1);
         settings.saveIfNeeded();
 
@@ -1433,7 +1434,7 @@ void MainComponent::finishUpdateCheck (UpdateChecker::Outcome outcome, bool user
 {
     updateChecker.reset();
 
-    auto& settings = engine.getPropertyStorage().getPropertiesFile();
+    auto& settings = AppSettings::get();
     const auto running = juce::JUCEApplication::getInstance() != nullptr
                            ? juce::JUCEApplication::getInstance()->getApplicationVersion()
                            : juce::String();
@@ -1508,7 +1509,7 @@ void MainComponent::offerUpdate (const updates::Release& release)
         {
             // Not offered again by the daily check; a newer one still is, and
             // the menu still tells about this one.
-            auto& settings = safe->engine.getPropertyStorage().getPropertiesFile();
+            auto& settings = AppSettings::get();
             settings.setValue (updates::skippedVersionKey, release.version);
             settings.saveIfNeeded();
         }
@@ -1549,7 +1550,7 @@ void MainComponent::openSettings()
     };
    #endif
 
-    settingsWindow = std::make_unique<SettingsWindow> (engine, devices, std::move (onClose), std::move (restart),
+    settingsWindow = std::make_unique<SettingsWindow> (devices, std::move (onClose), std::move (restart),
                                                        std::move (switchEngine));
 }
 
@@ -1793,7 +1794,7 @@ void MainComponent::openAnalyzer()
         return safe != nullptr && safe->handleGlobalKey (key);
     };
 
-    analyzerWindow = std::make_unique<AnalyzerWindow> (engine, *analyzer, referencePlayer, std::move (onClose), std::move (keyHandler));
+    analyzerWindow = std::make_unique<AnalyzerWindow> (*analyzer, referencePlayer, std::move (onClose), std::move (keyHandler));
 }
 
 void MainComponent::mixCheckSongChanged()
@@ -2050,9 +2051,8 @@ void MainComponent::openPluginManager()
 // Where the last song was opened from or saved to. Without one of its own the
 // chooser opens on whatever the app browsed last, which is the sample library:
 // picking samples happens many times per session and opening a song once, so
-// the songs kept losing the race. Sits in the same properties file the sample
-// directory uses (see GeneratorController) because tracktion's PropertyStorage
-// only takes keys from its own fixed SettingID enum.
+// the songs kept losing the race. In the app's settings file, beside the
+// sample directory (AppSettings.h).
 static constexpr const char* lastSongDirectoryKey = "lastSongDirectory";
 
 // The folder the iPad's Save As writes into: one the user chose in Files,
@@ -2061,7 +2061,7 @@ static constexpr const char* songSaveFolderKey = "songSaveFolder";
 
 juce::File MainComponent::songSaveFolder() const
 {
-    const juce::File chosen (engine.getPropertyStorage().getPropertiesFile().getValue (songSaveFolderKey));
+    const juce::File chosen (AppSettings::get().getValue (songSaveFolderKey));
 
     if (chosen.isDirectory() && (appfiles::isInDocuments (chosen) || chosen == appfiles::documents()
                                  || sandbox::isInsideGrantedFolder (chosen)))
@@ -2087,7 +2087,7 @@ void MainComponent::chooseSongFolder (std::function<void()> onChosen)
         const auto folder = sandbox::claimChosen (chooser.getURLResult());
 
         if (folder.isDirectory())
-            safe->engine.getPropertyStorage().getPropertiesFile()
+            AppSettings::get()
                 .setValue (songSaveFolderKey, folder.getFullPathName());
 
         if (done)
@@ -2398,7 +2398,7 @@ void MainComponent::finishMidiImport (MidiImportThread::Outcome outcome)
 
 juce::File MainComponent::songBrowseDirectory() const
 {
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastSongDirectoryKey));
 
     // A folder that has since been deleted or unmounted would open the chooser
@@ -2411,7 +2411,7 @@ juce::File MainComponent::songBrowseDirectory() const
 
 void MainComponent::rememberSongDirectory (const juce::File& songFile)
 {
-    engine.getPropertyStorage().getPropertiesFile()
+    AppSettings::get()
         .setValue (lastSongDirectoryKey, songFile.getParentDirectory().getFullPathName());
 }
 
@@ -2419,14 +2419,14 @@ void MainComponent::rememberSongDirectory (const juce::File& songFile)
 void MainComponent::rememberRecentSong (const juce::File& songFile)
 {
     recentSongs.addFile (songFile);
-    engine.getPropertyStorage().getPropertiesFile().setValue (recentSongsKey, recentSongs.toString());
+    AppSettings::get().setValue (recentSongsKey, recentSongs.toString());
 }
 
 void MainComponent::restoreRecentSongs()
 {
     juce::RecentlyOpenedFilesList stored;
     stored.setMaxNumberOfItems (recentSongs.getMaxNumberOfItems());
-    stored.restoreFromString (engine.getPropertyStorage().getPropertiesFile().getValue (recentSongsKey));
+    stored.restoreFromString (AppSettings::get().getValue (recentSongsKey));
 
     // On the iPad the app's Documents folder moves with every update -- the
     // container's id is part of its path -- so every song saved there would
@@ -2455,13 +2455,13 @@ void MainComponent::restoreRecentSongs()
 
     // Written back, so the next launch starts from the paths as they are now.
     if (relocated)
-        engine.getPropertyStorage().getPropertiesFile().setValue (recentSongsKey, recentSongs.toString());
+        AppSettings::get().setValue (recentSongsKey, recentSongs.toString());
 }
 
 void MainComponent::clearRecentSongs()
 {
     recentSongs.clear();
-    engine.getPropertyStorage().getPropertiesFile().removeValue (recentSongsKey);
+    AppSettings::get().removeValue (recentSongsKey);
 }
 
 juce::StringArray MainComponent::recentSongNames()

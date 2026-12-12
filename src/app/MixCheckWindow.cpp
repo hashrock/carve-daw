@@ -1,4 +1,6 @@
 #include "MixCheckWindow.h"
+#include "AudioDevices.h"
+#include "AppSettings.h"
 
 #ifdef CARVE_RUST_WAVETABLE
 
@@ -105,9 +107,7 @@ void MixCheckComponent::start()
     const model::Song song (snapshot());
 
     // The rate the device plays at, so what is measured is what is heard.
-    auto rate = engine.getDeviceManager().getSampleRate();
-    if (rate <= 0.0)
-        rate = 48000.0;
+    const auto rate = AudioDevices::currentSampleRate();
 
     // An Edit of its own, never played: the song's instruments set up as for
     // playback (and an export: through the mastering chain), then handed to
@@ -171,7 +171,7 @@ MixCheckWindow::MixCheckWindow (te::Engine& engine, std::function<juce::ValueTre
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     options.millisecondsBeforeSaving = 500;
     settings = std::make_unique<juce::PropertiesFile> (
-        engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("windows.settings"), options);
+        AppSettings::getFolder().getChildFile ("windows.settings"), options);
 
     setContentNonOwned (&content, true);
     useSystemTitleBar (*this);

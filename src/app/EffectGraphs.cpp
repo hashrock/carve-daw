@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "AudioDevices.h"
 #include "Fonts.h"
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
@@ -165,7 +166,7 @@ void EqualiserGraph::paint (juce::Graphics& g)
     for (size_t i = 0; i < values.size(); ++i)
         values[i] = plugin->getParameter (i).getCurrentValue();
 
-    const auto sampleRate = juce::jmax (8000.0, plugin->edit.engine.getDeviceManager().getSampleRate());
+    const auto sampleRate = juce::jmax (8000.0, AudioDevices::currentSampleRate());
 
     // A point a pixel, from carve-core's port where the build has it (the
     // code the sound runs), else from the C++ kernel's own design.
