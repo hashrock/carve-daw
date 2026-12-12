@@ -1,5 +1,6 @@
 #include "MixerComponent.h"
 #include "KeyNames.h"
+#include "FaderTaper.h"
 
 #include <map>
 
@@ -9,7 +10,6 @@
 #include "../sync/EffectChains.h"
 
 #include "LevelMeterView.h"
-#include "plugins/BackgroundLoad.h"
 #include "plugins/EffectTypes.h"
 #include "plugins/HostedPlugin.h"
 
@@ -91,11 +91,11 @@ namespace
             {
                 const auto db = silent ? -100.0f : text.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.').getFloatValue();
                 undoManager.beginNewTransaction();
-                fader.setValue (te::decibelsToVolumeFaderPosition (db), juce::sendNotificationSync);
+                fader.setValue (dbToFaderPosition (db), juce::sendNotificationSync);
             }
 
             // Whatever was typed, the readout says what the fader is at now.
-            label.setText (formatDb (te::volumeFaderPositionToDB ((float) fader.getValue())) + " dB",
+            label.setText (formatDb (faderPositionToDb ((float) fader.getValue())) + " dB",
                            juce::dontSendNotification);
         };
     }
@@ -226,12 +226,12 @@ protected:
         FaderLookAndFeel::setKind (volumeSlider, kind);
         volumeSlider.setRange (0.0, 1.0);
         volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        volumeSlider.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (defaultDb));
+        volumeSlider.setDoubleClickReturnValue (true, dbToFaderPosition (defaultDb));
         volumeSlider.onDragStart = [this] { undoManager.beginNewTransaction(); };
         volumeSlider.onValueChange = [this, write]
         {
             if (! isRefreshing)
-                write (te::volumeFaderPositionToDB ((float) volumeSlider.getValue()));
+                write (faderPositionToDb ((float) volumeSlider.getValue()));
         };
     }
 
@@ -366,10 +366,6 @@ public:
                 onOpenGenerator();
         };
 
-        loadLabel.setJustificationType (juce::Justification::centred);
-        loadLabel.setFont (uiFont (fonts::small));
-        loadLabel.setInterceptsMouseClicks (false, false);
-
         setUpFader (FaderLookAndFeel::FaderKind::track, model::Generator::defaultVolumeDb,
                     [this] (float db) { generator.setVolumeDb (db, &undoManager); });
         setUpPan (panSlider, [this] (float pan) { generator.setPan (pan, &undoManager); });
@@ -386,7 +382,7 @@ public:
         FaderLookAndFeel::setKeyKind (groupButton, FaderLookAndFeel::KeyKind::plain);
 
         for (auto* c : std::initializer_list<juce::Component*> {
-                 &nameLabel, &loadLabel, &panSlider, &effectViewport, &meter, &volumeSlider, &dbLabel,
+                 &nameLabel, &panSlider, &effectViewport, &meter, &volumeSlider, &dbLabel,
                  &groupButton, &muteButton, &soloButton })
             addAndMakeVisible (c);
 
@@ -434,7 +430,7 @@ public:
         const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
 
         nameLabel.setText (generator.getName(), juce::dontSendNotification);
-        volumeSlider.setValue (te::decibelsToVolumeFaderPosition (generator.getVolumeDb()),
+        volumeSlider.setValue (dbToFaderPosition (generator.getVolumeDb()),
                                juce::dontSendNotification);
         panSlider.setValue (generator.getPan(), juce::dontSendNotification);
         muteButton.setToggleState (generator.isMuted(), juce::dontSendNotification);
@@ -452,21 +448,11 @@ public:
         showLevel (dbLabel, generator.getVolumeDb());
     }
 
-    // Called every tick with the track this strip currently maps to; the track
-    // can be destroyed and recreated by EditSync, so re-resolve rather than
-    // caching it.
-    void updateMeter (te::AudioTrack* track, const PeakSource& peaks)
+    // Called every tick: the track's level after its fader, as carve-core
+    // played it.
+    void updateMeter (const PeakSource& peaks)
     {
-        if (peaks)
-        {
-            meter.update (peaks, generator.getId());
-        }
-        else
-        {
-            auto* meterPlugin = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
-            meter.update (meterPlugin != nullptr ? &meterPlugin->measurer : nullptr);
-        }
-        updateLoad (track);
+        meter.update (peaks, generator.getId());
     }
 
     void paint (juce::Graphics& g) override
@@ -481,7 +467,6 @@ public:
         auto area = getLocalBounds().reduced (4, 4);
 
         nameLabel.setBounds (area.removeFromTop (18));
-        loadLabel.setBounds (area.removeFromTop (14));
         area.removeFromTop (2);
         panSlider.setBounds (area.removeFromTop (panRowHeight));
         area.removeFromTop (4);
@@ -540,83 +525,9 @@ public:
     std::function<void()> onOpenGenerator;
 
 private:
-    // What this generator costs the audio thread: the instrument and its
-    // insert effects, each as the share of one audio block tracktion timed it
-    // taking in applyToBuffer, added up. 100% is a whole block's time on one
-    // core -- the point at which this track alone would make playback glitch
-    // (the engine spreads tracks over cores, so the strips can add up to more
-    // than that between them). The level meter and the volume/pan plugin opt
-    // out of being timed, so nothing is counted twice.
-    //
-    // Work a plugin does on a thread of its own -- the UTAU singer's
-    // synthesis, the Kick Designer's re-render --
-    // is added in as well: each such plugin keeps a running total of the
-    // seconds it has spent (plugins::BackgroundWorker), and the growth of that
-    // total over the time since the last tick is the share of a core it took
-    // meanwhile. That work does not hold up the audio thread, so a strip in
-    // red while it renders means the machine is busy, not that playback is
-    // about to break.
-    void updateLoad (te::AudioTrack* track)
-    {
-        double load = 0.0;
-
-        const auto now = juce::Time::getMillisecondCounterHiRes();
-        const auto elapsed = (now - lastLoadTick) / 1000.0;
-        lastLoadTick = now;
-
-        std::map<te::EditItemID, double> seconds;
-
-        if (track != nullptr)
-            for (auto* plugin : track->pluginList)
-            {
-                load += plugin->getCpuUsage();
-
-                if (auto* worker = dynamic_cast<plugins::BackgroundWorker*> (plugin))
-                {
-                    const auto total = worker->getBackgroundSeconds();
-                    seconds[plugin->itemID] = total;
-
-                    // Only a plugin seen at the last tick too: one just added
-                    // (or the strip just given another track) brings a total
-                    // that was built up before.
-                    if (auto last = backgroundSeconds.find (plugin->itemID); last != backgroundSeconds.end() && elapsed > 0.0)
-                        load += juce::jmax (0.0, total - last->second) / elapsed;
-                }
-            }
-
-        backgroundSeconds = std::move (seconds);
-
-        // tracktion already smooths each plugin over blocks; this steadies the
-        // figure over UI ticks too, so it can be read rather than watched.
-        smoothedLoad += (load - smoothedLoad) * 0.15;
-
-        const auto percent = smoothedLoad * 100.0;
-        const auto text = "CPU " + (percent < 10.0 ? juce::String (percent, 1)
-                                                    : juce::String (juce::roundToInt (percent)))
-                          + "%";
-
-        if (text != loadLabel.getText())
-            loadLabel.setText (text, juce::dontSendNotification);
-
-        // Grey while it is nothing to worry about; amber from a quarter of
-        // the block, red from half -- one track alone taking half the time
-        // every track has to share.
-        const auto colour = percent >= 50.0 ? juce::Colour (0xffe0605a)
-                          : percent >= 25.0 ? juce::Colour (0xffd8a24a)
-                                            : juce::Colour (0xff7a7a84);
-
-        if (loadLabel.findColour (juce::Label::textColourId) != colour)
-            loadLabel.setColour (juce::Label::textColourId, colour);
-    }
-
     model::Generator generator;
 
-    double smoothedLoad = 0.0;
-    double lastLoadTick = juce::Time::getMillisecondCounterHiRes();
-    std::map<te::EditItemID, double> backgroundSeconds;   // per plugin, at the last tick
-
     DoubleClickLabel nameLabel;
-    juce::Label loadLabel;
     juce::Slider panSlider;
     juce::TextButton muteButton { "M" }, soloButton { "S" }, groupButton { TRANS ("- group -") };
 
@@ -652,9 +563,8 @@ public:
     // The master's own chain belongs to no generator, so its owner id is
     // empty -- what openEffectEditor and findEffectPlugin take to mean the
     // master.
-    MasterStrip (te::Edit& editToShow, model::MasterBus busToShow, juce::UndoManager& um)
+    MasterStrip (model::MasterBus busToShow, juce::UndoManager& um)
         : Strip ({}, busToShow.getEffectChain(), um),
-          edit (editToShow),
           bus (std::move (busToShow)),
           masterPluginsState (bus.state),
           masteringSlots (model::MasteringChain (bus.state).getEffectChain(), um)
@@ -728,19 +638,15 @@ public:
         const juce::ScopedValueSetter<bool> svs (isRefreshing, true);
 
         if (! volumeSlider.isMouseButtonDown())
-            volumeSlider.setValue (te::decibelsToVolumeFaderPosition (db), juce::dontSendNotification);
+            volumeSlider.setValue (dbToFaderPosition (db), juce::dontSendNotification);
 
         showLevel (dbLabel, db);
     }
 
-    // The level at the end of the graph, which only exists while there is a
-    // playback context to render it.
+    // The level at the end of the graph.
     void updateMeter (const PeakSource& peaks)
     {
-        if (peaks)
-            return meter.update (peaks, "master");
-        auto* context = edit.getCurrentPlaybackContext();
-        meter.update (context != nullptr ? &context->masterLevels : nullptr);
+        meter.update (peaks, "master");
     }
 
     void paint (juce::Graphics& g) override
@@ -818,11 +724,10 @@ private:
     {
         // A plugin writes to its own state constantly while a knob is moved;
         // only the bypass flag changes what a slot row looks like.
-        if (property == te::IDs::enabled)
+        if (property == model::ids::enabled)
             refreshChains();
     }
 
-    te::Edit& edit;
     model::MasterBus bus;
     juce::ValueTree masterPluginsState;
 
@@ -886,7 +791,7 @@ public:
         nameLabel.setText (ret.getName(), juce::dontSendNotification);
 
         if (! volumeSlider.isMouseButtonDown())
-            volumeSlider.setValue (te::decibelsToVolumeFaderPosition (ret.getVolumeDb()),
+            volumeSlider.setValue (dbToFaderPosition (ret.getVolumeDb()),
                                    juce::dontSendNotification);
 
         showLevel (dbLabel, ret.getVolumeDb());
@@ -979,12 +884,9 @@ public:
 
     std::function<void()> onRemove;
 
-    void updateMeter (te::AudioTrack* track, const PeakSource& peaks)
+    void updateMeter (const PeakSource& peaks)
     {
-        if (peaks)
-            return meter.update (peaks, "group:" + group.getId());
-        auto* meterPlugin = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
-        meter.update (meterPlugin != nullptr ? &meterPlugin->measurer : nullptr);
+        meter.update (peaks, "group:" + group.getId());
     }
 
     void refresh()
@@ -994,7 +896,7 @@ public:
         nameLabel.setText (group.getName(), juce::dontSendNotification);
 
         if (! volumeSlider.isMouseButtonDown())
-            volumeSlider.setValue (te::decibelsToVolumeFaderPosition (group.getVolumeDb()),
+            volumeSlider.setValue (dbToFaderPosition (group.getVolumeDb()),
                                    juce::dontSendNotification);
 
         if (! panSlider.isMouseButtonDown())
@@ -1266,7 +1168,7 @@ void MixerComponent::rebuildStrips()
     // always follows construction -- needs a new strip. Building it against
     // the placeholder song left the fader writing into a tree EditSync never
     // saw, which is why it used to do nothing.
-    masterStrip = std::make_unique<MasterStrip> (edit, song.getMasterBus(), undoManager);
+    masterStrip = std::make_unique<MasterStrip> (song.getMasterBus(), undoManager);
 
     wireEffectSlots (*masterStrip);
     wireEffectSlots (masterStrip->getMasteringSlots(), model::MasteringChain::ownerId);
@@ -1591,28 +1493,11 @@ void MixerComponent::timerCallback()
 {
     closeStaleEffectWindows();
 
-    // Sounding-generator order == generator-track order (EditSync
-    // invariant), the order the strips are in; the bus tracks are appended
-    // after them and are found by their stamp.
-    juce::Array<te::AudioTrack*> generatorTracks;
-
-    for (auto track : te::getAudioTracks (edit))
-        if (! sync::isBusTrack (*track))
-            generatorTracks.add (track);
-
-    for (size_t i = 0; i < strips.size(); ++i)
-        strips[i]->updateMeter (i < (size_t) generatorTracks.size() ? generatorTracks[(int) i] : nullptr, peakSource);
+    for (auto& strip : strips)
+        strip->updateMeter (peakSource);
 
     for (auto& strip : groupStrips)
-    {
-        te::AudioTrack* groupTrack = nullptr;
-
-        for (auto track : te::getAudioTracks (edit))
-            if (sync::getGroupTrackId (*track) == strip->getGroupId())
-                groupTrack = track;
-
-        strip->updateMeter (groupTrack, peakSource);
-    }
+        strip->updateMeter (peakSource);
 
     masterStrip->updateMeter (peakSource);
     masterStrip->refresh();

@@ -1,7 +1,7 @@
 #include "MidiInputController.h"
 
 #include "DrumPadGrid.h"
-#include "sync/EngineIds.h"
+#include "sync/TempoMap.h"
 
 namespace carve::app
 {
@@ -25,9 +25,8 @@ namespace
     }
 } // namespace
 
-MidiInputController::MidiInputController (MidiInputs* inputsToUse, te::Edit& editToUse,
-                                          model::Song songToUse, juce::UndoManager& um)
-    : inputs (inputsToUse), edit (editToUse), song (std::move (songToUse)), undoManager (um)
+MidiInputController::MidiInputController (MidiInputs* inputsToUse, model::Song songToUse, juce::UndoManager& um)
+    : inputs (inputsToUse), song (std::move (songToUse)), undoManager (um)
 {
     if (inputs != nullptr)
         inputs->addChangeListener (this);
@@ -227,15 +226,13 @@ void MidiInputController::handleEvent (const Event& event, double nowMs, double 
     // Back to where it was played: the playhead as it is now, less however
     // long the event waited to be looked at.
     const auto seconds = playheadSeconds - (nowMs - event.wallClockMs) * 0.001;
-    const auto beat = rolling
-                          ? edit.tempoSequence.toBeats (te::TimePosition::fromSeconds (juce::jmax (0.0, seconds))).inBeats()
-                          : lastPlayheadBeat;
+    const sync::TempoMap tempo (song);
+    const auto beat = rolling ? tempo.beatAt (juce::jmax (0.0, seconds)) : lastPlayheadBeat;
 
     if (rolling)
         lastPlayheadBeat = beat;
 
-    const auto captureBeat = captureClock (event.wallClockMs,
-                                           edit.tempoSequence.getBpmAt (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat))));
+    const auto captureBeat = captureClock (event.wallClockMs, tempo.bpmAt (beat));
 
     // The press this ends: the same key of the same keyboard. A note-on can
     // end one too. A MidiKeyboardState reports every note-on, even for a key
@@ -311,7 +308,7 @@ void MidiInputController::timerCallback()
 
     if (const auto seconds = currentPlayheadSeconds(); seconds >= 0.0)
     {
-        lastPlayheadBeat = edit.tempoSequence.toBeats (te::TimePosition::fromSeconds (seconds)).inBeats();
+        lastPlayheadBeat = sync::TempoMap (song).beatAt (seconds);
         return;
     }
 

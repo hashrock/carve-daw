@@ -16,9 +16,24 @@
 #include "playground/StandInParameter.h"
 #include "playground/Story.h"
 #include "playground/StoryData.h"
+#include "sync/TempoMap.h"
 
 using namespace carve;
 using namespace carve::app;
+
+namespace
+{
+    // A peak source the way carve-core's playback answers a meter: the same
+    // peaks (given in dB, as gains) for whatever it is asked about.
+    PeakSource peaksOf (float leftDb, float rightDb)
+    {
+        return [leftDb, rightDb] (const juce::String&, const void*) -> std::optional<std::pair<float, float>>
+        {
+            return std::pair { juce::Decibels::decibelsToGain (leftDb, -100.0f),
+                               juce::Decibels::decibelsToGain (rightDb, -100.0f) };
+        };
+    }
+}
 using carve::playground::Gallery;
 
 //==============================================================================
@@ -392,13 +407,13 @@ namespace
             }
 
             // The engine the bar drives: one that stands still where it is put.
-            engine.position = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (o.positionBeats)).inSeconds();
+            engine.position = sync::TempoMap (song).secondsAt (o.positionBeats);
             engine.playing = o.playing;
 
-            if (o.meter)
-                edit.createPlaybackContext().masterLevels.setLevels (o.levelDb, o.levelDb - 3.0f);
+            bar = std::make_unique<TransportBar> (song, undo);
 
-            bar = std::make_unique<TransportBar> (edit, song, undo);
+            if (o.meter)
+                bar->setPeakSource (peaksOf (o.levelDb, o.levelDb - 3.0f));
             bar->getTransport().use (&engine);
             bar->setDocumentState (o.document, o.unsaved);
             bar->setRecordAvailable (o.recordAvailable);
@@ -449,7 +464,6 @@ namespace
     private:
         TransportOptions options;
         bool switched = false;
-        te::Edit edit;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
         StillEngine engine;   // before the bar, which points at it
@@ -488,27 +502,23 @@ CARVE_STORY ("Song", "TransportBar")
 //==============================================================================
 namespace
 {
-    // The meter reading a fake measurer once: update() takes the level as
-    // the peak, so one call shows it.
+    // The meter reading carve-core-shaped peaks once: update() takes the
+    // level as the peak, so one call shows it.
     class MeterHarness : public juce::Component
     {
     public:
         MeterHarness (LevelMeterView::Orientation orientation, float leftDb, float rightDb, juce::Colour tint, int w, int h)
             : meter (orientation)
         {
-            measurer.setLevels (leftDb, rightDb);
             meter.setTint (tint);
-            meter.update (&measurer);
+            meter.update (peaksOf (leftDb, rightDb), "master");
             addAndMakeVisible (meter);
             setSize (w, h);
         }
 
-        ~MeterHarness() override  { meter.update (nullptr); }
-
         void resized() override  { meter.setBounds (getLocalBounds()); }
 
     private:
-        te::LevelMeasurer measurer;
         LevelMeterView meter;
     };
 }
@@ -553,7 +563,7 @@ namespace
             volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             FaderLookAndFeel::setKind (volume, kind);
             volume.setRange (0.0, 1.0);
-            volume.setValue (te::decibelsToVolumeFaderPosition (db), juce::dontSendNotification);
+            volume.setValue (dbToFaderPosition (db), juce::dontSendNotification);
             addAndMakeVisible (volume);
 
             pan.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -568,15 +578,13 @@ namespace
             addAndMakeVisible (muteButton);
             addAndMakeVisible (soloButton);
 
-            measurer.setLevels (meterDb, meterDb - 2.0f);
-            meter.update (&measurer);
+            meter.update (peaksOf (meterDb, meterDb - 2.0f), "track");
             addAndMakeVisible (meter);
             setSize (64, 260);
         }
 
         ~FaderStrip() override
         {
-            meter.update (nullptr);
             setLookAndFeel (nullptr);
         }
 
@@ -595,7 +603,6 @@ namespace
     private:
         juce::Slider volume, pan;
         juce::TextButton muteButton { "M" }, soloButton { "S" };
-        te::LevelMeasurer measurer;
         LevelMeterView meter;
     };
 

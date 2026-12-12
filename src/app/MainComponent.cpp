@@ -7,6 +7,7 @@
 
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"
+#include "sync/TempoMap.h"
 
 #include "EngineSetup.h"
 #include "SandboxAccess.h"
@@ -109,7 +110,7 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
     if (analyzerPlugin != nullptr)
         edit->getMasterPluginList().insertPlugin (analyzerPlugin, -1, nullptr);
 
-    transportBar = std::make_unique<TransportBar> (*edit, song, undoManager);
+    transportBar = std::make_unique<TransportBar> (song, undoManager);
     transportBar->onNew = [this] { newSong(); };
     transportBar->onSave = [this] { saveSong(); };
     transportBar->onUndo = [this] { undo(); };
@@ -131,7 +132,7 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
 
     // Live MIDI in. Built before the controller below so that the selection
     // callbacks, which fire from it, always have somewhere to point.
-    midiInput = std::make_unique<MidiInputController> (&devices.getMidiInputs(), *edit, song, undoManager);
+    midiInput = std::make_unique<MidiInputController> (&devices.getMidiInputs(), song, undoManager);
     midiInput->onRecordingChanged = [this] (bool isRecording)
     {
         transportBar->setRecording (isRecording);
@@ -473,7 +474,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
     // The edit outlives the song, and so does its transport: without this the
     // new song opens wherever the last one was stopped, often past its end.
-    transportBar->getTransport().setPosition (te::TimePosition());
+    transportBar->getTransport().setPosition (0.0);
 
     // Its result would land in the song that replaces this one.
     if (bouncer != nullptr)
@@ -1510,7 +1511,7 @@ void MainComponent::openVideo()
 
 double MainComponent::getPlayheadSeconds() const
 {
-    return transportBar->getTransport().getPosition().inSeconds();
+    return transportBar->getTransport().getPosition();
 }
 
 const visual::VisualScene& MainComponent::getVisualScene()
@@ -2750,8 +2751,7 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
 
 void MainComponent::seekToSongBeat (double beat)
 {
-    transportBar->getTransport().setPosition (
-        edit->tempoSequence.toTime (te::BeatPosition::fromBeats (std::max (0.0, beat))));
+    transportBar->getTransport().setPosition (sync::TempoMap (song).secondsAt (std::max (0.0, beat)));
 }
 
 void MainComponent::seekToPatternBeat (double patternBeat)
@@ -2813,7 +2813,7 @@ void MainComponent::timerCallback()
 {
     carve::perf::Scope perfProbe ("main.timer");
     const auto position = transportBar->getTransport().getPosition();
-    const auto songBeat = edit->tempoSequence.toBeats (position).inBeats();
+    const auto songBeat = sync::TempoMap (song).beatAt (position);
 
     playlist.setPlayheadBeats (songBeat);
     updateReferencePlayer();

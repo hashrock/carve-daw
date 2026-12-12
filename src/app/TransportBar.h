@@ -3,7 +3,7 @@
 #include <functional>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "CarveLogo.h"
 #include "Fonts.h"
@@ -13,8 +13,6 @@
 #include "TouchUi.h"
 #include "Transport.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {
@@ -203,7 +201,7 @@ class TransportBar : public juce::Component,
                      private juce::Timer
 {
 public:
-    TransportBar (te::Edit& editToControl, model::Song songModel, juce::UndoManager& um);
+    TransportBar (model::Song songModel, juce::UndoManager& um);
 
     std::function<void()> onNew, onOpen, onOpenDemo, onSave, onSaveAs, onExport, onExportBundle, onImportMidi,
                           onOpenMixer, onToggleBrowser, onOpenVideo;
@@ -341,12 +339,11 @@ public:
 
     void togglePlay();
 
-    // What plays the song: tracktion's transport, or carve-core's when the
-    // owner hands it over (Transport::use). Everything here plays through it.
+    // What plays the song: carve-core's playback, once the owner hands it
+    // over (Transport::use). Everything here plays through it.
     Transport& getTransport()  { return transport; }
 
-    // Where the master meter reads while another engine plays the song
-    // (empty: tracktion's playback context).
+    // Where the master meter reads (empty: it falls silent).
     void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
 
     // Asked before the transport starts, from Play, Space and Record alike:
@@ -366,18 +363,17 @@ private:
 
     // Beat zero to the end of the longest auditioned pattern: what Pattern
     // mode loops over.
-    te::BeatRange patternLoopRange() const;
+    juce::Range<double> patternLoopRange() const;   // in beats
 
     // What the transport should be looping over in the current mode: the
     // patterns' length in Pattern mode; in Song mode the song's LOOP range,
     // or the whole song without one. The loop fields show this same range.
-    te::BeatRange wantedLoopRange() const;
+    juce::Range<double> wantedLoopRange() const;    // in beats
 
     // Hands the transport wantedLoopRange whenever its own copy differs. The
     // transport keeps the range in seconds, so it goes stale on anything that
     // moves the range or the beats under it -- a ruler drag, an undo, a
-    // tempo change (which reaches the Edit's tempo map only after EditSync's
-    // async pass), a song growing longer -- and this is called every display
+    // tempo change, a song growing longer -- and this is called every display
     // tick so that none of those needs a path of its own. With wrapPlayhead,
     // a playhead left past the new end is brought back to the start.
     void syncLoopRange (bool wrapPlayhead);
@@ -397,7 +393,6 @@ private:
 
     void setMasterVolumeFromKnob();
 
-    te::Edit& edit;
     Transport transport;
     model::Song song;
     juce::UndoManager& undoManager;

@@ -1,4 +1,6 @@
 #include "TransportBar.h"
+#include "FaderTaper.h"
+#include "sync/TempoMap.h"
 #include "base/PerfProbe.h"
 #include "model/SampleSongs.h"
 #include "SampleSongMenu.h"
@@ -38,7 +40,7 @@ namespace
         if (travel >= 0.5)
             return (float) ((travel - 0.5) * 2.0) * masterKnobMaxDb;
 
-        return te::volumeFaderPositionToDB ((float) (travel * 2.0) * te::decibelsToVolumeFaderPosition (0.0f));
+        return faderPositionToDb ((float) (travel * 2.0) * dbToFaderPosition (0.0f));
     }
 
     double dbToMasterKnob (float db)
@@ -46,7 +48,7 @@ namespace
         if (db >= 0.0f)
             return 0.5 + 0.5 * juce::jmin (db, masterKnobMaxDb) / masterKnobMaxDb;
 
-        return 0.5 * te::decibelsToVolumeFaderPosition (db) / te::decibelsToVolumeFaderPosition (0.0f);
+        return 0.5 * dbToFaderPosition (db) / dbToFaderPosition (0.0f);
     }
 
     juce::String padded (int value, int digits)
@@ -375,8 +377,8 @@ std::unique_ptr<juce::AccessibilityHandler> PlayModeSwitch::createAccessibilityH
 }
 
 //==============================================================================
-TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce::UndoManager& um)
-    : edit (editToControl), song (std::move (songModel)), undoManager (um)
+TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
+    : song (std::move (songModel)), undoManager (um)
 {
     logoButton.onClick = [this] { showFileMenu(); };
 
@@ -419,7 +421,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     stopButton.onClick = [this]
     {
         transport.stop();
-        transport.setPosition (te::TimePosition());
+        transport.setPosition (0.0);
     };
 
     browserButton.setClickingTogglesState (false);   // MainComponent sets the state
@@ -707,14 +709,14 @@ double TransportBar::getSongLengthBeats() const
 //==============================================================================
 int TransportBar::getCurrentBar() const
 {
-    const auto beats = edit.tempoSequence.toBeats (transport.getPosition()).inBeats();
+    const auto beats = sync::TempoMap (song).beatAt (transport.getPosition());
     return song.toBarsAndBeats (std::max (0.0, beats)).bar + 1;
 }
 
 void TransportBar::seekToBar (int bar)
 {
     const auto beat = song.beatOfBar (std::max (0, bar - 1));
-    transport.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat)));
+    transport.setPosition (sync::TempoMap (song).secondsAt (beat));
 }
 
 void TransportBar::stepBar (int direction)
@@ -724,27 +726,27 @@ void TransportBar::stepBar (int direction)
 
 int TransportBar::getLoopStartBar() const
 {
-    return song.toBarsAndBeats (wantedLoopRange().getStart().inBeats()).bar + 1;
+    return song.toBarsAndBeats (wantedLoopRange().getStart()).bar + 1;
 }
 
 int TransportBar::getLoopLengthBars() const
 {
     // The bar the end falls in, counted from the start bar; a hair before the
     // end so a range ending exactly on a bar line does not count the next one.
-    const auto end = wantedLoopRange().getEnd().inBeats();
+    const auto end = wantedLoopRange().getEnd();
     const int endBar = song.toBarsAndBeats (std::max (0.0, end - 1.0e-6)).bar + 1;
     return std::max (1, endBar - getLoopStartBar() + 1);
 }
 
-te::BeatRange TransportBar::wantedLoopRange() const
+juce::Range<double> TransportBar::wantedLoopRange() const
 {
     if (isPatternMode())
         return patternLoopRange();
 
     if (song.hasLoopRange())
-        return { te::BeatPosition::fromBeats (song.getLoopStart()), te::BeatPosition::fromBeats (song.getLoopEnd()) };
+        return { song.getLoopStart(), song.getLoopEnd() };
 
-    return { te::BeatPosition(), te::BeatPosition::fromBeats (std::max (4.0, getSongLengthBeats())) };
+    return { 0.0, std::max (4.0, getSongLengthBeats()) };
 }
 
 void TransportBar::syncLoopRange (bool wrapPlayhead)
@@ -755,11 +757,13 @@ void TransportBar::syncLoopRange (bool wrapPlayhead)
     if (transport.isLooping() != shouldLoop)
         transport.setLooping (shouldLoop);
 
-    const auto wanted = edit.tempoSequence.toTime (wantedLoopRange());
+    const auto beats = wantedLoopRange();
+    const sync::TempoMap tempo (song);
+    const juce::Range<double> wanted { tempo.secondsAt (beats.getStart()), tempo.secondsAt (beats.getEnd()) };
     const auto current = transport.getLoopRange();
 
-    if (std::abs ((current.getStart() - wanted.getStart()).inSeconds()) < 1.0e-6
-         && std::abs ((current.getEnd() - wanted.getEnd()).inSeconds()) < 1.0e-6)
+    if (std::abs (current.getStart() - wanted.getStart()) < 1.0e-6
+         && std::abs (current.getEnd() - wanted.getEnd()) < 1.0e-6)
         return;
 
     transport.setLoopRange (wanted);
@@ -823,7 +827,7 @@ void TransportBar::togglePlay()
     // Pattern mode loops the patterns alone, from beat zero, and always
     // loops -- a one-shot of a bar is not what the mode is for.
     if (isPatternMode())
-        transport.setPosition (te::TimePosition());
+        transport.setPosition (0.0);
 
     syncLoopRange (false);
     transport.play();
@@ -878,12 +882,12 @@ void TransportBar::setCaptureAvailable (bool available)
     captureButton.setEnabled (available);
 }
 
-te::BeatRange TransportBar::patternLoopRange() const
+juce::Range<double> TransportBar::patternLoopRange() const
 {
     // Never shorter than a beat: a song with nothing to audition still needs
     // a range for the transport to loop over.
     const auto length = getAuditionLengthBeats ? getAuditionLengthBeats() : 0.0;
-    return { te::BeatPosition(), te::BeatPosition::fromBeats (std::max (1.0, length)) };
+    return { 0.0, std::max (1.0, length) };
 }
 
 void TransportBar::refreshPatternLoop()
@@ -926,12 +930,8 @@ void TransportBar::timerCallback()
         masterKnob.setValue (dbToMasterKnob (song.getMasterBus().getVolumeDb()),
                              juce::dontSendNotification);
 
-    // The level at the end of the graph, which only exists while there is a
-    // playback context to render it.
-    if (peakSource)
-        return masterMeter.update (peakSource, "master");
-    auto* context = edit.getCurrentPlaybackContext();
-    masterMeter.update (context != nullptr ? &context->masterLevels : nullptr);
+    // The level at the end of the graph, from carve-core's playback.
+    masterMeter.update (peakSource, "master");
 }
 
 //==============================================================================

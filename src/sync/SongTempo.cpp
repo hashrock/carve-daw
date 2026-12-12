@@ -1,4 +1,5 @@
 #include "SongTempo.h"
+#include "TempoMap.h"
 
 #include <algorithm>
 
@@ -76,6 +77,29 @@ tempo::Sequence tempoSequenceOf (const model::Song& song)
 double songLengthSeconds (const model::Song& song)
 {
     return tempoSequenceOf (song).toTime (tracktion::BeatPosition::fromBeats (song.getLengthBeats())).inSeconds();
+}
+
+struct TempoMap::Impl
+{
+    tracktion::tempo::Sequence sequence;
+};
+
+TempoMap::TempoMap (const model::Song& song) : impl (std::make_unique<Impl> (Impl { tempoSequenceOf (song) })) {}
+TempoMap::~TempoMap() = default;
+
+double TempoMap::secondsAt (double beat) const
+{
+    return impl->sequence.toTime (tracktion::BeatPosition::fromBeats (beat)).inSeconds();
+}
+
+double TempoMap::beatAt (double seconds) const
+{
+    return impl->sequence.toBeats (tracktion::TimePosition::fromSeconds (seconds)).inBeats();
+}
+
+double TempoMap::bpmAt (double beat) const
+{
+    return impl->sequence.getBpmAt (impl->sequence.toTime (tracktion::BeatPosition::fromBeats (beat)));
 }
 
 } // namespace carve::sync

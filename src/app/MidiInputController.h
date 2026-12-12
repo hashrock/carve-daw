@@ -5,14 +5,13 @@
 #include <optional>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_events/juce_events.h>
 
 #include "MidiInputs.h"
 #include "TypingKeyboard.h"
 #include "model/Capture.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {
@@ -57,7 +56,7 @@ class MidiInputController : private juce::MidiKeyboardStateListener,
 public:
     // `inputs` are the keyboards plugged in (AudioDevices.h); nullptr for
     // none, only the typing keyboard (the tests). Not owned.
-    MidiInputController (MidiInputs* inputs, te::Edit&, model::Song, juce::UndoManager&);
+    MidiInputController (MidiInputs* inputs, model::Song, juce::UndoManager&);
     ~MidiInputController() override;
 
     void setSong (model::Song);
@@ -203,7 +202,6 @@ private:
     double captureClock (double wallClockMs, double bpm);
 
     MidiInputs* inputs = nullptr;
-    te::Edit& edit;
     model::Song song;
     juce::UndoManager& undoManager;
 

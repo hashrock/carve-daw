@@ -15,14 +15,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "EngineSetup.h"
 #include "app/MidiInputController.h"
 #include "model/SongModel.h"
-
-namespace carve::test
-{
-te::Engine& syncTestEngine();   // SyncProperties.cpp, which owns it
-}
 
 namespace
 {
@@ -82,8 +76,7 @@ struct Rig
 
     model::Song song = model::Song::create ("Live");
     juce::UndoManager um;
-    std::unique_ptr<te::Edit> edit = te::Edit::createSingleTrackEdit (test::syncTestEngine());
-    app::MidiInputController controller { nullptr, *edit, song, um };
+    app::MidiInputController controller { nullptr, song, um };
     Ears heard;
 };
 

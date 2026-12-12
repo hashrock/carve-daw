@@ -3,7 +3,9 @@
 #include <cmath>
 #include <limits>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "FaderTaper.h"
 
 #include "Fonts.h"
 
@@ -363,7 +365,7 @@ private:
 
             for (const auto db : { 6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f })
             {
-                const auto ty = yFor ((double) te::decibelsToVolumeFaderPosition (db));
+                const auto ty = yFor ((double) dbToFaderPosition (db));
                 const bool isUnity = std::abs (db) < 0.01f;
                 const auto len = isUnity ? 6.0f : 4.0f;
 

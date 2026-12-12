@@ -4,9 +4,7 @@
 #include <optional>
 #include <utility>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_gui_basics/juce_gui_basics.h>
 
 namespace carve::app
 {
@@ -26,23 +24,17 @@ namespace meter
     }
 } // namespace meter
 
-// Where meters read when another engine than tracktion plays the song
-// (carve-core's playback): the loudest sample (a gain) on each side of a
-// generator's track (by its id), a bus ("group:" or "return:", then its id)
-// or "master" since `reader` last asked; nothing for silence. Empty while
-// tracktion plays: its LevelMeasurers have the levels.
+// Where meters read: carve-core's playback, which gives the loudest sample
+// (a gain) on each side of a generator's track (by its id), a bus ("group:"
+// or "return:", then its id) or "master" since `reader` last asked; nothing
+// for silence. Empty when nothing plays (no audio device): every meter
+// falls silent.
 using PeakSource = std::function<std::optional<std::pair<float, float>> (const juce::String& id, const void* reader)>;
 
 //==============================================================================
-// A stereo peak meter reading one LevelMeasurer: a pair of bars, upright in a
-// mixer strip or lying down in the transport bar.
-//
-// Owns the LevelMeasurer::Client, which has to be registered with the measurer
-// for levels to be measured at all (LevelMeasurer::processBuffer bails out when
-// it has no clients). The measurer it watches is passed in on every tick rather
-// than cached: a track's meter plugin is destroyed and rebuilt by EditSync when
-// the generator's instrument changes, and the master's measurer lives in the
-// playback context, which comes and goes with the transport.
+// A stereo peak meter: a pair of bars, upright in a mixer strip or lying down
+// in the transport bar. Its owner hands it the levels on every display tick
+// (update), and it falls back by meter::decayDb a tick from its last peak.
 class LevelMeterView : public juce::Component
 {
 public:
@@ -52,8 +44,6 @@ public:
     {
         setInterceptsMouseClicks (false, false);
     }
-
-    ~LevelMeterView() override  { attach (nullptr); }
 
     // The bar's colour in place of the usual green (transparent for that):
     // the master meter says, in its colour, that a reference is playing.
@@ -66,25 +56,12 @@ public:
         }
     }
 
-    void update (te::LevelMeasurer* wanted)
-    {
-        attach (wanted);
-
-        for (int channel = 0; channel < numChannels; ++channel)
-        {
-            const auto peak = measurer != nullptr ? client.getAndClearAudioLevel (channel).dB
-                                                  : -100.0f;
-            levelDb[channel] = std::max (peak, levelDb[channel] - meter::decayDb);
-        }
-
-        repaint();
-    }
-
-    // The same, from `source` (non-empty) in place of a measurer.
+    // The peaks `source` has for `id` since this meter last asked; with an
+    // empty source, silence.
     void update (const PeakSource& source, const juce::String& id)
     {
-        attach (nullptr);
-        const auto peaks = source (id, this).value_or (std::pair { 0.0f, 0.0f });
+        const auto peaks = source ? source (id, this).value_or (std::pair { 0.0f, 0.0f })
+                                  : std::pair { 0.0f, 0.0f };
         const float gains[numChannels] { peaks.first, peaks.second };
 
         for (int channel = 0; channel < numChannels; ++channel)
@@ -167,25 +144,7 @@ private:
     juce::Colour tint;
     static constexpr int numChannels = 2;
 
-    void attach (te::LevelMeasurer* wanted)
-    {
-        if (wanted == measurer.get())
-            return;
-
-        if (auto* m = measurer.get())
-            m->removeClient (client);
-
-        measurer = wanted;
-
-        if (wanted != nullptr)
-            wanted->addClient (client);
-    }
-
     Orientation orientation;
-
-    // WeakReference: the measurer can be destroyed under us.
-    juce::WeakReference<te::LevelMeasurer> measurer;
-    te::LevelMeasurer::Client client;
     float levelDb[numChannels] { -100.0f, -100.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelMeterView)

@@ -488,6 +488,7 @@ set(CARVE_CORE_SOURCES
     src/sync/ClipContent.cpp
     src/sync/SongTempo.h
     src/sync/SongTempo.cpp
+    src/sync/TempoMap.h
     src/sync/TriggerContent.cpp
     src/sync/EffectChains.h
     src/sync/EffectChains.cpp
@@ -1803,6 +1804,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_sources(carve-playground PRIVATE
         src/playground/PlaygroundMain.cpp
         src/playground/Story.cpp
+        src/playground/FakeTempoMap.cpp   # sync::TempoMap without tracktion
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp

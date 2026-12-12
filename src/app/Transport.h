@@ -1,8 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_core/juce_core.h>
 
 namespace carve::app
 {
@@ -39,7 +37,7 @@ public:
     {
         engine = other;
         if (engine != nullptr)
-            engine->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
+            engine->setLoop (looping, loopRange.getStart(), loopRange.getEnd());
     }
 
     bool isPlaying() const  { return engine != nullptr && engine->isPlaying(); }
@@ -56,16 +54,17 @@ public:
             engine->stop();
     }
 
-    te::TimePosition getPosition() const
+    // Seconds into the song.
+    double getPosition() const
     {
-        return engine != nullptr ? te::TimePosition::fromSeconds (engine->getPosition()) : position;
+        return engine != nullptr ? engine->getPosition() : position;
     }
 
-    void setPosition (te::TimePosition newPosition)
+    void setPosition (double seconds)
     {
-        position = newPosition;
+        position = seconds;
         if (engine != nullptr)
-            engine->setPosition (newPosition.inSeconds());
+            engine->setPosition (seconds);
     }
 
     bool isLooping() const  { return looping; }
@@ -74,16 +73,17 @@ public:
     {
         looping = shouldLoop;
         if (engine != nullptr)
-            engine->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
+            engine->setLoop (looping, loopRange.getStart(), loopRange.getEnd());
     }
 
-    te::TimeRange getLoopRange() const  { return loopRange; }
+    // In seconds.
+    juce::Range<double> getLoopRange() const  { return loopRange; }
 
-    void setLoopRange (te::TimeRange range)
+    void setLoopRange (juce::Range<double> range)
     {
         loopRange = range;
         if (engine != nullptr)
-            engine->setLoop (looping, range.getStart().inSeconds(), range.getEnd().inSeconds());
+            engine->setLoop (looping, range.getStart(), range.getEnd());
     }
 
 private:
@@ -91,8 +91,8 @@ private:
     // The loop as the app last set it, which the engine keeps none of to
     // read back, and the position while there is no engine.
     bool looping = false;
-    te::TimeRange loopRange;
-    te::TimePosition position;
+    juce::Range<double> loopRange;
+    double position = 0.0;
 };
 
 } // namespace carve::app
