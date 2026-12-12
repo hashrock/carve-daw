@@ -148,7 +148,7 @@ namespace
     // stretch or repitch to the song -- one that says it is a loop, or what
     // note it is -- leaves the track out, with `why` saying so.
     juce::var audioClipsOf (const model::Song& song, const model::Generator& generator, const tempo::Sequence& tempo,
-                            te::Engine& engine, juce::String& why)
+                            juce::String& why)
     {
         // In the order a track keeps its clips: by start, the ones starting
         // together as they were added (ClipOwner's sortClips), which is the
@@ -167,8 +167,7 @@ namespace
 
             // tracktion's insertClipWithState: a file with loop information
             // plays to the song's tempo, one with a root note to its key.
-            const auto loop = te::AudioFile (engine, clip.getFile()).getInfo().loopInfo;
-            if (loop.isLoopable() || loop.getRootNote() != -1)
+            if (saysItIsALoopOrANote (clip.getFile(), formats->readers))
                 why = "an audio clip stretched, looped, faded or reversed";
 
             const auto start = startOf (clip);
@@ -487,8 +486,164 @@ namespace
     }
 }
 
+// See CoreSong.h. As tracktion_LoopInfo.cpp's init reads it, with JUCE's
+// readers, as the format the file's name says.
+bool saysItIsALoopOrANote (const juce::File& file, juce::AudioFormatManager& readers)
+{
+    auto* format = readers.findFormatForFileExtension (file.getFileExtension());
+    if (format == nullptr)
+        return false;
+    std::unique_ptr<juce::AudioFormatReader> reader;
+    if (auto in = file.createInputStream())
+        reader.reset (format->createReaderFor (in.release(), true));
+    if (reader == nullptr || reader->sampleRate <= 0.0)
+        return false;
+
+    using Wav = juce::WavAudioFormat;
+    using Aiff = juce::AiffAudioFormat;
+    const auto& meta = reader->metadataValues;
+    const auto seconds = (double) reader->lengthInSamples / reader->sampleRate;
+    int rootNote = -1, numerator = 0, denominator = 0;
+    double beats = 0.0, bpm = 0.0;
+    bool oneShot = false;
+
+    auto readAcid = [&]
+    {
+        rootNote = meta[Wav::acidRootSet] == "1" ? meta[Wav::acidRootNote].getIntValue() : -1;
+        beats = meta[Wav::acidBeats].getDoubleValue();
+        oneShot = meta[Wav::acidOneShot] == "1";
+        numerator = meta[Wav::acidNumerator].getIntValue();
+        denominator = meta[Wav::acidDenominator].getIntValue();
+        bpm = beats * 60.0 / seconds;
+    };
+
+    // A LOOPINFO tracktion wrote into the file itself.
+    auto readOwn = [&] (const juce::String& xml)
+    {
+        if (auto parsed = juce::parseXML (xml))
+        {
+            const auto tree = juce::ValueTree::fromXml (*parsed);
+            rootNote = tree.getProperty ("rootNote", -1);
+            beats = tree.getProperty ("numBeats", 0.0);
+            oneShot = tree.getProperty ("oneShot", false);
+            numerator = tree.getProperty ("numerator", 0);
+            denominator = tree.getProperty ("denominator", 0);
+            bpm = tree.getProperty ("bpm", 0.0);
+        }
+    };
+
+    if (dynamic_cast<Aiff*> (format) != nullptr)
+    {
+        rootNote = meta[Aiff::appleRootSet] == "1" ? meta[Aiff::appleRootNote].getIntValue() : -1;
+        oneShot = meta[Aiff::appleOneShot] == "1";
+        denominator = meta[Aiff::appleDenominator].getIntValue();
+        numerator = meta[Aiff::appleNumerator].getIntValue();
+        beats = meta[Aiff::appleBeats].getDoubleValue();
+        bpm = beats * 60.0 / seconds;
+    }
+    else if (dynamic_cast<Wav*> (format) != nullptr)
+    {
+        // A sampler's unity note is read and then overwritten by the ACID
+        // one, so it is not a note here.
+        if (const auto own = meta[Wav::tracktionLoopInfo]; own.isNotEmpty())
+            readOwn (own);
+        else
+            readAcid();
+    }
+   #if JUCE_MAC || JUCE_IOS
+    else if (dynamic_cast<juce::CoreAudioFormat*> (format) != nullptr)
+    {
+        if (const auto own = meta[Wav::tracktionLoopInfo]; own.isNotEmpty())
+            readOwn (own);
+        else
+        {
+            const juce::String tempoText = meta["tempo"];
+            bpm = tempoText.getDoubleValue();
+            if (tempoText.isNotEmpty())
+                beats = seconds / 60.0 * bpm;
+            if (meta["beat count"].isNotEmpty() && juce::exactlyEqual (bpm, 0.0))
+            {
+                beats = meta["beat count"].getIntValue();
+                bpm = beats / seconds / 60.0;
+            }
+            if (const juce::String timeSig (meta["time signature"]); timeSig.isNotEmpty())
+            {
+                denominator = timeSig.upToFirstOccurrenceOf ("/", false, false).getIntValue();
+                numerator = timeSig.fromFirstOccurrenceOf ("/", false, false).getIntValue();
+            }
+            // A key of any name gives the clip a root note.
+            if (meta["key signature"].isNotEmpty())
+                rootNote = 0;
+        }
+    }
+   #endif
+    else if (meta.containsKey (Wav::acidBeats) || meta.containsKey (Wav::acidNumerator))
+    {
+        readAcid();
+    }
+    else if (meta.containsKey ("MidiUnityNote") && meta["MidiUnityNote"].getIntValue() > 0)
+    {
+        rootNote = meta["MidiUnityNote"].getIntValue();
+    }
+
+    if (rootNote != -1 || (! oneShot && beats > 0.0 && denominator > 0 && numerator > 0))
+        return true;
+
+    // With no tempo of its own, tracktion guessed one (LoopInfo::deduceTempo):
+    // from a cue labelled "Tempo: 120", or a number in the file's name ("loop
+    // 120bpm"), and took it for a 4/4 loop if that makes whole bars of it.
+    if (static_cast<float> (bpm) >= 0.001f)
+        return false;
+
+    std::optional<float> tempo;
+    if (const auto cue = meta["CueLabel0Text"]; cue.contains ("Tempo:"))
+        if (const auto value = cue.fromFirstOccurrenceOf ("Tempo: ", false, false).getFloatValue(); value >= 50 && value <= 250)
+            tempo = value;
+
+    if (! tempo)
+    {
+        const auto name = file.getFileNameWithoutExtension().replace (" ", "_").replace ("-", "_");
+        auto tokens = juce::StringArray::fromTokens (name, "_", "");
+        std::reverse (tokens.strings.begin(), tokens.strings.end());
+
+        for (auto token : tokens)
+        {
+            if (! token.containsIgnoreCase ("bpm"))
+                continue;
+            token = token.replace ("bpm", "", true).trim();
+            while (token.startsWith ("0"))
+                token = token.substring (1);
+            if (const auto value = token.getIntValue(); value > 50 && value < 250 && juce::String (value) == token)
+            {
+                tempo = (float) value;
+                break;
+            }
+        }
+
+        if (! tempo)
+            for (auto token : tokens)
+            {
+                const auto value = token.getIntValue();   // before the zeros go, as tracktion has it
+                while (token.startsWith ("0"))
+                    token = token.substring (1);
+                if (value > 50 && value < 250 && juce::String (value) == token)
+                {
+                    tempo = (float) value;
+                    break;
+                }
+            }
+    }
+
+    if (! tempo)
+        return false;
+
+    const auto guessedBeats = *tempo / 60 * seconds;
+    const auto rem = std::fmod (guessedBeats, 4.0f);
+    return ! (rem < 0.0f || (rem > 0.1f && rem < 3.9f) || rem > 4.0f) && guessedBeats > 0.0;
+}
+
 juce::var coreSongOf (const model::Song& song, double sampleRate, const Listening& listening, CoreInstances& instances,
-                      te::Engine& engine, juce::StringArray& skipped)
+                      juce::StringArray& skipped)
 {
     const auto generators = song.getGenerators();
     const auto tempo = tempoSequenceOf (song);
@@ -531,7 +686,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             auto why = notCarried (generator);
             effectsOfGenerator[generator.getId()] = effectsOf (generator.getEffectChain().getEffects(), true, "generator",
                                                                generator.getId(), sidechainOf);
-            audioClipsOfGenerator[generator.getId()] = generator.isAudio() ? audioClipsOf (song, generator, tempo, engine, why)
+            audioClipsOfGenerator[generator.getId()] = generator.isAudio() ? audioClipsOf (song, generator, tempo, why)
                                                                            : juce::var (juce::Array<juce::var>());
             whyOf[generator.getId()] = why;
         }

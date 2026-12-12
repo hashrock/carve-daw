@@ -940,16 +940,12 @@ namespace
     constexpr std::int64_t exportBlock = 512;
 
     // The song carve-core plays, from the model and the instances kept for
-    // its plugins' model ids (ModelInstances). The engine only reads an
-    // audio clip's loop information (CoreSong.cpp's audioClipsOf), the one
-    // thing tracktion still does here.
+    // its plugins' model ids (ModelInstances).
     juce::var toCoreSong (const model::Song& song, double sampleRate, const Listening& listening,
                           juce::StringArray& skipped)
     {
         ModelInstances instances (song);
-        auto* engine = te::Engine::getEngines().getFirst();
-        jassert (engine != nullptr);
-        return coreSongOf (song, sampleRate, listening, instances, *engine, skipped);
+        return coreSongOf (song, sampleRate, listening, instances, skipped);
     }
 
     // One host for the process, as carve-core allows, pointed at the edit

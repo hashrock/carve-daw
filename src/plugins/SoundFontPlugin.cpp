@@ -58,6 +58,10 @@ void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
         if (const auto current = getShared().source.get(); current != nullptr && current->font == nullptr)
             return;
 
+    // Past whatever was published last, by this or by the sync filling the
+    // same Shared (sync/LiveSync.h): the kernel takes only a newer serial.
+    if (const auto current = getShared().source.get(); current != nullptr)
+        published = std::max (published, current->serial);
     auto source = soundfont::makeSource (font, bank, program, sampleRate > 0.0 ? sampleRate : 44100.0, ++published);
 
     if (source == nullptr)
