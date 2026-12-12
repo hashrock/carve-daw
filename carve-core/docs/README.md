@@ -983,6 +983,35 @@ tracktion の経路と `--core` でほぼ同じ数字。動かしても差は浮
 - PCH なしの構文チェックを、Rust あり・なし・App Store (`CARVE_PLUGIN_HOSTING=0`、VST3 / AU のホストなし) の 3 通りで、変えたファイルと `HostedPlugin` を使うアプリのファイルに回した。
 - 動いているアプリでの確かめ (曲 B を開いて Pianoteq のエディター、carve-core で再生、保存して開き直す) は、cua-driver のデーモンは動いたが、画面がロックされていてアクセシビリティが使えず、できていない。
 
+### 段階 3 の 13a/13b の残り: model の plugin id で持つ (2026-12-13)
+
+carve-core の再生と書き出しは、どのプラグイン (Carve のものも外部のものも) についても、Edit からプラグインを探さなくなった。
+
+- **持ち主**: `plugins::LiveShared` (`src/plugins/LiveShared.h`) を、model の plugin id (`inst:<generator id>`、`fx:<effect id>`) をキーにした持ち主に書き直した。カーネルの `Shared` (ノートの準備、Break の音、Ducker のトリガー、GabberKick の描き直し) と、外部プラグインの `HostedInstance` を、キーごとに 1 つ持つ。寿命は sync が決める (`EditSync` が束ねたキーを覚え、消えたものと自分が消えるときに `forget`)。tracktion の殻は、sync が作るときに `LiveShared::ScopedCreation` でキーを渡され、同じ `Shared` / `HostedInstance` を使う。殻を作り直しても (再初期化、型の入れ替え) インスタンスは作り直さない。
+- **carve-core が読むもの**: `sync::ModelInstances` (`src/sync/ModelInstances.{h,cpp}`) が、曲の `PLUGIN` ツリー (ジェネレーターの内部状態、エフェクトの状態) と持ち主のインスタンスから `CorePluginRef` を作る。サイドチェーンの配線は `SIDECHAINCONNECTIONS` から、なければ tracktion の `guessSidechainRouting` と同じ推測 (`guessSidechainWires`)。コンプレッサーがトリガーを聞くかも曲から決める。Ducker のトリガーは、キックのクリップを model から組み立てて (`syncDuckers`) 書く。EditSync が束ねていない曲 (コンソールの書き出し、解析) では、先に `storeMissingPluginStates` が、殻が読んだはずの状態を曲に書く。
+- **ツマミでない設定も曲だけに置く**: Wavetable のスイッチとテーブル、Electric Bass / Bass Model のスイッチ、Acoustic Drums のパッドと Comp、Kick Designer のパッチ、ライブ入力の歌詞は、曲の UndoManager を通した書き換えになった (`ModelBound::writeSetting`、スライダーのドラッグは `beginSettingGesture` / `endSettingGesture` で 1 回の undo)。Wavetable のテーブルは変わったときだけ読み直す。保存のときに殻から状態を集める `captureLivePluginState` はなくなり、外部プラグインのチャンクだけを持ち主から書き戻す (`storeHostedPluginStates`)。`spec/document.qnt` の `capture` (legacy でないほう) は恒等写像になった。トレースは作り直しても変わらない。
+- **ホイールとキーの刻み**: 同じツマミへの書き換えは、ほかの操作が挟まらず 700 ms 以内なら 1 つの undo にまとめる (`beginEditStep`)。
+- **オートメーションの行き先の一覧** (MainComponent) は、Carve のパラメーターの表と `HostedInstance` のパラメーターから作る (`automatableParametersOf`)。
+- `PluginHost::restore` は、設定のフォルダーの `KnownPlugins.xml`、なければ前の `Settings.xml` の `knownPluginList64` を読む。tracktion の `PropertyStorage` は通らない。
+
+**まだ tracktion に頼っているところ**
+
+- tracktion のグラフでの再生 (carve-core のスイッチがオフ)。殻 (`KernelPlugin`、`HostedPlugin` など) はこの経路のためだけにある。13c で消す。
+- Edit を作ること。EditSync はいまも曲を Edit に写し、殻を作る (持ち主へのキーの登録もそこで起きる)。
+- 歌い手: `ModelInstances::singer` は Edit の `UtauPlugin` / `VocalModelPlugin` から歌い手を取る。歌い手を殻から出せば要らなくなる。
+- carve-core の入口 (書き出し、解析、再生、MixCheck、Lab、`carve-render`) は、歌い手・マスタリングのオンオフ・書き出すトラックのために、いまも `te::Edit` を受け取る。
+- Break の音は、殻が持ち主の `Shared` に書く (同じ `Shared` なので carve-core にも届く)。リファレンスの再生 (`ReferencePlayer`) は carve-core ではまだ鳴らない。
+- エディターのウィンドウ (`PluginEditorWindow`) とプリセットバーは、まだ `HostedPlugin` を受け取る。Lab のオートメーションの一覧は `getAutomatableParameters` のまま。
+- `te::Renderer` (スイッチがオフのときの書き出し)、`TracktionBridge`、`PluginManager` への型の登録、`te::Engine` を作ること。
+
+**確かめたこと**
+
+- origin/main (eec93eb) のビルドと比べて、サンプル曲 4 つと曲 A・C・D・E・F・G の `carve-render --core` の WAV はバイト単位で同じ。
+- UI playground の `--snapshot-all` 291 枚が main と同じ。
+- `--check-core-playback`、`--check-core-export`、`--check-reinitialise`、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports` すべて 0。
+- carve-tests (368 件)、carve-sync-tests (29 件。保存で状態を集めるテストを、束ねた曲への書き換えのテストに書き直した)、型の分岐・層・翻訳ほかの検査、変えたファイルの clang-tidy、`scripts/check-specs.sh`、`scripts/fuzz.sh --replay`。
+- PCH なしの構文チェックを Rust あり・なし・App Store の 3 通りで、変えた .cpp に回した。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
