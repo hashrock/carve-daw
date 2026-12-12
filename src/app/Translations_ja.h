@@ -1050,6 +1050,7 @@ R"ja(
 
 // DrumSynthEditor.cpp
 "MIDI note <n>" = "MIDI ノート <n>"
+"How this works, with the sound to try, in the interactive help (opens the browser)" = "しくみの説明と、音を試せるページを Web で開きます"
 
 // EffectGraphs.cpp, EffectParameterWindow.h
 "Drag across for Mono Below (to the far left for off), up and down for Width" = "左右にドラッグで Mono Below（左端でオフ）、上下で Width"
