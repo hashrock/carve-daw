@@ -382,6 +382,7 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableEngine.h
     src/kernels/wavetable/WavetableEngine.cpp
     src/kernels/plugin/PluginKernel.h
+    src/kernels/plugin/Exchange.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
     src/kernels/compressor/Compressor.h
@@ -502,30 +503,39 @@ set(CARVE_CORE_SOURCES
     src/plugins/MasterAnalyzerPlugin.h
     src/plugins/MasterAnalyzerPlugin.cpp
     src/plugins/StereoImagerPlugin.h
+    src/plugins/DrumSynthKernel.h
+    src/plugins/DrumSynthKernel.cpp
     src/plugins/DrumSynthPlugin.h
-    src/plugins/DrumSynthPlugin.cpp
     src/plugins/GabberKickDsp.h
     src/plugins/GabberKickDsp.cpp
+    src/plugins/GabberKickKernel.h
+    src/plugins/GabberKickKernel.cpp
     src/plugins/GabberKickPlugin.h
     src/plugins/GabberKickPlugin.cpp
     src/plugins/InstrumentData.h
     src/plugins/CtdDecoder.h
+    src/plugins/AcousticDrumsKernel.h
+    src/plugins/AcousticDrumsKernel.cpp
     src/plugins/AcousticDrumsPlugin.h
     src/plugins/AcousticDrumsPlugin.cpp
     src/plugins/BassDecoder.h
     src/plugins/BassDecoder.cpp
+    src/plugins/ElectricBassKernel.h
+    src/plugins/ElectricBassKernel.cpp
     src/plugins/ElectricBassPlugin.h
     src/plugins/ElectricBassPlugin.cpp
     src/plugins/PianoModel.h
     src/plugins/PianoModel.cpp
+    src/plugins/PianoKernel.h
+    src/plugins/PianoKernel.cpp
     src/plugins/PianoPlugin.h
-    src/plugins/PianoPlugin.cpp
     src/plugins/WavetablePlugin.h
     src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
     src/plugins/BassModel.cpp
+    src/plugins/BassModelKernel.h
+    src/plugins/BassModelKernel.cpp
     src/plugins/BassModelPlugin.h
-    src/plugins/BassModelPlugin.cpp
     src/plugins/EffectId.h
     src/plugins/EffectTypes.h
     src/plugins/EffectTypes.cpp
@@ -571,6 +581,8 @@ set(CARVE_CORE_SOURCES
     src/voice/VocalModel.cpp
     src/voice/VocalScore.h
     src/voice/VocalScore.cpp
+    src/plugins/VocalModelKernel.h
+    src/plugins/VocalModelKernel.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
     src/plugins/NoteMonitorPlugin.h

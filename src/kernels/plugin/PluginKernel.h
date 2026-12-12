@@ -74,11 +74,43 @@ struct ParameterInfo
     float (*fromText) (const juce::String&);
 };
 
-// What prepare() is told: the rate and the most samples one block will have.
+// What prepare() is told: the rate and the most samples one block will have,
+// and each parameter's value then (in the order of K::parameters), for a
+// kernel that builds something from them up front rather than in the first
+// block. The values are only valid during prepare().
 struct ProcessSpec
 {
     double sampleRate = 44100.0;
     int maxBlockSize = 512;
+    std::span<const float> parameters;
+};
+
+// A block's MIDI, in the host's own messages: pointers to them rather than
+// copies, since copying a SysEx longer than a pointer allocates. Iterates
+// as const juce::MidiMessage&.
+class MidiView
+{
+public:
+    MidiView() = default;
+    MidiView (const juce::MidiMessage* const* firstMessage, size_t count) noexcept : first (firstMessage), n (count) {}
+
+    struct iterator
+    {
+        const juce::MidiMessage* const* at;
+        const juce::MidiMessage& operator*() const noexcept  { return **at; }
+        iterator& operator++() noexcept                      { ++at; return *this; }
+        bool operator!= (const iterator& other) const noexcept  { return at != other.at; }
+        bool operator== (const iterator& other) const noexcept  { return at == other.at; }
+    };
+
+    iterator begin() const noexcept  { return { first }; }
+    iterator end() const noexcept    { return { first + n }; }
+    size_t size() const noexcept     { return n; }
+    bool empty() const noexcept      { return n == 0; }
+
+private:
+    const juce::MidiMessage* const* first = nullptr;
+    size_t n = 0;
 };
 
 // One block to process, in place.
@@ -91,7 +123,7 @@ struct ProcessBlock
 
     // Timestamps are in seconds from the block's start, as tracktion gives
     // them. Empty unless PluginInfo::takesMidi.
-    std::span<const juce::MidiMessage> midi;
+    MidiView midi;
 
     // Every sounding note is to stop before the block's MIDI (the transport
     // stopped or jumped). Only set when PluginInfo::takesMidi.
@@ -107,6 +139,10 @@ struct ProcessBlock
     double bpm = 120.0;
 
     bool playing = false;
+
+    // Rendering offline (an export, a bounce), where a plugin may spend more
+    // on each note than it would live.
+    bool rendering = false;
 };
 
 // What a kernel shares with the rest of the program for as long as the
@@ -165,17 +201,29 @@ class Instance
 public:
     using Shared = SharedType<K>;
 
-    Instance()  { replace(); }
+    Instance()
+    {
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = K::parameters[i].defaultValue;
+        replace();
+    }
 
-    void prepare (const ProcessSpec& newSpec)
+    // With the parameters' values now, in the order of K::parameters, for
+    // ProcessSpec::parameters; empty keeps the last ones given.
+    void prepare (const ProcessSpec& newSpec, std::span<const float> parameterValues = {})
     {
         spec = newSpec;
+        setValues (parameterValues);
         replace();
     }
 
     // Start over: a new K, prepared for the same spec. A K holds no reset()
     // of its own, so nothing can be left over from what it played.
-    void reset()  { replace(); }
+    void reset (std::span<const float> parameterValues = {})
+    {
+        setValues (parameterValues);
+        replace();
+    }
 
     void process (const ProcessBlock& block) noexcept
     {
@@ -196,8 +244,15 @@ public:
     double getTailSeconds() const noexcept  { return tailSeconds; }
 
 private:
+    void setValues (std::span<const float> v)
+    {
+        for (size_t i = 0; i < values.size() && i < v.size(); ++i)
+            values[i] = v[i];
+    }
+
     void replace()
     {
+        spec.parameters = values;
         std::unique_ptr<K> fresh;
         if constexpr (hasShared<K>)
             fresh = std::make_unique<K> (shared);
@@ -215,9 +270,11 @@ private:
             std::swap (kernel, fresh);
         }
         // The old kernel goes here, outside the lock.
+        spec.parameters = {};
     }
 
     ProcessSpec spec;
+    std::array<float, numParameters<K>> values {};
     Shared shared;   // before the kernel, which may hold on to it
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;
