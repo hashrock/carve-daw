@@ -2,6 +2,7 @@
 
 #include "KernelPlugin.h"
 #include "kernels/sampler/Sampler.h"
+#include "model/SongModel.h"
 
 namespace carve::plugins
 {
@@ -26,6 +27,15 @@ struct SamplerSoundSpec
 // audio thread. Message thread. Does nothing if the sounds are what the
 // plugin already has.
 void setSamplerSounds (SamplerPlugin&, const std::vector<SamplerSoundSpec>&);
+
+// The same, into any sampler kernel's Shared: the plugin's own, or
+// carve-core's (CorePlugin; false if `plugin` is not a sampler).
+void setSamplerSounds (kernels::sampler::Sampler::Shared&, const std::vector<SamplerSoundSpec>&);
+class CorePlugin;
+bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>&);
+
+// What a Sampler or Drum Kit generator's sounds say, as the sampler takes them.
+std::vector<SamplerSoundSpec> samplerSoundsOf (const model::Generator&);
 
 // What setSamplerSounds handed over, for the message thread to show.
 const std::vector<kernels::sampler::Sampler::Shared::Summary>& getSamplerSounds (SamplerPlugin&);

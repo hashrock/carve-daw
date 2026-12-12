@@ -74,7 +74,30 @@ namespace
 
 void setSamplerSounds (SamplerPlugin& sampler, const std::vector<SamplerSoundSpec>& specs)
 {
-    auto& shared = sampler.getShared();
+    setSamplerSounds (sampler.getShared(), specs);
+}
+
+std::vector<SamplerSoundSpec> samplerSoundsOf (const model::Generator& generator)
+{
+    std::vector<SamplerSoundSpec> specs;
+    for (const auto& sound : generator.getSounds())
+    {
+        SamplerSoundSpec spec;
+        spec.file = sound.getFile();
+        spec.startSeconds = sound.getStartSeconds();
+        spec.playedSeconds = sound.getPlayedSeconds();
+        spec.rootNote = sound.getRootNote();
+        spec.minNote = sound.getMinNote();
+        spec.maxNote = sound.getMaxNote();
+        spec.gainDb = sound.getGainDb();
+        spec.pan = sound.getPan();
+        specs.push_back (spec);
+    }
+    return specs;
+}
+
+void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vector<SamplerSoundSpec>& specs)
+{
     const auto description = describe (specs);
 
     if (shared.source == description && ! description.isEmpty())
