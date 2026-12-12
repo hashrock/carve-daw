@@ -384,6 +384,18 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/plugin/PluginKernel.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
+    src/kernels/compressor/Compressor.h
+    src/kernels/compressor/Compressor.cpp
+    src/kernels/effects/Chorus.h
+    src/kernels/effects/Chorus.cpp
+    src/kernels/effects/Equaliser.h
+    src/kernels/effects/Equaliser.cpp
+    src/kernels/effects/Filter.h
+    src/kernels/effects/Filter.cpp
+    src/kernels/effects/Phaser.h
+    src/kernels/effects/Phaser.cpp
+    src/kernels/effects/Reverb.h
+    src/kernels/effects/Reverb.cpp
     # Our own effects (stage 2, item 8).
     src/kernels/fx/InstrumentFx.h
     src/kernels/distortion/Distortion.h
@@ -470,6 +482,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/DistortionPlugin.h
     src/plugins/SaturationPlugin.h
     src/plugins/BitcrusherPlugin.h
+    src/plugins/BuiltinEffects.h
+    src/plugins/BuiltinEffects.cpp
     src/plugins/KernelPlugin.h
     src/plugins/DuckerDsp.h
     src/plugins/InstrumentFx.h

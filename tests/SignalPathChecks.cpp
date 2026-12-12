@@ -556,11 +556,47 @@ int runSignalPathChecks (RenderSong render)
                       "untouched");
     }
 
+    // The sidechain: a quiet track, panned left, compressed by a louder one
+    // panned right. Its own level is under the threshold, so only what the
+    // other track feeds the trigger channel turns it down.
+    {
+        auto keyed = [] (bool sidechain)
+        {
+            return "<EFFECTS><EFFECT id=\"fx-comp\" type=\"compressor\"" + juce::String (sidechain ? " sidechainSource=\"b\"" : "")
+                   + "><PLUGIN type=\"compressor\" threshold=\"0.1\" ratio=\"0\" attack=\"5\"/></EFFECT></EFFECTS>";
+        };
+        auto song = [&] (bool sidechain)
+        {
+            return makeSong ({ { "a", 0.0f, " pan=\"-1\"", keyed (sidechain) }, { "b", 12.0f, " pan=\"1\"" } }, source44);
+        };
+
+        const auto plain = renderSong ("no sidechain", song (false));
+        const auto keyedOut = renderSong ("sidechain", song (true));
+
+        if (plain && keyedOut)
+            report.check ("compressor keyed by a track 12dB louder: the quiet track", gain1k (*keyedOut, 0) - gain1k (*plain, 0),
+                          -14.0, -4.0, "dB", "about -9 dB");
+    }
+
     if (auto out = renderSong ("4-band EQ", makeSong ({ { "a", 0.0f, {}, effect ("4bandEq", "midGain1=\"6\" midFreq1=\"3000\"") } },
                                                       source44)))
         report.check ("4-band EQ +6dB at 3kHz: 3kHz gain",
                       toDb (fitSine (*out, 0, 44100.0, 7.1, 7.9, 3000.0).amplitude / quietAmplitude), 5.5, 6.5, "dB",
                       "+6 dB");
+
+    // Our own filter in place of tracktion's (12 dB/octave), and a song saved
+    // with tracktion's, whose mode was the text "highpass": still a high pass.
+    if (auto out = renderSong ("low pass", makeSong ({ { "a", 0.0f, {}, effect ("lowpass", "frequency=\"4000\"") } }, source44)))
+    {
+        report.check ("low pass at 4kHz: 1kHz", gain1k (*out, 0), -1.0, 0.5, "dB", "passed");
+        report.check ("low pass at 4kHz: 15kHz",
+                      toDb (fitSine (*out, 0, 44100.0, 3.6, 4.4, 15000.0).amplitude / quietAmplitude), -40.0, -16.0, "dB",
+                      "cut, more so near Nyquist");
+    }
+
+    if (auto out = renderSong ("old high pass", makeSong ({ { "a", 0.0f, {}, effect ("lowpass", "mode=\"highpass\" frequency=\"4000\"") } },
+                                                          source44)))
+        report.check ("a song's tracktion high pass at 4kHz: 1kHz", gain1k (*out, 0), -30.0, -18.0, "dB", "about -24 dB");
 
     //--------------------------------------------------------------------------
     // A fresh synth: a square wave that starts at once. Its first defaults

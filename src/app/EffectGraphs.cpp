@@ -2,6 +2,7 @@
 #include "Fonts.h"
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
+#include "../plugins/BuiltinEffects.h"
 #include "../plugins/BusCompressorPlugin.h"
 #include "../plugins/DuckerPlugin.h"
 #include "../plugins/StereoImagerPlugin.h"
@@ -16,7 +17,7 @@ namespace
     // picture that happens to end there.
     constexpr float minHz = 20.0f;
     constexpr float maxHz = 20000.0f;
-    constexpr float gainRangeDb = te::EqualiserPlugin::maxGain;
+    constexpr float gainRangeDb = kernels::effects::Equaliser::maxGain;
 
     // Big enough that the band's number inside it is readable at the app's
     // minimum font size, which is what sets the size of the handle.
@@ -36,7 +37,7 @@ namespace
 } // namespace
 
 //==============================================================================
-EqualiserGraph::EqualiserGraph (te::EqualiserPlugin& eq) : plugin (eq)
+EqualiserGraph::EqualiserGraph (plugins::EqualiserPlugin& eq) : plugin (eq)
 {
     setWantsKeyboardFocus (false);
     startTimerHz (15);
@@ -47,10 +48,12 @@ std::array<EqualiserGraph::Band, 4> EqualiserGraph::bands()
     if (plugin == nullptr)
         return {};
 
-    return { Band { "Low", plugin->loFreq, plugin->loGain, plugin->loQ },
-             Band { "Mid 1", plugin->midFreq1, plugin->midGain1, plugin->midQ1 },
-             Band { "Mid 2", plugin->midFreq2, plugin->midGain2, plugin->midQ2 },
-             Band { "High", plugin->hiFreq, plugin->hiGain, plugin->hiQ } };
+    auto band = [this] (const char* name, size_t first)
+    {
+        return Band { name, &plugin->getParameter (first), &plugin->getParameter (first + 1), &plugin->getParameter (first + 2) };
+    };
+
+    return { band ("Low", 0), band ("Mid 1", 3), band ("Mid 2", 6), band ("High", 9) };
 }
 
 juce::Rectangle<float> EqualiserGraph::plotArea() const
@@ -153,12 +156,17 @@ void EqualiserGraph::paint (juce::Graphics& g)
     if (plugin == nullptr)
         return;
 
-    // The curve, straight from the filters that are running.
+    // The curve, from the same design the filters that are running use.
+    std::array<float, kernels::effects::Equaliser::parameters.size()> values;
+    for (size_t i = 0; i < values.size(); ++i)
+        values[i] = plugin->getParameter (i).getCurrentValue();
+
+    const auto sampleRate = juce::jmax (8000.0, plugin->edit.engine.getDeviceManager().getSampleRate());
     juce::Path path;
 
     for (float x = area.getX(); x <= area.getRight(); x += 1.0f)
     {
-        const auto db = plugin->getDBGainAtFrequency (xToFrequency (x));
+        const auto db = kernels::effects::Equaliser::responseDb (values, sampleRate, xToFrequency (x));
         const auto y = gainToY (db);
 
         if (juce::exactlyEqual (x, area.getX()))
@@ -251,8 +259,8 @@ void EqualiserGraph::mouseDrag (const juce::MouseEvent& e)
     if (band.frequency == nullptr)
         return;
 
-    band.frequency->setParameter (juce::jlimit (te::EqualiserPlugin::minFreq,
-                                                te::EqualiserPlugin::maxFreq,
+    band.frequency->setParameter (juce::jlimit (kernels::effects::Equaliser::minFreq,
+                                                kernels::effects::Equaliser::maxFreq,
                                                 xToFrequency (e.position.x)),
                                   juce::sendNotification);
     band.gain->setParameter (yToGain (e.position.y), juce::sendNotification);
@@ -313,7 +321,7 @@ void EqualiserGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::Mous
     if (q == nullptr)
         return;
 
-    q->setParameter (juce::jlimit (te::EqualiserPlugin::minQ, te::EqualiserPlugin::maxQ,
+    q->setParameter (juce::jlimit (kernels::effects::Equaliser::minQ, kernels::effects::Equaliser::maxQ,
                                    q->getCurrentValue() * (1.0f + wheel.deltaY * 1.5f)),
                      juce::sendNotification);
     repaint();
@@ -672,7 +680,7 @@ EffectGraph createEffectGraph (te::Plugin& plugin)
     if (auto* imager = dynamic_cast<plugins::StereoImagerPlugin*> (&plugin))
         return { std::make_unique<StereoImagerGraph> (*imager), StereoImagerGraph::preferredHeight };
 
-    if (auto* eq = dynamic_cast<te::EqualiserPlugin*> (&plugin))
+    if (auto* eq = dynamic_cast<plugins::EqualiserPlugin*> (&plugin))
         return { std::make_unique<EqualiserGraph> (*eq), EqualiserGraph::preferredHeight };
 
     if (auto* overtop = dynamic_cast<plugins::OvertopPlugin*> (&plugin))
