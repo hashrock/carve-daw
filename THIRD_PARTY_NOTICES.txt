@@ -119,7 +119,6 @@ in tracktion_engine v3.2.0 at tutorials/images/tracktion_engine_powered.png.
 
 Local modifications applied at build time, still under the engine's licence:
 
-    patches/tracktion-deterministic-osc-phase.patch
     patches/tracktion-live-midi-survives-note-edit-rebuild.patch
     patches/tracktion-soundtouch-optional.patch
     patches/tracktion-wave-clip-sinc-only-when-resampling.patch
