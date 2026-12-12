@@ -1,62 +1,50 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "GainReduction.h"
-#include "InstrumentFx.h"
-
-namespace te = tracktion;
+#include "InstrumentFx.h"   // plugins::fx, as the kit's panel spells it
+#include "KernelPlugin.h"
+#include "kernels/buscompressor/BusCompressor.h"
 
 namespace carve::plugins
 {
 
-// The Acoustic Drums' bus compressor as an insert of its own: the same
-// soft-knee feed-forward compressor (fx::BusCompressor), stereo-linked, with
-// the dry/wet Mix that makes parallel compression one knob instead of a send.
+// The Acoustic Drums' bus compressor as an insert of its own; its sound is
+// kernels::buscompressor.
 //
 // It keeps the names the drum kit's compressor has -- comp* parameters,
 // isCompressorOn and the rest -- so the panel that draws the one (see
 // CompressorPanel in InstrumentFxPanels.h) draws this too. As an insert it
 // is always on; the slot's own bypass switches it off.
-class BusCompressorPlugin : public te::Plugin,
-                            public GainReductionSource
+class BusCompressorPlugin final : public KernelPlugin<kernels::buscompressor::BusCompressor>,
+                                  public GainReductionSource
 {
 public:
-    explicit BusCompressorPlugin (te::PluginCreationInfo);
-    ~BusCompressorPlugin() override;
+    using KernelPlugin::KernelPlugin;
 
-    static const char* getPluginName()  { return NEEDS_TRANS ("Bus Compressor"); }
-    static const char* xmlTypeName;
-
-    juce::String getName() const override             { return "Bus Compressor"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "BusComp"; }
-    juce::String getSelectableDescription() override  { return TRANS ("Bus Compressor"); }
-
-    int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
-
-    void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override {}
-    void applyToBuffer (const te::PluginRenderContext&) override;
-
-    void restorePluginStateFromValueTree (const juce::ValueTree&) override;
-
-    juce::CachedValue<float> compThresholdValue, compRatioValue, compAttackValue, compReleaseValue,
-                             compMakeupValue, compMixValue;
-    te::AutomatableParameter::Ptr compThreshold, compRatio, compAttack, compRelease, compMakeup, compMix;
+    const te::AutomatableParameter::Ptr compThreshold = getParameterPtr (Kernel::threshold),
+                                        compRatio = getParameterPtr (Kernel::ratio),
+                                        compAttack = getParameterPtr (Kernel::attack),
+                                        compRelease = getParameterPtr (Kernel::release),
+                                        compMakeup = getParameterPtr (Kernel::makeup),
+                                        compMix = getParameterPtr (Kernel::mix);
 
     bool isCompressorOn() const  { return true; }
     void setCompressorOn (bool)  {}
-    fx::BusCompressor::Settings getCompressorSettings() const;
-    const fx::LevelHistory& getCompressorHistory() const  { return history; }
 
-    float getGainReductionDb() const noexcept override  { return compressor.getReductionDb(); }
+    fx::BusCompressor::Settings getCompressorSettings() const
+    {
+        std::array<float, numParameters> values;
+        for (size_t i = 0; i < numParameters; ++i)
+            values[i] = getParameterPtr (i)->getCurrentValue();
+        return Kernel::settingsFor (values);
+    }
 
-private:
-    fx::BusCompressor compressor;
-    fx::LevelHistory history;
+    const fx::LevelHistory& getCompressorHistory() const  { return getShared().history; }
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BusCompressorPlugin)
+    float getGainReductionDb() const noexcept override
+    {
+        return getShared().reductionDb.load (std::memory_order_relaxed);
+    }
 };
 
 } // namespace carve::plugins

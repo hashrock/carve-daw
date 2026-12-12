@@ -13,11 +13,14 @@ Kick Designer の MIDI クリップ ──(EditSync: syncDuckers)──> ノー�
                           gain(t) = 1 - depth × 形(t - 直前のノート)
 ```
 
-- `src/plugins/DuckerDsp.h` — エンジンに依存しない計算（形・ノート表からのゲイン・
+- `src/kernels/ducker/DuckerDsp.h` — エンジンに依存しない計算（形・ノート表からのゲイン・
   ブロック処理）。プラグイン、テスト、エフェクト画面の図がすべてこれを使う。
-- `src/plugins/DuckerPlugin.{h,cpp}` — tracktion のプラグイン。パラメーター 6 つと、
-  ノート表をオーディオスレッドへ渡す仕組み（Kick Designer がレンダリング済みの
-  キックを渡すのと同じ、try-lock と retained リスト）。
+  `src/plugins/DuckerDsp.h` は、これを `plugins::ducker` として見せるだけのヘッダー。
+- `src/kernels/ducker/Ducker.{h,cpp}` — Carve 自前のプラグインの型での Ducker。パラメーター
+  6 つと、ノート表をオーディオスレッドへ渡す仕組み（`Ducker::Shared`。Kick Designer が
+  レンダリング済みのキックを渡すのと同じ、try-lock と retained リスト）。
+- `src/plugins/DuckerPlugin.h` — それを tracktion に見せる殻（`KernelPlugin`）。同期と
+  画面が使う名前 (`setTriggers`、`depth` など) を足している。
 - `src/sync/EditSync.cpp` の `syncDuckers` — 毎回の同期の最後と、テンポだけの
   同期（`applyTempoOnly`）の後で、各 Ducker にトリガー元キックのノート表を渡す。
 - `src/model/SongModel` — `Song::setDuckerTrigger` / `findDuckerTrigger` /

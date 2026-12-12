@@ -1,18 +1,10 @@
-#include "OvertopPlugin.h"
-#include "base/RealtimeScope.h"
+#include "Overtop.h"
 
-namespace carve::plugins
+namespace carve::kernels::overtop
 {
 
 namespace
 {
-    const juce::Identifier depthId ("depth"), lowMidHzId ("lowMidHz"), midHighHzId ("midHighHz"),
-                           thresholdDbId ("thresholdDb"), downwardRatioId ("downwardRatio"),
-                           upwardRatioId ("upwardRatio"), attackMsId ("attackMs"),
-                           releaseMsId ("releaseMs"), lowGainDbId ("lowGainDb"),
-                           midGainDbId ("midGainDb"), highGainDbId ("highGainDb"),
-                           maxUpwardDbId ("maxUpwardDb"), outputDbId ("outputDb");
-
     // How often the gain is worked out from the envelope. The envelope itself
     // still moves every sample; this is only how often its level is turned
     // into a gain, which costs a log and an exponential per band. Sixteen
@@ -67,10 +59,27 @@ namespace
     }
 } // namespace
 
-const char* OvertopPlugin::xmlTypeName = "carveOvertop";
+// The ids, properties, ranges and defaults are the ones songs already hold:
+// a quarter wet, which thickens without announcing itself, over settings
+// aggressive enough that turning Depth up gets you the whole effect.
+const std::array<ParameterInfo, 13> Overtop::parameters {{
+    { "depth", "depth", NEEDS_TRANS ("Depth"), 0.0f, 100.0f, 0.0f, 1.0f, 25.0f, percentText, percentValue },
+    { "lowMid", "lowMidHz", NEEDS_TRANS ("Low/Mid"), 30.0f, 500.0f, 0.0f, 0.4f, 90.0f, hzText, hzValue },
+    { "midHigh", "midHighHz", NEEDS_TRANS ("Mid/High"), 500.0f, 12000.0f, 0.0f, 0.35f, 2500.0f, hzText, hzValue },
+    { "threshold", "thresholdDb", NEEDS_TRANS ("Threshold"), -60.0f, 0.0f, 0.0f, 1.0f, -30.0f, dbText, plainValue },
+    { "downRatio", "downwardRatio", NEEDS_TRANS ("Down Ratio"), 1.0f, 40.0f, 0.0f, 0.5f, 20.0f, ratioText, plainValue },
+    { "upRatio", "upwardRatio", NEEDS_TRANS ("Up Ratio"), 1.0f, 20.0f, 0.0f, 0.5f, 4.0f, ratioText, plainValue },
+    { "attack", "attackMs", NEEDS_TRANS ("Attack"), 1.0f, 100.0f, 0.0f, 0.5f, 10.0f, msText, msValue },
+    { "release", "releaseMs", NEEDS_TRANS ("Release"), 10.0f, 500.0f, 0.0f, 0.5f, 100.0f, msText, msValue },
+    { "lowGain", "lowGainDb", NEEDS_TRANS ("Low Gain"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "midGain", "midGainDb", NEEDS_TRANS ("Mid Gain"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "highGain", "highGainDb", NEEDS_TRANS ("High Gain"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "maxUpward", "maxUpwardDb", NEEDS_TRANS ("Max Boost"), 6.0f, 48.0f, 0.0f, 1.0f, 30.0f, dbText, plainValue },
+    { "output", "outputDb", NEEDS_TRANS ("Output"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+}};
 
 //==============================================================================
-OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthLowPass (double hz, double rate)
+Overtop::BiquadCoefficients Overtop::butterworthLowPass (double hz, double rate)
 {
     const auto w = juce::MathConstants<double>::twoPi
                     * juce::jlimit (10.0, rate * 0.45, hz) / rate;
@@ -78,7 +87,7 @@ OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthLowPass (double hz, 
     const auto alpha = std::sin (w) / juce::MathConstants<double>::sqrt2;
     const auto a0 = 1.0 + alpha;
 
-    OvertopPlugin::BiquadCoefficients c;
+    Overtop::BiquadCoefficients c;
     c.b0 = (1.0 - cosw) * 0.5 / a0;
     c.b1 = (1.0 - cosw) / a0;
     c.b2 = c.b0;
@@ -87,7 +96,7 @@ OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthLowPass (double hz, 
     return c;
 }
 
-OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthHighPass (double hz, double rate)
+Overtop::BiquadCoefficients Overtop::butterworthHighPass (double hz, double rate)
 {
     const auto w = juce::MathConstants<double>::twoPi
                     * juce::jlimit (10.0, rate * 0.45, hz) / rate;
@@ -95,7 +104,7 @@ OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthHighPass (double hz,
     const auto alpha = std::sin (w) / juce::MathConstants<double>::sqrt2;
     const auto a0 = 1.0 + alpha;
 
-    OvertopPlugin::BiquadCoefficients c;
+    Overtop::BiquadCoefficients c;
     c.b0 = (1.0 + cosw) * 0.5 / a0;
     c.b1 = -(1.0 + cosw) / a0;
     c.b2 = c.b0;
@@ -105,109 +114,29 @@ OvertopPlugin::BiquadCoefficients OvertopPlugin::butterworthHighPass (double hz,
 }
 
 //==============================================================================
-OvertopPlugin::OvertopPlugin (te::PluginCreationInfo info) : te::Plugin (info)
+void Overtop::prepare (const ProcessSpec& spec)
 {
-    auto um = getUndoManager();
-
-    // A quarter wet, which thickens without announcing itself, over settings
-    // aggressive enough that turning Depth up gets you the whole effect.
-    depthValue.referTo (state, depthId, um, 25.0f);
-    lowMidHzValue.referTo (state, lowMidHzId, um, 90.0f);
-    midHighHzValue.referTo (state, midHighHzId, um, 2500.0f);
-    thresholdDbValue.referTo (state, thresholdDbId, um, -30.0f);
-    downwardRatioValue.referTo (state, downwardRatioId, um, 20.0f);
-    upwardRatioValue.referTo (state, upwardRatioId, um, 4.0f);
-    attackMsValue.referTo (state, attackMsId, um, 10.0f);
-    releaseMsValue.referTo (state, releaseMsId, um, 100.0f);
-    lowGainDbValue.referTo (state, lowGainDbId, um, 0.0f);
-    midGainDbValue.referTo (state, midGainDbId, um, 0.0f);
-    highGainDbValue.referTo (state, highGainDbId, um, 0.0f);
-    maxUpwardDbValue.referTo (state, maxUpwardDbId, um, 30.0f);
-    outputDbValue.referTo (state, outputDbId, um, 0.0f);
-
-    const juce::NormalisableRange<float> bandGainRange { -24.0f, 24.0f };
-
-    depth       = addParam ("depth",     TRANS ("Depth"),     { 0.0f, 100.0f }, percentText, percentValue);
-    lowMidHz    = addParam ("lowMid",    TRANS ("Low/Mid"),   { 30.0f, 500.0f, 0.0f, 0.4f }, hzText, hzValue);
-    midHighHz   = addParam ("midHigh",   TRANS ("Mid/High"),  { 500.0f, 12000.0f, 0.0f, 0.35f }, hzText, hzValue);
-    thresholdDb = addParam ("threshold", TRANS ("Threshold"), { -60.0f, 0.0f }, dbText, plainValue);
-
-    downwardRatio = addParam ("downRatio", TRANS ("Down Ratio"), { 1.0f, 40.0f, 0.0f, 0.5f }, ratioText, plainValue);
-    upwardRatio   = addParam ("upRatio",   TRANS ("Up Ratio"),   { 1.0f, 20.0f, 0.0f, 0.5f }, ratioText, plainValue);
-
-    attackMs  = addParam ("attack",  TRANS ("Attack"),  { 1.0f, 100.0f, 0.0f, 0.5f }, msText, msValue);
-    releaseMs = addParam ("release", TRANS ("Release"), { 10.0f, 500.0f, 0.0f, 0.5f }, msText, msValue);
-
-    lowGainDb  = addParam ("lowGain",  TRANS ("Low Gain"),  bandGainRange, dbText, plainValue);
-    midGainDb  = addParam ("midGain",  TRANS ("Mid Gain"),  bandGainRange, dbText, plainValue);
-    highGainDb = addParam ("highGain", TRANS ("High Gain"), bandGainRange, dbText, plainValue);
-
-    maxUpwardDb = addParam ("maxUpward", TRANS ("Max Boost"), { 6.0f, 48.0f }, dbText, plainValue);
-    outputDb    = addParam ("output",    TRANS ("Output"),    { -24.0f, 24.0f }, dbText, plainValue);
-
-    depth->attachToCurrentValue (depthValue);
-    lowMidHz->attachToCurrentValue (lowMidHzValue);
-    midHighHz->attachToCurrentValue (midHighHzValue);
-    thresholdDb->attachToCurrentValue (thresholdDbValue);
-    downwardRatio->attachToCurrentValue (downwardRatioValue);
-    upwardRatio->attachToCurrentValue (upwardRatioValue);
-    attackMs->attachToCurrentValue (attackMsValue);
-    releaseMs->attachToCurrentValue (releaseMsValue);
-    lowGainDb->attachToCurrentValue (lowGainDbValue);
-    midGainDb->attachToCurrentValue (midGainDbValue);
-    highGainDb->attachToCurrentValue (highGainDbValue);
-    maxUpwardDb->attachToCurrentValue (maxUpwardDbValue);
-    outputDb->attachToCurrentValue (outputDbValue);
-}
-
-OvertopPlugin::~OvertopPlugin()
-{
-    notifyListenersOfDeletion();
-
-    for (auto parameter : getAutomatableParameters())
-        parameter->detachFromCurrentValue();
-}
-
-void OvertopPlugin::initialise (const te::PluginInitialisationInfo& info)
-{
-    currentSampleRate = info.sampleRate;
-
-    smoothedLowMidHz = lowMidHz->getCurrentValue();
-    smoothedMidHighHz = midHighHz->getCurrentValue();
-
-    for (auto& splitter : splitters)
-        splitter.reset();
-
-    for (auto& band : dynamics)
-        band.reset();
-}
-
-void OvertopPlugin::deinitialise()
-{
-}
-
-void OvertopPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
-{
-    te::copyPropertiesToCachedValues (v, depthValue, lowMidHzValue, midHighHzValue,
-                                      thresholdDbValue, downwardRatioValue, upwardRatioValue,
-                                      attackMsValue, releaseMsValue, lowGainDbValue,
-                                      midGainDbValue, highGainDbValue, maxUpwardDbValue,
-                                      outputDbValue);
-
-    for (auto parameter : getAutomatableParameters())
-        parameter->updateFromAttachedValue();
+    currentSampleRate = spec.sampleRate;
 }
 
 //==============================================================================
-OvertopPlugin::BlockSettings OvertopPlugin::readSettings()
+Overtop::BlockSettings Overtop::readSettings (std::span<const float> p)
 {
     BlockSettings s;
 
     // A block's worth of movement towards wherever the crossover knobs are
     // now, so a sweep is a sweep rather than a series of steps.
     const auto glide = 0.25;
-    smoothedLowMidHz += (lowMidHz->getCurrentValue() - smoothedLowMidHz) * glide;
-    smoothedMidHighHz += (juce::jmax ((float) smoothedLowMidHz * 1.5f, midHighHz->getCurrentValue())
+
+    if (! started)
+    {
+        smoothedLowMidHz = p[lowMidHz];
+        smoothedMidHighHz = p[midHighHz];
+        started = true;
+    }
+
+    smoothedLowMidHz += (p[lowMidHz] - smoothedLowMidHz) * glide;
+    smoothedMidHighHz += (juce::jmax ((float) smoothedLowMidHz * 1.5f, p[midHighHz])
                            - smoothedMidHighHz) * glide;
 
     s.lowPassBass  = butterworthLowPass (smoothedLowMidHz, currentSampleRate);
@@ -215,30 +144,30 @@ OvertopPlugin::BlockSettings OvertopPlugin::readSettings()
     s.lowPassSplit  = butterworthLowPass (smoothedMidHighHz, currentSampleRate);
     s.highPassSplit = butterworthHighPass (smoothedMidHighHz, currentSampleRate);
 
-    s.attackCoefficient = smoothingCoefficient ((double) attackMs->getCurrentValue() * 0.001, currentSampleRate);
-    s.releaseCoefficient = smoothingCoefficient ((double) releaseMs->getCurrentValue() * 0.001, currentSampleRate);
+    s.attackCoefficient = smoothingCoefficient ((double) p[attackMs] * 0.001, currentSampleRate);
+    s.releaseCoefficient = smoothingCoefficient ((double) p[releaseMs] * 0.001, currentSampleRate);
     s.gainSlew = smoothingCoefficient (gainSlewSeconds, currentSampleRate);
 
-    s.thresholdDb = thresholdDb->getCurrentValue();
+    s.thresholdDb = p[thresholdDb];
 
     // Kept as slopes rather than ratios: the per-sample maths wants the
     // reciprocal, and a ratio of 1 has to come out as "no change" rather than
     // as a division.
-    s.downwardSlope = 1.0f / juce::jmax (1.0f, downwardRatio->getCurrentValue());
-    s.upwardSlope   = 1.0f / juce::jmax (1.0f, upwardRatio->getCurrentValue());
-    s.maxUpwardDb = maxUpwardDb->getCurrentValue();
+    s.downwardSlope = 1.0f / juce::jmax (1.0f, p[downwardRatio]);
+    s.upwardSlope   = 1.0f / juce::jmax (1.0f, p[upwardRatio]);
+    s.maxUpwardDb = p[maxUpwardDb];
 
-    s.bandGain[0] = (float) te::dbToGain (lowGainDb->getCurrentValue());
-    s.bandGain[1] = (float) te::dbToGain (midGainDb->getCurrentValue());
-    s.bandGain[2] = (float) te::dbToGain (highGainDb->getCurrentValue());
+    s.bandGain[0] = (float) dbToGain (p[lowGainDb]);
+    s.bandGain[1] = (float) dbToGain (p[midGainDb]);
+    s.bandGain[2] = (float) dbToGain (p[highGainDb]);
 
-    s.depth = depth->getCurrentValue() * 0.01f;
-    s.outputGain = (float) te::dbToGain (outputDb->getCurrentValue());
+    s.depth = p[depth] * 0.01f;
+    s.outputGain = (float) dbToGain (p[outputDb]);
 
     return s;
 }
 
-float OvertopPlugin::gainForLevel (float levelDb, float instantLevelDb, const BlockSettings& s) const noexcept
+float Overtop::gainForLevel (float levelDb, float instantLevelDb, const BlockSettings& s) const noexcept
 {
     // Both slopes, blended across the knee. Outside it the blend has settled
     // on one or the other, so this is the straight line the panel promises.
@@ -274,28 +203,21 @@ float OvertopPlugin::gainForLevel (float levelDb, float instantLevelDb, const Bl
 }
 
 //==============================================================================
-void OvertopPlugin::applyToBuffer (const te::PluginRenderContext& fc)
+void Overtop::process (const ProcessBlock& block) noexcept
 {
-    CARVE_REALTIME_SCOPE;
-
-    if (fc.destBuffer == nullptr)
-        return;
-
-    SCOPED_REALTIME_CHECK
-
-    const auto numChannels = juce::jmin (maxChannels, fc.destBuffer->getNumChannels());
+    const auto numChannels = juce::jmin (maxChannels, block.numChannels);
 
     if (numChannels == 0)
         return;
 
-    const auto settings = readSettings();
+    const auto settings = readSettings (block.parameters);
 
-    auto* left = fc.destBuffer->getWritePointer (0, fc.bufferStartSample);
-    auto* right = numChannels > 1 ? fc.destBuffer->getWritePointer (1, fc.bufferStartSample) : nullptr;
+    auto* left = block.channels[0];
+    auto* right = numChannels > 1 ? block.channels[1] : nullptr;
 
     int untilGainUpdate = 0;
 
-    for (int i = 0; i < fc.bufferNumSamples; ++i)
+    for (int i = 0; i < block.numSamples; ++i)
     {
         double bandL[numBands] {}, bandR[numBands] {};
 
@@ -354,17 +276,17 @@ void OvertopPlugin::applyToBuffer (const te::PluginRenderContext& fc)
 
             if (updateGains)
             {
-                const auto levelDb = (float) te::gainToDb (dynamic.envelope + envelopeEpsilon);
-                const auto instantDb = (float) te::gainToDb (dynamic.fastEnvelope + envelopeEpsilon);
+                const auto levelDb = (float) gainToDb (dynamic.envelope + envelopeEpsilon);
+                const auto instantDb = (float) gainToDb (dynamic.fastEnvelope + envelopeEpsilon);
                 const auto dynamicsGainDb = gainForLevel (levelDb, instantDb, settings);
 
-                dynamic.targetGain = (float) te::dbToGain (dynamicsGainDb)
+                dynamic.targetGain = (float) dbToGain (dynamicsGainDb)
                                       * settings.bandGain[(size_t) band];
 
                 // For the editor: the band's own level and what the curve is
                 // doing with it, without the band's output trim mixed in.
-                bandLevelDb[(size_t) band].store (levelDb, std::memory_order_relaxed);
-                bandGainDb[(size_t) band].store (dynamicsGainDb, std::memory_order_relaxed);
+                shared.bandLevelDb[(size_t) band].store (levelDb, std::memory_order_relaxed);
+                shared.bandGainDb[(size_t) band].store (dynamicsGainDb, std::memory_order_relaxed);
             }
 
             dynamic.gain += (dynamic.targetGain - dynamic.gain) * settings.gainSlew;
@@ -388,8 +310,8 @@ void OvertopPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             right[i] = (float) ((dryR + (wetR - dryR) * settings.depth) * settings.outputGain);
     }
 
-    for (int channel = numChannels; channel < fc.destBuffer->getNumChannels(); ++channel)
-        fc.destBuffer->clear (channel, fc.bufferStartSample, fc.bufferNumSamples);
+    for (int channel = numChannels; channel < block.numChannels; ++channel)
+        juce::FloatVectorOperations::clear (block.channels[channel], block.numSamples);
 }
 
-} // namespace carve::plugins
+} // namespace carve::kernels::overtop
