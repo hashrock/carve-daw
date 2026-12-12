@@ -499,8 +499,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
     src/plugins/BassModel.cpp
+    src/plugins/BassModelKernel.h
+    src/plugins/BassModelKernel.cpp
     src/plugins/BassModelPlugin.h
-    src/plugins/BassModelPlugin.cpp
     src/plugins/EffectId.h
     src/plugins/EffectTypes.h
     src/plugins/EffectTypes.cpp

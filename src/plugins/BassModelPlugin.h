@@ -1,13 +1,7 @@
 #pragma once
 
-#include <array>
-#include <atomic>
-
-#include <tracktion_engine/tracktion_engine.h>
-
-#include "BassModel.h"
-
-namespace te = tracktion;
+#include "BassModelKernel.h"
+#include "KernelPlugin.h"
 
 namespace carve::plugins
 {
@@ -16,73 +10,29 @@ namespace carve::plugins
 // (BassModel.h): four strings, the right hand that plays them, the fretting
 // hand, the pickups and an amp, computed a sample at a time. Nothing to load.
 // (The Electric Bass beside it is the other way round: a recording, analysed
-// and resynthesised.)
+// and resynthesised.) E1 to E4.
 //
-// E1 to E4. One note per string, as on the instrument. A note that starts
-// while another is held is played, as the Legato setting says, by plucking it
-// (Retrigger), by hammering on or pulling off on the held note's string, or by
-// sliding there; letting the later note go while the earlier one is still
-// held goes back to it (a trill). Notes that start together -- a chord, a
-// double stop -- are always plucked.
-class BassModelPlugin : public te::Plugin
+// The sound is BassModelKernel's; this names its parameters for the editor
+// and reads back the strings it shows.
+class BassModelPlugin final : public KernelPlugin<BassModelKernel>
 {
 public:
-    explicit BassModelPlugin (te::PluginCreationInfo);
-    ~BassModelPlugin() override;
+    using K = BassModelKernel;
+    using StringState = K::StringState;
 
-    static const char* getPluginName()  { return NEEDS_TRANS ("Modelled Bass"); }
-    static const char* xmlTypeName;
+    explicit BassModelPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
-    juce::String getName() const override             { return "Modelled Bass"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "Bass"; }
-    juce::String getSelectableDescription() override  { return TRANS ("Modelled Bass"); }
+    const te::AutomatableParameter::Ptr style = getParameterPtr (K::style), pluck = getParameterPtr (K::pluck),
+        pickup = getParameterPtr (K::pickup), height = getParameterPtr (K::height), tone = getParameterPtr (K::tone),
+        action = getParameterPtr (K::action), sustain = getParameterPtr (K::sustain), bright = getParameterPtr (K::bright),
+        mute = getParameterPtr (K::mute), slide = getParameterPtr (K::slide), fretless = getParameterPtr (K::fretless),
+        legato = getParameterPtr (K::legato), drive = getParameterPtr (K::drive), amp = getParameterPtr (K::amp),
+        volume = getParameterPtr (K::volume);
 
-    int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
-    bool takesMidiInput() override                    { return true; }
-    bool takesAudioInput() override                   { return false; }
-    bool isSynth() override                           { return true; }
-    bool producesAudioWhenNoAudioInput() override     { return true; }
-
-    void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override {}
-    void applyToBuffer (const te::PluginRenderContext&) override;
-
-    void restorePluginStateFromValueTree (const juce::ValueTree&) override;
-
-    juce::CachedValue<float> styleValue, pluckValue, pickupValue, heightValue, toneValue, actionValue,
-                             sustainValue, brightValue, muteValue, slideValue, fretlessValue, legatoValue,
-                             driveValue, ampValue, volumeValue;
-
-    te::AutomatableParameter::Ptr style, pluck, pickup, height, tone, action,
-                                  sustain, bright, mute, slide, fretless, legato,
-                                  drive, amp, volume;
-
-    // For the editor, from the audio thread: each string's stopped fret, the
-    // note held on it (-1 for none), and its shape.
-    struct StringState
+    const StringState& getStringState (int string) const
     {
-        std::atomic<int> fret { 0 }, held { -1 };
-        std::array<std::atomic<float>, 32> shape {};
-    };
-
-    const StringState& getStringState (int string) const  { return stringStates[(size_t) juce::jlimit (0, 3, string)]; }
-
-private:
-    bassmodel::Options readOptions() const;
-    void startNote (int note, float velocity);
-    void endNote (int note);
-
-    bassmodel::Bass model;
-    std::array<StringState, bassmodel::numStrings> stringStates;
-
-    // Audio thread only: the keys down, in the order they went down, and when.
-    struct Key { int note = 0; float velocity = 0.0f; std::int64_t at = 0; };
-    std::array<Key, 16> keys {};
-    int numKeys = 0;
-    std::int64_t samplePosition = 0;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BassModelPlugin)
+        return getShared().strings[(size_t) juce::jlimit (0, bassmodel::numStrings - 1, string)];
+    }
 };
 
 } // namespace carve::plugins
