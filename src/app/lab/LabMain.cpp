@@ -15,11 +15,11 @@ namespace
 class LabWindow : public juce::DocumentWindow
 {
 public:
-    LabWindow (tracktion::Engine& engine, const juce::File& song, bool visible)
+    LabWindow (const juce::File& song, bool visible)
         : juce::DocumentWindow ("carve-lab: " + song.getFileName(), juce::Colour (0xff232327), allButtons)
     {
         setUsingNativeTitleBar (true);
-        setContentOwned (new carve::lab::LabComponent (engine, song), true);
+        setContentOwned (new carve::lab::LabComponent (song), true);
         setResizable (true, false);
         centreWithSize (getWidth(), getHeight());
         setVisible (visible);
@@ -73,7 +73,7 @@ public:
             return;
         }
         engine = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(), false, true);
-        window = std::make_unique<LabWindow> (*engine, file, snapshot.isEmpty());
+        window = std::make_unique<LabWindow> (file, snapshot.isEmpty());
 
         if (snapshot.isNotEmpty())
             if (auto* lab = dynamic_cast<carve::lab::LabComponent*> (window->getContentComponent()))
