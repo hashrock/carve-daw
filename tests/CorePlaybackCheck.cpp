@@ -264,6 +264,30 @@ namespace
                    + " dBFS apart" + (analysisError.isEmpty() ? juce::String() : "; " + analysisError) + ")",
                checked.error.isEmpty() && analysisError.isEmpty() && checkedApart <= noise);
 
+        // Suspended for a render (an export or a bounce takes the Edit's
+        // plugins): silent and stopped from then on, and playing again once
+        // let go.
+        const int suspendAt = 10, resumeAt = 40;
+        double heldAt = -1.0;
+        const auto suspended = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            if (b == suspendAt)
+                p.setSuspended (true);
+            if (b == resumeAt)
+            {
+                heldAt = p.getPosition();
+                p.setSuspended (false);
+                p.play();
+            }
+        });
+        const auto whileSuspended = suspended.audio.getMagnitude (suspendAt * blockSize, (resumeAt - suspendAt) * blockSize);
+        const auto afterResume = suspended.audio.getMagnitude (resumeAt * blockSize, length - resumeAt * blockSize);
+        check ("suspended for a render, it is silent and stays where it was (" + juce::String (toDb (whileSuspended), 1)
+                   + " dBFS, at " + juce::String (heldAt, 3) + " s), and plays again after ("
+                   + juce::String (toDb (afterResume), 1) + " dBFS)",
+               suspended.error.isEmpty() && whileSuspended == 0.0f && heldAt > 0.0
+                   && heldAt <= suspendAt * blockSize / sampleRate && afterResume > 1.0e-3f);
+
         // A fader moved mid-song, through the model as the mixer moves it:
         // heard once EditSync has passed it on, and not before. (Heard, not
         // 12 dB quieter: a limiter on the master takes some of it back.)

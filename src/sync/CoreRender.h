@@ -152,6 +152,13 @@ public:
     void play();
     void stop();
     bool isPlaying() const  { return playing; }
+
+    // Off the device while tracktion renders the same Edit (an export, a
+    // bounce): its plugins are the ones playback calls, and two threads
+    // must not. Stops, and calls nothing until let go; the device hears
+    // silence from it meanwhile.
+    void setSuspended (bool shouldBeSuspended);
+    bool isSuspended() const  { return suspended; }
     // Seconds into the song. Moving releases what sounds.
     void setPosition (double seconds);
     // Where playback is, as the device last rendered it (or as just set).
@@ -183,6 +190,7 @@ public:
 private:
     CorePlayback (te::Edit&, juce::AudioDeviceManager&);
 
+    bool suspended = false;
     bool open (double sampleRate, juce::String& error);
     void close();
 

@@ -667,7 +667,9 @@ void MainComponent::reloadCorePlayback()
 {
     coreReloadPending = false;
 
-    if (corePlayback == nullptr || editSync == nullptr)
+    // While suspended the song waits: loading makes and prepares instances
+    // of the plugins the render is calling. It is loaded when let go.
+    if (corePlayback == nullptr || editSync == nullptr || corePlayback->isSuspended())
         return;
 
     // Only an Edit that has caught up with the song reads as it: a sync
@@ -1182,6 +1184,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
                 return;
 
             safe->bouncing = rendering;
+            safe->updateCoreSuspension();
 
             if (rendering && safe->bounceFromSong && safe->editSync != nullptr)
                 safe->editSync->setAudition (std::nullopt);   // synchronous: the render sees the song
@@ -1286,6 +1289,7 @@ void MainComponent::openExport()
         if (safe != nullptr)
         {
             safe->exportingSong = rendering;
+            safe->updateCoreSuspension();
             safe->updateAudition();
 
             // ...and through the mastering chain unless asked not to, whether
@@ -1682,6 +1686,20 @@ void MainComponent::openMixer()
 
     mixerWindow->setSong (song);
     updatePeakSources();
+}
+
+void MainComponent::updateCoreSuspension()
+{
+   #ifdef CARVE_RUST_WAVETABLE
+    if (corePlayback == nullptr)
+        return;
+    const bool rendering = bouncing || exportingSong;
+    if (rendering == corePlayback->isSuspended())
+        return;
+    corePlayback->setSuspended (rendering);
+    if (! rendering)
+        reloadCorePlayback();
+   #endif
 }
 
 void MainComponent::updatePeakSources()

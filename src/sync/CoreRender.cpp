@@ -1164,8 +1164,27 @@ bool CorePlayback::open (double sampleRate, juce::String& error)
         error = "carve-core would not start";
         return false;
     }
-    devices.addAudioCallback (this);
+    if (! suspended)
+        devices.addAudioCallback (this);
     return true;
+}
+
+void CorePlayback::setSuspended (bool shouldBeSuspended)
+{
+    if (shouldBeSuspended == suspended)
+        return;
+    suspended = shouldBeSuspended;
+    if (suspended)
+    {
+        stop();
+        timerCallback();   // guide notes let go now, not into a device gone quiet
+        // Once this returns, the callback is not running and will not run.
+        devices.removeAudioCallback (this);
+    }
+    else
+    {
+        devices.addAudioCallback (this);
+    }
 }
 
 void CorePlayback::close()
