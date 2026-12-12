@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <iostream>
 
@@ -63,8 +64,9 @@ namespace
     }
 
     // The plugin's output for the notes (an instrument) or the input (an
-    // effect), from wherever it is now.
-    std::vector<float> play (te::Plugin& plugin, bool instrument)
+    // effect), from wherever it is now. beforeBlock, if given, is called with
+    // each block's index before it is played.
+    std::vector<float> play (te::Plugin& plugin, bool instrument, const std::function<void (int)>& beforeBlock = {})
     {
         const auto total = (std::int64_t) (seconds * sampleRate);
         std::vector<float> out;
@@ -79,6 +81,9 @@ namespace
             const auto n = (int) std::min<std::int64_t> (blockSize, total - position);
             juce::AudioBuffer<float> block (buffer.getArrayOfWritePointers(), 2, n);
             midi.clear();
+
+            if (beforeBlock)
+                beforeBlock ((int) (position / blockSize));
 
             if (instrument)
             {
@@ -116,11 +121,11 @@ namespace
 
     // Initialised and reset as the mix analysis does it (sync/CoreRender.cpp)
     // and let go of afterwards.
-    std::vector<float> render (te::Plugin& plugin, bool instrument)
+    std::vector<float> render (te::Plugin& plugin, bool instrument, const std::function<void (int)>& beforeBlock = {})
     {
         plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
         plugin.reset();
-        auto out = play (plugin, instrument);
+        auto out = play (plugin, instrument, beforeBlock);
         plugin.baseClassDeinitialise();
         return out;
     }
@@ -157,6 +162,46 @@ namespace
         return a.size() == b.size() ? -1.0 : 0.0;
     }
 
+    // CARVE_REINITIALISE_DUMP=<folder>: each type's renders as raw 32-bit
+    // floats (interleaved stereo), at its defaults, with every parameter at
+    // one normalised value, and with every parameter moving block by block.
+    // Two builds' folders compared with cmp tell whether a change to a
+    // plugin (moving it onto Carve's own type, say) changed its sound.
+    void dumpRenders (te::Plugin& plugin, bool instrument, const juce::File& folder, const juce::String& type)
+    {
+        auto write = [&] (const juce::String& variant, const std::vector<float>& samples)
+        {
+            const auto file = folder.getChildFile (type + "-" + variant + ".f32");
+            file.replaceWithData (samples.data(), samples.size() * sizeof (float));
+        };
+
+        auto parameters = plugin.getAutomatableParameters();
+        auto setAll = [&] (auto valueFor)
+        {
+            for (int i = 0; i < parameters.size(); ++i)
+                parameters[i]->setNormalisedParameter (valueFor (i), juce::sendNotificationSync);
+        };
+
+        std::vector<float> defaults;
+        for (auto* parameter : parameters)
+            defaults.push_back (parameter->getCurrentNormalisedValue());
+
+        write ("default", render (plugin, instrument));
+
+        for (auto value : { 0.0f, 0.2f, 0.55f, 0.9f, 1.0f })
+        {
+            setAll ([value] (int) { return value; });
+            write ("at" + juce::String (value, 2), render (plugin, instrument));
+        }
+
+        write ("moving", render (plugin, instrument, [&] (int block)
+        {
+            setAll ([block] (int i) { return 0.5f + 0.5f * (float) std::sin (0.37 * block + i); });
+        }));
+
+        setAll ([&defaults] (int i) { return defaults[(size_t) i]; });
+    }
+
     juce::String describe (double at)
     {
         return at < 0.0 ? juce::String ("same") : "differs from " + juce::String (at, 3) + " s";
@@ -190,9 +235,7 @@ int runReinitialiseChecks (te::Engine& engine)
     // reset() alone, while held initialised, leaves something of what they
     // played. Each leaves the list when it moves onto Carve's own plugin type
     // (kernels/plugin/PluginKernel.h), whose reset makes the kernel new.
-    const std::set<juce::String> resetKnown { "carveDrumModel", "carveAcousticDrums", "carvePiano", "carveBassModel",
-                                              "carveBusCompressor", "carveOvertop", "carveDelay",
-                                              "carvePitchShifter" };
+    const std::set<juce::String> resetKnown { "carveDrumModel", "carveAcousticDrums", "carvePiano", "carveBassModel" };
 
     int failed = 0;
     for (const auto& c : cases)
@@ -228,6 +271,13 @@ int runReinitialiseChecks (te::Engine& engine)
                   << "   initialised again: " << describe (againAt)
                   << "   second instance: " << describe (otherAt)
                   << "   reset alone: " << describe (resetAt) << (resetAt >= 0.0 && resetOk ? " (known)" : "") << "\n";
+
+        if (const auto dump = juce::SystemStats::getEnvironmentVariable ("CARVE_REINITIALISE_DUMP", {}); dump.isNotEmpty())
+        {
+            const juce::File folder (dump);
+            folder.createDirectory();
+            dumpRenders (*first, c.instrument, folder, c.type);
+        }
 
         first->deleteFromParent();
         second->deleteFromParent();

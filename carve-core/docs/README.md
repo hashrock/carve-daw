@@ -409,6 +409,26 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 移す順番の案: 状態が float だけの小さなエフェクト (Distortion、Saturation、Stereo Imager、Limiter) から始める。次に `reset()` だけでは戻らないもの (Delay、Bus Compressor、Overtop、Pitch Shifter)。これらは移すだけで直る。そのあと楽器 (Gabber Kick、Drum Synth、Bass Model、Piano、Electric Bass)、ファイルを状態に持つものの順にする。tracktion の Chorus と Phaser は、段階 2 の 9 で書き直すときにこの型で書く。
 
+### 段階 2 の 8: 自前のエフェクト (2026-12-12)
+
+自前のエフェクト 9 種類を、Carve 自前のプラグインの型に移した: Distortion、Saturation、Stereo Imager、Limiter、Delay、Bus Compressor、Overtop、Pitch Shifter、Ducker。DSP は `src/kernels/<名前>/` にあり、`src/plugins/<名前>Plugin.h` はそれを tracktion に見せる殻 (`KernelPlugin` の子クラスか別名) だけになった。Compressor (`carveCompressor`) は tracktion の Compressor をそのまま使っているので、段階 2 の 9 で書き直すときにこの型で書く。
+
+**型に足したもの** (どれも移すときに要ったものだけ):
+
+- `K::Shared`: プラグインが生きているあいだ残るもの。reset で kernel を作り直しても、これは作り直さない。画面に出す値 (Limiter と Bus Compressor の減衰量、Bus Compressor の履歴、Overtop の帯域ごとのレベル、Ducker のゲイン) と、メッセージスレッドから音のスレッドへ渡すもの (Ducker のキックのノート表) を置く。スレッドをまたぐ安全は Shared 自身が持つ (atomic、try-lock での受け渡し)。Shared を持つ kernel は `K (Shared&)` で作る。
+- `PluginInfo::readsTempo` と `ProcessBlock::bpm`: ブロックの頭の曲のテンポ (Delay の拍に合わせた遅延)。
+- `K::midiTranspose (parameters)`: 通り抜ける MIDI のノート番号をずらす (Pitch Shifter が tracktion のものと同じくしていたこと)。
+- 遅延は、小数のサンプル数で返せるようにした (`double`)。Saturation のオーバーサンプラーの遅延は 1 サンプルと少しで、それを前と同じくエンジンに伝えるため。
+- 殻は子クラスを作れるようにした (`final` を外した)。画面や同期が名前で触るもの (`compThreshold`、`outputDb`、`setTriggers` など) は、子クラスが `getParameterPtr (i)` や `getShared()` から足す。
+- 型の外のこと: キットの出力段 (`InstrumentFx.h`) と Ducker の計算 (`DuckerDsp.h`) を `src/kernels/fx/` と `src/kernels/ducker/` に移した。`src/plugins/` の同名のヘッダーは、それを `plugins::fx` と `plugins::ducker` として見せるだけ。
+
+**確かめたこと**
+
+- 音: `carve-render --check-reinitialise` に `CARVE_REINITIALISE_DUMP=<フォルダー>` を足した。31 種類のプラグインそれぞれを 7 通り (既定値、全パラメーターを正規化値 0 / 0.2 / 0.55 / 0.9 / 1、ブロックごとに動かす) で描き、生の float で書き出す。移す前 (origin/plugin-type) と後のビルドで `cmp` すると、217 本のうち 209 本が一致した。違ったのは、Modelled Drums の 6 本 (乱数を時刻から作るので、同じビルドでも違う) と、次の 2 本。
+  - Overtop と Stereo Imager の「動かす」: 前は initialise の時点のつまみの位置から始め (Overtop のクロスオーバーの平滑化、Stereo Imager の幅の滑らかな移り)、今は最初のブロックの位置から始める。initialise と最初のブロックのあいだでつまみが動いたときだけ違う。Stereo Imager は最初のブロックだけ、Overtop は入力が途切れるまで (最大 -2.4 dBFS の差)。
+- `--check-reinitialise`: 移した 9 種類は「initialise したまま reset() だけ」でも新しいインスタンスと同じ音になった。known の一覧から Bus Compressor、Overtop、Delay、Pitch Shifter を外した。
+- `--check-signal-path`、`--check-core-playback`、`--check-core-export`、`--check-note-offs`、`--check-ducker`、`./run.sh --check` は通った。
+
 ### 段階 2 の 9: tracktion の組み込みエフェクト (2026-12-12)
 
 tracktion の組み込みエフェクトのうち 5 種を、Carve の型 (`kernels/plugin/PluginKernel.h`) で一から書き直した。tracktion のコードは写していない。
