@@ -86,12 +86,13 @@ namespace
                             public HeaderControl
     {
     public:
-        ParameterToggle (te::AutomatableParameter& parameterToEdit, const juce::String& text,
+        // "label", not "text": GCC counts Button's member of that name as shadowed.
+        ParameterToggle (te::AutomatableParameter& parameterToEdit, const juce::String& label,
                          std::function<bool()> isAliveCheck)
-            : juce::ToggleButton (text), parameter (parameterToEdit), isAlive (std::move (isAliveCheck))
+            : juce::ToggleButton (label), parameter (parameterToEdit), isAlive (std::move (isAliveCheck))
         {
             setWantsKeyboardFocus (false);
-            width = juce::GlyphArrangement::getStringWidthInt (juce::Font (uiFont (fonts::row)), text) + 30;
+            width = juce::GlyphArrangement::getStringWidthInt (juce::Font (uiFont (fonts::row)), label) + 30;
 
             onClick = [this]
             {
