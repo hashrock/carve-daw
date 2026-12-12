@@ -434,7 +434,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 ### 段階 2 の 8: 自前の楽器 (2026-12-12)
 
-自前の楽器 7 つを、上の型に移した。Piano、Bass Model、Drum Synth、Gabber Kick、Electric Bass、Modelled Voice (VocalModel)、Acoustic Drums。Modelled Drums は外す予定なので移していない。Wavetable、SoundFont、UTAU、Break、Reference Player はあとで移す。
+自前の楽器 7 つを、上の型に移した。Piano、Bass Model、Drum Synth、Gabber Kick、Electric Bass、Modelled Voice (VocalModel)、Acoustic Drums。Modelled Drums は外す予定なので移していない。Wavetable は次の節で移した。SoundFont、UTAU、Break、Reference Player はあとで移す。
 
 **型に足したもの** (`K::Shared`、殻の子クラス、`getParameterPtr` は上のエフェクトの節と同じものを使う)
 
@@ -456,6 +456,18 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - `--audition-presets` の 126 本の WAV を、移す前のビルドと比べた。120 本がビット単位で一致した。違った 6 本は Modelled Drums で、同じビルドで 2 回描いても違う。移した 7 つの楽器のプリセットは、どれも同じ音のまま。
 - 変わったのは、作り直しのときの動きだけ。Modelled Voice は、前は initialise をまたいで声を鳴らし続けた (レートが変わったときだけ作り直した)。今は initialise のたびに新しい声になる。tracktion がグラフを組み直すとき (`initialiseWithoutStopping`) は initialise を呼ばないので、再生中の編集では声は切れない。
 - `--check-reinitialise` は、7 つとも 4 通りすべて same (reset だけのものを含む)。Acoustic Drums、Piano、Bass Model を known の一覧から外した。エフェクトの節で外したものと合わせて、Chorus と Phaser も段階 2 の 9 で書き直したので、一覧に残るのは Modelled Drums だけになった。
+
+### 段階 2 の 8: Wavetable (2026-12-12)
+
+Wavetable を型に移した。カーネルは `src/kernels/wavetable/WavetableKernel.h/.cpp`、殻は `plugins/WavetablePlugin`。C++ のエンジン (`wt::Engine`) と、`CARVE_RUST_WAVETABLE` のときの carve-core のエンジン (`wt::rust::Engine`) の両方が、同じカーネルで鳴る。どちらを使うかはカーネルの中の型の別名 (`SynthEngine`、`SynthTable`) で決まる。
+
+- **パラメーター** は `WavetableParams` の定義 (id、範囲、`centre` からの skew、単位ごとの文字列) から表を作る。id とプロパティ名は前と同じなので、曲のファイルの形は変わらない。移し替えは要らない。
+- **選択肢** (テーブルの番号、ワープ、フィルターの種類、マトリクスの行き先、ユニゾンの数など) はパラメーターではない。殻が ValueTree から `wt::readChoices` で読み、選択肢のプロパティが変わるたびに `Shared::choices` (`kernels::Exchange<Choices>`) で渡す。前は音のスレッドが毎ブロック CachedValue を読んでいた。
+- **テーブル** は `Shared::tables` (`Exchange` が 2 つ) で渡す。前の `TableExchangeOf` の代わり。Rust のときは、エディターが描くための `wt::Table` の view を殻が持つ (メッセージスレッドだけ)。
+- **声の数と再生位置** はエディターに出す値なので、カーネルが毎ブロックの終わりに `Shared` の atomic へ写す。
+- 作り直し (initialise、reset) のたびに、エンジンも新しく作る。前は 1 つのエンジンを `prepare` と `reset` で使い回していた。
+- **音**: `--audition-presets Wavetable` の 52 本が、移す前と `cmp` でビット単位で一致した。C++ のビルドでも Rust のビルドでも同じ。`--check-reinitialise` の 7 通りの描き方 (パラメーターを動かすものを含む) も、両方のビルドで一致した。
+- `wt::TableExchange` と `TableExchangeOf` は、スタンドアロンのホスト (`src/devhost`) が使うので残した。
 
 ### 段階 2 の 9: tracktion の組み込みエフェクト (2026-12-12)
 
