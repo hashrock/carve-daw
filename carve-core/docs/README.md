@@ -434,6 +434,8 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 ### 段階 2 の 8: 自前の楽器 (2026-12-12)
 
+自前の楽器 7 つを、上の型に移した。Piano、Bass Model、Drum Synth、Gabber Kick、Electric Bass、Modelled Voice (VocalModel)、Acoustic Drums。Modelled Drums は外す予定なので移していない。Wavetable、SoundFont、UTAU、Break、Reference Player はあとで移す (SoundFont と Break は下の「段階 2 の 8: SoundFont と Break」で移した)。
+
 自前の楽器 7 つを、上の型に移した。Piano、Bass Model、Drum Synth、Gabber Kick、Electric Bass、Modelled Voice (VocalModel)、Acoustic Drums。Modelled Drums は外す予定なので移していない。Wavetable は次の節で移した。SoundFont、UTAU、Break、Reference Player はあとで移す。
 
 **型に足したもの** (`K::Shared`、殻の子クラス、`getParameterPtr` は上のエフェクトの節と同じものを使う)
@@ -561,6 +563,27 @@ tracktion の 4OSC と SamplerPlugin を、自前の型で書いたものに置�
   - C は Bass の 62 サンプルだけが違う (-32 dB)。1 つのノートオフで、リリースの始まりが tracktion のほうが 1 サンプル早い。両方のホストの MIDI のログ (`CARVE_LOG_MIDI`) では同じサンプルに出ている。tracktion のブロックの頭が整数サンプルにないとき、ブロックの中での丸め (`roundToInt`、自前の楽器はみな同じ) で前にずれるのだと思う。確かめてはいない。4OSC は 32 サンプルごとにイベントを切り捨てでまとめていたので、表に出なかった。
 - 曲 C と D を前のビルドと比べると、全体の RMS は +0.7 dB と +1.9 dB。
 - `--audition-presets Slate`: 12 個すべて音が変わった (書き直したので当然)。RMS の差は -3.6 (Soft Pluck)〜+3.3 dB (Organ)。CPU は 4OSC の 16.6% から 12〜13% に下がった。
+
+### 段階 2 の 8: SoundFont と Break (2026-12-12)
+
+SF2 Player (`carveSoundFont`) と Break Slicer (`carveBreak`) を、Carve 自前のプラグインの型に移した。型名もプラグインの状態の形も変わらないので、古い曲はそのまま読める (移し替えは要らない)。
+
+- **Break Slicer**: DSP を `src/kernels/breakslicer/` に下ろした (`kernels` 層。juce_core と juce_audio_basics しか使わない)。`BreakPlugin` は `KernelPlugin<BreakSlicer>` の子クラスで、`setSource` と、エディター向けの読み出し (`getAudio`、`getPlaybackRate`、`getPlayingSlice` など) だけを持つ。
+  - ループと切れ目 (`Program`) は、メッセージスレッドで作って `K::Shared` の `kernels::Exchange<Program>` で渡す。前は `CriticalSection` を音のスレッドで try-lock して差し替えていた。
+  - kernel は受け取った `Program` を `shared_ptr` で持つ。前と違うループが来たら、鳴っている声を止める (前と同じ)。
+  - 鳴っているスライスと位置 (エディターのプレイヘッド) は、`Shared` の atomic に書く。
+- **SF2 Player**: kernel は `src/plugins/SoundFontKernel.{h,cpp}` に置いた。TinySoundFont の実装と、ファイルごとのフォントのキャッシュも、ここに移した。
+  - `SoundFontPlugin::setSource` は、フォントと preset を決め、その preset を選んだ `tsf_copy` を前もって作って (声の確保とチャンネルの作成はここで済ませる)、`Source` として `Exchange` で渡す。
+  - kernel は `prepare` で、そのとき渡されている `Source` から自分用の `tsf_copy` を作る。reset のたびに声とチャンネルが新しくなる。
+  - 音のスレッドで新しい `Source` を受けたとき: 同じフォントなら、自分のチャンネルの preset を変えるだけにする (鳴っている音は続く)。違うフォントなら、`Source` が持ってきたコピーに乗り換える。どちらも確保は起きない。`Source` には通し番号を付けて、古いものへは戻らない。
+  - 前は `CriticalSection` を音のスレッドで try-lock していた (取れないブロックは無音)。
+
+**確かめたこと**
+
+- `--check-reinitialise` で、SoundFont と Break にも鳴らす素材を渡すようにした。前は何も渡しておらず、無音同士を比べていた。SoundFont には TinySoundFont の例のフォント (`florestan-subset.sf2`、ビルドのときに取ってくるもの) を、Break には生成したループを 16 に切ったものを渡す。どちらも 4 通りすべて same (reset だけのものを含む)。
+- 音: `CARVE_REINITIALISE_DUMP` の書き出しを、移す前とビット単位で比べた。SoundFont と Break は一致した。違ったのは Modelled Drums だけで、これは同じビルドでも毎回違う。`--audition-presets` は、どちらの楽器も通らない (素材が要る) ので比べていない。
+- 動きの違い: SoundFont は、reset のあとチャンネルの状態 (ピッチベンド、CC で変えた音量など) が初期値に戻る。前は reset をまたいで残っていた。
+- RTSan (`--check-reinitialise`、`halt_on_error=0`): 前は SoundFont で 5 件、Break で 5 件あった (`pthread_mutex_unlock`、try-lock した `CriticalSection`)。どちらも 0 件になった。残る 5 件は UTAU の `startLiveNote` のもの。`--demo` は前後とも 0 件。
 
 ### 決めること
 
