@@ -142,7 +142,7 @@ wording, can arrive before Tracktion's 50,000 USD.
 
 ```sh
 cmake -B build-appstore -DCMAKE_BUILD_TYPE=Release -DCARVE_APP_STORE=ON
-cmake --build build-appstore --target carve --parallel
+cmake --build build-appstore --target carve --parallel 8
 ```
 
 `CARVE_APP_STORE` does three things:
