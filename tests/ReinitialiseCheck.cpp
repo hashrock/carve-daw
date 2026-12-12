@@ -63,13 +63,9 @@ namespace
     }
 
     // The plugin's output for the notes (an instrument) or the input (an
-    // effect), initialised and reset as the mix analysis does it
-    // (sync/CoreRender.cpp) and let go of afterwards.
-    std::vector<float> render (te::Plugin& plugin, bool instrument)
+    // effect), from wherever it is now.
+    std::vector<float> play (te::Plugin& plugin, bool instrument)
     {
-        plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
-        plugin.reset();
-
         const auto total = (std::int64_t) (seconds * sampleRate);
         std::vector<float> out;
         out.reserve ((size_t) total * 2);
@@ -115,6 +111,30 @@ namespace
             }
         }
 
+        return out;
+    }
+
+    // Initialised and reset as the mix analysis does it (sync/CoreRender.cpp)
+    // and let go of afterwards.
+    std::vector<float> render (te::Plugin& plugin, bool instrument)
+    {
+        plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
+        plugin.reset();
+        auto out = play (plugin, instrument);
+        plugin.baseClassDeinitialise();
+        return out;
+    }
+
+    // Played, then reset() alone while it stays initialised -- what the mix
+    // analysis does when playback already holds the plugin -- and played
+    // again: the second time must be a new instance's.
+    std::vector<float> renderAfterReset (te::Plugin& plugin, bool instrument)
+    {
+        plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
+        plugin.reset();
+        play (plugin, instrument);
+        plugin.reset();
+        auto out = play (plugin, instrument);
         plugin.baseClassDeinitialise();
         return out;
     }
@@ -167,6 +187,13 @@ int runReinitialiseChecks (te::Engine& engine)
     // is seeded from the clock (DrumModelKit), and it may be retired.
     const std::set<juce::String> known { "carveDrumModel" };
 
+    // reset() alone, while held initialised, leaves something of what they
+    // played. Each leaves the list when it moves onto Carve's own plugin type
+    // (kernels/plugin/PluginKernel.h), whose reset makes the kernel new.
+    const std::set<juce::String> resetKnown { "carveDrumModel", "carveAcousticDrums", "carvePiano", "carveBassModel",
+                                              "carveBusCompressor", "carveOvertop", "carveDelay", "chorus", "phaser",
+                                              "carvePitchShifter" };
+
     int failed = 0;
     for (const auto& c : cases)
     {
@@ -186,9 +213,12 @@ int runReinitialiseChecks (te::Engine& engine)
         const auto again = render (*first, c.instrument);
         const auto other = render (*second, c.instrument);
 
+        const auto resetAt = firstDifference (fresh, renderAfterReset (*first, c.instrument));
+
         const auto againAt = firstDifference (fresh, again);
         const auto otherAt = firstDifference (fresh, other);
-        const auto ok = againAt < 0.0 && otherAt < 0.0;
+        const auto resetOk = resetAt < 0.0 || resetKnown.count (c.type) > 0;
+        const auto ok = againAt < 0.0 && otherAt < 0.0 && resetOk;
         const auto isKnown = known.count (c.type) > 0;
         if (! ok && ! isKnown)
             ++failed;
@@ -196,14 +226,16 @@ int runReinitialiseChecks (te::Engine& engine)
         std::cout << "  " << (ok ? "ok  " : isKnown ? "known" : "FAIL") << " " << c.type.paddedRight (' ', 22)
                   << " peak " << juce::String (juce::Decibels::gainToDecibels (peakOf (fresh), -200.0f), 1).paddedLeft (' ', 6) << " dB"
                   << "   initialised again: " << describe (againAt)
-                  << "   second instance: " << describe (otherAt) << "\n";
+                  << "   second instance: " << describe (otherAt)
+                  << "   reset alone: " << describe (resetAt) << (resetAt >= 0.0 && resetOk ? " (known)" : "") << "\n";
 
         first->deleteFromParent();
         second->deleteFromParent();
     }
 
     std::cout << "\n" << failed << " of " << cases.size() << " plugin types render differently"
-              << " (not counting the known: Modelled Drums)\n";
+              << " (not counting the known: Modelled Drums, and the " << (resetKnown.size() - 1)
+              << " that reset() alone does not yet bring back)\n";
     return failed;
 }
 

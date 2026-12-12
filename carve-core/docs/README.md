@@ -351,8 +351,8 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 **段階 2: プラグインを tracktion から切り離す**
 
-7. Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。
-8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
+7. ~~Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。~~ 型と殻はできた。Bitcrusher を移した (下の「Carve 自前のプラグインの型」)。
+8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個。Bitcrusher は移したので、残りは 24 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
 9. tracktion の組み込み 8 種を置き換える。
 10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
 
@@ -363,6 +363,51 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 11. carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
+
+### Carve 自前のプラグインの型 (2026-12-12、段階 2 の 7)
+
+**型** (`src/kernels/plugin/PluginKernel.h`、`kernels` 層。tracktion を include しない)
+
+- プラグインは 1 つのクラス `K` (概念 `PluginKernel`)。持つものは次の 4 つだけ。
+  - `static constexpr PluginInfo info`: 型名 (`PLUGIN` の `type`)、名前、短い名前、楽器か、MIDI を受けるか、出力チャンネル数。
+  - `static const std::array<ParameterInfo, N> parameters`: パラメーター ID、`PLUGIN` のプロパティ名、名前、範囲、既定値、値と文字列の変換。
+  - `prepare (ProcessSpec)`: レートと最大ブロック長。
+  - `process (const ProcessBlock&) noexcept`: チャンネルのポインター (ブロックの先頭にずらし済み)、MIDI (秒、ブロックの頭から)、all-notes-off、パラメーターの今の値 (表の順の float)、曲の上の時刻、再生中か。
+- 遅延と余韻は、任意で `latencySamples()` と `tailSeconds()` を持つ。`prepare` のあとに 1 回読む。
+- **`reset()` は持たない**。`kernels::Instance<K>` が、`prepare` のたびと `reset` のたびに `K` を新しく作って `prepare` し直す。コンストラクターと `prepare` が作った状態が、そのまま「新しいインスタンス」になる。これまで 9 種類が `reset()` だけでは戻りきらなかったのは、プラグインごとに `reset()` を書き、どれかの状態を戻し忘れていたから。この型では戻し忘れようがない。
+  - 作り直しは、音のスレッドの外で新しい `K` を作り、ポインターの入れ替えだけを SpinLock の中で行う。再生中に呼ばれても、音のスレッドは入れ替えの一瞬しか待たない。作りかけの `K` を見ることもない。`reset()` を呼ぶのは、tracktion の initialise の中と MIDI パニック (`te::midiPanic`)、それに解析のホスト (`sync/CoreRender.cpp`) だけ。どれも音のスレッドではない。そのため、作り直しで確保が起きてもかまわない。
+
+**殻** (`src/plugins/KernelPlugin.h`、`plugins` 層)
+
+- `KernelPlugin<K>` は `te::Plugin` を継ぐ。パラメーターごとに `CachedValue<float>` (表のプロパティ名、既定値) と `AutomatableParameter` を作る。順番は、今までのプラグインのコンストラクターと同じ。
+- ブロックごとに、パラメーターの `getCurrentValue()` を読んで `K` に渡す。`applyToBuffer` の先頭は `CARVE_REALTIME_SCOPE;`。
+- `restorePluginStateFromValueTree` は `te::copyPropertiesToCachedValues` と同じ動きにした。木に無いプロパティは既定値に戻す。
+- 状態の XML は前と同じ形のまま。プロパティ名も既定値も同じで、既定値は書き込まない。
+- プラグインのヘッダーは `using BitcrusherPlugin = KernelPlugin<kernels::bitcrusher::Bitcrusher>;` の 1 行になる。`EffectTypes.cpp` の表は前のまま。
+- carve-core が tracktion なしでホストするときは、同じ `K` を `Instance<K>` で持てばよい。殻は要らない。
+
+**確かめたこと** (移す前の origin/main のビルドと、移した後のビルドを比べた)
+
+- `--check-reinitialise` の描画を float のまま書き出して `cmp` した。対象は 31 種類のプラグインそれぞれについて 7 通り: 既定値、全パラメーターを正規化値 0 / 0.2 / 0.55 / 0.9 / 1 に固定したもの、全パラメーターをブロックごとに動かしたもの (オートメーション)。結果は 217 本のうち、Bitcrusher の 7 本を含めて 211 本がビット単位で一致した。違った 6 本は Modelled Drums で、乱数を時刻から作るため、同じビルドで 2 回描いても違う。この書き出しは確かめるためだけの一時的な変更で、コミットしていない。
+- `--audition-presets` の 126 本の WAV のうち 120 本が一致した。違った 6 本は Modelled Drums で、理由は上と同じ。
+- `--check-reinitialise` に 4 つ目の描き方を足した。1 回鳴らしたあと、initialise したまま `reset()` だけしたものが、新しいインスタンスと同じ音になるかを見る。Bitcrusher は通る。通らない 9 種類 (Acoustic Drums、Piano、Bass Model、Bus Compressor、Overtop、Delay、Pitch Shifter、tracktion の Chorus と Phaser) は known として一覧に載せた。移したものから一覧を外す。
+
+**残りの 24 個を移す手順**
+
+1. DSP と状態を `src/kernels/<名前>/` の `K` に移す。`te::` の型 (`dbToGain` など) は、同じ計算の自前のもので置き換える (`kernels::dbToGain` は tracktion と同じ式)。
+2. パラメーターの表を、今のコンストラクターの `referTo` と `addParam` から書き写す。ID、プロパティ名、範囲、既定値は変えない。
+3. 今の `reset()` と `initialise()` で状態を戻している部分は消す。メンバーの初期値と `prepare` に寄せる。
+4. ヘッダーを `using XxxPlugin = KernelPlugin<...>;` にし、`CMakeLists.txt` の `CARVE_KERNEL_SOURCES` に足す。
+5. 移す前のビルドと後のビルドで `--audition-presets` (楽器) と、`--check-reinitialise` の描画 (エフェクト) を `cmp` する。`reset()` の known の一覧から外す。
+
+型が今は持っていないもの。必要になったプラグインを移すときに足す:
+
+- 選択肢や文字列の状態 (Wavetable のテーブル、SoundFont や UTAU のファイル、Acoustic Drums のキット、Piano のモデル)。float のパラメーターではない状態を、メッセージスレッドで ValueTree から作って音のスレッドへ渡す口が要る。Wavetable の `TableExchange` が手本になる。
+- サイドチェーン (Ducker、Metered Compressor)、MIDI の出力、画面に出す値 (Gain Reduction、Master Analyzer、Note Monitor のメーター)。
+- 挿したときだけの初期値 (`EffectTypes.cpp` の `startAtInsertedOutput` は、型の `outputDb` メンバーを直接触っている)。殻の `getParameter (index)` を使う形に直す。
+- バックグラウンドでの読み込み (`BackgroundLoad.h`)。
+
+移す順番の案: 状態が float だけの小さなエフェクト (Distortion、Saturation、Stereo Imager、Limiter) から始める。次に `reset()` だけでは戻らないもの (Delay、Bus Compressor、Overtop、Pitch Shifter)。これらは移すだけで直る。そのあと楽器 (Gabber Kick、Drum Synth、Bass Model、Piano、Electric Bass)、ファイルを状態に持つものの順にする。tracktion の Chorus と Phaser は、段階 2 の 9 で書き直すときにこの型で書く。
 
 ### 決めること
 
