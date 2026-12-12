@@ -491,6 +491,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/AcousticDrumsPlugin.cpp
     src/plugins/BassDecoder.h
     src/plugins/BassDecoder.cpp
+    src/plugins/ElectricBassKernel.h
+    src/plugins/ElectricBassKernel.cpp
     src/plugins/ElectricBassPlugin.h
     src/plugins/ElectricBassPlugin.cpp
     src/plugins/PianoModel.h
