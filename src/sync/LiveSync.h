@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <set>
 
 #include "Audition.h"
@@ -8,9 +9,7 @@
 // What carve-core plays from beside the song's own trees, filled from the
 // song alone: no Edit, no tracktion plugin. Each object is kept in
 // plugins::LiveShared under the model id of the plugin it belongs to, where
-// the core's instances (ModelInstances) find it, and where a tracktion shell
-// made for the same id while the Edit still exists finds it too and plays
-// from it.
+// the core's instances (ModelInstances) and the editor windows find it.
 namespace carve::sync
 {
 
@@ -54,6 +53,16 @@ public:
     // starts from the song.
     void flush();
 
+    // An external plugin of the song changed itself: a knob in its own
+    // window, a preset loaded inside it (latencyChanged: and its latency
+    // with it). Nothing of the song changed; what is saved of the plugin
+    // may have. Message thread.
+    std::function<void (bool latencyChanged)> onHostedPluginChanged;
+
+    // After each fill: an external plugin added to the song has its
+    // instance from here on, for a window to show its editor.
+    std::function<void()> onFilled;
+
 private:
     model::Song song;
     std::optional<Audition> audition;
@@ -61,6 +70,7 @@ private:
     std::set<juce::String> filled;
 
     void fill();
+    void listenToHosted();
     void handleAsyncUpdate() override  { fill(); }
 
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { triggerAsyncUpdate(); }

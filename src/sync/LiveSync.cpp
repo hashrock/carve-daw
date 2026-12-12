@@ -6,6 +6,7 @@
 #include "ClipContent.h"
 #include "EngineIds.h"
 #include "InstrumentSync.h"
+#include "ModelInstances.h"
 #include "SongPlugins.h"
 #include "SongTempo.h"
 #include "plugins/BreakPlugin.h"
@@ -294,6 +295,34 @@ LiveSync::LiveSync (model::Song songToWatch)
 LiveSync::~LiveSync()
 {
     song.state.removeListener (this);
+
+    // The instances outlive this (LiveShared), and the next song's sync
+    // may already have taken them over.
+    for (const auto& key : filled)
+        if (auto hosted = plugins::LiveShared::findObject<plugins::HostedInstance> (key);
+            hosted != nullptr && hosted->callbacksOwner == this)
+        {
+            hosted->onParametersChanged = nullptr;
+            hosted->onLatencyChanged = nullptr;
+            hosted->onChanged = nullptr;
+            hosted->callbacksOwner = nullptr;
+        }
+}
+
+void LiveSync::listenToHosted()
+{
+    // An external plugin changes itself (its own editor, a preset inside
+    // it) without the song hearing of it: what the song keeps of it is
+    // stored only on a save. Told here, so the owner can compare again.
+    for (const auto& key : filled)
+        if (auto hosted = plugins::LiveShared::findObject<plugins::HostedInstance> (key);
+            hosted != nullptr && hosted->callbacksOwner != this)
+        {
+            hosted->onParametersChanged = [this] { if (onHostedPluginChanged) onHostedPluginChanged (false); };
+            hosted->onChanged = [this] { if (onHostedPluginChanged) onHostedPluginChanged (false); };
+            hosted->onLatencyChanged = [this] { if (onHostedPluginChanged) onHostedPluginChanged (true); };
+            hosted->callbacksOwner = this;
+        }
 }
 
 void LiveSync::setAudition (std::optional<Audition> next)
@@ -324,6 +353,13 @@ void LiveSync::flush()
 void LiveSync::fill()
 {
     cancelPendingUpdate();
+
+    // What the windows edit: a tree in the song for every plugin of Carve's.
+    // Written here, it comes back as a change: cancelled, since this fill
+    // is made after it.
+    storeMadeUpPluginStates (song);
+    cancelPendingUpdate();
+
     auto keys = fillLiveShared (song, audition ? &*audition : nullptr, sampleRate);
 
     // What the song no longer has: its kept fills go with it.
@@ -336,6 +372,10 @@ void LiveSync::fill()
         fontsMade().erase (key);
     }
     filled = std::move (keys);
+    listenToHosted();
+
+    if (onFilled)
+        onFilled();
 }
 
 } // namespace carve::sync

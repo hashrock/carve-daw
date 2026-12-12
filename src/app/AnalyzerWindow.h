@@ -10,8 +10,8 @@
 
 #include "Fonts.h"
 #include "TouchUi.h"
-#include "plugins/MasterAnalyzerPlugin.h"
-#include "plugins/ReferencePlayerPlugin.h"
+#include "plugins/MasterAnalyzer.h"
+#include "plugins/ReferencePlayer.h"
 
 namespace carve::app
 {
@@ -30,13 +30,13 @@ namespace carve::app
 //   Stereo     a vectorscope, the correlation (below zero: something will
 //              vanish in mono), the balance and the peaks.
 //
-// It reads MasterAnalyzerPlugin, which measures what is heard -- so on the
+// It reads MasterAnalyzer, which measures what is heard -- so on the
 // reference (A/B), it measures that.
 class AnalyzerComponent : public juce::Component,
                           private juce::Timer
 {
 public:
-    AnalyzerComponent (plugins::MasterAnalyzerPlugin& analyzerToRead, plugins::ReferencePlayerPlugin* referenceToRead);
+    AnalyzerComponent (plugins::MasterAnalyzer& analyzerToRead, plugins::ReferencePlayer* referenceToRead);
 
     void paint (juce::Graphics& g) override;
 
@@ -60,7 +60,7 @@ private:
 
     const Target& target() const  { return targets()[(size_t) juce::jlimit (0, (int) targets().size() - 1, targetBox.getSelectedId() - 1)]; }
 
-    plugins::MasterAnalyzerPlugin* get() const  { return dynamic_cast<plugins::MasterAnalyzerPlugin*> (analyzer.get()); }
+    plugins::MasterAnalyzer* get() const  { return analyzer; }
 
     void paintPanel (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title) const;
 
@@ -101,8 +101,8 @@ private:
     //==========================================================================
     void timerCallback() override;
 
-    te::SafeSelectable<te::Plugin> analyzer;
-    plugins::ReferencePlayerPlugin* reference;
+    plugins::MasterAnalyzer* analyzer;   // the app's, which outlives the window
+    plugins::ReferencePlayer* reference;
 
     juce::ComboBox targetBox, smoothingBox, slopeBox, speedBox;
     juce::TextButton resetButton { TRANS ("Reset") };
@@ -110,7 +110,7 @@ private:
 
     juce::Rectangle<int> loudnessArea, historyArea, spectrumArea, stereoArea;
 
-    plugins::MasterAnalyzerPlugin::Readings readings;
+    plugins::MasterAnalyzer::Readings readings;
     double shownPeak[2] { -INFINITY, -INFINITY };
 
     juce::dsp::FFT fft { fftOrder };
@@ -133,7 +133,7 @@ private:
 class AnalyzerWindow : public juce::DocumentWindow
 {
 public:
-    AnalyzerWindow (plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
+    AnalyzerWindow (plugins::MasterAnalyzer& analyzer, plugins::ReferencePlayer* reference,
                     std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler);
 
     void closeButtonPressed() override  { if (onClose) onClose(); }

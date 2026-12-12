@@ -5,8 +5,8 @@
 #include "SampleSongMenu.h"
 #include "KeyNames.h"
 
-#include "sync/EffectChains.h"
-#include "sync/EngineIds.h"
+#include "sync/ModelInstances.h"
+#include "sync/SongPlugins.h"
 #include "sync/TempoMap.h"
 
 #include "EngineSetup.h"
@@ -69,46 +69,15 @@ namespace
 // never synced anywhere.
 static constexpr const char* recentSongsKey = "recentSongs";
 
-MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUse)
-    : engine (engineToUse), devices (devicesToUse)
+MainComponent::MainComponent (AudioDevices& devicesToUse)
+    : devices (devicesToUse)
 {
-    edit = te::Edit::createSingleTrackEdit (engine);
-
-    // Playback starts out of mastering mode: the chain is for the end, and
-    // its lookahead and CPU are in the way of everything before that. Kept on
-    // the Edit, so it outlives the songs loaded into it.
-    sync::setMasteringActive (*edit, false);
-
-    pluginStateWatcher.onChange = [this]
-    {
-        unsavedCheckPending = true;
-        mixCheckSongChanged();
-    };
-    watchedEditState = edit->state;
-    watchedEditState.addListener (&pluginStateWatcher);
-
-    // The reference player, last on the master, for as long as the Edit
-    // lasts. Made under the key carve-core plays it by (Listening::monitors):
-    // this one loads the files and the windows read it, carve-core's plays
-    // from the same Shared.
-    {
-        const plugins::LiveShared::ScopedCreation creating (plugins::LiveShared::effectKey (sync::referencePlayerEffectId));
-        referencePlayerPlugin = edit->getPluginCache().createNewPlugin (plugins::ReferencePlayerPlugin::xmlTypeName, {});
-    }
-    referencePlayer = dynamic_cast<plugins::ReferencePlayerPlugin*> (referencePlayerPlugin.get());
-
-    if (referencePlayerPlugin != nullptr)
-        edit->getMasterPluginList().insertPlugin (referencePlayerPlugin, -1, nullptr);
-
-    // And after it, the analyzer: what it measures is what is heard.
-    {
-        const plugins::LiveShared::ScopedCreation creating (plugins::LiveShared::effectKey (sync::masterAnalyzerEffectId));
-        analyzerPlugin = edit->getPluginCache().createNewPlugin (plugins::MasterAnalyzerPlugin::xmlTypeName, {});
-    }
-    analyzer = dynamic_cast<plugins::MasterAnalyzerPlugin*> (analyzerPlugin.get());
-
-    if (analyzerPlugin != nullptr)
-        edit->getMasterPluginList().insertPlugin (analyzerPlugin, -1, nullptr);
+    // The reference player and, after it, the analyzer: the app's own two at
+    // the master's end, which carve-core plays (Listening::monitors) from
+    // the Shared LiveShared keeps under these keys. These load the files and
+    // are what the windows read.
+    referencePlayer = std::make_unique<plugins::ReferencePlayer> (plugins::LiveShared::effectKey (sync::referencePlayerEffectId));
+    analyzer = std::make_unique<plugins::MasterAnalyzer> (plugins::LiveShared::effectKey (sync::masterAnalyzerEffectId));
 
     transportBar = std::make_unique<TransportBar> (song, undoManager);
     transportBar->onNew = [this] { newSong(); };
@@ -176,14 +145,7 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
         bounceClip (clip, toSlicer);
     };
 
-    generatorController->onStoreHostedPluginStates = [this]
-    {
-        if (editSync != nullptr)
-        {
-            const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-            editSync->storeHostedPluginStates();
-        }
-    };
+    generatorController->onStoreHostedPluginStates = [this] { storeHostedPluginStates(); };
 
     // A sampler, SoundFont player or singer made empty: straight to the tab
     // that fills it, rather than a file chooser holding everything up.
@@ -357,10 +319,11 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
         generatorController->editFlipbook (file);
     };
 
-    clipProperties.onReloadAudioClip = [this] (const juce::String& placementId)
+    // carve-core reads a file again once it has been written since (its
+    // player keeps files by path and time): a reload is all it takes.
+    clipProperties.onReloadAudioClip = [this] (const juce::String&)
     {
-        if (editSync != nullptr)
-            editSync->reloadAudioClip (placementId);
+        coreSongChanged();
         playlist.invalidateWaveforms();
     };
 
@@ -459,7 +422,7 @@ MainComponent::~MainComponent()
     song.state.removeListener (this);
     transportBar->getTransport().stop();
    #ifdef CARVE_RUST_WAVETABLE
-    // Before the Edit whose plugins it plays, and before the bar stops
+    // Before the song whose plugins it plays, and before the bar stops
     // pointing at it.
     transportBar->getTransport().use (nullptr);
     midiInput->setOtherEngine (nullptr);
@@ -472,7 +435,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
     transportBar->getTransport().stop();
 
-    // The edit outlives the song, and so does its transport: without this the
+    // The transport outlives the song: without this the
     // new song opens wherever the last one was stopped, often past its end.
     transportBar->getTransport().setPosition (0.0);
 
@@ -503,36 +466,36 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // last note into a pattern that has just been replaced.
     midiInput->setSong (song);
 
-    // The old sync first: it lets go of what it kept shared for the old
-    // song's plugins (plugins::LiveShared) before the new one keeps its own,
-    // which may have the same ids (the same file, opened again).
-    editSync.reset();
+    // The old sync first: it lets go of what it kept for the old song's
+    // plugins (plugins::LiveShared) before the new one keeps its own, which
+    // may have the same ids (the same file, opened again).
     liveSync.reset();
 
-    // Ahead of the Edit's sync: the shells it makes play from the instances
-    // this keeps (an external plugin's, restored from the song).
+    // What carve-core plays from beside the song: an external plugin's
+    // instance, restored from the song, and the rest (sync/LiveSync.h).
     liveSync = std::make_unique<sync::LiveSync> (song);
     liveSync->setSampleRate (AudioDevices::currentSampleRate());
-    editSync = std::make_unique<sync::EditSync> (song, *edit);
 
-    // Carve's plugins keep their settings in the song: a knob is an edit,
-    // and undoes as one.
-    editSync->setUndoManager (&undoManager);
-
-    // A generator added or retyped gets its instrument from the sync, which
-    // runs after the selection change that opened the window on it; point
-    // the window at the instrument once it exists. Cheap when nothing
-    // changed: setGenerator returns early on the same kind and plugin.
-    editSync->onSynced = [this]
+    // An external plugin's own knob: nothing in the song moves, but what a
+    // save would store of it may have, so the document is compared again.
+    // A new latency is a new song for carve-core, which lines the tracks
+    // up for it as it loads.
+    // An external plugin's instance is made a moment after the generator
+    // that plays it (LiveSync coalesces): a window opened on it looks again.
+    // Cheap when nothing changed: setGenerator returns early.
+    liveSync->onFilled = [this]
     {
         if (generatorWindow != nullptr)
             retargetGeneratorWindow();
-
-        // A mastering effect added goes on the end of the master list,
-        // which is where the reference player has to stay.
-        keepReferencePlayerLast();
     };
-    editSync->onEditChanged = [this] { coreSongChanged(); };
+
+    liveSync->onHostedPluginChanged = [this] (bool latencyChanged)
+    {
+        unsavedCheckPending = true;
+        mixCheckSongChanged();
+        if (latencyChanged)
+            coreSongChanged();
+    };
 
     // A song opens in the mode it was left in. One that never said: if it
     // has been arranged, Song mode, so the first Space plays it as arranged
@@ -565,7 +528,6 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // the file on disk does not have, so it should count as unsaved.
     checkForMissingMedia();
 
-    // The first sync ran before onEditChanged was there to tell of it.
     coreSongChanged();
 }
 
@@ -573,7 +535,7 @@ void MainComponent::coreSongChanged()
 {
    #ifdef CARVE_RUST_WAVETABLE
     // Every change in one message-loop tick is one reload: a fader dragged,
-    // or an undo replaying several changes, writes the Edit many times.
+    // or an undo replaying several changes, writes the song many times.
     if (corePlayback == nullptr || std::exchange (coreReloadPending, true))
         return;
 
@@ -619,17 +581,17 @@ void MainComponent::reloadCorePlayback()
     const auto started = juce::Time::getMillisecondCounterHiRes();
     juce::String error;
 
-    if (referencePlayer != nullptr)
-        referencePlayer->setPlaybackRate (AudioDevices::currentSampleRate());
+    referencePlayer->setPlaybackRate (AudioDevices::currentSampleRate());
+    analyzer->setSampleRate (AudioDevices::currentSampleRate());
 
     // What it plays from beside the song, made for the song as it is now.
     liveSync->setSampleRate (AudioDevices::currentSampleRate());
     liveSync->flush();
 
     // How the user listens -- Pattern mode, mastering: carve-core reads the
-    // song and what LiveSync keeps beside it, not the Edit. (An export, the
-    // one time the mastering differs, suspends the playback.)
-    if (! corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, true }))
+    // song and what LiveSync keeps beside it. (An export, the one time the
+    // mastering differs, suspends the playback.)
+    if (! corePlayback->load (song, error, { liveSync->getAudition(), masteringMode, coreMonitors }))
         juce::Logger::writeToLog ("carve-core playback: " + error);
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
@@ -668,6 +630,35 @@ void MainComponent::checkForMissingMedia()
 
         safe->missingMediaWindow = std::make_unique<MissingMediaWindow> (songHandle, closeWindow);
     });
+}
+
+void MainComponent::songTreeChanged (const juce::ValueTree& tree, const juce::Identifier* property)
+{
+    markDirty();
+    videoChanged();
+
+    // carve-core is handed the song again, but not for what it does not
+    // play: the loop (the transport reads it off the model), the play mode
+    // (the app acts on it through the audition), or the external plugins'
+    // state copied in, which they already hold.
+    if (capturingPluginState)
+        return;
+
+    if (property != nullptr && tree.hasType (model::ids::SONG)
+         && (model::Song::isLoopProperty (*property) || model::Song::isTransportModeProperty (*property)))
+        return;
+
+    coreSongChanged();
+}
+
+void MainComponent::storeHostedPluginStates()
+{
+    if (liveSync == nullptr)
+        return;
+
+    const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
+    liveSync->flush();
+    sync::storeHostedPluginStates (song);
 }
 
 void MainComponent::markDirty()
@@ -722,9 +713,8 @@ void MainComponent::refreshUnsavedChanges()
 void MainComponent::updateUnsavedState()
 {
     const auto now = juce::Time::getMillisecondCounter();
-    const bool editCaughtUp = editSync == nullptr || ! editSync->isResyncPending();
 
-    if (settleBaselineAtMs != 0 && now >= settleBaselineAtMs && editCaughtUp)
+    if (settleBaselineAtMs != 0 && now >= settleBaselineAtMs)
     {
         settleBaselineAtMs = 0;
         markSaved();
@@ -734,18 +724,10 @@ void MainComponent::updateUnsavedState()
     if (settleBaselineAtMs != 0)
         return;   // still settling: no "*" for what the instruments did on their own
 
-    // An external plugin's knob: tracktion hears it from the plugin and marks
-    // its Edit changed half a second later. (So do some of the sync's own
-    // writes; the check then finds nothing, which is all that costs.)
-    if (edit->hasChangedSinceSaved())
-    {
-        edit->resetChangedStatus();
-        unsavedCheckPending = true;
-    }
-
-    // A few times a second at most, and once the Edit has caught up: each
-    // check copies the song and asks every live plugin for its state.
-    if (unsavedCheckPending && editCaughtUp && now - lastUnsavedCheckMs >= 250)
+    // A few times a second at most: each check copies the song and asks
+    // every external plugin for its state. (An external plugin's own knob
+    // asks for one through LiveSync::onHostedPluginChanged.)
+    if (unsavedCheckPending && now - lastUnsavedCheckMs >= 250)
         refreshUnsavedChanges();
 }
 
@@ -766,11 +748,7 @@ void MainComponent::undoOrRedo (bool isUndo)
     // every setting in the song already (#153; spec/document.qnt, knobsKept);
     // an external plugin's own state goes in first, as before a replace. It is
     // written in place, which moves nothing the history remembers.
-    if (editSync != nullptr)
-    {
-        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->storeHostedPluginStates();
-    }
+    storeHostedPluginStates();
 
     if (isUndo)
         undoManager.undo();
@@ -781,7 +759,6 @@ void MainComponent::undoOrRedo (bool isUndo)
 void MainComponent::markSaved()
 {
     savedDocument = capturedDocument();
-    edit->resetChangedStatus();
     unsavedCheckPending = false;
     hasUnsavedChanges = false;
     updateDocumentDisplay();
@@ -824,7 +801,7 @@ void MainComponent::selectionChanged (const juce::String& generatorId, const juc
 
 void MainComponent::updateAudition()
 {
-    if (editSync == nullptr)
+    if (liveSync == nullptr)
         return;
 
     // Every generator's current pattern, so the mode plays the song's parts
@@ -849,21 +826,24 @@ void MainComponent::updateAudition()
     // frame, by when the audition below is in place.
     videoChanged();
 
-    // A bounce renders whatever the Edit held when it started.
+    // A bounce renders whatever was auditioned when it started.
     if (bouncing)
         return;
 
-    // An export in progress holds the Edit on the song, and a pattern picked
+    // An export in progress renders the song, and a pattern picked
     // meanwhile must not swap the patterns back in under the render.
-    if (! patternMode || exportingSong)
+    std::optional<sync::Audition> next;
+    if (patternMode && ! exportingSong)
+        next = std::move (audition);
+
+    if (next != liveSync->getAudition())
     {
-        editSync->setAudition (std::nullopt);
-        liveSync->setAudition (std::nullopt);
-        return;
+        liveSync->setAudition (std::move (next));
+        coreSongChanged();
     }
 
-    liveSync->setAudition (audition);
-    editSync->setAudition (std::move (audition));
+    if (! patternMode || exportingSong)
+        return;
 
     // Picking a longer pattern on any generator lengthens the loop; a running
     // transport keeps its own copy of the range, so it is told.
@@ -873,8 +853,8 @@ void MainComponent::updateAudition()
 
 double MainComponent::auditionLengthBeats() const
 {
-    if (editSync != nullptr)
-        if (const auto& audition = editSync->getAudition())
+    if (liveSync != nullptr)
+        if (const auto& audition = liveSync->getAudition())
             return sync::auditionLengthBeats (song, *audition);
 
     return 0.0;
@@ -977,7 +957,7 @@ std::optional<MainComponent::BounceRange> MainComponent::bounceRangeFor (const j
 {
     const auto generator = song.findGenerator (generatorId);
 
-    if (! generator || editSync == nullptr)
+    if (! generator || liveSync == nullptr)
         return std::nullopt;
 
     BounceRange range;
@@ -985,8 +965,8 @@ std::optional<MainComponent::BounceRange> MainComponent::bounceRangeFor (const j
     if (patternMode)
     {
         // Each auditioned pattern starts at beat zero, so its one time round
-        // is what the Edit plays for it.
-        if (const auto& audition = editSync->getAudition())
+        // is what Pattern mode plays for it.
+        if (const auto& audition = liveSync->getAudition())
             if (const auto* entry = audition->findEntry (generatorId))
                 if (const auto pattern = generator->findPattern (entry->patternId))
                 {
@@ -1073,7 +1053,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 
     const auto generator = song.findGenerator (generatorId);
 
-    if (! generator || editSync == nullptr)
+    if (! generator || liveSync == nullptr)
         return;
 
     if ((bouncer != nullptr && bouncer->isBouncing()) || exportingSong)
@@ -1090,7 +1070,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     const sync::TempoMap tempo (song);
     const juce::Range<double> range { tempo.secondsAt (startBeat), tempo.secondsAt (endBeat) };
 
-    // Rendered from the song: in Pattern mode the Edit is holding the
+    // Rendered from the song: in Pattern mode the audition is the
     // patterns instead, so it is switched over for the render's length.
     bounceFromSong = bounceRange.fromSong;
 
@@ -1109,11 +1089,8 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
             safe->bouncing = rendering;
             safe->updateCoreSuspension();
 
-            if (rendering && safe->bounceFromSong && safe->editSync != nullptr)
-            {
-                safe->editSync->setAudition (std::nullopt);   // synchronous: the render sees the song
-                safe->liveSync->setAudition (std::nullopt);
-            }
+            if (rendering && safe->bounceFromSong && safe->liveSync != nullptr)
+                safe->liveSync->setAudition (std::nullopt);   // synchronous: the render sees the song
 
             // What the render reads beside the song, caught up with it (as
             // an export's start does).
@@ -1131,7 +1108,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     bouncer->audition = bounceFromSong ? std::nullopt : liveSync->getAudition();
     bouncer->mastering = masteringMode;
 
-    // The song now, not when the bouncer was made: the Edit outlives it.
+    // The song now, not when the bouncer was made: the bouncer outlives it.
     const auto error = bouncer->start (*generator, range, file, song,
         [safe = juce::Component::SafePointer (this), file, folder, toSlicer, lengthBeats, name, fail]
         (const juce::String& renderError)
@@ -1211,11 +1188,7 @@ void MainComponent::openExport()
                 safe->liveSync->flush();
             safe->updateCoreSuspension();
             safe->updateAudition();
-
-            // ...and through the mastering chain unless asked not to, whether
-            // or not it is being listened to: then back to how it was.
-            if (safe->editSync != nullptr)
-                safe->editSync->setMasteringActive (rendering ? withMastering : safe->masteringMode);
+            juce::ignoreUnused (withMastering);   // the export's own request says it (CoreExportRequest)
         }
     });
 }
@@ -1524,10 +1497,10 @@ double MainComponent::getPlayheadSeconds() const
 
 const visual::VisualScene& MainComponent::getVisualScene()
 {
-    if (visualSceneIsStale && editSync != nullptr)
+    if (visualSceneIsStale && liveSync != nullptr)
     {
         // Pattern mode shows what it plays: the auditioned patterns, looped.
-        const auto& audition = editSync->getAudition();
+        const auto& audition = liveSync->getAudition();
         visualScene = visual::VisualScene::build (song, audition ? &*audition : nullptr);
         // Every picture on the playlist stays decoded, shown or not: the
         // clip panel's preview and the clips' thumbnails read them too.
@@ -1637,31 +1610,8 @@ void MainComponent::updatePeakSources()
 //==============================================================================
 // Reference A/B
 
-// The master list ends reference player, then analyzer -- whatever the
-// sync has added since.
-void MainComponent::keepReferencePlayerLast()
-{
-    auto state = edit->getMasterPluginList().state;
-    const int count = state.getNumChildren();
-
-    auto moveTo = [&state] (const te::Plugin::Ptr& plugin, int wanted)
-    {
-        if (plugin == nullptr)
-            return;
-
-        if (const auto index = state.indexOf (plugin->state); index >= 0 && index != wanted)
-            state.moveChild (index, wanted, nullptr);
-    };
-
-    moveTo (referencePlayerPlugin, count - (analyzerPlugin != nullptr ? 2 : 1));
-    moveTo (analyzerPlugin, count - 1);
-}
-
 void MainComponent::openAnalyzer()
 {
-    if (analyzer == nullptr)
-        return;
-
     if (analyzerWindow != nullptr)
     {
         analyzerWindow->toFront (true);
@@ -1681,7 +1631,7 @@ void MainComponent::openAnalyzer()
         return safe != nullptr && safe->handleGlobalKey (key);
     };
 
-    analyzerWindow = std::make_unique<AnalyzerWindow> (*analyzer, referencePlayer, std::move (onClose), std::move (keyHandler));
+    analyzerWindow = std::make_unique<AnalyzerWindow> (*analyzer, referencePlayer.get(), std::move (onClose), std::move (keyHandler));
 }
 
 void MainComponent::mixCheckSongChanged()
@@ -1701,8 +1651,8 @@ void MainComponent::openMixCheck()
         return;
     }
 
-    // The song as it sounds now: a copy, with the knobs moved on the live
-    // plugins (which only the Edit holds) copied into it, as a save does.
+    // The song as it sounds now: a copy, with what the external plugins
+    // hold of their own copied into it, as a save does.
     auto snapshot = [this]
     {
         auto document = song.state.createCopy();
@@ -1789,7 +1739,7 @@ void MainComponent::updateReferencePlayer()
                                                            : generator.getId() == lastSoloedReference))
             source = generator;
 
-    std::vector<plugins::ReferencePlayerPlugin::Clip> clips;
+    std::vector<plugins::ReferencePlayer::Clip> clips;
     double firstStart = 0.0;
     const sync::TempoMap tempo (song);
 
@@ -1797,7 +1747,7 @@ void MainComponent::updateReferencePlayer()
         for (const auto& placement : song.getPlaylist().getAudioClips())
             if (placement.getGeneratorId() == source->getId() && placement.getFile().existsAsFile())
             {
-                plugins::ReferencePlayerPlugin::Clip clip;
+                plugins::ReferencePlayer::Clip clip;
                 clip.file = placement.getFile();
                 clip.start = tempo.secondsAt (placement.getStart());
                 clip.length = placement.getLengthSeconds();
@@ -1851,10 +1801,9 @@ void MainComponent::setMasteringMode (bool on)
 {
     masteringMode = on;
 
-    // An export holds the chain the way the export asked for until it is
-    // done, and puts this back afterwards (see openExport).
-    if (editSync != nullptr && ! exportingSong)
-        editSync->setMasteringActive (on);
+    // Heard at once: playback takes the song again, through the chain or
+    // past it. (An export asks for its own, CoreExportRequest.)
+    coreSongChanged();
 
     if (mixerWindow != nullptr)
         mixerWindow->setMasteringMode (on);
@@ -2155,11 +2104,7 @@ void MainComponent::writeSongBundleTo (const juce::File& zipFile)
     // The live plugins' state goes into the song first, as every save does.
     // Not an edit, and not a save of the song either: it is as unsaved
     // afterwards as it was before.
-    if (editSync != nullptr)
-    {
-        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->storeHostedPluginStates();
-    }
+    storeHostedPluginStates();
 
     auto bundle = model::planSongBundle (song);
     const auto name = zipFile.getFileNameWithoutExtension();
@@ -2430,11 +2375,7 @@ bool MainComponent::writeSongTo (const juce::File& file)
 {
     // An external plugin's state only exists inside the live instance until
     // this copies it into the model, so every save has to come through here.
-    if (editSync != nullptr)
-    {
-        const juce::ScopedValueSetter<bool> notAnEdit (capturingPluginState, true);
-        editSync->storeHostedPluginStates();
-    }
+    storeHostedPluginStates();
 
     if (! song.saveToFile (file))
     {
@@ -2948,9 +2889,9 @@ void MainComponent::showSampleSongMenu (juce::Rectangle<int> screenArea)
     });
 }
 
-std::unique_ptr<juce::Component> createMainComponent (te::Engine& engine, AudioDevices& devices)
+std::unique_ptr<juce::Component> createMainComponent (AudioDevices& devices)
 {
-    return std::make_unique<MainComponent> (engine, devices);
+    return std::make_unique<MainComponent> (devices);
 }
 
 } // namespace carve::app

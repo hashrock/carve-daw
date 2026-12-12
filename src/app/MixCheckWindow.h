@@ -14,11 +14,8 @@
 #include <memory>
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <tracktion_engine/tracktion_engine.h>
 
 #include "MixCheckView.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

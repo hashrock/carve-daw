@@ -1,6 +1,5 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
 
 #include "TouchUi.h"
 #include "AudioDevices.h"
@@ -30,10 +29,9 @@
 #include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
 #include "sync/ModelInstances.h"
-#include "sync/EditSync.h"
 #include "sync/LiveSync.h"
-#include "plugins/ReferencePlayerPlugin.h"
-#include "plugins/MasterAnalyzerPlugin.h"
+#include "plugins/ReferencePlayer.h"
+#include "plugins/MasterAnalyzer.h"
 #include "AnalyzerWindow.h"
 #include "MixCheckWindow.h"
 #include "MainComponentActions.h"
@@ -49,7 +47,7 @@ class MainComponent : public juce::Component,
                       private juce::ValueTree::Listener
 {
 public:
-    MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUse);
+    explicit MainComponent (AudioDevices& devicesToUse);
     ~MainComponent() override;
 
     void resized() override;
@@ -81,14 +79,16 @@ private:
     void selectionChanged (const juce::String& generatorId, const juce::String& patternId);
 
     // Any edit at all reaches the song tree, so that is one thing that sends
-    // "unsaved" to be worked out again (the other is a plugin's knob, see
-    // timerCallback). The video is drawn from the song too, so it is told
+    // "unsaved" to be worked out again (the other is an external plugin's
+    // own knob, see LiveSync::onHostedPluginChanged). The video and
+    // carve-core's playback are made from the song too, so they are told
     // the same way.
-    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { markDirty(); videoChanged(); }
-    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override              { markDirty(); videoChanged(); }
-    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override       { markDirty(); videoChanged(); }
-    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override               { markDirty(); videoChanged(); }
-    void valueTreeParentChanged (juce::ValueTree&) override                             {}
+    void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property) override  { songTreeChanged (tree, &property); }
+    void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override                     { songTreeChanged (parent, nullptr); }
+    void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override              { songTreeChanged (parent, nullptr); }
+    void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override                      { songTreeChanged (parent, nullptr); }
+    void valueTreeParentChanged (juce::ValueTree&) override                                           {}
+    void songTreeChanged (const juce::ValueTree&, const juce::Identifier* property);
 
     void markDirty();
     void updateDocumentDisplay();
@@ -281,16 +281,14 @@ private:
 
     // Reference tracks (Generator::referenceType): what the reference player
     // at the end of the master plays, and when -- while one is soloed. The
-    // player is the app's, put on the master and kept last there.
-    te::Plugin::Ptr referencePlayerPlugin;
-    plugins::ReferencePlayerPlugin* referencePlayer = nullptr;
+    // player is the app's; carve-core plays it last on the master.
+    std::unique_ptr<plugins::ReferencePlayer> referencePlayer;
     juce::String pushedReference;
     juce::String lastSoloedReference;   // what backslash flips
 
-    // The mastering analyzer: its measuring plugin, after the reference
-    // player at the very end of the master, and its window.
-    te::Plugin::Ptr analyzerPlugin;
-    plugins::MasterAnalyzerPlugin* analyzer = nullptr;
+    // The mastering analyzer: what it measures, after the reference player
+    // at the very end of the master, and its window.
+    std::unique_ptr<plugins::MasterAnalyzer> analyzer;
     std::unique_ptr<AnalyzerWindow> analyzerWindow;
     void openAnalyzer();
 
@@ -311,27 +309,25 @@ private:
     std::unique_ptr<sync::CorePlayback> corePlayback;
     std::unique_ptr<OtherTransport> coreTransport;
     bool coreReloadPending = false;
+    // Whether carve-core plays the reference player and the analyzer at the
+    // master's end (Listening::monitors). Off only for CoreSongBench.
+    bool coreMonitors = true;
     bool startCorePlayback();
     void reloadCorePlayback();
    #endif
     void coreSongChanged();
     void mixCheckSongChanged();
 
-    void keepReferencePlayerLast();
     void updateReferencePlayer();
     void toggleReferenceSolo();
 
-    te::Engine& engine;
     AudioDevices& devices;
-    std::unique_ptr<te::Edit> edit;
     std::unique_ptr<juce::Timer> coreSongBench;   // see startCoreSongBench
     juce::UndoManager undoManager;
     model::Song song { model::Song::create ("Untitled") };
-    std::unique_ptr<sync::EditSync> editSync;
 
     // What carve-core plays from beside the song's trees, kept in step with
-    // the song (sync/LiveSync.h): the playback and the exports read it, not
-    // the Edit.
+    // the song (sync/LiveSync.h): the playback and the exports read it.
     std::unique_ptr<sync::LiveSync> liveSync;
 
     // The file the song came from / goes back to on Cmd-S; empty until it has
@@ -348,37 +344,14 @@ private:
     // sounds), and that is not something the user did.
     juce::uint32 settleBaselineAtMs = 0;
 
-    // A knob on a built-in plugin, or a preset picked in one, changes the
-    // plugin's own tree in the Edit and nothing in the song. An external
-    // plugin's knob reaches the Edit as its changed flag (polled in
-    // timerCallback).
-    struct PluginStateWatcher : juce::ValueTree::Listener
-    {
-        std::function<void()> onChange;
-
-        void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&) override  { heard (tree); }
-        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override            { heard (parent); }
-        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override     { heard (parent); }
-
-        void heard (juce::ValueTree tree)
-        {
-            for (; tree.isValid(); tree = tree.getParent())
-                if (tree.hasType (te::IDs::PLUGIN))
-                {
-                    if (onChange)
-                        onChange();
-
-                    return;
-                }
-        }
-    };
-
-    PluginStateWatcher pluginStateWatcher;
-    juce::ValueTree watchedEditState;   // after the watcher: let go of it first
 
     // While the live plugin state is copied into the song for an export:
     // the tree changes, the document does not (see openExport).
     bool capturingPluginState = false;
+
+    // Copies what external plugins hold of their own into the song, as
+    // every save does (sync::storeHostedPluginStates). Not an edit.
+    void storeHostedPluginStates();
 
     // Restored from the properties file on construction and written back on
     // every change, so the File menu's Open Recent survives a restart.

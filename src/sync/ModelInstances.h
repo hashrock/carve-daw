@@ -67,6 +67,15 @@ public:
     virtual Singer singer (const juce::String& generatorId) = 0;
 };
 
+// Writes into the song the tree of each of Carve's plugins it keeps no
+// settings for yet -- a generator or an effect just added, made from its
+// defaults -- or keeps from before a migration renamed its knobs: the tree
+// ModelInstances makes up for it, on the end of the generator or the effect,
+// without the undo manager (a tree appended moves nothing the history
+// remembers). What the windows edit and an undo puts back from then on. The
+// app's sync runs it before each fill (LiveSync); a render needs none of it.
+void storeMadeUpPluginStates (const model::Song&);
+
 // The instances as the song names them: each plugin's tree in the song, and
 // what the sync keeps for its model id (plugins::LiveShared) -- an external
 // plugin's instance, a Carve plugin's Shared, a singer. No te::Plugin,

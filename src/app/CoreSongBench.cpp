@@ -225,21 +225,21 @@ namespace
 
     struct Bench final : juce::Timer
     {
-        Bench (AudioDevices& d, Transport& t, double s, std::function<void()> play) : devices (d), transport (t), seconds (s)
+        Bench (AudioDevices& d, Transport& t, juce::AudioIODeviceCallback& c, double s, std::function<void()> play)
+            : devices (d), transport (t), seconds (s), coreCallback (&c)
         {
             auto& adm = devices.getDeviceManager();
 
-            // tracktion's half of the device: what is timed.
-            tracktionCallback = &devices.getTracktionCallback();
-            timed = std::make_unique<TimedCallback> (*tracktionCallback);
+            // carve-core's half of the device: what is timed.
+            timed = std::make_unique<TimedCallback> (*coreCallback);
             if (std::getenv ("CARVE_BENCH_NOSWAP") == nullptr)
             {
-                adm.removeAudioCallback (tracktionCallback);
+                adm.removeAudioCallback (coreCallback);
                 adm.addAudioCallback (timed.get());
             }
 
-            // Not straight away: the device restarts tracktion's callback
-            // as it goes back in, and a play before that is lost.
+            // Not straight away: the device restarts the callback as it
+            // goes back in, and a play before that is lost.
             juce::Timer::callAfterDelay (500, [this, play]
             {
                 transport.setPosition (0.0);
@@ -256,7 +256,7 @@ namespace
             if (std::getenv ("CARVE_BENCH_NOSWAP") == nullptr)
             {
                 adm.removeAudioCallback (timed.get());
-                adm.addAudioCallback (tracktionCallback);
+                adm.addAudioCallback (coreCallback);
             }
         }
 
@@ -290,7 +290,7 @@ namespace
         AudioDevices& devices;
         Transport& transport;   // the app's, which carve-core plays from
         const double seconds;
-        juce::AudioIODeviceCallback* tracktionCallback = nullptr;
+        juce::AudioIODeviceCallback* coreCallback = nullptr;
         std::unique_ptr<TimedCallback> timed;
         double started = 0.0, nextReport = 0.25;
         float worst = 0.0f;
@@ -345,21 +345,27 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
                  adm.getCurrentAudioDevice() != nullptr ? adm.getCurrentAudioDevice()->getCurrentBufferSizeSamples() : 0);
     std::fflush (stdout);
 
-    // Once the edit has been rebuilt from the song and the generators have
-    // made their tables.
+    // The master's reference player and analyzer stand outside the song,
+    // and carve-core's own probe has neither: left out, so the two do the
+    // same work. CARVE_BENCH_KEEP_ANALYZER keeps them, to see their share.
+    coreMonitors = std::getenv ("CARVE_BENCH_KEEP_ANALYZER") != nullptr;
+    coreSongChanged();
+
+    // Once the song has been loaded and the generators have made their
+    // tables.
     juce::Timer::callAfterDelay (1500, [this, seconds]
     {
-        // The master's reference player and analyzer stand outside the song,
-        // and carve-core has neither: bypassed, so the two engines do the
-        // same work. CARVE_BENCH_KEEP_ANALYZER keeps them, to see their share.
-        if (std::getenv ("CARVE_BENCH_KEEP_ANALYZER") == nullptr)
-            for (auto& plugin : { analyzerPlugin, referencePlayerPlugin })
-                if (plugin != nullptr)
-                    plugin->setEnabled (false);
+        if (corePlayback == nullptr)
+        {
+            std::printf ("bench: carve-core is not playing\n");
+            std::fflush (stdout);
+            return;
+        }
 
         // As the play button does, in song mode: the whole arrangement.
         transportBar->setPatternMode (false);
-        coreSongBench = std::make_unique<Bench> (devices, transportBar->getTransport(), seconds, [this] { transportBar->togglePlay(); });
+        coreSongBench = std::make_unique<Bench> (devices, transportBar->getTransport(), corePlayback->getDeviceCallback(), seconds,
+                                                 [this] { transportBar->togglePlay(); });
     });
 }
 

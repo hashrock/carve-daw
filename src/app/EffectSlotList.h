@@ -4,12 +4,10 @@
 #include <optional>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "TouchUi.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

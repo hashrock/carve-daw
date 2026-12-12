@@ -4,13 +4,11 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "InstrumentGraphs.h"
 #include "KnobPanel.h"
 #include "plugins/InstrumentFx.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

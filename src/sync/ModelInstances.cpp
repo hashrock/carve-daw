@@ -129,6 +129,29 @@ CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& e
     return ref;
 }
 
+void storeMadeUpPluginStates (const model::Song& song)
+{
+    ModelInstances instances (song);
+
+    // Only Carve's: an external plugin keeps its own chunk, stored on a save.
+    forEachEffect (song, [&instances] (model::Effect effect)
+    {
+        if (plugins::findEffectDescriptor (effect.getType()) == nullptr)
+            return;
+        if (const auto ref = instances.effect ({}, effect.getId()); ref.hosted == nullptr && ref.madeUp && ref.state.isValid())
+            effect.setInternalState (ref.state.createCopy(), nullptr);
+    });
+
+    for (auto generator : song.getSoundingGenerators())
+    {
+        const char* type = findInstrumentPluginType (generator.getType());
+        if (type == nullptr || ! generator.keepsPluginState() || generator.getInternalState (type).isValid())
+            continue;
+        if (const auto ref = instances.instrument (generator.getId()); ref.hosted == nullptr && ref.state.isValid())
+            generator.setInternalState (ref.state.createCopy(), nullptr);
+    }
+}
+
 CoreInstances::Singer ModelInstances::singer (const juce::String& generatorId)
 {
     using plugins::LiveShared;

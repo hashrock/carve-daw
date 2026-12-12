@@ -33,58 +33,12 @@ namespace
 } // namespace
 
 //==============================================================================
-// tracktion's graph as one more callback on the app's device, through the
-// interface tracktion offers hosts that own the device themselves.
-struct AudioDevices::TracktionBridge final : juce::AudioIODeviceCallback
+AudioDevices::AudioDevices()
+    : settings (AppSettings::get())
 {
-    explicit TracktionBridge (te::HostedAudioDeviceInterface& h) : hosted (h) {}
-
-    void audioDeviceAboutToStart (juce::AudioIODevice* device) override
-    {
-        // Rebuilds tracktion's graph for the new rate and size when either
-        // changed; tracktion's own getSampleRate and getBlockSize follow.
-        hosted.prepareToPlay (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
-    }
-
-    void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
-                                           int numSamples, const juce::AudioIODeviceCallbackContext&) override
-    {
-        // tracktion writes the two channels it was given; anything past them
-        // (a device opened with more, from an old setup) is silence rather
-        // than whatever the driver left there.
-        for (int channel = outputChannels; channel < numOutputs; ++channel)
-            juce::FloatVectorOperations::clear (outputs[channel], numSamples);
-
-        // A view of the device's own buffers: nothing allocated here.
-        juce::AudioBuffer<float> buffer (outputs, juce::jmin (numOutputs, outputChannels), numSamples);
-        hosted.processBlock (buffer, midi);
-
-        // What tracktion sent its hosted MIDI output: nobody listens.
-        midi.clear();
-    }
-
-    void audioDeviceStopped() override {}
-
-    te::HostedAudioDeviceInterface& hosted;
-    juce::MidiBuffer midi;
-};
-
-//==============================================================================
-AudioDevices::AudioDevices (te::Engine& engineToUse)
-    : engine (engineToUse), settings (AppSettings::get())
-{
-    // Before tracktion is pointed at the hosted device below: that writes
-    // "Hosted Device" over the device tracktion had saved.
+    // A device chosen in a version that kept it in tracktion's settings.
     if (auto tracktionSettings = AppSettings::openTracktionSettings())
         takeOverFromTracktion (*tracktionSettings, settings);
-
-    auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
-    te::HostedAudioDeviceInterface::Parameters parameters;
-    parameters.inputChannels = inputChannels;
-    parameters.outputChannels = outputChannels;
-    parameters.useMidiDevices = false;   // MIDI in is the app's own (MidiInputs)
-    hosted.initialise (parameters);
-    tracktion = std::make_unique<TracktionBridge> (hosted);
 
     const auto saved = withoutInput (settings.getXmlValue (audioDeviceKey));
     const auto error = deviceManager.initialise (inputChannels, outputChannels, saved.get(), true);
@@ -92,7 +46,6 @@ AudioDevices::AudioDevices (te::Engine& engineToUse)
     if (error.isNotEmpty())
         juce::Logger::writeToLog ("Audio device: " + error);
 
-    deviceManager.addAudioCallback (tracktion.get());
     deviceManager.addChangeListener (this);
 
     midiInputs = std::make_unique<MidiInputs> (deviceManager, settings);
@@ -106,14 +59,8 @@ AudioDevices::~AudioDevices()
 
     midiInputs.reset();
     deviceManager.removeChangeListener (this);
-    deviceManager.removeAudioCallback (tracktion.get());
     deviceManager.closeAudioDevice();
     settings.saveIfNeeded();
-}
-
-juce::AudioIODeviceCallback& AudioDevices::getTracktionCallback()
-{
-    return *tracktion;
 }
 
 double AudioDevices::currentSampleRate()

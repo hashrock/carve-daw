@@ -1,4 +1,4 @@
-#include "ReferencePlayerPlugin.h"
+#include "ReferencePlayer.h"
 
 #include <algorithm>
 
@@ -14,9 +14,9 @@ namespace
     // The average spectrum of some audio: Hann-windowed frames, half
     // overlapped, their power averaged, mid (L+R)/2 as the analyzer sees a
     // mix, scaled as the analyzer scales its own (a full-scale sine is 0 dB).
-    std::shared_ptr<const ReferencePlayerPlugin::Spectrum> averageSpectrum (const juce::AudioBuffer<float>& audio, int numSamples, double rate)
+    std::shared_ptr<const ReferencePlayer::Spectrum> averageSpectrum (const juce::AudioBuffer<float>& audio, int numSamples, double rate)
     {
-        auto spectrum = std::make_shared<ReferencePlayerPlugin::Spectrum>();
+        auto spectrum = std::make_shared<ReferencePlayer::Spectrum>();
         spectrum->sampleRate = rate;
         const int size = 1 << spectrum->fftOrder, bins = size / 2 + 1;
         juce::dsp::FFT fft (spectrum->fftOrder);
@@ -53,23 +53,25 @@ namespace
     }
 } // namespace
 
-ReferencePlayerPlugin::ReferencePlayerPlugin (te::PluginCreationInfo info) : KernelPlugin (info)
+ReferencePlayer::ReferencePlayer (const juce::String& key)
+    : shared (LiveShared::obtain<ReferencePlayerKernel> (key))
 {
+    formats.registerBasicFormats();
     loader.startThread (juce::Thread::Priority::low);
 }
 
-ReferencePlayerPlugin::~ReferencePlayerPlugin()
+ReferencePlayer::~ReferencePlayer()
 {
     loader.stopThread (5000);
 }
 
 //==============================================================================
-void ReferencePlayerPlugin::setClips (std::vector<Clip> clips, float trim, bool levelMatched, double shift)
+void ReferencePlayer::setClips (std::vector<Clip> clips, float trim, bool levelMatched, double shift)
 {
-    auto& shared = getShared();
-    shared.trimDb.store (trim, std::memory_order_relaxed);
-    shared.matched.store (levelMatched, std::memory_order_relaxed);
-    shared.timeShift.store (shift, std::memory_order_relaxed);
+    auto& s = getShared();
+    s.trimDb.store (trim, std::memory_order_relaxed);
+    s.matched.store (levelMatched, std::memory_order_relaxed);
+    s.timeShift.store (shift, std::memory_order_relaxed);
 
     std::sort (clips.begin(), clips.end(), [] (const Clip& a, const Clip& b) { return a.start < b.start; });
 
@@ -85,14 +87,14 @@ void ReferencePlayerPlugin::setClips (std::vector<Clip> clips, float trim, bool 
     loader.notify();
 }
 
-std::shared_ptr<const ReferencePlayerPlugin::Spectrum> ReferencePlayerPlugin::getReferenceSpectrum() const
+std::shared_ptr<const ReferencePlayer::Spectrum> ReferencePlayer::getReferenceSpectrum() const
 {
     const auto program = getShared().program.get();
     return program != nullptr ? program->spectrum : nullptr;
 }
 
 //==============================================================================
-void ReferencePlayerPlugin::Loader::run()
+void ReferencePlayer::Loader::run()
 {
     while (! threadShouldExit())
     {
@@ -101,7 +103,7 @@ void ReferencePlayerPlugin::Loader::run()
     }
 }
 
-std::shared_ptr<const ReferencePlayerPlugin::Audio> ReferencePlayerPlugin::readFile (const juce::File& file, double rate)
+std::shared_ptr<const ReferencePlayer::Audio> ReferencePlayer::readFile (const juce::File& file, double rate)
 {
     const auto key = file.getFullPathName() + "@" + juce::String (rate);
 
@@ -109,7 +111,7 @@ std::shared_ptr<const ReferencePlayerPlugin::Audio> ReferencePlayerPlugin::readF
         return it->second;
 
     std::unique_ptr<juce::AudioFormatReader> reader (
-        engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
+        formats.createReaderFor (file));
 
     if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
         return nullptr;
@@ -145,7 +147,7 @@ std::shared_ptr<const ReferencePlayerPlugin::Audio> ReferencePlayerPlugin::readF
     return audio;
 }
 
-void ReferencePlayerPlugin::buildIfStale()
+void ReferencePlayer::buildIfStale()
 {
     std::vector<Clip> clips;
     double rate;
@@ -258,13 +260,7 @@ void ReferencePlayerPlugin::buildIfStale()
 }
 
 //==============================================================================
-void ReferencePlayerPlugin::initialise (const te::PluginInitialisationInfo& info)
-{
-    KernelPlugin::initialise (info);
-    setPlaybackRate (info.sampleRate);
-}
-
-void ReferencePlayerPlugin::setPlaybackRate (double rate)
+void ReferencePlayer::setPlaybackRate (double rate)
 {
     {
         const juce::ScopedLock sl (requestLock);

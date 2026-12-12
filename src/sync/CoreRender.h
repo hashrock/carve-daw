@@ -270,6 +270,10 @@ public:
     // Nothing when the song has no such thing (a muted track, say).
     std::optional<std::pair<float, float>> takePeaks (const juce::String& id, const void* reader);
 
+    // Its callback on the device: for the benchmark (CoreSongBench.cpp),
+    // which takes it off and times it inside one of its own.
+    juce::AudioIODeviceCallback& getDeviceCallback()  { return *this; }
+
 private:
     explicit CorePlayback (juce::AudioDeviceManager&);
 

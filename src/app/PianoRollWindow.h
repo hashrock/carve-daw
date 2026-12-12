@@ -8,7 +8,6 @@
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <tracktion_engine/tracktion_engine.h>
 
 #include "TouchUi.h"
 #include "Fonts.h"
@@ -21,8 +20,6 @@
 #include "PlayModeGlyphs.h"
 #include "ShortcutHelpBar.h"
 #include "SingBar.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

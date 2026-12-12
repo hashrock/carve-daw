@@ -5,7 +5,9 @@
 #include <memory>
 #include <vector>
 
-#include "KernelPlugin.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include "LiveShared.h"
 #include "ReferencePlayerKernel.h"
 
 namespace carve::plugins
@@ -20,21 +22,20 @@ namespace carve::plugins
 // integrated LUFS, BS.1770 -- since the louder of two things always sounds
 // better and the comparison is meant to be about everything else.
 //
-// It is not part of the song: the app puts it on the master, keeps it there
-// and tells it which clips to play. The reference track's own Edit track is
-// muted, so a reference is never in a render -- an export is the mix,
-// whatever is soloed.
+// It is not part of the song: carve-core plays it at the master's end while
+// the app listens (sync::Listening::monitors), and the app tells this which
+// clips to play. Never in a render -- an export is the mix, whatever is
+// soloed.
 //
-// The playing is ReferencePlayerKernel's, on Carve's plugin type. This keeps
-// what is not the audio thread's: the files, read on a thread of its own and
-// handed to the kernel through its Shared.
-class ReferencePlayerPlugin : public KernelPlugin<ReferencePlayerKernel>
+// The playing is ReferencePlayerKernel's, from the Shared LiveShared keeps
+// under `key`, which carve-core plays from too. This keeps what is not the
+// audio thread's: the files, read on a thread of its own and handed to the
+// kernel through that Shared.
+class ReferencePlayer
 {
 public:
-    explicit ReferencePlayerPlugin (te::PluginCreationInfo);
-    ~ReferencePlayerPlugin() override;
-
-    void initialise (const te::PluginInitialisationInfo&) override;
+    explicit ReferencePlayer (const juce::String& key);
+    ~ReferencePlayer();
 
     using Clip = ReferencePlayerKernel::Clip;
     using Spectrum = ReferencePlayerKernel::Spectrum;
@@ -46,7 +47,7 @@ public:
     void setClips (std::vector<Clip>, float trimDb, bool levelMatched, double timeShiftSeconds);
 
     // The rate the files are brought to: the device's, which carve-core
-    // plays at (tracktion told it in initialise).
+    // plays at. Nothing is read until it is known.
     void setPlaybackRate (double);
 
     // B (true) or A.
@@ -76,11 +77,12 @@ private:
 
     struct Loader : juce::Thread
     {
-        explicit Loader (ReferencePlayerPlugin& p) : juce::Thread ("Carve Reference Loader"), owner (p) {}
+        explicit Loader (ReferencePlayer& p) : juce::Thread ("Carve Reference Loader"), owner (p) {}
         void run() override;
-        ReferencePlayerPlugin& owner;
+        ReferencePlayer& owner;
     };
 
+    ReferencePlayerKernel::Shared& getShared() const  { return *shared; }
     void buildIfStale();
     std::shared_ptr<const Audio> readFile (const juce::File&, double rate);
 
@@ -92,12 +94,15 @@ private:
     std::atomic<Status> status { Status::none };
     std::atomic<double> referenceLufs { -INFINITY };
 
+    std::shared_ptr<ReferencePlayerKernel::Shared> shared;
+
     // Loader thread only: every file read, until no program uses it.
+    juce::AudioFormatManager formats;
     std::map<juce::String, std::shared_ptr<const Audio>> files;
 
     Loader loader { *this };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReferencePlayerPlugin)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReferencePlayer)
 };
 
 } // namespace carve::plugins

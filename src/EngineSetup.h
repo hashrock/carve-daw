@@ -20,8 +20,6 @@
 #include "plugins/VocalModelPlugin.h"
 #include "plugins/LimiterPlugin.h"
 #include "plugins/BusCompressorPlugin.h"
-#include "plugins/ReferencePlayerPlugin.h"
-#include "plugins/MasterAnalyzerPlugin.h"
 #include "plugins/StereoImagerPlugin.h"
 #include "plugins/PitchShifterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
@@ -33,19 +31,13 @@
 #include "plugins/BitcrusherPlugin.h"
 #include "plugins/DuckerPlugin.h"
 #include "plugins/HostedPlugin.h"
+#include "AppSetup.h"
 #include "plugins/PluginHost.h"
 
 namespace te = tracktion;
 
 namespace carve
 {
-
-// tracktion derives the settings folder from the name the Engine is built with,
-// so this is what decides where the scanned plugin list, device setup and the
-// rest are kept. The GUI and the renderer are one application and must agree:
-// when they passed different names they silently kept separate stores, and a
-// plugin list built by "carve-render --scan" was invisible to the GUI.
-inline constexpr const char* applicationName = "Carve DAW";
 
 // The app never records, so it has no reason to open an audio input — and
 // opening one is actively dangerous with JUCE 8.0.6 on macOS.
@@ -168,50 +160,25 @@ struct HeadlessUIBehaviour : te::UIBehaviour
     }
 };
 
-// The app was called Orionish TE before, and tracktion derives its settings
-// folder from the name -- so a rename would silently orphan the scanned plugin
-// list, the blacklist that keeps a crashing plugin out, and the device setup.
-// Moved once, only when there is nothing in the new place to overwrite.
-inline void migrateSettingsFromFormerName()
-{
-    auto library = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
-    auto current = library.getChildFile (applicationName);
-    auto former = library.getChildFile ("Orionish TE");
-
-    if (! current.exists() && former.isDirectory())
-        former.copyDirectoryTo (current);
-}
-
 inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour> uiBehaviour = nullptr,
                                                  bool scanPluginsOutOfProcess = false,
                                                  bool singleThreadedAudio = false,
                                                  bool deviceFromHost = false)
 {
-    migrateSettingsFromFormerName();
+    migrateSettingsFromFormerName();   // before tracktion reads the folder
 
     auto engine = std::make_unique<te::Engine> (
         applicationName, std::move (uiBehaviour),
         std::make_unique<PlaybackOnlyEngineBehaviour> (singleThreadedAudio, deviceFromHost));
 
-    // The scanned plugins: Carve's own list, taken over from tracktion's the
-    // first time. Scans run in a child process where there is a message loop
-    // to talk to one (the app); the console renderer scans in-process.
-    {
-        plugins::PluginHost::Ptr host;
-        host->restore (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                           .getChildFile (applicationName));   // AppSettings::getFolder's
-
-        if (scanPluginsOutOfProcess)
-            host->scanInChildProcess();
-    }
+    // The scanned plugins: Carve's own list (AppSetup.h).
+    startPluginHost (scanPluginsOutOfProcess);
 
     // Our own plugins, registered like tracktion's own internal ones so they
     // are created from a song by type name and need no plugin scan.
     // Every insert of our own, from its row (see plugins/EffectTypes.h).
     plugins::registerEffectTypes (engine->getPluginManager());
 
-    engine->getPluginManager().createBuiltInType<plugins::ReferencePlayerPlugin>();
-    engine->getPluginManager().createBuiltInType<plugins::MasterAnalyzerPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::DrumSynthPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::GabberKickPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::AcousticDrumsPlugin>();

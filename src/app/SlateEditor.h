@@ -1,14 +1,12 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "plugins/InstrumentTargets.h"
 
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

@@ -527,11 +527,11 @@ set(CARVE_CORE_SOURCES
     src/plugins/Loudness.h
     src/plugins/ReferencePlayerKernel.h
     src/plugins/ReferencePlayerKernel.cpp
-    src/plugins/ReferencePlayerPlugin.h
-    src/plugins/ReferencePlayerPlugin.cpp
+    src/plugins/ReferencePlayer.h
+    src/plugins/ReferencePlayer.cpp
     src/plugins/MasterAnalyzerKernel.h
     src/plugins/MasterAnalyzerKernel.cpp
-    src/plugins/MasterAnalyzerPlugin.h
+    src/plugins/MasterAnalyzer.h
     src/plugins/StereoImagerPlugin.h
     src/plugins/DrumSynthKernel.h
     src/plugins/DrumSynthKernel.cpp

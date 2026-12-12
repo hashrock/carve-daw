@@ -4,7 +4,7 @@
 namespace carve::app
 {
 
-AnalyzerComponent::AnalyzerComponent (plugins::MasterAnalyzerPlugin& analyzerToRead, plugins::ReferencePlayerPlugin* referenceToRead)
+AnalyzerComponent::AnalyzerComponent (plugins::MasterAnalyzer& analyzerToRead, plugins::ReferencePlayer* referenceToRead)
     : analyzer (&analyzerToRead), reference (referenceToRead)
 {
     for (const auto& t : targets())
@@ -513,14 +513,14 @@ void AnalyzerComponent::timerCallback()
     const auto wanted = 0.9f / juce::jmax (0.02f, peak);
     scopeScale = scopeScale + 0.2f * (wanted - scopeScale);
 
-    historyMomentary.resize ((size_t) plugins::MasterAnalyzerPlugin::historySize);
-    historyShortTerm.resize ((size_t) plugins::MasterAnalyzerPlugin::historySize);
-    a->copyHistory (historyMomentary.data(), historyShortTerm.data(), plugins::MasterAnalyzerPlugin::historySize);
+    historyMomentary.resize ((size_t) plugins::MasterAnalyzer::historySize);
+    historyShortTerm.resize ((size_t) plugins::MasterAnalyzer::historySize);
+    a->copyHistory (historyMomentary.data(), historyShortTerm.data(), plugins::MasterAnalyzer::historySize);
 
     repaint();
 }
 
-AnalyzerWindow::AnalyzerWindow (plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
+AnalyzerWindow::AnalyzerWindow (plugins::MasterAnalyzer& analyzer, plugins::ReferencePlayer* reference,
                 std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler)
     : juce::DocumentWindow ("Analyzer", juce::Colour (0xff232327), juce::DocumentWindow::closeButton),
       onClose (std::move (onCloseCallback)), onKey (std::move (keyHandler)), content (analyzer, reference)

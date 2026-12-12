@@ -2,17 +2,22 @@
 
 #include <cmath>
 
-#include "KernelPlugin.h"
+#include <atomic>
+#include <memory>
+
+#include "LiveShared.h"
 #include "MasterAnalyzerKernel.h"
 
 namespace carve::plugins
 {
 
-// What the mastering tools measure: the last plugin on the master, after the
+// What the mastering tools measure: the last thing on the master, after the
 // reference player, so it hears exactly what comes out -- the mix in A, the
-// reference in B. Never in a render.
+// reference in B. carve-core plays it while the app listens
+// (sync::Listening::monitors), from the Shared LiveShared keeps under `key`;
+// this is the windows' handle on it. Never in a render.
 //
-// The master fader is applied after every plugin in the master's list, so its
+// The master fader is applied after every effect on the master, so its
 // gain is handed in (setMonitorGainDb) and applied to what is measured: the
 // readings are post-fader, as the ears get them.
 //
@@ -20,12 +25,14 @@ namespace carve::plugins
 // true peak, sample peak, correlation and balance, and keeps the last few
 // thousand samples and the last minute of loudness in rings that the
 // Analyzer window draws from. Nothing is allocated or locked. The measuring
-// is MasterAnalyzerKernel's, on Carve's plugin type; this is what the window
-// reads it through.
-class MasterAnalyzerPlugin : public KernelPlugin<MasterAnalyzerKernel>
+// is MasterAnalyzerKernel's; this is what the window reads it through.
+class MasterAnalyzer
 {
 public:
-    explicit MasterAnalyzerPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
+    explicit MasterAnalyzer (const juce::String& key) : shared (LiveShared::obtain<MasterAnalyzerKernel> (key)) {}
+
+    // The rate carve-core plays at: what the readings are in.
+    void setSampleRate (double rate)  { sampleRate.store (rate, std::memory_order_relaxed); }
 
     void setMonitorGainDb (float db)  { getShared().monitorGain.store (juce::Decibels::decibelsToGain (db), std::memory_order_relaxed); }
 
@@ -57,7 +64,7 @@ public:
         r.samplePeakDb[1] = s.samplePeak[1].load (std::memory_order_relaxed);
         r.correlation = s.correlation.load (std::memory_order_relaxed);
         r.balance = s.balance.load (std::memory_order_relaxed);
-        r.sampleRate = sampleRate;
+        r.sampleRate = sampleRate.load (std::memory_order_relaxed);
         return r;
     }
 
@@ -96,6 +103,14 @@ public:
             shortTerm[i] = s.history[1][(size_t) at].load (std::memory_order_relaxed);
         }
     }
+
+private:
+    std::shared_ptr<MasterAnalyzerKernel::Shared> shared;
+    std::atomic<double> sampleRate { 48000.0 };
+
+    MasterAnalyzerKernel::Shared& getShared() const  { return *shared; }
+
+    JUCE_DECLARE_NON_COPYABLE (MasterAnalyzer)
 };
 
 } // namespace carve::plugins

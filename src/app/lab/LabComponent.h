@@ -29,12 +29,10 @@
 #include <thread>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "model/SongModel.h"
 #include "sync/CoreRender.h"
-
-namespace te = tracktion;
 
 namespace carve::lab
 {

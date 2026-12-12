@@ -4,7 +4,7 @@
 #include <optional>
 #include "base/PerfProbe.h"
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "ActivityIndicator.h"
 #include "EditorHost.h"
@@ -14,8 +14,6 @@
 #include "model/AudioFormats.h"
 #include "model/Capture.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

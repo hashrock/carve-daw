@@ -315,7 +315,9 @@ pub struct Layout {
     latency: usize,
     /// The audio files its clips play, by path: what the next version reuses
     /// rather than reads again.
-    files: Vec<(String, Arc<AudioFile>)>,
+    /// (and when the file was last written, so one written again since is
+    /// read again: a clip re-exported under the same name).
+    files: Vec<(String, Option<std::time::SystemTime>, Arc<AudioFile>)>,
     /// The arrangement's meters.
     peaks: Arc<Peaks>,
 }
@@ -504,8 +506,9 @@ impl Arrangement {
         let mut end = 0u64;
         // Each file read once, however many clips play it, and not again
         // while the playing version has it.
-        let mut files: Vec<(String, Arc<AudioFile>)> = Vec::new();
-        let mut old_files: Vec<(String, Arc<AudioFile>)> = playing.map_or_else(Vec::new, |l| l.files.clone());
+        let mut files: Vec<(String, Option<std::time::SystemTime>, Arc<AudioFile>)> = Vec::new();
+        let mut old_files: Vec<(String, Option<std::time::SystemTime>, Arc<AudioFile>)> =
+            playing.map_or_else(Vec::new, |l| l.files.clone());
         let mut latencies = Vec::new();
         // A group no track names makes no bus, as in tracktion (a track with
         // nothing to play has no node).
@@ -575,14 +578,16 @@ impl Arrangement {
                 .audio_clips
                 .iter()
                 .map(|c| {
-                    let file = match files.iter().find(|(p, _)| *p == c.file) {
-                        Some((_, f)) => Arc::clone(f),
+                    let file = match files.iter().find(|(p, _, _)| *p == c.file) {
+                        Some((_, _, f)) => Arc::clone(f),
                         None => {
-                            let f = match old_files.iter().position(|(p, _)| *p == c.file) {
-                                Some(i) => old_files.swap_remove(i).1,
-                                None => Arc::new(AudioFile::read_wav(std::path::Path::new(&c.file)).map_err(|e| format!("track '{}': {e}", t.name))?),
+                            let path = std::path::Path::new(&c.file);
+                            let written = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                            let f = match old_files.iter().position(|(p, w, _)| *p == c.file && *w == written) {
+                                Some(i) => old_files.swap_remove(i).2,
+                                None => Arc::new(AudioFile::read_wav(path).map_err(|e| format!("track '{}': {e}", t.name))?),
                             };
-                            files.push((c.file.clone(), Arc::clone(&f)));
+                            files.push((c.file.clone(), written, Arc::clone(&f)));
                             f
                         }
                     };

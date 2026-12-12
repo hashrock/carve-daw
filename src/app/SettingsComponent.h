@@ -4,15 +4,13 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 
 #include "AudioDevices.h"
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
 #include "UpdateChecker.h"
 #include "UpdateSettings.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {

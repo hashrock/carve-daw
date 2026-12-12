@@ -11,6 +11,7 @@
 #include "sync/LiveSync.h"
 #include "sync/ModelInstances.h"
 #include "sync/SongTempo.h"
+#include "sync/TempoMap.h"
 #include "plugins/EffectTypes.h"
 #include "sync/EngineIds.h"
 
@@ -560,7 +561,8 @@ void LabComponent::select (int line)
             // The notes its clips play, as the sync compiles them for
             // carve-core (ClipContent.h).
             const auto tempo = sync::tempoSequenceOf (*song);
-            auto timeOf = [&tempo] (double beat) { return tempo.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); };
+            const sync::TempoMap tempoMap (*song);
+            auto timeOf = [&tempoMap] (double beat) { return tempoMap.secondsAt (beat); };
             for (const auto& clip : sync::detail::compileClips (*song, *generator, tempo, nullptr, nullptr, nullptr, 0.0))
                 for (const auto& n : clip.notes)
                     notes.push_back ({ timeOf (clip.startBeat + n.startBeats),

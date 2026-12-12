@@ -5,8 +5,6 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace tracktion { inline namespace engine { class Engine; } }
-
 namespace carve::app
 {
 
@@ -88,6 +86,6 @@ public:
 };
 
 // The main component, made in MainComponent.cpp.
-std::unique_ptr<juce::Component> createMainComponent (tracktion::Engine& engine, AudioDevices& devices);
+std::unique_ptr<juce::Component> createMainComponent (AudioDevices& devices);
 
 } // namespace carve::app

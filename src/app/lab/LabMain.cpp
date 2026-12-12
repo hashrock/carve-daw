@@ -6,7 +6,9 @@
 
 #include <iostream>
 
-#include "EngineSetup.h"
+#include <optional>
+
+#include "AppSetup.h"
 #include "LabComponent.h"
 
 namespace
@@ -72,7 +74,7 @@ public:
             quit();
             return;
         }
-        engine = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(), false, true);
+        pluginHost.emplace (carve::startPluginHost (false));
         window = std::make_unique<LabWindow> (file, snapshot.isEmpty());
 
         if (snapshot.isNotEmpty())
@@ -137,11 +139,11 @@ public:
     void shutdown() override
     {
         window.reset();
-        engine.reset();
+        pluginHost.reset();
     }
 
 private:
-    std::unique_ptr<tracktion::Engine> engine;
+    std::optional<carve::plugins::PluginHost::Ptr> pluginHost;
     std::unique_ptr<LabWindow> window;
 };
 

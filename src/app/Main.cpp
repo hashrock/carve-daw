@@ -1,7 +1,8 @@
 #include <cstdlib>
+#include <optional>
 #include <juce_gui_extra/juce_gui_extra.h>
 
-#include "EngineSetup.h"
+#include "AppSetup.h"
 #include "plugins/PluginHost.h"
 #include "model/AudioFormats.h"
 #include "AppSettings.h"
@@ -81,9 +82,9 @@ public:
         carve::model::FileRef::onFileReferenced() = [] (const juce::File& file) { carve::sandbox::rememberAccess (file); };
         carve::model::FileRef::relocate() = [] (const juce::File& file) { return carve::app::relocateIntoThisInstall (file); };
 
-        engine = carve::createEngine (nullptr, CARVE_PLUGIN_HOSTING != 0, false, true);
-        devices = std::make_unique<carve::app::AudioDevices> (*engine);
-        mainWindow = std::make_unique<MainWindow> (getApplicationName(), *engine, *devices);
+        pluginHost.emplace (carve::startPluginHost (CARVE_PLUGIN_HOSTING != 0));
+        devices = std::make_unique<carve::app::AudioDevices>();
+        mainWindow = std::make_unique<MainWindow> (getApplicationName(), *devices);
 
         // For the logo menu, which is where About lives when there is no
         // application menu (see TransportBar::showFileMenu).
@@ -153,9 +154,9 @@ public:
         aboutWindow.reset();
         noticesWindow.reset();
 
-        mainWindow.reset();   // destroys the Edit before the Engine
-        devices.reset();      // after everything playing on them, before tracktion
-        engine.reset();
+        mainWindow.reset();
+        devices.reset();      // after everything playing on them
+        pluginHost.reset();   // after every hosted plugin
         settings.reset();     // last: everything above may write a setting as it goes
 
         if (isTouchUi)
@@ -464,11 +465,11 @@ private:
     class MainWindow : public juce::DocumentWindow
     {
     public:
-        MainWindow (const juce::String& name, te::Engine& engineToUse, carve::app::AudioDevices& devicesToUse)
+        MainWindow (const juce::String& name, carve::app::AudioDevices& devicesToUse)
             : DocumentWindow (name, windowBackground(), allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (createMainComponent (engineToUse, devicesToUse).release(), true);
+            setContentOwned (createMainComponent (devicesToUse).release(), true);
 
            #if JUCE_IOS
             // The window is the screen; there is nothing to drag or resize.
@@ -558,7 +559,7 @@ private:
     CarveLookAndFeel lookAndFeel;
     LongPressAsRightClick longPress;
 
-    std::unique_ptr<te::Engine> engine;
+    std::optional<carve::plugins::PluginHost::Ptr> pluginHost;
     std::unique_ptr<carve::app::AppSettings> settings;
 
     // The audio formats, held for the app's life so every reader made from
