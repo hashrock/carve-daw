@@ -496,6 +496,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/BuiltinEffects.h
     src/plugins/BuiltinEffects.cpp
     src/plugins/KernelPlugin.h
+    src/plugins/CorePlugin.h
+    src/plugins/CorePlugin.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginHost.cpp
     src/plugins/HostedPlugin.h
