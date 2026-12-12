@@ -380,7 +380,10 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableParams.h
     src/kernels/wavetable/WavetableParams.cpp
     src/kernels/wavetable/WavetableEngine.h
-    src/kernels/wavetable/WavetableEngine.cpp)
+    src/kernels/wavetable/WavetableEngine.cpp
+    src/kernels/plugin/PluginKernel.h
+    src/kernels/bitcrusher/Bitcrusher.h
+    src/kernels/bitcrusher/Bitcrusher.cpp)
 
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
@@ -448,7 +451,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/SaturationPlugin.h
     src/plugins/SaturationPlugin.cpp
     src/plugins/BitcrusherPlugin.h
-    src/plugins/BitcrusherPlugin.cpp
+    src/plugins/KernelPlugin.h
     src/plugins/DuckerDsp.h
     src/plugins/DuckerPlugin.h
     src/plugins/DuckerPlugin.cpp

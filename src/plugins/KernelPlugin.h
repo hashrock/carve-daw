@@ -1,0 +1,169 @@
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include <tracktion_engine/tracktion_engine.h>
+
+#include "base/RealtimeScope.h"
+#include "kernels/plugin/PluginKernel.h"
+
+namespace te = tracktion;
+
+namespace carve::plugins
+{
+
+// Shows a plugin of Carve's own type (kernels/plugin/PluginKernel.h) to
+// tracktion as a te::Plugin, so it plays in both engines while songs move
+// from one to the other.
+//
+// It keeps what tracktion needs and the kernel must not see: each parameter's
+// CachedValue (the PLUGIN element's property, so a song's state keeps its
+// shape) and its AutomatableParameter, read once a block and handed to the
+// kernel as plain floats. initialise() and reset() both make the kernel new
+// (kernels::Instance), so "reset as a new instance" holds for every plugin
+// on this type without one of them writing a reset().
+template <kernels::PluginKernel K>
+class KernelPlugin final : public te::Plugin
+{
+public:
+    static constexpr const char* xmlTypeName = K::info.xmlTypeName;
+    static constexpr size_t numParameters = kernels::numParameters<K>;
+
+    static const char* getPluginName()  { return K::info.name; }
+
+    explicit KernelPlugin (te::PluginCreationInfo creation) : te::Plugin (creation)
+    {
+        auto um = getUndoManager();
+
+        for (size_t i = 0; i < numParameters; ++i)
+            values[i].referTo (state, juce::Identifier (K::parameters[i].property), um, K::parameters[i].defaultValue);
+
+        for (size_t i = 0; i < numParameters; ++i)
+        {
+            const auto& p = K::parameters[i];
+            parameters[i] = addParam (p.id, TRANS (p.name), { p.start, p.end, p.interval, p.skew }, p.toText, p.fromText);
+        }
+
+        for (size_t i = 0; i < numParameters; ++i)
+            parameters[i]->attachToCurrentValue (values[i]);
+
+        if constexpr (K::info.takesMidi)
+            midiScratch.reserve (maxMidiPerBlock);
+    }
+
+    ~KernelPlugin() override
+    {
+        notifyListenersOfDeletion();
+
+        for (auto& parameter : parameters)
+            parameter->detachFromCurrentValue();
+    }
+
+    juce::String getName() const override             { return K::info.name; }
+    juce::String getPluginType() override             { return xmlTypeName; }
+    juce::String getShortName (int) override          { return K::info.shortName; }
+    juce::String getSelectableDescription() override  { return TRANS (K::info.name); }
+
+    int getNumOutputChannelsGivenInputs (int numInputChannels) override
+    {
+        return juce::jmin (numInputChannels, K::info.maxOutputChannels);
+    }
+
+    bool takesMidiInput() override                 { return K::info.takesMidi; }
+    bool isSynth() override                        { return K::info.instrument; }
+    bool producesAudioWhenNoAudioInput() override  { return K::info.instrument || isAutomationNeeded(); }
+
+    double getLatencySeconds() override
+    {
+        return kernel.getLatencySamples() / kernel.getSpec().sampleRate;
+    }
+
+    double getTailLength() const override  { return kernel.getTailSeconds(); }
+
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        kernel.prepare ({ info.sampleRate, info.blockSizeSamples });
+    }
+
+    void deinitialise() override {}
+
+    void reset() override  { kernel.reset(); }
+
+    void applyToBuffer (const te::PluginRenderContext& fc) override
+    {
+        CARVE_REALTIME_SCOPE;
+
+        if (fc.destBuffer == nullptr)
+            return;
+
+        SCOPED_REALTIME_CHECK
+
+        std::array<float, numParameters> current;
+        for (size_t i = 0; i < numParameters; ++i)
+            current[i] = parameters[i]->getCurrentValue();
+
+        std::array<float*, maxChannels> channels {};
+        const auto numChannels = juce::jmin (maxChannels, fc.destBuffer->getNumChannels());
+        for (int channel = 0; channel < numChannels; ++channel)
+            channels[(size_t) channel] = fc.destBuffer->getWritePointer (channel, fc.bufferStartSample);
+
+        kernels::ProcessBlock block;
+        block.channels = channels.data();
+        block.numChannels = numChannels;
+        block.numSamples = fc.bufferNumSamples;
+        block.parameters = current;
+        block.time = fc.editTime.getStart().inSeconds();
+        block.playing = fc.isPlaying;
+
+        if constexpr (K::info.takesMidi)
+        {
+            // Within the capacity reserved up front: copying a short message
+            // into it does not allocate. A block with more than that many
+            // events loses the rest.
+            midiScratch.clear();
+            if (fc.bufferForMidiMessages != nullptr)
+            {
+                block.allNotesOff = fc.bufferForMidiMessages->isAllNotesOff;
+                for (const auto& message : *fc.bufferForMidiMessages)
+                    if (midiScratch.size() < maxMidiPerBlock)
+                        midiScratch.push_back (message);
+            }
+            block.midi = midiScratch;
+        }
+
+        kernel.process (block);
+    }
+
+    void restorePluginStateFromValueTree (const juce::ValueTree& v) override
+    {
+        // As te::copyPropertiesToCachedValues: a property the tree lacks goes
+        // back to its default.
+        for (auto& value : values)
+        {
+            if (auto* property = v.getPropertyPointer (value.getPropertyID()))
+                value = static_cast<float> (*property);
+            else
+                value.resetToDefault();
+        }
+
+        for (auto parameter : getAutomatableParameters())
+            parameter->updateFromAttachedValue();
+    }
+
+    // Each parameter, in the order of K::parameters.
+    te::AutomatableParameter& getParameter (size_t index)  { return *parameters[index]; }
+
+private:
+    static constexpr int maxChannels = 8;
+    static constexpr size_t maxMidiPerBlock = 1024;
+
+    std::array<juce::CachedValue<float>, numParameters> values;
+    std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
+    std::vector<juce::MidiMessage> midiScratch;
+    kernels::Instance<K> kernel;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KernelPlugin)
+};
+
+} // namespace carve::plugins
