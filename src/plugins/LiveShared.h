@@ -189,4 +189,27 @@ private:
     }
 };
 
+// What loading a plugin's file last said (a SoundFont, a break's loop): kept
+// under the plugin's model id by whatever loads it, for the window to show.
+// Message thread only.
+struct LoadReport
+{
+    juce::String error;   // empty: loaded, or nothing to load
+
+    // The report kept for `key`, made and kept now if there is none (and a
+    // report of the loader's own for no key).
+    static std::shared_ptr<LoadReport> obtain (const juce::String& key)
+    {
+        if (key.isEmpty())
+            return std::make_shared<LoadReport>();
+
+        if (auto found = LiveShared::findObject<LoadReport> (key))
+            return found;
+
+        auto made = std::make_shared<LoadReport>();
+        LiveShared::addObject (key, made);
+        return made;
+    }
+};
+
 } // namespace carve::plugins

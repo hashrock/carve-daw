@@ -147,6 +147,15 @@ namespace
 
         auto font = file == juce::File() || ! file.existsAsFile() ? nullptr : plugins::soundfont::Font::load (file);
         auto bank = wanted.bank, program = wanted.program;
+
+        // What the editor says of it (LoadReport), in SoundFontPlugin::setSource's words.
+        const auto report = plugins::LoadReport::obtain (key);
+        auto& error = report->error;
+        error = file == juce::File()    ? juce::String()
+              : ! file.existsAsFile()   ? "File not found: " + file.getFileName()
+              : font == nullptr         ? "Not an SF2 file this can read: " + file.getFileName()
+                                        : juce::String();
+
         if (font != nullptr && ! font->presets.empty()
              && std::none_of (font->presets.begin(), font->presets.end(),
                               [&] (const auto& p) { return p.bank == bank && p.program == program; }))
@@ -158,7 +167,10 @@ namespace
         const auto serial = (current != nullptr ? current->serial : 0) + 1;
         auto source = plugins::soundfont::makeSource (font, bank, program, sampleRate, serial);
         if (source == nullptr)
+        {
+            error = "Out of memory loading " + file.getFileName();
             source = plugins::soundfont::makeSource (nullptr, 0, 0, 44100.0, serial);
+        }
         shared->source.publish (std::move (source));
     }
 } // namespace
@@ -221,8 +233,10 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
             const auto loopBeats = generator.isBreakRepitched()
                                        ? generator.getBreakBars() * song.getTimeSigAt (0.0).getBeatsPerBar()
                                        : 0.0;
-            plugins::setBreakSource (*LiveShared::obtain<kernels::breakslicer::BreakSlicer> (key),
-                                     generator.getBreakFile(), generator.getBreakSlices(), loopBeats, song.getTempo());
+            // What it said, for the editor (LoadReport).
+            plugins::LoadReport::obtain (key)->error
+                = plugins::setBreakSource (*LiveShared::obtain<kernels::breakslicer::BreakSlicer> (key),
+                                           generator.getBreakFile(), generator.getBreakSlices(), loopBeats, song.getTempo());
             keys.insert (key);
         }
         else if (type == plugins::SamplerPlugin::xmlTypeName)

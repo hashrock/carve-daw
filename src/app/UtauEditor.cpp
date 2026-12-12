@@ -3,8 +3,8 @@
 namespace carve::app
 {
 
-UtauEditor::UtauEditor (plugins::UtauPlugin& singerToShow)
-    : InstrumentEditorBase (singerToShow, Presets::none)
+UtauEditor::UtauEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::none)
 {
     const model::Generator::VoiceStyle defaults;
 
@@ -309,7 +309,7 @@ juce::File UtauEditor::currentFolder() const
     return {};
 }
 
-void UtauEditor::refreshFromPlugin (plugins::UtauPlugin& singer)
+void UtauEditor::refreshFromPlugin (plugins::UtauTarget& singer)
 {
     const auto bank = singer.getVoicebank();
     const auto loadError = singer.getLoadError();

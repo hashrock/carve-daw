@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "BackgroundLoad.h"
 #include "GabberKickDsp.h"
@@ -73,6 +75,12 @@ public:
     // The patch a PLUGIN tree of this type holds: everything absent reads as
     // the first factory preset. carve-core renders the kick from it too.
     static gabber::Patch readPatch (const juce::ValueTree&);
+
+    // The properties a patch is stored as, in the order setPatch writes them.
+    static std::vector<std::pair<juce::Identifier, juce::var>> patchProperties (const gabber::Patch&);
+
+    // The factory preset `patch` is, or -1.
+    static int findFactoryPreset (const gabber::Patch& patch);
 
     // The kick `patch` renders to at `rate`, as the plugin hands it to its
     // kernel (revision: which patch it was).

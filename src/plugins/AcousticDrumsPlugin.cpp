@@ -130,7 +130,7 @@ void AcousticDrumsPlugin::restorePluginStateFromValueTree (const juce::ValueTree
     readValuesFromState();
 }
 
-const ctd::Instrument* AcousticDrumsPlugin::getInstrument (int pad) const
+const ctd::Instrument* AcousticDrumsPlugin::getInstrument (int pad)
 {
     auto* kit = K::getKit();
     if (kit == nullptr)
@@ -147,6 +147,22 @@ const ctd::Instrument* AcousticDrumsPlugin::getInstrument (int pad) const
 ctd::RenderOptions AcousticDrumsPlugin::getRenderOptions (int pad) const
 {
     return K::makeRenderOptions (pad, getShared().values);
+}
+
+ctd::RenderOptions AcousticDrumsPlugin::getRenderOptions (int pad, const juce::ValueTree& tree)
+{
+    // The kernel reads them from the atomics a Shared holds.
+    auto values = std::make_unique<K::PadValues>();
+
+    for (int i = 0; i < numPads; ++i)
+        for (int p = 0; p < numParams; ++p)
+        {
+            const auto& spec = K::getParamSpec ((Param) p);
+            const auto v = (float) tree.getProperty (getPropertyId (i, (Param) p), spec.defaultValue);
+            (*values)[(size_t) i][(size_t) p].store (juce::jlimit (spec.minimum, spec.maximum, v), std::memory_order_relaxed);
+        }
+
+    return K::makeRenderOptions (pad, *values);
 }
 
 } // namespace carve::plugins

@@ -14,7 +14,7 @@
 #include "RecentMediaList.h"
 #include "TouchUi.h"
 #include "plugins/BreakAnalysis.h"
-#include "plugins/BreakPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -53,7 +53,7 @@ public:
     std::function<std::vector<std::pair<juce::String, juce::String>>()> getDrumKits;
     std::function<void (const std::vector<int>& slices, const juce::String& kitId)> onSendSlicesToKit;
 
-    void setAudio (std::shared_ptr<const plugins::BreakPlugin::Audio> newAudio);
+    void setAudio (std::shared_ptr<const plugins::BreakTarget::Audio> newAudio);
 
     void setCuts (std::vector<double> newCuts);
 
@@ -123,7 +123,7 @@ private:
 
     void drawWaveform (juce::Graphics& g, juce::Rectangle<int> area);
 
-    std::shared_ptr<const plugins::BreakPlugin::Audio> audio;
+    std::shared_ptr<const plugins::BreakTarget::Audio> audio;
     std::vector<double> cuts;
     std::vector<std::pair<float, float>> peaks;
     int peaksWidth = -1;
@@ -149,7 +149,7 @@ private:
 // Like the SoundFont editor, it reports gestures and reads the plugin's state
 // from a timer: the plugin is what has the loop's audio and knows which slice
 // is sounding. The cuts it draws are the model's, handed in by setModel.
-class BreakEditor : public InstrumentEditorBase<plugins::BreakPlugin>,
+class BreakEditor : public InstrumentEditorBase<plugins::BreakTarget>,
                     public juce::FileDragAndDropTarget
 {
 public:
@@ -170,7 +170,7 @@ public:
 
     void setRecentItems (std::vector<RecentMediaList::Item> items)  { recent.setItems (std::move (items)); }
 
-    explicit BreakEditor (plugins::BreakPlugin& slicer);
+    explicit BreakEditor (plugins::PluginRef);
 
     // The model's half: where it is cut, how many bars, repitched or not, and
     // the bar length to turn bars into a tempo with.
@@ -194,7 +194,7 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
-    void refreshFromPlugin (plugins::BreakPlugin&) override;
+    void refreshFromPlugin (plugins::BreakTarget&) override;
 
     void updateLabels();
 
@@ -205,7 +205,7 @@ private:
     void setDragOver (bool over);
 
     bool shownOnce = false;
-    std::shared_ptr<const plugins::BreakPlugin::Audio> shownAudio;
+    std::shared_ptr<const plugins::BreakTarget::Audio> shownAudio;
     juce::String shownError;
     int shownBars = 4;
     double shownBeatsPerBar = 4.0;

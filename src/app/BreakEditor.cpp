@@ -17,7 +17,7 @@ BreakSliceView::~BreakSliceView()
     scrollBar.removeListener (this);
 }
 
-void BreakSliceView::setAudio (std::shared_ptr<const plugins::BreakPlugin::Audio> newAudio)
+void BreakSliceView::setAudio (std::shared_ptr<const plugins::BreakTarget::Audio> newAudio)
 {
     if (newAudio == audio)
         return;
@@ -469,8 +469,8 @@ void BreakSliceView::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)
     }
 }
 
-BreakEditor::BreakEditor (plugins::BreakPlugin& slicer)
-    : InstrumentEditorBase (slicer, Presets::none)
+BreakEditor::BreakEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::none)
 {
     setSize (760, 340);
 
@@ -568,7 +568,7 @@ BreakEditor::BreakEditor (plugins::BreakPlugin& slicer)
     slices.onSliceClicked = [this] (int slice)
     {
         if (onPreviewNote)
-            onPreviewNote (plugins::BreakPlugin::firstNote + slice, 100);
+            onPreviewNote (plugins::BreakTarget::firstNote + slice, 100);
     };
     addAndMakeVisible (slices);
 
@@ -689,7 +689,7 @@ void BreakEditor::filesDropped (const juce::StringArray& files, int, int)
         }
 }
 
-void BreakEditor::refreshFromPlugin (plugins::BreakPlugin& slicer)
+void BreakEditor::refreshFromPlugin (plugins::BreakTarget& slicer)
 {
     auto audio = slicer.getAudio();
     const auto error = slicer.getLoadError();

@@ -3,8 +3,8 @@
 namespace carve::app
 {
 
-AcousticDrumsEditor::AcousticDrumsEditor (Plugin& drums)
-    : InstrumentEditorBase (drums, Presets::bar, juce::Colour (graphs::colours::background)), sound (*this), pitchTone (*this), compressor (drums)
+AcousticDrumsEditor::AcousticDrumsEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar, juce::Colour (graphs::colours::background)), sound (*this), pitchTone (*this), compressor (edited(), [this] { return isPluginAlive(); })
 {
     addAndMakeVisible (compressor);
 

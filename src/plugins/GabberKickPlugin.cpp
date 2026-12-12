@@ -64,11 +64,14 @@ gabber::Patch GabberKickPlugin::getPatch() const
 
 int GabberKickPlugin::getMatchingFactoryPreset() const
 {
+    return findFactoryPreset (getPatch());
+}
+
+int GabberKickPlugin::findFactoryPreset (const gabber::Patch& patch)
+{
     // The stages compared as stored text: a curve that has been through the
     // tree once differs from the factory's in its last few bits.
     auto withoutStages = [] (gabber::Patch p) { p.stages.clear(); return p; };
-
-    const auto patch = getPatch();
 
     for (int i = 0; i < gabber::numFactoryPresets; ++i)
         if (const auto factory = gabber::getFactoryPreset (i);
@@ -77,6 +80,14 @@ int GabberKickPlugin::getMatchingFactoryPreset() const
             return i;
 
     return -1;
+}
+
+std::vector<std::pair<juce::Identifier, juce::var>> GabberKickPlugin::patchProperties (const gabber::Patch& patch)
+{
+    return { { baseId, patch.base }, { sweepId, patch.sweep }, { pitchDecayId, patch.pitchDecay },
+             { attackId, patch.attack }, { durationId, patch.duration }, { clickId, patch.click },
+             { noiseId, patch.noise }, { gainId, patch.gain }, { normalizeId, patch.normalize },
+             { stagesId, gabber::stagesToJson (patch.stages) } };
 }
 
 std::uint64_t GabberKickPlugin::getPatchRevision() const
@@ -95,14 +106,8 @@ void GabberKickPlugin::setPatch (const gabber::Patch& patch)
         const juce::ScopedValueSetter<bool> svs (writingPatch, own);
         auto target = getEditState();
         auto* um = getEditUndoManager();
-        const std::pair<juce::Identifier, juce::var> values[] {
-            { baseId, patch.base }, { sweepId, patch.sweep }, { pitchDecayId, patch.pitchDecay },
-            { attackId, patch.attack }, { durationId, patch.duration }, { clickId, patch.click },
-            { noiseId, patch.noise }, { gainId, patch.gain }, { normalizeId, patch.normalize },
-            { stagesId, gabber::stagesToJson (patch.stages) } };
-
         bool begun = false;
-        for (const auto& [id, value] : values)
+        for (const auto& [id, value] : patchProperties (patch))
         {
             if (target.hasProperty (id) && target[id] == value)
                 continue;

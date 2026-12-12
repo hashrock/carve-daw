@@ -43,8 +43,14 @@ public:
 
     // For the editor's drawings: the kit's instrument for a pad (null if the
     // kit failed to load), and what the decoder would be handed for it.
-    const ctd::Instrument* getInstrument (int pad) const;
+    static const ctd::Instrument* getInstrument (int pad);
+
+    // The property a pad's setting is stored as.
+    static juce::Identifier getPropertyId (int pad, Param);
     ctd::RenderOptions getRenderOptions (int pad) const;
+
+    // The same, for the pad's settings as `tree` stores them.
+    static ctd::RenderOptions getRenderOptions (int pad, const juce::ValueTree& tree);
 
     std::uint32_t getHitCount (int pad) const  { return getShared().hitCounts[(size_t) pad].load (std::memory_order_relaxed); }
 
@@ -78,7 +84,6 @@ private:
     };
 
     void readValuesFromState();
-    static juce::Identifier getPropertyId (int pad, Param);
 
     juce::CachedValue<bool> compOnValue;
     ParamWatcher watcher { *this };

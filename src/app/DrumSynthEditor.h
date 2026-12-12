@@ -4,7 +4,7 @@
 #include "InstrumentEditorBase.h"
 #include "LayoutPage.h"
 #include "PresetManager.h"
-#include "plugins/DrumSynthPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -14,10 +14,10 @@ namespace carve::app
 // built by a LayoutPage, with the pads lit from the synth's own voices.
 //
 // Small on purpose -- the synth is (see DrumSynthPlugin.h).
-class DrumSynthEditor : public InstrumentEditorBase<plugins::DrumSynthPlugin>
+class DrumSynthEditor : public InstrumentEditorBase<plugins::DrumSynthTarget>
 {
 public:
-    explicit DrumSynthEditor (plugins::DrumSynthPlugin& drums);
+    explicit DrumSynthEditor (plugins::PluginRef);
 
     void resized() override;
 
@@ -28,9 +28,9 @@ private:
     // uses the same, so a hat roll flickers per hit on both.
     static constexpr int refreshHz = 30;
 
-    static LayoutPage::ActivityOf activityOf (plugins::DrumSynthPlugin&);
+    static LayoutPage::ActivityOf activityOf (plugins::DrumSynthTarget&);
 
-    void refreshFromPlugin (plugins::DrumSynthPlugin&) override;
+    void refreshFromPlugin (plugins::DrumSynthTarget&) override;
 
     LayoutPage page;
 

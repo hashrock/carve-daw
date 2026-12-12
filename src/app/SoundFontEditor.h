@@ -8,7 +8,7 @@
 #include "EditorHost.h"
 #include "InstrumentEditorBase.h"
 #include "RecentMediaList.h"
-#include "plugins/SoundFontPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -22,7 +22,7 @@ namespace carve::app
 // That round trip is why the list is refreshed from a timer rather than right
 // after a click: the plugin is the one that knows which preset ended up
 // playing, a fallback included, and it knows a beat after the model does.
-class SoundFontEditor : public InstrumentEditorBase<plugins::SoundFontPlugin>,
+class SoundFontEditor : public InstrumentEditorBase<plugins::SoundFontTarget>,
                         public juce::FileDragAndDropTarget,
                         private juce::ListBoxModel
 {
@@ -37,7 +37,7 @@ public:
 
     void showRecentMedia (const EditorHost& host) override  { setRecentItems (host.getRecentMedia (MediaKind::soundFont)); }
 
-    explicit SoundFontEditor (plugins::SoundFontPlugin& player);
+    explicit SoundFontEditor (plugins::PluginRef);
 
     ~SoundFontEditor() override;
 
@@ -68,14 +68,14 @@ private:
 
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
 
-    void choose (const plugins::SoundFontPlugin::Preset& preset);
+    void choose (const plugins::SoundFontTarget::Preset& preset);
 
     // After a beat: the preset reaches the plugin through the model and the
     // sync, and a note sent at once would play the one being left.
-    void preview (const plugins::SoundFontPlugin::Preset& preset);
+    void preview (const plugins::SoundFontTarget::Preset& preset);
 
     //==============================================================================
-    void refreshFromPlugin (plugins::SoundFontPlugin&) override;
+    void refreshFromPlugin (plugins::SoundFontTarget&) override;
 
     void rebuildRows();
 
@@ -83,7 +83,7 @@ private:
 
     void setDragOver (bool over);
 
-    std::vector<plugins::SoundFontPlugin::Preset> rows;   // the filtered list
+    std::vector<plugins::SoundFontTarget::Preset> rows;   // the filtered list
     bool shownOnce = false;
     juce::File shownFile;
     juce::String shownError;

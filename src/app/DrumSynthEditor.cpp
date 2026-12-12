@@ -3,13 +3,14 @@
 namespace carve::app
 {
 
-DrumSynthEditor::DrumSynthEditor (plugins::DrumSynthPlugin& drums)
-    : InstrumentEditorBase (drums, Presets::bar),
+DrumSynthEditor::DrumSynthEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar),
       page (plugins::DrumSynthKernel::editorLayout,
-            std::make_shared<EngineLayoutParameters> ([&drums] (int index) -> plugins::Parameter&
-                                                      { return drums.getParameter ((size_t) index); },
+            std::make_shared<EngineLayoutParameters> ([this] (int index) -> plugins::Parameter&
+                                                      { return edited().getParameter ((size_t) index); },
                                                       [this] { return isPluginAlive(); }))
 {
+    auto& drums = edited();
     page.onPadPressed = [this] (int note)
     {
         if (onPreviewNote)
@@ -30,16 +31,16 @@ void DrumSynthEditor::resized()
     page.setBounds (area);
 }
 
-LayoutPage::ActivityOf DrumSynthEditor::activityOf (plugins::DrumSynthPlugin& drums)
+LayoutPage::ActivityOf DrumSynthEditor::activityOf (plugins::DrumSynthTarget& drums)
 {
     return [&drums] (int drum)
     {
-        const auto activity = drums.getActivity ((plugins::DrumSynthPlugin::Drum) drum);
+        const auto activity = drums.getActivity ((plugins::DrumSynthTarget::Drum) drum);
         return LayoutPage::PadActivity { activity.hits, activity.sounding };
     };
 }
 
-void DrumSynthEditor::refreshFromPlugin (plugins::DrumSynthPlugin& drums)
+void DrumSynthEditor::refreshFromPlugin (plugins::DrumSynthTarget& drums)
 {
     page.refresh();
     page.showPadActivity (activityOf (drums), juce::Time::getMillisecondCounterHiRes());

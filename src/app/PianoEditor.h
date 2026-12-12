@@ -9,7 +9,7 @@
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/PianoModel.h"
-#include "plugins/PianoPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -19,10 +19,10 @@ namespace carve::app
 // over the keyboard it plays, which lights up the keys held down and plays a
 // key when one is clicked. The pedal switch above it holds the dampers up:
 // MIDI keyboards here send notes only, so this is the piano's pedal.
-class PianoEditor : public InstrumentEditorBase<plugins::PianoPlugin>
+class PianoEditor : public InstrumentEditorBase<plugins::PianoTarget>
 {
 public:
-    explicit PianoEditor (plugins::PianoPlugin& pianoToEdit);
+    explicit PianoEditor (plugins::PluginRef);
 
     void resized() override;
 
@@ -73,7 +73,7 @@ private:
         int voiceCount = 0;
     };
 
-    void refreshFromPlugin (plugins::PianoPlugin&) override;
+    void refreshFromPlugin (plugins::PianoTarget&) override;
 
     KnobPage page;
     Keyboard keyboard;

@@ -9,7 +9,7 @@
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "plugins/BassModel.h"
-#include "plugins/BassModelPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -19,10 +19,10 @@ namespace carve::app
 // pickups and the amp -- over a picture of the neck: the four strings as they
 // actually move (magnified, from the stopped fret to the bridge), where each
 // is stopped, and the two pickups. Clicking a string at a fret plays it.
-class BassModelEditor : public InstrumentEditorBase<plugins::BassModelPlugin>
+class BassModelEditor : public InstrumentEditorBase<plugins::BassModelTarget>
 {
 public:
-    explicit BassModelEditor (plugins::BassModelPlugin& bassToEdit);
+    explicit BassModelEditor (plugins::PluginRef);
 
     void resized() override;
 
@@ -52,7 +52,7 @@ private:
         float yOf (int si) const  { return bottom() - (bottom() - top()) * (float) si / 3.0f; }
     };
 
-    void refreshFromPlugin (plugins::BassModelPlugin&) override;
+    void refreshFromPlugin (plugins::BassModelTarget&) override;
 
     KnobPage page;
     Neck neck;

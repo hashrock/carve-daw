@@ -11,7 +11,7 @@
 #include "RecentMediaList.h"
 #include "model/Singing.h"
 #include "voice/SungPitch.h"
-#include "plugins/UtauPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -33,7 +33,7 @@ namespace carve::app
 //
 // Like the SoundFont editor, it reports gestures and reads the plugin's state
 // on a timer; the voicebank itself is the model's (GeneratorController).
-class UtauEditor : public InstrumentEditorBase<plugins::UtauPlugin>,
+class UtauEditor : public InstrumentEditorBase<plugins::UtauTarget>,
                    public juce::FileDragAndDropTarget
 {
 public:
@@ -58,7 +58,7 @@ public:
     // model change.
     std::function<std::vector<RecentMediaList::Item>()> getSingers;
 
-    explicit UtauEditor (plugins::UtauPlugin& singerToShow);
+    explicit UtauEditor (plugins::PluginRef);
 
     // The values the model holds, shown unless a knob is being dragged.
     void setVoiceStyle (const model::Generator::VoiceStyle& style);
@@ -113,7 +113,7 @@ private:
 
     juce::File currentFolder() const;
 
-    void refreshFromPlugin (plugins::UtauPlugin&) override;
+    void refreshFromPlugin (plugins::UtauTarget&) override;
 
     int countSilentNotes (const voice::Voicebank* bank) const;
 

@@ -3,9 +3,10 @@
 namespace carve::app
 {
 
-PianoEditor::PianoEditor (plugins::PianoPlugin& pianoToEdit)
-    : InstrumentEditorBase (pianoToEdit, Presets::bar)
+PianoEditor::PianoEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
+    auto& pianoToEdit = edited();
     auto isAlive = [this] { return isPluginAlive(); };
     using S = KnobSize;
 
@@ -189,7 +190,7 @@ int PianoEditor::Keyboard::noteAt (juce::Point<float> p) const
     return -1;
 }
 
-void PianoEditor::refreshFromPlugin (plugins::PianoPlugin& piano)
+void PianoEditor::refreshFromPlugin (plugins::PianoTarget& piano)
 {
     page.refresh();
     keyboard.setState (piano.getKeysDown (0), piano.getKeysDown (1), piano.pedal->getCurrentValue() >= 0.5f,

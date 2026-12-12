@@ -8,7 +8,7 @@
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
 #include "model/SongModel.h"
-#include "plugins/VocalModelPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -20,12 +20,12 @@ namespace carve::app
 // knob positions each), the vowel shapes, and the lyric a live key sings.
 //
 // The words of the song are the notes' lyrics, typed in the piano roll.
-class VocalModelEditor : public InstrumentEditorBase<plugins::VocalModelPlugin>
+class VocalModelEditor : public InstrumentEditorBase<plugins::VocalModelTarget>
 {
 public:
-    using Plugin = plugins::VocalModelPlugin;
+    using Plugin = plugins::VocalModelTarget;
 
-    explicit VocalModelEditor (Plugin& singer);
+    explicit VocalModelEditor (plugins::PluginRef);
 
     void resized() override;
 

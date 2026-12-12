@@ -14,8 +14,8 @@ namespace
     }
 }
 
-SoundFontEditor::SoundFontEditor (plugins::SoundFontPlugin& player)
-    : InstrumentEditorBase (player, Presets::none)
+SoundFontEditor::SoundFontEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::none)
 {
     setSize (560, 440);
 
@@ -158,7 +158,7 @@ void SoundFontEditor::listBoxItemClicked (int row, const juce::MouseEvent&)
             preview (rows[(size_t) row]);
 }
 
-void SoundFontEditor::choose (const plugins::SoundFontPlugin::Preset& preset)
+void SoundFontEditor::choose (const plugins::SoundFontTarget::Preset& preset)
 {
     if (onPresetChosen)
         onPresetChosen (preset.bank, preset.program);
@@ -166,7 +166,7 @@ void SoundFontEditor::choose (const plugins::SoundFontPlugin::Preset& preset)
     preview (preset);
 }
 
-void SoundFontEditor::preview (const plugins::SoundFontPlugin::Preset& preset)
+void SoundFontEditor::preview (const plugins::SoundFontTarget::Preset& preset)
 {
     const int note = preset.bank == 128 ? 38 : 60;   // a kit's snare, or middle C
 
@@ -177,7 +177,7 @@ void SoundFontEditor::preview (const plugins::SoundFontPlugin::Preset& preset)
     });
 }
 
-void SoundFontEditor::refreshFromPlugin (plugins::SoundFontPlugin& sf)
+void SoundFontEditor::refreshFromPlugin (plugins::SoundFontTarget& sf)
 {
     const auto file = sf.getLoadedFile();
     const auto error = sf.getLoadError();
