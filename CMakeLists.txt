@@ -554,6 +554,8 @@ set(CARVE_CORE_SOURCES
     src/voice/VocalModel.cpp
     src/voice/VocalScore.h
     src/voice/VocalScore.cpp
+    src/plugins/VocalModelKernel.h
+    src/plugins/VocalModelKernel.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
     src/plugins/NoteMonitorPlugin.h
