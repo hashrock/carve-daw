@@ -1026,6 +1026,17 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **`--check-note-offs`**: tracktion の再生に MIDI を覗くプラグインを挿していたもの (`tests/NoteOffPlayback.cpp`) を消し、carve-core の再生で同じ 6 つのシナリオを耳で確かめるものにした (`tests/CorePlaybackCheck.cpp`)。次の配置の手前の窓で無音なら止まっている。ノートを伸ばしたシナリオで、その窓が鳴りっぱなしを聞き取れることも確かめる。
 - **ビルド**: `CARVE_RUST_WAVETABLE` は常に ON (OFF にすると configure が止まる)。CI の macOS のジョブ (test、no-pch、nightly) にも Rust を入れた。
 
+- **リファレンスとアナライザー**: tracktion のグラフがなくなると、マスターの最後に挿していたリファレンスの再生 (A/B) とアナライザーも鳴らなくなる。そこで carve-core の再生のときだけ (`sync::Listening::monitors`)、マスターのチェーンの最後にこの 2 つを足す。`MainComponent` は 2 つの殻を `LiveShared` のキー (`fx:app-reference-player`、`fx:app-master-analyzer`) の下で作る。そのため、ファイルを読む殻・ウインドウ・carve-core が同じ `Shared` を使う。`ModelInstances::effect` はこの 2 つの id に既定の状態を返す。`MasterAnalyzerKernel` は carve-core の型に加えた。リファレンスの読み込みは、デバイスのレートで行う (`ReferencePlayerPlugin::setPlaybackRate`)。書き出しには入らない。`--check-core-playback` で、A ではミックスがそのまま通ってアナライザーが測ること、B ではミックスの代わりにリファレンス (220 Hz の正弦波) が 0 dB で鳴ることを確かめる。
+- **playground**: TransportBar のストーリーは、Edit の偽のトランスポートを動かすのをやめ、止まったままのエンジン (`OtherTransport`) を渡す。
+
+**確かめたこと**
+
+- 13c より前の `--core` と比べて、サンプル曲 4 つ、デモ、曲 A・C・D・E・F・G の WAV はバイト単位で同じ (曲 B は除く)。
+- `--check-core-export`、`--check-core-playback`、`--check-note-offs`、`--check-signal-path` (61 件)、`--check-reinitialise`、`--check-rust-ports` すべて 0。`--check-dry-replay` (曲 C) も 0。
+- `./run.sh --check` (carve-tests 368 件、Quint ほか)、carve-sync-tests (29 件)、変えた 20 ファイルの clang-tidy、PCH なしの構文チェック (通常と App Store)、`scripts/fuzz.sh --replay`。Rust なしのビルドはもうない。
+- UI playground の `--snapshot-all` (en・ja)。変わったのは設定の 3 枚 (スイッチの段がなくなった) と、なくなった 1 枚 (スイッチのストーリー) だけ。
+- アプリを起動すると carve-core で鳴らす (ログの "carve-core plays the song")。cua-driver の CLI は呼び出しごとに要素の読み取りが消えるので、画面の操作 (再生、undo、保存、書き出し、Mix Check、曲 B の Pianoteq、歌のトラック) はできていない。
+
 **分かっていないこと**
 
 - `--check-signal-path` の「コンプレッサーを 12 dB 大きいトラックでキーする」場合、tracktion のグラフでは静かなトラックが 11 dB 下がり、carve-core では 17 dB 下がる。カーネルは同じで、サイドチェーンの配線 (2→2、3→2 の足し合わせ) とフェーダー・パンの後から取るところも tracktion と同じに見える。6 dB (ちょうど 2 倍) の差の出どころはまだ分からない。13c より前の `--core` でも同じ値だったので、13c で変わったものではない。検査の範囲は両方を通すように広げた (-20〜-4 dB)。
