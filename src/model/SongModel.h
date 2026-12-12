@@ -869,6 +869,7 @@ public:
     // the modelled one. What is particular to a voicebank (which lyrics it has
     // recordings for) is isUtau()'s alone.
     bool singsLyrics() const  { return getTypeInfo().singsLyrics; }
+    bool heardInMix() const   { return getTypeInfo().heardInMix; }
 
     // Whether its instrument reads a controller, so a pattern's curve for it
     // (Pattern::Controller) means something. Which type reads which is in

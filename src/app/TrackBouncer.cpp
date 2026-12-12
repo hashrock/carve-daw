@@ -1,16 +1,11 @@
 #include "TrackBouncer.h"
 #include "AudioDevices.h"
 
-#include "sync/EditSync.h"
-#include "sync/EngineIds.h"
+#include "sync/CoreRender.h"
+#include "sync/SongPlugins.h"
 
 namespace carve::app
 {
-
-TrackBouncer::TrackBouncer (te::Edit& editToRender)
-    : edit (editToRender)
-{
-}
 
 TrackBouncer::~TrackBouncer()
 {
@@ -18,19 +13,20 @@ TrackBouncer::~TrackBouncer()
     cancel();
 }
 
-juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, const juce::File& file,
+juce::String TrackBouncer::start (const model::Generator& generator, juce::Range<double> range, const juce::File& file,
                                   const model::Song& song, std::function<void (const juce::String&)> whenDone)
 {
     if (isBouncing())
         return "A bounce is already running";
 
-    if (range.getLength().inSeconds() <= 0.0)
+    if (range.getLength() <= 0.0)
         return "Nothing to bounce - the range is empty";
 
-    if (track.getOutput().getDestinationTrack() != nullptr)
+    if (song.findGroup (generator.getGroupId()))
         return "A track inside a group can't be bounced on its own - bounce the group's members out of it first";
 
-    if (track.isMuted (false))
+    // A reference track is never in the mix (it is muted whatever its switch).
+    if (generator.isMuted() || ! generator.heardInMix())
         return "The track is muted";
 
     if (formats->getWavFormat() == nullptr)
@@ -39,17 +35,7 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     if (! file.getParentDirectory().createDirectory())
         return "Could not create " + file.getParentDirectory().getFullPathName();
 
-    // The track and the return busses, which bring its sends back with it;
-    // nothing else is in the graph to feed them. Bit index is position in
-    // the Edit's track list (see ExportComponent's setTrackBit).
-    const auto allTracks = te::getAllTracks (edit);
-    juce::BigInteger tracks;
-
-    for (int i = 0; i < allTracks.size(); ++i)
-        if (allTracks[i] == &track || sync::isReturnTrack (*allTracks[i]))
-            tracks.setBit (i);
-
-    edit.getTransport().stop (false, false);
+    rendering = true;
 
     if (onRenderingChanged)
         onRenderingChanged (true);
@@ -62,24 +48,21 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     destination.deleteFile();
     onDone = std::move (whenDone);
 
-    renderStatus = std::make_unique<te::Edit::ScopedRenderStatus> (edit, true);
+    // The track and the return busses (sync::stemTrackIds), none of the
+    // master's plugins.
+    sync::CoreExportRequest request;
+    request.destFile = destination;
+    request.sampleRate = AudioDevices::currentSampleRate();
+    request.blockSize = AudioDevices::currentBlockSize();
+    request.time = range;
+    request.tracks = sync::stemTrackIds (song, generator.getId());
+    request.useMasterPlugins = false;
+    request.checkNodesForAudio = true;   // a silent bounce is a mistake, not a loop
+    request.mastering = mastering;
 
-    te::Renderer::Parameters params (edit);
-    params.destFile = destination;
-    params.audioFormat = formats->getWavFormat();
-    params.bitDepth = 24;
-
-    params.sampleRateForAudio = AudioDevices::currentSampleRate();
-    params.blockSizeForAudio = AudioDevices::currentBlockSize();
-    params.time = range;
-    params.usePlugins = true;
-    params.useMasterPlugins = false;
-    params.checkNodesForAudio = true;   // a silent bounce is a mistake, not a loop
-    params.tracksToDo = tracks;
-
-    preroll = sync::applyPreroll (params);
+    preroll = sync::applyPreroll (request.destFile, request.time, request.blockSize, request.sampleRate);
     juce::String why;
-    renderJob = RenderJob::create (params, song, why, audition);
+    renderJob = RenderJob::create (request, song, why, audition);
 
     if (renderJob == nullptr)
     {
@@ -103,7 +86,7 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
 
 void TrackBouncer::cancel()
 {
-    if (isBouncing() || renderStatus != nullptr)
+    if (isBouncing() || rendering)
         stop (true);
 }
 
@@ -111,11 +94,10 @@ void TrackBouncer::stop (bool deleteFile)
 {
     stopTimer();
 
-    // The thread first (it is what runs the task), then the task, then the
-    // render status, which hands the transport back.
+    // The thread first (it is what runs the task), then the task.
     renderThread.reset();
     renderJob.reset();
-    renderStatus.reset();
+    rendering = false;
 
     if (deleteFile)
         destination.deleteFile();

@@ -1080,9 +1080,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     if ((bouncer != nullptr && bouncer->isBouncing()) || exportingSong)
         return fail (TRANS ("A render is already running."));
 
-    auto* track = sync::findGeneratorTrack (*edit, generatorId);
-
-    if (track == nullptr)
+    if (! generator->makesSound())
         return;
 
     const auto startBeat = bounceRange.startBeat, endBeat = bounceRange.endBeat;
@@ -1090,8 +1088,8 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     if (endBeat <= startBeat)
         return fail (TRANS ("Nothing to bounce."));
 
-    const auto range = edit->tempoSequence.toTime (te::BeatRange (te::BeatPosition::fromBeats (startBeat),
-                                                                  te::BeatPosition::fromBeats (endBeat)));
+    const sync::TempoMap tempo (song);
+    const juce::Range<double> range { tempo.secondsAt (startBeat), tempo.secondsAt (endBeat) };
 
     // Rendered from the song: in Pattern mode the Edit is holding the
     // patterns instead, so it is switched over for the render's length.
@@ -1103,7 +1101,7 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 
     if (bouncer == nullptr)
     {
-        bouncer = std::make_unique<TrackBouncer> (*edit);
+        bouncer = std::make_unique<TrackBouncer>();
         bouncer->onRenderingChanged = [safe = juce::Component::SafePointer (this)] (bool rendering)
         {
             if (safe == nullptr)
@@ -1124,9 +1122,10 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 
     // A pattern in Pattern mode, as it is auditioned; the song otherwise.
     bouncer->audition = bounceFromSong ? std::nullopt : editSync->getAudition();
+    bouncer->mastering = editSync->isMasteringActive();
 
     // The song now, not when the bouncer was made: the Edit outlives it.
-    const auto error = bouncer->start (*track, range, file, song,
+    const auto error = bouncer->start (*generator, range, file, song,
         [safe = juce::Component::SafePointer (this), file, folder, toSlicer, lengthBeats, name, fail]
         (const juce::String& renderError)
         {
@@ -1192,7 +1191,7 @@ void MainComponent::openExport()
         });
     };
 
-    exportWindow = std::make_unique<ExportWindow> (*edit, song, std::move (onClose));
+    exportWindow = std::make_unique<ExportWindow> (song, masteringMode, std::move (onClose));
     exportWindow->setUndoManager (&undoManager);
 
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,

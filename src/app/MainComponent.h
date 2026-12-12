@@ -428,7 +428,7 @@ private:
     bool updateCheckUserAsked = false;
     juce::ValueTree midiImportTarget;
 
-    std::unique_ptr<TrackBouncer> bouncer;   // after the Edit it renders, so it goes first
+    std::unique_ptr<TrackBouncer> bouncer;
     std::unique_ptr<BounceProgressWindow> bounceWindow;   // while one runs
 
     // While a bounce renders: the Edit is left as it was when it started,

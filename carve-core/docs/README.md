@@ -1081,17 +1081,40 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 
 - `te::Edit`、`EditSync` と、Edit に写す sync 一式 (`syncSongToEdit`、`ClipSync`、`InstrumentSync`、`EffectSync`、`MixerSync` の Edit 側、`AutomationSync`、`EffectChains`、`PluginBinding` の Edit 側、`storeMissingPluginStates`)。
 - 殻: `KernelPlugin` と、それを継いだ Carve のプラグイン全部 (`UtauPlugin`、`VocalModelPlugin` ほか)、`HostedPlugin`、`TracktionBridge`、`PluginManager` への型の登録、`te::Engine`。
-- `coreExportRequestOf`、`applyPreroll (te::Renderer::Parameters&)`、`te::Renderer::Parameters` を作る呼び出し側。
+- ~~`coreExportRequestOf`、`applyPreroll (te::Renderer::Parameters&)`、`te::Renderer::Parameters` を作る呼び出し側~~ (13d B3 で消した)。
 
 まだ止めているもの (13d より前か、13d の中でやる):
 
 1. **殻が持ち主に書くもの**。外部プラグインの `HostedInstance` (`HostedPlugin` が作る)、Break の音 (`BreakPlugin::setSource`)、Ducker のトリガー (`syncDuckers` が Edit を受け取る。使うのはキックの名前だけ)、GabberKick の描き直し、サンプラーと SF2 の音 (再生のときだけ)。Edit を使わずに、曲から持ち主へ書く sync (歌い手の `forKey` と同じ形) が要る。これがないと、`carve-render` もアプリも Edit を作るのをやめられない。
 2. **エディター**。Carve の楽器とエフェクトのエディターは、どれも `InstrumentEditorBase<殻の型>` の上にある (殻のパラメーター、`getShared`、`writeSetting`)。`PluginEditorWindow` とプリセットバーも `HostedPlugin` を受け取る。殻を消すには、エディターを「PLUGIN ツリー + 持ち主の `Shared` + `plugins::Parameter`」の上に載せ替える必要がある。数が多い (30 前後) ので、13d の最大の作業になる。
 3. **Lab のオートメーションの一覧** (`getAutomatableParameters`)。`automatableParametersOf` に替える。
-4. **メーター**。`LevelMeterView::update (te::LevelMeasurer*)` とミキサーの `getLevelMeterPlugin`。playground のストーリーが使っている。
-5. **アプリの残り**。`Transport` / `TransportBar` / `MidiInputController` が `te::TimePosition` と Edit の `tempoSequence` を使う。Export ウィンドウ、トラックのバウンス (`TrackBouncer`)、ミキサー、プレイリストも Edit を受け取る。
+4. ~~**メーター**~~。13d (B3) で済んだ。
+5. **アプリの残り**。トランスポート、Export ウィンドウ、バウンスは 13d (B3) で済んだ。ミキサーはエフェクトのウィンドウのためだけに Edit を受け取る (2 と一緒に消す)。
 6. **音声クリップのループ情報**。`coreSongOf` は、伸縮するクリップを見分けるのに `te::AudioFile` (`te::Engine`) を使う (`toCoreSong` は `te::Engine::getEngines()` から取る)。JUCE のリーダーのメタデータで読み直す必要がある。
 7. **検査**。`carve-sync-tests` (EditSync の性質と、Quint のトレースを EditSync で再生する `[quint]`)。undo と「未保存」(`isSameDocument`) の検査を、model と carve-core だけで再生するものに移す。`--check-dry-replay`、`--check-reinitialise`、`--audition-presets`、`CorePlaybackCheck` / `CoreExportCheck` も Edit を作る。
+
+### 段階 3 の 13d (B3): トランスポート、メーター、書き出しを Edit から離す (2026-12-13)
+
+13c2 の「まだ止めているもの」の 4 と 5。アプリのこの部分は、もう `te::Edit` も tracktion の型も受け取らない。
+
+- **テンポマップ**: `sync::TempoMap` (`src/sync/TempoMap.h`)。曲 (`model::Song`) から作り、拍と秒の変換 (`secondsAt`、`beatAt`) とその拍のテンポ (`bpmAt`) を返す。中身は `tempoSequenceOf` (`SongTempo.cpp`) なので、Edit の `tempoSequence` とビット単位で同じ。ヘッダは tracktion を名前で出さない。UI Playground は、曲の最初のテンポで一定の代役 (`src/playground/FakeTempoMap.cpp`) をリンクする。
+- **トランスポート**: `Transport` は秒 (`double`) と秒の範囲 (`juce::Range<double>`) を持つ。`TransportBar` と `MidiInputController` はコンストラクターで Edit を受け取らなくなり、拍と秒の変換は `TempoMap` を通す。ループ範囲の比較 (1e-6 秒) とプレイヘッドの折り返しは前と同じ。
+- **フェーダーのテーパー**: `src/app/FaderTaper.h` (`dbToFaderPosition`、`faderPositionToDb`)。tracktion の式 (`decibelsToVolumeFaderPosition`) をそのまま書き写したもので、carve-core の `fader_position` と同じ意味。
+- **メーター**: `LevelMeterView` は carve-core のピーク (`PeakSource`) だけを読む。`te::LevelMeasurer` の経路と、ミキサーが tracktion のトラックを探して `getLevelMeterPlugin` を読む経路は消した。Playground のストーリーは、carve-core と同じ形のピークを渡す (`peaksOf`)。
+- **ミキサーのストリップの CPU 表示を消した**。tracktion がプラグインごとに測った時間 (`getCpuUsage`) と、歌い手などの別スレッドの時間を足していた。13c からは Edit が鳴らないので、0% のままだった。carve-core にはトラックごとの負荷を返す口がまだない。
+- **書き出しとバウンス**: Export ウィンドウ、`TrackBouncer`、`RenderJob` は `CoreExportRequest` を組み立てる。`coreExportRequestOf` と `applyPreroll (te::Renderer::Parameters&)` は消した。
+  - `CoreExportRequest::time` と `GameLoop::range` は秒の範囲 (`juce::Range<double>`) になった。サンプルへの丸めは前と同じ (`te::toSamples`)。
+  - ミックスダウンは、書き出すトラックを指定しない (全部)。`carve-render` と同じ要求になる。
+  - ステムとバウンスは、そのトラック (generator の id か `group:<id>`) と、すべてのリターン (`sync::stemTrackIds`)。
+  - ステムの一覧 (`planStems`) は、Edit のトラックでなく曲から作る。generator (鳴るもの、並び順) のあとにグループ。グループに入った generator は、グループのステムに含まれる。ミュートとソロの扱いは `applyMixerState` と同じ (グループのソロはメンバーのソロ)。
+  - マスタリングを通すかは、ウィンドウのチェック (書き出し) か、そのときのマスタリングモード (バウンス) を要求に書く。前は Edit のフラグを経由していた。
+  - リファレンスのトラックは、ミックスに入らない。これは型の表の `heardInMix` (`GeneratorTypes.cpp`) で読む。型の名前で分けない。
+- `CoreExportCheck` と `CorePlaybackCheck` も `CoreExportRequest` を組み立てる。ただし、まだ EditSync で曲を Edit に写している (13c2 の 1)。
+
+**残っているもの**
+
+- **ミキサーのエフェクトのウィンドウ**。`MixerComponent` と `MixerWindow` は、エフェクトのエディターを開くためだけに Edit を受け取る (`findEffectPlugin` で殻の `te::Plugin` を探す、`te::Plugin::Ptr` で開いている間それを保つ、Ducker のトリガーの選択で `findEffectChainSite`)。13c2 の 2 (エディターを殻から離す) と一緒に消す。
+- `EffectGraphs.cpp` (Ducker のグラフが 1 拍の秒数を求めるところ) と `CoreSongBench.cpp` は、まだ Edit のトランスポートを読む。13c から Edit のトランスポートは動かないので、Ducker のグラフはいつも曲の頭のテンポを使う (テンポが変わる曲でだけずれる)。殻の `DuckerPlugin` を読むグラフなので、エディターと一緒に直す。
 
 ### 決めること
 

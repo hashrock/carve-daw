@@ -327,7 +327,7 @@ int renderSongFile (const juce::File& outputFile, const juce::String& name, cons
     params.destFile = outputFile;
     params.sampleRate = renderSampleRate;
     params.blockSize = renderBlockSize;
-    params.time = { te::TimePosition(), te::TimePosition::fromSeconds (carve::sync::songLengthSeconds (song) + 1.0) };
+    params.time = { 0.0, carve::sync::songLengthSeconds (song) + 1.0 };
     params.mastering = renderMastering;
     const juce::SharedResourcePointer<carve::model::AudioFormats> formats;
 

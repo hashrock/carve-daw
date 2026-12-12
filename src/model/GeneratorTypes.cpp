@@ -113,7 +113,7 @@ namespace
             }
 
             add (row (Generator::audioType, Family::audio));
-            add (row (Generator::referenceType, Family::audio));
+            add (row (Generator::referenceType, Family::audio)).heardInMix = false;
 
             add (row (Generator::visualSamplerType, Family::visual));
 

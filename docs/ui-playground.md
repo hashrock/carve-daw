@@ -98,8 +98,12 @@ src/playground/
 
   | フェイク | 本物 | 中身 | これで載ったもの |
   |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `LevelMeasurer`（ストーリーが与えた dB を返す）、`Edit` / `TransportControl` / `TempoSequence`（位置・ループ・再生中かを覚えるだけ、テンポは 120 固定）、時間型、音量テーパー関数、`SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | TransportBar、LevelMeterView、FaderLookAndFeel、CompressorPanel |
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | DrumPadGrid、CompressorPanel |
   | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
+
+  ヘッダではなく実装を差し替えるものもある。`sync::TempoMap`（`src/sync/TempoMap.h`）の本物は
+  tracktion のテンポ列の上にあるので、Playground は `src/playground/FakeTempoMap.cpp`（曲の
+  最初のテンポで一定）をリンクする。TransportBar の拍と秒の変換はこれを通る。
 
   メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
   どちらに対しても同じに読める。アプリ側のヘッダが新しい tracktion の API を使うと
@@ -169,8 +173,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
   一時フォルダに oto.ini だけ書いて `Voicebank::load` する（録音ファイルは不要。
   `playground/StoryData.h` の `makeBank`、歌詞付きの旋律 `sakura` も同じファイル）。
 - ウィンドウ（`DocumentWindow`）は作らず、その中身のコンポーネントを返す（`stories/Windows.cpp`）。
-- tracktion の型を受け取るコンポーネントは、フェイクの型をその場で作って渡す
-  （`te::Edit`、`te::LevelMeasurer`。`stories/EngineViews.cpp`）。
+- tracktion の型を受け取るコンポーネントは、フェイクの型をその場で作って渡す。
+  メーターには carve-core と同じ形のピーク (`PeakSource`) を渡す (`stories/EngineViews.cpp` の `peaksOf`)。
   フェイクに無いメンバが要ったら `src/playground/fakes/` に足す。
 - ノブやスライダー行が編集するパラメータ（`plugins::Parameter`）はフェイクではなく本物で、
   自分の木だけを持つものを `playground/StandInParameter.h` の `standInParameter` で作る。
@@ -271,8 +275,8 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 |---|---|
 | `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | なし（設定ファイルの置き場所は `AppSettings`。Playground では一時フォルダー） |
 | `SampleBrowser`（Parts/SampleBrowser） | 試聴を鳴らす `AudioDeviceManager`（ストーリーが作る、デバイスを開かないもの）。設定ファイルの置き場所は `AppSettings`（Playground では一時フォルダー）、読める形式は `model::AudioFormats`。場所とフォルダーはストーリーが一時フォルダーに作る |
-| `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | `te::Edit`、トランスポート、テンポ、`LevelMeasurer` |
-| `LevelMeterView`, `FaderLookAndFeel` | `te::LevelMeasurer`、音量テーパー関数 |
+| `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | 再生エンジン（`OtherTransport`、止まったまま）、テンポ（`FakeTempoMap.cpp`）、メーターのピーク |
+| `LevelMeterView`, `FaderLookAndFeel` | なし（ピークはストーリーが渡す。テーパーは `FaderTaper.h`） |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` は tracktion なし） |
 | `DrumPadGrid` | `plugins::NoteMonitorPlugin`、`te::SafeSelectable` |
 | `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |

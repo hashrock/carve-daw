@@ -4,9 +4,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include "model/AudioFormats.h"
 #include "model/SongModel.h"
@@ -16,8 +17,6 @@
 #include "export/VideoEncoder.h"
 #include "sync/RenderPreroll.h"
 
-namespace te = tracktion;
-
 namespace carve::app
 {
 
@@ -26,19 +25,8 @@ namespace carve::app
 // either the mix as it is heard or one file per generator -- stems -- which is
 // the same render run once per track, into a folder.
 //
-// The render runs on a thread of our own rather than through the engine's
-// UIBehaviour::runTaskWithProgressBar. Two reasons, and the second is the one
-// that matters:
-//
-//  - the GUI builds its Engine with the default UIBehaviour, whose
-//    runTaskWithProgressBar is a jassertfalse that does nothing, so a render
-//    handed to it would silently produce an empty file (the console renderer
-//    only works because it installs HeadlessUIBehaviour to run the job inline);
-//  - RenderTask's first block builds its NodeRenderContext through
-//    tracktion's callBlocking, which posts to the message thread and waits.
-//    Running the task on the message thread -- inline, or under a modal loop --
-//    would deadlock or freeze the app. It has to be a real background thread
-//    with the message loop left free to serve it.
+// The render (carve-core's, RenderJob) runs on a thread of its own, with the
+// message loop left free: the dialog shows its progress and can cancel it.
 //
 // Sized to its content -- put it in a window of preferredWidth x preferredHeight.
 class ExportComponent : public juce::Component,
@@ -46,7 +34,8 @@ class ExportComponent : public juce::Component,
                         private juce::ValueTree::Listener
 {
 public:
-    ExportComponent (te::Edit&, model::Song);
+    // `masteringMode`: whether the mastering chain is being listened to now.
+    ExportComponent (model::Song, bool masteringMode);
     ~ExportComponent() override;
 
     static constexpr int preferredWidth = 400;
@@ -57,8 +46,8 @@ public:
     static constexpr int masteringNoteHeight = 30;
     static constexpr int preferredHeight = 368 + 30 + 26 + masteringNoteHeight;
 
-    // The song is where the loop range and the default file name come from;
-    // the Edit only knows about seconds.
+    // The song is what is rendered, and where the loop range and the
+    // default file name come from.
     void setSong (model::Song);
 
     // What choosing a video's frame in the dialog is undone through: the
@@ -67,8 +56,8 @@ public:
     void setUndoManager (juce::UndoManager* um)  { undoManager = um; }
 
     // Whether the mastering chain is being listened to, for the note that
-    // says the file will sound different when it is not. Read from the Edit
-    // when the dialog opens; the owner passes on later changes.
+    // says the file will sound different when it is not. Given when the
+    // dialog opens; the owner passes on later changes.
     void setMasteringMode (bool on)  { masteringMode = on; refreshOptions(); }
 
     bool isRendering() const  { return renderThread != nullptr || videoThread != nullptr; }
@@ -93,11 +82,9 @@ public:
     // called from inside a render; cancel first.
     std::function<void()> onFinished;
 
-    // True just before a batch takes the transport, false once it has handed
-    // it back. The owner has to make the Edit play the song for that long:
-    // in Pattern mode the live Edit holds the auditioned patterns looping
-    // instead of the playlist, and a render is of whatever the Edit holds.
-    // Not called on destruction -- nothing is left to restore by then.
+    // True just before a batch starts, false once it has ended: the owner
+    // holds playback off for that long. Not called on destruction --
+    // nothing is left to restore by then.
     //
     // withMastering says whether the song's mastering chain is to be in the
     // render, whatever mastering mode the transport is in: the chain is what a
@@ -127,7 +114,7 @@ private:
     struct Job
     {
         juce::File destination;
-        juce::BigInteger tracks;        // indices into te::getAllTracks (edit)
+        std::optional<std::set<juce::String>> tracks;   // CoreExportRequest's; none: every track
         juce::String label;             // what the status line calls it
         bool includeMasterPlugins = true;
         bool requireAudio = true;       // fail rather than write silence
@@ -137,7 +124,7 @@ private:
     // would give it.
     struct Stem
     {
-        te::AudioTrack* track = nullptr;
+        juce::String trackId;           // a generator's id, or "group:<id>"
         juce::String name;              // the file's, without an extension
     };
 
@@ -182,8 +169,8 @@ private:
     void refreshOptions();
     void updateRangeSummary();
 
-    // The range to render, in edit time. Empty when there is nothing to render.
-    te::TimeRange getTimeRange() const;
+    // The range to render, in seconds. Empty when there is nothing to render.
+    juce::Range<double> getTimeRange() const;
 
     void chooseDestinationAndRender();
 
@@ -209,7 +196,6 @@ private:
 
     static constexpr int labelColumnWidth = 92;
 
-    te::Edit& edit;
     juce::SharedResourcePointer<model::AudioFormats> formats;
     model::Song song;
     juce::UndoManager* undoManager = nullptr;
@@ -259,10 +245,7 @@ private:
     juce::File stemFolder;
     juce::int64 bytesWritten = 0;
 
-    // Declared in destruction order: renderStatus outlives the task and the
-    // thread, so the transport is only reallocated once nothing is rendering.
-    // It is held for the whole batch, not per file.
-    std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
+    // Declared in destruction order: the thread goes before the job it runs.
     std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
 

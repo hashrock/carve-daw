@@ -89,6 +89,12 @@ struct GeneratorTypeInfo
     int gmProgramFirst = -1, gmProgramLast = -1;
     bool takesGmDrums = false;
     bool takesOtherGmPrograms = false;
+
+    // Part of the mix: false for a track that is muted there whatever its
+    // switch says and never soloed in it (a reference, which its solo plays
+    // through the reference player instead). An export's stems and a bounce
+    // leave it out.
+    bool heardInMix = true;
 };
 
 // The row for `type`. A type this build does not know -- a song from a newer

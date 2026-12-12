@@ -1113,34 +1113,14 @@ namespace
             ids.insert (track["id"].toString());
         return ids;
     }
-
-    std::set<juce::String> idsOf (const juce::Array<te::Track*>& tracks)
-    {
-        std::set<juce::String> ids;
-        for (auto* track : tracks)
-            if (auto* audioTrack = dynamic_cast<te::AudioTrack*> (track))
-                ids.insert (isGroupTrack (*audioTrack)    ? "group:" + getGroupTrackId (*audioTrack)
-                            : isReturnTrack (*audioTrack) ? "return:" + getReturnTrackId (*audioTrack)
-                                                          : getGeneratorTrackId (*audioTrack));
-        return ids;
-    }
 }
 
-CoreExportRequest coreExportRequestOf (const te::Renderer::Parameters& params)
+std::set<juce::String> stemTrackIds (const model::Song& song, const juce::String& trackId)
 {
-    CoreExportRequest request;
-    request.destFile = params.destFile;
-    request.time = params.time;
-    request.sampleRate = params.sampleRateForAudio;
-    request.blockSize = params.blockSizeForAudio;
-    request.useMasterPlugins = params.useMasterPlugins;
-    request.checkNodesForAudio = params.checkNodesForAudio;
-    if (params.edit != nullptr)
-    {
-        request.tracks = idsOf (te::toTrackArray (*params.edit, params.tracksToDo));
-        request.mastering = isMasteringActive (*params.edit);
-    }
-    return request;
+    std::set<juce::String> ids { trackId };
+    for (const auto& ret : song.getReturns())
+        ids.insert ("return:" + ret.getId());
+    return ids;
 }
 
 std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params, const model::Song& song,
@@ -1169,7 +1149,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
     // song's start, when that is later). Its blocks are on the same grid.
     const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSize);
     const auto preRenderBlocks = (std::int64_t) (rate / 2 / (double) blockSize + 1);
-    const auto start = te::toSamples (params.time.getStart(), rate);
+    const auto start = te::toSamples (te::TimePosition::fromSeconds (params.time.getStart()), rate);
     const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
     const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
     if (! useHostFor (song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
@@ -1195,7 +1175,8 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
     // range's start -- before the song, silence.
     const auto latency = (std::int64_t) carve_engine_latency (out->engine);
     const auto seekTo = std::max<std::int64_t> (0, playsFrom);
-    out->total = te::toSamples (params.time.getLength() + te::TimeDuration::fromSamples (latency, rate), rate) - latency;
+    out->total = te::toSamples (te::TimeDuration::fromSeconds (params.time.getLength()) + te::TimeDuration::fromSamples (latency, rate), rate)
+                 - latency;
     out->toWrite = out->total;
     out->silentLeft = std::max<std::int64_t> (0, -start);
     // What carve-core plays before the range, then its output's lag.

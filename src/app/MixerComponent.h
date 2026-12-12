@@ -60,8 +60,7 @@ public:
     void setMasteringMode (bool on);
     std::function<void (bool on)> onMasteringModeChanged;
 
-    // Where the meters read while another engine plays the song (empty:
-    // tracktion's measurers).
+    // Where the meters read: carve-core's playback (empty: silent).
     void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
 
     void paint (juce::Graphics&) override;

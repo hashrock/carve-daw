@@ -116,13 +116,10 @@ struct RenderOutput
 // still leaves the broken block inside what is cut.
 juce::int64 getPrerollSamples (int blockSize, double sampleRate);
 
-// Moves params' start back by the preroll and points it at a temporary float
-// WAV file. Call before creating the render task.
-PrerollRender applyPreroll (te::Renderer::Parameters&);
-
-// The same for a render described by its file, range, block size and rate
-// (CoreExportRequest).
-PrerollRender applyPreroll (juce::File& destFile, te::TimeRange& time, int blockSize, double sampleRate);
+// Moves the start of `time` (seconds) back by the preroll and points
+// `destFile` at a temporary float WAV file: a CoreExportRequest's, before
+// it is prepared.
+PrerollRender applyPreroll (juce::File& destFile, juce::Range<double>& time, int blockSize, double sampleRate);
 
 // Once the render has finished: writes everything after the preroll from the
 // render file into the destination, as `output` says, then deletes the
@@ -148,7 +145,7 @@ void discardPreroll (const PrerollRender&);
 // VorbisComments.h.)
 struct GameLoop
 {
-    te::TimeRange range;            // what to render: song start to loop end
+    juce::Range<double> range;      // what to render, in seconds: song start to loop end
     juce::int64 loopStart = 0;      // samples from the start of the file
     juce::int64 loopLength = 0;     // samples; the loop ends where the file does
 

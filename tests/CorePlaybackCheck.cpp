@@ -65,22 +65,16 @@ namespace
     // `rate`, as the Export window does (app::RenderJob); empty on a failure.
     juce::AudioBuffer<float> exportWithCore (te::Edit& edit, const model::Song& song, double rate, double length)
     {
-        auto& engine = edit.engine;
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-playback-export.wav").getNonexistentSibling();
-        te::Edit::ScopedRenderStatus status (edit, true);
-        te::Renderer::Parameters params (edit);
+        sync::CoreExportRequest params;
         params.destFile = file;
-        params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
-        params.bitDepth = 32;
-        params.sampleRateForAudio = rate;
-        params.blockSizeForAudio = blockSize;
-        params.time = { te::TimePosition(), te::TimePosition::fromSeconds (length) };
-        params.usePlugins = true;
-        params.useMasterPlugins = true;
+        params.sampleRate = rate;
+        params.blockSize = blockSize;
+        params.time = { 0.0, length };
         params.checkNodesForAudio = false;
-        params.tracksToDo = te::toBitSet (te::getAllTracks (edit));
-        const auto preroll = sync::applyPreroll (params);
+        params.mastering = sync::isMasteringActive (edit);
+        const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
         juce::String error;
         auto job = app::RenderJob::create (params, song, error);
         juce::AudioBuffer<float> out;

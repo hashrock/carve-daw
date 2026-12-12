@@ -5,18 +5,9 @@
 #include <memory>
 #include <optional>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "RenderThread.h"
 #include "model/SongModel.h"
-#include "sync/EditSync.h"
-
-namespace te = tracktion;
-
-namespace carve::sync
-{
-class CoreExport;
-}
+#include "sync/CoreRender.h"
 
 namespace carve::app
 {
@@ -24,16 +15,14 @@ namespace carve::app
 // One file of an export or a bounce, rendered by carve-core
 // (sync::CoreExport) into the early-started float WAV RenderPreroll.h trims;
 // what follows -- the trim, normalising, the format -- is the caller's.
-// te::Renderer::Parameters only carries the request (M3 stage 3 item 13d
-// replaces it).
 //
 // Made and destroyed on the message thread; the thread it makes runs it.
 class RenderJob
 {
 public:
-    // `params` after applyPreroll. Nothing, and why, when it cannot be
+    // `request` after applyPreroll. Nothing, and why, when it cannot be
     // rendered. `audition`: the pattern a bounce in Pattern mode plays.
-    static std::unique_ptr<RenderJob> create (const te::Renderer::Parameters& params, const model::Song& song,
+    static std::unique_ptr<RenderJob> create (const sync::CoreExportRequest& request, const model::Song& song,
                                               juce::String& error,
                                               const std::optional<sync::Audition>& audition = std::nullopt);
     ~RenderJob();

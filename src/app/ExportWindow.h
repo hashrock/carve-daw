@@ -15,20 +15,17 @@ namespace carve::app
 // PianoRollWindow: the owner passes a close callback and destroys the window
 // from it, deferred.
 //
-// Deliberately not modal. The render leans on the message loop -- tracktion
-// builds its render graph through callBlocking, which posts to the message
-// thread and waits for it -- so a modal loop here would be a deadlock waiting
-// to happen. A plain always-on-top window that the rest of the app can be used
-// around is both safer and nicer.
+// Deliberately not modal: a plain always-on-top window that the rest of the
+// app can be used around while it renders.
 class ExportWindow : public juce::DocumentWindow
 {
 public:
-    ExportWindow (te::Edit& edit, model::Song song, std::function<void()> onCloseCallback)
+    ExportWindow (model::Song song, bool masteringMode, std::function<void()> onCloseCallback)
         : juce::DocumentWindow (TRANS ("Export"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (edit, std::move (song))
+          content (std::move (song), masteringMode)
     {
         content.onFinished = [this] { requestClose(); };
 

@@ -15,15 +15,7 @@ juce::int64 getPrerollSamples (int blockSize, double sampleRate)
     return (wanted + block - 1) / block * block;
 }
 
-PrerollRender applyPreroll (te::Renderer::Parameters& params)
-{
-    auto render = applyPreroll (params.destFile, params.time, params.blockSizeForAudio, params.sampleRateForAudio);
-    params.audioFormat = (*render.formats)->getWavFormat();
-    params.bitDepth = 32;   // float
-    return render;
-}
-
-PrerollRender applyPreroll (juce::File& destFile, te::TimeRange& time, int blockSize, double sampleRate)
+PrerollRender applyPreroll (juce::File& destFile, juce::Range<double>& time, int blockSize, double sampleRate)
 {
     PrerollRender render;
     render.destination = destFile;
@@ -40,7 +32,7 @@ PrerollRender applyPreroll (juce::File& destFile, te::TimeRange& time, int block
                             .getNonexistentSibling (false);
 
     destFile = render.renderFile;
-    time = time.withStart (time.getStart() - te::TimeDuration::fromSamples (render.prerollSamples, sampleRate));
+    time = time.withStart (time.getStart() - (double) render.prerollSamples / sampleRate);
     return render;
 }
 
@@ -263,7 +255,7 @@ std::optional<GameLoop> getGameLoop (const model::Song& song, double sampleRate)
     const auto end = tempo.toTime (te::BeatPosition::fromBeats (song.getLoopEnd()));
 
     GameLoop loop;
-    loop.range = { te::TimePosition(), end };
+    loop.range = { 0.0, end.inSeconds() };
     loop.loopStart = te::toSamples (start, sampleRate);
     loop.loopLength = te::toSamples (end, sampleRate) - loop.loopStart;
 

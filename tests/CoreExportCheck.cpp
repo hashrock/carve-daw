@@ -6,12 +6,15 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <optional>
+#include <set>
 
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 
 #ifdef CARVE_RUST_WAVETABLE
  #include "app/RenderJob.h"
+ #include "sync/CoreRender.h"
  #include "sync/EditSync.h"
  #include "sync/EngineIds.h"
  #include "sync/RenderPreroll.h"
@@ -46,10 +49,12 @@ namespace
         double seconds = 0.0;
     };
 
-    // One file as ExportComponent renders it, from a song and an Edit of its
-    // own. `tracks` picks from te::getAllTracks of that Edit.
-    Rendered render (te::Engine& engine, const model::Song& original, te::TimeRange range,
-                     const std::function<juce::BigInteger (te::Edit&)>& tracksOf, bool masterPlugins)
+    using Tracks = std::optional<std::set<juce::String>>;
+
+    // One file as ExportComponent renders it, from a song (synced to an Edit
+    // of its own). `tracks` as CoreExportRequest's.
+    Rendered render (te::Engine& engine, const model::Song& original, juce::Range<double> range,
+                     const Tracks& tracks, bool masterPlugins)
     {
         Rendered out;
         model::Song song (original.state.createCopy());
@@ -58,23 +63,19 @@ namespace
         sync::EditSync editSync (song, edit);
         pump (20);
         sync::flushSamplerLoads (edit, song);
-        const auto tracks = tracksOf (edit);
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-export-check.wav").getNonexistentSibling();
 
-        te::Edit::ScopedRenderStatus status (edit, false);
-        te::Renderer::Parameters params (edit);
+        sync::CoreExportRequest params;
         params.destFile = file;
-        params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
-        params.bitDepth = 32;
-        params.sampleRateForAudio = sampleRate;
-        params.blockSizeForAudio = blockSize;
+        params.sampleRate = sampleRate;
+        params.blockSize = blockSize;
         params.time = range;
-        params.usePlugins = true;
         params.useMasterPlugins = masterPlugins;
         params.checkNodesForAudio = false;
-        params.tracksToDo = tracks;
-        const auto preroll = sync::applyPreroll (params);
+        params.tracks = tracks;
+        params.mastering = editSync.isMasteringActive();
+        const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
 
         const auto started = juce::Time::getMillisecondCounterHiRes();
         auto job = app::RenderJob::create (params, song, out.error);
@@ -190,9 +191,8 @@ namespace
         // Against tracktion's render of the same, as it was kept
         // (CoreReferences.h): the loudness of every 0.1 s within 0.1 dB, the
         // same length. A song file of the user's has none kept.
-        using TracksOf = std::function<juce::BigInteger (te::Edit&)>;
         const bool keyed = keyedScenarios;
-        auto compare = [&] (const juce::String& what, te::TimeRange range, const TracksOf& tracks, bool master)
+        auto compare = [&] (const juce::String& what, juce::Range<double> range, const Tracks& tracks, bool master)
         {
             const auto byCore = render (engine, song, range, tracks, master);
             const auto key = name + " / " + what;
@@ -215,12 +215,11 @@ namespace
                    byCore.byCore && byCore.error.isEmpty() && byCore.audio.getNumSamples() > 0 && verdict.ok);
         };
 
-        const TracksOf everything = [] (te::Edit& e) { return te::toBitSet (te::getAllTracks (e)); };
+        const Tracks everything;
         const auto length = std::min (edit->getLength().inSeconds() + 1.0, 30.0);
-        compare ("the mix", { te::TimePosition(), te::TimePosition::fromSeconds (length) }, everything, true);
+        compare ("the mix", { 0.0, length }, everything, true);
         // From inside notes, which both strike again where the range starts.
-        compare ("the mix from the middle", { te::TimePosition::fromSeconds (length / 3.0), te::TimePosition::fromSeconds (length * 2.0 / 3.0) },
-                 everything, true);
+        compare ("the mix from the middle", { length / 3.0, length * 2.0 / 3.0 }, everything, true);
 
         // A stem: the track, the returns, no master (ExportComponent's).
         for (const auto& generator : song.getSoundingGenerators())
@@ -228,16 +227,8 @@ namespace
             auto* track = sync::findGeneratorTrack (*edit, generator.getId());
             if (track == nullptr || track->getOutput().getDestinationTrack() != nullptr)
                 continue;
-            const TracksOf stem = [id = generator.getId()] (te::Edit& e)
-            {
-                const auto all = te::getAllTracks (e);
-                juce::BigInteger bits;
-                for (int i = 0; i < all.size(); ++i)
-                    if (sync::isReturnTrack (*all[i]) || all[i] == sync::findGeneratorTrack (e, id))
-                        bits.setBit (i);
-                return bits;
-            };
-            compare ("the stem of " + generator.getName(), { te::TimePosition(), te::TimePosition::fromSeconds (length) }, stem, false);
+            compare ("the stem of " + generator.getName(), { 0.0, length },
+                     sync::stemTrackIds (song, generator.getId()), false);
         }
         return failures;
     }

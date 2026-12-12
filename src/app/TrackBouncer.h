@@ -5,14 +5,10 @@
 #include <memory>
 #include <optional>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "RenderJob.h"
 #include "model/AudioFormats.h"
 #include "RenderThread.h"
 #include "sync/RenderPreroll.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {
@@ -23,26 +19,25 @@ namespace carve::app
 // The same render an export's stem is -- the track through its own effects,
 // with the return busses so its sends come back with it, and none of the
 // master's plugins -- run the same way (see ExportComponent for why it is a
-// thread of its own, and RenderPreroll.h for why it starts early). Whatever
-// the Edit is playing is what is rendered: the caller puts the right thing in
-// it first, and onRenderingChanged is told when it can put it back.
+// thread of its own, and RenderPreroll.h for why it starts early). It renders
+// the song it is handed, or `audition` in its place; onRenderingChanged
+// brackets the render, for the owner to hold playback off meanwhile.
 //
 // A track inside a group cannot be rendered alone: its audio leaves through
 // the bus, and a bus pulls in everything that feeds it. start() refuses one.
 class TrackBouncer : private juce::Timer
 {
 public:
-    explicit TrackBouncer (te::Edit&);
+    TrackBouncer() = default;
     ~TrackBouncer() override;
 
     bool isBouncing() const  { return renderThread != nullptr; }
 
-    // Renders `track` over `range` into `destination` (a WAV, replaced if it
-    // is there). `song` is what the Edit plays: carve-core reads it to
-    // render. Returns an error, or empty when the render has started --
-    // then onDone hears how it ended, on the message thread: empty for a file
-    // written, otherwise why not.
-    juce::String start (te::AudioTrack& track, te::TimeRange range, const juce::File& destination,
+    // Renders `generator`'s track of `song` over `range` (seconds) into
+    // `destination` (a WAV, replaced if it is there). Returns an error, or
+    // empty when the render has started -- then onDone hears how it ended,
+    // on the message thread: empty for a file written, otherwise why not.
+    juce::String start (const model::Generator& generator, juce::Range<double> range, const juce::File& destination,
                         const model::Song& song, std::function<void (const juce::String& error)> onDone);
 
     // Stops a running bounce and throws its file away. onDone is not called.
@@ -57,17 +52,18 @@ public:
 
     // The pattern the next bounce plays in Pattern mode; none: the song.
     std::optional<sync::Audition> audition;
+    // Whether the next bounce hears the mastering chain (as playback does).
+    bool mastering = true;
 
 private:
     void timerCallback() override;
     void stop (bool deleteFile);
 
-    te::Edit& edit;
     juce::SharedResourcePointer<model::AudioFormats> formats;
     juce::File destination;
     std::function<void (const juce::String&)> onDone;
 
-    std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
+    bool rendering = false;   // onRenderingChanged was told true
     std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
     sync::PrerollRender preroll;

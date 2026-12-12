@@ -49,15 +49,16 @@ std::optional<CoreRender> renderWithCore (const model::Song& song, double sample
                                           juce::String& error, bool mastering = true);
 
 // What an export or a bounce renders, after applyPreroll (RenderPreroll.h):
-// the range, the rate and block size, the file, and which tracks -- by the
-// names the song gives them, a generator's id, "group:<id>" or "return:<id>"
-// (a group brings the tracks that play through it, as tracktion's graph
-// does); none, every one. useMasterPlugins off: no master effects and no
-// master fader. checkNodesForAudio: an export of nothing is an error.
+// the range (seconds), the rate and block size, the file, and which tracks --
+// by the names the song gives them, a generator's id, "group:<id>" or
+// "return:<id>" (a group brings the tracks that play through it, as
+// tracktion's graph did); none, every one. useMasterPlugins off: no master
+// effects and no master fader. checkNodesForAudio: an export of nothing is
+// an error. mastering: whether the mastering chain is in the render.
 struct CoreExportRequest
 {
     juce::File destFile;
-    te::TimeRange time;
+    juce::Range<double> time;
     double sampleRate = 44100.0;
     int blockSize = 512;
     std::optional<std::set<juce::String>> tracks;
@@ -66,18 +67,17 @@ struct CoreExportRequest
     bool mastering = true;
 };
 
-// The request a te::Renderer::Parameters makes, for the callers that still
-// build one: its tracksToDo by the song's names, its Edit's mastering switch.
-CoreExportRequest coreExportRequestOf (const te::Renderer::Parameters&);
+// What a stem or a bounce renders (CoreExportRequest::tracks): the track
+// named `trackId` (a generator's id or "group:<id>") and every return bus,
+// which brings its sends back with it; nothing else is in the render to feed
+// those, so what comes back is only ever this track's.
+std::set<juce::String> stemTrackIds (const model::Song&, const juce::String& trackId);
 
-// An export or a bounce rendered by carve-core in tracktion's Renderer's
-// place: the same Renderer::Parameters, after applyPreroll (RenderPreroll.h),
-// and the same file -- a float WAV of the range, from the early start, with
-// the BWAV start tracktion stamps -- so finishPreroll makes the destination
-// exactly as it does from tracktion's. What it reads of the parameters: the
-// edit, the time, the rate, tracksToDo (a group brings the tracks that play
-// through it, as tracktion's graph does), useMasterPlugins (off: no master
-// effects and no master fader) and checkNodesForAudio.
+// An export or a bounce rendered by carve-core, as tracktion's Renderer
+// rendered it: the request after applyPreroll (RenderPreroll.h), and the
+// same file -- a float WAV of the range, from the early start, with the BWAV
+// start tracktion stamped -- so finishPreroll makes the destination exactly
+// as it did from tracktion's.
 //
 // Prepared and destroyed on the message thread, where the instruments are
 // made and let go of; renderNext may run on another. The Edit's plugins are

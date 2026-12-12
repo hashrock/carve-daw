@@ -1,10 +1,13 @@
 #include "ExportComponent.h"
+
+#include <algorithm>
+
 #include "AudioDevices.h"
 #include "AppFiles.h"
-#include "sync/EditSync.h"
-#include "sync/EffectChains.h"
 #include "Fonts.h"
-#include "sync/EngineIds.h"
+#include "sync/CoreRender.h"
+#include "sync/SongPlugins.h"
+#include "sync/TempoMap.h"
 #include "visual/VisualRenderer.h"
 
 namespace carve::app
@@ -35,17 +38,6 @@ namespace
         label.setColour (juce::Label::textColourId, colour);
     }
 
-    // Sets the bit a render's tracksToDo uses for this track, which is its
-    // index in the edit's track list. Written out rather than reached for
-    // through tracktion's toBitSet, which ignores the array it is handed and
-    // returns every track in the edit -- right for a mixdown, no use for one
-    // stem.
-    void setTrackBit (juce::BigInteger& bits, const juce::Array<te::Track*>& all, te::Track* track)
-    {
-        if (const auto index = all.indexOf (track); index >= 0)
-            bits.setBit (index);
-    }
-
     // The song's name, made into something a file system will take. The
     // fallback is what keeps an unnamed song from suggesting a file called
     // ".wav".
@@ -57,8 +49,8 @@ namespace
 } // namespace
 
 //==============================================================================
-ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRender)
-    : edit (editToRender), song (std::move (songToRender))
+ExportComponent::ExportComponent (model::Song songToRender, bool masteringModeNow)
+    : song (std::move (songToRender)), masteringMode (masteringModeNow)
 {
     styleLabel (headingLabel, textColour, fonts::title);
     headingLabel.setText (TRANS ("Export"), juce::dontSendNotification);
@@ -191,7 +183,6 @@ ExportComponent::ExportComponent (te::Edit& editToRender, model::Song songToRend
 
     styleLabel (masteringNoteLabel, juce::Colour (0xffe0b050), fonts::small);
     masteringNoteLabel.setJustificationType (juce::Justification::topLeft);
-    masteringMode = sync::isMasteringActive (edit);
 
     styleLabel (summaryLabel, dimTextColour, fonts::small);
     summaryLabel.setJustificationType (juce::Justification::topLeft);
@@ -371,59 +362,62 @@ ExportComponent::StemPlan ExportComponent::planStems() const
 
     // Solo wins over mute, the way the mixer plays it: with anything soloed,
     // only the soloed generators are heard, so only those are worth a file.
-    bool anySolo = false;
+    // A generator is soloed by its own switch or its group's; a reference
+    // track never is, and is never heard in the mix.
+    const auto generators = song.getSoundingGenerators();
 
-    for (auto track : te::getAudioTracks (edit))
-        if (! sync::isBusTrack (*track) && track->isSolo (false))
-            anySolo = true;
-
-    for (auto track : te::getAudioTracks (edit))
+    auto isSoloed = [this] (const model::Generator& generator)
     {
-        if (sync::isReturnTrack (*track))
-            continue;
+        if (! generator.heardInMix())
+            return false;
 
-        const bool isGroup = sync::isGroupTrack (*track);
+        const auto group = song.findGroup (generator.getGroupId());
+        return generator.isSoloed() || (group && group->isSoloed());
+    };
 
+    const bool anySolo = std::any_of (generators.begin(), generators.end(), isSoloed);
+
+    auto addStem = [&plan] (const juce::String& trackId, const juce::String& trackName, bool isGroup, bool audible)
+    {
+        ++plan.numStems;
+
+        if (! audible)
+            return;
+
+        // Numbered by position, so the folder lists in the order the mixer
+        // shows -- and so two tracks sharing a name still get two files.
+        const auto name = trackName.trim();
+        const auto fallback = (isGroup ? "Group " : "Track ") + juce::String (plan.numStems);
+
+        plan.stems.push_back ({ trackId,
+                                juce::String (plan.numStems).paddedLeft ('0', 2) + " "
+                                    + juce::File::createLegalFileName (name.isNotEmpty() ? name : fallback) });
+    };
+
+    // The generators first, then the group busses: the mixer's order.
+    for (const auto& generator : generators)
+    {
         // A track inside a group is not a stem of its own. Its audio leaves
         // through the bus, and the render cannot take one member out of a
         // group: a bus pulls everything that feeds it, whatever it was asked
         // for. The group is the stem instead, which is what a group is.
-        if (! isGroup && track->getOutput().getDestinationTrack() != nullptr)
+        if (song.findGroup (generator.getGroupId()))
             continue;
 
-        ++plan.numStems;
+        const bool muted = generator.isMuted() || ! generator.heardInMix();
+        addStem (generator.getId(), generator.getName(), false, ! muted && (! anySolo || isSoloed (generator)));
+    }
 
+    for (const auto& group : song.getGroups())
+    {
         // A group is heard if it is not muted and something in it is being
         // heard -- which, with a solo somewhere, means a soloed member.
-        const bool audible = [&]
+        const bool memberSoloed = std::any_of (generators.begin(), generators.end(), [&] (const model::Generator& g)
         {
-            if (track->isMuted (false))
-                return false;
+            return g.getGroupId() == group.getId() && isSoloed (g);
+        });
 
-            if (! anySolo)
-                return true;
-
-            if (! isGroup)
-                return track->isSolo (false);
-
-            for (auto member : te::getAudioTracks (edit))
-                if (member->getOutput().getDestinationTrack() == track && member->isSolo (false))
-                    return true;
-
-            return false;
-        }();
-
-        if (! audible)
-            continue;
-
-        // Numbered by position, so the folder lists in the order the mixer
-        // shows -- and so two tracks sharing a name still get two files.
-        const auto name = track->getName().trim();
-        const auto fallback = (isGroup ? "Group " : "Track ") + juce::String (plan.numStems);
-
-        plan.stems.push_back ({ track,
-                                juce::String (plan.numStems).paddedLeft ('0', 2) + " "
-                                    + juce::File::createLegalFileName (name.isNotEmpty() ? name : fallback) });
+        addStem ("group:" + group.getId(), group.getName(), true, ! group.isMuted() && (! anySolo || memberSoloed));
     }
 
     return plan;
@@ -562,37 +556,25 @@ sync::RenderOutput ExportComponent::getRenderOutput() const
     return output;
 }
 
-te::TimeRange ExportComponent::getTimeRange() const
+juce::Range<double> ExportComponent::getTimeRange() const
 {
     if (const auto loop = getSelectedGameLoop())
         return loop->range;
 
     const auto tail = tailButton.getToggleState() ? 1.0 : 0.0;
+    const sync::TempoMap tempo (song);
 
     if (rangeBox.getSelectedId() == (int) Range::loopRange && song.hasLoopRange())
-    {
-        const auto beats = te::BeatRange (te::BeatPosition::fromBeats (song.getLoopStart()),
-                                          te::BeatPosition::fromBeats (song.getLoopEnd()));
-        const auto time = edit.tempoSequence.toTime (beats);
+        return { tempo.secondsAt (song.getLoopStart()), tempo.secondsAt (song.getLoopEnd()) + tail };
 
-        return { time.getStart(),
-                 te::TimePosition::fromSeconds (time.getEnd().inSeconds() + tail) };
-    }
-
-    // From the playlist, not from edit.getLength(): in Pattern mode the live
-    // Edit holds the auditioned patterns rather than the song, and its length
-    // is theirs. The render switches the Edit over to the song (see
-    // onRenderingChanged); the range has to be the song's before that.
-    const auto end = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (song.getLengthBeats()));
-
-    return { te::TimePosition(),
-             te::TimePosition::fromSeconds (end.inSeconds() + tail) };
+    // From the playlist, whatever is auditioned: an export is of the song.
+    return { 0.0, tempo.secondsAt (song.getLengthBeats()) + tail };
 }
 
 void ExportComponent::updateRangeSummary()
 {
     const auto range = getTimeRange();
-    const auto seconds = range.getLength().inSeconds();
+    const auto seconds = range.getLength();
 
     if (seconds <= 0.0)
     {
@@ -606,8 +588,8 @@ void ExportComponent::updateRangeSummary()
         return;
     }
 
-    auto text = formatDuration (range.getStart().inSeconds())
-                    + " - " + formatDuration (range.getEnd().inSeconds())
+    auto text = formatDuration (range.getStart())
+                    + " - " + formatDuration (range.getEnd())
                     + "  (" + juce::String (seconds, 1) + " s, "
                     + (isMp4Export() ? [this]
                        {
@@ -738,12 +720,7 @@ void ExportComponent::renderTo (const juce::File& destination)
         job.destination = videoAudio;
     }
 
-    // Every track, spelled out. Not the renderToFile overload that takes a
-    // track array: that one wraps the render in a ScopedTrackSoloIsolator,
-    // which unmutes everything it is asked to render, so a generator muted in
-    // the mixer would still be audible in the file.
-    job.tracks = te::toBitSet (te::getAllTracks (edit));
-
+    // Every track (Job::tracks left empty), muted ones as muted.
     stemFolder = juce::File();
 
     std::vector<Job> batch;
@@ -776,24 +753,16 @@ void ExportComponent::renderStemsTo (const juce::File& folder)
     // generator called "Bass 2.0" back to "Bass 2".
     const auto suffix = getSelectedExtension();
 
-    // The return busses go into every stem. A track's share of the reverb is
-    // part of that track, and nothing else is in the render to feed them --
-    // an excluded track's send is not in the graph at all, so what comes back
-    // is only ever this stem's. The master plugins stay out: they belong to
-    // the mix, and would be applied a second time when the stems are summed.
+    // The return busses go into every stem (sync::stemTrackIds). A track's
+    // share of the reverb is part of that track. The master plugins stay out:
+    // they belong to the mix, and would be applied a second time when the
+    // stems are summed.
     //
     // The group busses are not added the same way, and must not be: a bus
     // pulls in everything that feeds it whether or not the render asked for
     // those tracks, so one group in the list would put every track of that
     // group into every stem. A group is a stem in its own right instead (see
     // planStems).
-    const auto allTracks = te::getAllTracks (edit);
-    juce::BigInteger returnTracks;
-
-    for (auto track : allTracks)
-        if (sync::isReturnTrack (*track))
-            setTrackBit (returnTracks, allTracks, track);
-
     std::vector<Job> batch;
 
     for (const auto& stem : plan.stems)
@@ -801,8 +770,7 @@ void ExportComponent::renderStemsTo (const juce::File& folder)
         Job job;
         job.destination = folder.getChildFile (stem.name + suffix);
         job.label = stem.name;
-        job.tracks = returnTracks;
-        setTrackBit (job.tracks, allTracks, stem.track);
+        job.tracks = sync::stemTrackIds (song, stem.trackId);
         job.includeMasterPlugins = false;
 
         // A generator with nothing to play writes a silent file rather than
@@ -830,18 +798,14 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
         return;
     }
 
-    if (getTimeRange().getLength().inSeconds() <= 0.0)
+    if (getTimeRange().getLength() <= 0.0)
     {
         setStatus (TRANS ("Nothing to render"), errorColour);
         return;
     }
 
-    // Playback and rendering cannot both own the graph; ScopedRenderStatus
-    // would drop the playback context anyway, this just leaves the transport
-    // showing the truth.
-    edit.getTransport().stop (false, false);
-
-    // Before anything reads the Edit: in Pattern mode it is not the song yet.
+    // The owner holds playback off for the batch (and puts the mastering
+    // chain in as asked).
     setToldRendering (true);
 
     // A singer synthesises its notes on worker threads, and a render started
@@ -856,14 +820,6 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
     bytesWritten = 0;
     progressForBar = 0.0;
 
-    // Held for the whole batch rather than per file -- a stem export would
-    // otherwise hand the transport back and take it again between every one --
-    // and destroyed on the message thread with reallocateOnDestruction set,
-    // which is what gives the transport its playback context back afterwards.
-    // (tracktion's own EditRenderer::render passes false here because it
-    // destroys the object on the render thread.)
-    renderStatus = std::make_unique<te::Edit::ScopedRenderStatus> (edit, true);
-
     if (! startCurrentJob())
         return;   // it has reported and torn down
 
@@ -877,27 +833,25 @@ bool ExportComponent::startCurrentJob()
 
     job.destination.deleteFile();
 
-    te::Renderer::Parameters params (edit);
-    params.destFile = job.destination;
-    params.audioFormat = formats->getWavFormat();
-    params.bitDepth = isMp4Export() ? 24 : bitDepthBox.getSelectedId();
-    params.sampleRateForAudio = (double) sampleRateBox.getSelectedId();
+    sync::CoreExportRequest request;
+    request.destFile = job.destination;
+    request.sampleRate = (double) sampleRateBox.getSelectedId();
     // The device's, so a render lands on the same block boundaries playback
-    // did -- but not its zero: a device that never opened would otherwise
+    // does -- but not its zero: a device that never opened would otherwise
     // leave the render asking for blocks of nothing.
-    params.blockSizeForAudio = AudioDevices::currentBlockSize();
-    params.time = getTimeRange();
-    params.usePlugins = true;
-    params.useMasterPlugins = job.includeMasterPlugins;
-    params.checkNodesForAudio = job.requireAudio;
-    params.tracksToDo = job.tracks;
+    request.blockSize = AudioDevices::currentBlockSize();
+    request.time = getTimeRange();
+    request.tracks = job.tracks;
+    request.useMasterPlugins = job.includeMasterPlugins;
+    request.checkNodesForAudio = job.requireAudio;
+    request.mastering = masteringButton.getToggleState();
 
-    // Started early and trimmed afterwards: tracktion's first block is wrong
+    // Started early and trimmed afterwards: the first block is wrong
     // whenever the graph has latency -- the master limiter's is enough.
-    preroll = sync::applyPreroll (params);
+    preroll = sync::applyPreroll (request.destFile, request.time, request.blockSize, request.sampleRate);
 
     juce::String why;
-    renderJob = RenderJob::create (params, song, why);
+    renderJob = RenderJob::create (request, song, why);
 
     if (renderJob == nullptr)
     {
@@ -936,14 +890,11 @@ void ExportComponent::stopRender (bool deletePartialFile)
 {
     stopTimer();
 
-    // Order matters: the thread is the only thing running the task, and the
-    // render status has to outlive both so the transport is not reallocated
-    // into a graph that is still being rendered.
+    // Order matters: the thread is the only thing running the task.
     renderThread.reset();
     renderJob.reset();
-    renderStatus.reset();
 
-    // The transport is back, so the Edit can go back to what it was playing.
+    // Playback can have the song back.
     setToldRendering (false);
 
     // Only the file that was being written: the stems already finished are
@@ -1079,8 +1030,8 @@ void ExportComponent::startVideo()
     job.destination = videoDestination;
     job.scene = visual::VisualScene::build (song, nullptr);
     job.size = job.scene.size;
-    job.startSeconds = range.getStart().inSeconds();
-    job.lengthSeconds = range.getLength().inSeconds();
+    job.startSeconds = range.getStart();
+    job.lengthSeconds = range.getLength();
 
     videoThread = std::make_unique<VideoThread> (std::move (job));
     videoThread->startThread (juce::Thread::Priority::normal);
