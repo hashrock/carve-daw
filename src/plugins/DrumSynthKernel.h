@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
 
 namespace carve::plugins
@@ -55,8 +56,34 @@ public:
     enum class Drum { kick, rim, snare, clap, closedHat, openHat, lowTom, midTom, highTom, cowbell };
     static constexpr int numDrums = 10;
 
-    static int getNoteForDrum (Drum);
+    static constexpr int getNoteForDrum (Drum drum)
+    {
+        switch (drum)
+        {
+            case Drum::kick:      return 36;
+            case Drum::rim:       return 37;
+            case Drum::snare:     return 38;
+            case Drum::clap:      return 39;
+            case Drum::lowTom:    return 41;
+            case Drum::closedHat: return 42;
+            case Drum::midTom:    return 45;
+            case Drum::openHat:   return 46;
+            case Drum::highTom:   return 48;
+            case Drum::cowbell:   return 56;
+        }
+
+        return 36;
+    }
+
     static const char* getDrumName (Drum);
+
+    // The editor, as data (kernels/plugin/EditorLayout.h): one column per
+    // drum, laid out like the machine's own front panel -- the pad at the top
+    // and its knobs under it, so the pad just hit is over the knobs that
+    // change it. The level knobs line up across the top of every column and
+    // read as the kit's mixer; what else a drum has sits below, smaller. The
+    // three toms share a column, as they share their decay and level.
+    static const kernels::layout::EditorLayout editorLayout;
 
     // What a drum is doing, for the editor's pads to light from. The synth is
     // the only thing that knows: its voices are where a hit turns into sound,

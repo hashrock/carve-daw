@@ -5,6 +5,10 @@
 // The patch is the PLUGIN element's properties, the same map a .carvepreset
 // holds, so a sound made here goes back into the app as a preset file.
 
+import { toProportion, fromProportion, format } from "./values.js";
+import { renderLayout } from "./layout.js";
+import { compileWasm, createAudio } from "./audio.js";
+
 const STORE = "carve-web-playground";
 const STRUCTURAL = new Set(["type", "id", "enabled", "process", "windowX", "windowY", "windowLocked", "quickParamName", "carveEffectId"]);
 
@@ -40,53 +44,6 @@ function setStatus(text, error = false) {
 }
 
 // ---------------------------------------------------------------------------
-// Values: the app's NormalisableRange (start, end, interval, skew), and the
-// app's value text, its unit read from what the app shows at the default.
-
-function toProportion(p, v) {
-  let x = (v - p.min) / (p.max - p.min);
-  x = Math.min(1, Math.max(0, x));
-  return p.skew !== 1 && x > 0 ? Math.exp(Math.log(x) * p.skew) : x;
-}
-
-function fromProportion(p, x) {
-  if (p.skew !== 1 && x > 0) x = Math.exp(Math.log(x) / p.skew);
-  let v = p.min + (p.max - p.min) * x;
-  if (p.interval > 0) v = p.min + Math.round((v - p.min) / p.interval) * p.interval;
-  return Math.min(p.max, Math.max(p.min, Number(v.toPrecision(7))));
-}
-
-function unitOf(p) {
-  const t = p.text ?? "";
-  const n = parseFloat(t.replace(/[^0-9.+-]/g, ""));
-  if (/%$/.test(t)) return p.min < 0 ? "bipolar" : "percent";
-  if (/kHz|Hz/.test(t)) return "hz";
-  if (/ms$| s$/.test(t)) return "seconds";
-  if (/st$/.test(t)) return "semitones";
-  if (/ct$/.test(t)) return "cents";
-  if (/^(C|L\d+|R\d+)$/.test(t)) return "pan";
-  if (/dB/.test(t)) return p.default > 0 && Math.abs(n - 20 * Math.log10(p.default)) < 0.11 ? "gain" : "db";
-  return "plain";
-}
-
-const signed = (x, d = 0) => (x > 0 ? "+" : "") + x.toFixed(d);
-
-function format(p, v) {
-  switch ((p.unit ??= unitOf(p))) {
-    case "percent": return Math.round(v * 100) + "%";
-    case "bipolar": return signed(Math.round(v * 100)) + "%";
-    case "hz": return v < 1000 ? v.toFixed(v < 10 ? 2 : 0) + " Hz" : (v / 1000).toFixed(2) + " kHz";
-    case "seconds": return v < 1 ? (v * 1000).toFixed(v < 0.01 ? 1 : 0) + " ms" : v.toFixed(2) + " s";
-    case "semitones": return signed(Math.round(v)) + " st";
-    case "cents": return signed(Math.round(v)) + " ct";
-    case "pan": { const x = Math.round(v * 100); return x === 0 ? "C" : (x < 0 ? "L" : "R") + Math.abs(x); }
-    case "gain": return v <= 0 ? "-inf dB" : (20 * Math.log10(v)).toFixed(1) + " dB";
-    case "db": return v.toFixed(1) + " dB";
-    default: return String(Number(v.toPrecision(4)));
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Controls
 
 function groupOf(g, name) {
@@ -105,11 +62,29 @@ function shortName(group, name) {
 
 const controls = new Map(); // property -> { update(value) }
 
+let layoutEditor = null;
+
 function buildControls() {
   const g = gen();
   const root = el("controls");
   root.replaceChildren();
   controls.clear();
+  layoutEditor = null;
+  root.classList.toggle("has-layout", !!g.layout);
+
+  // A type with a layout table is drawn as the app draws it (layout.js);
+  // the rest get a slider per parameter.
+  if (g.layout) {
+    layoutEditor = renderLayout(g.layout, g.params, {
+      value: (property) => patch()[property],
+      set: setProp,
+      padDown: (note) => noteOn(note),
+      padUp: (note) => noteOff(note),
+    });
+    root.append(layoutEditor.element);
+    refreshControls();
+    return;
+  }
 
   const groups = new Map();
   const groupEl = (name) => {
@@ -211,6 +186,7 @@ function stagesEditor() {
 function refreshControls() {
   const p = patch();
   for (const [prop, c] of controls) c.update(p[prop]);
+  layoutEditor?.refresh();
   const area = el("patch-json");
   if (document.activeElement !== area) area.value = JSON.stringify(p, null, 2);
   area.classList.remove("invalid");
@@ -278,6 +254,7 @@ el("patch-json").oninput = (e) => {
     state.patches[state.type] = v;
     save();
     for (const [prop, c] of controls) c.update(v[prop]);
+    layoutEditor?.refresh();
     post({ type: "patch", patch: v });
   } catch {
     e.target.classList.add("invalid");
@@ -375,42 +352,24 @@ function post(message) {
   audio?.node.port.postMessage(message);
 }
 
-async function compileWasm() {
-  const response = await fetch("carve_web.wasm", { cache: "no-store" });
-  if (!response.ok) throw new Error("carve_web.wasm is missing: run scripts/web-playground.sh");
-  return WebAssembly.compile(await response.arrayBuffer());
-}
-
 async function startAudio() {
   if (audio) {
     await audio.ctx.resume();
     return;
   }
-  const ctx = new AudioContext({ latencyHint: "interactive" });
-  await ctx.audioWorklet.addModule("worklet.js");
-  const module = await compileWasm();
-  const node = new AudioWorkletNode(ctx, "carve", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { module } });
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 4096;
-  // The scope sees the generator as it is; the output level is only for
-  // listening (the app's master and its limiter are not here).
-  const out = ctx.createGain();
-  out.gain.value = Math.pow(10, state.outLevel / 20);
-  node.connect(analyser);
-  node.connect(out);
-  out.connect(ctx.destination);
-  node.port.onmessage = (e) => {
-    const m = e.data;
-    if (m.type === "error") setStatus(m.message, true);
-    else if (m.type === "ok" && status.classList.contains("error")) setStatus("");
-  };
-  audio = { ctx, node, analyser, out };
+  audio = await createAudio({
+    outDb: state.outLevel,
+    onMessage: (m) => {
+      if (m.type === "error") setStatus(m.message, true);
+      else if (m.type === "ok" && status.classList.contains("error")) setStatus("");
+    },
+  });
   post({ type: "bpm", bpm: state.bpm });
   post({ type: "generator", appType: state.type, patch: patch() });
   sendLoop(true);
   el("start").textContent = "Audio on";
   el("start").classList.remove("primary");
-  setStatus(`${ctx.sampleRate} Hz`);
+  setStatus(`${audio.ctx.sampleRate} Hz`);
   draw();
 }
 
@@ -421,6 +380,8 @@ el("start").onclick = () => startAudio().catch((err) => setStatus(String(err), t
 async function pollBuild() {
   try {
     const r = await fetch("build-id.txt", { cache: "no-store" });
+    // Only the local server writes one; the published site has none.
+    if (r.status === 404) return;
     if (r.ok) {
       const text = (await r.text()).trim();
       const [wasm, assets] = text.split(" ");
@@ -447,11 +408,13 @@ const down = new Set();
 function noteOn(n, velocity = state.velocity) {
   post({ type: "midi", data: [0x90, n, velocity] });
   document.querySelector(`.key[data-note="${n}"]`)?.classList.add("down");
+  layoutEditor?.lightPad(n, true);
 }
 
 function noteOff(n) {
   post({ type: "midi", data: [0x80, n, 0] });
   document.querySelector(`.key[data-note="${n}"]`)?.classList.remove("down");
+  layoutEditor?.lightPad(n, false);
 }
 
 document.addEventListener("keydown", (e) => {

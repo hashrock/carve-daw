@@ -72,8 +72,30 @@ node check.mjs www/carve_web.wasm /tmp/n.f32 carveWavetable "Bass: Reese" 48000
   - 原因: carve-core は sin や exp などをプラットフォームの libm で計算している (C++ と合わせるため)。wasm の libm は Apple のものとも glibc のものとも違い、最後の数ビットがずれる。アプリでも Mac と Linux の間で同じ程度の差がある。
 - **FFT**: wasm には vDSP がないので、テーブルは `portable-fft` で作る。Linux と Windows のアプリと同じ作り方で、Mac のアプリとは違う。
 
+## エディターの配置表とヘルプ (2026-12-13)
+
+楽器やエフェクトのパネルの並びを、型ごとの表 (データ) にした。アプリもこのページも、同じ表からパネルを作る。
+
+- **表**: `src/kernels/plugin/EditorLayout.h` の `EditorLayout`。セクション (箱)、その中のつまみの並びと大きさ、見出しのメニューとスイッチ、パッドを、上から順に並べた平らな一覧。つまみはパラメーターの表 (`K::parameters`) の番号で指す。表は型のパラメーターの表の隣に置く (Drum Synth なら `DrumSynthKernel::editorLayout`)。型の一覧は `src/plugins/EditorLayouts.cpp`。
+  - C++ の表にしたのは、いまパラメーターの表が C++ にあり、番号をコンパイル時に確かめられるから。中身は UI のことを何も知らないただのデータなので、型が Rust に移るときは、パラメーターの表と一緒にそのままの形で移せる。
+- **アプリ**: `src/app/LayoutPage.{h,cpp}` が表からパネルを作る。部品は前と同じ `Knobs.h` の `KnobSection` と `NormalisedKnob`。Drum Synth のエディターはこれに載せ替えた。前のパネルとピクセル単位で同じ (プリセットの帯の「?」を除く)。
+- **Web**: `carve-render --dump-web-generators` が表を `generators.json` の `layout` に書き出し、`www/layout.js` がアプリと同じ寸法で描く (つまみの描き方は `RotaryDial::paint` を写した)。表のある型は、playground でもスライダーの代わりにこのパネルが出る。
+- **ヘルプ**: `www/help/<ページ>/index.html` が 1 型 1 ページ。左に記事、右にその型のパネル (`help/help.js`)。記事の中の `<button data-set='{"kickDecay":1.4}' data-play="36">` は、押すとつまみを動かして鳴らす。ページの名前は表の `helpPage` に書き、アプリのプリセットの帯の「?」がそのページを開く (`src/app/HelpLink.h`)。
+- **公開**: `.github/workflows/web-pages.yml` が main への push で `www/` と wasm を GitHub Pages に出す。https://hashrock.github.io/carve-daw/ が playground、`/help/<ページ>/` がヘルプ。リポジトリの Settings > Pages の Source を「GitHub Actions」にしておく必要がある。公開されるのは `www/` の中身だけで、`generators.json` はアプリの工場出荷のプリセットとパラメーターの表だけを持つ。
+- **確かめ方**: アプリ側は `carve-playground --story LayoutPage` (表から作ったパネルを、エンジンなしの値で出す)。Web 側はこのページを開いて比べる。
+
+### 型を表に載せる手順
+
+1. 型のカーネルの隣に `static const kernels::layout::EditorLayout editorLayout;` を置き、今のエディターの組み立てをそのまま表に書き写す。
+2. `src/plugins/EditorLayouts.cpp` の一覧に足す。
+3. エディターを `LayoutPage` に替え、前後のスナップショットを比べる。
+4. `--dump-web-generators` を回して `generators.json` を更新する (Web で鳴らせる型なら)。
+5. ヘルプのページを書くなら、`helpPage` に名前を入れ、`www/help/<名前>/index.html` を足し、`www/help/index.html` の一覧に載せる。
+
 ## まだやっていないこと
 
 - Wavetable の取り込んだテーブル (`WAVETABLE_A` / `B` の子要素) は鳴らさない。ファクトリーテーブルの番号だけを使う。
 - エフェクト。carve-core にはまだ自前のエフェクトがない (`effect.rs` はホストのものだけ)。
-- `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側を変えたら `--refresh` すること。
+- `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
+- 配置表のグラフ (エンベロープやフィルターの曲線)。Drum Synth のパネルにはグラフがないので、まだ表に入れていない。最初にグラフのある型を載せるときに、曲線を Rust で計算して両方で線を引く形で足す。
+- 表に載っているのは Drum Synth だけ。Slate などはまだ手で組んだパネル。

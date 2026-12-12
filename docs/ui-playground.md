@@ -193,6 +193,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Controls/ParameterKnob | Small / Large（フェイクの `AutomatableParameter`） |
 | Controls/ParameterSliderRow | Rows / Narrow |
 | Effects/Ducker | Classic pump (playing) / Synced 1/4, slow swell / Hardcore: hold, steep / Gentle, springs back / No trigger (passes through)（エフェクト画面の上部: トリガー・`DuckerGraph`・スライダー。パラメータはプラグインと同じ範囲のダミー） |
+| Generators/LayoutPage | Drum Synth / Drum Synth, turned / Header controls and bands（配置表 `kernels/plugin/EditorLayout.h` から `app::LayoutPage` が作るパネル。値はストーリーが持つ。[carve-core/docs/web.md](../carve-core/docs/web.md)） |
 | Generators/WavetableEditor | Default / Busy（Wavetable シンセのエディタ全体。エンジンの代わりにカーネルの `devhost::StandaloneWavetable` を渡す。[kernels.md](kernels.md)） |
 | Flipbook/FlipbookColourPicker | Palette colour |
 | Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |

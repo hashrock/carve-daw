@@ -124,6 +124,11 @@ private:
     juce::TextButton menuButton { "Presets" };
     juce::Label nameLabel;
 
+    // The type's page in the interactive help (HelpLink.h), at the bar's
+    // right end; only for a type that has one.
+    juce::URL helpPage;
+    juce::TextButton helpButton { "?" };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetBar)
 };
 

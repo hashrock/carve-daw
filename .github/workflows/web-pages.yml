@@ -1,0 +1,77 @@
+name: web pages
+
+# The web playground and the interactive help (carve-core/web/www) on GitHub
+# Pages: https://hashrock.github.io/carve-daw/ is the playground, and
+# /help/<page> is the page the app's "?" button opens (src/app/HelpLink.h).
+#
+# What is published is www/ as it is in the repository plus the wasm built
+# here: the pages, generators.json (the app's parameter tables and factory
+# presets, nothing of anyone's songs) and the help articles.
+#
+# Needs the repository's Settings > Pages > Source set to "GitHub Actions".
+on:
+  push:
+    branches: [main]
+    paths:
+      - carve-core/**
+      - .github/workflows/web-pages.yml
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core/web -> ../target
+
+      - name: Build the wasm
+        working-directory: carve-core/web
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/carve-core/target
+        run: |
+          cargo build --release --lib --target wasm32-unknown-unknown
+          node check.mjs "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/carve_web.wasm"
+
+      # www/ as committed, with the wasm beside it. build-id.txt is the
+      # playground's rebuild signal on localhost; the site has none, and the
+      # page skips the check when it is missing.
+      - name: Assemble the site
+        run: |
+          mkdir -p site
+          cp -R carve-core/web/www/. site/
+          cp carve-core/target/wasm32-unknown-unknown/release/carve_web.wasm site/
+          rm -f site/build-id.txt site/.gitignore
+          touch site/.nojekyll
+          ls -R site | head -40
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

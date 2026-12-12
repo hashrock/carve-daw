@@ -5,6 +5,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "Knobs.h"
+#include "LayoutPage.h"
 #include "ParameterRows.h"
 
 namespace te = tracktion;
@@ -61,6 +62,34 @@ public:
                           displayName, knobSize)
     {
     }
+};
+
+// A plugin's parameters, by index, for a LayoutPage. `parameterAt` is asked
+// only while `isAlive` says the plugin is still there.
+class EngineLayoutParameters : public LayoutParameters
+{
+public:
+    EngineLayoutParameters (std::function<te::AutomatableParameter& (int)> parameterAtIndex,
+                            std::function<bool()> isAliveCheck)
+        : parameterAt (std::move (parameterAtIndex)), isAlive (std::move (isAliveCheck)) {}
+
+    bool isAvailable() const override  { return isAlive(); }
+
+    std::shared_ptr<KnobParameter> getKnob (int index) override
+    {
+        return std::make_shared<EngineKnobParameter> (parameterAt (index), isAlive);
+    }
+
+    float getValue (int index) const override  { return parameterAt (index).getCurrentBaseValue(); }
+
+    void setValue (int index, float value) override
+    {
+        parameterAt (index).setParameter (value, juce::sendNotification);
+    }
+
+private:
+    std::function<te::AutomatableParameter& (int)> parameterAt;
+    std::function<bool()> isAlive;
 };
 
 } // namespace carve::app

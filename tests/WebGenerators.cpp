@@ -7,6 +7,7 @@
 #include "kernels/wavetable/WavetableKernel.h"
 #include "kernels/wavetable/WavetableParams.h"
 #include "plugins/DrumSynthKernel.h"
+#include "plugins/EditorLayouts.h"
 #include "plugins/FactoryPresets.h"
 
 namespace te = tracktion;
@@ -164,6 +165,87 @@ namespace
         return list;
     }
 
+    const char* kindName (kernels::layout::Kind kind)
+    {
+        using kernels::layout::Kind;
+
+        switch (kind)
+        {
+            case Kind::pageRow: return "pageRow";
+            case Kind::section: return "section";
+            case Kind::row:     return "row";
+            case Kind::knob:    return "knob";
+            case Kind::choice:  return "choice";
+            case Kind::toggle:  return "toggle";
+            case Kind::pad:     return "pad";
+        }
+
+        return "";
+    }
+
+    // A type's editor layout (kernels/plugin/EditorLayout.h) as the page
+    // draws it: the items in order, a parameter named by its property as
+    // well as its index, so the page need not count.
+    juce::var layoutOf (const kernels::layout::EditorLayout& layout)
+    {
+        const auto infos = layout.parameters;
+        using kernels::layout::Kind;
+        juce::Array<juce::var> items;
+
+        for (const auto& item : layout.items)
+        {
+            auto o = object();
+            auto* d = o.getDynamicObject();
+
+            d->setProperty ("kind", kindName (item.kind));
+
+            if (juce::isPositiveAndBelow (item.parameter, (int) infos.size()))
+            {
+                d->setProperty ("parameter", item.parameter);
+                d->setProperty ("property", infos[(size_t) item.parameter].property);
+            }
+
+            if (*item.text != 0)
+                d->setProperty ("text", juce::String::fromUTF8 (item.text));
+
+            switch (item.kind)
+            {
+                case Kind::knob:
+                {
+                    const char* sizes[] { "small", "medium", "large", "xlarge" };
+                    d->setProperty ("size", sizes[(int) item.size]);
+                    break;
+                }
+                case Kind::choice:
+                    d->setProperty ("options", juce::String::fromUTF8 (item.options));
+                    d->setProperty ("values", juce::String::fromUTF8 (item.values));
+                    break;
+                case Kind::pad:
+                    d->setProperty ("note", item.note);
+                    d->setProperty ("id", item.id);
+                    break;
+                case Kind::section:
+                    d->setProperty ("columns", item.columns);
+                    d->setProperty ("centred", item.centred);
+                    break;
+                case Kind::pageRow:
+                case Kind::row:
+                case Kind::toggle:
+                    break;
+            }
+
+            items.add (o);
+        }
+
+        auto o = object();
+        o.getDynamicObject()->setProperty ("items", items);
+
+        if (layout.helpPage != nullptr)
+            o.getDynamicObject()->setProperty ("helpPage", layout.helpPage);
+
+        return o;
+    }
+
     // A plugin's settings as a preset keeps them: its tree's properties,
     // less what says where it sits in the Edit.
     juce::var settingsOf (te::Plugin& plugin)
@@ -229,6 +311,12 @@ int dumpWebGenerators (te::Engine& engine, const juce::File& file)
     juce::Array<juce::var> list;
     list.add (generator (*edit, "carveWavetable", "Wavetable", params (kernels::wt::WavetableKernel::parameters), wavetableChoices()));
     list.add (generator (*edit, "carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
+
+    // The layouts, for the types that have one (plugins/EditorLayouts.h).
+    for (auto& g : list)
+        if (auto* d = g.getDynamicObject())
+            if (const auto* layout = plugins::findEditorLayout (d->getProperty ("type").toString()))
+                d->setProperty ("layout", layoutOf (*layout));
     list.add (generator (*edit, "carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
 
     for (const auto& g : list)

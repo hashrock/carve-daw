@@ -379,6 +379,7 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableKernel.cpp
     src/kernels/plugin/PluginKernel.h
     src/kernels/plugin/Exchange.h
+    src/kernels/plugin/EditorLayout.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
     src/kernels/compressor/Compressor.h
@@ -524,6 +525,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/StereoImagerPlugin.h
     src/plugins/DrumSynthKernel.h
     src/plugins/DrumSynthKernel.cpp
+    src/plugins/EditorLayouts.h
+    src/plugins/EditorLayouts.cpp
     src/plugins/DrumSynthPlugin.h
     src/plugins/GabberKickDsp.h
     src/plugins/GabberKickDsp.cpp
@@ -1313,6 +1316,9 @@ target_sources(carve PRIVATE
     src/app/WavetableEditor.cpp
     src/app/SoundFontEditor.cpp
     src/app/DrumSynthEditor.cpp
+    src/app/LayoutPage.h
+    src/app/LayoutPage.cpp
+    src/app/HelpLink.h
     src/app/VocalModelEditor.cpp
     src/app/PianoEditor.cpp
     src/app/BassModelEditor.cpp
@@ -1767,6 +1773,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/SampleBrowser.cpp
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
+        src/app/LayoutPage.cpp
+        # The layout tables the layout stories draw.
+        src/plugins/DrumSynthKernel.cpp
         # The Wavetable editor's synth: the kernel's, with no engine.
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.

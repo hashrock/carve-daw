@@ -1,0 +1,29 @@
+/* A help page: the article on the left, the generator's editor on the right,
+   staying in view while the article scrolls. */
+@import url("../style.css");
+
+body.help { margin: 0; }
+.help-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 680px) auto;
+  gap: 24px;
+  padding: 16px 24px;
+  align-items: start;
+}
+.help-header { padding: 12px 24px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; align-items: baseline; }
+.help-header a { color: var(--dim); text-decoration: none; }
+article { font-size: 15px; line-height: 1.8; }
+article h1 { font-size: 24px; margin: 0 0 12px; }
+article h2 { font-size: 18px; margin: 32px 0 8px; color: var(--accent); text-transform: none; letter-spacing: 0; }
+article h3 { font-size: 15px; margin: 20px 0 4px; color: var(--text); }
+article p, article li { color: var(--text); }
+article dt { font-weight: 600; margin-top: 10px; }
+article dd { margin: 0 0 0 1.2em; color: var(--text); }
+article button[data-set] { margin: 2px 0; }
+article .note { color: var(--dim); font-size: 13px; }
+.help-editor { position: sticky; top: 12px; display: grid; gap: 10px; }
+.help-editor .row { margin: 0; }
+@media (max-width: 1100px) {
+  .help-layout { grid-template-columns: 1fr; }
+  .help-editor { position: static; order: -1; }
+}

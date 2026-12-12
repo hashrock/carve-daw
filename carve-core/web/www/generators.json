@@ -3398,7 +3398,269 @@
             "snareLevel": 0.0
           }
         }
-      ]
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "columns": 2,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "Kick",
+            "note": 36,
+            "id": 0
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "kickLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "kickTune",
+            "text": "Tune",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "kickDecay",
+            "text": "Decay",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "kickSweep",
+            "text": "Sweep",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "kickDrive",
+            "text": "Drive",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "kickClick",
+            "text": "Click",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "Rim",
+            "note": 37,
+            "id": 1
+          },
+          {
+            "kind": "knob",
+            "parameter": 12,
+            "property": "rimLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "Snare",
+            "note": 38,
+            "id": 2
+          },
+          {
+            "kind": "knob",
+            "parameter": 13,
+            "property": "snareLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "snareSnappy",
+            "text": "Snappy",
+            "size": "small"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "snareDecay",
+            "text": "Decay",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "Clap",
+            "note": 39,
+            "id": 3
+          },
+          {
+            "kind": "knob",
+            "parameter": 14,
+            "property": "clapLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "clapDecay",
+            "text": "Decay",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "CH",
+            "note": 42,
+            "id": 4
+          },
+          {
+            "kind": "knob",
+            "parameter": 15,
+            "property": "closedHatLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "closedHatDecay",
+            "text": "Decay",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "OH",
+            "note": 46,
+            "id": 5
+          },
+          {
+            "kind": "knob",
+            "parameter": 16,
+            "property": "openHatLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "openHatDecay",
+            "text": "Decay",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "columns": 2,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "LT",
+            "note": 41,
+            "id": 6
+          },
+          {
+            "kind": "pad",
+            "text": "MT",
+            "note": 45,
+            "id": 7
+          },
+          {
+            "kind": "pad",
+            "text": "HT",
+            "note": 48,
+            "id": 8
+          },
+          {
+            "kind": "knob",
+            "parameter": 17,
+            "property": "tomLevel",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "tomDecay",
+            "text": "Decay",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "columns": 1,
+            "centred": true
+          },
+          {
+            "kind": "pad",
+            "text": "Bell",
+            "note": 56,
+            "id": 9
+          },
+          {
+            "kind": "knob",
+            "parameter": 18,
+            "property": "cowbellLevel",
+            "text": "Level",
+            "size": "large"
+          }
+        ],
+        "helpPage": "drum-synth"
+      }
     },
     {
       "type": "carveGabberKick",

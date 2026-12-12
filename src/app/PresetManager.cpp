@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "HelpLink.h"
 
 #include "model/LegacyInstruments.h"
 #include "plugins/HostedPlugin.h"
@@ -306,6 +307,17 @@ PresetBar::PresetBar (te::Plugin& plugin)
     nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     addAndMakeVisible (nameLabel);
 
+    helpPage = helpPageFor (plugin.getPluginType());
+
+    if (! helpPage.isEmpty())
+    {
+        helpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
+        helpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
+        helpButton.setTooltip (TRANS ("How this works, with the sound to try, in the interactive help (opens the browser)"));
+        helpButton.onClick = [this] { helpPage.launchInDefaultBrowser(); };
+        addAndMakeVisible (helpButton);
+    }
+
     setCurrentPreset ({});
 
     // An external plugin opens on whatever program it is sitting on, so say
@@ -326,6 +338,9 @@ void PresetBar::resized()
 {
     auto area = getLocalBounds().reduced (4, 2);
     menuButton.setBounds (area.removeFromLeft (68));
+
+    if (helpButton.isVisible())
+        helpButton.setBounds (area.removeFromRight (24));
     nameLabel.setBounds (area.withTrimmedLeft (6));
 }
 
