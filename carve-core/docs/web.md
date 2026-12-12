@@ -81,7 +81,7 @@ node check.mjs www/carve_web.wasm /tmp/n.f32 carveWavetable "Bass: Reese" 48000
 - **アプリ**: `src/app/LayoutPage.{h,cpp}` が表からパネルを作る。部品は前と同じ `Knobs.h` の `KnobSection` と `NormalisedKnob`。Drum Synth のエディターはこれに載せ替えた。前のパネルとピクセル単位で同じ (プリセットの帯の「?」を除く)。
 - **Web**: `carve-render --dump-web-generators` が表を `generators.json` の `layout` に書き出し、`www/layout.js` がアプリと同じ寸法で描く (つまみの描き方は `RotaryDial::paint` を写した)。表のある型は、playground でもスライダーの代わりにこのパネルが出る。
 - **ヘルプ**: `www/help/<ページ>/index.html` が 1 型 1 ページ。左に記事、右にその型のパネル (`help/help.js`)。記事の中の `<button data-set='{"kickDecay":1.4}' data-play="36">` は、押すとつまみを動かして鳴らす。ページの名前は表の `helpPage` に書き、アプリのプリセットの帯の「?」がそのページを開く (`src/app/HelpLink.h`)。
-- **公開**: `.github/workflows/web-pages.yml` が main への push で `www/` と wasm を GitHub Pages に出す。https://hashrock.github.io/carve-daw/ が playground、`/help/<ページ>/` がヘルプ。リポジトリの Settings > Pages の Source を「GitHub Actions」にしておく必要がある。公開されるのは `www/` の中身だけで、`generators.json` はアプリの工場出荷のプリセットとパラメーターの表だけを持つ。
+- **公開**: サイト全体を出す `.github/workflows/pages.yml` が、紹介ページ (`website/`) の下の `docs/` に `www/` と wasm を置いて GitHub Pages に出す。https://hashrock.github.io/carve-daw/docs/ が playground、`/docs/help/<ページ>/` がヘルプ。Pages の公開はサイト全体の置き換えなので、ワークフローを分けると紹介ページと更新フィードが消える (2026-12-13 に一度消えた)。公開されるのは `www/` の中身だけで、`generators.json` はアプリの工場出荷のプリセットとパラメーターの表だけを持つ。
 - **確かめ方**: アプリ側は `carve-playground --story LayoutPage` (表から作ったパネルを、エンジンなしの値で出す)。Web 側はこのページを開いて比べる。
 
 ### 型を表に載せる手順
