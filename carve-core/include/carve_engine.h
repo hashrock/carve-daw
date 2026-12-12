@@ -1,0 +1,138 @@
+// carve-core's playback for a host that runs the audio device itself (as
+// carve-daw does through JUCE), and the hook that lets carve-core play
+// instruments the host provides (VST3, AU...). See src/ffi_engine.rs and
+// src/instruments/hosted.rs; keep the three in step.
+//
+// Threads: carve_engine_process on the audio thread, everything else on one
+// UI thread. The host's create, prepare and destroy are called on that UI
+// thread, its render on the audio thread.
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct CarveEngine CarveEngine;
+typedef struct CarveEngineAudio CarveEngineAudio;
+
+// One whole MIDI message of `size` bytes (a note, a controller, a SysEx
+// F0 ... F7) at a sample offset. `data` is valid for the render call only.
+typedef struct CarveHostEvent
+{
+    uint32_t offset;
+    uint32_t size;
+    const uint8_t* data;
+} CarveHostEvent;
+
+// What a track with { "type": "hosted", ... } plays: the host's own
+// instruments. `create` gets the instrument's whole spec as JSON.
+typedef struct CarveInstrumentHost
+{
+    void* context;
+    void* (*create) (void* context, const char* spec_json, char* err, size_t err_len);
+    void (*prepare) (void* instance, double sample_rate, uint32_t max_block);
+    // Writes (not adds) num_samples to both channels.
+    void (*render) (void* instance, const CarveHostEvent* events, size_t num_events,
+                    float* left, float* right, uint32_t num_samples);
+    void (*destroy) (void* instance);
+    // Samples the instance delays its output by, once prepared (a
+    // limiter's lookahead): the other tracks are delayed to match.
+    uint32_t (*latency) (void* instance);
+    // An effect with a sidechain input (its spec's "sidechain" names the
+    // track): processes left and right in place, hearing the source track's
+    // side_left and side_right too. May be NULL; render is used then.
+    void (*render_sidechain) (void* instance, float* left, float* right,
+                              const float* side_left, const float* side_right, uint32_t num_samples);
+    // Before every render, on the audio thread: the song sample (at the
+    // prepared rate) the render's first sample is at. It plays straight on
+    // from the last render except after a seek or a loop's jump. May be
+    // NULL: the host counts samples itself then, right only for a render
+    // that never jumps (an export).
+    void (*locate) (void* instance, int64_t sample);
+} CarveInstrumentHost;
+
+// Once per process, before a song with hosted instruments is loaded. 0 on success.
+int carve_set_instrument_host (const CarveInstrumentHost* host, char* err, size_t err_len);
+
+// *audio receives the audio half, for the device callback.
+CarveEngine* carve_engine_new (double sample_rate, CarveEngineAudio** audio);
+int carve_engine_load (CarveEngine*, const char* song_json, char* err, size_t err_len);
+int carve_engine_set_playing (CarveEngine*, int playing);
+// Playback to `seconds` into the song, releasing what sounds.
+int carve_engine_seek (CarveEngine*, double seconds);
+// Loops start..end (seconds) while `looping` is not 0, else plays straight
+// through. -1 for a loop shorter than a sample.
+int carve_engine_set_loop (CarveEngine*, int looping, double start, double end);
+// 1 while the audio half plays, as of its last block.
+int carve_engine_is_playing (CarveEngine*);
+// Seconds played; also frees what the audio half let go of. Call it from a UI timer.
+double carve_engine_position (CarveEngine*);
+// Samples the loaded song's output lags it by (its effects' latency, as
+// compensated): an export drops this many from its start.
+uint32_t carve_engine_latency (CarveEngine*);
+void carve_engine_process (CarveEngineAudio*, float* left, float* right, uint32_t num_samples);
+void carve_engine_free (CarveEngine*);
+// Only once the device can no longer call carve_engine_process with it.
+void carve_engine_audio_free (CarveEngineAudio*);
+
+// Mix analysis (src/ffi_analysis.rs): the song rendered with every track's
+// stem, then where tracks and the master clip and which tracks share a low
+// band (src/analysis.rs). carve_analysis_new prepares the song (the host's
+// create and prepare run in it) and carve_analysis_free destroys its
+// instruments, both on the UI thread; carve_analysis_run, once, renders and
+// measures on any thread and returns the report as JSON, to free with
+// carve_string_free (or NULL with err filled).
+typedef struct CarveAnalysis CarveAnalysis;
+CarveAnalysis* carve_analysis_new (const char* song_json, char* err, size_t err_len);
+char* carve_analysis_run (CarveAnalysis*, char* err, size_t err_len);
+void carve_analysis_free (CarveAnalysis*);
+void carve_string_free (char*);
+
+// Re-rendering from the dry signals: what each track's instrument and audio
+// clips made, before its effects. Before an analysis runs,
+// carve_analysis_capture_dry has it keep them; after, carve_analysis_take_dry
+// hands them over (NULL if none were kept). Another analysis of the same
+// song (its effects' or faders' settings may differ, not its notes or
+// tracks) given them by carve_analysis_replay_dry before it runs plays them
+// in place of the instruments: only effects, faders and the mix render, and
+// with the same settings the same bits come out. A CarveDry may serve any
+// number of analyses, one at a time or at once; free it after the last.
+//
+// A CarveDry also holds each track's signal after its fader, from the render
+// that made it. carve_analysis_replay_changed re-renders only the tracks whose
+// `changed` byte is not 0 (in the stems' order), and those whose sidechains
+// hear one of them; the rest are copied, and their stems are not measured
+// again either: their measurements from that render are reused. Mark every
+// track whose effects or fader differ from that render's, or a stale copy
+// plays. Returns how many
+// tracks re-render, or -1. After a replay, carve_analysis_take_dry hands over
+// the same dry signals with the new signals after the faders: swap it in
+// for the next replay.
+typedef struct CarveDry CarveDry;
+int carve_analysis_capture_dry (CarveAnalysis*);
+CarveDry* carve_analysis_take_dry (CarveAnalysis*);
+int carve_analysis_replay_dry (CarveAnalysis*, const CarveDry*, char* err, size_t err_len);
+int carve_analysis_replay_changed (CarveAnalysis*, const CarveDry*, const uint8_t* changed, size_t count,
+                                   char* err, size_t err_len);
+void carve_dry_free (CarveDry*);
+
+// After carve_analysis_run, the signals it measured, valid until the
+// analysis is freed: stem `index` (in the report's track order), or the
+// master's mix for index SIZE_MAX. 0 on success.
+int carve_analysis_stem (const CarveAnalysis*, size_t index, const float** left, const float** right, size_t* length);
+
+// A CarveDry's track `index` lines up with stem `index` sample for sample
+// (it may run longer). It is kept without its silent blocks, so it is read
+// by copying: `count` samples from `from` into each of `left` and `right`,
+// zeros past its end. carve_dry_bytes: what the CarveDry holds, dry signals
+// and signals after the faders together. 0 on success.
+int carve_dry_length (const CarveDry*, size_t index, size_t* length);
+int carve_dry_read (const CarveDry*, size_t index, size_t from, float* left, float* right, size_t count);
+size_t carve_dry_bytes (const CarveDry*);
+
+#ifdef __cplusplus
+}
+#endif

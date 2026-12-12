@@ -211,6 +211,16 @@ void DrumSynthPlugin::deinitialise()
 {
 }
 
+void DrumSynthPlugin::reset()
+{
+    // New voices: a hit does not start every oscillator's phase over.
+    for (auto& voice : voices)
+        voice = Voice();
+
+    killAll();
+    noiseState = noiseSeed;
+}
+
 void DrumSynthPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 {
     // A property the tree lacks -- a song or preset saved before the kick had

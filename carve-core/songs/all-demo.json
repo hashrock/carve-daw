@@ -1,0 +1,721 @@
+{
+ "bpm": 112,
+ "tail": 2.5,
+ "masterVolumeDb": -3,
+ "tracks": [
+  {
+   "name": "Pad",
+   "instrument": {
+    "type": "wavetable",
+    "oscA": {
+     "table": "Vowels",
+     "position": 0.2,
+     "voices": 5,
+     "detune": 0.35,
+     "width": 1.0
+    },
+    "oscB": {
+     "on": true,
+     "table": "Strings",
+     "semitones": 12,
+     "level": 0.4,
+     "voices": 3,
+     "detune": 0.2
+    },
+    "filter": "lp24",
+    "cutoff": 900,
+    "resonance": 0.25,
+    "envAmount": 0.35,
+    "keyTrack": 0.3,
+    "amp": {
+     "attack": 0.4,
+     "decay": 1.0,
+     "sustain": 0.8,
+     "release": 1.2
+    },
+    "env2": {
+     "attack": 0.8,
+     "decay": 2.0,
+     "sustain": 0.3,
+     "release": 1.0
+    },
+    "lfo1": {
+     "shape": "triangle",
+     "rateHz": 0.25
+    },
+    "lfo2": {
+     "shape": "smoothRandom",
+     "rateHz": 1.5
+    },
+    "mod": [
+     {
+      "source": "lfo1",
+      "dest": "aPosition",
+      "amount": 0.35
+     },
+     {
+      "source": "lfo2",
+      "dest": "bPosition",
+      "amount": 0.3
+     },
+     {
+      "source": "random",
+      "dest": "pan",
+      "amount": 0.3
+     }
+    ],
+    "volume": 0.35
+   },
+   "volumeDb": -4,
+   "clips": [
+    {
+     "start": 0,
+     "length": 32,
+     "loop": 16,
+     "notes": [
+      {
+       "beat": 0,
+       "length": 3.9,
+       "note": 57,
+       "velocity": 80
+      },
+      {
+       "beat": 0,
+       "length": 3.9,
+       "note": 60,
+       "velocity": 70
+      },
+      {
+       "beat": 0,
+       "length": 3.9,
+       "note": 64,
+       "velocity": 75
+      },
+      {
+       "beat": 0,
+       "length": 3.9,
+       "note": 71,
+       "velocity": 60
+      },
+      {
+       "beat": 4,
+       "length": 3.9,
+       "note": 53,
+       "velocity": 80
+      },
+      {
+       "beat": 4,
+       "length": 3.9,
+       "note": 57,
+       "velocity": 70
+      },
+      {
+       "beat": 4,
+       "length": 3.9,
+       "note": 60,
+       "velocity": 75
+      },
+      {
+       "beat": 4,
+       "length": 3.9,
+       "note": 64,
+       "velocity": 60
+      },
+      {
+       "beat": 8,
+       "length": 3.9,
+       "note": 48,
+       "velocity": 80
+      },
+      {
+       "beat": 8,
+       "length": 3.9,
+       "note": 55,
+       "velocity": 70
+      },
+      {
+       "beat": 8,
+       "length": 3.9,
+       "note": 59,
+       "velocity": 75
+      },
+      {
+       "beat": 8,
+       "length": 3.9,
+       "note": 64,
+       "velocity": 60
+      },
+      {
+       "beat": 12,
+       "length": 3.9,
+       "note": 50,
+       "velocity": 80
+      },
+      {
+       "beat": 12,
+       "length": 3.9,
+       "note": 55,
+       "velocity": 70
+      },
+      {
+       "beat": 12,
+       "length": 3.9,
+       "note": 57,
+       "velocity": 75
+      },
+      {
+       "beat": 12,
+       "length": 3.9,
+       "note": 62,
+       "velocity": 60
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Bass",
+   "instrument": {
+    "type": "wavetable",
+    "oscA": {
+     "table": "Talk Bass",
+     "position": 0.1,
+     "warp": "bend",
+     "warpAmount": 0.2
+    },
+    "subOn": true,
+    "subShape": 0,
+    "subLevel": 0.5,
+    "filter": "lp12",
+    "cutoff": 500,
+    "resonance": 0.35,
+    "drive": 0.3,
+    "envAmount": 0.5,
+    "env2": {
+     "attack": 0.001,
+     "decay": 0.35,
+     "sustain": 0.1,
+     "release": 0.2
+    },
+    "mod": [
+     {
+      "source": "env2",
+      "dest": "aPosition",
+      "amount": 0.6
+     }
+    ],
+    "polyphony": 1,
+    "legato": true,
+    "glide": 0.07,
+    "amp": {
+     "release": 0.08
+    },
+    "volume": 0.6
+   },
+   "volumeDb": -3,
+   "clips": [
+    {
+     "start": 0,
+     "length": 32,
+     "loop": 16,
+     "notes": [
+      {
+       "beat": 0,
+       "length": 1.6,
+       "note": 33,
+       "velocity": 110
+      },
+      {
+       "beat": 1.5,
+       "length": 0.6,
+       "note": 45,
+       "velocity": 90
+      },
+      {
+       "beat": 2,
+       "length": 1,
+       "note": 33,
+       "velocity": 100
+      },
+      {
+       "beat": 3,
+       "length": 1.1,
+       "note": 40,
+       "velocity": 95
+      },
+      {
+       "beat": 4,
+       "length": 1.6,
+       "note": 29,
+       "velocity": 110
+      },
+      {
+       "beat": 5.5,
+       "length": 0.6,
+       "note": 41,
+       "velocity": 90
+      },
+      {
+       "beat": 6,
+       "length": 1,
+       "note": 29,
+       "velocity": 100
+      },
+      {
+       "beat": 7,
+       "length": 1.1,
+       "note": 36,
+       "velocity": 95
+      },
+      {
+       "beat": 8,
+       "length": 1.6,
+       "note": 24,
+       "velocity": 110
+      },
+      {
+       "beat": 9.5,
+       "length": 0.6,
+       "note": 36,
+       "velocity": 90
+      },
+      {
+       "beat": 10,
+       "length": 2.1,
+       "note": 31,
+       "velocity": 100
+      },
+      {
+       "beat": 12,
+       "length": 1.6,
+       "note": 26,
+       "velocity": 110
+      },
+      {
+       "beat": 13.5,
+       "length": 0.6,
+       "note": 38,
+       "velocity": 90
+      },
+      {
+       "beat": 14,
+       "length": 1,
+       "note": 33,
+       "velocity": 100
+      },
+      {
+       "beat": 15,
+       "length": 1,
+       "note": 31,
+       "velocity": 95
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pluck",
+   "instrument": {
+    "type": "wavetable",
+    "oscA": {
+     "table": "FM 3:2",
+     "position": 0.3,
+     "warp": "sync",
+     "warpAmount": 0.2
+    },
+    "oscB": {
+     "on": true,
+     "table": "Bell",
+     "semitones": 12,
+     "level": 0.3,
+     "pan": 0.3
+    },
+    "filter": "lp24",
+    "cutoff": 1200,
+    "resonance": 0.3,
+    "envAmount": 0.6,
+    "keyTrack": 0.5,
+    "amp": {
+     "attack": 0.001,
+     "decay": 0.35,
+     "sustain": 0.0,
+     "release": 0.25
+    },
+    "env2": {
+     "attack": 0.001,
+     "decay": 0.2,
+     "sustain": 0.0,
+     "release": 0.2
+    },
+    "lfo1": {
+     "shape": "sine",
+     "rateHz": 0.4
+    },
+    "mod": [
+     {
+      "source": "env2",
+      "dest": "aWarp",
+      "amount": 0.5
+     },
+     {
+      "source": "lfo1",
+      "dest": "aPosition",
+      "amount": 0.3
+     },
+     {
+      "source": "velocity",
+      "dest": "cutoff",
+      "amount": 0.25
+     },
+     {
+      "source": "note",
+      "dest": "pan",
+      "amount": -0.6
+     }
+    ],
+    "velocity": 0.8,
+    "volume": 0.4
+   },
+   "volumeDb": -7,
+   "clips": [
+    {
+     "start": 16,
+     "length": 16,
+     "loop": 4,
+     "notes": [
+      {
+       "beat": 0,
+       "length": 0.4,
+       "note": 76,
+       "velocity": 110
+      },
+      {
+       "beat": 0.5,
+       "length": 0.4,
+       "note": 72,
+       "velocity": 70
+      },
+      {
+       "beat": 1,
+       "length": 0.4,
+       "note": 69,
+       "velocity": 90
+      },
+      {
+       "beat": 1.5,
+       "length": 0.4,
+       "note": 72,
+       "velocity": 60
+      },
+      {
+       "beat": 2,
+       "length": 0.4,
+       "note": 79,
+       "velocity": 100
+      },
+      {
+       "beat": 2.75,
+       "length": 0.4,
+       "note": 76,
+       "velocity": 70
+      },
+      {
+       "beat": 3.25,
+       "length": 0.4,
+       "note": 74,
+       "velocity": 85
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "808",
+   "instrument": {
+    "type": "drumSynth",
+    "preset": "Punchy House",
+    "openHatDecay": 0.45
+   },
+   "volumeDb": -11,
+   "clips": [
+    {
+     "start": 0,
+     "length": 12,
+     "loop": 4,
+     "notes": [
+      {
+       "beat": 0,
+       "length": 0.25,
+       "note": 36,
+       "velocity": 120
+      },
+      {
+       "beat": 1.5,
+       "length": 0.25,
+       "note": 36,
+       "velocity": 96
+      },
+      {
+       "beat": 2.5,
+       "length": 0.25,
+       "note": 36,
+       "velocity": 110
+      },
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 38
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 38
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 39,
+       "velocity": 90
+      },
+      {
+       "beat": 0.75,
+       "length": 0.25,
+       "note": 37,
+       "velocity": 70
+      },
+      {
+       "beat": 2.25,
+       "length": 0.25,
+       "note": 37,
+       "velocity": 60
+      },
+      {
+       "beat": 2.75,
+       "length": 0.25,
+       "note": 56,
+       "velocity": 80
+      },
+      {
+       "beat": 0,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 90
+      },
+      {
+       "beat": 0.5,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 70
+      },
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 90
+      },
+      {
+       "beat": 1.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      },
+      {
+       "beat": 2,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 90
+      },
+      {
+       "beat": 2.5,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 70
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 90
+      },
+      {
+       "beat": 3.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      }
+     ]
+    },
+    {
+     "start": 12,
+     "length": 4,
+     "notes": [
+      {
+       "beat": 0,
+       "length": 0.25,
+       "note": 36,
+       "velocity": 120
+      },
+      {
+       "beat": 0,
+       "length": 0.25,
+       "note": 42
+      },
+      {
+       "beat": 0.5,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 70
+      },
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 38
+      },
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 39
+      },
+      {
+       "beat": 1.5,
+       "length": 0.25,
+       "note": 36,
+       "velocity": 96
+      },
+      {
+       "beat": 2,
+       "length": 0.25,
+       "note": 50,
+       "velocity": 110
+      },
+      {
+       "beat": 2.25,
+       "length": 0.25,
+       "note": 48,
+       "velocity": 100
+      },
+      {
+       "beat": 2.5,
+       "length": 0.25,
+       "note": 45,
+       "velocity": 110
+      },
+      {
+       "beat": 2.75,
+       "length": 0.25,
+       "note": 47,
+       "velocity": 100
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 41,
+       "velocity": 120
+      },
+      {
+       "beat": 3.25,
+       "length": 0.25,
+       "note": 43,
+       "velocity": 110
+      },
+      {
+       "beat": 3.5,
+       "length": 0.25,
+       "note": 39,
+       "velocity": 127
+      },
+      {
+       "beat": 3.5,
+       "length": 0.25,
+       "note": 46,
+       "velocity": 110
+      }
+     ]
+    },
+    {
+     "start": 16,
+     "length": 16,
+     "loop": 4,
+     "notes": [
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 39
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 39
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 38,
+       "velocity": 80
+      },
+      {
+       "beat": 0,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 60
+      },
+      {
+       "beat": 0.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      },
+      {
+       "beat": 1,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 60
+      },
+      {
+       "beat": 1.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      },
+      {
+       "beat": 2,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 60
+      },
+      {
+       "beat": 2.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      },
+      {
+       "beat": 3,
+       "length": 0.25,
+       "note": 42,
+       "velocity": 60
+      },
+      {
+       "beat": 3.5,
+       "length": 0.5,
+       "note": 46,
+       "velocity": 100
+      },
+      {
+       "beat": 2.75,
+       "length": 0.25,
+       "note": 56,
+       "velocity": 70
+      },
+      {
+       "beat": 0.75,
+       "length": 0.25,
+       "note": 37,
+       "velocity": 60
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

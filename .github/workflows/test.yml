@@ -198,6 +198,14 @@ jobs:
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
 
+      # Every instrument and internal effect rendered again after a reset,
+      # and by a second instance: the same samples, or Mix Check's kept Edit
+      # measures the same song differently. The exit status is the number of
+      # plugin types that differ.
+      - name: Check plugins reset to new
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-reinitialise
+
   # Every input in fuzz/corpus through the parsers and decoders it was found
   # in, under ASan and UBSan: the seeds, and the reproducer of each bug the
   # fuzzers found (docs/DEVELOPMENT.md, ファジング). Seconds of running; the

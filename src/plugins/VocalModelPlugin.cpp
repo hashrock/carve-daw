@@ -648,16 +648,25 @@ void VocalModelPlugin::initialise (const te::PluginInitialisationInfo& info)
     // A graph rebuild (every note edit) initialises the plugin again; the
     // voice carries on through it unless the rate has changed.
     if (synth == nullptr || ! juce::exactlyEqual (synthRate, info.sampleRate))
-    {
-        const auto o = readOptions();
-        synth = std::make_unique<vocal::Synth> (info.sampleRate, o);
-        synthRate = info.sampleRate;
-        applied.values = optionValues (o);
-        applied.vowelPreset = o.vowelPreset;
-        room.prepare (info.sampleRate);
-        live = {};
-        liveState = {};
-    }
+        startSynth (info.sampleRate);
+}
+
+void VocalModelPlugin::reset()
+{
+    if (synth != nullptr)
+        startSynth (synthRate);
+}
+
+void VocalModelPlugin::startSynth (double rate)
+{
+    const auto o = readOptions();
+    synth = std::make_unique<vocal::Synth> (rate, o);
+    synthRate = rate;
+    applied.values = optionValues (o);
+    applied.vowelPreset = o.vowelPreset;
+    room.prepare (rate);
+    live = {};
+    liveState = {};
 }
 
 void VocalModelPlugin::updateSynthOptions()

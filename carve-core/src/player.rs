@@ -1,0 +1,1596 @@
+//! Playback: a song turned into an `Arrangement` of prepared instruments and
+//! timed events, played by a `Player` on the audio thread and steered by a
+//! `Controller` on any other thread.
+//!
+//! The split is the whole point. Everything that allocates -- parsing the song,
+//! building wavetables, rendering a Gabber kick, sorting events -- happens in
+//! `Arrangement::prepare`, on the caller's thread. The finished arrangement is
+//! then *moved* to the audio thread through a lock-free queue, and the one it
+//! replaces is moved back the same way to be dropped where freeing is allowed.
+//! The audio thread never allocates, frees, locks or waits; debug builds check
+//! the first two (see `assert_no_alloc` in lib.rs).
+//!
+//! This is what tracktion's playback graph plus EditSync do for carve-daw,
+//! reduced to: play, stop, seek, loop, and swap the song while it plays.
+//!
+//! The offline render (`render.rs`) drives the same `Player` with fixed
+//! 512-sample blocks, so what is exported is what is heard.
+
+use crate::kept::KeptSignal;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use crate::effect::{self, Effect};
+use crate::event::{Event, RawMidi, TimedEvent};
+use crate::instrument::{Instrument, Update};
+use crate::instruments;
+use crate::audio_clip::{AudioFile, ClipPlayer};
+use crate::automation::Automation;
+use crate::mixer::{BlockTime, ChannelStrip, add_into, fader_gain};
+use crate::song::{Bus, Song, Track};
+
+//==============================================================================
+/// Beats to samples and back, through the song's tempo changes.
+#[derive(Clone, PartialEq)]
+pub struct TempoMap {
+    /// (first beat, its time in seconds, seconds a beat), by beat.
+    segments: Vec<(f64, f64, f64)>,
+    rate: f64,
+}
+
+impl TempoMap {
+    pub fn new(song: &Song, rate: f64) -> TempoMap {
+        TempoMap { segments: song.tempo_segments(), rate }
+    }
+
+    /// Rounded, not truncated, so a note on beat 1 at 120 bpm / 44.1k lands
+    /// on 22050 whatever the floating point does. Without tempo changes this
+    /// is `beat * seconds_per_beat * rate`, operation for operation, so
+    /// renders from before tempo maps existed are unchanged.
+    pub fn beat_to_sample(&self, beat: f64) -> u64 {
+        let i = self.segments.partition_point(|s| s.0 <= beat).saturating_sub(1);
+        let (b, secs, spb) = self.segments[i];
+        ((secs + (beat - b) * spb) * self.rate).round().max(0.0) as u64
+    }
+
+    /// A beat's time in seconds.
+    pub fn beat_to_seconds(&self, beat: f64) -> f64 {
+        let i = self.segments.partition_point(|s| s.0 <= beat).saturating_sub(1);
+        let (b, secs, spb) = self.segments[i];
+        secs + (beat - b) * spb
+    }
+
+    pub fn sample_to_beat(&self, sample: u64) -> f64 {
+        let t = sample as f64 / self.rate;
+        let i = self.segments.partition_point(|s| s.1 <= t).saturating_sub(1);
+        let (b, secs, spb) = self.segments[i];
+        b + (t - secs) / spb
+    }
+}
+
+/// A song made ready to play at one sample rate: instruments created (or
+/// taken over from the arrangement playing now) and notes turned into
+/// sample-accurate events.
+pub struct Arrangement {
+    sample_rate: f64,
+    tempo: TempoMap,
+    tracks: Vec<TrackState>,
+    /// The sample the last note ends on.
+    end: u64,
+    /// Samples after `end` an export keeps, for releases and tails.
+    tail: u64,
+    master: f32,
+    /// The master's effects, before `master`. Empty until the take-over when
+    /// `master_effects_taken` (they were the same as the playing version's).
+    master_effects: Vec<Box<dyn Effect>>,
+    master_effects_taken: bool,
+    master_sides: Vec<Option<Side>>,
+    /// Samples the output lags the song by: the slowest way to the master
+    /// plus the master's effects.
+    latency: usize,
+    master_latency: usize,
+    /// The groups that have tracks, in the song's order, then the returns.
+    busses: Vec<BusState>,
+    /// What the master adds up, in the order it adds them (`summing_order`).
+    master_inputs: Vec<MixInput>,
+    /// The order tracks render in: a sidechain's source before the track
+    /// that listens to it.
+    order: Vec<usize>,
+    /// Per track, its signal this block after its fader and before its
+    /// mute and delay: what sends and sidechains take. `max_block` samples.
+    post: Vec<(Vec<f32>, Vec<f32>)>,
+    /// `max_block` samples for the mix to work in.
+    temp: (Vec<f32>, Vec<f32>),
+}
+
+/// An effect's sidechain input: the track it hears, after that track's
+/// fader, delayed to line up with the sound the effect works on when that
+/// comes later (tracktion's summing node lines the two up). Sooner is not
+/// lined up: tracktion would delay the track instead.
+struct Side {
+    source: usize,
+    delay: Delay,
+    /// Where the delayed signal goes: `max_block` samples when there is a
+    /// delay, empty otherwise.
+    buf: (Vec<f32>, Vec<f32>),
+}
+
+#[derive(Clone, Copy)]
+enum MixInput {
+    Track(usize),
+    Bus(usize),
+}
+
+/// A send from a track into a return.
+struct SendState {
+    gain: f32,
+    /// Lines the track up with the return's slowest sender.
+    delay: Delay,
+}
+
+/// A group or a return.
+struct BusState {
+    effects: Vec<Box<dyn Effect>>,
+    effects_from: Option<usize>,
+    /// The playing version of this bus, whose fader this one carries on from.
+    strip_from: Option<usize>,
+    sides: Vec<Option<Side>>,
+    strip: ChannelStrip,
+    /// Lines the bus up with the slowest way to the master.
+    delay: Delay,
+    audible: bool,
+    /// What reaches it this block. `max_block` samples.
+    input: (Vec<f32>, Vec<f32>),
+    /// For a group, the tracks in it; for a return, the (track, send)
+    /// pairs feeding it. In the order they are added (`summing_order`).
+    members: Vec<usize>,
+    sends: Vec<(usize, usize)>,
+    /// Its input's latency plus its effects': its fader's curves are read
+    /// that much earlier.
+    latency: usize,
+}
+
+/// How a track gets its instrument when the arrangement goes live.
+enum Source {
+    /// Its own, created and prepared with the arrangement.
+    Own,
+    /// The one at this index in the arrangement playing now, kept as it is
+    /// (voices, phases, tails and all) or given new settings.
+    TakeOver { from: usize, update: Option<Update> },
+}
+
+/// What a track's instrument and audio clips made over a whole render,
+/// before its effects: left, right.
+pub type DryTrack = (Vec<f32>, Vec<f32>);
+
+/// A track's dry signal, kept or played back. Playing it back instead of
+/// the instrument re-renders only what comes after: effects, faders, the
+/// mix. Turning an effect's knob needs no more, and the instruments are
+/// most of a render's time.
+enum Dry {
+    Off,
+    /// Written as it renders, `render_prepared_stems_with` takes it after.
+    Capture(DryTrack),
+    /// Every track's, and which is this one's.
+    Replay(Arc<Vec<KeptSignal>>, usize),
+    /// Every track's signal after its fader from an earlier render of the
+    /// same arrangement (kept by `capture_wet`), and which is this one's:
+    /// copied out as it is, for a track nothing about has changed. Its
+    /// effects and fader do not run.
+    Frozen(Arc<Vec<KeptSignal>>, usize),
+}
+
+struct TrackState {
+    /// None only between being taken over and handed to the next arrangement,
+    /// or for a track whose take-over found nothing (it stays silent).
+    instrument: Option<Box<dyn Instrument>>,
+    source: Source,
+    /// Between the instrument and the strip. Empty until the take-over when
+    /// `effects_from` names the playing version's track with the same chain.
+    effects: Vec<Box<dyn Effect>>,
+    effects_from: Option<usize>,
+    /// The playing version of this track, whose fader this one carries on
+    /// from (`ChannelStrip::carry_on_from`), whatever else changed.
+    strip_from: Option<usize>,
+    /// For each of its audio clips, the playing version's same clip.
+    audio_from: Vec<Option<usize>>,
+    /// Per effect, the track its sidechain input hears, if any.
+    sides: Vec<Option<Side>>,
+    /// False for a muted track kept only because a sidechain hears it.
+    audible: bool,
+    /// The bus it plays through (an index into `busses`); the master if none.
+    group: Option<usize>,
+    /// Delays the track to line up with the slowest way into where it goes.
+    delay: Delay,
+    sends: Vec<SendState>,
+    /// Its audio clips, in the song's order.
+    audio: Vec<ClipPlayer>,
+    /// Samples its effects delay it by: its strip's curves are read that
+    /// much earlier in the song, as tracktion reads a plugin's.
+    latency: usize,
+    strip: ChannelStrip,
+    events: Vec<(u64, Event)>,
+    /// Every note as (on, off, key), by `on`, and the longest: what a take-over
+    /// checks the notes it inherits against.
+    spans: Vec<(u64, u64, u8)>,
+    longest: u64,
+    /// Index of the next event to play.
+    next: usize,
+    /// Notes struck and not yet released, per key. A count, not a flag: the
+    /// same key can be struck again before its earlier note ends.
+    active: [u8; 128],
+    /// Releases owed before anything else plays (after a stop, seek or loop
+    /// jump that fell on a block boundary).
+    flush_pending: bool,
+    /// This block's events. Capacity for every event plus a release per key,
+    /// reserved up front so filling it never allocates.
+    block_events: Vec<TimedEvent>,
+    dry: Dry,
+    /// Written with its signal after its fader as it renders, when kept:
+    /// what a later render may play it back from (`Dry::Frozen`).
+    wet: Option<DryTrack>,
+    /// What this track's `Event::Raw`s point into. Never touched again.
+    _raw: Vec<u8>,
+}
+
+/// What a track was, for deciding what the next version of the song can keep.
+#[derive(Clone)]
+struct TrackKey {
+    id: String,
+    spec: serde_json::Value,
+    effects: Vec<serde_json::Value>,
+    /// What each of those effects delays the track by.
+    latencies: Vec<usize>,
+    /// Its audio clips as played: file, then start, end and offset in seconds.
+    audio: Vec<ClipKey>,
+}
+
+type ClipKey = (String, f64, f64, f64);
+
+#[derive(Clone)]
+struct BusKey {
+    /// "group:" or "return:", then its id.
+    id: String,
+    effects: Vec<serde_json::Value>,
+    latencies: Vec<usize>,
+}
+
+/// The tracks of the arrangement last sent to a player, in its order. Kept by
+/// whoever prepares arrangements (see `Session`), never by the audio thread.
+#[derive(Clone, Default)]
+pub struct Layout {
+    tracks: Vec<TrackKey>,
+    busses: Vec<BusKey>,
+    master_effects: Vec<serde_json::Value>,
+    master_latencies: Vec<usize>,
+    latency: usize,
+    /// The audio files its clips play, by path: what the next version reuses
+    /// rather than reads again.
+    files: Vec<(String, Arc<AudioFile>)>,
+}
+
+impl Layout {
+    /// The output's lag behind the song, in samples (see `Arrangement::latency`).
+    pub fn latency(&self) -> usize {
+        self.latency
+    }
+}
+
+/// A fixed delay, for latency compensation. Allocated when made, never after.
+#[derive(Default)]
+struct Delay {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    at: usize,
+}
+
+impl Delay {
+    fn new(samples: usize) -> Delay {
+        Delay { left: vec![0.0; samples], right: vec![0.0; samples], at: 0 }
+    }
+
+    fn len(&self) -> usize {
+        self.left.len()
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = self.left.len();
+        if n == 0 {
+            return;
+        }
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            std::mem::swap(l, &mut self.left[self.at]);
+            std::mem::swap(r, &mut self.right[self.at]);
+            self.at = if self.at + 1 == n { 0 } else { self.at + 1 };
+        }
+    }
+}
+
+/// What preparing against the playing arrangement did, per track.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Reuse {
+    /// Instrument kept untouched: only the notes changed (or nothing did).
+    pub kept: usize,
+    /// Instrument kept and given new settings.
+    pub updated: usize,
+    /// Instrument created: a new track, another type, or a type that takes no
+    /// updates. Whatever the old one was playing stops.
+    pub created: usize,
+}
+
+/// A track's clips as a sorted list of events. Note-offs sort before note-ons
+/// at the same sample, so a note repeated back to back is released and struck
+/// again rather than struck and then cut.
+/// A track's notes and MIDI turned into sample-accurate events.
+struct Scheduled {
+    events: Vec<(u64, Event)>,
+    /// (on, off, key) per note, by `on`.
+    spans: Vec<(u64, u64, u8)>,
+    /// The last event's sample.
+    last: u64,
+    /// What the `Event::Raw`s point into: must live as long as the events.
+    raw: Vec<u8>,
+}
+
+fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
+    let mut events = Vec::new();
+    let mut spans = Vec::new();
+    let mut last = 0;
+    for clip in &track.clips {
+        for n in Song::clip_notes(clip) {
+            let on = tempo.beat_to_sample(n.beat);
+            let off = tempo.beat_to_sample(n.beat + n.length).max(on + 1);
+            events.push((on, Event::NoteOn { note: n.note, velocity: Event::velocity_from_midi(n.velocity) }));
+            events.push((off, Event::NoteOff { note: n.note }));
+            spans.push((on, off, n.note));
+            last = last.max(off);
+        }
+    }
+    // Every message's bytes in one buffer, sized before any view is taken
+    // so none of them moves.
+    let midi: Vec<(u64, &[u8])> = track
+        .clips
+        .iter()
+        .flat_map(|c| Song::clip_midi(c).into_iter().map(|(beat, data)| (tempo.beat_to_sample(beat), data)))
+        .collect();
+    let mut raw = Vec::with_capacity(midi.iter().map(|m| m.1.len()).sum());
+    let mut placed = Vec::with_capacity(midi.len());
+    for (at, data) in &midi {
+        placed.push((*at, raw.len(), data.len()));
+        raw.extend_from_slice(data);
+    }
+    // Note-ons and releases sent as bytes are notes all the same: spans for
+    // a take-over to check, each on paired with the next release of its key.
+    // Clip after clip, so in time order only once sorted (stably: a clip's
+    // own order at one sample stays).
+    placed.sort_by_key(|p| p.0);
+    let mut open: [Vec<u64>; 128] = std::array::from_fn(|_| Vec::new());
+    for (at, start, len) in placed {
+        let midi = RawMidi::new(&raw[start..start + len]);
+        match midi.note() {
+            Some((true, key)) => open[key as usize].push(at),
+            Some((false, key)) => {
+                for on in open[key as usize].drain(..) {
+                    spans.push((on, at.max(on + 1), key));
+                }
+            }
+            None => {}
+        }
+        events.push((at, Event::Raw(midi)));
+        last = last.max(at);
+    }
+    // At one sample: releases, then controllers (which set up the notes they
+    // share it with), then notes, then SysEx -- the order tracktion's MIDI
+    // sequences have, which carve-daw's instruments were written against.
+    let rank = |e: &Event| match e {
+        Event::NoteOff { .. } | Event::AllNotesOff => 0,
+        Event::Raw(r) => r.rank(),
+        Event::PitchBend(_) | Event::Controller { .. } => 1,
+        Event::NoteOn { .. } => 2,
+    };
+    events.sort_by(|a, b| a.0.cmp(&b.0).then(rank(&a.1).cmp(&rank(&b.1))));
+    spans.sort_by_key(|s| s.0);
+    Scheduled { events, spans, last, raw }
+}
+
+impl Arrangement {
+    /// Allocates freely: call it anywhere but the audio thread. `sample_rate`
+    /// is the device's for playback, the song's for an export.
+    pub fn prepare(song: &Song, sample_rate: f64, max_block: usize) -> Result<Arrangement, String> {
+        Ok(Self::prepare_against(song, sample_rate, max_block, None)?.0)
+    }
+
+    /// As `prepare`, but a track whose id was in `playing` (the arrangement
+    /// the player has now) takes over that track's instrument: as it is when
+    /// the spec is unchanged, with new settings when only they changed. What
+    /// it is playing carries on, so an edit made during playback is heard
+    /// without a cut. Returns the layout to pass next time.
+    pub fn prepare_against(song: &Song, sample_rate: f64, max_block: usize, playing: Option<&Layout>) -> Result<(Arrangement, Layout, Reuse), String> {
+        let tempo = TempoMap::new(song, sample_rate);
+        let mut tracks = Vec::new();
+        let mut layout = Layout::default();
+        let mut reuse = Reuse::default();
+        let mut end = 0u64;
+        // Each file read once, however many clips play it, and not again
+        // while the playing version has it.
+        let mut files: Vec<(String, Arc<AudioFile>)> = Vec::new();
+        let mut old_files: Vec<(String, Arc<AudioFile>)> = playing.map_or_else(Vec::new, |l| l.files.clone());
+        let mut latencies = Vec::new();
+        // A group no track names makes no bus, as in tracktion (a track with
+        // nothing to play has no node).
+        let groups: Vec<&Bus> = song.groups.iter().filter(|g| song.tracks.iter().any(|t| t.group.as_deref() == Some(g.id.as_str()))).collect();
+        let bus_specs: Vec<(String, &Bus)> = groups
+            .iter()
+            .map(|g| (format!("group:{}", g.id), *g))
+            .chain(song.returns.iter().map(|r| (format!("return:{}", r.id), r)))
+            .collect();
+        // The tracks that play, then muted ones some effect (anywhere, even
+        // on a muted track) names as its sidechain: tracktion still runs
+        // those (AudioTrack::processAudioNodesWhileMuted), taps them before
+        // their mute, and lets their sends through. So a stem's index stays
+        // the unmuted track's.
+        let heard: Vec<&str> = song
+            .tracks
+            .iter()
+            .flat_map(|t| t.effects.iter())
+            .chain(song.master_effects.iter())
+            .chain(bus_specs.iter().flat_map(|(_, b)| b.effects.iter()))
+            .filter_map(effect::sidechain_source)
+            .collect();
+        let kept: Vec<&Track> = song
+            .tracks
+            .iter()
+            .filter(|t| !t.mute)
+            .chain(song.tracks.iter().filter(|t| t.mute && heard.contains(&t.id())))
+            .collect();
+        // Playback (a version to take over from): faders glide from where
+        // the playing version's got to. An export's never move.
+        let glide = |strip: ChannelStrip| if playing.is_some() { strip.gliding(sample_rate) } else { strip };
+        let mut chains = Vec::new();
+        for t in kept.iter().copied() {
+            let from = playing.and_then(|l| l.tracks.iter().position(|k| k.id == t.id()));
+            let (instrument, source) = match from.map(|i| (i, &playing.unwrap().tracks[i].spec)) {
+                Some((i, old)) if *old == t.instrument => {
+                    reuse.kept += 1;
+                    (None, Source::TakeOver { from: i, update: None })
+                }
+                Some((i, old)) => match instruments::prepare_update(old, &t.instrument, sample_rate) {
+                    Some(update) => {
+                        let update = update.map_err(|e| format!("track '{}': {e}", t.name))?;
+                        reuse.updated += 1;
+                        (None, Source::TakeOver { from: i, update: Some(update) })
+                    }
+                    None => {
+                        reuse.created += 1;
+                        (Some(create(t, sample_rate, max_block)?), Source::Own)
+                    }
+                },
+                None => {
+                    reuse.created += 1;
+                    (Some(create(t, sample_rate, max_block)?), Source::Own)
+                }
+            };
+            // A chain the playing version has on this track carries on as it
+            // is (tails and all); any change to it builds the chain anew.
+            let effects_from = from.filter(|&i| playing.unwrap().tracks[i].effects == t.effects);
+            let (effects, effect_latencies) = match effects_from {
+                Some(i) => (Vec::new(), playing.unwrap().tracks[i].latencies.clone()),
+                None => build_chain(&t.effects, sample_rate, max_block).map_err(|e| format!("track '{}': {e}", t.name))?,
+            };
+            latencies.push(effect_latencies.iter().sum::<usize>());
+            chains.push(effect_latencies.clone());
+            let Scheduled { events, spans, last, raw } = schedule(t, &tempo);
+            let audio = t
+                .audio_clips
+                .iter()
+                .map(|c| {
+                    let file = match files.iter().find(|(p, _)| *p == c.file) {
+                        Some((_, f)) => Arc::clone(f),
+                        None => {
+                            let f = match old_files.iter().position(|(p, _)| *p == c.file) {
+                                Some(i) => old_files.swap_remove(i).1,
+                                None => Arc::new(AudioFile::read_wav(std::path::Path::new(&c.file)).map_err(|e| format!("track '{}': {e}", t.name))?),
+                            };
+                            files.push((c.file.clone(), Arc::clone(&f)));
+                            f
+                        }
+                    };
+                    let start = tempo.beat_to_seconds(c.start);
+                    Ok(ClipPlayer::new(file, start, start + c.length, c.offset, sample_rate, max_block))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            if !t.mute {
+                end = end.max(last);
+                for c in &audio {
+                    end = end.max(c.end_sample().max(0) as u64);
+                }
+            }
+            // A clip the playing version has too, unchanged, carries on
+            // where it is (its resampler's history and all).
+            let clip_keys: Vec<ClipKey> = t
+                .audio_clips
+                .iter()
+                .map(|c| {
+                    let start = tempo.beat_to_seconds(c.start);
+                    (c.file.clone(), start, start + c.length, c.offset)
+                })
+                .collect();
+            let mut unclaimed: Vec<Option<&ClipKey>> = from.map_or_else(Vec::new, |i| playing.unwrap().tracks[i].audio.iter().map(Some).collect());
+            let audio_from = clip_keys
+                .iter()
+                .map(|k| {
+                    let j = unclaimed.iter().position(|o| *o == Some(k))?;
+                    unclaimed[j] = None;
+                    Some(j)
+                })
+                .collect();
+            let capacity = events.len() + 128;
+            let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
+            let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
+            // A send to a return that is not there goes nowhere, as in
+            // carve-daw. A muted track's sends are silent, unless it is run
+            // for a sidechain.
+            let sends = if t.mute && !heard.contains(&t.id()) { Vec::new() } else { t.sends.iter().filter(|s| song.returns.iter().any(|r| r.id == s.to)).cloned().collect() };
+            tracks.push((
+                TrackState {
+                    instrument,
+                    source,
+                    effects,
+                    effects_from,
+                    strip_from: from,
+                    audio_from,
+                    sides: Vec::new(),
+                    audible: !t.mute,
+                    group,
+                    delay: Delay::default(),
+                    sends: Vec::new(),
+                    audio,
+                    latency: latencies[latencies.len() - 1],
+                    strip: glide(ChannelStrip::automated(
+                        t.volume_db,
+                        t.pan,
+                        song.pan_law,
+                        Automation::new(&t.volume_automation, 1.0, |b| tempo.beat_to_seconds(b)),
+                        Automation::new(&t.pan_automation, 2.0, |b| tempo.beat_to_seconds(b)),
+                        sample_rate,
+                    )),
+                    events,
+                    spans,
+                    longest,
+                    next: 0,
+                    active: [0; 128],
+                    flush_pending: false,
+                    block_events: Vec::with_capacity(capacity),
+                    dry: Dry::Off,
+                    wet: None,
+                    _raw: raw,
+                },
+                sends,
+            ));
+            layout.tracks.push(TrackKey { id: t.id().to_string(), spec: t.instrument.clone(), effects: t.effects.clone(), latencies: effect_latencies, audio: clip_keys });
+        }
+
+        let mut busses = Vec::new();
+        let mut bus_chains = Vec::new();
+        for (key, b) in &bus_specs {
+            let effects_from = playing.and_then(|l| l.busses.iter().position(|k| k.id == *key && k.effects == b.effects));
+            let (effects, effect_latencies) = match effects_from {
+                Some(i) => (Vec::new(), playing.unwrap().busses[i].latencies.clone()),
+                None => build_chain(&b.effects, sample_rate, max_block).map_err(|e| format!("{key}: {e}"))?,
+            };
+            layout.busses.push(BusKey { id: key.clone(), effects: b.effects.clone(), latencies: effect_latencies.clone() });
+            bus_chains.push(effect_latencies);
+            busses.push(BusState {
+                effects,
+                effects_from,
+                strip_from: playing.and_then(|l| l.busses.iter().position(|k| k.id == *key)),
+                sides: Vec::new(),
+                strip: glide(ChannelStrip::automated(b.volume_db, b.pan, b.pan_law.unwrap_or(song.pan_law), None, None, sample_rate)),
+                delay: Delay::default(),
+                audible: !b.mute,
+                input: (vec![0.0; max_block], vec![0.0; max_block]),
+                members: Vec::new(),
+                sends: Vec::new(),
+                latency: 0,
+            });
+        }
+
+        let master_effects_taken = playing.is_some_and(|l| l.master_effects == song.master_effects);
+        let (master_effects, master_latencies) = if master_effects_taken {
+            (Vec::new(), playing.unwrap().master_latencies.clone())
+        } else {
+            build_chain(&song.master_effects, sample_rate, max_block).map_err(|e| format!("master: {e}"))?
+        };
+        let master_latency = master_latencies.iter().sum();
+
+        // The order tracktion's graph meets the sends in before it is
+        // transformed (the tracks going to the master, then each group's
+        // members): a return's node adds them in the reverse of it.
+        let group_of: Vec<Option<usize>> = tracks.iter().map(|t| t.0.group).collect();
+        let group_of = &group_of;
+        let graph_order: Vec<usize> = (0..tracks.len())
+            .filter(|&i| group_of[i].is_none())
+            .chain((0..groups.len()).flat_map(|g| (0..group_of.len()).filter(move |&i| group_of[i] == Some(g))))
+            .collect();
+        for &i in graph_order.iter().rev() {
+            for (s, send) in tracks[i].1.iter().enumerate() {
+                let r = song.returns.iter().position(|r| r.id == send.to).unwrap();
+                busses[groups.len() + r].sends.push((i, s));
+            }
+        }
+
+        // Every way into a summing point waits for the slowest, as
+        // tracktion's graph lines them up: the members of a group, the
+        // senders of a return, and everything reaching the master.
+        let into_bus = |b: usize, busses: &[BusState]| -> usize {
+            if b < groups.len() {
+                (0..group_of.len()).filter(|&i| group_of[i] == Some(b)).map(|i| latencies[i]).max().unwrap_or(0)
+            } else {
+                busses[b].sends.iter().map(|&(i, _)| latencies[i]).max().unwrap_or(0)
+            }
+        };
+        let bus_inputs: Vec<usize> = (0..busses.len()).map(|b| into_bus(b, &busses)).collect();
+        for (b, bus) in busses.iter_mut().enumerate() {
+            bus.latency = bus_inputs[b] + bus_chains[b].iter().sum::<usize>();
+        }
+        let slowest = (0..group_of.len())
+            .filter(|&i| group_of[i].is_none())
+            .map(|i| latencies[i])
+            .chain(busses.iter().map(|b| b.latency))
+            .max()
+            .unwrap_or(0);
+        for bus in busses.iter_mut() {
+            bus.delay = Delay::new(slowest - bus.latency);
+        }
+
+        // Where a track is heard from, by id, and how late it is there.
+        let source_of = |spec: &serde_json::Value| effect::sidechain_source(spec).and_then(|id| kept.iter().position(|k| k.id() == id));
+        let sides_for = |specs: &[serde_json::Value], lats: &[usize], input: usize| -> Vec<Option<Side>> {
+            let mut direct = input;
+            specs
+                .iter()
+                .zip(lats)
+                .map(|(spec, lat)| {
+                    let side = source_of(spec).map(|source| {
+                        let wait = direct.saturating_sub(latencies[source]);
+                        let buf = if wait > 0 { (vec![0.0; max_block], vec![0.0; max_block]) } else { (Vec::new(), Vec::new()) };
+                        Side { source, delay: Delay::new(wait), buf }
+                    });
+                    direct += lat;
+                    side
+                })
+                .collect()
+        };
+        for (b, (_, spec)) in bus_specs.iter().enumerate() {
+            busses[b].sides = sides_for(&spec.effects, &bus_chains[b], bus_inputs[b]);
+        }
+        let master_sides = sides_for(&song.master_effects, &master_latencies, slowest);
+
+        let mut states = Vec::with_capacity(tracks.len());
+        for (i, (mut t, sends)) in tracks.into_iter().enumerate() {
+            let into = match t.group {
+                Some(g) => bus_inputs[g],
+                None => slowest,
+            };
+            t.delay = Delay::new(into - latencies[i]);
+            t.sides = sides_for(&kept[i].effects, &chains[i], 0);
+            t.sends = sends
+                .iter()
+                .map(|s| {
+                    let r = groups.len() + song.returns.iter().position(|r| r.id == s.to).unwrap();
+                    SendState { gain: fader_gain(s.gain_db as f32), delay: Delay::new(bus_inputs[r] - latencies[i]) }
+                })
+                .collect();
+            states.push(t);
+        }
+        let tracks = states;
+        for (b, bus) in busses.iter_mut().enumerate().take(groups.len()) {
+            let members = (0..tracks.len()).filter(|&i| tracks[i].group == Some(b)).collect();
+            bus.members = summing_order(members, |&i| tracks[i].delay.len());
+        }
+        for bus in busses.iter_mut().skip(groups.len()) {
+            bus.sends = summing_order(std::mem::take(&mut bus.sends), |&(i, s)| tracks[i].sends[s].delay.len());
+        }
+        let master_inputs = (0..tracks.len())
+            .filter(|&i| tracks[i].group.is_none())
+            .map(MixInput::Track)
+            .chain((0..busses.len()).map(MixInput::Bus))
+            .collect();
+        let master_inputs = summing_order(master_inputs, |input| match *input {
+            MixInput::Track(i) => tracks[i].delay.len(),
+            MixInput::Bus(b) => busses[b].delay.len(),
+        });
+        // The order tracktion's graph runs the tracks in: through the
+        // master's inputs as its summing node ends up holding them, into
+        // each bus's (a return reaches its senders through their sends),
+        // then whatever a bus's or the master's sidechains hear.
+        let side_sources = |sides: &[Option<Side>]| sides.iter().flatten().map(|s| s.source).collect::<Vec<_>>();
+        let mut graph: Vec<usize> = Vec::new();
+        for input in &master_inputs {
+            match *input {
+                MixInput::Track(i) => graph.push(i),
+                MixInput::Bus(b) => {
+                    graph.extend(busses[b].members.iter().copied());
+                    graph.extend(busses[b].sends.iter().map(|&(i, _)| i));
+                    graph.extend(side_sources(&busses[b].sides));
+                }
+            }
+        }
+        graph.extend(side_sources(&master_sides));
+        graph.extend(0..tracks.len());
+        let order = render_order(&tracks, &graph).ok_or("tracks whose sidechains hear each other in a loop")?;
+        let post = (0..tracks.len()).map(|_| (vec![0.0; max_block], vec![0.0; max_block])).collect();
+        layout.master_effects = song.master_effects.clone();
+        layout.master_latencies = master_latencies;
+        layout.latency = slowest + master_latency;
+        layout.files = files;
+        let arrangement = Arrangement {
+            sample_rate,
+            tempo,
+            tracks,
+            end,
+            tail: (song.tail * sample_rate).round() as u64,
+            // tracktion's master volume is a fader too: the same taper, its
+            // pan law linear, so at the centre both sides get the gain.
+            master: fader_gain(song.master_volume_db as f32),
+            master_effects,
+            master_effects_taken,
+            master_sides,
+            latency: layout.latency,
+            master_latency,
+            busses,
+            master_inputs,
+            order,
+            post,
+            temp: (vec![0.0; max_block], vec![0.0; max_block]),
+        };
+        Ok((arrangement, layout, reuse))
+    }
+
+    pub fn sample_rate(&self) -> f64 {
+        self.sample_rate
+    }
+
+    pub fn tempo(&self) -> &TempoMap {
+        &self.tempo
+    }
+
+    /// Where the last note ends, in samples.
+    pub fn end(&self) -> u64 {
+        self.end
+    }
+
+    /// What an export renders: the notes and the tail after them.
+    /// Samples the output lags the song by: an export drops this many from
+    /// its start.
+    pub fn latency(&self) -> usize {
+        self.latency
+    }
+
+    /// The master effects' part of `latency`.
+    pub fn master_latency(&self) -> usize {
+        self.master_latency
+    }
+
+    pub fn export_length(&self) -> u64 {
+        self.end + self.tail
+    }
+
+    /// Keeps every track's dry signal over the first `len` samples played.
+    pub fn capture_dry(&mut self, len: usize) {
+        for t in &mut self.tracks {
+            t.dry = Dry::Capture((vec![0.0; len], vec![0.0; len]));
+        }
+    }
+
+    /// Keeps every track's signal after its fader, `len` samples, as it
+    /// renders: what `replay_changed` copies the unchanged tracks from.
+    pub fn capture_wet(&mut self, len: usize) {
+        for t in &mut self.tracks {
+            t.wet = Some((vec![0.0; len], vec![0.0; len]));
+        }
+    }
+
+    /// Plays `dry` (kept from this song's arrangement, by `capture_dry`) in
+    /// place of the instruments and audio clips.
+    pub fn replay_dry(&mut self, dry: &Arc<Vec<KeptSignal>>) -> Result<(), String> {
+        self.replay_changed(dry, None, &[]).map(|_| ())
+    }
+
+    /// `replay_dry`, re-rendering only the tracks marked in `changed` (by
+    /// index, the stems' order) and those whose sidechains hear one of them,
+    /// however indirectly. The rest are copied from `wet`, kept by
+    /// `capture_wet` from an earlier render of the same song: when only
+    /// their own settings differ from that render's, the same bits come out
+    /// as from re-rendering everything. Without `wet`, every track is
+    /// re-rendered. The tracks re-rendered, by index.
+    pub fn replay_changed(&mut self, dry: &Arc<Vec<KeptSignal>>, wet: Option<&Arc<Vec<KeptSignal>>>, changed: &[bool]) -> Result<Vec<usize>, String> {
+        let n = self.tracks.len();
+        if dry.len() != n {
+            return Err(format!("dry signals for {} tracks, the song has {}", dry.len(), n));
+        }
+        if let Some(w) = wet
+            && w.len() != n
+        {
+            return Err(format!("kept signals for {} tracks, the song has {}", w.len(), n));
+        }
+        // Kept over a different length (a changed latency moves the end):
+        // a copy would be cut short, so everything re-renders.
+        let len = usize::try_from(self.export_length()).unwrap_or(usize::MAX).saturating_add(self.latency());
+        let wet = wet.filter(|w| w.iter().all(|k| k.len() == len));
+        let mut redo: Vec<bool> = (0..n).map(|i| wet.is_none() || changed.get(i).copied().unwrap_or(false)).collect();
+        // A sidechain hears its source after the source's fader: a changed
+        // source changes what the effect does.
+        loop {
+            let mut grew = false;
+            for i in 0..n {
+                if !redo[i] && self.tracks[i].sides.iter().flatten().any(|s| s.source < n && redo[s.source]) {
+                    redo[i] = true;
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        for (i, t) in self.tracks.iter_mut().enumerate() {
+            t.dry = match wet {
+                Some(w) if !redo[i] => Dry::Frozen(Arc::clone(w), i),
+                _ => Dry::Replay(Arc::clone(dry), i),
+            };
+        }
+        Ok((0..n).filter(|&i| redo[i]).collect())
+    }
+
+    /// Moves every track's cursor to the first event at or after `sample`.
+    /// Notes already under way at `sample` are not started, as in most DAWs.
+    fn locate(&mut self, sample: u64) {
+        for t in &mut self.tracks {
+            t.next = t.events.partition_point(|(at, _)| *at < sample);
+        }
+    }
+
+    /// Releases everything sounding: a stop, a seek, or the jump at a loop's
+    /// end. At `offset` in this block, or at the start of the next one when
+    /// the jump fell exactly on the block's end.
+    fn release_all(&mut self, offset: usize, block_len: usize) {
+        for t in &mut self.tracks {
+            if offset >= block_len {
+                t.flush_pending = true;
+                continue;
+            }
+            push_releases(t, offset);
+        }
+    }
+
+    /// Audio thread, when this arrangement replaces `old` at `position`: takes
+    /// over the instruments it was prepared to, with the notes they are
+    /// holding. A held note the new version still has (same key, sounding at
+    /// `position`) carries on and is released by the new version's note-off;
+    /// one it no longer has is released now. Returns the takeovers that found
+    /// no instrument (should be 0). Never allocates or frees.
+    fn take_over(&mut self, old: &mut Arrangement, position: u64) -> u64 {
+        // Effect chains first: moving a Vec neither allocates nor frees.
+        for t in &mut self.tracks {
+            if let Some(o) = t.effects_from.and_then(|i| old.tracks.get_mut(i)) {
+                t.effects = std::mem::take(&mut o.effects);
+                carry_sides(&mut t.sides, &mut o.sides);
+                // What the delay holds is sound on its way out: keep it when
+                // it is still the length wanted (the old one is freed with
+                // the old arrangement either way).
+                if o.delay.len() == t.delay.len() {
+                    std::mem::swap(&mut t.delay, &mut o.delay);
+                }
+            }
+        }
+        for b in &mut self.busses {
+            if let Some(o) = b.effects_from.and_then(|i| old.busses.get_mut(i)) {
+                b.effects = std::mem::take(&mut o.effects);
+                carry_sides(&mut b.sides, &mut o.sides);
+                if o.delay.len() == b.delay.len() {
+                    std::mem::swap(&mut b.delay, &mut o.delay);
+                }
+            }
+        }
+        if self.master_effects_taken {
+            self.master_effects = std::mem::take(&mut old.master_effects);
+            carry_sides(&mut self.master_sides, &mut old.master_sides);
+        }
+        for t in &mut self.tracks {
+            if let Some(o) = t.strip_from.and_then(|i| old.tracks.get_mut(i)) {
+                t.strip.carry_on_from(&o.strip);
+                for (clip, from) in t.audio.iter_mut().zip(&t.audio_from) {
+                    if let Some(o) = from.and_then(|j| o.audio.get_mut(j)) {
+                        std::mem::swap(clip, o);
+                    }
+                }
+            }
+        }
+        for b in &mut self.busses {
+            if let Some(o) = b.strip_from.and_then(|i| old.busses.get(i)) {
+                b.strip.carry_on_from(&o.strip);
+            }
+        }
+        let mut missing = 0;
+        for t in &mut self.tracks {
+            let Source::TakeOver { from, update } = &mut t.source else { continue };
+            let Some(o) = old.tracks.get_mut(*from) else {
+                missing += 1;
+                continue;
+            };
+            let Some(mut instrument) = o.instrument.take() else {
+                missing += 1;
+                continue;
+            };
+            if let Some(u) = update.as_mut() {
+                // The old settings end up in `update`, freed with this
+                // arrangement off the audio thread.
+                instrument.apply_update(u);
+            }
+            t.instrument = Some(instrument);
+
+            // Which of the inherited notes are still in the song here.
+            let mut alive = [0u8; 128];
+            let before = t.spans.partition_point(|s| s.0 < position);
+            let earliest = position.saturating_sub(t.longest);
+            for &(on, off, key) in t.spans[..before].iter().rev() {
+                if on < earliest {
+                    break;
+                }
+                if off >= position {
+                    alive[key as usize] = alive[key as usize].saturating_add(1);
+                }
+            }
+            for key in 0..128 {
+                let held = o.active[key];
+                if held == 0 {
+                    continue;
+                }
+                // A loop jump on the old version's last block owed releases
+                // for everything: those notes end whatever the new version has.
+                if o.flush_pending || alive[key] == 0 {
+                    push_event(t, TimedEvent { offset: 0, event: Event::NoteOff { note: key as u8 } });
+                } else {
+                    t.active[key] = held.min(alive[key]);
+                }
+            }
+            o.active = [0; 128];
+            o.flush_pending = false;
+        }
+        missing
+    }
+}
+
+// A chain carried on into a new version: what each sidechain's delay holds
+// is sound the effect is still to hear, so it goes with the chain when the
+// delay is still the length wanted. Swapping neither allocates nor frees.
+fn carry_sides(new: &mut [Option<Side>], old: &mut [Option<Side>]) {
+    for (n, o) in new.iter_mut().zip(old.iter_mut()) {
+        if let (Some(n), Some(o)) = (n, o)
+            && n.delay.len() == o.delay.len()
+        {
+            std::mem::swap(&mut n.delay, &mut o.delay);
+        }
+    }
+}
+
+// The order tracktion's summing node adds its inputs in: those it does not
+// delay as they came, then those it does (it moves an input behind a
+// latency node to the end of its list).
+fn summing_order<T>(inputs: Vec<T>, delay: impl Fn(&T) -> usize) -> Vec<T> {
+    let (now, later): (Vec<T>, Vec<T>) = inputs.into_iter().partition(|i| delay(i) == 0);
+    now.into_iter().chain(later).collect()
+}
+
+// A chain of effects and what each delays the sound by.
+type Chain = (Vec<Box<dyn Effect>>, Vec<usize>);
+
+fn build_chain(specs: &[serde_json::Value], rate: f64, max_block: usize) -> Result<Chain, String> {
+    let chain = effect::create_chain(specs, rate, max_block)?;
+    let latencies = chain.iter().map(|e| e.latency()).collect();
+    Ok((chain, latencies))
+}
+
+fn create(t: &Track, rate: f64, max_block: usize) -> Result<Box<dyn Instrument>, String> {
+    let mut instrument = instruments::create(&t.instrument).map_err(|e| format!("track '{}': {e}", t.name))?;
+    instrument.prepare(rate, max_block);
+    Ok(instrument)
+}
+
+fn push_releases(t: &mut TrackState, offset: usize) {
+    for note in 0..t.active.len() {
+        if t.active[note] > 0 {
+            t.active[note] = 0;
+            push_event(t, TimedEvent { offset, event: Event::NoteOff { note: note as u8 } });
+        }
+    }
+}
+
+/// Adds to the block's events without ever growing the list. Only a loop
+/// many times shorter than a block could fill it; the events past that are
+/// dropped rather than allocated for.
+fn push_event(t: &mut TrackState, e: TimedEvent) {
+    if t.block_events.len() < t.block_events.capacity() {
+        t.block_events.push(e);
+    }
+}
+
+//==============================================================================
+enum Command {
+    Play,
+    Stop,
+    Seek(u64),
+    SetLoop(Option<(u64, u64)>),
+    Replace(Box<Arrangement>),
+}
+
+/// What the audio thread publishes for the UI. Relaxed: each value is read on
+/// its own, for display.
+#[derive(Default)]
+pub struct Status {
+    position: AtomicU64,
+    playing: AtomicBool,
+    /// Arrangements the garbage queue had no room for, and so were leaked
+    /// rather than freed on the audio thread. Should stay 0.
+    leaked: AtomicU64,
+    /// Tracks that were to take over an instrument and found none: prepared
+    /// against a layout that was not the one playing. Should stay 0.
+    missing: AtomicU64,
+}
+
+impl Status {
+    pub fn position(&self) -> u64 {
+        self.position.load(Ordering::Relaxed)
+    }
+    pub fn is_playing(&self) -> bool {
+        self.playing.load(Ordering::Relaxed)
+    }
+    pub fn leaked(&self) -> u64 {
+        self.leaked.load(Ordering::Relaxed)
+    }
+    pub fn missing_instruments(&self) -> u64 {
+        self.missing.load(Ordering::Relaxed)
+    }
+}
+
+const COMMAND_CAPACITY: usize = 64;
+
+/// The audio thread's half. Owns the arrangement while it plays.
+pub struct Player {
+    arrangement: Option<Box<Arrangement>>,
+    commands: rtrb::Consumer<Command>,
+    garbage: rtrb::Producer<Box<Arrangement>>,
+    status: Arc<Status>,
+    playing: bool,
+    position: u64,
+    looping: Option<(u64, u64)>,
+    max_block: usize,
+}
+
+/// Any other thread's half: sends commands, frees what the player hands back.
+pub struct Controller {
+    commands: rtrb::Producer<Command>,
+    garbage: rtrb::Consumer<Box<Arrangement>>,
+    status: Arc<Status>,
+}
+
+/// `max_block`: the most samples one `process` call may be asked for. Larger
+/// device buffers are split by the caller (see `audio.rs`).
+pub fn new(max_block: usize) -> (Controller, Player) {
+    let (cp, cc) = rtrb::RingBuffer::new(COMMAND_CAPACITY);
+    // Room for every replaced arrangement the command queue could carry, so a
+    // full garbage queue means the UI stopped collecting, not a burst.
+    let (gp, gc) = rtrb::RingBuffer::new(COMMAND_CAPACITY + 1);
+    let status = Arc::new(Status::default());
+    let player = Player {
+        arrangement: None,
+        commands: cc,
+        garbage: gp,
+        status: status.clone(),
+        playing: false,
+        position: 0,
+        looping: None,
+        max_block,
+    };
+    (Controller { commands: cp, garbage: gc, status }, player)
+}
+
+impl Controller {
+    fn send(&mut self, c: Command) -> Result<(), String> {
+        self.collect_garbage();
+        self.commands.push(c).map_err(|_| "player is not keeping up with commands".to_string())
+    }
+
+    pub fn play(&mut self) -> Result<(), String> {
+        self.send(Command::Play)
+    }
+    pub fn stop(&mut self) -> Result<(), String> {
+        self.send(Command::Stop)
+    }
+    pub fn seek(&mut self, sample: u64) -> Result<(), String> {
+        self.send(Command::Seek(sample))
+    }
+    /// `None` plays straight through. A loop must be at least one sample long.
+    pub fn set_loop(&mut self, region: Option<(u64, u64)>) -> Result<(), String> {
+        if let Some((a, b)) = region {
+            if b <= a {
+                return Err("loop end must be after its start".into());
+            }
+        }
+        self.send(Command::SetLoop(region))
+    }
+    /// Swaps the song while it plays; the position is kept. The arrangement
+    /// must have been prepared at the player's sample rate.
+    pub fn replace(&mut self, arrangement: Arrangement) -> Result<(), String> {
+        self.send(Command::Replace(Box::new(arrangement)))
+    }
+
+    /// Frees the arrangements the player has let go of. Called by every
+    /// command; call it from a UI timer too.
+    pub fn collect_garbage(&mut self) {
+        while let Ok(old) = self.garbage.pop() {
+            drop(old);
+        }
+    }
+
+    pub fn status(&self) -> &Arc<Status> {
+        &self.status
+    }
+}
+
+impl Player {
+    pub fn max_block(&self) -> usize {
+        self.max_block
+    }
+
+    fn retire(&mut self, old: Box<Arrangement>) {
+        if let Err(rtrb::PushError::Full(old)) = self.garbage.push(old) {
+            // Never free here. A leak is a bug report, not a dropout.
+            std::mem::forget(old);
+            self.status.leaked.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn apply_commands(&mut self, block_len: usize) {
+        while let Ok(c) = self.commands.pop() {
+            match c {
+                Command::Play => self.playing = true,
+                Command::Stop => {
+                    self.playing = false;
+                    if let Some(a) = self.arrangement.as_mut() {
+                        a.release_all(0, block_len);
+                    }
+                }
+                Command::Seek(s) => {
+                    self.position = s;
+                    if let Some(a) = self.arrangement.as_mut() {
+                        a.release_all(0, block_len);
+                        a.locate(s);
+                    }
+                }
+                Command::SetLoop(l) => self.looping = l,
+                Command::Replace(mut new) => {
+                    let mut old = self.arrangement.take();
+                    if let Some(old) = old.as_deref_mut() {
+                        // Where the song is, musically, stays put when its
+                        // tempo changes; an unchanged map moves nothing.
+                        if old.tempo != new.tempo {
+                            let at = |s: u64| new.tempo.beat_to_sample(old.tempo.sample_to_beat(s));
+                            self.position = at(self.position);
+                            self.looping = self.looping.map(|(a, b)| (at(a), at(b).max(at(a) + 1)));
+                        }
+                    }
+                    for t in &mut new.tracks {
+                        t.block_events.clear();
+                    }
+                    let missing = match old.as_deref_mut() {
+                        Some(old) => new.take_over(old, self.position),
+                        None => new.tracks.iter().filter(|t| t.instrument.is_none()).count() as u64,
+                    };
+                    self.status.missing.fetch_add(missing, Ordering::Relaxed);
+                    new.locate(self.position);
+                    self.arrangement = Some(new);
+                    // Instruments not taken over stop mid-sound with it: a
+                    // track that changed type, or a type that takes no updates.
+                    if let Some(old) = old {
+                        self.retire(old);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Renders one block, writing (not adding) both outputs. At most
+    /// `max_block` samples. Never allocates.
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.process_with_stems(left, right, &mut [], &mut []);
+    }
+
+    /// `process`, also writing each track's contribution to the mix (after
+    /// its volume and pan, before the master) into the stems: track `i` of
+    /// the arrangement at `i * n .. (i + 1) * n`, for a block of `n`. The
+    /// mix is the same bits either way: a stem is `0 + x * gain`, which is
+    /// `x * gain`, added to the mix in the same order. Tracks past the
+    /// stems' length are only mixed. Never allocates.
+    pub fn process_with_stems(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32]) {
+        let n = left.len();
+        debug_assert!(n <= self.max_block && right.len() == n);
+        for t in self.arrangement.iter_mut().flat_map(|a| a.tracks.iter_mut()) {
+            t.block_events.clear();
+        }
+        self.apply_commands(n);
+
+        left.fill(0.0);
+        right.fill(0.0);
+
+        let Some(a) = self.arrangement.as_deref_mut() else {
+            self.publish();
+            return;
+        };
+
+        for t in &mut a.tracks {
+            if std::mem::take(&mut t.flush_pending) {
+                push_releases(t, 0);
+            }
+        }
+
+        // Where the block starts in the song, for the strips' automation. A
+        // loop's wrap inside the block does not move it: the curves read on
+        // from here.
+        let block_start = self.position as i64;
+        if self.playing {
+            // The block in spans: a loop's end splits it, as often as the
+            // loop fits (a loop shorter than a block wraps more than once).
+            let mut offset = 0;
+            while offset < n {
+                let mut span = n - offset;
+                let wrap = match self.looping {
+                    Some((start, end)) if self.position < end => {
+                        let to_end = (end - self.position) as usize;
+                        if to_end <= span {
+                            span = to_end;
+                            Some(start)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                let span_end = self.position + span as u64;
+                for t in &mut a.tracks {
+                    while t.next < t.events.len() && t.events[t.next].0 < span_end {
+                        let (at, event) = t.events[t.next];
+                        t.next += 1;
+                        let offset = offset + (at - self.position) as usize;
+                        let note = match event {
+                            Event::NoteOn { note, .. } => Some((true, note)),
+                            Event::NoteOff { note } => Some((false, note)),
+                            Event::Raw(r) => r.note(),
+                            _ => None,
+                        };
+                        match note {
+                            Some((true, key)) => t.active[key as usize] = t.active[key as usize].saturating_add(1),
+                            Some((false, key)) => {
+                                // A release for a note a jump already released.
+                                if t.active[key as usize] == 0 {
+                                    continue;
+                                }
+                                // Bytes are MIDI: one release ends every
+                                // note on its key, as it does for a plugin.
+                                t.active[key as usize] = if matches!(event, Event::Raw(_)) { 0 } else { t.active[key as usize] - 1 };
+                            }
+                            None => {}
+                        }
+                        push_event(t, TimedEvent { offset, event });
+                    }
+                }
+                offset += span;
+                self.position = span_end;
+                if let Some(start) = wrap {
+                    a.release_all(offset, n);
+                    a.locate(start);
+                    self.position = start;
+                }
+            }
+        }
+
+        // Only the instruments and the mix from here: what tracktion's graph
+        // nodes do per block.
+        let mut scratch_l = [0.0f32; SCRATCH];
+        let mut scratch_r = [0.0f32; SCRATCH];
+        for &i in &a.order {
+            // Out of the list while this track writes it (taking an empty
+            // Vec's place neither allocates nor frees).
+            let mut post = std::mem::take(&mut a.post[i]);
+            let time = BlockTime { start: block_start, len: n, rate: a.sample_rate };
+            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time);
+            a.post[i] = post;
+        }
+        let stem_count = stems_l.len().min(stems_r.len()).checked_div(n).unwrap_or(0);
+        a.mix(left, right, &mut stems_l[..stem_count * n], &mut stems_r[..stem_count * n], block_start);
+        self.publish();
+    }
+
+    /// The dry signals `Arrangement::capture_dry` kept, in the arrangement's
+    /// track order (the stems' first). Off the audio thread.
+    pub fn take_dry(&mut self) -> Vec<KeptSignal> {
+        let Some(a) = self.arrangement.as_deref_mut() else { return Vec::new() };
+        a.tracks
+            .iter_mut()
+            .map(|t| match std::mem::replace(&mut t.dry, Dry::Off) {
+                Dry::Capture((l, r)) => KeptSignal::new(&l, &r),
+                other => {
+                    t.dry = other;
+                    KeptSignal::default()
+                }
+            })
+            .collect()
+    }
+
+    /// The signals after the faders `Arrangement::capture_wet` kept, in the
+    /// arrangement's track order. Off the audio thread.
+    pub fn take_wet(&mut self) -> Vec<KeptSignal> {
+        let Some(a) = self.arrangement.as_deref_mut() else { return Vec::new() };
+        a.tracks.iter_mut().map(|t| t.wet.take().map_or_else(KeptSignal::default, |(l, r)| KeptSignal::new(&l, &r))).collect()
+    }
+
+    fn publish(&self) {
+        self.status.position.store(self.position, Ordering::Relaxed);
+        self.status.playing.store(self.playing, Ordering::Relaxed);
+    }
+}
+
+/// The largest block an instrument renders in one call. The same as the
+/// offline render's block, so exports split work where they always have.
+pub const SCRATCH: usize = 512;
+
+// One track's block, up to its fader, into `out`.
+fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime) {
+    let (out_l, out_r) = out;
+    let n = out_l.len();
+    out_l.fill(0.0);
+    out_r.fill(0.0);
+    let mut from = 0;
+    let mut ev = 0;
+    while from < n {
+        let len = SCRATCH.min(n - from);
+        let first = ev;
+        while ev < t.block_events.len() && t.block_events[ev].offset < from + len {
+            t.block_events[ev].offset -= from;
+            ev += 1;
+        }
+        // Renders start at sample 0, so this is where the block is in a
+        // kept signal.
+        let at = (time.start + from as i64).max(0) as usize;
+        if let Dry::Frozen(all, i) = &t.dry {
+            all[*i].read(at, &mut out_l[from..from + len], &mut out_r[from..from + len]);
+            if let Some((cl, cr)) = &mut t.wet {
+                copy_into(&out_l[from..from + len], cl, at);
+                copy_into(&out_r[from..from + len], cr, at);
+            }
+            from += len;
+            continue;
+        }
+        let Some(instrument) = t.instrument.as_mut() else { return };
+        if let Dry::Replay(all, i) = &t.dry {
+            all[*i].read(at, &mut sl[..len], &mut sr[..len]);
+        } else {
+            instrument.locate(time.start + from as i64);
+            instrument.render(&t.block_events[first..ev], &mut sl[..len], &mut sr[..len]);
+            for clip in &mut t.audio {
+                clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+            }
+            if let Dry::Capture((cl, cr)) = &mut t.dry {
+                copy_into(&sl[..len], cl, at);
+                copy_into(&sr[..len], cr, at);
+            }
+        }
+        run_effects(&mut t.effects, &mut t.sides, post, &mut sl[..len], &mut sr[..len], from, time.start + from as i64);
+        // The fader, before the delay that lines the track up with the
+        // others, as tracktion's chain has it: automation moves it in time.
+        // Read as late as the effects make the track.
+        let strip_time = BlockTime { start: time.start - t.latency as i64, ..time };
+        t.strip.apply(&mut sl[..len], &mut sr[..len], strip_time, from);
+        if let Some((cl, cr)) = &mut t.wet {
+            copy_into(&sl[..len], cl, at);
+            copy_into(&sr[..len], cr, at);
+        }
+        out_l[from..from + len].copy_from_slice(&sl[..len]);
+        out_r[from..from + len].copy_from_slice(&sr[..len]);
+        from += len;
+    }
+}
+
+// `x` into `dst` at `at`, as much as fits.
+fn copy_into(x: &[f32], dst: &mut [f32], at: usize) {
+    let n = dst.len().saturating_sub(at).min(x.len());
+    dst[at..at + n].copy_from_slice(&x[..n]);
+}
+
+// A chain over `l`/`r`, which are samples `from..` of the block: each
+// effect with a sidechain hears its source's `post` over the same samples.
+// A source with nothing there (the track itself, while it renders) is not
+// heard. `at`: where the samples are in the song (`Effect::locate`).
+fn run_effects(effects: &mut [Box<dyn Effect>], sides: &mut [Option<Side>], post: &[(Vec<f32>, Vec<f32>)], l: &mut [f32], r: &mut [f32], from: usize, at: i64) {
+    let len = l.len();
+    for (e, side) in effects.iter_mut().zip(sides.iter_mut()) {
+        e.locate(at);
+        match side {
+            Some(s) if !post[s.source].0.is_empty() => {
+                let (src_l, src_r) = (&post[s.source].0[from..from + len], &post[s.source].1[from..from + len]);
+                if s.buf.0.is_empty() {
+                    e.process_sidechain(l, r, src_l, src_r);
+                } else {
+                    let (bl, br) = (&mut s.buf.0[..len], &mut s.buf.1[..len]);
+                    bl.copy_from_slice(src_l);
+                    br.copy_from_slice(src_r);
+                    s.delay.process(bl, br);
+                    e.process_sidechain(l, r, bl, br);
+                }
+            }
+            _ => e.process(l, r),
+        }
+    }
+}
+
+impl Arrangement {
+    /// The rendered tracks into the busses and the master, each summing
+    /// point adding its inputs in tracktion's order. A track's stem (when
+    /// there is room for it) is what it adds, after its delay.
+    fn mix(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32], block_start: i64) {
+        let n = left.len();
+        let Arrangement { tracks, busses, master_inputs, post, temp, master_effects, master_sides, master, sample_rate, .. } = self;
+        let (tl, tr) = (&mut temp.0[..n], &mut temp.1[..n]);
+        // A track's way out: its signal after its delay, into `tl`/`tr`.
+        // False when it is not heard.
+        let mut track_out = |i: usize, t: &mut TrackState, tl: &mut [f32], tr: &mut [f32]| {
+            tl.copy_from_slice(&post[i].0[..n]);
+            tr.copy_from_slice(&post[i].1[..n]);
+            t.delay.process(tl, tr);
+            if stems_l.len() >= (i + 1) * n {
+                let (sl, sr) = (&mut stems_l[i * n..(i + 1) * n], &mut stems_r[i * n..(i + 1) * n]);
+                if t.audible {
+                    sl.copy_from_slice(tl);
+                    sr.copy_from_slice(tr);
+                } else {
+                    sl.fill(0.0);
+                    sr.fill(0.0);
+                }
+            }
+            t.audible
+        };
+        for b in busses.iter_mut() {
+            let BusState { members, sends, input, .. } = b;
+            let (il, ir) = (&mut input.0[..n], &mut input.1[..n]);
+            il.fill(0.0);
+            ir.fill(0.0);
+            for &i in members.iter() {
+                if track_out(i, &mut tracks[i], tl, tr) {
+                    add_into(tl, tr, il, ir);
+                }
+            }
+            for &(i, s) in sends.iter() {
+                // tracktion's GainNode: nothing at 0, a copy at 1.
+                let send = &mut tracks[i].sends[s];
+                if send.gain == 0.0 {
+                    continue;
+                }
+                tl.copy_from_slice(&post[i].0[..n]);
+                tr.copy_from_slice(&post[i].1[..n]);
+                if send.gain != 1.0 {
+                    for x in tl.iter_mut().chain(tr.iter_mut()) {
+                        *x *= send.gain;
+                    }
+                }
+                send.delay.process(tl, tr);
+                add_into(tl, tr, il, ir);
+            }
+            let time = BlockTime { start: block_start - b.latency as i64, len: n, rate: *sample_rate };
+            let mut from = 0;
+            while from < n {
+                let len = SCRATCH.min(n - from);
+                run_effects(&mut b.effects, &mut b.sides, post, &mut il[from..from + len], &mut ir[from..from + len], from, block_start + from as i64);
+                b.strip.apply(&mut il[from..from + len], &mut ir[from..from + len], time, from);
+                from += len;
+            }
+            b.delay.process(il, ir);
+        }
+        for input in master_inputs.iter() {
+            match *input {
+                MixInput::Track(i) => {
+                    if track_out(i, &mut tracks[i], tl, tr) {
+                        add_into(tl, tr, left, right);
+                    }
+                }
+                MixInput::Bus(b) => {
+                    let b = &busses[b];
+                    if b.audible {
+                        add_into(&b.input.0[..n], &b.input.1[..n], left, right);
+                    }
+                }
+            }
+        }
+        run_effects(master_effects, master_sides, post, left, right, 0, block_start);
+        if *master != 1.0 {
+            for s in left.iter_mut().chain(right.iter_mut()) {
+                *s *= *master;
+            }
+        }
+    }
+}
+
+//==============================================================================
+/// Every track once, each after the tracks its sidechains hear; None when
+/// they hear each other in a loop. Otherwise in the order of `graph` (which
+/// may name a track more than once: it is placed where it first comes), a
+/// source going just before the first track that hears it: tracktion's
+/// graph runs its nodes so (each input before the node that takes it), and
+/// the order is audible -- 4OSC's voices draw their start phases from one
+/// generator.
+fn render_order(tracks: &[TrackState], graph: &[usize]) -> Option<Vec<usize>> {
+    // 0 not yet placed, 1 being placed (its sources first), 2 placed.
+    fn place(i: usize, tracks: &[TrackState], state: &mut [u8], order: &mut Vec<usize>) -> bool {
+        match state[i] {
+            2 => return true,
+            1 => return false,
+            _ => {}
+        }
+        state[i] = 1;
+        for s in tracks[i].sides.iter().flatten().map(|s| s.source) {
+            if s != i && !place(s, tracks, state, order) {
+                return false;
+            }
+        }
+        state[i] = 2;
+        order.push(i);
+        true
+    }
+    let mut order = Vec::with_capacity(tracks.len());
+    let mut state = vec![0u8; tracks.len()];
+    for &i in graph {
+        if !place(i, tracks, &mut state, &mut order) {
+            return None;
+        }
+    }
+    Some(order)
+}
+
+//==============================================================================
+/// The UI side of playback for a song that is edited while it plays: each
+/// `load` is prepared against the version playing, so unchanged tracks keep
+/// their instruments and what they are sounding. carve-daw's EditSync does
+/// this job for tracktion.
+pub struct Session {
+    controller: Controller,
+    layout: Option<Layout>,
+    sample_rate: f64,
+    max_block: usize,
+}
+
+impl Session {
+    pub fn new(controller: Controller, sample_rate: f64, max_block: usize) -> Session {
+        Session { controller, layout: None, sample_rate, max_block }
+    }
+
+    /// Prepares `song` (off the audio thread: this may take a while) and
+    /// sends it to the player. Nothing changes if it fails.
+    pub fn load(&mut self, song: &Song) -> Result<Reuse, String> {
+        let (arrangement, layout, reuse) = Arrangement::prepare_against(song, self.sample_rate, self.max_block, self.layout.as_ref())?;
+        self.controller.replace(arrangement)?;
+        self.layout = Some(layout);
+        Ok(reuse)
+    }
+
+    pub fn controller(&mut self) -> &mut Controller {
+        &mut self.controller
+    }
+
+    pub fn sample_rate(&self) -> f64 {
+        self.sample_rate
+    }
+
+    /// The loaded song's output latency, in samples (0 before a load).
+    pub fn latency(&self) -> usize {
+        self.layout.as_ref().map_or(0, |l| l.latency())
+    }
+}

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <juce_core/juce_core.h>
@@ -41,11 +42,26 @@ public:
     // quiet frame stays quiet).
     static std::shared_ptr<const Table> build (const juce::String& name, const std::vector<float>& frames);
 
+    // A table that only shows frames kept by `owner`, which it holds on to:
+    // name, numFrames and raw, and no band-limited copies, so nothing can
+    // play it. What the editor draws when the synth's own tables live
+    // elsewhere (carve-core's, under CARVE_RUST_WAVETABLE), so a table is
+    // not built and kept twice.
+    static std::shared_ptr<const Table> view (const juce::String& name, int numFrames, const float* frames,
+                                              std::shared_ptr<const void> owner);
+
+    Table() = default;
+    Table (const Table&) = delete;              // raw may point into ownedRaw
+    Table& operator= (const Table&) = delete;
+
     juce::String name;
     int numFrames = 0;
 
     // The frames as they were given, normalised: for drawing and saving.
-    std::vector<float> raw;
+    // The table's own, or a view's borrowed ones.
+    std::span<const float> raw;
+
+    bool canPlay() const noexcept  { return ! mips.empty(); }
 
     // One band-limited copy of a frame. Readable from index -1 to frameSize + 2.
     const float* get (int frame, int level) const noexcept
@@ -56,7 +72,8 @@ public:
     static constexpr int stride = frameSize + 4;
 
 private:
-    std::vector<float> mips;
+    std::vector<float> ownedRaw, mips;
+    std::shared_ptr<const void> owner;
 };
 
 // The level to read at, for a phase increment in cycles per sample.
@@ -182,7 +199,17 @@ public:
     ~Synth();
 
     void prepare (double sampleRate);
-    void setTables (const Table* a, const Table* b) noexcept  { tables = { a, b }; }
+
+    // Not on the audio thread: as a new synth, prepared. The tables and the
+    // settings stay; they are set again every block.
+    void reset (double sampleRate);
+
+    void setTables (const Table* a, const Table* b) noexcept
+    {
+        // A view (Table::view) has frames to draw but nothing to play.
+        jassert ((a == nullptr || a->canPlay()) && (b == nullptr || b->canPlay()));
+        tables = { a, b };
+    }
     void setSettings (const Settings& s) noexcept              { settings = s; }
 
     void noteOn (int note, float velocity);
@@ -214,7 +241,8 @@ private:
     std::vector<std::unique_ptr<Voice>> voices;
     std::vector<int> heldNotes;   // mono: in the order pressed
     std::uint64_t noteCounter = 0;
-    std::uint32_t randomState = 0x9e3779b9u;
+    static constexpr std::uint32_t randomSeed = 0x9e3779b9u;
+    std::uint32_t randomState = randomSeed;
     float lastPitch = -1.0f;
     float pitchBend = 0.0f, modWheel = 0.0f;
     std::array<double, 2> freeLfoPhase { 0.0, 0.0 };

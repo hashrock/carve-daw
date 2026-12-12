@@ -1,0 +1,300 @@
+#include "CorePlaybackCheck.h"
+
+#include <cmath>
+#include <functional>
+#include <iostream>
+
+#include "model/SampleSongs.h"
+#include "model/SongModel.h"
+
+#ifdef CARVE_RUST_WAVETABLE
+ #include "sync/CoreRender.h"
+ #include "sync/EditSync.h"
+#endif
+
+namespace te = tracktion;
+
+namespace carve::test
+{
+
+#ifdef CARVE_RUST_WAVETABLE
+namespace
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+    constexpr double seconds = 6.0;
+
+    void pump (int ms)
+    {
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
+    }
+
+    double toDb (float x)
+    {
+        return x > 0.0f ? 20.0 * std::log10 ((double) x) : -999.0;
+    }
+
+    // The largest difference between `a` and `b` over [from, to).
+    float largestDifference (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, int from, int to)
+    {
+        float most = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int s = from; s < to; ++s)
+                most = std::max (most, std::abs (a.getSample (ch, s) - b.getSample (ch, s)));
+        return most;
+    }
+
+    // What happens during a pass, before each block: the block's index, the
+    // playback and the song the pass plays (its own copy, to edit).
+    using During = std::function<void (int block, sync::CorePlayback&, model::Song&)>;
+
+    struct Pass
+    {
+        juce::AudioBuffer<float> audio;
+        int reloads = 0;
+        bool tracktionStayedAway = true;
+        juce::String error;
+    };
+
+    // One playback of `original` from its start, as the app plays it: an
+    // Edit kept in step by EditSync, its tracktion graph freed, carve-core
+    // playing its plugins and handed the song again after each edit.
+    Pass play (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& original, int blocks,
+               const During& during)
+    {
+        Pass pass;
+        model::Song song (original.state.createCopy());
+        auto edit = te::Edit::createSingleTrackEdit (engine);
+        sync::EditSync editSync (song, *edit);
+        pump (20);
+        sync::flushSamplerLoads (*edit);
+        edit->getTransport().freePlaybackContext();
+
+        auto playback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, pass.error);
+        if (playback == nullptr)
+            return pass;
+
+        juce::String error;
+        editSync.onEditChanged = [&]
+        {
+            ++pass.reloads;
+            if (! playback->load (song, error))
+                pass.error = error;
+        };
+        if (! playback->load (song, pass.error))
+            return pass;
+
+        playback->play();
+        pass.audio.setSize (2, blocks * blockSize);
+        juce::AudioBuffer<float> audio (2, blockSize);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < blocks; ++b)
+        {
+            if (during)
+                during (b, *playback, song);
+            audio.clear();
+            hosted.processBlock (audio, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                pass.audio.copyFrom (ch, b * blockSize, audio, ch, 0, blockSize);
+            // The message loop turns between blocks, as the app's does
+            // between audio callbacks.
+            if ((b & 7) == 0)
+                pump (1);
+            if (edit->getCurrentPlaybackContext() != nullptr)
+                pass.tracktionStayedAway = false;
+        }
+        playback.reset();
+        return pass;
+    }
+
+    // The same song played by tracktion, on the same hosted device: what
+    // carve-core's playback stands in for.
+    juce::AudioBuffer<float> playWithTracktion (te::Engine& engine, te::HostedAudioDeviceInterface& hosted,
+                                                const model::Song& original, int blocks)
+    {
+        model::Song song (original.state.createCopy());
+        auto edit = te::Edit::createSingleTrackEdit (engine);
+        sync::EditSync editSync (song, *edit);
+        pump (20);
+        sync::flushSamplerLoads (*edit);
+        auto& transport = edit->getTransport();
+        transport.setPosition (te::TimePosition());
+        transport.ensureContextAllocated();
+        transport.play (false);
+        pump (50);
+
+        juce::AudioBuffer<float> out (2, blocks * blockSize);
+        juce::AudioBuffer<float> audio (2, blockSize);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < blocks; ++b)
+        {
+            audio.clear();
+            hosted.processBlock (audio, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom (ch, b * blockSize, audio, ch, 0, blockSize);
+            if ((b & 7) == 0)
+                pump (1);
+        }
+        transport.stop (false, false);
+        transport.freePlaybackContext();
+        return out;
+    }
+
+    // How many samples `a` lags `b` by (negative: leads), within `most`:
+    // the shift that leaves the least between them over a second of sound.
+    int lagBetween (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, int most)
+    {
+        const int from = most, to = std::min (a.getNumSamples(), from + (int) sampleRate);
+        int best = 0;
+        double least = -1.0;
+        for (int lag = -most; lag <= most; ++lag)
+        {
+            double sum = 0.0;
+            for (int s = from; s < to && s + lag < a.getNumSamples(); ++s)
+            {
+                const double d = a.getSample (0, s + lag) - b.getSample (0, s);
+                sum += d * d;
+            }
+            if (least < 0.0 || sum < least)
+                least = sum, best = lag;
+        }
+        return best;
+    }
+
+    int checkSong (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& song, const juce::String& name)
+    {
+        int failures = 0;
+        auto check = [&] (const juce::String& what, bool ok)
+        {
+            std::cout << "  " << (ok ? "ok    " : "FAILED") << " " << what << "\n";
+            failures += ok ? 0 : 1;
+        };
+        std::cout << name << "\n";
+
+        const int blocks = (int) std::ceil (seconds * sampleRate / blockSize);
+        const int length = blocks * blockSize;
+
+        const auto plain = play (engine, hosted, song, blocks, {});
+        if (plain.error.isNotEmpty() || plain.audio.getNumSamples() != length)
+        {
+            check ("played (" + plain.error + ")", false);
+            return failures;
+        }
+        const auto peak = plain.audio.getMagnitude (0, length);
+        // Against tracktion playing it: lined up by the lag between them.
+        const auto byTracktion = playWithTracktion (engine, hosted, song, blocks);
+        const int lag = lagBetween (plain.audio, byTracktion, 4096);
+        const int overlap = length - std::abs (lag);
+        juce::AudioBuffer<float> ours (2, overlap), theirs (2, overlap);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            ours.copyFrom (ch, 0, plain.audio, ch, std::max (0, lag), overlap);
+            theirs.copyFrom (ch, 0, byTracktion, ch, std::max (0, -lag), overlap);
+        }
+        const auto apart = largestDifference (ours, theirs, 0, overlap);
+        check ("plays something (peak " + juce::String (toDb (peak), 1) + " dBFS)", peak > 1.0e-4f);
+        // To rounding: what an export differs from tracktion's by too (a
+        // float summed in another order, -130 dB down).
+        check ("the same samples as tracktion playing it (" + juce::String (lag) + " samples later, then "
+                   + juce::String (toDb (apart), 1) + " dBFS apart)",
+               lag == 0 && apart < 1.0e-6f);
+        check ("tracktion's playback graph stayed away", plain.tracktionStayedAway);
+
+        // An external plugin may not play the same twice (-130 dB, say):
+        // what a swap may move the output by is what playing it again does.
+        const auto again = play (engine, hosted, song, blocks, {});
+        const auto noise = largestDifference (again.audio, plain.audio, 0, length);
+
+        // The same song handed over again every half second: the swaps keep
+        // every instrument and effect, so not a sample moves.
+        const auto reloaded = play (engine, hosted, song, blocks, [] (int b, sync::CorePlayback& p, model::Song& s)
+        {
+            if (b > 0 && b % 47 == 0)
+            {
+                juce::String e;
+                p.load (s, e);
+            }
+        });
+        const auto swapped = largestDifference (reloaded.audio, plain.audio, 0, length);
+        check ("the same song handed over while it plays changes no sample (" + juce::String (blocks / 47) + " swaps, "
+                   + juce::String (toDb (swapped), 1) + " dBFS apart; played again, " + juce::String (toDb (noise), 1) + ")",
+               reloaded.error.isEmpty() && swapped <= noise);
+
+        // A fader moved mid-song, through the model as the mixer moves it:
+        // heard once EditSync has passed it on, and not before. (Heard, not
+        // 12 dB quieter: a limiter on the master takes some of it back.)
+        const int moveAt = blocks / 2;
+        const auto moved = play (engine, hosted, song, blocks, [moveAt] (int b, sync::CorePlayback&, model::Song& s)
+        {
+            if (b == moveAt)
+                for (auto generator : s.getGenerators())
+                    generator.setVolumeDb (generator.getVolumeDb() - 12.0f, nullptr);
+        });
+        const auto before = largestDifference (moved.audio, plain.audio, 0, moveAt * blockSize);
+        const auto after = largestDifference (moved.audio, plain.audio, moveAt * blockSize, length);
+        check ("a fader moved while it plays: the same before (" + juce::String (toDb (before), 1) + " dBFS apart), quieter after ("
+                   + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads)",
+               moved.error.isEmpty() && before == 0.0f && after > 1.0e-3f && moved.reloads > 0);
+
+        // A loop over the second second: the playhead never leaves it.
+        double lowest = 1.0e9, highest = -1.0;
+        const auto looped = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            if (b == 0)
+            {
+                p.setLoop (true, 1.0, 2.0);
+                p.setPosition (1.0);
+            }
+            else if (b > 1)
+            {
+                const auto at = p.getPosition();
+                lowest = std::min (lowest, at);
+                highest = std::max (highest, at);
+            }
+        });
+        check ("a loop from 1 s to 2 s keeps the playhead inside it (" + juce::String (lowest, 3) + " to "
+                   + juce::String (highest, 3) + " s)",
+               looped.error.isEmpty() && lowest >= 1.0 && highest < 2.0 && highest > 1.9);
+        return failures;
+    }
+}
+
+int runCorePlaybackCheck (te::Engine& engine, const juce::File& songFile)
+{
+    auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
+    te::HostedAudioDeviceInterface::Parameters parameters;
+    parameters.sampleRate = sampleRate;
+    parameters.blockSize = blockSize;
+    parameters.inputChannels = 0;
+    parameters.outputChannels = 2;
+    hosted.initialise (parameters);
+
+    int failures = 0;
+    if (songFile != juce::File())
+    {
+        auto song = model::Song::loadFromFile (songFile);
+        if (! song)
+        {
+            std::cerr << "Could not parse project file: " << songFile.getFullPathName() << "\n";
+            return 1;
+        }
+        failures += checkSong (engine, hosted, *song, songFile.getFileName());
+    }
+    else
+    {
+        const auto names = model::sampleSongNames();
+        for (int i = 0; i < names.size(); ++i)
+            failures += checkSong (engine, hosted, model::buildSampleSong (i), names[i]);
+    }
+    std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
+    return failures;
+}
+#else
+int runCorePlaybackCheck (te::Engine&, const juce::File&)
+{
+    std::cerr << "--check-core-playback needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
+    return 1;
+}
+#endif
+
+} // namespace carve::test

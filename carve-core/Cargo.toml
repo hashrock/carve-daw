@@ -1,0 +1,45 @@
+[package]
+name = "carve-core"
+version = "0.1.0"
+edition = "2024"
+description = "Experiment: the part of Carve DAW's engine a song needs, without tracktion_engine or JUCE"
+publish = false
+
+[lib]
+# staticlib: what an iOS app (ios/) or the JUCE app links against.
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Debug builds abort if the audio path allocates; release builds compile it out.
+assert_no_alloc = "1"
+cpal = { version = "0.18.2", optional = true }
+rtrb = "0.4.1"
+
+[features]
+# The audio device (cpal) and the player's C interface. Off for a host that
+# brings its own device and only wants the instruments (carve-daw, which
+# links this crate under CARVE_RUST_WAVETABLE): smaller, and no ALSA on Linux.
+default = ["device"]
+device = ["dep:cpal"]
+# Build wavetables with the port of JUCE's fallback FFT even on macOS, where
+# the default is vDSP (as JUCE does). For comparing with a C++ build made with
+# JUCE_USE_VDSP_FRAMEWORK=0, i.e. what carve-daw ships on Linux / Windows.
+portable-fft = []
+
+[[bin]]
+name = "carve-core-render"
+path = "src/bin/render.rs"
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "carve-core-play"
+path = "src/bin/play.rs"
+required-features = ["device"]
+
+[[bin]]
+name = "carve-core-analyze"
+path = "src/bin/analyze.rs"

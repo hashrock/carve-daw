@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "CorePlaybackSettings.h"
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
 #include "UpdateChecker.h"
@@ -28,6 +29,10 @@ namespace carve::app
 // devices on and off. There is nothing to apply and nothing to remember here:
 // every control writes through to the thing it names.
 //
+// Experimental (CorePlaybackSettings.h), in a build with carve-core:
+// onCorePlayback switches the engine and says whether carve-core plays now
+// (it may fail to start); the choice is kept for the next launch.
+//
 // The audio selector is built with no input channels at all, and that is not a
 // simplification: opening an audio input is what this app deliberately does
 // not do (see the note in EngineSetup.h about JUCE 8.0.6 and CoreAudio). MIDI
@@ -38,7 +43,8 @@ class SettingsComponent : public juce::Component,
                           private juce::ChangeListener
 {
 public:
-    SettingsComponent (te::Engine&, std::function<void()> onRestart);
+    SettingsComponent (te::Engine&, std::function<void()> onRestart,
+                       std::function<bool (bool)> onCorePlayback = {});
     ~SettingsComponent() override;
 
     static constexpr int preferredWidth = 560;
@@ -46,7 +52,8 @@ public:
     // line under it. Updates only in a build that checks for them.
     static constexpr int sectionsHeight = LanguageSettings::preferredHeight + 21
                                         + GeneratorWindowSettings::preferredHeight + 21
-                                        + (updates::available ? UpdateSettings::preferredHeight + 21 : 0);
+                                        + (updates::available ? UpdateSettings::preferredHeight + 21 : 0)
+                                        + (corePlaybackAvailable ? CorePlaybackSettings::preferredHeight + 21 : 0);
     static constexpr int preferredHeight = 460 + sectionsHeight;
 
     void paint (juce::Graphics&) override;
@@ -64,6 +71,8 @@ private:
     LanguageSettings language;
     GeneratorWindowSettings generatorWindow;
     UpdateSettings updateSettings;
+    std::function<bool (bool)> onCorePlayback;
+    CorePlaybackSettings corePlayback;
     juce::Label audioLabel, midiLabel, midiHintLabel;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
 

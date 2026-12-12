@@ -32,7 +32,10 @@
 #include "plugins/ReferencePlayerPlugin.h"
 #include "plugins/MasterAnalyzerPlugin.h"
 #include "AnalyzerWindow.h"
+#include "MixCheckWindow.h"
 #include "MainComponentActions.h"
+
+namespace carve::sync { class CorePlayback; }
 
 namespace carve::app
 {
@@ -60,6 +63,8 @@ public:
     void clearRecentSongs() override;
     void openSampleSong (int index) override;
     void openSongFromSystem (const juce::File&) override;
+
+    void startCoreSongBench (const juce::File& song, double seconds, int bufferSize) override;
 
 private:
     void timerCallback() override;
@@ -286,12 +291,35 @@ private:
     std::unique_ptr<AnalyzerWindow> analyzerWindow;
     void openAnalyzer();
 
+   #ifdef CARVE_RUST_WAVETABLE
+    // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,
+    // redone after each edit while the window is open.
+    std::unique_ptr<MixCheckWindow> mixCheckWindow;
+    void openMixCheck();
+
+    // carve-core playing the song in tracktion's place: an experiment, on
+    // from Settings > Experimental (kept for the next launch) or with
+    // CARVE_CORE_PLAYBACK=1. The engine, the transport the bar drives it
+    // by, and the song handed to it again after each edit.
+    std::unique_ptr<sync::CorePlayback> corePlayback;
+    std::unique_ptr<OtherTransport> coreTransport;
+    bool coreReloadPending = false;
+    bool startCorePlayback();
+    void stopCorePlayback();
+    void reloadCorePlayback();
+    // Switches engines now, playing or not; true when carve-core plays after.
+    bool setCorePlayback (bool on);
+   #endif
+    void coreSongChanged();
+    void mixCheckSongChanged();
+
     void keepReferencePlayerLast();
     void updateReferencePlayer();
     void toggleReferenceSolo();
 
     te::Engine& engine;
     std::unique_ptr<te::Edit> edit;
+    std::unique_ptr<juce::Timer> coreSongBench;   // see startCoreSongBench
     juce::UndoManager undoManager;
     model::Song song { model::Song::create ("Untitled") };
     std::unique_ptr<sync::EditSync> editSync;

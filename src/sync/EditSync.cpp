@@ -472,6 +472,7 @@ void EditSync::resyncNow()
         perf::Scope p ("sync.onSynced");
         onSynced();
     }
+    editChanged();
 }
 
 void EditSync::reloadAudioClip (const juce::String& placementId)
@@ -575,6 +576,7 @@ void EditSync::applyTempoOnly()
 
     // As are a ducker's kick notes.
     syncDuckers (song, edit);
+    editChanged();
 }
 
 void EditSync::applySendsAndReturnsOnly()
@@ -593,6 +595,7 @@ void EditSync::applySendsAndReturnsOnly()
 
     for (int i = 0; i < (int) generators.size() && i < generatorTracks.size(); ++i)
         syncSends (song, edit, *generatorTracks[i], generators[(size_t) i]);
+    editChanged();
 }
 
 void EditSync::applyAutomationOnly()
@@ -607,6 +610,7 @@ void EditSync::applyAutomationOnly()
             generatorTracks.add (track);
 
     syncAutomation (song, edit, generatorTracks);
+    editChanged();
 }
 
 void EditSync::applyMixerStateOnly()
@@ -648,6 +652,7 @@ void EditSync::applyMixerStateOnly()
         if (track->isMuted (false) != group->isMuted())
             track->setMute (group->isMuted());
     }
+    editChanged();
 }
 
 } // namespace carve::sync

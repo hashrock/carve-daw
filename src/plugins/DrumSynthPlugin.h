@@ -55,6 +55,11 @@ public:
 
     void initialise (const te::PluginInitialisationInfo&) override;
     void deinitialise() override;
+    // Back to how a new instance starts: no voice sounding, the noise and
+    // random sources at their seeds. Message thread, while nothing plays it
+    // (tracktion calls it only on a MIDI panic); the mix analysis calls it
+    // before every render, so the same song measures the same.
+    void reset() override;
     void applyToBuffer (const te::PluginRenderContext&) override;
 
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
@@ -162,7 +167,8 @@ private:
     std::array<Voice, numDrums> voices;
     std::array<std::atomic<uint32_t>, numDrums> hitCounts;
     std::array<std::atomic<bool>, numDrums> soundingDrums;
-    uint32_t noiseState = 0x9e3779b9u;
+    static constexpr uint32_t noiseSeed = 0x9e3779b9u;
+    uint32_t noiseState = noiseSeed;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumSynthPlugin)
 };

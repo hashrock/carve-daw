@@ -564,3 +564,36 @@ TEST_CASE ("Wavetable: the engine writes its block, mono as the two sides mixed"
 
     CHECK (worst < 1.0e-6);
 }
+
+#ifdef CARVE_RUST_WAVETABLE
+ #include "kernels/wavetable/RustWavetableEngine.h"
+
+// With carve-core playing, the editor draws views of its tables instead of
+// tables of its own: they must show what the C++ table would, and keep
+// carve-core's table alive by themselves. Not bit for bit: the C++ recipes
+// are built with FMA contraction here and carve-core's are not, which moves
+// the last bits (carve-core matches a -ffp-contract=off build exactly).
+TEST_CASE ("Wavetable: views of carve-core's tables show the C++ tables' frames", "[wavetable]")
+{
+    for (int i = 0; i < getNumFactoryTables(); ++i)
+    {
+        juce::ValueTree state ("PLUGIN");
+        state.setProperty (ids::oscTable (0), i, nullptr);
+
+        auto view = rust::loadTable (state, 0).view;   // the Rust table is held by the view alone
+        const auto cpp = getFactoryTable (i);
+
+        INFO (cpp->name);
+        REQUIRE (view != nullptr);
+        CHECK (view->name == cpp->name);
+        REQUIRE (view->numFrames == cpp->numFrames);
+        CHECK (! view->canPlay());
+        float worst = 0.0f;
+
+        for (size_t k = 0; k < cpp->raw.size(); ++k)
+            worst = std::max (worst, std::abs (view->raw[k] - cpp->raw[k]));
+
+        CHECK (worst < 1.0e-4f);   // -80 dB: nothing a drawing can show
+    }
+}
+#endif

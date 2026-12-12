@@ -29,15 +29,16 @@ std::shared_ptr<const Table> Table::build (const juce::String& name, const std::
 
     const int n = juce::jlimit (1, maxFrames, (int) (frames.size() / (size_t) frameSize));
     table->numFrames = n;
-    table->raw.assign ((size_t) n * frameSize, 0.0f);
-    std::copy_n (frames.begin(), std::min (frames.size(), table->raw.size()), table->raw.begin());
+    auto& raw = table->ownedRaw;
+    raw.assign ((size_t) n * frameSize, 0.0f);
+    std::copy_n (frames.begin(), std::min (frames.size(), raw.size()), raw.begin());
 
     // DC off each frame, then one gain for the whole table.
     float peak = 0.0f;
 
     for (int f = 0; f < n; ++f)
     {
-        auto* x = table->raw.data() + (size_t) f * frameSize;
+        auto* x = raw.data() + (size_t) f * frameSize;
         double sum = 0.0;
 
         for (int i = 0; i < frameSize; ++i)
@@ -53,8 +54,10 @@ std::shared_ptr<const Table> Table::build (const juce::String& name, const std::
     }
 
     if (peak > 1.0e-9f)
-        for (auto& x : table->raw)
+        for (auto& x : raw)
             x /= peak;
+
+    table->raw = raw;
 
     table->mips.assign ((size_t) n * numLevels * stride, 0.0f);
 
@@ -64,7 +67,7 @@ std::shared_ptr<const Table> Table::build (const juce::String& name, const std::
     for (int f = 0; f < n; ++f)
     {
         std::fill (spectrum.begin(), spectrum.end(), 0.0f);
-        std::copy_n (table->raw.data() + (size_t) f * frameSize, frameSize, spectrum.begin());
+        std::copy_n (raw.data() + (size_t) f * frameSize, frameSize, spectrum.begin());
         fft.performRealOnlyForwardTransform (spectrum.data(), true);
         spectrum[0] = spectrum[1] = 0.0f;
 
@@ -465,6 +468,17 @@ int getNumFactoryTables()                       { return (int) recipes().size();
 juce::String getFactoryTableName (int index)    { return juce::isPositiveAndBelow (index, getNumFactoryTables()) ? recipes()[(size_t) index].name : ""; }
 juce::String getFactoryTableCategory (int index){ return juce::isPositiveAndBelow (index, getNumFactoryTables()) ? recipes()[(size_t) index].category : ""; }
 
+std::shared_ptr<const Table> Table::view (const juce::String& name, int numFrames, const float* frames,
+                                          std::shared_ptr<const void> owner)
+{
+    auto table = std::make_shared<Table>();
+    table->name = name;
+    table->numFrames = frames != nullptr ? juce::jlimit (0, maxFrames, numFrames) : 0;
+    table->raw = { frames, (size_t) table->numFrames * frameSize };
+    table->owner = std::move (owner);
+    return table;
+}
+
 std::shared_ptr<const Table> getFactoryTable (int index)
 {
     if (! juce::isPositiveAndBelow (index, getNumFactoryTables()))
@@ -848,6 +862,18 @@ void Synth::prepare (double newSampleRate)
     allNotesOff();
 }
 
+void Synth::reset (double newSampleRate)
+{
+    for (auto& v : voices)
+        v = std::make_unique<Voice>();
+
+    noteCounter = 0;
+    randomState = randomSeed;
+    pitchBend = modWheel = 0.0f;
+    freeLfoPhase = { 0.0, 0.0 };
+    prepare (newSampleRate);
+}
+
 void Synth::allNotesOff()
 {
     for (auto& v : voices)
@@ -887,6 +913,10 @@ Synth::Voice* Synth::startVoice (int note, float velocity)
                 if (chosen == nullptr || v->order < chosen->order)
                     chosen = v.get();
     }
+
+    // No voices at all (not prepared yet): nothing to start.
+    if (chosen == nullptr)
+        return nullptr;
 
     auto& v = *chosen;
     auto nextRandom = [this]

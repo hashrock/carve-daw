@@ -1,0 +1,34 @@
+//! carve-core: an experiment in rebuilding the part of Carve DAW's engine a
+//! song actually needs -- instruments, a sequencer, a mixer, an offline
+//! render -- in Rust, without tracktion_engine or JUCE. See docs/README.md.
+
+#[cfg(feature = "device")]
+pub mod audio;
+pub mod effect;
+pub mod event;
+#[cfg(feature = "device")]
+pub mod ffi;
+pub mod ffi_analysis;
+pub mod ffi_engine;
+mod ffi_util;
+pub mod ffi_wavetable;
+pub mod instrument;
+pub mod instruments;
+pub mod kept;
+pub mod libm;
+pub mod analysis;
+pub mod audio_clip;
+pub mod automation;
+pub mod mixer;
+pub mod player;
+pub mod render;
+pub mod resample;
+pub mod song;
+pub mod spectrum;
+pub mod wav;
+
+// Debug builds: any allocation inside `assert_no_alloc` (the audio path in
+// `render`) aborts with a message. Release builds compile the check out.
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;

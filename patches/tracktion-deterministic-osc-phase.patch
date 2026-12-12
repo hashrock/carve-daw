@@ -1,31 +1,102 @@
-Seed the oscillator phase RNGs, so renders are reproducible
+Give each 4OSC its own oscillator phase RNG, seeded, so renders are reproducible
 
 Oscillator::start() randomises each note's initial phase from a static
 juce::Random, and juce::Random's default constructor seeds from the clock --
 so no two renders of the same song are bit-identical, which rules out
 regression-testing the renderer.
 
-The random phase itself is the right behaviour (unison voices starting in
-phase collapse into one louder voice), so only the seed becomes fixed: the
-phases still spread, in the same way every run.
+Fixing the static's seed is not enough: one RNG shared by the process means
+a render's phases depend on everything any 4OSC played before it in the
+process -- a second render of the same song (the mix analysis renders the
+song again after every edit) differs from the first. So the RNG moves into
+the plugin, seeded the same in every instance, and the voices draw from
+their own plugin's. reset() seeds it again, so a plugin reset plays as a
+new one (the mix analysis resets the plugins of the Edit it keeps before
+every render).
 
+The random phase itself is the right behaviour (unison voices starting in
+phase collapse into one louder voice), so the phases still spread, in the
+same way every run.
+
+--- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
++++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
+@@ -339,7 +339,7 @@ public:
+             filterR2.reset();
+ 
+             for (auto& o : oscillators)
+-                o.start();
++                o.start (synth.oscillatorPhases);
+ 
+             filterFrequencySmoother.snapToValue();
+ 
+@@ -1447,6 +1447,7 @@ void FourOscPlugin::deinitialise()
+ void FourOscPlugin::reset()
+ {
+     turnOffAllVoices (false);
++    oscillatorPhases.setSeed (oscillatorPhaseSeed);   // carve: as a new instance
+ }
+ 
+ void FourOscPlugin::midiPanic()
+--- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.h
++++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.h
+@@ -355,6 +355,15 @@ public:
+     std::unordered_map<AutomatableParameter*, ModAssign> modMatrix;
+     float controllerValues[128] = {0};
+ 
++    // Where the voices draw their oscillators' starting phases from (carve).
++    // One per plugin, seeded the same every time: a render of a fresh plugin
++    // plays the same phases whatever else has played in the process. The
++    // stock code drew from a process-wide static seeded from the clock; the
++    // seed is the one that static had in carve before, so a song with one
++    // 4OSC still renders as it did. reset() seeds it again.
++    static constexpr juce::int64 oscillatorPhaseSeed = 2;
++    juce::Random oscillatorPhases { oscillatorPhaseSeed };
++
+     float getLevel (int channel);
+ 
+ private:
 --- a/modules/tracktion_engine/utilities/tracktion_Oscillators.cpp
 +++ b/modules/tracktion_engine/utilities/tracktion_Oscillators.cpp
-@@ -61,7 +61,7 @@
+@@ -59,9 +59,8 @@ static float sawDown (float phase, float freq, double sampleRate)
+ }
+ 
  //==============================================================================
- void Oscillator::start()
+-void Oscillator::start()
++void Oscillator::start (juce::Random& r)
  {
 -    static juce::Random r;
-+    static juce::Random r (1);   // fixed seed: reproducible renders (carve)
      phase = r.nextFloat();
  }
  
-@@ -204,7 +204,7 @@
+@@ -202,10 +201,8 @@ MultiVoiceOscillator::MultiVoiceOscillator (int maxVoices)
+         oscillators.add (new Oscillator());
+ }
  
- void MultiVoiceOscillator::start()
+-void MultiVoiceOscillator::start()
++void MultiVoiceOscillator::start (juce::Random& r)
  {
 -    static juce::Random r;
-+    static juce::Random r (2);   // fixed seed: reproducible renders (carve)
- 
+-
      for (int i = 0; i < oscillators.size(); i += 2)
      {
+         float phase = r.nextFloat();
+--- a/modules/tracktion_engine/utilities/tracktion_Oscillators.h
++++ b/modules/tracktion_engine/utilities/tracktion_Oscillators.h
+@@ -51,7 +51,7 @@ public:
+     //==============================================================================
+     Oscillator() = default;
+ 
+-    void start();
++    void start (juce::Random&);
+     void start (float p)            { phase = p;        }
+ 
+     void setSampleRate (double sr);
+@@ -88,7 +88,7 @@ class MultiVoiceOscillator
+ public:
+     MultiVoiceOscillator (int maxVoices = 8);
+ 
+-    void start();
++    void start (juce::Random&);
+     void setSampleRate (double sr);
+     void setWave (Oscillator::Waves w);
+     void setNote (float n);

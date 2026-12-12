@@ -1,0 +1,106 @@
+name: carve-core bridge
+
+# carve-daw built with carve-core (CARVE_RUST_WAVETABLE, CMakeLists.txt) on
+# Linux and Windows, where no desk builds it: the Rust library linked into
+# carve-render, and the engines compared on the sample songs
+# (scripts/compare-core-render.py: carve-core's render against tracktion's,
+# to tracktion's 24-bit rounding). A full build of the app's engine, so not
+# on every change: by hand, and on a change to what joins the two.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/carve-core-bridge.yml
+      - carve-core/include/**
+      - src/sync/CoreRender.*
+      - scripts/compare-core-render.py
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            render: build/carve-render_artefacts/Release/carve-render
+          - os: windows-latest
+            render: build/carve-render_artefacts/Release/carve-render.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # As build-linux.yml and windows.yml: tracktion and its JUCE submodule
+      # are the slow half of a cold run.
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-bridge-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
+          restore-keys: deps-bridge-${{ runner.os }}-${{ github.repository }}-
+
+      - name: Clone GitHub over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core -> ../build/carve-core-target
+
+      # What build-linux.yml installs for JUCE, and Ninja for the generator.
+      - name: Install JUCE dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libcurl4-openssl-dev
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+
+      # Git's coreutils ship a `link` that comes before MSVC's in bash's PATH,
+      # and cargo would link the build scripts with it.
+      - name: Hide Git's link
+        if: runner.os == 'Windows'
+        shell: bash
+        run: rm /usr/bin/link
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: bridge-${{ runner.os }}
+          max-size: 1G
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCARVE_DEPS_DIR="$PWD/build/_deps/shared" \
+            -DCARVE_BUILD_TESTS=OFF \
+            -DCARVE_RUST_WAVETABLE=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --target carve-render --parallel 4
+
+      - name: Smoke test
+        shell: bash
+        run: ${{ matrix.render }} --core --demo demo.wav && test -s demo.wav
+
+      # Every sample song, rendered by both engines in this one build.
+      - name: Compare the engines
+        shell: bash
+        run: |
+          python3 -m pip install numpy
+          python3 scripts/compare-core-render.py --carve-render "${{ matrix.render }}"

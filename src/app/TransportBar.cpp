@@ -406,7 +406,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
             onPlayModeChanged (patternMode);
 
         // A switch mid-playback takes effect on the loop the transport is in.
-        if (edit.getTransport().isPlaying())
+        if (transport.isPlaying())
             togglePlay(), togglePlay();
     };
 
@@ -418,8 +418,7 @@ TransportBar::TransportBar (te::Edit& editToControl, model::Song songModel, juce
     captureButton.onClick = [this] { if (onCapture) onCapture(); };
     stopButton.onClick = [this]
     {
-        auto& transport = edit.getTransport();
-        transport.stop (false, false);
+        transport.stop();
         transport.setPosition (te::TimePosition());
     };
 
@@ -558,7 +557,7 @@ void TransportBar::showFileMenu()
     // The recent songs get IDs of their own above the fixed items, so one
     // callback can tell "the third recent song" from "Save As".
     enum { newId = 1, openId, openDemoId, saveId, saveAsId, exportId, analyzerId,
-           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId,
+           settingsId, aboutId, noticesId, soundLibraryId, exportBundleId, guideId, importMidiId, checkForUpdatesId, mixCheckId,
            firstRecentId = 100, clearRecentId = 150, firstSampleSongId = 200 };
 
     juce::PopupMenu menu;
@@ -590,6 +589,8 @@ void TransportBar::showFileMenu()
     menu.addItem (exportBundleId, TRANS ("Export Song with Media..."));
     menu.addItem (importMidiId, TRANS ("Import MIDI as Song..."));
     menu.addItem (analyzerId, TRANS ("Analyzer..."));
+    if (onOpenMixCheck != nullptr)
+        menu.addItem (mixCheckId, TRANS ("Mix Check..."));
     menu.addSeparator();
     menu.addItem (soundLibraryId, TRANS ("Sound Library..."));
 
@@ -629,6 +630,7 @@ void TransportBar::showFileMenu()
             case exportBundleId: if (safe->onExportBundle) safe->onExportBundle(); break;
             case importMidiId: if (safe->onImportMidi) safe->onImportMidi(); break;
             case analyzerId:  if (safe->onOpenAnalyzer) safe->onOpenAnalyzer(); break;
+            case mixCheckId:  if (safe->onOpenMixCheck) safe->onOpenMixCheck(); break;
             case settingsId:  if (safe->onSettings) safe->onSettings(); break;
             case aboutId:     if (safe->onAbout)    safe->onAbout();    break;
             case noticesId:   if (safe->onNotices)  safe->onNotices();  break;
@@ -705,14 +707,14 @@ double TransportBar::getSongLengthBeats() const
 //==============================================================================
 int TransportBar::getCurrentBar() const
 {
-    const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();
+    const auto beats = edit.tempoSequence.toBeats (transport.getPosition()).inBeats();
     return song.toBarsAndBeats (std::max (0.0, beats)).bar + 1;
 }
 
 void TransportBar::seekToBar (int bar)
 {
     const auto beat = song.beatOfBar (std::max (0, bar - 1));
-    edit.getTransport().setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat)));
+    transport.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beat)));
 }
 
 void TransportBar::stepBar (int direction)
@@ -747,13 +749,11 @@ te::BeatRange TransportBar::wantedLoopRange() const
 
 void TransportBar::syncLoopRange (bool wrapPlayhead)
 {
-    auto& transport = edit.getTransport();
-
     // Pattern mode always loops; Song mode as the LOOP box says.
     const bool shouldLoop = songLoopChecked || isPatternMode();
 
-    if (transport.looping.get() != shouldLoop)
-        transport.looping = shouldLoop;
+    if (transport.isLooping() != shouldLoop)
+        transport.setLooping (shouldLoop);
 
     const auto wanted = edit.tempoSequence.toTime (wantedLoopRange());
     const auto current = transport.getLoopRange();
@@ -811,11 +811,9 @@ void TransportBar::setMasterVolumeFromKnob()
 //==============================================================================
 void TransportBar::togglePlay()
 {
-    auto& transport = edit.getTransport();
-
     if (transport.isPlaying())
     {
-        transport.stop (false, false);
+        transport.stop();
         return;
     }
 
@@ -828,8 +826,7 @@ void TransportBar::togglePlay()
         transport.setPosition (te::TimePosition());
 
     syncLoopRange (false);
-    transport.ensureContextAllocated();
-    transport.play (false);
+    transport.play();
 }
 
 void TransportBar::toggleRecord()
@@ -841,7 +838,7 @@ void TransportBar::toggleRecord()
 
     // Recording needs the transport moving, so pressing record starts it --
     // the way it does on anything with a record button on it.
-    if (wanted && ! edit.getTransport().isPlaying())
+    if (wanted && ! transport.isPlaying())
         togglePlay();
 
     if (onRecordToggled != nullptr)
@@ -899,7 +896,6 @@ void TransportBar::refreshPatternLoop()
 void TransportBar::timerCallback()
 {
     carve::perf::Scope perfProbe ("transport.timer");
-    auto& transport = edit.getTransport();
     const bool playing = transport.isPlaying();
 
     playButton.setIcon (playing ? Icon::pause : Icon::play);

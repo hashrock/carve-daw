@@ -4,6 +4,9 @@
 #include "EngineSetup.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
+#ifdef CARVE_RUST_WAVETABLE
+ #include "sync/CoreRender.h"
+#endif
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
 #include "sync/RenderPreroll.h"
@@ -11,6 +14,9 @@
 #include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
+#include "DryReplayCheck.h"
+#include "CorePlaybackCheck.h"
+#include "ReinitialiseCheck.h"
 #include "WavetableAnalysis.h"
 #include "VideoExportCheck.h"
 #include "PresetAudition.h"
@@ -68,6 +74,18 @@ void printUsage()
                  "        sing a part and print how much memory the singer holds (see tests/UtauMemoryBench.cpp)\n"
                  "  carve-render --check-signal-path       render test signals through the mixer, resamplers\n"
                  "        and effects; exits with the number of failed checks (see tests/SignalPathChecks.cpp)\n"
+                 "  carve-render --check-reinitialise      render every instrument and effect again after\n"
+                 "        initialising it again, and with a second instance; exits with the number of types\n"
+                 "        that sound different (see tests/ReinitialiseCheck.cpp)\n"
+                 "  carve-render --check-dry-replay <song.carve>\n"
+                 "        analyse the song in full and again from its tracks' dry signals (before the\n"
+                 "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
+                 "        the number of failed checks (see tests/DryReplayCheck.cpp; needs carve-core)\n"
+                 "  carve-render --check-core-playback [song.carve]\n"
+                 "        play the song (or each sample song) with carve-core on the audio device, as\n"
+                 "        CARVE_CORE_PLAYBACK does in the app: against its export, handed over again while\n"
+                 "        it plays, a fader moved, a loop; exits with the number of failed checks (see\n"
+                 "        tests/CorePlaybackCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"
                  "        Ducker, measure the bass's level against the DSP; WAVs and levels.csv go in the\n"
                  "        folder, exits with the number of failed checks (see tests/DuckerCheck.cpp)\n"
@@ -122,6 +140,39 @@ bool takeMasteringOption (juce::StringArray& args)
     {
         renderMastering = false;
         args.remove (index);
+    }
+
+    return true;
+}
+
+// --core: render through carve-core (sync/CoreRender.h) rather than
+// tracktion's graph. Only in a build with CARVE_RUST_WAVETABLE. An output
+// ending in .json gets carve-core's mix analysis instead of the audio.
+bool renderWithCarveCore = false;
+
+// --only <generator name>: every other generator muted, to compare one
+// track's sound at a time.
+juce::String renderOnly;
+
+bool takeCoreOption (juce::StringArray& args)
+{
+    const auto index = args.indexOf ("--core");
+
+    if (index >= 0)
+    {
+        renderWithCarveCore = true;
+        args.remove (index);
+    }
+
+    if (const auto only = args.indexOf ("--only"); only >= 0)
+    {
+        if (only + 1 >= args.size())
+        {
+            std::cerr << "--only needs a generator name\n";
+            return false;
+        }
+        renderOnly = args[only + 1];
+        args.removeRange (only, 2);
     }
 
     return true;
@@ -357,6 +408,23 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
 int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const juce::File& outputFile)
 {
+    if (renderOnly.isNotEmpty())
+    {
+        bool found = false;
+        for (auto generator : song.getGenerators())
+        {
+            // Several names, comma-separated, keep several.
+            const bool keep = juce::StringArray::fromTokens (renderOnly, ",", {}).contains (generator.getName());
+            found = found || keep;
+            generator.setMuted (! keep, nullptr);
+        }
+        if (! found)
+        {
+            std::cerr << "No generator named \"" << renderOnly << "\"\n";
+            return 1;
+        }
+    }
+
     auto edit = te::Edit::createSingleTrackEdit (engine);
     carve::sync::setMasteringActive (*edit, renderMastering);
     carve::sync::syncSongToEdit (song, *edit);
@@ -364,6 +432,68 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     // No message loop is running here, so nothing would otherwise deliver the
     // callback a sampler waits on and it would render silence.
     carve::sync::flushSamplerLoads (*edit);
+
+   #ifdef CARVE_RUST_WAVETABLE
+    if (std::getenv ("CARVE_LOG_MIDI") != nullptr && ! renderWithCarveCore)
+        carve::sync::logInstrumentMidi (*edit);
+
+    if (renderWithCarveCore && outputFile.hasFileExtension ("json"))
+    {
+        juce::String error;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto analysis = carve::sync::CoreAnalysis::prepare (*edit, song, renderSampleRate, error);
+        auto report = analysis != nullptr ? analysis->run (error) : std::nullopt;
+        if (! report)
+        {
+            std::cerr << "carve-core analysis failed: " << error << "\n";
+            return 1;
+        }
+        for (const auto& s : analysis->getSkipped())
+            std::cout << "  left out (not carried yet): " << s << "\n";
+        if (! outputFile.replaceWithText (*report))
+        {
+            std::cerr << "Could not write " << outputFile.getFullPathName() << "\n";
+            return 1;
+        }
+        std::cout << "Analysed \"" << song.getName() << "\" through carve-core in "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s -> "
+                  << outputFile.getFullPathName() << "\n";
+        return 0;
+    }
+
+    if (renderWithCarveCore)
+    {
+        juce::String error;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto rendered = carve::sync::renderWithCore (*edit, song, renderSampleRate, edit->getLength().inSeconds() + 1.0, error);
+        if (! rendered)
+        {
+            std::cerr << "carve-core render failed: " << error << "\n";
+            return 1;
+        }
+        for (const auto& generator : song.getGenerators())
+            std::cout << "  generator: " << generator.getName() << "\n";
+        for (const auto& s : rendered->skipped)
+            std::cout << "  left out (not carried yet): " << s << "\n";
+
+        outputFile.deleteFile();
+        juce::WavAudioFormat wav;
+        auto stream = outputFile.createOutputStream();
+        std::unique_ptr<juce::OutputStream> out (stream.release());
+        auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (renderSampleRate)
+                                                    .withNumChannels (2).withBitsPerSample (32)
+                                                    .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (rendered->audio, 0, rendered->audio.getNumSamples()))
+        {
+            std::cerr << "Could not write " << outputFile.getFullPathName() << "\n";
+            return 1;
+        }
+        std::cout << "Rendered \"" << song.getName() << "\" through carve-core in "
+                  << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s -> "
+                  << outputFile.getFullPathName() << "\n";
+        return 0;
+    }
+   #endif
 
     return renderEditToWav (*edit, outputFile, song.getName(), &song);
 }
@@ -473,7 +603,7 @@ int main (int argc, char* argv[])
     for (int i = 1; i < argc; ++i)
         args.add (juce::String::fromUTF8 (argv[i]));
 
-    if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args))
+    if (! takeSampleRateOption (args) || ! takeGameLoopOption (args) || ! takeMasteringOption (args) || ! takeCoreOption (args))
         return 1;
 
     // --audition-presets' own options, wherever they are on the line.
@@ -509,13 +639,16 @@ int main (int argc, char* argv[])
 
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--list-device-types"
-                              || args[0] == "--check-signal-path"                   ? 1
+                              || args[0] == "--check-signal-path"
+                              || args[0] == "--check-reinitialise"                  ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-ducker"                            ? 2
+                           : args[0] == "--check-dry-replay"                        ? 2
+                           : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -573,6 +706,15 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-note-offs")
         return carve::test::runNoteOffPlaybackChecks (engine);
+
+    if (args[0] == "--check-reinitialise")
+        return carve::test::runReinitialiseChecks (engine);
+
+    if (args[0] == "--check-dry-replay")
+        return carve::test::runDryReplayCheck (engine, resolveFile (args[1]));
+
+    if (args[0] == "--check-core-playback")
+        return carve::test::runCorePlaybackCheck (engine, args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-utau-resynthesis")
         return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));

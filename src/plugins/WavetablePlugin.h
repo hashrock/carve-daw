@@ -8,6 +8,9 @@
 
 #include "kernels/wavetable/WavetableEngine.h"
 #include "kernels/wavetable/WavetableParams.h"
+#ifdef CARVE_RUST_WAVETABLE
+ #include "kernels/wavetable/RustWavetableEngine.h"
+#endif
 
 namespace te = tracktion;
 
@@ -49,6 +52,11 @@ public:
 
     void initialise (const te::PluginInitialisationInfo&) override;
     void deinitialise() override {}
+    // Back to how a new instance starts: no voice sounding, the noise and
+    // random sources at their seeds. Message thread, while nothing plays it
+    // (tracktion calls it only on a MIDI panic); the mix analysis calls it
+    // before every render, so the same song measures the same.
+    void reset() override;
     void applyToBuffer (const te::PluginRenderContext&) override;
 
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
@@ -91,7 +99,15 @@ private:
     std::vector<std::unique_ptr<juce::CachedValue<float>>> values;
     std::vector<te::AutomatableParameter::Ptr> params;
 
+#ifdef CARVE_RUST_WAVETABLE
+    // carve-core's synth (Rust) in place of the C++ one: the same MIDI,
+    // settings and output. It plays carve-core's tables; `tables` holds
+    // views of their frames (wt::Table::view), which the editor draws.
+    wt::rust::Engine kernel;
+    wt::TableExchangeOf<wt::rust::RustTable> rustTables;
+#else
     wt::Engine kernel;
+#endif
     wt::TableExchange tables;
 
     te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };

@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "CorePlaybackSettings.h"
 #include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
@@ -16,8 +17,40 @@
 #include "model/SampleSongs.h"
 #include "model/SongBundle.h"
 
+#ifdef CARVE_RUST_WAVETABLE
+ #include "sync/CoreRender.h"
+#endif
+
 namespace carve::app
 {
+
+#ifdef CARVE_RUST_WAVETABLE
+namespace
+{
+    // The bar's transport over carve-core's playback.
+    class CoreTransport final : public OtherTransport
+    {
+    public:
+        explicit CoreTransport (sync::CorePlayback& p) : playback (p) {}
+
+        bool isPlaying() const override              { return playback.isPlaying(); }
+        void play() override                         { playback.play(); }
+        void stop() override                         { playback.stop(); }
+        double getPosition() override                { return playback.getPosition(); }
+        void setPosition (double seconds) override   { playback.setPosition (seconds); }
+
+        void setLoop (bool looping, double start, double end) override
+        {
+            // The range is set before it is known (an empty one at first):
+            // carve-core refuses a loop shorter than a sample.
+            playback.setLoop (looping && end > start, start, end);
+        }
+
+    private:
+        sync::CorePlayback& playback;
+    };
+}
+#endif
 
 //==============================================================================
 // The recent songs, in the same properties file. juce::RecentlyOpenedFilesList
@@ -36,7 +69,11 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     // the Edit, so it outlives the songs loaded into it.
     sync::setMasteringActive (*edit, false);
 
-    pluginStateWatcher.onChange = [this] { unsavedCheckPending = true; };
+    pluginStateWatcher.onChange = [this]
+    {
+        unsavedCheckPending = true;
+        mixCheckSongChanged();
+    };
     watchedEditState = edit->state;
     watchedEditState.addListener (&pluginStateWatcher);
 
@@ -156,6 +193,9 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
+   #ifdef CARVE_RUST_WAVETABLE
+    transportBar->onOpenMixCheck = [this] { openMixCheck(); };
+   #endif
     transportBar->onPlayModeChanged = [this] (bool on)
     {
         // Kept in the song, so it opens this way again -- unless this is
@@ -397,6 +437,12 @@ MainComponent::MainComponent (te::Engine& engineToUse)
     playlistHelpEntries = globalShortcutHelp();
     setBrowserShown (browser.wasShownLastSession());
 
+   #ifdef CARVE_RUST_WAVETABLE
+    if (std::getenv ("CARVE_CORE_PLAYBACK") != nullptr
+        || engine.getPropertyStorage().getPropertiesFile().getBoolValue (corePlaybackSettingKey, false))
+        startCorePlayback();
+   #endif
+
     // An empty song, not the demo: the app opens on the user's next piece,
     // and the demo is a menu item away for anyone who wants to see one.
     loadSong (model::Song::create ("Untitled"));
@@ -417,16 +463,24 @@ MainComponent::MainComponent (te::Engine& engineToUse)
 MainComponent::~MainComponent()
 {
     song.state.removeListener (this);
+    transportBar->getTransport().stop();
+   #ifdef CARVE_RUST_WAVETABLE
+    // Before the Edit whose plugins it plays, and before the bar stops
+    // pointing at it.
+    transportBar->getTransport().use (nullptr);
+    coreTransport.reset();
+    corePlayback.reset();
+   #endif
     edit->getTransport().stop (false, false);
 }
 
 void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
-    edit->getTransport().stop (false, false);
+    transportBar->getTransport().stop();
 
     // The edit outlives the song, and so does its transport: without this the
     // new song opens wherever the last one was stopped, often past its end.
-    edit->getTransport().setPosition (te::TimePosition());
+    transportBar->getTransport().setPosition (te::TimePosition());
 
     // Its result would land in the song that replaces this one.
     if (bouncer != nullptr)
@@ -449,6 +503,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // a replace-and-undo can be dropped (see Generator::getInternalState).
     sync::dropStaleInstrumentStates (song);
     song.state.addListener (this);
+    mixCheckSongChanged();
 
     // Before the sync: a recording still running would otherwise write its
     // last note into a pattern that has just been replaced.
@@ -469,6 +524,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
         // which is where the reference player has to stay.
         keepReferencePlayerLast();
     };
+    editSync->onEditChanged = [this] { coreSongChanged(); };
 
     // A song opens in the mode it was left in. One that never said: if it
     // has been arranged, Song mode, so the first Space plays it as arranged
@@ -491,7 +547,7 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // cascade (the live MIDI node's listener registration schedules a second
     // graph rebuild) -- and so the mixer's master meter has a context to read
     // while stopped.
-    edit->getTransport().ensureContextAllocated();
+    transportBar->getTransport().ensureContextAllocated();
 
     transportBar->setSong (song);
     playlist.setSong (song);
@@ -507,7 +563,115 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     // After the flags above on purpose: a relink is a change to the document
     // the file on disk does not have, so it should count as unsaved.
     checkForMissingMedia();
+
+    // The first sync ran before onEditChanged was there to tell of it.
+    coreSongChanged();
 }
+
+void MainComponent::coreSongChanged()
+{
+   #ifdef CARVE_RUST_WAVETABLE
+    // Every change in one message-loop tick is one reload: a fader dragged,
+    // or an undo replaying several changes, writes the Edit many times.
+    if (corePlayback == nullptr || std::exchange (coreReloadPending, true))
+        return;
+
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+    {
+        if (safe != nullptr)
+            safe->reloadCorePlayback();
+    });
+   #endif
+}
+
+#ifdef CARVE_RUST_WAVETABLE
+bool MainComponent::startCorePlayback()
+{
+    juce::String error;
+    corePlayback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, error);
+
+    if (corePlayback == nullptr)
+    {
+        juce::Logger::writeToLog ("carve-core playback did not start: " + error);
+        return false;
+    }
+
+    // tracktion's graph would play the same plugins on the same device: it
+    // goes, and stays gone (Transport::ensureContextAllocated leaves it).
+    edit->getTransport().stop (false, false);
+    edit->getTransport().freePlaybackContext();
+
+    coreTransport = std::make_unique<CoreTransport> (*corePlayback);
+    transportBar->getTransport().use (coreTransport.get());
+    midiInput->setLiveSoundEnabled (false);
+    juce::Logger::writeToLog ("carve-core plays the song");
+    return true;
+}
+
+void MainComponent::stopCorePlayback()
+{
+    // The bar first, so nothing asks the engine about to go.
+    transportBar->getTransport().use (nullptr);
+    coreTransport.reset();
+    corePlayback.reset();
+    coreReloadPending = false;
+
+    midiInput->setLiveSoundEnabled (true);
+    // tracktion's graph back, for the meters and the keyboard.
+    transportBar->getTransport().ensureContextAllocated();
+    juce::Logger::writeToLog ("tracktion plays the song");
+}
+
+bool MainComponent::setCorePlayback (bool on)
+{
+    if (on == (corePlayback != nullptr))
+        return on;
+
+    // Where it was and whether it played: the other engine carries on
+    // from there (it starts from silence, not mid-note).
+    auto& transport = transportBar->getTransport();
+    const bool wasPlaying = transport.isPlaying();
+    const auto position = transport.getPosition();
+    transport.stop();
+
+    if (on)
+    {
+        if (startCorePlayback())
+            reloadCorePlayback();
+    }
+    else
+    {
+        stopCorePlayback();
+    }
+
+    transport.setPosition (position);
+    if (wasPlaying)
+        transport.play();
+
+    return corePlayback != nullptr;
+}
+
+void MainComponent::reloadCorePlayback()
+{
+    coreReloadPending = false;
+
+    if (corePlayback == nullptr || editSync == nullptr)
+        return;
+
+    // Only an Edit that has caught up with the song reads as it: a sync
+    // still due brings another onEditChanged when it has run.
+    if (editSync->isResyncPending())
+        return;
+
+    const auto started = juce::Time::getMillisecondCounterHiRes();
+    juce::String error;
+
+    if (! corePlayback->load (song, error))
+        juce::Logger::writeToLog ("carve-core playback: " + error);
+
+    perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
+}
+#endif
 
 void MainComponent::checkForMissingMedia()
 {
@@ -547,6 +711,8 @@ void MainComponent::markDirty()
 {
     if (capturingPluginState)
         return;
+
+    mixCheckSongChanged();
 
     // Worked out on the next timer tick rather than here: a fader drag
     // arrives on every mouse move.
@@ -838,8 +1004,12 @@ void MainComponent::previewNote (int pitch, int velocity)
     if (track == nullptr)
         return;
 
-    // Guide notes go through the live MIDI path, which needs a playback
-    // context -- there isn't one until the transport has been started once.
+    // Guide notes go through tracktion's live MIDI path, which needs a
+    // playback context -- there isn't one until the transport has been
+    // started once. carve-core's playback has no live input yet.
+    if (! transportBar->getTransport().isTracktion())
+        return;
+
     edit->getTransport().ensureContextAllocated();
 
     // autorelease: the roll only tells us a note was touched, never that it
@@ -1339,7 +1509,16 @@ void MainComponent::openSettings()
                 safe->onRestart();
         };
 
-    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart));
+    std::function<bool (bool)> switchEngine;
+   #ifdef CARVE_RUST_WAVETABLE
+    switchEngine = [safe = juce::Component::SafePointer (this)] (bool on)
+    {
+        return safe != nullptr && safe->setCorePlayback (on);
+    };
+   #endif
+
+    settingsWindow = std::make_unique<SettingsWindow> (engine, std::move (onClose), std::move (restart),
+                                                       std::move (switchEngine));
 }
 
 void MainComponent::openSoundLibrary (const juce::String& packId)
@@ -1410,7 +1589,7 @@ void MainComponent::openVideo()
 
 double MainComponent::getPlayheadSeconds() const
 {
-    return edit->getTransport().getPosition().inSeconds();
+    return transportBar->getTransport().getPosition().inSeconds();
 }
 
 const visual::VisualScene& MainComponent::getVisualScene()
@@ -1538,6 +1717,63 @@ void MainComponent::openAnalyzer()
 
     analyzerWindow = std::make_unique<AnalyzerWindow> (engine, *analyzer, referencePlayer, std::move (onClose), std::move (keyHandler));
 }
+
+void MainComponent::mixCheckSongChanged()
+{
+   #ifdef CARVE_RUST_WAVETABLE
+    if (mixCheckWindow != nullptr)
+        mixCheckWindow->songChanged();
+   #endif
+}
+
+#ifdef CARVE_RUST_WAVETABLE
+void MainComponent::openMixCheck()
+{
+    if (mixCheckWindow != nullptr)
+    {
+        mixCheckWindow->toFront (true);
+        return;
+    }
+
+    // The song as it sounds now: a copy, with the knobs moved on the live
+    // plugins (which only the Edit holds) copied into it, as a save does.
+    auto snapshot = [this]
+    {
+        auto document = song.state.createCopy();
+
+        if (editSync != nullptr)
+        {
+            // The capture matches generators to tracks by position, which
+            // only holds once the Edit has caught up with the song.
+            if (editSync->isResyncPending())
+                editSync->resyncNow();
+
+            sync::captureLivePluginState (model::Song (document), *edit);
+        }
+        return document;
+    };
+    auto seek = [safe = juce::Component::SafePointer (this)] (double beat)
+    {
+        if (safe != nullptr)
+            safe->seekToSongBeat (beat);
+    };
+    auto onClose = [safe = juce::Component::SafePointer (this)]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                safe->mixCheckWindow.reset();
+        });
+    };
+    auto keyHandler = [safe = juce::Component::SafePointer (this)] (const juce::KeyPress& key)
+    {
+        return safe != nullptr && safe->handleGlobalKey (key);
+    };
+
+    mixCheckWindow = std::make_unique<MixCheckWindow> (engine, std::move (snapshot), std::move (seek),
+                                                       std::move (onClose), std::move (keyHandler));
+}
+#endif
 
 // What the reference player plays follows the song: the soloed reference
 // track's clips, at their places (from the first of them in Pattern mode, as
@@ -2561,7 +2797,7 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
 
 void MainComponent::seekToSongBeat (double beat)
 {
-    edit->getTransport().setPosition (
+    transportBar->getTransport().setPosition (
         edit->tempoSequence.toTime (te::BeatPosition::fromBeats (std::max (0.0, beat))));
 }
 
@@ -2623,7 +2859,7 @@ std::optional<double> MainComponent::patternBeatOfPlayhead (double songBeat) con
 void MainComponent::timerCallback()
 {
     carve::perf::Scope perfProbe ("main.timer");
-    const auto position = edit->getTransport().getPosition();
+    const auto position = transportBar->getTransport().getPosition();
     const auto songBeat = edit->tempoSequence.toBeats (position).inBeats();
 
     playlist.setPlayheadBeats (songBeat);

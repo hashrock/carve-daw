@@ -72,6 +72,11 @@ public:
 
     void setPatternMode (bool);
 
+    // Whether keys played sound through tracktion's live MIDI path. Off while
+    // another engine plays the song (carve-core's playback): that path
+    // would bring tracktion's playback graph back over the same plugins.
+    void setLiveSoundEnabled (bool enabled)  { liveSound = enabled; }
+
     bool isRecording() const  { return recording; }
 
     // Arming and disarming. Recording needs the transport rolling: the caller
@@ -102,6 +107,7 @@ public:
     void clearPlayed()  { played.clear(); }
 
 private:
+    bool liveSound = true;
     // One key press or release, as it arrived, and from which keyboard: the
     // typing keyboard's state or a device's.
     struct Event

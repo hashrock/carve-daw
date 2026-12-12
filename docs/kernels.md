@@ -87,3 +87,29 @@ Slate は tracktion 自身の `FourOscPlugin` なので移せない。
 カーネルは普通の静的ライブラリで、アプリに静的リンクされる。別プロセスも動的ロードも使わないので、
 App Store の制約 (JIT 禁止、バンドル外のコードを読み込まない) には何も触れない。devhost のツールは
 iOS では作られない。
+
+## 実験: Wavetable を Rust (carve-core) で鳴らす
+
+`-DCARVE_RUST_WAVETABLE=ON` (既定は OFF) で、WavetablePlugin の音だけを carve-core
+(このリポジトリの `carve-core/`、`CARVE_CORE_DIR` で変更可) の Rust 版に差し替える。パラメータ・状態・プリセット・
+エディタは C++ のまま。cargo が要る。macOS、iOS、Linux、Windows (MSVC) に配線してある。Linux と Windows は CI でビルドとテストをしている。
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_RUST_WAVETABLE=ON
+cmake --build build --target carve-render --parallel 8    # cargo も一緒に走る (.rs を直すと再リンク)
+```
+
+- `src/kernels/wavetable/RustWavetableEngine.h/.cpp`: wt::Engine と同じ形のアダプタ。C の関数
+  (carve-core の `include/carve_wavetable.h`) を呼ぶだけ。テーブルは carve-core 側でも同じ元
+  (取り込んだフレーム、またはファクトリー番号) から作り、`TableExchangeOf` で音声スレッドへ渡す。
+  エディタが描く C++ のテーブルはそのまま残る (テーブルのメモリは 2 倍)。
+- `CARVE_RUST_PROFILE=dev` にすると、Rust 側の音声スレッドの入口で確保したら abort する (assert_no_alloc)。
+- 比べ方: C++ を `-DCARVE_WAVETABLE_NO_FMA=ON` (カーネルだけ `-ffp-contract=off`) でビルドすると、
+  `--audition-presets <dir> Wavetable` の 52 本 (と取り込みテーブルを使う `--state`) が、
+  32bit float で書き出してもビットまで一致する (2026-12)。出荷ビルド (FMA あり) とは 51 本が
+  最大 2e-5 (-94 dBFS) までずれ、Feedback warp を使う Bass: Growl だけは軌道が分かれて 0.42 ずれる。
+  これは C++ どうしでも FMA の有無だけで同じだけずれる。
+- 速さ: プラグインの `applyToBuffer` の合計時間で、Rust は出荷の C++ と同程度 (+5%、ばらつきの範囲)、
+  FMA なしの C++ より 15% 速い。
+- サイズ: アプリの実行ファイルが +3.2 MB (strip 後 +2.0 MB)。carve-core の静的ライブラリは
+  プレーヤー (cpal、serde_json) ごと入っていて、アプリは `-dead_strip` していない。

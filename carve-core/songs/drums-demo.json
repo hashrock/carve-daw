@@ -1,0 +1,96 @@
+{
+  "bpm": 150,
+  "tail": 1.5,
+  "tracks": [
+    {
+      "name": "808",
+      "instrument": { "type": "drumSynth", "preset": "Punchy House", "openHatDecay": 0.45 },
+      "volumeDb": -11,
+      "clips": [
+        {
+          "start": 0, "length": 12, "loop": 4,
+          "notes": [
+            { "beat": 0, "length": 0.25, "note": 36, "velocity": 120 },
+            { "beat": 1.5, "length": 0.25, "note": 36, "velocity": 96 },
+            { "beat": 2.5, "length": 0.25, "note": 36, "velocity": 110 },
+            { "beat": 1, "length": 0.25, "note": 38 },
+            { "beat": 3, "length": 0.25, "note": 38 },
+            { "beat": 3, "length": 0.25, "note": 39, "velocity": 90 },
+            { "beat": 0.75, "length": 0.25, "note": 37, "velocity": 70 },
+            { "beat": 2.25, "length": 0.25, "note": 37, "velocity": 60 },
+            { "beat": 2.75, "length": 0.25, "note": 56, "velocity": 80 },
+            { "beat": 0, "length": 0.25, "note": 42, "velocity": 90 },
+            { "beat": 0.5, "length": 0.25, "note": 42, "velocity": 70 },
+            { "beat": 1, "length": 0.25, "note": 42, "velocity": 90 },
+            { "beat": 1.5, "length": 0.5, "note": 46, "velocity": 100 },
+            { "beat": 2, "length": 0.25, "note": 42, "velocity": 90 },
+            { "beat": 2.5, "length": 0.25, "note": 42, "velocity": 70 },
+            { "beat": 3, "length": 0.25, "note": 42, "velocity": 90 },
+            { "beat": 3.5, "length": 0.5, "note": 46, "velocity": 100 }
+          ]
+        },
+        {
+          "start": 12, "length": 4,
+          "notes": [
+            { "beat": 0, "length": 0.25, "note": 36, "velocity": 120 },
+            { "beat": 0, "length": 0.25, "note": 42 },
+            { "beat": 0.5, "length": 0.25, "note": 42, "velocity": 70 },
+            { "beat": 1, "length": 0.25, "note": 38 },
+            { "beat": 1, "length": 0.25, "note": 39 },
+            { "beat": 1.5, "length": 0.25, "note": 36, "velocity": 96 },
+            { "beat": 2, "length": 0.25, "note": 50, "velocity": 110 },
+            { "beat": 2.25, "length": 0.25, "note": 48, "velocity": 100 },
+            { "beat": 2.5, "length": 0.25, "note": 45, "velocity": 110 },
+            { "beat": 2.75, "length": 0.25, "note": 47, "velocity": 100 },
+            { "beat": 3, "length": 0.25, "note": 41, "velocity": 120 },
+            { "beat": 3.25, "length": 0.25, "note": 43, "velocity": 110 },
+            { "beat": 3.5, "length": 0.25, "note": 39, "velocity": 127 },
+            { "beat": 3.5, "length": 0.25, "note": 46, "velocity": 110 }
+          ]
+        },
+        {
+          "start": 16, "length": 16, "loop": 4,
+          "notes": [
+            { "beat": 1, "length": 0.25, "note": 39 },
+            { "beat": 3, "length": 0.25, "note": 39 },
+            { "beat": 3, "length": 0.25, "note": 38, "velocity": 80 },
+            { "beat": 0, "length": 0.25, "note": 42, "velocity": 60 },
+            { "beat": 0.5, "length": 0.5, "note": 46, "velocity": 100 },
+            { "beat": 1, "length": 0.25, "note": 42, "velocity": 60 },
+            { "beat": 1.5, "length": 0.5, "note": 46, "velocity": 100 },
+            { "beat": 2, "length": 0.25, "note": 42, "velocity": 60 },
+            { "beat": 2.5, "length": 0.5, "note": 46, "velocity": 100 },
+            { "beat": 3, "length": 0.25, "note": 42, "velocity": 60 },
+            { "beat": 3.5, "length": 0.5, "note": 46, "velocity": 100 },
+            { "beat": 2.75, "length": 0.25, "note": 56, "velocity": 70 },
+            { "beat": 0.75, "length": 0.25, "note": 37, "velocity": 60 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gabber",
+      "instrument": { "type": "gabberKick", "preset": "Oldschool Gabber" },
+      "volumeDb": -10,
+      "clips": [
+        {
+          "start": 16, "length": 12, "loop": 1,
+          "notes": [ { "beat": 0, "length": 0.5, "note": 36, "velocity": 120 } ]
+        },
+        {
+          "start": 28, "length": 4,
+          "notes": [
+            { "beat": 0, "length": 0.5, "note": 36, "velocity": 120 },
+            { "beat": 1, "length": 0.5, "note": 36, "velocity": 120 },
+            { "beat": 2, "length": 0.25, "note": 36, "velocity": 110 },
+            { "beat": 2.5, "length": 0.25, "note": 38, "velocity": 110 },
+            { "beat": 3, "length": 0.25, "note": 41, "velocity": 120 },
+            { "beat": 3.25, "length": 0.25, "note": 43, "velocity": 120 },
+            { "beat": 3.5, "length": 0.25, "note": 48, "velocity": 127 },
+            { "beat": 3.75, "length": 0.25, "note": 48, "velocity": 127 }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+//! Playback for a host that runs the audio device itself (carve-daw, through
+//! JUCE): no cpal here. The host calls `carve_engine_process` from its audio
+//! callback and everything else from its UI thread, and may register the
+//! instruments it can host (VST3, AU...) with `carve_set_instrument_host`.
+//! Declared in include/carve_engine.h; keep the two in step.
+//!
+//! Two handles, one per thread, so neither side ever holds a reference the
+//! other is using: the engine (UI) and its audio half.
+
+use std::ffi::{c_char, c_int};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use crate::ffi_util::{guard, read_str};
+use crate::instruments::hosted::{self, CarveInstrumentHost};
+use crate::player::{self, Player, SCRATCH, Session};
+use crate::song::Song;
+
+pub struct CarveEngine {
+    session: Session,
+    rate: f64,
+}
+
+pub struct CarveEngineAudio {
+    player: Player,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_set_instrument_host(host: *const CarveInstrumentHost, err: *mut c_char, err_len: usize) -> c_int {
+    guard(
+        || {
+            // SAFETY: the caller passes a valid table (or null, refused).
+            let host = unsafe { host.as_ref() }.ok_or("null host")?;
+            hosted::set_host(*host)
+        },
+        err,
+        err_len,
+    )
+    .map_or(-1, |_| 0)
+}
+
+/// An engine at `sample_rate`. `*audio` gets its audio half, for the device
+/// callback; free both, the audio half once the device has stopped.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_new(sample_rate: f64, audio: *mut *mut CarveEngineAudio) -> *mut CarveEngine {
+    let Some(audio) = (unsafe { audio.as_mut() }) else { return std::ptr::null_mut() };
+    guard(
+        || {
+            let (controller, player) = player::new(SCRATCH);
+            *audio = Box::into_raw(Box::new(CarveEngineAudio { player }));
+            Ok(Box::into_raw(Box::new(CarveEngine { session: Session::new(controller, sample_rate, SCRATCH), rate: sample_rate })))
+        },
+        std::ptr::null_mut(),
+        0,
+    )
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Prepares the song and hands it to the audio half, keeping unchanged
+/// tracks playing. UI thread. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_load(e: *mut CarveEngine, song_json: *const c_char, err: *mut c_char, err_len: usize) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    guard(|| e.session.load(&Song::from_json(read_str(song_json)?)?).map(|_| ()), err, err_len).map_or(-1, |_| 0)
+}
+
+/// 1 plays, 0 stops. UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_set_playing(e: *mut CarveEngine, playing: c_int) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    guard(|| if playing != 0 { e.session.controller().play() } else { e.session.controller().stop() }, std::ptr::null_mut(), 0)
+        .map_or(-1, |_| 0)
+}
+
+/// Moves playback to `seconds` into the song, releasing what sounds. UI
+/// thread. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_seek(e: *mut CarveEngine, seconds: f64) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let sample = (seconds.max(0.0) * e.rate).round() as u64;
+    guard(|| e.session.controller().seek(sample), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
+}
+
+/// Loops `start..end` (seconds) when `looping` is not 0, else plays straight
+/// through. The jump at the end releases what sounds. UI thread. 0 on
+/// success; -1 for a loop shorter than a sample.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_set_loop(e: *mut CarveEngine, looping: c_int, start: f64, end: f64) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let at = |s: f64| (s.max(0.0) * e.rate).round() as u64;
+    let region = (looping != 0).then(|| (at(start), at(end)));
+    guard(|| e.session.controller().set_loop(region), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
+}
+
+/// 1 while the audio half plays, as of its last block. UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_is_playing(e: *mut CarveEngine) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return 0 };
+    c_int::from(e.session.controller().status().is_playing())
+}
+
+/// Samples the loaded song's output lags it by (its effects' latency, as
+/// compensated): an export drops this many from its start. UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_latency(e: *mut CarveEngine) -> u32 {
+    let Some(e) = (unsafe { e.as_mut() }) else { return 0 };
+    e.session.latency() as u32
+}
+
+/// Seconds played, and frees what the audio half has let go of (a replaced
+/// song's instruments): call it from a UI timer.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
+    let Some(e) = (unsafe { e.as_mut() }) else { return 0.0 };
+    let rate = e.rate;
+    catch_unwind(AssertUnwindSafe(|| {
+        let c = e.session.controller();
+        c.collect_garbage();
+        c.status().position() as f64 / rate
+    }))
+    .unwrap_or(0.0)
+}
+
+/// Renders `num_samples` into both channels (written, not added). The audio
+/// thread; never allocates (except inside hosted plugins).
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_process(a: *mut CarveEngineAudio, left: *mut f32, right: *mut f32, num_samples: u32) {
+    let Some(a) = (unsafe { a.as_mut() }) else { return };
+    if left.is_null() || right.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes two buffers of `num_samples`.
+    let (l, r) = unsafe { (std::slice::from_raw_parts_mut(left, num_samples as usize), std::slice::from_raw_parts_mut(right, num_samples as usize)) };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        for (l, r) in l.chunks_mut(SCRATCH).zip(r.chunks_mut(SCRATCH)) {
+            a.player.process(l, r);
+        }
+    }));
+    if result.is_err() {
+        l.fill(0.0);
+        r.fill(0.0);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_free(e: *mut CarveEngine) {
+    if !e.is_null() {
+        // SAFETY: from carve_engine_new, not used again.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(e) })));
+    }
+}
+
+/// Frees the audio half, with whatever song it still holds. Not while the
+/// device can still call carve_engine_process with it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_audio_free(a: *mut CarveEngineAudio) {
+    if !a.is_null() {
+        // SAFETY: from carve_engine_new, not used again.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(a) })));
+    }
+}

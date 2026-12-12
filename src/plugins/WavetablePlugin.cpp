@@ -103,10 +103,22 @@ void WavetablePlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 void WavetablePlugin::reloadTable (int osc)
 {
     // Straight from the tree: the CachedValues may not have heard yet.
+   #ifdef CARVE_RUST_WAVETABLE
+    // Only carve-core builds the table; `tables` gets a view of its frames
+    // for the editor, so no table is built or held twice.
+    auto loaded = wt::rust::loadTable (state, osc);
+
+    if (loaded.synth.get() != rustTables.get (osc).get())
+    {
+        rustTables.publish (osc, std::move (loaded.synth));
+        tables.publish (osc, std::move (loaded.view));
+    }
+   #else
     auto table = wt::loadTable (state, osc);
 
     if (table != tables.get (osc))
         tables.publish (osc, std::move (table));
+   #endif
 }
 
 void WavetablePlugin::selectFactoryTable (int osc, int index)
@@ -191,7 +203,16 @@ wt::Choices WavetablePlugin::readChoices() const
 void WavetablePlugin::initialise (const te::PluginInitialisationInfo& info)
 {
     kernel.prepare (info.sampleRate);
+   #ifdef CARVE_RUST_WAVETABLE
+    rustTables.pickUpNow();
+   #else
     tables.pickUpNow();
+   #endif
+}
+
+void WavetablePlugin::reset()
+{
+    kernel.reset (sampleRate);
 }
 
 void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
@@ -210,7 +231,11 @@ void WavetablePlugin::applyToBuffer (const te::PluginRenderContext& fc)
     if (numChannels == 0)
         return;
 
+   #ifdef CARVE_RUST_WAVETABLE
+    const auto [tableA, tableB] = rustTables.pickUp();
+   #else
     const auto [tableA, tableB] = tables.pickUp();
+   #endif
     kernel.setTables (tableA, tableB);
 
     const auto choices = readChoices();
