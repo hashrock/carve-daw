@@ -492,8 +492,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/ElectricBassPlugin.cpp
     src/plugins/PianoModel.h
     src/plugins/PianoModel.cpp
+    src/plugins/PianoKernel.h
+    src/plugins/PianoKernel.cpp
     src/plugins/PianoPlugin.h
-    src/plugins/PianoPlugin.cpp
     src/plugins/WavetablePlugin.h
     src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
