@@ -62,6 +62,11 @@ public:
 
     const fx::LevelHistory& getCompressorHistory() const  { return getShared().compressorHistory; }
 
+    // The pads' knobs and the compressor switch as `tree` (a PLUGIN tree of
+    // this type) has them, into a kernel's Shared: this plugin's own, or
+    // carve-core's (CorePlugin).
+    static void readValues (const juce::ValueTree& tree, K::Shared&);
+
 private:
     struct ParamWatcher : juce::ValueTree::Listener
     {

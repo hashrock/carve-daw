@@ -20,8 +20,11 @@ namespace carve::sync
 
 // The plugin instances a song plays, found by the model's ids: the one thing
 // carve-core needs that the song itself does not say. Today they are the
-// plugins EditSync made in an Edit (CoreRender.cpp's EditInstances); nothing
-// else of the Edit is read.
+// plugins EditSync made in an Edit (CoreRender.cpp's EditInstances). For a
+// Carve plugin carve-core plays its own kernel (plugins/CorePlugin.h) and
+// reads only the shell's state tree -- the knobs as last turned -- and, for
+// a few, the shell's own Shared (the windows, a singer's prepared notes);
+// nothing else of the Edit is read.
 class CoreInstances
 {
 public:
@@ -53,7 +56,9 @@ struct Listening
 // What it leaves out goes in `skipped`.
 //
 // `instances` only answers for the singers, whose triggers name the notes
-// their instance has prepared; it is asked nothing else. `engine` reads the
+// their instance has prepared; it is asked nothing else. The pass that
+// prepares them is EditSync's own when nothing has changed since
+// (detail::compileClipsPreparing), so a song made again re-plans nothing. `engine` reads the
 // audio clips' files: what they say of themselves (a loop tracktion would
 // stretch), and a file that is not a WAV decoded for carve-core.
 juce::var coreSongOf (const model::Song&, double sampleRate, const Listening&, CoreInstances& instances,

@@ -134,22 +134,7 @@ namespace
             track.pluginList.insertPlugin (plugin, 0, nullptr);
         }
 
-        std::vector<plugins::SamplerSoundSpec> specs;
-        for (const auto& sound : generator.getSounds())
-        {
-            plugins::SamplerSoundSpec spec;
-            spec.file = sound.getFile();
-            spec.startSeconds = sound.getStartSeconds();
-            spec.playedSeconds = sound.getPlayedSeconds();
-            spec.rootNote = sound.getRootNote();
-            spec.minNote = sound.getMinNote();
-            spec.maxNote = sound.getMaxNote();
-            spec.gainDb = sound.getGainDb();
-            spec.pan = sound.getPan();
-            specs.push_back (spec);
-        }
-
-        plugins::setSamplerSounds (*sampler, specs);
+        plugins::setSamplerSounds (*sampler, samplerSoundsOf (generator));
     }
 
     // The SF2 player takes everything it plays from the model on every sync:
@@ -357,6 +342,25 @@ bool samplerSoundsAreLoaded (te::Edit& edit)
 {
     const auto count = countSamplerSounds (edit);
     return count.loaded == count.total;
+}
+
+std::vector<plugins::SamplerSoundSpec> samplerSoundsOf (const model::Generator& generator)
+{
+    std::vector<plugins::SamplerSoundSpec> specs;
+    for (const auto& sound : generator.getSounds())
+    {
+        plugins::SamplerSoundSpec spec;
+        spec.file = sound.getFile();
+        spec.startSeconds = sound.getStartSeconds();
+        spec.playedSeconds = sound.getPlayedSeconds();
+        spec.rootNote = sound.getRootNote();
+        spec.minNote = sound.getMinNote();
+        spec.maxNote = sound.getMaxNote();
+        spec.gainDb = sound.getGainDb();
+        spec.pan = sound.getPan();
+        specs.push_back (spec);
+    }
+    return specs;
 }
 
 } // namespace carve::sync::detail

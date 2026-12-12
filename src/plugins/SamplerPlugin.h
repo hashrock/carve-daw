@@ -27,6 +27,12 @@ struct SamplerSoundSpec
 // plugin already has.
 void setSamplerSounds (SamplerPlugin&, const std::vector<SamplerSoundSpec>&);
 
+// The same, into any sampler kernel's Shared: the plugin's own, or
+// carve-core's (CorePlugin; false if `plugin` is not a sampler).
+void setSamplerSounds (kernels::sampler::Sampler::Shared&, const std::vector<SamplerSoundSpec>&);
+class CorePlugin;
+bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>&);
+
 // What setSamplerSounds handed over, for the message thread to show.
 const std::vector<kernels::sampler::Sampler::Shared::Summary>& getSamplerSounds (SamplerPlugin&);
 

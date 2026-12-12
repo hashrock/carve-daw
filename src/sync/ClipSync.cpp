@@ -307,6 +307,93 @@ std::vector<CompiledClip> compileClips (const model::Song& song, const model::Ge
     return compiled;
 }
 
+namespace
+{
+    // What a singer's pass reads, as text: equal text, equal pass. See
+    // compileClipsPreparing.
+    juce::String passInputsOf (const model::Song& song, const model::Generator& generator, const te::Plugin& singer,
+                               std::uint32_t epoch, const Audition* audition, double auditionLoopBeats)
+    {
+        juce::MemoryOutputStream out;
+        out << (int) epoch << '\n';
+        out << singer.state.toXmlString() << '\n';
+
+        // The song's own properties, its tempo and its metre.
+        for (int i = 0; i < song.state.getNumProperties(); ++i)
+            out << song.state.getPropertyName (i).toString() << '=' << song.state[song.state.getPropertyName (i)].toString() << '\n';
+        for (const auto& type : { model::ids::TEMPOS, model::ids::TIMESIGS })
+            if (const auto child = song.state.getChildWithName (type); child.isValid())
+                out << child.toXmlString() << '\n';
+
+        // The generator, without its mixer, its effects and what the plugin
+        // already holds (INSTRUMENT, captured from it).
+        auto own = generator.state.createCopy();
+        for (const auto& property : { model::ids::volumeDb, model::ids::pan, model::ids::mute, model::ids::solo, model::ids::groupId })
+            own.removeProperty (property, nullptr);
+        for (const auto& type : { model::ids::AUTOMATION, model::ids::MODIFIERS, model::ids::SENDS, model::ids::EFFECTS, model::ids::INSTRUMENT })
+            own.removeChild (own.getChildWithName (type), nullptr);
+        out << own.toXmlString() << '\n';
+
+        for (const auto& placement : song.getPlaylist().getClips())
+            if (placement.getGeneratorId() == generator.getId())
+                out << placement.state.toXmlString() << '\n';
+
+        if (audition != nullptr)
+        {
+            out << "audition " << auditionLoopBeats << '\n';
+            for (const auto& entry : audition->entries)
+                out << entry.generatorId << ' ' << entry.patternId << '\n';
+        }
+        return out.toString();
+    }
+}
+
+std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const model::Generator& generator,
+                                                 const tracktion::tempo::Sequence& tempo,
+                                                 plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                                 const Audition* audition, double auditionLoopBeats)
+{
+    te::Plugin* preparer = singer != nullptr ? static_cast<te::Plugin*> (singer) : vocalModel;
+    if (preparer == nullptr)
+        return compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+
+    // Each singer's last pass, by the singer. The weak reference tells a
+    // singer since deleted from a new one made at the same address (an
+    // instrument rebuilt from the same state: same item id too), which has
+    // prepared nothing yet. A singer gone leaves its entry behind until the
+    // map is next cleared; a handful at most. Message thread only.
+    struct Pass
+    {
+        te::Selectable::WeakRef singer;
+        juce::String inputs;
+        std::vector<CompiledClip> clips;
+    };
+    static std::map<const te::Plugin*, Pass> lastPasses;
+
+    auto inputs = passInputsOf (song, generator, *preparer, singer != nullptr ? singer->getPreparedEpoch() : 0u,
+                                audition, auditionLoopBeats);
+    if (const auto found = lastPasses.find (preparer);
+        found != lastPasses.end() && found->second.singer.get() == preparer && found->second.inputs == inputs)
+        return found->second.clips;
+
+    if (singer != nullptr)
+        singer->beginPreparing();
+    if (vocalModel != nullptr)
+        vocalModel->beginPreparing();
+
+    auto compiled = compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+
+    if (singer != nullptr)
+        singer->endPreparing();
+    if (vocalModel != nullptr)
+        vocalModel->endPreparing();
+
+    if (lastPasses.size() > 32)
+        lastPasses.clear();
+    lastPasses[preparer] = { preparer, std::move (inputs), compiled };
+    return compiled;
+}
+
 void rebuildClips (const model::Song& song, const model::Generator& generator,
                    te::Edit& edit, te::AudioTrack& track,
                    const Audition* audition, double auditionLoopBeats)
@@ -319,19 +406,12 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
     // all been asked for.
     auto* singer = content == Content::voicebankTriggers
                        ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
-
-    if (singer != nullptr)
-        singer->beginPreparing();
-
     auto* vocalModel = content == Content::modelledTriggers
                            ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
 
-    if (vocalModel != nullptr)
-        vocalModel->beginPreparing();
-
     // The model's own tempo map: the Edit's, made the same way (SongTempo.h).
-    const auto desired = compileClips (song, generator, tempoSequenceOf (song), singer, vocalModel,
-                                       audition, auditionLoopBeats);
+    const auto desired = compileClipsPreparing (song, generator, tempoSequenceOf (song), singer, vocalModel,
+                                                audition, auditionLoopBeats);
 
     auto timeOf = [&edit] (const CompiledClip& want)
     {
@@ -397,12 +477,6 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
                                         te::BeatPosition::fromBeats (trigger.startBeats), nullptr);
         }
     }
-
-    if (singer != nullptr)
-        singer->endPreparing();
-
-    if (vocalModel != nullptr)
-        vocalModel->endPreparing();
 }
 
 } // namespace carve::sync::detail

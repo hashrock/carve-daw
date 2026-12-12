@@ -55,6 +55,10 @@ public:
     bass::Options makeOptions() const;
     double getTuneSemitones() const      { return tune->getCurrentValue() / 100.0; }
 
+    // The switches as `tree` (a PLUGIN tree of this type) has them, into a
+    // kernel's Shared: this plugin's own, or carve-core's (CorePlugin).
+    static void readSwitches (const juce::ValueTree& tree, K::Shared&);
+
     // The most recent note started, for the editor to draw (-1 for none yet).
     int getLastNote() const              { return getShared().lastNote.load (std::memory_order_relaxed); }
     float getLastVelocity() const        { return getShared().lastVelocity.load (std::memory_order_relaxed); }
