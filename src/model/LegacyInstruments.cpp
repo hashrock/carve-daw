@@ -6,7 +6,9 @@ namespace carve::model
 namespace
 {
     const juce::Identifier pluginNode ("PLUGIN"), modMatrix ("MODMATRIX"), typeProperty ("type"),
-                           modItem ("modItem"), modParam ("modParam"), lfoDestination ("lfoDestination1");
+                           modItem ("modItem"), modParam ("modParam"), lfoDestination ("lfoDestination1"),
+                           generatorNode ("GENERATOR"), instrumentNode ("INSTRUMENT"), noteNode ("NOTE"),
+                           pitchProperty ("pitch");
 
     constexpr const char* fourOscType = "4osc";
     constexpr const char* slateType = "carveSlate";
@@ -24,11 +26,47 @@ namespace
         return 0;
     }
 
+    constexpr const char* drumModelGenerator = "drum-model";
+    constexpr const char* acousticDrumsGenerator = "acoustic-drums";
+    constexpr int crashChokeNote = 52, crashNote = 49;
+
+    void moveNotes (juce::ValueTree tree)
+    {
+        for (auto child : tree)
+        {
+            if (child.hasType (noteNode))
+            {
+                if ((int) child[pitchProperty] == crashChokeNote)
+                    child.setProperty (pitchProperty, crashNote, nullptr);
+            }
+            else
+            {
+                moveNotes (child);
+            }
+        }
+    }
+
+    void upgradeDrumModel (juce::ValueTree generator)
+    {
+        generator.setProperty (typeProperty, acousticDrumsGenerator, nullptr);
+
+        // Its kit settings (INSTRUMENT, the plugin's tree) go: Acoustic Drums
+        // reads none of them. A load has no undo history to upset.
+        for (int i = generator.getNumChildren(); --i >= 0;)
+            if (generator.getChild (i).hasType (instrumentNode))
+                generator.removeChild (i, nullptr);
+
+        moveNotes (generator);
+    }
+
     void upgradeIn (juce::ValueTree tree)
     {
         for (int i = 0; i < tree.getNumChildren(); ++i)
         {
             auto child = tree.getChild (i);
+
+            if (child.hasType (generatorNode) && child[typeProperty].toString() == drumModelGenerator)
+                upgradeDrumModel (child);
 
             if (child.hasType (pluginNode) && child[typeProperty].toString() == fourOscType)
                 child.copyPropertiesAndChildrenFrom (upgradeLegacyInstrumentState (child), nullptr);

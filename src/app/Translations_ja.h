@@ -471,7 +471,6 @@ R"ja(
 "electric bass, strings computed" = "エレキベース（弦を計算で再現）"
 "analog-style kit" = "アナログ風キット"
 "resynthesized kit" = "再合成したキット"
-"acoustic kit, drums computed" = "アコースティックキット（太鼓を計算で再現）"
 "64 pads" = "64 パッド"
 "Visual" = "ビジュアル"
 "pictures and flipbooks" = "画像と Flipbook"

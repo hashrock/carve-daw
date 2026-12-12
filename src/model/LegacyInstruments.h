@@ -15,6 +15,13 @@ namespace carve::model
 // as lfoDestination1. The rest of the matrix (LFO 2, the modulation
 // envelopes) has nothing to go to and is dropped, as are 4OSC's built-in
 // effects, which Slate's panel never showed.
+//
+// Modelled Drums (generator type "drum-model", removed 2026-12-12) became
+// Acoustic Drums. Both play General MIDI's kit layout, so the notes stay,
+// but for the one Acoustic Drums plays as something else: Modelled Drums'
+// choked crash (52) is Acoustic Drums' half-open hat, and goes to the crash
+// (49). Its kit settings have nothing to go to: the kit starts from Acoustic
+// Drums' defaults.
 void upgradeLegacyInstruments (juce::ValueTree song);
 
 // The same for one PLUGIN element: a 4OSC patch as a Slate one. Anything

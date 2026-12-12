@@ -1,7 +1,7 @@
 // Slate and the sampler (src/kernels/slate, src/kernels/sampler), as kernels:
 // offline and deterministic, so checked here rather than through the engine.
 // The 4OSC patches they took over from are checked moving across too
-// (model/LegacyInstruments).
+// (model/LegacyInstruments), and so are Modelled Drums kits.
 
 #include <cmath>
 #include <vector>
@@ -11,6 +11,7 @@
 #include "kernels/sampler/Sampler.h"
 #include "kernels/slate/Slate.h"
 #include "model/LegacyInstruments.h"
+#include "model/SongModel.h"
 
 using namespace carve;
 
@@ -234,4 +235,32 @@ TEST_CASE ("a 4OSC patch becomes a Slate one, LFO route and all", "[slate]")
     juce::ValueTree other ("PLUGIN");
     other.setProperty ("type", "carveWavetable", nullptr);
     CHECK (model::upgradeLegacyInstrumentState (other) == other);
+}
+
+TEST_CASE ("a Modelled Drums generator opens as Acoustic Drums, its choked crash moved to the crash", "[drums]")
+{
+    // Written the way a song from before Modelled Drums was removed has it.
+    auto song = model::Song::create ("Old kit");
+    auto generator = song.addGenerator ("Kit", model::Generator::acousticDrumsType, nullptr);
+    generator.state.setProperty ("type", "drum-model", nullptr);
+    juce::ValueTree instrument ("INSTRUMENT");
+    instrument.appendChild (juce::ValueTree ("PLUGIN").setProperty ("type", "carveDrumModel", nullptr), nullptr);
+    generator.state.appendChild (instrument, nullptr);
+
+    auto pattern = generator.addPattern ("Beat", 4.0, nullptr);
+    pattern.addNote (0.0, 0.25, 36, 100, nullptr);
+    pattern.addNote (1.0, 0.25, 52, 100, nullptr);
+    pattern.addNote (2.0, 0.25, 46, 100, nullptr);
+
+    const auto loaded = model::Song::fromXml (song.toXmlString());
+    REQUIRE (loaded.has_value());
+
+    const auto kit = loaded->getGenerators().front();
+    CHECK (kit.getType() == model::Generator::acousticDrumsType);
+    CHECK_FALSE (kit.state.getChildWithName ("INSTRUMENT").isValid());
+
+    std::vector<int> pitches;
+    for (const auto& note : kit.getPatterns().front().getNotes())
+        pitches.push_back (note.getPitch());
+    CHECK (pitches == std::vector<int> { 36, 49, 46 });
 }

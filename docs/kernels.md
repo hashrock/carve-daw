@@ -71,7 +71,7 @@ $PG --story WavetableEditor --variant Busy --snapshot wt.png
 ## 別のジェネレーターを移す手順
 
 全部を移す必要はない。エディタや DSP を本格的に直すジェネレーターだけ、そのときに移す。
-DSP がもう tracktion なしで書けているもの (`GabberKickDsp`、`PianoModel`、`BassModel`、`DrumModel*`) が移しやすい。
+DSP がもう tracktion なしで書けているもの (`GabberKickDsp`、`PianoModel`、`BassModel`) が移しやすい。
 Slate は tracktion 自身の `FourOscPlugin` なので移せない。
 
 1. DSP を `src/kernels/<名前>/` へ `git mv` し、名前空間を `carve::kernels::<名前>` にする。

@@ -9,7 +9,6 @@
 #include "plugins/PianoPlugin.h"
 #include "plugins/WavetablePlugin.h"
 #include "plugins/BassModelPlugin.h"
-#include "plugins/DrumModelPlugin.h"
 #include "plugins/NoteMonitorPlugin.h"
 #include "plugins/SoundFontPlugin.h"
 #include "plugins/BreakPlugin.h"
@@ -75,7 +74,6 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName },
         { G::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName },
         { G::acousticDrumsType, plugins::AcousticDrumsPlugin::xmlTypeName },
-        { G::drumModelType,     plugins::DrumModelPlugin::xmlTypeName },
         { G::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName,  NoteContent::bassTriggers },
         { G::pianoType,         plugins::PianoPlugin::xmlTypeName },
         { G::bassModelType,     plugins::BassModelPlugin::xmlTypeName },

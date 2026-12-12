@@ -6,7 +6,6 @@
 #include "sync/EngineIds.h"
 #include "InstrumentEditors.h"
 #include "plugins/AcousticDrumsPlugin.h"
-#include "plugins/DrumModelPlugin.h"
 #include "plugins/DrumSynthPlugin.h"
 #include "plugins/InstrumentData.h"
 #include "plugins/VocalModelPlugin.h"
@@ -908,11 +907,6 @@ std::map<int, PianoRollComponent::DrumRow>
             for (auto note : pad.notes)
                 if (note > 0)
                     map[note] = { pad.name, true };
-    }
-    else if (generator->isDrumModel())
-    {
-        for (const auto& n : plugins::DrumModelPlugin::getNotes())
-            map[n.note] = { plugins::drummodel::pieceName (n.piece), true };
     }
     else if (generator->isBreak())
     {

@@ -209,7 +209,7 @@ TEST_CASE ("Removing a generator clears sidechains naming it on every chain", "[
 TEST_CASE ("Every generator type is in the type table", "[song][generators]")
 {
     const juce::StringArray types { Generator::synthType, Generator::wavetableType, Generator::drumSynthType,
-                                    Generator::gabberKickType, Generator::acousticDrumsType, Generator::drumModelType,
+                                    Generator::gabberKickType, Generator::acousticDrumsType,
                                     Generator::electricBassType, Generator::pianoType, Generator::bassModelType,
                                     Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
                                     Generator::drumKitType, Generator::soundFontType, Generator::utauType,

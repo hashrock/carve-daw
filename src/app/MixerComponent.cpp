@@ -547,8 +547,8 @@ private:
     // than that between them). The level meter and the volume/pan plugin opt
     // out of being timed, so nothing is counted twice.
     //
-    // Work a plugin does on a thread of its own -- Modelled Drums' stroke
-    // renderer, the UTAU singer's synthesis, the Kick Designer's re-render --
+    // Work a plugin does on a thread of its own -- the UTAU singer's
+    // synthesis, the Kick Designer's re-render --
     // is added in as well: each such plugin keeps a running total of the
     // seconds it has spent (plugins::BackgroundWorker), and the growth of that
     // total over the time since the last tick is the share of a core it took
