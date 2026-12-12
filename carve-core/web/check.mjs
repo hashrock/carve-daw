@@ -6,7 +6,8 @@
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
 // Every effect generators.json lists is ported, changes the sound when on and
-// not when bypassed, and its graphs (the Filter's response) draw.
+// not when bypassed, and its graphs (the Filter's response, the shapers'
+// curves) draw.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,25 +83,44 @@ function throughEffect(type, values, bypass) {
 }
 
 const dry = throughEffect(null, []);
-const effectSettings = { carveBitcrusher: { bits: 3, rateHz: 2000 }, carveFilter: { frequency: 100, highPass: 1 } };
+const effectSettings = {
+  carveBitcrusher: { bits: 3, rateHz: 2000 }, carveFilter: { frequency: 100, highPass: 1 },
+  // Tone. The kick is the same in both channels, so the Stereo Imager is
+  // heard here only through its side filter's absence: check it changes
+  // nothing it should not (below) rather than that it changes the sound.
+  carveDistortion: { driveDb: 24 }, carveSaturation: { driveDb: 18 }, carveOvertop: { depth: 100 },
+};
+// Width and the side's high pass act on L-R only: a mono source comes
+// through untouched, which is what to check for these.
+const sideOnly = new Set(["carveStereoImager"]);
 for (const e of json.effects ?? []) {
   const [tp, tl] = put(e.type);
   if (!w.cw_fx_supported(tp, tl)) { console.log(`FAIL ${e.type}: listed, but carve-core has no port`); failed++; continue; }
   const values = e.params.map((p) => effectSettings[e.type]?.[p.property] ?? p.default);
   const wet = throughEffect(e.type, values, false), bypassed = throughEffect(e.type, values, true);
   const changed = wet.some((x, i) => x !== dry[i]), same = bypassed.every((x, i) => x === dry[i]);
-  console.log(`${e.type}: changes the sound ${changed}, bypassed is the dry sound ${same}`);
-  if (!changed || !same || !wet.every(Number.isFinite)) failed++;
+  if (sideOnly.has(e.type)) {
+    const untouched = wet.every((x, i) => Math.abs(x - dry[i]) < 1e-6);
+    console.log(`${e.type}: a mono source comes through ${untouched}, bypassed is the dry sound ${same}`);
+    if (!untouched || !same) failed++;
+  } else {
+    console.log(`${e.type}: changes the sound ${changed}, bypassed is the dry sound ${same}`);
+    if (!changed || !same || !wet.every(Number.isFinite)) failed++;
+  }
 
   for (const item of e.layout.items.filter((i) => i.kind === "graph")) {
-    const xs = [100, 1000, 10000];
+    const transfer = item.axes === "amplitude";
+    const xs = transfer ? [-0.5, 0, 0.5] : [100, 1000, 10000];
     const [np, nl] = put(item.text);
     const pv = w.cw_alloc(values.length * 4), px = w.cw_alloc(12), py = w.cw_alloc(12);
     new Float32Array(w.memory.buffer, pv, values.length).set(values);
     new Float32Array(w.memory.buffer, px, 3).set(xs);
     const ok = w.cw_fx_graph(tp, tl, np, nl, pv, values.length, 48000, px, py, 3);
     const ys = Array.from(new Float32Array(w.memory.buffer, py, 3));
-    console.log(`${e.type} graph ${item.text}: ${ok ? ys.map((y) => y.toFixed(2)).join(" / ") + " dB at 100 / 1k / 10k Hz" : "none"}`);
+    const unit = transfer ? " out for -0.5 / 0 / 0.5 in" : " dB at 100 / 1k / 10k Hz";
+    console.log(`${e.type} graph ${item.text}: ${ok ? ys.map((y) => y.toFixed(2)).join(" / ") + unit : "none"}`);
+    // A shaper's curve passes through zero and rises.
+    if (transfer && (Math.abs(ys[1]) > 1e-3 || !(ys[0] < ys[1] && ys[1] < ys[2]))) failed++;
     // The setting is a high pass at 100 Hz: -3 dB there, flat above.
     if (!ok || (e.type === "carveFilter" && (Math.abs(ys[0] + 3.01) > 0.05 || Math.abs(ys[2]) > 0.01))) failed++;
   }

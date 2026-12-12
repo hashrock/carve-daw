@@ -93,13 +93,13 @@ pub const PORTS: &[Port] = &[
         type_name: "carveOvertop",
         num_params: overtop::NUM_PARAMS,
         make: || Box::new(overtop::Overtop::default()),
-        graphs: &[("transfer", overtop::transfer_db)],
+        graphs: &[],
     },
     Port {
         type_name: "carveStereoImager",
         num_params: stereo_imager::NUM_PARAMS,
         make: || Box::new(stereo_imager::StereoImager::default()),
-        graphs: &[("side", stereo_imager::side_db)],
+        graphs: &[],
     },
 ];
 

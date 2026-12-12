@@ -29,7 +29,15 @@ struct Biquad {
 
 impl Default for Biquad {
     fn default() -> Self {
-        Biquad { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
+        Biquad {
+            b0: 1.0,
+            b1: 0.0,
+            b2: 0.0,
+            a1: 0.0,
+            a2: 0.0,
+            z1: 0.0,
+            z2: 0.0,
+        }
     }
 }
 
@@ -56,7 +64,13 @@ pub struct StereoImager {
 
 impl Default for StereoImager {
     fn default() -> Self {
-        StereoImager { high_pass: [Biquad::default(); 2], designed_hz: -1.0, fs: 48000.0, width_now: 1.0, started: false }
+        StereoImager {
+            high_pass: [Biquad::default(); 2],
+            designed_hz: -1.0,
+            fs: 48000.0,
+            width_now: 1.0,
+            started: false,
+        }
     }
 }
 
@@ -135,26 +149,5 @@ impl KernelEffect for StereoImager {
         }
 
         self.width_now = target;
-    }
-}
-
-/// How much of the side is kept at each frequency in `xs` (Hz), in dB: the
-/// Linkwitz-Riley high pass's magnitude (when Mono Below is on) plus the
-/// width's gain. What the help page draws next to the knobs.
-pub fn side_db(params: &[f32], sample_rate: f64, xs: &[f32], ys: &mut [f32]) {
-    let width = f64::from(params[WIDTH] / 100.0);
-    let width_db = if width <= 0.0 { -120.0 } else { 20.0 * width.log10() };
-    let cutoff = params[MONO_BELOW];
-    let mono_bass = cutoff > MONO_OFF + 0.5;
-    let fc = f64::from(cutoff).min(sample_rate * 0.45);
-
-    for (x, y) in xs.iter().zip(ys.iter_mut()) {
-        let mut db = width_db;
-        if mono_bass {
-            // A Butterworth high pass squared: |H|^2 = r^4 / (1 + r^4), twice.
-            let r = (f64::from(*x) / fc).powi(4);
-            db += 2.0 * 10.0 * (r / (1.0 + r)).max(1e-30).log10();
-        }
-        *y = db.max(-120.0) as f32;
     }
 }

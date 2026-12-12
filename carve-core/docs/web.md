@@ -111,6 +111,15 @@ Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-cor
 - アプリ: `LayoutPage::Graph` が 20 Hz〜20 kHz の対数の 192 点で `LayoutParameters::getGraph` を呼ぶ。エフェクトのウインドウでは `kernels::portGraph` (FFI の `carve_fx_graph`) に今の値とデバイスのサンプリングレートを渡す。Rust を入れないビルドでは、グラフの箱ごと出ない。
 - Web: `www/effects.js` がメインスレッドに wasm をもう 1 つ作り (`cw_fx_graph`)、`layout.js` が同じ軸・同じ色で線を引く。
 
+### 音色系の 4 つ (2026-12-13)
+
+Distortion、Saturation、Overtop、Stereo Imager を同じ形で移した。`--check-rust-ports` は 6 型すべて 1,440,000 サンプルで同じ。
+
+- **遅延とメーター**: `RustPort<K>` は、`K` が `latencySamples()` を持てば `carve_fx_latency` を、`K::Shared` (エディターに見せるメーターなど) を持てば `carve_fx_meters` の値を `K::publishMeters` で `Shared` に書く。Rust 側は `KernelEffect::latency_samples` と `KernelEffect::meters` (既定は 0 と空)。`--check-rust-ports` は遅延とメーターの値も比べる (`K::meterValues`)。
+- **Saturation のオーバーサンプリング**: `juce::dsp::Oversampling` をやめ、同じ係数の 2 倍のポリフェーズ IIR ハーフバンド (`HalfBand2x`) を自前で書いた。係数は JUCE の FilterDesign の値をビット列で持つ。JUCE は Intel でだけフィルターの状態を 0 に丸めていたが、それはしない。
+- **移す前との差** (`--check-reinitialise` のダンプ、Mac arm64): Distortion −123 dBFS、Saturation −92 dBFS、Overtop −84 dBFS、Stereo Imager −175 dBFS。どれも FMA を止めたぶん (Saturation は JUCE の dsp が FMA でコンパイルされていたぶんも)。Overtop はアタック / リリースの切り替わりがずれるので、ほかより大きく出る。
+- **グラフ**: Distortion と Saturation は、波形整形の入出力の曲線 (`GraphAxes::amplitude`、横が入力・縦が出力の線形軸)。Overtop と Stereo Imager は、ドラッグやメーターのあるアプリの専用のグラフ (`createEffectGraph`) をそのまま残し、配置表のパネルの上に出す。
+
 ### 次のエフェクトを移す手順
 
 1. `carve-core/src/effects/<名前>.rs` に C++ のカーネルを 1 行ずつ写す。`f32` と `f64` の使い分け、計算の順番、`jlimit` まで同じにする。`NUM_PARAMS` は `K::parameters` の数。
@@ -125,8 +134,8 @@ Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-cor
 ## まだやっていないこと
 
 - Wavetable の取り込んだテーブル (`WAVETABLE_A` / `B` の子要素) は鳴らさない。ファクトリーテーブルの番号だけを使う。
-- エフェクトは Bitcrusher と Low / High Pass だけ。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター)。
+- エフェクトは Bitcrusher、Low / High Pass、Distortion、Saturation、Overtop、Stereo Imager だけ。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター)。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
-- グラフの軸は周波数 (`GraphAxes::frequency`) だけ。エンベロープなど時間の軸は、最初に使う型を載せるときに足す。
-- 表に載っているのは Drum Synth、Bitcrusher、Low / High Pass だけ。Slate などはまだ手で組んだパネル。
+- グラフの軸は周波数 (`GraphAxes::frequency`) と入出力 (`GraphAxes::amplitude`) だけ。エンベロープなど時間の軸は、最初に使う型を載せるときに足す。
+- 表に載っているのは Drum Synth と、移植済みの 6 つのエフェクトだけ。Slate などはまだ手で組んだパネル。
 - `CARVE_RUST_WAVETABLE` は、いまは「carve-core を入れるか」の意味になった。名前は Wavetable のままにしてある。

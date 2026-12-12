@@ -4,6 +4,7 @@
 #include <atomic>
 #include <span>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::overtop
@@ -49,6 +50,9 @@ public:
     enum Parameter { depth, lowMidHz, midHighHz, thresholdDb, downwardRatio, upwardRatio,
                      attackMs, releaseMs, lowGainDb, midGainDb, highGainDb, maxUpwardDb, outputDb };
     static const std::array<ParameterInfo, 13> parameters;
+
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
 
     static constexpr int numBands = 3;
 

@@ -6,6 +6,11 @@
 #include "app/LayoutPage.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+// Tone.
+#include "kernels/distortion/Distortion.h"
+#include "kernels/overtop/Overtop.h"
+#include "kernels/saturation/Saturation.h"
+#include "kernels/stereoimager/StereoImager.h"
 #include "kernels/plugin/RustPort.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
@@ -166,4 +171,21 @@ CARVE_STORY ("Effects", "LayoutEffects")
         p.setValue (F::frequency, 200.0f);
         p.setValue (F::highPass, 1.0f);
     }));
+
+    // Tone.
+    using Dist = kernels::distortion::Distortion;
+    using Sat = kernels::saturation::Saturation;
+    story.add ("Distortion", editor (Dist::editorLayout));
+    story.add ("Distortion, driven hard", editor (Dist::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (Dist::driveDb, 36.0f);
+        p.setValue (Dist::tone, 0.3f);
+    }));
+    story.add ("Saturation", editor (Sat::editorLayout));
+    story.add ("Saturation, driven hard", editor (Sat::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (Sat::driveDb, 30.0f);
+    }));
+    story.add ("Overtop", editor (kernels::overtop::Overtop::editorLayout));
+    story.add ("Stereo Imager", editor (kernels::stereoimager::StereoImager::editorLayout));
 }

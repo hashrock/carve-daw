@@ -101,7 +101,12 @@ struct BandDynamics {
 
 impl Default for BandDynamics {
     fn default() -> Self {
-        BandDynamics { envelope: 0.0, fast_envelope: 0.0, gain: 1.0, target_gain: 1.0 }
+        BandDynamics {
+            envelope: 0.0,
+            fast_envelope: 0.0,
+            gain: 1.0,
+            target_gain: 1.0,
+        }
     }
 }
 
@@ -129,8 +134,18 @@ fn butterworth(hz: f64, rate: f64, high: bool) -> Coefficients {
     let alpha = sinw / std::f64::consts::SQRT_2;
     let a0 = 1.0 + alpha;
 
-    let (b0, b1) = if high { ((1.0 + cosw) * 0.5 / a0, -(1.0 + cosw) / a0) } else { ((1.0 - cosw) * 0.5 / a0, (1.0 - cosw) / a0) };
-    Coefficients { b0, b1, b2: b0, a1: -2.0 * cosw / a0, a2: (1.0 - alpha) / a0 }
+    let (b0, b1) = if high {
+        ((1.0 + cosw) * 0.5 / a0, -(1.0 + cosw) / a0)
+    } else {
+        ((1.0 - cosw) * 0.5 / a0, (1.0 - cosw) / a0)
+    };
+    Coefficients {
+        b0,
+        b1,
+        b2: b0,
+        a1: -2.0 * cosw / a0,
+        a2: (1.0 - alpha) / a0,
+    }
 }
 
 pub struct Overtop {
@@ -171,7 +186,9 @@ impl Overtop {
 
         self.smoothed_low_mid_hz += (f64::from(p[LOW_MID_HZ]) - self.smoothed_low_mid_hz) * glide;
         self.smoothed_mid_high_hz +=
-            (f64::from(jmax(self.smoothed_low_mid_hz as f32 * 1.5, p[MID_HIGH_HZ])) - self.smoothed_mid_high_hz) * glide;
+            (f64::from(jmax(self.smoothed_low_mid_hz as f32 * 1.5, p[MID_HIGH_HZ]))
+                - self.smoothed_mid_high_hz)
+                * glide;
 
         let rate = self.sample_rate;
         BlockSettings {
@@ -186,7 +203,11 @@ impl Overtop {
             downward_slope: 1.0 / jmax(1.0f32, p[DOWNWARD_RATIO]),
             upward_slope: 1.0 / jmax(1.0f32, p[UPWARD_RATIO]),
             max_upward_db: p[MAX_UPWARD_DB],
-            band_gain: [db_to_gain(p[LOW_GAIN_DB]), db_to_gain(p[MID_GAIN_DB]), db_to_gain(p[HIGH_GAIN_DB])],
+            band_gain: [
+                db_to_gain(p[LOW_GAIN_DB]),
+                db_to_gain(p[MID_GAIN_DB]),
+                db_to_gain(p[HIGH_GAIN_DB]),
+            ],
             depth: p[DEPTH] * 0.01,
             output_gain: db_to_gain(p[OUTPUT_DB]),
         }
@@ -252,7 +273,9 @@ impl KernelEffect for Overtop {
                 let high = split.high_of_split.process(&settings.high_pass_split, x);
 
                 let low = split.low_of_bass.process(&settings.low_pass_bass, low_mid);
-                let mid = split.high_of_bass.process(&settings.high_pass_bass, low_mid);
+                let mid = split
+                    .high_of_bass
+                    .process(&settings.high_pass_bass, low_mid);
 
                 // The high band through the low crossover's allpass too, so
                 // the three add back up.
@@ -276,13 +299,22 @@ impl KernelEffect for Overtop {
                 let band_r = bands[1][band];
 
                 // Stereo-linked: one detector for both sides.
-                let rectified = jmax(band_l.abs(), if num_channels > 1 { band_r.abs() } else { 0.0 }) as f32;
+                let rectified = jmax(
+                    band_l.abs(),
+                    if num_channels > 1 { band_r.abs() } else { 0.0 },
+                ) as f32;
 
                 dynamic.envelope += (rectified - dynamic.envelope)
-                    * if rectified > dynamic.envelope { settings.attack } else { settings.release };
+                    * if rectified > dynamic.envelope {
+                        settings.attack
+                    } else {
+                        settings.release
+                    };
 
-                dynamic.fast_envelope =
-                    jmax(rectified, dynamic.fast_envelope + (rectified - dynamic.fast_envelope) * settings.release);
+                dynamic.fast_envelope = jmax(
+                    rectified,
+                    dynamic.fast_envelope + (rectified - dynamic.fast_envelope) * settings.release,
+                );
 
                 if update_gains {
                     let level_db = gain_to_db(dynamic.envelope + ENVELOPE_EPSILON);
@@ -314,32 +346,5 @@ impl KernelEffect for Overtop {
                 channels[1][i] = ((dry_r + (wet_r - dry_r) * depth) * output) as f32;
             }
         }
-    }
-}
-
-/// The static curve: output level (dB) for each input level in `xs` (dB),
-/// knee, both slopes, the upward limits and the band's floor included, with
-/// the band at that level steadily (so the instant level is the same). What
-/// the help page draws.
-pub fn transfer_db(params: &[f32], _sample_rate: f64, xs: &[f32], ys: &mut [f32]) {
-    let s = BlockSettings {
-        low_pass_bass: Coefficients::default(),
-        high_pass_bass: Coefficients::default(),
-        low_pass_split: Coefficients::default(),
-        high_pass_split: Coefficients::default(),
-        attack: 1.0,
-        release: 1.0,
-        gain_slew: 1.0,
-        threshold_db: params[THRESHOLD_DB],
-        downward_slope: 1.0 / jmax(1.0f32, params[DOWNWARD_RATIO]),
-        upward_slope: 1.0 / jmax(1.0f32, params[UPWARD_RATIO]),
-        max_upward_db: params[MAX_UPWARD_DB],
-        band_gain: [1.0; NUM_BANDS],
-        depth: 1.0,
-        output_gain: 1.0,
-    };
-    let depth = params[DEPTH] * 0.01;
-    for (x, y) in xs.iter().zip(ys.iter_mut()) {
-        *y = *x + gain_for_level(*x, *x, &s) * depth;
     }
 }

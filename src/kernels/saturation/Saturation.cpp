@@ -61,6 +61,26 @@ const std::array<ParameterInfo, 4> Saturation::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The shaper's curve first: its lean is what the asymmetry is. The
+    // negative side reaches past -1 (the bias is re-centred, not clipped), so
+    // the axes go to 2 to show it rather than cut it off.
+    constexpr Item saturationItems[] {
+        graph ("curve", GraphAxes::amplitude, -2.0f, 2.0f),
+        section ("Drive", 0, true),
+            knob (Saturation::driveDb, "Drive", Size::large), knob (Saturation::tone, "Tone", Size::medium),
+        section ("Output", 0, true),
+            knob (Saturation::mix, "Mix", Size::medium), knob (Saturation::outputDb, "Output", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Saturation::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "saturation", .parameters = parameters, .items = saturationItems
+};
+
 void HalfBand2x::prepare (int maxBlock)
 {
     for (auto& channel : buffer)

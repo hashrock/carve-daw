@@ -33,7 +33,10 @@ pub struct Distortion {
 
 impl Default for Distortion {
     fn default() -> Self {
-        Distortion { tone_filter: [OnePole { a: 1.0, z: 0.0 }; 2], sample_rate: 44100.0 }
+        Distortion {
+            tone_filter: [OnePole { a: 1.0, z: 0.0 }; 2],
+            sample_rate: 44100.0,
+        }
     }
 }
 
@@ -47,7 +50,11 @@ fn soft_clip(x: f32, drive_gain: f32) -> f32 {
 /// about 800Hz (dark) to past the top of the band (off).
 fn tone_coefficient(tone: f32, sample_rate: f64) -> f32 {
     let cutoff = 800.0 * 25.0f64.powf(f64::from(tone));
-    jlimit(0.0f64, 1.0, 1.0 - (-2.0 * std::f64::consts::PI * cutoff / sample_rate).exp()) as f32
+    jlimit(
+        0.0f64,
+        1.0,
+        1.0 - (-2.0 * std::f64::consts::PI * cutoff / sample_rate).exp(),
+    ) as f32
 }
 
 impl KernelEffect for Distortion {

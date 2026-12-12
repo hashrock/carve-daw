@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::stereoimager
@@ -21,6 +22,9 @@ public:
 
     enum Parameter { width, monoBelow };
     static const std::array<ParameterInfo, 2> parameters;
+
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
 
     // Mono Below at its bottom: off, the side kept all the way down.
     static constexpr float monoOff = 20.0f;

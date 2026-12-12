@@ -232,7 +232,7 @@ namespace
                     break;
                 case Kind::graph:
                     d->setProperty ("columns", item.columns);
-                    d->setProperty ("axes", "frequency");
+                    d->setProperty ("axes", item.axes == kernels::layout::GraphAxes::amplitude ? "amplitude" : "frequency");
                     d->setProperty ("low", item.low);
                     d->setProperty ("high", item.high);
                     break;

@@ -78,6 +78,33 @@ const std::array<ParameterInfo, 13> Overtop::parameters {{
     { "output", "outputDb", NEEDS_TRANS ("Output"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // How much, and the curve each band follows; then where the bands are
+    // and what each is trimmed by after.
+    constexpr Item overtopItems[] {
+        section ("Amount", 0, true),
+            knob (Overtop::depth, "Depth", Size::large), knob (Overtop::outputDb, "Output", Size::medium),
+        section ("Curve"),
+            knob (Overtop::thresholdDb, "Threshold", Size::large), knob (Overtop::downwardRatio, "Down Ratio", Size::medium),
+            knob (Overtop::upwardRatio, "Up Ratio", Size::medium), knob (Overtop::maxUpwardDb, "Max Boost", Size::medium),
+        section ("Timing", 0, true),
+            knob (Overtop::attackMs, "Attack", Size::medium), knob (Overtop::releaseMs, "Release", Size::medium),
+        pageRow(),
+        section ("Crossover", 0, true),
+            knob (Overtop::lowMidHz, "Low/Mid", Size::medium), knob (Overtop::midHighHz, "Mid/High", Size::medium),
+        section ("Band Gain", 0, true),
+            knob (Overtop::lowGainDb, "Low", Size::medium), knob (Overtop::midGainDb, "Mid", Size::medium),
+            knob (Overtop::highGainDb, "High", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Overtop::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "overtop", .parameters = parameters, .items = overtopItems
+};
+
 //==============================================================================
 Overtop::BiquadCoefficients Overtop::butterworthLowPass (double hz, double rate)
 {

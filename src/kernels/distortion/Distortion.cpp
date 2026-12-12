@@ -29,6 +29,24 @@ const std::array<ParameterInfo, 4> Distortion::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The shaper's curve first: what Drive does is a shape.
+    constexpr Item distortionItems[] {
+        graph ("curve", GraphAxes::amplitude, -1.0f, 1.0f),
+        section ("Drive", 0, true),
+            knob (Distortion::driveDb, "Drive", Size::large), knob (Distortion::tone, "Tone", Size::medium),
+        section ("Output", 0, true),
+            knob (Distortion::mix, "Mix", Size::medium), knob (Distortion::outputDb, "Output", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Distortion::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "distortion", .parameters = parameters, .items = distortionItems
+};
+
 void Distortion::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

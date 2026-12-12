@@ -32,15 +32,25 @@ const UP: [f32; 5] = [
     f32::from_bits(0x3e86_1dd5),
     f32::from_bits(0x3f33_cf5f),
 ];
-const DOWN: [f32; 4] =
-    [f32::from_bits(0x3dc3_fb69), f32::from_bits(0x3f18_7bb1), f32::from_bits(0x3ea7_6882), f32::from_bits(0x3f5c_1081)];
+const DOWN: [f32; 4] = [
+    f32::from_bits(0x3dc3_fb69),
+    f32::from_bits(0x3f18_7bb1),
+    f32::from_bits(0x3ea7_6882),
+    f32::from_bits(0x3f5c_1081),
+];
 
 /// The halfbands' delay, in samples at the outer rate.
 pub const LATENCY: f32 = f32::from_bits(0x4015_bc13);
 
 /// A cascade of allpass sections over `coefficients[from..to]`.
 #[inline]
-fn allpasses(coefficients: &[f32], state: &mut [f32], from: usize, to: usize, mut input: f32) -> f32 {
+fn allpasses(
+    coefficients: &[f32],
+    state: &mut [f32],
+    from: usize,
+    to: usize,
+    mut input: f32,
+) -> f32 {
     for n in from..to {
         let alpha = coefficients[n];
         let output = alpha * input + state[n];
@@ -164,7 +174,11 @@ impl Default for Saturation {
             dry: Default::default(),
             capacity: 0,
             tilt: [Tilt { a: 1.0, z: 0.0 }; MAX_CHANNELS],
-            dc_blocker: [DcBlocker { r: 0.995, x1: 0.0, y1: 0.0 }; MAX_CHANNELS],
+            dc_blocker: [DcBlocker {
+                r: 0.995,
+                x1: 0.0,
+                y1: 0.0,
+            }; MAX_CHANNELS],
             sample_rate: 44100.0,
         }
     }
@@ -198,8 +212,11 @@ impl KernelEffect for Saturation {
         let wet = params[MIX];
         let out_gain = db_to_gain(params[OUTPUT_DB]);
 
-        let tilt_coefficient = (1.0 - (-2.0 * std::f64::consts::PI * TILT_CROSSOVER_HZ / self.sample_rate).exp()) as f32;
-        let dc_coefficient = (1.0 - 2.0 * std::f64::consts::PI * DC_BLOCKER_HZ / self.sample_rate) as f32;
+        let tilt_coefficient = (1.0
+            - (-2.0 * std::f64::consts::PI * TILT_CROSSOVER_HZ / self.sample_rate).exp())
+            as f32;
+        let dc_coefficient =
+            (1.0 - 2.0 * std::f64::consts::PI * DC_BLOCKER_HZ / self.sample_rate) as f32;
 
         for channel in 0..num_channels {
             self.tilt[channel].a = tilt_coefficient;

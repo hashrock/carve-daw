@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::saturation
@@ -63,6 +64,9 @@ public:
 
     enum Parameter { driveDb, tone, mix, outputDb };
     static const std::array<ParameterInfo, 4> parameters;
+
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

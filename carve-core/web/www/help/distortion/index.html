@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Distortion のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveDistortion" data-source="carveWavetable" data-source-preset="Bass: Sub">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Distortion</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Distortion (ディストーション)</h1>
+
+<p>
+ディストーションは、音を<b>わざと歪ませる</b>エフェクトです。エレキギターの「ギャーン」という音や、ベースの「ブリブリ」した音は、この歪みで作られています。
+</p>
+<p>
+右のパネルは、アプリの Distortion と同じものです。このページでは、丸い音のサブベース (Wavetable の Bass: Sub) を通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、<b>Drive</b> のつまみを回してみてください。
+</p>
+
+<h2>グラフの見かた: 波の頭をつぶす</h2>
+<p>
+左のグラフは、入ってきた音の大きさ (横軸) に対して、出ていく音の大きさ (縦軸) を表しています。うすい斜めの線は「何もしない」ときの線です。
+Distortion の線は、まんなかでは急な坂で、上と下で平らになっています。<b>小さい音は大きく持ち上げられ、大きい音は天井で頭を押さえられる</b>ということです。
+</p>
+<p>
+波の頭がつぶれて四角い形に近づくと、もとの音にはなかった高い音 (倍音) がたくさん生まれます。これが「歪んだ音」の正体です。
+Drive を上げるほど坂が急になり、頭のつぶれ方が強くなります。
+</p>
+<p>
+  <button data-set='{"driveDb":0,"tone":0.7,"mix":1}' data-play="loop">Drive 0 dB: ほぼそのまま</button>
+  <button data-set='{"driveDb":12,"tone":0.7,"mix":1}' data-play="loop">12 dB: ざらっとする</button>
+  <button data-set='{"driveDb":30,"tone":0.7,"mix":1}' data-play="loop">30 dB: しっかり歪む</button>
+  <button data-set='{"driveDb":48,"tone":0.7,"mix":1}' data-play="loop">48 dB: ほぼ四角い波</button>
+</p>
+<p class="note">
+Drive を上げても音量はあまり大きくなりません。いちばん大きい音がいつも同じ高さ (グラフの天井) にそろうように作ってあるからです。
+音が大きくなったせいで「良くなった」と錯覚せずに、歪みの量だけを比べられます。
+</p>
+
+<h2>Tone: 耳に痛い成分を削る</h2>
+<p>
+強く歪ませると、ジリジリした耳に痛い高い音も増えます。<b>Tone</b> は、歪んだあとの音の高い成分を削るつまみです。
+左に回すほど暗くこもった音に、右に回しきると削らずそのままになります。
+</p>
+<p>
+  <button data-set='{"driveDb":30,"tone":1}' data-play="loop">Tone 100%: ギラギラ</button>
+  <button data-set='{"driveDb":30,"tone":0.5}' data-play="loop">50%: 太く</button>
+  <button data-set='{"driveDb":30,"tone":0.1}' data-play="loop">10%: こもった歪み</button>
+</p>
+
+<h2>Mix と Output</h2>
+<p>
+<b>Mix</b> は、歪んだ音ともとの音を混ぜる割合です。100% で歪んだ音だけ、50% で半分ずつになります。
+歪ませきった音に、もとの音を少し混ぜると、芯が残ったまま迫力だけが足せます (パラレル・ディストーション)。
+<b>Output</b> は最後の音量です。エフェクトを外したときと同じくらいの大きさにそろえて聴き比べるのがコツです。
+</p>
+<p>
+  <button data-set='{"driveDb":40,"tone":0.6,"mix":0.35}' data-play="loop">強く歪ませて 35% だけ混ぜる</button>
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="110"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Bass: Sub)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Bass": [[0, 36, 110, 2], [3, 36, 80, 1], [6, 48, 100, 1], [8, 36, 110, 2], [10, 39, 90, 1], [12, 43, 100, 2], [14, 46, 90, 1]],
+  "Chords": [[0, 48, 90, 7], [0, 55, 90, 7], [0, 58, 90, 7], [0, 63, 90, 7], [8, 44, 90, 7], [8, 51, 90, 7], [8, 55, 90, 7], [8, 60, 90, 7]],
+  "Long note": [[0, 36, 110, 16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

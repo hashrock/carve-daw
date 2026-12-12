@@ -348,23 +348,21 @@ private:
             }
 
             // A type with a layout table gets the editor it describes (its
-            // own graphs included); the rest a slider list, under a picture
-            // for the few that say what they do better as one.
+            // own graphs included); the rest a slider list. Either goes under
+            // a picture for the few that say what they do better as one --
+            // the ones a user drags or that show a live meter (the Stereo
+            // Imager's, Overtop's), which a layout's graphs do not do.
             std::unique_ptr<juce::Component> panel;
 
+            graph = createEffectGraph (plugin);
+
+            if (graph)
+                addAndMakeVisible (*graph.component);
+
             if (const auto* layout = plugins::findEditorLayout (plugin.getPluginType()))
-            {
                 panel = std::make_unique<EffectLayoutPanel> (plugin, *layout);
-            }
             else
-            {
-                graph = createEffectGraph (plugin);
-
-                if (graph)
-                    addAndMakeVisible (*graph.component);
-
                 panel = std::make_unique<EffectParameterPanel> (plugin);
-            }
 
             panelHeight = panel->getHeight();
             panelWidth = panel->getWidth();

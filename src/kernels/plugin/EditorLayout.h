@@ -58,10 +58,13 @@ enum class Kind
 };
 
 // What a graph's axes are. frequency: Hz across, on a log scale from 20Hz to
-// 20kHz, and dB up, from `low` to `high`.
+// 20kHz, and dB up, from `low` to `high`. amplitude: a transfer curve, the
+// input's level across and the output's up, both linear from `low` to `high`
+// (a waveshaper's: what comes out for what goes in).
 enum class GraphAxes
 {
-    frequency
+    frequency,
+    amplitude
 };
 
 struct Item

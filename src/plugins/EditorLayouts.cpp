@@ -3,6 +3,11 @@
 #include "DrumSynthKernel.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+// Tone.
+#include "kernels/distortion/Distortion.h"
+#include "kernels/overtop/Overtop.h"
+#include "kernels/saturation/Saturation.h"
+#include "kernels/stereoimager/StereoImager.h"
 
 namespace carve::plugins
 {
@@ -14,6 +19,11 @@ namespace
         &DrumSynthKernel::editorLayout,
         &kernels::bitcrusher::Bitcrusher::editorLayout,
         &kernels::effects::Filter::editorLayout,
+        // Tone.
+        &kernels::distortion::Distortion::editorLayout,
+        &kernels::saturation::Saturation::editorLayout,
+        &kernels::overtop::Overtop::editorLayout,
+        &kernels::stereoimager::StereoImager::editorLayout,
     };
 } // namespace
 

@@ -14,6 +14,21 @@ const std::array<ParameterInfo, 2> StereoImager::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // Two controls; the window draws and drags them on its own graph too.
+    constexpr Item stereoImagerItems[] {
+        section ("Stereo", 0, true),
+            knob (StereoImager::width, "Width", Size::large), knob (StereoImager::monoBelow, "Mono Below", Size::large),
+    };
+} // namespace
+
+const layout::EditorLayout StereoImager::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "stereo-imager", .parameters = parameters, .items = stereoImagerItems
+};
+
 void StereoImager::prepare (const ProcessSpec& spec)
 {
     fs = spec.sampleRate;

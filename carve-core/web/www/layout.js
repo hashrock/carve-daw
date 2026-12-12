@@ -102,6 +102,40 @@ const boxHeight = (box) => (box.graph ? GRAPH_HEIGHT : (box.pads.length ? PAD_HE
 
 const GRAPH_XS = Float32Array.from({ length: GRAPH_POINTS }, (_, i) => MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, i / (GRAPH_POINTS - 1)));
 
+// Where a graph is asked for: log-spaced Hz for a response, evenly across
+// low..high for a transfer curve (axes "amplitude").
+const graphXs = (item) =>
+  item.axes === "amplitude"
+    ? Float32Array.from({ length: GRAPH_POINTS }, (_, i) => item.low + ((item.high - item.low) * i) / (GRAPH_POINTS - 1))
+    : GRAPH_XS;
+
+// An amplitude graph: LayoutPage::Graph::paintTransfer. Square and centred,
+// axes through zero, and the straight line a clean signal follows.
+function drawTransfer(g, w, h, item, xs, ys) {
+  const bounds = { x: 8, y: 6, w: w - 16, h: h - 12 };
+  const side = Math.min(bounds.w, bounds.h);
+  const area = { x: bounds.x + (bounds.w - side) / 2, y: bounds.y + (bounds.h - side) / 2, w: side, h: side };
+  const clamp = (v) => Math.min(item.high, Math.max(item.low, v));
+  const xFor = (v) => area.x + (area.w * (clamp(v) - item.low)) / (item.high - item.low);
+  const yFor = (v) => area.y + area.h - (area.h * (clamp(v) - item.low)) / (item.high - item.low);
+  g.lineWidth = 1;
+  g.strokeStyle = COLOURS.gridLine;
+  g.strokeRect(area.x + 0.5, area.y + 0.5, area.w - 1, area.h - 1);
+  g.strokeStyle = COLOURS.gridZero;
+  g.beginPath();
+  g.moveTo(Math.round(xFor(0)) + 0.5, area.y); g.lineTo(Math.round(xFor(0)) + 0.5, area.y + area.h);
+  g.moveTo(area.x, Math.round(yFor(0)) + 0.5); g.lineTo(area.x + area.w, Math.round(yFor(0)) + 0.5);
+  g.stroke();
+  g.strokeStyle = COLOURS.grid;
+  g.beginPath(); g.moveTo(xFor(item.low), yFor(item.low)); g.lineTo(xFor(item.high), yFor(item.high)); g.stroke();
+  if (!ys) return;
+  g.beginPath();
+  ys.forEach((v, i) => (i ? g.lineTo(xFor(xs[i]), yFor(v)) : g.moveTo(xFor(xs[i]), yFor(v))));
+  g.strokeStyle = COLOURS.accent;
+  g.lineWidth = 1.6;
+  g.stroke();
+}
+
 function drawGraph(canvas, w, h, item, ys) {
   const scale = window.devicePixelRatio || 1;
   if (canvas.width !== w * scale || canvas.height !== h * scale) {
@@ -111,6 +145,8 @@ function drawGraph(canvas, w, h, item, ys) {
   const g = canvas.getContext("2d");
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.clearRect(0, 0, w, h);
+
+  if (item.axes === "amplitude") return drawTransfer(g, w, h, item, graphXs(item), ys);
 
   const area = { x: 8, y: 6, w: w - 16, h: h - 12 };
   const bottom = area.y + area.h;
@@ -248,7 +284,7 @@ const place = (el, x, y, w, h) => Object.assign(el.style, { position: "absolute"
 // Returns { element, refresh(), lightPad(note, on) }.
 export function renderLayout(layout, params, host) {
   const byProperty = new Map(params.map((p) => [p.property, p]));
-  const bands = parse(layout.items, (item) => !!host.graph?.(item.text, GRAPH_XS.subarray(0, 1)));
+  const bands = parse(layout.items, (item) => !!host.graph?.(item.text, graphXs(item).subarray(0, 1)));
   const controls = [];
   const pads = new Map();
 
@@ -287,7 +323,7 @@ export function renderLayout(layout, params, host) {
         place(canvas, 0, 0, w, bandHeight);
         el.append(canvas);
         const item = box.graph;
-        controls.push(() => drawGraph(canvas, w, bandHeight, item, host.graph(item.text, GRAPH_XS)));
+        controls.push(() => drawGraph(canvas, w, bandHeight, item, host.graph(item.text, graphXs(item))));
         x += w + GAP;
         continue;
       }

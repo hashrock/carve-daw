@@ -221,14 +221,19 @@ class LayoutPage::Graph : public juce::Component
 {
 public:
     Graph (std::shared_ptr<LayoutParameters> parametersToRead, const layout::Item& item)
-        : parameters (std::move (parametersToRead)), name (item.text), low (item.low), high (item.high)
+        : parameters (std::move (parametersToRead)), name (item.text), low (item.low), high (item.high),
+          transfer (item.axes == layout::GraphAxes::amplitude)
     {
         setInterceptsMouseClicks (false, false);
 
-        // Log-spaced across 20Hz-20kHz: an octave takes the same width
+        // A transfer curve: evenly across the input's range. A response:
+        // log-spaced across 20Hz-20kHz, so an octave takes the same width
         // wherever it is, as hearing has it.
         for (size_t i = 0; i < xs.size(); ++i)
-            xs[i] = minHz * std::pow (maxHz / minHz, (float) i / (float) (xs.size() - 1));
+        {
+            const auto t = (float) i / (float) (xs.size() - 1);
+            xs[i] = transfer ? low + (high - low) * t : minHz * std::pow (maxHz / minHz, t);
+        }
     }
 
     // Whether this build can draw it at all (and the page keeps its box).
@@ -248,6 +253,12 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
+
+        if (transfer)
+        {
+            paintTransfer (g, area);
+            return;
+        }
 
         g.setFont (uiFont (fonts::small));
 
@@ -302,6 +313,37 @@ public:
 private:
     static constexpr float minHz = 20.0f, maxHz = 20000.0f;
 
+    // An amplitude graph: square, centred, with the axes through zero and
+    // the straight line a clean signal would follow, so a bend reads as one.
+    void paintTransfer (juce::Graphics& g, juce::Rectangle<float> bounds) const
+    {
+        const auto side = juce::jmin (bounds.getWidth(), bounds.getHeight());
+        const auto area = bounds.withSizeKeepingCentre (side, side);
+        const auto xFor = [&] (float v) { return area.getX() + area.getWidth() * (juce::jlimit (low, high, v) - low) / (high - low); };
+
+        g.setColour (juce::Colour (0xff34343c));
+        g.drawRect (area);
+        g.setColour (juce::Colour (0xff4a4a54));
+        g.drawVerticalLine (juce::roundToInt (xFor (0.0f)), area.getY(), area.getBottom());
+        g.drawHorizontalLine (juce::roundToInt (yFor (0.0f, area)), area.getX(), area.getRight());
+        g.setColour (juce::Colour (0xff3a3a42));
+        g.drawLine (xFor (low), yFor (low, area), xFor (high), yFor (high, area), 1.0f);
+
+        juce::Path curve;
+
+        for (size_t i = 0; i < ys.size(); ++i)
+        {
+            const juce::Point<float> point (xFor (xs[i]), yFor (ys[i], area));
+            if (i == 0)
+                curve.startNewSubPath (point);
+            else
+                curve.lineTo (point);
+        }
+
+        g.setColour (juce::Colour (0xffe0a24f));
+        g.strokePath (curve, juce::PathStrokeType (1.6f));
+    }
+
     static float proportionOf (float hz)
     {
         return std::log (hz / minHz) / std::log (maxHz / minHz);
@@ -321,6 +363,7 @@ private:
     std::shared_ptr<LayoutParameters> parameters;
     const char* name;
     float low, high;
+    bool transfer;
 
     // A point per two pixels of the widest effect window, about.
     std::array<float, 192> xs {}, ys {};
