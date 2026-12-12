@@ -10,7 +10,9 @@
 import { toProportion, fromProportion, format } from "./values.js";
 
 // LayoutPage
-const COLUMN = 62, GAP = 6, MARGIN = 6, PAD_HEIGHT = 48;
+const COLUMN = 62, GAP = 6, MARGIN = 6, PAD_HEIGHT = 48, GRAPH_HEIGHT = 132;
+// LayoutPage::Graph: log-spaced points over 20Hz-20kHz
+const GRAPH_POINTS = 192, MIN_HZ = 20, MAX_HZ = 20000;
 // KnobSection
 const HEADER = 26, HEADER_CONTROL = 22, HEADER_GAP = 6, PADDING = 6, ROW_GAP = 4, KNOB_GAP = 2;
 // Knob
@@ -20,6 +22,7 @@ const LABEL_HEIGHT = 15;
 const COLOURS = {
   page: "#232327", box: "#2a2a31", accent: "#e0a24f",
   name: "#b8b8c0", value: "#f0f0f4",
+  grid: "#3a3a42", gridZero: "#4a4a54", gridLine: "#34343c", gridText: "#7a7a84",
   pad: "#3a3a42", padHover: "#4a4a54", padText: "#e8e8ec", padLitText: "#232327",
 };
 
@@ -36,12 +39,18 @@ const measure = (() => {
 // ---------------------------------------------------------------------------
 // The table as boxes, and their sizes, as LayoutPage::LayoutPage reads it.
 
-function parse(items) {
+// `drawable(item)`: whether a graph item can be drawn (the page leaves its
+// box out otherwise, as the app does in a build without carve-core).
+function parse(items, drawable) {
   const bands = [[]];
   let box = null;
   for (const item of items) {
     switch (item.kind) {
       case "pageRow": bands.push([]); box = null; break;
+      case "graph":
+        box = null;
+        if (drawable(item)) bands.at(-1).push({ graph: item, columns: item.columns ?? 0 });
+        break;
       case "section":
         box = { title: item.text ?? "", columns: item.columns ?? 0, centred: !!item.centred, pads: [], header: [], rows: [[]] };
         bands.at(-1).push(box);
@@ -84,8 +93,67 @@ function sectionHeight(box) {
 }
 
 const fixedWidth = (columns) => columns * COLUMN + (columns - 1) * GAP;
-const boxWidth = (box) => (box.columns > 0 ? fixedWidth(box.columns) : sectionWidth(box));
-const boxHeight = (box) => (box.pads.length ? PAD_HEIGHT : 0) + sectionHeight(box);
+const boxWidth = (box) => (box.columns > 0 ? fixedWidth(box.columns) : box.graph ? fixedWidth(4) : sectionWidth(box));
+const boxHeight = (box) => (box.graph ? GRAPH_HEIGHT : (box.pads.length ? PAD_HEIGHT : 0) + sectionHeight(box));
+
+// ---------------------------------------------------------------------------
+// A graph box: LayoutPage::Graph::paint. The curve is the port's, from
+// host.graph; only the drawing is here.
+
+const GRAPH_XS = Float32Array.from({ length: GRAPH_POINTS }, (_, i) => MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, i / (GRAPH_POINTS - 1)));
+
+function drawGraph(canvas, w, h, item, ys) {
+  const scale = window.devicePixelRatio || 1;
+  if (canvas.width !== w * scale || canvas.height !== h * scale) {
+    canvas.width = w * scale;
+    canvas.height = h * scale;
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, w, h);
+
+  const area = { x: 8, y: 6, w: w - 16, h: h - 12 };
+  const bottom = area.y + area.h;
+  const low = item.low, high = item.high;
+  const yFor = (db) => bottom - (area.h * (Math.min(high, Math.max(low, db)) - low)) / (high - low);
+  const proportion = (hz) => Math.log(hz / MIN_HZ) / Math.log(MAX_HZ / MIN_HZ);
+  g.font = `11px ${FONT_FAMILY}`;
+  g.textBaseline = "middle";
+  g.lineWidth = 1;
+
+  for (const hz of [100, 1000, 10000]) {
+    const x = Math.round(area.x + area.w * proportion(hz)) + 0.5;
+    g.strokeStyle = COLOURS.grid;
+    g.beginPath(); g.moveTo(x, area.y); g.lineTo(x, bottom); g.stroke();
+    g.fillStyle = COLOURS.gridText;
+    g.fillText(hz >= 1000 ? `${Math.round(hz / 1000)}k` : String(hz), x + 2, bottom - 6);
+  }
+
+  for (let db = Math.ceil(low / 12) * 12; db <= high; db += 12) {
+    const y = Math.round(yFor(db)) + 0.5;
+    g.strokeStyle = db === 0 ? COLOURS.gridZero : COLOURS.gridLine;
+    g.beginPath(); g.moveTo(area.x, y); g.lineTo(area.x + area.w, y); g.stroke();
+    if (y + 12 > bottom) continue; // the frequencies' row
+    g.fillStyle = COLOURS.gridText;
+    g.fillText(`${db} dB`, area.x + 2, y + 7);
+  }
+
+  if (!ys) return;
+  const curve = new Path2D();
+  ys.forEach((v, i) => {
+    const x = area.x + (area.w * i) / (ys.length - 1), y = yFor(v);
+    i ? curve.lineTo(x, y) : curve.moveTo(x, y);
+  });
+  const fill = new Path2D(curve);
+  fill.lineTo(area.x + area.w, bottom);
+  fill.lineTo(area.x, bottom);
+  fill.closePath();
+  g.fillStyle = "rgba(224,162,79,0.13)";
+  g.fill(fill);
+  g.strokeStyle = COLOURS.accent;
+  g.lineWidth = 1.6;
+  g.stroke(curve);
+}
 
 // ---------------------------------------------------------------------------
 // The knob's dial: RotaryDial::paint, line for line. JUCE's angles run
@@ -175,10 +243,12 @@ const place = (el, x, y, w, h) => Object.assign(el.style, { position: "absolute"
 //   value(property)          the value, or undefined for the default
 //   set(property, value)     undefined resets it
 //   padDown(note), padUp(note)
+//   graph(name, xs)          a graph item's curve over xs (Float32Array), or
+//                            null where it cannot be drawn (no wasm yet)
 // Returns { element, refresh(), lightPad(note, on) }.
 export function renderLayout(layout, params, host) {
   const byProperty = new Map(params.map((p) => [p.property, p]));
-  const bands = parse(layout.items);
+  const bands = parse(layout.items, (item) => !!host.graph?.(item.text, GRAPH_XS.subarray(0, 1)));
   const controls = [];
   const pads = new Map();
 
@@ -211,6 +281,16 @@ export function renderLayout(layout, params, host) {
       place(el, x, y, w, bandHeight);
       Object.assign(el.style, { background: COLOURS.box, borderRadius: "3px" });
       root.append(el);
+
+      if (box.graph) {
+        const canvas = document.createElement("canvas");
+        place(canvas, 0, 0, w, bandHeight);
+        el.append(canvas);
+        const item = box.graph;
+        controls.push(() => drawGraph(canvas, w, bandHeight, item, host.graph(item.text, GRAPH_XS)));
+        x += w + GAP;
+        continue;
+      }
 
       let top = 0;
       if (box.pads.length) {

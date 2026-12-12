@@ -1,7 +1,8 @@
 // The audio side of the playground: carve-web.wasm in an AudioWorklet. The
 // page compiles the module and posts it here; this instantiates it, keeps one
 // Player (lib.rs) for the generator on show, feeds it the page's MIDI and the
-// loop's notes, and copies each 128-frame block out.
+// loop's notes, runs it through the page's chain of ported effects, and
+// copies each 128-frame block out.
 //
 // A new module (the page saw a rebuild) replaces the instance in place: the
 // player is made again from the same generator and patch, so a rebuild costs
@@ -18,6 +19,8 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.loop = { on: false, steps: 16, events: [] };
     this.loopPos = 0; // samples into the loop
     this.held = new Set(); // the loop's sounding notes, for its note-offs
+    this.chain = []; // [{ type, values, bypass }]: the effects after the generator
+    this.chainTypes = null; // the types the player's chain was built with
     this.port.onmessage = (e) => {
       try {
         this.receive(e.data);
@@ -63,7 +66,34 @@ class CarveProcessor extends AudioWorkletProcessor {
   dropPlayer() {
     if (this.w && this.player) this.w.cw_drop(this.player);
     this.player = 0;
+    this.chainTypes = null;
     this.held.clear();
+  }
+
+  // The chain into the player: built again when its types change, otherwise
+  // only the values and bypasses move (an effect keeps its state, as an
+  // insert does in the app when a knob turns).
+  setEffects(chain) {
+    this.chain = chain;
+    if (!this.player) return;
+    const types = chain.map((e) => e.type).join("|");
+    if (types !== this.chainTypes) {
+      this.w.cw_effects_clear(this.player);
+      for (const e of chain) {
+        const [tp, tl] = this.put(e.type);
+        const index = this.w.cw_effect_add(this.player, tp, tl);
+        this.w.cw_dealloc(tp, tl);
+        if (index < 0) this.report("error", this.error());
+      }
+      this.chainTypes = types;
+    }
+    chain.forEach((e, i) => {
+      const bytes = e.values.length * 4;
+      const p = this.w.cw_alloc(Math.max(4, bytes));
+      new Float32Array(this.w.memory.buffer, p, e.values.length).set(e.values);
+      if (this.w.cw_effect_set(this.player, i, p, e.values.length, e.bypass ? 1 : 0) !== 0) this.report("error", this.error());
+      this.w.cw_dealloc(p, Math.max(4, bytes));
+    });
   }
 
   makePlayer() {
@@ -74,8 +104,9 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.player = this.w.cw_new(tp, tl, pp, pl, sampleRate, this.bpm);
     this.w.cw_dealloc(tp, tl);
     this.w.cw_dealloc(pp, pl);
-    if (!this.player) this.report("error", this.error());
-    else this.report("ok", "");
+    if (!this.player) return this.report("error", this.error());
+    this.setEffects(this.chain);
+    this.report("ok", "");
   }
 
   setPatch(patch) {
@@ -100,6 +131,7 @@ class CarveProcessor extends AudioWorkletProcessor {
         this.patch = m.patch;
         return this.makePlayer();
       case "patch": return this.setPatch(m.patch);
+      case "effects": return this.setEffects(m.chain);
       case "bpm":
         this.bpm = m.bpm;
         if (this.player && this.w.cw_set_bpm(this.player, m.bpm) !== 0) this.report("error", this.error());

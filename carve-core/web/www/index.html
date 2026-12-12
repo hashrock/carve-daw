@@ -17,7 +17,23 @@
 </header>
 
 <main>
+  <div class="main-column">
   <section id="controls" class="controls"></section>
+
+  <section class="panel effect-panel">
+    <h2>Effect</h2>
+    <div class="row">
+      <label>Effect <select id="effect"></select></label>
+      <label title="Hear the generator without the effect; the effect keeps its settings"><input type="checkbox" id="effect-bypass"> Bypass</label>
+      <span class="ab" title="Two settings of the effect to compare: switch between them while it plays">
+        <button id="effect-a">A</button><button id="effect-b">B</button>
+        <button id="effect-copy" title="Copy the shown setting to the other one">A→B</button>
+      </span>
+      <a id="effect-help" class="small" target="_blank" rel="noopener">ヘルプ</a>
+    </div>
+    <div id="effect-editor" class="effect-editor"></div>
+  </section>
+  </div>
 
   <aside class="side">
     <div class="panel">
