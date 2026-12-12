@@ -556,6 +556,28 @@ int runSignalPathChecks (RenderSong render)
                       "untouched");
     }
 
+    // The sidechain: a quiet track, panned left, compressed by a louder one
+    // panned right. Its own level is under the threshold, so only what the
+    // other track feeds the trigger channel turns it down.
+    {
+        auto keyed = [] (bool sidechain)
+        {
+            return "<EFFECTS><EFFECT id=\"fx-comp\" type=\"compressor\"" + juce::String (sidechain ? " sidechainSource=\"b\"" : "")
+                   + "><PLUGIN type=\"compressor\" threshold=\"0.1\" ratio=\"0\" attack=\"5\"/></EFFECT></EFFECTS>";
+        };
+        auto song = [&] (bool sidechain)
+        {
+            return makeSong ({ { "a", 0.0f, " pan=\"-1\"", keyed (sidechain) }, { "b", 12.0f, " pan=\"1\"" } }, source44);
+        };
+
+        const auto plain = renderSong ("no sidechain", song (false));
+        const auto keyedOut = renderSong ("sidechain", song (true));
+
+        if (plain && keyedOut)
+            report.check ("compressor keyed by a track 12dB louder: the quiet track", gain1k (*keyedOut, 0) - gain1k (*plain, 0),
+                          -14.0, -4.0, "dB", "about -9 dB");
+    }
+
     if (auto out = renderSong ("4-band EQ", makeSong ({ { "a", 0.0f, {}, effect ("4bandEq", "midGain1=\"6\" midFreq1=\"3000\"") } },
                                                       source44)))
         report.check ("4-band EQ +6dB at 3kHz: 3kHz gain",

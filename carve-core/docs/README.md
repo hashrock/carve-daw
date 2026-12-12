@@ -353,7 +353,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 7. ~~Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。~~ 型と殻はできた。Bitcrusher を移した (下の「Carve 自前のプラグインの型」)。
 8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個。Bitcrusher は移したので、残りは 24 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
-9. tracktion の組み込み 8 種を置き換える。エフェクトのうち 5 種 (Low / High Pass、Reverb、Chorus、Phaser、4-Band EQ) は置き換えた (下の「段階 2 の 9: tracktion の組み込みエフェクト」)。
+9. tracktion の組み込み 8 種を置き換える。エフェクト 6 種 (Compressor、Low / High Pass、Reverb、Chorus、Phaser、4-Band EQ) は置き換えた (下の「段階 2 の 9: tracktion の組み込みエフェクト」)。
 10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
 
 段階 2 の 7〜8 は、段階 1 と並べて進めてもよい。
@@ -411,7 +411,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 ### 段階 2 の 8: 自前のエフェクト (2026-12-12)
 
-自前のエフェクト 9 種類を、Carve 自前のプラグインの型に移した: Distortion、Saturation、Stereo Imager、Limiter、Delay、Bus Compressor、Overtop、Pitch Shifter、Ducker。DSP は `src/kernels/<名前>/` にあり、`src/plugins/<名前>Plugin.h` はそれを tracktion に見せる殻 (`KernelPlugin` の子クラスか別名) だけになった。Compressor (`carveCompressor`) は tracktion の Compressor をそのまま使っているので、段階 2 の 9 で書き直すときにこの型で書く。
+自前のエフェクト 9 種類を、Carve 自前のプラグインの型に移した: Distortion、Saturation、Stereo Imager、Limiter、Delay、Bus Compressor、Overtop、Pitch Shifter、Ducker。DSP は `src/kernels/<名前>/` にあり、`src/plugins/<名前>Plugin.h` はそれを tracktion に見せる殻 (`KernelPlugin` の子クラスか別名) だけになった。Compressor (`carveCompressor`) は、段階 2 の 9 でこの型で書き直した (下の「段階 2 の 9: tracktion の組み込みエフェクト」)。
 
 **型に足したもの** (どれも移すときに要ったものだけ):
 
@@ -431,10 +431,11 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 ### 段階 2 の 9: tracktion の組み込みエフェクト (2026-12-12)
 
-tracktion の組み込みエフェクトのうち 5 種を、Carve の型 (`kernels/plugin/PluginKernel.h`) で一から書き直した。tracktion のコードは写していない。
+tracktion の組み込みエフェクト 6 種を、Carve の型 (`kernels/plugin/PluginKernel.h`) で一から書き直した。tracktion のコードは写していない。
 
 | モデルの型 (曲に残る名前) | エンジンが作るもの | 中身 |
 |---|---|---|
+| `compressor` | `carveCompressor` | フィードフォワード、左右連動、4 dB のソフトニー。検出は 2 乗平均 (Attack で上がり Release で下がる)。サイドチェーンの音が来ていれば、検出はそちらを聞く |
 | `lowpass` | `carveFilter` | 12 dB/oct の Butterworth。状態変数フィルター (台形積分) で、カットオフを 1 サンプルごとに滑らかに動かす |
 | `reverb` | `carveReverb` | 拡散のオールパス 4 段 + 8 本の FDN (Householder 行列)。Room Size は残響時間 (0.25〜10 秒)、Damping は各線の 1 次ローパス、Freeze は減衰なし・入力なし |
 | `chorus` | `carveChorus` | 12 ms を中心に正弦波で揺らす遅延。左右の揺れの位相差が Width、読み出しは 3 次補間 |
@@ -445,17 +446,18 @@ tracktion の組み込みエフェクトのうち 5 種を、Carve の型 (`kern
 - **古い曲はそのまま開ける。** プロパティ名は tracktion のものを使った (`roomSize`、`depthMs`、`loFreq` など)。既定値も同じ。EQ と Reverb は、オートメーションが指すパラメーター ID (`Low-pass freq`、`room size` など) と値の範囲も同じ。Reverb の Wet と Dry の表示の倍率 (3 倍、2 倍) も同じ。
   - 例外は Low / High Pass の `mode` だけ。tracktion は `"lowpass"` / `"highpass"` という文字列で持っていた。表の行に `migrateState` を足し、読み込むときに `highPass` (0 か 1) へ直す (`plugins/BuiltinEffects.cpp`)。`--check-signal-path` に「tracktion の high pass の曲が high pass のまま鳴る」を足した。
   - tracktion の EQ の `phaseInvert` は捨てた。画面から触る方法がもともと無かった。
+- **Compressor** は、プラグインのクラス名 (`MeteredCompressorPlugin`) と型名 (`carveCompressor`) をそのまま使い、中身を `KernelPlugin` の子クラスにした。Gain Reduction のメーターは `K::Shared` (段階 2 の 8 で入ったもの) から読む。サイドチェーンは、入力の 3 チャンネル目 (`getChannelNames` で足す) と、MixerSync が立てる `sidechainTrigger` プロパティで受ける。プロパティ名、パラメーター ID、範囲、既定値は tracktion のものと同じ。`--check-signal-path` に「12 dB 大きいトラックをサイドチェーンにすると、静かなトラックが下がる」を足した (-11.2 dB。サイドチェーンを切ると 0 dB で落ちることも確かめた)。
 - **Chorus と Phaser にパラメーターが付いた。** tracktion のものはオートメーションできるパラメーターが無く、エフェクトの画面に何も出なかった。範囲はこちらで決めた。
 - **EQ のグラフ** (`app/EffectGraphs.cpp`) は `Equaliser::responseDb` で描く。音を出すフィルターと同じ設計の式から計算する。
 - **音の違い** (同じ曲を前と後のビルドで描いて比べた。曲の音量は 5 曲とも RMS で 0.1 dB 以内)
   - EQ だけの曲 (曲 E、曲 F): 差は -156 dBFS 以下で、ほぼ同じ。
+  - Compressor を差し替えたときの差 (ほかの 5 種は差し替えた後どうしで比べた): 曲 C (Compressor 4 つ、うち 2 つはサイドチェーン) は全体の RMS が 0.6 dB 下がり、差の RMS は -29 dBFS。曲 D は -66 dBFS、曲 E (サイドチェーン 1 つ) は -44 dBFS。
   - Reverb と EQ の曲 (曲 D): 差の RMS は -34 dBFS。Reverb を 2 つ使う曲 (曲 G): -30 dBFS (Modelled Drums の揺れも含む)。Chorus の曲 (曲 H): -29 dBFS。
   - 既定の設定で、ノイズとトーンを通したときのピーク: Reverb -3.3 → -1.4 dB、Chorus -2.1 → -3.1 dB、Phaser +5.5 → -1.1 dB (tracktion の Phaser は大きく持ち上げていた)、Filter と EQ は同じ。
 - 5 種とも `--check-reinitialise` の 4 つの描き方 (reset だけ、を含む) で新品と同じ。tracktion の Chorus と Phaser は reset だけでは戻らなかった。これで known の一覧から外れた。
 - 残したもの
   - `patches/tracktion-reset-starts-over.patch` の Reverb の部分。使われなくなったが、4OSC の部分と同じファイルなので、4OSC を置き換えるときにまとめて消す。
   - プリセットのフォルダーはプラグインの型の名前なので、tracktion の Reverb などで保存したユーザーのプリセットは、新しいエフェクトの一覧に出ない。
-  - Compressor の中身 (tracktion の `CompressorPlugin` を継いでいる) は、自前のエフェクトを移す作業と一緒にやる。
 
 ### 決めること
 

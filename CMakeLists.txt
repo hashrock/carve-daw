@@ -384,6 +384,8 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/plugin/PluginKernel.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
+    src/kernels/compressor/Compressor.h
+    src/kernels/compressor/Compressor.cpp
     src/kernels/effects/Chorus.h
     src/kernels/effects/Chorus.cpp
     src/kernels/effects/Equaliser.h
