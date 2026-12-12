@@ -146,9 +146,9 @@ public:
     // ownerId is what the chain's EFFECTS node hangs off, and what
     // sync::findEffectPlugin resolves to a live plugin: a generator's,
     // group's or return's id, or nothing for the master.
-    Strip (juce::String ownerIdToUse, model::EffectChain chain, te::Engine& engine, juce::UndoManager& um)
+    Strip (juce::String ownerIdToUse, model::EffectChain chain, juce::UndoManager& um)
         : undoManager (um),
-          effectSlots (std::move (chain), um, engine),
+          effectSlots (std::move (chain), um),
           ownerId (std::move (ownerIdToUse))
     {
         dbLabel.setJustificationType (juce::Justification::centred);
@@ -303,9 +303,9 @@ private:
 class MixerComponent::ChannelStrip : public Strip
 {
 public:
-    ChannelStrip (model::Generator generatorToShow, te::Engine& engine, juce::UndoManager& um,
+    ChannelStrip (model::Generator generatorToShow, juce::UndoManager& um,
                   const std::vector<model::Return>& returns)
-        : Strip (generatorToShow.getId(), generatorToShow.getEffectChain(), engine, um),
+        : Strip (generatorToShow.getId(), generatorToShow.getEffectChain(), um),
           generator (generatorToShow)
     {
         // One small send knob per return bus. All the way down reads as "off"
@@ -653,11 +653,11 @@ public:
     // empty -- what openEffectEditor and findEffectPlugin take to mean the
     // master.
     MasterStrip (te::Edit& editToShow, model::MasterBus busToShow, juce::UndoManager& um)
-        : Strip ({}, busToShow.getEffectChain(), editToShow.engine, um),
+        : Strip ({}, busToShow.getEffectChain(), um),
           edit (editToShow),
           bus (std::move (busToShow)),
           masterPluginsState (bus.state),
-          masteringSlots (model::MasteringChain (bus.state).getEffectChain(), um, editToShow.engine)
+          masteringSlots (model::MasteringChain (bus.state).getEffectChain(), um)
     {
         masterPluginsState.addListener (this);
 
@@ -842,8 +842,8 @@ private:
 class MixerComponent::ReturnStrip : public Strip
 {
 public:
-    ReturnStrip (te::Engine& engine, model::Return returnToShow, juce::UndoManager& um)
-        : Strip (returnToShow.getId(), returnToShow.getEffectChain(), engine, um),
+    ReturnStrip (model::Return returnToShow, juce::UndoManager& um)
+        : Strip (returnToShow.getId(), returnToShow.getEffectChain(), um),
           ret (std::move (returnToShow))
     {
         nameLabel.setJustificationType (juce::Justification::centred);
@@ -940,8 +940,8 @@ private:
 class MixerComponent::GroupStrip : public Strip
 {
 public:
-    GroupStrip (te::Engine& engine, model::Group groupToShow, juce::UndoManager& um)
-        : Strip (groupToShow.getId(), groupToShow.getEffectChain(), engine, um),
+    GroupStrip (model::Group groupToShow, juce::UndoManager& um)
+        : Strip (groupToShow.getId(), groupToShow.getEffectChain(), um),
           group (std::move (groupToShow))
     {
         nameLabel.setJustificationType (juce::Justification::centred);
@@ -1286,7 +1286,7 @@ void MixerComponent::rebuildStrips()
     // to mix.
     for (const auto& generator : song.getSoundingGenerators())
     {
-        auto strip = std::make_unique<ChannelStrip> (generator, edit.engine, undoManager,
+        auto strip = std::make_unique<ChannelStrip> (generator, undoManager,
                                                      song.getReturns());
         const auto generatorId = generator.getId();
         wireEffectSlots (*strip);
@@ -1312,7 +1312,7 @@ void MixerComponent::rebuildStrips()
 
     for (const auto& group : song.getGroups())
     {
-        auto strip = std::make_unique<GroupStrip> (edit.engine, group, undoManager);
+        auto strip = std::make_unique<GroupStrip> (group, undoManager);
         const auto groupId = group.getId();
         wireEffectSlots (*strip);
 
@@ -1333,7 +1333,7 @@ void MixerComponent::rebuildStrips()
 
     for (const auto& ret : song.getReturns())
     {
-        auto strip = std::make_unique<ReturnStrip> (edit.engine, ret, undoManager);
+        auto strip = std::make_unique<ReturnStrip> (ret, undoManager);
         const auto returnId = ret.getId();
         wireEffectSlots (*strip);
 

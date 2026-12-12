@@ -9,6 +9,7 @@
 // variant; a touch build (-DCARVE_FORCE_TOUCH_UI=ON) shows it at a finger's
 // size.
 
+#include "app/AppSettings.h"
 #include "app/SampleBrowser.h"
 #include "playground/Story.h"
 
@@ -91,12 +92,13 @@ namespace
 
             // A clean settings file: no favourites, folder or preview state
             // carried over from the variant before.
-            te::Engine prefsOnly;
-            prefsOnly.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser.settings").deleteFile();
+            carve::app::AppSettings::getFolder().getChildFile ("browser.settings").deleteFile();
 
-            using Holder = carve::playground::Owning<te::Engine>;
+            // A device manager that never opens a device: the preview player
+            // hangs its callback on it and is never called.
+            using Holder = carve::playground::Owning<juce::AudioDeviceManager>;
             auto holder = std::make_unique<Holder>();
-            auto content = std::make_unique<SampleBrowser> (holder->owned, holder->owned.getDeviceManager().deviceManager);
+            auto content = std::make_unique<SampleBrowser> (holder->owned);
 
             content->setPlaces (fixture.places (setup.iPad));
 

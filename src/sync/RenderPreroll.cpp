@@ -14,7 +14,7 @@ juce::int64 getPrerollSamples (int blockSize, double sampleRate)
     return (wanted + block - 1) / block * block;
 }
 
-PrerollRender applyPreroll (te::Renderer::Parameters& params, te::Engine& engine)
+PrerollRender applyPreroll (te::Renderer::Parameters& params)
 {
     PrerollRender render;
     render.destination = params.destFile;
@@ -31,7 +31,7 @@ PrerollRender applyPreroll (te::Renderer::Parameters& params, te::Engine& engine
                             .getNonexistentSibling (false);
 
     params.destFile = render.renderFile;
-    params.audioFormat = engine.getAudioFileFormatManager().getWavFormat();
+    params.audioFormat = (*render.formats)->getWavFormat();
     params.bitDepth = 32;   // float
     params.time = params.time.withStart (params.time.getStart()
                                            - te::TimeDuration::fromSamples (render.prerollSamples,
@@ -39,11 +39,11 @@ PrerollRender applyPreroll (te::Renderer::Parameters& params, te::Engine& engine
     return render;
 }
 
-juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, const RenderOutput& output,
+juce::String finishPreroll (const PrerollRender& render, const RenderOutput& output,
                             std::function<bool()> shouldStop)
 {
-    auto& formats = engine.getAudioFileFormatManager();
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.getWavFormat()->createReaderFor (
+    const juce::SharedResourcePointer<model::AudioFormats> formats;
+    std::unique_ptr<juce::AudioFormatReader> reader (formats->getWavFormat()->createReaderFor (
         render.renderFile.createInputStream().release(), true));
 
     if (reader == nullptr)
@@ -60,7 +60,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
     // An encoder's input: float WAV, in the temporary folder for the reason
     // the render file is (see applyPreroll).
     const bool encoded = output.encode != nullptr;
-    auto* format = output.format != nullptr && ! encoded ? output.format : formats.getWavFormat();
+    auto* format = output.format != nullptr && ! encoded ? output.format : formats->getWavFormat();
     const auto bitDepth = encoded ? 32 : output.bitDepth;
     const auto written = encoded ? render.renderFile.getSiblingFile (render.renderFile.getFileNameWithoutExtension()
                                                                      + ".encoding.wav")
@@ -164,7 +164,7 @@ juce::String finishPreroll (const PrerollRender& render, te::Engine& engine, con
 
     // TPDF dither: two uniform randoms a least significant bit wide, summed.
     const bool dither = output.dither && ! encoded && output.bitDepth > 0 && output.bitDepth < 32
-                         && (output.format == nullptr || output.format == formats.getWavFormat());
+                         && (output.format == nullptr || output.format->getFormatName() == formats->getWavFormat()->getFormatName());
     const auto lsb = dither ? 1.0f / (float) (1 << (output.bitDepth - 1)) : 0.0f;
     juce::Random random (0x5eed);   // the same noise every time: a render is reproducible
 

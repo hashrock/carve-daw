@@ -10,6 +10,7 @@
 #include "ClipContent.h"
 #include "EngineIds.h"
 #include "SongTempo.h"
+#include "model/AudioFormats.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 
@@ -155,6 +156,7 @@ namespace
         auto startOf = [&tempo] (const model::AudioClip& clip) { return tempo.toTime (BeatPosition::fromBeats (clip.getStart())); };
         std::stable_sort (clips.begin(), clips.end(), [&] (const auto& a, const auto& b) { return startOf (a) < startOf (b); });
 
+        const juce::SharedResourcePointer<model::AudioFormats> formats;
         juce::Array<juce::var> out;
         for (const auto& clip : clips)
         {
@@ -168,7 +170,7 @@ namespace
             const auto start = startOf (clip);
             // Once into the clip (toClipPosition), and back out of it.
             const auto time = storedAs (storedAs ({ start, TimeDuration::fromSeconds (clip.getLengthSeconds()) }));
-            const auto file = why.isEmpty() ? wavFor (clip.getFile(), engine.getAudioFileFormatManager().readFormatManager, why)
+            const auto file = why.isEmpty() ? wavFor (clip.getFile(), formats->readers, why)
                                             : juce::File();
             out.add (object ({ { "start", tempo.toBeats (time.getStart()).inBeats() },
                                { "length", time.getLength().inSeconds() },

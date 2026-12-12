@@ -21,7 +21,7 @@ namespace carve::app
 // line, only what the choice means.
 //
 // No engine: it draws alone in the playground, and SettingsComponent wires
-// it to the engine's settings file (generatorSplitSettingKey).
+// it to the app's settings file (generatorSplitSettingKey).
 class GeneratorWindowSettings : public juce::Component
 {
 public:

@@ -23,7 +23,7 @@ namespace carve::app
 // device in the settings window is the one device, whichever engine plays
 // the song, and tracktion going (M3) takes only that bridge with it.
 //
-// The settings are Carve's own file (settingsFileName, beside tracktion's
+// The settings are Carve's own file (AppSettings, beside tracktion's
 // Settings.xml), not tracktion's: the console renderer drives tracktion
 // with a hosted device too, and wrote "Hosted Device" over the GUI's device
 // in the file the two shared. The first launch takes over what tracktion
@@ -40,13 +40,19 @@ public:
 
     juce::AudioDeviceManager& getDeviceManager()  { return deviceManager; }
     MidiInputs& getMidiInputs()                   { return *midiInputs; }
-    juce::PropertiesFile& getSettings()           { return *settings; }
+    juce::PropertiesFile& getSettings()           { return settings; }
 
     // tracktion's half of what plays, as a callback on the device: for the
     // benchmark (CoreSongBench.cpp), which times it on its own.
     juce::AudioIODeviceCallback& getTracktionCallback();
 
-    static constexpr const char* settingsFileName = "Carve.settings";
+    // The rate and block size the app's device runs at, for what renders
+    // outside it at the same settings (export, bounce, Mix Check) and what
+    // draws for it (the effect graphs). The defaults, 44.1kHz and 512, while
+    // no device is open or no AudioDevices exists (the console renderer,
+    // the tests), as tracktion's hosted device answered before a block came.
+    static double currentSampleRate();
+    static int currentBlockSize();
 
     // The device as juce::AudioDeviceManager::createStateXml has it.
     static constexpr const char* audioDeviceKey = "audioDevice";
@@ -65,7 +71,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     te::Engine& engine;
-    std::unique_ptr<juce::PropertiesFile> settings;
+    juce::PropertiesFile& settings;   // AppSettings'
     juce::AudioDeviceManager deviceManager;
     std::unique_ptr<TracktionBridge> tracktion;
     std::unique_ptr<MidiInputs> midiInputs;

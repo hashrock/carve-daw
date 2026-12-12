@@ -1,4 +1,5 @@
 #include "SettingsComponent.h"
+#include "AppSettings.h"
 #include "Fonts.h"
 #include "GeneratorSplit.h"
 
@@ -20,34 +21,34 @@ namespace
     }
 } // namespace
 
-SettingsComponent::SettingsComponent (te::Engine& engineToUse, AudioDevices& devicesToUse,
+SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
                                       std::function<void()> onRestart,
                                       std::function<bool (bool)> onCorePlaybackCallback)
     : devices (devicesToUse),
-      language (localisation::choiceFromSetting (engineToUse.getPropertyStorage().getPropertiesFile()
+      language (localisation::choiceFromSetting (AppSettings::get()
                                                      .getValue (localisation::languageSettingKey)),
-                [&store = engineToUse] (localisation::Choice choice)
+                [] (localisation::Choice choice)
                 {
                     // Written now rather than in two seconds' time: the
                     // restart button may be the next thing pressed.
-                    auto& settings = store.getPropertyStorage().getPropertiesFile();
+                    auto& settings = AppSettings::get();
                     settings.setValue (localisation::languageSettingKey, localisation::settingValue (choice));
                     settings.saveIfNeeded();
                 },
                 std::move (onRestart)),
-      generatorWindow (engineToUse.getPropertyStorage().getPropertiesFile().getBoolValue (generatorSplitSettingKey, false),
-                       [&store = engineToUse] (bool split)
+      generatorWindow (AppSettings::get().getBoolValue (generatorSplitSettingKey, false),
+                       [] (bool split)
                        {
                            // An open Generator window hears this through
                            // the settings file and lays itself out again.
-                           store.getPropertyStorage().getPropertiesFile().setValue (generatorSplitSettingKey, split);
+                           AppSettings::get().setValue (generatorSplitSettingKey, split);
                        }),
-      updateSettings (engineToUse.getPropertyStorage().getPropertiesFile().getBoolValue (updates::automaticKey, false),
-                      [&store = engineToUse] (bool automatic)
+      updateSettings (AppSettings::get().getBoolValue (updates::automaticKey, false),
+                      [] (bool automatic)
                       {
                           // Also the answer to the question asked at first
                           // launch, so that is not asked after this.
-                          auto& settings = store.getPropertyStorage().getPropertiesFile();
+                          auto& settings = AppSettings::get();
                           settings.setValue (updates::automaticKey, automatic);
                           settings.saveIfNeeded();
                       }),

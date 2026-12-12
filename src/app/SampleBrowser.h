@@ -5,13 +5,12 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 
 #include "BrowserPlaces.h"
 #include "IconButton.h"
 #include "ShortcutHelpBar.h"
-
-namespace te = tracktion;
+#include "model/AudioFormats.h"
 
 namespace carve::app
 {
@@ -25,7 +24,7 @@ namespace carve::app
 class SamplePreviewPlayer
 {
 public:
-    SamplePreviewPlayer (te::Engine&, juce::AudioDeviceManager&);
+    explicit SamplePreviewPlayer (juce::AudioDeviceManager&);
     ~SamplePreviewPlayer();
 
     // Starts the file from the top, replacing whatever was playing. False
@@ -35,7 +34,7 @@ public:
     bool isPlaying() const;
 
 private:
-    te::Engine& engine;
+    juce::SharedResourcePointer<model::AudioFormats> formats;
     juce::AudioDeviceManager& devices;
     juce::TimeSliceThread readThread { "sample preview" };
     juce::AudioTransportSource transport;
@@ -156,7 +155,7 @@ class SampleBrowser : public juce::Component,
 {
 public:
     // The preview plays on `devices` (the app's own, AudioDevices.h).
-    SampleBrowser (te::Engine&, juce::AudioDeviceManager& devices);
+    explicit SampleBrowser (juce::AudioDeviceManager& devices);
     ~SampleBrowser() override;
 
     static constexpr int preferredWidth = 240;
@@ -230,11 +229,11 @@ private:
     void showFavouriteMenu (int row, juce::Rectangle<int> screenArea);
     void showEntryMenu (int row, juce::Rectangle<int> screenArea);
 
-    static std::unique_ptr<juce::PropertiesFile> createSettingsFile (te::Engine&);
+    static std::unique_ptr<juce::PropertiesFile> createSettingsFile();
     void loadSettings();
     void saveFavourites();
 
-    te::Engine& engine;
+    juce::SharedResourcePointer<model::AudioFormats> formats;
     std::unique_ptr<juce::PropertiesFile> settings;   // flushes itself on destruction
     SamplePreviewPlayer preview;
 

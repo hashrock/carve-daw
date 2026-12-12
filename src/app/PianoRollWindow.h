@@ -315,7 +315,7 @@ class PianoRollContent : public juce::Component,
                          private juce::ValueTree::Listener
 {
 public:
-    PianoRollContent (te::Engine& engine, juce::UndoManager& um);
+    explicit PianoRollContent (juce::UndoManager& um);
 
     ~PianoRollContent() override;
 
@@ -440,8 +440,8 @@ private:
     // Its own file rather than a second handle on the mixer's or the browser's:
     // two PropertiesFile objects on one path would each write the other's keys
     // back out stale. Same folder, so every setting the app has is in one
-    // place (see EngineSetup.h).
-    static std::unique_ptr<juce::PropertiesFile> createSettingsFile (te::Engine& engine);
+    // place (AppSettings.h).
+    static std::unique_ptr<juce::PropertiesFile> createSettingsFile();
 
     // Keeps the ruler and the velocity lane over the part of the roll that is
     // actually on screen. Their width follows the viewport's visible area

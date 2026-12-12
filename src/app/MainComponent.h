@@ -390,7 +390,7 @@ private:
     PlaylistComponent playlist { undoManager };
     juce::Viewport playlistViewport;
     ClipPropertiesPanel clipProperties { undoManager };
-    SampleBrowser browser { engine, devices.getDeviceManager() };
+    SampleBrowser browser { devices.getDeviceManager() };
     ShortcutHelpBar helpBar;
 
     // Touch only: the help bar has no room there, so this shows what it

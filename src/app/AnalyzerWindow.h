@@ -133,7 +133,7 @@ private:
 class AnalyzerWindow : public juce::DocumentWindow
 {
 public:
-    AnalyzerWindow (te::Engine& engine, plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
+    AnalyzerWindow (plugins::MasterAnalyzerPlugin& analyzer, plugins::ReferencePlayerPlugin* reference,
                     std::function<void()> onCloseCallback, std::function<bool (const juce::KeyPress&)> keyHandler);
 
     void closeButtonPressed() override  { if (onClose) onClose(); }

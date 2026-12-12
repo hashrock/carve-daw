@@ -370,7 +370,8 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 11. ~~carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。~~ 済んだ (上の「段階 3 の 11: 曲を model から」)。Carve のプラグインは、carve-core が kernel を直接持つようにした (下の「段階 3: Carve のプラグインを carve-core が直接持つ」)。外部プラグインと、まだ kernel にしていない 3 種は Edit のものを使う。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
-    - デバイスと MIDI 入力は替えた (下の「段階 3 の 12: オーディオデバイス」)。tracktion はアプリの `AudioDeviceManager` から hosted デバイスとして音を受け取る。`te::Engine` の残り (設定ファイル、音声ファイルの読み取りと波形表示、書き出しとバウンス、プラグインの登録) はまだ。
+    - デバイスと MIDI 入力は替えた (下の「段階 3 の 12: オーディオデバイス」)。tracktion はアプリの `AudioDeviceManager` から hosted デバイスとして音を受け取る。
+    - 設定ファイル、音声ファイルの形式、デバイスのレートとブロックの大きさも、`te::Engine` から外した (下の「段階 3 の 12 の残り: 設定と音声ファイルの形式」)。`te::Engine` に残るのは、Edit とプラグインに結びついたもの (段階 3 の 13 で外す)。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
 
 **段階 4 (M3 のあと): 内蔵エフェクトの先読みプレビュー** (2026-12-13 に足した)
@@ -766,7 +767,7 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
   - デバイス: `audio_device_setup`。ただし「Hosted Device」なら引き継がず、システムの既定のデバイスで始める。入力のデバイス名は消す。
   - MIDI: `midiin_<名前>` の `enabled="0"` を、`midiInputsOff` に入れる。
   - carve-core のスイッチ: `corePlayback`。
-- 言語、最近の曲、フォルダーなど、ほかの設定は、まだ tracktion の `Settings.xml` にある (`getPropertyStorage`、app の 10 ファイル)。段階 3 の 13 で、このファイルに移す。
+- 言語、最近の曲、フォルダーなど、ほかの設定も、このファイルに移した (下の「段階 3 の 12 の残り」)。
 
 **変わること**
 
@@ -782,6 +783,63 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
   - デモ曲が、tracktion (スイッチがオフ) でも carve-core (オン) でも鳴る (マスターのメーターが振れ、再生位置が進む)。
   - 仮想の MIDI 入力 (CoreMIDI の仮想ソース) を作ると、設定画面の一覧に出る。弾いた音が届き (キャプチャのボタンが使えるようになる)、オフにすると `midiInputsOff` に名前が入り、オンに戻すと消える。
 - `--check` (carve-tests 367 件、Quint)、`--sync-test` (25 件)、`--check-core-playback` (56 項目すべて通る)、`--check-note-offs` (6 通りのうち残った音 0)、`--check-signal-path` (61 項目、落ちたもの 0)、変えた .cpp の clang-tidy、PCH なし・Rust なしの構文チェック、App Store 版の構成で変えたファイルのビルド: 通る。
+
+### 段階 3 の 12 の残り: 設定と音声ファイルの形式 (2026-12-13)
+
+アプリが `te::Engine` から取っていたもののうち、Edit とプラグインに結びつかないものを、Carve 自前のものに替えた。
+
+**設定ファイル (`src/app/AppSettings.h`)**
+
+- アプリの設定は、全部 `Carve.settings` に置く (段階 3 の 12 でデバイスを置いたファイル)。`AppSettings` がこのファイルを 1 つだけ開き、`AudioDevices` もそれを使う。前は `AudioDevices` が自分で開いていた。
+- 移した設定: 言語、最近の曲、最近のサンプル・SoundFont・音源・ブレイク、それぞれ最後に開いたフォルダー、曲を保存するフォルダー、Generator ウインドウの分割と畳み方、Flipbook の背景とパネルの位置、更新の確認。
+  - 前は tracktion の `Settings.xml` に、エンジンの `PropertyStorage` を通して書いていた (app の 10 ファイル、31 か所)。
+- ウインドウの位置、ブラウザー、ピアノロール、プリセットのフォルダーなど、ほかの設定ファイルの置き場所は `AppSettings::getFolder()`。前と同じフォルダー (Mac では `~/Library/Carve DAW`) で、前は `PropertyStorage::getAppPrefsFolder` から取っていた。
+- 最初の起動で、tracktion の `Settings.xml` から上の設定を一度だけ写す (`AppSettings::takeOverFromTracktion`、印は `takenOverAppSettingsFromTracktion`)。
+  - 写すのは、アプリが書いていたキーだけ (`AppSettings.cpp` の一覧)。tracktion 自身のもの (プラグインの一覧、MIDI のエイリアスなど) は写さない。
+  - デバイスの引き継ぎ (`takenOverFromTracktion`) とは別の印にした。段階 3 の 12 のビルドを一度起動したファイルにも、残りを写すため。
+  - `Settings.xml` は読むだけで、書き戻さない。古いビルドに戻しても、そちらの設定は残る。
+- 言語は、最初のウインドウより前に `AppSettings` から読む。前は `Main.cpp` が `Settings.xml` を直接開いていた。
+- `AppSettings` は `Main.cpp` が持ち、ほかのものはすべてそれより先に消える。テストやコンソールのレンダラーのように `AppSettings` を作らない場面では、`AppSettings::get()` が最初に呼ばれたときに開き、値が変わるたびにすぐ保存する。
+- UI playground は、設定のフォルダーを一時フォルダー (`carve-playground-prefs`) に向ける (`AppSettings::useFolder`)。前はフェイクの `te::Engine` がこれを返していた。ブラウザーのストーリーは、描く前にそこの `browser.settings` を消す。ユーザーのファイルには触らない。
+
+**音声ファイルの形式 (`src/model/AudioFormats.h`)**
+
+- 読める形式は、JUCE の基本の形式 (WAV、AIFF、FLAC、Ogg Vorbis、Mac では Core Audio、Windows では Media Foundation)。tracktion の `AudioFileFormatManager` から、tracktion 独自の raw float 形式を除いたもの。Carve はその形式を書いたことがない。
+- `juce::SharedResourcePointer` で持つ。アプリは `Main.cpp` で 1 つ持ち続ける。
+- 使っているところ:
+  - サンプルとブレイクのファイル選択、パッドに落とせるか (`canOpen`)。
+  - ブラウザーの一覧と試聴。
+  - carve-core に渡すオーディオクリップを WAV にする処理 (`CoreSong.cpp`)。
+  - 書き出しとバウンスの WAV と Ogg。
+  - 先に長めにレンダリングしておく処理 (`RenderPreroll`)。`applyPreroll` と `finishPreroll` は、もう `te::Engine` を受け取らない。
+- ディザーをかけるかどうかの判断は、形式のポインターではなく名前で比べる。ポインターで比べると、`AudioFormats` が 2 つあったときに WAV を WAV と見なさなかった。
+
+**デバイスのレートとブロックの大きさ**
+
+- 書き出し、バウンス、Mix Check、エフェクトのグラフは、`AudioDevices::currentSampleRate()` と `currentBlockSize()` から読む。前は tracktion の `DeviceManager` (hosted デバイス) から読んでいた。値は同じで、デバイスが開いていないときは 44.1 kHz と 512 (hosted デバイスの既定値と同じ)。
+  - Mix Check は、デバイスのレートが 0 のときだけ 48 kHz にしていた。hosted デバイスは 0 を返さないので、実際には使われていなかった。
+- `te::Engine` を受け取る必要がなくなったもの: `SampleBrowser`、`SamplePreviewPlayer`、`PianoRollContent`、`GeneratorWindow`、`GeneratorController`、`SettingsWindow`、`SettingsComponent`、`AnalyzerWindow`、`EffectSlotList`、ミキサーのストリップ、`PluginPresets`。
+- UI playground のフェイクの tracktion から、`Engine` (と `PropertyStorage`、`AudioFileFormatManager`、`DeviceManager`) を消した。使うものがなくなった。
+- 書き出しの BWAV の開始位置は、JUCE の `WavAudioFormat::createBWAVMetadata` で直接書く (`CoreRender.cpp`)。`te::AudioFileUtils` と同じ中身。
+
+**段階 3 の 13 に残したもの (`te::Engine` を使うところ)**
+
+- Edit を作るところ: `MainComponent`、Mix Check の解析用 Edit、`RenderMain`、テスト。
+- `te::Renderer::Parameters` を使う書き出しとバウンス (`RenderJob`、`ExportComponent`、`TrackBouncer`)。
+- `AudioDevices` の `TracktionBridge` (tracktion の hosted デバイス)。
+- プラグインの登録 (`createEngine` の `createBuiltInType`) と、`PluginHost::restore` が tracktion の一覧を読む引き継ぎ。
+- `HostedPlugin` が tracktion から読むレートとブロックの大きさ (プラグインの層。エフェクトの Rust 移植と同時に触らないよう、今回は外した)。
+- オーディオクリップのループ情報 (`CoreSong.cpp` の `te::AudioFile::getInfo().loopInfo`)。tracktion がそのファイルを伸ばすかどうかを、tracktion と同じに決めるためのもの。tracktion の再生がなくなれば要らなくなる。
+- `EditSync` の `forceFileUpdate` (Edit の中のクリップ)。
+- `RenderMain` の書き出しの形式 (コンソールのレンダラー、Edit を使う)。
+
+**確かめたこと**
+
+- `tests/AudioDevicesTests.cpp` (`--sync-test`): 設定の引き継ぎ (アプリのキーは写し、tracktion のキーは写さない。`Carve.settings` にすでにある値は上書きしない。一度だけで、消した値が戻らない)。
+- 動いているアプリで: このマシンの `Carve.settings` (段階 3 の 12 のビルドで作ったもの) に、起動すると最近の曲、フォルダー、最近の音源などが写り、印が付いた。`Settings.xml` は変わらない。Cua Driver はデーモンが起動せず (権限の確認に答えない) 使えなかったので、画面の操作はしていない。
+- 音が変わらないこと: main のビルドとこのビルドの `carve-render --demo` (tracktion と `--core`) の WAV は、`data` と `fmt` のチャンクが一致する (BWAV の日時だけが違う)。
+- UI playground: 全 271 枚のスナップショットが main と同じ (Sound Library の 2 枚は `--snapshot-all` のときだけ非同期の文言の時刻で揺れ、1 枚ずつ撮ると同じ)。
+- `--check` (carve-tests 367 件、Quint)、`--sync-test` (27 件)、`--check-core-playback` (56 項目)、`--check-core-export` (21 項目)、`--check-signal-path` (61 項目、落ちたもの 0)、`--check-note-offs` (6 通りのうち残った音 0)、`scripts/fuzz.sh --replay` (31 入力)、変えた .cpp 27 本の clang-tidy、PCH なしの構文チェック (Rust あり・なし)、App Store 版の構成で変えたファイルの構文チェック: 通る。
 
 ### 決めること
 

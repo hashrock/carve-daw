@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "app/AppSettings.h"
 #include "app/AudioDevices.h"
 #include "app/CorePlaybackSettings.h"
 
@@ -89,4 +90,39 @@ TEST_CASE ("The console renderer's hosted device is not taken over", "[devices]"
     CHECK_FALSE (carve->containsKey (AudioDevices::audioDeviceKey));
     CHECK_FALSE (carve->containsKey (MidiInputs::offKey));
     CHECK (carve->getBoolValue (AudioDevices::takenOverKey));
+}
+
+// The rest of what the app kept in tracktion's file -- the language, recent
+// songs and media, folders, the update check -- moves to Carve's own once,
+// even into a file that already took the devices over (#188); tracktion's own
+// entries stay behind.
+TEST_CASE ("The app's own settings are taken over from tracktion's settings once", "[devices]")
+{
+    using carve::app::AppSettings;
+
+    const juce::TemporaryFile tracktionFile (".xml"), carveFile (".settings");
+    auto tracktion = settingsIn (tracktionFile.getFile());
+    auto carve = settingsIn (carveFile.getFile());
+
+    tracktion->setValue ("language", "ja");
+    tracktion->setValue ("recentSongs", "/songs/a.carve");
+    tracktion->setValue ("generatorWindowSplit", true);
+    tracktion->setValue ("knownPluginList64", "tracktion's own");
+    carve->setValue (AudioDevices::takenOverKey, true);
+    carve->setValue ("updateCheckAutomatic", true);
+    tracktion->setValue ("updateCheckAutomatic", false);
+
+    AppSettings::takeOverFromTracktion (*tracktion, *carve);
+
+    CHECK (carve->getValue ("language") == "ja");
+    CHECK (carve->getValue ("recentSongs") == "/songs/a.carve");
+    CHECK (carve->getBoolValue ("generatorWindowSplit"));
+    CHECK_FALSE (carve->containsKey ("knownPluginList64"));
+    CHECK (carve->getBoolValue ("updateCheckAutomatic"));   // Carve's own already: kept
+    CHECK (carve->getBoolValue (AppSettings::takenOverKey));
+
+    // Once: a song list cleared since is not brought back.
+    carve->removeValue ("recentSongs");
+    AppSettings::takeOverFromTracktion (*tracktion, *carve);
+    CHECK_FALSE (carve->containsKey ("recentSongs"));
 }

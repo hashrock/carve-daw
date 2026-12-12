@@ -400,7 +400,7 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
     // Started early and trimmed afterwards: tracktion's first block is wrong
     // whenever the graph has latency. See RenderPreroll.h.
-    const auto preroll = carve::sync::applyPreroll (params, engine);
+    const auto preroll = carve::sync::applyPreroll (params);
 
     if (te::Renderer::renderToFile ("Render", params) == juce::File())
     {
@@ -409,7 +409,7 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
         return 1;
     }
 
-    if (const auto error = carve::sync::finishPreroll (preroll, engine, output); error.isNotEmpty())
+    if (const auto error = carve::sync::finishPreroll (preroll, output); error.isNotEmpty())
     {
         std::cerr << "Render failed: " << error << "\n";
         return 1;

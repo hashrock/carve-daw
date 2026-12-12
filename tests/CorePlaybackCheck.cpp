@@ -76,7 +76,7 @@ namespace
         params.useMasterPlugins = true;
         params.checkNodesForAudio = false;
         params.tracksToDo = te::toBitSet (te::getAllTracks (edit));
-        const auto preroll = sync::applyPreroll (params, engine);
+        const auto preroll = sync::applyPreroll (params);
         juce::String error;
         auto job = app::RenderJob::create (params, song, true, "Check", error);
         juce::AudioBuffer<float> out;
@@ -84,9 +84,9 @@ namespace
             return out;
         sync::RenderOutput output;
         output.bitDepth = 32;
-        auto thread = job->makeThread ([&engine, preroll, output] (std::function<bool()> shouldStop)
+        auto thread = job->makeThread ([preroll, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (preroll, engine, output, std::move (shouldStop));
+            return sync::finishPreroll (preroll, output, std::move (shouldStop));
         });
         thread->startThread();
         while (! thread->hasFinished())

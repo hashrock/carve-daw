@@ -41,7 +41,7 @@ struct EffectSlot
 class EffectSlotList : public juce::Component
 {
 public:
-    EffectSlotList (model::EffectChain, juce::UndoManager&, te::Engine&);
+    EffectSlotList (model::EffectChain, juce::UndoManager&);
 
     static constexpr int rowHeight = forTouch (18, touchTarget::smallRow);   // a finger's row on a touch screen
 
@@ -86,7 +86,6 @@ private:
 
     model::EffectChain chain;
     juce::UndoManager& undoManager;
-    te::Engine& engine;
 
     std::vector<EffectSlot> slots;
 

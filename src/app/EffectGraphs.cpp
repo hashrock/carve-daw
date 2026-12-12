@@ -1,4 +1,5 @@
 #include "EffectGraphs.h"
+#include "AudioDevices.h"
 #include "Fonts.h"
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
@@ -161,7 +162,7 @@ void EqualiserGraph::paint (juce::Graphics& g)
     for (size_t i = 0; i < values.size(); ++i)
         values[i] = plugin->getParameter (i).getCurrentValue();
 
-    const auto sampleRate = juce::jmax (8000.0, plugin->edit.engine.getDeviceManager().getSampleRate());
+    const auto sampleRate = juce::jmax (8000.0, AudioDevices::currentSampleRate());
     juce::Path path;
 
     for (float x = area.getX(); x <= area.getRight(); x += 1.0f)

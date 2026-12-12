@@ -19,6 +19,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "app/AppSettings.h"
 #include "app/Fonts.h"
 #include "app/Localisation.h"
 #include "playground/Story.h"
@@ -326,6 +327,12 @@ public:
 
     void initialise (const juce::String&) override
     {
+        // The settings files the app's components keep (the browser's, the
+        // piano roll's): in a folder of the playground's own, never the
+        // user's, which a story clears before it draws.
+        carve::app::AppSettings::useFolder (juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                                .getChildFile ("carve-playground-prefs"));
+
         const auto args = getCommandLineParameterArray();
         const auto option = [&args] (const juce::String& name) -> juce::String
         {

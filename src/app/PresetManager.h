@@ -89,7 +89,6 @@ private:
     bool apply (const juce::XmlElement& preset);
 
     te::SafeSelectable<te::Plugin> plugin;
-    te::Engine& engine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginPresets)
 };
