@@ -1,7 +1,7 @@
 #include <cstring>
 #include <optional>
 
-#include "EngineSetup.h"
+#include "AppSetup.h"
 #include "plugins/PluginHost.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
@@ -709,12 +709,8 @@ int main (int argc, char* argv[])
     if (args[0] == "--check-note-offs")
         return carve::test::runNoteOffPlaybackChecks();
 
-    // The one check left on tracktion's plugins (M3 13d-2 retires it).
     if (args[0] == "--check-reinitialise")
-    {
-        auto engine = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(), false, /*singleThreadedAudio*/ true);
-        return carve::test::runReinitialiseChecks (*engine);
-    }
+        return carve::test::runReinitialiseChecks();
 
     if (args[0] == "--check-rust-ports")
         return carve::test::runRustPortChecks();

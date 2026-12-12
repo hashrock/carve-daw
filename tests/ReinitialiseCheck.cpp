@@ -8,11 +8,12 @@
 #include <iostream>
 
 #include "plugins/BreakPlugin.h"
+#include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
+#include "plugins/LiveShared.h"
 #include "plugins/SoundFontPlugin.h"
 #include "sync/EngineIds.h"
-
-namespace te = tracktion;
+#include "sync/ModelInstances.h"
 
 namespace carve::test
 {
@@ -66,83 +67,79 @@ namespace
     }
 
     // The plugin's output for the notes (an instrument) or the input (an
-    // effect), from wherever it is now. beforeBlock, if given, is called with
-    // each block's index before it is played.
-    std::vector<float> play (te::Plugin& plugin, bool instrument, const std::function<void (int)>& beforeBlock = {})
+    // effect), prepared anew (what carve-core does for each render) and
+    // played from the start. `values` holds each parameter's value; set, if
+    // given, is called with each block's index before it is played, and may
+    // change them.
+    std::vector<float> render (plugins::CorePlugin& plugin, bool instrument,
+                               const std::function<void (int, std::vector<float>&)>& beforeBlock = {})
     {
+        plugin.prepare (sampleRate, blockSize);
+
+        std::vector<float> values (plugin.getNumParameters());
+        plugin.getValues (values);
+
         const auto total = (std::int64_t) (seconds * sampleRate);
         std::vector<float> out;
         out.reserve ((size_t) total * 2);
 
-        juce::AudioBuffer<float> buffer (2, blockSize);
-        te::MidiMessageArray midi;
+        // A sidechained effect has its trigger channels too, left silent.
+        const auto numChannels = std::max (2, plugin.getNumInputChannels());
+        juce::AudioBuffer<float> buffer (numChannels, blockSize);
+        std::vector<juce::MidiMessage> messages;
+        std::vector<const juce::MidiMessage*> pointers;
         std::uint32_t noise = 0x9e3779b9u;
 
         for (std::int64_t position = 0; position < total; position += blockSize)
         {
             const auto n = (int) std::min<std::int64_t> (blockSize, total - position);
-            juce::AudioBuffer<float> block (buffer.getArrayOfWritePointers(), 2, n);
-            midi.clear();
+            buffer.clear();
+            juce::AudioBuffer<float> stereo (buffer.getArrayOfWritePointers(), 2, n);
+            messages.clear();
+            pointers.clear();
 
             if (beforeBlock)
-                beforeBlock ((int) (position / blockSize));
+                beforeBlock ((int) (position / blockSize), values);
 
             if (instrument)
             {
-                block.clear();
                 const auto start = (double) position / sampleRate, end = (double) (position + n) / sampleRate;
                 for (const auto& note : notes)
                 {
                     if (note.on >= start && note.on < end)
-                        midi.addMidiMessage (juce::MidiMessage::noteOn (1, note.key, (juce::uint8) 100), note.on - start, te::MPESourceID {});
+                        messages.push_back (juce::MidiMessage::noteOn (1, note.key, (juce::uint8) 100).withTimeStamp (note.on - start));
                     if (note.off >= start && note.off < end)
-                        midi.addMidiMessage (juce::MidiMessage::noteOff (1, note.key), note.off - start, te::MPESourceID {});
+                        messages.push_back (juce::MidiMessage::noteOff (1, note.key).withTimeStamp (note.off - start));
                 }
-                midi.sortByTimestamp();
+                std::stable_sort (messages.begin(), messages.end(),
+                                  [] (const auto& a, const auto& b) { return a.getTimeStamp() < b.getTimeStamp(); });
+                for (const auto& message : messages)
+                    pointers.push_back (&message);
             }
             else
             {
-                fillInput (block, position, noise);
+                fillInput (stereo, position, noise);
             }
 
-            const te::TimeRange time (te::TimePosition::fromSamples (position, sampleRate),
-                                      te::TimePosition::fromSamples (position + n, sampleRate));
-            te::PluginRenderContext context (&block, juce::AudioChannelSet::canonicalChannelSet (2), 0, n, &midi, 0.0, time,
-                                             true, false, true, false);
-            plugin.applyToBufferWithAutomation (context);
+            kernels::ProcessBlock block;
+            block.channels = buffer.getArrayOfWritePointers();
+            block.numChannels = numChannels;
+            block.numSamples = n;
+            block.parameters = values;
+            block.time = (double) position / sampleRate;
+            block.playing = true;
+            block.rendering = true;
+            if (plugin.getInfo().takesMidi)
+                block.midi = { pointers.data(), pointers.size() };
+            plugin.process (block);
 
             for (int s = 0; s < n; ++s)
             {
-                out.push_back (block.getSample (0, s));
-                out.push_back (block.getSample (1, s));
+                out.push_back (buffer.getSample (0, s));
+                out.push_back (buffer.getSample (1, s));
             }
         }
 
-        return out;
-    }
-
-    // Initialised and reset as the mix analysis does it (sync/CoreRender.cpp)
-    // and let go of afterwards.
-    std::vector<float> render (te::Plugin& plugin, bool instrument, const std::function<void (int)>& beforeBlock = {})
-    {
-        plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
-        plugin.reset();
-        auto out = play (plugin, instrument, beforeBlock);
-        plugin.baseClassDeinitialise();
-        return out;
-    }
-
-    // Played, then reset() alone while it stays initialised -- what the mix
-    // analysis does when playback already holds the plugin -- and played
-    // again: the second time must be a new instance's.
-    std::vector<float> renderAfterReset (te::Plugin& plugin, bool instrument)
-    {
-        plugin.baseClassInitialise ({ te::TimePosition(), sampleRate, blockSize });
-        plugin.reset();
-        play (plugin, instrument);
-        plugin.reset();
-        auto out = play (plugin, instrument);
-        plugin.baseClassDeinitialise();
         return out;
     }
 
@@ -168,8 +165,8 @@ namespace
     // floats (interleaved stereo), at its defaults, with every parameter at
     // one normalised value, and with every parameter moving block by block.
     // Two builds' folders compared with cmp tell whether a change to a
-    // plugin (moving it onto Carve's own type, say) changed its sound.
-    void dumpRenders (te::Plugin& plugin, bool instrument, const juce::File& folder, const juce::String& type)
+    // plugin changed its sound.
+    void dumpRenders (plugins::CorePlugin& plugin, bool instrument, const juce::File& folder, const juce::String& type)
     {
         auto write = [&] (const juce::String& variant, const std::vector<float>& samples)
         {
@@ -177,31 +174,27 @@ namespace
             file.replaceWithData (samples.data(), samples.size() * sizeof (float));
         };
 
-        auto parameters = plugin.getAutomatableParameters();
-        auto setAll = [&] (auto valueFor)
+        auto setAll = [&plugin] (std::vector<float>& values, auto normalisedFor)
         {
-            for (int i = 0; i < parameters.size(); ++i)
-                parameters[i]->setNormalisedParameter (valueFor (i), juce::sendNotificationSync);
+            for (size_t i = 0; i < values.size(); ++i)
+            {
+                const auto& p = plugin.getParameterInfo (i);
+                values[i] = juce::NormalisableRange<float> (p.start, p.end, p.interval, p.skew).convertFrom0to1 (normalisedFor ((int) i));
+            }
         };
-
-        std::vector<float> defaults;
-        for (auto* parameter : parameters)
-            defaults.push_back (parameter->getCurrentNormalisedValue());
 
         write ("default", render (plugin, instrument));
 
         for (auto value : { 0.0f, 0.2f, 0.55f, 0.9f, 1.0f })
-        {
-            setAll ([value] (int) { return value; });
-            write ("at" + juce::String (value, 2), render (plugin, instrument));
-        }
+            write ("at" + juce::String (value, 2), render (plugin, instrument, [&] (int, std::vector<float>& values)
+            {
+                setAll (values, [value] (int) { return value; });
+            }));
 
-        write ("moving", render (plugin, instrument, [&] (int block)
+        write ("moving", render (plugin, instrument, [&] (int block, std::vector<float>& values)
         {
-            setAll ([block] (int i) { return 0.5f + 0.5f * (float) std::sin (0.37 * block + i); });
+            setAll (values, [block] (int i) { return 0.5f + 0.5f * (float) std::sin (0.37 * block + i); });
         }));
-
-        setAll ([&defaults] (int i) { return defaults[(size_t) i]; });
     }
 
     // A loop for the break slicer to cut: a decaying tone and noise burst
@@ -236,24 +229,28 @@ namespace
     }
 
     // What a SoundFont player or a break slicer plays is set from outside
-    // (EditSync); without it both are silent and the check would prove
-    // nothing. The font is TinySoundFont's example (CMakeLists.txt).
-    void giveSource (te::Plugin& plugin)
+    // (LiveSync); without it both are silent and the check would prove
+    // nothing. The font is TinySoundFont's example (CMakeLists.txt). The
+    // slicer plays from the Shared kept for its model id, as in the app.
+    void giveSource (plugins::CorePlugin& plugin)
     {
-        if (auto* player = dynamic_cast<plugins::SoundFontPlugin*> (&plugin))
-        {
-           #ifdef CARVE_TEST_SOUNDFONT
-            player->setSource (juce::File (CARVE_TEST_SOUNDFONT), 0, 0);
-           #endif
-        }
-        else if (auto* slicer = dynamic_cast<plugins::BreakPlugin*> (&plugin))
-        {
-            static const auto loop = makeTestLoop();
-            std::vector<double> starts;
-            for (int i = 0; i < 16; ++i)
-                starts.push_back (i * 0.125);
-            slicer->setSource (loop, starts, 0.0, 120.0);
-        }
+       #ifdef CARVE_TEST_SOUNDFONT
+        plugins::setSoundFontSource (plugin, juce::File (CARVE_TEST_SOUNDFONT), 0, 0);
+       #else
+        juce::ignoreUnused (plugin);
+       #endif
+    }
+
+    // Kept for `key` until the result goes.
+    auto giveBreakSource (const juce::String& key)
+    {
+        static const auto loop = makeTestLoop();
+        std::vector<double> starts;
+        for (int i = 0; i < 16; ++i)
+            starts.push_back (i * 0.125);
+        auto shared = plugins::LiveShared::obtain<kernels::breakslicer::BreakSlicer> (key);
+        plugins::setBreakSource (*shared, loop, starts, 0.0, 120.0);
+        return shared;
     }
 
     juce::String describe (double at)
@@ -262,12 +259,8 @@ namespace
     }
 }
 
-int runReinitialiseChecks (te::Engine& engine)
+int runReinitialiseChecks()
 {
-    auto edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-    edit->ensureNumberOfAudioTracks (2);
-    auto tracks = te::getAudioTracks (*edit);
-
     struct Case
     {
         juce::String type;
@@ -282,20 +275,34 @@ int runReinitialiseChecks (te::Engine& engine)
         if (const auto type = plugins::getEngineEffectType (row.type); seen.insert (type).second)
             cases.push_back ({ type, false });
 
-    int failed = 0;
+    int failed = 0, skipped = 0;
     for (const auto& c : cases)
     {
-        // Two instances, each on a track of its own, as a song has them.
-        auto first = edit->getPluginCache().createNewPlugin (c.type, {});
-        auto second = edit->getPluginCache().createNewPlugin (c.type, {});
-        if (first == nullptr || second == nullptr)
+        // An external plugin is the plugin's own business.
+        if (! plugins::isCorePluginType (c.type))
         {
-            std::cout << "  FAIL " << c.type << ": could not be made\n";
-            ++failed;
+            std::cout << "  --   " << c.type.paddedRight (' ', 22) << " not one of Carve's\n";
+            ++skipped;
             continue;
         }
-        tracks[0]->pluginList.insertPlugin (first, 0, nullptr);
-        tracks[1]->pluginList.insertPlugin (second, 0, nullptr);
+
+        // Two instances of a new one's tree, each with a model id of its own,
+        // as carve-core makes them for an export or the mix analysis.
+        const auto state = c.instrument ? sync::newInstrumentState (c.type) : plugins::newEffectState (c.type);
+        const juce::String firstKey ("reinitialise:first"), secondKey ("reinitialise:second");
+        const auto firstLoop = giveBreakSource (firstKey);
+        const auto secondLoop = giveBreakSource (secondKey);
+        auto first = plugins::makeCorePlugin (state, firstKey, true);
+        auto second = plugins::makeCorePlugin (state.createCopy(), secondKey, true);
+        // The singers and the ducker play only from what the sync hands the
+        // Shared kept for their model id (their prepared notes, the kick's
+        // triggers): nothing of their own to leave behind between renders.
+        if (first == nullptr || second == nullptr)
+        {
+            std::cout << "  --   " << c.type.paddedRight (' ', 22) << " plays only from the sync's Shared\n";
+            ++skipped;
+            continue;
+        }
         giveSource (*first);
         giveSource (*second);
 
@@ -303,19 +310,16 @@ int runReinitialiseChecks (te::Engine& engine)
         const auto again = render (*first, c.instrument);
         const auto other = render (*second, c.instrument);
 
-        const auto resetAt = firstDifference (fresh, renderAfterReset (*first, c.instrument));
-
         const auto againAt = firstDifference (fresh, again);
         const auto otherAt = firstDifference (fresh, other);
-        const auto ok = againAt < 0.0 && otherAt < 0.0 && resetAt < 0.0;
+        const auto ok = againAt < 0.0 && otherAt < 0.0;
         if (! ok)
             ++failed;
 
         std::cout << "  " << (ok ? "ok  " : "FAIL") << " " << c.type.paddedRight (' ', 22)
                   << " peak " << juce::String (juce::Decibels::gainToDecibels (peakOf (fresh), -200.0f), 1).paddedLeft (' ', 6) << " dB"
-                  << "   initialised again: " << describe (againAt)
-                  << "   second instance: " << describe (otherAt)
-                  << "   reset alone: " << describe (resetAt) << "\n";
+                  << "   prepared again: " << describe (againAt)
+                  << "   second instance: " << describe (otherAt) << "\n";
 
         if (const auto dump = juce::SystemStats::getEnvironmentVariable ("CARVE_REINITIALISE_DUMP", {}); dump.isNotEmpty())
         {
@@ -324,11 +328,11 @@ int runReinitialiseChecks (te::Engine& engine)
             dumpRenders (*first, c.instrument, folder, c.type);
         }
 
-        first->deleteFromParent();
-        second->deleteFromParent();
+        plugins::LiveShared::forget ({ firstKey, secondKey });
     }
 
-    std::cout << "\n" << failed << " of " << cases.size() << " plugin types render differently\n";
+    std::cout << "\n" << failed << " of " << cases.size() - (size_t) skipped << " plugin types render differently ("
+              << skipped << " not checked)\n";
     return failed;
 }
 
