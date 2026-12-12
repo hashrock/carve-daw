@@ -67,4 +67,11 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SoundFontPlugin)
 };
 
+class CorePlugin;
+
+// Points a core SF2 player (CorePlugin.h) with a Shared of its own at a
+// font and preset, as setSource does the app's: the source is made at the
+// rate it is prepared for. False for a plugin of another type.
+bool setSoundFontSource (CorePlugin&, const juce::File&, int bank, int program);
+
 } // namespace carve::plugins

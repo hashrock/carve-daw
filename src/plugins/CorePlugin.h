@@ -21,7 +21,9 @@ namespace carve::plugins
 //
 // Where its Shared (K::Shared: the meters a window reads, the non-float state
 // the message thread hands the kernel) lives is the one thing that differs by
-// type and by use. See makeCorePlugin.
+// type and by use. See makeCorePlugin. Nothing here is tracktion's te::Plugin:
+// a plugin is its tree, and the live Shared is found by the tree
+// (LiveShared.h).
 class CorePlugin
 {
 public:
@@ -64,25 +66,23 @@ struct SidechainWire
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state);
 
 // Whether carve-core plays a plugin of this PLUGIN type itself (a
-// CorePlugin); the rest -- external plugins, and the few of Carve's whose
-// state only their te::Plugin makes at its own rate (Kick Designer's
-// rendered kick, the SF2 player's source, the reference player) -- go through
-// their te::Plugin still.
+// CorePlugin): every one of Carve's. External plugins go through their
+// HostedPlugin still.
 bool isCorePluginType (const juce::String& xmlTypeName);
 
 // The plugin of type state[type], its knobs read from `state` (and kept in
-// step with it, on the message thread). `shell` is the Edit's plugin of the
-// same type, if there is one.
+// step with it, on the message thread).
 //
-// `ownShared`: a Shared of its own, its non-float state read from the tree,
-// so nothing the shell holds is touched (an export, run while playback is
+// `ownShared`: a Shared of its own, its non-float state read from the tree
+// (and what depends on the rate made at prepare's: a rendered kick), so
+// nothing the app's plugin holds is touched (an export, run while playback is
 // suspended, cannot leave a voice or a tail in it). Otherwise, and for the
-// types whose Shared only their shell can fill (the singers' prepared notes,
-// the break slicer's audio, the ducker's triggers), it plays from the
-// shell's Shared: the window's meters keep moving, and what the sync hands
-// the shell reaches the kernel. Null when the type is not a core one, or it
-// needs a shell and there is none.
-std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, te::Plugin* shell, bool ownShared);
+// types whose Shared only the app's plugin can fill (the singers' prepared
+// notes, the break slicer's audio, the ducker's triggers), it plays from the
+// tree's live Shared (LiveShared): the window's meters keep moving, and what
+// the sync hands the plugin reaches the kernel. Null when the type is not a
+// core one, or it needs the live Shared and there is none.
+std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, bool ownShared);
 
 //==============================================================================
 // One automated parameter's curve, read as tracktion's AutomatableParameter

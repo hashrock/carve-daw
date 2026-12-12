@@ -424,7 +424,7 @@ namespace
     {
         const auto content = findNoteContent (generator.getType());
         auto* instrument = content == NoteContent::voicebankTriggers || content == NoteContent::modelledTriggers
-                               ? instances.instrument (generator.getId()) : nullptr;
+                               ? instances.singer (generator.getId()) : nullptr;
 
         // A singer's triggers name the notes its instance prepares: the pass
         // EditSync made last, unless something it reads has changed since

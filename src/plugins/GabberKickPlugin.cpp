@@ -32,24 +32,24 @@ GabberKickPlugin::~GabberKickPlugin()
 }
 
 //==============================================================================
-gabber::Patch GabberKickPlugin::readPatchFromState() const
+gabber::Patch GabberKickPlugin::readPatch (const juce::ValueTree& tree)
 {
     // Everything absent reads as the first factory preset, which is what a
     // new generator starts as -- nothing has to be written to make one.
     auto patch = gabber::getFactoryPreset (0);
 
-    patch.base = state.getProperty (baseId, patch.base);
-    patch.sweep = state.getProperty (sweepId, patch.sweep);
-    patch.pitchDecay = state.getProperty (pitchDecayId, patch.pitchDecay);
-    patch.attack = state.getProperty (attackId, patch.attack);
-    patch.duration = state.getProperty (durationId, patch.duration);
-    patch.click = state.getProperty (clickId, patch.click);
-    patch.noise = state.getProperty (noiseId, patch.noise);
-    patch.gain = state.getProperty (gainId, patch.gain);
-    patch.normalize = state.getProperty (normalizeId, patch.normalize);
+    patch.base = tree.getProperty (baseId, patch.base);
+    patch.sweep = tree.getProperty (sweepId, patch.sweep);
+    patch.pitchDecay = tree.getProperty (pitchDecayId, patch.pitchDecay);
+    patch.attack = tree.getProperty (attackId, patch.attack);
+    patch.duration = tree.getProperty (durationId, patch.duration);
+    patch.click = tree.getProperty (clickId, patch.click);
+    patch.noise = tree.getProperty (noiseId, patch.noise);
+    patch.gain = tree.getProperty (gainId, patch.gain);
+    patch.normalize = tree.getProperty (normalizeId, patch.normalize);
 
-    if (state.hasProperty (stagesId))
-        patch.stages = gabber::stagesFromJson (state[stagesId].toString());
+    if (tree.hasProperty (stagesId))
+        patch.stages = gabber::stagesFromJson (tree[stagesId].toString());
 
     return patch;
 }
@@ -176,6 +176,12 @@ void GabberKickPlugin::renderIfStale()
         current != nullptr && current->revision == revision && juce::exactlyEqual (current->sampleRate, rate))
         return;
 
+    getShared().kicks.publish (renderKick (patch, rate, revision));
+}
+
+std::shared_ptr<const GabberKickPlugin::RenderedKick> GabberKickPlugin::renderKick (const gabber::Patch& patch, double rate,
+                                                                                    std::uint64_t revision)
+{
     auto result = gabber::render (patch, rate);
 
     auto kick = std::make_shared<RenderedKick>();
@@ -184,8 +190,7 @@ void GabberKickPlugin::renderIfStale()
     kick->peak = result.peak;
     kick->limited = result.limited;
     kick->revision = revision;
-
-    getShared().kicks.publish (std::move (kick));
+    return kick;
 }
 
 bool GabberKickPlugin::isRenderPending() const

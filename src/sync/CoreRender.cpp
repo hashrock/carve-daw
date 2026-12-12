@@ -20,6 +20,9 @@
 #include "plugins/CorePlugin.h"
 #include "plugins/HostedPlugin.h"
 #include "plugins/SamplerPlugin.h"
+#include "plugins/SoundFontPlugin.h"
+#include "plugins/UtauPlugin.h"
+#include "plugins/VocalModelPlugin.h"
 #include "InstrumentSync.h"
 #include "RenderPreroll.h"
 #include "SongTempo.h"
@@ -110,8 +113,7 @@ namespace
     // instrument and each effect the song names, driven as tracktion's
     // PluginNode would drive it. Carve's own plugins are their kernels
     // (plugins::CorePlugin), read from their PLUGIN trees; an external
-    // plugin, and the few of Carve's that only their te::Plugin can make
-    // (CorePlugin.h), are the te::Plugin EditSync made.
+    // plugin is the te::Plugin EditSync made (HostedPlugin).
     struct Host
     {
         te::Edit* edit = nullptr;   // the edit whose plugin trees the next song plays
@@ -231,28 +233,47 @@ namespace
 
     // The plugins EditSync made, found by the model's ids: what the song
     // carve-core plays (CoreSong.h) names. Of a plugin of Carve's own, only
-    // its tree is read (and its Shared borrowed, see CorePlugin.h).
+    // its tree is handed on (CorePluginRef).
     class EditInstances : public CoreInstances
     {
     public:
         explicit EditInstances (te::Edit& e) : edit (e) {}
 
-        te::Plugin* instrument (const juce::String& generatorId) override
+        CorePluginRef instrument (const juce::String& generatorId) override
+        {
+            return refOf (instrumentPlugin (generatorId));
+        }
+
+        CorePluginRef effect (const juce::String& ownerId, const juce::String& effectId) override
+        {
+            if (ownerId.isEmpty())
+                return refOf (detail::findEffectPlugin (edit.getMasterPluginList(), effectId));
+            auto* track = ownerId.startsWith ("group:") || ownerId.startsWith ("return:") ? findBusTrack (edit, ownerId)
+                                                                                          : findGeneratorTrack (edit, ownerId);
+            return refOf (track != nullptr ? detail::findEffectPlugin (*track, effectId) : nullptr);
+        }
+
+        te::Plugin* singer (const juce::String& generatorId) override
+        {
+            auto* plugin = instrumentPlugin (generatorId);
+            return dynamic_cast<plugins::UtauPlugin*> (plugin) != nullptr || dynamic_cast<plugins::VocalModelPlugin*> (plugin) != nullptr
+                       ? plugin : nullptr;
+        }
+
+    private:
+        te::Plugin* instrumentPlugin (const juce::String& generatorId)
         {
             auto* track = findGeneratorTrack (edit, generatorId);
             return track != nullptr ? instrumentOf (*track) : nullptr;
         }
 
-        te::Plugin* effect (const juce::String& ownerId, const juce::String& effectId) override
+        static CorePluginRef refOf (te::Plugin* plugin)
         {
-            if (ownerId.isEmpty())
-                return detail::findEffectPlugin (edit.getMasterPluginList(), effectId);
-            auto* track = ownerId.startsWith ("group:") || ownerId.startsWith ("return:") ? findBusTrack (edit, ownerId)
-                                                                                          : findGeneratorTrack (edit, ownerId);
-            return track != nullptr ? detail::findEffectPlugin (*track, effectId) : nullptr;
+            if (plugin == nullptr)
+                return {};
+            return { plugin->state, plugins::isCorePluginType (plugin->getPluginType()) ? nullptr : plugin };
         }
 
-    private:
         te::Edit& edit;
     };
 
@@ -288,25 +309,26 @@ namespace
         }
     }
 
-    // A core plugin for `shell`'s tree. Playback's plays on through a song
-    // loaded again (Host::kept), from the shell's Shared; an export's and an
-    // analysis's is a new one of its own (CorePlugin.h).
-    std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, te::Plugin& shell)
+    // A core plugin for a PLUGIN tree. Playback's plays on through a song
+    // loaded again (Host::kept), from the tree's live Shared (the one the
+    // app's windows read); an export's and an analysis's is a new one of its
+    // own (CorePlugin.h).
+    std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, const juce::ValueTree& state)
     {
-        if (! plugins::isCorePluginType (shell.getPluginType()))
+        if (! plugins::isCorePluginType (state[te::IDs::type].toString()))
             return nullptr;
 
         if (! host.playback)
-            return plugins::makeCorePlugin (shell.state, &shell, true);
+            return plugins::makeCorePlugin (state, true);
 
         std::erase_if (host.kept, [] (const Host::Kept& k) { return k.plugin.expired(); });
         for (const auto& k : host.kept)
-            if (k.state == shell.state)
+            if (k.state == state)
                 return k.plugin.lock();
 
-        std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (shell.state, &shell, false);
+        std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (state, false);
         if (made != nullptr)
-            host.kept.push_back ({ shell.state, made });
+            host.kept.push_back ({ state, made });
         return made;
     }
 
@@ -327,23 +349,26 @@ namespace
         auto* instance = new Instance();
         instance->effect = effectId.isNotEmpty();
         const auto owner = busId.isNotEmpty() ? busId : generatorId;
-        auto* shell = instance->effect ? instances.effect (owner, effectId) : instances.instrument (generatorId);
-        if (shell != nullptr)
-        {
-            instance->core = corePluginFor (host, *shell);
-            if (instance->core == nullptr)
-                instance->plugin = shell;
-        }
-        if (shell != nullptr && instance->core != nullptr)
+        const auto found = instance->effect ? instances.effect (owner, effectId) : instances.instrument (generatorId);
+        if (found.hosted != nullptr)
+            instance->plugin = found.hosted;
+        else if (found.exists())
+            instance->core = corePluginFor (host, found.state);
+        if (instance->core != nullptr)
         {
             if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
             {
                 readAutomation (*instance, *host.song, generatorId, instance->effect ? effectId : juce::String (model::AutomationLane::instrumentTarget));
 
-                // A sampler's sounds are the generator's, not its tree's.
+                // A sampler's sounds and an SF2 player's font are the
+                // generator's, not its tree's.
                 if (! host.playback && ! instance->effect)
                     if (auto generator = host.song->findGenerator (generatorId))
+                    {
                         plugins::setSamplerSounds (*instance->core, detail::samplerSoundsOf (*generator));
+                        plugins::setSoundFontSource (*instance->core, generator->getSoundFontFile(),
+                                                     generator->getSoundFontBank(), generator->getSoundFontProgram());
+                    }
             }
             else
             {
@@ -351,7 +376,7 @@ namespace
                 instance->fixed.resize (instance->core->getNumParameters());
             }
             instance->values.resize (instance->core->getNumParameters());
-            instance->wires = plugins::sidechainWiresOf (shell->state);
+            instance->wires = plugins::sidechainWiresOf (found.state);
         }
         instance->hearsSidechain = spec["sidechain"].toString().isNotEmpty();
         instance->key = instance->effect ? effectKey (owner, effectId) : instrumentKey (generatorId);
@@ -449,7 +474,8 @@ namespace
     // plugin lists: a generator's track holds its instrument, its effects,
     // its fader and then its sends (post-fader); a group's track the tracks
     // routed into it; a return's the sends to it. What plays nothing here --
-    // a muted track's plugins, which tracktion still counts -- counts nothing.
+    // a muted track's effects, which tracktion still counts, carve-core
+    // makes too (and never runs) so they count here.
     class Latencies
     {
     public:

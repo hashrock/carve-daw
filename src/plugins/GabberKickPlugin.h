@@ -67,7 +67,18 @@ private:
         GabberKickPlugin& owner;
     };
 
-    gabber::Patch readPatchFromState() const;
+    gabber::Patch readPatchFromState() const  { return readPatch (state); }
+
+public:
+    // The patch a PLUGIN tree of this type holds: everything absent reads as
+    // the first factory preset. carve-core renders the kick from it too.
+    static gabber::Patch readPatch (const juce::ValueTree&);
+
+    // The kick `patch` renders to at `rate`, as the plugin hands it to its
+    // kernel (revision: which patch it was).
+    static std::shared_ptr<const RenderedKick> renderKick (const gabber::Patch&, double rate, std::uint64_t revision);
+
+private:
     void stateChanged();
     void renderIfStale();
 

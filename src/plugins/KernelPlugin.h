@@ -8,6 +8,7 @@
 #include "base/RealtimeScope.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "kernels/plugin/RustPort.h"
+#include "LiveShared.h"
 
 namespace te = tracktion;
 
@@ -62,6 +63,8 @@ public:
 
         if constexpr (K::info.takesMidi)
             midiScratch.reserve (maxMidiPerBlock);
+
+        LiveShared::add<K> (state, sharedOwner);
     }
 
     ~KernelPlugin() override
@@ -198,7 +201,28 @@ private:
     std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
     std::vector<const juce::MidiMessage*> midiScratch;
     te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };
-    kernels::Instance<K> kernel;
+
+    // The Shared is held apart from the kernel and registered by this
+    // plugin's tree (LiveShared), so carve-core can play the same plugin from
+    // it with only the tree in hand. Before `kernel`, which borrows it.
+    static std::shared_ptr<kernels::SharedType<K>> makeShared()
+    {
+        if constexpr (kernels::hasShared<K>)
+            return std::make_shared<kernels::SharedType<K>>();
+        else
+            return nullptr;
+    }
+
+    kernels::Instance<K> makeKernel()
+    {
+        if constexpr (kernels::hasShared<K>)
+            return kernels::Instance<K> (*sharedOwner);
+        else
+            return kernels::Instance<K>();
+    }
+
+    std::shared_ptr<kernels::SharedType<K>> sharedOwner { makeShared() };
+    kernels::Instance<K> kernel { makeKernel() };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KernelPlugin)
 };

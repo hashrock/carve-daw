@@ -91,6 +91,9 @@ pub struct Arrangement {
     master_latency: usize,
     /// The groups that have tracks, in the song's order, then the returns.
     busses: Vec<BusState>,
+    /// The effects of the muted tracks no sidechain hears: only their
+    /// latency counts (see `prepare_against`), and they are never run.
+    _muted: Vec<Vec<Box<dyn Effect>>>,
     /// What the master adds up, in the order it adds them (`summing_order`).
     master_inputs: Vec<MixInput>,
     /// The order tracks render in: a sidechain's source before the track
@@ -659,6 +662,22 @@ impl Arrangement {
             layout.tracks.push(TrackKey { id: t.id().to_string(), spec: t.instrument.clone(), effects: t.effects.clone(), latencies: effect_latencies, audio: clip_keys });
         }
 
+        // A muted track no sidechain hears plays nothing, but tracktion's
+        // graph keeps its nodes and lines the rest up with its effects'
+        // latency all the same. Its chain is made (and never run) so it
+        // counts here as there, and the host has its instances to ask.
+        // (An instrument's latency is not counted: Carve's have none.)
+        let mut muted_chains = Vec::new();
+        let mut muted: Vec<(Option<usize>, Vec<usize>, usize)> = Vec::new();
+        for t in song.tracks.iter().filter(|t| t.mute && !heard.contains(&t.id())) {
+            let (chain, lats) = build_chain(&t.effects, sample_rate, max_block).map_err(|e| format!("track '{}': {e}", t.name))?;
+            muted_chains.push(chain);
+            let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
+            let to = t.sends.iter().filter_map(|s| song.returns.iter().position(|r| r.id == s.to)).collect();
+            muted.push((group, to, lats.iter().sum()));
+        }
+        let muted = &muted;
+
         let mut busses = Vec::new();
         let mut bus_chains = Vec::new();
         for (key, b) in &bus_specs {
@@ -712,10 +731,14 @@ impl Arrangement {
         // tracktion's graph lines them up: the members of a group, the
         // senders of a return, and everything reaching the master.
         let into_bus = |b: usize, busses: &[BusState]| -> usize {
+            let unheard = muted
+                .iter()
+                .filter(|m| if b < groups.len() { m.0 == Some(b) } else { m.1.contains(&(b - groups.len())) })
+                .map(|m| m.2);
             if b < groups.len() {
-                (0..group_of.len()).filter(|&i| group_of[i] == Some(b)).map(|i| latencies[i]).max().unwrap_or(0)
+                (0..group_of.len()).filter(|&i| group_of[i] == Some(b)).map(|i| latencies[i]).chain(unheard).max().unwrap_or(0)
             } else {
-                busses[b].sends.iter().map(|&(i, _)| latencies[i]).max().unwrap_or(0)
+                busses[b].sends.iter().map(|&(i, _)| latencies[i]).chain(unheard).max().unwrap_or(0)
             }
         };
         let bus_inputs: Vec<usize> = (0..busses.len()).map(|b| into_bus(b, &busses)).collect();
@@ -725,6 +748,7 @@ impl Arrangement {
         let slowest = (0..group_of.len())
             .filter(|&i| group_of[i].is_none())
             .map(|i| latencies[i])
+            .chain(muted.iter().filter(|m| m.0.is_none()).map(|m| m.2))
             .chain(busses.iter().map(|b| b.latency))
             .max()
             .unwrap_or(0);
@@ -834,6 +858,7 @@ impl Arrangement {
             post,
             temp: (vec![0.0; max_block], vec![0.0; max_block]),
             peaks: layout.peaks.clone(),
+            _muted: muted_chains,
         };
         Ok((arrangement, layout, reuse))
     }

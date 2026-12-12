@@ -18,17 +18,21 @@
 #include "DrumSynthPlugin.h"
 #include "DuckerPlugin.h"
 #include "ElectricBassPlugin.h"
+#include "GabberKickPlugin.h"
 #include "LimiterPlugin.h"
 #include "MeteredCompressorPlugin.h"
 #include "OvertopPlugin.h"
 #include "PianoPlugin.h"
 #include "PitchShifterPlugin.h"
+#include "ReferencePlayerPlugin.h"
 #include "SamplerPlugin.h"
 #include "SaturationPlugin.h"
 #include "SlatePlugin.h"
+#include "SoundFontPlugin.h"
 #include "StereoImagerPlugin.h"
 #include "UtauPlugin.h"
 #include "VocalModelPlugin.h"
+#include "LiveShared.h"
 #include "WavetablePlugin.h"
 
 #ifdef CARVE_RUST_WAVETABLE
@@ -46,50 +50,55 @@ namespace
     template <typename K>
     struct CoreTraits
     {
-        // Only its shell can fill its Shared: what it holds is made by the
-        // shell's own machinery (the singers' prepared notes) or handed to
-        // the shell by the sync from what the Edit holds (the break
-        // slicer's audio, the ducker's trigger times).
-        static constexpr bool needsShell = false;
+        // Only the live Shared (LiveShared) has what it plays: what it
+        // holds is made by the plugin's own machinery (the singers' prepared
+        // notes) or handed to it by the sync (the break slicer's audio, the
+        // ducker's trigger times).
+        static constexpr bool needsLiveShared = false;
 
         // The non-float state in the tree, into the kernel's Shared: on
-        // creation and whenever the tree changes. `borrowed`: the shell's
-        // Shared, which the shell keeps in step itself.
+        // creation and whenever the tree changes. `borrowed`: the live
+        // Shared, which its plugin keeps in step itself.
         static void fromState (const juce::ValueTree&, kernels::SharedType<K>&, bool /*borrowed*/) {}
+
+        // A type may also say what its Shared needs that depends on the rate
+        // (a kick rendered at it), with static void atRate (tree, shared,
+        // sampleRate, borrowed): run before the kernel is prepared, on the
+        // message thread.
     };
 
     template <>
     struct CoreTraits<UtauKernel>
     {
-        static constexpr bool needsShell = true;
+        static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, UtauKernel::Shared&, bool) {}
     };
 
     template <>
     struct CoreTraits<VocalModelKernel>
     {
-        static constexpr bool needsShell = true;
+        static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, VocalModelKernel::Shared&, bool) {}
     };
 
     template <>
     struct CoreTraits<kernels::breakslicer::BreakSlicer>
     {
-        static constexpr bool needsShell = true;
+        static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, kernels::breakslicer::BreakSlicer::Shared&, bool) {}
     };
 
     template <>
     struct CoreTraits<DuckerKernel>
     {
-        static constexpr bool needsShell = true;
+        static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, kernels::ducker::Ducker::Shared&, bool) {}
     };
 
     template <>
     struct CoreTraits<ElectricBassKernel>
     {
-        static constexpr bool needsShell = false;
+        static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree& state, ElectricBassKernel::Shared& shared, bool borrowed)
         {
             if (! borrowed)
@@ -100,7 +109,7 @@ namespace
     template <>
     struct CoreTraits<AcousticDrumsKernel>
     {
-        static constexpr bool needsShell = false;
+        static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree& state, AcousticDrumsKernel::Shared& shared, bool borrowed)
         {
             if (! borrowed)
@@ -108,12 +117,12 @@ namespace
         }
     };
 
-    // The trigger switch is a property MixerSync sets; the shell copies it
-    // in each block, which a shell that is not playing never does.
+    // The trigger switch is a property MixerSync sets; the app's plugin
+    // copies it in each block, which one that is not playing never does.
     template <>
     struct CoreTraits<CompressorKernel>
     {
-        static constexpr bool needsShell = false;
+        static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree& state, kernels::compressor::Compressor::Shared& shared, bool)
         {
             shared.useSidechain.store ((bool) state.getProperty ("sidechainTrigger", false), std::memory_order_relaxed);
@@ -121,12 +130,12 @@ namespace
     };
 
     // The choices and the tables, as WavetablePlugin hands them over. Only
-    // into a Shared of its own: the shell's already has them, and handing
+    // into a Shared of its own: the live one has them already, and handing
     // it the same tables again would build them again.
     template <>
     struct CoreTraits<wt::WavetableKernel>
     {
-        static constexpr bool needsShell = false;
+        static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree& state, wt::WavetableKernel::Shared& shared, bool borrowed)
         {
             if (borrowed)
@@ -148,6 +157,43 @@ namespace
         }
     };
 
+    // The kick the tree's patch renders to, at the rate prepared for, as the
+    // plugin's own initialise renders it (GabberKickPlugin). The live one is
+    // left as it is if it is at that rate already: the app's plugin renders
+    // at the rate tracktion last initialised it at, which carve-core's
+    // playback never does (any rate plays, resampled, but not as well).
+    template <>
+    struct CoreTraits<GabberKickKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static void fromState (const juce::ValueTree&, GabberKickKernel::Shared&, bool) {}
+        static void atRate (const juce::ValueTree& state, GabberKickKernel::Shared& shared, double sampleRate, bool borrowed)
+        {
+            const auto current = borrowed ? shared.kicks.get() : nullptr;
+            if (current != nullptr && juce::exactlyEqual (current->sampleRate, sampleRate))
+                return;
+            shared.kicks.publish (GabberKickPlugin::renderKick (GabberKickPlugin::readPatch (state), sampleRate,
+                                                                current != nullptr ? current->revision : 0));
+        }
+    };
+
+    // The font is not in the tree but the generator's (setSoundFontSource).
+    template <>
+    struct CoreTraits<soundfont::SoundFontKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static void fromState (const juce::ValueTree&, soundfont::SoundFontKernel::Shared&, bool) {}
+    };
+
+    // Of its own, it has nothing to play and passes the mix through (A), as
+    // an export of the mix must, whatever is soloed.
+    template <>
+    struct CoreTraits<ReferencePlayerKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static void fromState (const juce::ValueTree&, ReferencePlayerKernel::Shared&, bool) {}
+    };
+
     //==========================================================================
     template <kernels::PluginKernel K>
     class KernelCorePlugin final : public CorePlugin,
@@ -157,10 +203,11 @@ namespace
         static constexpr size_t numParameters = kernels::numParameters<K>;
         using Shared = kernels::SharedType<K>;
 
-        // `shell`: the te::Plugin whose Shared this plays from, kept alive
-        // with it; null for a Shared of its own.
-        KernelCorePlugin (const juce::ValueTree& tree, KernelPlugin<K>* shell)
-            : state (tree), keepAlive (shell), kernel (makeInstance (shell))
+        // `live`: the Shared this plays from, the one the app's plugin of
+        // the same tree reads and writes (LiveShared); null for one of its
+        // own.
+        KernelCorePlugin (const juce::ValueTree& tree, std::shared_ptr<Shared> live)
+            : state (tree), keepAlive (std::move (live)), kernel (makeInstance (keepAlive.get()))
         {
             for (size_t i = 0; i < numParameters; ++i)
                 ids[i] = juce::Identifier (K::parameters[i].property);
@@ -168,7 +215,7 @@ namespace
             for (size_t i = 0; i < numParameters; ++i)
                 readValue (i);
 
-            CoreTraits<K>::fromState (state, kernel->getShared(), shell != nullptr);
+            CoreTraits<K>::fromState (state, kernel->getShared(), keepAlive != nullptr);
             state.addListener (this);
         }
 
@@ -185,6 +232,10 @@ namespace
         {
             std::array<float, numParameters> now;
             getValues (now);
+            if constexpr (requires { CoreTraits<K>::atRate (state, kernel->getShared(), sampleRate, true); })
+                CoreTraits<K>::atRate (state, kernel->getShared(), sampleRate, keepAlive != nullptr);
+            if (keepAlive == nullptr && atRate != nullptr)
+                atRate (kernel->getShared(), sampleRate);
             kernel->prepare ({ sampleRate, maxBlockSize, {} }, now);
             prepared = true;
         }
@@ -214,19 +265,24 @@ namespace
 
         Shared& getShared() noexcept  { return kernel->getShared(); }
 
+        // What else a Shared of its own takes at the rate prepared for, from
+        // outside the tree (a generator's soundfont). Message thread, before
+        // prepare.
+        void setAtRate (std::function<void (Shared&, double)> fill)  { atRate = std::move (fill); }
+
     private:
         static constexpr kernels::PluginInfo info = K::info;
 
-        static std::unique_ptr<kernels::Instance<K>> makeInstance (KernelPlugin<K>* shell)
+        static std::unique_ptr<kernels::Instance<K>> makeInstance (Shared* live)
         {
             if constexpr (kernels::hasShared<K>)
-                if (shell != nullptr)
-                    return std::make_unique<kernels::Instance<K>> (shell->getShared());
+                if (live != nullptr)
+                    return std::make_unique<kernels::Instance<K>> (*live);
 
             return std::make_unique<kernels::Instance<K>>();
         }
 
-        // As the shell's CachedValue<float> holds it (KernelPlugin): the
+        // As the app's plugin's CachedValue<float> holds it (KernelPlugin): the
         // property, or the default when the tree has none.
         void readValue (size_t i)
         {
@@ -260,7 +316,8 @@ namespace
         }
 
         juce::ValueTree state;
-        te::Plugin::Ptr keepAlive;   // the shell whose Shared the kernel plays from
+        std::shared_ptr<Shared> keepAlive;   // the live Shared the kernel plays from, or null
+        std::function<void (Shared&, double)> atRate;
         std::array<juce::Identifier, numParameters> ids;
         std::array<std::atomic<float>, numParameters> values {};
         std::unique_ptr<kernels::Instance<K>> kernel;
@@ -270,19 +327,23 @@ namespace
     //==========================================================================
     struct CoreType
     {
-        bool needsShell;
-        std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, te::Plugin*)> make;
+        // `live`: play from the tree's live Shared, if it has one. Null when
+        // the type needs one and there is none.
+        std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, bool live)> make;
     };
 
     template <typename K>
     CoreType coreType()
     {
-        return { CoreTraits<K>::needsShell, [] (const juce::ValueTree& state, te::Plugin* shell) -> std::unique_ptr<CorePlugin>
+        return { [] (const juce::ValueTree& state, bool live) -> std::unique_ptr<CorePlugin>
                  {
-                     auto* typed = dynamic_cast<KernelPlugin<K>*> (shell);
-                     if (shell != nullptr && typed == nullptr)
-                         return nullptr;   // a shell of another type: not this tree's plugin
-                     return std::make_unique<KernelCorePlugin<K>> (state, typed);
+                     std::shared_ptr<kernels::SharedType<K>> shared;
+                     if constexpr (kernels::hasShared<K>)
+                         if (live || CoreTraits<K>::needsLiveShared)
+                             shared = LiveShared::find<K> (state);
+                     if (CoreTraits<K>::needsLiveShared && shared == nullptr)
+                         return nullptr;
+                     return std::make_unique<KernelCorePlugin<K>> (state, std::move (shared));
                  } };
     }
 
@@ -321,6 +382,9 @@ namespace
             add (std::type_identity<AcousticDrumsKernel>());
             add (std::type_identity<UtauKernel>());
             add (std::type_identity<VocalModelKernel>());
+            add (std::type_identity<GabberKickKernel>());
+            add (std::type_identity<soundfont::SoundFontKernel>());
+            add (std::type_identity<ReferencePlayerKernel>());
             return t;
         }();
         return types;
@@ -332,17 +396,13 @@ bool isCorePluginType (const juce::String& xmlTypeName)
     return coreTypes().count (xmlTypeName) > 0;
 }
 
-std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, te::Plugin* shell, bool ownShared)
+std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, bool ownShared)
 {
     const auto found = coreTypes().find (state[te::IDs::type].toString());
     if (found == coreTypes().end())
         return nullptr;
 
-    const auto& type = found->second;
-    if (type.needsShell && shell == nullptr)
-        return nullptr;
-
-    return type.make (state, ownShared && ! type.needsShell ? nullptr : shell);
+    return found->second.make (state, ! ownShared);
 }
 
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)
@@ -351,6 +411,33 @@ std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)
     for (const auto& wire : state.getChildWithName (te::IDs::SIDECHAINCONNECTIONS))
         wires.push_back ({ (int) wire[te::IDs::srcChan], (int) wire[te::IDs::dstChan] });
     return wires;
+}
+
+bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, int program)
+{
+    auto* player = dynamic_cast<KernelCorePlugin<soundfont::SoundFontKernel>*> (&plugin);
+    if (player == nullptr)
+        return false;
+
+    // As SoundFontPlugin::setSource: the font read once per file, and a
+    // preset it lacks falling back to its first.
+    player->setAtRate ([file, bank, program] (soundfont::SoundFontKernel::Shared& shared, double sampleRate)
+    {
+        auto font = file == juce::File() || ! file.existsAsFile() ? nullptr : soundfont::Font::load (file);
+        auto playBank = bank, playProgram = program;
+        if (font != nullptr && ! font->presets.empty()
+             && std::none_of (font->presets.begin(), font->presets.end(),
+                              [&] (const soundfont::Preset& p) { return p.bank == bank && p.program == program; }))
+        {
+            playBank = font->presets.front().bank;
+            playProgram = font->presets.front().program;
+        }
+        auto source = soundfont::makeSource (font, playBank, playProgram, sampleRate, 1);
+        if (source == nullptr)
+            source = soundfont::makeSource (nullptr, 0, 0, 44100.0, 1);
+        shared.source.publish (std::move (source));
+    });
+    return true;
 }
 
 bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>& specs)
