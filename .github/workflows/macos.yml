@@ -67,11 +67,14 @@ jobs:
           max-size: 1G
 
       # Configured here rather than by release.sh, which configures only when
-      # build/ is missing -- and the restored cache above has made it.
+      # build/ is missing -- and the restored cache above has made it. With
+      # carve-core, as release.sh builds it: the runner image has cargo.
       - name: Configure
         run: |
+          cargo --version
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCARVE_RUST_WAVETABLE=ON \
             -DCARVE_DEPS_DIR="$PWD/build/_deps/shared" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
