@@ -457,6 +457,27 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - 変わったのは、作り直しのときの動きだけ。Modelled Voice は、前は initialise をまたいで声を鳴らし続けた (レートが変わったときだけ作り直した)。今は initialise のたびに新しい声になる。tracktion がグラフを組み直すとき (`initialiseWithoutStopping`) は initialise を呼ばないので、再生中の編集では声は切れない。
 - `--check-reinitialise` は、7 つとも 4 通りすべて same (reset だけのものを含む)。Acoustic Drums、Piano、Bass Model を known の一覧から外した。エフェクトの節で外したものと合わせて、Chorus と Phaser も段階 2 の 9 で書き直したので、一覧に残るのは Modelled Drums だけになった。
 
+### 段階 2 の 8: UTAU (2026-12-12)
+
+UTAU の歌い手 (`UtauPlugin`) も、上の型に載せた。
+
+- **分け方**
+  - 音のスレッドの側を `UtauKernel` (`src/plugins/UtauKernel.h/.cpp`) にした。持つものは、ボイス、トリガーの SysEx の読み取り、鳴っている音へのつなぎ方の位相合わせ、強弱 (CC 11) の滑らかな追いかけ。
+  - メッセージスレッドの側は `UtauPlugin` に残した。持つものは、ボイスバンクの読み込み、音符ごとの準備、ワーカーへの合成の依頼、使わなくなった音の片付け。
+  - `UtauPlugin` は `KernelPlugin<UtauKernel>` を継ぐ。`reset()` でボイスごと kernel を作り直す。前の `reset()` は何もせず、all-notes-off で止まるのを待っていた。
+- **`K::Shared` に入れたもの**
+  - 音符ごとの合成済みの音の表 (id → `Snippet*` の atomic の配列)。合成はワーカーが書き、`ready` を立てる。プラグインが片付けるのは、`playing` が 0 のまましばらく経ったものだけ。kernel が作り直されるときは、デストラクターが鳴っていた音の `playing` を戻す。
+  - 生の鍵盤で鳴らす録音 (`kernels::Exchange<voice::RawSample>`)。ボイスは `shared_ptr` で持ち、Exchange は差し替えた古いものを、誰も持たなくなるまで残す。
+  - Inst タブの Gain (atomic)。
+- **RTSan**
+  - 前は、生の鍵盤の録音を `CriticalSection` の try-lock で受け取っていて、`--check-reinitialise` で 5 種類の違反が出ていた。
+  - Exchange に変えて 0 になった。
+  - UTAU を歌う手元の曲 (曲 D) を RTSan のビルドで描いても、UTAU の違反は 0。残る違反は SoundFont と Break だけ。
+- **音**
+  - UTAU を歌う手元の曲 2 曲を前のビルドと描き比べ、ビット単位で一致した。
+  - `--check-utau-resynthesis` は、手元のボイスバンク 2 つで、予想外の数は 0。
+- **プラグインの型名**: `carveUtau` のまま。曲の移し替えは要らない。
+
 ### 段階 2 の 9: tracktion の組み込みエフェクト (2026-12-12)
 
 tracktion の組み込みエフェクト 6 種を、Carve の型 (`kernels/plugin/PluginKernel.h`) で一から書き直した。tracktion のコードは写していない。
