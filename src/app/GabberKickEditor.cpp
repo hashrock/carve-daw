@@ -1,6 +1,8 @@
 #include "GabberKickEditor.h"
 #include "MessageBoxes.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 namespace carve::app
 {
 
