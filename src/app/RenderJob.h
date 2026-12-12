@@ -44,14 +44,24 @@ public:
     // Why the render failed, once its thread has finished; empty when it did not.
     juce::String getError() const;
 
-    bool isCarveCore() const  { return core != nullptr; }
+    bool isCarveCore() const
+    {
+       #ifdef CARVE_RUST_WAVETABLE
+        return core != nullptr;
+       #else
+        return false;
+       #endif
+    }
 
 private:
     RenderJob() = default;
 
     std::atomic<float> progress { 0.0f };
     std::unique_ptr<te::Renderer::RenderTask> task;
+   #ifdef CARVE_RUST_WAVETABLE
+    // Only in a build with carve-core, which defines it (sync/CoreRender.cpp).
     std::unique_ptr<sync::CoreExport> core;
+   #endif
 };
 
 } // namespace carve::app
