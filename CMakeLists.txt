@@ -1472,7 +1472,7 @@ juce_add_console_app(carve-render
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
     tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
-    tests/EnglishSinging.cpp tests/VideoExportCheck.cpp
+    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

@@ -1,0 +1,257 @@
+#include "WebGenerators.h"
+
+#include <iostream>
+#include <span>
+
+#include "kernels/wavetable/WavetableDsp.h"
+#include "kernels/wavetable/WavetableKernel.h"
+#include "kernels/wavetable/WavetableParams.h"
+#include "plugins/DrumSynthKernel.h"
+#include "plugins/FactoryPresets.h"
+
+namespace te = tracktion;
+
+namespace carve::test
+{
+
+namespace
+{
+    namespace wt = kernels::wt;
+
+    juce::var object()  { return juce::var (new juce::DynamicObject()); }
+
+    juce::var params (std::span<const kernels::ParameterInfo> infos)
+    {
+        juce::Array<juce::var> list;
+
+        for (const auto& p : infos)
+        {
+            auto o = object();
+            o.getDynamicObject()->setProperty ("property", p.property);
+            o.getDynamicObject()->setProperty ("name", p.name);
+            o.getDynamicObject()->setProperty ("min", p.start);
+            o.getDynamicObject()->setProperty ("max", p.end);
+            o.getDynamicObject()->setProperty ("interval", p.interval);
+            o.getDynamicObject()->setProperty ("skew", p.skew);
+            o.getDynamicObject()->setProperty ("default", p.defaultValue);
+
+            // The value as the app's knob shows it, at the default: the page
+            // takes its unit from this ("Hz", "dB", "%", "ms").
+            if (p.toText != nullptr)
+                o.getDynamicObject()->setProperty ("text", p.toText (p.defaultValue));
+
+            list.add (o);
+        }
+
+        return list;
+    }
+
+    // A plain choice (not automatable): an int property whose first option
+    // is the value `first`, or a toggle when `options` is empty.
+    juce::var choice (const juce::String& property, const juce::String& name, int defaultValue,
+                      const juce::StringArray& options, int first = 0)
+    {
+        auto o = object();
+        o.getDynamicObject()->setProperty ("property", property);
+        o.getDynamicObject()->setProperty ("name", name);
+        o.getDynamicObject()->setProperty ("default", defaultValue);
+
+        if (options.isEmpty())
+        {
+            o.getDynamicObject()->setProperty ("toggle", true);
+        }
+        else
+        {
+            o.getDynamicObject()->setProperty ("first", first);
+            juce::Array<juce::var> names;
+            for (const auto& s : options)
+                names.add (s);
+            o.getDynamicObject()->setProperty ("options", names);
+        }
+
+        return o;
+    }
+
+    juce::StringArray numbered (int from, int to)
+    {
+        juce::StringArray s;
+        for (int i = from; i <= to; ++i)
+            s.add (juce::String (i));
+        return s;
+    }
+
+    // The choices as WavetableEditor offers them, defaults from wt::Choices.
+    juce::var wavetableChoices()
+    {
+        const wt::Choices d;
+        juce::StringArray tables;
+        for (int i = 0; i < wt::getNumFactoryTables(); ++i)
+            tables.add (wt::getFactoryTableCategory (i) + " / " + wt::getFactoryTableName (i));
+
+        juce::Array<juce::var> list;
+
+        for (int o = 0; o < 2; ++o)
+        {
+            const auto osc = juce::String (o == 0 ? "A " : "B ");
+            const auto i = (size_t) o;
+            list.add (choice (wt::ids::oscOn (o).toString(), osc + "On", (int) d.oscOn[i], {}));
+            list.add (choice (wt::ids::oscTable (o).toString(), osc + "Table", d.table[i], tables));
+            list.add (choice (wt::ids::oscVoices (o).toString(), osc + "Voices", d.voices[i], numbered (1, wt::maxUnison), 1));
+            list.add (choice (wt::ids::oscWarp (o).toString(), osc + "Warp Mode", d.warp[i], wt::getWarpNames()));
+        }
+
+        list.add (choice ("subOn", "Sub On", (int) d.subOn, {}));
+        list.add (choice ("subShape", "Sub Shape", d.subShape, { "Sine", "Triangle", "Saw", "Square" }));
+        list.add (choice ("subOctave", "Sub Octave", d.subOctave, { "-2 oct", "-1 oct", "0 oct" }, -2));
+        list.add (choice ("noiseOn", "Noise On", (int) d.noiseOn, {}));
+        list.add (choice ("filterType", "Filter Type", d.filterType, wt::getFilterTypeNames()));
+
+        for (int l = 0; l < 2; ++l)
+        {
+            const auto lfo = "LFO " + juce::String (l + 1) + " ";
+            const auto i = (size_t) l;
+            list.add (choice (wt::ids::lfoShape (l).toString(), lfo + "Shape", d.lfoShape[i], wt::getLfoShapeNames()));
+            list.add (choice (wt::ids::lfoSync (l).toString(), lfo + "Sync", d.lfoSync[i], wt::getLfoSyncNames()));
+            list.add (choice (wt::ids::lfoRetrigger (l).toString(), lfo + "Retrigger", (int) d.lfoRetrigger[i], {}));
+        }
+
+        for (int m = 0; m < wt::numModSlots; ++m)
+        {
+            const auto slot = "Mod " + juce::String (m + 1) + " ";
+            const auto i = (size_t) m;
+            list.add (choice (wt::ids::modSource (m).toString(), slot + "Source", d.modSource[i], wt::getModSourceNames()));
+            list.add (choice (wt::ids::modDest (m).toString(), slot + "Destination", d.modDest[i], wt::getModDestNames()));
+        }
+
+        list.add (choice ("polyphony", "Polyphony", d.polyphony, numbered (1, wt::maxPolyphony), 1));
+        list.add (choice ("legato", "Legato", (int) d.legato, {}));
+        list.add (choice ("bendRange", "Bend Range", d.bendRange, numbered (0, 24)));
+        return list;
+    }
+
+    // The Kick Designer's patch is not automatable: its knobs are the
+    // editor's (GabberKickEditor), the drive stages a JSON property.
+    juce::var gabberKickParams()
+    {
+        struct Knob { const char* property; const char* name; double min, max, interval, def; const char* text; };
+        const Knob knobs[] {
+            { "base", "Tune", 25.0, 120.0, 0.5, 55.0, "55 Hz" },
+            { "sweep", "Sweep", 0.0, 700.0, 1.0, 180.0, "180 Hz" },
+            { "pitchDecay", "Pitch Decay", 0.002, 0.1, 0.0005, 0.012, "12 ms" },
+            { "attack", "Attack", 0.0, 0.01, 0.0001, 0.0015, "1.5 ms" },
+            { "duration", "Length", 0.2, 1.2, 0.01, 0.65, "650 ms" },
+            { "click", "Click", 0.0, 1.0, 0.01, 0.22, "" },
+            { "noise", "Noise", 0.0, 1.0, 0.01, 0.12, "" },
+            { "gain", "Output", -24.0, 12.0, 0.5, 0.0, "0.0 dB" },
+        };
+
+        juce::Array<juce::var> list;
+
+        for (const auto& k : knobs)
+        {
+            auto o = object();
+            o.getDynamicObject()->setProperty ("property", k.property);
+            o.getDynamicObject()->setProperty ("name", k.name);
+            o.getDynamicObject()->setProperty ("min", k.min);
+            o.getDynamicObject()->setProperty ("max", k.max);
+            o.getDynamicObject()->setProperty ("interval", k.interval);
+            o.getDynamicObject()->setProperty ("skew", 1.0);
+            o.getDynamicObject()->setProperty ("default", k.def);
+            o.getDynamicObject()->setProperty ("text", k.text);
+            list.add (o);
+        }
+
+        return list;
+    }
+
+    // A plugin's settings as a preset keeps them: its tree's properties,
+    // less what says where it sits in the Edit.
+    juce::var settingsOf (te::Plugin& plugin)
+    {
+        auto state = plugin.state.createCopy();
+        plugins::presets::stripStructuralParts (state);
+
+        auto props = object();
+        for (int i = 0; i < state.getNumProperties(); ++i)
+        {
+            const auto name = state.getPropertyName (i);
+            props.getDynamicObject()->setProperty (name, state[name]);
+        }
+
+        return props;
+    }
+
+    juce::var generator (te::Edit& edit, const char* type, const char* name, juce::var parameters, juce::var choices)
+    {
+        auto o = object();
+        auto* d = o.getDynamicObject();
+        d->setProperty ("type", type);
+        d->setProperty ("name", name);
+        d->setProperty ("params", parameters);
+        d->setProperty ("choices", choices);
+
+        juce::Array<juce::var> presetList;
+        auto plugin = edit.getPluginCache().createNewPlugin (type, {});
+
+        if (plugin == nullptr)
+            return {};
+
+        // A fresh plugin first: what "Init" means in the page.
+        {
+            auto p = object();
+            p.getDynamicObject()->setProperty ("name", "Init");
+            p.getDynamicObject()->setProperty ("settings", settingsOf (*plugin));
+            presetList.add (p);
+        }
+
+        const auto names = plugins::presets::getFactoryPresetNames (*plugin);
+
+        for (int i = 0; i < names.size(); ++i)
+        {
+            if (! plugins::presets::applyFactoryPreset (*plugin, i))
+                continue;
+
+            auto p = object();
+            p.getDynamicObject()->setProperty ("name", names[i]);
+            p.getDynamicObject()->setProperty ("settings", settingsOf (*plugin));
+            presetList.add (p);
+        }
+
+        d->setProperty ("presets", presetList);
+        return o;
+    }
+} // namespace
+
+int dumpWebGenerators (te::Engine& engine, const juce::File& file)
+{
+    auto edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
+
+    juce::Array<juce::var> list;
+    list.add (generator (*edit, "carveWavetable", "Wavetable", params (kernels::wt::WavetableKernel::parameters), wavetableChoices()));
+    list.add (generator (*edit, "carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
+    list.add (generator (*edit, "carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
+
+    for (const auto& g : list)
+    {
+        if (g.isVoid())
+        {
+            std::cerr << "dump-web-generators: a generator type is not registered\n";
+            return 1;
+        }
+    }
+
+    auto root = object();
+    root.getDynamicObject()->setProperty ("note", "Written by carve-render --dump-web-generators; do not edit by hand.");
+    root.getDynamicObject()->setProperty ("generators", list);
+
+    if (! file.replaceWithText (juce::JSON::toString (root) + "\n"))
+    {
+        std::cerr << "Could not write " << file.getFullPathName() << "\n";
+        return 1;
+    }
+
+    std::cout << "Wrote " << file.getFullPathName() << "\n";
+    return 0;
+}
+
+} // namespace carve::test
