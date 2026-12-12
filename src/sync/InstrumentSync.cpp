@@ -31,56 +31,34 @@ namespace
             restorePluginState (*external, generator.getPluginState());
     }
 
-    // What a brand new synth should sound like. The engine's own defaults are a
-    // sine with a tenth of a second of attack -- a soft pad, which is a fine
-    // place to arrive at and the wrong place to start from: a note drawn in the
-    // roll to hear whether the part works should speak the instant it is
-    // played, and be bright enough to hear against a drum kit. Both are plain
-    // properties of the plugin's tree, which is its parameter store, so writing
-    // them is what its own UI would do -- and the user's later edits go to the
-    // same place, which is why this only ever runs on a synth just created.
-    void applyNewSynthDefaults (te::FourOscPlugin& synth)
+    // What a brand new synth should sound like. Slate's own defaults are 4OSC's
+    // (so a 4OSC patch reads the same): a sine with a tenth of a second of
+    // attack -- a soft pad, which is a fine place to arrive at and the wrong
+    // place to start from. A note drawn in the roll to hear whether the part
+    // works should speak the instant it is played, and be bright enough to
+    // hear against a drum kit. Written through the parameters, as the panel
+    // would, so the values the kernel reads move with the tree; and only on
+    // a synth just created, since the user's later edits go to the same place.
+    void applyNewSynthDefaults (plugins::SlatePlugin& synth)
     {
-        // Oscillator::Waves: 0 off, 1 sine, 2 square.
-        synth.state.setProperty (juce::Identifier ("waveShape1"), 2, nullptr);
+        using S = kernels::slate::Slate;
 
-        // The bottom of the range (0.001s), not zero: zero is outside it and
-        // the parameter would clamp it back up. Both ends of the envelope: a
-        // note should stop when it stops, so that what is heard is what was
-        // drawn rather than a tail the roll knows nothing about.
-        auto setToRangeStart = [&synth] (const juce::Identifier& property,
-                                         const te::AutomatableParameter::Ptr& parameter)
+        auto set = [&synth] (int index, float value)
         {
-            if (parameter != nullptr)
-                synth.state.setProperty (property, parameter->getValueRange().getStart(), nullptr);
+            synth.getParameter ((size_t) index).setParameter (value, juce::dontSendNotification);
         };
 
-        setToRangeStart (te::IDs::ampAttack, synth.ampAttack);
-        setToRangeStart (te::IDs::ampRelease, synth.ampRelease);
+        set (S::oscillator (0, S::waveShape), (float) S::waveSquare);
 
-        // A low pass wide open. The filter does nothing here until it is
-        // turned down, which is the point: it is switched on and out of the
-        // way, so reaching for Cutoff does something rather than nothing (the
-        // engine's own default is Off, where the cutoff knob is inert).
-        // filterFreq is a note number over the audible range, so the top of it
-        // is just under 20kHz.
-        synth.state.setProperty (te::IDs::filterType, 1, nullptr);
+        // The bottom of the range, not zero: both ends of the envelope, so a
+        // note stops when it stops and what is heard is what was drawn.
+        set (S::ampAttack, S::parameters[S::ampAttack].start);
+        set (S::ampRelease, S::parameters[S::ampRelease].start);
 
-        if (synth.filterFreq != nullptr)
-            synth.state.setProperty (te::IDs::filterFreq,
-                                     synth.filterFreq->getValueRange().getEnd(), nullptr);
-
-        // A property write moves the tree but not the value an automatable
-        // parameter caches beside it, and the voices read the cached one. The
-        // plain CachedValues (waveShape1, filterType) took effect, while
-        // attack, release and cutoff kept the engine's defaults -- so every
-        // fresh synth played through a low pass at 440Hz with a tenth of a
-        // second of attack, and only came out as written once the song was
-        // saved and reopened, since a restored tree is read at construction.
-        // PluginPresets::load does the same catch-up for the same reason.
-        for (auto* parameter : synth.getAutomatableParameters())
-            if (parameter != nullptr)
-                parameter->updateFromAttachedValue();
+        // A low pass wide open: switched on and out of the way, so reaching
+        // for Cutoff does something rather than nothing.
+        set (S::filterType, (float) S::lowPass);
+        set (S::filterFreq, S::parameters[S::filterFreq].end);
     }
 
     // The built-in instruments whose settings are their own ValueTree, which
@@ -122,7 +100,7 @@ namespace
         {
             plugin = edit.getPluginCache().createNewPlugin (typeName, {});
 
-            if (auto synth = dynamic_cast<te::FourOscPlugin*> (plugin.get()))
+            if (auto synth = dynamic_cast<plugins::SlatePlugin*> (plugin.get()))
                 applyNewSynthDefaults (*synth);
         }
 
@@ -135,119 +113,20 @@ namespace
             track.pluginList.insertPlugin (plugin, 0, nullptr);
     }
 
-    // SamplerPlugin keeps its sounds as SOUND children of its own state tree,
-    // but only exposes their media path through a list it rebuilds from an
-    // async callback. Reading the tree directly is what lets a resync tell an
-    // unchanged sound from a changed one -- and tell whether that rebuild has
-    // happened yet, which flushSamplerLoads below needs.
-    const juce::Identifier samplerSoundType ("SOUND");
-    const juce::Identifier samplerSourceProperty ("source");
-
-    juce::String getSoundSource (const te::SamplerPlugin& sampler, int soundIndex)
-    {
-        int index = 0;
-
-        for (const auto& child : sampler.state)
-            if (child.hasType (samplerSoundType) && index++ == soundIndex)
-                return child[samplerSourceProperty].toString();
-
-        return {};
-    }
-
-    // Reconciles the plugin's sounds against the model in place. Re-pointing a
-    // sound the sampler already has is free, where removing and re-adding it
-    // would throw away the audio it has read off disk and cut whatever it is
-    // playing -- the same reason the effect chain matches instead of rebuilds.
-    void syncSamplerSounds (te::SamplerPlugin& sampler, const model::Generator& generator)
-    {
-        const auto sounds = generator.getSounds();
-
-        // Matched by source file rather than by index. A sampler's sounds are
-        // addressed by key range, so their order means nothing to playback --
-        // but matching positionally meant clearing one pad shifted every later
-        // sound down and re-pointed its media, which makes the sampler read
-        // those files off disk again for no reason.
-        std::vector<bool> claimed ((size_t) sampler.getNumSounds(), false);
-
-        // Slices of one break sent to several pads share a path; the one
-        // already starting where this sound does is the one to keep, so
-        // clearing a pad does not shuffle the others' excerpts around.
-        auto claimExisting = [&] (const juce::String& path, double start) -> int
-        {
-            for (int pass = 0; pass < 2; ++pass)
-                for (int i = 0; i < sampler.getNumSounds(); ++i)
-                    if (! claimed[(size_t) i] && getSoundSource (sampler, i) == path
-                         && (pass == 1 || std::abs (sampler.getSoundStartTime (i) - start) < 0.000001))
-                    {
-                        claimed[(size_t) i] = true;
-                        return i;
-                    }
-
-            return -1;
-        };
-
-        for (const auto& sound : sounds)
-        {
-            const auto path = sound.getFile().getFullPathName();
-            auto index = claimExisting (path, sound.getStartSeconds());
-
-            if (index < 0)
-            {
-                // From the sound's start, with zero length meaning on to the
-                // end of the file. A non-empty return
-                // means the sampler is full, and so are we.
-                if (sampler.addSound (path, sound.getName(), sound.getStartSeconds(), sound.getPlayedSeconds(),
-                                      sound.getGainDb()).isNotEmpty())
-                    break;
-
-                index = sampler.getNumSounds() - 1;
-                claimed.resize ((size_t) sampler.getNumSounds(), false);
-                claimed[(size_t) index] = true;
-            }
-
-            // Compare stored excerpt values: getSoundLength reports the resolved
-            // file length, while zero in the state means the whole file.
-            int soundIndex = 0;
-            for (auto engineSound : sampler.state)
-                if (engineSound.hasType (te::IDs::SOUND) && soundIndex++ == index)
-                {
-                    if (std::abs ((double) engineSound[te::IDs::length] - sound.getPlayedSeconds()) > 0.000001
-                         || std::abs ((double) engineSound[te::IDs::startTime] - sound.getStartSeconds()) > 0.000001)
-                        sampler.setSoundExcerpt (index, sound.getStartSeconds(), sound.getPlayedSeconds());
-                    break;
-                }
-
-            if (sampler.getSoundName (index) != sound.getName())
-                sampler.setSoundName (index, sound.getName());
-
-            if (sampler.getKeyNote (index) != sound.getRootNote()
-                 || sampler.getMinKey (index) != sound.getMinNote()
-                 || sampler.getMaxKey (index) != sound.getMaxNote())
-                sampler.setSoundParams (index, sound.getRootNote(), sound.getMinNote(), sound.getMaxNote());
-
-            if (std::abs (sampler.getSoundGainDb (index) - sound.getGainDb()) > 0.01f
-                 || std::abs (sampler.getSoundPan (index) - sound.getPan()) > 0.001f)
-                sampler.setSoundGains (index, sound.getGainDb(), sound.getPan());
-        }
-
-        // Whatever nothing in the model claimed is gone; high to low so the
-        // indices stay valid as they are removed.
-        for (int i = (int) claimed.size(); --i >= 0;)
-            if (! claimed[(size_t) i])
-                sampler.removeSound (i);
-    }
-
+    // The sampler is told its sounds on every sync, as the SF2 player is told
+    // its font: they live in the model, not in the plugin's state, and an
+    // unchanged list costs nothing (setSamplerSounds compares).
     void ensureSamplerInstrument (te::Edit& edit, te::AudioTrack& track,
                                   const model::Generator& generator)
     {
-        auto sampler = dynamic_cast<te::SamplerPlugin*> (findInstrument (track));
+        auto sampler = dynamic_cast<plugins::SamplerPlugin*> (findInstrument (track));
 
         if (sampler == nullptr)
         {
             removeInstruments (track);
 
-            auto plugin = edit.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {});
-            sampler = dynamic_cast<te::SamplerPlugin*> (plugin.get());
+            auto plugin = edit.getPluginCache().createNewPlugin (plugins::SamplerPlugin::xmlTypeName, {});
+            sampler = dynamic_cast<plugins::SamplerPlugin*> (plugin.get());
 
             if (sampler == nullptr)
                 return;
@@ -255,7 +134,22 @@ namespace
             track.pluginList.insertPlugin (plugin, 0, nullptr);
         }
 
-        syncSamplerSounds (*sampler, generator);
+        std::vector<plugins::SamplerSoundSpec> specs;
+        for (const auto& sound : generator.getSounds())
+        {
+            plugins::SamplerSoundSpec spec;
+            spec.file = sound.getFile();
+            spec.startSeconds = sound.getStartSeconds();
+            spec.playedSeconds = sound.getPlayedSeconds();
+            spec.rootNote = sound.getRootNote();
+            spec.minNote = sound.getMinNote();
+            spec.maxNote = sound.getMaxNote();
+            spec.gainDb = sound.getGainDb();
+            spec.pan = sound.getPan();
+            specs.push_back (spec);
+        }
+
+        plugins::setSamplerSounds (*sampler, specs);
     }
 
     // The SF2 player takes everything it plays from the model on every sync:
@@ -450,17 +344,18 @@ namespace carve::sync
 
 SoundsLoaded countSamplerSounds (te::Edit& edit)
 {
+    // A sampler reads its files as it is told its sounds, so every sound it
+    // names has been tried by now; a file that could not be read is the
+    // missing-media check's to report, not something to wait for.
     SoundsLoaded count;
 
     for (auto track : te::getAudioTracks (edit))
-        if (auto sampler = track->pluginList.findFirstPluginOfType<te::SamplerPlugin>())
-            for (int i = 0; i < sampler->getNumSounds(); ++i)
-                if (detail::getSoundSource (*sampler, i).isNotEmpty())
+        if (auto sampler = track->pluginList.findFirstPluginOfType<plugins::SamplerPlugin>())
+            for (const auto& sound : plugins::getSamplerSounds (*sampler))
+                if (sound.path.isNotEmpty())
                 {
                     ++count.total;
-
-                    if (sampler->getSoundMedia (i).isNotEmpty())
-                        ++count.loaded;
+                    ++count.loaded;
                 }
 
     return count;

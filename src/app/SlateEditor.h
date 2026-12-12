@@ -2,6 +2,8 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "plugins/SlatePlugin.h"
+
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
@@ -11,12 +13,9 @@ namespace te = tracktion;
 namespace carve::app
 {
 
-// The editor for **Slate**, the built-in synth. Slate is the engine's own
-// FourOscPlugin -- band-limited oscillators, per-voice filter, smoothed
-// parameters, an exponential amp envelope -- with a front panel of our own,
-// which is the whole of what "Slate" is. Without an editor a 4OSC generator
-// could only ever be played at its defaults: an internal tracktion plugin
-// brings no UI of its own and is not a juce::AudioProcessor either.
+// The editor for **Slate**, the built-in synth (kernels/slate). Slate took
+// over from tracktion's 4OSC, which this panel used to front, and kept its
+// controls; the panel stayed as it was.
 //
 // One panel, two bands, top to bottom by how often they are reached for:
 //
@@ -35,27 +34,19 @@ namespace carve::app
 //     octave-stack sounds that are the point of having more than one, and
 //     four made a panel you had to hunt through for the two anyone reaches
 //     for. A preset may still use them.
-//   - LFO 2 and the two modulation envelopes. 4OSC routes every modulator
-//     through a matrix this panel deliberately does not show, and knobs that
-//     cannot be pointed at anything are worse than absent ones. LFO 1 is here
-//     because its destination box fills that matrix in for you.
-//   - The built-in distortion, chorus, delay and reverb. The mixer's own
-//     effect chain does all four, on any generator rather than just this one.
 //
-// Not every control is an AutomatableParameter: the wave shapes, the filter
-// type and the sync switch are plain properties of the plugin's ValueTree, and
-// the LFO's destination is a subtree of it. That tree is the patch either way,
-// so every control writes to the same place, and EditSync copies the lot into
-// the song on save.
-class SlateEditor : public InstrumentEditorBase<te::FourOscPlugin>
+// Every control is one of Slate's parameters, the choices (wave shapes, the
+// filter type, LFO 1's target) included: the parameters are the patch, and
+// EditSync copies them into the song on save.
+class SlateEditor : public InstrumentEditorBase<plugins::SlatePlugin>
 {
 public:
-    explicit SlateEditor (te::FourOscPlugin&);
+    explicit SlateEditor (plugins::SlatePlugin&);
 
     void resized() override;
 
 private:
-    void refreshFromPlugin (te::FourOscPlugin&) override;
+    void refreshFromPlugin (plugins::SlatePlugin&) override;
 
     KnobPage page;
 

@@ -15,6 +15,8 @@
 #include "plugins/BreakPlugin.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
+#include "plugins/SlatePlugin.h"
+#include "plugins/SamplerPlugin.h"
 #include "plugins/EffectId.h"
 #include "model/SongModel.h"
 
@@ -68,7 +70,7 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
 
     static const std::vector<InstrumentPlugin> table
     {
-        { G::synthType,         te::FourOscPlugin::xmlTypeName },
+        { G::synthType,         plugins::SlatePlugin::xmlTypeName },
         { G::wavetableType,     plugins::WavetablePlugin::xmlTypeName },
         { G::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName },
         { G::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName },
@@ -79,8 +81,8 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::bassModelType,     plugins::BassModelPlugin::xmlTypeName },
         { G::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },
         { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },   // one plugin, told the language
-        { G::samplerType,       te::SamplerPlugin::xmlTypeName },
-        { G::drumKitType,       te::SamplerPlugin::xmlTypeName },
+        { G::samplerType,       plugins::SamplerPlugin::xmlTypeName },
+        { G::drumKitType,       plugins::SamplerPlugin::xmlTypeName },
         { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
         { G::utauType,          plugins::UtauPlugin::xmlTypeName,          NoteContent::voicebankTriggers },
         { G::breakType,         plugins::BreakPlugin::xmlTypeName,         NoteContent::breakTriggers },

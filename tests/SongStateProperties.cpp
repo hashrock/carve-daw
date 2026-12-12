@@ -1329,25 +1329,25 @@ TEST_CASE ("A capture between a replace and its undo keeps both instruments' kno
         return tree;
     };
 
-    generator.setInternalState (knobs ("4osc", 0.25), nullptr);                // tweak, captured
+    generator.setInternalState (knobs ("carveSlate", 0.25), nullptr);                // tweak, captured
     um.beginNewTransaction();
-    generator.setInternalState (knobs ("4osc", 0.5), nullptr);                 // capture before the replace
+    generator.setInternalState (knobs ("carveSlate", 0.5), nullptr);                 // capture before the replace
     generator.replaceInstrument (Generator::wavetableType, nullptr, &um);
     generator.setInternalState (knobs ("wavetable", 0.75), nullptr);           // ⌘S
     REQUIRE (um.undo());                                                        // ⌘Z
     REQUIRE (generator.getType() == Generator::synthType);
 
-    CHECK (generator.getInternalState ("4osc")["knob"] == juce::var (0.5));
-    generator.setInternalState (knobs ("4osc", 0.625), nullptr);               // ⌘S again
+    CHECK (generator.getInternalState ("carveSlate")["knob"] == juce::var (0.5));
+    generator.setInternalState (knobs ("carveSlate", 0.625), nullptr);               // ⌘S again
     CHECK (generator.getNumInternalStates() == 2);
 
     // Reopened: one instrument state, the one that was playing.
     auto reloaded = Song::fromXml (song.toXmlString());
     REQUIRE (reloaded.has_value());
     auto reopened = reloaded->getGenerator (0);
-    reopened.dropInternalStatesOtherThan ("4osc", nullptr);
+    reopened.dropInternalStatesOtherThan ("carveSlate", nullptr);
     CHECK (reopened.getNumInternalStates() == 1);
-    CHECK (reopened.getInternalState ("4osc")["knob"] == juce::var (0.625));
+    CHECK (reopened.getInternalState ("carveSlate")["knob"] == juce::var (0.625));
 
     // And redo still takes the synth away, not the patterns.
     REQUIRE (um.redo());

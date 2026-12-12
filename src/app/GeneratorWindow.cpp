@@ -1,4 +1,6 @@
 #include "GeneratorWindow.h"
+
+#include "plugins/SamplerPlugin.h"
 #include "KeyNames.h"
 
 #include "sync/EngineIds.h"
@@ -406,7 +408,7 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
         // plays through, which is what bounds a pad's light; the model
         // only names the file. Matched by name, the way the sync fills
         // the sampler from the model.
-        const auto sampler = dynamic_cast<te::SamplerPlugin*> (shownInstrument);
+        const auto sampler = dynamic_cast<plugins::SamplerPlugin*> (shownInstrument);
 
         for (int pad = 0; pad < drumkit::numPads; ++pad)
         {
@@ -415,14 +417,14 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
             padInfo.sampleName = sound ? sound->getName() : juce::String();
             padInfo.usedByPattern = used[(size_t) pad];
 
+            // Every sound stops with its note: none plays through.
             if (sound && sampler != nullptr)
-                for (int i = 0; i < sampler->getNumSounds(); ++i)
-                    if (sampler->getMinKey (i) == drumkit::getNoteForPad (pad)
-                         && sampler->getMaxKey (i) == drumkit::getNoteForPad (pad))
+                for (const auto& loaded : plugins::getSamplerSounds (*sampler))
+                    if (loaded.minNote == drumkit::getNoteForPad (pad) && loaded.maxNote == drumkit::getNoteForPad (pad))
                     {
-                        padInfo.soundSeconds = sampler->getSoundLength (i)
-                            / std::pow (2.0, (drumkit::getNoteForPad (pad) - sampler->getKeyNote (i)) / 12.0);
-                        padInfo.oneShot = sampler->isSoundOpenEnded (i);
+                        padInfo.soundSeconds = loaded.seconds
+                            / std::pow (2.0, (drumkit::getNoteForPad (pad) - loaded.rootNote) / 12.0);
+                        padInfo.oneShot = false;
                         break;
                     }
 

@@ -26,7 +26,7 @@ namespace
 
     const Instrument instruments[]
     {
-        { "Slate",          model::Generator::synthType,         te::FourOscPlugin::xmlTypeName,             Phrase::keys },
+        { "Slate",          model::Generator::synthType,         plugins::SlatePlugin::xmlTypeName,           Phrase::keys },
         { "Drum Synth",     model::Generator::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName,      Phrase::drums },
         { "Kick Designer",  model::Generator::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName,     Phrase::kick },
         { "Acoustic Drums", model::Generator::acousticDrumsType, plugins::AcousticDrumsPlugin::xmlTypeName,  Phrase::drums },

@@ -83,6 +83,7 @@ target_compile_definitions(carve-fuzz-juce INTERFACE
 # links what it uses of them.
 add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/model/SongModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/model/LegacyInstruments.cpp
     ${CMAKE_SOURCE_DIR}/src/model/GeneratorTypes.cpp
     ${CMAKE_SOURCE_DIR}/src/model/ModelProblems.cpp
     ${CMAKE_SOURCE_DIR}/src/model/MidiPatternIO.cpp
