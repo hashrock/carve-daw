@@ -17,4 +17,8 @@ namespace carve::sync
 // behind it, and so it repeats tracktion's arithmetic to the last bit.
 tracktion::tempo::Sequence tempoSequenceOf (const model::Song&);
 
+// Where the song ends, in seconds: the end of its last placement
+// (Song::getLengthBeats) by its tempo map. What "the whole song" renders.
+double songLengthSeconds (const model::Song&);
+
 } // namespace carve::sync

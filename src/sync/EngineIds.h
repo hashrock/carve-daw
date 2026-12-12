@@ -62,7 +62,32 @@ struct InstrumentPlugin
     const char* generatorType;
     const char* pluginType;
     NoteContent content = NoteContent::notes;
+
+    // What a new one starts as where it differs from its parameters'
+    // defaults, written into its PLUGIN tree (newInstrumentState); nullptr
+    // for nothing.
+    void (*writeNewState) (juce::ValueTree&) = nullptr;
+
+    // A singer whose lyrics are English words rather than kana.
+    bool englishLyrics = false;
 };
+
+// A new synth starts as a square through a wide-open low pass, both ends of
+// its envelope at the bottom of their range: switched on and out of the way,
+// so reaching for Cutoff does something, and a note stops when it stops.
+inline void writeNewSynthState (juce::ValueTree& state)
+{
+    using S = kernels::slate::Slate;
+    auto set = [&state] (int index, float value)
+    {
+        state.setProperty (S::parameters[(size_t) index].property, value, nullptr);
+    };
+    set (S::oscillator (0, S::waveShape), (float) S::waveSquare);
+    set (S::ampAttack, S::parameters[S::ampAttack].start);
+    set (S::ampRelease, S::parameters[S::ampRelease].start);
+    set (S::filterType, (float) S::lowPass);
+    set (S::filterFreq, S::parameters[S::filterFreq].end);
+}
 
 inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
 {
@@ -70,7 +95,7 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
 
     static const std::vector<InstrumentPlugin> table
     {
-        { G::synthType,         plugins::SlatePlugin::xmlTypeName },
+        { G::synthType,         plugins::SlatePlugin::xmlTypeName,         NoteContent::notes, &writeNewSynthState },
         { G::wavetableType,     plugins::WavetablePlugin::xmlTypeName },
         { G::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName },
         { G::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName },
@@ -79,7 +104,7 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::pianoType,         plugins::PianoPlugin::xmlTypeName },
         { G::bassModelType,     plugins::BassModelPlugin::xmlTypeName },
         { G::vocalModelType,    plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },
-        { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers },   // one plugin, told the language
+        { G::vocalModelEnType,  plugins::VocalModelPlugin::xmlTypeName,    NoteContent::modelledTriggers, nullptr, true },   // one plugin, told the language
         { G::samplerType,       plugins::SamplerPlugin::xmlTypeName },
         { G::drumKitType,       plugins::SamplerPlugin::xmlTypeName },
         { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
@@ -89,6 +114,15 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
     };
 
     return table;
+}
+
+// Whether `generatorType`'s singer sings English words (the row's englishLyrics).
+inline bool singsEnglish (const juce::String& generatorType)
+{
+    for (const auto& row : getInstrumentPlugins())
+        if (generatorType == row.generatorType)
+            return row.englishLyrics;
+    return false;
 }
 
 // The plugin type `generatorType` is played by, or null for a type with no

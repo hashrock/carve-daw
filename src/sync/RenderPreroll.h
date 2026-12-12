@@ -120,6 +120,10 @@ juce::int64 getPrerollSamples (int blockSize, double sampleRate);
 // WAV file. Call before creating the render task.
 PrerollRender applyPreroll (te::Renderer::Parameters&);
 
+// The same for a render described by its file, range, block size and rate
+// (CoreExportRequest).
+PrerollRender applyPreroll (juce::File& destFile, te::TimeRange& time, int blockSize, double sampleRate);
+
 // Once the render has finished: writes everything after the preroll from the
 // render file into the destination, as `output` says, then deletes the
 // render file. Returns an error, or empty on success. Safe on any thread.
@@ -152,9 +156,8 @@ struct GameLoop
 };
 
 // The song's game loop at this sample rate, or nothing when it has no loop
-// range. The edit has to be synced to the song: beats become seconds by its
-// tempo track.
-std::optional<GameLoop> getGameLoop (const model::Song&, const te::Edit&, double sampleRate);
+// range. Beats become seconds by the song's tempo map (SongTempo.h).
+std::optional<GameLoop> getGameLoop (const model::Song&, double sampleRate);
 
 juce::StringPairArray gameLoopMetadata (const GameLoop&);
 

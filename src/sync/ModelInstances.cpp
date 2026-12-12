@@ -1,7 +1,7 @@
 #include "ModelInstances.h"
 
 #include "CoreSong.h"
-#include "EditSync.h"
+#include "SongPlugins.h"
 #include "EngineIds.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
@@ -9,8 +9,8 @@
 #include "plugins/LiveShared.h"
 #include "plugins/MasterAnalyzerKernel.h"
 #include "plugins/ReferencePlayerKernel.h"
-#include "plugins/UtauPlugin.h"
-#include "plugins/VocalModelPlugin.h"
+#include "plugins/UtauSinger.h"
+#include "plugins/VocalModelSinger.h"
 
 namespace carve::sync
 {
@@ -28,8 +28,20 @@ namespace
     }
 }
 
-ModelInstances::ModelInstances (const model::Song& songToPlay, te::Edit* singers)
-    : song (songToPlay), singerEdit (singers)
+juce::ValueTree newInstrumentState (const juce::String& type)
+{
+    auto state = defaultPluginState (type);
+    for (const auto& row : getInstrumentPlugins())
+        if (type == row.pluginType && row.writeNewState != nullptr)
+        {
+            row.writeNewState (state);
+            break;
+        }
+    return state;
+}
+
+ModelInstances::ModelInstances (const model::Song& songToPlay)
+    : song (songToPlay)
 {
     forEachEffect (song, [this] (model::Effect e) { effects[e.getId()] = e.state; });
 }
@@ -57,7 +69,7 @@ CorePluginRef ModelInstances::instrument (const juce::String& generatorId)
 
     if (! ref.state.isValid())
     {
-        ref.state = defaultPluginState (type);
+        ref.state = newInstrumentState (type);
         ref.madeUp = true;
     }
     return ref;
@@ -96,7 +108,6 @@ CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& e
     // it: one stored before a migration renamed its knobs is read migrated
     // (the sync writes it back so once it binds the plugin), one not stored
     // yet is the type's defaults.
-    const auto engineType = plugins::getEngineEffectType (effect->getType());
     if (auto stored = effect->getInternalState(); stored.isValid())
     {
         auto migrated = stored.createCopy();
@@ -112,20 +123,43 @@ CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& e
     }
     else
     {
-        ref.state = defaultPluginState (engineType);
+        ref.state = plugins::newEffectState (effect->getType());
         ref.madeUp = true;
     }
     return ref;
 }
 
-te::Plugin* ModelInstances::singer (const juce::String& generatorId)
+CoreInstances::Singer ModelInstances::singer (const juce::String& generatorId)
 {
-    if (singerEdit == nullptr)
-        return nullptr;
-    auto* track = findGeneratorTrack (*singerEdit, generatorId);
-    auto* plugin = track != nullptr ? findInstrumentPlugin (*track) : nullptr;
-    return dynamic_cast<plugins::UtauPlugin*> (plugin) != nullptr || dynamic_cast<plugins::VocalModelPlugin*> (plugin) != nullptr
-               ? plugin : nullptr;
+    using plugins::LiveShared;
+    const auto generator = song.findGenerator (generatorId);
+    if (! generator)
+        return {};
+
+    const auto key = LiveShared::instrumentKey (generatorId);
+    switch (findNoteContent (generator->getType()))
+    {
+        case NoteContent::voicebankTriggers:
+        {
+            auto singer = plugins::UtauSinger::forKey (key);
+            singer->setVoicebank (generator->getVoicebankFolder());
+            singer->setVoiceStyle (generator->getVoiceStyle());
+            return { singer.get(), nullptr };
+        }
+        case NoteContent::modelledTriggers:
+        {
+            auto singer = plugins::VocalModelSinger::forKey (key);
+            if (const char* type = findInstrumentPluginType (generator->getType()))
+                singer->setState (generator->getInternalState (type));
+            singer->setEnglish (singsEnglish (generator->getType()));
+            return { nullptr, singer.get() };
+        }
+        case NoteContent::notes:
+        case NoteContent::breakTriggers:
+        case NoteContent::bassTriggers:
+            break;
+    }
+    return {};
 }
 
 //==============================================================================

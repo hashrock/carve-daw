@@ -9,7 +9,7 @@ std::unique_ptr<RenderJob> RenderJob::create (const te::Renderer::Parameters& pa
                                               juce::String& error, const std::optional<sync::Audition>& audition)
 {
     std::unique_ptr<RenderJob> job (new RenderJob());
-    job->core = sync::CoreExport::prepare (params, song, error, audition);
+    job->core = sync::CoreExport::prepare (sync::coreExportRequestOf (params), song, error, audition);
     if (job->core == nullptr)
         return nullptr;
     return job;

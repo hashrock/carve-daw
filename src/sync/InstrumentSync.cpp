@@ -1,4 +1,5 @@
 #include "InstrumentSync.h"
+#include "ModelInstances.h"
 #include "plugins/LiveShared.h"
 
 #include "base/PerfProbe.h"
@@ -40,28 +41,6 @@ namespace
     // hear against a drum kit. Written through the parameters, as the panel
     // would, so the values the kernel reads move with the tree; and only on
     // a synth just created, since the user's later edits go to the same place.
-    void applyNewSynthDefaults (plugins::SlatePlugin& synth)
-    {
-        using S = kernels::slate::Slate;
-
-        auto set = [&synth] (int index, float value)
-        {
-            synth.getParameter ((size_t) index).setParameter (value, juce::dontSendNotification);
-        };
-
-        set (S::oscillator (0, S::waveShape), (float) S::waveSquare);
-
-        // The bottom of the range, not zero: both ends of the envelope, so a
-        // note stops when it stops and what is heard is what was drawn.
-        set (S::ampAttack, S::parameters[S::ampAttack].start);
-        set (S::ampRelease, S::parameters[S::ampRelease].start);
-
-        // A low pass wide open: switched on and out of the way, so reaching
-        // for Cutoff does something rather than nothing.
-        set (S::filterType, (float) S::lowPass);
-        set (S::filterFreq, S::parameters[S::filterFreq].end);
-    }
-
     // The built-in instruments whose settings are their own ValueTree, which
     // the song keeps under the generator (see Generator::getInternalState) --
     // so a loaded song hands that tree back to the plugin cache and gets its
@@ -99,10 +78,7 @@ namespace
         }
         else
         {
-            plugin = edit.getPluginCache().createNewPlugin (typeName, {});
-
-            if (auto synth = dynamic_cast<plugins::SlatePlugin*> (plugin.get()))
-                applyNewSynthDefaults (*synth);
+            plugin = edit.getPluginCache().createNewPlugin (newInstrumentState (typeName));
         }
 
         // Modelled Voice (JP) and (EN) are one plugin, told which language
@@ -212,8 +188,8 @@ namespace
             track.pluginList.insertPlugin (plugin, 0, nullptr);
         }
 
-        singer->setVoicebank (generator.getVoicebankFolder());
-        singer->setVoiceStyle (generator.getVoiceStyle());
+        singer->getSinger().setVoicebank (generator.getVoicebankFolder());
+        singer->getSinger().setVoiceStyle (generator.getVoiceStyle());
     }
 
     // A drum kit's track carries a NoteMonitorPlugin in front of its sampler,

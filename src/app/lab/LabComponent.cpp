@@ -288,11 +288,11 @@ void LabComponent::startFull()
     edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
     sync::setMasteringActive (*edit, true);
     sync::syncSongToEdit (*song, *edit);
-    sync::flushSamplerLoads (*edit);
+    sync::flushSamplerLoads (*edit, *song);
 
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    auto analysis = sync::CoreAnalysis::prepare (*edit, *song, sampleRate, error);
+    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
     if (analysis == nullptr)
     {
         status = "Could not prepare: " + error;
@@ -314,7 +314,7 @@ void LabComponent::requestRemix()
     }
     juce::String error;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    auto analysis = sync::CoreAnalysis::prepare (*edit, *song, sampleRate, error);
+    auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
     const auto redone = analysis != nullptr ? analysis->replayChanged (dry, changed, error) : -1;
     if (redone < 0)
     {

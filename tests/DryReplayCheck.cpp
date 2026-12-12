@@ -92,7 +92,7 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     auto edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
     sync::setMasteringActive (*edit, true);
     sync::syncSongToEdit (*song, *edit);
-    sync::flushSamplerLoads (*edit);
+    sync::flushSamplerLoads (*edit, *song);
 
     // `changed`: re-render only those tracks from `replay`, copying the rest.
     auto analyse = [&] (std::shared_ptr<sync::CoreAnalysis::Dry> replay, std::shared_ptr<sync::CoreAnalysis::Dry>* keep,
@@ -101,7 +101,7 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
         Analysed out;
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto analysis = sync::CoreAnalysis::prepare (*edit, *song, sampleRate, error);
+        auto analysis = sync::CoreAnalysis::prepare (*song, sampleRate, error, sync::isMasteringActive (*edit));
         if (analysis != nullptr && keep != nullptr && replay == nullptr)
             analysis->captureDry();
         if (analysis != nullptr && replay != nullptr && changed != nullptr)

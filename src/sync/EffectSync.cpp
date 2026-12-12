@@ -35,10 +35,7 @@ namespace
         {
             // The engine's type for it, and how a new one starts: both from
             // the effect's row (see plugins/EffectTypes.h).
-            plugin = edit.getPluginCache().createNewPlugin (plugins::getEngineEffectType (effect.getType()), {});
-
-            if (plugin != nullptr)
-                plugins::applyInsertedEffectDefaults (effect.getType(), *plugin);
+            plugin = edit.getPluginCache().createNewPlugin (plugins::newEffectState (effect.getType()));
         }
 
         if (plugin != nullptr)

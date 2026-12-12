@@ -77,16 +77,16 @@ void trim()
 #endif
 }
 
-plugins::UtauPlugin* findSinger (te::Edit& edit)
+plugins::UtauSinger* findSinger (te::Edit& edit)
 {
     for (auto* track : te::getAudioTracks (edit))
         if (auto* singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
-            return singer;
+            return &singer->getSinger();
 
     return nullptr;
 }
 
-double settle (plugins::UtauPlugin& singer, double& peakMb)
+double settle (plugins::UtauSinger& singer, double& peakMb)
 {
     const auto start = juce::Time::getMillisecondCounterHiRes();
     int lastSubmitted = -1, quiet = 0;

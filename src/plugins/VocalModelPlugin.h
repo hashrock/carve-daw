@@ -6,6 +6,7 @@
 
 #include "KernelPlugin.h"
 #include "VocalModelKernel.h"
+#include "VocalModelSinger.h"
 
 namespace carve::plugins
 {
@@ -35,8 +36,7 @@ namespace carve::plugins
 // (nothing can be planned ahead), a key held into the next joins them, and
 // letting go fades the voice out. They sing the editor's live lyric, a mora
 // per key, "あ" when there is none.
-class VocalModelPlugin final : public KernelPlugin<VocalModelKernel>,
-                               private juce::Timer
+class VocalModelPlugin final : public KernelPlugin<VocalModelKernel>
 {
 public:
     using K = VocalModelKernel;
@@ -79,21 +79,11 @@ public:
     int findCurrentCharacter() const;
 
     //==========================================================================
-    // The sync's side (message thread).
-
-    // How far ahead of each note its trigger goes, and the trigger itself.
-    struct Prepared
-    {
-        int id = -1;            // -1: nothing to sing (the lyric reads as nothing)
-        double leadSec = 0.0;
-    };
-
-    // One pass of EditSync over this generator's parts: begin, prepare each
-    // part (a clip's notes, or one repeat of them), end. Parts not prepared in
-    // a pass are let go of a little later.
-    void beginPreparing();
-    std::vector<Prepared> preparePart (const juce::String& partKey, const std::vector<voice::vocal::PartNote>& notes);
-    void endPreparing();
+    // What it sings is prepared by its VocalModelSinger, the one kept for the
+    // generator's model id when the sync makes this (LiveShared); a shell
+    // made outside the sync has one of its own.
+    VocalModelSinger& getSinger() const noexcept  { return *singer; }
+    using Prepared = VocalModelSinger::Prepared;
 
     static juce::MidiMessage createTrigger (int id, double skipSec)                        { return K::createTrigger (id, skipSec); }
     static bool parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)        { return K::parseTrigger (m, id, skipSec); }
@@ -102,40 +92,11 @@ public:
     bool isVoiced() const       { return getShared().voiced.load (std::memory_order_relaxed); }
     float getSungHz() const     { return getShared().sungHz.load (std::memory_order_relaxed); }
 
+    void bindModelState (juce::ValueTree modelState, juce::UndoManager* um, const juce::String& modelKey) override;
+
 private:
-    static constexpr int maxPlans = K::maxPlans;
-
-    void timerCallback() override;
-    void replanAll();
-    double currentCenter() const;
-    void retire (std::shared_ptr<const Plan>);
-    void markUnwanted (int id, double now);
-    void setLiveLyric (const juce::String&);
-
     juce::CachedValue<bool> englishValue;
-
-    struct Slot
-    {
-        juce::String key;                  // partKey:index
-        std::shared_ptr<const Plan> plan;
-        double unwantedSinceMs = 0.0;      // 0 while in the song
-    };
-
-    struct Part
-    {
-        std::vector<voice::vocal::PartNote> notes;
-        std::vector<int> ids;
-        juce::uint32 generation = 0;
-    };
-
-    std::map<juce::String, int> idsByKey;
-    std::map<int, Slot> slots;
-    std::map<juce::String, Part> parts;
-    int nextId = 0;
-    juce::uint32 generation = 0;
-    double plannedCenter = 0.0, plannedStrength = 1.0, plannedSpeed = 1.0;
-    std::vector<std::pair<std::shared_ptr<const Plan>, double>> retired;
-    juce::String parsedLiveLyric;
+    std::shared_ptr<VocalModelSinger> singer;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalModelPlugin)
 };

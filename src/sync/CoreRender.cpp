@@ -21,8 +21,9 @@
 #include "plugins/HostedPlugin.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
-#include "plugins/UtauPlugin.h"
-#include "plugins/VocalModelPlugin.h"
+#include "plugins/UtauSinger.h"
+#include "SongPlugins.h"
+#include "plugins/VocalModelSinger.h"
 #include "InstrumentSync.h"
 #include "PluginBinding.h"
 #include "RenderPreroll.h"
@@ -118,7 +119,6 @@ namespace
     // (tracktion's view of it) shares. No te::Plugin is played here.
     struct Host
     {
-        te::Edit* edit = nullptr;   // the edit whose plugin trees the next song plays
         std::optional<model::Song> song;   // the song loaded next: its automation, its routing
         std::shared_ptr<const te::tempo::Sequence> tempo;   // the song's, for a kernel that reads it
         double sampleRate = 48000.0;
@@ -312,7 +312,7 @@ namespace
         // has no plugin for -- an external plugin this machine cannot load,
         // say -- is still made, as tracktion's graph has it: an effect that
         // passes its input through, an instrument that is silent.
-        ModelInstances instances (*host.song, host.edit);
+        ModelInstances instances (*host.song);
         auto* instance = new Instance();
         instance->effect = effectId.isNotEmpty();
         const auto owner = busId.isNotEmpty() ? busId : generatorId;
@@ -939,14 +939,17 @@ namespace
     // The block size of an export (and of renderWithCore).
     constexpr std::int64_t exportBlock = 512;
 
-    // The song carve-core plays, from the model; the Edit only for its
-    // plugins (EditInstances).
-    juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, const Listening& listening,
+    // The song carve-core plays, from the model and the instances kept for
+    // its plugins' model ids (ModelInstances). The engine only reads an
+    // audio clip's loop information (CoreSong.cpp's audioClipsOf), the one
+    // thing tracktion still does here.
+    juce::var toCoreSong (const model::Song& song, double sampleRate, const Listening& listening,
                           juce::StringArray& skipped)
     {
-        storeMissingPluginStates (song, edit);
-        ModelInstances instances (song, &edit);
-        return coreSongOf (song, sampleRate, listening, instances, edit.engine, skipped);
+        ModelInstances instances (song);
+        auto* engine = te::Engine::getEngines().getFirst();
+        jassert (engine != nullptr);
+        return coreSongOf (song, sampleRate, listening, instances, *engine, skipped);
     }
 
     // One host for the process, as carve-core allows, pointed at the edit
@@ -961,14 +964,13 @@ namespace
 
     // `preroll`: the silence an export's instruments run before the song
     // (Host::preroll); unset, what a render from the song's start runs.
-    bool useHostFor (te::Edit& edit, const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
+    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
                      std::optional<std::int64_t> preroll = {})
     {
         auto& host = theHost();
         static CarveInstrumentHost table {};
         static bool installed = false;
 
-        host.edit = &edit;
         host.song = song;
         host.tempo = std::make_shared<const te::tempo::Sequence> (tempoSequenceOf (song));
         host.sampleRate = sampleRate;
@@ -997,13 +999,16 @@ namespace
     }
 }
 
-std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& song, double sampleRate,
-                                          double lengthSeconds, juce::String& error)
+std::optional<CoreRender> renderWithCore (const model::Song& song, double sampleRate, double lengthSeconds,
+                                          juce::String& error, bool mastering)
 {
     CoreRender result;
-    const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, result.skipped);
+    const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, result.skipped);
+    // The song's singers have just prepared their notes (toCoreSong), and a
+    // render started before they are synthesised has holes where they go.
+    waitForVoiceRenders (song, 300000);
 
-    if (! useHostFor (edit, song, sampleRate, error))
+    if (! useHostFor (song, sampleRate, error))
         return std::nullopt;
 
     CarveEngineAudio* audio = nullptr;
@@ -1096,6 +1101,19 @@ namespace
 
     // tracktion's tracksToDo by the names the song gives them: a
     // generator's id, "group:<id>" or "return:<id>".
+    // Every track of `coreSong` by those names: an export of them all.
+    std::set<juce::String> allTrackIdsOf (const juce::var& coreSong)
+    {
+        std::set<juce::String> ids;
+        for (const auto& group : *coreSong["groups"].getArray())
+            ids.insert ("group:" + group["id"].toString());
+        for (const auto& ret : *coreSong["returns"].getArray())
+            ids.insert ("return:" + ret["id"].toString());
+        for (const auto& track : *coreSong["tracks"].getArray())
+            ids.insert (track["id"].toString());
+        return ids;
+    }
+
     std::set<juce::String> idsOf (const juce::Array<te::Track*>& tracks)
     {
         std::set<juce::String> ids;
@@ -1108,18 +1126,36 @@ namespace
     }
 }
 
-std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters& params, const model::Song& song,
+CoreExportRequest coreExportRequestOf (const te::Renderer::Parameters& params)
+{
+    CoreExportRequest request;
+    request.destFile = params.destFile;
+    request.time = params.time;
+    request.sampleRate = params.sampleRateForAudio;
+    request.blockSize = params.blockSizeForAudio;
+    request.useMasterPlugins = params.useMasterPlugins;
+    request.checkNodesForAudio = params.checkNodesForAudio;
+    if (params.edit != nullptr)
+    {
+        request.tracks = idsOf (te::toTrackArray (*params.edit, params.tracksToDo));
+        request.mastering = isMasteringActive (*params.edit);
+    }
+    return request;
+}
+
+std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params, const model::Song& song,
                                                  juce::String& error, const std::optional<Audition>& audition)
 {
-    auto& edit = *params.edit;
-    const auto rate = params.sampleRateForAudio;
+    const auto rate = params.sampleRate;
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (edit, song, rate, { audition, isMasteringActive (edit) }, skipped);
+    auto coreSong = toCoreSong (song, rate, { audition, params.mastering }, skipped);
+    // The song's singers have just prepared their notes (toCoreSong), and a
+    // render started before they are synthesised has holes where they go.
+    waitForVoiceRenders (song, 300000);
     if (! skipped.isEmpty())
         juce::Logger::writeToLog ("Exported without what carve-core does not carry: " + skipped.joinIntoString ("; "));
 
-    const auto included = te::toTrackArray (edit, params.tracksToDo);
-    keepOnly (coreSong, idsOf (included), params.useMasterPlugins);
+    keepOnly (coreSong, params.tracks ? *params.tracks : allTrackIdsOf (coreSong), params.useMasterPlugins);
     if (params.checkNodesForAudio && coreSong["tracks"].getArray()->isEmpty())
     {
         error = TRANS ("Didn't find any audio to render");
@@ -1131,12 +1167,12 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
     // the second playing the song -- here, carve-core playing from there,
     // and the instruments run through the first half as silence (with the
     // song's start, when that is later). Its blocks are on the same grid.
-    const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSizeForAudio);
+    const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSize);
     const auto preRenderBlocks = (std::int64_t) (rate / 2 / (double) blockSize + 1);
     const auto start = te::toSamples (params.time.getStart(), rate);
     const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
     const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
-    if (! useHostFor (edit, song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
+    if (! useHostFor (song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
         return nullptr;
 
     std::unique_ptr<CoreExport> out (new CoreExport());
@@ -1256,13 +1292,16 @@ bool CoreExport::renderNext()
 }
 
 //==============================================================================
-std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (te::Edit& edit, const model::Song& song, double sampleRate,
-                                                     juce::String& error)
+std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, double sampleRate, juce::String& error,
+                                                     bool mastering)
 {
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
-    const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, analysis->skipped);
+    const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, analysis->skipped);
+    // The song's singers have just prepared their notes (toCoreSong), and a
+    // render started before they are synthesised has holes where they go.
+    waitForVoiceRenders (song, 300000);
 
-    if (! useHostFor (edit, song, sampleRate, error))
+    if (! useHostFor (song, sampleRate, error))
         return nullptr;
 
     char err[512] {};
@@ -1365,12 +1404,12 @@ bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, 
 
 
 //==============================================================================
-CorePlayback::CorePlayback (te::Edit& e, juce::AudioDeviceManager& d)
-    : edit (e), devices (d)
+CorePlayback::CorePlayback (juce::AudioDeviceManager& d)
+    : devices (d)
 {
 }
 
-std::unique_ptr<CorePlayback> CorePlayback::start (te::Edit& edit, juce::AudioDeviceManager& devices, juce::String& error)
+std::unique_ptr<CorePlayback> CorePlayback::start (juce::AudioDeviceManager& devices, juce::String& error)
 {
     auto* device = devices.getCurrentAudioDevice();
     if (device == nullptr)
@@ -1379,7 +1418,7 @@ std::unique_ptr<CorePlayback> CorePlayback::start (te::Edit& edit, juce::AudioDe
         return nullptr;
     }
 
-    std::unique_ptr<CorePlayback> playback (new CorePlayback (edit, devices));
+    std::unique_ptr<CorePlayback> playback (new CorePlayback (devices));
     if (! playback->open (device->getCurrentSampleRate(), error))
         return nullptr;
     return playback;
@@ -1448,8 +1487,8 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     }
 
     juce::StringArray left;
-    const auto coreSong = toCoreSong (edit, songToPlay, rate, listening, left);
-    if (! useHostFor (edit, songToPlay, rate, error, true))
+    const auto coreSong = toCoreSong (songToPlay, rate, listening, left);
+    if (! useHostFor (songToPlay, rate, error, true))
         return false;
 
     char err[512] {};
@@ -1466,6 +1505,7 @@ void CorePlayback::play()
 {
     playing = true;
     theHost().playing = true;
+    plugins::UtauSinger::setTransportPlaying (true);
     carve_engine_set_playing (engine, 1);
 }
 
@@ -1473,6 +1513,7 @@ void CorePlayback::stop()
 {
     playing = false;
     theHost().playing = false;
+    plugins::UtauSinger::setTransportPlaying (false);
     carve_engine_set_playing (engine, 0);
 }
 

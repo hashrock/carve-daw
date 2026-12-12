@@ -5,7 +5,7 @@
 namespace carve::sync::detail
 {
 
-std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const model::Pattern& pattern,
+std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const model::Pattern& pattern,
                                               double patternLength, double clipLength, int transpose,
                                               double clipStartBeat, const tracktion::tempo::Sequence& tempo)
 {
@@ -26,7 +26,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
         double start, length;
         int pitch, velocity;
         juce::String lyric;
-        plugins::UtauPlugin::Timing timing;
+        plugins::UtauSinger::Timing timing;
         int vibrato, portamentoMs;
     };
 
@@ -92,7 +92,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
             const auto& note = placed[i];
             const auto startSec = secondsAt (note.start);
 
-            plugins::UtauPlugin::NoteContext context;
+            plugins::UtauSinger::NoteContext context;
             context.lyric = note.lyric;
             context.pitch = note.pitch;
             context.velocity = note.velocity;
@@ -151,8 +151,8 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
 
                 // What the curve is within the note's window: its ends,
                 // and every point between them.
-                const auto from = patternBeatAt (startSec - plugins::UtauPlugin::pitchLookBehindSec);
-                const auto to = patternBeatAt (startSec + plugins::UtauPlugin::pitchWindowEndSec (context));
+                const auto from = patternBeatAt (startSec - plugins::UtauSinger::pitchLookBehindSec);
+                const auto to = patternBeatAt (startSec + plugins::UtauSinger::pitchWindowEndSec (context));
                 std::uint64_t h = 1469598103934665603ull;
                 auto mix = [&h] (double v) { h = (h ^ (std::uint64_t) std::llround (v * 1.0e6)) * 1099511628211ull; };
 
@@ -190,7 +190,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
                 else
                     triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
 
-                const auto message = plugins::UtauPlugin::createTrigger (id, skipSec);
+                const auto message = plugins::UtauSinger::createTrigger (id, skipSec);
                 wanted.push_back ({ juce::jmax (0.0, triggerBeat),
                                     juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
             };
@@ -213,10 +213,10 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
 // The modelled singer's clips, likewise triggers in place of notes, but a
 // part at a time: how a note is sung depends on its whole phrase, so the
 // singer plans each repeat of a clip's notes together (see
-// VocalModelPlugin). The part is keyed by the clip and the repeat, so the
+// VocalModelSinger). The part is keyed by the clip and the repeat, so the
 // same notes in the same place keep their ids, and an edit to them changes
 // what the ids sing rather than the clip.
-std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& singer, const model::Pattern& pattern,
+std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& singer, const model::Pattern& pattern,
                                                    double patternLength, double clipLength, int transpose,
                                                    double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                                                    const juce::String& clipKey)
@@ -275,7 +275,7 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& si
             else
                 triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
 
-            const auto message = plugins::VocalModelPlugin::createTrigger (prepared[i].id, skipSec);
+            const auto message = plugins::VocalModelKernel::createTrigger (prepared[i].id, skipSec);
             wanted.push_back ({ juce::jmax (0.0, triggerBeat),
                                 juce::MemoryBlock (message.getSysExData(), (size_t) message.getSysExDataSize()) });
         }

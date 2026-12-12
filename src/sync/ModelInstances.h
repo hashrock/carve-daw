@@ -13,6 +13,8 @@ namespace te = tracktion;
 namespace carve::plugins
 {
 class HostedInstance;
+class UtauSinger;
+class VocalModelSinger;
 }
 
 // The plugins a song plays, found from the song alone: each plugin's tree in
@@ -55,30 +57,43 @@ public:
     // ("group:<id>" or "return:<id>"), or empty for the master's chain.
     virtual CorePluginRef effect (const juce::String& ownerId, const juce::String& effectId) = 0;
 
-    // A singer's instrument (UtauPlugin, VocalModelPlugin), which prepares
-    // the notes its triggers name; null for any other.
-    virtual te::Plugin* singer (const juce::String& generatorId) = 0;
+    // What prepares the notes a singer's triggers name: one of the two for a
+    // singer, neither for any other generator.
+    struct Singer
+    {
+        plugins::UtauSinger* utau = nullptr;
+        plugins::VocalModelSinger* vocalModel = nullptr;
+    };
+    virtual Singer singer (const juce::String& generatorId) = 0;
 };
 
 // The instances as the song names them: each plugin's tree in the song, and
 // what the sync keeps for its model id (plugins::LiveShared) -- an external
-// plugin's instance, a Carve plugin's Shared. No te::Plugin, te::Edit or
-// EditSync is asked, except `singers`, the Edit whose singers prepare the
-// notes (until the preparing moves out of their tracktion plugins).
+// plugin's instance, a Carve plugin's Shared, a singer. No te::Plugin,
+// te::Edit or EditSync is asked.
 class ModelInstances : public CoreInstances
 {
 public:
-    explicit ModelInstances (const model::Song& songToPlay, te::Edit* singers = nullptr);
+    explicit ModelInstances (const model::Song& songToPlay);
 
     CorePluginRef instrument (const juce::String& generatorId) override;
     CorePluginRef effect (const juce::String& ownerId, const juce::String& effectId) override;
-    te::Plugin* singer (const juce::String& generatorId) override;
+
+    // The singer kept for the generator's model id, made if there is none,
+    // and told what the song says it sings with: the voicebank and the voice,
+    // or the modelled voice's knobs and language. Message thread.
+    Singer singer (const juce::String& generatorId) override;
 
 private:
     const model::Song& song;
-    te::Edit* singerEdit;
     std::map<juce::String, juce::ValueTree> effects;   // every EFFECT of the song, by id
 };
+
+// What a new instrument of PLUGIN type `type` starts as, for a generator the
+// song keeps no settings for yet: the type's defaults, and for some a sound
+// of their own (a new synth's). What InstrumentSync makes one from, and what
+// carve-core plays until the song keeps one.
+juce::ValueTree newInstrumentState (const juce::String& type);
 
 // One parameter a generator's automation lane can follow: its instrument's
 // (`target` model::AutomationLane::instrumentTarget) or one of its insert

@@ -1049,18 +1049,49 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - ミキサーのフェーダーは +6 dB より上を指定しないので、アプリで作った曲の音は変わらない。サンプル曲 4 つ、デモ、曲 A・C〜G の WAV は、直す前とバイト単位で同じだった。
 - 検査の範囲は、13c より前の -14〜-4 dB に戻した (いまは -11.2 dB)。
 
-**まだ tracktion に頼っているところ (13d で消すもの)**
+**まだ tracktion に頼っているところ**: 13c2 の節の終わりにまとめ直した。
 
-- Edit と EditSync。アプリはいまも曲を Edit に写す。殻は作られるが、グラフは作られない (再生のコンテキストを確保しない)。EditSync が要る理由は次のとおり。
-  - 歌い手: `ModelInstances::singer` が Edit の `UtauPlugin` / `VocalModelPlugin` から歌い手を取る。
-  - carve-core の入口 (`CorePlayback::start`、`CoreExport::prepare`、`CoreAnalysis::prepare`、`renderWithCore`) が `te::Edit` を受け取る: 歌い手、マスタリングのオンオフ (`isMasteringActive`)、書き出すトラック (`tracksToDo`)、ゲームループの範囲、曲の長さ、テンポ (`tempoSequence`)。
-  - Pattern モードの audition (`sync::Audition` は `EditSync.h` にある)。
-  - Break の音は殻が持ち主の `Shared` に書く。リファレンスの再生 (`ReferencePlayer`) は carve-core ではまだ鳴らない (tracktion のグラフがないので、いまは鳴らない)。
-  - `PluginEditorWindow` とプリセットバーは `HostedPlugin` を受け取る。Lab のオートメーションの一覧は `getAutomatableParameters`。
-- 殻 (`KernelPlugin`、`HostedPlugin` ほか)、`TracktionBridge`、`PluginManager` への型の登録、`te::Engine`。
-- メーターの tracktion 側 (`LevelMeterView::update (te::LevelMeasurer*)`、ミキサーの `getLevelMeterPlugin`)。carve-core の peaks があるかぎり使われない。playground のストーリーがまだこちらで描いている。
-- `Transport` / `TransportBar` / `MidiInputController` は `te::TimePosition` と Edit の `tempoSequence` を使う。
-- 検査: `carve-sync-tests` (EditSync の性質、Quint のトレースを EditSync で再生する `[quint]`)、`--check-dry-replay`、`--check-signal-path`、`--check-reinitialise`、`--audition-presets` は Edit / tracktion のプラグインを通す。undo と「未保存」(`isSameDocument`) の検査は `[quint]` が持っているので、EditSync を消すときに model だけで再生するものに移す。
+### 段階 3 の 13c2: 歌い手と carve-core の入口を Edit から離す (2026-12-13)
+
+13c の残りのうち、歌い手と、carve-core の入口を Edit から離した。EditSync をアプリから外すところまでは届いていない (下の「13d の前に残っているもの」)。
+
+- **歌い手を殻から出した**。ノートの準備は `plugins::UtauSinger` と `plugins::VocalModelSinger` (`src/plugins/UtauSinger.{h,cpp}`、`VocalModelSinger.{h,cpp}`) がする。どちらも tracktion を使わない。持ち主は `LiveShared` で、キーは generator の model id (`inst:<id>`)。`forKey` が、そのキーの `Shared` に書き込む歌い手を作るか、あるものを返す。
+  - `UtauPlugin` と `VocalModelPlugin` は薄い殻になった。sync が作るとき (`ScopedCreation` のキーがあるとき) は持ち主の歌い手を使い、そうでなければ自分専用の歌い手を持つ。エディターのための関数は歌い手に渡すだけ。
+  - `ModelInstances::singer` は、持ち主の歌い手を返す。そのとき曲から設定を伝える: UTAU は音源と声 (`setVoicebank`、`setVoiceStyle`)、Modelled Voice はツマミの木と言語 (`setState`、`setEnglish`)。Modelled Voice の歌い手は、ツマミ (folds、Strength、Speed) とライブの歌詞を、渡された PLUGIN ツリーから読む。
+  - 準備の結果を使い回すかどうか (`compileClipsPreparing`) は、殻の `state` を見なくなった。代わりに generator の INSTRUMENT を入力に含める。歌い手の見分けは `weak_ptr` で付ける。
+  - 再生中かどうか (音源のフォルダーを見直さない条件) は、Edit のトランスポートでなく `UtauSinger::setTransportPlaying` で伝える (`CorePlayback::play` / `stop`)。13c からは Edit のトランスポートが動かないので、この条件はずっと偽になっていた。
+  - 歌い手の合成を待つ `waitForVoiceRenders` と、残りを数える `countPendingVoiceNotes` は、曲 (`model::Song`) を受け取る (`src/sync/SongPlugins.{h,cpp}`)。書き出し、解析、`renderWithCore` は、曲を組み立てたあと (歌い手がノートを準備したあと) に自分で待つ。
+- **carve-core の入口が `te::Edit` を受け取らなくなった**。
+  - `CorePlayback::start (devices, error)`、`CoreAnalysis::prepare (song, rate, error, mastering)`、`renderWithCore (song, rate, length, error, mastering)`。マスタリングを鳴らすかは引数で渡す。
+  - 書き出しは `CoreExportRequest` (ファイル、範囲、レート、ブロック、書き出すトラックを曲の名前で、マスターのプラグイン、マスタリング) を受け取る。まだ `te::Renderer::Parameters` を作る呼び出し側 (Export ウィンドウ、トラックのバウンス、チェック) のために、`coreExportRequestOf (params)` が変換する。プリロールは `applyPreroll (file, time, block, rate)`。
+  - Edit の `storeMissingPluginStates` を呼ばなくなった。曲が状態を持たないプラグインは、`ModelInstances` がその型の初期値で作る (`newInstrumentState`)。新しいシンセ (Slate) の初期の音 (矩形波、開いたローパス) も、ここで決める。`InstrumentSync` の殻もこれから作るので、両者は同じになる。
+  - ゲームループの範囲 (`getGameLoop (song, rate)`) と曲の長さ (`songLengthSeconds`) は、曲のテンポマップ (`tempoSequenceOf`) から求める。
+  - `carve-render` の書き出しは、Edit なしで `CoreExportRequest` を組み立てる。ただし、まだ曲を Edit に写している。外部プラグインのインスタンス、Break の音、Ducker のトリガー、GabberKick の描き直しを、殻が持ち主に書くからだ。写さないと、曲 A と曲 F の WAV が変わった (Edit なしで試して確かめた)。
+- **`sync::Audition`** は `src/sync/Audition.h` に移した (`auditionLengthBeats` も)。曲だけを見る関数 (`storeHostedPluginStates`、`forEachEffect`、`dropStaleInstrumentStates`) は `src/sync/SongPlugins.{h,cpp}` に移した。
+
+**確かめたこと**
+
+- サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main とバイト単位で同じ。曲 B は外部プラグイン (Pianoteq) が毎回揺れるので比べていない。Ogg とゲームループの書き出しも同じ。解析の JSON は、かかった時間の欄だけが違う。
+- `--check-core-playback`、`--check-core-export`、`--check-reinitialise`、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-dry-replay` (曲 E) がすべて通る。`--check-utau-resynthesis` は手元の音源で 14 件の想定外が出るが、直す前の main でも同じ 14 件。
+- `carve-tests`、`carve-sync-tests`、`./run.sh --check`。
+
+**13d の前に残っているもの** (13d で消すものと、まだそれを止めているもの)
+
+消すもの:
+
+- `te::Edit`、`EditSync` と、Edit に写す sync 一式 (`syncSongToEdit`、`ClipSync`、`InstrumentSync`、`EffectSync`、`MixerSync` の Edit 側、`AutomationSync`、`EffectChains`、`PluginBinding` の Edit 側、`storeMissingPluginStates`)。
+- 殻: `KernelPlugin` と、それを継いだ Carve のプラグイン全部 (`UtauPlugin`、`VocalModelPlugin` ほか)、`HostedPlugin`、`TracktionBridge`、`PluginManager` への型の登録、`te::Engine`。
+- `coreExportRequestOf`、`applyPreroll (te::Renderer::Parameters&)`、`te::Renderer::Parameters` を作る呼び出し側。
+
+まだ止めているもの (13d より前か、13d の中でやる):
+
+1. **殻が持ち主に書くもの**。外部プラグインの `HostedInstance` (`HostedPlugin` が作る)、Break の音 (`BreakPlugin::setSource`)、Ducker のトリガー (`syncDuckers` が Edit を受け取る。使うのはキックの名前だけ)、GabberKick の描き直し、サンプラーと SF2 の音 (再生のときだけ)。Edit を使わずに、曲から持ち主へ書く sync (歌い手の `forKey` と同じ形) が要る。これがないと、`carve-render` もアプリも Edit を作るのをやめられない。
+2. **エディター**。Carve の楽器とエフェクトのエディターは、どれも `InstrumentEditorBase<殻の型>` の上にある (殻のパラメーター、`getShared`、`writeSetting`)。`PluginEditorWindow` とプリセットバーも `HostedPlugin` を受け取る。殻を消すには、エディターを「PLUGIN ツリー + 持ち主の `Shared` + `plugins::Parameter`」の上に載せ替える必要がある。数が多い (30 前後) ので、13d の最大の作業になる。
+3. **Lab のオートメーションの一覧** (`getAutomatableParameters`)。`automatableParametersOf` に替える。
+4. **メーター**。`LevelMeterView::update (te::LevelMeasurer*)` とミキサーの `getLevelMeterPlugin`。playground のストーリーが使っている。
+5. **アプリの残り**。`Transport` / `TransportBar` / `MidiInputController` が `te::TimePosition` と Edit の `tempoSequence` を使う。Export ウィンドウ、トラックのバウンス (`TrackBouncer`)、ミキサー、プレイリストも Edit を受け取る。
+6. **音声クリップのループ情報**。`coreSongOf` は、伸縮するクリップを見分けるのに `te::AudioFile` (`te::Engine`) を使う (`toCoreSong` は `te::Engine::getEngines()` から取る)。JUCE のリーダーのメタデータで読み直す必要がある。
+7. **検査**。`carve-sync-tests` (EditSync の性質と、Quint のトレースを EditSync で再生する `[quint]`)。undo と「未保存」(`isSameDocument`) の検査を、model と carve-core だけで再生するものに移す。`--check-dry-replay`、`--check-reinitialise`、`--audition-presets`、`CorePlaybackCheck` / `CoreExportCheck` も Edit を作る。
 
 ### 決めること
 

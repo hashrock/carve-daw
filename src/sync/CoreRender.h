@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -20,12 +21,12 @@ struct CarveDry;
 struct CarveEngine;
 struct CarveEngineAudio;
 
-// An experiment toward replacing tracktion's playback with carve-core's (the
-// Rust engine in carve-core/; carve-core/docs/README.md): a song rendered with
-// carve-core deciding when every note sounds and mixing the tracks, while
-// the instruments are still this app's plugins, set up by EditSync exactly as
-// for playback and called directly, outside tracktion's graph. The song
-// itself comes from the model (CoreSong.h); of the Edit, only its plugins.
+// A song played and rendered by carve-core (the Rust engine in carve-core/;
+// carve-core/docs/README.md): carve-core decides when every note sounds and
+// mixes the tracks, and calls this app's plugins -- Carve's kernels, external
+// plugins' instances -- through the host below. The song comes from the
+// model (CoreSong.h), the plugins from what is kept for their model ids
+// (ModelInstances.h): no te::Edit.
 //
 // Only under CARVE_RUST_WAVETABLE, which links carve-core. What it carries:
 // generators playing patterns, insert effects, sidechains, volume and pan
@@ -42,10 +43,32 @@ struct CoreRender
     juce::StringArray skipped;   // what was left out, and why
 };
 
-// `edit` must have been synced from `song` (syncSongToEdit). Renders
-// `lengthSeconds` from the start in `blockSize` blocks; an error on failure.
-std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& song, double sampleRate,
-                                          double lengthSeconds, juce::String& error);
+// Renders `lengthSeconds` of `song` from the start; an error on failure.
+// `mastering`: whether the mastering chain is heard.
+std::optional<CoreRender> renderWithCore (const model::Song& song, double sampleRate, double lengthSeconds,
+                                          juce::String& error, bool mastering = true);
+
+// What an export or a bounce renders, after applyPreroll (RenderPreroll.h):
+// the range, the rate and block size, the file, and which tracks -- by the
+// names the song gives them, a generator's id, "group:<id>" or "return:<id>"
+// (a group brings the tracks that play through it, as tracktion's graph
+// does); none, every one. useMasterPlugins off: no master effects and no
+// master fader. checkNodesForAudio: an export of nothing is an error.
+struct CoreExportRequest
+{
+    juce::File destFile;
+    te::TimeRange time;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    std::optional<std::set<juce::String>> tracks;
+    bool useMasterPlugins = true;
+    bool checkNodesForAudio = true;
+    bool mastering = true;
+};
+
+// The request a te::Renderer::Parameters makes, for the callers that still
+// build one: its tracksToDo by the song's names, its Edit's mastering switch.
+CoreExportRequest coreExportRequestOf (const te::Renderer::Parameters&);
 
 // An export or a bounce rendered by carve-core in tracktion's Renderer's
 // place: the same Renderer::Parameters, after applyPreroll (RenderPreroll.h),
@@ -67,7 +90,7 @@ public:
     // not carry yet is left out of the file, said in getSkipped: there is no
     // other engine to render it. `audition`: a pattern played in Pattern
     // mode instead of the song (a bounce of it).
-    static std::unique_ptr<CoreExport> prepare (const te::Renderer::Parameters&, const model::Song&, juce::String& error,
+    static std::unique_ptr<CoreExport> prepare (const CoreExportRequest&, const model::Song&, juce::String& error,
                                                 const std::optional<Audition>& audition = std::nullopt);
     ~CoreExport();
 
@@ -115,10 +138,10 @@ private:
 class CoreAnalysis
 {
 public:
-    // `edit` must have been synced from `song` and outlive the analysis.
-    // Nothing (and `error`) on failure.
-    static std::unique_ptr<CoreAnalysis> prepare (te::Edit& edit, const model::Song& song, double sampleRate,
-                                                  juce::String& error);
+    // Nothing (and `error`) on failure. `mastering`: whether the mastering
+    // chain is heard.
+    static std::unique_ptr<CoreAnalysis> prepare (const model::Song& song, double sampleRate, juce::String& error,
+                                                  bool mastering = true);
     ~CoreAnalysis();
 
     CoreAnalysis (const CoreAnalysis&) = delete;
@@ -195,7 +218,7 @@ class CorePlayback : private juce::AudioIODeviceCallback,
 public:
     // Starts on `devices`' current device, silent until a song is loaded.
     // Nothing (and `error`) if carve-core would not start.
-    static std::unique_ptr<CorePlayback> start (te::Edit& edit, juce::AudioDeviceManager& devices, juce::String& error);
+    static std::unique_ptr<CorePlayback> start (juce::AudioDeviceManager& devices, juce::String& error);
     ~CorePlayback() override;
 
     CorePlayback (const CorePlayback&) = delete;
@@ -248,7 +271,7 @@ public:
     std::optional<std::pair<float, float>> takePeaks (const juce::String& id, const void* reader);
 
 private:
-    CorePlayback (te::Edit&, juce::AudioDeviceManager&);
+    explicit CorePlayback (juce::AudioDeviceManager&);
 
     bool suspended = false;
     bool open (double sampleRate, juce::String& error);
@@ -264,7 +287,6 @@ private:
     // Releases the guide notes.
     void timerCallback() override;
 
-    te::Edit& edit;
     juce::AudioDeviceManager& devices;
     ::CarveEngine* engine = nullptr;
     ::CarveEngineAudio* audio = nullptr;   // the device's; freed only once it is off the device

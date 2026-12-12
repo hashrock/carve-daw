@@ -131,10 +131,10 @@ namespace
         auto edit = te::Edit::createSingleTrackEdit (engine);
         sync::EditSync editSync (song, *edit);
         pump (20);
-        sync::flushSamplerLoads (*edit);
+        sync::flushSamplerLoads (*edit, song);
         edit->getTransport().freePlaybackContext();
 
-        auto playback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, pass.error);
+        auto playback = sync::CorePlayback::start (engine.getDeviceManager().deviceManager, pass.error);
         if (playback == nullptr)
             return pass;
         editPlaying = edit.get();
@@ -326,8 +326,8 @@ namespace
                 checkEdit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
                 sync::setMasteringActive (*checkEdit, true);
                 sync::syncSongToEdit (s, *checkEdit);
-                sync::flushSamplerLoads (*checkEdit);
-                analysis = sync::CoreAnalysis::prepare (*checkEdit, s, sampleRate, analysisError);
+                sync::flushSamplerLoads (*checkEdit, s);
+                analysis = sync::CoreAnalysis::prepare (s, sampleRate, analysisError, sync::isMasteringActive (*checkEdit));
                 if (analysis != nullptr && ! analysis->run (analysisError))
                     analysisError = "no report: " + analysisError;
             }
@@ -400,7 +400,7 @@ namespace
             auto quiet = te::Edit::createSingleTrackEdit (engine);
             sync::EditSync quietSync (copy, *quiet);
             pump (20);
-            sync::flushSamplerLoads (*quiet);
+            sync::flushSamplerLoads (*quiet, copy);
             return exportWithCore (*quiet, copy, rate, 2.0);
         };
         auto fileApart = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)

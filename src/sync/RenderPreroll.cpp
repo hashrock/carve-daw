@@ -1,4 +1,5 @@
 #include "RenderPreroll.h"
+#include "SongTempo.h"
 
 #include "plugins/Loudness.h"
 
@@ -16,9 +17,17 @@ juce::int64 getPrerollSamples (int blockSize, double sampleRate)
 
 PrerollRender applyPreroll (te::Renderer::Parameters& params)
 {
+    auto render = applyPreroll (params.destFile, params.time, params.blockSizeForAudio, params.sampleRateForAudio);
+    params.audioFormat = (*render.formats)->getWavFormat();
+    params.bitDepth = 32;   // float
+    return render;
+}
+
+PrerollRender applyPreroll (juce::File& destFile, te::TimeRange& time, int blockSize, double sampleRate)
+{
     PrerollRender render;
-    render.destination = params.destFile;
-    render.prerollSamples = getPrerollSamples (params.blockSizeForAudio, params.sampleRateForAudio);
+    render.destination = destFile;
+    render.prerollSamples = getPrerollSamples (blockSize, sampleRate);
 
     // In the temporary folder, not beside the destination. It was beside it
     // once, but inside the App Sandbox a destination picked in a save panel
@@ -30,12 +39,8 @@ PrerollRender applyPreroll (te::Renderer::Parameters& params)
                                                + ".rendering.wav")
                             .getNonexistentSibling (false);
 
-    params.destFile = render.renderFile;
-    params.audioFormat = (*render.formats)->getWavFormat();
-    params.bitDepth = 32;   // float
-    params.time = params.time.withStart (params.time.getStart()
-                                           - te::TimeDuration::fromSamples (render.prerollSamples,
-                                                                            params.sampleRateForAudio));
+    destFile = render.renderFile;
+    time = time.withStart (time.getStart() - te::TimeDuration::fromSamples (render.prerollSamples, sampleRate));
     return render;
 }
 
@@ -248,13 +253,14 @@ void discardPreroll (const PrerollRender& render)
 }
 
 //==============================================================================
-std::optional<GameLoop> getGameLoop (const model::Song& song, const te::Edit& edit, double sampleRate)
+std::optional<GameLoop> getGameLoop (const model::Song& song, double sampleRate)
 {
     if (! song.hasLoopRange())
         return std::nullopt;
 
-    const auto start = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (song.getLoopStart()));
-    const auto end = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (song.getLoopEnd()));
+    const auto tempo = tempoSequenceOf (song);
+    const auto start = tempo.toTime (te::BeatPosition::fromBeats (song.getLoopStart()));
+    const auto end = tempo.toTime (te::BeatPosition::fromBeats (song.getLoopEnd()));
 
     GameLoop loop;
     loop.range = { te::TimePosition(), end };

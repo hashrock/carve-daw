@@ -477,6 +477,7 @@ set(CARVE_CORE_SOURCES
     src/sync/PluginBinding.cpp
     src/sync/ModelInstances.h
     src/sync/ModelInstances.cpp
+    src/sync/SongPlugins.cpp
     src/sync/MixerSync.h
     src/sync/MixerSync.cpp
     src/sync/AutomationSync.h
@@ -591,6 +592,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/BreakAnalysis.cpp
     src/plugins/UtauPlugin.h
     src/plugins/UtauPlugin.cpp
+    src/plugins/UtauSinger.cpp
     src/plugins/UtauKernel.h
     src/plugins/UtauKernel.cpp
     src/voice/Voicebank.h
@@ -609,6 +611,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/VocalModelKernel.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
+    src/plugins/VocalModelSinger.cpp
     src/plugins/NoteMonitorKernel.h
     src/plugins/NoteMonitorKernel.cpp
     src/plugins/NoteMonitorPlugin.h)

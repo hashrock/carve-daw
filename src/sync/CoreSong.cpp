@@ -15,8 +15,8 @@
 #include "plugins/EffectTypes.h"
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
-#include "plugins/UtauPlugin.h"
-#include "plugins/VocalModelPlugin.h"
+#include "plugins/UtauSinger.h"
+#include "plugins/VocalModelSinger.h"
 
 namespace carve::sync
 {
@@ -426,18 +426,13 @@ namespace
     juce::Array<juce::var> midiClipsOf (const model::Song& song, const model::Generator& generator, const tempo::Sequence& tempo,
                                         double sampleRate, const Listening& listening, CoreInstances& instances)
     {
-        const auto content = findNoteContent (generator.getType());
-        auto* instrument = content == NoteContent::voicebankTriggers || content == NoteContent::modelledTriggers
-                               ? instances.singer (generator.getId()) : nullptr;
-
-        // A singer's triggers name the notes its instance prepares: the pass
-        // EditSync made last, unless something it reads has changed since
+        // A singer's triggers name the notes its singer prepares: the pass
+        // made last, unless something it reads has changed since
         // (compileClipsPreparing), so a song built again re-plans nothing.
-        auto* singer = dynamic_cast<plugins::UtauPlugin*> (instrument);
-        auto* vocalModel = dynamic_cast<plugins::VocalModelPlugin*> (instrument);
+        const auto singer = instances.singer (generator.getId());
 
         const auto* audition = listening.audition ? &*listening.audition : nullptr;
-        const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer, vocalModel, audition,
+        const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer.utau, singer.vocalModel, audition,
                                                              audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
 
         std::vector<juce::var> clips;

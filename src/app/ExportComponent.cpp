@@ -524,7 +524,7 @@ std::optional<sync::GameLoop> ExportComponent::getSelectedGameLoop() const
     if (! isGameLoopExport())
         return std::nullopt;
 
-    return sync::getGameLoop (song, edit, (double) sampleRateBox.getSelectedId());
+    return sync::getGameLoop (song, (double) sampleRateBox.getSelectedId());
 }
 
 sync::RenderOutput ExportComponent::getRenderOutput() const
@@ -848,7 +848,7 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
     // before they are done has holes where they go. Switching to the song can
     // have just asked for a phrase's worth, so this waits for them -- on the
     // message thread, which the workers do not need.
-    if (! sync::waitForVoiceRenders (edit, 300000))
+    if (! sync::waitForVoiceRenders (song, 300000))
         setStatus (TRANS ("Some sung notes were still being synthesised"), errorColour);
 
     jobs = std::move (newJobs);

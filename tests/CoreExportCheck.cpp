@@ -57,7 +57,7 @@ namespace
         auto& edit = *owned;
         sync::EditSync editSync (song, edit);
         pump (20);
-        sync::flushSamplerLoads (edit);
+        sync::flushSamplerLoads (edit, song);
         const auto tracks = tracksOf (edit);
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-export-check.wav").getNonexistentSibling();

@@ -56,7 +56,7 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
 
     // A singer's notes are synthesised on worker threads; a render started
     // before they are in has holes where they go.
-    sync::waitForVoiceRenders (edit, 300000);
+    sync::waitForVoiceRenders (song, 300000);
 
     destination = file;
     destination.deleteFile();

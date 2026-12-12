@@ -582,7 +582,7 @@ void MainComponent::coreSongChanged()
 bool MainComponent::startCorePlayback()
 {
     juce::String error;
-    corePlayback = sync::CorePlayback::start (*edit, devices.getDeviceManager(), error);
+    corePlayback = sync::CorePlayback::start (devices.getDeviceManager(), error);
 
     if (corePlayback == nullptr)
     {
@@ -2231,7 +2231,7 @@ void MainComponent::addActivitySources()
     // opened, or a UST just imported, plays with holes where these go.
     activity.addSource ([this]() -> std::optional<Activity>
     {
-        const auto notes = voiceNotesLeft.update (sync::countPendingVoiceNotes (*edit));
+        const auto notes = voiceNotesLeft.update (sync::countPendingVoiceNotes (song));
 
         if (! notes)
             return std::nullopt;

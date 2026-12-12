@@ -6,7 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
-#include "EditSync.h"
+#include "Audition.h"
 #include "ModelInstances.h"
 #include "model/SongModel.h"
 

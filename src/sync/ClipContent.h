@@ -40,7 +40,7 @@ struct WantedController
 
 // A singer's clips carry no notes: a sung note starts before its beat and
 // depends on its neighbours, so each one is prepared by the singer and
-// played by a trigger placed where its sound begins (see UtauPlugin).
+// played by a trigger placed where its sound begins (see UtauSinger).
 // The trigger is the SysEx itself, compared byte for byte.
 struct WantedTrigger
 {
@@ -54,11 +54,11 @@ std::vector<WantedNote> wantedNotesFor (const model::Pattern&, double patternLen
 std::vector<WantedController> wantedControllersFor (const model::Generator&, const model::Pattern&,
                                                     double patternLength, double clipLength);
 
-std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const model::Pattern&,
+std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const model::Pattern&,
                                               double patternLength, double clipLength, int transpose,
                                               double clipStartBeat, const tracktion::tempo::Sequence& tempo);
 
-std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& singer, const model::Pattern&,
+std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& singer, const model::Pattern&,
                                                    double patternLength, double clipLength, int transpose,
                                                    double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                                                    const juce::String& clipKey);
@@ -91,7 +91,7 @@ struct CompiledClip
 // to fill, auditionLengthBeats) in place of the playlist: Pattern mode.
 std::vector<CompiledClip> compileClips (const model::Song&, const model::Generator&,
                                         const tracktion::tempo::Sequence& tempo,
-                                        plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
                                         const Audition* audition, double auditionLoopBeats);
 
 // compileClips for a generator whose instrument prepares its notes (a
@@ -107,7 +107,7 @@ std::vector<CompiledClip> compileClips (const model::Song&, const model::Generat
 // rest.
 std::vector<CompiledClip> compileClipsPreparing (const model::Song&, const model::Generator&,
                                                  const tracktion::tempo::Sequence& tempo,
-                                                 plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                                 plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
                                                  const Audition* audition, double auditionLoopBeats);
 
 // Whether a live clip already holds exactly this, so a steady-state resync

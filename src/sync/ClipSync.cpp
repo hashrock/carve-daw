@@ -214,7 +214,7 @@ const char* clipsScopeName (sync::NoteContent content)
 // position was reached.
 std::vector<CompiledClip> compileClips (const model::Song& song, const model::Generator& generator,
                                         const tracktion::tempo::Sequence& tempo,
-                                        plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
                                         const Audition* audition, double auditionLoopBeats)
 {
     std::vector<CompiledClip> compiled;
@@ -311,12 +311,11 @@ namespace
 {
     // What a singer's pass reads, as text: equal text, equal pass. See
     // compileClipsPreparing.
-    juce::String passInputsOf (const model::Song& song, const model::Generator& generator, const te::Plugin& singer,
+    juce::String passInputsOf (const model::Song& song, const model::Generator& generator,
                                std::uint32_t epoch, const Audition* audition, double auditionLoopBeats)
     {
         juce::MemoryOutputStream out;
         out << (int) epoch << '\n';
-        out << singer.state.toXmlString() << '\n';
 
         // The song's own properties, its tempo and its metre.
         for (int i = 0; i < song.state.getNumProperties(); ++i)
@@ -325,12 +324,12 @@ namespace
             if (const auto child = song.state.getChildWithName (type); child.isValid())
                 out << child.toXmlString() << '\n';
 
-        // The generator, without its mixer, its effects and what the plugin
-        // already holds (INSTRUMENT, captured from it).
+        // The generator, without its mixer and its effects. Its INSTRUMENT
+        // stays: the singer's knobs (the modelled voice plans with some).
         auto own = generator.state.createCopy();
         for (const auto& property : { model::ids::volumeDb, model::ids::pan, model::ids::mute, model::ids::solo, model::ids::groupId })
             own.removeProperty (property, nullptr);
-        for (const auto& type : { model::ids::AUTOMATION, model::ids::MODIFIERS, model::ids::SENDS, model::ids::EFFECTS, model::ids::INSTRUMENT })
+        for (const auto& type : { model::ids::AUTOMATION, model::ids::MODIFIERS, model::ids::SENDS, model::ids::EFFECTS })
             own.removeChild (own.getChildWithName (type), nullptr);
         out << own.toXmlString() << '\n';
 
@@ -350,30 +349,31 @@ namespace
 
 std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const model::Generator& generator,
                                                  const tracktion::tempo::Sequence& tempo,
-                                                 plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                                 plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
                                                  const Audition* audition, double auditionLoopBeats)
 {
-    te::Plugin* preparer = singer != nullptr ? static_cast<te::Plugin*> (singer) : vocalModel;
+    const void* preparer = singer != nullptr ? static_cast<const void*> (singer) : vocalModel;
     if (preparer == nullptr)
         return compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
 
     // Each singer's last pass, by the singer. The weak reference tells a
-    // singer since deleted from a new one made at the same address (an
-    // instrument rebuilt from the same state: same item id too), which has
-    // prepared nothing yet. A singer gone leaves its entry behind until the
-    // map is next cleared; a handful at most. Message thread only.
+    // singer since deleted from a new one made at the same address, which
+    // has prepared nothing yet. A singer gone leaves its entry behind until
+    // the map is next cleared; a handful at most. Message thread only.
     struct Pass
     {
-        te::Selectable::WeakRef singer;
+        std::weak_ptr<const void> singer;
         juce::String inputs;
         std::vector<CompiledClip> clips;
     };
-    static std::map<const te::Plugin*, Pass> lastPasses;
+    static std::map<const void*, Pass> lastPasses;
 
-    auto inputs = passInputsOf (song, generator, *preparer, singer != nullptr ? singer->getPreparedEpoch() : 0u,
+    const std::shared_ptr<const void> alive = singer != nullptr ? std::shared_ptr<const void> (singer->weak_from_this().lock())
+                                                                : std::shared_ptr<const void> (vocalModel->weak_from_this().lock());
+    auto inputs = passInputsOf (song, generator, singer != nullptr ? singer->getPreparedEpoch() : 0u,
                                 audition, auditionLoopBeats);
     if (const auto found = lastPasses.find (preparer);
-        found != lastPasses.end() && found->second.singer.get() == preparer && found->second.inputs == inputs)
+        found != lastPasses.end() && alive != nullptr && found->second.singer.lock() == alive && found->second.inputs == inputs)
         return found->second.clips;
 
     if (singer != nullptr)
@@ -390,7 +390,7 @@ std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const 
 
     if (lastPasses.size() > 32)
         lastPasses.clear();
-    lastPasses[preparer] = { preparer, std::move (inputs), compiled };
+    lastPasses[preparer] = { alive, std::move (inputs), compiled };
     return compiled;
 }
 
@@ -404,10 +404,12 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
     // A singer gets triggers in place of notes (see wantedTriggersFor),
     // and is told which of its notes are still in the song once they have
     // all been asked for.
-    auto* singer = content == Content::voicebankTriggers
-                       ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
-    auto* vocalModel = content == Content::modelledTriggers
+    auto* singerShell = content == Content::voicebankTriggers
+                            ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
+    auto* vocalShell = content == Content::modelledTriggers
                            ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
+    auto* singer = singerShell != nullptr ? &singerShell->getSinger() : nullptr;
+    auto* vocalModel = vocalShell != nullptr ? &vocalShell->getSinger() : nullptr;
 
     // The model's own tempo map: the Edit's, made the same way (SongTempo.h).
     const auto desired = compileClipsPreparing (song, generator, tempoSequenceOf (song), singer, vocalModel,

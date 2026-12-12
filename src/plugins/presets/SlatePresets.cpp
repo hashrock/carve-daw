@@ -15,7 +15,7 @@ namespace
     // its oscillators, filter and envelopes outright: what a preset leaves out
     // goes back to the synth's default (a sine through no filter with a tenth
     // of a second of attack), not to the brighter start a new Slate is given
-    // (EditSync's applyNewSynthDefaults).
+    // (sync::newInstrumentState).
     //
     // Units as the tree holds them: waveShape 0 off 1 sine 2 square 3 saw
     // 4 triangle 5 noise; level and masterLevel dB; tune semitones, fineTune

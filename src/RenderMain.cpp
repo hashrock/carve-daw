@@ -11,6 +11,9 @@
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
 #include "sync/RenderPreroll.h"
+#include "sync/SongPlugins.h"
+#include "sync/SongTempo.h"
+#include "model/AudioFormats.h"
 #include "export/AudioEncoder.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
@@ -316,30 +319,24 @@ void stampFixedOriginationTime (const juce::File& file)
 
 // The song as the Export window writes it (sync::CoreExport, then the trim
 // and the format of RenderPreroll.h): for a format other than a float WAV,
-// and for --game-loop. Te::Renderer::Parameters only carries the request.
-int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::String& name,
-                     const carve::model::Song& song)
+// and for --game-loop.
+int renderSongFile (const juce::File& outputFile, const juce::String& name, const carve::model::Song& song)
 {
-    // Render the whole edit plus a second of tail.
-    auto& engine = edit.engine;
-
-    const te::Edit::ScopedRenderStatus renderStatus (edit, true);
-
-    te::Renderer::Parameters params (edit);
+    // Render the whole song plus a second of tail.
+    carve::sync::CoreExportRequest params;
     params.destFile = outputFile;
-    params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
-    params.bitDepth = 24;
-    params.sampleRateForAudio = renderSampleRate;
-    params.blockSizeForAudio = renderBlockSize;
-    params.time = { te::TimePosition(),
-                    te::TimePosition::fromSeconds (edit.getLength().inSeconds() + 1.0) };
+    params.sampleRate = renderSampleRate;
+    params.blockSize = renderBlockSize;
+    params.time = { te::TimePosition(), te::TimePosition::fromSeconds (carve::sync::songLengthSeconds (song) + 1.0) };
+    params.mastering = renderMastering;
+    const juce::SharedResourcePointer<carve::model::AudioFormats> formats;
 
     carve::sync::RenderOutput output;
     output.bitDepth = 24;
 
     if (outputFile.hasFileExtension ("ogg"))
     {
-        output.format = engine.getAudioFileFormatManager().getOggFormat();
+        output.format = formats->readers.findFormatForFileExtension ("ogg");
         output.qualityIndex = carve::sync::defaultOggQualityIndex;
     }
     else if (outputFile.hasFileExtension ("m4a;mp3"))
@@ -365,7 +362,7 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
     if (renderGameLoop)
     {
-        const auto loop = carve::sync::getGameLoop (song, edit, renderSampleRate);
+        const auto loop = carve::sync::getGameLoop (song, renderSampleRate);
 
         if (! loop)
         {
@@ -379,15 +376,12 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
         std::cout << "Game loop: LOOPSTART=" << loop->loopStart << " LOOPLENGTH=" << loop->loopLength << "\n";
     }
-    params.usePlugins = true;
-    params.useMasterPlugins = true;
-    params.tracksToDo = te::toBitSet (te::getAllTracks (edit));
 
     outputFile.deleteFile();
 
     // Started early and trimmed afterwards: tracktion's first block is wrong
     // whenever the graph has latency. See RenderPreroll.h.
-    const auto preroll = carve::sync::applyPreroll (params);
+    const auto preroll = carve::sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
 
     juce::String error;
     auto core = carve::sync::CoreExport::prepare (params, song, error);
@@ -436,20 +430,22 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
         }
     }
 
+    // carve-core reads the song alone, but some of what it plays is still
+    // filled in by the tracktion shells the sync makes: an external plugin's
+    // instance, a break's audio, a ducker's triggers, a kick's drawing
+    // (plugins::LiveShared). So the song is synced to an Edit nobody plays,
+    // for them alone, until the sync fills those without one.
     auto edit = te::Edit::createSingleTrackEdit (engine);
     carve::sync::setMasteringActive (*edit, renderMastering);
     carve::sync::syncSongToEdit (song, *edit);
-
-    // No message loop is running here, so nothing would otherwise deliver the
-    // callback a sampler waits on and it would render silence.
-    carve::sync::flushSamplerLoads (*edit);
+    carve::sync::flushSamplerLoads (*edit, song);
 
    #ifdef CARVE_RUST_WAVETABLE
     if (outputFile.hasFileExtension ("json"))
     {
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto analysis = carve::sync::CoreAnalysis::prepare (*edit, song, renderSampleRate, error);
+        auto analysis = carve::sync::CoreAnalysis::prepare (song, renderSampleRate, error, renderMastering);
         auto report = analysis != nullptr ? analysis->run (error) : std::nullopt;
         if (! report)
         {
@@ -474,7 +470,8 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     {
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto rendered = carve::sync::renderWithCore (*edit, song, renderSampleRate, edit->getLength().inSeconds() + 1.0, error);
+        auto rendered = carve::sync::renderWithCore (song, renderSampleRate, carve::sync::songLengthSeconds (song) + 1.0,
+                                                      error, renderMastering);
         if (! rendered)
         {
             std::cerr << "carve-core render failed: " << error << "\n";
@@ -504,7 +501,7 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     }
    #endif
 
-    return renderEditToWav (*edit, outputFile, song.getName(), song);
+    return renderSongFile (outputFile, song.getName(), song);
 }
 
 // By number as listed, or by any substring of the name -- the same courtesy

@@ -118,12 +118,12 @@ void MixCheckComponent::start()
         sync::setMasteringActive (*edit, true);
     }
     sync::syncSongToEdit (song, *edit);
-    sync::flushSamplerLoads (*edit);
+    sync::flushSamplerLoads (*edit, song);
 
     auto next = std::make_unique<Job>();
 
     juce::String error;
-    next->analysis = sync::CoreAnalysis::prepare (*edit, song, rate, error);
+    next->analysis = sync::CoreAnalysis::prepare (song, rate, error, sync::isMasteringActive (*edit));
     if (next->analysis == nullptr)
     {
         view.setStatus (TRANS ("Could not analyse the song: <error>").replace ("<error>", error), true);

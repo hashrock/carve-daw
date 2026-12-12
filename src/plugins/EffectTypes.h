@@ -49,8 +49,9 @@ struct EffectDescriptor
     void (*registerType) (te::PluginManager&) = nullptr;
 
     // Settings a brand new insert starts from where they differ from the
-    // property defaults saved songs depend on; nullptr for none.
-    void (*applyInsertDefaults) (te::Plugin&) = nullptr;
+    // property defaults saved songs depend on, written into its PLUGIN tree;
+    // nullptr for none.
+    void (*writeInsertDefaults) (juce::ValueTree&) = nullptr;
 
     // Brings a stored state saved by an older engine type for this effect up
     // to what the engine type reads now (tracktion's filter kept its mode as
@@ -75,8 +76,10 @@ juce::String getEngineEffectType (const juce::String& type);
 // Registers every effect class of our own (EngineSetup).
 void registerEffectTypes (te::PluginManager&);
 
-// Applies the row's new-insert settings to a plugin just built for `type`.
-void applyInsertedEffectDefaults (const juce::String& type, te::Plugin&);
+// The PLUGIN tree a new insert of model effect type `type` starts from: the
+// engine's type for it and the row's new-insert settings. What EffectSync
+// builds a new one from, and what carve-core plays until the song keeps one.
+juce::ValueTree newEffectState (const juce::String& type);
 
 // Applies the row's state migration, if any, to a stored state of `type`.
 void migrateEffectState (const juce::String& type, juce::ValueTree& state);

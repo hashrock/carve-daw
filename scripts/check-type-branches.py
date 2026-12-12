@@ -63,7 +63,7 @@ BASELINE = {
     "src/model/ModelProblems.cpp": 6,
     "src/model/SongModel.cpp": 5,
     "src/sync/CoreSong.cpp": 1,
-    "src/sync/EditSync.cpp": 1,
+    "src/sync/SongPlugins.cpp": 1,
     "src/sync/EffectChains.cpp": 1,
     "src/sync/EffectSync.cpp": 1,
     "src/sync/InstrumentSync.cpp": 6,

@@ -24,13 +24,12 @@ namespace
         manager.createBuiltInType<PluginType>();
     }
 
-    // Through setParameter, which moves the parameter and its tree together:
-    // a bare property write moves only the tree (see applyNewSynthDefaults).
-    template <typename PluginType>
-    void startAtInsertedOutput (te::Plugin& plugin)
+    // The output knob, turned down to where a new insert comes in about at
+    // unity.
+    template <typename PluginType, typename Kernel>
+    void startAtInsertedOutput (juce::ValueTree& state)
     {
-        if (auto* typed = dynamic_cast<PluginType*> (&plugin))
-            typed->outputDb->setParameter (PluginType::insertedOutputDb, juce::sendNotificationSync);
+        state.setProperty (Kernel::parameters[Kernel::outputDb].property, PluginType::insertedOutputDb, nullptr);
     }
 
     std::vector<EffectDescriptor> makeDescriptors()
@@ -56,9 +55,9 @@ namespace
             { "lowpass", "Low / High Pass", "Filter", FilterPlugin::xmlTypeName, nullptr,
               S::none, &registerBuiltIn<FilterPlugin>, nullptr, &migrateFilterState },
             { DistortionPlugin::xmlTypeName, "Distortion", "Dist", nullptr, nullptr,
-              S::none, &registerBuiltIn<DistortionPlugin>, &startAtInsertedOutput<DistortionPlugin> },
+              S::none, &registerBuiltIn<DistortionPlugin>, &startAtInsertedOutput<DistortionPlugin, kernels::distortion::Distortion> },
             { SaturationPlugin::xmlTypeName, "Saturation", "Sat", nullptr, nullptr,
-              S::none, &registerBuiltIn<SaturationPlugin>, &startAtInsertedOutput<SaturationPlugin> },
+              S::none, &registerBuiltIn<SaturationPlugin>, &startAtInsertedOutput<SaturationPlugin, kernels::saturation::Saturation> },
             { BitcrusherPlugin::xmlTypeName, "Bitcrusher", "Crush", nullptr, nullptr,
               S::none, &registerBuiltIn<BitcrusherPlugin> },
             { DuckerPlugin::xmlTypeName, "Ducker (Kick Designer)", "Duck", nullptr, nullptr,
@@ -120,11 +119,14 @@ void registerEffectTypes (te::PluginManager& manager)
             descriptor.registerType (manager);
 }
 
-void applyInsertedEffectDefaults (const juce::String& type, te::Plugin& plugin)
+juce::ValueTree newEffectState (const juce::String& type)
 {
+    juce::ValueTree state (te::IDs::PLUGIN);
+    state.setProperty (te::IDs::type, getEngineEffectType (type), nullptr);
     if (const auto* descriptor = findEffectDescriptor (type);
-        descriptor != nullptr && descriptor->applyInsertDefaults != nullptr)
-        descriptor->applyInsertDefaults (plugin);
+        descriptor != nullptr && descriptor->writeInsertDefaults != nullptr)
+        descriptor->writeInsertDefaults (state);
+    return state;
 }
 
 void migrateEffectState (const juce::String& type, juce::ValueTree& state)

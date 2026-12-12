@@ -73,4 +73,9 @@ tempo::Sequence tempoSequenceOf (const model::Song& song)
     return tempo::Sequence (std::move (tempos), std::move (signatures), lengthOfOneBeat);
 }
 
+double songLengthSeconds (const model::Song& song)
+{
+    return tempoSequenceOf (song).toTime (tracktion::BeatPosition::fromBeats (song.getLengthBeats())).inSeconds();
+}
+
 } // namespace carve::sync

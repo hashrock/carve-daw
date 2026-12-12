@@ -26,11 +26,11 @@ void pump (int ms)
     juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
 }
 
-plugins::UtauPlugin* findSinger (te::Edit& edit)
+plugins::UtauSinger* findSinger (te::Edit& edit)
 {
     for (auto* track : te::getAudioTracks (edit))
         if (auto* singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
-            return singer;
+            return &singer->getSinger();
 
     return nullptr;
 }
@@ -40,7 +40,7 @@ struct Counts
     int submitted = 0, synthesised = 0, skipped = 0;
     double cpuSeconds = 0.0;
 
-    static Counts of (const plugins::UtauPlugin& singer)
+    static Counts of (const plugins::UtauSinger& singer)
     {
         return { singer.getNumSubmitted(), singer.getNumSynthesised(), singer.getNumSkipped(),
                  singer.getBackgroundSeconds() };
@@ -55,7 +55,7 @@ struct Counts
 // Lets EditSync's resync run, then waits for the workers. A sync can be held
 // back behind a timer, so the loop is pumped until nothing new has been sent
 // for a while and nothing is pending.
-double settle (plugins::UtauPlugin& singer)
+double settle (plugins::UtauSinger& singer)
 {
     const auto start = juce::Time::getMillisecondCounterHiRes();
     int lastSubmitted = -1, quiet = 0;

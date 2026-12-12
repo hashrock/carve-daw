@@ -9,7 +9,9 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "model/SongModel.h"
+#include "Audition.h"
 #include "PluginBinding.h"
+#include "SongPlugins.h"
 
 namespace te = tracktion;
 
@@ -34,76 +36,15 @@ namespace carve::sync
 // EditSync to the same Edit, tracks and all -- and an instrument left over
 // from the previous song would otherwise be taken for this one's and keep
 // its old patch. EditSync passes this on its first sync only.
-// Pattern mode: instead of the playlist, one pattern per generator -- the one
-// its window last showed -- each placed at beat zero on its own track, so the
-// user hears the patterns being worked on together and nothing else, Orion's
-// Pattern/Song switch. The transport loops over the longest of them and the
-// shorter ones repeat to fill that, so a one-bar hat pattern keeps going under
-// a four-bar bass line the way it would on the playlist. A generator with no
-// entry here plays nothing.
-struct Audition
-{
-    struct Entry
-    {
-        juce::String generatorId, patternId;
-        bool operator== (const Entry&) const = default;
-    };
-
-    // At most one entry per generator; the sync only ever looks a generator's
-    // own entry up, so order is immaterial but kept in generator order by the
-    // caller for stable value comparison.
-    std::vector<Entry> entries;
-
-    bool operator== (const Audition&) const = default;
-
-    const Entry* findEntry (const juce::String& generatorId) const
-    {
-        for (const auto& entry : entries)
-            if (entry.generatorId == generatorId)
-                return &entry;
-
-        return nullptr;
-    }
-};
-
-// The loop Pattern mode runs: the longest auditioned pattern's length, which
-// the others repeat to fill. Zero when no entry names a pattern with any
-// length. One definition, so the clips the sync builds and the loop range
-// the transport bar sets can never disagree about it.
-double auditionLengthBeats (const model::Song& song, const Audition& audition);
-
 void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstruments = false,
                      const Audition* audition = nullptr);
-
-// Reads each external plugin's state (its getStateInformation blob) back into
-// the song: the one setting a plugin keeps outside the song, since a plugin's
-// own window changes it without telling anyone. Every setting of Carve's own
-// plugins is in the song already (PluginBinding.h). Call before saving the
-// song, or comparing it with the one saved. No Edit is asked: the instances
-// are the ones the sync keeps for the plugins' model ids (plugins::LiveShared).
-void storeHostedPluginStates (const model::Song&);
-
-// Every effect of the song: each generator's, each group's and return's, the
-// master's and the mastering chain's.
-void forEachEffect (const model::Song&, const std::function<void (model::Effect)>&);
-
-// Keeps, of each generator's stored instrument states, only the one its type
-// plays (see model::Generator::getInternalState). For a song that has just
-// been loaded: it removes children without the undo manager, which is only
-// harmless while there is no history that remembers where they were.
-void dropStaleInstrumentStates (const model::Song& song);
 
 // Samplers pick their sounds up out of their own state from a message-loop
 // callback, so anything that renders straight after syncing would get silence.
 // A GUI's loop delivers that callback on its own a moment later; a headless
-// caller has to ask for it, and must do so before rendering.
-void flushSamplerLoads (te::Edit& edit);
-
-// Singers synthesise their notes on worker threads (see UtauPlugin), and a
-// render started before they finish has holes where those notes go. Blocks
-// until every singer in the edit is done, or the timeout passes; false if one
-// was not. flushSamplerLoads waits for these too.
-bool waitForVoiceRenders (te::Edit& edit, int timeoutMs);
+// caller has to ask for it, and must do so before rendering. Waits for the
+// singers of `song` too (waitForVoiceRenders).
+void flushSamplerLoads (te::Edit& edit, const model::Song& song);
 
 // The same two, counted rather than waited for, so a GUI can say how far
 // they have got: the samplers' sounds whose files are read, of those that
@@ -114,7 +55,6 @@ struct SoundsLoaded
 };
 
 SoundsLoaded countSamplerSounds (te::Edit& edit);
-int countPendingVoiceNotes (te::Edit& edit);
 
 // Keeps an Edit continuously in sync with a song model: any change to the
 // song tree triggers a debounced (coalesced per message-loop tick) full
