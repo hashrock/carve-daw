@@ -282,7 +282,42 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - 書き出しとトラックのバウンスは、まだ tracktion の `te::Renderer` で、メインの Edit のプラグインを鳴らしている。carve-core の再生も同じプラグインを呼ぶ。止まっていても、鍵盤の音のためにブロックごとに楽器を呼んでいる。そのため、スイッチがオンの間に書き出すと、2 つのスレッドが同じプラグインを同時に呼んでいた。
 - 直し方: 書き出しとバウンスで描いている間は、carve-core をデバイスから外して止める (`CorePlayback::setSuspended`)。曲の渡し直しも、プラグインを準備するので待たせる。終わったら戻して、曲を 1 回渡し直す。
 - `--check-core-playback` に「外している間は無音で位置も動かず、戻すとまた鳴る」を足した。
-- 段階 1 の 5 (書き出しそのものを carve-core で描く) は、まだ。
+- 段階 1 の 5 (書き出しそのものを carve-core で描く) は、下の「書き出しとバウンスを carve-core で」で済んだ。
+
+### 書き出しとバウンスを carve-core で (2026-12-12、段階 1 の 5)
+
+- carve-core で再生しているときは、書き出しの画面 (ミックス、ステム) とトラックのバウンスも carve-core で描く。
+  - `sync::CoreExport` が、tracktion の `te::Renderer::Parameters` をそのまま受け取る。`applyPreroll` で前に延ばした範囲を、tracktion と同じ float の WAV (BWAV の開始位置つき) に書く。そのあとの切り詰め、正規化、形式の変換は `finishPreroll` で、tracktion のときと同じ道を通る。
+  - `app::RenderJob` が、tracktion の `RenderTask` と `CoreExport` のどちらかを持つ。書き出しの画面と `TrackBouncer` はこれを使う。carve-core に渡せないもの (`toCoreSong` の `skipped`) がある曲は、ログに理由を書いて tracktion で描く。
+  - `tracksToDo` は、曲を削って表す。含まれるトラック、含まれるグループに流れ込むトラック (tracktion のグラフもグループが元のトラックを引き込む)、含まれるバスだけを残す。外したリターンへのセンドは消す。マスターのプラグインを使わないときは、マスターのエフェクトを外し、マスターのフェーダーを 0 dB にする。
+  - tracktion の描き方に合わせたこと: 範囲の手前の「前置きのブロック」(半分は止めたまま、半分は曲を進めて鳴らす)、ブロックの区切り (`blockSizeForAudio` のグリッド)、出力の遅延を前から捨てる長さ。
+  - 再生と同じプラグインを使うので、書き出しの前後で扱いを決めた。
+    - 書き出しのインスタンスは、自分の分も `baseClassInitialise` で数える。数がずれないので、書き出しが終わってもプラグインは初期化されたまま残る。前は、再生が初期化したプラグインを書き出しが `deinitialise` していた。
+    - 書き出しのレートとブロックの大きさで初期化する。前は、再生のレートのまま残り、再生と違うレートで書き出すと音程がずれていた。
+    - 再生が持っているプラグインは、書き出しの前に `deinitialise` と `initialise` で新品と同じ状態にする。書き出しのあとは、再生のレートとブロックの大きさに戻してから、同じようにする。こうすると、再生の続きの状態が書き出しに入らず、書き出しの残り (声、リバーブの尾) も再生に出ない。
+    - `reset()` だけでは足りない。再生が持ったまま `reset()` だけで始め直すと、9 種類が新品と違う音になる: Acoustic Drums、Piano、Bass Model、Bus Compressor、Overtop、Delay、Pitch Shifter、tracktion の Chorus と Phaser。段階 2 でプラグインの型を作るときに、`reset()` で始め直せるようにする。
+  - バウンスは、始めるときの曲を読む。前はバウンサーを作ったときの曲を持っていたので、別の曲を開いたあとのバウンスが前の曲を描いていた。
+  - パターンの試聴中のバウンス (Edit だけにある曲) は、carve-core が曲を読まないので tracktion のまま。
+- carve-core に足したもの:
+  - **再生の開始やシークで、鳴っている途中の音符を打ち直す** (`player.rs` の `strike_held`)。tracktion の MIDI クリップは、再生の開始とシークのたびに、その位置で鳴っているはずの音符を 0.1 ms 後に打ち直す (`MidiNodeHelpers::createMessagesForTime`)。その前に、そこまでのピッチベンド、コントローラー (番号順)、プログラムを送り直す。carve-core はこれまで打ち直さなかったので、曲の途中からの書き出しで長い音 (パッド、ベース) が欠けていた。再生でも同じで、途中から再生すると鳴り始めが tracktion と違っていた。
+    - 音符の組み方は JUCE の `updateMatchedPairs` に合わせた。鍵盤とチャンネルで組み、同じ鍵盤の次のノートオンでも前の音符は終わる。同時に 2 回打った鍵盤は、1 回だけ打ち直す。打ち直す順は、打った順。
+    - 送り直すコントローラーの値は、`schedule` で、チャンネルと種類ごとの時刻順の列に分けておく。音声スレッドでは、列ごとに二分探索するだけで済む。
+    - 停止すると、再生位置は聞こえている位置 (出力の遅延の分だけ手前) に戻る。このとき、イベントを読む位置も戻す。戻さないと、再生を続けたときに打ち直した音符の離す音がもう過ぎていて、鳴ったままになる (テストで確かめた)。
+    - ループの折り返しでは打ち直さない。tracktion も、折り返しがブロックの頭に来たときしか打ち直さない。
+    - (N)RPN とバンクセレクトは、ほかのコントローラーと同じに最後の値だけ送る。JUCE はこれらを特別に扱うが、Carve の曲にはまだ出てこない。
+  - **曲にないトラックを聞くサイドチェーンは、無音を聞く** (`Side::source` が `None`)。前は、サイドチェーンなしのエフェクトとして動いていた (コンプレッサーなら自分の音でかかる)。ステムで音源のトラックを外すと起きる。tracktion のグラフは、描かないトラックを無音として渡す。
+- `--check-core-playback` に「再生を止めて書き出した (44.1 kHz と 48 kHz) ファイルは、誰も鳴らしていない Edit からのものと同じで、そのあと続けて鳴らした音はどちらのレートでも同じ」を足した。直す前のコードでは、4 曲とも落ちる。
+- `carve-render --check-core-export [song.carve]` で確かめる。書き出しの画面と同じ設定 (48 kHz、512 サンプル) で tracktion と carve-core に描かせ、ファイルをサンプル単位で比べる。比べるものは、ミックス、曲の途中の範囲のミックス、グループに入っていない生成器ごとのステム (リターン込み、マスターなし)。`CARVE_CORE_EXPORT_DUMP=<フォルダ>` で両方の WAV を残せる。
+  - tracktion の描き出しは、同じ Edit で 2 回描くと揃わない (4OSC などの乱数の位相が前の描き出しから続く)。そのため、検査は描くたびに Edit を作り直す。
+- 結果 (48 kHz、512 サンプル):
+  - サンプル曲 4 曲と手元の曲 A、B、D、E、H は、全項目がビット単位で一致した。外部プラグイン (Pianoteq) のある曲 B も一致した。
+  - 曲 C: 曲の途中からのミックスだけ違う。ベースの 2 つの音符の終わりが、tracktion より 1 サンプル遅い。tracktion はイベントの時刻をブロックの頭からの秒で計算する。そのため丸め方が、範囲の始まる位置で変わる。曲の頭からの書き出しは一致する。carve-core は曲の頭からの絶対位置で丸めるので、どこから書き出しても同じ位置になる。
+  - 曲 F: -99 dB、途中からは -114 dB の差。マスタリングの Ozone (外部プラグイン) のせい。
+  - 曲 G: Modelled Drums (時刻から乱数を作る) の分だけ違う。直さない。
+  - 速さ: carve-core の書き出しは tracktion より 0.4〜0.6 秒ほど速い。tracktion はグラフを作る分が重い (サンプル曲で 0.5〜1.0 秒に対し 1.0〜1.7 秒)。
+- まだのもの:
+  - carve-core は、クリップの終わりに足したペダルを離すメッセージ (CC 64、66) も、打ち直しの前に送り直す。tracktion のクリップには、これらのメッセージは無い。比べた曲では、音は変わらなかった。
+  - コントローラーは、トラック全体から最後の値を送り直す。tracktion は、いま鳴っているクリップの中だけを見る。
 
 ## M3 (tracktion を外す) までの段取り (2026-12-12)
 
@@ -311,7 +346,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 2. ~~録音 (まず MIDI)。~~ 済んだ。オーディオの録音は Carve にもともと無い。
 3. ~~メーター: マスターとトラックごとのメーターを carve-core から取る。~~ 済んだ (上の「メーター」)。
 4. ~~再生位置の遅延補正と、大きな曲で編集したときの渡し直しの重さ。~~ 済んだ (上の「再生位置の遅延補正と渡し直しの重さ」)。
-5. 書き出しの画面とトラックのバウンスを carve-core に切り替える (M1 の書き出しが土台)。
+5. ~~書き出しの画面とトラックのバウンスを carve-core に切り替える (M1 の書き出しが土台)。~~ 済んだ (上の「書き出しとバウンスを carve-core で」)。
 6. 配布版 (Mac、Windows、Linux、iPad) で `CARVE_RUST_WAVETABLE` をオンにする。設定のスイッチは既定でオフのまま出す (2026-12-12 に決めた)。Mac から始める。
     - Mac の DMG (`scripts/release.sh`、`.github/workflows/macos.yml`): オンにした。release.sh は、できたアプリに carve-core が入っているか (`_carve_engine_free` があるか) を確かめ、無ければ止まる。リンクする Rust のクレートのライセンスは `THIRD_PARTY_NOTICES.txt` に足した。
     - Mac App Store 版 (`scripts/appstore.sh`): まだ。Intel と Apple Silicon の両方を入れるので、`x86_64-apple-darwin` のターゲットが要る。
@@ -319,8 +354,8 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 **段階 2: プラグインを tracktion から切り離す**
 
-7. Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。
-8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
+7. ~~Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。~~ 型と殻はできた。Bitcrusher を移した (下の「Carve 自前のプラグインの型」)。
+8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個。Bitcrusher は移したので、残りは 24 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
 9. tracktion の組み込み 8 種を置き換える。
 10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
 
@@ -331,6 +366,51 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 11. carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
+
+### Carve 自前のプラグインの型 (2026-12-12、段階 2 の 7)
+
+**型** (`src/kernels/plugin/PluginKernel.h`、`kernels` 層。tracktion を include しない)
+
+- プラグインは 1 つのクラス `K` (概念 `PluginKernel`)。持つものは次の 4 つだけ。
+  - `static constexpr PluginInfo info`: 型名 (`PLUGIN` の `type`)、名前、短い名前、楽器か、MIDI を受けるか、出力チャンネル数。
+  - `static const std::array<ParameterInfo, N> parameters`: パラメーター ID、`PLUGIN` のプロパティ名、名前、範囲、既定値、値と文字列の変換。
+  - `prepare (ProcessSpec)`: レートと最大ブロック長。
+  - `process (const ProcessBlock&) noexcept`: チャンネルのポインター (ブロックの先頭にずらし済み)、MIDI (秒、ブロックの頭から)、all-notes-off、パラメーターの今の値 (表の順の float)、曲の上の時刻、再生中か。
+- 遅延と余韻は、任意で `latencySamples()` と `tailSeconds()` を持つ。`prepare` のあとに 1 回読む。
+- **`reset()` は持たない**。`kernels::Instance<K>` が、`prepare` のたびと `reset` のたびに `K` を新しく作って `prepare` し直す。コンストラクターと `prepare` が作った状態が、そのまま「新しいインスタンス」になる。これまで 9 種類が `reset()` だけでは戻りきらなかったのは、プラグインごとに `reset()` を書き、どれかの状態を戻し忘れていたから。この型では戻し忘れようがない。
+  - 作り直しは、音のスレッドの外で新しい `K` を作り、ポインターの入れ替えだけを SpinLock の中で行う。再生中に呼ばれても、音のスレッドは入れ替えの一瞬しか待たない。作りかけの `K` を見ることもない。`reset()` を呼ぶのは、tracktion の initialise の中と MIDI パニック (`te::midiPanic`)、それに解析のホスト (`sync/CoreRender.cpp`) だけ。どれも音のスレッドではない。そのため、作り直しで確保が起きてもかまわない。
+
+**殻** (`src/plugins/KernelPlugin.h`、`plugins` 層)
+
+- `KernelPlugin<K>` は `te::Plugin` を継ぐ。パラメーターごとに `CachedValue<float>` (表のプロパティ名、既定値) と `AutomatableParameter` を作る。順番は、今までのプラグインのコンストラクターと同じ。
+- ブロックごとに、パラメーターの `getCurrentValue()` を読んで `K` に渡す。`applyToBuffer` の先頭は `CARVE_REALTIME_SCOPE;`。
+- `restorePluginStateFromValueTree` は `te::copyPropertiesToCachedValues` と同じ動きにした。木に無いプロパティは既定値に戻す。
+- 状態の XML は前と同じ形のまま。プロパティ名も既定値も同じで、既定値は書き込まない。
+- プラグインのヘッダーは `using BitcrusherPlugin = KernelPlugin<kernels::bitcrusher::Bitcrusher>;` の 1 行になる。`EffectTypes.cpp` の表は前のまま。
+- carve-core が tracktion なしでホストするときは、同じ `K` を `Instance<K>` で持てばよい。殻は要らない。
+
+**確かめたこと** (移す前の origin/main のビルドと、移した後のビルドを比べた)
+
+- `--check-reinitialise` の描画を float のまま書き出して `cmp` した。対象は 31 種類のプラグインそれぞれについて 7 通り: 既定値、全パラメーターを正規化値 0 / 0.2 / 0.55 / 0.9 / 1 に固定したもの、全パラメーターをブロックごとに動かしたもの (オートメーション)。結果は 217 本のうち、Bitcrusher の 7 本を含めて 211 本がビット単位で一致した。違った 6 本は Modelled Drums で、乱数を時刻から作るため、同じビルドで 2 回描いても違う。この書き出しは確かめるためだけの一時的な変更で、コミットしていない。
+- `--audition-presets` の 126 本の WAV のうち 120 本が一致した。違った 6 本は Modelled Drums で、理由は上と同じ。
+- `--check-reinitialise` に 4 つ目の描き方を足した。1 回鳴らしたあと、initialise したまま `reset()` だけしたものが、新しいインスタンスと同じ音になるかを見る。Bitcrusher は通る。通らない 9 種類 (Acoustic Drums、Piano、Bass Model、Bus Compressor、Overtop、Delay、Pitch Shifter、tracktion の Chorus と Phaser) は known として一覧に載せた。移したものから一覧を外す。
+
+**残りの 24 個を移す手順**
+
+1. DSP と状態を `src/kernels/<名前>/` の `K` に移す。`te::` の型 (`dbToGain` など) は、同じ計算の自前のもので置き換える (`kernels::dbToGain` は tracktion と同じ式)。
+2. パラメーターの表を、今のコンストラクターの `referTo` と `addParam` から書き写す。ID、プロパティ名、範囲、既定値は変えない。
+3. 今の `reset()` と `initialise()` で状態を戻している部分は消す。メンバーの初期値と `prepare` に寄せる。
+4. ヘッダーを `using XxxPlugin = KernelPlugin<...>;` にし、`CMakeLists.txt` の `CARVE_KERNEL_SOURCES` に足す。
+5. 移す前のビルドと後のビルドで `--audition-presets` (楽器) と、`--check-reinitialise` の描画 (エフェクト) を `cmp` する。`reset()` の known の一覧から外す。
+
+型が今は持っていないもの。必要になったプラグインを移すときに足す:
+
+- 選択肢や文字列の状態 (Wavetable のテーブル、SoundFont や UTAU のファイル、Acoustic Drums のキット、Piano のモデル)。float のパラメーターではない状態を、メッセージスレッドで ValueTree から作って音のスレッドへ渡す口が要る。Wavetable の `TableExchange` が手本になる。
+- サイドチェーン (Ducker、Metered Compressor)、MIDI の出力、画面に出す値 (Gain Reduction、Master Analyzer、Note Monitor のメーター)。
+- 挿したときだけの初期値 (`EffectTypes.cpp` の `startAtInsertedOutput` は、型の `outputDb` メンバーを直接触っている)。殻の `getParameter (index)` を使う形に直す。
+- バックグラウンドでの読み込み (`BackgroundLoad.h`)。
+
+移す順番の案: 状態が float だけの小さなエフェクト (Distortion、Saturation、Stereo Imager、Limiter) から始める。次に `reset()` だけでは戻らないもの (Delay、Bus Compressor、Overtop、Pitch Shifter)。これらは移すだけで直る。そのあと楽器 (Gabber Kick、Drum Synth、Bass Model、Piano、Electric Bass)、ファイルを状態に持つものの順にする。tracktion の Chorus と Phaser は、段階 2 の 9 で書き直すときにこの型で書く。
 
 ### 決めること
 

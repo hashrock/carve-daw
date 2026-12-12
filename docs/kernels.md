@@ -5,6 +5,12 @@
 エンジンを知らずに済むので、単体ホスト (`src/devhost/`) と UI Playground でエディタごと動かせる。
 いまは **Wavetable** が移っている。
 
+エフェクトとこれから移す楽器は、Carve 自前のプラグインの型 (`src/kernels/plugin/PluginKernel.h`) に載せる。
+カーネルは名前・パラメーターの表・`prepare`・`process` だけを持ち、`te::Plugin` への包みは
+共通の `src/plugins/KernelPlugin.h` が受け持つ (プラグインごとに書かない)。最初に移したのは Bitcrusher
+(`src/kernels/bitcrusher/`)。型の決まりと移し方は [carve-core/docs/README.md](../carve-core/docs/README.md) の
+「Carve 自前のプラグインの型」。
+
 ねらいは「曲を作らずに音とエディタを触れること」と「状態の形とスレッドの受け渡しを 1 か所に置くこと」。
 ビルド時間そのものの差は小さい (エディタの .cpp を直したあとの再ビルドはアプリ 3.6 秒、ホスト 1.5 秒)。
 音の検証・計測・プリセットの比較は、全楽器に効くように `carve-render --audition-presets` 側で行う

@@ -1178,6 +1178,12 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     if (bouncer == nullptr)
     {
         bouncer = std::make_unique<TrackBouncer> (*edit);
+        // A pattern auditioned is the Edit's alone (EditSync's audition):
+        // carve-core reads the song, so only a bounce from the song is its.
+        bouncer->renderWithCarveCore = [safe = juce::Component::SafePointer (this)]
+        {
+            return safe != nullptr && safe->bounceFromSong && safe->playsWithCarveCore();
+        };
         bouncer->onRenderingChanged = [safe = juce::Component::SafePointer (this)] (bool rendering)
         {
             if (safe == nullptr)
@@ -1196,7 +1202,8 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
 
     const auto lengthBeats = endBeat - startBeat;
 
-    const auto error = bouncer->start (*track, range, file,
+    // The song now, not when the bouncer was made: the Edit outlives it.
+    const auto error = bouncer->start (*track, range, file, song,
         [safe = juce::Component::SafePointer (this), file, folder, toSlicer, lengthBeats, name, fail]
         (const juce::String& renderError)
         {
@@ -1283,6 +1290,10 @@ void MainComponent::openExport()
     exportWindow->setUndoManager (&undoManager);
 
     // An export is of the song, whichever mode the transport is in.
+    exportWindow->setRenderWithCarveCore ([safe = juce::Component::SafePointer (this)]
+    {
+        return safe != nullptr && safe->playsWithCarveCore();
+    });
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
                                                                                     bool withMastering)
     {
@@ -1696,9 +1707,25 @@ void MainComponent::updateCoreSuspension()
     const bool rendering = bouncing || exportingSong;
     if (rendering == corePlayback->isSuspended())
         return;
+    if (! rendering)
+    {
+        // A tracktion render gives the transport its playback context back as
+        // it ends (ScopedRenderStatus): its graph would play the plugins
+        // carve-core plays, on the same device. It goes again.
+        edit->getTransport().freePlaybackContext();
+    }
     corePlayback->setSuspended (rendering);
     if (! rendering)
         reloadCorePlayback();
+   #endif
+}
+
+bool MainComponent::playsWithCarveCore() const
+{
+   #ifdef CARVE_RUST_WAVETABLE
+    return corePlayback != nullptr;
+   #else
+    return false;
    #endif
 }
 

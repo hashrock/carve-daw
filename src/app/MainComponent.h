@@ -297,6 +297,8 @@ private:
     // Takes carve-core off the device while an export or a bounce renders
     // the Edit's plugins through tracktion, and puts it back after.
     void updateCoreSuspension();
+    // Whether carve-core plays the song (and so renders its exports).
+    bool playsWithCarveCore() const;
 
    #ifdef CARVE_RUST_WAVETABLE
     // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -48,6 +49,60 @@ struct CoreRender
 // `lengthSeconds` from the start in `blockSize` blocks; an error on failure.
 std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& song, double sampleRate,
                                           double lengthSeconds, juce::String& error);
+
+// An export or a bounce rendered by carve-core in tracktion's Renderer's
+// place: the same Renderer::Parameters, after applyPreroll (RenderPreroll.h),
+// and the same file -- a float WAV of the range, from the early start, with
+// the BWAV start tracktion stamps -- so finishPreroll makes the destination
+// exactly as it does from tracktion's. What it reads of the parameters: the
+// edit, the time, the rate, tracksToDo (a group brings the tracks that play
+// through it, as tracktion's graph does), useMasterPlugins (off: no master
+// effects and no master fader) and checkNodesForAudio.
+//
+// Prepared and destroyed on the message thread, where the instruments are
+// made and let go of; renderNext may run on another. The Edit's plugins are
+// the ones playback calls: nothing else may run them meanwhile (playback
+// suspended, CorePlayback::setSuspended).
+class CoreExport
+{
+public:
+    // Nothing, and why, when carve-core cannot render it as tracktion would
+    // (something it does not carry yet: `skipped`); render with tracktion then.
+    static std::unique_ptr<CoreExport> prepare (const te::Renderer::Parameters&, const model::Song&, juce::String& error);
+    ~CoreExport();
+
+    CoreExport (const CoreExport&) = delete;
+    CoreExport& operator= (const CoreExport&) = delete;
+
+    // Renders and writes the next block. True once there is nothing left to
+    // do: the file is complete, or getError says why not.
+    bool renderNext();
+    const juce::String& getError() const  { return error; }
+
+    // 0..1 through the range.
+    float getProgress() const  { return progress.load(); }
+
+private:
+    CoreExport() = default;
+
+    ::CarveEngine* engine = nullptr;
+    ::CarveEngineAudio* audio = nullptr;
+    std::unique_ptr<juce::AudioFormatWriter> writer;
+    juce::AudioBuffer<float> block;
+    // carve-core's output not written yet: `pending` samples from the start
+    // of `rendered`. It renders on tracktion's block grid (from the range's
+    // start), so a plugin that works per block gets the same blocks.
+    juce::AudioBuffer<float> rendered;
+    int pending = 0;
+    int blockSize = 0;             // tracktion's for the render
+    int nextBlock = 0;             // samples in carve-core's next block: up to the grid's next line
+    std::int64_t silentLeft = 0;   // the part of the range before the song: written as silence
+    std::int64_t latencyLeft = 0;  // what carve-core renders before the song reaches its output
+    std::int64_t toWrite = 0;      // samples of the file still to write
+    std::int64_t total = 0;
+    juce::String error;
+    std::atomic<float> progress { 0.0f };
+};
 
 // The mix analysed by carve-core (its analysis.rs): the song rendered with
 // every track's stem, then where tracks and the master clip and which tracks
