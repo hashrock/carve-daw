@@ -1129,6 +1129,8 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - 曲 A・C〜G の Ogg の書き出しは、デコードした PCM が同じ。Ogg のファイルそのものは、ストリームの serial が毎回変わるので比べられない。
 - `--check-core-playback`、`--check-core-export`、`--check-reinitialise` (30 型で違いなし)、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports` がすべて通る。`--check-dry-replay` は曲 A・E・F で通る。`--check-utau-resynthesis` は手元の音源で 14 件の想定外が出るが、main でも同じ 14 件。
 - `./run.sh --check` (`carve-tests` 368 件)、`./run.sh --sync-test` (30 件)、`carve-sync-tests "[loopinfo]"`。
+- 変えた .cpp 16 本の PCH なしの構文チェックを、通常と App Store (`CARVE_PLUGIN_HOSTING=0`) の 2 通りで回した。どちらも通る。Rust なしでは `RenderMain.cpp` と `MainComponent.cpp` が通らない。ただし通らない箇所は前からあったもので、Rust なしのビルドはもうない (13c2)。
+- `scripts/fuzz.sh --replay` (31 入力)。RTSan で `--demo` を描いた (エラー 0)。
 - Lab のスナップショット (曲 E、ツマミを回したもの) で、エフェクトのツマミ、ピアノロール、変えたトラックだけの描き直しを目で確かめた。
 
 **まだ止めているもの** (13c2 の一覧のうち)
