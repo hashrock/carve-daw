@@ -25,6 +25,10 @@ void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
 void carve_fx_process (CarveFx*, const float* params, size_t num_params,
                        float* const* channels, int num_channels, int num_samples);
 
+// The song's tempo where the next block starts, before carve_fx_process, for
+// a kernel whose PluginInfo has readsTempo. Audio thread; allocates nothing.
+void carve_fx_set_tempo (CarveFx*, double bpm);
+
 // ys[i] for xs[i] from one of the type's editor graphs ("response": Hz in,
 // dB out). False for a type or graph there is none of.
 bool carve_fx_graph (const char* type_name, const char* graph,

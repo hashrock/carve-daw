@@ -87,6 +87,20 @@ pub extern "C" fn carve_fx_process(
     }
 }
 
+/// The song's tempo where the next block starts, for a kernel that reads it
+/// (PluginInfo::readsTempo). Audio thread: before carve_fx_process.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_tempo(fx: *mut CarveFx, bpm: f64) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_tempo(bpm))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.

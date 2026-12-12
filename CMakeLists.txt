@@ -1008,7 +1008,12 @@ endif()
 # carve-render --check-rust-ports compares the two. A port adds its .cpp here.
 set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/bitcrusher/Bitcrusher.cpp
-    src/kernels/effects/Filter.cpp)
+    src/kernels/effects/Filter.cpp
+    # Time and modulation.
+    src/kernels/delay/Delay.cpp
+    src/kernels/effects/Chorus.cpp
+    src/kernels/effects/Phaser.cpp
+    src/kernels/effects/Reverb.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 

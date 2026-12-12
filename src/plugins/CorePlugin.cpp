@@ -295,11 +295,11 @@ namespace
             auto add = [&t]<typename K> (std::type_identity<K>) { t.emplace (K::info.xmlTypeName, coreType<K>()); };
 
             add (std::type_identity<BitcrusherKernel>());
-            add (std::type_identity<kernels::delay::Delay>());
+            add (std::type_identity<DelayKernel>());
             add (std::type_identity<FilterKernel>());
-            add (std::type_identity<kernels::effects::Chorus>());
-            add (std::type_identity<kernels::effects::Phaser>());
-            add (std::type_identity<kernels::effects::Reverb>());
+            add (std::type_identity<ChorusKernel>());
+            add (std::type_identity<PhaserKernel>());
+            add (std::type_identity<ReverbKernel>());
             add (std::type_identity<kernels::effects::Equaliser>());
             add (std::type_identity<kernels::distortion::Distortion>());
             add (std::type_identity<kernels::overtop::Overtop>());
