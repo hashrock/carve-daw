@@ -66,17 +66,20 @@ fx::BusCompressor::Settings AcousticDrumsPlugin::getCompressorSettings() const
 
 void AcousticDrumsPlugin::readValuesFromState()
 {
-    auto& shared = getShared();
+    readValues (state, getShared());
+}
 
+void AcousticDrumsPlugin::readValues (const juce::ValueTree& tree, K::Shared& shared)
+{
     for (int pad = 0; pad < numPads; ++pad)
         for (int p = 0; p < numParams; ++p)
         {
             const auto& spec = K::getParamSpec ((Param) p);
-            const auto v = (float) state.getProperty (getPropertyId (pad, (Param) p), spec.defaultValue);
+            const auto v = (float) tree.getProperty (getPropertyId (pad, (Param) p), spec.defaultValue);
             shared.values[(size_t) pad][(size_t) p].store (juce::jlimit (spec.minimum, spec.maximum, v), std::memory_order_relaxed);
         }
 
-    shared.compressorOn.store ((bool) state.getProperty ("compOn", false), std::memory_order_relaxed);
+    shared.compressorOn.store ((bool) tree.getProperty ("compOn", false), std::memory_order_relaxed);
 }
 
 void AcousticDrumsPlugin::setValue (int pad, Param p, float value)

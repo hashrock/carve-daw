@@ -74,7 +74,11 @@ namespace
 
 void setSamplerSounds (SamplerPlugin& sampler, const std::vector<SamplerSoundSpec>& specs)
 {
-    auto& shared = sampler.getShared();
+    setSamplerSounds (sampler.getShared(), specs);
+}
+
+void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vector<SamplerSoundSpec>& specs)
+{
     const auto description = describe (specs);
 
     if (shared.source == description && ! description.isEmpty())

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <concepts>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -203,9 +204,20 @@ public:
 
     Instance()
     {
-        for (size_t i = 0; i < values.size(); ++i)
-            values[i] = K::parameters[i].defaultValue;
-        replace();
+        ownShared.emplace();
+        shared = &*ownShared;
+        start();
+    }
+
+    // Playing from another instance's Shared, which must outlive this one:
+    // the plugin's window reads that one (its meters), and what the message
+    // thread hands the plugin goes there. carve-core plays a plugin so while
+    // the Edit's plugin keeps the window (sync/CoreRender.cpp); only one of
+    // the two may process at a time.
+    explicit Instance (Shared& borrowed)
+    {
+        shared = &borrowed;
+        start();
     }
 
     // With the parameters' values now, in the order of K::parameters, for
@@ -234,8 +246,8 @@ public:
     const ProcessSpec& getSpec() const noexcept  { return spec; }
 
     // Outlives every kernel this instance makes (see NoShared above).
-    Shared& getShared() noexcept              { return shared; }
-    const Shared& getShared() const noexcept  { return shared; }
+    Shared& getShared() noexcept              { return *shared; }
+    const Shared& getShared() const noexcept  { return *shared; }
 
     // Fixed by prepare: a K reports what it was prepared to delay by.
     // In samples, and not always whole ones: an oversampler's halfband filter
@@ -244,6 +256,13 @@ public:
     double getTailSeconds() const noexcept  { return tailSeconds; }
 
 private:
+    void start()
+    {
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = K::parameters[i].defaultValue;
+        replace();
+    }
+
     void setValues (std::span<const float> v)
     {
         for (size_t i = 0; i < values.size() && i < v.size(); ++i)
@@ -255,7 +274,7 @@ private:
         spec.parameters = values;
         std::unique_ptr<K> fresh;
         if constexpr (hasShared<K>)
-            fresh = std::make_unique<K> (shared);
+            fresh = std::make_unique<K> (*shared);
         else
             fresh = std::make_unique<K>();
         fresh->prepare (spec);
@@ -275,7 +294,9 @@ private:
 
     ProcessSpec spec;
     std::array<float, numParameters<K>> values {};
-    Shared shared;   // before the kernel, which may hold on to it
+    // Before the kernel, which may hold on to it. Its own, or borrowed.
+    std::optional<Shared> ownShared;
+    Shared* shared = nullptr;
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;
     double latencySamples = 0.0;

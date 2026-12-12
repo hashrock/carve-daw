@@ -42,6 +42,9 @@
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"
 #include "sync/SongTempo.h"
+#include "sync/EffectSync.h"
+#include "plugins/CorePlugin.h"
+#include "kernels/distortion/Distortion.h"
 #include "plugins/FactoryPresets.h"
 #include "model/SampleSongs.h"
 #include "model/DemoSong.h"
@@ -984,6 +987,73 @@ TEST_CASE ("The song's tempo map is the Edit's, to the bit", "[sync][tempo]")
             RC_ASSERT (juce::exactlyEqual (ours.toTime (b).inSeconds(), time.inSeconds()));
             RC_ASSERT (juce::exactlyEqual (ours.toBeats (time).inBeats(), edit->tempoSequence.toBeats (time).inBeats()));
         }
+    }));
+}
+
+// carve-core reads a Carve plugin's automation itself (plugins::
+// AutomationStream), from the model's lanes, where tracktion reads the curve
+// AutomationSync puts on the te::Plugin's parameter. Played through in
+// 128-sample steps, with jumps back and before the song's start, both give
+// the same value, to the bit, whatever the points and their curves.
+TEST_CASE ("A plugin's automation reads as tracktion's, to the bit", "[sync][automation]")
+{
+    using Distortion = carve::kernels::distortion::Distortion;
+
+    REQUIRE (rc::check ("every read is tracktion's", [] {
+        auto song = Song::create ("Automation");
+        song.setTempo (*rc::gen::inRange (60, 200), nullptr);
+        if (*rc::gen::arbitrary<bool>())
+            song.addTempoChange (*rc::gen::inRange (1, 32) * 0.5, *rc::gen::inRange (40, 240) + 0.5, nullptr);
+
+        auto generator = song.addGenerator ("Synth", Generator::synthType, nullptr);
+        const auto effect = generator.getEffectChain().addEffect (Distortion::info.xmlTypeName, nullptr, nullptr);
+
+        const auto& info = Distortion::parameters[(size_t) *rc::gen::inRange (0, (int) Distortion::parameters.size())];
+        auto lane = generator.addAutomationLane (effect.getId(), info.id, nullptr);
+        const auto points = *rc::gen::inRange (1, 8);
+        for (int i = 0; i < points; ++i)
+        {
+            // Values a little past the range too: the parameter clips them.
+            const auto span = info.end - info.start;
+            const auto value = info.start - span * 0.1f + span * 1.2f * (float) *rc::gen::inRange (0, 1001) / 1000.0f;
+            auto point = lane.addPoint (*rc::gen::inRange (0, 64) * 0.25, value, nullptr);
+            point.setCurve (*rc::gen::element (0.0f, 0.0f, 0.25f, -0.4f, 0.5f, -0.5f, 0.75f, -0.9f, 1.0f, -1.0f), nullptr);
+        }
+
+        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (song, *edit);
+        auto* track = sync::findGeneratorTrack (*edit, generator.getId());
+        RC_ASSERT (track != nullptr);
+        auto* plugin = sync::detail::findEffectPlugin (*track, effect.getId());
+        RC_ASSERT (plugin != nullptr);
+        auto parameter = plugin->getAutomatableParameterByID (info.id);
+        RC_ASSERT (parameter != nullptr);
+
+        std::vector<carve::plugins::AutomationStream::Point> ours;
+        for (const auto& point : lane.getPoints())
+            ours.push_back ({ song.secondsFromBeats (point.getBeat()), point.getValue(), point.getCurve() });
+        carve::plugins::AutomationStream stream (ours, parameter->getValueRange());
+
+        // A curve too short to follow leaves the parameter unautomated, at
+        // the curve's value.
+        RC_ASSERT (parameter->isAutomationActive() == ! stream.isEmpty());
+        if (stream.isEmpty())
+        {
+            RC_ASSERT (juce::exactlyEqual (stream.fixedValue(), parameter->getCurrentValue()));
+            return;
+        }
+
+        const double rate = 44100.0;
+        auto check = [&] (std::int64_t sample)
+        {
+            const auto time = te::TimePosition::fromSamples (sample, rate);
+            parameter->updateFromAutomationSources (time);
+            RC_ASSERT (juce::exactlyEqual (stream.valueAt (time.inSeconds()), parameter->getCurrentValue()));
+        };
+        for (std::int64_t sample = -4096; sample < (std::int64_t) (rate * 20); sample += 128)
+            check (sample);
+        for (int jump = 0; jump < 50; ++jump)
+            check ((std::int64_t) *rc::gen::inRange (-20000, (int) (rate * 22)));
     }));
 }
 

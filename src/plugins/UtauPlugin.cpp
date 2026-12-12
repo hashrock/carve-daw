@@ -136,6 +136,7 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
 
 void UtauPlugin::dropAllSnippets()
 {
+    ++preparedEpoch;
     lastPassResults.clear();
     thisPassResults.clear();
 

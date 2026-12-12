@@ -363,7 +363,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 **段階 3: sync と app から tracktion を外す**
 
-11. ~~carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。~~ 済んだ (上の「段階 3 の 11: 曲を model から」)。プラグインのインスタンスは、まだ Edit のものを使う。
+11. ~~carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。~~ 済んだ (上の「段階 3 の 11: 曲を model から」)。Carve のプラグインは、carve-core が kernel を直接持つようにした (下の「段階 3: Carve のプラグインを carve-core が直接持つ」)。外部プラグインと、まだ kernel にしていない 3 種は Edit のものを使う。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
     - デバイスと MIDI 入力は替えた (下の「段階 3 の 12: オーディオデバイス」)。tracktion はアプリの `AudioDeviceManager` から hosted デバイスとして音を受け取る。`te::Engine` の残り (設定ファイル、音声ファイルの読み取りと波形表示、書き出しとバウンス、プラグインの登録) はまだ。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
@@ -695,6 +695,43 @@ carve-core に渡す曲 (JSON) を、Edit を歩かずに `model::Song` から�
 - origin/main のビルドと、`carve-render --core` の JSON (`CARVE_DUMP_SONG`) と WAV を比べた。サンプルの 4 曲、デモ、曲 A〜G で、JSON は (サンプルとデモの毎回変わる id を除いて) 同じ。曲 C だけ上の並びが違う。WAV は、曲 B 以外すべてバイト単位で同じ。曲 B は外部プラグインが入っていて、origin/main どうしでも毎回違う。
 - `--check-core-export` と `--check-core-playback` の結果は、origin/main と同じ (落ちるものは前から落ちていたもので、dBFS の値も同じ)。曲 B の再生の「同じ曲を渡し直しても変わらない」は、外部プラグインのゆらぎ (-130 dB ほど) で、どちらのビルドでも通ったり落ちたりする。曲 H は、このマシンで iCloud のファイルが読めず、確かめていない。
 - `--check`、`--sync-test`、変えた .cpp の clang-tidy、PCH なし・Rust あり/なしの構文チェック、RTSan つきの `--demo`: 通る。
+
+### 段階 3: Carve のプラグインを carve-core が直接持つ (2026-12-13)
+
+carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin` を通さずに鳴らすようにした。`CoreRender.cpp` の `Instance` が、model のエフェクトや楽器ごとに `kernels::Instance<K>` を作り、`processBlock` を自分で呼ぶ。tracktion の再生経路 (KernelPlugin の殻) はそのまま残る (段階 3 の 13 まで)。
+
+**作り**
+
+- `src/plugins/CorePlugin.h` の `CorePlugin`: kernel を 1 つ持ち、準備・処理・遅延・パラメーターの一覧を見せる型。`makeCorePlugin (state, shell, ownShared)` が、`PLUGIN` の ValueTree の型名から作る。型ごとの違いは `CorePlugin.cpp` の表 (`CoreTraits<K>`) に書く。
+- パラメーターの値: ツリーのプロパティ (無ければ既定値) を、変わるたびに読んで atomic に持つ。tracktion の `CachedValue` と同じで、範囲で切らない。
+- オートメーション: model のレーン (`AUTOCURVE`、楽器とエフェクトのパラメーター) から `plugins::AutomationStream` を作る。tracktion の `AutomationIterator` (補間あり: 10 ms ごと、最小の差は範囲の 1/256、ベジェ、`setPositionInterpolated`) を 1 行ずつ写した。点が 1 つ以下のレーンは、tracktion と同じく追わずに、カーブの値で止める。値は範囲で切る。読む位置は、tracktion と同じく、オートメーションがあるときは 128 サンプル (×rate/44100) ごとのブロックの頭。`tests/SyncProperties.cpp` の「A plugin's automation reads as tracktion's, to the bit」で、Edit のパラメーターが読む値とビット単位で同じことを確かめる (テンポの変化、範囲の外の値、カーブの曲がり、前後への飛びを入れて 2000 通り)。
+- モジュレーター: もとから carve-core には渡していない (`skipped` に入る)。変えていない。
+- 数値でない状態: kernel の `Shared` に入れる。殻が今入れているものを、ツリーから読む関数として切り出し、殻と carve-core の両方から呼ぶ。
+  - Electric Bass のスイッチ (`ElectricBassPlugin::readSwitches (tree, shared)`)、Acoustic Drums のパッド (`AcousticDrumsPlugin::readValues`)、Wavetable の選択とテーブル (`wt::readChoices`、`wt::loadTable`)、Compressor のサイドチェインのスイッチ。
+  - Sampler の音: `samplerSoundsOf (generator)` で model から作り、`setSamplerSounds (shared, specs)` で入れる。EditSync も同じ関数を使う。
+- 遅延の補正: `Latencies` が model の並び (楽器 → generator のエフェクト → グループ → リターン → マスター → マスタリング) と、各インスタンスの遅延から、Edit と同じ量を求める。サイドチェインの配線は、ツリーの `SIDECHAINCONNECTIONS` から読む。
+- 再生では、同じツリーの kernel を作り直しの間で使い回す (`Host::kept`)。音量を動かしただけの作り直しで、楽器を作り直さない。
+- 歌の 2 種の準備: `detail::compileClipsPreparing` (`ClipContent.h`) が、前の準備から何も変わっていなければ (generator の音符と設定 (ミキサーは除く)、置き場所、テンポ、試聴の設定、歌い手のツマミ、UTAU の音源)、歌い手に聞かずに前のトリガーを返す。EditSync と carve-core の両方がこれを通るので、音量を動かしたあとの作り直しで、Modelled Vocal が全部の音符を計画し直すことはなくなった。
+
+| 型 | 書き出しと解析 | 再生 |
+|---|---|---|
+| Bitcrusher、Delay、Filter、Chorus、Phaser、Reverb、Equaliser、Distortion、Overtop、Limiter、PitchShifter、Saturation、StereoImager、BusCompressor、Compressor、Slate、Sampler、Wavetable、DrumSynth、BassModel、Piano、ElectricBass、AcousticDrums | 自前の kernel と Shared | 自前の kernel。Shared は殻のものを借りる (エディターの表示: メーター、鍵盤、弦の動きなど) |
+| UTAU、Modelled Vocal、Break、Ducker | 自前の kernel。Shared は殻のもの | 同じ (準備した音符、Break の音声、Ducker のトリガーは殻が入れる) |
+| GabberKick、SoundFont、ReferencePlayer、外部プラグイン | Edit の `te::Plugin` | 同じ |
+
+**まだ Edit に頼っているところ**
+
+- ツマミの値: セッション中のツマミの値は、殻の `state` ツリーにある (model の `getInternalState` は保存と比較のときにしか取り込まない)。carve-core は `te::Plugin` ではなく、このツリーを読む。殻を探すのに `EditInstances` を使う。
+- 再生中に借りる殻の Shared: エディターの表示、歌の準備した音符、Break の音声、Ducker のトリガー。
+- GabberKick、SoundFont、ReferencePlayer は Edit の `te::Plugin` のまま。この 3 つは、Shared に入れるもの (描いたキック、サウンドフォントの音源、参照曲) を殻がサンプルレートに合わせて作り、それが殻の `initialise` に結びついている。carve-core のレートで作る口を殻の外に出せば、ほかと同じに移せる。外部プラグインは `HostedPlugin` のまま。
+- ミュートしたトラックは carve-core にインスタンスが無いので、遅延の補正で 0 として数える。Edit はミュートしたトラックの遅延も数える。遅延のあるプラグインをミュートしたトラックにだけ挿したとき、ほかのトラックの補正がずれる (確かめた曲には無かった)。
+
+**確かめたこと**
+
+- origin/main のビルドと `carve-render --core` の WAV を比べた。サンプルの 4 曲、デモ、曲 A〜G で、曲 B 以外すべてバイト単位で同じ。曲 B は外部プラグインが入っていて、origin/main どうしでも毎回違う。
+- `--check-core-export` と `--check-core-playback`: サンプルの曲と曲 A〜G で、終了コードはすべて origin/main と同じ。各行の dBFS の値も、曲 B (外部プラグインのゆらぎ) と、前から落ちている「止めて書き出したあとに続けて鳴らす」の行 (再生の時間に左右される) のほかは同じ。
+- 歌の準備の使い回し: 曲 F・G で、音量を動かしたあとの曲の作り直しは、使い回しがあってもなくても 1 ms 未満で、時間の差は測れなかった。なくなったのは、作り直しのたびに Modelled Vocal が全部の音符の計画を作り直して古いものを捨てる手間。
+- `tests/SyncProperties.cpp` のオートメーションのテスト (2000 通り)、`--check`、`--sync-test`。
 
 ### 段階 3 の 12: オーディオデバイス (2026-12-13)
 
