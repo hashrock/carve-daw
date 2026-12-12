@@ -86,15 +86,40 @@ fn loop_shorter_than_a_block_does_not_allocate() {
 }
 
 #[test]
-fn seek_starts_from_the_next_note() {
-    let song = tone_song(r#"{ "beat": 0, "length": 8, "note": 60 }, { "beat": 4, "length": 1, "note": 64 }"#);
+fn seek_strikes_the_notes_under_way() {
+    // As tracktion's MIDI clips do: a note sounding where playback starts is
+    // struck again 0.1 ms in (4 samples at 44.1 kHz); one ending within that
+    // is not.
+    let song = tone_song(
+        r#"{ "beat": 0, "length": 8, "note": 60 }, { "beat": 1, "length": 1.00005, "note": 62 }, { "beat": 4, "length": 1, "note": 64 }"#,
+    );
     let (mut c, mut p) = player::new(512);
     c.replace(arrangement(&song, 512)).unwrap();
-    c.seek(22050 * 2).unwrap(); // beat 2: inside the first note, which is not restarted
+    c.seek(22050 * 2).unwrap(); // beat 2: inside the first note; the second ends 1 sample on
     c.play().unwrap();
     let out = run(&mut p, 22050 * 3, 512);
-    assert!(out[..22050 * 2].iter().all(|s| *s == 0.0), "a note already under way was started");
-    assert!(rms(&out[22050 * 2..]) > 0.01, "the note at beat 4 did not play");
+    assert!(out[..4].iter().all(|s| *s == 0.0), "struck before tracktion would");
+    assert!(rms(&out[4..22050]) > 0.01, "the note under way was not struck again");
+
+    // Only one note: the same as playing it from its start, on a fresh player.
+    let alone = tone_song(r#"{ "beat": 0, "length": 8, "note": 60 }"#);
+    let (mut c, mut p) = player::new(512);
+    c.replace(arrangement(&alone, 512)).unwrap();
+    c.play().unwrap();
+    let from_start = run(&mut p, 22050, 512);
+    assert_eq!(&out[4..2048], &from_start[..2044]);
+
+    // Stopping and playing again strikes it again too.
+    let (mut c, mut p) = player::new(512);
+    c.replace(arrangement(&alone, 512)).unwrap();
+    c.seek(22050).unwrap();
+    c.play().unwrap();
+    run(&mut p, 512, 512);
+    c.stop().unwrap();
+    run(&mut p, 512 * 8, 512);
+    c.play().unwrap();
+    let again = run(&mut p, 2048, 512);
+    assert_eq!(&again[4..2048], &from_start[..2044]);
 }
 
 #[test]

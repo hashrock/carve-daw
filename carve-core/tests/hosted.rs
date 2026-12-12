@@ -12,6 +12,8 @@ use carve_core::song::Song;
 
 static CREATED: AtomicUsize = AtomicUsize::new(0);
 static DESTROYED: AtomicUsize = AtomicUsize::new(0);
+/// Blocks given to an effect with its sidechain input.
+static SIDECHAINED: AtomicUsize = AtomicUsize::new(0);
 /// (sample position, MIDI bytes) of every event, across renders.
 static SEEN: Mutex<Vec<(u64, Vec<u8>)>> = Mutex::new(Vec::new());
 /// Every `locate` an instance made with "logLocate" was given.
@@ -93,6 +95,7 @@ unsafe extern "C" fn render(i: *mut c_void, ev: *const CarveHostEvent, n_ev: usi
 /// A sidechained effect: its gain, less what the sidechain hears.
 unsafe extern "C" fn render_sidechain(i: *mut c_void, l: *mut f32, r: *mut f32, sl: *const f32, sr: *const f32, n: u32) {
     let f = unsafe { &mut *i.cast::<Fake>() };
+    SIDECHAINED.fetch_add(1, Ordering::SeqCst);
     let n = n as usize;
     let (l, r) = unsafe { (std::slice::from_raw_parts_mut(l, n), std::slice::from_raw_parts_mut(r, n)) };
     let (sl, sr) = unsafe { (std::slice::from_raw_parts(sl, n), std::slice::from_raw_parts(sr, n)) };
@@ -216,6 +219,16 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     assert_eq!(stems[0].track, 1);
     assert_eq!(stems[0].left, mix.left);
 
+    // A sidechain on a track the song does not have (a stem leaves it out)
+    // hears silence, as tracktion's graph does a track it does not render:
+    // still a sidechained effect, not one on its own.
+    let mut unheard = keyed.clone();
+    unheard.tracks.remove(0);
+    let before = SIDECHAINED.load(Ordering::SeqCst);
+    let out = render::render(&unheard).unwrap();
+    assert!(SIDECHAINED.load(Ordering::SeqCst) > before);
+    assert!((out.left[30000] - 0.125).abs() < 1e-6, "{}", out.left[30000]);
+
     // Two tracks that hear each other cannot be ordered.
     let mut looped = keyed.clone();
     looped.tracks[0].mute = false;
@@ -226,7 +239,61 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     located_as_playback_jumps();
     the_same_song_swapped_in_while_playing_changes_nothing();
     the_playhead_shows_what_is_heard();
+    a_seek_strikes_what_is_held();
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
+}
+
+/// Playing from inside notes strikes them again 0.1 ms in, as tracktion's
+/// MIDI clips do, after the pitch bend and controllers set by then (by
+/// number); a note ending within that 0.1 ms is not. Notes struck together
+/// come again in the order they were struck, and a key struck twice at once
+/// once (JUCE pairs the first with the second's note-on).
+fn a_seek_strikes_what_is_held() {
+    use carve_core::player::{self, Arrangement};
+
+    let mut s = song("fake");
+    s.tracks[0].instrument = serde_json::json!({ "type": "hosted", "level": 0.25, "logLocate": true });
+    s.tracks[0].clips = serde_json::from_value(serde_json::json!([{
+        "start": 0, "length": 4,
+        "notes": [{ "beat": 1, "length": 2, "note": 60, "velocity": 100 }],
+        "midi": [{ "beat": 0.5, "data": [0xb0, 64, 127] },
+                 { "beat": 0.5, "data": [0xe0, 0, 80] },
+                 { "beat": 1, "data": [0x90, 62, 90] },
+                 { "beat": 1.5, "data": [0xb0, 7, 64] },
+                 { "beat": 1.5, "data": [0xe0, 0, 70] },
+                 { "beat": 1.25, "data": [0x90, 64, 90] },
+                 { "beat": 1.75, "data": [0x90, 70, 90] },
+                 { "beat": 1.75, "data": [0x90, 67, 90] },
+                 { "beat": 1.75, "data": [0x90, 67, 91] },
+                 { "beat": 2.00005, "data": [0x80, 64, 0] },
+                 { "beat": 2.5, "data": [0x80, 67, 0] },
+                 { "beat": 3, "data": [0x80, 70, 0] },
+                 { "beat": 3, "data": [0x80, 62, 0] }] }]))
+    .unwrap();
+    let (mut controller, mut player) = player::new(512);
+    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    SEEN.lock().unwrap().clear();
+    controller.seek(48_000).unwrap(); // beat 2
+    controller.play().unwrap();
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    player.process(&mut l, &mut r);
+    let seen = SEEN.lock().unwrap().clone();
+    let at = 48_005; // 0.1 ms at 48 kHz, rounded
+    let expected: Vec<(u64, Vec<u8>)> = vec![
+        (at, vec![0xe0, 0, 70]),
+        (at, vec![0xb0, 7, 64]),
+        (at, vec![0xb0, 64, 127]),
+        (at, vec![0x90, 60, 100]),
+        (at, vec![0x90, 62, 90]),
+        (at, vec![0x90, 70, 90]),
+        (at, vec![0x90, 67, 91]),
+    ];
+    assert_eq!(seen, expected, "{seen:?}");
+    assert_eq!(l[4], 0.0);
+    assert!(l[5] > 0.0, "the held notes were not struck again");
+    drop(player);
+    controller.collect_garbage();
+    LOCATED.lock().unwrap().clear();
 }
 
 /// Playback tells a hosted instrument where each block is in the song:
