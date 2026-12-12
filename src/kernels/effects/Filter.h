@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::effects
@@ -23,6 +24,9 @@ public:
 
     enum Parameter { frequency, highPass };
     static const std::array<ParameterInfo, 2> parameters;
+
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

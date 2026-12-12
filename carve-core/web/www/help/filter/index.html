@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Filter のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveFilter" data-source="carveWavetable" data-source-preset="Init: Init Saw">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Low / High Pass</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Low / High Pass (フィルター)</h1>
+
+<p>
+フィルターは、音の<b>高い成分か低い成分の、どちらかを削る</b>エフェクトです。
+「こもらせる」「シャカシャカさせる」「低音をすっきりさせる」といった、いちばん基本の音作りに使います。
+</p>
+<p>
+右のパネルは、アプリのフィルターと同じものです。このページでは、のこぎり波 (Wavetable の Init Saw) の和音をフィルターに通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、<b>Frequency</b> のつまみを上下にドラッグしてみてください。
+上のグラフは、どの高さの音をどれだけ通すかを表しています。つまみを回すと、グラフも動きます。
+</p>
+
+<h2>グラフの見かた</h2>
+<p>
+横軸は音の高さ (周波数) で、左が低い音、右が高い音です。100 Hz はベースの低いあたり、1k (1000 Hz) は人の声のまんなかあたり、10k はシンバルのきらめきのあたりです。
+縦軸は、その高さの音がどれだけ残るかです。0 dB はそのまま通り、−12 dB でおよそ 4 分の 1、−36 dB でほとんど聞こえない大きさになります。
+</p>
+<p class="note">
+このグラフは、アプリと同じ計算 (carve-core) で描いています。グラフの形と実際の音は、0.1 dB 以内で一致します。
+</p>
+
+<h2>Low pass (ローパス)</h2>
+<p>
+<b>低い音を通して、高い音を削る</b>フィルターです。Frequency (カットオフ周波数) より上の音が、だんだん小さくなります。
+Frequency を下げていくと、音は「明るい」から「こもった」へ、最後は壁の向こうで鳴っているような音になります。
+</p>
+<p>
+  <button data-set='{"highPass":0,"frequency":8000}' data-play="loop">8 kHz: ほぼそのまま</button>
+  <button data-set='{"highPass":0,"frequency":1200}' data-play="loop">1.2 kHz: やわらかく</button>
+  <button data-set='{"highPass":0,"frequency":300}' data-play="loop">300 Hz: こもった音</button>
+</p>
+<p>
+シンセサイザーの音作りでは、のこぎり波のような明るい音をローパスで削って、好みの明るさにするのが基本です。
+曲の途中で Frequency をゆっくり上げていくと、音がだんだん開いていく「フィルタースイープ」になります。ダンスミュージックの盛り上げでおなじみの手法です。
+</p>
+
+<h2>High pass (ハイパス)</h2>
+<p>
+逆に、<b>高い音を通して、低い音を削る</b>フィルターです。Frequency より下の音が、だんだん小さくなります。
+上げていくと、音は細く、軽く、ラジオや電話のような音になります。
+</p>
+<p>
+  <button data-set='{"highPass":1,"frequency":150}' data-play="loop">150 Hz: 低音だけすっきり</button>
+  <button data-set='{"highPass":1,"frequency":1000}' data-play="loop">1 kHz: 細く軽い音</button>
+  <button data-set='{"highPass":1,"frequency":4000}' data-play="loop">4 kHz: シャリシャリだけ残る</button>
+</p>
+<p>
+ミックスでは、ベースやキック以外の楽器に低めのハイパス (100〜200 Hz) をかけて、使っていない低音を削るのがよくある使い方です。
+低音域の重なりが減って、ベースとキックがはっきり聞こえるようになります。
+</p>
+
+<h2>どれくらい削れるか</h2>
+<p>
+このフィルターは「12 dB/oct」です。カットオフ周波数から 1 オクターブ (周波数で 2 倍) 離れるごとに、音量がおよそ 12 dB (4 分の 1) ずつ下がります。
+グラフの斜めの部分の傾きがそれです。カットオフ周波数ちょうどでは −3 dB (およそ 0.7 倍) になります。
+</p>
+<p class="note">
+このフィルターには、カットオフ付近を持ち上げる「レゾナンス」はありません。ピーキーなクセをつけずに、素直に削るためのフィルターです。
+Frequency を動かしても「プツッ」と鳴らないように、つまみの動きは 10 ミリ秒ほどかけてなめらかに追いかけます。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="110"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Init Saw)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Chords": [[0, 48, 90, 7], [0, 55, 90, 7], [0, 58, 90, 7], [0, 63, 90, 7], [8, 44, 90, 7], [8, 51, 90, 7], [8, 55, 90, 7], [8, 60, 90, 7]],
+  "Bass": [[0, 36, 110, 2], [3, 36, 80, 1], [6, 48, 100, 1], [8, 36, 110, 2], [10, 39, 90, 1], [12, 43, 100, 2], [14, 46, 90, 1]],
+  "Arp": [[0, 48, 100, 1], [1, 55, 80, 1], [2, 60, 90, 1], [3, 63, 80, 1], [4, 67, 100, 1], [5, 63, 80, 1], [6, 60, 90, 1], [7, 55, 80, 1],
+    [8, 44, 100, 1], [9, 51, 80, 1], [10, 56, 90, 1], [11, 60, 80, 1], [12, 63, 100, 1], [13, 60, 80, 1], [14, 56, 90, 1], [15, 51, 80, 1]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

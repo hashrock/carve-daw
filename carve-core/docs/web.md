@@ -92,10 +92,41 @@ node check.mjs www/carve_web.wasm /tmp/n.f32 carveWavetable "Bass: Reese" 48000
 4. `--dump-web-generators` を回して `generators.json` を更新する (Web で鳴らせる型なら)。
 5. ヘルプのページを書くなら、`helpPage` に名前を入れ、`www/help/<名前>/index.html` を足し、`www/help/index.html` の一覧に載せる。
 
+## エフェクトの Rust 移植 (2026-12-13)
+
+Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-core に移した。アプリも Web も、同じ Rust のコードで鳴らす。残りのエフェクトも同じ形で移す。
+
+- **Rust**: `carve-core/src/effects/`。1 型 1 ファイルで、`KernelEffect` (`prepare` と `process`) を実装する。`process` はブロックごとのパラメーターを、アプリの表 (`K::parameters`) と同じ順の `&[f32]` で受け取る。型の一覧は `effects/mod.rs` の `PORTS` (型の名前、パラメーターの数、作り方、グラフ)。
+- **アプリ**: `src/kernels/plugin/RustPort.h` の `RustPort<K>` が、C++ のカーネル `K` と同じ顔 (`info`、`parameters`、`prepare`、`process`) で Rust の型を包む (`carve_effects.h` の `carve_fx_*`)。プラグインは `KernelPlugin<kernels::Ported<K>>` と書く。`CARVE_RUST_WAVETABLE` が ON なら Rust、OFF (App Store など) なら C++ の `K` がそのまま使われる。
+- **サンプル単位で同じ**: `carve-render --check-rust-ports` が、C++ の `K` と `RustPort<K>` に同じ入力 (掃引するサイン波とノイズ、ランダムなブロック長、44.1 / 48 / 96 kHz、既定値・固定値・ブロックごとに動くパラメーター) を通し、ビット単位で比べる。いまは両方とも 1,440,000 サンプルすべて同じ。
+  - そのために、移した型の C++ を `-ffp-contract=off` でコンパイルする (`CMakeLists.txt` の `CARVE_PORTED_KERNEL_SOURCES`)。clang は arm64 で `a*b+c` を FMA にまとめるが、Rust はまとめない。このため Mac (arm64) では、移す前と比べて音が最大 −130 dBFS だけ変わった (`--check-reinitialise` のダンプで確認)。x86 ではもともと FMA を使わないので変わらない。
+  - libm の呼び方も合わせる。C++ が `std::pow(float)` なら Rust は `f32::powf`、`std::exp(double)` なら `f64::exp`。
+- **Web**: wasm の `Player` が、ジェネレーターのあとにエフェクトの列を通す (`cw_effect_add` / `cw_effect_set` / `cw_effects_clear`)。playground の「Effect」の欄で、型・Bypass・A/B (2 つの設定を切り替えて聴き比べる) を選べる。`generators.json` の `effects` に、配置表のある (= 移植済みの) エフェクトが並ぶ。
+
+### グラフ
+
+配置表に `graph("response", GraphAxes::frequency, -36, 12)` を書くと、パネルにグラフの箱が出る。曲線の値は Rust が計算し、線を引くのだけが両側にある。
+
+- 計算: `effects/mod.rs` の `Port::graphs` に、名前と関数 (`fn(params, sample_rate, xs, ys)`) を並べる。フィルターの応答は `filter::response_db` (デジタルの SVF の厳密な応答。サイン波を通して測った音量と 0.1 dB 以内で合うことを `cargo test` で確かめている)。
+- アプリ: `LayoutPage::Graph` が 20 Hz〜20 kHz の対数の 192 点で `LayoutParameters::getGraph` を呼ぶ。エフェクトのウインドウでは `kernels::portGraph` (FFI の `carve_fx_graph`) に今の値とデバイスのサンプリングレートを渡す。Rust を入れないビルドでは、グラフの箱ごと出ない。
+- Web: `www/effects.js` がメインスレッドに wasm をもう 1 つ作り (`cw_fx_graph`)、`layout.js` が同じ軸・同じ色で線を引く。
+
+### 次のエフェクトを移す手順
+
+1. `carve-core/src/effects/<名前>.rs` に C++ のカーネルを 1 行ずつ写す。`f32` と `f64` の使い分け、計算の順番、`jlimit` まで同じにする。`NUM_PARAMS` は `K::parameters` の数。
+2. `effects/mod.rs` の `PORTS` に足す (グラフがあれば `graphs` にも)。
+3. C++ の `.cpp` を `CMakeLists.txt` の `CARVE_PORTED_KERNEL_SOURCES` に足す (FMA を止める)。
+4. プラグインの `using` を `KernelPlugin<kernels::Ported<K>>` に替え、`tests/RustPortsCheck.cpp` に `check<...>()` を 1 行足す。`carve-render --check-rust-ports` が「same」になるまで直す。
+5. `carve-render --check-reinitialise` を移す前のビルドと比べ、変わった量を書き残す。
+6. 配置表を書き (上の「型を表に載せる手順」)、エフェクトのウインドウが `LayoutPage` になったことをスナップショットで確かめる (`carve-playground --story LayoutEffects`)。
+7. `--dump-web-generators` で `generators.json` を更新し、`node check.mjs www/carve_web.wasm` (エフェクトが音を変えること、Bypass で元の音に戻ること、グラフが描けること) を回す。
+8. ヘルプを書くなら `www/help/<名前>/index.html`。エフェクトのページは `<body data-type="carveFilter" data-source="carveWavetable" data-source-preset="Init: Init Saw">` のように、通す音源も書く。記事のボタンは `data-play="loop"` でループを鳴らす。
+
 ## まだやっていないこと
 
 - Wavetable の取り込んだテーブル (`WAVETABLE_A` / `B` の子要素) は鳴らさない。ファクトリーテーブルの番号だけを使う。
-- エフェクト。carve-core にはまだ自前のエフェクトがない (`effect.rs` はホストのものだけ)。
+- エフェクトは Bitcrusher と Low / High Pass だけ。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター)。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
-- 配置表のグラフ (エンベロープやフィルターの曲線)。Drum Synth のパネルにはグラフがないので、まだ表に入れていない。最初にグラフのある型を載せるときに、曲線を Rust で計算して両方で線を引く形で足す。
-- 表に載っているのは Drum Synth だけ。Slate などはまだ手で組んだパネル。
+- グラフの軸は周波数 (`GraphAxes::frequency`) だけ。エンベロープなど時間の軸は、最初に使う型を載せるときに足す。
+- 表に載っているのは Drum Synth、Bitcrusher、Low / High Pass だけ。Slate などはまだ手で組んだパネル。
+- `CARVE_RUST_WAVETABLE` は、いまは「carve-core を入れるか」の意味になった。名前は Wavetable のままにしてある。

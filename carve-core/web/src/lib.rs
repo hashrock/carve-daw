@@ -1,6 +1,7 @@
 //! carve-core's generators for a web page: one `Player` per generator the
 //! page plays, made from a patch in the app's own format (patch.rs), fed MIDI
-//! bytes and asked for blocks. The C interface below is what www/worklet.js
+//! bytes and asked for blocks, through a chain of carve-core's ported effects
+//! (carve_core::effects, the same code the app plays them with). The C interface below is what www/worklet.js
 //! calls from its AudioWorklet; the same `Player` runs natively in the tests,
 //! so the wasm and a native build can be compared sample for sample.
 
@@ -11,6 +12,7 @@ pub mod patch;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use carve_core::effects::{self, KernelEffect};
 use carve_core::event::{Event, TimedEvent};
 use carve_core::instrument::{Instrument, render_split};
 use carve_core::instruments;
@@ -37,6 +39,14 @@ enum Voice {
     },
 }
 
+/// One effect after the generator: a ported kernel and its parameters, in
+/// the order of the app's table (as the page reads it from generators.json).
+pub struct EffectSlot {
+    effect: Box<dyn KernelEffect>,
+    params: Vec<f32>,
+    bypass: bool,
+}
+
 pub struct Player {
     kind: Kind,
     voice: Voice,
@@ -46,6 +56,7 @@ pub struct Player {
     events: Vec<TimedEvent>,
     left: Vec<f32>,
     right: Vec<f32>,
+    effects: Vec<EffectSlot>,
 }
 
 impl Player {
@@ -89,7 +100,34 @@ impl Player {
             events: Vec::with_capacity(256),
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
+            effects: Vec::new(),
         })
+    }
+
+    /// Appends an effect of a ported type to the chain; its index.
+    pub fn add_effect(&mut self, type_name: &str) -> Result<usize, String> {
+        let port = effects::port(type_name).ok_or_else(|| format!("'{type_name}' is not ported to carve-core"))?;
+        let mut effect = (port.make)();
+        effect.prepare(self.sample_rate, MAX_BLOCK);
+        self.effects.push(EffectSlot { effect, params: vec![0.0; port.num_params], bypass: false });
+        Ok(self.effects.len() - 1)
+    }
+
+    pub fn clear_effects(&mut self) {
+        self.effects.clear();
+    }
+
+    /// An effect's parameters (as many as its table has) and whether it is
+    /// bypassed. A bypassed effect keeps its state but is not run.
+    pub fn set_effect(&mut self, index: usize, params: &[f32], bypass: bool) -> Result<(), String> {
+        let slot = self.effects.get_mut(index).ok_or("no such effect")?;
+        if params.len() < slot.params.len() {
+            return Err(format!("the effect takes {} parameters", slot.params.len()));
+        }
+        let n = slot.params.len();
+        slot.params.copy_from_slice(&params[..n]);
+        slot.bypass = bypass;
+        Ok(())
     }
 
     /// A new patch for what is playing: held notes carry on with it, as
@@ -176,6 +214,9 @@ impl Player {
                 );
             }
             Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
+        }
+        for slot in self.effects.iter_mut().filter(|s| !s.bypass) {
+            slot.effect.process(&mut [&mut *left, &mut *right], &slot.params);
         }
         self.events.clear();
         n
@@ -325,6 +366,77 @@ pub extern "C" fn cw_left(p: *const Player) -> *const f32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn cw_right(p: *const Player) -> *const f32 {
     unsafe { p.as_ref() }.map_or(std::ptr::null(), |p| p.right.as_ptr())
+}
+
+/// Appends a ported effect (its app type name) to the player's chain: its
+/// index, or -1 (see `cw_error_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_effect_add(p: *mut Player, type_ptr: *const u8, type_len: usize) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else {
+        return -1;
+    };
+    match p.add_effect(text(type_ptr, type_len)) {
+        Ok(i) => i as i32,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_effects_clear(p: *mut Player) {
+    if let Some(p) = unsafe { p.as_mut() } {
+        p.clear_effects();
+    }
+}
+
+/// An effect's parameters (`n` floats from `cw_alloc`, in its table's
+/// order) and bypass: 0, or -1 (see `cw_error_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_effect_set(p: *mut Player, index: u32, params: *const f32, n: usize, bypass: u32) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else {
+        return -1;
+    };
+    let values = if params.is_null() || n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(params, n) } };
+    match p.set_effect(index as usize, values, bypass != 0) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+/// One of a ported type's editor graphs, for the page to draw:
+/// `ys[i]` for `xs[i]` (`count` floats each, from `cw_alloc`), from the
+/// parameters (`n` floats). 1, or 0 where the type has no such graph.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_fx_graph(
+    type_ptr: *const u8,
+    type_len: usize,
+    name_ptr: *const u8,
+    name_len: usize,
+    params: *const f32,
+    n: usize,
+    sample_rate: f64,
+    xs: *const f32,
+    ys: *mut f32,
+    count: usize,
+) -> u32 {
+    if params.is_null() || xs.is_null() || ys.is_null() {
+        return 0;
+    }
+    let params = unsafe { std::slice::from_raw_parts(params, n) };
+    let xs = unsafe { std::slice::from_raw_parts(xs, count) };
+    let ys = unsafe { std::slice::from_raw_parts_mut(ys, count) };
+    u32::from(effects::graph(text(type_ptr, type_len), text(name_ptr, name_len), params, sample_rate, xs, ys))
+}
+
+/// 1 when carve-core has a port of the type (the page lists only those).
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_fx_supported(type_ptr: *const u8, type_len: usize) -> u32 {
+    u32::from(effects::port(text(type_ptr, type_len)).is_some())
 }
 
 /// Builds every factory table now, so the first note on each does not

@@ -51,6 +51,12 @@ main {
 }
 
 .side { display: grid; gap: 12px; }
+.main-column { display: grid; gap: 12px; min-width: 0; }
+.effect-panel .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.effect-panel .ab button { min-width: 32px; }
+.effect-panel .ab button.on { background: var(--accent); color: #232327; }
+.effect-editor { overflow-x: auto; }
+.effect-editor.bypassed { opacity: 0.45; }
 
 .param {
   display: grid;

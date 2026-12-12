@@ -380,6 +380,7 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/plugin/PluginKernel.h
     src/kernels/plugin/Exchange.h
     src/kernels/plugin/EditorLayout.h
+    src/kernels/plugin/RustPort.h
     src/kernels/bitcrusher/Bitcrusher.h
     src/kernels/bitcrusher/Bitcrusher.cpp
     src/kernels/compressor/Compressor.h
@@ -1000,6 +1001,17 @@ if(CARVE_WAVETABLE_NO_FMA)
         PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 endif()
 
+# The kernels ported to carve-core (kernels/plugin/RustPort.h): compiled
+# without fused multiply-adds in every build, so the C++ that plays where
+# carve-core is not linked is the same to the bit as the Rust port that plays
+# where it is (clang fuses a*b+c by default on arm64; Rust never does).
+# carve-render --check-rust-ports compares the two. A port adds its .cpp here.
+set(CARVE_PORTED_KERNEL_SOURCES
+    src/kernels/bitcrusher/Bitcrusher.cpp
+    src/kernels/effects/Filter.cpp)
+set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
+    PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
+
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
@@ -1480,7 +1492,7 @@ juce_add_console_app(carve-render
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
     tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
-    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp
+    tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

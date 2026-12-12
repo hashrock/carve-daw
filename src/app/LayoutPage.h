@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "Knobs.h"
@@ -28,6 +29,14 @@ public:
 
     virtual float getValue (int index) const = 0;
     virtual void setValue (int index, float value) = 0;
+
+    // One of the type's graphs (EditorLayout's graph items) over `xs`, from
+    // the parameters' values now: false where this one cannot be drawn (a
+    // build without carve-core), and the page leaves its box out.
+    virtual bool getGraph (const char* /*name*/, std::span<const float> /*xs*/, std::span<float> /*ys*/)
+    {
+        return false;
+    }
 };
 
 // A knob-based editor built from its layout table (kernels/plugin/EditorLayout.h):
@@ -79,9 +88,11 @@ public:
     static constexpr int gap = 6;
     static constexpr int margin = 6;
     static constexpr int padHeight = 48;
+    static constexpr int graphHeight = 132;
 
 private:
     class Pad;
+    class Graph;
     struct Box;
 
     static int getFixedWidth (int columns);

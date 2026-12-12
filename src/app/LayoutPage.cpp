@@ -1,5 +1,6 @@
 #include "LayoutPage.h"
 
+#include <array>
 #include <cmath>
 
 namespace carve::app
@@ -212,16 +213,133 @@ private:
     bool lit = false;
 };
 
+//==============================================================================
+// A graph item: the curve its type's carve-core port draws for the
+// parameters now, over a grid. Only the polyline is ours; every point of it
+// comes from LayoutParameters::getGraph, the same code the sound runs.
+class LayoutPage::Graph : public juce::Component
+{
+public:
+    Graph (std::shared_ptr<LayoutParameters> parametersToRead, const layout::Item& item)
+        : parameters (std::move (parametersToRead)), name (item.text), low (item.low), high (item.high)
+    {
+        setInterceptsMouseClicks (false, false);
+
+        // Log-spaced across 20Hz-20kHz: an octave takes the same width
+        // wherever it is, as hearing has it.
+        for (size_t i = 0; i < xs.size(); ++i)
+            xs[i] = minHz * std::pow (maxHz / minHz, (float) i / (float) (xs.size() - 1));
+    }
+
+    // Whether this build can draw it at all (and the page keeps its box).
+    bool isDrawable()
+    {
+        return update();
+    }
+
+    // Asks for the curve again; repaints when it moved.
+    void refresh()
+    {
+        const auto before = ys;
+        if (update() && before != ys)
+            repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
+
+        g.setFont (uiFont (fonts::small));
+
+        for (const auto hz : { 100.0f, 1000.0f, 10000.0f })
+        {
+            const auto x = area.getX() + area.getWidth() * proportionOf (hz);
+            g.setColour (juce::Colour (0xff3a3a42));
+            g.drawVerticalLine (juce::roundToInt (x), area.getY(), area.getBottom());
+            g.setColour (juce::Colour (0xff7a7a84));
+            g.drawText (hz >= 1000.0f ? juce::String (juce::roundToInt (hz / 1000.0f)) + "k" : juce::String (juce::roundToInt (hz)),
+                        juce::Rectangle<float> (x + 2.0f, area.getBottom() - 12.0f, 30.0f, 12.0f),
+                        juce::Justification::centredLeft);
+        }
+
+        for (auto db = std::ceil (low / 12.0f) * 12.0f; db <= high; db += 12.0f)
+        {
+            const auto y = yFor (db, area);
+            g.setColour (juce::exactlyEqual (db, 0.0f) ? juce::Colour (0xff4a4a54) : juce::Colour (0xff34343c));
+            g.drawHorizontalLine (juce::roundToInt (y), area.getX(), area.getRight());
+            g.setColour (juce::Colour (0xff7a7a84));
+            // Under its line; the bottom line has the frequencies there.
+            if (y + 12.0f > area.getBottom())
+                continue;
+
+            g.drawText (juce::String (juce::roundToInt (db)) + " dB", juce::Rectangle<float> (area.getX() + 2.0f, y + 1.0f, 50.0f, 12.0f),
+                        juce::Justification::centredLeft);
+        }
+
+        juce::Path curve;
+
+        for (size_t i = 0; i < ys.size(); ++i)
+        {
+            const auto point = juce::Point<float> (area.getX() + area.getWidth() * (float) i / (float) (ys.size() - 1),
+                                                   yFor (ys[i], area));
+            if (i == 0)
+                curve.startNewSubPath (point);
+            else
+                curve.lineTo (point);
+        }
+
+        juce::Path fill (curve);
+        fill.lineTo (area.getBottomRight());
+        fill.lineTo (area.getBottomLeft());
+        fill.closeSubPath();
+
+        g.setColour (juce::Colour (0x22e0a24f));
+        g.fillPath (fill);
+        g.setColour (juce::Colour (0xffe0a24f));
+        g.strokePath (curve, juce::PathStrokeType (1.6f));
+    }
+
+private:
+    static constexpr float minHz = 20.0f, maxHz = 20000.0f;
+
+    static float proportionOf (float hz)
+    {
+        return std::log (hz / minHz) / std::log (maxHz / minHz);
+    }
+
+    float yFor (float db, juce::Rectangle<float> area) const
+    {
+        const auto clamped = juce::jlimit (low, high, db);
+        return area.getBottom() - area.getHeight() * (clamped - low) / (high - low);
+    }
+
+    bool update()
+    {
+        return parameters->isAvailable() && parameters->getGraph (name, xs, ys);
+    }
+
+    std::shared_ptr<LayoutParameters> parameters;
+    const char* name;
+    float low, high;
+
+    // A point per two pixels of the widest effect window, about.
+    std::array<float, 192> xs {}, ys {};
+};
+
 struct LayoutPage::Box
 {
     int columns = 0;
     std::vector<std::unique_ptr<Pad>> pads;
     std::unique_ptr<KnobSection> section;
+    std::unique_ptr<Graph> graph;
     juce::Rectangle<int> bounds;
 
     int getPreferredWidth() const
     {
-        return columns > 0 ? getFixedWidth (columns) : section->getPreferredWidth();
+        if (columns > 0)
+            return getFixedWidth (columns);
+
+        return section != nullptr ? section->getPreferredWidth() : getFixedWidth (4);
     }
 };
 
@@ -252,6 +370,24 @@ LayoutPage::LayoutPage (const layout::EditorLayout& editorLayout, std::shared_pt
                 added->section->setDrawsBackground (false);
                 addAndMakeVisible (*added->section);
                 box = added.get();
+                bands.back().push_back (std::move (added));
+                break;
+            }
+
+            case layout::Kind::graph:
+            {
+                // A box of its own, and none of the controls after it go in
+                // it: they need a section.
+                auto shown = std::make_unique<Graph> (parameters, item);
+                box = nullptr;
+
+                if (! shown->isDrawable())
+                    break;
+
+                auto added = std::make_unique<Box>();
+                added->columns = item.columns;
+                addAndMakeVisible (*shown);
+                added->graph = std::move (shown);
                 bands.back().push_back (std::move (added));
                 break;
             }
@@ -304,6 +440,9 @@ int LayoutPage::getFixedWidth (int columns)
 
 int LayoutPage::getBoxHeight (const Box& box) const
 {
+    if (box.graph != nullptr)
+        return graphHeight;
+
     return (box.pads.empty() ? 0 : padHeight) + box.section->getPreferredHeight();
 }
 
@@ -345,7 +484,13 @@ void LayoutPage::refresh()
 {
     for (auto& band : bands)
         for (auto& box : band)
-            box->section->refresh();
+        {
+            if (box->section != nullptr)
+                box->section->refresh();
+
+            if (box->graph != nullptr)
+                box->graph->refresh();
+        }
 }
 
 void LayoutPage::showPadActivity (const ActivityOf& activityOf, double now)
@@ -404,6 +549,12 @@ void LayoutPage::resized()
             bandArea.removeFromLeft (gap);
 
             auto inner = box->bounds;
+
+            if (box->graph != nullptr)
+            {
+                box->graph->setBounds (inner);
+                continue;
+            }
 
             if (! box->pads.empty())
             {

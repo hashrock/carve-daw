@@ -6,6 +6,7 @@
 #include "kernels/effects/Filter.h"
 #include "kernels/effects/Phaser.h"
 #include "kernels/effects/Reverb.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -16,7 +17,8 @@ namespace carve::plugins
 // these for them, as it builds MeteredCompressorPlugin for "compressor".
 // They read the properties tracktion's stored, so a song keeps its settings;
 // the sound is new.
-using FilterPlugin = KernelPlugin<kernels::effects::Filter>;
+using FilterKernel = kernels::Ported<kernels::effects::Filter>;
+using FilterPlugin = KernelPlugin<FilterKernel>;
 using ChorusPlugin = KernelPlugin<kernels::effects::Chorus>;
 using PhaserPlugin = KernelPlugin<kernels::effects::Phaser>;
 using ReverbPlugin = KernelPlugin<kernels::effects::Reverb>;

@@ -4,6 +4,9 @@
 // so these are what its editor is compared against.
 
 #include "app/LayoutPage.h"
+#include "kernels/bitcrusher/Bitcrusher.h"
+#include "kernels/effects/Filter.h"
+#include "kernels/plugin/RustPort.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
 
@@ -17,7 +20,8 @@ namespace
     class TableParameters : public app::LayoutParameters
     {
     public:
-        explicit TableParameters (std::span<const kernels::ParameterInfo> table) : infos (table)
+        TableParameters (std::span<const kernels::ParameterInfo> table, const char* pluginTypeForGraphs)
+            : infos (table), pluginType (pluginTypeForGraphs)
         {
             for (const auto& p : infos)
                 values.push_back (p.defaultValue);
@@ -32,6 +36,12 @@ namespace
 
         float getValue (int index) const override         { return values[(size_t) index]; }
         void setValue (int index, float value) override   { values[(size_t) index] = value; }
+
+        // From the type's carve-core port, as the app draws them, at 48kHz.
+        bool getGraph (const char* name, std::span<const float> xs, std::span<float> ys) override
+        {
+            return kernels::portGraph (pluginType, name, values, 48000.0, xs, ys);
+        }
 
     private:
         class Knob : public app::KnobParameter
@@ -62,6 +72,7 @@ namespace
         };
 
         std::span<const kernels::ParameterInfo> infos;
+        const char* pluginType;
         std::vector<float> values;
     };
 
@@ -87,7 +98,7 @@ namespace
     {
         return [&editorLayout, setUp]
         {
-            auto parameters = std::make_shared<TableParameters> (editorLayout.parameters);
+            auto parameters = std::make_shared<TableParameters> (editorLayout.parameters, editorLayout.pluginType);
 
             if (setUp)
                 setUp (*parameters);
@@ -132,4 +143,27 @@ CARVE_STORY ("Generators", "LayoutPage")
     }));
 
     story.add ("Header controls and bands", editor (headerLayout));
+}
+
+// The effects with a layout table: what their window shows above its preset
+// bar (app/EffectParameterWindow.h). The Filter's graph is its carve-core
+// port's response, so a build without carve-core shows the knobs alone.
+CARVE_STORY ("Effects", "LayoutEffects")
+{
+    using B = kernels::bitcrusher::Bitcrusher;
+    using F = kernels::effects::Filter;
+
+    story.add ("Bitcrusher", editor (B::editorLayout));
+    story.add ("Bitcrusher, crushed", editor (B::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (B::bits, 3.0f);
+        p.setValue (B::rateHz, 2000.0f);
+        p.setValue (B::mix, 0.6f);
+    }));
+    story.add ("Filter", editor (F::editorLayout));
+    story.add ("Filter, high pass at 200 Hz", editor (F::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (F::frequency, 200.0f);
+        p.setValue (F::highPass, 1.0f);
+    }));
 }

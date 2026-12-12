@@ -1,10 +1,12 @@
 #pragma once
 
 #include <functional>
+#include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "Knobs.h"
+#include "kernels/plugin/RustPort.h"
 #include "LayoutPage.h"
 #include "ParameterRows.h"
 
@@ -87,9 +89,34 @@ public:
         parameterAt (index).setParameter (value, juce::sendNotification);
     }
 
+    // The layout's graphs, from the plugin's carve-core port: its type, how
+    // many parameters it has, and the rate it plays at (a response near
+    // Nyquist depends on it).
+    void setGraphSource (const kernels::layout::EditorLayout& layout, std::function<double()> sampleRateNow)
+    {
+        pluginType = layout.pluginType;
+        values.assign (layout.parameters.size(), 0.0f);
+        sampleRate = std::move (sampleRateNow);
+    }
+
+    bool getGraph (const char* name, std::span<const float> xs, std::span<float> ys) override
+    {
+        if (pluginType == nullptr || ! isAlive())
+            return false;
+
+        // The knobs' values, as the window shows them.
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = parameterAt ((int) i).getCurrentBaseValue();
+
+        return kernels::portGraph (pluginType, name, values, sampleRate(), xs, ys);
+    }
+
 private:
     std::function<te::AutomatableParameter& (int)> parameterAt;
     std::function<bool()> isAlive;
+    const char* pluginType = nullptr;
+    std::vector<float> values;
+    std::function<double()> sampleRate;
 };
 
 } // namespace carve::app

@@ -8,6 +8,7 @@
 import { toProportion, fromProportion, format } from "./values.js";
 import { renderLayout } from "./layout.js";
 import { compileWasm, createAudio } from "./audio.js";
+import { loadEffectWasm, effectGraph, isPorted, valuesOf } from "./effects.js";
 
 const STORE = "carve-web-playground";
 const STRUCTURAL = new Set(["type", "id", "enabled", "process", "windowX", "windowY", "windowLocked", "quickParamName", "carveEffectId"]);
@@ -16,6 +17,7 @@ const el = (id) => document.getElementById(id);
 const status = el("status");
 
 let generators = [];
+let effects = []; // the ported effects (generators.json "effects", that the wasm has)
 let state = loadState();
 let audio = null; // { ctx, node, analyser }
 let buildId = null;
@@ -30,6 +32,16 @@ function loadState() {
   } catch {}
   return { type: "carveWavetable", patches: {}, presetNames: {}, bpm: 120, loop: false, patterns: {}, bases: {}, velocity: 100 };
 }
+
+// The effect after the generator: its type ("" for none), whether it is
+// bypassed, and two settings of each type to switch between (A and B).
+const effectState = () => (state.effect ??= { type: "", bypass: false, slot: "A", patches: {} });
+const fx = () => effects.find((e) => e.type === effectState().type) ?? null;
+const effectPatch = () => {
+  const s = effectState();
+  const slots = (s.patches[s.type] ??= { A: structuredClone(fx()?.presets[0]?.settings ?? {}), B: structuredClone(fx()?.presets[0]?.settings ?? {}) });
+  return slots[s.slot];
+};
 
 function save() {
   localStorage.setItem(STORE, JSON.stringify(state));
@@ -206,6 +218,88 @@ function patchChanged() {
 }
 
 // ---------------------------------------------------------------------------
+// The effect
+
+let effectEditor = null;
+
+function sendEffects() {
+  const e = fx();
+  post({ type: "effects", chain: e ? [{ type: e.type, values: valuesOf(e, effectPatch()), bypass: effectState().bypass }] : [] });
+}
+
+function effectChanged() {
+  save();
+  effectEditor?.refresh();
+  sendEffects();
+}
+
+function buildEffect() {
+  const s = effectState();
+  const e = fx();
+  const root = el("effect-editor");
+  root.replaceChildren();
+  effectEditor = null;
+  root.classList.toggle("bypassed", s.bypass);
+  el("effect-bypass").checked = s.bypass;
+  el("effect-a").classList.toggle("on", s.slot === "A");
+  el("effect-b").classList.toggle("on", s.slot === "B");
+  el("effect-copy").textContent = s.slot === "A" ? "A→B" : "B→A";
+  const help = e?.layout?.helpPage;
+  el("effect-help").hidden = !help;
+  if (help) el("effect-help").href = `help/${help}/`;
+  for (const id of ["effect-bypass", "effect-a", "effect-b", "effect-copy"]) el(id).disabled = !e;
+  if (!e) return;
+
+  effectEditor = renderLayout(e.layout, e.params, {
+    value: (property) => effectPatch()[property],
+    set: (property, value) => {
+      const p = effectPatch();
+      if (value === undefined) delete p[property];
+      else p[property] = value;
+      effectChanged();
+    },
+    graph: (name, xs) => effectGraph(e.type, name, valuesOf(e, effectPatch()), audio?.ctx.sampleRate ?? 48000, xs),
+  });
+  root.append(effectEditor.element);
+}
+
+function fillEffects() {
+  const sel = el("effect");
+  sel.replaceChildren(new Option("None", ""), ...effects.map((e) => new Option(e.name, e.type)));
+  if (!fx()) effectState().type = "";
+  sel.value = effectState().type;
+  sel.onchange = () => {
+    effectState().type = sel.value;
+    save();
+    buildEffect();
+    sendEffects();
+  };
+}
+
+el("effect-bypass").onchange = (e) => {
+  effectState().bypass = e.target.checked;
+  el("effect-editor").classList.toggle("bypassed", e.target.checked);
+  save();
+  sendEffects();
+};
+
+function selectSlot(slot) {
+  effectState().slot = slot;
+  save();
+  buildEffect();
+  sendEffects();
+}
+el("effect-a").onclick = () => selectSlot("A");
+el("effect-b").onclick = () => selectSlot("B");
+el("effect-copy").onclick = () => {
+  const s = effectState();
+  const slots = s.patches[s.type];
+  slots[s.slot === "A" ? "B" : "A"] = structuredClone(slots[s.slot]);
+  save();
+  setStatus(`Copied ${s.slot} to ${s.slot === "A" ? "B" : "A"}.`);
+};
+
+// ---------------------------------------------------------------------------
 // Generators and presets
 
 function fillGenerators() {
@@ -366,7 +460,9 @@ async function startAudio() {
   });
   post({ type: "bpm", bpm: state.bpm });
   post({ type: "generator", appType: state.type, patch: patch() });
+  sendEffects();
   sendLoop(true);
+  effectEditor?.refresh(); // the graphs at the context's own rate
   el("start").textContent = "Audio on";
   el("start").classList.remove("primary");
   setStatus(`${audio.ctx.sampleRate} Hz`);
@@ -386,8 +482,11 @@ async function pollBuild() {
       const text = (await r.text()).trim();
       const [wasm, assets] = text.split(" ");
       if (buildId && assets !== buildId.assets) return location.reload();
-      if (buildId && wasm !== buildId.wasm && audio) {
-        post({ type: "module", module: await compileWasm() });
+      if (buildId && wasm !== buildId.wasm) {
+        const module = await compileWasm();
+        await loadEffectWasm(module);
+        effectEditor?.refresh();
+        if (audio) post({ type: "module", module });
         setStatus("Reloaded the wasm.");
       }
       buildId = { wasm, assets };
@@ -592,7 +691,14 @@ function draw() {
 
 async function main() {
   const r = await fetch("generators.json", { cache: "no-store" });
-  generators = (await r.json()).generators;
+  const json = await r.json();
+  generators = json.generators;
+  try {
+    await loadEffectWasm();
+    effects = (json.effects ?? []).filter((e) => isPorted(e.type));
+  } catch (err) {
+    setStatus(String(err), true);
+  }
   if (!generators.some((g) => g.type === state.type)) state.type = generators[0].type;
   state.outLevel ??= -6;
   el("bpm").value = state.bpm;
@@ -601,6 +707,8 @@ async function main() {
   fillGenerators();
   fillPresets();
   buildControls();
+  fillEffects();
+  buildEffect();
   fillPatterns();
   updatePiano();
   startMidi();
@@ -610,6 +718,6 @@ async function main() {
 
 // For the console and for checks driving the page: the audio graph, the
 // state, and a way to play without the keyboard.
-window.playground = { audio: () => audio, state: () => state, noteOn, noteOff, importText, selectGenerator };
+window.playground = { audio: () => audio, state: () => state, noteOn, noteOff, importText, selectGenerator, effects: () => effects };
 
 main().catch((err) => setStatus(String(err), true));

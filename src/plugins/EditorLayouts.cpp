@@ -1,6 +1,8 @@
 #include "EditorLayouts.h"
 
 #include "DrumSynthKernel.h"
+#include "kernels/bitcrusher/Bitcrusher.h"
+#include "kernels/effects/Filter.h"
 
 namespace carve::plugins
 {
@@ -10,6 +12,8 @@ namespace
     // A type joins with its table, next to its parameters.
     constexpr const kernels::layout::EditorLayout* layouts[] {
         &DrumSynthKernel::editorLayout,
+        &kernels::bitcrusher::Bitcrusher::editorLayout,
+        &kernels::effects::Filter::editorLayout,
     };
 } // namespace
 

@@ -1,5 +1,6 @@
 #include "WebGenerators.h"
 
+#include <algorithm>
 #include <iostream>
 #include <span>
 
@@ -178,6 +179,7 @@ namespace
             case Kind::choice:  return "choice";
             case Kind::toggle:  return "toggle";
             case Kind::pad:     return "pad";
+            case Kind::graph:   return "graph";
         }
 
         return "";
@@ -228,6 +230,12 @@ namespace
                     d->setProperty ("columns", item.columns);
                     d->setProperty ("centred", item.centred);
                     break;
+                case Kind::graph:
+                    d->setProperty ("columns", item.columns);
+                    d->setProperty ("axes", "frequency");
+                    d->setProperty ("low", item.low);
+                    d->setProperty ("high", item.high);
+                    break;
                 case Kind::pageRow:
                 case Kind::row:
                 case Kind::toggle:
@@ -263,7 +271,7 @@ namespace
         return props;
     }
 
-    juce::var generator (te::Edit& edit, const char* type, const char* name, juce::var parameters, juce::var choices)
+    juce::var generator (te::Edit& edit, const juce::String& type, const juce::String& name, juce::var parameters, juce::var choices)
     {
         auto o = object();
         auto* d = o.getDynamicObject();
@@ -319,6 +327,29 @@ int dumpWebGenerators (te::Engine& engine, const juce::File& file)
                 d->setProperty ("layout", layoutOf (*layout));
     list.add (generator (*edit, "carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
 
+    // The effects with a layout table: those are the ones carve-core plays
+    // (a port comes with its table), and so the ones the page can put after
+    // a generator. Their table's parameters are the plugin's, in order.
+    juce::Array<juce::var> effects;
+
+    for (const auto* layout : plugins::getEditorLayouts())
+    {
+        const juce::String type (layout->pluginType);
+        const auto isGenerator = std::any_of (list.begin(), list.end(), [&type] (const juce::var& g)
+                                              { return g["type"].toString() == type; });
+        if (isGenerator)
+            continue;
+
+        auto plugin = edit->getPluginCache().createNewPlugin (type, {});
+        const auto name = plugin != nullptr ? plugin->getName() : type;
+        auto e = generator (*edit, type, name, params (layout->parameters), juce::Array<juce::var>());
+
+        if (auto* d = e.getDynamicObject())
+            d->setProperty ("layout", layoutOf (*layout));
+
+        effects.add (e);
+    }
+
     for (const auto& g : list)
     {
         if (g.isVoid())
@@ -328,9 +359,19 @@ int dumpWebGenerators (te::Engine& engine, const juce::File& file)
         }
     }
 
+    for (const auto& e : effects)
+    {
+        if (e.isVoid())
+        {
+            std::cerr << "dump-web-generators: an effect type with a layout is not registered\n";
+            return 1;
+        }
+    }
+
     auto root = object();
     root.getDynamicObject()->setProperty ("note", "Written by carve-render --dump-web-generators; do not edit by hand.");
     root.getDynamicObject()->setProperty ("generators", list);
+    root.getDynamicObject()->setProperty ("effects", effects);
 
     if (! file.replaceWithText (juce::JSON::toString (root) + "\n"))
     {

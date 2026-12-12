@@ -5,6 +5,8 @@
 // the wasm's matches it. Not bit for bit: carve-core calls the platform's libm
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
+// Every effect generators.json lists is ported, changes the sound when on and
+// not when bypassed, and its graphs (the Filter's response) draw.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +14,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const [wasmPath, nativePath, cmpType, cmpPreset, cmpRate] = process.argv.slice(2);
 const { exports: w } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasmPath)), {});
-const generators = JSON.parse(readFileSync(join(here, "www/generators.json"), "utf8")).generators;
+const json = JSON.parse(readFileSync(join(here, "www/generators.json"), "utf8"));
+const generators = json.generators;
 
 const enc = new TextEncoder();
 function put(s) {
@@ -53,6 +56,54 @@ for (const g of generators) {
   w.cw_drop(player);
   console.log(`${g.type}: ${g.presets.length} presets, worklet path peak ${pk.toFixed(3)}`);
   if (!(pk > 1e-3)) failed++;
+}
+
+// An effect after the Drum Synth's kick, as the worklet runs it: the left
+// channel of 200 blocks, with the effect at `values`.
+function throughEffect(type, values, bypass) {
+  const g = generators.find((g) => g.type === "carveDrumSynth");
+  const [tp, tl] = put(g.type), [pp, pl] = put(JSON.stringify(g.presets[0].settings));
+  const player = w.cw_new(tp, tl, pp, pl, 48000, 120);
+  if (type) {
+    const [ep, el] = put(type);
+    if (w.cw_effect_add(player, ep, el) !== 0) throw new Error(`${type}: ${error()}`);
+    const vp = w.cw_alloc(values.length * 4);
+    new Float32Array(w.memory.buffer, vp, values.length).set(values);
+    if (w.cw_effect_set(player, 0, vp, values.length, bypass ? 1 : 0) !== 0) throw new Error(`${type}: ${error()}`);
+  }
+  w.cw_midi(player, 0x90, 36, 110, 0);
+  const out = [];
+  for (let b = 0; b < 200; b++) {
+    const n = w.cw_render(player, 128);
+    out.push(...new Float32Array(w.memory.buffer, w.cw_left(player), n));
+  }
+  w.cw_drop(player);
+  return out;
+}
+
+const dry = throughEffect(null, []);
+const effectSettings = { carveBitcrusher: { bits: 3, rateHz: 2000 }, carveFilter: { frequency: 100, highPass: 1 } };
+for (const e of json.effects ?? []) {
+  const [tp, tl] = put(e.type);
+  if (!w.cw_fx_supported(tp, tl)) { console.log(`FAIL ${e.type}: listed, but carve-core has no port`); failed++; continue; }
+  const values = e.params.map((p) => effectSettings[e.type]?.[p.property] ?? p.default);
+  const wet = throughEffect(e.type, values, false), bypassed = throughEffect(e.type, values, true);
+  const changed = wet.some((x, i) => x !== dry[i]), same = bypassed.every((x, i) => x === dry[i]);
+  console.log(`${e.type}: changes the sound ${changed}, bypassed is the dry sound ${same}`);
+  if (!changed || !same || !wet.every(Number.isFinite)) failed++;
+
+  for (const item of e.layout.items.filter((i) => i.kind === "graph")) {
+    const xs = [100, 1000, 10000];
+    const [np, nl] = put(item.text);
+    const pv = w.cw_alloc(values.length * 4), px = w.cw_alloc(12), py = w.cw_alloc(12);
+    new Float32Array(w.memory.buffer, pv, values.length).set(values);
+    new Float32Array(w.memory.buffer, px, 3).set(xs);
+    const ok = w.cw_fx_graph(tp, tl, np, nl, pv, values.length, 48000, px, py, 3);
+    const ys = Array.from(new Float32Array(w.memory.buffer, py, 3));
+    console.log(`${e.type} graph ${item.text}: ${ok ? ys.map((y) => y.toFixed(2)).join(" / ") + " dB at 100 / 1k / 10k Hz" : "none"}`);
+    // The setting is a high pass at 100 Hz: -3 dB there, flat above.
+    if (!ok || (e.type === "carveFilter" && (Math.abs(ys[0] + 3.01) > 0.05 || Math.abs(ys[2]) > 0.01))) failed++;
+  }
 }
 
 if (nativePath) {

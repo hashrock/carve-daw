@@ -10,8 +10,11 @@
 
 #include "Fonts.h"
 #include "EffectGraphs.h"
+#include "KnobPanel.h"
+#include "LayoutPage.h"
 #include "ParameterRows.h"
 #include "PresetManager.h"
+#include "../plugins/EditorLayouts.h"
 #include "../plugins/GainReduction.h"
 #include "../plugins/MeteredCompressorPlugin.h"
 #include "TouchUi.h"
@@ -100,6 +103,66 @@ private:
     std::vector<std::unique_ptr<ParameterSliderRow>> rows;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectParameterPanel)
+};
+
+// An effect whose editor is a layout table (plugins/EditorLayouts): the same
+// knobs, menus and graphs the web playground draws from that table, in place
+// of the slider list. Its parameters are the plugin's in table order, which
+// is the order KernelPlugin adds them in.
+class EffectLayoutPanel : public juce::Component,
+                          private juce::Timer
+{
+public:
+    EffectLayoutPanel (te::Plugin& pluginToEdit, const kernels::layout::EditorLayout& layout)
+        : plugin (pluginToEdit),
+          page (layout, makeParameters (pluginToEdit, layout))
+    {
+        addAndMakeVisible (page);
+        setSize (juce::jmax (EffectParameterPanel::width, page.getPreferredWidth()), page.getPreferredHeight());
+        startTimerHz (15);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff232327));
+    }
+
+    void resized() override
+    {
+        page.setBounds (getLocalBounds());
+    }
+
+private:
+    std::shared_ptr<LayoutParameters> makeParameters (te::Plugin& p, const kernels::layout::EditorLayout& layout)
+    {
+        auto parameters = std::make_shared<EngineLayoutParameters> (
+            [&p] (int index) -> te::AutomatableParameter& { return *p.getAutomatableParameter (index); },
+            [this] { return plugin != nullptr; });
+        // The rate playback runs at, which the plugin is prepared for.
+        parameters->setGraphSource (layout, [this]
+                                    {
+                                        const auto rate = plugin != nullptr ? plugin->edit.engine.getDeviceManager().getSampleRate() : 0.0;
+                                        return rate > 0.0 ? rate : 44100.0;
+                                    });
+        return parameters;
+    }
+
+    void timerCallback() override
+    {
+        if (plugin == nullptr)
+        {
+            setEnabled (false);
+            stopTimer();
+            return;
+        }
+
+        page.refresh();
+    }
+
+    te::SafeSelectable<te::Plugin> plugin;
+    LayoutPage page;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectLayoutPanel)
 };
 
 // The gain-reduction meter, for the effects that pull a level down and say by
@@ -216,14 +279,14 @@ public:
     {
         const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
 
-        content.setSize (EffectParameterPanel::width,
-                         panelHeight + PresetBar::height + content.getExtraRowsHeight());
+        const auto width = content.getPanelWidth();
+        content.setSize (width, panelHeight + PresetBar::height + content.getExtraRowsHeight());
 
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (EffectParameterPanel::width, 60 + PresetBar::height,
-                         EffectParameterPanel::width, maxHeight + PresetBar::height);
+        setResizeLimits (width, 60 + PresetBar::height,
+                         width, maxHeight + PresetBar::height + content.getExtraRowsHeight());
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
@@ -284,15 +347,27 @@ private:
                 addAndMakeVisible (*meter);
             }
 
-            // Some effects say what they are doing better as a picture than
-            // as a list of numbers; the list stays underneath either way.
-            graph = createEffectGraph (plugin);
+            // A type with a layout table gets the editor it describes (its
+            // own graphs included); the rest a slider list, under a picture
+            // for the few that say what they do better as one.
+            std::unique_ptr<juce::Component> panel;
 
-            if (graph)
-                addAndMakeVisible (*graph.component);
+            if (const auto* layout = plugins::findEditorLayout (plugin.getPluginType()))
+            {
+                panel = std::make_unique<EffectLayoutPanel> (plugin, *layout);
+            }
+            else
+            {
+                graph = createEffectGraph (plugin);
 
-            auto panel = std::make_unique<EffectParameterPanel> (plugin);
+                if (graph)
+                    addAndMakeVisible (*graph.component);
+
+                panel = std::make_unique<EffectParameterPanel> (plugin);
+            }
+
             panelHeight = panel->getHeight();
+            panelWidth = panel->getWidth();
 
             viewport.setViewedComponent (panel.release(), true);
             viewport.setScrollBarsShown (true, false);
@@ -302,6 +377,7 @@ private:
         }
 
         int getPanelHeight() const  { return panelHeight; }
+        int getPanelWidth() const   { return panelWidth; }
         int getExtraRowsHeight() const
         {
             return (sidechainBox != nullptr ? sidechainRowHeight : 0)
@@ -340,7 +416,7 @@ private:
         std::unique_ptr<GainReductionMeter> meter;
         EffectGraph graph;
         juce::Viewport viewport;
-        int panelHeight = 0;
+        int panelHeight = 0, panelWidth = EffectParameterPanel::width;
     };
 
     std::function<void()> onClose;

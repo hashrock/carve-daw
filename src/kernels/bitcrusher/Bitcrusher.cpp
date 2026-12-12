@@ -44,6 +44,23 @@ const std::array<ParameterInfo, 4> Bitcrusher::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The two stages, then what is done with the result.
+    constexpr Item bitcrusherItems[] {
+        section ("Crush", 0, true),
+            knob (Bitcrusher::bits, "Bits", Size::large), knob (Bitcrusher::rateHz, "Rate", Size::large),
+        section ("Output", 0, true),
+            knob (Bitcrusher::mix, "Mix", Size::medium), knob (Bitcrusher::outputDb, "Output", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Bitcrusher::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "bitcrusher", .parameters = parameters, .items = bitcrusherItems
+};
+
 void Bitcrusher::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

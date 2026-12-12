@@ -27,3 +27,4 @@ article .note { color: var(--dim); font-size: 13px; }
   .help-layout { grid-template-columns: 1fr; }
   .help-editor { position: static; order: -1; }
 }
+.help-editor #editor.bypassed { opacity: 0.45; }
