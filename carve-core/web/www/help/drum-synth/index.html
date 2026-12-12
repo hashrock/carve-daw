@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Drum Synth のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveDrumSynth">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Drum Synth</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Drum Synth</h1>
+
+<p>
+Drum Synth は、録音した音を使わずに、電子回路のまねをしてドラムの音をその場で作る楽器です。
+1980 年代のリズムマシン (いわゆる「808」) と同じ作り方をしているので、深く伸びるキック、シャリシャリしたハイハット、パチッとしたクラップといった、ヒップホップやダンスミュージックでおなじみの音が出ます。
+</p>
+<p>
+右のパネルは、アプリの Drum Synth と同じものです。パッドを押すと鳴り、つまみを上下にドラッグすると音が変わります。
+「Loop」をオンにすると、ビートを流しながらつまみを試せます。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>サンプルとシンセの違い</h2>
+<p>
+ドラムの音の作り方には、大きく 2 つあります。
+本物の太鼓を録音して鳴らす方法 (サンプル。Carve では Acoustic Drums) と、音を一から合成する方法 (シンセ) です。
+録音は本物らしく鳴りますが、音の長さや高さを大きく変えると不自然になります。
+合成は、音の材料 (波形やノイズ) と、その音量や高さの変わり方を数字で決めているので、つまみ 1 つで「長さ」「高さ」「硬さ」を自由に変えられます。
+</p>
+
+<h2>パネルの見かた</h2>
+<p>
+パネルは、ドラム 1 つにつき 1 列です。いちばん上がパッドで、名前の下に、そのドラムを鳴らすノート (C1 など) が書いてあります。
+ピアノロールでその高さにノートを置くと、そのドラムが鳴ります。
+</p>
+<p>
+パッドのすぐ下の大きなつまみ <b>Level</b> は、そのドラムの音量です。どの列でも同じ高さに並んでいるので、キット全体のミキサーとして使えます。
+その下の小さなつまみが、ドラムごとの音作りです。
+</p>
+<p class="note">
+ノートの強さ (ベロシティ) でも音量が変わります。いちばん弱く打つと、強く打ったときの 4 分の 1 ほどになります。
+</p>
+
+<h2>Kick (キック)</h2>
+<p>
+キックは、低いサイン波 (いちばん丸い音の波) でできています。
+ポイントは、鳴り始めの一瞬だけ音が高く、すぐに本来の高さまで下がることです。この「ストン」と落ちる動きが、キックの「ドン」というアタックになります。
+</p>
+<dl>
+  <dt>Tune</dt>
+  <dd>落ち着いたあとの音の高さ (30〜90 Hz)。低いほど重く、高いほど締まった音になります。曲のキー (ベースの音) に合わせると、低音がまとまります。</dd>
+  <dt>Decay</dt>
+  <dd>音が消えるまでの長さ。長くすると「ブーン」と伸びて、それ自体がベースのように鳴ります。</dd>
+  <dt>Sweep</dt>
+  <dd>鳴り始めにどれだけ高いところから落ちてくるか。0 だと落ちずにただのサイン波、上げるほどアタックが強く「ドゥン」と鳴ります。</dd>
+  <dt>Drive</dt>
+  <dd>音をわざと歪ませる量。上げると角が立って太く、うるさくなります。ハードなジャンルでよく使います。</dd>
+  <dt>Click</dt>
+  <dd>鳴り始めに足す「カチッ」という短い音の量。ベースと重ねたときに、キックが埋もれずに聞こえるようになります。</dd>
+</dl>
+<p>試してみましょう (押すと右のつまみが動いて、キックが鳴ります)。</p>
+<p>
+  <button data-set='{"kickTune":45,"kickDecay":1.4,"kickSweep":0.35,"kickDrive":0.1,"kickClick":0.1}' data-play="36">深く伸びる 808 のキック</button>
+  <button data-set='{"kickTune":55,"kickDecay":0.3,"kickSweep":0.6,"kickDrive":0.45,"kickClick":0.6}' data-play="36">短く締まったテクノのキック</button>
+  <button data-set='{"kickTune":50,"kickDecay":0.5,"kickSweep":0.7,"kickDrive":0.9,"kickClick":0.5}' data-play="36">歪ませたハードなキック</button>
+</p>
+
+<h2>Snare (スネア)</h2>
+<p>
+スネアは 2 つの材料でできています。太鼓の胴が鳴る「トン」という音 (2 つの音程の波) と、裏に張ってある響き線 (スナッピー) が鳴る「シャー」というノイズです。
+</p>
+<dl>
+  <dt>Snappy</dt>
+  <dd>ノイズの量。上げるとシャリッと明るく、下げると胴の「トン」が目立つ丸い音になります。</dd>
+  <dt>Decay</dt>
+  <dd>ノイズが消えるまでの長さ。胴の音はそれより少し早く消えます。</dd>
+</dl>
+<p>
+  <button data-set='{"snareSnappy":0.9,"snareDecay":0.3}' data-play="38">響き線がよく鳴るスネア</button>
+  <button data-set='{"snareSnappy":0.25,"snareDecay":0.12}' data-play="38">胴の音が中心の短いスネア</button>
+</p>
+
+<h2>Clap (クラップ)</h2>
+<p>
+手拍子の音は、ノイズを 10 ミリ秒おきに 3 回すばやく鳴らし、そのあとに余韻を付けて作っています。
+1 回だけだとスネアのように聞こえますが、細かく 3 回重ねると、何人かがそろって手をたたいたように聞こえます。
+<b>Decay</b> は、この余韻の長さです。
+</p>
+
+<h2>CH と OH (ハイハット)</h2>
+<p>
+ハイハットは、音程がばらばらな 6 つの四角い波を混ぜ、低いところを削って高いところだけを残した音です。
+CH (クローズ) と OH (オープン) は同じ音で、<b>Decay</b> (長さ) だけが違います。
+</p>
+<p>
+本物のハイハットと同じく、CH を鳴らすと、鳴っている OH が止まります。
+裏拍に OH、表に CH を置くと、OH が次の CH で切れて、ダンスミュージックらしい「ツッ・チー・ツッ・チー」になります。
+</p>
+<p>
+  <button data-set='{"closedHatDecay":0.03}' data-play="42">ごく短い CH</button>
+  <button data-set='{"openHatDecay":1.0}' data-play="46">長く伸びる OH</button>
+</p>
+
+<h2>LT・MT・HT (タム)</h2>
+<p>
+タムは、キックよりゆるやかに高さが下がるサイン波に、叩いた瞬間の小さなノイズを足した音です。
+3 つは高さだけが違い、<b>Level</b> と <b>Decay</b> を共有しています。低いタムほど長く鳴ります。
+</p>
+
+<h2>Rim と Bell</h2>
+<p>
+Rim (リムショット) は、ごく短い硬い音に「カッ」というノイズを足した音です。
+Bell (カウベル) は、2 つの音程の波を重ねた「カン」という音です。どちらも音作りのつまみはなく、<b>Level</b> だけがあります。
+</p>
+
+<h2>ノートの一覧</h2>
+<p class="note">
+キック C1 (36)、リム C#1 (37)、スネア D1 (38)・E1 (40)、クラップ D#1 (39)、ロータム F1 (41)・G1 (43)、
+クローズハット F#1 (42)・G#1 (44)、ミッドタム A1 (45)・B1 (47)、オープンハット A#1 (46)、ハイタム C2 (48)・D2 (50)、カウベル G#2 (56)。
+General MIDI のドラムの並びと同じなので、ほかのドラム音源に持っていっても同じ楽器が鳴ります。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0,36,120],[4,38,110],[8,36,120],[10,36,90],[12,38,110],[0,42,80],[2,46,70],[4,42,80],[6,46,70],[8,42,80],[10,46,70],[12,42,80],[14,46,70]],
+  "Clap and toms": [[0,36,120],[4,39,110],[8,36,120],[12,39,110],[11,50,90],[13,45,90],[15,41,90],[6,56,70],[3,37,80]],
+  "Kick only": [[0,36,120],[4,36,120],[8,36,120],[12,36,120]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>
