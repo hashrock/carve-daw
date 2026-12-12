@@ -1,4 +1,5 @@
 #include "PianoRollWindow.h"
+#include "AppSettings.h"
 #include "TextFit.h"
 
 namespace carve::app
@@ -779,8 +780,8 @@ void NoteActionBar::paint (juce::Graphics& g)
     actionbar::paintBackground (g, getLocalBounds(), doneButton);
 }
 
-PianoRollContent::PianoRollContent (te::Engine& engine, juce::UndoManager& um)
-    : undoManager (um), settings (createSettingsFile (engine)), pianoRoll (um)
+PianoRollContent::PianoRollContent (juce::UndoManager& um)
+    : undoManager (um), settings (createSettingsFile()), pianoRoll (um)
 {
     // The length is set where it shows: the handle on the ruler at the
     // pattern's end. One undo step a drag. Shrinking leaves notes past the
@@ -1536,14 +1537,14 @@ void PianoRollContent::layOutToolbar()
     toolbarRows = row + 1;
 }
 
-std::unique_ptr<juce::PropertiesFile> PianoRollContent::createSettingsFile (te::Engine& engine)
+std::unique_ptr<juce::PropertiesFile> PianoRollContent::createSettingsFile()
 {
     juce::PropertiesFile::Options options;
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     options.millisecondsBeforeSaving = 500;
 
     return std::make_unique<juce::PropertiesFile> (
-        engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("pianoroll.settings"),
+        AppSettings::getFolder().getChildFile ("pianoroll.settings"),
         options);
 }
 

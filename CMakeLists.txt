@@ -1277,6 +1277,8 @@ target_sources(carve PRIVATE
     src/app/MidiInputs.cpp
     src/app/AudioDevices.h
     src/app/AudioDevices.cpp
+    src/app/AppSettings.h
+    src/app/AppSettings.cpp
     src/app/MixerComponent.h
     src/app/MixerComponent.cpp
     src/app/MixerWindow.h
@@ -1701,6 +1703,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/MidiInputController.cpp
         src/app/MidiInputs.cpp
         src/app/AudioDevices.cpp
+        src/app/AppSettings.cpp
         src/app/TypingKeyboard.cpp)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
@@ -1788,6 +1791,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
         src/app/SampleBrowser.cpp
+        src/app/AppSettings.cpp
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
         src/app/LayoutPage.cpp

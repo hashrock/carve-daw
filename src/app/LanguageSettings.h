@@ -31,7 +31,7 @@ namespace carve::app
 // System" is translated.
 //
 // No engine: it draws alone in the playground, and SettingsComponent wires
-// it to the engine's settings file.
+// it to the app's settings file (AppSettings.h).
 class LanguageSettings : public juce::Component
 {
 public:

@@ -1,4 +1,5 @@
 #include "TrackBouncer.h"
+#include "AudioDevices.h"
 
 #include "sync/EditSync.h"
 #include "sync/EngineIds.h"
@@ -32,9 +33,7 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     if (track.isMuted (false))
         return "The track is muted";
 
-    auto& engine = edit.engine;
-
-    if (engine.getAudioFileFormatManager().getDefaultFormat() == nullptr)
+    if (formats->getWavFormat() == nullptr)
         return "No audio format available to write with";
 
     if (! file.getParentDirectory().createDirectory())
@@ -67,21 +66,18 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
 
     te::Renderer::Parameters params (edit);
     params.destFile = destination;
-    params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
+    params.audioFormat = formats->getWavFormat();
     params.bitDepth = 24;
 
-    const auto deviceRate = engine.getDeviceManager().getSampleRate();
-    params.sampleRateForAudio = deviceRate > 0.0 ? deviceRate : 44100.0;
-
-    const auto deviceBlockSize = engine.getDeviceManager().getBlockSize();
-    params.blockSizeForAudio = deviceBlockSize > 0 ? deviceBlockSize : 512;
+    params.sampleRateForAudio = AudioDevices::currentSampleRate();
+    params.blockSizeForAudio = AudioDevices::currentBlockSize();
     params.time = range;
     params.usePlugins = true;
     params.useMasterPlugins = false;
     params.checkNodesForAudio = true;   // a silent bounce is a mistake, not a loop
     params.tracksToDo = tracks;
 
-    preroll = sync::applyPreroll (params, engine);
+    preroll = sync::applyPreroll (params);
     juce::String why;
     renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Bounce", why);
 
@@ -95,9 +91,9 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     output.bitDepth = 24;
 
     renderThread = renderJob->makeThread (
-        [&engine, render = preroll, output] (std::function<bool()> shouldStop)
+        [render = preroll, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (render, engine, output, std::move (shouldStop));
+            return sync::finishPreroll (render, output, std::move (shouldStop));
         });
     renderThread->startThread (juce::Thread::Priority::normal);
 

@@ -1,4 +1,5 @@
 #include "GeneratorController.h"
+#include "AppSettings.h"
 #include "ActivityIndicator.h"
 #include "MessageBoxes.h"
 
@@ -21,9 +22,8 @@
 namespace carve::app
 {
 
-GeneratorController::GeneratorController (te::Engine& engineToUse, model::Song songModel,
-                                          juce::UndoManager& um)
-    : engine (engineToUse), song (std::move (songModel)), undoManager (um)
+GeneratorController::GeneratorController (model::Song songModel, juce::UndoManager& um)
+    : song (std::move (songModel)), undoManager (um)
 {
     song.state.addListener (this);
     refresh();   // picks the first generator, if the song opens with any
@@ -139,12 +139,9 @@ bool isInstrument (const GeneratorChoice& choice)
 
 // The instrument plugins the menus offer: none in a build that hosts none
 // (the App Store one), even if a settings file from another build lists some.
-juce::Array<juce::PluginDescription> instrumentPlugins (te::Engine& engine)
+juce::Array<juce::PluginDescription> instrumentPlugins()
 {
     juce::Array<juce::PluginDescription> instruments;
-
-    // The engine's list is no longer the one: Carve keeps its own.
-    juce::ignoreUnused (engine);
 
    #if CARVE_PLUGIN_HOSTING
     for (const auto& type : plugins::PluginHost::Ptr()->known.getTypes())
@@ -263,7 +260,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
 void GeneratorController::showAddGeneratorMenu (juce::Rectangle<int> screenArea)
 {
     juce::PopupMenu menu;
-    const auto instruments = instrumentPlugins (engine);
+    const auto instruments = instrumentPlugins();
     addInstrumentMenus (menu, false, instruments);
 
     // The sound library's installed packs, each a new singer or SF2 player
@@ -377,14 +374,13 @@ model::Generator GeneratorController::addGenerator (const juce::String& name, co
 
 // Where the last sample came from. Samples live in whatever library the user
 // keeps them in, and reopening at ~/Music every time means walking back down
-// to it on every pad of a kit. tracktion's PropertyStorage only takes keys
-// from its own fixed SettingID enum, so this goes in the properties file the
-// engine keeps beside the rest of the app's settings (see EngineSetup.h).
+// to it on every pad of a kit. Kept in the app's settings file
+// (AppSettings.h).
 static constexpr const char* lastSampleDirectoryKey = "lastSampleDirectory";
 
 juce::File GeneratorController::getSampleBrowseDirectory() const
 {
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastSampleDirectoryKey));
 
     // A remembered folder that has since been deleted or unmounted would open
@@ -397,7 +393,7 @@ juce::File GeneratorController::getSampleBrowseDirectory() const
 
 void GeneratorController::rememberSampleDirectory (const juce::File& sample)
 {
-    engine.getPropertyStorage().getPropertiesFile()
+    AppSettings::get()
         .setValue (lastSampleDirectoryKey, sample.getParentDirectory().getFullPathName());
 }
 
@@ -406,7 +402,7 @@ void GeneratorController::launchSampleChooser (std::function<void (const juce::F
     sampleChooser = std::make_unique<juce::FileChooser> (
         TRANS ("Choose a sample"),
         getSampleBrowseDirectory(),
-        engine.getAudioFileFormatManager().readFormatManager.getWildcardForAllFormats());
+        audioFormats->readers.getWildcardForAllFormats());
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
@@ -473,7 +469,7 @@ static constexpr const char* lastSoundFontDirectoryKey = "lastSoundFontDirectory
 
 void GeneratorController::launchSoundFontChooser (std::function<void (const juce::File&)> onChosen)
 {
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastSoundFontDirectoryKey));
 
     sampleChooser = std::make_unique<juce::FileChooser> (
@@ -483,11 +479,11 @@ void GeneratorController::launchSoundFontChooser (std::function<void (const juce
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
-                                [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+                                [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
         if (const auto soundFont = sandbox::claimChosen (chooser.getURLResult()); soundFont.existsAsFile())
         {
-            engine.getPropertyStorage().getPropertiesFile()
+            AppSettings::get()
                 .setValue (lastSoundFontDirectoryKey, soundFont.getParentDirectory().getFullPathName());
             chosen (soundFont);
         }
@@ -559,7 +555,7 @@ static constexpr const char* lastVoicebankDirectoryKey = "lastVoicebankDirectory
 
 void GeneratorController::launchVoicebankChooser (std::function<void (const juce::File&)> onChosen)
 {
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastVoicebankDirectoryKey));
 
     // Where voicebanks usually are: OpenUtau installs them here, and someone
@@ -575,11 +571,11 @@ void GeneratorController::launchVoicebankChooser (std::function<void (const juce
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectDirectories,
-                                [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+                                [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
         if (const auto folder = sandbox::claimChosen (chooser.getURLResult()); folder.isDirectory())
         {
-            engine.getPropertyStorage().getPropertiesFile()
+            AppSettings::get()
                 .setValue (lastVoicebankDirectoryKey, folder.getParentDirectory().getFullPathName());
             chosen (folder);
         }
@@ -757,7 +753,7 @@ void GeneratorController::chooseVoicebankZipForSelected()
     if (! generator || ! generator->isUtau())
         return;
 
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastVoicebankZipDirectoryKey));
 
     sampleChooser = std::make_unique<juce::FileChooser> (TRANS ("Choose a voicebank zip"),
@@ -771,7 +767,7 @@ void GeneratorController::chooseVoicebankZipForSelected()
     {
         if (const auto zip = sandbox::claimChosen (chooser.getURLResult()); zip.existsAsFile())
         {
-            engine.getPropertyStorage().getPropertiesFile()
+            AppSettings::get()
                 .setValue (lastVoicebankZipDirectoryKey, zip.getParentDirectory().getFullPathName());
             installVoicebankZip (zip, generatorId);
         }
@@ -845,21 +841,21 @@ static constexpr const char* lastBreakDirectoryKey = "lastBreakDirectory";
 
 void GeneratorController::launchBreakChooser (std::function<void (const juce::File&)> onChosen)
 {
-    const juce::File remembered (engine.getPropertyStorage().getPropertiesFile()
+    const juce::File remembered (AppSettings::get()
                                      .getValue (lastBreakDirectoryKey));
 
     sampleChooser = std::make_unique<juce::FileChooser> (
         TRANS ("Choose a drum loop"),
         remembered.isDirectory() ? remembered : getSampleBrowseDirectory(),
-        engine.getAudioFileFormatManager().readFormatManager.getWildcardForAllFormats());
+        audioFormats->readers.getWildcardForAllFormats());
 
     sampleChooser->launchAsync (juce::FileBrowserComponent::openMode
                                     | juce::FileBrowserComponent::canSelectFiles,
-                                [this, chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+                                [chosen = std::move (onChosen)] (const juce::FileChooser& chooser)
     {
         if (const auto loop = sandbox::claimChosen (chooser.getURLResult()); loop.existsAsFile())
         {
-            engine.getPropertyStorage().getPropertiesFile()
+            AppSettings::get()
                 .setValue (lastBreakDirectoryKey, loop.getParentDirectory().getFullPathName());
             chosen (loop);
         }
@@ -882,7 +878,7 @@ double GeneratorController::getBreakLoopSeconds (const model::Generator& generat
 
 void GeneratorController::assignBreak (model::Generator generator, const juce::File& loop)
 {
-    if (! generator.isBreak() || ! engine.getAudioFileFormatManager().canOpen (loop))
+    if (! generator.isBreak() || ! audioFormats->canOpen (loop))
         return;
 
     const auto seconds = model::readAudioFileLengthSeconds (loop);
@@ -1050,7 +1046,7 @@ namespace
 
 void GeneratorController::rememberMedia (MediaKind kind, const juce::File& file)
 {
-    auto& properties = engine.getPropertyStorage().getPropertiesFile();
+    auto& properties = AppSettings::get();
 
     juce::RecentlyOpenedFilesList recent;
     recent.setMaxNumberOfItems (maxRecentMedia);
@@ -1063,7 +1059,7 @@ std::vector<RecentMediaList::Item> GeneratorController::getRecentMedia (MediaKin
 {
     juce::RecentlyOpenedFilesList recent;
     recent.setMaxNumberOfItems (maxRecentMedia);
-    recent.restoreFromString (engine.getPropertyStorage().getPropertiesFile().getValue (recentKeyFor (kind)));
+    recent.restoreFromString (AppSettings::get().getValue (recentKeyFor (kind)));
 
     std::vector<RecentMediaList::Item> items;
 
@@ -1149,7 +1145,7 @@ void GeneratorController::nameAfterFirstMedia (model::Generator& generator, bool
 bool GeneratorController::canImportAudioFiles (const juce::StringArray& files) const
 {
     for (const auto& path : files)
-        if (engine.getAudioFileFormatManager().canOpen (juce::File (path)))
+        if (audioFormats->canOpen (juce::File (path)))
             return true;
 
     return false;
@@ -1164,7 +1160,7 @@ void GeneratorController::sampleFilesDropped (const juce::StringArray& files)
 
     for (const auto& path : files)
     {
-        if (const juce::File sample (path); engine.getAudioFileFormatManager().canOpen (sample))
+        if (const juce::File sample (path); audioFormats->canOpen (sample))
         {
             assignSample (*generator, sample);
             return;
@@ -1184,7 +1180,7 @@ void GeneratorController::loadSampleIntoSelected (const juce::File& sample)
         return;
     }
 
-    if (! engine.getAudioFileFormatManager().canOpen (sample))
+    if (! audioFormats->canOpen (sample))
         return;
 
     // A slicer takes the file as its loop.
@@ -1432,16 +1428,16 @@ void GeneratorController::editFlipbook (const juce::File& file)
     // How the editor was last shown -- the backdrop, the panel's side -- is
     // the user's, kept with the app's settings rather than in any one file.
     {
-        auto& properties = engine.getPropertyStorage().getPropertiesFile();
+        auto& properties = AppSettings::get();
         FlipbookEditor::View view;
         view.backdrop = FlipbookEditor::backdropFromName (properties.getValue ("flipbookBackdrop"));
         view.panelOnRight = properties.getBoolValue ("flipbookPanelOnRight", false);
         editor->setView (view);
     }
 
-    editor->onViewChanged = [this] (const FlipbookEditor::View& view)
+    editor->onViewChanged = [] (const FlipbookEditor::View& view)
     {
-        auto& properties = engine.getPropertyStorage().getPropertiesFile();
+        auto& properties = AppSettings::get();
         properties.setValue ("flipbookBackdrop", FlipbookEditor::backdropName (view.backdrop));
         properties.setValue ("flipbookPanelOnRight", view.panelOnRight);
     };
@@ -1489,7 +1485,7 @@ void GeneratorController::padFilesDropped (int startPad, const juce::StringArray
 
         const juce::File sample (path);
 
-        if (engine.getAudioFileFormatManager().canOpen (sample))
+        if (audioFormats->canOpen (sample))
             setPadSound (*generator, pad++, sample);
     }
 
@@ -1882,7 +1878,7 @@ void GeneratorController::showGeneratorMenu (const juce::String& generatorId,
     if (generator->canReplaceInstrument())
     {
         juce::PopupMenu replaceMenu;
-        instruments = instrumentPlugins (engine);
+        instruments = instrumentPlugins();
         const auto current = generator->getPluginDescription();
         addInstrumentMenus (replaceMenu, true, instruments, generator->getType(),
                             current ? &*current : nullptr);

@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "AppSettings.h"
 #include "HelpLink.h"
 
 #include "model/LegacyInstruments.h"
@@ -48,7 +49,7 @@ namespace
 
 //==============================================================================
 PluginPresets::PluginPresets (te::Plugin& pluginToEdit)
-    : plugin (pluginToEdit), engine (pluginToEdit.edit.engine)
+    : plugin (pluginToEdit)
 {
 }
 
@@ -116,7 +117,7 @@ juce::File PluginPresets::getFolder() const
 {
     auto* p = plugin.get();
 
-    return engine.getPropertyStorage().getAppPrefsFolder()
+    return AppSettings::getFolder()
               .getChildFile ("Presets")
               .getChildFile (p != nullptr ? getTypeFolderName (*p) : juce::String ("Unknown"));
 }
