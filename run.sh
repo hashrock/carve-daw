@@ -117,6 +117,7 @@ run_checks() {
     check_step "check-translations.py" python3 scripts/check-translations.py
     check_step "check-orphans.py" python3 scripts/check-orphans.py
     check_step "check-build-jobs.py" python3 scripts/check-build-jobs.py
+    check_step "check-type-branches.py" python3 scripts/check-type-branches.py
     check_format_advisory
     check_optional_script scripts/check-tidy.sh
     check_step "carve-tests" check_tests

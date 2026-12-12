@@ -92,6 +92,12 @@ jobs:
       - name: Check build job counts
         run: python3 scripts/check-build-jobs.py
 
+      # A new branch on a generator's or effect's type by name, where the type
+      # tables (GeneratorTypes.cpp, EffectTypes.cpp) should say it. A ratchet:
+      # the counts per file may only go down.
+      - name: Check type branches
+        run: python3 scripts/check-type-branches.py
+
       # tracktion pins JUCE as a submodule with an SSH URL
       # (git@github.com:juce-framework/JUCE.git), which clones only for someone
       # with a key on the box. A runner has none, so the submodule step of the
