@@ -6,7 +6,6 @@
 
 #include "EffectId.h"
 #include "GabberKickPlugin.h"
-#include "HostedPlugin.h"
 #include "Parameter.h"
 #include "presets/FactoryBanks.h"
 
@@ -25,19 +24,21 @@ namespace
         return all;
     }
 
-    const Bank* findBank (te::Plugin& plugin)
+    const Bank* findBank (const juce::String& type)
     {
-        if (dynamic_cast<plugins::HostedPlugin*> (&plugin) != nullptr)
-            return nullptr;
-
-        const auto type = plugin.getPluginType();
-
         for (const auto& bank : getBanks())
             if (type == bank.pluginType)
                 return &bank;
 
         return nullptr;
     }
+
+    juce::String typeOf (const ModelBound& plugin)
+    {
+        return plugin.getEditState()[te::IDs::type].toString();
+    }
+
+    bool isKick (const juce::String& type)  { return type == GabberKickKernel::info.xmlTypeName; }
 
     juce::Array<juce::Identifier> keepList (const Bank& bank)
     {
@@ -66,25 +67,26 @@ namespace
     // absent. Only automatable parameters know their default; a plain
     // property (a 4OSC wave shape, a switch) is never written back once
     // removed, so one that is present has been set.
-    bool isAtDefault (te::Plugin& plugin, const juce::Identifier& property)
+    bool isAtDefault (ModelBound& plugin, const juce::Identifier& property)
     {
-        if (auto* bound = dynamic_cast<ModelBound*> (&plugin))
-        {
-            for (size_t i = 0; i < bound->getNumParameters(); ++i)
-                if (const auto& parameter = bound->getParameter (i); parameter.property == property)
-                    if (const auto value = parameter.getDefaultValue())
-                        return sameValue (bound->getEditState()[property], (double) *value);
-
-            return false;
-        }
-
-        for (auto* parameter : plugin.getAutomatableParameters())
-            if (parameter != nullptr && parameter->paramID == property.toString())
-                if (const auto value = parameter->getDefaultValue())
-                    return sameValue (plugin.state[property], (double) *value);
+        for (size_t i = 0; i < plugin.getNumParameters(); ++i)
+            if (const auto& parameter = plugin.getParameter (i); parameter.property == property)
+                if (const auto value = parameter.getDefaultValue())
+                    return sameValue (plugin.getEditState()[property], (double) *value);
 
         return false;
     }
+
+    // The engine parameters of a shell cache their value beside its tree,
+    // and a property write does not move the cached one.
+    void refreshShellParameters (te::Plugin& plugin)
+    {
+        for (auto* parameter : plugin.getAutomatableParameters())
+            if (parameter != nullptr)
+                parameter->updateFromAttachedValue();
+    }
+
+    ModelBound* asBound (te::Plugin& plugin)  { return dynamic_cast<ModelBound*> (&plugin); }
 } // namespace
 
 //==============================================================================
@@ -126,19 +128,13 @@ void stripStructuralParts (juce::ValueTree& state)
             state.removeChild (i, nullptr);
 }
 
-void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
+void replaceSettings (ModelBound& plugin, const juce::ValueTree& stored,
                       const juce::Array<juce::Identifier>& keep)
 {
-    // Deliberately not Plugin::restorePluginStateFromValueTree(): the base
-    // implementation is a jassertfalse, and several of the internal effects the
-    // app offers -- lowpass among them -- never override it. Writing the
-    // properties is what the ones that do override it do anyway, because the
-    // tree is the store.
     // A Carve plugin's settings are the song's (Parameter.h): written there,
-    // as one undo step, and the sync copies them into the plugin.
-    auto* bound = dynamic_cast<ModelBound*> (&plugin);
-    auto state = bound != nullptr ? bound->getEditState() : plugin.state;
-    auto* um = bound != nullptr ? bound->getEditUndoManager() : nullptr;
+    // as one undo step, and what plays follows the song.
+    auto state = plugin.getEditState();
+    auto* um = plugin.getEditUndoManager();
 
     if (um != nullptr)
         um->beginNewTransaction();
@@ -148,12 +144,12 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
         return isStructuralProperty (name) || keep.contains (name);
     };
 
-    // A CachedValue returns its default while its property is absent, so a
-    // plugin's tree only ever holds what has been moved away from the defaults
-    // -- and a preset is exactly that much. Clearing the settings the preset
-    // does not mention is therefore what puts them back to default; without
-    // it, loading a second preset would leave the first one's stray values
-    // behind.
+    // A parameter reads its default while its property is absent, so a
+    // plugin's tree only ever holds what has been moved away from the
+    // defaults -- and a preset is exactly that much. Clearing the settings the
+    // preset does not mention is therefore what puts them back to default;
+    // without it, loading a second preset would leave the first one's stray
+    // values behind.
     for (int i = state.getNumProperties(); --i >= 0;)
         if (const auto name = state.getPropertyName (i); ! leftAlone (name) && ! stored.hasProperty (name))
             state.removeProperty (name, um);
@@ -162,10 +158,10 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
         if (const auto name = stored.getPropertyName (i); ! leftAlone (name))
             state.setProperty (name, stored[name], um);
 
-    // 4OSC keeps its modulation matrix in a child tree, and the same rule
-    // applies to it: the preset's children replace the plugin's, and one the
-    // preset does not carry goes away. Automation curves and the rest are
-    // structural, so they stay where they were.
+    // Slate and the Wavetable keep their modulation matrix in a child tree,
+    // and the same rule applies to it: the preset's children replace the
+    // plugin's, and one the preset does not carry goes away. Automation
+    // curves and the rest are structural, so they stay where they were.
     for (int i = state.getNumChildren(); --i >= 0;)
         if (const auto type = state.getChild (i).getType();
             ! isStructuralChild (type) && ! stored.getChildWithName (type).isValid())
@@ -179,25 +175,19 @@ void replaceSettings (te::Plugin& plugin, const juce::ValueTree& stored,
         state.removeChild (state.getChildWithName (child.getType()), um);
         state.appendChild (child.createCopy(), um);
     }
-
-    // The parameters cache their value alongside the tree, and a property write
-    // is not enough to move the cached one.
-    for (auto* parameter : plugin.getAutomatableParameters())
-        if (parameter != nullptr)
-            parameter->updateFromAttachedValue();
 }
 
 //==============================================================================
-juce::StringArray getFactoryPresetNames (te::Plugin& plugin)
+juce::StringArray getFactoryPresetNames (const juce::String& pluginType)
 {
     juce::StringArray names;
 
-    if (dynamic_cast<GabberKickPlugin*> (&plugin) != nullptr)
+    if (isKick (pluginType))
     {
         for (int i = 0; i < gabber::numFactoryPresets; ++i)
             names.add (gabber::getFactoryPresetName (i));
     }
-    else if (auto* bank = findBank (plugin))
+    else if (auto* bank = findBank (pluginType))
     {
         for (const auto& preset : bank->presets)
             names.add (preset.name);
@@ -206,23 +196,31 @@ juce::StringArray getFactoryPresetNames (te::Plugin& plugin)
     return names;
 }
 
-bool hasFactoryPresets (te::Plugin& plugin)
+bool applyFactoryPreset (ModelBound& plugin, int index)
 {
-    return ! getFactoryPresetNames (plugin).isEmpty();
-}
+    const auto type = typeOf (plugin);
 
-bool applyFactoryPreset (te::Plugin& plugin, int index)
-{
-    if (auto* kick = dynamic_cast<GabberKickPlugin*> (&plugin))
+    // The kick's patch is more than its properties' defaults: all of it is
+    // written, as its window writes a patch.
+    if (isKick (type))
     {
         if (! juce::isPositiveAndBelow (index, gabber::numFactoryPresets))
             return false;
 
-        kick->setPatch (gabber::getFactoryPreset (index));
+        auto state = plugin.getEditState();
+        auto* um = plugin.getEditUndoManager();
+
+        if (um != nullptr)
+            um->beginNewTransaction ("Kick Designer");
+
+        for (const auto& [id, value] : GabberKickPlugin::patchProperties (gabber::getFactoryPreset (index)))
+            if (! state.hasProperty (id) || ! (state[id] == value))
+                state.setProperty (id, value, um);
+
         return true;
     }
 
-    auto* bank = findBank (plugin);
+    auto* bank = findBank (type);
 
     if (bank == nullptr || ! juce::isPositiveAndBelow (index, (int) bank->presets.size()))
         return false;
@@ -236,19 +234,20 @@ bool applyFactoryPreset (te::Plugin& plugin, int index)
     return true;
 }
 
-int findMatchingFactoryPreset (te::Plugin& plugin)
+int findMatchingFactoryPreset (ModelBound& plugin)
 {
-    if (auto* kick = dynamic_cast<GabberKickPlugin*> (&plugin))
-        return kick->getMatchingFactoryPreset();
+    const auto type = typeOf (plugin);
 
-    auto* bank = findBank (plugin);
+    if (isKick (type))
+        return GabberKickPlugin::findFactoryPreset (GabberKickPlugin::readPatch (plugin.getEditState()));
+
+    auto* bank = findBank (type);
 
     if (bank == nullptr)
         return -1;
 
     const auto keep = keepList (*bank);
-    auto* bound = dynamic_cast<ModelBound*> (&plugin);
-    const auto state = bound != nullptr ? bound->getEditState() : plugin.state;
+    const auto state = plugin.getEditState();
 
     for (int i = 0; i < (int) bank->presets.size(); ++i)
     {
@@ -281,6 +280,37 @@ int findMatchingFactoryPreset (te::Plugin& plugin)
     }
 
     return -1;
+}
+
+//==============================================================================
+juce::StringArray getFactoryPresetNames (te::Plugin& plugin)
+{
+    auto* bound = asBound (plugin);
+    return bound != nullptr ? getFactoryPresetNames (typeOf (*bound)) : juce::StringArray();
+}
+
+bool hasFactoryPresets (te::Plugin& plugin)
+{
+    return ! getFactoryPresetNames (plugin).isEmpty();
+}
+
+bool applyFactoryPreset (te::Plugin& plugin, int index)
+{
+    auto* bound = asBound (plugin);
+
+    if (bound == nullptr || ! applyFactoryPreset (*bound, index))
+        return false;
+
+    // A shell no song is bound to edits its own tree: its engine parameters
+    // catch up here, as the sync has them do for a bound one.
+    refreshShellParameters (plugin);
+    return true;
+}
+
+int findMatchingFactoryPreset (te::Plugin& plugin)
+{
+    auto* bound = asBound (plugin);
+    return bound != nullptr ? findMatchingFactoryPreset (*bound) : -1;
 }
 
 } // namespace carve::plugins::presets

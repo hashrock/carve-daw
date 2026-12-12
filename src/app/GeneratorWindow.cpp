@@ -2,15 +2,14 @@
 #include "AppSettings.h"
 
 #include "plugins/SamplerPlugin.h"
-#include "plugins/HostedPlugin.h"
+#include "plugins/HostedInstance.h"
+#include "plugins/LiveShared.h"
 #include "KeyNames.h"
 
 #include "sync/EngineIds.h"
 #include "InstrumentEditors.h"
-#include "plugins/AcousticDrumsPlugin.h"
-#include "plugins/DrumSynthPlugin.h"
 #include "plugins/InstrumentData.h"
-#include "plugins/VocalModelPlugin.h"
+#include "plugins/InstrumentTargets.h"
 #include "voice/Arpasing.h"
 #include "voice/VocalScore.h"
 
@@ -142,8 +141,8 @@ void InstrumentView::childBoundsChanged (juce::Component* child)
     }
 }
 
-InstrumentView::InstrumentView (EditorHost& hostToUse)
-    : host (hostToUse)
+InstrumentView::InstrumentView (EditorHost& hostToUse, juce::UndoManager& um)
+    : host (hostToUse), undoManager (um)
 {
     info.setJustificationType (juce::Justification::centred);
     info.setColour (juce::Label::textColourId, juce::Colour (0xff8a8a94));
@@ -261,29 +260,39 @@ InstrumentView::~InstrumentView()
     clearEditors();
 }
 
-void InstrumentView::setGenerator (const std::optional<model::Generator>& generator, te::Plugin* instrument)
+void InstrumentView::setGenerator (const std::optional<model::Generator>& generator, te::Plugin* kitInstrument)
 {
     const auto kind = kindFor (generator);
 
-    // The editor components hold pointers into the plugin, so tearing them
-    // down before pointing anywhere else is not optional. A visual sampler
-    // has no plugin to tell one from another by, so its id does.
+    // What the view shows is told apart by the generator, the type of its
+    // built-in editor and the tree that editor edits (a new instrument is a
+    // new tree), or the external instance; a kit by the plugin whose track
+    // lights its pads.
     const auto generatorId = generator ? generator->getId() : juce::String();
+    const auto editorType = generator && kind == Kind::instrument ? getInstrumentEditorType (*generator) : juce::String();
+    const auto state = editorType.isNotEmpty() && generator->keepsPluginState() ? generator->getInternalState (editorType)
+                                                                                : juce::ValueTree();
+    auto hosted = generator && kind == Kind::instrument && editorType.isEmpty()
+                      ? plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::instrumentKey (generatorId))
+                      : nullptr;
 
-    if (kind == shownKind && instrument == shownInstrument
-         && (kind != Kind::visualSampler || generatorId == shownGeneratorId))
+    if (kind == shownKind && generatorId == shownGeneratorId && editorType == shownEditorType
+         && state == shownState && hosted == shownHosted
+         && (kind != Kind::drumKit || kitInstrument == shownKitInstrument))
         return;
 
     clearEditors();
     shownKind = kind;
-    shownInstrument = instrument;
     shownGeneratorId = generatorId;
+    shownEditorType = editorType;
+    shownState = state;
+    shownKitInstrument = kind == Kind::drumKit ? kitInstrument : nullptr;
 
     // A drum kit's pads light from the note monitor on its track (see
     // NoteMonitorPlugin.h). Anything else has no pads to light.
     const bool hasPads = kind == Kind::drumKit;
-    auto kitTrack = kind == Kind::drumKit && instrument != nullptr
-                        ? dynamic_cast<te::AudioTrack*> (instrument->getOwnerTrack())
+    auto kitTrack = kind == Kind::drumKit && kitInstrument != nullptr
+                        ? dynamic_cast<te::AudioTrack*> (kitInstrument->getOwnerTrack())
                         : nullptr;
 
     pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
@@ -304,8 +313,7 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
 
     if (kind == Kind::instrument)
     {
-        if (auto editor = instrument != nullptr ? createInstrumentEditor (*instrument, generator ? &*generator : nullptr, host)
-                                                : nullptr)
+        if (auto editor = editorType.isNotEmpty() ? createInstrumentEditor (*generator, &undoManager, host) : nullptr)
         {
             // Every editor with something to play previews it the same way.
             editor->onPreviewNote = [this] (int note, int velocity)
@@ -320,11 +328,13 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
             viewport.setScrollBarsShown (true, true);
             addAndMakeVisible (viewport);
         }
-        else if (auto external = dynamic_cast<plugins::HostedPlugin*> (instrument))
+        else if (hosted != nullptr)
         {
-            if (auto instance = external->getAudioPluginInstance())
+            shownHosted = hosted;
+
+            if (auto* instance = hosted->getPlugin())
             {
-                presetBar = std::make_unique<PresetBar> (*external);
+                presetBar = std::make_unique<PresetBar> (hosted);
                 externalEditor.reset (instance->createEditorAndMakeActive());
                 addAndMakeVisible (presetBar.get());
 
@@ -409,7 +419,7 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
         // plays through, which is what bounds a pad's light; the model
         // only names the file. Matched by name, the way the sync fills
         // the sampler from the model.
-        const auto sampler = dynamic_cast<plugins::SamplerPlugin*> (shownInstrument);
+        const auto sampler = dynamic_cast<plugins::SamplerPlugin*> (shownKitInstrument);
 
         for (int pad = 0; pad < drumkit::numPads; ++pad)
         {
@@ -551,10 +561,13 @@ void InstrumentView::clearEditors()
 {
     externalEditor.reset();
     presetBar.reset();
+    shownHosted.reset();   // after its editor
     viewport.setViewedComponent (nullptr, false);
     removeChildComponent (&viewport);
     builtInEditor.reset();
-    shownInstrument = nullptr;
+    shownKitInstrument = nullptr;
+    shownEditorType = {};
+    shownState = {};
     shownKind = Kind::none;
 }
 
@@ -606,7 +619,7 @@ GeneratorWindow::GeneratorWindow (juce::UndoManager& um, EditorHost& host,
       onClose (std::move (onCloseCallback)),
       onKey (std::move (keyHandler)),
       appSettings (AppSettings::get()),
-      instrumentView (host),
+      instrumentView (host, um),
       rollContent (um)
 {
     // The window only reports gestures; the host stays the selection and
@@ -893,19 +906,19 @@ std::map<int, PianoRollComponent::DrumRow>
     if (generator->isDrumSynth())
     {
         // Fixed circuits at fixed notes, all of them always there.
-        using Drum = plugins::DrumSynthPlugin::Drum;
+        using Drum = plugins::DrumSynthTarget::Drum;
 
-        for (int i = 0; i < plugins::DrumSynthPlugin::numDrums; ++i)
+        for (int i = 0; i < plugins::DrumSynthTarget::numDrums; ++i)
         {
             const auto drum = (Drum) i;
-            map[plugins::DrumSynthPlugin::getNoteForDrum (drum)] =
-                { plugins::DrumSynthPlugin::getDrumName (drum), true };
+            map[plugins::DrumSynthTarget::getNoteForDrum (drum)] =
+                { plugins::DrumSynthTarget::getDrumName (drum), true };
         }
     }
     else if (generator->isAcousticDrums())
     {
         // Every drum at every note it answers to.
-        for (const auto& pad : plugins::AcousticDrumsPlugin::getPads())
+        for (const auto& pad : plugins::AcousticDrumsTarget::getPads())
             for (auto note : pad.notes)
                 if (note > 0)
                     map[note] = { pad.name, true };
@@ -945,13 +958,12 @@ void GeneratorWindow::setGenerator (const std::optional<model::Generator>& gener
     // The modelled English singer's sounds under the roll, timed with its
     // Speed knob as it stands when the band paints.
     if (generator && generator->isEnglishVocalModel())
-        rollContent.setModelledPhonemes ([plugin = te::Plugin::Ptr (instrument)]
+        rollContent.setModelledPhonemes ([singer = std::make_shared<plugins::VocalModelTarget> (plugins::PluginRef {
+                                              plugins::LiveShared::instrumentKey (generator->getId()),
+                                              generator->getInternalState (plugins::VocalModelTarget::xmlTypeName) })]
         {
             PhonemeBand::ModelledVoice voice;
-
-            if (auto* singer = dynamic_cast<plugins::VocalModelPlugin*> (plugin.get()))
-                voice.speed = singer->speed->getCurrentValue();
-
+            voice.speed = singer->speed->getCurrentValue();
             return std::optional<PhonemeBand::ModelledVoice> (voice);
         });
     else

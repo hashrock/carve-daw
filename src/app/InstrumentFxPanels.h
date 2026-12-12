@@ -22,9 +22,9 @@ namespace fx = plugins::fx;
 // in its title and the stage's knobs drawn the way the rest of those editors
 // draw theirs -- the ones that shape a curve are handles on the curve.
 //
-// Both hold their plugin by SafeSelectable and do nothing once it is gone,
-// as every editor here does: EditSync can delete a plugin under an open
-// window.
+// Both are handed what they edit and a test of whether it is still there,
+// and do nothing once it is gone, as every editor here does: a plugin can
+// leave the song under an open window.
 
 namespace fxpanels
 {
@@ -97,8 +97,8 @@ public:
     // As an effect's graph (see createEffectGraph) the window already has a
     // slider per parameter and a reduction meter, so the panel is only the
     // two drawings: no title, no switch, no knobs.
-    explicit CompressorPanel (Plugin& p, bool graphsOnly = false)
-        : plugin (&p), transfer (*this), history (*this), drawingsOnly (graphsOnly)
+    CompressorPanel (Plugin& p, std::function<bool()> isAliveTest, bool graphsOnly = false)
+        : plugin (&p), alive (std::move (isAliveTest)), transfer (*this), history (*this), drawingsOnly (graphsOnly)
     {
         addAndMakeVisible (transfer);
         addAndMakeVisible (history);
@@ -116,7 +116,7 @@ public:
         };
         addAndMakeVisible (onButton);
 
-        auto isAlive = [this] { return plugin != nullptr; };
+        auto isAlive = [this] { return get() != nullptr; };
 
         for (auto [param, name] : { std::pair { p.compAttack, "Attack" }, std::pair { p.compRelease, "Release" },
                                     std::pair { p.compMakeup, "Makeup" }, std::pair { p.compMix, "Mix" } })
@@ -186,7 +186,7 @@ public:
 private:
     static constexpr int minHistoryWidth = 120;
 
-    Plugin* get() const  { return dynamic_cast<Plugin*> (plugin.get()); }
+    Plugin* get() const  { return alive() ? plugin : nullptr; }
 
     void timerCallback() override
     {
@@ -427,7 +427,8 @@ private:
         fxpanels::ParamDrag drag;
     };
 
-    te::SafeSelectable<te::Plugin> plugin;
+    Plugin* plugin;
+    std::function<bool()> alive;
     juce::TextButton onButton { "On" };
     Transfer transfer;
     History history;
@@ -448,7 +449,8 @@ class BassAmpPanel : public juce::Component,
 public:
     static constexpr int preferredHeight = 168;
 
-    explicit BassAmpPanel (Plugin& p) : plugin (&p), drive (*this), eq (*this)
+    BassAmpPanel (Plugin& p, std::function<bool()> isAliveTest)
+        : plugin (&p), alive (std::move (isAliveTest)), drive (*this), eq (*this)
     {
         fxpanels::styleSwitch (onButton);
         onButton.setTooltip (TRANS ("Play the bass through the amp"));
@@ -459,7 +461,7 @@ public:
         };
         addAndMakeVisible (onButton);
 
-        auto isAlive = [this] { return plugin != nullptr; };
+        auto isAlive = [this] { return get() != nullptr; };
 
         for (auto [param, name] : { std::pair { p.ampBlend, "Blend" }, std::pair { p.ampLevel, "Level" } })
         {
@@ -506,7 +508,7 @@ public:
     }
 
 private:
-    Plugin* get() const  { return dynamic_cast<Plugin*> (plugin.get()); }
+    Plugin* get() const  { return alive() ? plugin : nullptr; }
 
     void timerCallback() override
     {
@@ -760,7 +762,8 @@ private:
         fxpanels::ParamDrag drag, freqDrag;
     };
 
-    te::SafeSelectable<te::Plugin> plugin;
+    Plugin* plugin;
+    std::function<bool()> alive;
     juce::TextButton onButton { "On" };
     Drive drive;
     Eq eq;

@@ -706,7 +706,8 @@ EffectGraph createEffectGraph (te::Plugin& plugin)
 
     // The drum kit's compressor, drawn as it is in the kit's own panel.
     if (auto* bus = dynamic_cast<plugins::BusCompressorPlugin*> (&plugin))
-        return { std::make_unique<CompressorPanel<plugins::BusCompressorPlugin>> (*bus, true), 150 };
+        return { std::make_unique<CompressorPanel<plugins::BusCompressorPlugin>> (
+                     *bus, [alive = te::SafeSelectable<te::Plugin> (bus)] { return alive != nullptr; }, true), 150 };
 
     if (auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (&plugin))
     {

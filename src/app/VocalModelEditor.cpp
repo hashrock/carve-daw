@@ -3,9 +3,10 @@
 namespace carve::app
 {
 
-VocalModelEditor::VocalModelEditor (Plugin& singer)
-    : InstrumentEditorBase (singer, Presets::bar)
+VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
+    auto& singer = edited();
     auto isAlive = [this] { return isPluginAlive(); };
     using S = KnobSize;
 
@@ -120,12 +121,12 @@ VocalModelEditor::VocalModelEditor (Plugin& singer)
     lyricEditor.setJustification (juce::Justification::centredLeft);
     lyricEditor.setTooltip (TRANS ("What a key on a MIDI keyboard (or a preview in the piano roll) sings: "
                                   "kana or romaji, a mora per key press, round and round"));
-    lyricEditor.setText (singer.liveLyric.get(), juce::dontSendNotification);
+    lyricEditor.setText (singer.getLiveLyric(), juce::dontSendNotification);
     lyricEditor.onReturnKey = [this] { commitLyric(); unfocusAllComponents(); };
     lyricEditor.onEscapeKey = [this]
     {
         if (auto* target = getPlugin())
-            lyricEditor.setText (target->liveLyric.get(), juce::dontSendNotification);
+            lyricEditor.setText (target->getLiveLyric(), juce::dontSendNotification);
 
         unfocusAllComponents();
     };
@@ -178,7 +179,7 @@ void VocalModelEditor::resized()
 void VocalModelEditor::commitLyric()
 {
     if (auto* singer = getPlugin())
-        if (lyricEditor.getText().trim() != singer->liveLyric.get())
+        if (lyricEditor.getText().trim() != singer->getLiveLyric())
             singer->writeSetting ("liveLyric", lyricEditor.getText().trim(), "Lyric");   // an edit of the song
 }
 
@@ -205,8 +206,8 @@ void VocalModelEditor::refreshControls()
     if (vowels != vowelBox.getSelectedItemIndex())
         vowelBox.setSelectedItemIndex (vowels, juce::dontSendNotification);
 
-    if (! lyricEditor.hasKeyboardFocus (true) && lyricEditor.getText() != singer->liveLyric.get())
-        lyricEditor.setText (singer->liveLyric.get(), juce::dontSendNotification);
+    if (! lyricEditor.hasKeyboardFocus (true) && lyricEditor.getText() != singer->getLiveLyric())
+        lyricEditor.setText (singer->getLiveLyric(), juce::dontSendNotification);
 
     const auto hz = singer->getSungHz();
     status.setText (hz > 0.0f ? "Singing " + juce::MidiMessage::getMidiNoteName (

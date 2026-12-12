@@ -108,7 +108,7 @@ public:
     void childBoundsChanged (juce::Component* child) override;
 
     // Every gesture goes to host, which must outlive the view.
-    explicit InstrumentView (EditorHost& host);
+    InstrumentView (EditorHost& host, juce::UndoManager& undoManager);
 
     // Only a plain sampler takes a drop on the view itself; a drum kit's
     // drops belong to its pads, which are a target of their own.
@@ -125,8 +125,10 @@ public:
 
     // The static half of a retarget: which surface to show. The dynamic half
     // (pad states, the sampler's sound name) is refresh(), called on every
-    // model change as well.
-    void setGenerator (const std::optional<model::Generator>& generator, te::Plugin* instrument);
+    // model change as well. `kitInstrument` is the engine's instrument for a
+    // drum kit, whose track's note monitor lights the pads; the editors find
+    // what they edit from the generator alone.
+    void setGenerator (const std::optional<model::Generator>& generator, te::Plugin* kitInstrument);
 
     // Pad states and the sampler's sound name, pushed on every model refresh
     // so a drop or an undo shows up while the window is open.
@@ -164,8 +166,14 @@ private:
     std::array<juce::Label, 3> padLabels;
     std::array<juce::Slider, 3> padControls;
     Kind shownKind = Kind::none;
-    te::Plugin* shownInstrument = nullptr;
+    te::Plugin* shownKitInstrument = nullptr;
     juce::String shownGeneratorId;
+    juce::String shownEditorType;
+    juce::ValueTree shownState;
+    // An external instrument's instance, held while its editor is up: the
+    // editor is the instance's.
+    std::shared_ptr<plugins::HostedInstance> shownHosted;
+    juce::UndoManager& undoManager;
     juce::Rectangle<int> lastEditorSize;
     juce::Label info;
     DrumPadGrid pads;

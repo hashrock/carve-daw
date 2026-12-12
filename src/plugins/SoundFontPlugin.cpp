@@ -30,13 +30,13 @@ void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
         std::shared_ptr<Font> newFont;
 
         if (file == juce::File())
-            loadError = {};
+            report->error = {};
         else if (! file.existsAsFile())
-            loadError = "File not found: " + file.getFileName();
+            report->error = "File not found: " + file.getFileName();
         else if ((newFont = Font::load (file)) == nullptr)
-            loadError = "Not an SF2 file this can read: " + file.getFileName();
+            report->error = "Not an SF2 file this can read: " + file.getFileName();
         else
-            loadError = {};
+            report->error = {};
 
         font = std::move (newFont);
         loadedFile = font != nullptr ? file : juce::File();
@@ -62,7 +62,7 @@ void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
 
     if (source == nullptr)
     {
-        loadError = "Out of memory loading " + file.getFileName();
+        report->error = "Out of memory loading " + file.getFileName();
         font.reset();
         loadedFile = juce::File();
         loadedStamp = juce::Time();

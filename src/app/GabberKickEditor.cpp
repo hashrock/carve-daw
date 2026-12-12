@@ -4,13 +4,13 @@
 namespace carve::app
 {
 
-GabberKickEditor::GabberKickEditor (plugins::GabberKickPlugin& kick)
-    : InstrumentEditorBase (kick, Presets::bar)
+GabberKickEditor::GabberKickEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
     hit.onClick = [this]
     {
         if (onPreviewNote)
-            onPreviewNote (plugins::GabberKickPlugin::rootNote, 127);
+            onPreviewNote (plugins::GabberKickTarget::rootNote, 127);
     };
     hit.setTooltip (TRANS ("Play the kick (MIDI note 36; other notes repitch it)"));
     addAndMakeVisible (hit);
@@ -907,7 +907,7 @@ void GabberKickEditor::selectStage (int index)
     stageTabs->repaint();
 }
 
-void GabberKickEditor::refreshFromPlugin (plugins::GabberKickPlugin& k)
+void GabberKickEditor::refreshFromPlugin (plugins::GabberKickTarget& k)
 {
     if (const auto revision = k.getPatchRevision(); revision != seenRevision)
     {

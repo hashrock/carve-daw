@@ -2,7 +2,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
-#include "plugins/SlatePlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
@@ -38,15 +38,15 @@ namespace carve::app
 // Every control is one of Slate's parameters, the choices (wave shapes, the
 // filter type, LFO 1's target) included: the parameters are the patch, and
 // EditSync copies them into the song on save.
-class SlateEditor : public InstrumentEditorBase<plugins::SlatePlugin>
+class SlateEditor : public InstrumentEditorBase<plugins::SlateTarget>
 {
 public:
-    explicit SlateEditor (plugins::SlatePlugin&);
+    explicit SlateEditor (plugins::PluginRef);
 
     void resized() override;
 
 private:
-    void refreshFromPlugin (plugins::SlatePlugin&) override;
+    void refreshFromPlugin (plugins::SlateTarget&) override;
 
     KnobPage page;
 

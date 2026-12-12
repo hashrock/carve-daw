@@ -3,8 +3,10 @@
 #include "HelpLink.h"
 
 #include "model/LegacyInstruments.h"
+#include "plugins/HostedInstance.h"
 #include "plugins/HostedPlugin.h"
-#include "plugins/SlatePlugin.h"
+#include "plugins/PluginTarget.h"
+#include "kernels/slate/Slate.h"
 #include "Fonts.h"
 
 #include "plugins/FactoryPresets.h"
@@ -22,49 +24,82 @@ namespace
 
     constexpr int presetFormatVersion = 1;
 
-    // The folder a plugin's presets live in, and the whole of the "never offer
-    // a 4OSC preset for a compressor" rule -- an editor only ever lists its own
-    // directory.
-    //
-    // For an external plugin that is the format and the name rather than
-    // PluginDescription::createIdentifierString(): that carries the version and
-    // the unique id, so updating a plugin would orphan every preset saved from
-    // the build before it.
-    juce::String getTypeFolderName (te::Plugin& plugin)
-    {
-        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (&plugin))
-            return juce::File::createLegalFileName (external->getDescription().pluginFormatName
-                                                      + "-" + external->getDescription().name).trim();
-
-        // Slate kept 4OSC's folder when it took 4OSC's place, so the presets
-        // saved for the one are there for the other (apply moves them over).
-        if (plugin.getPluginType() == plugins::SlatePlugin::xmlTypeName)
-            return "4osc";
-
-        return plugin.getPluginType();
-    }
-
     using plugins::presets::stripStructuralParts;
 } // namespace
 
 //==============================================================================
-PluginPresets::PluginPresets (te::Plugin& pluginToEdit)
-    : plugin (pluginToEdit)
+PluginPresets::PluginPresets (plugins::PluginTarget& targetToEdit) : target (&targetToEdit)
 {
+}
+
+PluginPresets::PluginPresets (std::shared_ptr<plugins::HostedInstance> instance) : hosted (std::move (instance))
+{
+}
+
+PluginPresets::PluginPresets (te::Plugin& pluginToEdit) : shell (pluginToEdit), fromShell (true)
+{
+    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (&pluginToEdit))
+        hosted = external->getHosted();
+}
+
+bool PluginPresets::isAlive() const
+{
+    if (target != nullptr)
+        return target->isInSong();
+
+    // An instance held here is alive for as long as this; one reached
+    // through a shell, while the shell is.
+    return fromShell ? shell != nullptr : hosted != nullptr;
+}
+
+plugins::ModelBound* PluginPresets::getInternal() const
+{
+    if (target != nullptr)
+        return target->isInSong() ? target : nullptr;
+
+    return hosted == nullptr ? dynamic_cast<plugins::ModelBound*> (shell.get()) : nullptr;
 }
 
 juce::AudioPluginInstance* PluginPresets::getExternalInstance() const
 {
-    if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
-        return external->getAudioPluginInstance();
+    return hosted != nullptr && isAlive() ? hosted->getPlugin() : nullptr;
+}
 
-    return nullptr;
+juce::String PluginPresets::getPluginType() const
+{
+    if (auto* internal = getInternal())
+        return internal->getEditState()[te::IDs::type].toString();
+
+    return {};
+}
+
+// The folder a plugin's presets live in, and the whole of the "never offer a
+// 4OSC preset for a compressor" rule -- an editor only ever lists its own
+// directory.
+//
+// For an external plugin that is the format and the name rather than
+// PluginDescription::createIdentifierString(): that carries the version and
+// the unique id, so updating a plugin would orphan every preset saved from
+// the build before it.
+juce::String PluginPresets::getTypeFolderName() const
+{
+    if (hosted != nullptr)
+        return juce::File::createLegalFileName (hosted->getDescription().pluginFormatName
+                                                  + "-" + hosted->getDescription().name).trim();
+
+    // Slate kept 4OSC's folder when it took 4OSC's place, so the presets
+    // saved for the one are there for the other (apply moves them over).
+    const auto type = getPluginType();
+
+    if (type == kernels::slate::Slate::info.xmlTypeName)
+        return "4osc";
+
+    return type;
 }
 
 bool PluginPresets::hasFactoryPresets() const
 {
-    auto* p = plugin.get();
-    return p != nullptr && plugins::presets::hasFactoryPresets (*p);
+    return ! plugins::presets::getFactoryPresetNames (getPluginType()).isEmpty();
 }
 
 juce::StringArray PluginPresets::getPluginProgramNames() const
@@ -79,9 +114,9 @@ juce::StringArray PluginPresets::getPluginProgramNames() const
             for (int i = 0; i < count; ++i)
                 names.add (instance->getProgramName (i));
     }
-    else if (auto* p = plugin.get())
+    else if (getInternal() != nullptr)
     {
-        names = plugins::presets::getFactoryPresetNames (*p);
+        names = plugins::presets::getFactoryPresetNames (getPluginType());
     }
 
     return names;
@@ -92,8 +127,8 @@ int PluginPresets::getCurrentPluginProgram() const
     if (auto instance = getExternalInstance())
         return instance->getCurrentProgram();
 
-    if (auto* p = plugin.get())
-        return plugins::presets::findMatchingFactoryPreset (*p);
+    if (auto* internal = getInternal())
+        return plugins::presets::findMatchingFactoryPreset (*internal);
 
     return -1;
 }
@@ -109,17 +144,15 @@ bool PluginPresets::selectPluginProgram (int index)
         return true;
     }
 
-    auto* p = plugin.get();
-    return p != nullptr && plugins::presets::applyFactoryPreset (*p, index);
+    auto* internal = getInternal();
+    return internal != nullptr && plugins::presets::applyFactoryPreset (*internal, index);
 }
 
 juce::File PluginPresets::getFolder() const
 {
-    auto* p = plugin.get();
-
     return AppSettings::getFolder()
               .getChildFile ("Presets")
-              .getChildFile (p != nullptr ? getTypeFolderName (*p) : juce::String ("Unknown"));
+              .getChildFile (isAlive() ? getTypeFolderName() : juce::String ("Unknown"));
 }
 
 juce::File PluginPresets::getFileForName (const juce::String& presetName) const
@@ -142,19 +175,17 @@ juce::StringArray PluginPresets::getPresetNames() const
 
 std::unique_ptr<juce::XmlElement> PluginPresets::capture (const juce::String& presetName) const
 {
-    auto* p = plugin.get();
-
-    if (p == nullptr)
+    if (! isAlive())
         return {};
 
     auto preset = std::make_unique<juce::XmlElement> (presetTag);
     preset->setAttribute ("name", presetName);
-    preset->setAttribute ("pluginType", getTypeFolderName (*p));
+    preset->setAttribute ("pluginType", getTypeFolderName());
     preset->setAttribute ("version", presetFormatVersion);
 
-    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (p))
+    if (hosted != nullptr)
     {
-        auto* instance = external->getAudioPluginInstance();
+        auto* instance = getExternalInstance();
 
         if (instance == nullptr)
             return {};
@@ -167,13 +198,11 @@ std::unique_ptr<juce::XmlElement> PluginPresets::capture (const juce::String& pr
 
         preset->createNewChildElement (stateTag)->addTextElement (block.toBase64Encoding());
     }
-    else
+    else if (auto* internal = getInternal())
     {
-        // The plugin's ValueTree is its parameter store, so a copy of it with
-        // the Edit-specific bits taken out is already the preset. It is not
-        // flushed first: EditSync saves the tree into the song the same way,
-        // and internal plugins write through to it as parameters move.
-        auto stripped = p->state.createCopy();
+        // The plugin's tree in the song is its settings, so a copy of it with
+        // the Edit-specific bits taken out is already the preset.
+        auto stripped = internal->getEditState().createCopy();
         stripStructuralParts (stripped);
 
         if (auto xml = stripped.createXml())
@@ -181,18 +210,17 @@ std::unique_ptr<juce::XmlElement> PluginPresets::capture (const juce::String& pr
         else
             return {};
     }
+    else
+    {
+        return {};
+    }
 
     return preset;
 }
 
 bool PluginPresets::apply (const juce::XmlElement& preset)
 {
-    auto* p = plugin.get();
-
-    if (p == nullptr)
-        return false;
-
-    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (p))
+    if (hosted != nullptr)
     {
         auto* stateXml = preset.getChildByName (stateTag);
 
@@ -204,7 +232,7 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
         if (! block.fromBase64Encoding (stateXml->getAllSubText().trim()) || block.isEmpty())
             return false;
 
-        auto* instance = external->getAudioPluginInstance();
+        auto* instance = getExternalInstance();
 
         if (instance == nullptr)
             return false;
@@ -213,9 +241,10 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
         return true;
     }
 
+    auto* internal = getInternal();
     auto* pluginXml = preset.getChildByName (te::IDs::PLUGIN.toString());
 
-    if (pluginXml == nullptr)
+    if (internal == nullptr || pluginXml == nullptr)
         return false;
 
     // A preset saved from 4OSC reads as Slate (model/LegacyInstruments).
@@ -224,9 +253,8 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
     if (! stored.isValid())
         return false;
 
-    // Also deliberately not undoable, like every other parameter move in the
-    // app: EditSync copies the tree into the model when the song is saved.
-    plugins::presets::replaceSettings (*p, stored);
+    // Into the song, as one undo step (presets::replaceSettings).
+    plugins::presets::replaceSettings (*internal, stored);
     return true;
 }
 
@@ -262,11 +290,9 @@ bool PluginPresets::load (const juce::String& presetName)
     if (preset == nullptr || ! preset->hasTagName (presetTag))
         return false;
 
-    auto* p = plugin.get();
-
     // Presets are filed by plugin type, so this only trips on a file that was
     // dropped into the wrong folder by hand.
-    if (p == nullptr || preset->getStringAttribute ("pluginType") != getTypeFolderName (*p))
+    if (! isAlive() || preset->getStringAttribute ("pluginType") != getTypeFolderName())
         return false;
 
     return apply (*preset);
@@ -296,8 +322,23 @@ namespace
     constexpr int programsPerPage = 32;
 } // namespace
 
+PresetBar::PresetBar (plugins::PluginTarget& target)
+    : PresetBar (std::make_unique<PluginPresets> (target))
+{
+}
+
+PresetBar::PresetBar (std::shared_ptr<plugins::HostedInstance> instance)
+    : PresetBar (std::make_unique<PluginPresets> (std::move (instance)))
+{
+}
+
 PresetBar::PresetBar (te::Plugin& plugin)
-    : presets (plugin)
+    : PresetBar (std::make_unique<PluginPresets> (plugin))
+{
+}
+
+PresetBar::PresetBar (std::unique_ptr<PluginPresets> presetsToShow)
+    : owned (std::move (presetsToShow)), presets (*owned)
 {
     menuButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
     menuButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
@@ -308,7 +349,7 @@ PresetBar::PresetBar (te::Plugin& plugin)
     nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xff9a9aa4));
     addAndMakeVisible (nameLabel);
 
-    helpPage = helpPageFor (plugin.getPluginType());
+    helpPage = helpPageFor (presets.getPluginType());
 
     if (! helpPage.isEmpty())
     {

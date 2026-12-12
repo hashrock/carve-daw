@@ -53,13 +53,14 @@ public:
     int getPlayingProgram() const             { return playingProgram; }
 
     // Why the last file did not load, or empty when it did.
-    juce::String getLoadError() const         { return loadError; }
+    juce::String getLoadError() const         { return report->error; }
 
 private:
     std::shared_ptr<Font> font;
     juce::File loadedFile;
     juce::Time loadedStamp;
-    juce::String loadError;
+    // Under the model id the sync made this for, for the window (LoadReport).
+    std::shared_ptr<LoadReport> report { LoadReport::obtain (LiveShared::ScopedCreation::creatingFor()) };
     int requestedBank = -1, requestedProgram = -1;
     int playingBank = 0, playingProgram = 0;
     std::uint64_t published = 0;   // the serial of the last Source handed over

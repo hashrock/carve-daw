@@ -16,44 +16,44 @@
 #include "WavetableEditor.h"
 #include "WavetablePluginControls.h"
 #include "model/SongModel.h"
+#include "plugins/LiveShared.h"
+#include "sync/EngineIds.h"
 
 namespace carve::app
 {
 
 namespace
 {
-    // One row of the table: the editor for a plugin of its type, or null
-    // for a plugin of any other.
-    using Factory = std::function<std::unique_ptr<InstrumentEditor> (te::Plugin&, const model::Generator*, EditorHost&)>;
+    // One row of the table: the editor for a plugin of its type.
+    using Make = std::function<std::unique_ptr<InstrumentEditor> (plugins::PluginRef, const model::Generator&, EditorHost&)>;
 
-    template <typename PluginT, typename Make>
-    Factory editorFor (Make make)
+    struct Row
     {
-        return [make] (te::Plugin& plugin, const model::Generator* generator,
-                       EditorHost& host) -> std::unique_ptr<InstrumentEditor>
-        {
-            if (auto* typed = dynamic_cast<PluginT*> (&plugin))
-                return make (*typed, generator, host);
+        const char* pluginType;
+        Make make;
+    };
 
-            return nullptr;
-        };
+    template <typename TargetT, typename Make>
+    Row editorFor (Make make)
+    {
+        return { TargetT::xmlTypeName, make };
     }
 
     // An editor that is all knobs and previews: nothing to wire but the
     // preview, which the Inst tab does for every editor.
-    template <typename EditorT, typename PluginT>
-    Factory plainEditorFor()
+    template <typename EditorT, typename TargetT>
+    Row plainEditorFor()
     {
-        return editorFor<PluginT> ([] (PluginT& plugin, const model::Generator*, EditorHost&)
+        return editorFor<TargetT> ([] (plugins::PluginRef ref, const model::Generator&, EditorHost&)
         {
-            return std::make_unique<EditorT> (plugin);
+            return std::make_unique<EditorT> (std::move (ref));
         });
     }
 
-    std::unique_ptr<InstrumentEditor> createSoundFontEditor (plugins::SoundFontPlugin& player,
-                                                             const model::Generator*, EditorHost& host)
+    std::unique_ptr<InstrumentEditor> createSoundFontEditor (plugins::PluginRef ref,
+                                                             const model::Generator&, EditorHost& host)
     {
-        auto editor = std::make_unique<SoundFontEditor> (player);
+        auto editor = std::make_unique<SoundFontEditor> (std::move (ref));
         editor->onLoadSoundFont = [&host] { host.chooseSoundFontForSelected(); };
         editor->onSoundFontDropped = [&host] (const juce::File& file) { host.soundFontDroppedOnSelected (file); };
         editor->onPresetChosen = [&host] (int bank, int program) { host.setSoundFontPresetForSelected (bank, program); };
@@ -61,10 +61,10 @@ namespace
         return editor;
     }
 
-    std::unique_ptr<InstrumentEditor> createBreakEditor (plugins::BreakPlugin& slicer,
-                                                         const model::Generator* generator, EditorHost& host)
+    std::unique_ptr<InstrumentEditor> createBreakEditor (plugins::PluginRef ref,
+                                                         const model::Generator& generator, EditorHost& host)
     {
-        auto editor = std::make_unique<BreakEditor> (slicer);
+        auto editor = std::make_unique<BreakEditor> (std::move (ref));
         editor->onLoadBreak = [&host] { host.chooseBreakForSelected(); };
         editor->onBreakDropped = [&host] (const juce::File& file) { host.breakDroppedOnSelected (file); };
         editor->isInterestedInAudioFiles = [&host] (const juce::StringArray& files) { return host.canImportAudioFiles (files); };
@@ -91,17 +91,16 @@ namespace
                                     .replace ("<total>", juce::String ((int) slices.size())));
         };
 
-        if (generator != nullptr)
-            editor->setModel (generator->getBreakSlices(), generator->getBreakBars(),
-                              generator->isBreakRepitched(), host.getBeatsPerBar());
+        editor->setModel (generator.getBreakSlices(), generator.getBreakBars(),
+                          generator.isBreakRepitched(), host.getBeatsPerBar());
 
         return editor;
     }
 
-    std::unique_ptr<InstrumentEditor> createUtauEditor (plugins::UtauPlugin& singer,
-                                                        const model::Generator* generator, EditorHost& host)
+    std::unique_ptr<InstrumentEditor> createUtauEditor (plugins::PluginRef ref,
+                                                        const model::Generator& generator, EditorHost& host)
     {
-        auto editor = std::make_unique<UtauEditor> (singer);
+        auto editor = std::make_unique<UtauEditor> (std::move (ref));
         editor->onLoadVoicebank = [&host] { host.chooseVoicebankForSelected(); };
         editor->onLoadVoicebankZip = [&host] { host.chooseVoicebankZipForSelected(); };
         editor->onOpenSoundLibrary = [&host] { host.openSoundLibrary(); };
@@ -110,48 +109,73 @@ namespace
         editor->onVoiceStyleChanged = [&host] (const juce::Identifier& id, double value) { host.setVoiceStyleValueForSelected (id, value); };
         editor->onRecentChosen = [&host] (const juce::File& folder) { host.recentMediaChosen (MediaKind::voicebank, folder); };
 
-        if (generator != nullptr)
-            editor->setVoiceStyle (generator->getVoiceStyle());
+        editor->setVoiceStyle (generator.getVoiceStyle());
 
         return editor;
     }
 
-    // Asked in order; the first row whose plugin type matches makes the
-    // editor.
-    const std::vector<Factory>& getEditorTable()
+    // One row per plugin type.
+    const std::vector<Row>& getEditorTable()
     {
-        static const std::vector<Factory> table
+        static const std::vector<Row> table
         {
-            plainEditorFor<SlateEditor, plugins::SlatePlugin>(),
-            plainEditorFor<VocalModelEditor, plugins::VocalModelPlugin>(),
-            plainEditorFor<DrumSynthEditor, plugins::DrumSynthPlugin>(),
-            plainEditorFor<AcousticDrumsEditor, plugins::AcousticDrumsPlugin>(),
-            plainEditorFor<ElectricBassEditor, plugins::ElectricBassPlugin>(),
-            editorFor<plugins::WavetablePlugin> ([] (plugins::WavetablePlugin& synth, const model::Generator*, EditorHost&)
+            plainEditorFor<SlateEditor, plugins::SlateTarget>(),
+            plainEditorFor<VocalModelEditor, plugins::VocalModelTarget>(),
+            plainEditorFor<DrumSynthEditor, plugins::DrumSynthTarget>(),
+            plainEditorFor<AcousticDrumsEditor, plugins::AcousticDrumsTarget>(),
+            plainEditorFor<ElectricBassEditor, plugins::ElectricBassTarget>(),
+            editorFor<plugins::WavetableTarget> ([] (plugins::PluginRef ref, const model::Generator&, EditorHost&)
             {
-                return std::make_unique<WavetableEditor> (std::make_unique<WavetablePluginControls> (synth));
+                return std::make_unique<WavetableEditor> (std::make_unique<WavetablePluginControls> (std::move (ref)));
             }),
-            plainEditorFor<PianoEditor, plugins::PianoPlugin>(),
-            plainEditorFor<BassModelEditor, plugins::BassModelPlugin>(),
-            plainEditorFor<GabberKickEditor, plugins::GabberKickPlugin>(),
-            editorFor<plugins::SoundFontPlugin> (createSoundFontEditor),
-            editorFor<plugins::BreakPlugin> (createBreakEditor),
-            editorFor<plugins::UtauPlugin> (createUtauEditor),
+            plainEditorFor<PianoEditor, plugins::PianoTarget>(),
+            plainEditorFor<BassModelEditor, plugins::BassModelTarget>(),
+            plainEditorFor<GabberKickEditor, plugins::GabberKickTarget>(),
+            editorFor<plugins::SoundFontTarget> (createSoundFontEditor),
+            editorFor<plugins::BreakTarget> (createBreakEditor),
+            editorFor<plugins::UtauTarget> (createUtauEditor),
         };
 
         return table;
     }
+
+    const Row* findRow (const model::Generator& generator)
+    {
+        const juce::String type (sync::findInstrumentPluginType (generator.getType()));
+
+        if (type.isNotEmpty())
+            for (const auto& row : getEditorTable())
+                if (type == row.pluginType)
+                    return &row;
+
+        return nullptr;
+    }
 }
 
-std::unique_ptr<InstrumentEditor> createInstrumentEditor (te::Plugin& instrument,
-                                                          const model::Generator* generator,
+juce::String getInstrumentEditorType (const model::Generator& generator)
+{
+    const auto* row = findRow (generator);
+    return row != nullptr ? juce::String (row->pluginType) : juce::String();
+}
+
+std::unique_ptr<InstrumentEditor> createInstrumentEditor (const model::Generator& generator,
+                                                          juce::UndoManager* undoManager,
                                                           EditorHost& host)
 {
-    for (const auto& factory : getEditorTable())
-        if (auto editor = factory (instrument, generator, host))
-            return editor;
+    const auto* row = findRow (generator);
 
-    return nullptr;
+    if (row == nullptr)
+        return nullptr;
+
+    // The settings the song keeps for the instrument; a generator that keeps
+    // none (a SoundFont, a singer of a voicebank) has its editor show what
+    // plays, and edit the generator through the host.
+    plugins::PluginRef ref { plugins::LiveShared::instrumentKey (generator.getId()),
+                             generator.keepsPluginState() ? generator.getInternalState (row->pluginType)
+                                                          : juce::ValueTree(),
+                             undoManager };
+
+    return row->make (std::move (ref), generator, host);
 }
 
 } // namespace carve::app

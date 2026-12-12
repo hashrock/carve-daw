@@ -12,7 +12,7 @@
 #include "InstrumentFxPanels.h"
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
-#include "plugins/AcousticDrumsPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 #if defined (__clang__)
  #pragma clang diagnostic push
@@ -52,15 +52,15 @@ namespace carve::app
 // The envelope is the real thing: the decoder renders the hit part by part
 // on a worker thread whenever a knob moves, so the drawing is what will be
 // heard, not a sketch of it.
-class AcousticDrumsEditor : public InstrumentEditorBase<plugins::AcousticDrumsPlugin>
+class AcousticDrumsEditor : public InstrumentEditorBase<plugins::AcousticDrumsTarget>
 {
 public:
-    using Plugin = plugins::AcousticDrumsPlugin;
+    using Plugin = plugins::AcousticDrumsTarget;
     using Param = Plugin::Param;
 
-    static constexpr int defaultWidth = 920, defaultHeight = 424 + 6 + CompressorPanel<plugins::AcousticDrumsPlugin>::preferredHeight;
+    static constexpr int defaultWidth = 920, defaultHeight = 424 + 6 + CompressorPanel<plugins::AcousticDrumsTarget>::preferredHeight;
 
-    explicit AcousticDrumsEditor (Plugin& drums);
+    explicit AcousticDrumsEditor (plugins::PluginRef);
 
     ~AcousticDrumsEditor() override;
 

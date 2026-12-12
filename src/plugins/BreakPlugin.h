@@ -55,7 +55,7 @@ public:
     std::shared_ptr<const Audio> getAudio() const  { return audio; }
 
     // Why the last file did not load, or empty when it did.
-    juce::String getLoadError() const  { return loadError; }
+    juce::String getLoadError() const  { return report->error; }
 
     // The slice sounding now and how far into the loop it is, for the
     // editor's playhead; -1 when nothing is.
@@ -64,7 +64,8 @@ public:
 
 private:
     std::shared_ptr<const Audio> audio;
-    juce::String loadError;
+    // Under the model id the sync made this for, for the window (LoadReport).
+    std::shared_ptr<LoadReport> report { LoadReport::obtain (LiveShared::ScopedCreation::creatingFor()) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BreakPlugin)
 };

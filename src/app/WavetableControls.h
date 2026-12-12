@@ -12,7 +12,7 @@ namespace carve::app
 {
 
 // What the Wavetable editor edits, without saying where it lives: in the
-// song, as a te::Plugin (WavetablePluginControls.h), or in a host of its own
+// song (WavetablePluginControls.h), or in a host of its own
 // with no engine at all (src/devhost). The editor is written against this
 // alone, so it builds and runs without tracktion.
 class WavetableControls

@@ -12,7 +12,7 @@
 #include "InstrumentFxPanels.h"
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
-#include "plugins/ElectricBassPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -36,15 +36,15 @@ namespace bass = plugins::bass;
 //
 // Every drawing is computed by the plugin's own decoder for the last note
 // played (E1 until one is), so what it shows is what that note will do.
-class ElectricBassEditor : public InstrumentEditorBase<plugins::ElectricBassPlugin>
+class ElectricBassEditor : public InstrumentEditorBase<plugins::ElectricBassTarget>
 {
 public:
-    using Plugin = plugins::ElectricBassPlugin;
+    using Plugin = plugins::ElectricBassTarget;
     using Technique = Plugin::Technique;
 
-    static constexpr int defaultWidth = 920, defaultHeight = 560 + 6 + BassAmpPanel<plugins::ElectricBassPlugin>::preferredHeight;
+    static constexpr int defaultWidth = 920, defaultHeight = 560 + 6 + BassAmpPanel<plugins::ElectricBassTarget>::preferredHeight;
 
-    explicit ElectricBassEditor (Plugin& bass);
+    explicit ElectricBassEditor (plugins::PluginRef);
 
     void paint (juce::Graphics& g) override;
 

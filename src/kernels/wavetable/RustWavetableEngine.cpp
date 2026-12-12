@@ -67,6 +67,22 @@ namespace
     static_assert (numModSlots == CARVE_WT_NUM_MOD_SLOTS);
 }
 
+namespace
+{
+    int factoryIndexOf (const juce::ValueTree& state, int osc)
+    {
+        return juce::jlimit (0, carve_wt_num_factory_tables() - 1,
+                             (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB));
+    }
+
+    std::shared_ptr<const Table> makeView (const juce::String& name, std::shared_ptr<const RustTable> synth)
+    {
+        size_t numFrames = 0;
+        const auto* frames = carve_wt_table_raw (synth.get(), &numFrames);
+        return Table::view (name, (int) numFrames, frames, std::move (synth));
+    }
+}
+
 LoadedTable loadTable (const juce::ValueTree& state, int osc)
 {
     LoadedTable loaded;
@@ -82,16 +98,27 @@ LoadedTable loadTable (const juce::ValueTree& state, int osc)
 
     if (loaded.synth == nullptr)
     {
-        const int index = juce::jlimit (0, carve_wt_num_factory_tables() - 1,
-                                        (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB));
+        const int index = factoryIndexOf (state, osc);
         loaded.synth = share (carve_wt_table_factory (index));
         name = getFactoryTableName (index);
     }
 
-    size_t numFrames = 0;
-    const auto* frames = carve_wt_table_raw (loaded.synth.get(), &numFrames);
-    loaded.view = Table::view (name, (int) numFrames, frames, loaded.synth);
+    loaded.view = makeView (name, loaded.synth);
     return loaded;
+}
+
+std::shared_ptr<const Table> viewTable (const juce::ValueTree& state, int osc, std::shared_ptr<const RustTable> synth)
+{
+    if (synth == nullptr)
+        return nullptr;
+
+    // Named as loadTable names it: the import's, if it has frames to play.
+    const auto imported = state.getChildWithName (ids::importedTable (osc));
+    const auto name = imported.isValid() && ! loadImportedFrames (state, osc).empty()
+                          ? imported["name"].toString()
+                          : getFactoryTableName (factoryIndexOf (state, osc));
+
+    return makeView (name, std::move (synth));
 }
 
 //==============================================================================

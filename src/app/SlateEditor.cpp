@@ -124,9 +124,10 @@ namespace
 } // namespace
 
 //==============================================================================
-SlateEditor::SlateEditor (plugins::SlatePlugin& synth)
-    : InstrumentEditorBase (synth, Presets::bar)
+SlateEditor::SlateEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
+    auto& synth = edited();
     // The plugin can be deleted under an open window -- EditSync rebuilds the
     // track when a generator changes, and the window is only closed afterwards.
     auto isAlive = [this] { return isPluginAlive(); };
@@ -243,7 +244,7 @@ void SlateEditor::resized()
     page.setBounds (area);
 }
 
-void SlateEditor::refreshFromPlugin (plugins::SlatePlugin&)
+void SlateEditor::refreshFromPlugin (plugins::SlateTarget&)
 {
     page.refresh();
 }

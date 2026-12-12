@@ -1,13 +1,11 @@
 #pragma once
 
+#include <memory>
 #include <optional>
-
-#include <tracktion_engine/tracktion_engine.h>
 
 #include "InstrumentEditor.h"
 #include "PresetManager.h"
-
-namespace te = tracktion;
+#include "plugins/PluginTarget.h"
 
 namespace carve::app
 {
@@ -15,26 +13,26 @@ namespace carve::app
 //==============================================================================
 // What every built-in editor did for itself, once each:
 //
-//   - holds its plugin by SafeSelectable, since EditSync deletes the plugin
-//     with its track (a replaced instrument, an undo of the generator's
-//     creation) while the window is still up;
-//   - polls it on a timer, and once it has gone disables itself and stops
-//     polling: the window is about to be closed or retargeted, and nothing
-//     may touch the plugin until it is;
+//   - edits its plugin by its model id and its tree in the song (a target,
+//     plugins/PluginTarget.h), which it owns: no plugin of the engine's is
+//     held, so nothing it holds can be deleted under it;
+//   - polls it on a timer, and once the plugin has left the song (its
+//     generator deleted while the window is up) disables itself and stops
+//     polling: the window is about to be closed or retargeted;
 //   - optionally shows the preset bar across its top;
 //   - fills its background.
 //
 // The editor overrides refreshFromPlugin, which is only ever called with the
-// plugin alive, and calls startPolling at the end of its constructor at
-// whatever rate its display needs. poll() refreshes on the spot, for an
+// plugin in the song, and calls startPolling at the end of its constructor
+// at whatever rate its display needs. poll() refreshes on the spot, for an
 // editor that wants its first look before the first tick.
-template <typename PluginT>
+template <typename TargetT>
 class InstrumentEditorBase : public InstrumentEditor,
                              private juce::Timer
 {
 public:
-    // The plugin, or null once EditSync has deleted it.
-    PluginT* getPlugin() const  { return dynamic_cast<PluginT*> (plugin.get()); }
+    // What the editor edits, or null once the plugin has left the song.
+    TargetT* getPlugin() const  { return target->isInSong() ? target.get() : nullptr; }
 
     void paint (juce::Graphics& g) override
     {
@@ -46,18 +44,21 @@ protected:
 
     static constexpr juce::uint32 defaultBackground = 0xff232327;
 
-    InstrumentEditorBase (PluginT& pluginToEdit, Presets presets,
+    InstrumentEditorBase (plugins::PluginRef ref, Presets presets,
                           juce::Colour backgroundColour = juce::Colour (defaultBackground))
-        : plugin (&pluginToEdit), background (backgroundColour)
+        : target (std::make_unique<TargetT> (std::move (ref))), background (backgroundColour)
     {
         if (presets == Presets::bar)
         {
-            presetBar.emplace (pluginToEdit);
+            presetBar.emplace (*target);
             addAndMakeVisible (*presetBar);
         }
     }
 
-    bool isPluginAlive() const  { return plugin != nullptr; }
+    // The target, for a constructor to build its controls on.
+    TargetT& edited() const  { return *target; }
+
+    bool isPluginAlive() const  { return target->isInSong(); }
 
     void startPolling (int hz)  { startTimerHz (hz); }
 
@@ -69,16 +70,13 @@ protected:
             return;
         }
 
-        // EditSync deleted the plugin under us; the window is about to be
-        // closed, so stop touching anything until it is.
         setEnabled (false);
         stopTimer();
     }
 
-    virtual void refreshFromPlugin (PluginT&) = 0;
+    virtual void refreshFromPlugin (TargetT&) = 0;
 
-    // The preset bar's strip off the top of area, for resized(). Nothing
-    // for an editor without one.
+    // The preset bar's strip off the top of `area`, if there is one.
     void layOutPresetBar (juce::Rectangle<int>& area)
     {
         if (presetBar)
@@ -88,7 +86,8 @@ protected:
 private:
     void timerCallback() final  { poll(); }
 
-    te::SafeSelectable<te::Plugin> plugin;
+    // Before the preset bar, which edits it.
+    std::unique_ptr<TargetT> target;
     std::optional<PresetBar> presetBar;
     juce::Colour background;
 };

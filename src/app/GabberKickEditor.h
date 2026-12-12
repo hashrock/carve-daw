@@ -9,7 +9,7 @@
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
 #include "PresetManager.h"
-#include "plugins/GabberKickPlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -27,7 +27,7 @@ namespace gabber = plugins::gabber;
 // the panel. The drive stages share one panel under a row of tabs, so a long
 // chain costs a tab rather than a screen; the panel is addressed by index in
 // the chain, and picking a tab just points it somewhere else.
-class GabberKickEditor : public InstrumentEditorBase<plugins::GabberKickPlugin>
+class GabberKickEditor : public InstrumentEditorBase<plugins::GabberKickTarget>
 {
 public:
     // The window opens at the default and can be pulled larger; the graphs
@@ -41,7 +41,7 @@ public:
 
     void fitTo (juce::Rectangle<int> area, int scrollBarThickness) override;
 
-    explicit GabberKickEditor (plugins::GabberKickPlugin& kick);
+    explicit GabberKickEditor (plugins::PluginRef);
 
     void paint (juce::Graphics& g) override;
 
@@ -219,7 +219,7 @@ private:
 
     void selectStage (int index);
 
-    void refreshFromPlugin (plugins::GabberKickPlugin&) override;
+    void refreshFromPlugin (plugins::GabberKickTarget&) override;
 
     juce::TextButton hit { "HIT" }, exportButton { TRANS ("Export WAV") };
     juce::ToggleButton normalize { "Normalize" };
@@ -233,7 +233,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> sourceArea, outputArea, stageArea, stagesLabelArea;
     std::uint64_t seenRevision = 0;
-    std::shared_ptr<const plugins::GabberKickPlugin::RenderedKick> seenKick;
+    std::shared_ptr<const plugins::GabberKickTarget::RenderedKick> seenKick;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GabberKickEditor)
 };

@@ -4,6 +4,8 @@
 
 namespace te = tracktion;
 
+namespace carve::plugins { class ModelBound; }
+
 namespace carve::plugins::presets
 {
 
@@ -24,17 +26,24 @@ namespace carve::plugins::presets
 // instrument. The Modelled Bass's table (BassModel.h) is likewise the model's
 // own, but it is plain numbers, so it goes through the same code as the rest.
 
-// The preset names for this plugin, in menu order; empty for a plugin that
-// ships none (and for every external plugin, whose programs are its own).
-juce::StringArray getFactoryPresetNames (te::Plugin&);
+// The preset names for a plugin of this type, in menu order; empty for a
+// type that ships none (and for every external plugin, whose programs are its
+// own).
+juce::StringArray getFactoryPresetNames (const juce::String& pluginType);
 
-bool hasFactoryPresets (te::Plugin&);
-
-// Applies one; false for an index out of range or a plugin with none.
-// Not undoable, like every other parameter move in the app.
-bool applyFactoryPreset (te::Plugin&, int index);
+// Applies one to the plugin's settings in the song (its PLUGIN tree, through
+// the song's UndoManager: one undo step); false for an index out of range or
+// a plugin with none.
+bool applyFactoryPreset (ModelBound&, int index);
 
 // The factory preset the plugin's settings are exactly, or -1.
+int findMatchingFactoryPreset (ModelBound&);
+
+// The same for a tracktion shell (the tests, the renderer's benches), on the
+// state it edits; none for an external plugin.
+juce::StringArray getFactoryPresetNames (te::Plugin&);
+bool hasFactoryPresets (te::Plugin&);
+bool applyFactoryPreset (te::Plugin&, int index);
 int findMatchingFactoryPreset (te::Plugin&);
 
 //==============================================================================
@@ -56,7 +65,7 @@ void stripStructuralParts (juce::ValueTree& state);
 // plugin's. Properties named in `keep` are left exactly as they are -- how a
 // part is played (legato handling, the sustain pedal, a singer's language)
 // rather than how the instrument sounds.
-void replaceSettings (te::Plugin&, const juce::ValueTree& stored,
+void replaceSettings (ModelBound&, const juce::ValueTree& stored,
                       const juce::Array<juce::Identifier>& keep = {});
 
 } // namespace carve::plugins::presets

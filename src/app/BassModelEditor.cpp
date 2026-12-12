@@ -3,9 +3,10 @@
 namespace carve::app
 {
 
-BassModelEditor::BassModelEditor (plugins::BassModelPlugin& bassToEdit)
-    : InstrumentEditorBase (bassToEdit, Presets::bar)
+BassModelEditor::BassModelEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
+    auto& bassToEdit = edited();
     auto isAlive = [this] { return isPluginAlive(); };
     // Its tree in the song once bound: a switch is an edit of the song.
     auto state = bassToEdit.getEditState();
@@ -165,7 +166,7 @@ float BassModelEditor::Neck::xAt (double d) const
     return r - (r - l) * (float) d;
 }
 
-void BassModelEditor::refreshFromPlugin (plugins::BassModelPlugin& bass)
+void BassModelEditor::refreshFromPlugin (plugins::BassModelTarget& bass)
 {
     page.refresh();
 

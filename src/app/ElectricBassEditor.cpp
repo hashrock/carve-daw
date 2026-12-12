@@ -3,9 +3,10 @@
 namespace carve::app
 {
 
-ElectricBassEditor::ElectricBassEditor (Plugin& bass)
-    : InstrumentEditorBase (bass, Presets::bar, juce::Colour (graphs::colours::background)), string (*this), spectrum (*this), envelope (*this), legato (*this), amp (bass)
+ElectricBassEditor::ElectricBassEditor (plugins::PluginRef ref)
+    : InstrumentEditorBase (std::move (ref), Presets::bar, juce::Colour (graphs::colours::background)), string (*this), spectrum (*this), envelope (*this), legato (*this), amp (edited(), [this] { return isPluginAlive(); })
 {
+    auto& bass = edited();
     addAndMakeVisible (amp);
 
     auto isAlive = [this] { return isPluginAlive(); };

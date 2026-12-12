@@ -790,7 +790,7 @@ CARVE_STORY ("Instruments", "DrumPadGrid")
 
 namespace
 {
-    struct FakeCompressor : public te::Plugin
+    struct FakeCompressor
     {
         static plugins::ParameterPtr param (const char* id, juce::NormalisableRange<float> range, float value,
                                             float defaultValue, const char* unit = "")
@@ -842,7 +842,7 @@ namespace
     {
     public:
         CompressorHarness (bool on, float threshold, float ratio, float level, bool graphsOnly, int width)
-            : compressor (on, threshold, ratio, level), panel (compressor, graphsOnly)
+            : compressor (on, threshold, ratio, level), panel (compressor, [] { return true; }, graphsOnly)
         {
             addAndMakeVisible (panel);
             setSize (width, CompressorPanel<FakeCompressor>::preferredHeight);

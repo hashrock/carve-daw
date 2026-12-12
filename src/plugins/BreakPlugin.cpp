@@ -76,15 +76,15 @@ void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& 
     std::shared_ptr<const Audio> newAudio;
 
     if (file == juce::File())
-        loadError = {};
+        report->error = {};
     else if (! file.existsAsFile())
-        loadError = "File not found: " + file.getFileName();
+        report->error = "File not found: " + file.getFileName();
     else if (audio != nullptr && audio->file == file && audio->stamp == file.getLastModificationTime())
-        newAudio = audio, loadError = {};
+        newAudio = audio, report->error = {};
     else
     {
-        loadError = {};
-        newAudio = loadAudio (file, loadError);
+        report->error = {};
+        newAudio = loadAudio (file, report->error);
     }
 
     auto next = std::make_shared<kernels::breakslicer::Program>();

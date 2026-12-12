@@ -1,10 +1,18 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <tracktion_engine/tracktion_engine.h>
 
 namespace te = tracktion;
+
+namespace carve::plugins
+{
+class HostedInstance;
+class ModelBound;
+class PluginTarget;
+}
 
 namespace carve::app
 {
@@ -39,15 +47,22 @@ namespace carve::app
 class PluginPresets
 {
 public:
-    // Takes the live plugin, internal or external -- the same object either
-    // editor window is already showing.
+    // One of Carve's plugins, by what its window edits: its settings in the
+    // song (PluginTarget.h). The target must outlive this.
+    explicit PluginPresets (plugins::PluginTarget&);
+
+    // An external plugin, by the instance the sync keeps for it.
+    explicit PluginPresets (std::shared_ptr<plugins::HostedInstance>);
+
+    // A plugin of the Edit, for a window not yet moved onto the above: one of
+    // Carve's shells (ModelBound) or an external plugin's.
     explicit PluginPresets (te::Plugin&);
 
     static constexpr const char* fileExtension = ".carvepreset";
 
-    // False once EditSync has deleted the plugin under the open window. Every
+    // False once the plugin has left the song under the open window. Every
     // operation below is a no-op after that.
-    bool isAlive() const                { return plugin != nullptr; }
+    bool isAlive() const;
 
     // The directory this plugin's presets live in. Not created until a preset
     // is actually saved.
@@ -82,13 +97,22 @@ public:
     int getCurrentPluginProgram() const;
     bool selectPluginProgram (int index);
 
+    // The plugin's type, as presets are filed and the help names it: an
+    // internal plugin's PLUGIN type, or "" for an external one.
+    juce::String getPluginType() const;
+
 private:
     juce::AudioPluginInstance* getExternalInstance() const;
+    plugins::ModelBound* getInternal() const;
+    juce::String getTypeFolderName() const;
 
     std::unique_ptr<juce::XmlElement> capture (const juce::String& presetName) const;
     bool apply (const juce::XmlElement& preset);
 
-    te::SafeSelectable<te::Plugin> plugin;
+    plugins::PluginTarget* target = nullptr;
+    std::shared_ptr<plugins::HostedInstance> hosted;
+    te::SafeSelectable<te::Plugin> shell;
+    bool fromShell = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginPresets)
 };
@@ -103,6 +127,8 @@ private:
 class PresetBar : public juce::Component
 {
 public:
+    explicit PresetBar (plugins::PluginTarget&);
+    explicit PresetBar (std::shared_ptr<plugins::HostedInstance>);
     explicit PresetBar (te::Plugin&);
 
     static constexpr int height = 24;
@@ -111,13 +137,16 @@ public:
     void resized() override;
 
 private:
+    explicit PresetBar (std::unique_ptr<PluginPresets>);
+
     void showMenu();
     void promptForNameAndSave();
     void confirmAndDelete();
     void setCurrentPreset (const juce::String& presetName);
     void showPluginProgram (int index);
 
-    PluginPresets presets;
+    std::unique_ptr<PluginPresets> owned;
+    PluginPresets& presets;
     juce::String currentPreset;
 
     juce::TextButton menuButton { "Presets" };
