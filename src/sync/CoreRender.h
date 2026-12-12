@@ -128,7 +128,8 @@ private:
 // freed while this lives. Everything but the device's callback on the
 // message thread.
 class CorePlayback : private juce::AudioIODeviceCallback,
-                     private juce::AsyncUpdater
+                     private juce::AsyncUpdater,
+                     private juce::Timer
 {
 public:
     // Starts on `devices`' current device, silent until a song is loaded.
@@ -159,6 +160,17 @@ public:
     // carve-core lines the tracks up for it (an export drops as many).
     int getLatencySamples() const;
 
+    // A key played live into `generatorId`'s instrument from the device's
+    // next block, playing or not: struck at `velocity` (1..127), released
+    // at 0. Held until released, through stops, seeks and reloads. False
+    // when the song has no track for that generator.
+    bool playLive (const juce::String& generatorId, int note, int velocity);
+    // A note the piano roll lets be heard, as tracktion's guide notes are
+    // (AudioTrack::playGuideNote, stopping the others first, with
+    // autorelease): the ones still sounding are released, this one struck,
+    // and released 100 ms after.
+    void playGuideNote (const juce::String& generatorId, int note, int velocity);
+
 private:
     CorePlayback (te::Edit&, juce::AudioDeviceManager&);
 
@@ -172,6 +184,8 @@ private:
     void audioDeviceStopped() override {}
     // The device came back at another rate: the engine is made again at it.
     void handleAsyncUpdate() override;
+    // Releases the guide notes.
+    void timerCallback() override;
 
     te::Edit& edit;
     juce::AudioDeviceManager& devices;
@@ -187,6 +201,7 @@ private:
     double loopStart = 0.0, loopEnd = 0.0;
     std::optional<double> movedTo;   // a position set that the device has not rendered from yet
     double renderedBeforeMove = 0.0;
+    std::vector<std::pair<juce::String, int>> guideNotes;   // sounding: generator, key
 };
 
 // Puts a plugin in front of every generator's instrument that logs the MIDI

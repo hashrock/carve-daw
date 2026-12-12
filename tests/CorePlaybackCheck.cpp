@@ -4,6 +4,7 @@
 #include <functional>
 #include <iostream>
 
+#include "model/GeneratorTypes.h"
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 
@@ -58,9 +59,10 @@ namespace
 
     // One playback of `original` from its start, as the app plays it: an
     // Edit kept in step by EditSync, its tracktion graph freed, carve-core
-    // playing its plugins and handed the song again after each edit.
+    // playing its plugins and handed the song again after each edit. Or,
+    // not `rolling`, the same with the transport stopped.
     Pass play (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& original, int blocks,
-               const During& during)
+               const During& during, bool rolling = true)
     {
         Pass pass;
         model::Song song (original.state.createCopy());
@@ -84,7 +86,8 @@ namespace
         if (! playback->load (song, pass.error))
             return pass;
 
-        playback->play();
+        if (rolling)
+            playback->play();
         pass.audio.setSize (2, blocks * blockSize);
         juce::AudioBuffer<float> audio (2, blockSize);
         juce::MidiBuffer midi;
@@ -255,6 +258,40 @@ namespace
         check ("a loop from 1 s to 2 s keeps the playhead inside it (" + juce::String (lowest, 3) + " to "
                    + juce::String (highest, 3) + " s)",
                looped.error.isEmpty() && lowest >= 1.0 && highest < 2.0 && highest > 1.9);
+
+        // A key played live into the first generator, as a keyboard plays it
+        // (MidiInputController): heard whether the song plays or not, from
+        // the block it went down in, and let go when it is released.
+        const auto generators = song.getSoundingGenerators();
+        if (generators.empty())
+            return failures;
+        const auto generatorId = generators.front().getId();
+        const auto key = generators.front().getTypeInfo().typingHomeNote;
+        const int downAt = 4, upAt = (int) (1.0 * sampleRate / blockSize);
+        auto keyed = [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            if (b == downAt && ! p.playLive (generatorId, key, 100))
+                std::cout << "  (no track for " << generatorId << ")\n";
+            if (b == upAt)
+                p.playLive (generatorId, key, 0);
+        };
+        const auto unkeyed = play (engine, hosted, song, blocks, {}, false);
+        // Stopped, nothing sounds: not an audio clip under the playhead either.
+        const auto stoppedPeak = unkeyed.audio.getMagnitude (0, length);
+        check ("nothing sounds while it is stopped (peak " + juce::String (toDb (stoppedPeak), 1) + " dBFS)",
+               unkeyed.error.isEmpty() && stoppedPeak < 1.0e-6f);
+        const auto stoppedKey = play (engine, hosted, song, blocks, keyed, false);
+        const auto heldPeak = stoppedKey.audio.getMagnitude (downAt * blockSize, (upAt - downAt) * blockSize);
+        const auto lastSecond = stoppedKey.audio.getMagnitude (length - (int) sampleRate, (int) sampleRate);
+        check ("a key played while it is stopped sounds from its block (" + juce::String (toDb (heldPeak), 1)
+                   + " dBFS) and ends after its release (" + juce::String (toDb (lastSecond), 1) + " dBFS in the last second)",
+               stoppedKey.error.isEmpty() && largestDifference (stoppedKey.audio, unkeyed.audio, 0, downAt * blockSize) == 0.0f
+                   && heldPeak > 1.0e-3f && lastSecond < heldPeak * 0.1f);
+        const auto playingKey = play (engine, hosted, song, blocks, keyed);
+        const auto keyBefore = largestDifference (playingKey.audio, plain.audio, 0, downAt * blockSize);
+        const auto keyAfter = largestDifference (playingKey.audio, plain.audio, downAt * blockSize, length);
+        check ("a key played while it plays joins the song from its block (" + juce::String (toDb (keyAfter), 1) + " dBFS apart after)",
+               playingKey.error.isEmpty() && keyBefore == 0.0f && keyAfter > 1.0e-3f);
         return failures;
     }
 }

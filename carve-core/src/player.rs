@@ -524,7 +524,7 @@ impl Arrangement {
                     Some(j)
                 })
                 .collect();
-            let capacity = events.len() + 128;
+            let capacity = events.len() + 128 + LIVE_CAPACITY;
             let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             // A send to a return that is not there goes nowhere, as in
@@ -1022,7 +1022,14 @@ enum Command {
     Seek(u64),
     SetLoop(Option<(u64, u64)>),
     Replace(Box<Arrangement>),
+    /// A key played live into the track at this index: struck at `velocity`
+    /// (0..1), or released when that is `None`.
+    Live { track: usize, note: u8, velocity: Option<f32> },
 }
+
+/// Room in each track's block for keys played live, on top of what its
+/// own notes need: more than any hands play in one block.
+const LIVE_CAPACITY: usize = 128;
 
 /// What the audio thread publishes for the UI. Relaxed: each value is read on
 /// its own, for display.
@@ -1119,6 +1126,16 @@ impl Controller {
         }
         self.send(Command::SetLoop(region))
     }
+    /// Plays a key into the track at `track` (in the arrangement's order) at
+    /// the start of the player's next block, whether or not the song plays:
+    /// struck at `velocity` (0..1), or released when that is `None`. Keys
+    /// played this way are the player's to hold, not the song's: a stop, a
+    /// seek or a loop's jump does not release them, the next `Live` release
+    /// does.
+    pub fn live(&mut self, track: usize, note: u8, velocity: Option<f32>) -> Result<(), String> {
+        self.send(Command::Live { track, note: note.min(127), velocity })
+    }
+
     /// Swaps the song while it plays; the position is kept. The arrangement
     /// must have been prepared at the player's sample rate.
     pub fn replace(&mut self, arrangement: Arrangement) -> Result<(), String> {
@@ -1169,6 +1186,15 @@ impl Player {
                     }
                 }
                 Command::SetLoop(l) => self.looping = l,
+                Command::Live { track, note, velocity } => {
+                    if let Some(t) = self.arrangement.as_mut().and_then(|a| a.tracks.get_mut(track)) {
+                        let event = match velocity {
+                            Some(velocity) => Event::NoteOn { note, velocity },
+                            None => Event::NoteOff { note },
+                        };
+                        push_event(t, TimedEvent { offset: 0, event });
+                    }
+                }
                 Command::Replace(mut new) => {
                     let mut old = self.arrangement.take();
                     if let Some(old) = old.as_deref_mut() {
@@ -1188,6 +1214,20 @@ impl Player {
                         None => new.tracks.iter().filter(|t| t.instrument.is_none()).count() as u64,
                     };
                     self.status.missing.fetch_add(missing, Ordering::Relaxed);
+                    // What this block already sent the instruments taken
+                    // over (keys played live, releases) goes with them: a
+                    // release left behind would leave its key held.
+                    if let Some(old) = old.as_deref() {
+                        for t in &mut new.tracks {
+                            if let Source::TakeOver { from, .. } = t.source
+                                && let Some(o) = old.tracks.get(from)
+                            {
+                                for e in &o.block_events {
+                                    push_event(t, *e);
+                                }
+                            }
+                        }
+                    }
                     new.locate(self.position);
                     self.arrangement = Some(new);
                     // Instruments not taken over stop mid-sound with it: a
@@ -1303,7 +1343,7 @@ impl Player {
             // Vec's place neither allocates nor frees).
             let mut post = std::mem::take(&mut a.post[i]);
             let time = BlockTime { start: block_start, len: n, rate: a.sample_rate };
-            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time);
+            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time, self.playing);
             a.post[i] = post;
         }
         let stem_count = stems_l.len().min(stems_r.len()).checked_div(n).unwrap_or(0);
@@ -1344,8 +1384,10 @@ impl Player {
 /// offline render's block, so exports split work where they always have.
 pub const SCRATCH: usize = 512;
 
-// One track's block, up to its fader, into `out`.
-fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime) {
+// One track's block, up to its fader, into `out`. Its audio clips sound only
+// while the song plays: stopped, the playhead stands still, and a clip under
+// it would repeat the same block.
+fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime, playing: bool) {
     let (out_l, out_r) = out;
     let n = out_l.len();
     out_l.fill(0.0);
@@ -1377,8 +1419,10 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
         } else {
             instrument.locate(time.start + from as i64);
             instrument.render(&t.block_events[first..ev], &mut sl[..len], &mut sr[..len]);
-            for clip in &mut t.audio {
-                clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+            if playing {
+                for clip in &mut t.audio {
+                    clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+                }
             }
             if let Dry::Capture((cl, cr)) = &mut t.dry {
                 copy_into(&sl[..len], cl, at);
@@ -1583,6 +1627,14 @@ impl Session {
 
     pub fn controller(&mut self) -> &mut Controller {
         &mut self.controller
+    }
+
+    /// `Controller::live` into the loaded song's track with this id. False
+    /// when it has none (nothing loaded, or a track left out).
+    pub fn live(&mut self, track_id: &str, note: u8, velocity: Option<f32>) -> Result<bool, String> {
+        let Some(track) = self.layout.as_ref().and_then(|l| l.tracks.iter().position(|t| t.id == track_id)) else { return Ok(false) };
+        self.controller.live(track, note, velocity)?;
+        Ok(true)
     }
 
     pub fn sample_rate(&self) -> f64 {

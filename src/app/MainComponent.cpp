@@ -28,7 +28,8 @@ namespace carve::app
 namespace
 {
     // The bar's transport over carve-core's playback.
-    class CoreTransport final : public OtherTransport
+    class CoreTransport final : public OtherTransport,
+                                public MidiInputController::OtherEngine
     {
     public:
         explicit CoreTransport (sync::CorePlayback& p) : playback (p) {}
@@ -44,6 +45,13 @@ namespace
             // The range is set before it is known (an empty one at first):
             // carve-core refuses a loop shorter than a sample.
             playback.setLoop (looping && end > start, start, end);
+        }
+
+        double getPlayheadSeconds() override  { return playback.isPlaying() ? playback.getPosition() : -1.0; }
+
+        void playLive (const juce::String& generatorId, int pitch, int velocity) override
+        {
+            playback.playLive (generatorId, pitch, velocity);
         }
 
     private:
@@ -468,6 +476,7 @@ MainComponent::~MainComponent()
     // Before the Edit whose plugins it plays, and before the bar stops
     // pointing at it.
     transportBar->getTransport().use (nullptr);
+    midiInput->setOtherEngine (nullptr);
     coreTransport.reset();
     corePlayback.reset();
    #endif
@@ -603,7 +612,8 @@ bool MainComponent::startCorePlayback()
 
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
-    midiInput->setLiveSoundEnabled (false);
+    // Keys sound through carve-core, and a recording follows its playhead.
+    midiInput->setOtherEngine (dynamic_cast<MidiInputController::OtherEngine*> (coreTransport.get()));
     juce::Logger::writeToLog ("carve-core plays the song");
     return true;
 }
@@ -612,11 +622,11 @@ void MainComponent::stopCorePlayback()
 {
     // The bar first, so nothing asks the engine about to go.
     transportBar->getTransport().use (nullptr);
+    midiInput->setOtherEngine (nullptr);
     coreTransport.reset();
     corePlayback.reset();
     coreReloadPending = false;
 
-    midiInput->setLiveSoundEnabled (true);
     // tracktion's graph back, for the meters and the keyboard.
     transportBar->getTransport().ensureContextAllocated();
     juce::Logger::writeToLog ("tracktion plays the song");
@@ -1004,11 +1014,14 @@ void MainComponent::previewNote (int pitch, int velocity)
     if (track == nullptr)
         return;
 
+   #ifdef CARVE_RUST_WAVETABLE
+    if (corePlayback != nullptr)
+        return corePlayback->playGuideNote (selectedGeneratorId, pitch, velocity);
+   #endif
+
     // Guide notes go through tracktion's live MIDI path, which needs a
     // playback context -- there isn't one until the transport has been
-    // started once. carve-core's playback has no live input yet.
-    if (! transportBar->getTransport().isTracktion())
-        return;
+    // started once.
 
     edit->getTransport().ensureContextAllocated();
 

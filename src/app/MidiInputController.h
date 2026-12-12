@@ -72,10 +72,23 @@ public:
 
     void setPatternMode (bool);
 
-    // Whether keys played sound through tracktion's live MIDI path. Off while
-    // another engine plays the song (carve-core's playback): that path
-    // would bring tracktion's playback graph back over the same plugins.
-    void setLiveSoundEnabled (bool enabled)  { liveSound = enabled; }
+    // Another engine playing the song in tracktion's place (carve-core's
+    // playback): keys sound through it, and a recording follows its
+    // playhead. tracktion's live MIDI path would bring tracktion's playback
+    // graph back over the same plugins.
+    class OtherEngine
+    {
+    public:
+        virtual ~OtherEngine() = default;
+        // Seconds into the song while it plays, negative while it is stopped.
+        virtual double getPlayheadSeconds() = 0;
+        // A key into `generatorId`'s instrument: struck at `velocity`
+        // (1..127), released at 0.
+        virtual void playLive (const juce::String& generatorId, int pitch, int velocity) = 0;
+    };
+
+    // nullptr: tracktion again. Not owned; it must outlive its use here.
+    void setOtherEngine (OtherEngine* other)  { otherEngine = other; }
 
     bool isRecording() const  { return recording; }
 
@@ -107,7 +120,12 @@ public:
     void clearPlayed()  { played.clear(); }
 
 private:
-    bool liveSound = true;
+    OtherEngine* otherEngine = nullptr;
+
+    // Seconds into the song where the playhead is now, negative when it is
+    // not rolling. Straight off the playhead rather than off the
+    // transport's copy of it, which is only refreshed for the UI.
+    double currentPlayheadSeconds();
     // One key press or release, as it arrived, and from which keyboard: the
     // typing keyboard's state or a device's.
     struct Event

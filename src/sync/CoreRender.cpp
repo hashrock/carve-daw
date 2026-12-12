@@ -1143,6 +1143,7 @@ std::unique_ptr<CorePlayback> CorePlayback::start (te::Edit& edit, juce::AudioDe
 
 CorePlayback::~CorePlayback()
 {
+    stopTimer();
     cancelPendingUpdate();
     close();
     theHost().playing = false;
@@ -1228,6 +1229,30 @@ double CorePlayback::getPosition()
         return *movedTo;
     movedTo.reset();
     return rendered;
+}
+
+bool CorePlayback::playLive (const juce::String& generatorId, int note, int velocity)
+{
+    return engine != nullptr && carve_engine_live_note (engine, generatorId.toRawUTF8(), note, velocity) == 0;
+}
+
+void CorePlayback::playGuideNote (const juce::String& generatorId, int note, int velocity)
+{
+    // The ones before end first (as stopOtherFirst does for MainComponent's
+    // tracktion guide notes).
+    timerCallback();
+    const auto key = juce::jlimit (0, 127, note);
+    if (playLive (generatorId, key, juce::jlimit (1, 127, velocity)))
+        guideNotes.emplace_back (generatorId, key);
+    startTimer (100);
+}
+
+void CorePlayback::timerCallback()
+{
+    stopTimer();
+    for (const auto& [generatorId, note] : guideNotes)
+        playLive (generatorId, note, 0);
+    guideNotes.clear();
 }
 
 int CorePlayback::getLatencySamples() const

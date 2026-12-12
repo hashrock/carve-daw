@@ -66,6 +66,12 @@ int carve_engine_seek (CarveEngine*, double seconds);
 // Loops start..end (seconds) while `looping` is not 0, else plays straight
 // through. -1 for a loop shorter than a sample.
 int carve_engine_set_loop (CarveEngine*, int looping, double start, double end);
+// A key played live into the loaded song's track `track_id` (a generator's
+// id) at the audio half's next block, playing or not: struck at `velocity`
+// (1..127), released at 0. Held until released, through stops, seeks and
+// new versions of the song. 0 when sent, 1 when there is no such track, -1
+// on error.
+int carve_engine_live_note (CarveEngine*, const char* track_id, int note, int velocity);
 // 1 while the audio half plays, as of its last block.
 int carve_engine_is_playing (CarveEngine*);
 // Seconds played; also frees what the audio half let go of. Call it from a UI timer.

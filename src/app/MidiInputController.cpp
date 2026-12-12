@@ -243,22 +243,27 @@ void MidiInputController::handleEvents (const std::vector<Event>& pending)
     if (pending.empty())
         return;
 
-    // Straight off the playhead rather than off the transport's copy of it,
-    // which is only refreshed for the UI.
-    double playheadSeconds = -1.0;
-
-    if (auto* context = edit.getCurrentPlaybackContext())
-        playheadSeconds = context->getPosition().inSeconds();
-
+    const auto playhead = currentPlayheadSeconds();
     const auto nowMs = juce::Time::getMillisecondCounterHiRes();
 
     for (const auto& event : pending)
-        handleEvent (event, nowMs, playheadSeconds);
+        handleEvent (event, nowMs, playhead);
+}
+
+double MidiInputController::currentPlayheadSeconds()
+{
+    if (otherEngine != nullptr)
+        return otherEngine->getPlayheadSeconds();
+
+    if (auto* context = edit.getCurrentPlaybackContext(); context != nullptr && edit.getTransport().isPlaying())
+        return context->getPosition().inSeconds();
+
+    return -1.0;
 }
 
 void MidiInputController::handleEvent (const Event& event, double nowMs, double playheadSeconds)
 {
-    const bool rolling = edit.getTransport().isPlaying() && playheadSeconds >= 0.0;
+    const bool rolling = playheadSeconds >= 0.0;
 
     // Back to where it was played: the playhead as it is now, less however
     // long the event waited to be looked at.
@@ -345,9 +350,9 @@ void MidiInputController::timerCallback()
     if (! recording)
         return;
 
-    if (auto* context = edit.getCurrentPlaybackContext(); context != nullptr && edit.getTransport().isPlaying())
+    if (const auto seconds = currentPlayheadSeconds(); seconds >= 0.0)
     {
-        lastPlayheadBeat = edit.tempoSequence.toBeats (context->getPosition()).inBeats();
+        lastPlayheadBeat = edit.tempoSequence.toBeats (te::TimePosition::fromSeconds (seconds)).inBeats();
         return;
     }
 
@@ -359,9 +364,12 @@ void MidiInputController::timerCallback()
 //==============================================================================
 void MidiInputController::sound (const Target& target, int pitch, int velocity, bool noteOn)
 {
+    if (otherEngine != nullptr)
+        return otherEngine->playLive (target.generatorId, pitch, noteOn ? velocity : 0);
+
     auto* track = sync::findGeneratorTrack (edit, target.generatorId);
 
-    if (track == nullptr || ! liveSound)
+    if (track == nullptr)
         return;
 
     // Live MIDI needs somewhere to go: there is no playback context until the

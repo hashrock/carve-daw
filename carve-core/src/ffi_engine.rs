@@ -91,6 +91,19 @@ pub extern "C" fn carve_engine_set_loop(e: *mut CarveEngine, looping: c_int, sta
     guard(|| e.session.controller().set_loop(region), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
 }
 
+/// Plays a key live into the loaded song's track `track_id` (a generator's
+/// id), at the start of the audio half's next block, playing or not: struck
+/// at `velocity` (1..127), released at 0. The track holds it until its
+/// release, through stops, seeks and new versions of the song. UI thread.
+/// 0 when sent, 1 when the song has no such track, -1 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_live_note(e: *mut CarveEngine, track_id: *const c_char, note: c_int, velocity: c_int) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let note = note.clamp(0, 127) as u8;
+    let velocity = (velocity > 0).then(|| crate::event::Event::velocity_from_midi(velocity.min(127) as u8));
+    guard(|| e.session.live(read_str(track_id)?, note, velocity), std::ptr::null_mut(), 0).map_or(-1, |sent| if sent { 0 } else { 1 })
+}
+
 /// 1 while the audio half plays, as of its last block. UI thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_is_playing(e: *mut CarveEngine) -> c_int {
