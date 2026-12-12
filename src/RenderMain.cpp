@@ -19,6 +19,7 @@
 #include "CoreExportCheck.h"
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
+#include "RustPortsCheck.h"
 #include "WavetableAnalysis.h"
 #include "WebGenerators.h"
 #include "VideoExportCheck.h"
@@ -82,6 +83,9 @@ void printUsage()
                  "        initialised; exits with the number of types\n"
                  "        that sound different (see tests/ReinitialiseCheck.cpp). With CARVE_REINITIALISE_DUMP=<dir>\n"
                  "        it also writes each type's renders there, to compare two builds with cmp\n"
+                 "  carve-render --check-rust-ports        play each kernel ported to carve-core through its\n"
+                 "        C++ original and its Rust port and compare them sample for sample; exits with\n"
+                 "        the number of types that differ (see tests/RustPortsCheck.cpp)\n"
                  "  carve-render --check-dry-replay <song.carve>\n"
                  "        analyse the song in full and again from its tracks' dry signals (before the\n"
                  "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
@@ -652,7 +656,8 @@ int main (int argc, char* argv[])
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--list-device-types"
                               || args[0] == "--check-signal-path"
-                              || args[0] == "--check-reinitialise"                  ? 1
+                              || args[0] == "--check-reinitialise"
+                              || args[0] == "--check-rust-ports"                    ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
@@ -723,6 +728,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-reinitialise")
         return carve::test::runReinitialiseChecks (engine);
+
+    if (args[0] == "--check-rust-ports")
+        return carve::test::runRustPortChecks();
 
     if (args[0] == "--check-dry-replay")
         return carve::test::runDryReplayCheck (engine, resolveFile (args[1]));

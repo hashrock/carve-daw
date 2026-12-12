@@ -5,10 +5,12 @@
 #[cfg(feature = "device")]
 pub mod audio;
 pub mod effect;
+pub mod effects;
 pub mod event;
 #[cfg(feature = "device")]
 pub mod ffi;
 pub mod ffi_analysis;
+pub mod ffi_effects;
 pub mod ffi_engine;
 mod ffi_util;
 pub mod ffi_wavetable;

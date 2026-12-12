@@ -294,9 +294,9 @@ namespace
             std::map<juce::String, CoreType> t;
             auto add = [&t]<typename K> (std::type_identity<K>) { t.emplace (K::info.xmlTypeName, coreType<K>()); };
 
-            add (std::type_identity<kernels::bitcrusher::Bitcrusher>());
+            add (std::type_identity<BitcrusherKernel>());
             add (std::type_identity<kernels::delay::Delay>());
-            add (std::type_identity<kernels::effects::Filter>());
+            add (std::type_identity<FilterKernel>());
             add (std::type_identity<kernels::effects::Chorus>());
             add (std::type_identity<kernels::effects::Phaser>());
             add (std::type_identity<kernels::effects::Reverb>());
