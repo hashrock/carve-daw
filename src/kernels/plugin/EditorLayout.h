@@ -57,11 +57,18 @@ enum class Kind
     graph      // a box drawing one of the type's graphs
 };
 
-// What a graph's axes are. frequency: Hz across, on a log scale from 20Hz to
-// 20kHz, and dB up, from `low` to `high`.
+// What a graph's axes are, and what a port's graph takes and gives:
+//   frequency  Hz across, on a log scale from 20Hz to 20kHz, and dB up, from
+//              `low` to `high` (a filter's response)
+//   level      dB in across and dB out up, both from `low` to `high`, with
+//              the unity line drawn (a compressor's transfer curve)
+//   time       seconds across, from 0 to `span`, and a gain up, from `low` to
+//              `high` (1 = untouched: a ducker's shape after a note)
 enum class GraphAxes
 {
-    frequency
+    frequency,
+    level,
+    time
 };
 
 struct Item
@@ -94,9 +101,11 @@ struct Item
     int columns = 0;
     bool centred = false;
 
-    // graph: what its axes are, and the range of its vertical one.
+    // graph: what its axes are, the range of its vertical one, and for a
+    // time graph how many seconds across.
     GraphAxes axes = GraphAxes::frequency;
     float low = 0.0f, high = 0.0f;
+    float span = 0.0f;
 };
 
 constexpr Item pageRow()  { return { .kind = Kind::pageRow }; }
@@ -131,6 +140,13 @@ constexpr Item pad (const char* name, int note, int id)
 constexpr Item graph (const char* name, GraphAxes axes, float low, float high, int columns = 0)
 {
     return { .kind = Kind::graph, .text = name, .columns = columns, .axes = axes, .low = low, .high = high };
+}
+
+// A time graph: `seconds` across.
+constexpr Item timeGraph (const char* name, float seconds, float low, float high, int columns = 0)
+{
+    return { .kind = Kind::graph, .text = name, .columns = columns, .axes = GraphAxes::time, .low = low, .high = high,
+             .span = seconds };
 }
 
 struct EditorLayout

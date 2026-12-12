@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::compressor
@@ -28,6 +29,7 @@ public:
 
     enum Parameter { threshold, ratio, attack, release, outputGain, detectorGain };
     static const std::array<ParameterInfo, 6> parameters;
+    static const layout::EditorLayout editorLayout;
 
     struct Shared
     {

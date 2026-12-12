@@ -4046,6 +4046,855 @@
         ],
         "helpPage": "filter"
       }
+    },
+    {
+      "type": "carveCompressor",
+      "name": "Compressor",
+      "params": [
+        {
+          "property": "threshold",
+          "name": "Threshold",
+          "min": 0.009999999776483,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 0.300000011920929,
+          "default": 0.501187026500702,
+          "text": "-6.0 dB"
+        },
+        {
+          "property": "ratio",
+          "name": "Ratio",
+          "min": 0.0,
+          "max": 0.949999988079071,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "2.00 : 1"
+        },
+        {
+          "property": "attack",
+          "name": "Attack",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 100.0,
+          "text": "100.0 ms"
+        },
+        {
+          "property": "release",
+          "name": "Release",
+          "min": 10.0,
+          "max": 300.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 100.0,
+          "text": "100.0 ms"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output gain",
+          "min": -10.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "inputDb",
+          "name": "Sidechain gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "transfer",
+            "columns": 0,
+            "axes": "level",
+            "low": -48.0,
+            "high": 12.0
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Compression",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "threshold",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "ratio",
+            "text": "Ratio",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "attack",
+            "text": "Attack",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "release",
+            "text": "Release",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Levels",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "inputDb",
+            "text": "Sidechain",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "compressor"
+      }
+    },
+    {
+      "type": "carveBusCompressor",
+      "name": "Bus Compressor",
+      "params": [
+        {
+          "property": "threshold",
+          "name": "Threshold",
+          "min": -40.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -18.0,
+          "text": "-18.0 dB"
+        },
+        {
+          "property": "ratio",
+          "name": "Ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 0.375521272420883,
+          "default": 4.0,
+          "text": "4.0:1"
+        },
+        {
+          "property": "attack",
+          "name": "Attack",
+          "min": 0.100000001490116,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 0.299851477146149,
+          "default": 10.0,
+          "text": "10 ms"
+        },
+        {
+          "property": "release",
+          "name": "Release",
+          "min": 10.0,
+          "max": 1000.0,
+          "interval": 0.0,
+          "skew": 0.31546488404274,
+          "default": 120.0,
+          "text": "120 ms"
+        },
+        {
+          "property": "makeup",
+          "name": "Makeup",
+          "min": 0.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "mix",
+          "name": "Mix",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "100% wet"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "transfer",
+            "columns": 0,
+            "axes": "level",
+            "low": -48.0,
+            "high": 12.0
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Compression",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "threshold",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "ratio",
+            "text": "Ratio",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "attack",
+            "text": "Attack",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "release",
+            "text": "Release",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "makeup",
+            "text": "Makeup",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "mix",
+            "text": "Mix",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "bus-compressor"
+      }
+    },
+    {
+      "type": "carveLimiter",
+      "name": "Limiter",
+      "params": [
+        {
+          "property": "inputDb",
+          "name": "Input",
+          "min": -12.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ceilingDb",
+          "name": "Ceiling",
+          "min": -12.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -0.300000011920929,
+          "text": "-0.3 dB"
+        },
+        {
+          "property": "releaseMs",
+          "name": "Release",
+          "min": 10.0,
+          "max": 1000.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 150.0,
+          "text": "150 ms"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "transfer",
+            "columns": 0,
+            "axes": "level",
+            "low": -36.0,
+            "high": 6.0
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "inputDb",
+            "text": "Input",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "ceilingDb",
+            "text": "Ceiling",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "releaseMs",
+            "text": "Release",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "limiter"
+      }
+    },
+    {
+      "type": "carveEq",
+      "name": "4-Band EQ",
+      "params": [
+        {
+          "property": "loFreq",
+          "name": "Low-shelf freq",
+          "min": 20.0,
+          "max": 20000.0,
+          "interval": 0.0,
+          "skew": 0.25,
+          "default": 80.0,
+          "text": "80 Hz"
+        },
+        {
+          "property": "loGain",
+          "name": "Low-shelf gain",
+          "min": -20.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "loQ",
+          "name": "Low-shelf Q",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 0.5,
+          "text": "0.50"
+        },
+        {
+          "property": "midFreq1",
+          "name": "Mid freq 1",
+          "min": 20.0,
+          "max": 20000.0,
+          "interval": 0.0,
+          "skew": 0.25,
+          "default": 3000.0,
+          "text": "3.00 kHz"
+        },
+        {
+          "property": "midGain1",
+          "name": "Mid gain 1",
+          "min": -20.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "midQ1",
+          "name": "Mid Q 1",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 0.5,
+          "text": "0.50"
+        },
+        {
+          "property": "midFreq2",
+          "name": "Mid freq 2",
+          "min": 20.0,
+          "max": 20000.0,
+          "interval": 0.0,
+          "skew": 0.25,
+          "default": 5000.0,
+          "text": "5.00 kHz"
+        },
+        {
+          "property": "midGain2",
+          "name": "Mid gain 2",
+          "min": -20.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "midQ2",
+          "name": "Mid Q 2",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 0.5,
+          "text": "0.50"
+        },
+        {
+          "property": "hiFreq",
+          "name": "High-shelf freq",
+          "min": 20.0,
+          "max": 20000.0,
+          "interval": 0.0,
+          "skew": 0.25,
+          "default": 17000.0,
+          "text": "17.00 kHz"
+        },
+        {
+          "property": "hiGain",
+          "name": "High-shelf gain",
+          "min": -20.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "hiQ",
+          "name": "High-shelf Q",
+          "min": 0.100000001490116,
+          "max": 4.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 0.5,
+          "text": "0.50"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "response",
+            "columns": 0,
+            "axes": "frequency",
+            "low": -24.0,
+            "high": 24.0
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Low",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "loFreq",
+            "text": "Freq",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "loGain",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "loQ",
+            "text": "Q",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "Mid 1",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "midFreq1",
+            "text": "Freq",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "midGain1",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "midQ1",
+            "text": "Q",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "Mid 2",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "midFreq2",
+            "text": "Freq",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "midGain2",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "midQ2",
+            "text": "Q",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "High",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "hiFreq",
+            "text": "Freq",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "hiGain",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "hiQ",
+            "text": "Q",
+            "size": "small"
+          }
+        ],
+        "helpPage": "eq"
+      }
+    },
+    {
+      "type": "carveDucker",
+      "name": "Ducker",
+      "params": [
+        {
+          "property": "depth",
+          "name": "Depth",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 80.0,
+          "text": "80%"
+        },
+        {
+          "property": "attack",
+          "name": "Attack",
+          "min": 0.5,
+          "max": 50.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 3.0,
+          "text": "3.0 ms"
+        },
+        {
+          "property": "hold",
+          "name": "Hold",
+          "min": 0.0,
+          "max": 250.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 0.0,
+          "text": "0.0 ms"
+        },
+        {
+          "property": "release",
+          "name": "Release",
+          "min": 10.0,
+          "max": 1000.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 200.0,
+          "text": "200 ms"
+        },
+        {
+          "property": "sync",
+          "name": "Sync",
+          "min": 0.0,
+          "max": 7.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "curve",
+          "name": "Curve",
+          "min": -1.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.00"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        },
+        {
+          "name": "Pump: Classic",
+          "settings": {
+          }
+        },
+        {
+          "name": "Pump: Quarter Swell",
+          "settings": {
+            "depth": 90.0,
+            "attack": 2.0,
+            "hold": 10.0,
+            "release": 200.0,
+            "sync": 5.0,
+            "curve": 0.5
+          }
+        },
+        {
+          "name": "Pump: Eighth",
+          "settings": {
+            "depth": 75.0,
+            "attack": 2.0,
+            "hold": 0.0,
+            "release": 200.0,
+            "sync": 3.0,
+            "curve": 0.3
+          }
+        },
+        {
+          "name": "Pump: Hardcore",
+          "settings": {
+            "depth": 100.0,
+            "attack": 1.0,
+            "hold": 30.0,
+            "release": 120.0,
+            "sync": 0.0,
+            "curve": 0.6
+          }
+        },
+        {
+          "name": "Pump: Gentle",
+          "settings": {
+            "depth": 40.0,
+            "attack": 10.0,
+            "hold": 0.0,
+            "release": 300.0,
+            "sync": 0.0,
+            "curve": -0.4
+          }
+        },
+        {
+          "name": "Clear the Kick Only",
+          "settings": {
+            "depth": 60.0,
+            "attack": 1.0,
+            "hold": 20.0,
+            "release": 60.0,
+            "sync": 0.0,
+            "curve": -0.5
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "shape",
+            "columns": 0,
+            "axes": "time",
+            "low": 0.0,
+            "high": 1.0,
+            "span": 0.5
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Duck",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "depth",
+            "text": "Depth",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "attack",
+            "text": "Attack",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "hold",
+            "text": "Hold",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Release",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "release",
+            "text": "Release",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "sync",
+            "text": "Sync",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "curve",
+            "text": "Curve",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "ducker"
+      }
     }
   ]
 }

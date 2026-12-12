@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::effects
@@ -28,6 +29,7 @@ public:
         highFreq, highGain, highQ
     };
     static const std::array<ParameterInfo, 12> parameters;
+    static const layout::EditorLayout editorLayout;
 
     static constexpr float minFreq = 20.0f, maxFreq = 20000.0f;
     static constexpr float minGain = -20.0f, maxGain = 20.0f;

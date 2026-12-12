@@ -48,6 +48,26 @@ const std::array<ParameterInfo, 6> Compressor::parameters {{
     { "input gain", "inputDb", NEEDS_TRANS ("Sidechain gain"), -24.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, dbValue },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The curve the four controls draw, then them, then the levels around.
+    constexpr Item compressorItems[] {
+        graph ("transfer", GraphAxes::level, -48.0f, 12.0f),
+        pageRow(),
+        section ("Compression", 0, true),
+            knob (Compressor::threshold, "Threshold", Size::large), knob (Compressor::ratio, "Ratio", Size::large),
+            knob (Compressor::attack, "Attack", Size::medium), knob (Compressor::release, "Release", Size::medium),
+        section ("Levels", 0, true),
+            knob (Compressor::outputGain, "Output", Size::medium), knob (Compressor::detectorGain, "Sidechain", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Compressor::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "compressor", .parameters = parameters, .items = compressorItems
+};
+
 void Compressor::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

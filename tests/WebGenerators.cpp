@@ -232,10 +232,18 @@ namespace
                     break;
                 case Kind::graph:
                     d->setProperty ("columns", item.columns);
-                    d->setProperty ("axes", "frequency");
+                {
+                    using kernels::layout::GraphAxes;
+                    d->setProperty ("axes", item.axes == GraphAxes::level ? "level"
+                                          : item.axes == GraphAxes::time  ? "time"
+                                                                          : "frequency");
                     d->setProperty ("low", item.low);
                     d->setProperty ("high", item.high);
+
+                    if (item.axes == GraphAxes::time)
+                        d->setProperty ("span", item.span);
                     break;
+                }
                 case Kind::pageRow:
                 case Kind::row:
                 case Kind::toggle:

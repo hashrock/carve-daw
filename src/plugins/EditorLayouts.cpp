@@ -3,6 +3,12 @@
 #include "DrumSynthKernel.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+// Dynamics and EQ.
+#include "kernels/buscompressor/BusCompressor.h"
+#include "kernels/compressor/Compressor.h"
+#include "kernels/ducker/Ducker.h"
+#include "kernels/effects/Equaliser.h"
+#include "kernels/limiter/Limiter.h"
 
 namespace carve::plugins
 {
@@ -14,6 +20,12 @@ namespace
         &DrumSynthKernel::editorLayout,
         &kernels::bitcrusher::Bitcrusher::editorLayout,
         &kernels::effects::Filter::editorLayout,
+        // Dynamics and EQ.
+        &kernels::compressor::Compressor::editorLayout,
+        &kernels::buscompressor::BusCompressor::editorLayout,
+        &kernels::limiter::Limiter::editorLayout,
+        &kernels::effects::Equaliser::editorLayout,
+        &kernels::ducker::Ducker::editorLayout,
     };
 } // namespace
 

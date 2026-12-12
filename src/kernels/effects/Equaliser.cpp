@@ -114,6 +114,33 @@ const std::array<ParameterInfo, 12> Equaliser::parameters {{
                    NEEDS_TRANS ("High-shelf freq"), NEEDS_TRANS ("High-shelf gain"), NEEDS_TRANS ("High-shelf Q"), 17000.0f),
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The response, then a box a band, low to high.
+    constexpr Item equaliserItems[] {
+        graph ("response", GraphAxes::frequency, -24.0f, 24.0f),
+        pageRow(),
+        section ("Low", 0, true),
+            knob (Equaliser::lowFreq, "Freq", Size::medium), row(),
+            knob (Equaliser::lowGain, "Gain", Size::medium), knob (Equaliser::lowQ, "Q", Size::small),
+        section ("Mid 1", 0, true),
+            knob (Equaliser::midFreq1, "Freq", Size::medium), row(),
+            knob (Equaliser::midGain1, "Gain", Size::medium), knob (Equaliser::midQ1, "Q", Size::small),
+        section ("Mid 2", 0, true),
+            knob (Equaliser::midFreq2, "Freq", Size::medium), row(),
+            knob (Equaliser::midGain2, "Gain", Size::medium), knob (Equaliser::midQ2, "Q", Size::small),
+        section ("High", 0, true),
+            knob (Equaliser::highFreq, "Freq", Size::medium), row(),
+            knob (Equaliser::highGain, "Gain", Size::medium), knob (Equaliser::highQ, "Q", Size::small),
+    };
+} // namespace
+
+const layout::EditorLayout Equaliser::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "eq", .parameters = parameters, .items = equaliserItems
+};
+
 #undef CARVE_EQ_BAND
 
 void Equaliser::prepare (const ProcessSpec& spec)

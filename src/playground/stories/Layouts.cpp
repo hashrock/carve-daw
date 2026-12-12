@@ -6,6 +6,11 @@
 #include "app/LayoutPage.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+#include "kernels/buscompressor/BusCompressor.h"
+#include "kernels/compressor/Compressor.h"
+#include "kernels/ducker/Ducker.h"
+#include "kernels/effects/Equaliser.h"
+#include "kernels/limiter/Limiter.h"
 #include "kernels/plugin/RustPort.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
@@ -166,4 +171,36 @@ CARVE_STORY ("Effects", "LayoutEffects")
         p.setValue (F::frequency, 200.0f);
         p.setValue (F::highPass, 1.0f);
     }));
+
+    // Dynamics and EQ. In the app the EQ, the Bus Compressor and the Ducker
+    // show their own pictures above and leave these graphs out; the web page
+    // draws them.
+    using C = kernels::compressor::Compressor;
+    using BC = kernels::buscompressor::BusCompressor;
+    using L = kernels::limiter::Limiter;
+    using E = kernels::effects::Equaliser;
+    using DK = kernels::ducker::Ducker;
+
+    story.add ("Compressor", editor (C::editorLayout));
+    story.add ("Compressor, 8:1 at -24 dB", editor (C::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (C::threshold, 0.063f);
+        p.setValue (C::ratio, 0.125f);   // the parameter is 1 / ratio
+        p.setValue (C::outputGain, 6.0f);
+    }));
+    story.add ("Bus Compressor", editor (BC::editorLayout));
+    story.add ("Limiter", editor (L::editorLayout));
+    story.add ("Limiter, pushed 9 dB", editor (L::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (L::inputDb, 9.0f);
+        p.setValue (L::ceilingDb, -1.0f);
+    }));
+    story.add ("EQ", editor (E::editorLayout));
+    story.add ("EQ, low cut and a presence lift", editor (E::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (E::lowGain, -12.0f);
+        p.setValue (E::midFreq2, 3000.0f);
+        p.setValue (E::midGain2, 6.0f);
+    }));
+    story.add ("Ducker", editor (DK::editorLayout));
 }

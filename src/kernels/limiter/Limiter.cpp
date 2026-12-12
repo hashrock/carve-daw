@@ -35,6 +35,25 @@ const std::array<ParameterInfo, 3> Limiter::parameters {{
     { "release", "releaseMs", NEEDS_TRANS ("Release"), 10.0f, 1000.0f, 0.0f, 0.4f, 150.0f, msText, msValue },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // In and ceiling are the curve's two corners; the release is how it
+    // lets go.
+    constexpr Item limiterItems[] {
+        graph ("transfer", GraphAxes::level, -36.0f, 6.0f),
+        pageRow(),
+        section ("", 0, true),
+            knob (Limiter::inputDb, "Input", Size::large), knob (Limiter::ceilingDb, "Ceiling", Size::large),
+            knob (Limiter::releaseMs, "Release", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Limiter::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "limiter", .parameters = parameters, .items = limiterItems
+};
+
 //==============================================================================
 void Limiter::MinWindow::resize (int windowLength)
 {

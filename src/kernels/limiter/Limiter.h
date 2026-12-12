@@ -3,6 +3,7 @@
 #include <atomic>
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::limiter
@@ -38,6 +39,7 @@ public:
 
     enum Parameter { inputDb, ceilingDb, releaseMs };
     static const std::array<ParameterInfo, 3> parameters;
+    static const layout::EditorLayout editorLayout;
 
     // For the window's reduction meter: positive dB, 0 when doing nothing.
     // Written once a block on the audio thread, read on the message thread.

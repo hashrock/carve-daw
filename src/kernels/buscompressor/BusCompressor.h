@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../fx/InstrumentFx.h"
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::buscompressor
@@ -16,6 +17,7 @@ public:
 
     enum Parameter { threshold, ratio, attack, release, makeup, mix };
     static const std::array<ParameterInfo, 6> parameters;
+    static const layout::EditorLayout editorLayout;
 
     // For the window: what it has been doing (the scrolling graph) and how
     // much it is taking off now (the meter).

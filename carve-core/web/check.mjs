@@ -6,7 +6,8 @@
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
 // Every effect generators.json lists is ported, changes the sound when on and
-// not when bypassed, and its graphs (the Filter's response) draw.
+// not when bypassed, and its graphs (the Filter's response, the dynamics'
+// transfer curves, the Ducker's shape) draw.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,6 +75,9 @@ function throughEffect(type, values, bypass) {
   w.cw_midi(player, 0x90, 36, 110, 0);
   const out = [];
   for (let b = 0; b < 200; b++) {
+    // A loop playing from its start, as the worklet says (the Ducker keys
+    // from its beats).
+    w.cw_set_transport(player, 1, (b * 128) / 48000);
     const n = w.cw_render(player, 128);
     out.push(...new Float32Array(w.memory.buffer, w.cw_left(player), n));
   }
@@ -82,7 +86,19 @@ function throughEffect(type, values, bypass) {
 }
 
 const dry = throughEffect(null, []);
-const effectSettings = { carveBitcrusher: { bits: 3, rateHz: 2000 }, carveFilter: { frequency: 100, highPass: 1 } };
+const effectSettings = {
+  carveBitcrusher: { bits: 3, rateHz: 2000 },
+  carveFilter: { frequency: 100, highPass: 1 },
+  // A low shelf down 12 dB, under the kick.
+  carveEq: { loGain: -12 },
+};
+
+// Where a graph is read, by its axes, and how its values read.
+const probes = {
+  frequency: { xs: [100, 1000, 10000], unit: (y) => `${y.toFixed(2)} dB`, at: "100 / 1k / 10k Hz" },
+  level: { xs: [-36, -12, 0], unit: (y) => `${y.toFixed(2)} dB`, at: "-36 / -12 / 0 dB in" },
+  time: { xs: [0, 0.05, 0.45], unit: (y) => y.toFixed(3), at: "0 / 50 / 450 ms" },
+};
 for (const e of json.effects ?? []) {
   const [tp, tl] = put(e.type);
   if (!w.cw_fx_supported(tp, tl)) { console.log(`FAIL ${e.type}: listed, but carve-core has no port`); failed++; continue; }
@@ -93,16 +109,27 @@ for (const e of json.effects ?? []) {
   if (!changed || !same || !wet.every(Number.isFinite)) failed++;
 
   for (const item of e.layout.items.filter((i) => i.kind === "graph")) {
-    const xs = [100, 1000, 10000];
+    const probe = probes[item.axes];
+    const xs = probe.xs;
     const [np, nl] = put(item.text);
     const pv = w.cw_alloc(values.length * 4), px = w.cw_alloc(12), py = w.cw_alloc(12);
     new Float32Array(w.memory.buffer, pv, values.length).set(values);
     new Float32Array(w.memory.buffer, px, 3).set(xs);
     const ok = w.cw_fx_graph(tp, tl, np, nl, pv, values.length, 48000, px, py, 3);
     const ys = Array.from(new Float32Array(w.memory.buffer, py, 3));
-    console.log(`${e.type} graph ${item.text}: ${ok ? ys.map((y) => y.toFixed(2)).join(" / ") + " dB at 100 / 1k / 10k Hz" : "none"}`);
-    // The setting is a high pass at 100 Hz: -3 dB there, flat above.
-    if (!ok || (e.type === "carveFilter" && (Math.abs(ys[0] + 3.01) > 0.05 || Math.abs(ys[2]) > 0.01))) failed++;
+    console.log(`${e.type} graph ${item.text}: ${ok ? ys.map(probe.unit).join(" / ") + " at " + probe.at : "none"}`);
+    const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+    const expected = {
+      // A high pass at 100 Hz: -3 dB there, flat above.
+      carveFilter: () => near(ys[0], -3.01, 0.05) && near(ys[2], 0, 0.01),
+      // The limiter at its defaults: unchanged below the ceiling, held at it.
+      carveLimiter: () => near(ys[0], -36, 1e-4) && near(ys[2], -0.3, 1e-4),
+      // The shelf at 80 Hz: on its way down at 100 Hz, nothing at the top.
+      carveEq: () => ys[0] < -3 && near(ys[2], 0, 0.5),
+      // A note pulls the level down, and a beat later it is back.
+      carveDucker: () => near(ys[0], 1, 1e-6) && ys[1] < 0.5 && near(ys[2], 1, 1e-6),
+    }[e.type];
+    if (!ok || (expected && !expected())) failed++;
   }
 }
 

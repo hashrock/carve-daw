@@ -27,6 +27,26 @@ const std::array<ParameterInfo, 6> BusCompressor::parameters {{
       [] (const juce::String& s) { return s.getFloatValue() * 0.01f; } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The curve, then the controls that shape it, then what follows it.
+    constexpr Item busCompressorItems[] {
+        graph ("transfer", GraphAxes::level, -48.0f, 12.0f),
+        pageRow(),
+        section ("Compression", 0, true),
+            knob (BusCompressor::threshold, "Threshold", Size::large), knob (BusCompressor::ratio, "Ratio", Size::large),
+            knob (BusCompressor::attack, "Attack", Size::medium), knob (BusCompressor::release, "Release", Size::medium),
+        section ("Output", 0, true),
+            knob (BusCompressor::makeup, "Makeup", Size::medium), knob (BusCompressor::mix, "Mix", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout BusCompressor::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "bus-compressor", .parameters = parameters, .items = busCompressorItems
+};
+
 fx::BusCompressor::Settings BusCompressor::settingsFor (std::span<const float> p) noexcept
 {
     fx::BusCompressor::Settings s;

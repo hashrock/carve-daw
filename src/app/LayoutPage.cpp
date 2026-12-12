@@ -217,18 +217,32 @@ private:
 // A graph item: the curve its type's carve-core port draws for the
 // parameters now, over a grid. Only the polyline is ours; every point of it
 // comes from LayoutParameters::getGraph, the same code the sound runs.
+//
+// The grid and the points across follow the item's axes (GraphAxes); the web
+// page draws the same (carve-core/web/www/layout.js, drawGraph).
 class LayoutPage::Graph : public juce::Component
 {
 public:
     Graph (std::shared_ptr<LayoutParameters> parametersToRead, const layout::Item& item)
-        : parameters (std::move (parametersToRead)), name (item.text), low (item.low), high (item.high)
+        : parameters (std::move (parametersToRead)), name (item.text), axes (item.axes), low (item.low), high (item.high),
+          span (item.span)
     {
         setInterceptsMouseClicks (false, false);
 
-        // Log-spaced across 20Hz-20kHz: an octave takes the same width
-        // wherever it is, as hearing has it.
         for (size_t i = 0; i < xs.size(); ++i)
-            xs[i] = minHz * std::pow (maxHz / minHz, (float) i / (float) (xs.size() - 1));
+        {
+            const auto t = (float) i / (float) (xs.size() - 1);
+
+            switch (axes)
+            {
+                // Log-spaced across 20Hz-20kHz: an octave takes the same
+                // width wherever it is, as hearing has it.
+                case layout::GraphAxes::frequency: xs[i] = minHz * std::pow (maxHz / minHz, t); break;
+                // The levels in, on the same scale as the levels out.
+                case layout::GraphAxes::level:     xs[i] = low + (high - low) * t; break;
+                case layout::GraphAxes::time:      xs[i] = span * t; break;
+            }
+        }
     }
 
     // Whether this build can draw it at all (and the page keeps its box).
@@ -251,29 +265,11 @@ public:
 
         g.setFont (uiFont (fonts::small));
 
-        for (const auto hz : { 100.0f, 1000.0f, 10000.0f })
+        switch (axes)
         {
-            const auto x = area.getX() + area.getWidth() * proportionOf (hz);
-            g.setColour (juce::Colour (0xff3a3a42));
-            g.drawVerticalLine (juce::roundToInt (x), area.getY(), area.getBottom());
-            g.setColour (juce::Colour (0xff7a7a84));
-            g.drawText (hz >= 1000.0f ? juce::String (juce::roundToInt (hz / 1000.0f)) + "k" : juce::String (juce::roundToInt (hz)),
-                        juce::Rectangle<float> (x + 2.0f, area.getBottom() - 12.0f, 30.0f, 12.0f),
-                        juce::Justification::centredLeft);
-        }
-
-        for (auto db = std::ceil (low / 12.0f) * 12.0f; db <= high; db += 12.0f)
-        {
-            const auto y = yFor (db, area);
-            g.setColour (juce::exactlyEqual (db, 0.0f) ? juce::Colour (0xff4a4a54) : juce::Colour (0xff34343c));
-            g.drawHorizontalLine (juce::roundToInt (y), area.getX(), area.getRight());
-            g.setColour (juce::Colour (0xff7a7a84));
-            // Under its line; the bottom line has the frequencies there.
-            if (y + 12.0f > area.getBottom())
-                continue;
-
-            g.drawText (juce::String (juce::roundToInt (db)) + " dB", juce::Rectangle<float> (area.getX() + 2.0f, y + 1.0f, 50.0f, 12.0f),
-                        juce::Justification::centredLeft);
+            case layout::GraphAxes::frequency: paintFrequencyGrid (g, area); break;
+            case layout::GraphAxes::level:     paintLevelGrid (g, area); break;
+            case layout::GraphAxes::time:      paintTimeGrid (g, area); break;
         }
 
         juce::Path curve;
@@ -302,15 +298,85 @@ public:
 private:
     static constexpr float minHz = 20.0f, maxHz = 20000.0f;
 
+    static inline const juce::Colour line { 0xff3a3a42 }, lineZero { 0xff4a4a54 }, lineFaint { 0xff34343c },
+                                     label { 0xff7a7a84 };
+
     static float proportionOf (float hz)
     {
         return std::log (hz / minHz) / std::log (maxHz / minHz);
     }
 
-    float yFor (float db, juce::Rectangle<float> area) const
+    float yFor (float v, juce::Rectangle<float> area) const
     {
-        const auto clamped = juce::jlimit (low, high, db);
+        const auto clamped = juce::jlimit (low, high, v);
         return area.getBottom() - area.getHeight() * (clamped - low) / (high - low);
+    }
+
+    // A vertical line at `x`, labelled along the bottom.
+    static void verticalLine (juce::Graphics& g, juce::Rectangle<float> area, float x, const juce::String& text)
+    {
+        g.setColour (line);
+        g.drawVerticalLine (juce::roundToInt (x), area.getY(), area.getBottom());
+        g.setColour (label);
+        g.drawText (text, juce::Rectangle<float> (x + 2.0f, area.getBottom() - 12.0f, 56.0f, 12.0f),
+                    juce::Justification::centredLeft);
+    }
+
+    // Horizontal lines every `step` up from `low`, labelled under each but
+    // the bottom one (the vertical lines' labels are there).
+    void horizontalLines (juce::Graphics& g, juce::Rectangle<float> area, float step, float zero,
+                          const std::function<juce::String (float)>& text) const
+    {
+        for (auto v = std::ceil (low / step) * step; v <= high + step * 0.001f; v += step)
+        {
+            const auto y = yFor (v, area);
+            g.setColour (std::abs (v - zero) < step * 0.001f ? lineZero : lineFaint);
+            g.drawHorizontalLine (juce::roundToInt (y), area.getX(), area.getRight());
+
+            if (y + 12.0f > area.getBottom())
+                continue;
+
+            g.setColour (label);
+            g.drawText (text (v), juce::Rectangle<float> (area.getX() + 2.0f, y + 1.0f, 50.0f, 12.0f),
+                        juce::Justification::centredLeft);
+        }
+    }
+
+    static juce::String dbText (float db)
+    {
+        return juce::String (juce::roundToInt (db)) + " dB";
+    }
+
+    void paintFrequencyGrid (juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        for (const auto hz : { 100.0f, 1000.0f, 10000.0f })
+            verticalLine (g, area, area.getX() + area.getWidth() * proportionOf (hz),
+                          hz >= 1000.0f ? juce::String (juce::roundToInt (hz / 1000.0f)) + "k" : juce::String (juce::roundToInt (hz)));
+
+        horizontalLines (g, area, 12.0f, 0.0f, dbText);
+    }
+
+    // dB in across, dB out up, on one scale; the diagonal is "unchanged".
+    void paintLevelGrid (juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        for (auto db = std::ceil (low / 12.0f) * 12.0f; db < high; db += 12.0f)
+            verticalLine (g, area, area.getX() + area.getWidth() * (db - low) / (high - low), juce::String (juce::roundToInt (db)));
+
+        horizontalLines (g, area, 12.0f, 0.0f, dbText);
+
+        g.setColour (lineZero);
+        g.drawLine ({ area.getBottomLeft(), { area.getRight(), yFor (high, area) } }, 1.0f);
+    }
+
+    // Seconds across, in milliseconds; a gain up, as a percentage.
+    void paintTimeGrid (juce::Graphics& g, juce::Rectangle<float> area) const
+    {
+        const auto step = span <= 0.6f ? 0.1f : span <= 1.5f ? 0.25f : 0.5f;
+
+        for (auto t = step; t < span - step * 0.001f; t += step)
+            verticalLine (g, area, area.getX() + area.getWidth() * t / span, juce::String (juce::roundToInt (t * 1000.0f)) + " ms");
+
+        horizontalLines (g, area, 0.25f, 1.0f, [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; });
     }
 
     bool update()
@@ -320,7 +386,8 @@ private:
 
     std::shared_ptr<LayoutParameters> parameters;
     const char* name;
-    float low, high;
+    layout::GraphAxes axes;
+    float low, high, span;
 
     // A point per two pixels of the widest effect window, about.
     std::array<float, 192> xs {}, ys {};

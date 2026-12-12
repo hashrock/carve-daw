@@ -109,13 +109,17 @@ private:
 // knobs, menus and graphs the web playground draws from that table, in place
 // of the slider list. Its parameters are the plugin's in table order, which
 // is the order KernelPlugin adds them in.
+//
+// Without `withGraphs` the table's graphs are left out: the window has a
+// richer picture of the same thing above (createEffectGraph: the EQ's
+// handles, a history behind the transfer curve), and one is enough.
 class EffectLayoutPanel : public juce::Component,
                           private juce::Timer
 {
 public:
-    EffectLayoutPanel (te::Plugin& pluginToEdit, const kernels::layout::EditorLayout& layout)
+    EffectLayoutPanel (te::Plugin& pluginToEdit, const kernels::layout::EditorLayout& layout, bool withGraphs = true)
         : plugin (pluginToEdit),
-          page (layout, makeParameters (pluginToEdit, layout))
+          page (layout, makeParameters (pluginToEdit, layout, withGraphs))
     {
         addAndMakeVisible (page);
         setSize (juce::jmax (EffectParameterPanel::width, page.getPreferredWidth()), page.getPreferredHeight());
@@ -133,11 +137,16 @@ public:
     }
 
 private:
-    std::shared_ptr<LayoutParameters> makeParameters (te::Plugin& p, const kernels::layout::EditorLayout& layout)
+    std::shared_ptr<LayoutParameters> makeParameters (te::Plugin& p, const kernels::layout::EditorLayout& layout, bool withGraphs)
     {
         auto parameters = std::make_shared<EngineLayoutParameters> (
             [&p] (int index) -> te::AutomatableParameter& { return *p.getAutomatableParameter (index); },
             [this] { return plugin != nullptr; });
+
+        // No graph source: getGraph says no, and the page leaves the box out.
+        if (! withGraphs)
+            return parameters;
+
         // The rate playback runs at, which the plugin is prepared for.
         parameters->setGraphSource (layout, [this]
                                     {
@@ -347,24 +356,21 @@ private:
                 addAndMakeVisible (*meter);
             }
 
-            // A type with a layout table gets the editor it describes (its
-            // own graphs included); the rest a slider list, under a picture
-            // for the few that say what they do better as one.
+            // A picture for the few that say what they do better as one;
+            // under it the editor a type's layout table describes, or else a
+            // slider list. Where there is a picture, the table's own graphs
+            // are left out: it draws the same thing, and more.
+            graph = createEffectGraph (plugin);
+
+            if (graph)
+                addAndMakeVisible (*graph.component);
+
             std::unique_ptr<juce::Component> panel;
 
             if (const auto* layout = plugins::findEditorLayout (plugin.getPluginType()))
-            {
-                panel = std::make_unique<EffectLayoutPanel> (plugin, *layout);
-            }
+                panel = std::make_unique<EffectLayoutPanel> (plugin, *layout, ! graph);
             else
-            {
-                graph = createEffectGraph (plugin);
-
-                if (graph)
-                    addAndMakeVisible (*graph.component);
-
                 panel = std::make_unique<EffectParameterPanel> (plugin);
-            }
 
             panelHeight = panel->getHeight();
             panelWidth = panel->getWidth();

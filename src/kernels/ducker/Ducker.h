@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 #include "DuckerDsp.h"
 
@@ -25,6 +26,7 @@ public:
 
     enum Parameter { depth, attack, hold, release, sync, curve };
     static const std::array<ParameterInfo, 6> parameters;
+    static const layout::EditorLayout editorLayout;
 
     // The settings as the DSP takes them, read off the parameters.
     static Settings settingsFor (std::span<const float> parameters) noexcept;

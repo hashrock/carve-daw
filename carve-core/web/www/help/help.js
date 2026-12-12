@@ -8,6 +8,12 @@
 // data-source-preset="Pad: Warm">), heard through the effect, or around it
 // with the page's "bypass" box.
 //
+// It can name a second source too, with its own part of each loop pattern
+// (<script id="patterns2">, by the same names): data-source2 and
+// data-source2-preset as above, and data-source2-mix "into" (through the
+// effect with the first: a whole loop under the EQ) or "beside" (added after
+// it, dry: the kick a ducked pad makes room for).
+//
 // The patch lives in the page only (and localStorage), and "Copy
 // .carvepreset" hands it to the app, as the playground does.
 
@@ -30,6 +36,12 @@ const source = effect ? json.generators.find((g) => g.type === document.body.dat
 const sourcePatch = effect
   ? structuredClone((source.presets.find((p) => p.name === document.body.dataset.sourcePreset) ?? source.presets[0]).settings)
   : null;
+const second = (() => {
+  const g = json.generators.find((g) => g.type === document.body.dataset.source2);
+  if (!effect || !g) return null;
+  const preset = g.presets.find((p) => p.name === document.body.dataset.source2Preset) ?? g.presets[0];
+  return { appType: g.type, patch: structuredClone(preset.settings), beside: document.body.dataset.source2Mix === "beside" };
+})();
 if (effect) await loadEffectWasm();
 
 let patch = (() => {
@@ -62,9 +74,12 @@ function loadPreset(i) {
 
 async function ensureAudio() {
   if (audio) return audio.ctx.resume();
-  audio = await createAudio({ outDb: -6 });
+  // Two sources together peak near +6 dBFS before the listening level:
+  // 6 dB further down keeps them from clipping the output.
+  audio = await createAudio({ outDb: second ? -12 : -6 });
   post({ type: "bpm", bpm: Number(el("bpm").value) || 120 });
   post({ type: "generator", appType: source.type, patch: effect ? sourcePatch : patch });
+  if (second) post({ type: "second", second });
   if (effect) sendEffects();
   el("start").textContent = "音が出ます";
   el("start").classList.remove("primary");
@@ -99,13 +114,15 @@ el("start").onclick = () => ensureAudio();
 // The loop: the article's examples are easier to hear under a beat than
 // one hit at a time. Steps are sixteenths: [step, note, velocity].
 const beats = JSON.parse(el("patterns").textContent);
+const beats2 = el("patterns2") ? JSON.parse(el("patterns2").textContent) : {};
 const patternSelect = el("pattern");
 Object.keys(beats).forEach((name) => patternSelect.add(new Option(name, name)));
 
 function sendLoop() {
   const on = el("loop").checked;
-  const events = (beats[patternSelect.value] ?? []).map(([step, note, velocity, length = 1]) => ({ step, note, velocity, length }));
-  post({ type: "loop", loop: { on, steps: 16, events }, restart: true });
+  const toEvents = (list) => (list ?? []).map(([step, note, velocity, length = 1]) => ({ step, note, velocity, length }));
+  const events = toEvents(beats[patternSelect.value]), events2 = toEvents(beats2[patternSelect.value]);
+  post({ type: "loop", loop: { on, steps: 16, events, events2 }, restart: true });
 }
 el("loop").onchange = () => ensureAudio().then(sendLoop);
 patternSelect.onchange = sendLoop;
@@ -145,4 +162,4 @@ el("copy").onclick = async () => {
 };
 
 // For checks driving the page.
-window.helpPage = { patch: () => patch, audio: () => audio, noteOn, noteOff, type, source: () => source?.type };
+window.helpPage = { patch: () => patch, audio: () => audio, noteOn, noteOff, type, source: () => source?.type, second: () => second?.appType };

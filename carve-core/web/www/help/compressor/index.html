@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Compressor のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveCompressor" data-source="carveDrumSynth" data-source-preset="Punchy House">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Compressor</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Compressor (コンプレッサー)</h1>
+
+<p>
+コンプレッサーは、<b>大きすぎる音だけを小さくして、音量の差を縮める</b>エフェクトです。
+「ドラムをパンチのある音にする」「ボーカルの音量をそろえる」など、ミックスでいちばんよく使うエフェクトのひとつです。
+</p>
+<p>
+右のパネルは、アプリの Compressor と同じものです。このページでは、Drum Synth のドラムをコンプレッサーに通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、下のボタンを順に押して聞き比べてください。「エフェクトを外す」で、元の音とも比べられます。
+</p>
+
+<h2>グラフの見かた</h2>
+<p>
+横軸は<b>入ってくる音の大きさ</b>、縦軸は<b>出ていく音の大きさ</b>です (どちらも dB。0 dB がいちばん大きい音)。
+細い斜めの線は「入ったまま出る」線です。オレンジの線がそれより下にあるところでは、音が小さくされています。
+</p>
+<p>
+線が折れ曲がるところが <b>Threshold (スレッショルド)</b> です。これより小さい音はそのまま通り、これより大きい音だけが押さえられます。
+折れ曲がった先の傾きが <b>Ratio (レシオ)</b> です。4:1 なら、スレッショルドを 4 dB 超えた音が、1 dB 超えるだけに縮みます。
+</p>
+<p class="note">
+このグラフは、アプリと同じ計算 (carve-core) で描いています。グラフは「音が十分に長く続いたとき」の形です。実際には、次の Attack と Release のぶん遅れて効きます。
+</p>
+
+<h2>まずは軽く、強く</h2>
+<p>
+  <button data-set='{"threshold":0.25,"ratio":0.5,"attack":30,"release":100,"outputDb":0}' data-play="loop">-12 dB で 2:1: 軽く整える</button>
+  <button data-set='{"threshold":0.063,"ratio":0.25,"attack":10,"release":80,"outputDb":6}' data-play="loop">-24 dB で 4:1: しっかり</button>
+  <button data-set='{"threshold":0.032,"ratio":0.1,"attack":1,"release":60,"outputDb":10}' data-play="loop">-30 dB で 10:1: 押しつぶす</button>
+</p>
+<p>
+強くかけるほど、音の大きいところと小さいところの差が縮みます。小さかったハイハットや余韻が前に出てきて、全体が「詰まった」音になります。
+小さくなったぶんは <b>Output</b> で持ち上げます。コンプレッサーを比べるときは、Output で音量をそろえてから比べるのがコツです。大きい音のほうが、なんとなく良く聞こえてしまうからです。
+</p>
+
+<h2>Attack と Release: いつ効いて、いつ戻るか</h2>
+<p>
+<b>Attack (アタック)</b> は、大きな音が来てから押さえ始めるまでの時間、<b>Release (リリース)</b> は、音が小さくなってから元に戻るまでの時間です。
+</p>
+<p>
+  <button data-set='{"threshold":0.063,"ratio":0.1,"attack":30,"release":80,"outputDb":6}' data-play="loop">Attack 30 ms: 頭のアタックが抜けてパンチが出る</button>
+  <button data-set='{"threshold":0.063,"ratio":0.1,"attack":0.3,"release":80,"outputDb":6}' data-play="loop">Attack 0.3 ms: 頭までつぶれて平たくなる</button>
+  <button data-set='{"threshold":0.063,"ratio":0.1,"attack":10,"release":300,"outputDb":6}' data-play="loop">Release 300 ms: ゆっくり戻る</button>
+</p>
+<p>
+ドラムでは、Attack を少し遅く (10〜30 ms) するのが定番です。キックやスネアの「バチッ」という頭はそのまま通り、その後ろの胴鳴りだけが押さえられるので、かえってアタックが際立ちます。
+Release が短いと音がすぐ戻って、余韻がふくらみます。速すぎると音量が「ゆらゆら」と揺れて聞こえるので、テンポに合わせて調整します。
+</p>
+
+<h2>サイドチェイン: ほかの音で効かせる</h2>
+<p>
+ふつうのコンプレッサーは、通っている音そのものの大きさを見て効きます。<b>サイドチェイン</b>では、見る音を別の音に差し替えます。
+たとえば、ベースのコンプレッサーにキックの音を見せると、キックが鳴った瞬間だけベースが小さくなり、低音がぶつからなくなります。ダンスミュージックの、音が「ポンプ」するように揺れるあの効果です。
+</p>
+<p>
+アプリでは、Compressor のウインドウの上の欄で、サイドチェインに使うトラックを選べます。<b>Sidechain</b> のつまみは、コンプレッサーが見る音の大きさを上げ下げします。サイドチェインを使わないときも効いて、上げると、同じ Threshold でも早めに効き始めます。
+</p>
+<p class="note">
+このページで鳴るのはドラムだけなので、サイドチェインは試せません。キックで音を引っ込ませる効果を耳で確かめたいときは、拍ごとに音量を下げる <a href="../ducker/">Ducker</a> のページを見てください。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Drum Synth (Punchy House)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0,36,120],[4,38,110],[8,36,120],[10,36,90],[12,38,110],[0,42,80],[2,46,70],[4,42,80],[6,46,70],[8,42,80],[10,46,70],[12,42,80],[14,46,70]],
+  "Ghost notes": [[0,36,120],[4,38,115],[7,38,45],[8,36,110],[9,38,40],[12,38,115],[15,38,50],[0,42,90],[2,42,50],[4,42,90],[6,42,50],[8,42,90],[10,42,50],[12,42,90],[14,42,50]],
+  "Kick only": [[0,36,120],[4,36,120],[8,36,120],[12,36,120]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

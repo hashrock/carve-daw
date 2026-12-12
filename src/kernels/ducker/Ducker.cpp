@@ -45,6 +45,28 @@ const std::array<ParameterInfo, 6> Ducker::parameters {{
       [] (float v) { return juce::String (v, 2); }, plain },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // What one kick does to the level over a beat at 120 bpm, then the
+    // controls in the order the shape goes: down, held, back up.
+    constexpr Item duckerItems[] {
+        timeGraph ("shape", 0.5f, 0.0f, 1.0f),
+        pageRow(),
+        section ("Duck", 0, true),
+            knob (Ducker::depth, "Depth", Size::large), knob (Ducker::attack, "Attack", Size::medium),
+            knob (Ducker::hold, "Hold", Size::medium),
+        section ("Release", 0, true),
+            knob (Ducker::release, "Release", Size::medium), knob (Ducker::sync, "Sync", Size::medium),
+            knob (Ducker::curve, "Curve", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Ducker::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "ducker", .parameters = parameters, .items = duckerItems
+};
+
 Settings Ducker::settingsFor (std::span<const float> p) noexcept
 {
     Settings s;

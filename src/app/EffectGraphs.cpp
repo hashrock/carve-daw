@@ -1,4 +1,7 @@
 #include "EffectGraphs.h"
+
+#include <vector>
+
 #include "Fonts.h"
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
@@ -6,6 +9,7 @@
 #include "../plugins/BusCompressorPlugin.h"
 #include "../plugins/DuckerPlugin.h"
 #include "../plugins/StereoImagerPlugin.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::app
 {
@@ -162,12 +166,25 @@ void EqualiserGraph::paint (juce::Graphics& g)
         values[i] = plugin->getParameter (i).getCurrentValue();
 
     const auto sampleRate = juce::jmax (8000.0, plugin->edit.engine.getDeviceManager().getSampleRate());
+
+    // A point a pixel, from carve-core's port where the build has it (the
+    // code the sound runs), else from the C++ kernel's own design.
+    std::vector<float> xs, ys;
+    for (float x = area.getX(); x <= area.getRight(); x += 1.0f)
+        xs.push_back (xToFrequency (x));
+
+    ys.resize (xs.size());
+
+    if (! kernels::portGraph (kernels::effects::Equaliser::info.xmlTypeName, "response", values, sampleRate, xs, ys))
+        for (size_t i = 0; i < xs.size(); ++i)
+            ys[i] = kernels::effects::Equaliser::responseDb (values, sampleRate, xs[i]);
+
     juce::Path path;
 
-    for (float x = area.getX(); x <= area.getRight(); x += 1.0f)
+    for (size_t i = 0; i < xs.size(); ++i)
     {
-        const auto db = kernels::effects::Equaliser::responseDb (values, sampleRate, xToFrequency (x));
-        const auto y = gainToY (db);
+        const auto x = area.getX() + (float) i;
+        const auto y = gainToY (ys[i]);
 
         if (juce::exactlyEqual (x, area.getX()))
             path.startNewSubPath (x, y);

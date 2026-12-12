@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>4-Band EQ のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveEq" data-source="carveWavetable" data-source-preset="Keys: E-Piano" data-source2="carveDrumSynth" data-source2-preset="Punchy House" data-source2-mix="into">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>4-Band EQ</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>4-Band EQ (イコライザー)</h1>
+
+<p>
+EQ (イコライザー) は、<b>音の高さ (周波数) ごとに、音量を上げ下げする</b>エフェクトです。
+「低音を足す」「こもりを取る」「きらめきを足す」といった音色の調整と、ミックスで楽器どうしの居場所を分ける「棲み分け」に使います。
+</p>
+<p>
+このページでは、キーボードのベースと和音に Drum Synth のドラムを重ねた、曲のようなループに EQ をかけます。
+「音を出す」を押して「Loop」をオンにし、ボタンを押したり、つまみを回したりしてみてください。パターンで「Drums only」「Music only」も選べます。
+</p>
+
+<h2>グラフの見かた</h2>
+<p>
+横軸は周波数で、左が低い音、右が高い音です。100 Hz はキックとベースの低いあたり、1k (1000 Hz) は声や楽器の芯、10k はシンバルや空気感のあたりです。
+縦軸は、その高さの音を何 dB 上げ下げするかです。0 dB の線より上は持ち上げ、下は削っています。
+</p>
+<p class="note">
+このグラフは、アプリと同じ計算 (carve-core) で描いています。アプリでは、グラフの番号の丸をドラッグして、周波数と量を直接動かせます。
+</p>
+
+<h2>4 つのバンド</h2>
+<p>
+この EQ は 4 つの部分 (バンド) でできています。
+<b>Low</b> は、決めた周波数より下をまとめて上げ下げする「ローシェルフ」です。<b>High</b> は、上をまとめて上げ下げする「ハイシェルフ」です。
+<b>Mid 1</b> と <b>Mid 2</b> は、決めた周波数のまわりだけを山や谷の形で上げ下げする「ピーキング」です。<b>Q</b> は山の幅で、大きいほど狭く鋭くなります。
+</p>
+
+<h2>削る</h2>
+<p>
+  <button data-set='{"loGain":-12,"loFreq":150,"midGain1":0,"midGain2":0,"hiGain":0}' data-play="loop">低音を削る: 軽くなる</button>
+  <button data-set='{"loGain":0,"midFreq1":400,"midGain1":-8,"midQ1":1.5,"midGain2":0,"hiGain":0}' data-play="loop">400 Hz を削る: こもりが取れる</button>
+  <button data-set='{"loGain":0,"midGain1":0,"midGain2":0,"hiFreq":4000,"hiGain":-12}' data-play="loop">高音を削る: 遠く、暗く</button>
+</p>
+<p>
+EQ は「足す」より「削る」ほうが、きれいに仕上がりやすいと言われます。邪魔な帯域を削ると、ほかの音が自然に聞こえてくるからです。
+たとえば 300〜500 Hz あたりは音が重なりやすく、たまると「もこもこ」した音になります。
+</p>
+
+<h2>足す</h2>
+<p>
+  <button data-set='{"loFreq":80,"loGain":6,"midGain1":0,"midGain2":0,"hiGain":0}' data-play="loop">80 Hz 以下を足す: 低音の厚み</button>
+  <button data-set='{"loGain":0,"midGain1":0,"midFreq2":3000,"midGain2":6,"midQ2":0.8,"hiGain":0}' data-play="loop">3 kHz を足す: 前に出る</button>
+  <button data-set='{"loGain":0,"midGain1":0,"midGain2":0,"hiFreq":10000,"hiGain":6}' data-play="loop">10 kHz 以上を足す: きらめき</button>
+</p>
+<p>
+2〜5 kHz は、耳がいちばん敏感な帯域です。少し足すだけで音が前に出てきますが、足しすぎると耳に痛い音になります。
+</p>
+
+<h2>棲み分け: ドラムとベースの低音</h2>
+<p>
+キックとベースは、どちらも 100 Hz 前後に音が集まっていて、ぶつかりやすい組み合わせです。
+アプリでは、ベースのトラックにローシェルフやピーキングで 60〜100 Hz を少し削ってキックに譲る、といった使い方をします。
+このページの EQ はループ全体にかかっているので、パターンの「Music only」と「Drums only」を切り替えて、どの音がどの高さにいるかを聞き分けるのに使ってください。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Keys: E-Piano) と Drum Synth (Punchy House) を重ねて</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Full loop": [[0,36,110,3],[6,36,90,2],[8,32,110,3],[14,34,90,2],[0,60,80,6],[0,63,80,6],[0,67,80,6],[8,60,80,6],[8,63,80,6],[8,68,80,6]],
+  "Drums only": [],
+  "Music only": [[0,36,110,3],[6,36,90,2],[8,32,110,3],[14,34,90,2],[0,60,80,6],[0,63,80,6],[0,67,80,6],[8,60,80,6],[8,63,80,6],[8,68,80,6]]
+}
+</script>
+<script type="application/json" id="patterns2">
+{
+  "Full loop": [[0,36,120],[4,38,110],[8,36,120],[12,38,110],[2,42,70],[6,42,70],[10,42,70],[14,46,70]],
+  "Drums only": [[0,36,120],[4,38,110],[8,36,120],[12,38,110],[2,42,70],[6,42,70],[10,42,70],[14,46,70]],
+  "Music only": []
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

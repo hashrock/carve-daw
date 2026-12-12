@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Limiter のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveLimiter" data-source="carveWavetable" data-source-preset="Keys: E-Piano" data-source2="carveDrumSynth" data-source2-preset="Punchy House" data-source2-mix="into">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Limiter</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Limiter (リミッター)</h1>
+
+<p>
+リミッターは、<b>決めた大きさ (Ceiling) を絶対に超えさせない</b>エフェクトです。
+曲の最後 (マスター) にかけて、音割れを防ぎながら、曲全体をできるだけ大きく聞かせるのに使います。Carve DAW では、新しい曲のマスターに最初から入っています。
+</p>
+<p>
+このページでは、キーボードとドラムを重ねたループをリミッターに通して鳴らします。「音を出す」を押して「Loop」をオンにしてください。
+</p>
+
+<h2>グラフの見かた</h2>
+<p>
+横軸が入る音の大きさ、縦軸が出る音の大きさです (dB)。細い斜めの線が「そのまま」です。
+オレンジの線は、<b>Input</b> のぶんだけ持ち上がり、<b>Ceiling</b> の高さで真横になります。どんなに大きな音が来ても、この高さより上には出ません。
+</p>
+<p class="note">
+リミッターは、音が来る前に 2 ミリ秒だけ先読みして、超えそうな音を前もって下げます。そのぶん、音は 2 ミリ秒遅れて出ます。
+</p>
+
+<h2>Input で大きくする</h2>
+<p>
+  <button data-set='{"inputDb":0,"ceilingDb":-0.3,"releaseMs":150}' data-play="loop">Input 0 dB: 音割れだけ防ぐ</button>
+  <button data-set='{"inputDb":6,"ceilingDb":-0.3,"releaseMs":150}' data-play="loop">Input +6 dB: 大きく</button>
+  <button data-set='{"inputDb":12,"ceilingDb":-0.3,"releaseMs":150}' data-play="loop">Input +12 dB: やりすぎ</button>
+</p>
+<p>
+Input を上げるほど、曲は大きく、迫力があるように聞こえます。でも上げすぎると、キックやスネアのアタックがつぶれて、平たく息苦しい音になります。
+「エフェクトを外す」で元の音と比べると、ドラムの勢いがどれだけ残っているかがわかります。
+</p>
+
+<h2>Ceiling と Release</h2>
+<p>
+<b>Ceiling</b> は、出てくる音の上限です。0 dB ちょうどではなく、少し下 (−0.3 dB や −1 dB) にしておくと、書き出したあとの変換で音割れしにくくなります。
+<b>Release</b> は、押さえた音量を元に戻す速さです。短いと音が大きく聞こえますが、低音が「ビリビリ」と歪みやすくなります。長いと自然ですが、一度大きな音が来ると、しばらく全体が小さくなります。
+</p>
+<p>
+  <button data-set='{"inputDb":9,"ceilingDb":-1,"releaseMs":20}' data-play="loop">Release 20 ms: 大きいが荒れる</button>
+  <button data-set='{"inputDb":9,"ceilingDb":-1,"releaseMs":600}' data-play="loop">Release 600 ms: なめらかだが沈む</button>
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Keys: E-Piano) と Drum Synth (Punchy House) を重ねて</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Full loop": [[0,36,110,3],[6,36,90,2],[8,32,110,3],[14,34,90,2],[0,60,80,6],[0,63,80,6],[0,67,80,6],[8,60,80,6],[8,63,80,6],[8,68,80,6]],
+  "Drums only": [],
+  "Music only": [[0,36,110,3],[6,36,90,2],[8,32,110,3],[14,34,90,2],[0,60,80,6],[0,63,80,6],[0,67,80,6],[8,60,80,6],[8,63,80,6],[8,68,80,6]]
+}
+</script>
+<script type="application/json" id="patterns2">
+{
+  "Full loop": [[0,36,120],[4,38,110],[8,36,120],[12,38,110],[2,42,70],[6,42,70],[10,42,70],[14,46,70]],
+  "Drums only": [[0,36,120],[4,38,110],[8,36,120],[12,38,110],[2,42,70],[6,42,70],[10,42,70],[14,46,70]],
+  "Music only": []
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

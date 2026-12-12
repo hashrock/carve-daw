@@ -11,7 +11,7 @@ import { toProportion, fromProportion, format } from "./values.js";
 
 // LayoutPage
 const COLUMN = 62, GAP = 6, MARGIN = 6, PAD_HEIGHT = 48, GRAPH_HEIGHT = 132;
-// LayoutPage::Graph: log-spaced points over 20Hz-20kHz
+// LayoutPage::Graph: its points, and the frequency axis's 20Hz-20kHz
 const GRAPH_POINTS = 192, MIN_HZ = 20, MAX_HZ = 20000;
 // KnobSection
 const HEADER = 26, HEADER_CONTROL = 22, HEADER_GAP = 6, PADDING = 6, ROW_GAP = 4, KNOB_GAP = 2;
@@ -98,9 +98,19 @@ const boxHeight = (box) => (box.graph ? GRAPH_HEIGHT : (box.pads.length ? PAD_HE
 
 // ---------------------------------------------------------------------------
 // A graph box: LayoutPage::Graph::paint. The curve is the port's, from
-// host.graph; only the drawing is here.
+// host.graph; only the drawing is here. The points across and the grid follow
+// the item's axes (GraphAxes in EditorLayout.h):
+//   frequency  log-spaced Hz over 20Hz-20kHz, dB up
+//   level      dB in from low to high, dB out up on the same scale
+//   time       seconds from 0 to item.span, a gain (1 = untouched) up
 
-const GRAPH_XS = Float32Array.from({ length: GRAPH_POINTS }, (_, i) => MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, i / (GRAPH_POINTS - 1)));
+const FREQUENCY_XS = Float32Array.from({ length: GRAPH_POINTS }, (_, i) => MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, i / (GRAPH_POINTS - 1)));
+
+function graphXs(item) {
+  if (item.axes === "level") return Float32Array.from({ length: GRAPH_POINTS }, (_, i) => item.low + ((item.high - item.low) * i) / (GRAPH_POINTS - 1));
+  if (item.axes === "time") return Float32Array.from({ length: GRAPH_POINTS }, (_, i) => (item.span * i) / (GRAPH_POINTS - 1));
+  return FREQUENCY_XS;
+}
 
 function drawGraph(canvas, w, h, item, ys) {
   const scale = window.devicePixelRatio || 1;
@@ -115,27 +125,45 @@ function drawGraph(canvas, w, h, item, ys) {
   const area = { x: 8, y: 6, w: w - 16, h: h - 12 };
   const bottom = area.y + area.h;
   const low = item.low, high = item.high;
-  const yFor = (db) => bottom - (area.h * (Math.min(high, Math.max(low, db)) - low)) / (high - low);
+  const yFor = (v) => bottom - (area.h * (Math.min(high, Math.max(low, v)) - low)) / (high - low);
   const proportion = (hz) => Math.log(hz / MIN_HZ) / Math.log(MAX_HZ / MIN_HZ);
   g.font = `11px ${FONT_FAMILY}`;
   g.textBaseline = "middle";
   g.lineWidth = 1;
 
-  for (const hz of [100, 1000, 10000]) {
-    const x = Math.round(area.x + area.w * proportion(hz)) + 0.5;
+  const vertical = (x, text) => {
+    x = Math.round(x) + 0.5;
     g.strokeStyle = COLOURS.grid;
     g.beginPath(); g.moveTo(x, area.y); g.lineTo(x, bottom); g.stroke();
     g.fillStyle = COLOURS.gridText;
-    g.fillText(hz >= 1000 ? `${Math.round(hz / 1000)}k` : String(hz), x + 2, bottom - 6);
-  }
+    g.fillText(text, x + 2, bottom - 6);
+  };
+  // Every `step` up from low, labelled under the line but the bottom one.
+  const horizontal = (step, zero, text) => {
+    for (let v = Math.ceil(low / step) * step; v <= high + step * 0.001; v += step) {
+      const y = Math.round(yFor(v)) + 0.5;
+      g.strokeStyle = Math.abs(v - zero) < step * 0.001 ? COLOURS.gridZero : COLOURS.gridLine;
+      g.beginPath(); g.moveTo(area.x, y); g.lineTo(area.x + area.w, y); g.stroke();
+      if (y + 12 > bottom) continue; // the vertical lines' labels
+      g.fillStyle = COLOURS.gridText;
+      g.fillText(text(v), area.x + 2, y + 7);
+    }
+  };
+  const db = (v) => `${Math.round(v)} dB`;
 
-  for (let db = Math.ceil(low / 12) * 12; db <= high; db += 12) {
-    const y = Math.round(yFor(db)) + 0.5;
-    g.strokeStyle = db === 0 ? COLOURS.gridZero : COLOURS.gridLine;
-    g.beginPath(); g.moveTo(area.x, y); g.lineTo(area.x + area.w, y); g.stroke();
-    if (y + 12 > bottom) continue; // the frequencies' row
-    g.fillStyle = COLOURS.gridText;
-    g.fillText(`${db} dB`, area.x + 2, y + 7);
+  if (item.axes === "level") {
+    for (let v = Math.ceil(low / 12) * 12; v < high; v += 12) vertical(area.x + (area.w * (v - low)) / (high - low), String(v));
+    horizontal(12, 0, db);
+    // The diagonal: what goes in comes out.
+    g.strokeStyle = COLOURS.gridZero;
+    g.beginPath(); g.moveTo(area.x, bottom); g.lineTo(area.x + area.w, yFor(high)); g.stroke();
+  } else if (item.axes === "time") {
+    const span = item.span, step = span <= 0.6 ? 0.1 : span <= 1.5 ? 0.25 : 0.5;
+    for (let t = step; t < span - step * 0.001; t += step) vertical(area.x + (area.w * t) / span, `${Math.round(t * 1000)} ms`);
+    horizontal(0.25, 1, (v) => `${Math.round(v * 100)}%`);
+  } else {
+    for (const hz of [100, 1000, 10000]) vertical(area.x + area.w * proportion(hz), hz >= 1000 ? `${Math.round(hz / 1000)}k` : String(hz));
+    horizontal(12, 0, db);
   }
 
   if (!ys) return;
@@ -248,7 +276,7 @@ const place = (el, x, y, w, h) => Object.assign(el.style, { position: "absolute"
 // Returns { element, refresh(), lightPad(note, on) }.
 export function renderLayout(layout, params, host) {
   const byProperty = new Map(params.map((p) => [p.property, p]));
-  const bands = parse(layout.items, (item) => !!host.graph?.(item.text, GRAPH_XS.subarray(0, 1)));
+  const bands = parse(layout.items, (item) => !!host.graph?.(item.text, graphXs(item).subarray(0, 1)));
   const controls = [];
   const pads = new Map();
 
@@ -286,8 +314,8 @@ export function renderLayout(layout, params, host) {
         const canvas = document.createElement("canvas");
         place(canvas, 0, 0, w, bandHeight);
         el.append(canvas);
-        const item = box.graph;
-        controls.push(() => drawGraph(canvas, w, bandHeight, item, host.graph(item.text, GRAPH_XS)));
+        const item = box.graph, xs = graphXs(item);
+        controls.push(() => drawGraph(canvas, w, bandHeight, item, host.graph(item.text, xs)));
         x += w + GAP;
         continue;
       }

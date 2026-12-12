@@ -45,6 +45,8 @@ pub struct EffectSlot {
     effect: Box<dyn KernelEffect>,
     params: Vec<f32>,
     bypass: bool,
+    /// What it reports back (its meters); not read yet.
+    outputs: Vec<f32>,
 }
 
 pub struct Player {
@@ -57,6 +59,37 @@ pub struct Player {
     left: Vec<f32>,
     right: Vec<f32>,
     effects: Vec<EffectSlot>,
+    /// The transport the effects see: whether the loop runs, and where in it
+    /// (seconds) the next block starts. The worklet sets it every block.
+    playing: bool,
+    time: f64,
+    /// The beats around the block, as the Ducker's kick notes: (time,
+    /// seconds per beat) pairs. The page has no kick to key from, so every
+    /// beat is one, four on the floor.
+    beats: Vec<f64>,
+    /// A second source's block, written by the worklet before `render`:
+    /// `into` goes through the effects with the generator's sound (a band
+    /// under the EQ), `beside` is added after them, dry (the kick a ducked
+    /// pad makes room for). Each is cleared once used.
+    into: [Vec<f32>; 2],
+    beside: [Vec<f32>; 2],
+}
+
+/// Adds a second-source block to the output, leaving the buffers empty.
+fn add_and_clear(left: &mut [f32], right: &mut [f32], from: &mut [Vec<f32>; 2]) {
+    for (out, add) in [left, right].into_iter().zip(from.iter_mut()) {
+        for (o, a) in out.iter_mut().zip(add.iter_mut()) {
+            *o += *a;
+            *a = 0.0;
+        }
+    }
+}
+
+/// Which of a player's second-source buffers.
+#[derive(Clone, Copy)]
+pub enum Mix {
+    Into,
+    Beside,
 }
 
 impl Player {
@@ -101,6 +134,11 @@ impl Player {
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
             effects: Vec::new(),
+            playing: false,
+            time: 0.0,
+            beats: Vec::new(),
+            into: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+            beside: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         })
     }
 
@@ -109,7 +147,8 @@ impl Player {
         let port = effects::port(type_name).ok_or_else(|| format!("'{type_name}' is not ported to carve-core"))?;
         let mut effect = (port.make)();
         effect.prepare(self.sample_rate, MAX_BLOCK);
-        self.effects.push(EffectSlot { effect, params: vec![0.0; port.num_params], bypass: false });
+        let outputs = vec![0.0; effect.num_outputs()];
+        self.effects.push(EffectSlot { effect, params: vec![0.0; port.num_params], bypass: false, outputs });
         Ok(self.effects.len() - 1)
     }
 
@@ -165,6 +204,12 @@ impl Player {
         Ok(())
     }
 
+    /// Where the loop is, for the effects that follow the song (the Ducker).
+    pub fn set_transport(&mut self, playing: bool, time: f64) {
+        self.playing = playing;
+        self.time = time;
+    }
+
     /// The tempo synced LFOs follow.
     pub fn set_bpm(&mut self, bpm: f64) -> Result<(), String> {
         self.bpm = bpm;
@@ -215,11 +260,44 @@ impl Player {
             }
             Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
         }
+        add_and_clear(left, right, &mut self.into);
+
+        // The two beats before the block (the Ducker weighs the last two
+        // notes) and those in it.
+        let seconds_per_beat = 60.0 / self.bpm.max(1.0);
+        let first = (self.time / seconds_per_beat).floor() as i64 - 1;
+        let last = ((self.time + n as f64 / self.sample_rate) / seconds_per_beat).floor() as i64;
+        self.beats.clear();
+        for beat in first.max(0)..=last {
+            self.beats.extend([beat as f64 * seconds_per_beat, seconds_per_beat]);
+        }
+
         for slot in self.effects.iter_mut().filter(|s| !s.bypass) {
-            slot.effect.process(&mut [&mut *left, &mut *right], &slot.params);
+            let mut ctx = effects::Context {
+                playing: self.playing,
+                time: self.time,
+                bpm: self.bpm,
+                inputs: &[],
+                outputs: &mut slot.outputs,
+                events: &self.beats,
+            };
+            slot.effect.process_with(&mut [&mut *left, &mut *right], &slot.params, &mut ctx);
+        }
+        add_and_clear(left, right, &mut self.beside);
+        if self.playing {
+            self.time += n as f64 / self.sample_rate;
         }
         self.events.clear();
         n
+    }
+
+    /// A second-source buffer (MAX_BLOCK samples), for the worklet to fill.
+    pub fn mix_buffer(&mut self, which: Mix, channel: usize) -> &mut [f32] {
+        let buffers = match which {
+            Mix::Into => &mut self.into,
+            Mix::Beside => &mut self.beside,
+        };
+        &mut buffers[channel.min(1)]
     }
 
     pub fn left(&self) -> &[f32] {
@@ -329,6 +407,15 @@ pub extern "C" fn cw_set_patch(p: *mut Player, patch_ptr: *const u8, patch_len: 
     }
 }
 
+/// The loop's transport: running or not, and the seconds into it the next
+/// block starts at.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_transport(p: *mut Player, playing: u32, time: f64) {
+    if let Some(p) = unsafe { p.as_mut() } {
+        p.set_transport(playing != 0, time);
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn cw_set_bpm(p: *mut Player, bpm: f64) -> i32 {
     let Some(p) = (unsafe { p.as_mut() }) else {
@@ -366,6 +453,14 @@ pub extern "C" fn cw_left(p: *const Player) -> *const f32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn cw_right(p: *const Player) -> *const f32 {
     unsafe { p.as_ref() }.map_or(std::ptr::null(), |p| p.right.as_ptr())
+}
+
+/// Where the worklet writes a second source's block for the next render:
+/// `beside` 0 = through the effects, 1 = after them, dry; `channel` 0 or 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_mix(p: *mut Player, beside: u32, channel: u32) -> *mut f32 {
+    let which = if beside != 0 { Mix::Beside } else { Mix::Into };
+    unsafe { p.as_mut() }.map_or(std::ptr::null_mut(), |p| p.mix_buffer(which, channel as usize).as_mut_ptr())
 }
 
 /// Appends a ported effect (its app type name) to the player's chain: its

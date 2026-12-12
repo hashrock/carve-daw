@@ -4,6 +4,11 @@
 // loop's notes, runs it through the page's chain of ported effects, and
 // copies each 128-frame block out.
 //
+// A help page can add a second source: another generator with its own part of
+// the loop, mixed into the effects with the first (a band under the EQ) or
+// beside them, dry (the kick a ducked pad makes room for). Its player has no
+// effects; its block is copied into the first's buffers (lib.rs cw_mix).
+//
 // A new module (the page saw a rebuild) replaces the instance in place: the
 // player is made again from the same generator and patch, so a rebuild costs
 // the notes that were sounding and nothing else.
@@ -21,6 +26,12 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.held = new Set(); // the loop's sounding notes, for its note-offs
     this.chain = []; // [{ type, values, bypass }]: the effects after the generator
     this.chainTypes = null; // the types the player's chain was built with
+    // The second source: { appType, patch, beside } or null, its player, its
+    // part of the loop and its sounding notes.
+    this.second = null;
+    this.player2 = 0;
+    this.events2 = [];
+    this.held2 = new Set();
     this.port.onmessage = (e) => {
       try {
         this.receive(e.data);
@@ -39,12 +50,15 @@ class CarveProcessor extends AudioWorkletProcessor {
     try {
       const instance = new WebAssembly.Instance(module, {});
       this.dropPlayer();
+      if (this.w && this.player2) this.w.cw_drop(this.player2);
+      this.player2 = 0;
       this.w = instance.exports;
       // All 64 factory tables, about a second: once here, rather than a
       // stall on the audio thread the first time a patch picks each one.
       this.w.cw_warm_tables();
       this.report("loaded", "wasm loaded");
       if (this.appType) this.makePlayer();
+      if (this.second) this.makeSecond();
     } catch (err) {
       this.report("error", `could not load the wasm: ${err}`);
     }
@@ -68,6 +82,19 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.player = 0;
     this.chainTypes = null;
     this.held.clear();
+  }
+
+  makeSecond() {
+    if (this.w && this.player2) this.w.cw_drop(this.player2);
+    this.player2 = 0;
+    this.held2.clear();
+    if (!this.w || !this.second) return;
+    const [tp, tl] = this.put(this.second.appType);
+    const [pp, pl] = this.put(JSON.stringify(this.second.patch));
+    this.player2 = this.w.cw_new(tp, tl, pp, pl, sampleRate, this.bpm);
+    this.w.cw_dealloc(tp, tl);
+    this.w.cw_dealloc(pp, pl);
+    if (!this.player2) this.report("error", this.error());
   }
 
   // The chain into the player: built again when its types change, otherwise
@@ -135,11 +162,16 @@ class CarveProcessor extends AudioWorkletProcessor {
       case "bpm":
         this.bpm = m.bpm;
         if (this.player && this.w.cw_set_bpm(this.player, m.bpm) !== 0) this.report("error", this.error());
+        if (this.player2 && this.w.cw_set_bpm(this.player2, m.bpm) !== 0) this.report("error", this.error());
         return;
+      case "second":
+        this.second = m.second;
+        return this.makeSecond();
       case "midi": return this.midi(m.data[0], m.data[1] ?? 0, m.data[2] ?? 0);
       case "loop":
         if (!m.loop.on) this.releaseLoop(0);
         this.loop = m.loop;
+        this.events2 = m.loop.events2 ?? [];
         if (m.restart) this.loopPos = 0;
         return;
       case "panic":
@@ -153,30 +185,40 @@ class CarveProcessor extends AudioWorkletProcessor {
   releaseLoop(offset) {
     for (const n of this.held) this.midi(0x80, n, 0, offset);
     this.held.clear();
+    if (this.player2) for (const n of this.held2) this.w.cw_midi(this.player2, 0x80, n, 0, offset);
+    this.held2.clear();
   }
 
   // The loop's notes in the next `frames` samples, at their offsets. Steps
   // are sixteenths; an event is { step, note, velocity, length } (in steps).
   scheduleLoop(frames) {
     const loop = this.loop;
-    if (!loop.on || !loop.events.length) return;
+    if (!this.looping()) return;
     const stepLength = (sampleRate * 60) / this.bpm / 4;
     const loopLength = stepLength * loop.steps;
+    const parts = [[loop.events, this.held, (...a) => this.midi(...a)]];
+    if (this.player2) parts.push([this.events2, this.held2, (s, d1, d2, o) => this.w.cw_midi(this.player2, s, d1, d2, o)]);
     for (let i = 0; i < frames; i++) {
       const pos = (this.loopPos + i) % loopLength;
       const prev = (pos - 1 + loopLength) % loopLength;
-      for (const e of loop.events) {
-        const on = e.step * stepLength;
-        const off = (on + e.length * stepLength) % loopLength;
-        if (crossed(prev, pos, off) && this.held.delete(e.note)) this.midi(0x80, e.note, 0, i);
-        if (crossed(prev, pos, on)) {
-          if (this.held.has(e.note)) this.midi(0x80, e.note, 0, i);
-          this.midi(0x90, e.note, e.velocity, i);
-          this.held.add(e.note);
+      for (const [events, held, midi] of parts) {
+        for (const e of events) {
+          const on = e.step * stepLength;
+          const off = (on + e.length * stepLength) % loopLength;
+          if (crossed(prev, pos, off) && held.delete(e.note)) midi(0x80, e.note, 0, i);
+          if (crossed(prev, pos, on)) {
+            if (held.has(e.note)) midi(0x80, e.note, 0, i);
+            midi(0x90, e.note, e.velocity, i);
+            held.add(e.note);
+          }
         }
       }
     }
     this.loopPos = (this.loopPos + frames) % loopLength;
+  }
+
+  looping() {
+    return this.loop.on && (this.loop.events.length > 0 || (this.player2 && this.events2.length > 0));
   }
 
   process(_inputs, outputs) {
@@ -186,7 +228,17 @@ class CarveProcessor extends AudioWorkletProcessor {
       for (const ch of out) ch.fill(0);
       return true;
     }
+    // Where the loop is, for the effects that follow the song (the Ducker
+    // keys from its beats): read before scheduleLoop moves it on.
+    const playing = this.looping();
+    this.w.cw_set_transport(this.player, playing ? 1 : 0, playing ? this.loopPos / sampleRate : 0);
     this.scheduleLoop(frames);
+    if (this.player2) {
+      const m = this.w.cw_render(this.player2, frames), beside = this.second.beside ? 1 : 0;
+      const mem2 = this.w.memory.buffer;
+      new Float32Array(mem2, this.w.cw_mix(this.player, beside, 0), m).set(new Float32Array(mem2, this.w.cw_left(this.player2), m));
+      new Float32Array(mem2, this.w.cw_mix(this.player, beside, 1), m).set(new Float32Array(mem2, this.w.cw_right(this.player2), m));
+    }
     const n = this.w.cw_render(this.player, frames);
     const mem = this.w.memory.buffer;
     out[0].set(new Float32Array(mem, this.w.cw_left(this.player), n));
