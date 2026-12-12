@@ -1,5 +1,4 @@
 #include "GabberKickPlugin.h"
-#include "base/RealtimeScope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,26 +12,9 @@ namespace
                            attackId ("attack"), durationId ("duration"), clickId ("click"),
                            noiseId ("noise"), gainId ("gain"), normalizeId ("normalize"),
                            stagesId ("stages");
-
-    constexpr double cutFadeSeconds = 0.003;
-
-    // A 4-point Hermite, for a kick played off its root note.
-    inline float interpolate (const std::vector<float>& s, int i, float t) noexcept
-    {
-        const auto last = (int) s.size() - 1;
-        const auto at = [&s, last] (int k) { return s[(size_t) juce::jlimit (0, last, k)]; };
-
-        const auto a = at (i - 1), b = at (i), c = at (i + 1), d = at (i + 2);
-        const auto c1 = 0.5f * (c - a);
-        const auto c2 = a - 2.5f * b + 2.0f * c - 0.5f * d;
-        const auto c3 = 0.5f * (d - a) + 1.5f * (b - c);
-        return ((c3 * t + c2) * t + c1) * t + b;
-    }
 } // namespace
 
-const char* GabberKickPlugin::xmlTypeName = "carveGabberKick";
-
-GabberKickPlugin::GabberKickPlugin (te::PluginCreationInfo info) : te::Plugin (info)
+GabberKickPlugin::GabberKickPlugin (te::PluginCreationInfo info) : KernelPlugin (info)
 {
     latestPatch = readPatchFromState();
     state.addListener (&watcher);
@@ -42,7 +24,6 @@ GabberKickPlugin::GabberKickPlugin (te::PluginCreationInfo info) : te::Plugin (i
 
 GabberKickPlugin::~GabberKickPlugin()
 {
-    notifyListenersOfDeletion();
     state.removeListener (&watcher);
     renderThread.stopThread (5000);
 }
@@ -130,6 +111,8 @@ void GabberKickPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v
         else
             state.removeProperty (id, nullptr);
     }
+
+    KernelPlugin::restorePluginStateFromValueTree (v);
 }
 
 void GabberKickPlugin::stateChanged()
@@ -199,21 +182,7 @@ void GabberKickPlugin::renderIfStale()
     kick->limited = result.limited;
     kick->revision = revision;
 
-    {
-        const juce::SpinLock::ScopedLockType sl (publishLock);
-        published = kick;
-    }
-
-    retained.erase (std::remove_if (retained.begin(), retained.end(),
-                                    [] (const auto& held) { return held.use_count() == 1; }),
-                    retained.end());
-    retained.push_back (std::move (kick));
-}
-
-std::shared_ptr<const GabberKickPlugin::RenderedKick> GabberKickPlugin::getRenderedKick() const
-{
-    const juce::SpinLock::ScopedLockType sl (publishLock);
-    return published;
+    getShared().kicks.publish (std::move (kick));
 }
 
 bool GabberKickPlugin::isRenderPending() const
@@ -225,8 +194,7 @@ bool GabberKickPlugin::isRenderPending() const
 //==============================================================================
 void GabberKickPlugin::initialise (const te::PluginInitialisationInfo& info)
 {
-    for (auto& voice : voices)
-        voice.kick.reset();
+    KernelPlugin::initialise (info);
 
     {
         const juce::ScopedLock sl (patchLock);
@@ -236,118 +204,6 @@ void GabberKickPlugin::initialise (const te::PluginInitialisationInfo& info)
     // Here and not on the thread: an export starts playing the moment this
     // returns, and its first bar has to have the kick in it.
     renderIfStale();
-}
-
-void GabberKickPlugin::trigger (int note, float velocity)
-{
-    if (live == nullptr || live->samples.empty())
-        return;
-
-    auto& current = voices[0];
-
-    if (current.kick != nullptr)
-    {
-        current.fadeStep = 1.0 / juce::jmax (1.0, cutFadeSeconds * sampleRate);
-        voices[1] = std::move (current);
-    }
-
-    current = {};
-    current.kick = live;
-    current.increment = (live->sampleRate / sampleRate) * std::pow (2.0, (note - rootNote) / 12.0);
-    current.gain = 0.25 + 0.75 * (double) velocity;
-}
-
-void GabberKickPlugin::renderVoices (float* out, int numSamples)
-{
-    for (auto& voice : voices)
-    {
-        if (voice.kick == nullptr)
-            continue;
-
-        const auto& samples = voice.kick->samples;
-        const auto size = (int) samples.size();
-        const auto exactRate = voice.increment == 1.0;
-
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const auto index = (int) voice.position;
-
-            if (index >= size || voice.fade <= 0.0)
-            {
-                voice.kick.reset();
-                break;
-            }
-
-            const auto sample = exactRate ? samples[(size_t) index]
-                                          : interpolate (samples, index, (float) (voice.position - index));
-
-            out[i] += (float) (sample * voice.gain * voice.fade);
-            voice.position += voice.increment;
-            voice.fade -= voice.fadeStep;
-        }
-    }
-}
-
-void GabberKickPlugin::applyToBuffer (const te::PluginRenderContext& fc)
-{
-    CARVE_REALTIME_SCOPE;
-
-    if (fc.destBuffer == nullptr)
-        return;
-
-    SCOPED_REALTIME_CHECK
-
-    auto& buffer = *fc.destBuffer;
-    const int numChannels = buffer.getNumChannels();
-
-    if (numChannels == 0)
-        return;
-
-    buffer.clear (fc.bufferStartSample, fc.bufferNumSamples);
-
-    {
-        const juce::SpinLock::ScopedTryLockType sl (publishLock);
-
-        if (sl.isLocked())
-            live = published;
-    }
-
-    if (fc.bufferForMidiMessages != nullptr && fc.bufferForMidiMessages->isAllNotesOff)
-        for (auto& voice : voices)
-            voice.kick.reset();
-
-    auto* out = buffer.getWritePointer (0, fc.bufferStartSample);
-    int pos = 0;
-
-    if (fc.bufferForMidiMessages != nullptr)
-    {
-        for (const auto& m : *fc.bufferForMidiMessages)
-        {
-            if (! m.isNoteOn())
-                continue;
-
-            // Seconds from the start of the block, as tracktion hands every
-            // instrument its MIDI.
-            const int at = juce::jlimit (0, fc.bufferNumSamples, juce::roundToInt (m.getTimeStamp() * sampleRate));
-
-            if (at > pos)
-            {
-                renderVoices (out + pos, at - pos);
-                pos = at;
-            }
-
-            trigger (m.getNoteNumber(), m.getFloatVelocity());
-        }
-    }
-
-    if (pos < fc.bufferNumSamples)
-        renderVoices (out + pos, fc.bufferNumSamples - pos);
-
-    if (numChannels > 1)
-        buffer.copyFrom (1, fc.bufferStartSample, buffer, 0, fc.bufferStartSample, fc.bufferNumSamples);
-
-    for (int ch = 2; ch < numChannels; ++ch)
-        buffer.clear (ch, fc.bufferStartSample, fc.bufferNumSamples);
 }
 
 } // namespace carve::plugins

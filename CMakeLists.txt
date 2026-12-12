@@ -481,6 +481,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/DrumSynthPlugin.h
     src/plugins/GabberKickDsp.h
     src/plugins/GabberKickDsp.cpp
+    src/plugins/GabberKickKernel.h
+    src/plugins/GabberKickKernel.cpp
     src/plugins/GabberKickPlugin.h
     src/plugins/GabberKickPlugin.cpp
     src/plugins/InstrumentData.h
