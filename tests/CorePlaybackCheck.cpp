@@ -1,8 +1,10 @@
 #include "CorePlaybackCheck.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <map>
 
 #include "model/GeneratorTypes.h"
 #include "model/SampleSongs.h"
@@ -287,6 +289,32 @@ namespace
                    + " dBFS) and ends after its release (" + juce::String (toDb (lastSecond), 1) + " dBFS in the last second)",
                stoppedKey.error.isEmpty() && largestDifference (stoppedKey.audio, unkeyed.audio, 0, downAt * blockSize) == 0.0f
                    && heldPeak > 1.0e-3f && lastSecond < heldPeak * 0.1f);
+        // Meters: what the master's shows is the loudest sample the device
+        // was given, to the bit, and every sounding generator's moves. Two
+        // readers of the master each see every peak.
+        float masterPeak = 0.0f, otherReader = 0.0f;
+        std::map<juce::String, float> generatorPeaks;
+        const int otherReaderKey = 0;
+        const auto metered = play (engine, hosted, song, blocks, [&] (int, sync::CorePlayback& p, model::Song&)
+        {
+            if (auto peaks = p.takePeaks ("master", &masterPeak))
+                masterPeak = std::max ({ masterPeak, peaks->first, peaks->second });
+            if (auto peaks = p.takePeaks ("master", &otherReaderKey))
+                otherReader = std::max ({ otherReader, peaks->first, peaks->second });
+            for (const auto& g : generators)
+                if (auto peaks = p.takePeaks (g.getId(), &generatorPeaks))
+                    generatorPeaks[g.getId()] = std::max ({ generatorPeaks[g.getId()], peaks->first, peaks->second });
+        });
+        // Each look takes the blocks before it: the last block is never taken.
+        const auto outputPeak = metered.audio.getMagnitude (0, (blocks - 1) * blockSize);
+        const auto movingMeters = std::count_if (generatorPeaks.begin(), generatorPeaks.end(), [] (const auto& p) { return p.second > 0.0f; });
+        check ("the master's meter peaks where the output does (" + juce::String (toDb (masterPeak), 2) + " against "
+                   + juce::String (toDb (outputPeak), 2) + " dBFS; the other reader " + juce::String (toDb (otherReader), 2)
+                   + "), and the meters of " + juce::String ((int) movingMeters) + " of " + juce::String ((int) generatorPeaks.size())
+                   + " generators move (the others are silent so far)",
+               metered.error.isEmpty() && juce::exactlyEqual (masterPeak, outputPeak) && juce::exactlyEqual (otherReader, masterPeak)
+                   && movingMeters > 0);
+
         const auto playingKey = play (engine, hosted, song, blocks, keyed);
         const auto keyBefore = largestDifference (playingKey.audio, plain.audio, 0, downAt * blockSize);
         const auto keyAfter = largestDifference (playingKey.audio, plain.audio, downAt * blockSize, length);

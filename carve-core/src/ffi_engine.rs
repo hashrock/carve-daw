@@ -104,6 +104,32 @@ pub extern "C" fn carve_engine_live_note(e: *mut CarveEngine, track_id: *const c
     guard(|| e.session.live(read_str(track_id)?, note, velocity), std::ptr::null_mut(), 0).map_or(-1, |sent| if sent { 0 } else { 1 })
 }
 
+/// The loudest sample on each side (`*left`, `*right`) of the loaded song's
+/// track `id` (a generator's id), bus ("group:" or "return:", then its id) or
+/// "master" since the last call for it: what its meter shows. Tracks after
+/// their faders (a muted one is left out: 1); busses after theirs; the master as it
+/// leaves. UI thread. 0 with the peaks, 1 when the song has no such thing,
+/// -1 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_take_peaks(e: *mut CarveEngine, id: *const c_char, left: *mut f32, right: *mut f32) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let (l, r) = match guard(|| Ok(e.session.take_peaks(read_str(id)?)), std::ptr::null_mut(), 0) {
+        Some(Some(peaks)) => peaks,
+        Some(None) => return 1,
+        None => return -1,
+    };
+    // SAFETY: the caller passes two floats (or nulls, skipped).
+    unsafe {
+        if let Some(left) = left.as_mut() {
+            *left = l;
+        }
+        if let Some(right) = right.as_mut() {
+            *right = r;
+        }
+    }
+    0
+}
+
 /// 1 while the audio half plays, as of its last block. UI thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_is_playing(e: *mut CarveEngine) -> c_int {

@@ -18,7 +18,7 @@
 
 use crate::kept::KeptSignal;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::effect::{self, Effect};
 use crate::event::{Event, RawMidi, TimedEvent};
@@ -101,6 +101,44 @@ pub struct Arrangement {
     post: Vec<(Vec<f32>, Vec<f32>)>,
     /// `max_block` samples for the mix to work in.
     temp: (Vec<f32>, Vec<f32>),
+    /// What each track, bus and the master peaked at, for meters.
+    peaks: Arc<Peaks>,
+}
+
+/// The loudest sample (its magnitude) on each side of every track, bus and
+/// the master since the last look: what a mixer's meters show. Tracks first
+/// in the arrangement's order, after their faders and before their delays
+/// (a muted one kept for a sidechain shows nothing); then the busses, after
+/// theirs (a muted one nothing); then
+/// the master, as it leaves. Written by the audio thread, taken by any other.
+#[derive(Default)]
+pub struct Peaks {
+    levels: Vec<[AtomicU32; 2]>,
+}
+
+impl Peaks {
+    fn new(count: usize) -> Peaks {
+        Peaks { levels: (0..count).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect() }
+    }
+
+    /// Raises entry `i` to the block's peaks. Never allocates.
+    fn note(&self, i: usize, left: &[f32], right: &[f32]) {
+        let Some(level) = self.levels.get(i) else { return };
+        for (side, x) in level.iter().zip([left, right]) {
+            let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            // A magnitude's bits order as the magnitudes do.
+            if peak > 0.0 {
+                side.fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Entry `i`'s peaks (left, right) since the last take, and starts again.
+    pub fn take(&self, i: usize) -> Option<(f32, f32)> {
+        let level = self.levels.get(i)?;
+        let take = |a: &AtomicU32| f32::from_bits(a.swap(0, Ordering::Relaxed));
+        Some((take(&level[0]), take(&level[1])))
+    }
 }
 
 /// An effect's sidechain input: the track it hears, after that track's
@@ -267,6 +305,8 @@ pub struct Layout {
     /// The audio files its clips play, by path: what the next version reuses
     /// rather than reads again.
     files: Vec<(String, Arc<AudioFile>)>,
+    /// The arrangement's meters.
+    peaks: Arc<Peaks>,
 }
 
 impl Layout {
@@ -724,6 +764,7 @@ impl Arrangement {
         layout.master_latencies = master_latencies;
         layout.latency = slowest + master_latency;
         layout.files = files;
+        layout.peaks = Arc::new(Peaks::new(tracks.len() + busses.len() + 1));
         let arrangement = Arrangement {
             sample_rate,
             tempo,
@@ -743,6 +784,7 @@ impl Arrangement {
             order,
             post,
             temp: (vec![0.0; max_block], vec![0.0; max_block]),
+            peaks: layout.peaks.clone(),
         };
         Ok((arrangement, layout, reuse))
     }
@@ -1348,6 +1390,13 @@ impl Player {
         }
         let stem_count = stems_l.len().min(stems_r.len()).checked_div(n).unwrap_or(0);
         a.mix(left, right, &mut stems_l[..stem_count * n], &mut stems_r[..stem_count * n], block_start);
+        for i in (0..a.tracks.len()).filter(|&i| a.tracks[i].audible) {
+            a.peaks.note(i, &a.post[i].0[..n], &a.post[i].1[..n]);
+        }
+        for (b, bus) in a.busses.iter().enumerate().filter(|(_, b)| b.audible) {
+            a.peaks.note(a.tracks.len() + b, &bus.input.0[..n], &bus.input.1[..n]);
+        }
+        a.peaks.note(a.tracks.len() + a.busses.len(), left, right);
         self.publish();
     }
 
@@ -1639,6 +1688,21 @@ impl Session {
 
     pub fn sample_rate(&self) -> f64 {
         self.sample_rate
+    }
+
+    /// The peaks (left, right) of the loaded song's track with this id, of
+    /// a bus ("group:" or "return:", then its id), or of "master", since
+    /// the last look (`Peaks`). None when it has none.
+    pub fn take_peaks(&self, id: &str) -> Option<(f32, f32)> {
+        let l = self.layout.as_ref()?;
+        let i = if id == "master" {
+            l.tracks.len() + l.busses.len()
+        } else if let Some(t) = l.tracks.iter().position(|t| t.id == id) {
+            t
+        } else {
+            l.tracks.len() + l.busses.iter().position(|b| b.id == id)?
+        };
+        l.peaks.take(i)
     }
 
     /// The loaded song's output latency, in samples (0 before a load).

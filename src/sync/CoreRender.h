@@ -1,8 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -171,6 +173,13 @@ public:
     // and released 100 ms after.
     void playGuideNote (const juce::String& generatorId, int note, int velocity);
 
+    // What a meter shows: the loudest sample (a gain) on each side of a
+    // generator's track (by its id, after its fader), a bus ("group:" or
+    // "return:", then its id) or "master" since `reader` last asked. Each
+    // reader has its own: two meters on the master each see every peak.
+    // Nothing when the song has no such thing (a muted track, say).
+    std::optional<std::pair<float, float>> takePeaks (const juce::String& id, const void* reader);
+
 private:
     CorePlayback (te::Edit&, juce::AudioDeviceManager&);
 
@@ -202,6 +211,9 @@ private:
     std::optional<double> movedTo;   // a position set that the device has not rendered from yet
     double renderedBeforeMove = 0.0;
     std::vector<std::pair<juce::String, int>> guideNotes;   // sounding: generator, key
+    // Per id, per reader: the peaks carve-core gave since that reader last
+    // took them.
+    std::map<juce::String, std::map<const void*, std::pair<float, float>>> peaksByReader;
 };
 
 // Puts a plugin in front of every generator's instrument that logs the MIDI

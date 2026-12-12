@@ -345,6 +345,10 @@ public:
     // owner hands it over (Transport::use). Everything here plays through it.
     Transport& getTransport()  { return transport; }
 
+    // Where the master meter reads while another engine plays the song
+    // (empty: tracktion's playback context).
+    void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
+
     // Asked before the transport starts, from Play, Space and Record alike:
     // false and it stays stopped. The owner checks there is somewhere for
     // the sound to go and says so if there is not.
@@ -463,6 +467,7 @@ private:
 
     MeterClick meterClick;
     LevelMeterView masterMeter { LevelMeterView::Orientation::horizontal };
+    PeakSource peakSource;
     juce::Label documentLabel;
 
 

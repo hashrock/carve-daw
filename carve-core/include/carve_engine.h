@@ -72,6 +72,12 @@ int carve_engine_set_loop (CarveEngine*, int looping, double start, double end);
 // new versions of the song. 0 when sent, 1 when there is no such track, -1
 // on error.
 int carve_engine_live_note (CarveEngine*, const char* track_id, int note, int velocity);
+// The loudest sample on each side of the loaded song's track `id` (a
+// generator's id), bus ("group:" or "return:", then its id) or "master" since
+// the last call for it: what its meter shows. Tracks after their faders (a
+// muted one is left out: 1), busses after theirs, the master as it leaves. 0 with the
+// peaks, 1 when the song has no such thing, -1 on error.
+int carve_engine_take_peaks (CarveEngine*, const char* id, float* left, float* right);
 // 1 while the audio half plays, as of its last block.
 int carve_engine_is_playing (CarveEngine*);
 // Seconds played; also frees what the audio half let go of. Call it from a UI timer.

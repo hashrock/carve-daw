@@ -9,6 +9,7 @@
 #include "EffectParameterWindow.h"
 #include "EffectSlotList.h"
 #include "FaderLookAndFeel.h"
+#include "LevelMeterView.h"
 #include "PluginWindows.h"
 #include "TouchUi.h"
 #include "model/SongModel.h"
@@ -59,10 +60,16 @@ public:
     void setMasteringMode (bool on);
     std::function<void (bool on)> onMasteringModeChanged;
 
+    // Where the meters read while another engine plays the song (empty:
+    // tracktion's measurers).
+    void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
+    PeakSource peakSource;
+
     // What every strip shares -- the insert chain, the fader and its readout
     // -- and the four kinds built on it.
     class Strip;

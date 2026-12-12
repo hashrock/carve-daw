@@ -291,6 +291,10 @@ private:
     std::unique_ptr<AnalyzerWindow> analyzerWindow;
     void openAnalyzer();
 
+    // Points the meters at carve-core while it plays, back at tracktion's
+    // measurers when it does not.
+    void updatePeakSources();
+
    #ifdef CARVE_RUST_WAVETABLE
     // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,
     // redone after each edit while the window is open.

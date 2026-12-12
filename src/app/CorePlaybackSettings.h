@@ -52,7 +52,7 @@ public:
         hint.setFont (uiFont (fonts::small));
         hint.setColour (juce::Label::textColourId, dimTextColour);
         hint.setMinimumHorizontalScale (textFit::minimumScale);
-        hint.setText (TRANS ("The new audio engine. While it is on, the master meters do not move."),
+        hint.setText (TRANS ("The new audio engine. Switch it off if something sounds wrong."),
                       juce::dontSendNotification);
 
         addAndMakeVisible (heading);

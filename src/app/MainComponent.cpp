@@ -614,6 +614,7 @@ bool MainComponent::startCorePlayback()
     transportBar->getTransport().use (coreTransport.get());
     // Keys sound through carve-core, and a recording follows its playhead.
     midiInput->setOtherEngine (dynamic_cast<MidiInputController::OtherEngine*> (coreTransport.get()));
+    updatePeakSources();
     juce::Logger::writeToLog ("carve-core plays the song");
     return true;
 }
@@ -626,6 +627,7 @@ void MainComponent::stopCorePlayback()
     coreTransport.reset();
     corePlayback.reset();
     coreReloadPending = false;
+    updatePeakSources();
 
     // tracktion's graph back, for the meters and the keyboard.
     transportBar->getTransport().ensureContextAllocated();
@@ -1679,6 +1681,22 @@ void MainComponent::openMixer()
     });
 
     mixerWindow->setSong (song);
+    updatePeakSources();
+}
+
+void MainComponent::updatePeakSources()
+{
+    PeakSource source;
+   #ifdef CARVE_RUST_WAVETABLE
+    if (corePlayback != nullptr)
+        source = [this] (const juce::String& id, const void* reader)
+        {
+            return corePlayback != nullptr ? corePlayback->takePeaks (id, reader) : std::nullopt;
+        };
+   #endif
+    transportBar->setPeakSource (source);
+    if (mixerWindow != nullptr)
+        mixerWindow->setPeakSource (source);
 }
 
 //==============================================================================

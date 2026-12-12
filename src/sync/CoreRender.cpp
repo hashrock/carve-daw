@@ -1247,6 +1247,21 @@ void CorePlayback::playGuideNote (const juce::String& generatorId, int note, int
     startTimer (100);
 }
 
+std::optional<std::pair<float, float>> CorePlayback::takePeaks (const juce::String& id, const void* reader)
+{
+    float left = 0.0f, right = 0.0f;
+    if (engine == nullptr || carve_engine_take_peaks (engine, id.toRawUTF8(), &left, &right) != 0)
+        return std::nullopt;
+
+    // The fresh peaks go to every reader of this id, so none of them misses
+    // what another took first.
+    auto& readers = peaksByReader[id];
+    readers.try_emplace (reader, 0.0f, 0.0f);
+    for (auto& [who, peaks] : readers)
+        peaks = { std::max (peaks.first, left), std::max (peaks.second, right) };
+    return std::exchange (readers[reader], { 0.0f, 0.0f });
+}
+
 void CorePlayback::timerCallback()
 {
     stopTimer();

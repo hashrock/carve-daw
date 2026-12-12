@@ -267,3 +267,37 @@ fn a_release_sent_in_the_block_a_new_version_arrives_reaches_the_instrument() {
     let after = rig.run(BLOCK * 4);
     assert!(after[BLOCK..].iter().all(|v| *v == 0.0), "the key was left held");
 }
+
+#[test]
+fn meters_take_each_tracks_bus_and_the_masters_peaks_since_the_last_look() {
+    let s = song(r#"{ "bpm": 120, "tail": 0,
+        "groups": [ { "id": "g" } ],
+        "tracks": [
+        { "id": "loud", "group": "g", "instrument": { "type": "testTone", "release": 0.001 },
+          "clips": [ { "start": 0, "length": 16, "notes": [ { "beat": 0, "length": 8, "note": 69 } ] } ] },
+        { "id": "quiet", "volumeDb": -24, "instrument": { "type": "testTone", "release": 0.001 },
+          "clips": [ { "start": 0, "length": 16, "notes": [ { "beat": 0, "length": 8, "note": 69 } ] } ] },
+        { "id": "muted", "mute": true, "instrument": { "type": "testTone", "release": 0.001 },
+          "clips": [ { "start": 0, "length": 16, "notes": [ { "beat": 0, "length": 8, "note": 69 } ] } ] } ] }"#);
+    let mut rig = rig(&s);
+    assert_eq!(rig.session.take_peaks("nobody"), None);
+    rig.run(BLOCK * 8);
+
+    let peak = |rig: &Rig, id: &str| {
+        let (l, r) = rig.session.take_peaks(id).unwrap();
+        l.max(r)
+    };
+    // A muted track is not played at all (unless a sidechain hears it).
+    assert_eq!(rig.session.take_peaks("muted"), None);
+    let (loud, quiet) = (peak(&rig, "loud"), peak(&rig, "quiet"));
+    assert!(loud > 0.01, "{loud}");
+    // 24 dB down: a sixteenth, give or take the pan law.
+    assert!(quiet > 0.0 && (quiet / loud - 0.063).abs() < 0.01, "{quiet} against {loud}");
+    let (group, master) = (peak(&rig, "group:g"), peak(&rig, "master"));
+    assert!(group > 0.01 && master >= group, "group {group}, master {master}");
+
+    // Taken: nothing until the next block.
+    assert_eq!(peak(&rig, "loud"), 0.0);
+    rig.run(BLOCK);
+    assert!(peak(&rig, "loud") > 0.01);
+}

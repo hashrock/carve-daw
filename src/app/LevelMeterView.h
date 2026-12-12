@@ -1,5 +1,9 @@
 #pragma once
 
+#include <functional>
+#include <optional>
+#include <utility>
+
 #include <tracktion_engine/tracktion_engine.h>
 
 namespace te = tracktion;
@@ -21,6 +25,13 @@ namespace meter
         return juce::jlimit (0.0f, 1.0f, (db - minDb) / (maxDb - minDb));
     }
 } // namespace meter
+
+// Where meters read when another engine than tracktion plays the song
+// (carve-core's playback): the loudest sample (a gain) on each side of a
+// generator's track (by its id), a bus ("group:" or "return:", then its id)
+// or "master" since `reader` last asked; nothing for silence. Empty while
+// tracktion plays: its LevelMeasurers have the levels.
+using PeakSource = std::function<std::optional<std::pair<float, float>> (const juce::String& id, const void* reader)>;
 
 //==============================================================================
 // A stereo peak meter reading one LevelMeasurer: a pair of bars, upright in a
@@ -65,6 +76,20 @@ public:
                                                   : -100.0f;
             levelDb[channel] = std::max (peak, levelDb[channel] - meter::decayDb);
         }
+
+        repaint();
+    }
+
+    // The same, from `source` (non-empty) in place of a measurer.
+    void update (const PeakSource& source, const juce::String& id)
+    {
+        attach (nullptr);
+        const auto peaks = source (id, this).value_or (std::pair { 0.0f, 0.0f });
+        const float gains[numChannels] { peaks.first, peaks.second };
+
+        for (int channel = 0; channel < numChannels; ++channel)
+            levelDb[channel] = std::max (juce::Decibels::gainToDecibels (gains[channel], -100.0f),
+                                         levelDb[channel] - meter::decayDb);
 
         repaint();
     }

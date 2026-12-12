@@ -928,6 +928,8 @@ void TransportBar::timerCallback()
 
     // The level at the end of the graph, which only exists while there is a
     // playback context to render it.
+    if (peakSource)
+        return masterMeter.update (peakSource, "master");
     auto* context = edit.getCurrentPlaybackContext();
     masterMeter.update (context != nullptr ? &context->masterLevels : nullptr);
 }

@@ -660,7 +660,7 @@ R"ja(
 "Once a day, from hashrock.github.io. Nothing about you is sent." = "1 日 1 回 hashrock.github.io を確認します。あなたの情報は送りません。"
 "Experimental" = "試験中の機能"
 "Play songs with carve-core" = "carve-core で曲を再生する"
-"The new audio engine. While it is on, the master meters do not move." = "新しいオーディオエンジンです。オンの間は、Master のメーターが動きません。"
+"The new audio engine. Switch it off if something sounds wrong." = "新しいオーディオエンジンです。音がおかしいときは、オフにしてください。"
 "Importing <file>..." = "<file> を読み込んでいます..."
 "Imported <file>" = "<file> を読み込みました"
 "Opening <file>..." = "<file> を開いています..."
