@@ -50,6 +50,20 @@ jobs:
         with:
           arch: x64
 
+      # carve-core, the Rust engine every release build carries
+      # (CARVE_RUST_WAVETABLE, as macos.yml and scripts/release.sh).
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: carve-core -> ../build/carve-core-target
+
+      # Git's coreutils ship a `link` that comes before MSVC's in bash's PATH,
+      # and cargo would link the build scripts with it.
+      - name: Hide Git's link
+        shell: bash
+        run: rm /usr/bin/link
+
       # Release, with a PDB beside it: a crash report from a user's machine
       # gives an offset into the exe, and only the PDB of that same build
       # turns it into a function and a line. /OPT:REF,ICF keep the exe the
@@ -63,6 +77,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS=-Zi -DCMAKE_CXX_FLAGS=-Zi \
             "-DCMAKE_EXE_LINKER_FLAGS=-DEBUG -OPT:REF -OPT:ICF" \
+            -DCARVE_RUST_WAVETABLE=ON \
             -DCARVE_DEPS_DIR="$PWD/build/_deps/shared"
 
       - name: Build
@@ -75,6 +90,17 @@ jobs:
       - name: Smoke test
         shell: bash
         run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
+
+      # carve-core is in: the demo through it, and each Rust port against its
+      # C++ kernel. A build without it says "has no carve-core" and plays
+      # nothing through it, so that line fails the step. carve.exe is linked
+      # from the same carve-kernels library, so it carries the same engine.
+      - name: carve-core check
+        shell: bash
+        run: |
+          ./build/carve-render_artefacts/Release/carve-render.exe --core --demo demo-core.wav && test -s demo-core.wav
+          ./build/carve-render_artefacts/Release/carve-render.exe --check-rust-ports | tee rust-ports.txt
+          ! grep -q "has no carve-core" rust-ports.txt
 
       # ASIO is compiled in (CARVE_ASIO, JUCE_ASIO): the device type is
       # offered, whether or not the runner has a driver for it -- it has none.
