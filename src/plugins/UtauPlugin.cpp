@@ -1,15 +1,11 @@
 #include "UtauPlugin.h"
-#include "base/RealtimeScope.h"
 #include "InstrumentData.h"
 #include "voice/VocalScore.h"
 
-#include "voice/SungDynamics.h"
 #include "voice/SungPitch.h"
 
 namespace carve::plugins
 {
-
-const char* UtauPlugin::xmlTypeName = "carveUtau";
 
 namespace
 {
@@ -22,22 +18,12 @@ namespace
     // and this is what makes that window harmless.
     constexpr double retireGraceMs = 5000.0;
 
-    // A live note let go of fades out over this long.
-    constexpr double releaseMs = voice::utau::releaseMs;
-
-    constexpr juce::uint8 triggerHeader[] = { 0x7d, 0x43, 0x55 };   // non-commercial id, "CU"
-
     double nowMs()  { return juce::Time::getMillisecondCounterHiRes(); }
 
 }
 
-UtauPlugin::UtauPlugin (te::PluginCreationInfo info)
-    : te::Plugin (info),
-      table (new std::atomic<Snippet*>[(size_t) maxSnippets])
+UtauPlugin::UtauPlugin (te::PluginCreationInfo info) : KernelPlugin (info)
 {
-    for (int i = 0; i < maxSnippets; ++i)
-        table[(size_t) i].store (nullptr, std::memory_order_relaxed);
-
     startTimer (2000);
 }
 
@@ -133,7 +119,8 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
         useEnglishDictionary();
 
     // The live-note recording, read now rather than on the first key press.
-    std::shared_ptr<voice::RawSample> sample;
+    // The one it replaces stays alive while a held key still reads it.
+    std::shared_ptr<const voice::RawSample> sample;
 
     if (bank != nullptr)
         if (auto* entry = bank->getPreviewEntry())
@@ -141,16 +128,10 @@ void UtauPlugin::setVoicebank (const juce::File& folder)
             juce::String sampleError;
 
             if (auto raw = voice::readRawSample (*entry, sampleError))
-                sample = std::make_shared<voice::RawSample> (std::move (*raw));
+                sample = std::make_shared<const voice::RawSample> (std::move (*raw));
         }
 
-    {
-        const juce::ScopedLock sl (liveLock);
-        std::swap (liveSample, sample);
-    }
-
-    if (sample != nullptr)
-        retiredLiveSamples.emplace_back (std::move (sample), nowMs());
+    getShared().liveSample.publish (std::move (sample));
 }
 
 void UtauPlugin::dropAllSnippets()
@@ -703,371 +684,10 @@ void UtauPlugin::timerCallback()
         }
     }
 
-    retiredLiveSamples.erase (std::remove_if (retiredLiveSamples.begin(), retiredLiveSamples.end(), [now] (const auto& r)
-    {
-        return now - r.second > 60000.0;
-    }), retiredLiveSamples.end());
-
     retired.erase (std::remove_if (retired.begin(), retired.end(), [now] (const Retired& r)
     {
         return now - r.sinceMs > retireGraceMs && r.snippet->playing.load() == 0;
     }), retired.end());
-}
-
-//==============================================================================
-juce::MidiMessage UtauPlugin::createTrigger (int id, double skipSec)
-{
-    const auto skip = juce::jlimit (0, (1 << 21) - 1, (int) std::lround (skipSec * 10000.0));   // 0.1 ms units
-
-    const juce::uint8 data[] = { triggerHeader[0], triggerHeader[1], triggerHeader[2],
-                                 (juce::uint8) ((id >> 14) & 0x7f), (juce::uint8) ((id >> 7) & 0x7f), (juce::uint8) (id & 0x7f),
-                                 (juce::uint8) ((skip >> 14) & 0x7f), (juce::uint8) ((skip >> 7) & 0x7f), (juce::uint8) (skip & 0x7f) };
-
-    return juce::MidiMessage::createSysExMessage (data, (int) sizeof (data));
-}
-
-bool UtauPlugin::parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)
-{
-    if (! m.isSysEx() || m.getSysExDataSize() != 9)
-        return false;
-
-    const auto* d = m.getSysExData();
-
-    if (d[0] != triggerHeader[0] || d[1] != triggerHeader[1] || d[2] != triggerHeader[2])
-        return false;
-
-    id = (d[3] << 14) | (d[4] << 7) | d[5];
-    skipSec = ((d[6] << 14) | (d[7] << 7) | d[8]) / 10000.0;
-    return true;
-}
-
-//==============================================================================
-void UtauPlugin::initialise (const te::PluginInitialisationInfo&)
-{
-    // Plugin::sampleRate is the base class's, already set from the info.
-}
-
-void UtauPlugin::deinitialise()
-{
-}
-
-void UtauPlugin::reset()
-{
-    // The voices are the audio thread's; a reset reaches them through
-    // applyToBuffer's all-notes-off instead.
-}
-
-void UtauPlugin::finish (Voice& voice)
-{
-    if (voice.snippet != nullptr)
-        voice.snippet->playing.fetch_sub (1);
-
-    voice = {};
-}
-
-void UtauPlugin::stopAll (int fadeSamples)
-{
-    for (auto& voice : voices)
-        if (voice.active && voice.releaseLeft < 0)
-        {
-            voice.releaseLength = juce::jmax (1, fadeSamples);
-            voice.releaseLeft = voice.releaseLength;
-        }
-}
-
-void UtauPlugin::startSnippet (int id, double skipSec)
-{
-    if (id < 0 || id >= maxSnippets)
-        return;
-
-    auto* snippet = table[(size_t) id].load();
-
-    if (snippet == nullptr || ! snippet->ready.load (std::memory_order_acquire))
-        return;   // not synthesised yet: this time round, the note is silent
-
-    for (auto& voice : voices)
-    {
-        if (voice.active)
-            continue;
-
-        const auto step = snippet->sampleRate / sampleRate;
-        const auto position = skipSec * snippet->sampleRate;
-        const auto delay = alignmentDelay (*snippet, position, step);
-
-        snippet->playing.fetch_add (1);
-        voice.active = true;
-        voice.snippet = snippet;
-        voice.step = step;
-        voice.position = position - delay * step;
-        voice.startedAt = ++voicesStarted;
-        voice.gain = 1.0f;
-        return;
-    }
-}
-
-int UtauPlugin::alignmentDelay (const Snippet& next, double nextPosition, double nextStep) const
-{
-    // The sound it joins: the sung note that started last and still plays.
-    const Voice* previous = nullptr;
-
-    for (const auto& voice : voices)
-        if (voice.active && voice.snippet != nullptr && voice.releaseLeft < 0 && voice.position >= 0.0
-            && (previous == nullptr || voice.startedAt > previous->startedAt))
-            previous = &voice;
-
-    if (previous == nullptr)
-        return 0;
-
-    // The new sound's head -- its fade in, over the other's fade out -- and
-    // the other's sound from now, compared at every delay up to the longest
-    // period sung (a 70 Hz voice); every second sample is plenty.
-    const auto window = (int) (0.025 * sampleRate);
-    std::array<double, 4096> score {};   // the audio thread allocates nothing
-    const auto maxDelay = juce::jmin ((int) score.size() - 1, (int) (sampleRate / 70.0));
-    const auto& nextAudio = next.audio;
-    const auto& previousAudio = previous->snippet->audio;
-    const auto* a = nextAudio.getReadPointer (0);
-    const auto* b = previousAudio.getReadPointer (0);
-    const auto aLength = nextAudio.getNumSamples(), bLength = previousAudio.getNumSamples();
-
-    auto nextAt = [&] (int j) -> float
-    {
-        const auto i = (int) (nextPosition + j * nextStep);
-        return i >= 0 && i < aLength ? a[i] : 0.0f;
-    };
-
-    auto previousAt = [&] (int k) -> float
-    {
-        const auto i = (int) (previous->position + k * previous->step);
-        return i >= 0 && i < bLength ? b[i] : 0.0f;
-    };
-
-    // Too little of the other left to join: no crossfade worth aligning.
-    if ((bLength - previous->position) / previous->step < window + maxDelay)
-        return 0;
-
-    std::array<float, 2048> head {};
-    const auto count = juce::jmin ((int) head.size(), window / 2);
-    double headEnergy = 0.0;
-
-    for (int j = 0; j < count; ++j)
-    {
-        head[(size_t) j] = nextAt (j * 2);
-        headEnergy += head[(size_t) j] * head[(size_t) j];
-    }
-
-    if (headEnergy < 1.0e-8)
-        return 0;
-
-    double best = -1.0;
-
-    for (int d = 0; d <= maxDelay; ++d)
-    {
-        double dot = 0.0, energy = 0.0;
-
-        for (int j = 0; j < count; ++j)
-        {
-            const auto p = previousAt (d + j * 2);
-            dot += head[(size_t) j] * p;
-            energy += p * p;
-        }
-
-        score[(size_t) d] = energy > 1.0e-8 ? dot / std::sqrt (headEnergy * energy) : 0.0;
-        best = juce::jmax (best, score[(size_t) d]);
-    }
-
-    // Already in phase, or nothing alike to line up: as it is.
-    if (best < 0.3 || score[0] >= best - 0.05)
-        return 0;
-
-    // The shortest delay that does nearly as well as the best: within the
-    // first period, not one further on.
-    for (int d = 0; d <= maxDelay; ++d)
-        if (score[(size_t) d] >= best - 0.05)
-            return d;
-
-    return 0;
-}
-
-void UtauPlugin::startLiveNote (int note, float velocity)
-{
-    const juce::ScopedTryLock sl (liveLock);
-
-    if (! sl.isLocked() || liveSample == nullptr || liveSample->hz <= 0.0)
-        return;
-
-    for (auto& voice : voices)
-    {
-        if (voice.active)
-            continue;
-
-        voice.active = true;
-        voice.raw = &liveSample->audio;
-        voice.note = note;
-        voice.step = voice::hzForMidiNote (note) / liveSample->hz * liveSample->sampleRate / sampleRate;
-        voice.position = 0.0;
-        voice.gain = velocity;
-        return;
-    }
-}
-
-void UtauPlugin::releaseLiveNote (int note)
-{
-    const auto fade = juce::jmax (1, (int) (releaseMs * 0.001 * sampleRate));
-
-    for (auto& voice : voices)
-        if (voice.active && voice.raw != nullptr && voice.note == note && voice.releaseLeft < 0)
-        {
-            voice.releaseLength = fade;
-            voice.releaseLeft = fade;
-        }
-}
-
-void UtauPlugin::renderVoices (juce::AudioBuffer<float>& buffer, int start, int numSamples)
-{
-    auto* left = buffer.getWritePointer (0, start);
-    auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1, start) : nullptr;
-
-    for (auto& voice : voices)
-    {
-        if (! voice.active)
-            continue;
-
-        const auto& source = voice.snippet != nullptr ? voice.snippet->audio : *voice.raw;
-        const auto* data = source.getReadPointer (0);
-        const auto length = source.getNumSamples();
-
-        for (int i = 0; i < numSamples; ++i)
-        {
-            // Held back to come in on the phase of the sound it joins.
-            if (voice.position < 0.0)
-            {
-                voice.position += voice.step;
-                continue;
-            }
-
-            const auto index = (int) voice.position;
-
-            if (index + 1 >= length)
-            {
-                finish (voice);
-                break;
-            }
-
-            const auto frac = (float) (voice.position - index);
-            auto sample = (data[index] + (data[index + 1] - data[index]) * frac) * voice.gain;
-
-            if (voice.releaseLeft >= 0)
-            {
-                sample *= (float) voice.releaseLeft / (float) voice.releaseLength;
-
-                if (--voice.releaseLeft <= 0)
-                {
-                    finish (voice);
-                    break;
-                }
-            }
-
-            left[i] += sample;
-
-            if (right != nullptr)
-                right[i] += sample;
-
-            voice.position += voice.step;
-        }
-    }
-}
-
-float UtauPlugin::gainForExpressionStep (int step)
-{
-    return juce::Decibels::decibelsToGain (voice::sungDynamics::fromStep (step), -100.0f);
-}
-
-void UtauPlugin::applyExpression (juce::AudioBuffer<float>& buffer, int start, int numSamples)
-{
-    // A one-pole glide with a 5 ms time constant.
-    const auto coefficient = (float) std::exp (-1.0 / (0.005 * sampleRate));
-    const auto channels = juce::jmin (2, buffer.getNumChannels());
-    const auto target = expressionTarget * outputGain.load (std::memory_order_relaxed);
-
-    if (std::abs (expressionGain - target) < 1.0e-4f)
-    {
-        expressionGain = target;
-
-        if (std::abs (expressionGain - 1.0f) > 1.0e-6f)
-            for (int ch = 0; ch < channels; ++ch)
-                buffer.applyGain (ch, start, numSamples, expressionGain);
-
-        return;
-    }
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        expressionGain = target + (expressionGain - target) * coefficient;
-
-        for (int ch = 0; ch < channels; ++ch)
-            buffer.getWritePointer (ch, start)[i] *= expressionGain;
-    }
-}
-
-void UtauPlugin::applyToBuffer (const te::PluginRenderContext& fc)
-{
-    CARVE_REALTIME_SCOPE;
-
-    if (fc.destBuffer == nullptr)
-        return;
-
-    SCOPED_REALTIME_CHECK
-
-    auto& buffer = *fc.destBuffer;
-
-    if (buffer.getNumChannels() == 0)
-        return;
-
-    buffer.clear (fc.bufferStartSample, fc.bufferNumSamples);
-
-    if (fc.bufferForMidiMessages != nullptr && fc.bufferForMidiMessages->isAllNotesOff)
-        stopAll ((int) (0.005 * sampleRate));
-
-    int pos = 0;
-
-    if (fc.bufferForMidiMessages != nullptr)
-    {
-        for (const auto& m : *fc.bufferForMidiMessages)
-        {
-            const int at = juce::jlimit (0, fc.bufferNumSamples, juce::roundToInt (m.getTimeStamp() * sampleRate));
-
-            if (at > pos)
-            {
-                renderVoices (buffer, fc.bufferStartSample + pos, at - pos);
-                applyExpression (buffer, fc.bufferStartSample + pos, at - pos);
-                pos = at;
-            }
-
-            int id = -1;
-            double skip = 0.0;
-
-            if (parseTrigger (m, id, skip))
-                startSnippet (id, skip);
-            else if (m.isNoteOn())
-                startLiveNote (m.getNoteNumber(), m.getFloatVelocity());
-            else if (m.isNoteOff())
-                releaseLiveNote (m.getNoteNumber());
-            else if (m.isAllNotesOff() || m.isAllSoundOff())
-                stopAll ((int) (0.005 * sampleRate));
-            else if (m.isController() && m.getControllerNumber() == 11)
-                expressionTarget = gainForExpressionStep (m.getControllerValue());
-        }
-    }
-
-    if (pos < fc.bufferNumSamples)
-    {
-        renderVoices (buffer, fc.bufferStartSample + pos, fc.bufferNumSamples - pos);
-        applyExpression (buffer, fc.bufferStartSample + pos, fc.bufferNumSamples - pos);
-    }
-
-    for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
-        buffer.clear (ch, fc.bufferStartSample, fc.bufferNumSamples);
 }
 
 } // namespace carve::plugins

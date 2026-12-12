@@ -583,6 +583,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/BreakAnalysis.cpp
     src/plugins/UtauPlugin.h
     src/plugins/UtauPlugin.cpp
+    src/plugins/UtauKernel.h
+    src/plugins/UtauKernel.cpp
     src/voice/Voicebank.h
     src/voice/Voicebank.cpp
     src/voice/VoicebankArchive.h
