@@ -664,7 +664,6 @@ R"ja(
 "Opening the demo song..." = "デモ曲を開いています..."
 "Opening the sample song..." = "サンプル曲を開いています..."
 "Loading the voicebank <name>..." = "ボイスバンク <name> を読み込んでいます..."
-"Loading samples <done> of <total>" = "サンプルを読み込み中 <done> / <total>"
 "Synthesising notes <done> of <total>" = "歌声を合成中 <done> / <total> ノート"
 "At Playhead" = "再生位置で"
 "Every Bar" = "1 小節ごと"

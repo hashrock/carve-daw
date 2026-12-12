@@ -1189,6 +1189,22 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **ベンチ** (`CoreSongBench.cpp`) は、アプリの `Transport` で頭に戻して止める。DrumSynth のプリセットはターゲットに当てる。
 - 使われていなかった「サンプルを読み込み中」の進捗 (Edit のサンプラーを数えていて、読み込みが同期なので一度も出なかった) を消した。リファレンスプレイヤーのクリップの開始位置は、Edit のテンポでなく `TempoMap` で求める。
 
+### 段階 3 の 13d-1: アプリとテストが te::Engine を作らない (2026-12-13)
+
+アプリも、テストも、`carve-render` も、もう te::Engine、Edit、EditSync を作らない。13d-2 では、使われなくなったコードとビルドの依存を消すだけになる。
+
+- **アプリ**: `MainComponent` は `LiveSync` (model id で Shared と外部プラグインのインスタンスを持つ) だけを作る。起動時はプラグインの一覧 (`startPluginHost`、`src/AppSetup.h`) を読むだけで、エンジンは作らない。オーディオデバイスは `AudioDevices` が直接 carve-core に渡す。
+- **リファレンスプレイヤーとマスターのアナライザー**: tracktion のプラグインでなく、ふつうのクラス (`plugins::ReferencePlayer`、`plugins::MasterAnalyzer`) になった。カーネルの Shared は model id (`referencePlayerEffectId`、`masterAnalyzerEffectId`) で `LiveShared` に置き、carve-core がマスターの最後で鳴らす (`Listening::monitors`)。carve-core は、読み込んだ音声ファイルを、パスと更新時刻が同じときだけ使い回す。
+- **未保存の判定**: Edit の `hasChangedSinceSaved` を見るのをやめた。外部プラグインの中のツマミは `LiveSync::onHostedPluginChanged` で知り、そのとき保存時の曲と比べる (`isSameDocument`)。新しく作られた Carve のプラグインの状態は、曲に書いてから比べる (`storeMadeUpPluginStates`)。
+- **テスト**: Quint のトレースの再生、`SyncProperties`、`LoopInfoTests` は model と `ModelInstances` だけで回る。`--check-core-playback` と `--check-note-offs` は検査用のオーディオデバイス (`tests/ManualAudioDevice.h`) で、`--check-core-export` は `LiveSync` で、UTAU の検査は `tests/SongPreparer.h` で、プリセットの試聴と Web 用の書き出しは `EffectTarget` で回す。`--check-reinitialise` は carve-core のプラグイン (`CorePlugin`) を比べる。やめた検査とその理由は DEVELOPMENT.md の「te::Engine なしにしたときにやめた検査」。
+- Lab のクリップの時刻は `sync::TempoMap` で求める。`CorePlugin.h` は tracktion を include しない (オートメーションの時刻は秒の `double`)。アプリのヘッダ 8 つから tracktion の include を外した。
+
+**確かめたこと**
+
+- サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main とバイト単位で同じ。Ogg はデコードした PCM が同じ。曲 B は比べていない。
+- UI Playground の 578 枚のスナップショット (英語と日本語) は main とバイト単位で同じ。
+- `carve-sync-tests` (Quint のトレース 16 本を含む)、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise` (26 種、4 種は確かめていない)、`--check-rust-ports` が通る。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

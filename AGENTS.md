@@ -43,7 +43,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | `#include` の書き忘れ (PCH で隠れる) | CI の `no-pch.yml` |
 | switch・return-type・uninitialized・shadow | コンパイラ (自前のターゲットではエラー) |
 | 文言は `TRANS` に、訳を `Translations_ja.h` に | `scripts/check-translations.py` (`--check`、CI) |
-| 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを C++ で再生)。ほかの子は**なし** |
+| 曲のツリーの子を undo なしで足したり消したりしない | Generator の Instrument 状態についてだけ、`carve-sync-tests "[quint]"` (Quint のトレースを、model と carve-core の `ModelInstances` で再生)。ほかの子は**なし** |
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE` | `KernelPlugin` と `HostedPlugin` がそうしている。`te::Plugin` を直接継承して書く新しいプラグインには**なし** (RTSan は nightly だけ) |
 | コードのコメントは英語 | **なし** |

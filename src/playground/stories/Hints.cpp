@@ -113,7 +113,6 @@ CARVE_STORY ("Song", "ActivityIndicator")
     story.add ("Singing", [=] { return std::make_unique<ActivityHarness> (std::vector<A> { notes (12, 54) }, 1000); });
     story.add ("Several", [=] { return std::make_unique<ActivityHarness> (std::vector<A> {
         { TRANS ("Importing <file>...").replace ("<file>", "song.mid"), 0.4f },
-        { TRANS ("Loading samples <done> of <total>").replace ("<done>", "3").replace ("<total>", "8"), 3.0f / 8.0f },
         notes (40, 54) }, 1000); });
     story.add ("Opening (no progress)", [] { return std::make_unique<ActivityHarness> (std::vector<A> {
         { TRANS ("Opening <file>...").replace ("<file>", ActivityIndicator::shortName ("My Long Song Name With Many Words.carve")), -1.0f } }, 1000); });
