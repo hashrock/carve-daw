@@ -3,6 +3,7 @@
 
 #include "../plugins/EffectTypes.h"
 #include "TouchUi.h"
+#include "plugins/PluginHost.h"
 
 namespace carve::app
 {
@@ -30,12 +31,13 @@ namespace
 
         // None in a build that hosts no plugins; see GeneratorController's
         // add menu for why this is not left to the list being empty.
+        // The engine's list is no longer the one: Carve keeps its own.
+        juce::ignoreUnused (engine);
+
        #if CARVE_PLUGIN_HOSTING
-        for (const auto& type : engine.getPluginManager().knownPluginList.getTypes())
+        for (const auto& type : plugins::PluginHost::Ptr()->known.getTypes())
             if (! type.isInstrument)
                 result.add (type);
-       #else
-        juce::ignoreUnused (engine);
        #endif
 
         return result;

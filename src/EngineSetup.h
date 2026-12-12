@@ -32,6 +32,8 @@
 #include "plugins/SaturationPlugin.h"
 #include "plugins/BitcrusherPlugin.h"
 #include "plugins/DuckerPlugin.h"
+#include "plugins/HostedPlugin.h"
+#include "plugins/PluginHost.h"
 
 namespace te = tracktion;
 
@@ -137,24 +139,13 @@ struct PlaybackOnlyEngineBehaviour : te::EngineBehaviour
         return limits;
     }
 
-    // Scan plugins in a child process. A scan loads arbitrary third-party code
-    // and plenty of plugins crash on load or on destruction; in-process that
-    // takes the whole app down mid-scan. The engine restarts the child, gives
-    // the plugin a second chance with a fresh one (the real culprit is often
-    // the plugin before it) and blacklists it if it crashes again.
-    //
-    // Requires PluginManager::startChildProcessPluginScan at the top of
-    // JUCEApplication::initialise, which is where the child process learns that
-    // it is one. The console renderer has no message loop to run a scan child,
-    // so it leaves this off and scans in-process.
-    bool canScanPluginsOutOfProcess() override  { return scanOutOfProcess; }
+    explicit PlaybackOnlyEngineBehaviour (bool singleThreadedAudioToUse = false)
+        : singleThreadedAudio (singleThreadedAudioToUse) {}
 
-    explicit PlaybackOnlyEngineBehaviour (bool scanOutOfProcessToUse = false,
-                                          bool singleThreadedAudioToUse = false)
-        : singleThreadedAudio (singleThreadedAudioToUse),
-          scanOutOfProcess (scanOutOfProcessToUse) {}
-
-    const bool scanOutOfProcess;
+    // Third-party plugins are Carve's own business now (plugins/PluginHost.h),
+    // not tracktion's PluginManager's; held here so the list and the formats
+    // live as long as the engine.
+    plugins::PluginHost::Ptr pluginHost;
 };
 
 // The engine hands long jobs (rendering) to the UI to run behind a progress
@@ -192,7 +183,18 @@ inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour
 
     auto engine = std::make_unique<te::Engine> (
         applicationName, std::move (uiBehaviour),
-        std::make_unique<PlaybackOnlyEngineBehaviour> (scanPluginsOutOfProcess, singleThreadedAudio));
+        std::make_unique<PlaybackOnlyEngineBehaviour> (singleThreadedAudio));
+
+    // The scanned plugins: Carve's own list, taken over from tracktion's the
+    // first time. Scans run in a child process where there is a message loop
+    // to talk to one (the app); the console renderer scans in-process.
+    {
+        plugins::PluginHost::Ptr host;
+        host->restore (engine->getPropertyStorage());
+
+        if (scanPluginsOutOfProcess)
+            host->scanInChildProcess();
+    }
 
     // Our own plugins, registered like tracktion's own internal ones so they
     // are created from a song by type name and need no plugin scan.
@@ -215,6 +217,7 @@ inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour
     engine->getPluginManager().createBuiltInType<plugins::NoteMonitorPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::SlatePlugin>();
     engine->getPluginManager().createBuiltInType<plugins::SamplerPlugin>();
+    engine->getPluginManager().createBuiltInType<plugins::HostedPlugin>();
 
     return engine;
 }

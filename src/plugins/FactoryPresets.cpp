@@ -6,6 +6,7 @@
 
 #include "EffectId.h"
 #include "GabberKickPlugin.h"
+#include "HostedPlugin.h"
 #include "presets/FactoryBanks.h"
 
 namespace carve::plugins::presets
@@ -25,7 +26,7 @@ namespace
 
     const Bank* findBank (te::Plugin& plugin)
     {
-        if (dynamic_cast<te::ExternalPlugin*> (&plugin) != nullptr)
+        if (dynamic_cast<plugins::HostedPlugin*> (&plugin) != nullptr)
             return nullptr;
 
         const auto type = plugin.getPluginType();

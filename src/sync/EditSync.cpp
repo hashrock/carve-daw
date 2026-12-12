@@ -9,6 +9,7 @@
 #include "EffectChains.h"
 #include "EffectSync.h"
 #include "EngineIds.h"
+#include "plugins/HostedPlugin.h"
 #include "InstrumentSync.h"
 #include "MixerSync.h"
 #include "model/ModelProblems.h"
@@ -386,7 +387,7 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor
             const char* typeName = sync::findInstrumentPluginType (generator.getType());
 
             if (auto instrument = findInstrument (*tracks[i]))
-                if (dynamic_cast<te::ExternalPlugin*> (instrument) == nullptr
+                if (dynamic_cast<plugins::HostedPlugin*> (instrument) == nullptr
                      && typeName != nullptr && instrument->getPluginType() == typeName)
                     generator.setInternalState (captureInternalState (*instrument, purpose), nullptr);
 
@@ -396,16 +397,11 @@ void captureLivePluginState (const model::Song& song, te::Edit& edit, CaptureFor
         if (! generator.isPlugin())
             continue;
 
-        if (auto external = tracks[i]->pluginList.findFirstPluginOfType<te::ExternalPlugin>())
-        {
-            if (auto instance = external->getAudioPluginInstance())
-            {
-                juce::MemoryBlock block;
-                instance->getStateInformation (block);
-                if (! block.isEmpty())
-                    generator.setPluginState (block.toBase64Encoding(), nullptr);
-            }
-        }
+        // The instrument, not the first hosted plugin: an insert effect can
+        // be one too.
+        if (auto external = dynamic_cast<plugins::HostedPlugin*> (findInstrument (*tracks[i])))
+            if (const auto chunk = external->saveState(); chunk.isNotEmpty())
+                generator.setPluginState (chunk, nullptr);
     }
 }
 

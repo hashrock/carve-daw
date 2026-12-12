@@ -18,10 +18,6 @@ void removeInstruments (te::AudioTrack&);
 
 te::Plugin* findInstrument (te::AudioTrack&);
 
-// Hands a stored base64 state back to an external plugin; an empty or
-// unreadable one leaves it as it is.
-void restorePluginState (te::ExternalPlugin&, const juce::String& base64);
-
 // Whether every sampler has read the files its sounds name (see
 // flushSamplerLoads and countSamplerSounds).
 bool samplerSoundsAreLoaded (te::Edit&);

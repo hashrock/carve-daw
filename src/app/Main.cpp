@@ -2,6 +2,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "EngineSetup.h"
+#include "plugins/PluginHost.h"
 #include "FactoryContent.h"
 #include "Fonts.h"
 #include "LegalNotices.h"
@@ -30,14 +31,14 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         // Plugin scans run in a child process, which is this same executable
-        // re-launched with a command line the engine recognises. This has to
+        // re-launched with a command line PluginHost recognises. This has to
         // come first: a scanner process must not start an engine or open a
-        // window. Paired with canScanPluginsOutOfProcess() in EngineSetup.h.
+        // window. Paired with PluginHost::scanInChildProcess (EngineSetup.h).
         //
         // A build that hosts no plugins never scans, so it never relaunches
         // itself -- which the App Sandbox would have something to say about.
        #if CARVE_PLUGIN_HOSTING
-        if (te::PluginManager::startChildProcessPluginScan (commandLine))
+        if (carve::plugins::runScannerIfChild (commandLine))
         {
             // The scanner is this same executable launched again, so on macOS
             // it would take a Dock icon of its own. The call exists only there.

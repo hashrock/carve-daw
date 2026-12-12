@@ -11,6 +11,7 @@
 #include "LevelMeterView.h"
 #include "plugins/BackgroundLoad.h"
 #include "plugins/EffectTypes.h"
+#include "plugins/HostedPlugin.h"
 
 #include "sync/EngineIds.h"
 
@@ -1469,7 +1470,7 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
 
     // An external effect brings its own UI; an internal one gets the generic
     // parameter list, which is all a tracktion plugin can offer.
-    if (auto* external = dynamic_cast<te::ExternalPlugin*> (plugin))
+    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (plugin))
     {
         if (external->getAudioPluginInstance() != nullptr)
             window = std::make_unique<PluginEditorWindow> (*external, std::move (onClose));
