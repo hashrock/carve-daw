@@ -5,11 +5,8 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-#include "Loudness.h"
-
-namespace te = tracktion;
+#include "KernelPlugin.h"
+#include "ReferencePlayerKernel.h"
 
 namespace carve::plugins
 {
@@ -27,40 +24,20 @@ namespace carve::plugins
 // and tells it which clips to play. The reference track's own Edit track is
 // muted, so a reference is never in a render -- an export is the mix,
 // whatever is soloed.
-class ReferencePlayerPlugin : public te::Plugin
+//
+// The playing is ReferencePlayerKernel's, on Carve's plugin type. This keeps
+// what is not the audio thread's: the files, read on a thread of its own and
+// handed to the kernel through its Shared.
+class ReferencePlayerPlugin : public KernelPlugin<ReferencePlayerKernel>
 {
 public:
     explicit ReferencePlayerPlugin (te::PluginCreationInfo);
     ~ReferencePlayerPlugin() override;
 
-    static const char* getPluginName()  { return NEEDS_TRANS ("Reference Player"); }
-    static const char* xmlTypeName;
-
-    juce::String getName() const override             { return "Reference Player"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "Ref"; }
-    juce::String getSelectableDescription() override  { return TRANS ("Reference Player"); }
-
-    int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
-
     void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override {}
-    void applyToBuffer (const te::PluginRenderContext&) override;
 
-    //==============================================================================
-    // One clip of a reference track, in seconds: where it sits in the song,
-    // how long, and where in its file it starts.
-    struct Clip
-    {
-        juce::File file;
-        double start = 0.0, length = 0.0, fileOffset = 0.0;
-
-        bool operator== (const Clip& o) const
-        {
-            return file == o.file && std::abs (start - o.start) < 1.0e-6 && std::abs (length - o.length) < 1.0e-6
-                    && std::abs (fileOffset - o.fileOffset) < 1.0e-6;
-        }
-    };
+    using Clip = ReferencePlayerKernel::Clip;
+    using Spectrum = ReferencePlayerKernel::Spectrum;
 
     // What to play. Files are read on a thread of their own and kept while
     // any clip uses them; until the new set is ready the old one plays.
@@ -69,8 +46,8 @@ public:
     void setClips (std::vector<Clip>, float trimDb, bool levelMatched, double timeShiftSeconds);
 
     // B (true) or A.
-    void setListening (bool shouldPlayReference);
-    bool isListening() const  { return listening.load (std::memory_order_relaxed); }
+    void setListening (bool shouldPlayReference)  { getShared().listening.store (shouldPlayReference, std::memory_order_relaxed); }
+    bool isListening() const                      { return getShared().listening.load (std::memory_order_relaxed); }
 
     enum class Status { none, loading, ready, failed };
     Status getStatus() const  { return status.load (std::memory_order_relaxed); }
@@ -79,46 +56,19 @@ public:
     // played since playback last started (or before, if nothing has been
     // played since). -inf for not known.
     double getReferenceLufs() const  { return referenceLufs.load (std::memory_order_relaxed); }
-    double getMixLufs() const        { return mixLufs.load (std::memory_order_relaxed); }
+    double getMixLufs() const        { return getShared().mixLufs.load (std::memory_order_relaxed); }
 
     // The gain the reference is played at now, in dB.
-    double getReferenceGainDb() const  { return appliedGainDb.load (std::memory_order_relaxed); }
+    double getReferenceGainDb() const  { return getShared().appliedGainDb.load (std::memory_order_relaxed); }
 
     // The reference's long-term average spectrum, for the analyzer to lay
-    // over the mix's: power per FFT bin, in dB, as recorded (add
-    // getReferenceGainDb for as played). Null until one is loaded.
-    struct Spectrum
-    {
-        int fftOrder = 13;
-        double sampleRate = 48000.0;
-        std::vector<float> db;   // fftSize / 2 + 1 bins
-    };
-
+    // over the mix's (add getReferenceGainDb for as played). Null until one
+    // is loaded.
     std::shared_ptr<const Spectrum> getReferenceSpectrum() const;
 
 private:
-    struct Audio
-    {
-        juce::File file;
-        double sampleRate = 0.0;
-        juce::AudioBuffer<float> samples;   // at sampleRate, two channels
-    };
-
-    // What the audio thread plays: the clips in samples, each with its file.
-    struct Program
-    {
-        struct Placed
-        {
-            juce::int64 start = 0, length = 0, fileOffset = 0;
-            std::shared_ptr<const Audio> audio;
-        };
-
-        std::vector<Clip> clips;   // as asked for, to tell whether it is stale
-        double sampleRate = 0.0;
-        std::vector<Placed> placed;   // by start
-        double lufs = -INFINITY;
-        std::shared_ptr<const Spectrum> spectrum;
-    };
+    using Audio = ReferencePlayerKernel::Audio;
+    using Program = ReferencePlayerKernel::Program;
 
     struct Loader : juce::Thread
     {
@@ -129,36 +79,17 @@ private:
 
     void buildIfStale();
     std::shared_ptr<const Audio> readFile (const juce::File&, double rate);
-    std::shared_ptr<const Program> getProgram() const;
 
     // Message-thread side, under requestLock.
     juce::CriticalSection requestLock;
     std::vector<Clip> wantedClips;
     double wantedRate = 0.0;
 
-    std::atomic<float> trimDb { 0.0f };
-    std::atomic<double> timeShift { 0.0 };
-    std::atomic<bool> matched { true }, listening { false };
     std::atomic<Status> status { Status::none };
-    std::atomic<double> referenceLufs { -INFINITY }, mixLufs { -INFINITY }, appliedGainDb { 0.0 };
+    std::atomic<double> referenceLufs { -INFINITY };
 
     // Loader thread only: every file read, until no program uses it.
     std::map<juce::String, std::shared_ptr<const Audio>> files;
-
-    // Published to the audio thread the way the Gabber Kick's render is: a
-    // try-lock to take, and every one ever handed out kept here until no one
-    // else holds it, so the audio thread never frees one.
-    mutable juce::SpinLock publishLock;
-    std::shared_ptr<const Program> published;
-    std::vector<std::shared_ptr<const Program>> retained;
-
-    // Audio thread only.
-    std::shared_ptr<const Program> live;
-    LoudnessMeter mixMeter;
-    double lastMixLufs = -INFINITY;
-    bool wasPlaying = false;
-    float mixAmount = 1.0f;            // 1: the mix, 0: the reference
-    double gainNow = 1.0;
 
     Loader loader { *this };
 

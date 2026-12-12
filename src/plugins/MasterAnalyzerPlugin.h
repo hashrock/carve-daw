@@ -1,13 +1,9 @@
 #pragma once
 
-#include <array>
-#include <atomic>
+#include <cmath>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-#include "Loudness.h"
-
-namespace te = tracktion;
+#include "KernelPlugin.h"
+#include "MasterAnalyzerKernel.h"
 
 namespace carve::plugins
 {
@@ -23,33 +19,20 @@ namespace carve::plugins
 // The audio thread measures loudness (momentary, short-term, integrated, LRA),
 // true peak, sample peak, correlation and balance, and keeps the last few
 // thousand samples and the last minute of loudness in rings that the
-// Analyzer window draws from. Nothing is allocated or locked.
-class MasterAnalyzerPlugin : public te::Plugin
+// Analyzer window draws from. Nothing is allocated or locked. The measuring
+// is MasterAnalyzerKernel's, on Carve's plugin type; this is what the window
+// reads it through.
+class MasterAnalyzerPlugin : public KernelPlugin<MasterAnalyzerKernel>
 {
 public:
-    explicit MasterAnalyzerPlugin (te::PluginCreationInfo);
-    ~MasterAnalyzerPlugin() override;
+    explicit MasterAnalyzerPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
-    static const char* getPluginName()  { return NEEDS_TRANS ("Master Analyzer"); }
-    static const char* xmlTypeName;
-
-    juce::String getName() const override             { return "Master Analyzer"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "Analyzer"; }
-    juce::String getSelectableDescription() override  { return TRANS ("Master Analyzer"); }
-
-    int getNumOutputChannelsGivenInputs (int numInputChannels) override  { return juce::jmin (numInputChannels, 2); }
-
-    void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override {}
-    void applyToBuffer (const te::PluginRenderContext&) override;
-
-    void setMonitorGainDb (float db)  { monitorGain.store (juce::Decibels::decibelsToGain (db), std::memory_order_relaxed); }
+    void setMonitorGainDb (float db)  { getShared().monitorGain.store (juce::Decibels::decibelsToGain (db), std::memory_order_relaxed); }
 
     // Starts the integrated loudness, the range and the peaks over. Playback
     // starting does too, if resetOnPlay.
-    void requestReset()                 { resetRequested.store (true, std::memory_order_relaxed); }
-    void setResetOnPlay (bool shouldReset)  { resetOnPlay.store (shouldReset, std::memory_order_relaxed); }
+    void requestReset()                     { getShared().resetRequested.store (true, std::memory_order_relaxed); }
+    void setResetOnPlay (bool shouldReset)  { getShared().resetOnPlay.store (shouldReset, std::memory_order_relaxed); }
 
     struct Readings
     {
@@ -61,42 +44,58 @@ public:
         double sampleRate = 48000.0;
     };
 
-    Readings getReadings() const;
+    Readings getReadings() const
+    {
+        const auto& s = getShared();
+        Readings r;
+        r.momentary = s.momentary.load (std::memory_order_relaxed);
+        r.shortTerm = s.shortTerm.load (std::memory_order_relaxed);
+        r.integrated = s.integrated.load (std::memory_order_relaxed);
+        r.range = s.range.load (std::memory_order_relaxed);
+        r.truePeakDb = s.truePeak.load (std::memory_order_relaxed);
+        r.samplePeakDb[0] = s.samplePeak[0].load (std::memory_order_relaxed);
+        r.samplePeakDb[1] = s.samplePeak[1].load (std::memory_order_relaxed);
+        r.correlation = s.correlation.load (std::memory_order_relaxed);
+        r.balance = s.balance.load (std::memory_order_relaxed);
+        r.sampleRate = sampleRate;
+        return r;
+    }
 
     // The last samples heard, newest last, as left and right; `count` up to
     // ringSize. Read while being written: a torn read is a frame drawn a
     // block late.
-    static constexpr int ringSize = 16384;
-    void copyRecentSamples (float* left, float* right, int count) const;
+    static constexpr int ringSize = MasterAnalyzerKernel::ringSize;
+
+    void copyRecentSamples (float* left, float* right, int count) const
+    {
+        const auto& s = getShared();
+        count = juce::jmin (count, ringSize);
+        const int end = s.ringWrite.load (std::memory_order_acquire);
+
+        for (int i = 0; i < count; ++i)
+        {
+            const int at = (end - count + i + ringSize) % ringSize;
+            left[i] = s.ring[0][(size_t) at].load (std::memory_order_relaxed);
+            right[i] = s.ring[1][(size_t) at].load (std::memory_order_relaxed);
+        }
+    }
 
     // The last minute of loudness, one entry every 100ms, newest last.
-    static constexpr int historySize = 600;
-    void copyHistory (float* momentary, float* shortTerm, int count) const;
+    static constexpr int historySize = MasterAnalyzerKernel::historySize;
 
-private:
-    std::atomic<float> monitorGain { 1.0f };
-    std::atomic<bool> resetRequested { false }, resetOnPlay { true };
+    void copyHistory (float* momentary, float* shortTerm, int count) const
+    {
+        const auto& s = getShared();
+        count = juce::jmin (count, historySize);
+        const int end = s.historyWrite.load (std::memory_order_acquire);
 
-    // Published readings.
-    std::atomic<double> momentaryNow { -INFINITY }, shortTermNow { -INFINITY }, integratedNow { -INFINITY },
-                        rangeNow { 0.0 }, truePeakNow { -INFINITY }, correlationNow { 1.0 }, balanceNow { 0.0 };
-    std::array<std::atomic<double>, 2> samplePeakNow;
-
-    std::array<std::array<std::atomic<float>, ringSize>, 2> ring;
-    std::atomic<int> ringWrite { 0 };
-
-    std::array<std::array<std::atomic<float>, historySize>, 2> history;
-    std::atomic<int> historyWrite { 0 };
-
-    // Audio thread only.
-    LoudnessMeter loudness;
-    TruePeakMeter truePeak;
-    long long lastStep = 0;
-    bool wasPlaying = false;
-    double sumLR = 0.0, sumLL = 0.0, sumRR = 0.0, decay = 0.999;
-    std::array<float, 4096> scratchL {}, scratchR {};
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasterAnalyzerPlugin)
+        for (int i = 0; i < count; ++i)
+        {
+            const int at = (end - count + i + historySize) % historySize;
+            momentary[i] = s.history[0][(size_t) at].load (std::memory_order_relaxed);
+            shortTerm[i] = s.history[1][(size_t) at].load (std::memory_order_relaxed);
+        }
+    }
 };
 
 } // namespace carve::plugins

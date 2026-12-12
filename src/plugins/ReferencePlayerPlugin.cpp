@@ -1,5 +1,4 @@
 #include "ReferencePlayerPlugin.h"
-#include "base/RealtimeScope.h"
 
 #include <algorithm>
 
@@ -10,9 +9,7 @@ namespace carve::plugins
 
 namespace
 {
-    constexpr double crossfadeSeconds = 0.015;      // A to B and back, without a click
     constexpr double longestSeconds = 20.0 * 60.0;  // a file longer than this is read only this far
-    constexpr double maxMatchDb = 30.0;
 
     // The average spectrum of some audio: Hann-windowed frames, half
     // overlapped, their power averaged, mid (L+R)/2 as the analyzer sees a
@@ -56,25 +53,23 @@ namespace
     }
 } // namespace
 
-const char* ReferencePlayerPlugin::xmlTypeName = "carveReferencePlayer";
-
-ReferencePlayerPlugin::ReferencePlayerPlugin (te::PluginCreationInfo info) : te::Plugin (info)
+ReferencePlayerPlugin::ReferencePlayerPlugin (te::PluginCreationInfo info) : KernelPlugin (info)
 {
     loader.startThread (juce::Thread::Priority::low);
 }
 
 ReferencePlayerPlugin::~ReferencePlayerPlugin()
 {
-    notifyListenersOfDeletion();
     loader.stopThread (5000);
 }
 
 //==============================================================================
 void ReferencePlayerPlugin::setClips (std::vector<Clip> clips, float trim, bool levelMatched, double shift)
 {
-    trimDb.store (trim, std::memory_order_relaxed);
-    matched.store (levelMatched, std::memory_order_relaxed);
-    timeShift.store (shift, std::memory_order_relaxed);
+    auto& shared = getShared();
+    shared.trimDb.store (trim, std::memory_order_relaxed);
+    shared.matched.store (levelMatched, std::memory_order_relaxed);
+    shared.timeShift.store (shift, std::memory_order_relaxed);
 
     std::sort (clips.begin(), clips.end(), [] (const Clip& a, const Clip& b) { return a.start < b.start; });
 
@@ -90,20 +85,9 @@ void ReferencePlayerPlugin::setClips (std::vector<Clip> clips, float trim, bool 
     loader.notify();
 }
 
-void ReferencePlayerPlugin::setListening (bool shouldPlayReference)
-{
-    listening.store (shouldPlayReference, std::memory_order_relaxed);
-}
-
-std::shared_ptr<const ReferencePlayerPlugin::Program> ReferencePlayerPlugin::getProgram() const
-{
-    const juce::SpinLock::ScopedLockType sl (publishLock);
-    return published;
-}
-
 std::shared_ptr<const ReferencePlayerPlugin::Spectrum> ReferencePlayerPlugin::getReferenceSpectrum() const
 {
-    const auto program = getProgram();
+    const auto program = getShared().program.get();
     return program != nullptr ? program->spectrum : nullptr;
 }
 
@@ -172,24 +156,13 @@ void ReferencePlayerPlugin::buildIfStale()
         rate = wantedRate;
     }
 
-    if (const auto current = getProgram(); current != nullptr ? current->clips == clips && std::abs (current->sampleRate - rate) < 1.0e-6
+    if (const auto current = getShared().program.get(); current != nullptr ? current->clips == clips && std::abs (current->sampleRate - rate) < 1.0e-6
                                                                 : clips.empty())
         return;
 
-    auto publish = [this] (std::shared_ptr<const Program> program)
-    {
-        {
-            const juce::SpinLock::ScopedLockType sl (publishLock);
-            published = program;
-        }
-
-        retained.erase (std::remove_if (retained.begin(), retained.end(),
-                                        [] (const auto& held) { return held.use_count() == 1; }),
-                        retained.end());
-
-        if (program != nullptr)
-            retained.push_back (std::move (program));
-    };
+    // The kernel's Exchange keeps every program it replaces until nobody
+    // else holds it, so the audio thread never frees one.
+    auto publish = [this] (std::shared_ptr<const Program> program) { getShared().program.publish (std::move (program)); };
 
     if (clips.empty() || rate <= 0.0)
     {
@@ -287,8 +260,7 @@ void ReferencePlayerPlugin::buildIfStale()
 //==============================================================================
 void ReferencePlayerPlugin::initialise (const te::PluginInitialisationInfo& info)
 {
-    mixMeter.prepare (info.sampleRate);
-    wasPlaying = false;
+    KernelPlugin::initialise (info);
 
     {
         const juce::ScopedLock sl (requestLock);
@@ -300,113 +272,6 @@ void ReferencePlayerPlugin::initialise (const te::PluginInitialisationInfo& info
     }
 
     loader.notify();
-}
-
-void ReferencePlayerPlugin::applyToBuffer (const te::PluginRenderContext& fc)
-{
-    CARVE_REALTIME_SCOPE;
-
-    if (fc.destBuffer == nullptr)
-        return;
-
-    SCOPED_REALTIME_CHECK
-
-    // An export is the mix.
-    if (fc.isRendering)
-        return;
-
-    {
-        const juce::SpinLock::ScopedTryLockType sl (publishLock);
-
-        if (sl.isLocked())
-            live = published;
-    }
-
-    auto& buffer = *fc.destBuffer;
-    const int numChannels = juce::jmin (2, buffer.getNumChannels());
-    const int n = fc.bufferNumSamples;
-
-    if (numChannels == 0 || n <= 0)
-        return;
-
-    float* channels[2] {};
-    for (int ch = 0; ch < numChannels; ++ch)
-        channels[ch] = buffer.getWritePointer (ch, fc.bufferStartSample);
-
-    // Each run of playback measures the mix afresh -- it may have changed --
-    // keeping the last run's figure until this one has one of its own.
-    const bool playing = fc.isPlaying;
-
-    if (playing && ! wasPlaying)
-    {
-        if (mixMeter.hasMeasured())
-            lastMixLufs = mixMeter.integrated();
-
-        mixMeter.reset();
-    }
-
-    wasPlaying = playing;
-
-    const bool reference = playing && live != nullptr && listening.load (std::memory_order_relaxed);
-
-    // The mix is measured while it is what is heard, and only then.
-    if (playing && ! reference && mixAmount >= 1.0f)
-        mixMeter.process (channels, numChannels, n);
-
-    const auto mix = mixMeter.hasMeasured() ? mixMeter.integrated() : lastMixLufs;
-    mixLufs.store (mix, std::memory_order_relaxed);
-
-    double gainDb = trimDb.load (std::memory_order_relaxed);
-
-    if (live != nullptr && matched.load (std::memory_order_relaxed) && std::isfinite (mix) && std::isfinite (live->lufs))
-        gainDb += juce::jlimit (-maxMatchDb, maxMatchDb, mix - live->lufs);
-
-    appliedGainDb.store (gainDb, std::memory_order_relaxed);
-
-    const float target = reference ? 0.0f : 1.0f;
-
-    if (mixAmount >= 1.0f && target >= 1.0f)
-        return;   // A, and not on the way back from B
-
-    const auto first = (juce::int64) std::llround ((fc.editTime.getStart().inSeconds()
-                                                    + timeShift.load (std::memory_order_relaxed)) * sampleRate);
-
-    const auto fadeStep = (float) (1.0 / (crossfadeSeconds * sampleRate));
-    const auto gainTarget = juce::Decibels::decibelsToGain (gainDb);
-    const auto gainStep = (gainTarget - gainNow) / n;
-    const Program::Placed* clip = nullptr;
-
-    for (int i = 0; i < n; ++i)
-    {
-        mixAmount = target < mixAmount ? juce::jmax (target, mixAmount - fadeStep) : juce::jmin (target, mixAmount + fadeStep);
-        gainNow += gainStep;
-
-        // The clip under the playhead; a gap between clips is silence.
-        const auto at = first + i;
-
-        if (live != nullptr && (clip == nullptr || at < clip->start || at >= clip->start + clip->length))
-        {
-            clip = nullptr;
-
-            for (const auto& p : live->placed)
-                if (at >= p.start && at < p.start + p.length)
-                {
-                    clip = &p;
-                    break;
-                }
-        }
-
-        const auto inFile = clip != nullptr ? clip->fileOffset + (at - clip->start) : (juce::int64) -1;
-        const bool inside = clip != nullptr && inFile >= 0 && inFile < clip->audio->samples.getNumSamples();
-
-        for (int ch = 0; ch < numChannels; ++ch)
-        {
-            const auto ref = inside ? clip->audio->samples.getSample (ch, (int) inFile) * (float) gainNow : 0.0f;
-            channels[ch][i] = channels[ch][i] * mixAmount + ref * (1.0f - mixAmount);
-        }
-    }
-
-    gainNow = gainTarget;
 }
 
 } // namespace carve::plugins

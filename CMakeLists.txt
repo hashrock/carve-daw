@@ -508,10 +508,13 @@ set(CARVE_CORE_SOURCES
     src/plugins/LimiterPlugin.h
     src/plugins/BusCompressorPlugin.h
     src/plugins/Loudness.h
+    src/plugins/ReferencePlayerKernel.h
+    src/plugins/ReferencePlayerKernel.cpp
     src/plugins/ReferencePlayerPlugin.h
     src/plugins/ReferencePlayerPlugin.cpp
+    src/plugins/MasterAnalyzerKernel.h
+    src/plugins/MasterAnalyzerKernel.cpp
     src/plugins/MasterAnalyzerPlugin.h
-    src/plugins/MasterAnalyzerPlugin.cpp
     src/plugins/StereoImagerPlugin.h
     src/plugins/DrumSynthKernel.h
     src/plugins/DrumSynthKernel.cpp
@@ -595,8 +598,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/VocalModelKernel.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
-    src/plugins/NoteMonitorPlugin.h
-    src/plugins/NoteMonitorPlugin.cpp)
+    src/plugins/NoteMonitorKernel.h
+    src/plugins/NoteMonitorKernel.cpp
+    src/plugins/NoteMonitorPlugin.h)
 
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
@@ -1622,6 +1626,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
         src/plugins/BassModel.cpp
+        src/plugins/NoteMonitorKernel.cpp
+        src/plugins/MasterAnalyzerKernel.cpp
+        src/plugins/ReferencePlayerKernel.cpp
         src/plugins/DrumModelModal.cpp
         src/plugins/DrumModelSnare.cpp
         src/plugins/DrumModelKit.cpp
@@ -1635,6 +1642,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
         tests/SlateSamplerTests.cpp
+        tests/UtilityKernelTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
         tests/EffectChainTests.cpp
