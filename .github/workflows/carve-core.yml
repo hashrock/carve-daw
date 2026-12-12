@@ -32,10 +32,14 @@ jobs:
 
       # Edition 2024 and let chains: stable 1.88 or later.
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'Linux' && 'wasm32-unknown-unknown' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: carve-core
+          workspaces: |
+            carve-core
+            carve-core/web -> ../target
 
       # The default "device" feature plays through cpal, which on Linux is
       # ALSA.
@@ -54,3 +58,15 @@ jobs:
       # CARVE_RUST_WAVETABLE): without the device.
       - name: Build without the device
         run: cargo build --release --lib --no-default-features
+
+      # The web playground (web/, docs/web.md): its tests natively, then the
+      # wasm the page loads, checked headless in node. Once is enough.
+      - name: Web playground
+        if: runner.os == 'Linux'
+        working-directory: carve-core/web
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/carve-core/target
+        run: |
+          cargo test --release
+          cargo build --release --lib --target wasm32-unknown-unknown
+          node check.mjs "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/carve_web.wasm"

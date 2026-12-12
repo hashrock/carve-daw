@@ -1,0 +1,652 @@
+// The playground page: controls built from generators.json (the app's own
+// parameter tables and factory presets, dumped by carve-render), a patch in
+// the app's format kept in localStorage, and the audio in worklet.js.
+//
+// The patch is the PLUGIN element's properties, the same map a .carvepreset
+// holds, so a sound made here goes back into the app as a preset file.
+
+const STORE = "carve-web-playground";
+const STRUCTURAL = new Set(["type", "id", "enabled", "process", "windowX", "windowY", "windowLocked", "quickParamName", "carveEffectId"]);
+
+const el = (id) => document.getElementById(id);
+const status = el("status");
+
+let generators = [];
+let state = loadState();
+let audio = null; // { ctx, node, analyser }
+let buildId = null;
+
+// ---------------------------------------------------------------------------
+// State
+
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && s.patches) return s;
+  } catch {}
+  return { type: "carveWavetable", patches: {}, presetNames: {}, bpm: 120, loop: false, patterns: {}, bases: {}, velocity: 100 };
+}
+
+function save() {
+  localStorage.setItem(STORE, JSON.stringify(state));
+}
+
+const gen = () => generators.find((g) => g.type === state.type) ?? generators[0];
+const patch = () => (state.patches[state.type] ??= structuredClone(gen().presets[0].settings));
+
+function setStatus(text, error = false) {
+  status.textContent = text;
+  status.classList.toggle("error", error);
+}
+
+// ---------------------------------------------------------------------------
+// Values: the app's NormalisableRange (start, end, interval, skew), and the
+// app's value text, its unit read from what the app shows at the default.
+
+function toProportion(p, v) {
+  let x = (v - p.min) / (p.max - p.min);
+  x = Math.min(1, Math.max(0, x));
+  return p.skew !== 1 && x > 0 ? Math.exp(Math.log(x) * p.skew) : x;
+}
+
+function fromProportion(p, x) {
+  if (p.skew !== 1 && x > 0) x = Math.exp(Math.log(x) / p.skew);
+  let v = p.min + (p.max - p.min) * x;
+  if (p.interval > 0) v = p.min + Math.round((v - p.min) / p.interval) * p.interval;
+  return Math.min(p.max, Math.max(p.min, Number(v.toPrecision(7))));
+}
+
+function unitOf(p) {
+  const t = p.text ?? "";
+  const n = parseFloat(t.replace(/[^0-9.+-]/g, ""));
+  if (/%$/.test(t)) return p.min < 0 ? "bipolar" : "percent";
+  if (/kHz|Hz/.test(t)) return "hz";
+  if (/ms$| s$/.test(t)) return "seconds";
+  if (/st$/.test(t)) return "semitones";
+  if (/ct$/.test(t)) return "cents";
+  if (/^(C|L\d+|R\d+)$/.test(t)) return "pan";
+  if (/dB/.test(t)) return p.default > 0 && Math.abs(n - 20 * Math.log10(p.default)) < 0.11 ? "gain" : "db";
+  return "plain";
+}
+
+const signed = (x, d = 0) => (x > 0 ? "+" : "") + x.toFixed(d);
+
+function format(p, v) {
+  switch ((p.unit ??= unitOf(p))) {
+    case "percent": return Math.round(v * 100) + "%";
+    case "bipolar": return signed(Math.round(v * 100)) + "%";
+    case "hz": return v < 1000 ? v.toFixed(v < 10 ? 2 : 0) + " Hz" : (v / 1000).toFixed(2) + " kHz";
+    case "seconds": return v < 1 ? (v * 1000).toFixed(v < 0.01 ? 1 : 0) + " ms" : v.toFixed(2) + " s";
+    case "semitones": return signed(Math.round(v)) + " st";
+    case "cents": return signed(Math.round(v)) + " ct";
+    case "pan": { const x = Math.round(v * 100); return x === 0 ? "C" : (x < 0 ? "L" : "R") + Math.abs(x); }
+    case "gain": return v <= 0 ? "-inf dB" : (20 * Math.log10(v)).toFixed(1) + " dB";
+    case "db": return v.toFixed(1) + " dB";
+    default: return String(Number(v.toPrecision(4)));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Controls
+
+function groupOf(g, name) {
+  if (g.type === "carveGabberKick") return "Kick";
+  const m = name.match(/^(A|B|Sub|Noise|Amp|Env \d|LFO \d|Mod \d+)\b/);
+  if (m) return m[1];
+  if (/^(Cutoff|Resonance|Filter|Key Track)/.test(name)) return "Filter";
+  if (/^(Closed|Open) Hat/.test(name)) return "Hats";
+  if (g.type === "carveWavetable") return "Voice";
+  return name.split(" ")[0];
+}
+
+function shortName(group, name) {
+  return name.startsWith(group + " ") ? name.slice(group.length + 1) : name;
+}
+
+const controls = new Map(); // property -> { update(value) }
+
+function buildControls() {
+  const g = gen();
+  const root = el("controls");
+  root.replaceChildren();
+  controls.clear();
+
+  const groups = new Map();
+  const groupEl = (name) => {
+    if (!groups.has(name)) {
+      const div = document.createElement("div");
+      div.className = "group";
+      div.innerHTML = `<h3></h3>`;
+      div.firstChild.textContent = name;
+      groups.set(name, div);
+      root.append(div);
+    }
+    return groups.get(name);
+  };
+
+  // Choices first within their group (an osc's table before its knobs).
+  for (const c of g.choices) groupEl(groupOf(g, c.name)).append(choiceControl(c, shortName(groupOf(g, c.name), c.name)));
+  for (const p of g.params) groupEl(groupOf(g, p.name)).append(paramControl(p, shortName(groupOf(g, p.name), p.name)));
+
+  if (g.type === "carveGabberKick") root.append(stagesEditor());
+  refreshControls();
+}
+
+function paramControl(p, label) {
+  const row = document.createElement("div");
+  row.className = "param";
+  row.innerHTML = `<label></label><input type="range" min="0" max="1000" step="1"><span class="value"></span>`;
+  const [lab, slider, value] = row.children;
+  lab.textContent = label;
+  lab.title = `${p.name} (${p.property}) — double-click to reset`;
+  slider.oninput = () => setProp(p.property, fromProportion(p, slider.value / 1000));
+  row.ondblclick = () => setProp(p.property, undefined);
+  controls.set(p.property, {
+    update(v) {
+      const current = v ?? p.default;
+      slider.value = Math.round(toProportion(p, current) * 1000);
+      value.textContent = format(p, current);
+      row.classList.toggle("changed", v !== undefined && Math.abs(v - p.default) > 1e-9);
+    },
+  });
+  return row;
+}
+
+function choiceControl(c, label) {
+  const row = document.createElement("div");
+  row.className = "param";
+  row.innerHTML = `<label></label>`;
+  row.firstChild.textContent = label;
+  row.firstChild.title = `${c.name} (${c.property})`;
+  let input;
+  if (c.toggle) {
+    input = document.createElement("input");
+    input.type = "checkbox";
+    input.onchange = () => setProp(c.property, input.checked ? 1 : 0);
+  } else {
+    input = document.createElement("select");
+    c.options.forEach((name, i) => input.add(new Option(name, String(c.first + i))));
+    input.onchange = () => setProp(c.property, Number(input.value));
+  }
+  row.append(input);
+  controls.set(c.property, {
+    update(v) {
+      const current = Number(v ?? c.default);
+      if (c.toggle) input.checked = current !== 0;
+      else input.value = String(Math.trunc(current));
+      row.classList.toggle("changed", v !== undefined && Number(v) !== c.default);
+    },
+  });
+  return row;
+}
+
+// The Kick Designer's drive stages: JSON text in the tree (stagesToJson).
+function stagesEditor() {
+  const div = document.createElement("div");
+  div.className = "group";
+  div.style.gridColumn = "1 / -1";
+  div.innerHTML = `<h3>Stages (JSON)</h3><textarea spellcheck="false"></textarea>`;
+  const area = div.querySelector("textarea");
+  area.oninput = () => {
+    try {
+      const stages = JSON.parse(area.value);
+      if (!Array.isArray(stages)) throw new Error("not an array");
+      area.classList.remove("invalid");
+      setProp("stages", JSON.stringify(stages));
+    } catch {
+      area.classList.add("invalid");
+    }
+  };
+  controls.set("stages", {
+    update(v) {
+      if (document.activeElement === area) return;
+      // Absent, the kick is the first factory preset's (readPatchFromState).
+      const text = v ?? gen().presets.find((p) => p.settings.stages)?.settings.stages ?? "[]";
+      try { area.value = JSON.stringify(JSON.parse(text), null, 1); } catch { area.value = text; }
+    },
+  });
+  return div;
+}
+
+function refreshControls() {
+  const p = patch();
+  for (const [prop, c] of controls) c.update(p[prop]);
+  const area = el("patch-json");
+  if (document.activeElement !== area) area.value = JSON.stringify(p, null, 2);
+  area.classList.remove("invalid");
+}
+
+function setProp(property, value) {
+  const p = patch();
+  if (value === undefined) delete p[property];
+  else p[property] = value;
+  patchChanged();
+}
+
+function patchChanged() {
+  save();
+  refreshControls();
+  post({ type: "patch", patch: patch() });
+}
+
+// ---------------------------------------------------------------------------
+// Generators and presets
+
+function fillGenerators() {
+  const sel = el("generator");
+  sel.replaceChildren(...generators.map((g) => new Option(g.name, g.type)));
+  sel.value = gen().type;
+  sel.onchange = () => selectGenerator(sel.value);
+}
+
+function fillPresets() {
+  const sel = el("preset");
+  sel.replaceChildren(...gen().presets.map((p, i) => new Option(p.name, String(i))));
+  const name = state.presetNames[state.type];
+  const i = gen().presets.findIndex((p) => p.name === name);
+  sel.value = String(Math.max(0, i));
+  sel.onchange = () => loadPreset(Number(sel.value));
+}
+
+function loadPreset(i) {
+  const p = gen().presets[i];
+  state.patches[state.type] = structuredClone(p.settings);
+  state.presetNames[state.type] = p.name;
+  patchChanged();
+}
+
+function selectGenerator(type) {
+  state.type = type;
+  save();
+  el("generator").value = type;
+  fillPresets();
+  buildControls();
+  fillPatterns();
+  updatePiano();
+  post({ type: "generator", appType: type, patch: patch() });
+  sendLoop(true);
+}
+
+// ---------------------------------------------------------------------------
+// Patch text, .carvepreset in and out
+
+el("patch-json").oninput = (e) => {
+  try {
+    const v = JSON.parse(e.target.value);
+    if (typeof v !== "object" || Array.isArray(v) || v === null) throw new Error();
+    e.target.classList.remove("invalid");
+    state.patches[state.type] = v;
+    save();
+    for (const [prop, c] of controls) c.update(v[prop]);
+    post({ type: "patch", patch: v });
+  } catch {
+    e.target.classList.add("invalid");
+  }
+};
+
+el("reset-patch").onclick = () => loadPreset(Number(el("preset").value));
+
+const xmlEscape = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function presetName() {
+  const base = state.presetNames[state.type] ?? "Init";
+  return base.replace(/^.*?: /, "") + " (web)";
+}
+
+function carvePreset(name) {
+  const attrs = Object.entries(patch())
+    .map(([k, v]) => ` ${k}="${xmlEscape(typeof v === "boolean" ? (v ? 1 : 0) : v)}"`)
+    .join("");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n\n<CARVEPRESET name="${xmlEscape(name)}" pluginType="${state.type}" version="1">\n  <PLUGIN type="${state.type}"${attrs}/>\n</CARVEPRESET>\n`;
+}
+
+el("copy-preset").onclick = async () => {
+  await navigator.clipboard.writeText(carvePreset(presetName()));
+  setStatus(`Copied. Save it as <app settings>/Presets/${state.type}/<name>.carvepreset`);
+};
+
+el("download-preset").onclick = () => {
+  const name = prompt("Preset name", presetName());
+  if (!name) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([carvePreset(name)], { type: "application/xml" }));
+  a.download = name + ".carvepreset";
+  a.click();
+  setStatus(`Put it in ~/Library/Carve DAW/Presets/${state.type}/ and pick it from the preset menu.`);
+};
+
+// A .carvepreset, a song's <PLUGIN> element, or a JSON object of properties.
+function importText(text) {
+  text = text.trim();
+  let type = null;
+  let props = {};
+  if (text.startsWith("{")) {
+    props = JSON.parse(text);
+    type = props.type ?? null;
+  } else {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    if (doc.querySelector("parsererror")) throw new Error("not XML or JSON");
+    const root = doc.documentElement;
+    const plugin = root.tagName === "PLUGIN" ? root : root.querySelector("PLUGIN");
+    if (!plugin) throw new Error("no <PLUGIN> element");
+    type = root.getAttribute("pluginType") ?? plugin.getAttribute("type");
+    for (const a of plugin.attributes) {
+      const n = Number(a.value);
+      props[a.name] = a.value.trim() !== "" && Number.isFinite(n) ? n : a.value;
+    }
+    if (plugin.querySelector("WAVETABLE_A, WAVETABLE_B")) setStatus("Imported tables are not played here: the factory table numbers are.", true);
+  }
+  for (const k of STRUCTURAL) delete props[k];
+  if (type && !generators.some((g) => g.type === type)) throw new Error(`'${type}' is not a generator carve-core plays`);
+  if (type && type !== state.type) selectGenerator(type);
+  state.patches[state.type] = props;
+  state.presetNames[state.type] = "Imported";
+  patchChanged();
+}
+
+el("import-button").onclick = () => {
+  try {
+    importText(el("import").value);
+    setStatus("Imported.");
+  } catch (err) {
+    setStatus(String(err.message ?? err), true);
+  }
+};
+
+document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+document.addEventListener("dragleave", () => document.body.classList.remove("dragging"));
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  document.body.classList.remove("dragging");
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  try {
+    importText(await file.text());
+    setStatus(`Imported ${file.name}.`);
+  } catch (err) {
+    setStatus(String(err.message ?? err), true);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Audio
+
+function post(message) {
+  audio?.node.port.postMessage(message);
+}
+
+async function compileWasm() {
+  const response = await fetch("carve_web.wasm", { cache: "no-store" });
+  if (!response.ok) throw new Error("carve_web.wasm is missing: run scripts/web-playground.sh");
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+async function startAudio() {
+  if (audio) {
+    await audio.ctx.resume();
+    return;
+  }
+  const ctx = new AudioContext({ latencyHint: "interactive" });
+  await ctx.audioWorklet.addModule("worklet.js");
+  const module = await compileWasm();
+  const node = new AudioWorkletNode(ctx, "carve", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { module } });
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 4096;
+  // The scope sees the generator as it is; the output level is only for
+  // listening (the app's master and its limiter are not here).
+  const out = ctx.createGain();
+  out.gain.value = Math.pow(10, state.outLevel / 20);
+  node.connect(analyser);
+  node.connect(out);
+  out.connect(ctx.destination);
+  node.port.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === "error") setStatus(m.message, true);
+    else if (m.type === "ok" && status.classList.contains("error")) setStatus("");
+  };
+  audio = { ctx, node, analyser, out };
+  post({ type: "bpm", bpm: state.bpm });
+  post({ type: "generator", appType: state.type, patch: patch() });
+  sendLoop(true);
+  el("start").textContent = "Audio on";
+  el("start").classList.remove("primary");
+  setStatus(`${ctx.sampleRate} Hz`);
+  draw();
+}
+
+el("start").onclick = () => startAudio().catch((err) => setStatus(String(err), true));
+
+// A rebuild: the wasm swaps in under the same patch; anything else reloads
+// the page (the patch is in localStorage).
+async function pollBuild() {
+  try {
+    const r = await fetch("build-id.txt", { cache: "no-store" });
+    if (r.ok) {
+      const text = (await r.text()).trim();
+      const [wasm, assets] = text.split(" ");
+      if (buildId && assets !== buildId.assets) return location.reload();
+      if (buildId && wasm !== buildId.wasm && audio) {
+        post({ type: "module", module: await compileWasm() });
+        setStatus("Reloaded the wasm.");
+      }
+      buildId = { wasm, assets };
+    }
+  } catch {}
+  setTimeout(pollBuild, 700);
+}
+
+// ---------------------------------------------------------------------------
+// Playing: computer keys, the on-screen piano, Web MIDI, the loop
+
+const KEYS = "awsedftgyhujkolp;";
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 2);
+const base = () => (state.bases[state.type] ??= state.type === "carveWavetable" ? 60 : 36);
+const down = new Set();
+
+function noteOn(n, velocity = state.velocity) {
+  post({ type: "midi", data: [0x90, n, velocity] });
+  document.querySelector(`.key[data-note="${n}"]`)?.classList.add("down");
+}
+
+function noteOff(n) {
+  post({ type: "midi", data: [0x80, n, 0] });
+  document.querySelector(`.key[data-note="${n}"]`)?.classList.remove("down");
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea, select") || e.metaKey || e.ctrlKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  const i = KEYS.indexOf(k);
+  if (i >= 0) {
+    const n = base() + i;
+    if (!down.has(k)) { down.add(k); noteOn(n); }
+  } else if (k === "z" || k === "x") {
+    state.bases[state.type] = Math.min(108, Math.max(12, base() + (k === "z" ? -12 : 12)));
+    save();
+    updatePiano();
+  } else if (k === "c" || k === "v") {
+    state.velocity = Math.min(127, Math.max(1, state.velocity + (k === "c" ? -16 : 16)));
+    save();
+    updatePiano();
+  } else if (k === "escape") {
+    post({ type: "panic" });
+    document.querySelectorAll(".key.down").forEach((x) => x.classList.remove("down"));
+  } else return;
+  e.preventDefault();
+});
+
+document.addEventListener("keyup", (e) => {
+  const k = e.key.toLowerCase();
+  if (down.delete(k)) noteOff(base() + KEYS.indexOf(k));
+});
+
+function updatePiano() {
+  el("octave").textContent = noteName(base());
+  el("velocity").textContent = state.velocity;
+  const piano = el("piano");
+  piano.replaceChildren();
+  const width = 100 / 15; // two octaves and a C: fifteen white keys
+  let white = 0;
+  for (let n = base(); n <= base() + 24; n++) {
+    const black = [1, 3, 6, 8, 10].includes(n % 12);
+    const key = document.createElement("div");
+    key.className = "key " + (black ? "black" : "white");
+    key.dataset.note = n;
+    key.style.left = (black ? white * width - width * 0.3 : white * width) + "%";
+    key.style.width = (black ? width * 0.6 : width) + "%";
+    const label = document.createElement("span");
+    const k = KEYS[n - base()];
+    label.textContent = (n % 12 === 0 ? noteName(n) : "") + (k ? ` ${k.toUpperCase()}` : "");
+    key.append(label);
+    key.onpointerdown = (e) => { key.setPointerCapture(e.pointerId); noteOn(n); };
+    key.onpointerup = key.onpointercancel = () => noteOff(n);
+    piano.append(key);
+    if (!black) white++;
+  }
+}
+
+async function startMidi() {
+  if (!navigator.requestMIDIAccess) return;
+  try {
+    const access = await navigator.requestMIDIAccess();
+    const listen = () => {
+      const names = [];
+      for (const input of access.inputs.values()) {
+        input.onmidimessage = (m) => post({ type: "midi", data: Array.from(m.data) });
+        names.push(input.name);
+      }
+      el("midi-status").textContent = names.length ? `MIDI: ${names.join(", ")}` : "";
+    };
+    access.onstatechange = listen;
+    listen();
+  } catch {}
+}
+
+// Loops for hearing a patch while turning its knobs. Steps are sixteenths;
+// [step, note, velocity, length in steps].
+const PATTERNS = {
+  carveWavetable: {
+    "Arp": [[0, 48, 100, 1], [1, 55, 80, 1], [2, 60, 90, 1], [3, 63, 80, 1], [4, 67, 100, 1], [5, 63, 80, 1], [6, 60, 90, 1], [7, 55, 80, 1],
+      [8, 44, 100, 1], [9, 51, 80, 1], [10, 56, 90, 1], [11, 60, 80, 1], [12, 63, 100, 1], [13, 60, 80, 1], [14, 56, 90, 1], [15, 51, 80, 1]],
+    "Chords": [[0, 48, 90, 7], [0, 55, 90, 7], [0, 58, 90, 7], [0, 63, 90, 7], [8, 44, 90, 7], [8, 51, 90, 7], [8, 55, 90, 7], [8, 60, 90, 7]],
+    "Bass": [[0, 36, 110, 2], [3, 36, 80, 1], [6, 48, 100, 1], [8, 36, 110, 2], [10, 39, 90, 1], [12, 43, 100, 2], [14, 46, 90, 1]],
+    "Held note": [[0, 48, 100, 16]],
+  },
+  carveDrumSynth: {
+    "Beat": [[0, 36, 120, 1], [4, 38, 110, 1], [8, 36, 120, 1], [10, 36, 90, 1], [12, 38, 110, 1],
+      [0, 42, 80, 1], [2, 42, 60, 1], [4, 42, 80, 1], [6, 42, 60, 1], [8, 42, 80, 1], [10, 42, 60, 1], [12, 42, 80, 1], [14, 46, 80, 1]],
+    "Clap and toms": [[0, 36, 120, 1], [4, 39, 110, 1], [8, 36, 120, 1], [12, 39, 110, 1], [11, 50, 90, 1], [13, 45, 90, 1], [15, 41, 90, 1], [6, 56, 70, 1], [3, 37, 80, 1]],
+    "Kick": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],
+  },
+  carveGabberKick: {
+    "Four on the floor": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],
+    "Eighths": [0, 2, 4, 6, 8, 10, 12, 14].map((s) => [s, 36, s % 4 ? 100 : 127, 1]),
+    "Melodic": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 39, 120, 1], [12, 34, 120, 1]],
+  },
+};
+
+function fillPatterns() {
+  const sel = el("pattern");
+  const names = Object.keys(PATTERNS[state.type] ?? {});
+  sel.replaceChildren(...names.map((n) => new Option(n, n)));
+  sel.value = names.includes(state.patterns[state.type]) ? state.patterns[state.type] : names[0];
+  sel.onchange = () => { state.patterns[state.type] = sel.value; save(); sendLoop(true); };
+}
+
+function sendLoop(restart = false) {
+  const events = (PATTERNS[state.type]?.[el("pattern").value] ?? []).map(([step, note, velocity, length]) => ({ step, note, velocity, length }));
+  post({ type: "loop", loop: { on: state.loop, steps: 16, events }, restart });
+}
+
+el("loop").onchange = (e) => { state.loop = e.target.checked; save(); sendLoop(true); };
+el("out-level").onchange = (e) => {
+  state.outLevel = Math.min(6, Math.max(-40, Number(e.target.value) || 0));
+  e.target.value = state.outLevel;
+  save();
+  if (audio) audio.out.gain.value = Math.pow(10, state.outLevel / 20);
+};
+
+el("bpm").onchange = (e) => {
+  state.bpm = Math.min(300, Math.max(40, Number(e.target.value) || 120));
+  e.target.value = state.bpm;
+  save();
+  post({ type: "bpm", bpm: state.bpm });
+};
+
+// ---------------------------------------------------------------------------
+// Scope and spectrum
+
+function draw() {
+  const { analyser, ctx } = audio;
+  const scope = el("scope"), spectrum = el("spectrum");
+  const time = new Float32Array(analyser.fftSize);
+  const freq = new Float32Array(analyser.frequencyBinCount);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
+
+  const frame = () => {
+    analyser.getFloatTimeDomainData(time);
+    analyser.getFloatFrequencyData(freq);
+
+    let c = scope.getContext("2d");
+    c.clearRect(0, 0, scope.width, scope.height);
+    c.strokeStyle = accent;
+    c.beginPath();
+    // From a rising zero crossing, so a steady tone stands still.
+    let start = 0;
+    for (let i = 1; i < time.length / 2; i++) if (time[i - 1] < 0 && time[i] >= 0) { start = i; break; }
+    const span = 1024;
+    for (let x = 0; x < scope.width; x++) {
+      const v = time[start + Math.floor((x / scope.width) * span)] ?? 0;
+      const y = scope.height / 2 - v * scope.height * 0.45;
+      x ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.stroke();
+
+    c = spectrum.getContext("2d");
+    c.clearRect(0, 0, spectrum.width, spectrum.height);
+    c.fillStyle = "#2f323a";
+    for (const f of [100, 1000, 10000]) {
+      const x = (Math.log(f / 20) / Math.log(20000 / 20)) * spectrum.width;
+      c.fillRect(x, 0, 1, spectrum.height);
+    }
+    c.strokeStyle = accent;
+    c.beginPath();
+    const nyquist = ctx.sampleRate / 2;
+    for (let x = 0; x < spectrum.width; x++) {
+      const f = 20 * Math.pow(20000 / 20, x / spectrum.width);
+      const db = freq[Math.min(freq.length - 1, Math.round((f / nyquist) * freq.length))];
+      const y = spectrum.height * (1 - (Math.max(-100, db) + 100) / 100);
+      x ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.stroke();
+    requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+// ---------------------------------------------------------------------------
+
+async function main() {
+  const r = await fetch("generators.json", { cache: "no-store" });
+  generators = (await r.json()).generators;
+  if (!generators.some((g) => g.type === state.type)) state.type = generators[0].type;
+  state.outLevel ??= -6;
+  el("bpm").value = state.bpm;
+  el("out-level").value = state.outLevel;
+  el("loop").checked = state.loop;
+  fillGenerators();
+  fillPresets();
+  buildControls();
+  fillPatterns();
+  updatePiano();
+  startMidi();
+  pollBuild();
+  setStatus("Press Start audio, then play with A–; or turn on Loop.");
+}
+
+// For the console and for checks driving the page: the audio graph, the
+// state, and a way to play without the keyboard.
+window.playground = { audio: () => audio, state: () => state, noteOn, noteOff, importText, selectGenerator };
+
+main().catch((err) => setStatus(String(err), true));

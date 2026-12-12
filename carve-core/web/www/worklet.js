@@ -1,0 +1,180 @@
+// The audio side of the playground: carve-web.wasm in an AudioWorklet. The
+// page compiles the module and posts it here; this instantiates it, keeps one
+// Player (lib.rs) for the generator on show, feeds it the page's MIDI and the
+// loop's notes, and copies each 128-frame block out.
+//
+// A new module (the page saw a rebuild) replaces the instance in place: the
+// player is made again from the same generator and patch, so a rebuild costs
+// the notes that were sounding and nothing else.
+
+class CarveProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.w = null;
+    this.player = 0;
+    this.appType = null;
+    this.patch = {};
+    this.bpm = 120;
+    this.loop = { on: false, steps: 16, events: [] };
+    this.loopPos = 0; // samples into the loop
+    this.held = new Set(); // the loop's sounding notes, for its note-offs
+    this.port.onmessage = (e) => {
+      try {
+        this.receive(e.data);
+      } catch (err) {
+        this.report("error", String(err));
+      }
+    };
+    if (options.processorOptions?.module) this.load(options.processorOptions.module);
+  }
+
+  report(type, message) {
+    this.port.postMessage({ type, message });
+  }
+
+  load(module) {
+    try {
+      const instance = new WebAssembly.Instance(module, {});
+      this.dropPlayer();
+      this.w = instance.exports;
+      // All 64 factory tables, about a second: once here, rather than a
+      // stall on the audio thread the first time a patch picks each one.
+      this.w.cw_warm_tables();
+      this.report("loaded", "wasm loaded");
+      if (this.appType) this.makePlayer();
+    } catch (err) {
+      this.report("error", `could not load the wasm: ${err}`);
+    }
+  }
+
+  // Bytes into the wasm's memory: [pointer, length], freed by the caller.
+  put(text) {
+    const bytes = utf8(text);
+    const p = this.w.cw_alloc(bytes.length);
+    new Uint8Array(this.w.memory.buffer, p, bytes.length).set(bytes);
+    return [p, bytes.length];
+  }
+
+  error() {
+    const bytes = new Uint8Array(this.w.memory.buffer, this.w.cw_error_ptr(), this.w.cw_error_len());
+    return decodeURIComponent(escape(String.fromCharCode(...bytes)));
+  }
+
+  dropPlayer() {
+    if (this.w && this.player) this.w.cw_drop(this.player);
+    this.player = 0;
+    this.held.clear();
+  }
+
+  makePlayer() {
+    if (!this.w) return;
+    this.dropPlayer();
+    const [tp, tl] = this.put(this.appType);
+    const [pp, pl] = this.put(JSON.stringify(this.patch));
+    this.player = this.w.cw_new(tp, tl, pp, pl, sampleRate, this.bpm);
+    this.w.cw_dealloc(tp, tl);
+    this.w.cw_dealloc(pp, pl);
+    if (!this.player) this.report("error", this.error());
+    else this.report("ok", "");
+  }
+
+  setPatch(patch) {
+    this.patch = patch;
+    if (!this.player) return this.makePlayer();
+    const [pp, pl] = this.put(JSON.stringify(patch));
+    const result = this.w.cw_set_patch(this.player, pp, pl);
+    this.w.cw_dealloc(pp, pl);
+    if (result !== 0) this.report("error", this.error());
+    else this.report("ok", "");
+  }
+
+  midi(status, d1, d2, offset = 0) {
+    if (this.player) this.w.cw_midi(this.player, status, d1, d2, offset);
+  }
+
+  receive(m) {
+    switch (m.type) {
+      case "module": return this.load(m.module);
+      case "generator":
+        this.appType = m.appType;
+        this.patch = m.patch;
+        return this.makePlayer();
+      case "patch": return this.setPatch(m.patch);
+      case "bpm":
+        this.bpm = m.bpm;
+        if (this.player && this.w.cw_set_bpm(this.player, m.bpm) !== 0) this.report("error", this.error());
+        return;
+      case "midi": return this.midi(m.data[0], m.data[1] ?? 0, m.data[2] ?? 0);
+      case "loop":
+        if (!m.loop.on) this.releaseLoop(0);
+        this.loop = m.loop;
+        if (m.restart) this.loopPos = 0;
+        return;
+      case "panic":
+        this.releaseLoop(0);
+        for (let n = 0; n < 128; n++) this.midi(0x80, n, 0);
+        this.midi(0xb0, 123, 0);
+        return;
+    }
+  }
+
+  releaseLoop(offset) {
+    for (const n of this.held) this.midi(0x80, n, 0, offset);
+    this.held.clear();
+  }
+
+  // The loop's notes in the next `frames` samples, at their offsets. Steps
+  // are sixteenths; an event is { step, note, velocity, length } (in steps).
+  scheduleLoop(frames) {
+    const loop = this.loop;
+    if (!loop.on || !loop.events.length) return;
+    const stepLength = (sampleRate * 60) / this.bpm / 4;
+    const loopLength = stepLength * loop.steps;
+    for (let i = 0; i < frames; i++) {
+      const pos = (this.loopPos + i) % loopLength;
+      const prev = (pos - 1 + loopLength) % loopLength;
+      for (const e of loop.events) {
+        const on = e.step * stepLength;
+        const off = (on + e.length * stepLength) % loopLength;
+        if (crossed(prev, pos, off) && this.held.delete(e.note)) this.midi(0x80, e.note, 0, i);
+        if (crossed(prev, pos, on)) {
+          if (this.held.has(e.note)) this.midi(0x80, e.note, 0, i);
+          this.midi(0x90, e.note, e.velocity, i);
+          this.held.add(e.note);
+        }
+      }
+    }
+    this.loopPos = (this.loopPos + frames) % loopLength;
+  }
+
+  process(_inputs, outputs) {
+    const out = outputs[0];
+    const frames = out[0].length;
+    if (!this.player) {
+      for (const ch of out) ch.fill(0);
+      return true;
+    }
+    this.scheduleLoop(frames);
+    const n = this.w.cw_render(this.player, frames);
+    const mem = this.w.memory.buffer;
+    out[0].set(new Float32Array(mem, this.w.cw_left(this.player), n));
+    if (out[1]) out[1].set(new Float32Array(mem, this.w.cw_right(this.player), n));
+    return true;
+  }
+}
+
+// A worklet has no TextEncoder or TextDecoder: UTF-8 by hand.
+function utf8(text) {
+  const binary = unescape(encodeURIComponent(text));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// Whether a point `t` of the loop lies in (prev, pos]: the sample at `pos`
+// is the first at or past it. Wraps at the loop's end.
+function crossed(prev, pos, t) {
+  return prev < pos ? prev < t && t <= pos : t > prev || t <= pos;
+}
+
+registerProcessor("carve", CarveProcessor);
