@@ -69,11 +69,43 @@ struct ParameterInfo
     float (*fromText) (const juce::String&);
 };
 
-// What prepare() is told: the rate and the most samples one block will have.
+// What prepare() is told: the rate and the most samples one block will have,
+// and each parameter's value then (in the order of K::parameters), for a
+// kernel that builds something from them up front rather than in the first
+// block. Only valid during prepare().
 struct ProcessSpec
 {
     double sampleRate = 44100.0;
     int maxBlockSize = 512;
+    std::span<const float> parameters;
+};
+
+// A block's MIDI, in the host's own messages: pointers to them rather than
+// copies, since copying a SysEx longer than a pointer allocates. Iterates
+// as const juce::MidiMessage&.
+class MidiView
+{
+public:
+    MidiView() = default;
+    MidiView (const juce::MidiMessage* const* firstMessage, size_t count) noexcept : first (firstMessage), n (count) {}
+
+    struct iterator
+    {
+        const juce::MidiMessage* const* at;
+        const juce::MidiMessage& operator*() const noexcept  { return **at; }
+        iterator& operator++() noexcept                      { ++at; return *this; }
+        bool operator!= (const iterator& other) const noexcept  { return at != other.at; }
+        bool operator== (const iterator& other) const noexcept  { return at == other.at; }
+    };
+
+    iterator begin() const noexcept  { return { first }; }
+    iterator end() const noexcept    { return { first + n }; }
+    size_t size() const noexcept     { return n; }
+    bool empty() const noexcept      { return n == 0; }
+
+private:
+    const juce::MidiMessage* const* first = nullptr;
+    size_t n = 0;
 };
 
 // One block to process, in place.
@@ -86,7 +118,7 @@ struct ProcessBlock
 
     // Timestamps are in seconds from the block's start, as tracktion gives
     // them. Empty unless PluginInfo::takesMidi.
-    std::span<const juce::MidiMessage> midi;
+    MidiView midi;
 
     // Every sounding note is to stop before the block's MIDI (the transport
     // stopped or jumped). Only set when PluginInfo::takesMidi.
@@ -99,18 +131,51 @@ struct ProcessBlock
     double time = 0.0;
 
     bool playing = false;
+
+    // Rendering offline (an export, a bounce), where a plugin may spend more
+    // on each note than it would live.
+    bool rendering = false;
 };
+
+// What outlives a kernel, if K declares a nested `Shared`: what an editor
+// reads back (a meter, the keys down) and what the message thread hands in
+// that is not a float parameter (Acoustic Drums' pad settings, say). Owned by
+// the Instance, so it stays when the kernel is made new; K's prepare() is
+// given it to clear what it shows, and process() to read and write it. A
+// plugin without one gets this empty struct, and its K takes no Shared.
+struct NoShared {};
+
+namespace detail
+{
+    template <typename K>
+    struct SharedOf { using type = NoShared; };
+
+    template <typename K>
+        requires requires { typename K::Shared; }
+    struct SharedOf<K> { using type = typename K::Shared; };
+}
+
+template <typename K>
+using SharedFor = typename detail::SharedOf<K>::type;
 
 template <typename K>
 concept PluginKernel = std::default_initializable<K>
-    && requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
+    && requires
 {
     { K::info } -> std::convertible_to<PluginInfo>;
     { K::parameters[0] } -> std::convertible_to<ParameterInfo>;
     std::tuple_size<std::remove_cvref_t<decltype (K::parameters)>>::value;
-    kernel.prepare (spec);
-    { kernel.process (block) } noexcept;
-};
+}
+    && (requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
+        {
+            kernel.prepare (spec);
+            { kernel.process (block) } noexcept;
+        }
+        || requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block, SharedFor<K>& shared)
+        {
+            kernel.prepare (spec, shared);
+            { kernel.process (block, shared) } noexcept;
+        });
 
 template <typename K>
 constexpr size_t numParameters = std::tuple_size_v<std::remove_cvref_t<decltype (K::parameters)>>;
@@ -126,35 +191,65 @@ template <PluginKernel K>
 class Instance
 {
 public:
-    Instance()  { replace(); }
-
-    void prepare (const ProcessSpec& newSpec)
+    Instance()
     {
-        spec = newSpec;
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = K::parameters[i].defaultValue;
         replace();
     }
 
-    // Start over: a new K, prepared for the same spec. A K holds no reset()
-    // of its own, so nothing can be left over from what it played.
-    void reset()  { replace(); }
+    // The parameters' values now, in the order of K::parameters.
+    void prepare (const ProcessSpec& newSpec, std::span<const float> parameterValues)
+    {
+        spec = newSpec;
+        setValues (parameterValues);
+        replace();
+    }
+
+    // Start over: a new K, prepared for the same rate and block size. A K
+    // holds no reset() of its own, so nothing can be left over from what it
+    // played.
+    void reset (std::span<const float> parameterValues)
+    {
+        setValues (parameterValues);
+        replace();
+    }
 
     void process (const ProcessBlock& block) noexcept
     {
         const juce::SpinLock::ScopedLockType lock (swapLock);
-        kernel->process (block);
+        if constexpr (takesShared)
+            kernel->process (block, shared);
+        else
+            kernel->process (block);
     }
 
     const ProcessSpec& getSpec() const noexcept  { return spec; }
+
+    SharedFor<K>& getShared() noexcept              { return shared; }
+    const SharedFor<K>& getShared() const noexcept  { return shared; }
 
     // Fixed by prepare: a K reports what it was prepared to delay by.
     int getLatencySamples() const noexcept  { return latencySamples; }
     double getTailSeconds() const noexcept  { return tailSeconds; }
 
 private:
+    static constexpr bool takesShared = requires (K k, const ProcessSpec& s, SharedFor<K>& sh) { k.prepare (s, sh); };
+
+    void setValues (std::span<const float> v)
+    {
+        for (size_t i = 0; i < values.size() && i < v.size(); ++i)
+            values[i] = v[i];
+    }
+
     void replace()
     {
+        spec.parameters = values;
         auto fresh = std::make_unique<K>();
-        fresh->prepare (spec);
+        if constexpr (takesShared)
+            fresh->prepare (spec, shared);
+        else
+            fresh->prepare (spec);
 
         if constexpr (requires { fresh->latencySamples(); })
             latencySamples = fresh->latencySamples();
@@ -166,9 +261,12 @@ private:
             std::swap (kernel, fresh);
         }
         // The old kernel goes here, outside the lock.
+        spec.parameters = {};
     }
 
     ProcessSpec spec;
+    std::array<float, std::tuple_size_v<std::remove_cvref_t<decltype (K::parameters)>>> values {};
+    SharedFor<K> shared;   // before the kernel, which the constructor prepares with it
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;
     int latencySamples = 0;

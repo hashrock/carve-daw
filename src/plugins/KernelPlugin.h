@@ -23,8 +23,12 @@ namespace carve::plugins
 // kernel as plain floats. initialise() and reset() both make the kernel new
 // (kernels::Instance), so "reset as a new instance" holds for every plugin
 // on this type without one of them writing a reset().
+//
+// A plugin with more to show than its parameters (an editor's meters, keys
+// held) derives from this, names the parameters it hands its editor, and
+// reads the kernel's Shared (kernels::SharedFor) through getShared().
 template <kernels::PluginKernel K>
-class KernelPlugin final : public te::Plugin
+class KernelPlugin : public te::Plugin
 {
 public:
     static constexpr const char* xmlTypeName = K::info.xmlTypeName;
@@ -83,12 +87,12 @@ public:
 
     void initialise (const te::PluginInitialisationInfo& info) override
     {
-        kernel.prepare ({ info.sampleRate, info.blockSizeSamples });
+        kernel.prepare ({ info.sampleRate, info.blockSizeSamples, {} }, currentValues());
     }
 
     void deinitialise() override {}
 
-    void reset() override  { kernel.reset(); }
+    void reset() override  { kernel.reset (currentValues()); }
 
     void applyToBuffer (const te::PluginRenderContext& fc) override
     {
@@ -99,9 +103,7 @@ public:
 
         SCOPED_REALTIME_CHECK
 
-        std::array<float, numParameters> current;
-        for (size_t i = 0; i < numParameters; ++i)
-            current[i] = parameters[i]->getCurrentValue();
+        const auto current = currentValues();
 
         std::array<float*, maxChannels> channels {};
         const auto numChannels = juce::jmin (maxChannels, fc.destBuffer->getNumChannels());
@@ -115,21 +117,22 @@ public:
         block.parameters = current;
         block.time = fc.editTime.getStart().inSeconds();
         block.playing = fc.isPlaying;
+        block.rendering = fc.isRendering;
 
         if constexpr (K::info.takesMidi)
         {
-            // Within the capacity reserved up front: copying a short message
-            // into it does not allocate. A block with more than that many
-            // events loses the rest.
+            // Pointers, within the capacity reserved up front, so nothing
+            // allocates (copying a SysEx would). A block with more than that
+            // many events loses the rest.
             midiScratch.clear();
             if (fc.bufferForMidiMessages != nullptr)
             {
                 block.allNotesOff = fc.bufferForMidiMessages->isAllNotesOff;
                 for (const auto& message : *fc.bufferForMidiMessages)
                     if (midiScratch.size() < maxMidiPerBlock)
-                        midiScratch.push_back (message);
+                        midiScratch.push_back (&message);
             }
-            block.midi = midiScratch;
+            block.midi = { midiScratch.data(), midiScratch.size() };
         }
 
         kernel.process (block);
@@ -153,14 +156,30 @@ public:
 
     // Each parameter, in the order of K::parameters.
     te::AutomatableParameter& getParameter (size_t index)  { return *parameters[index]; }
+    te::AutomatableParameter::Ptr getParameterPtr (size_t index)  { return parameters[index]; }
+
+    // What the kernel shows and is handed, kept across resets.
+    kernels::SharedFor<K>& getShared() noexcept              { return kernel.getShared(); }
+    const kernels::SharedFor<K>& getShared() const noexcept  { return kernel.getShared(); }
+
+protected:
+    // Each parameter's value now, in the order of K::parameters.
+    std::array<float, numParameters> currentValues() const
+    {
+        std::array<float, numParameters> current;
+        for (size_t i = 0; i < numParameters; ++i)
+            current[i] = parameters[i]->getCurrentValue();
+        return current;
+    }
 
 private:
+
     static constexpr int maxChannels = 8;
     static constexpr size_t maxMidiPerBlock = 1024;
 
     std::array<juce::CachedValue<float>, numParameters> values;
     std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
-    std::vector<juce::MidiMessage> midiScratch;
+    std::vector<const juce::MidiMessage*> midiScratch;
     kernels::Instance<K> kernel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KernelPlugin)
