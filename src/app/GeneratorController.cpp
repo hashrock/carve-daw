@@ -85,16 +85,14 @@ constexpr GeneratorChoice generatorChoices[]
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
 
-// Whether this device's menus offer a choice. Modelled Drums computes every
-// drum as it plays, more than an iPad keeps up with: there its sound breaks
-// up into noise. A song that has one still opens and plays it.
-bool offeredHere ([[maybe_unused]] const GeneratorChoice& choice)
+// Whether the menus offer a choice for a new generator. Modelled Drums is
+// on its way out (its noise floor and clock-seeded round robin make no two
+// renders alike, and an iPad cannot keep up with it): none is offered, but a
+// song that has one still opens and plays it, and Replace Instrument still
+// shows it ticked on one.
+bool offeredHere (const GeneratorChoice& choice)
 {
-   #if JUCE_IOS
     return juce::String (choice.type) != model::Generator::drumModelType;
-   #else
-    return true;
-   #endif
 }
 
 const GeneratorChoice* findChoiceForType (const juce::String& type)
@@ -191,11 +189,11 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
 
         for (const auto& choice : generatorChoices)
         {
+            const bool current = currentType == choice.type;
             if (choice.group == nullptr || group != choice.group || (playingOnly && ! isInstrument (choice))
-                || ! offeredHere (choice))
+                || ! (offeredHere (choice) || current))
                 continue;
 
-            const bool current = currentType == choice.type;
             holdsCurrent = holdsCurrent || current;
             juce::PopupMenu::Item item (choice.name);
             item.setID (choice.menuId).setTicked (current);
