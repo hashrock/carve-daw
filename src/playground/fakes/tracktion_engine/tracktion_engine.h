@@ -157,6 +157,7 @@ inline namespace engine
         juce::String getParameterName() const           { return name; }
 
         float getCurrentValue() const                   { return current; }
+        float getCurrentBaseValue() const               { return current; }
         float getCurrentNormalisedValue() const         { return valueRange.convertTo0to1 (current); }
         void setNormalisedParameter (float v, juce::NotificationType)  { current = valueRange.convertFrom0to1 (v); }
         void setParameter (float v, juce::NotificationType)            { current = valueRange.snapToLegalValue (v); }

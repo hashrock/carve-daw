@@ -1,0 +1,96 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "Knobs.h"
+#include "kernels/plugin/EditorLayout.h"
+
+namespace carve::app
+{
+
+// What a LayoutPage edits: a type's parameters by their index in its table.
+// Knobs go through KnobParameter (the parameter owns its taper and its text);
+// menus and switches read and write the plain value. The engine's version is
+// in KnobPanel.h; the UI playground brings one of its own.
+class LayoutParameters
+{
+public:
+    virtual ~LayoutParameters() = default;
+
+    // False once the plugin is gone (EditSync can delete it under an open
+    // window); nothing else is called after that.
+    virtual bool isAvailable() const = 0;
+
+    virtual std::shared_ptr<KnobParameter> getKnob (int index) = 0;
+
+    virtual float getValue (int index) const = 0;
+    virtual void setValue (int index, float value) = 0;
+};
+
+// A knob-based editor built from its layout table (kernels/plugin/EditorLayout.h):
+// a page of boxes in bands, each box an optional row of pads over a
+// KnobSection. The web playground draws the same table with the same sizes
+// (carve-core/web/www/layout.js), so a change to a layout is made once.
+//
+// Box sizes: a box with a column count is that many columns wide; any other
+// is as wide as its contents, plus an equal share of what its band has spare.
+// Every box in a band is as tall as the tallest.
+class LayoutPage : public juce::Component
+{
+public:
+    // What a pad shows: lit while its sound plays, and a flash for a hit
+    // shorter than the poll that looks.
+    struct PadActivity
+    {
+        std::uint32_t hits = 0;   // wraps; compared for change only
+        bool sounding = false;
+    };
+
+    using ActivityOf = std::function<PadActivity (int padId)>;
+
+    LayoutPage (const kernels::layout::EditorLayout&, std::shared_ptr<LayoutParameters>);
+    ~LayoutPage() override;
+
+    // A pad was pressed: play its note.
+    std::function<void (int note)> onPadPressed;
+
+    int getPreferredWidth() const;
+    int getPreferredHeight() const;
+
+    // Pulls every control back into line with its parameter.
+    void refresh();
+
+    // Lights the pads from what the instrument says it is playing. `now` is
+    // juce::Time::getMillisecondCounterHiRes().
+    void showPadActivity (const ActivityOf&, double now);
+
+    // Takes the hit counts as they are, so hits from before the window
+    // opened do not all flash at once.
+    void resetPadActivity (const ActivityOf&);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    // The sizes, shared with the web's layout.js.
+    static constexpr int columnWidth = 62;
+    static constexpr int gap = 6;
+    static constexpr int margin = 6;
+    static constexpr int padHeight = 48;
+
+private:
+    class Pad;
+    struct Box;
+
+    static int getFixedWidth (int columns);
+    int getBoxHeight (const Box&) const;
+
+    std::shared_ptr<LayoutParameters> parameters;
+    std::vector<std::vector<std::unique_ptr<Box>>> bands;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LayoutPage)
+};
+
+} // namespace carve::app
