@@ -487,6 +487,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/GabberKickPlugin.cpp
     src/plugins/InstrumentData.h
     src/plugins/CtdDecoder.h
+    src/plugins/AcousticDrumsKernel.h
+    src/plugins/AcousticDrumsKernel.cpp
     src/plugins/AcousticDrumsPlugin.h
     src/plugins/AcousticDrumsPlugin.cpp
     src/plugins/BassDecoder.h
