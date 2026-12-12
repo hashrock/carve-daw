@@ -13,6 +13,7 @@
 #ifdef CARVE_RUST_WAVETABLE
  #include "sync/CoreRender.h"
  #include "sync/EditSync.h"
+ #include "sync/EffectChains.h"
 #endif
 
 namespace te = tracktion;
@@ -230,6 +231,38 @@ namespace
         check ("the same song handed over while it plays changes no sample (" + juce::String (blocks / 47) + " swaps, "
                    + juce::String (toDb (swapped), 1) + " dBFS apart; played again, " + juce::String (toDb (noise), 1) + ")",
                reloaded.error.isEmpty() && swapped <= noise);
+
+        // Mix Check while it plays: an analysis of the song set up and run
+        // on an Edit of its own (MixCheckWindow) shares carve-core's host
+        // with the playback, and must not touch what plays -- nor must the
+        // swaps after it.
+        std::unique_ptr<te::Edit> checkEdit;
+        std::unique_ptr<sync::CoreAnalysis> analysis;
+        juce::String analysisError;
+        const auto checked = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song& s)
+        {
+            if (b == 20)
+            {
+                checkEdit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
+                sync::setMasteringActive (*checkEdit, true);
+                sync::syncSongToEdit (s, *checkEdit);
+                sync::flushSamplerLoads (*checkEdit);
+                analysis = sync::CoreAnalysis::prepare (*checkEdit, s, sampleRate, analysisError);
+                if (analysis != nullptr && ! analysis->run (analysisError))
+                    analysisError = "no report: " + analysisError;
+            }
+            if (b > 20 && b % 47 == 0)
+            {
+                juce::String e;
+                p.load (s, e);
+            }
+        });
+        analysis.reset();
+        checkEdit.reset();
+        const auto checkedApart = largestDifference (checked.audio, plain.audio, 0, length);
+        check ("a mix analysis set up and run while it plays changes no sample (" + juce::String (toDb (checkedApart), 1)
+                   + " dBFS apart" + (analysisError.isEmpty() ? juce::String() : "; " + analysisError) + ")",
+               checked.error.isEmpty() && analysisError.isEmpty() && checkedApart <= noise);
 
         // A fader moved mid-song, through the model as the mixer moves it:
         // heard once EditSync has passed it on, and not before. (Heard, not

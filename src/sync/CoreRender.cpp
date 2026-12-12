@@ -241,7 +241,11 @@ namespace
         int subBlock = 0;                     // samples per automation read; 0 the whole block
         std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
-        const Host* host = nullptr;  // the host it was made by, for its playback flags
+        const Host* host = nullptr;  // the host it was made by, for whether the song plays
+        // Made for playback, not an export or an analysis. Its own, not the
+        // host's: the host is shared, and an analysis set up while the song
+        // plays (Mix Check) turns the host's off under instances playing.
+        bool playback = false;
     };
 
     // A group's or a return's track, by carve-core's name for it:
@@ -295,6 +299,7 @@ namespace
         instance->position = host.playback ? 0 : -host.preroll;
         instance->primed = host.playback;   // playback starts where it is, with nothing to throw away
         instance->host = &host;
+        instance->playback = host.playback;
         return instance;
     }
 
@@ -476,7 +481,7 @@ namespace
 
             juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
             const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
-            const bool playback = i.host->playback;
+            const bool playback = i.playback;
             te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
                                              midi, 0.0, time, playback ? i.host->playing.load (std::memory_order_relaxed) : true,
                                              false, ! playback, false);
@@ -543,7 +548,7 @@ namespace
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
-        if (i.host->playback)
+        if (i.playback)
         {
             // What follows starts a plugin over for an export. In playback it
             // is the plugin the user hears and edits: a track re-made while
@@ -594,7 +599,7 @@ namespace
         auto* i = static_cast<Instance*> (instance);
         // Playback leaves the plugin as it found it: the Edit still has it,
         // and a newer instance (the song loaded again) may be playing it.
-        if (i->host->playback)
+        if (i->playback)
         {
             delete i;
             return;
