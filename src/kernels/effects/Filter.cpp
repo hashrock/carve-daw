@@ -26,6 +26,24 @@ const std::array<ParameterInfo, 2> Filter::parameters {{
       [] (const juce::String& s) { return s.containsIgnoreCase ("high") ? 1.0f : 0.0f; } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The response first: what the two controls do is a shape.
+    constexpr Item filterItems[] {
+        graph ("response", GraphAxes::frequency, -36.0f, 12.0f),
+        pageRow(),
+        section ("", 0, true),
+            choice (Filter::highPass, "Low pass|High pass", "0|1", NEEDS_TRANS ("Which side of the cutoff gets through")),
+            knob (Filter::frequency, "Frequency", Size::large),
+    };
+} // namespace
+
+const layout::EditorLayout Filter::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "filter", .parameters = parameters, .items = filterItems
+};
+
 void Filter::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

@@ -24,10 +24,24 @@ namespace carve::kernels::layout
 //     choice (...)           a menu in the box's title band
 //     knob (...) knob (...)  knobs, left to right
 //     row()                  the next knobs go on a new line
+//   graph ("response", ...)  a box of its own, holding one of the type's graphs
 //   pageRow()                the next boxes go on a new band under these
 //
 // Sizes, gaps and colours are the renderers' business: the table says what is
 // there and how much it matters, not where its pixels go.
+//
+// Words: section titles, knob names, menu entries and switch texts are names,
+// and stay English in every language, as parameter names do (the policy at
+// the top of app/Translations_ja.h). A choice's tooltip is a sentence: write
+// it as NEEDS_TRANS ("...") and give it a line in Translations_ja.h; the
+// renderer passes it through TRANS.
+//
+// Graphs: a graph item names one of the type's graphs in its carve-core port
+// (carve-core/src/effects, Port::graphs). Both renderers ask the port for the
+// curve over the parameters' current values -- the app through
+// kernels::portGraph, the page through the wasm -- and only draw the
+// polyline, so a picture and the sound come from the same code. A build
+// without carve-core leaves the box out.
 
 enum class Size { small, medium, large, xlarge };
 
@@ -39,7 +53,15 @@ enum class Kind
     knob,      // a parameter as a rotary knob
     choice,    // a parameter as a menu, in the section's title band
     toggle,    // a parameter as an on/off switch, in the section's title band
-    pad        // a button at the head of the section that plays a note
+    pad,       // a button at the head of the section that plays a note
+    graph      // a box drawing one of the type's graphs
+};
+
+// What a graph's axes are. frequency: Hz across, on a log scale from 20Hz to
+// 20kHz, and dB up, from `low` to `high`.
+enum class GraphAxes
+{
+    frequency
 };
 
 struct Item
@@ -66,11 +88,15 @@ struct Item
     int note = -1;
     int id = -1;
 
-    // section: its width in columns of a fixed size (0: as wide as its
-    // contents, plus a share of what the band has spare), and whether its
-    // lines of knobs are centred rather than left-aligned.
+    // section, graph: its width in columns of a fixed size (0: as wide as
+    // its contents, plus a share of what the band has spare). section:
+    // whether its lines of knobs are centred rather than left-aligned.
     int columns = 0;
     bool centred = false;
+
+    // graph: what its axes are, and the range of its vertical one.
+    GraphAxes axes = GraphAxes::frequency;
+    float low = 0.0f, high = 0.0f;
 };
 
 constexpr Item pageRow()  { return { .kind = Kind::pageRow }; }
@@ -99,6 +125,12 @@ constexpr Item toggle (int parameter, const char* text)
 constexpr Item pad (const char* name, int note, int id)
 {
     return { .kind = Kind::pad, .text = name, .note = note, .id = id };
+}
+
+// `name`: the graph's in the type's carve-core port ("response").
+constexpr Item graph (const char* name, GraphAxes axes, float low, float high, int columns = 0)
+{
+    return { .kind = Kind::graph, .text = name, .columns = columns, .axes = axes, .low = low, .high = high };
 }
 
 struct EditorLayout

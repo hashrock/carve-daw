@@ -1052,6 +1052,9 @@ R"ja(
 "MIDI note <n>" = "MIDI ノート <n>"
 "How this works, with the sound to try, in the interactive help (opens the browser)" = "しくみの説明と、音を試せるページを Web で開きます"
 
+// Layout tables (kernels/plugin/EditorLayout.h): choice tooltips
+"Which side of the cutoff gets through" = "カットオフ周波数のどちら側を通すか"
+
 // EffectGraphs.cpp, EffectParameterWindow.h
 "Drag across for Mono Below (to the far left for off), up and down for Width" = "左右にドラッグで Mono Below（左端でオフ）、上下で Width"
 "stereo width by frequency" = "周波数ごとのステレオ幅"
