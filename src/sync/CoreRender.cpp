@@ -1,7 +1,6 @@
 #include "CoreRender.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <utility>
 #include <map>
@@ -9,10 +8,13 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <set>
 
 #include "base/RealtimeScope.h"
 #include "carve_engine.h"
 #include "EngineIds.h"
+#include "CoreSong.h"
+#include "EffectChains.h"
 #include "EffectSync.h"
 #include "RenderPreroll.h"
 
@@ -74,141 +76,9 @@ void logInstrumentMidi (te::Edit& edit)
         }
 }
 
-
+//==============================================================================
 namespace
 {
-    juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
-    {
-        auto* o = new juce::DynamicObject();
-        for (const auto& [name, value] : properties)
-            o->setProperty (name, value);
-        return juce::var (o);
-    }
-
-    // Why a generator's sound would not be the one tracktion makes, or empty.
-    juce::String notCarried (const model::Generator& generator)
-    {
-        // Curves are read by the plugins themselves (the host below) or by
-        // carve-core's fader; a modifier's LFO runs in tracktion's graph.
-        for (const auto& modifier : generator.getModifiers())
-            if (! modifier.getAssigns().empty())
-                return "modifiers";
-        return {};
-    }
-
-    // The points of a generator's volume or pan curve, as carve-core's track
-    // takes them: { beat, value, curve }, in time order.
-    juce::var automationOf (const model::Generator& generator, const char* target)
-    {
-        std::vector<model::AutomationPoint> points;
-        for (const auto& lane : generator.getAutomationLanes())
-            if (lane.getTarget() == target)
-                for (const auto& point : lane.getPoints())
-                    points.push_back (point);
-        std::stable_sort (points.begin(), points.end(),
-                          [] (const auto& a, const auto& b) { return a.getBeat() < b.getBeat(); });
-
-        juce::Array<juce::var> out;
-        for (const auto& point : points)
-            out.add (object ({ { "beat", point.getBeat() }, { "value", point.getValue() }, { "curve", point.getCurve() } }));
-        return out;
-    }
-
-    // The WAV file carve-core reads for a clip, which only reads WAV: the
-    // clip's own file if it is one, and otherwise that file decoded by the
-    // JUCE reader tracktion reads it with, written as 32-bit float so that
-    // carve-core gets the very samples. Kept in a cache by the source's
-    // path, size and time, so a song decodes each file once. Empty, with
-    // `why` filled, when it cannot be read.
-    //
-    // An AIFF comes out the same as in tracktion. A compressed file (FLAC,
-    // CAF, MP3, ...) does not: tracktion plays those through a buffered
-    // reader, and every clip of a file after its first sounds different from
-    // the same audio as an AIFF (up to -10 dBFS apart, in 006 with its clips
-    // converted); here a lossless file plays exactly as its AIFF does.
-    // tracktion's proxy file for such a file is not used either: it is made
-    // in the background and may be half written.
-    juce::File wavFor (te::WaveAudioClip& clip, juce::String& why)
-    {
-        const auto file = clip.getOriginalFile();
-        if (file.hasFileExtension ("wav"))
-            return file;
-
-        const auto key = file.getFullPathName() + "|" + juce::String (file.getSize()) + "|"
-                         + juce::String (file.getLastModificationTime().toMilliseconds());
-        const auto cached = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                .getChildFile ("carve-core-clips")
-                                .getChildFile (juce::String::toHexString (key.hashCode64()) + ".wav");
-        if (cached.existsAsFile())
-            return cached;
-
-        std::unique_ptr<juce::AudioFormatReader> reader (
-            clip.edit.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
-        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels <= 0
-            || reader->lengthInSamples > std::numeric_limits<int>::max())
-        {
-            why = "an audio clip whose file cannot be read";
-            return {};
-        }
-        juce::AudioBuffer<float> samples ((int) reader->numChannels, (int) reader->lengthInSamples);
-        reader->read (&samples, 0, samples.getNumSamples(), 0, true, true);
-
-        // Written beside, then moved into place: a render on another thread
-        // never reads half a file.
-        cached.getParentDirectory().createDirectory();
-        const auto partial = cached.getSiblingFile (cached.getFileNameWithoutExtension() + ".partial");
-        {
-            auto out = partial.createOutputStream();
-            juce::WavAudioFormat wav;
-            std::unique_ptr<juce::AudioFormatWriter> writer (
-                out != nullptr ? wav.createWriterFor (out.get(), reader->sampleRate, (unsigned int) reader->numChannels, 32, {}, 0) : nullptr);
-            if (writer == nullptr)
-            {
-                why = "an audio clip whose file cannot be decoded for it";
-                return {};
-            }
-            // The writer owns the stream now, and deletes it.
-            juce::ignoreUnused (out.release());
-            writer->writeFromAudioSampleBuffer (samples, 0, samples.getNumSamples());
-        }
-        if (! partial.moveFileTo (cached))
-        {
-            why = "an audio clip whose file cannot be decoded for it";
-            return {};
-        }
-        return cached;
-    }
-
-    // A track's audio clips as carve-core plays them: { start (beats),
-    // length and offset (seconds), file }. A clip carve-core would play
-    // differently -- stretched, looped, faded, reversed, or at another
-    // level -- leaves the track out, with `why` saying so. None of these
-    // can be set in Carve (ClipSync places a clip and nothing more); they
-    // are refused in case a song made elsewhere has them.
-    juce::var audioClipsOf (te::AudioTrack& track, juce::String& why)
-    {
-        juce::Array<juce::var> out;
-        for (auto* clip : track.getClips())
-        {
-            auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
-            if (wave == nullptr)
-                continue;
-            if (wave->isLooping() || wave->getFadeIn() > te::TimeDuration() || wave->getFadeOut() > te::TimeDuration()
-                || wave->getSpeedRatio() != 1.0 || wave->getIsReversed() || wave->getAutoTempo() || wave->getAutoPitch()
-                || wave->getPitchChange() != 0.0f || wave->getWarpTime() || wave->isMuted())
-                why = "an audio clip stretched, looped, faded or reversed";
-            else if (wave->getGainDB() != 0.0f || wave->getPan() != 0.0f)
-                why = "an audio clip with its own level";
-            const auto file = why.isEmpty() ? wavFor (*wave, why) : juce::File();
-            const auto position = wave->getPosition();
-            out.add (object ({ { "start", wave->getStartBeat().inBeats() },
-                               { "length", position.getLength().inSeconds() },
-                               { "offset", position.getOffset().inSeconds() },
-                               { "file", file.getFullPathName() } }));
-        }
-        return out;
-    }
-
     //==============================================================================
     // carve-core's instrument host (carve_engine.h) over the plugins EditSync
     // made: the generator's instrument, found on its track, driven as
@@ -278,33 +148,50 @@ namespace
         return nullptr;
     }
 
-    void* create (void* context, const char* specJson, char* err, size_t errLen)
+    // The plugins EditSync made, found by the model's ids: what the song
+    // carve-core plays (CoreSong.h) names, and all it reads of the Edit.
+    class EditInstances : public CoreInstances
+    {
+    public:
+        explicit EditInstances (te::Edit& e) : edit (e) {}
+
+        te::Plugin* instrument (const juce::String& generatorId) override
+        {
+            auto* track = findGeneratorTrack (edit, generatorId);
+            return track != nullptr ? instrumentOf (*track) : nullptr;
+        }
+
+        te::Plugin* effect (const juce::String& ownerId, const juce::String& effectId) override
+        {
+            if (ownerId.isEmpty())
+                return detail::findEffectPlugin (edit.getMasterPluginList(), effectId);
+            auto* track = ownerId.startsWith ("group:") || ownerId.startsWith ("return:") ? findBusTrack (edit, ownerId)
+                                                                                          : findGeneratorTrack (edit, ownerId);
+            return track != nullptr ? detail::findEffectPlugin (*track, effectId) : nullptr;
+        }
+
+    private:
+        te::Edit& edit;
+    };
+
+    void* create (void* context, const char* specJson, char*, size_t)
     {
         auto& host = *static_cast<Host*> (context);
         const auto spec = juce::JSON::parse (juce::String::fromUTF8 (specJson));
         const juce::String generatorId = spec["generator"];
         const juce::String busId = spec["bus"];
         const juce::String effectId = spec["effect"];
-        auto* track = busId.isNotEmpty() ? findBusTrack (*host.edit, busId) : findGeneratorTrack (*host.edit, generatorId);
 
-        // { "effect": id, "generator" or "bus": its track's owner, or neither for the master's }
-        te::Plugin* plugin = nullptr;
-        if (effectId.isNotEmpty())
-            plugin = generatorId.isEmpty() && busId.isEmpty() ? detail::findEffectPlugin (host.edit->getMasterPluginList(), effectId)
-                     : track != nullptr                       ? detail::findEffectPlugin (*track, effectId)
-                                                              : nullptr;
-        else if (track != nullptr)
-            plugin = instrumentOf (*track);
-
-        if (plugin == nullptr)
-        {
-            (effectId.isNotEmpty() ? "no effect " + effectId : "no instrument for generator " + generatorId).copyToUTF8 (err, errLen);
-            return nullptr;
-        }
-
+        // { "effect": id, "generator" or "bus": its owner, or neither for the
+        // master's } or { "generator": id } for an instrument. One the Edit
+        // has no plugin for -- an external plugin this machine cannot load,
+        // say -- is still made, as tracktion's graph has it: an effect that
+        // passes its input through, an instrument that is silent.
+        EditInstances instances (*host.edit);
         auto* instance = new Instance();
-        instance->plugin = plugin;
         instance->effect = effectId.isNotEmpty();
+        instance->plugin = instance->effect ? instances.effect (busId.isNotEmpty() ? busId : generatorId, effectId)
+                                            : instances.instrument (generatorId);
         if (! instance->effect && std::getenv ("CARVE_LOG_MIDI") != nullptr)
             instance->logAs = generatorId;
         instance->position = host.playback ? 0 : -host.preroll;
@@ -358,6 +245,14 @@ namespace
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
+        if (i.plugin == nullptr)
+        {
+            // No plugin (create): silence, or the input as it is.
+            if (! i.effect)
+                for (auto* channel : { left, right })
+                    juce::FloatVectorOperations::clear (channel, (int) numSamples);
+            return;
+        }
         if (! i.primed)
             prime (i);
         const int n = (int) numSamples;
@@ -382,7 +277,7 @@ namespace
     void locate (void* instance, std::int64_t sample)
     {
         auto& i = *static_cast<Instance*> (instance);
-        if (! i.primed)
+        if (i.plugin != nullptr && ! i.primed)
             prime (i);
         i.position = sample;
     }
@@ -519,6 +414,8 @@ namespace
     void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
+        if (i.plugin == nullptr)
+            return;
         if (! i.primed)
             prime (i);
         const int n = (int) numSamples;
@@ -554,6 +451,8 @@ namespace
         auto& i = *static_cast<Instance*> (instance);
         i.sampleRate = sampleRate;
         i.maxBlock = (int) maxBlock;
+        if (i.plugin == nullptr)
+            return;
         i.midi.reserve (1024);
         if (i.effect && i.plugin->getSidechainSourceID().isValid())
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
@@ -621,6 +520,8 @@ namespace
     uint32_t latency (void* instance)
     {
         auto& i = *static_cast<Instance*> (instance);
+        if (i.plugin == nullptr)
+            return 0;
         return (uint32_t) juce::jmax (0, juce::roundToInt (i.plugin->getLatencySeconds() * i.sampleRate));
     }
 
@@ -629,7 +530,7 @@ namespace
         auto* i = static_cast<Instance*> (instance);
         // Playback leaves the plugin as it found it: the Edit still has it,
         // and a newer instance (the song loaded again) may be playing it.
-        if (i->playback)
+        if (i->playback || i->plugin == nullptr)
         {
             delete i;
             return;
@@ -663,317 +564,15 @@ namespace
     // The block size of an export (and of renderWithCore).
     constexpr std::int64_t exportBlock = 512;
 
-    // A generator's clips as EditSync compiled them into tracktion's MIDI
-    // clips -- notes, controllers and SysEx triggers alike -- so that every
-    // instrument gets what it would get from tracktion, without this
-    // repeating how each one's content is made (ClipContent.h).
-    juce::Array<juce::var> clipsOf (te::AudioTrack& track, double sampleRate, juce::StringArray& skipped, const juce::String& name)
+    // The song carve-core plays, from the model; the Edit only for its
+    // plugins (EditInstances).
+    juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, const Listening& listening,
+                          juce::StringArray& skipped)
     {
-        juce::Array<juce::var> clips;
-
-        // In the order tracktion merges them, which decides what plays first
-        // when two clips have events on the same sample: by start, and of
-        // clips starting together the one added last first (CombiningNode::
-        // addInput puts a clip ahead of those that start where it does).
-        const auto& trackClips = track.getClips();
-        std::vector<int> ordered;
-        for (int c = trackClips.size(); --c >= 0;)
-            ordered.push_back (c);
-        std::stable_sort (ordered.begin(), ordered.end(), [&] (int a, int b)
-                          { return trackClips[a]->getStartBeat() < trackClips[b]->getStartBeat(); });
-
-        for (auto index : ordered)
-        {
-            auto* clip = trackClips[index];
-            auto* midiClip = dynamic_cast<te::MidiClip*> (clip);
-            if (dynamic_cast<te::WaveAudioClip*> (clip) != nullptr)
-                continue;   // audioClipsOf
-            if (midiClip == nullptr)
-            {
-                skipped.addIfNotAlreadyThere (name + ": a clip that is not MIDI");
-                continue;
-            }
-            if (midiClip->isLooping())
-            {
-                skipped.addIfNotAlreadyThere (name + ": a looping clip");
-                continue;
-            }
-
-            const auto start = midiClip->getStartBeat().inBeats();
-            const auto end = midiClip->getEndBeat().inBeats();
-            const auto offset = midiClip->getOffsetInBeats().inBeats();
-
-            auto& tempo = midiClip->edit.tempoSequence;
-            const auto endSample = (std::int64_t) std::llround (tempo.toTime (midiClip->getEndBeat()).inSeconds() * sampleRate);
-            const auto lastSample = tempo.toBeats (te::TimePosition::fromSamples (endSample - 1, sampleRate)).inBeats();
-            // One sample before the clip end, in beats, as tracktion measures it.
-            const auto oneSample = end - tempo.toBeats (tempo.toTime (midiClip->getEndBeat()) - te::TimeDuration::fromSeconds (1.0 / sampleRate)).inBeats();
-
-            // Beats of the clip's own list, as tracktion's playback reads it.
-            auto sequence = midiClip->getSequence().exportToPlaybackMidiSequence (*midiClip, te::MidiList::TimeBase::beatsRaw, false);
-            // Only what plays inside the clip: tracktion's playback releases
-            // whatever is still held at its end.
-            std::vector<std::pair<double, const juce::MidiMessage*>> events;
-            for (int i = 0; i < sequence.getNumEvents(); ++i)
-            {
-                const auto& message = sequence.getEventPointer (i)->message;
-                const auto beat = message.getTimeStamp() - offset;   // from the clip start
-                if (! message.isMetaEvent() && beat >= 0.0 && start + beat < end)
-                    events.emplace_back (beat, &message);
-            }
-
-            // Everything goes across as MIDI bytes, in the sequence's order:
-            // pairing note-ons with releases into notes would lose that
-            // order, which instruments can hear -- 4OSC hands out its random
-            // start phases note by note, and tracktion leaves out the
-            // release of a note overlapped by another on its key.
-            juce::Array<juce::var> midi;
-            auto raw = [&] (double beat, const juce::MidiMessage& message)
-            {
-                juce::Array<juce::var> bytes;
-                for (int b = 0; b < message.getRawDataSize(); ++b)
-                    bytes.add ((int) message.getRawData()[b]);
-                midi.add (object ({ { "beat", beat }, { "data", bytes } }));
-            };
-
-            // What is held when the clip ends, as tracktion's ActiveNoteList
-            // has it: one release ends a key however often it was struck.
-            std::array<std::array<bool, 128>, 17> held {};
-            for (const auto& [beat, message] : events)
-            {
-                // A release within a sample of the clip end is played one
-                // sample earlier, so the end does not drop it
-                // (LoopingMidiNode::processSection).
-                const auto nudged = message->isNoteOff() && std::abs (start + beat - end) <= oneSample;
-                raw (nudged ? beat - oneSample : beat, *message);
-                if (message->isNoteOn())
-                    held[(size_t) message->getChannel()][(size_t) message->getNoteNumber()] = true;
-                else if (message->isNoteOff())
-                    held[(size_t) message->getChannel()][(size_t) message->getNoteNumber()] = false;
-            }
-
-            // tracktion's playback ends a clip one sample before its end
-            // (LoopingMidiNode, isLastBlockOfClip; MidiNodeHelpers::
-            // createNoteOffs): a release for each held key, by key, then the
-            // sostenuto and sustain pedals up on every channel that had one.
-            std::array<bool, 17> channelHeld {};
-            for (int key = 0; key < 128; ++key)
-                for (int channel = 1; channel <= 16; ++channel)
-                    if (held[(size_t) channel][(size_t) key])
-                    {
-                        raw (lastSample - start, juce::MidiMessage::noteOff (channel, key));
-                        channelHeld[(size_t) channel] = true;
-                    }
-            for (int channel = 1; channel <= 16; ++channel)
-                if (channelHeld[(size_t) channel])
-                {
-                    raw (lastSample - start, juce::MidiMessage::controllerEvent (channel, 66, 0));
-                    raw (lastSample - start, juce::MidiMessage::controllerEvent (channel, 64, 0));
-                }
-
-            clips.add (object ({ { "start", start }, { "length", end - start }, { "notes", juce::Array<juce::var>() }, { "midi", midi } }));
-        }
-
-        return clips;
-    }
-}
-
-namespace
-{
-    // The effects EditSync put in `plugins`, in their order, as carve-core
-    // specs; bypassed ones left out, as tracktion leaves them out. Why the
-    // chain cannot be carried yet, if it cannot.
-    juce::Array<juce::var> effectsOf (te::PluginList& plugins, const char* ownerKind, const juce::String& ownerId,
-                                      const std::map<te::EditItemID, juce::String>& generatorOfTrack)
-    {
-        juce::Array<juce::var> effects;
-        for (auto* plugin : plugins)
-        {
-            const auto effectId = getEffectId (*plugin);
-            if (effectId.isEmpty() || ! plugin->isEnabled())
-                continue;
-            auto spec = object ({ { "type", "hosted" }, { "effect", effectId } });
-            if (ownerKind != nullptr)
-                spec.getDynamicObject()->setProperty (ownerKind, ownerId);
-            // The generator whose track it hears. One that names no track
-            // hears nothing, as in tracktion.
-            if (const auto source = plugin->getSidechainSourceID(); source.isValid())
-                if (auto found = generatorOfTrack.find (source); found != generatorOfTrack.end())
-                    spec.getDynamicObject()->setProperty ("sidechain", found->second);
-            effects.add (spec);
-        }
-        return effects;
+        EditInstances instances (edit);
+        return coreSongOf (song, sampleRate, listening, instances, edit.engine, skipped);
     }
 
-    // The generator the first of `effects` that hears a track left out
-    // hears, or empty.
-    juce::String hearsLeftOut (const juce::Array<juce::var>& effects, std::map<juce::String, juce::String>& whyOf)
-    {
-        for (const auto& effect : effects)
-            if (const auto source = effect["sidechain"].toString(); source.isNotEmpty() && whyOf[source].isNotEmpty())
-                return source;
-        return {};
-    }
-}
-
-juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, juce::StringArray& skipped)
-{
-    const auto generators = song.getGenerators();
-
-    // A soloed group is its members soloed (see applyMixerState); the
-    // busses themselves are solo-isolated.
-    auto soloed = [&song] (const model::Generator& generator)
-    {
-        const auto group = song.findGroup (generator.getGroupId());
-        return generator.isSoloed() || (group && group->isSoloed());
-    };
-    bool anySolo = false;
-    for (const auto& g : generators)
-        anySolo = anySolo || soloed (g);
-
-    std::map<te::EditItemID, juce::String> generatorOfTrack;
-    for (const auto& generator : generators)
-        if (auto* track = findGeneratorTrack (edit, generator.getId()))
-            generatorOfTrack[track->itemID] = generator.getId();
-
-    // A sound this does not carry yet leaves the track out, said so, rather
-    // than played wrong -- and so does a sidechain that hears such a track.
-    std::map<juce::String, juce::String> whyOf;
-    std::map<juce::String, juce::Array<juce::var>> effectsOfGenerator;
-    std::map<juce::String, juce::var> audioClipsOfGenerator;
-    for (const auto& generator : generators)
-        if (auto* track = findGeneratorTrack (edit, generator.getId()))
-        {
-            auto why = notCarried (generator);
-            effectsOfGenerator[generator.getId()] = effectsOf (track->pluginList, "generator", generator.getId(), generatorOfTrack);
-            audioClipsOfGenerator[generator.getId()] = audioClipsOf (*track, why);
-            whyOf[generator.getId()] = why;
-        }
-    for (bool changed = true; changed;)
-    {
-        changed = false;
-        for (auto& [id, effects] : effectsOfGenerator)
-            if (whyOf[id].isEmpty() && hearsLeftOut (effects, whyOf).isNotEmpty())
-            {
-                whyOf[id] = "a sidechain from a track left out";
-                changed = true;
-            }
-    }
-
-    // The busses, as carve-core takes them. One whose effects hear a track
-    // left out is left out with what plays through it.
-    juce::Array<juce::var> groups, returns;
-    std::map<juce::String, juce::String> busWhy;
-    for (const auto& group : song.getGroups())
-        if (auto* track = findBusTrack (edit, "group:" + group.getId()))
-        {
-            const auto effects = effectsOf (track->pluginList, "bus", "group:" + group.getId(), generatorOfTrack);
-            if (hearsLeftOut (effects, whyOf).isNotEmpty())
-                busWhy[group.getId()] = "a group with a sidechain from a track left out";
-            groups.add (object ({
-                { "id", group.getId() },
-                { "name", group.getName() },
-                { "volumeDb", group.getVolumeDb() },
-                { "pan", group.getPan() },
-                { "mute", group.isMuted() },
-                { "effects", effects },
-            }));
-        }
-    for (const auto& ret : song.getReturns())
-        if (auto* track = findBusTrack (edit, "return:" + ret.getId()))
-        {
-            const auto effects = effectsOf (track->pluginList, "bus", "return:" + ret.getId(), generatorOfTrack);
-            if (hearsLeftOut (effects, whyOf).isNotEmpty())
-                busWhy[ret.getId()] = "a return with a sidechain from a track left out";
-            returns.add (object ({
-                { "id", ret.getId() },
-                { "name", ret.getName() },
-                { "volumeDb", ret.getVolumeDb() },
-                { "mute", ret.isMuted() },
-                // EditSync gives a return's fader no pan law: tracktion's default.
-                { "panLaw", "linear" },
-                { "effects", effects },
-            }));
-        }
-    for (const auto& generator : generators)
-    {
-        auto& why = whyOf[generator.getId()];
-        if (why.isEmpty())
-            why = busWhy[generator.getGroupId()];
-        for (const auto& send : generator.getSends())
-            if (why.isEmpty())
-                why = busWhy[send.getReturnId()];
-    }
-
-    juce::Array<juce::var> tracks;
-    for (const auto& generator : generators)
-    {
-        auto* track = findGeneratorTrack (edit, generator.getId());
-        if (track == nullptr)
-            continue;
-
-        auto mute = generator.isMuted() || (anySolo && ! soloed (generator));
-        const auto& why = whyOf[generator.getId()];
-        const auto& effects = effectsOfGenerator[generator.getId()];
-        if (why.isNotEmpty() && ! mute)
-        {
-            skipped.add (generator.getName() + ": " + why);
-            mute = true;
-        }
-
-        juce::Array<juce::var> sends;
-        for (const auto& send : generator.getSends())
-            sends.add (object ({ { "to", send.getReturnId() }, { "gainDb", send.getGainDb() } }));
-
-        auto spec = object ({
-            { "id", generator.getId() },
-            { "name", generator.getName() },
-            // A track of audio clips only plays them, over silence.
-            { "instrument", instrumentOf (*track) != nullptr ? object ({ { "type", "hosted" }, { "generator", generator.getId() } })
-                                                              : object ({ { "type", "silence" } }) },
-            { "volumeDb", generator.getVolumeDb() },
-            { "pan", generator.getPan() },
-            { "volumeAutomation", automationOf (generator, model::AutomationLane::volumeTarget) },
-            { "panAutomation", automationOf (generator, model::AutomationLane::panTarget) },
-            { "mute", mute },
-            { "clips", clipsOf (*track, sampleRate, skipped, generator.getName()) },
-            { "effects", effects },
-            { "audioClips", audioClipsOfGenerator[generator.getId()] },
-            { "sends", sends },
-        });
-        // Where tracktion routes it: a group's track, or the master.
-        if (auto* destination = track->getOutput().getDestinationTrack(); destination != nullptr && isGroupTrack (*destination))
-            spec.getDynamicObject()->setProperty ("group", getGroupTrackId (*destination));
-        tracks.add (spec);
-    }
-
-    auto masterEffects = effectsOf (edit.getMasterPluginList(), nullptr, {}, generatorOfTrack);
-    if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
-    {
-        skipped.add ("master effects: a sidechain from a track left out");
-        masterEffects.clear();
-    }
-
-    juce::Array<juce::var> tempoChanges;
-    for (const auto& change : song.getTempoChanges())
-        tempoChanges.add (object ({ { "beat", change.getStartBeat() }, { "bpm", change.getBpm() } }));
-
-    return object ({
-        { "bpm", song.getTempo() },
-        { "sampleRate", sampleRate },
-        { "tail", 1.0 },
-        { "masterVolumeDb", song.getMasterBus().getVolumeDb() },
-        { "panLaw", song.getPanLaw() == model::Song::PanLaw::equalPower ? "equalPower" : "linear" },
-        { "tempoChanges", tempoChanges },
-        { "tracks", tracks },
-        { "groups", groups },
-        { "returns", returns },
-        { "masterEffects", masterEffects },
-    });
-}
-
-namespace
-{
     // One host for the process, as carve-core allows, pointed at the edit
     // whose song is loaded next: its create runs only while a song is
     // loaded (carve_engine_load, carve_analysis_new), on the message thread.
@@ -1021,7 +620,7 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
                                           double lengthSeconds, juce::String& error)
 {
     CoreRender result;
-    const auto coreSong = toCoreSong (edit, song, sampleRate, result.skipped);
+    const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, result.skipped);
 
     if (! useHostFor (edit, sampleRate, error))
         return std::nullopt;
@@ -1072,21 +671,21 @@ namespace
     // busses in it. A send to a return left out goes; a sidechain on a track
     // left out hears nothing, as in tracktion. Without the master's
     // plugins, no master effects and the master fader at 0 dB.
-    void keepOnly (juce::var& coreSong, te::Edit& edit, const juce::Array<te::Track*>& included, bool masterPlugins)
+    void keepOnly (juce::var& coreSong, const std::set<juce::String>& included, bool masterPlugins)
     {
         auto* root = coreSong.getDynamicObject();
-        auto in = [&] (te::Track* track) { return track != nullptr && included.contains (track); };
+        auto in = [&] (const juce::String& id) { return included.count (id) > 0; };
 
         juce::StringArray groups, returns;
         juce::Array<juce::var> keptGroups, keptReturns, keptTracks;
         for (const auto& group : *coreSong["groups"].getArray())
-            if (in (findBusTrack (edit, "group:" + group["id"].toString())))
+            if (in ("group:" + group["id"].toString()))
             {
                 groups.add (group["id"].toString());
                 keptGroups.add (group);
             }
         for (const auto& ret : *coreSong["returns"].getArray())
-            if (in (findBusTrack (edit, "return:" + ret["id"].toString())))
+            if (in ("return:" + ret["id"].toString()))
             {
                 returns.add (ret["id"].toString());
                 keptReturns.add (ret);
@@ -1094,8 +693,7 @@ namespace
         for (const auto& track : *coreSong["tracks"].getArray())
         {
             const auto group = track["group"].toString();
-            const bool kept = group.isNotEmpty() ? groups.contains (group)
-                                                 : in (findGeneratorTrack (edit, track["id"].toString()));
+            const bool kept = group.isNotEmpty() ? groups.contains (group) : in (track["id"].toString());
             if (! kept)
                 continue;
             juce::Array<juce::var> sends;
@@ -1114,6 +712,19 @@ namespace
             root->setProperty ("masterVolumeDb", 0.0);
         }
     }
+
+    // tracktion's tracksToDo by the names the song gives them: a
+    // generator's id, "group:<id>" or "return:<id>".
+    std::set<juce::String> idsOf (const juce::Array<te::Track*>& tracks)
+    {
+        std::set<juce::String> ids;
+        for (auto* track : tracks)
+            if (auto* audioTrack = dynamic_cast<te::AudioTrack*> (track))
+                ids.insert (isGroupTrack (*audioTrack)    ? "group:" + getGroupTrackId (*audioTrack)
+                            : isReturnTrack (*audioTrack) ? "return:" + getReturnTrackId (*audioTrack)
+                                                          : getGeneratorTrackId (*audioTrack));
+        return ids;
+    }
 }
 
 std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters& params, const model::Song& song,
@@ -1122,7 +733,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
     auto& edit = *params.edit;
     const auto rate = params.sampleRateForAudio;
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (edit, song, rate, skipped);
+    auto coreSong = toCoreSong (edit, song, rate, { {}, isMasteringActive (edit) }, skipped);
     if (! skipped.isEmpty())
     {
         error = "carve-core does not carry " + skipped.joinIntoString ("; ");
@@ -1130,7 +741,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
     }
 
     const auto included = te::toTrackArray (edit, params.tracksToDo);
-    keepOnly (coreSong, edit, included, params.useMasterPlugins);
+    keepOnly (coreSong, idsOf (included), params.useMasterPlugins);
     if (params.checkNodesForAudio && coreSong["tracks"].getArray()->isEmpty())
     {
         error = TRANS ("Didn't find any audio to render");
@@ -1269,7 +880,7 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (te::Edit& edit, const model
                                                      juce::String& error)
 {
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
-    const auto coreSong = toCoreSong (edit, song, sampleRate, analysis->skipped);
+    const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, analysis->skipped);
 
     if (! useHostFor (edit, sampleRate, error))
         return nullptr;
@@ -1446,9 +1057,10 @@ void CorePlayback::close()
     audio = nullptr;
 }
 
-bool CorePlayback::load (const model::Song& songToPlay, juce::String& error)
+bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, const Listening& listenTo)
 {
     song = songToPlay;
+    listening = listenTo;
     if (engine == nullptr)
     {
         error = "carve-core is not running";
@@ -1456,7 +1068,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error)
     }
 
     juce::StringArray left;
-    const auto coreSong = toCoreSong (edit, songToPlay, rate, left);
+    const auto coreSong = toCoreSong (edit, songToPlay, rate, listening, left);
     if (! useHostFor (edit, rate, error, true))
         return false;
 
@@ -1583,7 +1195,7 @@ void CorePlayback::handleAsyncUpdate()
         return;
     }
     if (song)
-        load (*song, error);
+        load (*song, error, listening);
     const bool wasLooping = std::exchange (looping, false);
     setLoop (wasLooping, loopStart, loopEnd);
     setPosition (at);

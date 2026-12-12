@@ -680,7 +680,9 @@ void MainComponent::reloadCorePlayback()
     const auto started = juce::Time::getMillisecondCounterHiRes();
     juce::String error;
 
-    if (! corePlayback->load (song, error))
+    // How the user listens -- Pattern mode, mastering -- as the Edit was
+    // last synced for it: carve-core reads the song, not the Edit.
+    if (! corePlayback->load (song, error, { editSync->getAudition(), editSync->isMasteringActive() }))
         juce::Logger::writeToLog ("carve-core playback: " + error);
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
