@@ -494,6 +494,10 @@ set(CARVE_CORE_SOURCES
     src/plugins/BuiltinEffects.h
     src/plugins/BuiltinEffects.cpp
     src/plugins/KernelPlugin.h
+    src/plugins/PluginHost.h
+    src/plugins/PluginHost.cpp
+    src/plugins/HostedPlugin.h
+    src/plugins/HostedPlugin.cpp
     src/plugins/DuckerDsp.h
     src/plugins/InstrumentFx.h
     src/plugins/DuckerPlugin.h
@@ -1659,6 +1663,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
+        tests/PluginHostTests.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp

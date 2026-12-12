@@ -357,7 +357,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 7. ~~Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。~~ 型と殻はできた。Bitcrusher を移した (下の「Carve 自前のプラグインの型」)。
 8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個。Bitcrusher は移したので、残りは 24 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
 9. tracktion の組み込み 8 種を置き換える。エフェクト 6 種 (Compressor、Low / High Pass、Reverb、Chorus、Phaser、4-Band EQ) は置き換えた (下の「段階 2 の 9: tracktion の組み込みエフェクト」)。
-10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
+10. ~~外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。~~ 済んだ (下の「段階 2 の 10: 外部プラグイン」)。
 
 段階 2 の 7〜8 は、段階 1 と並べて進めてもよい。
 
@@ -614,6 +614,46 @@ SF2 Player (`carveSoundFont`) と Break Slicer (`carveBreak`) を、Carve 自前
 - `--check-reinitialise`: 30 種類のうち違うものは 0。`--check-signal-path` は 0 件、`--check-note-offs` は 6 通りのうち 0 件。`--check-core-playback` と `--check-core-export` はすべて通る。
 - RTSan つきの `--demo`: 違反は 0 件。`scripts/fuzz.sh --replay`: 通る。
 - `--audition-presets` を origin/main のビルドと比べた。前の 126 本から Modelled Drums の 6 本が消え、残る 120 本はすべてバイト単位で一致した。
+
+### 段階 2 の 10: 外部プラグイン (2026-12-12)
+
+外部の VST3 / AU を、tracktion の `ExternalPlugin` と `PluginManager` を通さず、JUCE で直接読み込むようにした。
+
+**作ったもの**
+
+- `src/plugins/PluginHost`: `juce::AudioPluginFormatManager` と `juce::KnownPluginList` を Carve が自分で持つ。プロセスに 1 つで、`juce::SharedResourcePointer` で共有する。エンジンの `EngineBehaviour` が 1 つ持っているので、アプリではエンジンと同じだけ生きる。
+- `src/plugins/HostedPlugin`: 読み込んだ `juce::AudioPluginInstance` を `te::Plugin` として見せる殻。型名は `carveHosted`。tracktion の再生も carve-core (`sync/CoreRender.cpp`) も、この殻の `applyToBuffer` を呼ぶので、両方のエンジンで鳴る。
+  - `KernelPlugin` (kernel) にはしなかった。kernel は Carve 自前の DSP で、reset で作り直し、状態は float の並び。外部プラグインは、状態が中身の分からないバイト列で、作り直すと数秒かかることがあり、reset で始め直すもの。殻がするのは、ホストとしての仕事だけ: MIDI の受け渡し、チャンネル数の合わせ、再生位置 (`AudioPlayHead`)、遅延、パラメーターを `AutomatableParameter` として見せること。
+  - パラメーターの ID は `ExternalPlugin` と同じ決め方にした (パラメーター自身の ID、なければ番号。オートメーションできるものだけ)。曲のオートメーションのレーンはそのまま当たる。
+  - `ExternalPlugin` に合わせたこと: バスを全部有効にする (`enableAllBuses`)、MIDI の all-notes-off を鳴っているノートのノートオフとペダルのオフに直す、鳴っているノートへの 2 度目のノートオンは送らない、MPE 対応のプラグインにはゾーンの設定を送り直す、遅延が変わったら再生のグラフを作り直す。
+  - 書き出しの前に、プラグインをリセットして無音を流し、無音が返るまで回す (`startOver`)。tracktion の書き出し (`Renderer` の `flushAllPlugins`) が `ExternalPlugin` だけにしていたことを、殻が自分でする。`initialise` の中ではなく、最初のブロックの直前にする。Pianoteq は `prepareToPlay` の直後に流すと、少し後に流したときと出力が変わる (片方のチャンネルが -9 dB ほど違った)。carve-core の書き出しも `CoreRender` の prime から同じ `startOver` を呼ぶ。続けて 2 回は流さない (Pianoteq はリセットしても、読み込んでから流した量で出力が変わるので)。
+- 曲のファイルは変えていない。`model::Generator` と `model::Effect` に、前と同じく `PluginDescription` と状態 (base64) を持つ。`ExternalPlugin` の状態も `getStateInformation` のバイト列そのものなので、古い曲の状態はそのまま新しいホストに戻る。`PLUGIN` の要素にも、`flushPluginStateToValueTree` で状態の写しを書く (Edit を写したときのため)。
+
+**スキャンの一覧の引き継ぎ**
+
+- 一覧は、設定のフォルダ (`te::PropertyStorage::getAppPrefsFolder()`) の `KnownPlugins.xml` に置く。変わるたびに保存する。
+- このファイルが無い最初の起動では、tracktion が同じフォルダの `Settings.xml` に置いていた一覧 (`knownPluginList64`) を読んで、`KnownPlugins.xml` に書く。ブラックリストも引き継ぐ。もとの設定は消さないので、古いビルドに戻しても一覧はある。そのあとは tracktion の一覧は読まない。`tests/PluginHostTests.cpp` で確かめる。
+- スキャンは前と同じく別のプロセスでする。アプリ自身を `carve-plugin-scanner` の引数で起動し直し (`juce::ChildProcessCoordinator`)、1 ファイルずつ調べさせる。子が落ちたら新しい子でもう一度試し、また落ちたらブラックリストに入れる。2 分で返事が無ければ固まったとみる。子は `JUCEApplication::initialise` の最初で `plugins::runScannerIfChild` を呼んで、自分が子だと知る。`carve-render --scan` は前と同じくそのプロセスの中でスキャンする。
+- App Store 版 (`CARVE_PLUGIN_HOSTING=0`) にも `PluginHost` はあるが、形式が 1 つも入らない。メニューは前と同じく `#if` で外している。
+
+**音**
+
+- 曲 B (Pianoteq) と曲 F (Ozone) を、origin/main のビルドと `--check-core-export` で書き出して比べた (`CARVE_CORE_EXPORT_DUMP`)。
+  - 曲 B: 全体、途中から、ステム 5 本とも、tracktion でも carve-core でも、前の書き出しとの差は -125〜-131 dBFS (ピーク)。main のビルドを 2 回回したときの差 (-125〜-131 dBFS) と同じ大きさで、Pianoteq の揺れの範囲。検査も全部通る。
+  - 曲 F: 全体と途中からは、両方のエンジンで前とビット単位で同じ。ステムもすべて同じ。tracktion と carve-core の差 (-90.8 dBFS、-103.1 dBFS) で落ちる 2 項目は main でも同じように落ちる (Ozone のせい。上の M2 の節)。
+- `--check-core-playback` も、曲 B と曲 F で main と同じ結果 (main で落ちていた項目が同じように落ちるだけ)。
+- サンプル曲の `--check-core-export` と `--check-core-playback` はすべて通る。`--check-signal-path` は 0 件、`--check-note-offs` は 6 通りのうち 0 件。
+
+**アプリで確かめたこと** (Cua Driver)
+
+- 手元の一覧 (tracktion がスキャンした 48 個) は、最初の起動で `KnownPlugins.xml` に移り、Plugins の画面にそのまま出た。
+- Plugins の画面で VST3 を「Scan for new or updated」すると、アプリが子のプロセスを起動してスキャンし、新しく見つかった 2 個が一覧に足され、ファイルに保存された。スキャンが終わると子は終わる。
+- 曲 B を開いて Pianoteq の Generator ウインドウを開くと、Pianoteq のエディターが出て、曲に保存したプリセットが戻っていた。
+
+**残したこと**
+
+- tracktion の `PluginManager` は、エンジンの中にまだある (自前の型の登録に使う)。外部プラグインには使わない。段階 3 で外す。
+- `ExternalPlugin` がしていたことのうち、次はしていない: dry / wet のパラメーター、プラグインのプログラム番号を `PLUGIN` に書くこと、VST2 の `VSTXML`、プラグインを非同期で読み込むこと (AUv3 だけが要る)、MPE のチャンネルの割り振り直し (Carve はノートを 1 チャンネルで送る)。
 
 ### 決めること
 

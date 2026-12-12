@@ -7,6 +7,8 @@
 
 #include "PresetManager.h"
 #include "TouchUi.h"
+#include "plugins/HostedPlugin.h"
+#include "plugins/PluginHost.h"
 
 namespace te = tracktion;
 
@@ -25,7 +27,7 @@ public:
     // the engine whose settings folder the presets live in. The plugin must
     // have loaded -- there is no editor to show otherwise, which is why both
     // call sites already test getAudioPluginInstance() first.
-    PluginEditorWindow (te::ExternalPlugin& plugin, std::function<void()> onCloseCallback)
+    PluginEditorWindow (plugins::HostedPlugin& plugin, std::function<void()> onCloseCallback)
         : PluginEditorWindow (*plugin.getAudioPluginInstance(), &plugin, std::move (onCloseCallback))
     {
     }
@@ -108,24 +110,19 @@ private:
     std::function<void()> onClose;
 };
 
-// Plugin scan/management window wrapping juce::PluginListComponent.
-// Mutations to the KnownPluginList are persisted automatically by
-// tracktion's PluginManager.
+// Plugin scan/management window wrapping juce::PluginListComponent, over
+// Carve's own list (plugins/PluginHost.h), which saves itself as it changes.
 class PluginScanWindow : public juce::DocumentWindow
 {
 public:
-    PluginScanWindow (te::Engine& engine, std::function<void()> onCloseCallback)
+    explicit PluginScanWindow (std::function<void()> onCloseCallback)
         : juce::DocumentWindow ("Plugins",
                                 juce::Colours::darkgrey,
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback))
     {
-        auto& pluginManager = engine.getPluginManager();
         auto list = std::make_unique<juce::PluginListComponent> (
-            pluginManager.pluginFormatManager,
-            pluginManager.knownPluginList,
-            engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
-            nullptr);
+            host->formats, host->known, host->getDeadMansPedalFile(), nullptr);
         list->setSize (640, 420);
 
         setContentOwned (list.release(), true);
@@ -143,6 +140,7 @@ public:
     }
 
 private:
+    plugins::PluginHost::Ptr host;
     std::function<void()> onClose;
 };
 

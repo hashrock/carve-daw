@@ -1,6 +1,7 @@
 #include "PresetManager.h"
 
 #include "model/LegacyInstruments.h"
+#include "plugins/HostedPlugin.h"
 #include "plugins/SlatePlugin.h"
 #include "Fonts.h"
 
@@ -29,9 +30,9 @@ namespace
     // the build before it.
     juce::String getTypeFolderName (te::Plugin& plugin)
     {
-        if (auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin))
-            return juce::File::createLegalFileName (external->desc.pluginFormatName
-                                                      + "-" + external->desc.name).trim();
+        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (&plugin))
+            return juce::File::createLegalFileName (external->getDescription().pluginFormatName
+                                                      + "-" + external->getDescription().name).trim();
 
         // Slate kept 4OSC's folder when it took 4OSC's place, so the presets
         // saved for the one are there for the other (apply moves them over).
@@ -52,7 +53,7 @@ PluginPresets::PluginPresets (te::Plugin& pluginToEdit)
 
 juce::AudioPluginInstance* PluginPresets::getExternalInstance() const
 {
-    if (auto external = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
+    if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
         return external->getAudioPluginInstance();
 
     return nullptr;
@@ -149,7 +150,7 @@ std::unique_ptr<juce::XmlElement> PluginPresets::capture (const juce::String& pr
     preset->setAttribute ("pluginType", getTypeFolderName (*p));
     preset->setAttribute ("version", presetFormatVersion);
 
-    if (auto* external = dynamic_cast<te::ExternalPlugin*> (p))
+    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (p))
     {
         auto* instance = external->getAudioPluginInstance();
 
@@ -189,7 +190,7 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
     if (p == nullptr)
         return false;
 
-    if (auto* external = dynamic_cast<te::ExternalPlugin*> (p))
+    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (p))
     {
         auto* stateXml = preset.getChildByName (stateTag);
 

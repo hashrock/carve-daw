@@ -1,6 +1,7 @@
 #include "GeneratorWindow.h"
 
 #include "plugins/SamplerPlugin.h"
+#include "plugins/HostedPlugin.h"
 #include "KeyNames.h"
 
 #include "sync/EngineIds.h"
@@ -318,7 +319,7 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
             viewport.setScrollBarsShown (true, true);
             addAndMakeVisible (viewport);
         }
-        else if (auto external = dynamic_cast<te::ExternalPlugin*> (instrument))
+        else if (auto external = dynamic_cast<plugins::HostedPlugin*> (instrument))
         {
             if (auto instance = external->getAudioPluginInstance())
             {

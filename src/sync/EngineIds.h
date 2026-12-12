@@ -12,6 +12,7 @@
 #include "plugins/NoteMonitorPlugin.h"
 #include "plugins/SoundFontPlugin.h"
 #include "plugins/BreakPlugin.h"
+#include "plugins/HostedPlugin.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 #include "plugins/SlatePlugin.h"
@@ -84,7 +85,7 @@ inline const std::vector<InstrumentPlugin>& getInstrumentPlugins()
         { G::soundFontType,     plugins::SoundFontPlugin::xmlTypeName },
         { G::utauType,          plugins::UtauPlugin::xmlTypeName,          NoteContent::voicebankTriggers },
         { G::breakType,         plugins::BreakPlugin::xmlTypeName,         NoteContent::breakTriggers },
-        { G::pluginType,        te::ExternalPlugin::xmlTypeName },
+        { G::pluginType,        plugins::HostedPlugin::xmlTypeName },
     };
 
     return table;
@@ -140,7 +141,7 @@ inline bool isTimedInSeconds (NoteContent content)
 }
 
 // Whether `plugin` is a track's instrument: one of the table's plugin types,
-// and not an insert effect -- an insert can be an ExternalPlugin too, so the
+// and not an insert effect -- an insert can be a HostedPlugin too, so the
 // type alone does not say.
 inline bool isInstrumentPlugin (te::Plugin& plugin)
 {
@@ -157,7 +158,7 @@ inline bool isInstrumentPlugin (te::Plugin& plugin)
 }
 
 // The track's instrument: the first plugin that is one. Callers that reach
-// for findFirstPluginOfType<ExternalPlugin> will pick up an external insert
+// for findFirstPluginOfType<HostedPlugin> will pick up an external insert
 // effect instead.
 inline te::Plugin* findInstrumentPlugin (te::AudioTrack& track)
 {

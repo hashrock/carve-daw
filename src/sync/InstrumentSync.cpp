@@ -3,6 +3,7 @@
 #include "base/PerfProbe.h"
 
 #include "EngineIds.h"
+#include "plugins/HostedPlugin.h"
 
 namespace carve::sync::detail
 {
@@ -13,22 +14,21 @@ namespace
                                    const model::Generator& generator,
                                    const juce::PluginDescription& description)
     {
-        if (auto existing = dynamic_cast<te::ExternalPlugin*> (findInstrument (track)))
-            if (te::createIdentifierString (existing->desc)
-                    == te::createIdentifierString (description))
+        if (auto existing = dynamic_cast<plugins::HostedPlugin*> (findInstrument (track)))
+            if (existing->getDescription().createIdentifierString() == description.createIdentifierString())
                 return;
 
         removeInstruments (track);
 
         auto plugin = edit.getPluginCache().createNewPlugin (
-            te::ExternalPlugin::create (edit.engine, description));
+            plugins::HostedPlugin::create (description));
         if (plugin == nullptr)
             return;
 
         track.pluginList.insertPlugin (plugin, 0, nullptr);
 
-        if (auto external = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
-            restorePluginState (*external, generator.getPluginState());
+        if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
+            external->restoreState (generator.getPluginState());
     }
 
     // What a brand new synth should sound like. Slate's own defaults are 4OSC's
@@ -281,19 +281,6 @@ void removeInstruments (te::AudioTrack& track)
 }
 
 te::Plugin* findInstrument (te::AudioTrack& track)  { return sync::findInstrumentPlugin (track); }
-
-void restorePluginState (te::ExternalPlugin& external, const juce::String& base64)
-{
-    if (base64.isEmpty())
-        return;
-
-    juce::MemoryBlock block;
-    if (! block.fromBase64Encoding (base64) || block.isEmpty())
-        return;
-
-    if (auto instance = external.getAudioPluginInstance())
-        instance->setStateInformation (block.getData(), (int) block.getSize());
-}
 
 void ensureInstrument (te::Edit& edit, te::AudioTrack& track, const model::Song& song,
                        const model::Generator& generator)

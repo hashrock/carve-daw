@@ -14,6 +14,7 @@
 #include "carve_engine.h"
 #include "EngineIds.h"
 #include "EffectSync.h"
+#include "plugins/HostedPlugin.h"
 #include "RenderPreroll.h"
 
 namespace carve::sync
@@ -245,7 +246,6 @@ namespace
         bool effect = false;         // processes the block in place, rather than writing it
         bool primed = false;         // run through what an export runs before the song (prime)
         std::vector<float> primeLeft, primeRight;   // prime's silence, made in prepare
-        juce::AudioBuffer<float> flush;             // an external plugin's, likewise
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
         te::MidiMessageArray subMidi;         // a sub-block's share of `midi`
         int subBlock = 0;                     // samples per automation read; 0 the whole block
@@ -326,23 +326,11 @@ namespace
         // What tracktion's renderer does to a plugin from outside before an
         // export (Renderer::RenderTask's setAllPluginsRealtime and
         // flushAllPlugins), after prepare has told it it is not running in
-        // real time: reset, and fed silence until it gives silence back.
-        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
-        {
-            external->reset();
-            if (i.flush.getNumSamples() > 0)
-            {
-                const auto blocks = (int) (20.0 / (i.maxBlock / i.sampleRate) + 1);
-                for (int b = 0; b < blocks; ++b)
-                {
-                    i.flush.clear();
-                    external->applyToBuffer (te::PluginRenderContext (&i.flush, juce::AudioChannelSet::canonicalChannelSet (i.flush.getNumChannels()),
-                                                                      0, i.maxBlock, nullptr, 0.0, te::TimeRange(), false, false, true, true));
-                    if (te::isAudioDataAlmostSilent (i.flush.getReadPointer (0), i.maxBlock))
-                        break;
-                }
-            }
-        }
+        // real time: reset, and fed silence until it gives silence back
+        // (HostedPlugin::startOver, which a render of tracktion's has done
+        // already if this one follows it at once).
+        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()))
+            external->startOver();
 
         // An export starts early and throws the start away, so an instrument
         // has run that much silence before the song: a resampler's phase, say,
@@ -592,7 +580,7 @@ namespace
         // voice going through a graph rebuild); reset is what starts it over
         // as a new one, so a kept Edit renders a song as a fresh one would
         // (tests/ReinitialiseCheck.cpp). An external plugin's is in prime.
-        if (dynamic_cast<te::ExternalPlugin*> (i.plugin.get()) == nullptr)
+        if (dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()) == nullptr)
             i.plugin->reset();
         // shouldUseFineGrainAutomation: automation (curves or modifiers)
         // makes tracktion read a plugin's parameters every 128 samples.
@@ -608,13 +596,9 @@ namespace
         // buffers are made here, as the render must not allocate.
         i.primeLeft.assign ((size_t) maxBlock, 0.0f);
         i.primeRight.assign ((size_t) maxBlock, 0.0f);
-        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
-        {
+        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (true);
-            if (maxBlock > 0 && (external->getNumInputs() > 0 || external->getNumOutputs() > 0))
-                i.flush.setSize (juce::jmax (1, external->getNumInputs(), external->getNumOutputs()), (int) maxBlock);
-        }
     }
 
     // In samples, as tracktion's PluginNode rounds it.
@@ -634,7 +618,7 @@ namespace
             delete i;
             return;
         }
-        if (auto* external = dynamic_cast<te::ExternalPlugin*> (i->plugin.get()))
+        if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i->plugin.get()))
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (false);
         if (i->initialised)

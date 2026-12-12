@@ -2,6 +2,7 @@
 #include <optional>
 
 #include "EngineSetup.h"
+#include "plugins/PluginHost.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
 #ifdef CARVE_RUST_WAVETABLE
@@ -534,26 +535,26 @@ int renderSampleSong (te::Engine& engine, const juce::String& nameOrNumber,
 
 int scanPlugins (te::Engine& engine)
 {
-    auto& pluginManager = engine.getPluginManager();
+    juce::ignoreUnused (engine);   // the list is Carve's own (plugins/PluginHost.h), restored by createEngine
+    carve::plugins::PluginHost::Ptr host;
 
-    for (auto* format : pluginManager.pluginFormatManager.getFormats())
+    for (auto* format : host->formats.getFormats())
     {
         std::cout << "Scanning " << format->getName() << "...\n";
         juce::PluginDirectoryScanner scanner (
-            pluginManager.knownPluginList, *format,
+            host->known, *format,
             format->getDefaultLocationsToSearch(), true,
-            engine.getTemporaryFileManager().getTempFile ("scan-dead-mans-pedal"));
+            host->getDeadMansPedalFile());
 
         juce::String pluginBeingScanned;
         while (scanner.scanNextFile (true, pluginBeingScanned)) {}
     }
 
-    // PluginManager normally saves the list from an async change callback,
-    // which never runs in this CLI - persist it explicitly.
-    if (auto xml = pluginManager.knownPluginList.createXml())
-        engine.getPropertyStorage().setXmlProperty (te::SettingID::knownPluginList64, *xml);
+    // The list saves itself from an async change callback, which never runs
+    // in this CLI - persist it explicitly.
+    host->save();
 
-    const auto types = pluginManager.knownPluginList.getTypes();
+    const auto types = host->known.getTypes();
     std::cout << "\nFound " << types.size() << " plugins:\n";
     for (const auto& type : types)
         std::cout << (type.isInstrument ? "  [inst] " : "  [fx]   ")
@@ -565,7 +566,7 @@ int scanPlugins (te::Engine& engine)
 int renderPluginDemo (te::Engine& engine, const juce::String& nameSubstring,
                       const juce::File& outputFile)
 {
-    const auto types = engine.getPluginManager().knownPluginList.getTypes();
+    const auto types = carve::plugins::PluginHost::Ptr()->known.getTypes();
     if (types.isEmpty())
     {
         std::cerr << "No plugins known - run --scan first\n";

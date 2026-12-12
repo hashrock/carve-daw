@@ -997,7 +997,7 @@ void MainComponent::retargetGeneratorWindow()
         if ((pattern = generator->findPattern (selectedPatternId)))
             title = generator->getName() + " / " + pattern->getName();
 
-    // Not findFirstPluginOfType<ExternalPlugin>: an insert effect can be an
+    // Not findFirstPluginOfType<HostedPlugin>: an insert effect can be an
     // external plugin too, and this must find the instrument.
     te::Plugin* instrument = nullptr;
 
@@ -2040,7 +2040,7 @@ void MainComponent::openPluginManager()
                 safe->pluginScanWindow.reset();
         });
     };
-    pluginScanWindow = std::make_unique<PluginScanWindow> (engine, std::move (onClose));
+    pluginScanWindow = std::make_unique<PluginScanWindow> (std::move (onClose));
    #endif
 }
 

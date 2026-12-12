@@ -16,6 +16,7 @@
 #include "SandboxAccess.h"
 #include "AppFiles.h"
 #include "TouchUi.h"
+#include "plugins/PluginHost.h"
 
 namespace carve::app
 {
@@ -142,12 +143,13 @@ juce::Array<juce::PluginDescription> instrumentPlugins (te::Engine& engine)
 {
     juce::Array<juce::PluginDescription> instruments;
 
+    // The engine's list is no longer the one: Carve keeps its own.
+    juce::ignoreUnused (engine);
+
    #if CARVE_PLUGIN_HOSTING
-    for (const auto& type : engine.getPluginManager().knownPluginList.getTypes())
+    for (const auto& type : plugins::PluginHost::Ptr()->known.getTypes())
         if (type.isInstrument)
             instruments.add (type);
-   #else
-    juce::ignoreUnused (engine);
    #endif
 
     return instruments;

@@ -1,6 +1,7 @@
 #include "EffectSync.h"
 
 #include "EngineIds.h"
+#include "plugins/HostedPlugin.h"
 #include "InstrumentSync.h"
 #include "../plugins/EffectTypes.h"
 
@@ -16,8 +17,7 @@ namespace
         if (effect.isExternal())
         {
             if (auto description = effect.getPluginDescription())
-                plugin = edit.getPluginCache().createNewPlugin (
-                    te::ExternalPlugin::create (edit.engine, *description));
+                plugin = edit.getPluginCache().createNewPlugin (plugins::HostedPlugin::create (*description));
         }
         else if (auto stored = effect.getInternalState(); stored.isValid())
         {
@@ -42,8 +42,8 @@ namespace
         {
             plugin->state.setProperty (effectIdProperty, effect.getId(), nullptr);
 
-            if (auto external = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
-                restorePluginState (*external, effect.getPluginState());
+            if (auto external = dynamic_cast<plugins::HostedPlugin*> (plugin.get()))
+                external->restoreState (effect.getPluginState());
         }
 
         return plugin;
@@ -252,15 +252,10 @@ juce::ValueTree captureInternalState (te::Plugin& plugin, CaptureFor purpose)
 
 void captureEffectState (model::Effect effect, te::Plugin& plugin, CaptureFor purpose)
 {
-    if (auto external = dynamic_cast<te::ExternalPlugin*> (&plugin))
+    if (auto external = dynamic_cast<plugins::HostedPlugin*> (&plugin))
     {
-        if (auto instance = external->getAudioPluginInstance())
-        {
-            juce::MemoryBlock block;
-            instance->getStateInformation (block);
-            if (! block.isEmpty())
-                effect.setPluginState (block.toBase64Encoding(), nullptr);
-        }
+        if (const auto chunk = external->saveState(); chunk.isNotEmpty())
+            effect.setPluginState (chunk, nullptr);
 
         return;
     }
