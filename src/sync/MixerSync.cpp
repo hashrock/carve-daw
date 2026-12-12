@@ -6,6 +6,7 @@
 #include "EffectSync.h"
 #include "EngineIds.h"
 #include "../plugins/DuckerPlugin.h"
+#include "../plugins/MeteredCompressorPlugin.h"
 
 namespace carve::sync::detail
 {
@@ -166,7 +167,7 @@ void syncSidechains (const model::Song& song,
                     plugin->guessSidechainRouting();
             }
 
-            if (auto compressor = dynamic_cast<te::CompressorPlugin*> (plugin))
+            if (auto compressor = dynamic_cast<plugins::MeteredCompressorPlugin*> (plugin))
             {
                 const bool trigger = wanted.isValid();
 
