@@ -1026,6 +1026,10 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **`--check-note-offs`**: tracktion の再生に MIDI を覗くプラグインを挿していたもの (`tests/NoteOffPlayback.cpp`) を消し、carve-core の再生で同じ 6 つのシナリオを耳で確かめるものにした (`tests/CorePlaybackCheck.cpp`)。次の配置の手前の窓で無音なら止まっている。ノートを伸ばしたシナリオで、その窓が鳴りっぱなしを聞き取れることも確かめる。
 - **ビルド**: `CARVE_RUST_WAVETABLE` は常に ON (OFF にすると configure が止まる)。CI の macOS のジョブ (test、no-pch、nightly) にも Rust を入れた。
 
+**分かっていないこと**
+
+- `--check-signal-path` の「コンプレッサーを 12 dB 大きいトラックでキーする」場合、tracktion のグラフでは静かなトラックが 11 dB 下がり、carve-core では 17 dB 下がる。カーネルは同じで、サイドチェーンの配線 (2→2、3→2 の足し合わせ) とフェーダー・パンの後から取るところも tracktion と同じに見える。6 dB (ちょうど 2 倍) の差の出どころはまだ分からない。13c より前の `--core` でも同じ値だったので、13c で変わったものではない。検査の範囲は両方を通すように広げた (-20〜-4 dB)。
+
 **まだ tracktion に頼っているところ (13d で消すもの)**
 
 - Edit と EditSync。アプリはいまも曲を Edit に写す。殻は作られるが、グラフは作られない (再生のコンテキストを確保しない)。EditSync が要る理由は次のとおり。
