@@ -43,7 +43,10 @@ namespace
             block.channels = channels;
             block.numChannels = 2;
             block.numSamples = blockSize;
-            block.midi = midi;
+            std::vector<const juce::MidiMessage*> pointers;
+            for (const auto& m : midi)
+                pointers.push_back (&m);
+            block.midi = kernels::MidiView (pointers.data(), pointers.size());
             block.parameters = parameters;
             instance.process (block);
             out.insert (out.end(), left.begin(), left.end());
