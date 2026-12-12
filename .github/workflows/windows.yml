@@ -66,7 +66,9 @@ jobs:
             -DCARVE_DEPS_DIR="$PWD/build/_deps/shared"
 
       - name: Build
-        run: cmake --build build --target carve carve-render --parallel
+        # A job count, as everywhere (scripts/check-build-jobs.py): the runner
+        # has four cores.
+        run: cmake --build build --target carve carve-render --parallel 4
 
       # The GUI cannot be looked at here, but the engine can: a render of the
       # demo song proves the binary starts, loads its plugins and writes audio.

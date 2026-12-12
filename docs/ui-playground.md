@@ -20,7 +20,7 @@ Storybook と同じく、左のリストで「ストーリー」（コンポー�
 
 ```sh
 PG=build/carve-playground_artefacts/Release/carve-playground.app/Contents/MacOS/carve-playground
-cmake --build build --target carve-playground --parallel
+cmake --build build --target carve-playground --parallel 8
 
 $PG --story Knob --variant Values --snapshot knob.png   # 1 枚書いて終了
 $PG --snapshot-all shots/                               # 全ストーリー × 全バリエーション + shots/index.html
@@ -299,7 +299,7 @@ Playground と単体ホストではカーネルの `devhost::StandaloneWavetable
 ## ビルド時間
 
 M2 Pro（10 コア）、Release 構成の `build/`。**ccache を無効にして**（`CCACHE_DISABLE=1`）、
-対象ファイルの末尾にコメント行を足してから `cmake --build build --target <t> --parallel` を
+対象ファイルの末尾にコメント行を足してから `cmake --build build --target <t> --parallel 8` を
 回した壁時計時間（make の依存チェックとリンクを含む）。
 
 ストーリーを 10 個から 29 個に増やした後の数字。「前」は同じマシン・同じ時間帯に、
