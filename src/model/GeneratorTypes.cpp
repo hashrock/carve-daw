@@ -46,7 +46,7 @@ namespace
                 wavetable.readsModWheel = true;
 
                 for (auto type : { Generator::drumSynthType, Generator::gabberKickType,
-                                   Generator::acousticDrumsType, Generator::drumModelType })
+                                   Generator::acousticDrumsType })
                 {
                     auto& drums = add (row (type));
                     drums.keepsPluginState = true;

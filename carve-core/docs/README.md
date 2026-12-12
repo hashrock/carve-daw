@@ -145,7 +145,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - → UI の止まりを減らした (2026-12-10)。準備の内訳 (曲 A): 曲を Edit に同期 (プラグインを作る) 724 ms、プラグインの初期化と前置きの無音の書き出し約 400 ms (うち Pianoteq 224 ms、最初の 4OSC 136 ms)。二つ手を入れた。
   - 前置きの無音の書き出しと、外部プラグインに無音を流して落ち着かせる処理を、ホストの prepare から最初の render に移した。これで書き出しのスレッドで走る。結果はバイト単位で変わらない。
   - Mix Check は解析用の Edit を作り直さず、使い回す。曲は前回との差分だけ同期され、プラグインも作り直さない。2 回目からの準備は、試験曲で 270 ms → 5 ms、曲 A で 1215 ms → 4〜14 ms。1 回目 (ウィンドウを開いたとき) は今までどおりかかる。
-  - 使い回すには、プラグインが前の書き出しの状態を持ち越さないことが要る。initialise は再生中のグラフの作り直しでも呼ばれ、音をつなぐために状態を残すので使えない。そこで `reset()` を「新しいインスタンスと同じ状態に戻す」ものと決め (tracktion は MIDI パニックでしか呼ばない)、解析のホストが書き出しの前に呼ぶようにした。carve-daw に `carve-render --check-reinitialise` を足した。全楽器と内蔵エフェクトを、新品・reset し直したもの・2 つ目の新品で鳴らし、サンプル単位で比べる。最初は 7 種類が引っかかった: 4OSC (ボイス、パラメーターの平滑化、内蔵リバーブ)、Wavetable (乱数・LFO・ボイス)、Drum Synth (ノイズの乱数とボイスの位相)、Vocal Model、tracktion の Reverb (平滑化したゲイン)、Modelled Drums (時刻で乱数を作るので直さない)。Modelled Drums 以外は直した (tracktion 側は `patches/tracktion-reset-starts-over.patch`)。
+  - 使い回すには、プラグインが前の書き出しの状態を持ち越さないことが要る。initialise は再生中のグラフの作り直しでも呼ばれ、音をつなぐために状態を残すので使えない。そこで `reset()` を「新しいインスタンスと同じ状態に戻す」ものと決め (tracktion は MIDI パニックでしか呼ばない)、解析のホストが書き出しの前に呼ぶようにした。carve-daw に `carve-render --check-reinitialise` を足した。全楽器と内蔵エフェクトを、新品・reset し直したもの・2 つ目の新品で鳴らし、サンプル単位で比べる。最初は 7 種類が引っかかった: 4OSC (ボイス、パラメーターの平滑化、内蔵リバーブ)、Wavetable (乱数・LFO・ボイス)、Drum Synth (ノイズの乱数とボイスの位相)、Vocal Model、tracktion の Reverb (平滑化したゲイン)、Modelled Drums (時刻で乱数を作るので直さない)。Modelled Drums 以外は直した (tracktion 側は `patches/tracktion-reset-starts-over.patch`。4OSC と Reverb を自前に置き換えたので、2026-12-12 に消した)。
   - 使い回した Edit での解析は、新しい Edit での解析とバイト単位で一致する。3 回続けて測っても、間に音量を変える編集を挟んでも同じだった (試験曲)。曲 A も自前の楽器のトラックは一致する。Vital (外部) だけが ±0.03 dB 揺れる。
 - **手元の曲での突き合わせ** (2026-12-10、carve-daw の `scripts/compare-core-render.py`、48 kHz)。サンプル曲 4 曲とユーザーの曲 19 曲で、carve-core に渡せずに外したトラックは 0 本。
   - 13 曲は tracktion の 24 ビットの丸め以下で一致した。
@@ -190,7 +190,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   - C の読み出しは、ポインタを渡す `carve_dry_track` から、写し取る `carve_dry_length` / `carve_dry_read` に替えた。`carve_dry_bytes` で持っている量が分かる。
   - レポートに `timing` (書き出しと計測のミリ秒) を足した。`carve_analysis_stem` で、測ったあとのステムとミックスを読める。
   - carve-daw の `carve-lab` (試作アプリ) がこれを使って、つまみを回すたびに低域の取り合いとダイナミクスを描き直す。
-- ~~同じ曲を測り直すと結果が少し変わる~~ → 直した (2026-12-10)。4OSC の開始位相の乱数を、プロセス全体で 1 本からプラグインごとに 1 本に変えた (carve-daw の `patches/tracktion-deterministic-osc-phase.patch`)。シードは以前と同じ 2 なので、4OSC が 1 台の曲は前とビット単位で同じ音になる。2 台以上の曲は 2 台目から位相が変わる。同じプロセスで別の Edit を先に解析しておいても、2 回目の解析の JSON は 1 回目とバイト単位で一致した (試験曲 2 曲と曲 A)。曲 B は Pianoteq 8 (外部プラグイン) だけが 10⁻⁶ dB ほどずれた。外部プラグインの決定性はこちらでは保証できない。
+- ~~同じ曲を測り直すと結果が少し変わる~~ → 直した (2026-12-10)。4OSC の開始位相の乱数を、プロセス全体で 1 本からプラグインごとに 1 本に変えた (carve-daw の `patches/tracktion-deterministic-osc-phase.patch`。4OSC を Slate に置き換えたので、2026-12-12 に消した)。シードは以前と同じ 2 なので、4OSC が 1 台の曲は前とビット単位で同じ音になる。2 台以上の曲は 2 台目から位相が変わる。同じプロセスで別の Edit を先に解析しておいても、2 回目の解析の JSON は 1 回目とバイト単位で一致した (試験曲 2 曲と曲 A)。曲 B は Pianoteq 8 (外部プラグイン) だけが 10⁻⁶ dB ほどずれた。外部プラグインの決定性はこちらでは保証できない。
 
 ### M2: carve-core で再生する (2026-12-12、#167)
 
@@ -519,7 +519,7 @@ tracktion の組み込みエフェクト 6 種を、Carve の型 (`kernels/plugi
   - 既定の設定で、ノイズとトーンを通したときのピーク: Reverb -3.3 → -1.4 dB、Chorus -2.1 → -3.1 dB、Phaser +5.5 → -1.1 dB (tracktion の Phaser は大きく持ち上げていた)、Filter と EQ は同じ。
 - 5 種とも `--check-reinitialise` の 4 つの描き方 (reset だけ、を含む) で新品と同じ。tracktion の Chorus と Phaser は reset だけでは戻らなかった。これで known の一覧から外れた。
 - 残したもの
-  - `patches/tracktion-reset-starts-over.patch` の Reverb の部分。使われなくなったが、4OSC の部分と同じファイルなので、4OSC を置き換えるときにまとめて消す。
+  - ~~`patches/tracktion-reset-starts-over.patch` の Reverb の部分。~~ 4OSC の部分とまとめて消した (下の「残りの小物と後片付け」)。
   - プリセットのフォルダーはプラグインの型の名前なので、tracktion の Reverb などで保存したユーザーのプリセットは、新しいエフェクトの一覧に出ない。
 
 ### 段階 2 の 9: 4OSC と Sampler (2026-12-12)
@@ -584,6 +584,36 @@ SF2 Player (`carveSoundFont`) と Break Slicer (`carveBreak`) を、Carve 自前
 - 音: `CARVE_REINITIALISE_DUMP` の書き出しを、移す前とビット単位で比べた。SoundFont と Break は一致した。違ったのは Modelled Drums だけで、これは同じビルドでも毎回違う。`--audition-presets` は、どちらの楽器も通らない (素材が要る) ので比べていない。
 - 動きの違い: SoundFont は、reset のあとチャンネルの状態 (ピッチベンド、CC で変えた音量など) が初期値に戻る。前は reset をまたいで残っていた。
 - RTSan (`--check-reinitialise`、`halt_on_error=0`): 前は SoundFont で 5 件、Break で 5 件あった (`pthread_mutex_unlock`、try-lock した `CriticalSection`)。どちらも 0 件になった。残る 5 件は UTAU の `startLiveNote` のもの。`--demo` は前後とも 0 件。
+
+### 段階 2 の 8: 残りの小物と後片付け (2026-12-12)
+
+アプリが自分で置く小物 3 つを Carve の型に移し、置き換え済みの組み込みのためのパッチと、Modelled Drums を消した。
+
+**小物 3 つ** (`src/plugins/*Kernel`)
+
+- Note Monitor (`carveNoteMonitor`、キットの前でパッドを光らせる)、Master Analyzer (`carveMasterAnalyzer`)、Reference Player (`carveReferencePlayer`)。型名は前のまま。
+- 画面が読む値は、それぞれの `K::Shared` に置いた。kernel が reset で作り直されても値は残る。アプリが使う関数 (`getActivity`、`getReadings`、`copyRecentSamples`、`copyHistory`、`setClips`、`getReferenceSpectrum` など) は、`KernelPlugin` を継いだ殻に残した。アプリ側は変えていない。
+- Reference Player は、読み込んだクリップを `kernels::Exchange<Program>` で渡す。前は自分で持っていた「公開して、使い終わるまで取っておく」仕組みを、Exchange に任せた。ファイルを読むスレッドは殻に残した。
+- 音は変わらない。3 つとも素通しで (Reference Player は B のときだけ差し替える)、書き出しでは何もしない。`tests/UtilityKernelTests.cpp` で、kernel 単体の動きを確かめる。
+
+**tracktion のパッチ**
+
+- `tracktion-deterministic-osc-phase.patch` (4OSC の位相の乱数) と `tracktion-reset-starts-over.patch` (4OSC と Reverb の reset) を消した。どちらも 4OSC と Reverb のファイルにしか触れておらず、両方とも自前に置き換え済み。パッチのハッシュが依存のキャッシュのキーに入っているので、次の configure で tracktion を取り直す。
+
+**Modelled Drums**
+
+- 2026-12-12 に外すと決めたので、プラグイン、キット、エディター、プリセット 6 個、素材 (`assets/instruments/modelled-drums`、約 2.7 MB)、テストを消した。それにしか使っていなかった `base/RealtimeWake.h` も消した。
+- 古い曲は開ける。読むとき (`model/LegacyInstruments.cpp`、`Song::fromXml` から) に、`type="drum-model"` のジェネレーターを Acoustic Drums にする。
+  - ノートはどちらも GM の並びなので、そのまま。ただし 52 番は、Modelled Drums ではクラッシュのチョーク、Acoustic Drums ではハーフオープンのハイハット。52 は 49 (クラッシュ) に移す。
+  - キットの設定 (`INSTRUMENT`) は引き継げるものがないので捨てる。Acoustic Drums の既定値で鳴る。音は当然変わる。
+- `--check-reinitialise` の known の一覧は、これで空になり、仕組みごと消した。30 種類すべてが 4 通りとも新品と同じ。
+
+**確かめたこと**
+
+- `--check`、変えた .cpp の clang-tidy、PCH なし・Rust なしでの構文チェック: 通る。
+- `--check-reinitialise`: 30 種類のうち違うものは 0。`--check-signal-path` は 0 件、`--check-note-offs` は 6 通りのうち 0 件。`--check-core-playback` と `--check-core-export` はすべて通る。
+- RTSan つきの `--demo`: 違反は 0 件。`scripts/fuzz.sh --replay`: 通る。
+- `--audition-presets` を origin/main のビルドと比べた。前の 126 本から Modelled Drums の 6 本が消え、残る 120 本はすべてバイト単位で一致した。
 
 ### 決めること
 

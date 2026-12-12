@@ -18,7 +18,7 @@ namespace
     const std::vector<Bank>& getBanks()
     {
         static const std::vector<Bank> all { slate(), drumSynth(), piano(), electricBass(), bassModel(),
-                                               acousticDrums(), drumModel(), vocalModel(), wavetable(),
+                                               acousticDrums(), vocalModel(), wavetable(),
                                                ducker() };
         return all;
     }

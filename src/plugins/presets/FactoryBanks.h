@@ -37,7 +37,6 @@ Bank piano();
 Bank electricBass();
 Bank bassModel();
 Bank acousticDrums();
-Bank drumModel();
 Bank vocalModel();
 Bank wavetable();
 Bank ducker();

@@ -803,11 +803,6 @@ public:
     // computed, nothing to load, its knobs its plugin's own tree.
     static constexpr const char* bassModelType = "bass-model";
 
-    // A modelled drum kit, the same way: the drums' heads, air and shells
-    // computed, each stroke once (the cymbals sampled from the same model),
-    // nothing to load, its knobs its plugin's own tree.
-    static constexpr const char* drumModelType = "drum-model";
-
     // A singer computed rather than recorded (a physical model of the lungs,
     // vocal folds and tract), sung from the lyrics on its notes as the
     // voicebank Singer is. Nothing on disk: its knobs are its plugin's own tree, kept
@@ -849,7 +844,6 @@ public:
     bool isDrumSynth() const  { return getType() == drumSynthType; }
     bool isAcousticDrums() const { return getType() == acousticDrumsType; }
     bool isElectricBass() const  { return getType() == electricBassType; }
-    bool isDrumModel() const     { return getType() == drumModelType; }
     bool isVocalModel() const    { return getType() == vocalModelType || getType() == vocalModelEnType; }
     bool isEnglishVocalModel() const  { return getType() == vocalModelEnType; }
     bool isSampler() const    { return getType() == samplerType; }

@@ -30,7 +30,6 @@ namespace
         { "Drum Synth",     model::Generator::drumSynthType,     plugins::DrumSynthPlugin::xmlTypeName,      Phrase::drums },
         { "Kick Designer",  model::Generator::gabberKickType,    plugins::GabberKickPlugin::xmlTypeName,     Phrase::kick },
         { "Acoustic Drums", model::Generator::acousticDrumsType, plugins::AcousticDrumsPlugin::xmlTypeName,  Phrase::drums },
-        { "Modelled Drums", model::Generator::drumModelType,     plugins::DrumModelPlugin::xmlTypeName,      Phrase::drums },
         { "Electric Bass",  model::Generator::electricBassType,  plugins::ElectricBassPlugin::xmlTypeName,   Phrase::bass },
         { "Modelled Bass",  model::Generator::bassModelType,     plugins::BassModelPlugin::xmlTypeName,      Phrase::bass },
         { "Piano",          model::Generator::pianoType,         plugins::PianoPlugin::xmlTypeName,          Phrase::keys },

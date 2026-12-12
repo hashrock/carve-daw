@@ -124,10 +124,6 @@ unset(_carve_git_config_next)
 
 # tracktion_engine, with this tree's fixes to it. Each patch is explained in
 # its own header:
-#   * a seeded oscillator phase RNG per 4OSC, so two renders of a song are
-#     identical, in one process or two
-#   * a reset 4OSC or reverb starts over as a new one (the mix analysis
-#     resets the plugins of the Edit it keeps)
 #   * pending live MIDI (note previews) survives the graph rebuild that
 #     every MIDI note edit triggers
 #   * SoundTouch (LGPL) is compiled only when its stretcher is asked
@@ -152,8 +148,6 @@ unset(_carve_git_config_next)
 set(CARVE_TRACKTION_TAG v3.2.0)
 set(CARVE_JUCE_TAG 8.0.17-security)
 set(CARVE_TRACKTION_PATCHES
-    tracktion-deterministic-osc-phase.patch
-    tracktion-reset-starts-over.patch
     tracktion-live-midi-survives-note-edit-rebuild.patch
     tracktion-soundtouch-optional.patch
     tracktion-wave-clip-sinc-only-when-resampling.patch
@@ -512,10 +506,13 @@ set(CARVE_CORE_SOURCES
     src/plugins/LimiterPlugin.h
     src/plugins/BusCompressorPlugin.h
     src/plugins/Loudness.h
+    src/plugins/ReferencePlayerKernel.h
+    src/plugins/ReferencePlayerKernel.cpp
     src/plugins/ReferencePlayerPlugin.h
     src/plugins/ReferencePlayerPlugin.cpp
+    src/plugins/MasterAnalyzerKernel.h
+    src/plugins/MasterAnalyzerKernel.cpp
     src/plugins/MasterAnalyzerPlugin.h
-    src/plugins/MasterAnalyzerPlugin.cpp
     src/plugins/StereoImagerPlugin.h
     src/plugins/DrumSynthKernel.h
     src/plugins/DrumSynthKernel.cpp
@@ -557,7 +554,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/FactoryPresets.cpp
     src/plugins/presets/AcousticDrumsPresets.cpp
     src/plugins/presets/BassModelPresets.cpp
-    src/plugins/presets/DrumModelPresets.cpp
     src/plugins/presets/DrumSynthPresets.cpp
     src/plugins/presets/DuckerPresets.cpp
     src/plugins/presets/ElectricBassPresets.cpp
@@ -566,15 +562,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/presets/SlatePresets.cpp
     src/plugins/presets/VocalModelPresets.cpp
     src/plugins/presets/WavetablePresets.cpp
-    src/plugins/DrumModel.h
-    src/plugins/DrumModelBessel.h
-    src/plugins/DrumModelSimd.h
-    src/plugins/DrumModelModal.cpp
-    src/plugins/DrumModelSnare.cpp
-    src/plugins/DrumModelKit.h
-    src/plugins/DrumModelKit.cpp
-    src/plugins/DrumModelPlugin.h
-    src/plugins/DrumModelPlugin.cpp
     src/plugins/SoundFontKernel.h
     src/plugins/SoundFontKernel.cpp
     src/plugins/SoundFontPlugin.h
@@ -603,20 +590,15 @@ set(CARVE_CORE_SOURCES
     src/plugins/VocalModelKernel.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
-    src/plugins/NoteMonitorPlugin.h
-    src/plugins/NoteMonitorPlugin.cpp)
+    src/plugins/NoteMonitorKernel.h
+    src/plugins/NoteMonitorKernel.cpp
+    src/plugins/NoteMonitorPlugin.h)
 
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
 # its own: no fused multiply-adds, which clang emits by default on arm64.
 set_source_files_properties(src/voice/VocalModel.cpp src/voice/VocalScore.cpp
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
-
-# Modelled Drums' engines run a few thousand modes and a grid a sample at a
-# time; the PhysKit engines they port were built with fast maths too. Not
-# finite-only: they test for NaN-free contact gaps with !(e > 0).
-set_source_files_properties(src/plugins/DrumModelModal.cpp src/plugins/DrumModelSnare.cpp
-    PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O3;-ffast-math;-fno-finite-math-only>")
 
 # Shift_JIS, for UTAU voicebanks written by Windows UTAU (src/voice). glibc
 # has iconv built in; macOS keeps it in a library of its own.
@@ -636,57 +618,6 @@ juce_add_binary_data(carve-instrument-data
     SOURCES
         assets/instruments/acoustic-drums.ctd
         assets/instruments/electric-bass.bas
-        # Modelled Drums: the PhysKit project's real-time models (gzipped
-        # PKD2 / PKS1, see src/plugins/DrumModel.h) and its dry kit's cymbals
-        # as Ogg Vorbis, made by scripts/build-modelled-drums.py.
-        assets/instruments/modelled-drums/tom_hi.bin.gz
-        assets/instruments/modelled-drums/tom_mid.bin.gz
-        assets/instruments/modelled-drums/tom_floor.bin.gz
-        assets/instruments/modelled-drums/snare.bin.gz
-        assets/instruments/modelled-drums/kick.bin.gz
-        assets/instruments/modelled-drums/cymbals.txt
-        assets/instruments/modelled-drums/crash_choke_l1_rr1.ogg
-        assets/instruments/modelled-drums/crash_choke_l1_rr2.ogg
-        assets/instruments/modelled-drums/crash_choke_l2_rr1.ogg
-        assets/instruments/modelled-drums/crash_choke_l2_rr2.ogg
-        assets/instruments/modelled-drums/crash_l1_rr1.ogg
-        assets/instruments/modelled-drums/crash_l1_rr2.ogg
-        assets/instruments/modelled-drums/crash_l2_rr1.ogg
-        assets/instruments/modelled-drums/crash_l2_rr2.ogg
-        assets/instruments/modelled-drums/crash_l3_rr1.ogg
-        assets/instruments/modelled-drums/crash_l3_rr2.ogg
-        assets/instruments/modelled-drums/crash_l4_rr1.ogg
-        assets/instruments/modelled-drums/crash_l4_rr2.ogg
-        assets/instruments/modelled-drums/hh_closed_l1_rr1.ogg
-        assets/instruments/modelled-drums/hh_closed_l1_rr2.ogg
-        assets/instruments/modelled-drums/hh_closed_l2_rr1.ogg
-        assets/instruments/modelled-drums/hh_closed_l2_rr2.ogg
-        assets/instruments/modelled-drums/hh_closed_l3_rr1.ogg
-        assets/instruments/modelled-drums/hh_closed_l3_rr2.ogg
-        assets/instruments/modelled-drums/hh_closed_l4_rr1.ogg
-        assets/instruments/modelled-drums/hh_closed_l4_rr2.ogg
-        assets/instruments/modelled-drums/hh_open_l1_rr1.ogg
-        assets/instruments/modelled-drums/hh_open_l1_rr2.ogg
-        assets/instruments/modelled-drums/hh_open_l2_rr1.ogg
-        assets/instruments/modelled-drums/hh_open_l2_rr2.ogg
-        assets/instruments/modelled-drums/hh_open_l3_rr1.ogg
-        assets/instruments/modelled-drums/hh_open_l3_rr2.ogg
-        assets/instruments/modelled-drums/hh_pedal_l1_rr1.ogg
-        assets/instruments/modelled-drums/hh_pedal_l1_rr2.ogg
-        assets/instruments/modelled-drums/hh_pedal_l2_rr1.ogg
-        assets/instruments/modelled-drums/hh_pedal_l2_rr2.ogg
-        assets/instruments/modelled-drums/ride_bell_l1_rr1.ogg
-        assets/instruments/modelled-drums/ride_bell_l1_rr2.ogg
-        assets/instruments/modelled-drums/ride_bell_l2_rr1.ogg
-        assets/instruments/modelled-drums/ride_bell_l2_rr2.ogg
-        assets/instruments/modelled-drums/ride_bell_l3_rr1.ogg
-        assets/instruments/modelled-drums/ride_bell_l3_rr2.ogg
-        assets/instruments/modelled-drums/ride_l1_rr1.ogg
-        assets/instruments/modelled-drums/ride_l1_rr2.ogg
-        assets/instruments/modelled-drums/ride_l2_rr1.ogg
-        assets/instruments/modelled-drums/ride_l2_rr2.ogg
-        assets/instruments/modelled-drums/ride_l3_rr1.ogg
-        assets/instruments/modelled-drums/ride_l3_rr2.ogg
         # Modelled Voice (EN)'s pronouncing dictionary: the CMU Pronouncing
         # Dictionary, as the web-voice prototype's tools/build-en-dict.mjs
         # writes it (see THIRD_PARTY_NOTICES.txt).
@@ -1111,7 +1042,6 @@ option(CARVE_USE_PCH "Precompile tracktion_engine.h for carve-core and the apps"
 unset(_carve_pch_default)
 set_source_files_properties(
     src/voice/VocalModel.cpp src/voice/VocalScore.cpp
-    src/plugins/DrumModelModal.cpp src/plugins/DrumModelSnare.cpp
     PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 function(carve_skip_pch_for_objcxx target)
     get_target_property(_srcs ${target} SOURCES)
@@ -1374,7 +1304,6 @@ target_sources(carve PRIVATE
     src/app/VocalModelEditor.cpp
     src/app/PianoEditor.cpp
     src/app/BassModelEditor.cpp
-    src/app/DrumModelEditor.cpp
     src/app/FlipbookEditor.cpp
     src/app/PianoRollWindow.cpp
     src/app/InstrumentEditors.cpp
@@ -1633,9 +1562,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/plugins/GabberKickDsp.cpp
         src/plugins/PianoModel.cpp
         src/plugins/BassModel.cpp
-        src/plugins/DrumModelModal.cpp
-        src/plugins/DrumModelSnare.cpp
-        src/plugins/DrumModelKit.cpp
+        src/plugins/NoteMonitorKernel.cpp
+        src/plugins/MasterAnalyzerKernel.cpp
+        src/plugins/ReferencePlayerKernel.cpp
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
@@ -1646,13 +1575,13 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
         tests/SlateSamplerTests.cpp
+        tests/UtilityKernelTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
         tests/EffectChainTests.cpp
         tests/PianoTests.cpp
         tests/WavetableTests.cpp
         tests/BassModelTests.cpp
-        tests/DrumModelTests.cpp
         tests/CaptureProperties.cpp
         tests/ControllerCurveTests.cpp
         tests/VoicebankTests.cpp
@@ -1679,7 +1608,6 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/UpdateFeedTests.cpp
         tests/NoteClipboardTests.cpp
         tests/KeyNamesTests.cpp
-        tests/RealtimeWakeTests.cpp
         tests/SongStateProperties.cpp
         tests/SongTimeProperties.cpp
         tests/PatternSplitProperties.cpp

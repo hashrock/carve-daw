@@ -4,7 +4,6 @@
 #include "AcousticDrumsEditor.h"
 #include "BassModelEditor.h"
 #include "BreakEditor.h"
-#include "DrumModelEditor.h"
 #include "DrumSynthEditor.h"
 #include "EditorHost.h"
 #include "ElectricBassEditor.h"
@@ -134,7 +133,6 @@ namespace
             }),
             plainEditorFor<PianoEditor, plugins::PianoPlugin>(),
             plainEditorFor<BassModelEditor, plugins::BassModelPlugin>(),
-            plainEditorFor<DrumModelEditor, plugins::DrumModelPlugin>(),
             plainEditorFor<GabberKickEditor, plugins::GabberKickPlugin>(),
             editorFor<plugins::SoundFontPlugin> (createSoundFontEditor),
             editorFor<plugins::BreakPlugin> (createBreakEditor),

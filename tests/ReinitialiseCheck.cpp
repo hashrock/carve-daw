@@ -282,15 +282,6 @@ int runReinitialiseChecks (te::Engine& engine)
         if (const auto type = plugins::getEngineEffectType (row.type); seen.insert (type).second)
             cases.push_back ({ type, false });
 
-    // Known to differ, and left so. Modelled Drums: its cymbals' round robin
-    // is seeded from the clock (DrumModelKit), and it may be retired.
-    const std::set<juce::String> known { "carveDrumModel" };
-
-    // reset() alone, while held initialised, leaves something of what they
-    // played. Each leaves the list when it moves onto Carve's own plugin type
-    // (kernels/plugin/PluginKernel.h), whose reset makes the kernel new.
-    const std::set<juce::String> resetKnown { "carveDrumModel" };
-
     int failed = 0;
     for (const auto& c : cases)
     {
@@ -316,17 +307,15 @@ int runReinitialiseChecks (te::Engine& engine)
 
         const auto againAt = firstDifference (fresh, again);
         const auto otherAt = firstDifference (fresh, other);
-        const auto resetOk = resetAt < 0.0 || resetKnown.count (c.type) > 0;
-        const auto ok = againAt < 0.0 && otherAt < 0.0 && resetOk;
-        const auto isKnown = known.count (c.type) > 0;
-        if (! ok && ! isKnown)
+        const auto ok = againAt < 0.0 && otherAt < 0.0 && resetAt < 0.0;
+        if (! ok)
             ++failed;
 
-        std::cout << "  " << (ok ? "ok  " : isKnown ? "known" : "FAIL") << " " << c.type.paddedRight (' ', 22)
+        std::cout << "  " << (ok ? "ok  " : "FAIL") << " " << c.type.paddedRight (' ', 22)
                   << " peak " << juce::String (juce::Decibels::gainToDecibels (peakOf (fresh), -200.0f), 1).paddedLeft (' ', 6) << " dB"
                   << "   initialised again: " << describe (againAt)
                   << "   second instance: " << describe (otherAt)
-                  << "   reset alone: " << describe (resetAt) << (resetAt >= 0.0 && resetOk ? " (known)" : "") << "\n";
+                  << "   reset alone: " << describe (resetAt) << "\n";
 
         if (const auto dump = juce::SystemStats::getEnvironmentVariable ("CARVE_REINITIALISE_DUMP", {}); dump.isNotEmpty())
         {
@@ -339,9 +328,7 @@ int runReinitialiseChecks (te::Engine& engine)
         second->deleteFromParent();
     }
 
-    std::cout << "\n" << failed << " of " << cases.size() << " plugin types render differently"
-              << " (not counting the known: Modelled Drums, and the " << (resetKnown.size() - 1)
-              << " that reset() alone does not yet bring back)\n";
+    std::cout << "\n" << failed << " of " << cases.size() << " plugin types render differently\n";
     return failed;
 }
 

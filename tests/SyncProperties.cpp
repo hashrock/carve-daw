@@ -69,7 +69,7 @@ te::Engine& testEngine()
 // nothing here is about them.
 enum class Op
 {
-    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addDrumModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, addVisualSampler, removeGenerator,
+    addSynth, addDrumSynth, addGabberKick, addAcousticDrums, addElectricBass, addPiano, addWavetable, addBassModel, addSampler, addSoundFont, addUtau, addVocalModel, addBreak, addAudioGenerator, addVisualSampler, removeGenerator,
     // A row dragged up or down: the engine's tracks follow the generator
     // order, matched by stamp, and a visual sampler in between has none.
     moveGenerator,
@@ -186,10 +186,6 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
 
         case Op::addBassModel:
             song.addGenerator ("Bass Model", Generator::bassModelType, &um);
-            break;
-
-        case Op::addDrumModel:
-            song.addGenerator ("Drum Model", Generator::drumModelType, &um);
             break;
 
         case Op::addSampler:
@@ -787,7 +783,7 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
 
     for (const auto* type : { Generator::synthType, Generator::drumSynthType, Generator::gabberKickType,
                               Generator::acousticDrumsType, Generator::electricBassType, Generator::pianoType,
-                              Generator::bassModelType, Generator::drumModelType, Generator::vocalModelType,
+                              Generator::bassModelType, Generator::vocalModelType,
                               Generator::wavetableType })
     {
         auto song = Song::create ("Presets");
@@ -1045,7 +1041,7 @@ TEST_CASE ("A cheap path waits for the resync a layout change is waiting on", "[
 TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
 {
     const juce::StringArray types { Generator::synthType, Generator::wavetableType, Generator::drumSynthType,
-                                    Generator::gabberKickType, Generator::acousticDrumsType, Generator::drumModelType,
+                                    Generator::gabberKickType, Generator::acousticDrumsType,
                                     Generator::electricBassType, Generator::pianoType, Generator::bassModelType,
                                     Generator::vocalModelType, Generator::vocalModelEnType, Generator::samplerType,
                                     Generator::drumKitType, Generator::soundFontType, Generator::utauType,

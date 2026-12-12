@@ -71,7 +71,6 @@ constexpr GeneratorChoice generatorChoices[]
     { 17, NEEDS_TRANS ("Synth & Keys"), "Modelled Bass",  NEEDS_TRANS ("electric bass, strings computed"), model::Generator::bassModelType, "Bass Model",  false },
     { 6,  NEEDS_TRANS ("Drums"),        "Drum Synth",     NEEDS_TRANS ("analog-style kit"),      model::Generator::drumSynthType,     "Drums",       false },
     { 11, NEEDS_TRANS ("Drums"),        "Acoustic Drums", NEEDS_TRANS ("resynthesized kit"),     model::Generator::acousticDrumsType, "Drums",       false },
-    { 18, NEEDS_TRANS ("Drums"),        "Modelled Drums", NEEDS_TRANS ("acoustic kit, drums computed"), model::Generator::drumModelType, "Drum Model", false },
     { 4,  NEEDS_TRANS ("Drums"),        "Drum Sampler",   NEEDS_TRANS ("64 pads"),               model::Generator::drumKitType,       "Drum Kit",    false },
     { 10, NEEDS_TRANS ("Drums"),        "Kick Designer",  NEEDS_TRANS ("gabber / hard kicks"),   model::Generator::gabberKickType,    "Gabber Kick", true },
     { 15, NEEDS_TRANS ("Voice"),        "Modelled Voice (JP)", NEEDS_TRANS ("Japanese singer"),  model::Generator::vocalModelType,    "Vocal",       false },
@@ -84,16 +83,6 @@ constexpr GeneratorChoice generatorChoices[]
     { 5,  nullptr,        NEEDS_TRANS ("Audio track"), "",                      model::Generator::audioType,         "Audio",       false },
     { 13, nullptr,        NEEDS_TRANS ("Reference track"), "",                     model::Generator::referenceType,     "Reference",   false },
 };
-
-// Whether the menus offer a choice for a new generator. Modelled Drums is
-// on its way out (its noise floor and clock-seeded round robin make no two
-// renders alike, and an iPad cannot keep up with it): none is offered, but a
-// song that has one still opens and plays it, and Replace Instrument still
-// shows it ticked on one.
-bool offeredHere (const GeneratorChoice& choice)
-{
-    return juce::String (choice.type) != model::Generator::drumModelType;
-}
 
 const GeneratorChoice* findChoiceForType (const juce::String& type)
 {
@@ -190,8 +179,7 @@ void addInstrumentMenus (juce::PopupMenu& menu, bool playingOnly, const juce::Ar
         for (const auto& choice : generatorChoices)
         {
             const bool current = currentType == choice.type;
-            if (choice.group == nullptr || group != choice.group || (playingOnly && ! isInstrument (choice))
-                || ! (offeredHere (choice) || current))
+            if (choice.group == nullptr || group != choice.group || (playingOnly && ! isInstrument (choice)))
                 continue;
 
             holdsCurrent = holdsCurrent || current;

@@ -139,13 +139,13 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 
 - `carve-render --check-note-offs`（`tests/NoteOffPlayback.cpp`）。再生中にノート・クリップ・パターンを消して、鳴っていた音のノートオフが楽器に届くかを、ホスト型オーディオデバイスでブロック単位に回して確かめる。終了コードは鳴りっぱなしになったシナリオ数。
 - `carve-render --audition-presets <フォルダ> [絞り込み] [--compare <前のフォルダ>] [--state <ファイル>...]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする。フォルダには `presets.md`、`presets.json`、全行にプレーヤーの付いた `index.html` が入る。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
-  - `--compare <前のフォルダ>`: 前の実行と比べ、プリセットごとに「バイト単位で同じ / 変わった (差の最大値と、ピーク・RMS・低域の差) / 新しい / なくなった」を出す。`index.html` は前後のプレーヤーを並べ、「変わったものだけ」に絞れる。DSP やプリセットを直す前に一度書き出しておき、直したあとに `--compare` で回すと、音が変わったものだけが分かる。 ただし Modelled Drums は同じビルドでも毎回わずかに違う WAV になる (バックグラウンドのレンダー) ので、いつも「変わった」に出る。差の最大値 (−10 dBFS 前後以下) とメトリクスの差で見ること。
+  - `--compare <前のフォルダ>`: 前の実行と比べ、プリセットごとに「バイト単位で同じ / 変わった (差の最大値と、ピーク・RMS・低域の差) / 新しい / なくなった」を出す。`index.html` は前後のプレーヤーを並べ、「変わったものだけ」に絞れる。DSP やプリセットを直す前に一度書き出しておき、直したあとに `--compare` で回すと、音が変わったものだけが分かる。
   - ファクトリープリセットは `src/plugins/presets/<楽器>Presets.cpp` に楽器ごとに分かれている (1 つを直すと再ビルドはそのファイルだけ、約 2 秒)。適用と認識の仕組みは `src/plugins/FactoryPresets.cpp`。
   - `--state <ファイル>`: ファクトリープリセットの代わりに、曲から抜いた `<PLUGIN type="...">` 要素や `.carvepreset` を同じフレーズ・同じ測り方で鳴らす (何度でも指定できる)。Wavetable の単体ホスト (`carve-wavetable-host`) の Save もこの形。
 - `carve-render --check-utau-resynthesis <音源フォルダ>`（`tests/UtauResynthesis.cpp`）。2 句 12 ノートの歌を実際の UTAU 音源で EditSync に通し、ノートごとの値・歌詞・声のつまみ・描いたピッチ・Undo を 1 つずつ変えて、合成し直したノート数が「その編集で変わりうるノート」と一致するかを見る。続けてレーンのドラッグとピッチのペンを 60 Hz で再生し、送った数・合成した数・未着手で捨てた数・ワーカーの CPU 時間を出す。480 ノートのパートで、1 回の同期で全ノートをなめる処理 (どのノートを合成し直すか決める) のメッセージスレッドでの時間も出す。終了コードは想定外の件数。合成のキー (`UtauPlugin::prepare`) や間引き (`flushQueued`) を触ったら回す。
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
-- `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。楽器と内蔵エフェクトを 1 種類ずつ、同じ入力で 4 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを initialise と `reset()` し直したもの、2 つ目の新しいインスタンス、1 回鳴らしたあと initialise したまま `reset()` だけしたもの。Mix Check は解析用の Edit を使い回し、書き出しのたびにプラグインを initialise と `reset()` し直すので (`sync/CoreRender.cpp`)、`reset()` で戻りきらない状態 (鳴り残ったボイス、ノイズの乱数の位置、平滑化中の値) があると、同じ曲を測るたびに結果が変わる。インスタンス同士で状態を共有していると、新しい Edit でも変わる。終了コードは違った種類の数。Modelled Drums は時刻から乱数を作るので、数えずに known と出す。最後の 1 通り (`reset()` だけ) は、自前のプラグインの型 (`src/kernels/plugin/PluginKernel.h`) に載ったものなら必ず通る (reset で kernel を作り直すため)。型に載っていないプラグインで違ったら、移すまで known の一覧に足す。
+- `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。楽器と内蔵エフェクトを 1 種類ずつ、同じ入力で 4 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを initialise と `reset()` し直したもの、2 つ目の新しいインスタンス、1 回鳴らしたあと initialise したまま `reset()` だけしたもの。Mix Check は解析用の Edit を使い回し、書き出しのたびにプラグインを initialise と `reset()` し直すので (`sync/CoreRender.cpp`)、`reset()` で戻りきらない状態 (鳴り残ったボイス、ノイズの乱数の位置、平滑化中の値) があると、同じ曲を測るたびに結果が変わる。インスタンス同士で状態を共有していると、新しい Edit でも変わる。終了コードは違った種類の数。known の一覧はない (時刻から乱数を作る Modelled Drums をなくして空になった)。最後の 1 通り (`reset()` だけ) は、自前のプラグインの型 (`src/kernels/plugin/PluginKernel.h`) に載ったものなら必ず通る (reset で kernel を作り直すため)。新しいプラグインはこの型に載せる。
 - `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`、carve-core を入れたビルドだけ）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
 - `carve-lab <song.carve>`（`src/app/lab/`、carve-core を入れたビルドだけ、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
@@ -177,9 +177,9 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 
 - `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、tracktion の `applyToBuffer` は属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。オフラインレンダー (呼び出し元スレッドでグラフが回る) でもそのまま効く。
 - プラグインを足したら `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
-- オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。`carve::RealtimeWake` (`src/base/RealtimeWake.h`) を使う。
-- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
-- 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる (Modelled Drums は毎回わずかに違う WAV になるので、同じビルド 2 回分の差と比べる)。
+- オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。これ用にあった `carve::RealtimeWake` は、使っていた Modelled Drums と一緒に消した。要るようになったら git の履歴から戻す。
+- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums (いまはない) の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
+- 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる。
 
 ## 検査
 
@@ -404,9 +404,9 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 アプリのビルドには要らないが、`scripts/` の一部が使う:
 
 - Pillow: `compose-screenshots.py`、`prepare-ipad-screenshots.py`、`flipbook-tone-previews.py`
-- numpy: `generate-drums.py`、`build-modelled-drums.py`、`flipbook-tone-previews.py`
+- numpy: `generate-drums.py`、`flipbook-tone-previews.py`
 - rsvg-convert (librsvg): `generate-icons.py`
-- ffmpeg / ffprobe: `build-modelled-drums.py` (libvorbis 付き)、`check-video-file.sh`
+- ffmpeg / ffprobe: `check-video-file.sh`
 - wrangler (Cloudflare): `package-library.py` のアップロード
 
 ## レイヤ構成

@@ -31,9 +31,8 @@ carve-core / carve / carve-render に `target_precompile_headers` を付けて�
   carve-sync-tests には付けない
 - `-fpch-instantiate-templates`: ヘッダ内のテンプレートを PCH 側で 1 回だけ
   インスタンス化する。CMake は Clang には付けるが AppleClang には付けないので明示した
-- PCH を使わないソース: Objective-C++ (`.mm`) と、独自の数値フラグを持つ 4 ファイル
-  (`VocalModel.cpp` / `VocalScore.cpp` の `-ffp-contract=off`、`DrumModelModal.cpp` /
-  `DrumModelSnare.cpp` の `-ffast-math`)
+- PCH を使わないソース: Objective-C++ (`.mm`) と、独自の数値フラグを持つ 2 ファイル
+  (`VocalModel.cpp` / `VocalScore.cpp` の `-ffp-contract=off`)
 - ccache との両立: 素の PCH では PCH を使うコンパイルが ccache で
   「Could not use precompiled header」になる。PCH を使うターゲットのランチャーにだけ
   `-Xclang -fno-pch-timestamp` と `sloppiness=pch_defines,time_macros` を付けている
