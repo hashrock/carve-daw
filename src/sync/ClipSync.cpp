@@ -3,6 +3,7 @@
 #include "ClipContent.h"
 #include "EngineIds.h"
 #include "InstrumentSync.h"
+#include "SongTempo.h"
 
 namespace carve::sync::detail
 {
@@ -211,40 +212,17 @@ const char* clipsScopeName (sync::NoteContent content)
 // a deletion rewrote every clip after it and removed the last, and a
 // note sounding in the deleted clip rang on until its neighbour's new
 // position was reached.
-void rebuildClips (const model::Song& song, const model::Generator& generator,
-                   te::Edit& edit, te::AudioTrack& track,
-                   const Audition* audition, double auditionLoopBeats)
+std::vector<CompiledClip> compileClips (const model::Song& song, const model::Generator& generator,
+                                        const tracktion::tempo::Sequence& tempo,
+                                        plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                        const Audition* audition, double auditionLoopBeats)
 {
-    struct Desired
-    {
-        juce::String id, name;
-        te::TimeRange time;
-        std::vector<WantedNote> notes;
-        std::vector<WantedTrigger> triggers;
-        std::vector<WantedController> controllers;
-    };
-
-    std::vector<Desired> desired;
+    std::vector<CompiledClip> compiled;
 
     using Content = sync::NoteContent;
     const auto content = sync::findNoteContent (generator.getType());
 
-    // A singer gets triggers in place of notes (see wantedTriggersFor),
-    // and is told which of its notes are still in the song once they have
-    // all been asked for.
-    auto* singer = content == Content::voicebankTriggers
-                       ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
-
-    if (singer != nullptr)
-        singer->beginPreparing();
-
-    auto* vocalModel = content == Content::modelledTriggers
-                           ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
-
-    if (vocalModel != nullptr)
-        vocalModel->beginPreparing();
-
-    auto contentFor = [&] (Desired& want, const model::Pattern& pattern, double patternLength,
+    auto contentFor = [&] (CompiledClip& want, const model::Pattern& pattern, double patternLength,
                            double clipLength, int transpose, double clipStartBeat)
     {
         switch (content)
@@ -252,23 +230,23 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
             case Content::voicebankTriggers:
                 if (singer != nullptr)
                     want.triggers = wantedTriggersFor (*singer, pattern, patternLength, clipLength, transpose,
-                                                       clipStartBeat, edit.tempoSequence);
+                                                       clipStartBeat, tempo);
                 break;
 
             case Content::modelledTriggers:
                 if (vocalModel != nullptr)
                     want.triggers = wantedVocalTriggersFor (*vocalModel, pattern, patternLength, clipLength, transpose,
-                                                            clipStartBeat, edit.tempoSequence, want.id);
+                                                            clipStartBeat, tempo, want.id);
                 break;
 
             case Content::breakTriggers:
                 wantedBreakContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
-                                       edit.tempoSequence, want.notes, want.triggers);
+                                       tempo, want.notes, want.triggers);
                 break;
 
             case Content::bassTriggers:
                 wantedBassContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
-                                      edit.tempoSequence, want.notes, want.triggers);
+                                      tempo, want.notes, want.triggers);
                 break;
 
             case Content::notes:
@@ -292,12 +270,10 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
             if (auto pattern = generator.findPattern (entry->patternId))
                 if (const auto length = pattern->getLengthBeats(); length > 0.0 && auditionLoopBeats > 0.0)
                 {
-                    const te::BeatRange beats (te::BeatPosition(), te::BeatPosition::fromBeats (auditionLoopBeats));
-                    Desired want { "audition:" + generator.getId() + ":" + pattern->getId(),
-                                   pattern->getName(),
-                                   edit.tempoSequence.toTime (beats), {}, {}, {} };
+                    CompiledClip want { "audition:" + generator.getId() + ":" + pattern->getId(),
+                                        pattern->getName(), 0.0, auditionLoopBeats, {}, {}, {} };
                     contentFor (want, *pattern, length, auditionLoopBeats, 0, 0.0);
-                    desired.push_back (std::move (want));
+                    compiled.push_back (std::move (want));
                 }
     }
     else for (const auto& placement : song.getPlaylist().getClips())
@@ -323,13 +299,46 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
             continue;
 
         const auto startBeat = placement.getStart();
-        const te::BeatRange beats (te::BeatPosition::fromBeats (startBeat),
-                                   te::BeatPosition::fromBeats (startBeat + clipLength));
-
-        Desired want { placement.getId(), pattern->getName(), edit.tempoSequence.toTime (beats), {}, {}, {} };
+        CompiledClip want { placement.getId(), pattern->getName(), startBeat, clipLength, {}, {}, {} };
         contentFor (want, *pattern, patternLength, clipLength, placement.getTranspose(), startBeat);
-        desired.push_back (std::move (want));
+        compiled.push_back (std::move (want));
     }
+
+    return compiled;
+}
+
+void rebuildClips (const model::Song& song, const model::Generator& generator,
+                   te::Edit& edit, te::AudioTrack& track,
+                   const Audition* audition, double auditionLoopBeats)
+{
+    using Content = sync::NoteContent;
+    const auto content = sync::findNoteContent (generator.getType());
+
+    // A singer gets triggers in place of notes (see wantedTriggersFor),
+    // and is told which of its notes are still in the song once they have
+    // all been asked for.
+    auto* singer = content == Content::voicebankTriggers
+                       ? dynamic_cast<plugins::UtauPlugin*> (findInstrument (track)) : nullptr;
+
+    if (singer != nullptr)
+        singer->beginPreparing();
+
+    auto* vocalModel = content == Content::modelledTriggers
+                           ? dynamic_cast<plugins::VocalModelPlugin*> (findInstrument (track)) : nullptr;
+
+    if (vocalModel != nullptr)
+        vocalModel->beginPreparing();
+
+    // The model's own tempo map: the Edit's, made the same way (SongTempo.h).
+    const auto desired = compileClips (song, generator, tempoSequenceOf (song), singer, vocalModel,
+                                       audition, auditionLoopBeats);
+
+    auto timeOf = [&edit] (const CompiledClip& want)
+    {
+        const te::BeatRange beats (te::BeatPosition::fromBeats (want.startBeat),
+                                   te::BeatPosition::fromBeats (want.startBeat + want.lengthBeats));
+        return edit.tempoSequence.toTime (beats);
+    };
 
     // Copy: removal mutates the list we would be walking. Anything that is
     // not the clip of a placement still on the playlist goes.
@@ -339,7 +348,7 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
         const auto stillWanted = dynamic_cast<te::MidiClip*> (clip) != nullptr
                                   && id.isNotEmpty()
                                   && std::any_of (desired.begin(), desired.end(),
-                                                  [&] (const Desired& d) { return d.id == id; });
+                                                  [&] (const CompiledClip& d) { return d.id == id; });
 
         if (! stillWanted)
             clip->removeFromParent();
@@ -351,7 +360,7 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
 
         if (midiClip == nullptr)
         {
-            midiClip = track.insertMIDIClip (want.name, want.time, nullptr).get();
+            midiClip = track.insertMIDIClip (want.name, timeOf (want), nullptr).get();
 
             if (midiClip == nullptr)
                 continue;
@@ -362,8 +371,9 @@ void rebuildClips (const model::Song& song, const model::Generator& generator,
         if (midiClip->getName() != want.name)
             midiClip->setName (want.name);
 
-        if (! positionsMatch (midiClip->getPosition(), { want.time, te::TimeDuration() }))
-            midiClip->setPosition ({ want.time, te::TimeDuration() });
+        if (const te::ClipPosition position { timeOf (want), te::TimeDuration() };
+            ! positionsMatch (midiClip->getPosition(), position))
+            midiClip->setPosition (position);
 
         if (! sequenceMatches (*midiClip, want.notes) || ! triggersMatch (*midiClip, want.triggers)
              || ! controllersMatch (*midiClip, want.controllers))

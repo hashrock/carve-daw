@@ -41,6 +41,7 @@
 #include "sync/EditSync.h"
 #include "sync/EffectChains.h"
 #include "sync/EngineIds.h"
+#include "sync/SongTempo.h"
 #include "plugins/FactoryPresets.h"
 #include "model/SampleSongs.h"
 #include "model/DemoSong.h"
@@ -952,6 +953,38 @@ TEST_CASE ("A tempo marker moved keeps every clip, in either mode", "[sync][temp
         const auto wanted = edit->tempoSequence.toTime (te::BeatPosition::fromBeats (16.0));
         CHECK (std::abs ((clip->getPosition().getEnd() - wanted).inSeconds()) < 1.0e-6);
     }
+}
+
+// What compiles clips and the song carve-core plays converts beats with the
+// model's own tempo map (SongTempo.h), not the Edit's: the two must agree to
+// the last bit, or a clip's notes would land a sample apart.
+TEST_CASE ("The song's tempo map is the Edit's, to the bit", "[sync][tempo]")
+{
+    REQUIRE (rc::check ("every beat lands on the same second", [] {
+        auto song = Song::create ("Tempo");
+        song.setTempo (*rc::gen::inRange (40, 260), nullptr);
+
+        const auto tempos = *rc::gen::inRange (0, 5);
+        for (int i = 0; i < tempos; ++i)
+            song.addTempoChange (*rc::gen::inRange (0, 128) * 0.5, *rc::gen::inRange (30, 280) + 0.25, nullptr);
+
+        const auto signatures = *rc::gen::inRange (0, 4);
+        for (int i = 0; i < signatures; ++i)
+            song.addTimeSigChange (*rc::gen::inRange (0, 32) * 2.0,
+                                   { *rc::gen::inRange (1, 13), *rc::gen::element (2, 4, 8, 16) }, nullptr);
+
+        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        sync::syncSongToEdit (song, *edit);
+        const auto ours = sync::tempoSequenceOf (song);
+
+        for (double beat = 0.0; beat < 80.0; beat += 0.37)
+        {
+            const auto b = te::BeatPosition::fromBeats (beat);
+            const auto time = edit->tempoSequence.toTime (b);
+            RC_ASSERT (juce::exactlyEqual (ours.toTime (b).inSeconds(), time.inSeconds()));
+            RC_ASSERT (juce::exactlyEqual (ours.toBeats (time).inBeats(), edit->tempoSequence.toBeats (time).inBeats()));
+        }
+    }));
 }
 
 // The cheap paths match generators to tracks by position, which holds only

@@ -7,7 +7,7 @@ namespace carve::sync::detail
 
 std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const model::Pattern& pattern,
                                               double patternLength, double clipLength, int transpose,
-                                              double clipStartBeat, const te::TempoSequence& tempo)
+                                              double clipStartBeat, const tracktion::tempo::Sequence& tempo)
 {
     std::vector<WantedTrigger> wanted;
     const auto notes = model::singing::inSingingOrder (pattern.getNotes());
@@ -218,7 +218,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const
 // what the ids sing rather than the clip.
 std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& singer, const model::Pattern& pattern,
                                                    double patternLength, double clipLength, int transpose,
-                                                   double clipStartBeat, const te::TempoSequence& tempo,
+                                                   double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                                                    const juce::String& clipKey)
 {
     std::vector<WantedTrigger> wanted;
@@ -299,7 +299,7 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& si
 // lasts in seconds, which a tape stop and a scratch need from the start
 // and a note-on cannot say (see BreakPlugin::PlayTrigger).
 void wantedBreakContentFor (const model::Pattern& pattern, double patternLength, double clipLength,
-                            int transpose, double clipStartBeat, const te::TempoSequence& tempo,
+                            int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                             std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers)
 {
     auto secondsAt = [&] (double clipBeat)
@@ -399,7 +399,7 @@ void wantedBreakContentFor (const model::Pattern& pattern, double patternLength,
 //     how long it takes in milliseconds at the tempo it starts in
 //     (see ElectricBassPlugin::sysexId).
 void wantedBassContentFor (const model::Pattern& pattern, double patternLength, double clipLength,
-                           int transpose, double clipStartBeat, const te::TempoSequence& tempo,
+                           int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                            std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers)
 {
     using Technique = model::Note::Technique;

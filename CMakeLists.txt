@@ -478,6 +478,8 @@ set(CARVE_CORE_SOURCES
     src/sync/ClipSync.cpp
     src/sync/ClipContent.h
     src/sync/ClipContent.cpp
+    src/sync/SongTempo.h
+    src/sync/SongTempo.cpp
     src/sync/TriggerContent.cpp
     src/sync/EffectChains.h
     src/sync/EffectChains.cpp
@@ -998,7 +1000,7 @@ endif()
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
 if(CARVE_RUST_WAVETABLE)
     # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
-    target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp)
+    target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp)
 endif()
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so

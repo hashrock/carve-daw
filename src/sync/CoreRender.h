@@ -10,6 +10,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "CoreSong.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -23,7 +24,8 @@ struct CarveEngineAudio;
 // Rust engine in carve-core/; carve-core/docs/README.md): a song rendered with
 // carve-core deciding when every note sounds and mixing the tracks, while
 // the instruments are still this app's plugins, set up by EditSync exactly as
-// for playback and called directly, outside tracktion's graph.
+// for playback and called directly, outside tracktion's graph. The song
+// itself comes from the model (CoreSong.h); of the Edit, only its plugins.
 //
 // Only under CARVE_RUST_WAVETABLE, which links carve-core. What it carries:
 // generators playing patterns, insert effects, sidechains, volume and pan
@@ -33,11 +35,6 @@ struct CarveEngineAudio;
 // listed in `skipped` rather than guessed at.
 namespace carve::sync
 {
-
-// The song as carve-core reads it (its song.rs), each generator a track whose
-// instrument is { "type": "hosted", "generator": <id> } and whose clips are
-// the MIDI clips EditSync made in `edit`. What it leaves out goes in `skipped`.
-juce::var toCoreSong (te::Edit& edit, const model::Song&, double sampleRate, juce::StringArray& skipped);
 
 struct CoreRender
 {
@@ -197,10 +194,11 @@ public:
     CorePlayback (const CorePlayback&) = delete;
     CorePlayback& operator= (const CorePlayback&) = delete;
 
-    // The song as `edit` has it now (sync it first): what did not change
-    // plays on through the swap. False, with `error`, if carve-core refused
-    // it; the last song it took plays on.
-    bool load (const model::Song& song, juce::String& error);
+    // The song, listened to as `listening` says, with the plugins `edit`
+    // has for it now (sync it first): what did not change plays on through
+    // the swap. False, with `error`, if carve-core refused it; the last song
+    // it took plays on.
+    bool load (const model::Song& song, juce::String& error, const Listening& listening = {});
     // What the last load left out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }
 
@@ -267,6 +265,7 @@ private:
     std::atomic<double> deviceRate { 0.0 };
     std::vector<float> spare;   // a second channel for a mono device
     std::optional<model::Song> song;
+    Listening listening;
     juce::StringArray skipped;
     bool playing = false;
     bool looping = false;

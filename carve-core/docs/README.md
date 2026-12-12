@@ -655,6 +655,37 @@ SF2 Player (`carveSoundFont`) と Break Slicer (`carveBreak`) を、Carve 自前
 - tracktion の `PluginManager` は、エンジンの中にまだある (自前の型の登録に使う)。外部プラグインには使わない。段階 3 で外す。
 - `ExternalPlugin` がしていたことのうち、次はしていない: dry / wet のパラメーター、プラグインのプログラム番号を `PLUGIN` に書くこと、VST2 の `VSTXML`、プラグインを非同期で読み込むこと (AUv3 だけが要る)、MPE のチャンネルの割り振り直し (Carve はノートを 1 チャンネルで送る)。
 
+### 段階 3 の 11: 曲を model から (2026-12-12)
+
+carve-core に渡す曲 (JSON) を、Edit を歩かずに `model::Song` から直接作るようにした (`src/sync/CoreSong.h`)。Edit から読むのは、プラグインのインスタンスだけになった。
+
+**作り**
+
+- `coreSongOf (song, rate, listening, instances, engine, skipped)` が曲を作る。トラック、グループ、リターン、センド、マスター、マスタリング、エフェクトの並び、サイドチェイン、テンポ、クリップとノート、音量とパンのオートメーション、ミュートとソロを、すべて model から読む。
+  - クリップの中身は、EditSync と同じコンパイラーで作る。`ClipSync.cpp` の `rebuildClips` から、placement ごとの中身を作る部分を `detail::compileClips` (`ClipContent.h`) に切り出した。EditSync も carve-core も、これを呼ぶ。
+  - tracktion の MIDI クリップが再生で出す MIDI (MidiList の `createDefaultPlaybackMidiSequence`) は、`CoreSong.cpp` の `playbackSequenceOf` で同じ手順をなぞって作る。同じ拍の音符の並びは tracktion の `std::sort` (安定でないソート) が決めるので、同じ順に入れて同じソートを通す。
+  - テンポは `tempoSequenceOf (song)` (`src/sync/SongTempo.h`) で作る。EditSync が Edit に作るのと同じ `tracktion::tempo::Sequence` で、Edit なしで作れる (tracktion_core の値の型)。クリップの中身を作るとき、EditSync もこちらを使うようにした。拍から秒への変換が Edit のものとビット単位で同じことを、`tests/SyncProperties.cpp` のプロパティテストで確かめる (拍子の変化も入れて 2000 通り)。
+- 聞き方 (Pattern モードで鳴らすパターン、マスタリングを聞くか) は曲に書いていないので、`Listening` で渡す。アプリは `EditSync` の今の設定を渡す。書き出しと解析は、Edit のマスタリングの設定を読む。
+- プラグインは `CoreInstances` (generator の楽器、持ち主と id によるエフェクト) で探す。今は Edit の中のプラグイン (`CoreRender.cpp` の `EditInstances`)。インスタンスが無いもの (このマシンで読めない外部プラグインなど) は、tracktion のグラフと同じく、エフェクトなら素通し、楽器なら無音として作る。曲の JSON には model のとおりに残る。
+- 外部プラグインとの境目は、`CoreRender.cpp` の `Instance` が持つ `te::Plugin` 1 つだけ。段階 2 の 10 で外部プラグインのホストが替わっても、差し替えるのはここ。
+- `keepOnly` (ステム) は、tracktion のトラックではなく id (generator の id、`group:<id>`、`return:<id>`) で絞る。
+
+**まだ Edit に頼っているところ**
+
+- プラグインのインスタンス (上の `EditInstances`)。Carve の楽器とエフェクトは全部 `kernels::Instance<K>` の上にあるが、オートメーションの読み取り (`applyToBufferWithAutomation`、tracktion の `AutomatableParameter`)、モジュレーター、プラグインの状態の読み込みは、まだ `te::Plugin` の殻の中にある。carve-core が kernel を直接持つには、これらを model から渡す仕組みが要る。
+- 歌の 2 種 (UTAU と Modelled Vocal) のトリガー: トリガーは、インスタンスが準備した音符の番号を指す。曲を作るたびに、そのインスタンスで準備をもう一度通す (`beginPreparing` 〜 `endPreparing`)。EditSync の直後なら、どの音符も準備済みなので同じ番号が返り、合成はやり直さない。
+- プラグインの遅延 (`latencyBefore`、オートメーションを読む位置をずらす量) とサイドチェインの配線 (`getWire`) は、Edit のプラグインの並びから読む。
+- 書き出しの `te::Renderer::Parameters` (`tracksToDo` を id に直すところ) と、Edit に置いたマスタリングの設定。
+- オーディオクリップのファイルの読み取り (ループ情報と WAV への変換) は `te::Engine` を使う (段階 3 の 12)。
+
+**確かめたこと**
+
+- 移す間、前の (Edit から作る) 作り方と新しい作り方を両方作り、JSON の文字列を比べた (`CARVE_CORE_SONG_PARITY`)。サンプルの曲と曲 A〜G で、`--check-core-export` と `--check-core-playback` が作るすべての曲 (再生中の編集のあとの作り直しを含む) が、1 文字も違わなかった。確かめたあと、前の作り方は消した。
+  - 違いは 1 つだけ見つかって直した。オーディオクリップの並び。tracktion のトラックは、クリップの位置が変わると、あとからメッセージループで開始時刻の順に並べ直す (`ClipOwner` の `sortClips`)。並べ直す前と後で carve-core に渡る順が変わっていた。今は開始時刻の順 (同じ時刻なら足した順) に固定した。重ならないクリップでは音は変わらない (曲 C で確かめた)。
+- origin/main のビルドと、`carve-render --core` の JSON (`CARVE_DUMP_SONG`) と WAV を比べた。サンプルの 4 曲、デモ、曲 A〜G で、JSON は (サンプルとデモの毎回変わる id を除いて) 同じ。曲 C だけ上の並びが違う。WAV は、曲 B 以外すべてバイト単位で同じ。曲 B は外部プラグインが入っていて、origin/main どうしでも毎回違う。
+- `--check-core-export` と `--check-core-playback` の結果は、origin/main と同じ (落ちるものは前から落ちていたもので、dBFS の値も同じ)。曲 B の再生の「同じ曲を渡し直しても変わらない」は、外部プラグインのゆらぎ (-130 dB ほど) で、どちらのビルドでも通ったり落ちたりする。曲 H は、このマシンで iCloud のファイルが読めず、確かめていない。
+- `--check`、`--sync-test`、変えた .cpp の clang-tidy、PCH なし・Rust あり/なしの構文チェック、RTSan つきの `--demo`: 通る。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
