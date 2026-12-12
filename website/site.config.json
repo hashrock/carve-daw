@@ -1,0 +1,4 @@
+{
+  "_comment": "Google Search Console HTML-tag verification. Paste only the content token (the value of content=\"...\"), not the whole <meta> tag. scripts/build-website.py writes <meta name=\"google-site-verification\" content=\"...\"> into website/index.html and website/ja/index.html. Leave this empty to omit the tag, then run: python3 scripts/build-website.py",
+  "googleSiteVerification": "U9-LmwEaW_Wvrla0wBq6avexv49cVFUjFKJektFn5FA"
+}
