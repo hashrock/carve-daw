@@ -64,6 +64,7 @@ mkdir -p "$build_dir"
 cmake -B "$build_dir" \
       -DCMAKE_BUILD_TYPE=Release \
       -DCARVE_APP_STORE=ON \
+      -DCARVE_RUST_WAVETABLE=ON \
       -DCARVE_BUILD_TESTS=OFF \
       "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
       -DCARVE_BUILD_NUMBER="$build_number" > "$build_dir/appstore-configure.log" 2>&1 \
@@ -73,6 +74,15 @@ cmake --build "$build_dir" --target carve --parallel "$(sysctl -n hw.ncpu)"
 
 built="$build_dir/carve_artefacts/Release/$product.app"
 [[ -d $built ]] || die "no app at $built"
+
+# carve-core (the Rust engine) in both slices, as release.sh checks the DMG's.
+# On the build, before export: the exported copy may have lost its symbols.
+# grep reads all of nm's output (no -q): under pipefail, nm cut off early by a
+# closed pipe would fail the test.
+for arch in arm64 x86_64; do
+    nm -arch "$arch" "$built/Contents/MacOS/$product" | grep " T _carve_engine_free$" > /dev/null \
+        || die "the $arch slice has no carve-core in it: was it configured with -DCARVE_RUST_WAVETABLE=ON?"
+done
 
 # --- stage -------------------------------------------------------------------
 #
