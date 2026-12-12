@@ -267,7 +267,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 - 渡し直しの重さ: `--check-core-playback` の「フェーダーを動かす」検査で、UI スレッドが `CorePlayback::load` を待つ時間を出すようにした。いちばん大きい曲 H でも、編集後の渡し直しは最大 3.0 ms。最初の読み込みは 31〜370 ms (曲 B は Pianoteq を作るので 370 ms)。
   - プラグイン (4OSC やコンプなど) は、carve-core には「どのプラグインか」しか渡さず、tracktion のインスタンスをそのまま鳴らしている。ノブを回しても渡し直しは起きない。渡し直しが起きるのは、音符・フェーダー・並びなど曲の形が変わる編集だけ。
   - 今のところ直すところは無い。段階 2 でプラグインを carve-core 側に書き直したら、ノブの変更が渡し直し (`apply_update`) になるので、そこで測り直す。
-- 曲 G は、`--check-core-playback` の 4 項目 (tracktion と同じ・差し替えても同じ・フェーダー・停止中の無音) で落ちる。原因は Modelled Drums。音符が無くても -61.6 dB のノイズを出し、ラウンドロビンが時計で決まるので毎回の音も違う。carve-core の差ではない (各生成器のメーターで突き止めた)。
+- 曲 G は、`--check-core-playback` の 4 項目 (tracktion と同じ・差し替えても同じ・フェーダー・停止中の無音) で落ちる。原因は Modelled Drums。音符が無くても -61.6 dB のノイズを出し、ラウンドロビンが時計で決まるので毎回の音も違う。carve-core の差ではない (各生成器のメーターで突き止めた)。Modelled Drums は外すと決めたので、直さない。
 
 ### Mix Check と再生の取り合い (2026-12-12 に直した)
 
@@ -317,7 +317,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 **段階 2: プラグインを tracktion から切り離す**
 
 7. Carve 自前のプラグインの型を作る (準備、音と MIDI の処理、遅延、状態、オートメーションできるパラメーター)。これを `te::Plugin` として見せる薄い殻も作り、移行中は両方のエンジンで動くようにする。曲のファイルに残るプラグインの状態 (`PLUGIN` の ValueTree) の形は変えない。
-8. 自前の 26 個を 1 つずつ移す。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
+8. 自前の 26 個を 1 つずつ移す (Modelled Drums は外すと決めた (2026-12-12) ので移さない。実際は 25 個)。移すたびに `--audition-presets` の WAV が前と同じかを `cmp` で比べる。
 9. tracktion の組み込み 8 種を置き換える。
 10. 外部の VST/AU を JUCE の `AudioPluginFormatManager` で直接読み込む。tracktion が持っている、スキャン済みのプラグインの一覧は引き継ぐ。
 
