@@ -91,13 +91,13 @@ bassmodel::Options BassModelKernel::optionsFrom (std::span<const float> p)
     return o;
 }
 
-void BassModelKernel::prepare (const kernels::ProcessSpec& spec, Shared& shared)
+void BassModelKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     // The strings are built for the options they start with.
     model.setOptions (optionsFrom (spec.parameters));
     model.prepare (sampleRate);
-    show (shared);
+    show();
 }
 
 // A key down: plucked, or, while another is held, joined to it as the Legato
@@ -158,7 +158,7 @@ void BassModelKernel::endNote (int note)
     model.noteOff (note);
 }
 
-void BassModelKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+void BassModelKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;
@@ -208,10 +208,10 @@ void BassModelKernel::process (const kernels::ProcessBlock& block, Shared& share
         else
             std::fill_n (block.channels[ch], block.numSamples, 0.0f);
 
-    show (shared);
+    show();
 }
 
-void BassModelKernel::show (Shared& shared) const noexcept
+void BassModelKernel::show() const noexcept
 {
     for (int si = 0; si < bassmodel::numStrings; ++si)
     {

@@ -123,7 +123,7 @@ bool VocalModelKernel::parseTrigger (const juce::MidiMessage& m, int& id, double
 //==============================================================================
 // Live keys
 
-void VocalModelKernel::liveNoteOn (int note, double speedNow, Shared& shared)
+void VocalModelKernel::liveNoteOn (int note, double speedNow)
 {
     vocal::Mora mora;   // あ
 
@@ -196,7 +196,7 @@ void VocalModelKernel::liveNoteOff (int note)
     s.schedule (scratchEvents.events, scratchEvents.size);
 }
 
-void VocalModelKernel::stopAll (Shared& shared)
+void VocalModelKernel::stopAll()
 {
     synth->silence();
     live = {};
@@ -239,7 +239,7 @@ vocal::Options VocalModelKernel::makeOptions (std::span<const float> p)
     return o;
 }
 
-void VocalModelKernel::prepare (const kernels::ProcessSpec& spec, Shared&)
+void VocalModelKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     const auto o = makeOptions (spec.parameters);
@@ -294,7 +294,7 @@ void VocalModelKernel::render (float* left, float* right, int numSamples, float 
     }
 }
 
-void VocalModelKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+void VocalModelKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;
@@ -305,7 +305,7 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block, Shared& shar
     updateSynthOptions (block.parameters);
 
     if (block.allNotesOff)
-        stopAll (shared);
+        stopAll();
 
     auto* left = block.channels[0];
     auto* right = block.numChannels > 1 ? block.channels[1] : nullptr;
@@ -333,7 +333,7 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block, Shared& shar
         }
         else if (m.isNoteOn())
         {
-            liveNoteOn (m.getNoteNumber(), block.parameters[speed], shared);
+            liveNoteOn (m.getNoteNumber(), block.parameters[speed]);
         }
         else if (m.isNoteOff())
         {
@@ -341,7 +341,7 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block, Shared& shar
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
         {
-            stopAll (shared);
+            stopAll();
         }
     }
 

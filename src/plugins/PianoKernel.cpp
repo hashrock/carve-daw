@@ -42,14 +42,14 @@ const std::array<kernels::ParameterInfo, 9> PianoKernel::parameters {{
       [] (const juce::String& s) { return s.trim().equalsIgnoreCase ("down") || s.getFloatValue() >= 0.5f ? 1.0f : 0.0f; } },
 }};
 
-void PianoKernel::prepare (const kernels::ProcessSpec& spec, Shared& shared)
+void PianoKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     model.prepare (sampleRate);
-    allOff (shared);
+    allOff();
 }
 
-void PianoKernel::allOff (Shared& shared) noexcept
+void PianoKernel::allOff() noexcept
 {
     model.allNotesOff();
     shared.keysDown[0] = 0;
@@ -59,7 +59,7 @@ void PianoKernel::allOff (Shared& shared) noexcept
     midiPedal = false;
 }
 
-void PianoKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+void PianoKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;
@@ -68,7 +68,7 @@ void PianoKernel::process (const kernels::ProcessBlock& block, Shared& shared) n
         std::fill_n (block.channels[ch], block.numSamples, 0.0f);
 
     if (block.allNotesOff)
-        allOff (shared);
+        allOff();
 
     const auto& p = block.parameters;
     piano::Options o;
@@ -173,7 +173,7 @@ void PianoKernel::process (const kernels::ProcessBlock& block, Shared& shared) n
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
         {
-            allOff (shared);
+            allOff();
             updatePedal();
         }
     }

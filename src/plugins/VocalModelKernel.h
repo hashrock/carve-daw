@@ -79,14 +79,18 @@ public:
 
     static voice::vocal::Options makeOptions (std::span<const float>);
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    explicit VocalModelKernel (Shared& s) : shared (s) {}
+
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     void updateSynthOptions (std::span<const float>);
-    void liveNoteOn (int note, double speedNow, Shared&);
+    void liveNoteOn (int note, double speedNow);
     void liveNoteOff (int note);
-    void stopAll (Shared&);
+    void stopAll();
     void render (float* left, float* right, int numSamples, float wet);
 
     double sampleRate = 44100.0;

@@ -117,17 +117,19 @@ public:
         fx::LevelHistory compressorHistory;
     };
 
-    AcousticDrumsKernel();
+    explicit AcousticDrumsKernel (Shared&);
     ~AcousticDrumsKernel();
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     struct Slot;
     struct Bridge;
 
-    void trigger (int pad, float velocity, bool fullQuality, Shared&);
+    void trigger (int pad, float velocity, bool fullQuality);
     void renderVoices (float* out, int numSamples);
     void killAll();
 

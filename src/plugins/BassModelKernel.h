@@ -42,14 +42,18 @@ public:
         std::array<StringState, bassmodel::numStrings> strings;
     };
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    explicit BassModelKernel (Shared& s) : shared (s) {}
+
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     static bassmodel::Options optionsFrom (std::span<const float>);
     void startNote (int note, float velocity);
     void endNote (int note);
-    void show (Shared&) const noexcept;
+    void show() const noexcept;
 
     bassmodel::Bass model;
     double sampleRate = 44100.0;

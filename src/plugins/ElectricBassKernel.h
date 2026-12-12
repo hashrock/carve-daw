@@ -84,21 +84,23 @@ public:
         std::atomic<std::uint32_t> noteCount { 0 };
     };
 
-    ElectricBassKernel();
+    explicit ElectricBassKernel (Shared&);
     ~ElectricBassKernel();
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     struct PlayVoice;
 
     // 0 none, else 1 + Technique: what a trigger asked of a note.
     struct Mark { int technique = 0; double slideSeconds = 0.0; };   // technique 0: none
 
-    Technique getTechnique() const noexcept  { return (Technique) shared->technique.load (std::memory_order_relaxed); }
-    bool isMono() const noexcept             { return shared->mono.load (std::memory_order_relaxed); }
-    bool isFretless() const noexcept         { return shared->fretless.load (std::memory_order_relaxed); }
+    Technique getTechnique() const noexcept  { return (Technique) shared.technique.load (std::memory_order_relaxed); }
+    bool isMono() const noexcept             { return shared.mono.load (std::memory_order_relaxed); }
+    bool isFretless() const noexcept         { return shared.fretless.load (std::memory_order_relaxed); }
     bass::Options makeOptions() const        { return makeOptions (params); }
     double getTuneSemitones() const          { return params[tune] / 100.0; }
 
@@ -122,7 +124,6 @@ private:
 
     // Set for the block being processed.
     std::span<const float> params;
-    Shared* shared = nullptr;
 
     std::vector<std::unique_ptr<PlayVoice>> voices;
     bass::Spec spec;

@@ -26,7 +26,7 @@ namespace
 
 const std::array<kernels::ParameterInfo, 0> GabberKickKernel::parameters {};
 
-void GabberKickKernel::prepare (const kernels::ProcessSpec& spec, Shared&)
+void GabberKickKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
 }
@@ -81,7 +81,7 @@ void GabberKickKernel::renderVoices (float* out, int numSamples) noexcept
     }
 }
 
-void GabberKickKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+void GabberKickKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;

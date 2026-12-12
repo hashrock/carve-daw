@@ -83,19 +83,19 @@ const std::array<kernels::ParameterInfo, 19> DrumSynthKernel::parameters {{
     { "cowbellLevel", "cowbellLevel", "Cowbell Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
 }};
 
-DrumSynthKernel::DrumSynthKernel()
+DrumSynthKernel::DrumSynthKernel (Shared& s) : shared (s)
 {
     for (int i = 0; i < numDrums; ++i)
         voices[(size_t) i].drum = (Drum) i;
 }
 
-void DrumSynthKernel::prepare (const kernels::ProcessSpec& spec, Shared& shared)
+void DrumSynthKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
-    publishActivity (shared);
+    publishActivity();
 }
 
-void DrumSynthKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+void DrumSynthKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;
@@ -143,16 +143,16 @@ void DrumSynthKernel::process (const kernels::ProcessBlock& block, Shared& share
 
             switch (note)
             {
-                case 36:            trigger (Drum::kick, velocity, block.parameters, shared); break;
-                case 37:            trigger (Drum::rim, velocity, block.parameters, shared); break;
-                case 38: case 40:   trigger (Drum::snare, velocity, block.parameters, shared); break;
-                case 39:            trigger (Drum::clap, velocity, block.parameters, shared); break;
-                case 41: case 43:   trigger (Drum::lowTom, velocity, block.parameters, shared); break;
-                case 42: case 44:   trigger (Drum::closedHat, velocity, block.parameters, shared); break;
-                case 45: case 47:   trigger (Drum::midTom, velocity, block.parameters, shared); break;
-                case 46:            trigger (Drum::openHat, velocity, block.parameters, shared); break;
-                case 48: case 50:   trigger (Drum::highTom, velocity, block.parameters, shared); break;
-                case 56:            trigger (Drum::cowbell, velocity, block.parameters, shared); break;
+                case 36:            trigger (Drum::kick, velocity, block.parameters); break;
+                case 37:            trigger (Drum::rim, velocity, block.parameters); break;
+                case 38: case 40:   trigger (Drum::snare, velocity, block.parameters); break;
+                case 39:            trigger (Drum::clap, velocity, block.parameters); break;
+                case 41: case 43:   trigger (Drum::lowTom, velocity, block.parameters); break;
+                case 42: case 44:   trigger (Drum::closedHat, velocity, block.parameters); break;
+                case 45: case 47:   trigger (Drum::midTom, velocity, block.parameters); break;
+                case 46:            trigger (Drum::openHat, velocity, block.parameters); break;
+                case 48: case 50:   trigger (Drum::highTom, velocity, block.parameters); break;
+                case 56:            trigger (Drum::cowbell, velocity, block.parameters); break;
                 default: break;     // no drum on this key: silence, not a wrong drum
             }
         }
@@ -165,7 +165,7 @@ void DrumSynthKernel::process (const kernels::ProcessBlock& block, Shared& share
     if (block.numChannels > 1)
         std::copy_n (out, block.numSamples, block.channels[1]);
 
-    publishActivity (shared);
+    publishActivity();
 }
 
 
@@ -208,7 +208,7 @@ const char* DrumSynthKernel::getDrumName (Drum drum)
     return "";
 }
 
-void DrumSynthKernel::publishActivity (Shared& shared) const noexcept
+void DrumSynthKernel::publishActivity() const noexcept
 {
     for (int i = 0; i < numDrums; ++i)
     {
@@ -232,7 +232,7 @@ double DrumSynthKernel::noise() noexcept
     return (double) noiseState / 2147483648.0 - 1.0;
 }
 
-void DrumSynthKernel::trigger (Drum drum, float velocity, std::span<const float> p, Shared& shared) noexcept
+void DrumSynthKernel::trigger (Drum drum, float velocity, std::span<const float> p) noexcept
 {
     // Both hats are one circuit: hitting either restarts it, which is how the
     // closed hat chokes the open one.

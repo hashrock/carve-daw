@@ -44,10 +44,14 @@ public:
         kernels::Exchange<RenderedKick> kicks;
     };
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    explicit GabberKickKernel (Shared& s) : shared (s) {}
+
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     struct Voice
     {
         std::shared_ptr<const RenderedKick> kick;

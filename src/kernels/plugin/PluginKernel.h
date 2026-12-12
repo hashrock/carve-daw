@@ -6,6 +6,7 @@
 #include <memory>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -45,6 +46,10 @@ struct PluginInfo
     bool takesMidi = false;
 
     int maxOutputChannels = 2;
+
+    // Wants ProcessBlock::bpm: the song's tempo where the block starts (a
+    // delay synced to the beat). Off, bpm is left at its default.
+    bool readsTempo = false;
 };
 
 // One automatable parameter. Its value lives in the PLUGIN element as a
@@ -72,7 +77,7 @@ struct ParameterInfo
 // What prepare() is told: the rate and the most samples one block will have,
 // and each parameter's value then (in the order of K::parameters), for a
 // kernel that builds something from them up front rather than in the first
-// block. Only valid during prepare().
+// block. The values are only valid during prepare().
 struct ProcessSpec
 {
     double sampleRate = 44100.0;
@@ -130,6 +135,9 @@ struct ProcessBlock
     // Where the block starts on the song's timeline, in seconds.
     double time = 0.0;
 
+    // The tempo there, in beats a minute. Only when PluginInfo::readsTempo.
+    double bpm = 120.0;
+
     bool playing = false;
 
     // Rendering offline (an export, a bounce), where a plugin may spend more
@@ -137,45 +145,45 @@ struct ProcessBlock
     bool rendering = false;
 };
 
-// What outlives a kernel, if K declares a nested `Shared`: what an editor
-// reads back (a meter, the keys down) and what the message thread hands in
-// that is not a float parameter (Acoustic Drums' pad settings, say). Owned by
-// the Instance, so it stays when the kernel is made new; K's prepare() is
-// given it to clear what it shows, and process() to read and write it. A
-// plugin without one gets this empty struct, and its K takes no Shared.
+// What a kernel shares with the rest of the program for as long as the
+// plugin lives, if it declares one: K::Shared. A reset makes the kernel new
+// but keeps this, so it is the place for what is not the sound's state --
+// readings for the window (a gain-reduction meter, a level history), and what
+// the message thread hands the audio thread (a ducker's trigger times). Its
+// own members say how it is safe to read and write from both threads
+// (atomics, a try-locked hand-over). A kernel with one is made from it:
+// K (K::Shared&).
 struct NoShared {};
 
-namespace detail
+template <typename K>
+struct SharedOf
 {
-    template <typename K>
-    struct SharedOf { using type = NoShared; };
-
-    template <typename K>
-        requires requires { typename K::Shared; }
-    struct SharedOf<K> { using type = typename K::Shared; };
-}
+    using type = NoShared;
+};
 
 template <typename K>
-using SharedFor = typename detail::SharedOf<K>::type;
+    requires requires { typename K::Shared; }
+struct SharedOf<K>
+{
+    using type = typename K::Shared;
+};
 
 template <typename K>
-concept PluginKernel = std::default_initializable<K>
-    && requires
+using SharedType = typename SharedOf<K>::type;
+
+template <typename K>
+constexpr bool hasShared = ! std::is_same_v<SharedType<K>, NoShared>;
+
+template <typename K>
+concept PluginKernel = (hasShared<K> ? std::constructible_from<K, SharedType<K>&> : std::default_initializable<K>)
+    && requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
 {
     { K::info } -> std::convertible_to<PluginInfo>;
     { K::parameters[0] } -> std::convertible_to<ParameterInfo>;
     std::tuple_size<std::remove_cvref_t<decltype (K::parameters)>>::value;
-}
-    && (requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
-        {
-            kernel.prepare (spec);
-            { kernel.process (block) } noexcept;
-        }
-        || requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block, SharedFor<K>& shared)
-        {
-            kernel.prepare (spec, shared);
-            { kernel.process (block, shared) } noexcept;
-        });
+    kernel.prepare (spec);
+    { kernel.process (block) } noexcept;
+};
 
 template <typename K>
 constexpr size_t numParameters = std::tuple_size_v<std::remove_cvref_t<decltype (K::parameters)>>;
@@ -191,6 +199,8 @@ template <PluginKernel K>
 class Instance
 {
 public:
+    using Shared = SharedType<K>;
+
     Instance()
     {
         for (size_t i = 0; i < values.size(); ++i)
@@ -198,18 +208,18 @@ public:
         replace();
     }
 
-    // The parameters' values now, in the order of K::parameters.
-    void prepare (const ProcessSpec& newSpec, std::span<const float> parameterValues)
+    // With the parameters' values now, in the order of K::parameters, for
+    // ProcessSpec::parameters; empty keeps the last ones given.
+    void prepare (const ProcessSpec& newSpec, std::span<const float> parameterValues = {})
     {
         spec = newSpec;
         setValues (parameterValues);
         replace();
     }
 
-    // Start over: a new K, prepared for the same rate and block size. A K
-    // holds no reset() of its own, so nothing can be left over from what it
-    // played.
-    void reset (std::span<const float> parameterValues)
+    // Start over: a new K, prepared for the same spec. A K holds no reset()
+    // of its own, so nothing can be left over from what it played.
+    void reset (std::span<const float> parameterValues = {})
     {
         setValues (parameterValues);
         replace();
@@ -218,24 +228,22 @@ public:
     void process (const ProcessBlock& block) noexcept
     {
         const juce::SpinLock::ScopedLockType lock (swapLock);
-        if constexpr (takesShared)
-            kernel->process (block, shared);
-        else
-            kernel->process (block);
+        kernel->process (block);
     }
 
     const ProcessSpec& getSpec() const noexcept  { return spec; }
 
-    SharedFor<K>& getShared() noexcept              { return shared; }
-    const SharedFor<K>& getShared() const noexcept  { return shared; }
+    // Outlives every kernel this instance makes (see NoShared above).
+    Shared& getShared() noexcept              { return shared; }
+    const Shared& getShared() const noexcept  { return shared; }
 
     // Fixed by prepare: a K reports what it was prepared to delay by.
-    int getLatencySamples() const noexcept  { return latencySamples; }
+    // In samples, and not always whole ones: an oversampler's halfband filter
+    // is late by a fraction of one, and that is what the engine is told.
+    double getLatencySamples() const noexcept  { return latencySamples; }
     double getTailSeconds() const noexcept  { return tailSeconds; }
 
 private:
-    static constexpr bool takesShared = requires (K k, const ProcessSpec& s, SharedFor<K>& sh) { k.prepare (s, sh); };
-
     void setValues (std::span<const float> v)
     {
         for (size_t i = 0; i < values.size() && i < v.size(); ++i)
@@ -245,11 +253,12 @@ private:
     void replace()
     {
         spec.parameters = values;
-        auto fresh = std::make_unique<K>();
-        if constexpr (takesShared)
-            fresh->prepare (spec, shared);
+        std::unique_ptr<K> fresh;
+        if constexpr (hasShared<K>)
+            fresh = std::make_unique<K> (shared);
         else
-            fresh->prepare (spec);
+            fresh = std::make_unique<K>();
+        fresh->prepare (spec);
 
         if constexpr (requires { fresh->latencySamples(); })
             latencySamples = fresh->latencySamples();
@@ -265,11 +274,11 @@ private:
     }
 
     ProcessSpec spec;
-    std::array<float, std::tuple_size_v<std::remove_cvref_t<decltype (K::parameters)>>> values {};
-    SharedFor<K> shared;   // before the kernel, which the constructor prepares with it
+    std::array<float, numParameters<K>> values {};
+    Shared shared;   // before the kernel, which may hold on to it
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;
-    int latencySamples = 0;
+    double latencySamples = 0.0;
     double tailSeconds = 0.0;
 };
 
@@ -278,6 +287,18 @@ private:
 inline float dbToGain (float db) noexcept
 {
     return std::pow (10.0f, db * (1.0f / 20.0f));
+}
+
+// And its gainToDb.
+inline float gainToDb (float gain) noexcept
+{
+    return gain > 0.0f ? 20.0f * std::log10 (gain) : -100.0f;
+}
+
+// juce::NormalisableRange::setSkewForCentre's skew, for a ParameterInfo.
+inline float skewForCentre (float start, float end, float centre) noexcept
+{
+    return std::log (0.5f) / std::log ((centre - start) / (end - start));
 }
 
 } // namespace carve::kernels

@@ -24,13 +24,18 @@ namespace carve::plugins
 // (kernels::Instance), so "reset as a new instance" holds for every plugin
 // on this type without one of them writing a reset().
 //
-// A plugin with more to show than its parameters (an editor's meters, keys
-// held) derives from this, names the parameters it hands its editor, and
-// reads the kernel's Shared (kernels::SharedFor) through getShared().
+// A plugin whose window or sync needs more than the parameters (a meter, a
+// named parameter, what the message thread hands it) derives from this and
+// adds that, reading the kernel's Shared; a plain one is just an alias.
+//
+// A kernel may also transpose the MIDI passing through it, as the pitch
+// shifter does: static int midiTranspose (std::span<const float> parameters).
 template <kernels::PluginKernel K>
 class KernelPlugin : public te::Plugin
 {
 public:
+    using Kernel = K;
+
     static constexpr const char* xmlTypeName = K::info.xmlTypeName;
     static constexpr size_t numParameters = kernels::numParameters<K>;
 
@@ -119,6 +124,12 @@ public:
         block.playing = fc.isPlaying;
         block.rendering = fc.isRendering;
 
+        if constexpr (K::info.readsTempo)
+        {
+            tempoPosition.set (fc.editTime.getStart());
+            block.bpm = juce::jmax (1.0, tempoPosition.getTempo());
+        }
+
         if constexpr (K::info.takesMidi)
         {
             // Pointers, within the capacity reserved up front, so nothing
@@ -136,6 +147,10 @@ public:
         }
 
         kernel.process (block);
+
+        if constexpr (requires { { K::midiTranspose (block.parameters) } -> std::convertible_to<int>; })
+            if (fc.bufferForMidiMessages != nullptr)
+                fc.bufferForMidiMessages->addToNoteNumbers (K::midiTranspose (block.parameters));
     }
 
     void restorePluginStateFromValueTree (const juce::ValueTree& v) override
@@ -156,11 +171,11 @@ public:
 
     // Each parameter, in the order of K::parameters.
     te::AutomatableParameter& getParameter (size_t index)  { return *parameters[index]; }
-    te::AutomatableParameter::Ptr getParameterPtr (size_t index)  { return parameters[index]; }
+    te::AutomatableParameter::Ptr getParameterPtr (size_t index) const  { return parameters[index]; }
 
-    // What the kernel shows and is handed, kept across resets.
-    kernels::SharedFor<K>& getShared() noexcept              { return kernel.getShared(); }
-    const kernels::SharedFor<K>& getShared() const noexcept  { return kernel.getShared(); }
+    // What the kernel shares with the window and the sync (K::Shared).
+    typename kernels::Instance<K>::Shared& getShared() noexcept  { return kernel.getShared(); }
+    const typename kernels::Instance<K>::Shared& getShared() const noexcept  { return kernel.getShared(); }
 
 protected:
     // Each parameter's value now, in the order of K::parameters.
@@ -173,13 +188,13 @@ protected:
     }
 
 private:
-
     static constexpr int maxChannels = 8;
     static constexpr size_t maxMidiPerBlock = 1024;
 
     std::array<juce::CachedValue<float>, numParameters> values;
     std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
     std::vector<const juce::MidiMessage*> midiScratch;
+    te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };
     kernels::Instance<K> kernel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KernelPlugin)

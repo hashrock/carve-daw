@@ -32,11 +32,15 @@ public:
         std::atomic<std::uint64_t> keysDown[2] {};   // a bit per note, the low and high 64
     };
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    explicit PianoKernel (Shared& s) : shared (s) {}
+
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
-    void allOff (Shared&) noexcept;
+    Shared& shared;   // the Instance's, which outlives this kernel
+
+    void allOff() noexcept;
 
     piano::Piano model;
     double sampleRate = 44100.0;

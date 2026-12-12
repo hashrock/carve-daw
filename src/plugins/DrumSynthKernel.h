@@ -81,12 +81,14 @@ public:
         std::array<std::atomic<bool>, numDrums> soundingDrums {};
     };
 
-    DrumSynthKernel();
+    explicit DrumSynthKernel (Shared&);
 
-    void prepare (const kernels::ProcessSpec&, Shared&);
-    void process (const kernels::ProcessBlock&, Shared&) noexcept;
+    void prepare (const kernels::ProcessSpec&);
+    void process (const kernels::ProcessBlock&) noexcept;
 
 private:
+    Shared& shared;   // the Instance's, which outlives this kernel
+
     // Zavalishin's trapezoidal state-variable filter: stable at any cutoff,
     // which the hat needs -- its band sits at 10kHz, where the textbook
     // Chamberlin form has already blown up.
@@ -137,9 +139,9 @@ private:
     };
 
     // Copies what the voices are doing into the atomics the editor reads.
-    void publishActivity (Shared&) const noexcept;
+    void publishActivity() const noexcept;
 
-    void trigger (Drum, float velocity, std::span<const float> p, Shared&) noexcept;
+    void trigger (Drum, float velocity, std::span<const float> p) noexcept;
     void render (float* out, int numSamples) noexcept;
     float renderVoiceSample (Voice&) noexcept;
 

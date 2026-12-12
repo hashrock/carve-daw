@@ -148,12 +148,6 @@ namespace
     float percentValue (const juce::String& s)  { return s.getFloatValue() * 0.01f; }
     float plain (const juce::String& s)         { return s.getFloatValue(); }
     juce::String eqDb (float v)                 { return signedText (v, 1, " dB"); }
-
-    // As juce::NormalisableRange::setSkewForCentre, in floats as it is.
-    float skewForCentre (float start, float end, float centre)
-    {
-        return std::log (0.5f) / std::log ((centre - start) / (end - start));
-    }
 }
 
 // In the order the plugin added them before it moved onto this type, with
@@ -170,7 +164,7 @@ const std::array<kernels::ParameterInfo, 21> ElectricBassKernel::parameters {{
     { "body", "body", "Body", -12.0f, 12.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 1, " dB"); }, plain },
     { "buzz", "buzz", "Fret Buzz", -61.0f, 12.0f, 0.0f, 1.0f, 0.0f,
       [] (float v) { return v <= -60.0f ? juce::String ("off") : signedText (v, 1, " dB"); }, plain },
-    { "sustain", "sustain", "Sustain", 0.25f, 3.0f, 0.0f, skewForCentre (0.25f, 3.0f, 1.0f), 1.0f,
+    { "sustain", "sustain", "Sustain", 0.25f, 3.0f, 0.0f, kernels::skewForCentre (0.25f, 3.0f, 1.0f), 1.0f,
       [] (float v) { return juce::String::charToString (0x00d7) + juce::String (v, 2); }, plain },
     { "slideTime", "slideTime", "Slide Time", 0.03f, 0.6f, 0.0f, 1.0f, 0.12f,
       [] (float v) { return juce::String (juce::roundToInt (v * 1000.0f)) + " ms"; },
@@ -189,14 +183,14 @@ const std::array<kernels::ParameterInfo, 21> ElectricBassKernel::parameters {{
       [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "% driven"; }, percentValue },
     { "ampBass", "ampBass", "Amp Bass", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
     { "ampMid", "ampMid", "Amp Mid", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
-    { "ampMidFreq", "ampMidFreq", "Amp Mid Freq", 200.0f, 3000.0f, 0.0f, skewForCentre (200.0f, 3000.0f, 700.0f), 700.0f,
+    { "ampMidFreq", "ampMidFreq", "Amp Mid Freq", 200.0f, 3000.0f, 0.0f, kernels::skewForCentre (200.0f, 3000.0f, 700.0f), 700.0f,
       [] (float v) { return v < 1000.0f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.0f, 2) + " kHz"; },
       [] (const juce::String& s) { return s.containsIgnoreCase ("k") ? s.getFloatValue() * 1000.0f : s.getFloatValue(); } },
     { "ampTreble", "ampTreble", "Amp Treble", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
     { "ampLevel", "ampLevel", "Amp Level", -24.0f, 12.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
 }};
 
-ElectricBassKernel::ElectricBassKernel()
+ElectricBassKernel::ElectricBassKernel (Shared& s) : shared (s)
 {
     if (auto* kit = loadKit())
     {
@@ -243,7 +237,7 @@ bass::Options ElectricBassKernel::makeOptions (std::span<const float> p)
 }
 
 //==============================================================================
-void ElectricBassKernel::prepare (const kernels::ProcessSpec& processSpec, Shared&)
+void ElectricBassKernel::prepare (const kernels::ProcessSpec& processSpec)
 {
     sampleRate = processSpec.sampleRate;
     scratch.assign ((size_t) juce::jmax (processSpec.maxBlockSize, 512), 0.0f);
@@ -651,9 +645,9 @@ void ElectricBassKernel::noteOn (int note, float velocity, Mark mark)
     if (v != nullptr)
         lead = v;
 
-    shared->lastNote.store (note, std::memory_order_relaxed);
-    shared->lastVelocity.store (velocity, std::memory_order_relaxed);
-    shared->noteCount.fetch_add (1, std::memory_order_relaxed);
+    shared.lastNote.store (note, std::memory_order_relaxed);
+    shared.lastVelocity.store (velocity, std::memory_order_relaxed);
+    shared.noteCount.fetch_add (1, std::memory_order_relaxed);
 }
 
 void ElectricBassKernel::noteOff (int note)
@@ -742,13 +736,12 @@ void ElectricBassKernel::render (float* out, int numSamples)
     }
 }
 
-void ElectricBassKernel::process (const kernels::ProcessBlock& block, Shared& sharedState) noexcept
+void ElectricBassKernel::process (const kernels::ProcessBlock& block) noexcept
 {
     if (block.numChannels == 0)
         return;
 
     params = block.parameters;
-    shared = &sharedState;
 
     for (int ch = 0; ch < block.numChannels; ++ch)
         std::fill_n (block.channels[ch], block.numSamples, 0.0f);
@@ -811,7 +804,7 @@ void ElectricBassKernel::process (const kernels::ProcessBlock& block, Shared& sh
     if (pos < block.numSamples)
         renderTo (pos, block.numSamples);
 
-    if (sharedState.ampOn.load (std::memory_order_relaxed))
+    if (shared.ampOn.load (std::memory_order_relaxed))
         amp.process (out, block.numSamples, makeAmpSettings (params));
 
     if (block.numChannels > 1)
