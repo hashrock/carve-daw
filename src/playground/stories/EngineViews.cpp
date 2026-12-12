@@ -366,6 +366,19 @@ namespace
     // would be: the owner places the strip (see TransportBar).
     class TransportHarness : public juce::Component
     {
+        struct StillEngine : OtherTransport
+        {
+            bool isPlaying() const override              { return playing; }
+            void play() override                         { playing = true; }
+            void stop() override                         { playing = false; }
+            double getPosition() override                { return position; }
+            void setPosition (double seconds) override   { position = seconds; }
+            void setLoop (bool, double, double) override {}
+
+            bool playing = false;
+            double position = 0.0;
+        };
+
     public:
         explicit TransportHarness (TransportOptions o) : options (o)
         {
@@ -378,15 +391,15 @@ namespace
                 song.getPlaylist().addClip (g, g.addPattern ("P", 16.0, nullptr), i * 16.0, nullptr);
             }
 
-            edit.getTransport().setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (o.positionBeats)));
-
-            if (o.playing)
-                edit.getTransport().play (false);
+            // The engine the bar drives: one that stands still where it is put.
+            engine.position = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (o.positionBeats)).inSeconds();
+            engine.playing = o.playing;
 
             if (o.meter)
                 edit.createPlaybackContext().masterLevels.setLevels (o.levelDb, o.levelDb - 3.0f);
 
             bar = std::make_unique<TransportBar> (edit, song, undo);
+            bar->getTransport().use (&engine);
             bar->setDocumentState (o.document, o.unsaved);
             bar->setRecordAvailable (o.recordAvailable);
             bar->setRecording (o.recording);
@@ -439,6 +452,7 @@ namespace
         te::Edit edit;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
+        StillEngine engine;   // before the bar, which points at it
         std::unique_ptr<TransportBar> bar;
     };
 
