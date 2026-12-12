@@ -104,6 +104,12 @@ jobs:
         shell: bash
         run: ${{ matrix.render }} --core --demo demo.wav && test -s demo.wav
 
+      # Each effect ported to Rust against its C++ kernel, sample for sample.
+      # GCC and MSVC are where contraction and libm differ from the Mac.
+      - name: Rust ports match their C++ kernels
+        shell: bash
+        run: ${{ matrix.render }} --check-rust-ports
+
       # Every sample song, rendered by both engines in this one build.
       - name: Compare the engines
         shell: bash
