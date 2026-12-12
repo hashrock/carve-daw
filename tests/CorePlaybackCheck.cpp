@@ -55,6 +55,8 @@ namespace
     {
         juce::AudioBuffer<float> audio;
         int reloads = 0;
+        double firstLoadMs = 0.0;       // the UI thread's wait for the first load
+        double slowestReloadMs = 0.0;   // and for the slowest after an edit
         bool tracktionStayedAway = true;
         juce::String error;
     };
@@ -82,11 +84,15 @@ namespace
         editSync.onEditChanged = [&]
         {
             ++pass.reloads;
+            const auto started = juce::Time::getMillisecondCounterHiRes();
             if (! playback->load (song, error))
                 pass.error = error;
+            pass.slowestReloadMs = std::max (pass.slowestReloadMs, juce::Time::getMillisecondCounterHiRes() - started);
         };
+        const auto loading = juce::Time::getMillisecondCounterHiRes();
         if (! playback->load (song, pass.error))
             return pass;
+        pass.firstLoadMs = juce::Time::getMillisecondCounterHiRes() - loading;
 
         if (rolling)
             playback->play();
@@ -238,7 +244,8 @@ namespace
         const auto before = largestDifference (moved.audio, plain.audio, 0, moveAt * blockSize);
         const auto after = largestDifference (moved.audio, plain.audio, moveAt * blockSize, length);
         check ("a fader moved while it plays: the same before (" + juce::String (toDb (before), 1) + " dBFS apart), quieter after ("
-                   + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads)",
+                   + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads, the slowest "
+                   + juce::String (moved.slowestReloadMs, 1) + " ms; the first load " + juce::String (moved.firstLoadMs, 1) + " ms)",
                moved.error.isEmpty() && before == 0.0f && after > 1.0e-3f && moved.reloads > 0);
 
         // The playhead is what is heard: the effects' latency behind what has
