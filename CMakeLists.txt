@@ -476,8 +476,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/MasterAnalyzerPlugin.cpp
     src/plugins/StereoImagerPlugin.h
     src/plugins/StereoImagerPlugin.cpp
+    src/plugins/DrumSynthKernel.h
+    src/plugins/DrumSynthKernel.cpp
     src/plugins/DrumSynthPlugin.h
-    src/plugins/DrumSynthPlugin.cpp
     src/plugins/GabberKickDsp.h
     src/plugins/GabberKickDsp.cpp
     src/plugins/GabberKickPlugin.h

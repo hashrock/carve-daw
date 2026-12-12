@@ -1,23 +1,12 @@
-#include "DrumSynthPlugin.h"
-#include "base/RealtimeScope.h"
+#include "DrumSynthKernel.h"
+
+#include <algorithm>
 
 namespace carve::plugins
 {
 
 namespace
 {
-    const juce::Identifier kickTuneId ("kickTune"), kickDecayId ("kickDecay"),
-                           kickSweepId ("kickSweep"), kickDriveId ("kickDrive"),
-                           kickClickId ("kickClick"),
-                           snareSnappyId ("snareSnappy"), snareDecayId ("snareDecay"),
-                           clapDecayId ("clapDecay"),
-                           closedHatDecayId ("closedHatDecay"), openHatDecayId ("openHatDecay"),
-                           tomDecayId ("tomDecay"),
-                           kickLevelId ("kickLevel"), rimLevelId ("rimLevel"),
-                           snareLevelId ("snareLevel"), clapLevelId ("clapLevel"),
-                           closedHatLevelId ("closedHatLevel"), openHatLevelId ("openHatLevel"),
-                           tomLevelId ("tomLevel"), cowbellLevelId ("cowbellLevel");
-
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
 
     // The six oscillators behind the 808's hat and cymbal, at the frequencies
@@ -65,12 +54,123 @@ namespace
         const auto v = s.getFloatValue();
         return s.containsIgnoreCase ("ms") ? v * 0.001f : v;
     }
+    juce::String hzText (float v)                 { return juce::String (juce::roundToInt (v)) + " Hz"; }
+    float plainValue (const juce::String& s)       { return s.getFloatValue(); }
+    juce::String dbText (float v)                 { return juce::String (v, 1) + " dB"; }
 } // namespace
 
-const char* DrumSynthPlugin::xmlTypeName = "carveDrumSynth";
+// In the order the plugin added them before it moved onto this type, with
+// the same properties and defaults: songs keep their state.
+const std::array<kernels::ParameterInfo, 19> DrumSynthKernel::parameters {{
+    { "kickTune", "kickTune", "Kick Tune", 30.0f, 90.0f, 0.0f, 1.0f, 50.0f, hzText, plainValue },
+    { "kickDecay", "kickDecay", "Kick Decay", 0.1f, 2.0f, 0.0f, 0.5f, 0.5f, secondsText, secondsValue },
+    { "kickSweep", "kickSweep", "Kick Sweep", 0.0f, 1.0f, 0.0f, 1.0f, 0.5f, percentText, percentValue },
+    { "kickDrive", "kickDrive", "Kick Drive", 0.0f, 1.0f, 0.0f, 1.0f, 0.2f, percentText, percentValue },
+    { "kickClick", "kickClick", "Kick Click", 0.0f, 1.0f, 0.0f, 1.0f, 0.25f, percentText, percentValue },
+    { "snareSnappy", "snareSnappy", "Snare Snappy", 0.0f, 1.0f, 0.0f, 1.0f, 0.6f, percentText, percentValue },
+    { "snareDecay", "snareDecay", "Snare Decay", 0.05f, 0.6f, 0.0f, 0.6f, 0.05f, secondsText, secondsValue },
+    { "clapDecay", "clapDecay", "Clap Decay", 0.05f, 0.8f, 0.0f, 0.6f, 0.05f, secondsText, secondsValue },
+    { "closedHatDecay", "closedHatDecay", "Closed Hat Decay", 0.02f, 0.3f, 0.0f, 0.5f, 0.06f, secondsText, secondsValue },
+    { "openHatDecay", "openHatDecay", "Open Hat Decay", 0.1f, 1.5f, 0.0f, 0.5f, 0.5f, secondsText, secondsValue },
+    { "tomDecay", "tomDecay", "Tom Decay", 0.1f, 1.0f, 0.0f, 0.6f, 0.35f, secondsText, secondsValue },
+    { "kickLevel", "kickLevel", "Kick Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "rimLevel", "rimLevel", "Rim Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "snareLevel", "snareLevel", "Snare Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "clapLevel", "clapLevel", "Clap Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "closedHatLevel", "closedHatLevel", "Closed Hat Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "openHatLevel", "openHatLevel", "Open Hat Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "tomLevel", "tomLevel", "Tom Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+    { "cowbellLevel", "cowbellLevel", "Cowbell Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
+}};
+
+DrumSynthKernel::DrumSynthKernel()
+{
+    for (int i = 0; i < numDrums; ++i)
+        voices[(size_t) i].drum = (Drum) i;
+}
+
+void DrumSynthKernel::prepare (const kernels::ProcessSpec& spec, Shared& shared)
+{
+    sampleRate = spec.sampleRate;
+    publishActivity (shared);
+}
+
+void DrumSynthKernel::process (const kernels::ProcessBlock& block, Shared& shared) noexcept
+{
+    if (block.numChannels == 0)
+        return;
+
+    for (int ch = 0; ch < block.numChannels; ++ch)
+        std::fill_n (block.channels[ch], block.numSamples, 0.0f);
+
+    if (block.allNotesOff)
+    {
+        for (auto& voice : voices)
+        {
+            voice.active = false;
+            voice.filterA.reset();
+            voice.filterB.reset();
+        }
+    }
+
+    // Render mono into channel 0, hit by hit: the stretch up to each note-on
+    // first, then the trigger, so a hit lands on its own sample rather than at
+    // the start of the block.
+    auto* out = block.channels[0];
+    int pos = 0;
+
+    {
+        for (const auto& m : block.midi)
+        {
+            if (! m.isNoteOn())
+                continue;
+
+            // Seconds from the start of the block, as tracktion hands every
+            // instrument its MIDI. Read as a sample count, as this once was,
+            // every hit truncated to 0 and landed on the block's first
+            // sample -- up to a block early.
+            const int at = juce::jlimit (0, block.numSamples,
+                                         juce::roundToInt (m.getTimeStamp() * sampleRate));
+
+            if (at > pos)
+            {
+                render (out + pos, at - pos);
+                pos = at;
+            }
+
+            const int note = m.getNoteNumber();
+            const auto velocity = m.getFloatVelocity();
+
+            switch (note)
+            {
+                case 36:            trigger (Drum::kick, velocity, block.parameters, shared); break;
+                case 37:            trigger (Drum::rim, velocity, block.parameters, shared); break;
+                case 38: case 40:   trigger (Drum::snare, velocity, block.parameters, shared); break;
+                case 39:            trigger (Drum::clap, velocity, block.parameters, shared); break;
+                case 41: case 43:   trigger (Drum::lowTom, velocity, block.parameters, shared); break;
+                case 42: case 44:   trigger (Drum::closedHat, velocity, block.parameters, shared); break;
+                case 45: case 47:   trigger (Drum::midTom, velocity, block.parameters, shared); break;
+                case 46:            trigger (Drum::openHat, velocity, block.parameters, shared); break;
+                case 48: case 50:   trigger (Drum::highTom, velocity, block.parameters, shared); break;
+                case 56:            trigger (Drum::cowbell, velocity, block.parameters, shared); break;
+                default: break;     // no drum on this key: silence, not a wrong drum
+            }
+        }
+    }
+
+    if (pos < block.numSamples)
+        render (out + pos, block.numSamples - pos);
+
+    // The same signal on both sides; the track's pan is where stereo comes in.
+    if (block.numChannels > 1)
+        std::copy_n (out, block.numSamples, block.channels[1]);
+
+    publishActivity (shared);
+}
+
 
 //==============================================================================
-int DrumSynthPlugin::getNoteForDrum (Drum drum)
+int DrumSynthKernel::getNoteForDrum (Drum drum)
 {
     switch (drum)
     {
@@ -89,7 +189,7 @@ int DrumSynthPlugin::getNoteForDrum (Drum drum)
     return 36;
 }
 
-const char* DrumSynthPlugin::getDrumName (Drum drum)
+const char* DrumSynthKernel::getDrumName (Drum drum)
 {
     switch (drum)
     {
@@ -108,156 +208,7 @@ const char* DrumSynthPlugin::getDrumName (Drum drum)
     return "";
 }
 
-//==============================================================================
-DrumSynthPlugin::DrumSynthPlugin (te::PluginCreationInfo info) : te::Plugin (info)
-{
-    for (int i = 0; i < numDrums; ++i)
-    {
-        hitCounts[(size_t) i].store (0, std::memory_order_relaxed);
-        soundingDrums[(size_t) i].store (false, std::memory_order_relaxed);
-    }
-
-    auto um = getUndoManager();
-
-    kickTuneValue.referTo (state, kickTuneId, um, 50.0f);
-    kickDecayValue.referTo (state, kickDecayId, um, 0.5f);
-    kickSweepValue.referTo (state, kickSweepId, um, 0.5f);
-    kickDriveValue.referTo (state, kickDriveId, um, 0.2f);
-    kickClickValue.referTo (state, kickClickId, um, 0.25f);
-    snareSnappyValue.referTo (state, snareSnappyId, um, 0.6f);
-    snareDecayValue.referTo (state, snareDecayId, um, 0.05f);
-    clapDecayValue.referTo (state, clapDecayId, um, 0.05f);
-    closedHatDecayValue.referTo (state, closedHatDecayId, um, 0.06f);
-    openHatDecayValue.referTo (state, openHatDecayId, um, 0.5f);
-    tomDecayValue.referTo (state, tomDecayId, um, 0.35f);
-
-    kickLevelValue.referTo (state, kickLevelId, um, 0.0f);
-    rimLevelValue.referTo (state, rimLevelId, um, 0.0f);
-    snareLevelValue.referTo (state, snareLevelId, um, 0.0f);
-    clapLevelValue.referTo (state, clapLevelId, um, 0.0f);
-    closedHatLevelValue.referTo (state, closedHatLevelId, um, 0.0f);
-    openHatLevelValue.referTo (state, openHatLevelId, um, 0.0f);
-    tomLevelValue.referTo (state, tomLevelId, um, 0.0f);
-    cowbellLevelValue.referTo (state, cowbellLevelId, um, 0.0f);
-
-    auto hz = [] (float v) { return juce::String (juce::roundToInt (v)) + " Hz"; };
-    auto hzValue = [] (const juce::String& s) { return s.getFloatValue(); };
-
-    kickTune  = addParam ("kickTune",  TRANS ("Kick Tune"),  { 30.0f, 90.0f }, hz, hzValue);
-    kickDecay = addParam ("kickDecay", TRANS ("Kick Decay"), { 0.1f, 2.0f, 0.0f, 0.5f }, secondsText, secondsValue);
-    kickSweep = addParam ("kickSweep", TRANS ("Kick Sweep"), { 0.0f, 1.0f }, percentText, percentValue);
-    kickDrive = addParam ("kickDrive", TRANS ("Kick Drive"), { 0.0f, 1.0f }, percentText, percentValue);
-    kickClick = addParam ("kickClick", TRANS ("Kick Click"), { 0.0f, 1.0f }, percentText, percentValue);
-
-    snareSnappy = addParam ("snareSnappy", TRANS ("Snare Snappy"), { 0.0f, 1.0f }, percentText, percentValue);
-    snareDecay  = addParam ("snareDecay",  TRANS ("Snare Decay"),  { 0.05f, 0.6f, 0.0f, 0.6f }, secondsText, secondsValue);
-    clapDecay   = addParam ("clapDecay",   TRANS ("Clap Decay"),   { 0.05f, 0.8f, 0.0f, 0.6f }, secondsText, secondsValue);
-
-    closedHatDecay = addParam ("closedHatDecay", TRANS ("Closed Hat Decay"), { 0.02f, 0.3f, 0.0f, 0.5f }, secondsText, secondsValue);
-    openHatDecay   = addParam ("openHatDecay",   TRANS ("Open Hat Decay"),   { 0.1f, 1.5f, 0.0f, 0.5f }, secondsText, secondsValue);
-    tomDecay       = addParam ("tomDecay",       TRANS ("Tom Decay"),        { 0.1f, 1.0f, 0.0f, 0.6f }, secondsText, secondsValue);
-
-    auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
-    auto dbValue = [] (const juce::String& s) { return s.getFloatValue(); };
-    const juce::NormalisableRange<float> levelRange { -24.0f, 6.0f };
-
-    kickLevel      = addParam ("kickLevel",      TRANS ("Kick Level"),       levelRange, db, dbValue);
-    rimLevel       = addParam ("rimLevel",       TRANS ("Rim Level"),        levelRange, db, dbValue);
-    snareLevel     = addParam ("snareLevel",     TRANS ("Snare Level"),      levelRange, db, dbValue);
-    clapLevel      = addParam ("clapLevel",      TRANS ("Clap Level"),       levelRange, db, dbValue);
-    closedHatLevel = addParam ("closedHatLevel", TRANS ("Closed Hat Level"), levelRange, db, dbValue);
-    openHatLevel   = addParam ("openHatLevel",   TRANS ("Open Hat Level"),   levelRange, db, dbValue);
-    tomLevel       = addParam ("tomLevel",       TRANS ("Tom Level"),        levelRange, db, dbValue);
-    cowbellLevel   = addParam ("cowbellLevel",   TRANS ("Cowbell Level"),    levelRange, db, dbValue);
-
-    kickTune->attachToCurrentValue (kickTuneValue);
-    kickDecay->attachToCurrentValue (kickDecayValue);
-    kickSweep->attachToCurrentValue (kickSweepValue);
-    kickDrive->attachToCurrentValue (kickDriveValue);
-    kickClick->attachToCurrentValue (kickClickValue);
-    snareSnappy->attachToCurrentValue (snareSnappyValue);
-    snareDecay->attachToCurrentValue (snareDecayValue);
-    clapDecay->attachToCurrentValue (clapDecayValue);
-    closedHatDecay->attachToCurrentValue (closedHatDecayValue);
-    openHatDecay->attachToCurrentValue (openHatDecayValue);
-    tomDecay->attachToCurrentValue (tomDecayValue);
-    kickLevel->attachToCurrentValue (kickLevelValue);
-    rimLevel->attachToCurrentValue (rimLevelValue);
-    snareLevel->attachToCurrentValue (snareLevelValue);
-    clapLevel->attachToCurrentValue (clapLevelValue);
-    closedHatLevel->attachToCurrentValue (closedHatLevelValue);
-    openHatLevel->attachToCurrentValue (openHatLevelValue);
-    tomLevel->attachToCurrentValue (tomLevelValue);
-    cowbellLevel->attachToCurrentValue (cowbellLevelValue);
-
-    for (int i = 0; i < numDrums; ++i)
-        voices[(size_t) i].drum = (Drum) i;
-}
-
-DrumSynthPlugin::~DrumSynthPlugin()
-{
-    notifyListenersOfDeletion();
-
-    for (auto parameter : getAutomatableParameters())
-        parameter->detachFromCurrentValue();
-}
-
-void DrumSynthPlugin::initialise (const te::PluginInitialisationInfo&)
-{
-    killAll();
-}
-
-void DrumSynthPlugin::deinitialise()
-{
-}
-
-void DrumSynthPlugin::reset()
-{
-    // New voices: a hit does not start every oscillator's phase over.
-    for (auto& voice : voices)
-        voice = Voice();
-
-    killAll();
-    noiseState = noiseSeed;
-}
-
-void DrumSynthPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
-{
-    // A property the tree lacks -- a song or preset saved before the kick had
-    // a Click, say -- lands on the parameter's default.
-    te::copyPropertiesToCachedValues (v, kickTuneValue, kickDecayValue, kickSweepValue, kickDriveValue,
-                                      kickClickValue, snareSnappyValue, snareDecayValue, clapDecayValue,
-                                      closedHatDecayValue, openHatDecayValue, tomDecayValue,
-                                      kickLevelValue, rimLevelValue, snareLevelValue, clapLevelValue,
-                                      closedHatLevelValue, openHatLevelValue, tomLevelValue,
-                                      cowbellLevelValue);
-
-    for (auto parameter : getAutomatableParameters())
-        parameter->updateFromAttachedValue();
-}
-
-//==============================================================================
-void DrumSynthPlugin::killAll()
-{
-    for (auto& voice : voices)
-    {
-        voice.active = false;
-        voice.filterA.reset();
-        voice.filterB.reset();
-    }
-
-    publishActivity();
-}
-
-DrumSynthPlugin::DrumActivity DrumSynthPlugin::getActivity (Drum drum) const
-{
-    DrumActivity activity;
-    activity.hits = hitCounts[(size_t) drum].load (std::memory_order_relaxed);
-    activity.sounding = soundingDrums[(size_t) drum].load (std::memory_order_relaxed);
-    return activity;
-}
-
-void DrumSynthPlugin::publishActivity()
+void DrumSynthKernel::publishActivity (Shared& shared) const noexcept
 {
     for (int i = 0; i < numDrums; ++i)
     {
@@ -267,11 +218,11 @@ void DrumSynthPlugin::publishActivity()
         // ringing: an open hat sounding leaves the closed hat's pad dark, the
         // way the machine does.
         const auto& v = voices[(size_t) (drum == Drum::openHat ? Drum::closedHat : drum)];
-        soundingDrums[(size_t) i].store (v.active && v.drum == drum, std::memory_order_relaxed);
+        shared.soundingDrums[(size_t) i].store (v.active && v.drum == drum, std::memory_order_relaxed);
     }
 }
 
-double DrumSynthPlugin::noise() noexcept
+double DrumSynthKernel::noise() noexcept
 {
     // xorshift32: plenty for noise, and no locks or allocation on the audio
     // thread the way juce::Random would bring.
@@ -281,20 +232,20 @@ double DrumSynthPlugin::noise() noexcept
     return (double) noiseState / 2147483648.0 - 1.0;
 }
 
-void DrumSynthPlugin::trigger (Drum drum, float velocity)
+void DrumSynthKernel::trigger (Drum drum, float velocity, std::span<const float> p, Shared& shared) noexcept
 {
     // Both hats are one circuit: hitting either restarts it, which is how the
     // closed hat chokes the open one.
     const auto slot = (drum == Drum::openHat) ? Drum::closedHat : drum;
     auto& v = voices[(size_t) slot];
 
-    hitCounts[(size_t) drum].fetch_add (1, std::memory_order_relaxed);
+    shared.hitCounts[(size_t) drum].fetch_add (1, std::memory_order_relaxed);
 
     v.drum = drum;
     v.active = true;
     v.t = 0.0;
     // Velocity and the drum's own level, folded into one gain at the hit.
-    const auto& level = drum == Drum::kick      ? kickLevel
+    const auto level = drum == Drum::kick      ? kickLevel
                 : drum == Drum::rim       ? rimLevel
                 : drum == Drum::snare     ? snareLevel
                 : drum == Drum::clap      ? clapLevel
@@ -303,7 +254,7 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
                 : drum == Drum::cowbell   ? cowbellLevel
                                           : tomLevel;
 
-    v.gain = (0.25 + 0.75 * (double) velocity) * te::dbToGain (level->getCurrentValue());
+    v.gain = (0.25 + 0.75 * (double) velocity) * kernels::dbToGain (p[(size_t) level]);
     v.amp = 1.0;
     v.pitchEnv = 1.0;
     v.burst = 1.0;
@@ -315,11 +266,11 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
     switch (drum)
     {
         case Drum::kick:
-            v.baseFreq = kickTune->getCurrentValue();
-            v.sweep = kickSweep->getCurrentValue();
-            v.drive = kickDrive->getCurrentValue();
-            v.click = kickClick->getCurrentValue();
-            v.decaySeconds = kickDecay->getCurrentValue();
+            v.baseFreq = p[kickTune];
+            v.sweep = p[kickSweep];
+            v.drive = p[kickDrive];
+            v.click = p[kickClick];
+            v.decaySeconds = p[kickDecay];
             v.ampCoef = decayCoefficient (v.decaySeconds, sampleRate);
             v.pitchCoef = decayCoefficient (0.045, sampleRate);    // the drop-in
             v.burstCoef = decayCoefficient (0.004, sampleRate);    // the click
@@ -328,8 +279,8 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
             break;
 
         case Drum::snare:
-            v.snappy = snareSnappy->getCurrentValue();
-            v.decaySeconds = snareDecay->getCurrentValue();
+            v.snappy = p[snareSnappy];
+            v.decaySeconds = p[snareDecay];
             v.ampCoef = decayCoefficient (v.decaySeconds, sampleRate);          // the noise
             v.burstCoef = decayCoefficient (v.decaySeconds * 0.55, sampleRate); // the two-tone body, shorter
             v.pitchCoef = decayCoefficient (0.02, sampleRate);
@@ -339,7 +290,7 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
 
         case Drum::clap:
             v.burst = 0.0;   // amp is the only envelope here; see the idle test in renderVoiceSample
-            v.decaySeconds = clapDecay->getCurrentValue();
+            v.decaySeconds = p[clapDecay];
             v.ampCoef = decayCoefficient (v.decaySeconds, sampleRate);
             v.filterA.set (1100.0, 1.3, sampleRate);                              // the band the clap lives in
             break;
@@ -347,7 +298,7 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
         case Drum::closedHat:
         case Drum::openHat:
             v.burst = 0.0;   // likewise
-            v.decaySeconds = (drum == Drum::openHat ? openHatDecay : closedHatDecay)->getCurrentValue();
+            v.decaySeconds = p[drum == Drum::openHat ? openHatDecay : closedHatDecay];
             v.ampCoef = decayCoefficient (v.decaySeconds, sampleRate);
             v.filterA.set (10000.0, 1.5, sampleRate);                             // band-pass: the sizzle
             v.filterB.set (7500.0, 0.7, sampleRate);                              // high-pass: and nothing below it
@@ -360,7 +311,7 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
             const double base = drum == Drum::lowTom ? 80.0 : drum == Drum::midTom ? 120.0 : 165.0;
             const double length = drum == Drum::lowTom ? 1.0 : drum == Drum::midTom ? 0.85 : 0.7;
             v.baseFreq = base;
-            v.decaySeconds = tomDecay->getCurrentValue() * length;
+            v.decaySeconds = p[tomDecay] * length;
             v.ampCoef = decayCoefficient (v.decaySeconds, sampleRate);
             v.pitchCoef = decayCoefficient (0.06, sampleRate);
             v.burstCoef = decayCoefficient (0.015, sampleRate);                   // the 808 tom's puff of noise
@@ -388,7 +339,7 @@ void DrumSynthPlugin::trigger (Drum drum, float velocity)
     }
 }
 
-float DrumSynthPlugin::renderVoiceSample (Voice& v)
+float DrumSynthKernel::renderVoiceSample (Voice& v) noexcept
 {
     double out = 0.0;
     double low = 0.0, band = 0.0, high = 0.0;
@@ -537,7 +488,7 @@ float DrumSynthPlugin::renderVoiceSample (Voice& v)
     return (float) (out * v.gain);
 }
 
-void DrumSynthPlugin::render (float* out, int numSamples)
+void DrumSynthKernel::render (float* out, int numSamples) noexcept
 {
     for (auto& voice : voices)
     {
@@ -547,85 +498,6 @@ void DrumSynthPlugin::render (float* out, int numSamples)
         for (int i = 0; i < numSamples && voice.active; ++i)
             out[i] += renderVoiceSample (voice);
     }
-}
-
-void DrumSynthPlugin::applyToBuffer (const te::PluginRenderContext& fc)
-{
-    CARVE_REALTIME_SCOPE;
-
-    if (fc.destBuffer == nullptr)
-        return;
-
-    SCOPED_REALTIME_CHECK
-
-    auto& buffer = *fc.destBuffer;
-    const int numChannels = buffer.getNumChannels();
-
-    if (numChannels == 0)
-        return;
-
-    buffer.clear (fc.bufferStartSample, fc.bufferNumSamples);
-
-    if (fc.bufferForMidiMessages != nullptr && fc.bufferForMidiMessages->isAllNotesOff)
-        killAll();
-
-    // Render mono into channel 0, hit by hit: the stretch up to each note-on
-    // first, then the trigger, so a hit lands on its own sample rather than at
-    // the start of the block.
-    auto* out = buffer.getWritePointer (0, fc.bufferStartSample);
-    int pos = 0;
-
-    if (fc.bufferForMidiMessages != nullptr)
-    {
-        for (const auto& m : *fc.bufferForMidiMessages)
-        {
-            if (! m.isNoteOn())
-                continue;
-
-            // Seconds from the start of the block, as tracktion hands every
-            // instrument its MIDI. Read as a sample count, as this once was,
-            // every hit truncated to 0 and landed on the block's first
-            // sample -- up to a block early.
-            const int at = juce::jlimit (0, fc.bufferNumSamples,
-                                         juce::roundToInt (m.getTimeStamp() * sampleRate));
-
-            if (at > pos)
-            {
-                render (out + pos, at - pos);
-                pos = at;
-            }
-
-            const int note = m.getNoteNumber();
-            const auto velocity = m.getFloatVelocity();
-
-            switch (note)
-            {
-                case 36:            trigger (Drum::kick, velocity); break;
-                case 37:            trigger (Drum::rim, velocity); break;
-                case 38: case 40:   trigger (Drum::snare, velocity); break;
-                case 39:            trigger (Drum::clap, velocity); break;
-                case 41: case 43:   trigger (Drum::lowTom, velocity); break;
-                case 42: case 44:   trigger (Drum::closedHat, velocity); break;
-                case 45: case 47:   trigger (Drum::midTom, velocity); break;
-                case 46:            trigger (Drum::openHat, velocity); break;
-                case 48: case 50:   trigger (Drum::highTom, velocity); break;
-                case 56:            trigger (Drum::cowbell, velocity); break;
-                default: break;     // no drum on this key: silence, not a wrong drum
-            }
-        }
-    }
-
-    if (pos < fc.bufferNumSamples)
-        render (out + pos, fc.bufferNumSamples - pos);
-
-    // The same signal on both sides; the track's pan is where stereo comes in.
-    if (numChannels > 1)
-        buffer.copyFrom (1, fc.bufferStartSample, buffer, 0, fc.bufferStartSample, fc.bufferNumSamples);
-
-    for (int ch = 2; ch < numChannels; ++ch)
-        buffer.clear (ch, fc.bufferStartSample, fc.bufferNumSamples);
-
-    publishActivity();
 }
 
 } // namespace carve::plugins
