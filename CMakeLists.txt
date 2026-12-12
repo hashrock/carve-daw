@@ -318,7 +318,7 @@ endif()
 
 # TinySoundFont: the SF2 player behind the SoundFont generator. One header,
 # MIT, and no CMakeLists of its own, so making it available only fetches it;
-# its implementation is compiled into SoundFontPlugin.cpp alone.
+# its implementation is compiled into SoundFontKernel.cpp alone.
 FetchContent_Declare(tinysoundfont
     GIT_REPOSITORY https://github.com/schellingb/TinySoundFont.git
     GIT_TAG        853a0a171759f1ddba0de1442133a75912bbeffa)
@@ -422,7 +422,9 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/slate/Slate.h
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.h
-    src/kernels/sampler/Sampler.cpp)
+    src/kernels/sampler/Sampler.cpp
+    src/kernels/breakslicer/BreakSlicer.h
+    src/kernels/breakslicer/BreakSlicer.cpp)
 
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
@@ -571,6 +573,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/DrumModelKit.cpp
     src/plugins/DrumModelPlugin.h
     src/plugins/DrumModelPlugin.cpp
+    src/plugins/SoundFontKernel.h
+    src/plugins/SoundFontKernel.cpp
     src/plugins/SoundFontPlugin.h
     src/plugins/SoundFontPlugin.cpp
     src/plugins/BreakPlugin.h
@@ -1531,6 +1535,9 @@ target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+# --check-reinitialise plays the SoundFont player from TinySoundFont's example font.
+target_compile_definitions(carve-render PRIVATE
+    CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)

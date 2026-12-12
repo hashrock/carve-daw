@@ -178,7 +178,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、tracktion の `applyToBuffer` は属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。オフラインレンダー (呼び出し元スレッドでグラフが回る) でもそのまま効く。
 - プラグインを足したら `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
 - オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。`carve::RealtimeWake` (`src/base/RealtimeWake.h`) を使う。
-- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。SoundFont / Break / Reference Player は素材が要るので回していない。
+- 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
 - 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる (Modelled Drums は毎回わずかに違う WAV になるので、同じビルド 2 回分の差と比べる)。
 
 ## 検査
