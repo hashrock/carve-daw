@@ -295,18 +295,18 @@ namespace
             auto add = [&t]<typename K> (std::type_identity<K>) { t.emplace (K::info.xmlTypeName, coreType<K>()); };
 
             add (std::type_identity<BitcrusherKernel>());
-            add (std::type_identity<kernels::delay::Delay>());
+            add (std::type_identity<DelayKernel>());
             add (std::type_identity<FilterKernel>());
-            add (std::type_identity<kernels::effects::Chorus>());
-            add (std::type_identity<kernels::effects::Phaser>());
-            add (std::type_identity<kernels::effects::Reverb>());
+            add (std::type_identity<ChorusKernel>());
+            add (std::type_identity<PhaserKernel>());
+            add (std::type_identity<ReverbKernel>());
             add (std::type_identity<EqualiserKernel>());
-            add (std::type_identity<kernels::distortion::Distortion>());
-            add (std::type_identity<kernels::overtop::Overtop>());
+            add (std::type_identity<DistortionKernel>());
+            add (std::type_identity<OvertopKernel>());
             add (std::type_identity<LimiterKernel>());
             add (std::type_identity<kernels::pitchshifter::PitchShifter>());
-            add (std::type_identity<kernels::saturation::Saturation>());
-            add (std::type_identity<kernels::stereoimager::StereoImager>());
+            add (std::type_identity<SaturationKernel>());
+            add (std::type_identity<StereoImagerKernel>());
             add (std::type_identity<BusCompressorKernel>());
             add (std::type_identity<CompressorKernel>());
             add (std::type_identity<DuckerKernel>());

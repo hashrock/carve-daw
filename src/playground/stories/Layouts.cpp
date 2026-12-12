@@ -5,7 +5,17 @@
 
 #include "app/LayoutPage.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
+#include "kernels/delay/Delay.h"
+#include "kernels/effects/Chorus.h"
 #include "kernels/effects/Filter.h"
+// Tone.
+#include "kernels/distortion/Distortion.h"
+#include "kernels/overtop/Overtop.h"
+#include "kernels/saturation/Saturation.h"
+#include "kernels/stereoimager/StereoImager.h"
+#include "kernels/effects/Phaser.h"
+#include "kernels/effects/Reverb.h"
+// Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
 #include "kernels/ducker/Ducker.h"
@@ -172,6 +182,39 @@ CARVE_STORY ("Effects", "LayoutEffects")
         p.setValue (F::highPass, 1.0f);
     }));
 
+    // Tone.
+    using Dist = kernels::distortion::Distortion;
+    using Sat = kernels::saturation::Saturation;
+    story.add ("Distortion", editor (Dist::editorLayout));
+    story.add ("Distortion, driven hard", editor (Dist::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (Dist::driveDb, 36.0f);
+        p.setValue (Dist::tone, 0.3f);
+    }));
+    story.add ("Saturation", editor (Sat::editorLayout));
+    story.add ("Saturation, driven hard", editor (Sat::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (Sat::driveDb, 30.0f);
+    }));
+    story.add ("Overtop", editor (kernels::overtop::Overtop::editorLayout));
+    story.add ("Stereo Imager", editor (kernels::stereoimager::StereoImager::editorLayout));
+    // Time and modulation.
+    story.add ("Delay", editor (kernels::delay::Delay::editorLayout));
+    story.add ("Delay, ping-pong in sync", editor (kernels::delay::Delay::editorLayout, [] (TableParameters& p)
+    {
+        using Delay = kernels::delay::Delay;
+        p.setValue (Delay::sync, 5.0f);
+        p.setValue (Delay::pingPong, 100.0f);
+        p.setValue (Delay::feedback, 60.0f);
+    }));
+    story.add ("Chorus", editor (kernels::effects::Chorus::editorLayout));
+    story.add ("Phaser", editor (kernels::effects::Phaser::editorLayout));
+    story.add ("Reverb", editor (kernels::effects::Reverb::editorLayout));
+    story.add ("Reverb, frozen", editor (kernels::effects::Reverb::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (kernels::effects::Reverb::freeze, 1.0f);
+        p.setValue (kernels::effects::Reverb::roomSize, 0.9f);
+    }));
     // Dynamics and EQ. In the app the EQ, the Bus Compressor and the Ducker
     // show their own pictures above and leave these graphs out; the web page
     // draws them.

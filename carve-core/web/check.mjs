@@ -6,8 +6,8 @@
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
 // Every effect generators.json lists is ported, changes the sound when on and
-// not when bypassed, and its graphs (the Filter's response, the dynamics'
-// transfer curves, the Ducker's shape) draw.
+// not when bypassed, and its graphs (the Filter's response, the shapers'
+// curves, the dynamics' transfer curves, the Ducker's shape) draw.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,15 +87,22 @@ function throughEffect(type, values, bypass) {
 
 const dry = throughEffect(null, []);
 const effectSettings = {
-  carveBitcrusher: { bits: 3, rateHz: 2000 },
-  carveFilter: { frequency: 100, highPass: 1 },
-  // A low shelf down 12 dB, under the kick.
+  carveBitcrusher: { bits: 3, rateHz: 2000 }, carveFilter: { frequency: 100, highPass: 1 },
+  // Tone. The kick is the same in both channels, so the Stereo Imager is
+  // heard here only through its side filter's absence: check it changes
+  // nothing it should not (below) rather than that it changes the sound.
+  carveDistortion: { driveDb: 24 }, carveSaturation: { driveDb: 18 }, carveOvertop: { depth: 100 },
+  // Dynamics and EQ: a low shelf down 12 dB, under the kick.
   carveEq: { loGain: -12 },
 };
+// Width and the side's high pass act on L-R only: a mono source comes
+// through untouched, which is what to check for these.
+const sideOnly = new Set(["carveStereoImager"]);
 
 // Where a graph is read, by its axes, and how its values read.
 const probes = {
   frequency: { xs: [100, 1000, 10000], unit: (y) => `${y.toFixed(2)} dB`, at: "100 / 1k / 10k Hz" },
+  amplitude: { xs: [-0.5, 0, 0.5], unit: (y) => y.toFixed(2), at: "-0.5 / 0 / 0.5 in" },
   level: { xs: [-36, -12, 0], unit: (y) => `${y.toFixed(2)} dB`, at: "-36 / -12 / 0 dB in" },
   time: { xs: [0, 0.05, 0.45], unit: (y) => y.toFixed(3), at: "0 / 50 / 450 ms" },
 };
@@ -105,8 +112,14 @@ for (const e of json.effects ?? []) {
   const values = e.params.map((p) => effectSettings[e.type]?.[p.property] ?? p.default);
   const wet = throughEffect(e.type, values, false), bypassed = throughEffect(e.type, values, true);
   const changed = wet.some((x, i) => x !== dry[i]), same = bypassed.every((x, i) => x === dry[i]);
-  console.log(`${e.type}: changes the sound ${changed}, bypassed is the dry sound ${same}`);
-  if (!changed || !same || !wet.every(Number.isFinite)) failed++;
+  if (sideOnly.has(e.type)) {
+    const untouched = wet.every((x, i) => Math.abs(x - dry[i]) < 1e-6);
+    console.log(`${e.type}: a mono source comes through ${untouched}, bypassed is the dry sound ${same}`);
+    if (!untouched || !same) failed++;
+  } else {
+    console.log(`${e.type}: changes the sound ${changed}, bypassed is the dry sound ${same}`);
+    if (!changed || !same || !wet.every(Number.isFinite)) failed++;
+  }
 
   for (const item of e.layout.items.filter((i) => i.kind === "graph")) {
     const probe = probes[item.axes];
@@ -129,7 +142,9 @@ for (const e of json.effects ?? []) {
       // A note pulls the level down, and a beat later it is back.
       carveDucker: () => near(ys[0], 1, 1e-6) && ys[1] < 0.5 && near(ys[2], 1, 1e-6),
     }[e.type];
-    if (!ok || (expected && !expected())) failed++;
+    // A shaper's curve passes through zero and rises.
+    const shaper = () => Math.abs(ys[1]) <= 1e-3 && ys[0] < ys[1] && ys[1] < ys[2];
+    if (!ok || (expected && !expected()) || (item.axes === "amplitude" && !shaper())) failed++;
   }
 }
 

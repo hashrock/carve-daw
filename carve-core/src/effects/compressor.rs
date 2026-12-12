@@ -19,8 +19,8 @@ const DETECTOR_GAIN: usize = 5;
 
 /// Host inputs: whether a sidechain source is wired into channel 2.
 pub const INPUT_USE_SIDECHAIN: usize = 0;
-/// Outputs: the most taken off in the block, in dB, as zero or less.
-pub const OUTPUT_REDUCTION_DB: usize = 0;
+/// Meters: the most taken off in the block, in dB, as zero or less.
+pub const METER_REDUCTION_DB: usize = 0;
 
 /// Around the threshold the ratio comes in over this many dB rather than at once.
 const KNEE_DB: f32 = 4.0;
@@ -31,11 +31,15 @@ const FLOOR_POWER: f32 = 1.0e-12;
 pub struct Compressor {
     sample_rate: f64,
     mean_square: f32,
+    /// The last block's meters; none after a block with no audio (the C++
+    /// leaves its meter as it was).
+    meters: [f32; 1],
+    num_meters: usize,
 }
 
 impl Default for Compressor {
     fn default() -> Self {
-        Compressor { sample_rate: 44100.0, mean_square: 0.0 }
+        Compressor { sample_rate: 44100.0, mean_square: 0.0, meters: [0.0], num_meters: 0 }
     }
 }
 
@@ -71,16 +75,16 @@ impl KernelEffect for Compressor {
     }
 
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
-        let mut outputs = [0.0f32; 1];
-        self.process_with(channels, params, &mut Context::idle(&[], &mut outputs));
+        self.process_with(channels, params, &Context::IDLE);
     }
 
-    fn num_outputs(&self) -> usize {
-        1
+    fn meters(&self) -> &[f32] {
+        &self.meters[..self.num_meters]
     }
 
-    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &mut Context) {
+    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &Context) {
         let num_audio = channels.len().min(2);
+        self.num_meters = 0;
         if num_audio < 1 {
             return;
         }
@@ -126,9 +130,8 @@ impl KernelEffect for Compressor {
             }
         }
 
-        if let Some(out) = ctx.outputs.get_mut(OUTPUT_REDUCTION_DB) {
-            *out = -most;
-        }
+        self.meters[METER_REDUCTION_DB] = -most;
+        self.num_meters = 1;
     }
 }
 

@@ -79,3 +79,29 @@ fn drum_presets_match_carve_core() {
         assert!(a == b, "{name}");
     }
 }
+
+/// A Delay synced to a quarter note lands its first repeat a beat after the
+/// hit, so it moves when the page's BPM does: the tempo reaches the effect.
+#[test]
+fn a_synced_delay_follows_the_bpm() {
+    let first_repeat = |bpm: f64| {
+        let mut p = Player::new("carveDrumSynth", &serde_json::json!({}), 48000.0, bpm).unwrap();
+        let delay = p.add_effect("carveDelay").unwrap();
+        // Sync 1/4, no modulation, all wet, no feedback.
+        let params = [6.0, 375.0, 100.0, 0.0, 0.0, 20.0, 20000.0, 0.6, 0.0, 100.0, 100.0, 0.0];
+        p.set_effect(delay, &params, false).unwrap();
+        p.midi(0x90, 36, 110, 0);
+        let mut out = Vec::new();
+        for _ in 0..(48000 / 128) {
+            p.render(128);
+            out.extend_from_slice(&p.left()[..128]);
+        }
+        let threshold = peak(&out) * 0.5;
+        out.iter().position(|x| x.abs() > threshold).unwrap()
+    };
+    let at_120 = first_repeat(120.0);
+    let at_100 = first_repeat(100.0);
+    // A beat: 24000 samples at 120, 28800 at 100 (give or take the glide).
+    assert!((at_120 as i64 - 24000).abs() < 1200, "at 120 bpm: {at_120}");
+    assert!((at_100 as i64 - 28800).abs() < 1200, "at 100 bpm: {at_100}");
+}

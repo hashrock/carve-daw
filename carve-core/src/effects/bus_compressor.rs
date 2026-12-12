@@ -7,7 +7,7 @@
 //! compression one knob. Unlike the insert Compressor it follows the peak
 //! level, and its envelope smooths the reduction in dB.
 
-use super::{Context, KernelEffect, decibels_to_gain, gain_to_decibels, jmax};
+use super::{KernelEffect, decibels_to_gain, gain_to_decibels, jmax};
 
 pub const NUM_PARAMS: usize = 6;
 const THRESHOLD: usize = 0;
@@ -17,21 +17,25 @@ const RELEASE: usize = 3;
 const MAKEUP: usize = 4;
 const MIX: usize = 5;
 
-/// Outputs: the most reduction in the block (dB, zero or more), and the
+/// Meters: the most reduction in the block (dB, zero or more), and the
 /// block's input peak (a gain), which the app keeps as the window's history.
-pub const OUTPUT_REDUCTION_DB: usize = 0;
-pub const OUTPUT_PEAK_IN: usize = 1;
+pub const METER_REDUCTION_DB: usize = 0;
+pub const METER_PEAK_IN: usize = 1;
 
 pub const KNEE_DB: f32 = 6.0;
 
 pub struct BusCompressor {
     fs: f64,
     envelope_db: f32,
+    /// The last block's meters; none after a block with no audio, which the
+    /// C++ leaves out of the history.
+    meters: [f32; 2],
+    num_meters: usize,
 }
 
 impl Default for BusCompressor {
     fn default() -> Self {
-        BusCompressor { fs: 44100.0, envelope_db: 0.0 }
+        BusCompressor { fs: 44100.0, envelope_db: 0.0, meters: [0.0; 2], num_meters: 0 }
     }
 }
 
@@ -58,17 +62,13 @@ impl KernelEffect for BusCompressor {
         self.envelope_db = 0.0;
     }
 
+    fn meters(&self) -> &[f32] {
+        &self.meters[..self.num_meters]
+    }
+
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
-        let mut outputs = [0.0f32; 2];
-        self.process_with(channels, params, &mut Context::idle(&[], &mut outputs));
-    }
-
-    fn num_outputs(&self) -> usize {
-        2
-    }
-
-    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &mut Context) {
         let num_channels = channels.len().min(2);
+        self.num_meters = 0;
         if num_channels == 0 {
             return;
         }
@@ -106,12 +106,8 @@ impl KernelEffect for BusCompressor {
             }
         }
 
-        if let Some(out) = ctx.outputs.get_mut(OUTPUT_REDUCTION_DB) {
-            *out = most_reduction;
-        }
-        if let Some(out) = ctx.outputs.get_mut(OUTPUT_PEAK_IN) {
-            *out = peak_in;
-        }
+        self.meters = [most_reduction, peak_in];
+        self.num_meters = 2;
     }
 }
 

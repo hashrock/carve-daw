@@ -19,9 +19,12 @@ namespace carve::plugins
 // the sound is new.
 using FilterKernel = kernels::Ported<kernels::effects::Filter>;
 using FilterPlugin = KernelPlugin<FilterKernel>;
-using ChorusPlugin = KernelPlugin<kernels::effects::Chorus>;
-using PhaserPlugin = KernelPlugin<kernels::effects::Phaser>;
-using ReverbPlugin = KernelPlugin<kernels::effects::Reverb>;
+using ChorusKernel = kernels::Ported<kernels::effects::Chorus>;
+using ChorusPlugin = KernelPlugin<ChorusKernel>;
+using PhaserKernel = kernels::Ported<kernels::effects::Phaser>;
+using PhaserPlugin = KernelPlugin<PhaserKernel>;
+using ReverbKernel = kernels::Ported<kernels::effects::Reverb>;
+using ReverbPlugin = KernelPlugin<ReverbKernel>;
 using EqualiserKernel = kernels::Ported<kernels::effects::Equaliser>;
 using EqualiserPlugin = KernelPlugin<EqualiserKernel>;
 

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <span>
+
 #include "../fx/InstrumentFx.h"
 #include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
@@ -32,28 +35,25 @@ public:
     explicit BusCompressor (Shared& s) : shared (s)  {}
 
     // For the port (kernels/plugin/RustPort.h): the reduction and the input
-    // peak out, as carve-core/src/effects/bus_compressor.rs numbers them,
-    // into the meter and the window's history as process() keeps them.
-    struct PortBridge
+    // peak it reports, as carve-core/src/effects/bus_compressor.rs numbers
+    // them, into the meter and the window's history as process() keeps them
+    // (none after a block with no audio, which process() leaves out). And
+    // read back for --check-rust-ports: the meter and the history's head.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
-        static constexpr size_t numInputs = 0, numOutputs = 2;
+        if (meters.size() < 2)
+            return;
 
-        explicit PortBridge (Shared& s) : shared (s)  {}
+        s.history.push (juce::Decibels::gainToDecibels (meters[1], -100.0f), meters[0]);
+        s.reductionDb.store (meters[0], std::memory_order_relaxed);
+    }
 
-        void prepare (const ProcessSpec&) {}
-        void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept {}
-
-        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
-        {
-            if (block.numChannels <= 0)
-                return;
-
-            shared.history.push (juce::Decibels::gainToDecibels (outputs[1], -100.0f), outputs[0]);
-            shared.reductionDb.store (outputs[0], std::memory_order_relaxed);
-        }
-
-        Shared& shared;
-    };
+    static std::array<float, 4> meterValues (const Shared& s) noexcept
+    {
+        const auto latest = s.history.get (0);
+        return { s.reductionDb.load (std::memory_order_relaxed), latest.inputDb, latest.reductionDb,
+                 (float) s.history.getWriteIndex() };
+    }
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

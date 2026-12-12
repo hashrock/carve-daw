@@ -17,6 +17,18 @@
 
 pub mod bitcrusher;
 pub mod filter;
+// Tone: distortion and stereo.
+pub mod distortion;
+pub mod overtop;
+pub mod saturation;
+pub mod stereo_imager;
+
+// Time and modulation.
+pub mod chorus;
+pub mod delay;
+pub mod phaser;
+pub mod reverb;
+
 // Dynamics and EQ.
 pub mod bus_compressor;
 pub mod compressor;
@@ -35,47 +47,52 @@ pub trait KernelEffect: Send {
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]);
 
     /// `process` with what the host knows besides audio and parameters: the
-    /// transport, inputs it hands over, and outputs (meters) to fill. For an
-    /// effect that needs none of that, the same as `process`. `channels` may
-    /// hold more than two: what follows the audio pair is the host's (a
-    /// sidechain), as the C++ kernels see it.
-    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], _ctx: &mut Context) {
+    /// transport and tempo, values it hands over, and timed events (see
+    /// `Context`). For an effect that needs none of that, the same as
+    /// `process`. `channels` may hold more than two: what follows the audio
+    /// pair is the host's (a sidechain), as the C++ kernels see it.
+    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], _ctx: &Context) {
         self.process(channels, params);
     }
 
-    /// How many values `process_with` writes to `Context::outputs`.
-    fn num_outputs(&self) -> usize {
-        0
-    }
-
-    /// The delay it adds, after prepare, in samples.
+    /// The delay the effect adds, in samples, as the C++ kernel's
+    /// `latencySamples()` reports it. After `prepare`.
     fn latency_samples(&self) -> f64 {
         0.0
     }
+
+    /// What the effect publishes for its editor after a block (the C++
+    /// kernel's `Shared` meters), in the order the C++ reads them back
+    /// (`K::publishMeters`). Empty for an effect with none, and for one that
+    /// had nothing to report from the last block (where the C++ leaves its
+    /// meters as they were).
+    fn meters(&self) -> &[f32] {
+        &[]
+    }
 }
 
-/// A block's surroundings, for `KernelEffect::process_with`.
+/// A block's surroundings, for `KernelEffect::process_with`: everything the
+/// host hands an effect besides its audio and parameters. What comes back
+/// (meters) is `KernelEffect::meters`.
 pub struct Context<'a> {
-    /// The transport: whether it is running, and the song time (seconds) at
-    /// the block's first sample and the tempo there.
+    /// The transport: whether it is running, and the song time (seconds) and
+    /// the tempo at the block's first sample. A kernel whose PluginInfo has
+    /// readsTempo (a delay synced to the beat) follows `bpm`.
     pub playing: bool,
     pub time: f64,
     pub bpm: f64,
     /// Values the host hands over that are not parameters (whether a
     /// sidechain is wired in), in the effect's own order.
     pub inputs: &'a [f32],
-    /// What the effect reports back (meters), in its own order.
-    pub outputs: &'a mut [f32],
     /// Timed data the host hands over, sorted (the Ducker's kick notes, as
     /// pairs of a time in seconds and the seconds a beat lasts there).
     pub events: &'a [f64],
 }
 
-impl<'a> Context<'a> {
-    /// Stopped, with nothing handed over: what a plain `process` means.
-    pub fn idle(inputs: &'a [f32], outputs: &'a mut [f32]) -> Context<'a> {
-        Context { playing: false, time: 0.0, bpm: 120.0, inputs, outputs, events: &[] }
-    }
+impl Context<'_> {
+    /// Stopped at 120 bpm, with nothing handed over: what a plain `process`
+    /// means.
+    pub const IDLE: Context<'static> = Context { playing: false, time: 0.0, bpm: 120.0, inputs: &[], events: &[] };
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -106,6 +123,56 @@ pub const PORTS: &[Port] = &[
         num_params: filter::NUM_PARAMS,
         make: || Box::new(filter::Filter::default()),
         graphs: &[("response", filter::response_db)],
+    },
+    // Tone.
+    Port {
+        type_name: "carveDistortion",
+        num_params: distortion::NUM_PARAMS,
+        make: || Box::new(distortion::Distortion::default()),
+        graphs: &[("curve", distortion::curve)],
+    },
+    Port {
+        type_name: "carveSaturation",
+        num_params: saturation::NUM_PARAMS,
+        make: || Box::new(saturation::Saturation::default()),
+        graphs: &[("curve", saturation::curve)],
+    },
+    Port {
+        type_name: "carveOvertop",
+        num_params: overtop::NUM_PARAMS,
+        make: || Box::new(overtop::Overtop::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveStereoImager",
+        num_params: stereo_imager::NUM_PARAMS,
+        make: || Box::new(stereo_imager::StereoImager::default()),
+        graphs: &[],
+    },
+    // Time and modulation.
+    Port {
+        type_name: "carveDelay",
+        num_params: delay::NUM_PARAMS,
+        make: || Box::new(delay::Delay::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveChorus",
+        num_params: chorus::NUM_PARAMS,
+        make: || Box::new(chorus::Chorus::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carvePhaser",
+        num_params: phaser::NUM_PARAMS,
+        make: || Box::new(phaser::Phaser::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveReverb",
+        num_params: reverb::NUM_PARAMS,
+        make: || Box::new(reverb::Reverb::default()),
+        graphs: &[],
     },
     // Dynamics and EQ.
     Port {
@@ -173,16 +240,28 @@ pub(crate) fn jlimit<T: PartialOrd>(lo: T, hi: T, v: T) -> T {
     }
 }
 
+/// juce::jmax: `a < b ? b : a`, NaN as JUCE has it.
+#[inline]
+pub(crate) fn jmax<T: PartialOrd>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+/// juce::jmin: `b < a ? b : a`, NaN as JUCE has it.
+#[inline]
+pub(crate) fn jmin<T: PartialOrd>(a: T, b: T) -> T {
+    if b < a { b } else { a }
+}
+
+/// kernels::gainToDb: -100 for silence.
+#[inline]
+pub(crate) fn gain_to_db(gain: f32) -> f32 {
+    if gain > 0.0 { 20.0 * gain.log10() } else { -100.0 }
+}
+
 /// kernels::dbToGain: tracktion's arithmetic, in float.
 #[inline]
 pub(crate) fn db_to_gain(db: f32) -> f32 {
     10.0f32.powf(db * (1.0 / 20.0))
-}
-
-/// kernels::gainToDb.
-#[inline]
-pub(crate) fn gain_to_db(gain: f32) -> f32 {
-    if gain > 0.0 { 20.0 * gain.log10() } else { -100.0 }
 }
 
 /// juce::Decibels::decibelsToGain, with its -100 dB floor.
@@ -197,20 +276,8 @@ pub(crate) fn gain_to_decibels(gain: f32, minus_infinity_db: f32) -> f32 {
     if gain > 0.0 { jmax(minus_infinity_db, gain.log10() * 20.0) } else { minus_infinity_db }
 }
 
-/// juce::jmax: (a < b) ? b : a.
-#[inline]
-pub(crate) fn jmax<T: PartialOrd>(a: T, b: T) -> T {
-    if a < b { b } else { a }
-}
-
-/// juce::jmin: (b < a) ? b : a.
-#[inline]
-pub(crate) fn jmin<T: PartialOrd>(a: T, b: T) -> T {
-    if b < a { b } else { a }
-}
-
-/// juce::roundToInt: through a double with the magic number, so halves go
-/// to even, as JUCE's does.
+/// juce::roundToInt: through the 2^52 + 2^51 trick, so halves round to even
+/// as the FPU's default mode does, where f64::round would round them away.
 #[inline]
 pub(crate) fn round_to_int(v: f64) -> i32 {
     (v + 6_755_399_441_055_744.0).to_bits() as u32 as i32

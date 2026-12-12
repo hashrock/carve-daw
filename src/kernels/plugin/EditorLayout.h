@@ -60,6 +60,8 @@ enum class Kind
 // What a graph's axes are, and what a port's graph takes and gives:
 //   frequency  Hz across, on a log scale from 20Hz to 20kHz, and dB up, from
 //              `low` to `high` (a filter's response)
+//   amplitude  a waveshaper's transfer curve: the input's level across and
+//              the output's up, both linear from `low` to `high`
 //   level      dB in across and dB out up, both from `low` to `high`, with
 //              the unity line drawn (a compressor's transfer curve)
 //   time       seconds across, from 0 to `span`, and a gain up, from `low` to
@@ -67,6 +69,7 @@ enum class Kind
 enum class GraphAxes
 {
     frequency,
+    amplitude,
     level,
     time
 };

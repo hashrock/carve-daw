@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Reverb のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveReverb" data-source="carveWavetable" data-source-preset="Pluck: Bell">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Reverb</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Reverb (リバーブ)</h1>
+
+<p>
+リバーブは、音に<b>部屋やホールの響き (残響)</b>をつけるエフェクトです。
+お風呂場で歌うと声が響いて、歌い終わってもしばらく音が残ります。あの響きを作ります。
+ほとんどの曲で、ほとんどの楽器に、多かれ少なかれかかっている、いちばんよく使われるエフェクトの 1 つです。
+</p>
+<p>
+右のパネルは、アプリの Reverb と同じものです。このページでは、ベルのような音 (Wavetable の Pluck: Bell) を Reverb に通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、「エフェクトを外す」で響きがある音とない音を聴き比べてみてください。
+</p>
+
+<h2>しくみ: 無数のやまびこ</h2>
+<p>
+部屋の中で鳴った音は、壁や天井や床で何度も跳ね返ってから耳に届きます。跳ね返りは数えきれないほどあって、1 つ 1 つは聞き分けられず、ひとかたまりの「響き」として聞こえます。
+跳ね返るたびに少しずつ小さくなるので、響きはだんだん消えていきます。
+</p>
+<p class="note">
+このリバーブは、長さの違う 8 本のディレイをお互いに混ぜながら回して、無数の跳ね返りを作っています。その前に、音をにじませる 4 段のフィルター (オールパス) を通して、跳ね返りが一粒一粒に聞こえないようにしています。
+</p>
+
+<h2>Room Size: 響きの長さ</h2>
+<p>
+<b>Room Size</b> は、響きが消えるまでの長さです。つまみの下に表示される秒数は、響きが 60 dB (1000 分の 1) 小さくなるまでの時間です。
+0.3 秒ほどなら小さな部屋、2 秒前後ならコンサートホール、5 秒を超えると大聖堂や洞窟のような響きです。
+</p>
+<p>
+  <button data-set='{"roomSize":0.15,"wet":0.33,"dry":0.5,"mode":0}' data-play="loop">小さな部屋</button>
+  <button data-set='{"roomSize":0.5,"wet":0.33,"dry":0.5,"mode":0}' data-play="loop">ホール (約 1.6 秒)</button>
+  <button data-set='{"roomSize":0.9,"wet":0.33,"dry":0.5,"mode":0}' data-play="loop">大聖堂 (約 7 秒)</button>
+</p>
+
+<h2>Damping: 響きの明るさ</h2>
+<p>
+本物の部屋では、高い音は壁やカーテンに吸われやすく、低い音より早く消えます。
+<b>Damping</b> は、響きの中の高い音をどれくらい早く消すかです。上げると、やわらかく暗い響き (カーペットやカーテンの多い部屋)、下げると、明るく硬い響き (タイル張りのお風呂場) になります。
+</p>
+<p>
+  <button data-set='{"roomSize":0.6,"damp":0.1,"mode":0}' data-play="loop">Damping 10%: 明るい</button>
+  <button data-set='{"roomSize":0.6,"damp":0.9,"mode":0}' data-play="loop">Damping 90%: 暗い</button>
+</p>
+
+<h2>Wet Level と Dry Level: 響きと元の音の量</h2>
+<p>
+<b>Wet Level</b> は響きの音量、<b>Dry Level</b> は元の音の音量です。
+Wet を上げて Dry を下げると、音が遠くの奥のほうで鳴っているように聞こえます。Dry を大きく、Wet を小さくすると、近くで鳴っている音に軽く響きが添えられます。
+</p>
+<p>
+  <button data-set='{"roomSize":0.5,"wet":0.12,"dry":0.5,"mode":0}' data-play="loop">近い (響きは控えめ)</button>
+  <button data-set='{"roomSize":0.5,"wet":0.6,"dry":0.15,"mode":0}' data-play="loop">遠い (響きが主役)</button>
+</p>
+<p class="note">
+Dry Level を 0 (−inf dB) にして響きだけにし、センド (Return トラック) に置く使い方が一般的です。いくつもの楽器が同じ「部屋」で鳴っているように聞こえ、まとまりが出ます。
+</p>
+
+<h2>Width と Freeze</h2>
+<p>
+<b>Width</b> は響きの左右の広がりです。0% にすると響きが真ん中に集まり、100% で左右いっぱいに広がります。
+<b>Freeze</b> をオンにすると、その瞬間の響きが<b>消えずにずっと鳴り続け</b>、新しい音は入らなくなります。音を鳴らしてから Freeze を押すと、その音の響きが持続音 (ドローン) になります。
+</p>
+<p>
+  <button data-set='{"roomSize":0.7,"width":0,"mode":0}' data-play="loop">Width 0%: 真ん中に</button>
+  <button data-set='{"roomSize":0.7,"width":1,"mode":0}' data-play="loop">Width 100%: 広く</button>
+  <button data-set='{"mode":1}'>Freeze: 今の響きを鳴らし続ける</button>
+  <button data-set='{"mode":0}'>Freeze を解く</button>
+</p>
+
+<h2>かけすぎに注意</h2>
+<p>
+リバーブは気持ちがいいので、ついたくさんかけたくなります。でも、すべての楽器に深くかけると、音がにじんでぼやけ、何が鳴っているのか聞き取りにくくなります。
+特にキックやベースのような低い音には、ほとんどかけないのがふつうです。響きが残ると低音がもやもやして、曲全体が重たく聞こえるからです。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="80"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Pluck: Bell)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Sparse": [[0, 72, 110, 1], [8, 67, 100, 1]],
+  "Melody": [[0, 72, 110, 1], [3, 76, 90, 1], [6, 79, 100, 1], [8, 74, 100, 1], [12, 71, 90, 1]],
+  "One hit": [[0, 72, 115, 1]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

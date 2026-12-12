@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "../plugin/EditorLayout.h"
@@ -80,12 +82,27 @@ public:
     // window; negative when there was none or the transport was stopped.
     static double secondsSinceTrigger (const Shared::TriggerList* triggers, const ProcessBlock&, double sampleRate) noexcept;
 
-    // For the port (kernels/plugin/RustPort.h): the kick notes in as events,
-    // pairs of a time and the seconds a beat lasts (Trigger's two doubles),
-    // and the gain out, as carve-core/src/effects/ducker.rs takes them.
+    // For the port (kernels/plugin/RustPort.h): the gain it reports, as
+    // carve-core/src/effects/ducker.rs numbers it, into the window's dot;
+    // and read back, with the time since the last kick, for
+    // --check-rust-ports.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (! meters.empty())
+            s.currentGain.store (meters[0], std::memory_order_relaxed);
+    }
+
+    static std::array<double, 2> meterValues (const Shared& s) noexcept
+    {
+        return { s.currentGain.load (std::memory_order_relaxed), s.sinceTrigger.load (std::memory_order_relaxed) };
+    }
+
+    // The kick notes in as events, pairs of a time and the seconds a beat
+    // lasts (Trigger's two doubles); and how long ago the last one was, which
+    // the C++ side works out from them as process() does.
     struct PortBridge
     {
-        static constexpr size_t numInputs = 0, numOutputs = 1;
+        static constexpr size_t numInputs = 0;
         static_assert (sizeof (Trigger) == 2 * sizeof (double));
 
         explicit PortBridge (Shared& s) : shared (s), live (s.current())  {}
@@ -100,9 +117,8 @@ public:
                 events = { &live->front().time, live->size() * 2 };
         }
 
-        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
+        void after (const ProcessBlock& block) noexcept
         {
-            shared.currentGain.store (outputs[0], std::memory_order_relaxed);
             shared.sinceTrigger.store (secondsSinceTrigger (live.get(), block, sampleRate), std::memory_order_relaxed);
         }
 

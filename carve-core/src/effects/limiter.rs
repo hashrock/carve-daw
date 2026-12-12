@@ -8,15 +8,15 @@
 //! behind it. Stereo-linked. The delay is its latency, which the host lines
 //! the rest of the mix up with.
 
-use super::{Context, KernelEffect, db_to_gain, gain_to_db, jlimit, jmax, jmin};
+use super::{KernelEffect, db_to_gain, gain_to_db, jlimit, jmax, jmin};
 
 pub const NUM_PARAMS: usize = 3;
 const INPUT_DB: usize = 0;
 const CEILING_DB: usize = 1;
 const RELEASE_MS: usize = 2;
 
-/// Outputs: the most reduction in the block, positive dB, 0 when doing nothing.
-pub const OUTPUT_REDUCTION_DB: usize = 0;
+/// Meters: the most reduction in the block, positive dB, 0 when doing nothing.
+pub const METER_REDUCTION_DB: usize = 0;
 
 const MAX_CHANNELS: usize = 2;
 const LOOKAHEAD_SECONDS: f64 = 0.002;
@@ -83,6 +83,10 @@ pub struct Limiter {
     delay: [Vec<f32>; MAX_CHANNELS],
     delay_write_pos: usize,
     min_window: MinWindow,
+    /// The last block's meters; none after a block with no audio (the C++
+    /// leaves its meter as it was).
+    meters: [f32; 1],
+    num_meters: usize,
 }
 
 impl Default for Limiter {
@@ -95,6 +99,8 @@ impl Default for Limiter {
             delay: [Vec::new(), Vec::new()],
             delay_write_pos: 0,
             min_window: MinWindow::default(),
+            meters: [0.0],
+            num_meters: 0,
         }
     }
 }
@@ -119,23 +125,19 @@ impl KernelEffect for Limiter {
         self.attack_coefficient = smoothing_coefficient(ATTACK_SECONDS, sample_rate);
     }
 
-    fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
-        let mut outputs = [0.0f32; 1];
-        self.process_with(channels, params, &mut Context::idle(&[], &mut outputs));
-    }
-
-    fn num_outputs(&self) -> usize {
-        1
+    fn meters(&self) -> &[f32] {
+        &self.meters[..self.num_meters]
     }
 
     fn latency_samples(&self) -> f64 {
         f64::from(self.lookahead_samples)
     }
 
-    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &mut Context) {
+    fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
         let num_channels = channels.len().min(MAX_CHANNELS);
         let delay_length = self.delay[0].len();
 
+        self.num_meters = 0;
         if num_channels == 0 || delay_length == 0 {
             return;
         }
@@ -175,9 +177,8 @@ impl KernelEffect for Limiter {
             self.delay_write_pos = read_pos;
         }
 
-        if let Some(out) = ctx.outputs.get_mut(OUTPUT_REDUCTION_DB) {
-            *out = if lowest_gain < 1.0 { -gain_to_db(lowest_gain) } else { 0.0 };
-        }
+        self.meters[METER_REDUCTION_DB] = if lowest_gain < 1.0 { -gain_to_db(lowest_gain) } else { 0.0 };
+        self.num_meters = 1;
 
         for channel in channels.iter_mut().skip(num_channels) {
             channel.fill(0.0);

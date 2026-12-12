@@ -111,6 +111,25 @@ Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-cor
 - アプリ: `LayoutPage::Graph` が 20 Hz〜20 kHz の対数の 192 点で `LayoutParameters::getGraph` を呼ぶ。エフェクトのウインドウでは `kernels::portGraph` (FFI の `carve_fx_graph`) に今の値とデバイスのサンプリングレートを渡す。Rust を入れないビルドでは、グラフの箱ごと出ない。
 - Web: `www/effects.js` がメインスレッドに wasm をもう 1 つ作り (`cw_fx_graph`)、`layout.js` が同じ軸・同じ色で線を引く。
 
+### 音色系の 4 つ (2026-12-13)
+
+Distortion、Saturation、Overtop、Stereo Imager を同じ形で移した。`--check-rust-ports` は 6 型すべて 1,440,000 サンプルで同じ。
+
+- **遅延とメーター**: `RustPort<K>` は、`K` が `latencySamples()` を持てば `carve_fx_latency` を、`K::Shared` (エディターに見せるメーターなど) を持てば `carve_fx_meters` の値を `K::publishMeters` で `Shared` に書く。Rust 側は `KernelEffect::latency_samples` と `KernelEffect::meters` (既定は 0 と空)。`--check-rust-ports` は遅延とメーターの値も比べる (`K::meterValues`)。
+- **Saturation のオーバーサンプリング**: `juce::dsp::Oversampling` をやめ、同じ係数の 2 倍のポリフェーズ IIR ハーフバンド (`HalfBand2x`) を自前で書いた。係数は JUCE の FilterDesign の値をビット列で持つ。JUCE は Intel でだけフィルターの状態を 0 に丸めていたが、それはしない。
+- **移す前との差** (`--check-reinitialise` のダンプ、Mac arm64): Distortion −123 dBFS、Saturation −92 dBFS、Overtop −84 dBFS、Stereo Imager −175 dBFS。どれも FMA を止めたぶん (Saturation は JUCE の dsp が FMA でコンパイルされていたぶんも)。Overtop はアタック / リリースの切り替わりがずれるので、ほかより大きく出る。
+- **グラフ**: Distortion と Saturation は、波形整形の入出力の曲線 (`GraphAxes::amplitude`、横が入力・縦が出力の線形軸)。Overtop と Stereo Imager は、ドラッグやメーターのあるアプリの専用のグラフ (`createEffectGraph`) をそのまま残し、配置表のパネルの上に出す。
+
+### 時間と変調のエフェクト (2026-12-13)
+
+Delay (`carveDelay`)、Chorus (`carveChorus`)、Phaser (`carvePhaser`)、Reverb (`carveReverb`) を移した。`--check-rust-ports` は 4 つとも 1,440,000 サンプルすべて同じ。配置表とヘルプ (`help/delay/` など) もある。
+
+- **テンポ**: Delay は Sync で曲のテンポに合わせる (`PluginInfo::readsTempo`)。テンポはほかのトランスポートと一緒に `Context::bpm` で毎ブロック渡る (下の「パラメーター以外のやりとり」)。Delay は `process_with` でそれを受け取る。Web の `Player` は、ページの BPM をエフェクトに毎ブロック渡す (`cargo test` の `a_synced_delay_follows_the_bpm` が、BPM で最初のリピートの位置が動くことを確かめる)。`--check-rust-ports` は、`readsTempo` の型ではブロックごとにテンポも動かす。
+- **テール**: Reverb の `tailSeconds()` は `RustPort<K>` も同じ値を返す (`K` にある型だけ)。
+- **`juce::roundToInt`**: 半分は偶数へ丸める (`f64::round` は 0 から遠いほうへ丸める)。Reverb のディレイの長さで使うので、`effects::round_to_int` に同じ計算を置いた。
+- **FMA を止めた分の変化** (Mac、`--check-reinitialise` のダンプを移す前と比べて): Delay 最大 −138 dBFS、Chorus −137 dBFS、Reverb −129 dBFS、Phaser −115 dBFS。Phaser は全通過フィルターを帰還するので、丸めの差がほかより残る。
+- **Pitch Shifter は移さない**: 音の中身は Signalsmith Stretch (MIT、ヘッダーだけの C++ のライブラリ。FFT を含むフェーズボコーダー) で、自前のコードは 100 行ほどの包みだけ。ビット単位で同じものを Rust で作るには、ライブラリと FFT ごと写すことになり、量が見合わない。C++ のまま `PORTS` に入れず、Web のページもない。Rust の側でピッチシフトが要るようになったら、ライブラリの Rust 版を探すか、別の方式で作る。
+
 ### 次のエフェクトを移す手順
 
 1. `carve-core/src/effects/<名前>.rs` に C++ のカーネルを 1 行ずつ写す。`f32` と `f64` の使い分け、計算の順番、`jlimit` まで同じにする。`NUM_PARAMS` は `K::parameters` の数。
@@ -127,9 +146,9 @@ Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-cor
 
 Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker も移した。この 5 つは、音とパラメーターのほかに、ホストとやりとりするものがある。
 
-- **Rust**: `KernelEffect::process_with(channels, params, &mut Context)`。`Context` は、トランスポート (`playing`、`time`、`bpm`)、ホストから渡す値 (`inputs`: Compressor のサイドチェインがつながっているか)、エフェクトが返す値 (`outputs`: メーター)、時刻つきのデータ (`events`: Ducker のキックのノート。時刻と 1 拍の秒数の組) を持つ。チャンネルは 3 つ以上でもよい (Compressor は 3 つ目をサイドチェインとして読む)。`latency_samples` は Limiter の先読みのぶん。FFI は `carve_fx_process_block` (`CarveFxBlock`) と `carve_fx_latency`。
-- **アプリ**: カーネルの `Shared` (メーターの値など、プラグインとカーネルが分け合うもの) と `Context` の対応は、カーネルの中の `struct PortBridge` に書く (`numInputs` / `numOutputs`、`prepare`、ブロックの前の `before`、あとの `after`)。`RustPort<K>` はそれを使って、`K` と同じ `Shared` を受け取る。`KernelPlugin` の `Kernel` は、移した型でも C++ の `K` を指す (`kernels::DescriptionOf`。列挙や `settingsFor` をそのまま使うため)。
-- **検査**: `--check-rust-ports` は 3 チャンネル (3 つ目はキックのようなバースト)、止めたり動かしたりするトランスポート、ランダムなサイドチェインのスイッチと Ducker のノートを両側に同じに渡し、音に加えてメーターの値 (と Limiter のレイテンシー) もビット単位で比べる。7 つとも 2,160,000 サンプルすべて同じ。
+- **Rust**: `KernelEffect::process_with(channels, params, &Context)`。`Context` は、トランスポートとテンポ (`playing`、`time`、`bpm`)、ホストから渡す値 (`inputs`: Compressor のサイドチェインがつながっているか)、時刻つきのデータ (`events`: Ducker のキックのノート。時刻と 1 拍の秒数の組) を持つ。返す値は、ほかのエフェクトと同じ `meters` (上の「遅延とメーター」)。チャンネルは 3 つ以上でもよい (Compressor は 3 つ目をサイドチェインとして読む)。`process_with` を書かない型は `process` が呼ばれる。FFI はブロックの処理が `carve_fx_process_block` (`CarveFxBlock`) の 1 本で、あとは `carve_fx_meters` と `carve_fx_latency`。
+- **アプリ**: メーターは `K::publishMeters` / `K::meterValues` で書く。`Shared` からポートへ渡すもの (入力とイベント) と、C++ 側で計算してウインドウに見せるもの (Ducker の「最後のキックから何秒」) は、カーネルの中の `struct PortBridge` に書く (`numInputs`、`prepare`、ブロックの前の `before`、あとの `after`)。`KernelPlugin` の `Kernel` は、移した型でも C++ の `K` を指す (`kernels::DescriptionOf`。列挙や `settingsFor` をそのまま使うため)。
+- **検査**: `--check-rust-ports` は、すべての型に 3 チャンネル (3 つ目はキックのようなバースト)、止めたり動かしたりするトランスポートを渡し、Compressor にはランダムなサイドチェインのスイッチを、Ducker にはノートを両側に同じに渡す。音に加えてメーターの値とレイテンシーもビット単位で比べる。
   - Bus Compressor の本体 (`fx::BusCompressor::process`) は Acoustic Drums と共有のヘッダーにあったので、`src/kernels/fx/InstrumentFx.cpp` に出して FMA を止めた。インラインのままだと、FMA を許した翻訳単位のコピーがリンクされることがある。
 - **グラフの軸**: `GraphAxes::level` (入る dB と出る dB を同じ目盛りで。斜めの「そのまま」の線つき。コンプレッサーとリミッターの transfer) と `GraphAxes::time` (`timeGraph(name, 秒, low, high)`。0 から指定の秒数まで。Ducker の shape) を足した。アプリの `LayoutPage::Graph` と `layout.js` が同じ目盛りで描く。
 - **アプリのウインドウ**: 4-Band EQ (取っ手つきの応答)、Bus Compressor (履歴つきの transfer)、Ducker (取っ手つきの形) は、もとの絵を上に残し、配置表のグラフは出さない (同じものを 2 度描かない)。EQ の絵の曲線は、Rust があれば `portGraph` から取る。Compressor と Limiter には絵がなかったので、配置表の transfer のグラフが出る。ゲインリダクションのメーターはアプリ側のまま。
@@ -138,8 +157,8 @@ Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker も移した。この
 ## まだやっていないこと
 
 - Wavetable の取り込んだテーブル (`WAVETABLE_A` / `B` の子要素) は鳴らさない。ファクトリーテーブルの番号だけを使う。
-- 移したエフェクトは Bitcrusher、Low / High Pass、Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター 2 つまで)。
-- Web では、Compressor のサイドチェインに音を入れられない。Ducker は拍でしかきっかけを作れない。メーター (ゲインリダクション) の値は Rust から返っているが、ページはまだ表示しない。
+- 移したエフェクトは 15 種類 (Bitcrusher、Low / High Pass、Distortion、Saturation、Overtop、Stereo Imager、Delay、Chorus、Phaser、Reverb、Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker)。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター 2 つまで)。
+- Web では、Compressor のサイドチェインに音を入れられない。Ducker は拍でしかきっかけを作れない。メーター (`KernelEffect::meters`) は Rust から返っているが、ページはまだ表示しない。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
-- 表に載っているのは Drum Synth と、移したエフェクト 7 つだけ。Slate などはまだ手で組んだパネル。
+- 表に載っているのは Drum Synth と、移したエフェクトだけ。Slate などはまだ手で組んだパネル。
 - `CARVE_RUST_WAVETABLE` は、いまは「carve-core を入れるか」の意味になった。名前は Wavetable のままにしてある。

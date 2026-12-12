@@ -3,6 +3,16 @@
 #include "DrumSynthKernel.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/effects/Filter.h"
+// Tone.
+#include "kernels/distortion/Distortion.h"
+#include "kernels/overtop/Overtop.h"
+#include "kernels/saturation/Saturation.h"
+#include "kernels/stereoimager/StereoImager.h"
+// Time and modulation.
+#include "kernels/delay/Delay.h"
+#include "kernels/effects/Chorus.h"
+#include "kernels/effects/Phaser.h"
+#include "kernels/effects/Reverb.h"
 // Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
@@ -20,6 +30,16 @@ namespace
         &DrumSynthKernel::editorLayout,
         &kernels::bitcrusher::Bitcrusher::editorLayout,
         &kernels::effects::Filter::editorLayout,
+        // Tone.
+        &kernels::distortion::Distortion::editorLayout,
+        &kernels::saturation::Saturation::editorLayout,
+        &kernels::overtop::Overtop::editorLayout,
+        &kernels::stereoimager::StereoImager::editorLayout,
+        // Time and modulation.
+        &kernels::delay::Delay::editorLayout,
+        &kernels::effects::Chorus::editorLayout,
+        &kernels::effects::Phaser::editorLayout,
+        &kernels::effects::Reverb::editorLayout,
         // Dynamics and EQ.
         &kernels::compressor::Compressor::editorLayout,
         &kernels::buscompressor::BusCompressor::editorLayout,

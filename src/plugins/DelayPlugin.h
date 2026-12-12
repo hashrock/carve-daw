@@ -2,6 +2,7 @@
 
 #include "KernelPlugin.h"
 #include "kernels/delay/Delay.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -10,6 +11,7 @@ namespace carve::plugins
 // is kernels::delay. Built-in like the rest of ours, so its settings are
 // plain properties in the .carve and a song opens without a plugin scan (see
 // EngineSetup.h).
-using DelayPlugin = KernelPlugin<kernels::delay::Delay>;
+using DelayKernel = kernels::Ported<kernels::delay::Delay>;
+using DelayPlugin = KernelPlugin<DelayKernel>;
 
 } // namespace carve::plugins

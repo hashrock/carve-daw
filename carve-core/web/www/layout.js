@@ -101,15 +101,44 @@ const boxHeight = (box) => (box.graph ? GRAPH_HEIGHT : (box.pads.length ? PAD_HE
 // host.graph; only the drawing is here. The points across and the grid follow
 // the item's axes (GraphAxes in EditorLayout.h):
 //   frequency  log-spaced Hz over 20Hz-20kHz, dB up
+//   amplitude  a waveshaper's level in from low to high, level out up
 //   level      dB in from low to high, dB out up on the same scale
 //   time       seconds from 0 to item.span, a gain (1 = untouched) up
 
 const FREQUENCY_XS = Float32Array.from({ length: GRAPH_POINTS }, (_, i) => MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, i / (GRAPH_POINTS - 1)));
+const evenly = (from, to) => Float32Array.from({ length: GRAPH_POINTS }, (_, i) => from + ((to - from) * i) / (GRAPH_POINTS - 1));
 
 function graphXs(item) {
-  if (item.axes === "level") return Float32Array.from({ length: GRAPH_POINTS }, (_, i) => item.low + ((item.high - item.low) * i) / (GRAPH_POINTS - 1));
-  if (item.axes === "time") return Float32Array.from({ length: GRAPH_POINTS }, (_, i) => (item.span * i) / (GRAPH_POINTS - 1));
+  if (item.axes === "amplitude" || item.axes === "level") return evenly(item.low, item.high);
+  if (item.axes === "time") return evenly(0, item.span);
   return FREQUENCY_XS;
+}
+
+// An amplitude graph: LayoutPage::Graph::paintTransfer. Square and centred,
+// axes through zero, and the straight line a clean signal follows.
+function drawTransfer(g, w, h, item, xs, ys) {
+  const bounds = { x: 8, y: 6, w: w - 16, h: h - 12 };
+  const side = Math.min(bounds.w, bounds.h);
+  const area = { x: bounds.x + (bounds.w - side) / 2, y: bounds.y + (bounds.h - side) / 2, w: side, h: side };
+  const clamp = (v) => Math.min(item.high, Math.max(item.low, v));
+  const xFor = (v) => area.x + (area.w * (clamp(v) - item.low)) / (item.high - item.low);
+  const yFor = (v) => area.y + area.h - (area.h * (clamp(v) - item.low)) / (item.high - item.low);
+  g.lineWidth = 1;
+  g.strokeStyle = COLOURS.gridLine;
+  g.strokeRect(area.x + 0.5, area.y + 0.5, area.w - 1, area.h - 1);
+  g.strokeStyle = COLOURS.gridZero;
+  g.beginPath();
+  g.moveTo(Math.round(xFor(0)) + 0.5, area.y); g.lineTo(Math.round(xFor(0)) + 0.5, area.y + area.h);
+  g.moveTo(area.x, Math.round(yFor(0)) + 0.5); g.lineTo(area.x + area.w, Math.round(yFor(0)) + 0.5);
+  g.stroke();
+  g.strokeStyle = COLOURS.grid;
+  g.beginPath(); g.moveTo(xFor(item.low), yFor(item.low)); g.lineTo(xFor(item.high), yFor(item.high)); g.stroke();
+  if (!ys) return;
+  g.beginPath();
+  ys.forEach((v, i) => (i ? g.lineTo(xFor(xs[i]), yFor(v)) : g.moveTo(xFor(xs[i]), yFor(v))));
+  g.strokeStyle = COLOURS.accent;
+  g.lineWidth = 1.6;
+  g.stroke();
 }
 
 function drawGraph(canvas, w, h, item, ys) {
@@ -121,6 +150,8 @@ function drawGraph(canvas, w, h, item, ys) {
   const g = canvas.getContext("2d");
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.clearRect(0, 0, w, h);
+
+  if (item.axes === "amplitude") return drawTransfer(g, w, h, item, graphXs(item), ys);
 
   const area = { x: 8, y: 6, w: w - 16, h: h - 12 };
   const bottom = area.y + area.h;

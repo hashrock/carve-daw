@@ -115,6 +115,34 @@ const std::array<ParameterInfo, 12> Delay::parameters {{
     { "output", "outputDb", NEEDS_TRANS ("Output"), -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // Where the repeats land, what happens to them on the way round, the
+    // wobble, then how much of it is heard.
+    constexpr Item delayItems[] {
+        section ("Time", 0, true),
+            choice (Delay::sync, "Free|1/16|1/8T|1/8|1/4T|1/8.|1/4|1/4.|1/2", "",
+                    NEEDS_TRANS ("Lock the time to a note length of the song's tempo, or Free to use the Time knob")),
+            knob (Delay::timeMs, "Time", Size::large), knob (Delay::offset, "R Offset", Size::medium),
+        section ("Feedback", 0, true),
+            knob (Delay::feedback, "Feedback", Size::large), knob (Delay::pingPong, "Ping-Pong", Size::medium),
+            row(),
+            knob (Delay::lowCut, "Low Cut", Size::small), knob (Delay::highCut, "High Cut", Size::small),
+        section ("Modulation", 0, true),
+            knob (Delay::modRate, "Mod Rate", Size::medium), knob (Delay::modDepth, "Mod Depth", Size::medium),
+        section ("Output", 0, true),
+            knob (Delay::mix, "Mix", Size::large),
+            row(),
+            knob (Delay::width, "Width", Size::small), knob (Delay::outputDb, "Output", Size::small),
+    };
+} // namespace
+
+const layout::EditorLayout Delay::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "delay", .parameters = parameters, .items = delayItems
+};
+
 //==============================================================================
 void Delay::Line::resize (int numSamples)
 {

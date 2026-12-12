@@ -2,6 +2,7 @@
 
 #include "KernelPlugin.h"
 #include "kernels/overtop/Overtop.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -10,14 +11,18 @@ namespace carve::plugins
 // kernels::overtop. Built-in like the rest of ours, so its settings are plain
 // properties in the .carve and a song opens without a plugin scan (see
 // EngineSetup.h).
-class OvertopPlugin final : public KernelPlugin<kernels::overtop::Overtop>
+// The sound: carve-core's port of kernels::overtop::Overtop where the build links carve-core,
+// the C++ itself where it does not (kernels/plugin/RustPort.h).
+using OvertopKernel = kernels::Ported<kernels::overtop::Overtop>;
+
+class OvertopPlugin final : public KernelPlugin<OvertopKernel>
 {
 public:
     using KernelPlugin::KernelPlugin;
 
     // What each band is hearing and what it is doing about it, for the
     // editor's display (OvertopGraph). Read on the message thread.
-    static constexpr int numBandsPublished = Kernel::numBands;
+    static constexpr int numBandsPublished = kernels::overtop::Overtop::numBands;
 
     float getBandLevelDb (int band) const noexcept
     {
@@ -29,7 +34,7 @@ public:
         return getShared().bandGainDb[(size_t) juce::jlimit (0, numBandsPublished - 1, band)].load (std::memory_order_relaxed);
     }
 
-    const te::AutomatableParameter::Ptr thresholdDb = getParameterPtr (Kernel::thresholdDb);
+    const te::AutomatableParameter::Ptr thresholdDb = getParameterPtr (kernels::overtop::Overtop::thresholdDb);
 };
 
 } // namespace carve::plugins

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <span>
 
 #include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
@@ -43,11 +45,23 @@ public:
 
     explicit Compressor (Shared& s) : shared (s)  {}
 
-    // For the port (kernels/plugin/RustPort.h): the sidechain switch in, the
-    // reduction out, as carve-core/src/effects/compressor.rs numbers them.
+    // For the port (kernels/plugin/RustPort.h), as carve-core/src/effects/
+    // compressor.rs numbers them: the reduction it reports into the meter,
+    // and read back for --check-rust-ports; the sidechain switch in.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (! meters.empty())
+            s.reductionDb.store (meters[0], std::memory_order_relaxed);
+    }
+
+    static std::array<float, 1> meterValues (const Shared& s) noexcept
+    {
+        return { s.reductionDb.load (std::memory_order_relaxed) };
+    }
+
     struct PortBridge
     {
-        static constexpr size_t numInputs = 1, numOutputs = 1;
+        static constexpr size_t numInputs = 1;
 
         explicit PortBridge (Shared& s) : shared (s)  {}
 
@@ -58,11 +72,7 @@ public:
             inputs[0] = shared.useSidechain.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
         }
 
-        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
-        {
-            if (block.numChannels > 0)
-                shared.reductionDb.store (outputs[0], std::memory_order_relaxed);
-        }
+        void after (const ProcessBlock&) noexcept {}
 
         Shared& shared;
     };

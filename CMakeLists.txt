@@ -1010,6 +1010,16 @@ endif()
 set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/bitcrusher/Bitcrusher.cpp
     src/kernels/effects/Filter.cpp
+    # Tone.
+    src/kernels/distortion/Distortion.cpp
+    src/kernels/saturation/Saturation.cpp
+    src/kernels/overtop/Overtop.cpp
+    src/kernels/stereoimager/StereoImager.cpp
+    # Time and modulation.
+    src/kernels/delay/Delay.cpp
+    src/kernels/effects/Chorus.cpp
+    src/kernels/effects/Phaser.cpp
+    src/kernels/effects/Reverb.cpp
     # Dynamics and EQ.
     src/kernels/buscompressor/BusCompressor.cpp
     src/kernels/fx/InstrumentFx.cpp

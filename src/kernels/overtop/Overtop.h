@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <span>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::overtop
@@ -48,6 +51,9 @@ public:
                      attackMs, releaseMs, lowGainDb, midGainDb, highGainDb, maxUpwardDb, outputDb };
     static const std::array<ParameterInfo, 13> parameters;
 
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
+
     static constexpr int numBands = 3;
 
     // What each band is hearing and what it is doing about it, for the
@@ -61,6 +67,30 @@ public:
     };
 
     explicit Overtop (Shared& s) : shared (s)  {}
+
+    // What carve-core's port hands back after a block (the band levels, then
+    // the gains the curve gives them, in dB) into the Shared the editor
+    // reads (kernels/plugin/RustPort.h). And the same values read back, for
+    // --check-rust-ports to compare.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        for (size_t band = 0; band < (size_t) numBands && numBands + band < meters.size(); ++band)
+        {
+            s.bandLevelDb[band].store (meters[band], std::memory_order_relaxed);
+            s.bandGainDb[band].store (meters[numBands + band], std::memory_order_relaxed);
+        }
+    }
+
+    static std::array<float, 2 * numBands> meterValues (const Shared& s) noexcept
+    {
+        std::array<float, 2 * numBands> values {};
+        for (size_t band = 0; band < (size_t) numBands; ++band)
+        {
+            values[band] = s.bandLevelDb[band].load (std::memory_order_relaxed);
+            values[numBands + band] = s.bandGainDb[band].load (std::memory_order_relaxed);
+        }
+        return values;
+    }
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

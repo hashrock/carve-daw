@@ -2,6 +2,7 @@
 
 #include "KernelPlugin.h"
 #include "kernels/saturation/Saturation.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -19,7 +20,11 @@ namespace carve::plugins
 // Its sound is kernels::saturation. Like the distortion it is a built-in
 // type: its settings are plain properties in the .carve and a song opens
 // without any plugin scan.
-class SaturationPlugin final : public KernelPlugin<kernels::saturation::Saturation>
+// The sound: carve-core's port of kernels::saturation::Saturation where the build links carve-core,
+// the C++ itself where it does not (kernels/plugin/RustPort.h).
+using SaturationKernel = kernels::Ported<kernels::saturation::Saturation>;
+
+class SaturationPlugin final : public KernelPlugin<SaturationKernel>
 {
 public:
     using KernelPlugin::KernelPlugin;
@@ -33,7 +38,7 @@ public:
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -9.5f;
 
-    const te::AutomatableParameter::Ptr outputDb = getParameterPtr (Kernel::outputDb);
+    const te::AutomatableParameter::Ptr outputDb = getParameterPtr (kernels::saturation::Saturation::outputDb);
 };
 
 } // namespace carve::plugins

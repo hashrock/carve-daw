@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <span>
+#include <type_traits>
 
 #include "PluginKernel.h"
 
@@ -27,19 +29,29 @@ namespace carve::kernels
 // `carve-render --check-rust-ports` plays both through the same input and
 // automation and compares them sample for sample.
 //
-// A kernel that talks to the rest of the program through its Shared (a
-// meter it writes, a switch it reads, the Ducker's kick notes) says how that
-// maps onto its port with a nested K::PortBridge, made from the Shared:
+// What crosses between the host and a port besides audio and parameters:
 //
-//   static constexpr size_t numInputs, numOutputs;   // floats each way
+//   in   the transport and the tempo, from the ProcessBlock (a kernel whose
+//        PluginInfo has readsTempo follows the tempo; the Ducker the time);
+//        and, for a kernel whose K::PortBridge says so, values and timed
+//        events from its Shared (the Compressor's sidechain switch, the
+//        Ducker's kick notes)
+//   out  the meters the port reports after a block (carve_fx_meters), which
+//        K::publishMeters writes into the Shared where K would have; and
+//        K::meterValues reads back for --check-rust-ports
+//
+// K::PortBridge, when there is one, is made from the Shared and has
+//
+//   static constexpr size_t numInputs;               // floats in
 //   void prepare (const ProcessSpec&);               // as K::prepare would
 //   void before (const ProcessBlock&, std::span<float> inputs,
 //                std::span<const double>& events) noexcept;
-//   void after (const ProcessBlock&, std::span<const float> outputs) noexcept;
+//   void after (const ProcessBlock&) noexcept;       // the Shared's rest
 //
-// `before` fills the inputs the port reads and points `events` at timed data
-// for the block; `after` writes what the port reported where K would have.
-// The port's own numbering of them is in its file in carve-core/src/effects.
+// `before` fills the inputs and points `events` at timed data for the
+// block; `after` writes what the C++ side works out for the window itself
+// (how long ago the Ducker's last kick was). The port's own numbering of
+// inputs and meters is in its file in carve-core/src/effects.
 
 // The shell's description of a kernel: K's own for a C++ kernel, the
 // original's for a port (whose enums and helpers, settingsFor and such, stay
@@ -63,12 +75,12 @@ using DescriptionOf = typename DescriptionOfT<K>::type;
 // A port with nothing to exchange but audio and parameters.
 struct NoPortBridge
 {
-    static constexpr size_t numInputs = 0, numOutputs = 0;
+    static constexpr size_t numInputs = 0;
     template <typename S> explicit NoPortBridge (S&) {}
     NoPortBridge() = default;
     void prepare (const ProcessSpec&) {}
     void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept {}
-    void after (const ProcessBlock&, std::span<const float>) noexcept {}
+    void after (const ProcessBlock&) noexcept {}
 };
 
 template <typename K>
@@ -96,12 +108,14 @@ public:
     // The C++ kernel this plays the port of (for --check-rust-ports).
     using Original = K;
 
-    // K's, when it has one: the plugin and the window read it as they would
-    // K's (SharedType<RustPort> is NoShared for a K without).
+    // K's Shared, if it has one, so the plugin and its editor read the same
+    // thing whichever plays (NoShared, which is none, otherwise). The port
+    // publishes into it after every block what the Rust hands back
+    // (carve_fx_meters), through K::publishMeters.
     using Shared = SharedType<K>;
 
     RustPort() requires (! hasShared<K>) = default;
-    explicit RustPort (Shared& s) requires hasShared<K> : bridge (s)  {}
+    explicit RustPort (Shared& s) requires hasShared<K> : shared (&s), bridge (s)  {}
     ~RustPort()  { carve_fx_free (fx); }
 
     RustPort (const RustPort&) = delete;
@@ -128,28 +142,43 @@ public:
             .channels = block.channels, .num_channels = block.numChannels, .num_samples = block.numSamples,
             .playing = block.playing, .time = block.time, .bpm = block.bpm,
             .inputs = inputs.data(), .num_inputs = inputs.size(),
-            .outputs = outputs.data(), .num_outputs = outputs.size(),
             .events = events.data(), .num_events = events.size(),
         };
         carve_fx_process_block (fx, &b);
 
-        bridge.after (block, outputs);
+        if constexpr (hasShared<K>)
+        {
+            std::array<float, maxMeters> meters {};
+            const auto count = std::min (carve_fx_meters (fx, meters.data(), meters.size()), meters.size());
+            K::publishMeters (*shared, std::span<const float> (meters.data(), count));
+        }
+
+        bridge.after (block);
     }
 
-    // Only for a K that reports one, so the host treats the two alike.
+    // The port's delay, for a kernel that reports one.
     double latencySamples() const noexcept
         requires requires (const K& k) { k.latencySamples(); }
     {
         return carve_fx_latency (fx);
     }
 
+    // K's tail, for a K that has one (Instance asks a kernel for it). A
+    // constant of the type, so a fresh K answers it.
+    double tailSeconds() const noexcept
+        requires requires (const K& k) { k.tailSeconds(); }
+    {
+        return K().tailSeconds();
+    }
+
 private:
     using Bridge = typename PortBridgeOfT<K>::type;
+    static constexpr size_t maxMeters = 16;
 
     CarveFx* fx = nullptr;
+    [[no_unique_address]] std::conditional_t<hasShared<K>, Shared*, NoShared> shared {};
     Bridge bridge;
     std::array<float, Bridge::numInputs> inputs {};
-    std::array<float, Bridge::numOutputs> outputs {};
 };
 
 template <typename K>

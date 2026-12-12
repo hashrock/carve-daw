@@ -18,8 +18,8 @@ const RELEASE: usize = 3;
 const SYNC: usize = 4;
 const CURVE: usize = 5;
 
-/// Outputs: the gain the block ended on (1 = untouched).
-pub const OUTPUT_GAIN: usize = 0;
+/// Meters: the gain the block ended on (1 = untouched).
+pub const METER_GAIN: usize = 0;
 
 /// The synced release lengths, in beats. Index 0 is off: the release is the
 /// millisecond value.
@@ -153,11 +153,12 @@ fn gain_at(s: &Settings, triggers: &[Trigger], t: f64, index: isize) -> f64 {
 pub struct Ducker {
     sample_rate: f64,
     current: f64,
+    meters: [f32; 1],
 }
 
 impl Default for Ducker {
     fn default() -> Self {
-        Ducker { sample_rate: 44100.0, current: 1.0 }
+        Ducker { sample_rate: 44100.0, current: 1.0, meters: [1.0] }
     }
 }
 
@@ -168,15 +169,14 @@ impl KernelEffect for Ducker {
     }
 
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
-        let mut outputs = [0.0f32; 1];
-        self.process_with(channels, params, &mut Context::idle(&[], &mut outputs));
+        self.process_with(channels, params, &Context::IDLE);
     }
 
-    fn num_outputs(&self) -> usize {
-        1
+    fn meters(&self) -> &[f32] {
+        &self.meters
     }
 
-    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &mut Context) {
+    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], ctx: &Context) {
         let s = settings_for(params);
         let num_channels = channels.len().min(2);
         let num_samples = channels.first().map_or(0, |c| c.len());
@@ -207,9 +207,7 @@ impl KernelEffect for Ducker {
             }
         }
 
-        if let Some(out) = ctx.outputs.get_mut(OUTPUT_GAIN) {
-            *out = self.current as f32;
-        }
+        self.meters[METER_GAIN] = self.current as f32;
     }
 }
 
@@ -240,18 +238,16 @@ mod tests {
         d.prepare(48000.0, 4800);
         let events = [0.1f64, 0.5];
         let mut l = vec![1.0f32; 4800 * 4];
-        let mut outputs = [0.0f32];
         for block in l.chunks_mut(4800).enumerate() {
             let (n, samples) = block;
-            let mut ctx = Context {
+            let ctx = Context {
                 playing: true,
                 time: n as f64 * 0.1,
                 bpm: 120.0,
                 inputs: &[],
-                outputs: &mut outputs,
                 events: &events,
             };
-            d.process_with(&mut [samples], &params, &mut ctx);
+            d.process_with(&mut [samples], &params, &ctx);
         }
         let at = |seconds: f64| l[(seconds * 48000.0) as usize];
         assert!(at(0.05) > 0.99, "before the note");

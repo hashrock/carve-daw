@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::delay
@@ -42,6 +43,7 @@ public:
 
     enum Parameter { sync, timeMs, offset, feedback, pingPong, lowCut, highCut, modRate, modDepth, width, mix, outputDb };
     static const std::array<ParameterInfo, 12> parameters;
+    static const layout::EditorLayout editorLayout;
 
     // The note divisions Sync steps through, longest last. Index 0 is Free,
     // where the Time knob decides instead.

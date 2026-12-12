@@ -45,8 +45,6 @@ pub struct EffectSlot {
     effect: Box<dyn KernelEffect>,
     params: Vec<f32>,
     bypass: bool,
-    /// What it reports back (its meters); not read yet.
-    outputs: Vec<f32>,
 }
 
 pub struct Player {
@@ -147,8 +145,7 @@ impl Player {
         let port = effects::port(type_name).ok_or_else(|| format!("'{type_name}' is not ported to carve-core"))?;
         let mut effect = (port.make)();
         effect.prepare(self.sample_rate, MAX_BLOCK);
-        let outputs = vec![0.0; effect.num_outputs()];
-        self.effects.push(EffectSlot { effect, params: vec![0.0; port.num_params], bypass: false, outputs });
+        self.effects.push(EffectSlot { effect, params: vec![0.0; port.num_params], bypass: false });
         Ok(self.effects.len() - 1)
     }
 
@@ -273,15 +270,17 @@ impl Player {
         }
 
         for slot in self.effects.iter_mut().filter(|s| !s.bypass) {
-            let mut ctx = effects::Context {
+            // The page's tempo, as the app gives the song's (a synced delay
+            // follows the BPM box), and the loop's place in it (the Ducker
+            // keys from its beats).
+            let ctx = effects::Context {
                 playing: self.playing,
                 time: self.time,
                 bpm: self.bpm,
                 inputs: &[],
-                outputs: &mut slot.outputs,
                 events: &self.beats,
             };
-            slot.effect.process_with(&mut [&mut *left, &mut *right], &slot.params, &mut ctx);
+            slot.effect.process_with(&mut [&mut *left, &mut *right], &slot.params, &ctx);
         }
         add_and_clear(left, right, &mut self.beside);
         if self.playing {

@@ -1,12 +1,20 @@
 #include "RustPortsCheck.h"
 
 #include <iostream>
-#include <memory>
+#include <optional>
 #include <type_traits>
 #include <vector>
 
 #include "plugins/BitcrusherPlugin.h"
 #include "plugins/BuiltinEffects.h"
+// Tone.
+#include "plugins/DistortionPlugin.h"
+#include "plugins/OvertopPlugin.h"
+#include "plugins/SaturationPlugin.h"
+#include "plugins/StereoImagerPlugin.h"
+// Time and modulation.
+#include "plugins/DelayPlugin.h"
+// Dynamics and EQ.
 #include "plugins/BusCompressorPlugin.h"
 #include "plugins/DuckerPlugin.h"
 #include "plugins/LimiterPlugin.h"
@@ -23,9 +31,9 @@ namespace
     {
         size_t samples = 0, differing = 0;
         float largest = 0.0f;
-
-        // Meter readings (and the latency) that differ.
-        size_t meters = 0;
+        // Blocks after which what the editor reads (K's Shared) differed,
+        // and renders whose reported latency did.
+        size_t metersDiffer = 0, latencyDiffers = 0;
     };
 
     // What one render is: a rate, and how the parameters behave.
@@ -57,8 +65,8 @@ namespace
         return values;
     }
 
-    // What a kernel's Shared is told before a render (the same for both
-    // sides), for the kernels whose sound depends on it.
+    // What a kernel's Shared is told before a render, the same for both
+    // sides, for the kernels whose sound depends on it.
     template <typename K>
     void configure (kernels::SharedType<K>& shared, juce::Random& random, double length)
     {
@@ -90,35 +98,10 @@ namespace
         }
     }
 
-    // What a kernel reports through its Shared after a block, to compare.
-    template <typename K>
-    std::vector<double> meters (const kernels::SharedType<K>& shared)
-    {
-        if constexpr (std::is_same_v<K, kernels::compressor::Compressor>)
-            return { shared.reductionDb.load() };
-        else if constexpr (std::is_same_v<K, kernels::buscompressor::BusCompressor>)
-            return { shared.reductionDb.load(), shared.history.get (0).inputDb, shared.history.get (0).reductionDb,
-                     (double) shared.history.getWriteIndex() };
-        else if constexpr (std::is_same_v<K, kernels::limiter::Limiter>)
-            return { shared.gainReductionDb.load() };
-        else if constexpr (std::is_same_v<K, kernels::ducker::Ducker>)
-            return { shared.currentGain.load(), shared.sinceTrigger.load() };
-        else
-            return {};
-    }
-
-    template <typename K>
-    std::unique_ptr<K> make (kernels::SharedType<K>& shared)
-    {
-        if constexpr (kernels::hasShared<K>)
-            return std::make_unique<K> (shared);
-        else
-            return std::make_unique<K>();
-    }
-
     // The same input, blocks, parameters, transport and Shared through K
-    // (the C++) and kernels::RustPort<K>; how they differ. A third channel
-    // carries a sidechain (bursts, like a kick) for the kernels that read one.
+    // (the C++) and kernels::RustPort<K>; how they differ. The Compressor,
+    // whose plugin has a sidechain input, gets a third channel with one in
+    // (bursts, like a kick), as the app hands it; the rest get the pair.
     template <typename K>
     Result compare (double sampleRate, Moves moves, int seed)
     {
@@ -126,10 +109,11 @@ namespace
 
         constexpr int maxBlock = 512;
         constexpr int length = 48000;
-        constexpr int numChannels = 3;
+
+        constexpr int numChannels = std::is_same_v<K, kernels::compressor::Compressor> ? 3 : 2;
 
         juce::Random random (seed);
-        std::vector<float> input[numChannels];
+        std::vector<float> input[3];
 
         for (auto& channel : input)
             channel.resize ((size_t) length);
@@ -153,24 +137,46 @@ namespace
             cpp[ch] = rust[ch] = input[ch];
 
         auto values = valuesAt<K> (random, moves == Moves::defaults);
+        Result result;
 
-        kernels::SharedType<K> sharedCpp, sharedRust;
+        // A kernel with a Shared plays into one each, which are compared
+        // too: it is what the editor reads.
+        kernels::SharedType<K> originalShared, portShared;
+        std::optional<K> original;
+        std::optional<Port> port;
+
         const auto configSeed = random.nextInt();
         juce::Random configA (configSeed), configB (configSeed);
-        configure<K> (sharedCpp, configA, length / sampleRate);
-        configure<K> (sharedRust, configB, length / sampleRate);
+        configure<K> (originalShared, configA, length / sampleRate);
+        configure<K> (portShared, configB, length / sampleRate);
 
-        auto original = make<K> (sharedCpp);
-        auto port = make<Port> (sharedRust);
+        if constexpr (kernels::hasShared<K>)
+        {
+            original.emplace (originalShared);
+            port.emplace (portShared);
+        }
+        else
+        {
+            original.emplace();
+            port.emplace();
+        }
+
         const kernels::ProcessSpec spec { sampleRate, maxBlock, values };
         original->prepare (spec);
         port->prepare (spec);
 
-        Result result;
-
         if constexpr (requires { original->latencySamples(); })
             if (! juce::exactlyEqual (original->latencySamples(), port->latencySamples()))
-                ++result.meters;
+                ++result.latencyDiffers;
+
+        std::array<float, 0> noMeters {};
+        auto metersOf = [&noMeters] (auto& shared)
+        {
+            if constexpr (requires { K::meterValues (shared); })
+                return K::meterValues (shared);
+            else
+                return noMeters;
+        };
 
         // Stopped for a while now and then, from a place in the song.
         double time = random.nextDouble() * 2.0;
@@ -182,6 +188,10 @@ namespace
 
             if (moves == Moves::everyBlock)
                 values = valuesAt<K> (random, false);
+
+            // A kernel that follows the tempo gets one that moves too.
+            const auto bpm = K::info.readsTempo && moves == Moves::everyBlock ? 40.0 + 200.0 * random.nextDouble()
+                                                                               : 97.0;
 
             if (random.nextInt (16) == 0)
                 playing = ! playing;
@@ -197,6 +207,7 @@ namespace
             block.numChannels = numChannels;
             block.numSamples = n;
             block.parameters = values;
+            block.bpm = bpm;
             block.playing = playing;
             block.time = time;
 
@@ -205,10 +216,10 @@ namespace
             block.channels = b;
             port->process (block);
 
-            const auto x = meters<K> (sharedCpp), y = meters<K> (sharedRust);
-            for (size_t i = 0; i < x.size(); ++i)
-                if (! juce::exactlyEqual (x[i], y[i]))
-                    ++result.meters;
+            const auto x = metersOf (originalShared), y = metersOf (portShared);
+            for (size_t m = 0; m < x.size(); ++m)
+                if (! juce::exactlyEqual (x[m], y[m]))
+                    ++result.metersDiffer;
 
             if (playing)
                 time += n / sampleRate;
@@ -218,13 +229,16 @@ namespace
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            for (size_t i = 0; i < cpp[ch].size(); ++i)
+            const auto& x = cpp[ch];
+            const auto& y = rust[ch];
+
+            for (size_t i = 0; i < x.size(); ++i)
             {
                 ++result.samples;
-                if (! juce::exactlyEqual (cpp[ch][i], rust[ch][i]))
+                if (! juce::exactlyEqual (x[i], y[i]))
                 {
                     ++result.differing;
-                    result.largest = juce::jmax (result.largest, std::abs (cpp[ch][i] - rust[ch][i]));
+                    result.largest = juce::jmax (result.largest, std::abs (x[i] - y[i]));
                 }
             }
         }
@@ -246,19 +260,23 @@ namespace
                 total.samples += r.samples;
                 total.differing += r.differing;
                 total.largest = juce::jmax (total.largest, r.largest);
-                total.meters += r.meters;
+                total.metersDiffer += r.metersDiffer;
+                total.latencyDiffers += r.latencyDiffers;
             }
 
-        const auto same = total.differing == 0 && total.meters == 0;
+        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.latencyDiffers == 0;
         std::cout << (same ? "  same    " : "  DIFFER  ") << K::info.xmlTypeName << ": "
                   << total.samples << " samples";
 
-        if (total.differing > 0)
+        if (! same)
             std::cout << ", " << total.differing << " differ, by up to "
                       << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
 
-        if (total.meters > 0)
-            std::cout << ", " << total.meters << " meter readings differ";
+        if (total.metersDiffer > 0)
+            std::cout << ", the editor's meters differ after " << total.metersDiffer << " blocks";
+
+        if (total.latencyDiffers > 0)
+            std::cout << ", the latency differs";
 
         std::cout << "\n";
         return same;
@@ -273,6 +291,16 @@ int runRustPortChecks()
     // A port adds its line here.
     failed += check<plugins::BitcrusherKernel>() ? 0 : 1;
     failed += check<plugins::FilterKernel>() ? 0 : 1;
+    // Tone.
+    failed += check<plugins::DistortionKernel>() ? 0 : 1;
+    failed += check<plugins::SaturationKernel>() ? 0 : 1;
+    failed += check<plugins::OvertopKernel>() ? 0 : 1;
+    failed += check<plugins::StereoImagerKernel>() ? 0 : 1;
+    // Time and modulation.
+    failed += check<plugins::DelayKernel>() ? 0 : 1;
+    failed += check<plugins::ChorusKernel>() ? 0 : 1;
+    failed += check<plugins::PhaserKernel>() ? 0 : 1;
+    failed += check<plugins::ReverbKernel>() ? 0 : 1;
     // Dynamics and EQ.
     failed += check<plugins::CompressorKernel>() ? 0 : 1;
     failed += check<plugins::BusCompressorKernel>() ? 0 : 1;

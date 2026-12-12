@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Chorus のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveChorus" data-source="carveWavetable" data-source-preset="Keys: E-Piano">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Chorus</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Chorus (コーラス)</h1>
+
+<p>
+コーラスは、1 つの音を<b>何人かで一緒に鳴らしているような、厚く広がった音</b>にするエフェクトです。
+合唱 (コーラス) で同じメロディーを何人も歌うと、声の高さやタイミングがほんの少しずつずれて、ふくらみのある響きになります。それを 1 つの音から作ります。
+</p>
+<p>
+右のパネルは、アプリの Chorus と同じものです。このページでは、エレクトリックピアノ (Wavetable の Keys: E-Piano) の和音を Chorus に通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、「エフェクトを外す」を付けたり外したりして聴き比べてみてください。
+</p>
+
+<h2>しくみ: 少し遅れて、揺れているコピー</h2>
+<p>
+コーラスは、元の音に<b>十数ミリ秒だけ遅らせたコピー</b>を重ねます。この遅れはやまびこに聞こえるほど長くなく、音が厚くなるだけです。
+さらに、遅れの長さをゆっくり伸び縮みさせます。遅れが伸びるあいだはコピーの音がほんの少し低く、縮むあいだは少し高くなります。
+元の音と、少しだけ音程が揺れるコピーが重なると、「うねり」と広がりが生まれます。
+</p>
+
+<h2>Depth と Speed: 揺れの深さと速さ</h2>
+<p>
+<b>Depth</b> は揺れの深さ (遅れが何ミリ秒伸び縮みするか)、<b>Speed</b> は揺れの速さです。
+浅くゆっくりだと上品な広がり、深く速くすると、音程がはっきり揺れる「ビブラート」のような音になります。
+</p>
+<p>
+  <button data-set='{"depthMs":2,"speedHz":0.5,"width":0.7,"mixProportion":0.5}' data-play="loop">浅くゆっくり: さりげない広がり</button>
+  <button data-set='{"depthMs":4,"speedHz":1,"width":0.5,"mixProportion":0.5}' data-play="loop">ほどほど: 定番のコーラス</button>
+  <button data-set='{"depthMs":9,"speedHz":4,"width":0.5,"mixProportion":0.6}' data-play="loop">深く速く: ゆらゆらした音</button>
+</p>
+
+<h2>Width: 左右の広がり</h2>
+<p>
+<b>Width</b> を上げると、左右のコピーが<b>反対向きに</b>揺れます。左のコピーが高くなるとき右のコピーは低くなるので、音が左右いっぱいに広がります。
+0% にすると左右が同じに揺れて、広がりはなくなり、真ん中でうねるだけになります。
+</p>
+<p>
+  <button data-set='{"depthMs":4,"speedHz":0.8,"width":0,"mixProportion":0.5}' data-play="loop">Width 0%: 真ん中でうねる</button>
+  <button data-set='{"depthMs":4,"speedHz":0.8,"width":1,"mixProportion":0.5}' data-play="loop">Width 100%: 左右に広がる</button>
+</p>
+
+<h2>Mix: どれくらい混ぜるか</h2>
+<p>
+<b>Mix</b> は、元の音とコピーの割合です。50% のときに、元の音とコピーが同じ大きさでいちばん強くうねります。
+100% にするとコピーだけになり、うねりは消えて、音程がゆらゆら揺れる音になります (ビブラート)。
+Mix を動かしても全体の音量はほとんど変わらないように作ってあります。
+</p>
+<p>
+  <button data-set='{"depthMs":4,"speedHz":1,"width":0.5,"mixProportion":0.2}' data-play="loop">20%: 薄く</button>
+  <button data-set='{"depthMs":4,"speedHz":1,"width":0.5,"mixProportion":1}' data-play="loop">100%: ビブラート</button>
+</p>
+
+<h2>どこに使うか</h2>
+<p>
+エレクトリックピアノ、ギター、シンセのパッドやストリングスなど、和音を伸ばす楽器によく合います。1980 年代のポップスのきらきらした音は、たいていコーラスがかかっています。
+一方で、ベースやキックのような低い音には、あまりかけません。低い音が揺れると、重心がぼやけて頼りなく聞こえるからです。
+</p>
+<p class="note">
+コーラスは「やまびこ」が聞こえないほど短いディレイを、揺らしながら混ぜたものです。<a href="../delay/">Delay</a> の時間をとても短くして Mod Depth を上げても、似た音になります。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="90"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Keys: E-Piano)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Chords": [[0, 53, 90, 7], [0, 57, 90, 7], [0, 60, 90, 7], [0, 64, 90, 7], [8, 50, 90, 7], [8, 53, 90, 7], [8, 57, 90, 7], [8, 60, 90, 7]],
+  "Long": [[0, 48, 90, 15], [0, 55, 90, 15], [0, 59, 90, 15], [0, 64, 90, 15]],
+  "Melody": [[0, 72, 100, 3], [4, 71, 90, 2], [6, 67, 90, 2], [8, 69, 100, 6]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

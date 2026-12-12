@@ -4048,6 +4048,1119 @@
       }
     },
     {
+      "type": "carveDistortion",
+      "name": "Distortion",
+      "params": [
+        {
+          "property": "driveDb",
+          "name": "Drive",
+          "min": 0.0,
+          "max": 48.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 12.0,
+          "text": "12 dB"
+        },
+        {
+          "property": "tone",
+          "name": "Tone",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.699999988079071,
+          "text": "70%"
+        },
+        {
+          "property": "mix",
+          "name": "Mix",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "100%"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output",
+          "min": -24.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "curve",
+            "columns": 0,
+            "axes": "amplitude",
+            "low": -1.0,
+            "high": 1.0
+          },
+          {
+            "kind": "section",
+            "text": "Drive",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "driveDb",
+            "text": "Drive",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "tone",
+            "text": "Tone",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "mix",
+            "text": "Mix",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "distortion"
+      }
+    },
+    {
+      "type": "carveSaturation",
+      "name": "Saturation",
+      "params": [
+        {
+          "property": "driveDb",
+          "name": "Drive",
+          "min": 0.0,
+          "max": 36.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 8.0,
+          "text": "8 dB"
+        },
+        {
+          "property": "tone",
+          "name": "Tone",
+          "min": -1.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0%"
+        },
+        {
+          "property": "mix",
+          "name": "Mix",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "100%"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output",
+          "min": -24.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "graph",
+            "text": "curve",
+            "columns": 0,
+            "axes": "amplitude",
+            "low": -2.0,
+            "high": 2.0
+          },
+          {
+            "kind": "section",
+            "text": "Drive",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "driveDb",
+            "text": "Drive",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "tone",
+            "text": "Tone",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "mix",
+            "text": "Mix",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "saturation"
+      }
+    },
+    {
+      "type": "carveOvertop",
+      "name": "Overtop",
+      "params": [
+        {
+          "property": "depth",
+          "name": "Depth",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 25.0,
+          "text": "25%"
+        },
+        {
+          "property": "lowMidHz",
+          "name": "Low/Mid",
+          "min": 30.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 90.0,
+          "text": "90 Hz"
+        },
+        {
+          "property": "midHighHz",
+          "name": "Mid/High",
+          "min": 500.0,
+          "max": 12000.0,
+          "interval": 0.0,
+          "skew": 0.349999994039536,
+          "default": 2500.0,
+          "text": "2.50 kHz"
+        },
+        {
+          "property": "thresholdDb",
+          "name": "Threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -30.0,
+          "text": "-30.0 dB"
+        },
+        {
+          "property": "downwardRatio",
+          "name": "Down Ratio",
+          "min": 1.0,
+          "max": 40.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 20.0,
+          "text": "20.0 : 1"
+        },
+        {
+          "property": "upwardRatio",
+          "name": "Up Ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 4.0,
+          "text": "4.0 : 1"
+        },
+        {
+          "property": "attackMs",
+          "name": "Attack",
+          "min": 1.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 10.0,
+          "text": "10 ms"
+        },
+        {
+          "property": "releaseMs",
+          "name": "Release",
+          "min": 10.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 100.0,
+          "text": "100 ms"
+        },
+        {
+          "property": "lowGainDb",
+          "name": "Low Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "midGainDb",
+          "name": "Mid Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "highGainDb",
+          "name": "High Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "maxUpwardDb",
+          "name": "Max Boost",
+          "min": 6.0,
+          "max": 48.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 30.0,
+          "text": "30.0 dB"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Amount",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "depth",
+            "text": "Depth",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 12,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Curve",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "thresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "downwardRatio",
+            "text": "Down Ratio",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "upwardRatio",
+            "text": "Up Ratio",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "maxUpwardDb",
+            "text": "Max Boost",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Timing",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "attackMs",
+            "text": "Attack",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "releaseMs",
+            "text": "Release",
+            "size": "medium"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Crossover",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "lowMidHz",
+            "text": "Low/Mid",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "midHighHz",
+            "text": "Mid/High",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Band Gain",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "lowGainDb",
+            "text": "Low",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "midGainDb",
+            "text": "Mid",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "highGainDb",
+            "text": "High",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "overtop"
+      }
+    },
+    {
+      "type": "carveStereoImager",
+      "name": "Stereo Imager",
+      "params": [
+        {
+          "property": "width",
+          "name": "Width",
+          "min": 0.0,
+          "max": 200.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 100.0,
+          "text": "100%"
+        },
+        {
+          "property": "monoBelow",
+          "name": "Mono Below",
+          "min": 20.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.441884577274323,
+          "default": 20.0,
+          "text": "off"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Stereo",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "width",
+            "text": "Width",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "monoBelow",
+            "text": "Mono Below",
+            "size": "large"
+          }
+        ],
+        "helpPage": "stereo-imager"
+      }
+    },
+    {
+      "type": "carveDelay",
+      "name": "Delay",
+      "params": [
+        {
+          "property": "sync",
+          "name": "Sync",
+          "min": 0.0,
+          "max": 8.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 3.0,
+          "text": "1/8"
+        },
+        {
+          "property": "timeMs",
+          "name": "Time",
+          "min": 10.0,
+          "max": 2000.0,
+          "interval": 0.0,
+          "skew": 0.349999994039536,
+          "default": 375.0,
+          "text": "375 ms"
+        },
+        {
+          "property": "offset",
+          "name": "R Offset",
+          "min": 50.0,
+          "max": 150.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 100.0,
+          "text": "100%"
+        },
+        {
+          "property": "feedback",
+          "name": "Feedback",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 35.0,
+          "text": "35%"
+        },
+        {
+          "property": "pingPong",
+          "name": "Ping-Pong",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0%"
+        },
+        {
+          "property": "lowCut",
+          "name": "Low Cut",
+          "min": 20.0,
+          "max": 2000.0,
+          "interval": 0.0,
+          "skew": 0.349999994039536,
+          "default": 120.0,
+          "text": "120 Hz"
+        },
+        {
+          "property": "highCut",
+          "name": "High Cut",
+          "min": 200.0,
+          "max": 20000.0,
+          "interval": 0.0,
+          "skew": 0.300000011920929,
+          "default": 6000.0,
+          "text": "6.00 kHz"
+        },
+        {
+          "property": "modRate",
+          "name": "Mod Rate",
+          "min": 0.019999999552965,
+          "max": 8.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 0.600000023841858,
+          "text": "0.60 Hz"
+        },
+        {
+          "property": "modDepth",
+          "name": "Mod Depth",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0%"
+        },
+        {
+          "property": "width",
+          "name": "Width",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 100.0,
+          "text": "100%"
+        },
+        {
+          "property": "mix",
+          "name": "Mix",
+          "min": 0.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 25.0,
+          "text": "25%"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output",
+          "min": -24.0,
+          "max": 6.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Time",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "choice",
+            "parameter": 0,
+            "property": "sync",
+            "text": "Lock the time to a note length of the song's tempo, or Free to use the Time knob",
+            "options": "Free|1/16|1/8T|1/8|1/4T|1/8.|1/4|1/4.|1/2",
+            "values": ""
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "timeMs",
+            "text": "Time",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "offset",
+            "text": "R Offset",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Feedback",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "feedback",
+            "text": "Feedback",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "pingPong",
+            "text": "Ping-Pong",
+            "size": "medium"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "lowCut",
+            "text": "Low Cut",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "highCut",
+            "text": "High Cut",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "Modulation",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "modRate",
+            "text": "Mod Rate",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "modDepth",
+            "text": "Mod Depth",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "mix",
+            "text": "Mix",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "width",
+            "text": "Width",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "small"
+          }
+        ],
+        "helpPage": "delay"
+      }
+    },
+    {
+      "type": "carveChorus",
+      "name": "Chorus",
+      "params": [
+        {
+          "property": "depthMs",
+          "name": "Depth",
+          "min": 0.0,
+          "max": 10.0,
+          "interval": 0.0,
+          "skew": 0.600000023841858,
+          "default": 3.0,
+          "text": "3.0 ms"
+        },
+        {
+          "property": "speedHz",
+          "name": "Speed",
+          "min": 0.050000000745058,
+          "max": 5.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 1.0,
+          "text": "1.00 Hz"
+        },
+        {
+          "property": "width",
+          "name": "Width",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        },
+        {
+          "property": "mixProportion",
+          "name": "Mix",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Chorus",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "depthMs",
+            "text": "Depth",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "speedHz",
+            "text": "Speed",
+            "size": "large"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "width",
+            "text": "Width",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "mixProportion",
+            "text": "Mix",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "chorus"
+      }
+    },
+    {
+      "type": "carvePhaser",
+      "name": "Phaser",
+      "params": [
+        {
+          "property": "depth",
+          "name": "Depth",
+          "min": 0.0,
+          "max": 7.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 5.0,
+          "text": "5.0 oct"
+        },
+        {
+          "property": "rate",
+          "name": "Rate",
+          "min": 0.019999999552965,
+          "max": 5.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 0.400000005960464,
+          "text": "0.40 Hz"
+        },
+        {
+          "property": "feedback",
+          "name": "Feedback",
+          "min": 0.0,
+          "max": 0.899999976158142,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.699999988079071,
+          "text": "70%"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Sweep",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "depth",
+            "text": "Depth",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "rate",
+            "text": "Rate",
+            "size": "large"
+          },
+          {
+            "kind": "section",
+            "text": "Resonance",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "feedback",
+            "text": "Feedback",
+            "size": "large"
+          }
+        ],
+        "helpPage": "phaser"
+      }
+    },
+    {
+      "type": "carveReverb",
+      "name": "Reverb",
+      "params": [
+        {
+          "property": "roomSize",
+          "name": "Room Size",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.300000011920929,
+          "text": "0.8 s"
+        },
+        {
+          "property": "damp",
+          "name": "Damping",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        },
+        {
+          "property": "wet",
+          "name": "Wet Level",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.333333343267441,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "dry",
+          "name": "Dry Level",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "width",
+          "name": "Width",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "100%"
+        },
+        {
+          "property": "mode",
+          "name": "Freeze",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Room",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "toggle",
+            "parameter": 5,
+            "property": "mode",
+            "text": "Freeze"
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "roomSize",
+            "text": "Room Size",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "damp",
+            "text": "Damping",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Output",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "wet",
+            "text": "Wet Level",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "dry",
+            "text": "Dry Level",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "width",
+            "text": "Width",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "reverb"
+      }
+    },
+    {
       "type": "carveCompressor",
       "name": "Compressor",
       "params": [

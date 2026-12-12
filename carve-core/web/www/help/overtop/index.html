@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Overtop のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveOvertop" data-source="carveDrumSynth" data-source-preset="808 Classic">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Overtop</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Overtop (マルチバンドの上下コンプ)</h1>
+
+<p>
+Overtop は、音を<b>低・中・高の 3 つの帯域に分けて、それぞれで「大きい音は下げ、小さい音は上げる」</b>エフェクトです。
+音の大小の差がぐっと縮まり、すき間がうまって、密度が高く前に出てくる音になります。EDM やベースミュージックでよく聞く、パンパンに詰まった派手な音の作り方です。
+</p>
+<p>
+右のパネルは、アプリの Overtop と同じものです。このページでは、ドラム (Drum Synth の 808 Classic) を通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、まず <b>Depth</b> を回してみてください。
+</p>
+
+<h2>Depth: どれだけかけるか</h2>
+<p>
+Depth は、処理した音ともとの音を混ぜる割合です。0% で何もせず、100% で処理した音だけになります。
+<b>25% くらいで「厚みが出た」、100% で「エフェクトとしての派手な音」</b>になります。まずはこのつまみだけで、好みの量を探すのがおすすめです。
+</p>
+<p>
+  <button data-set='{"depth":0}' data-play="loop">0%: そのまま</button>
+  <button data-set='{"depth":25}' data-play="loop">25%: 厚みが出る (既定)</button>
+  <button data-set='{"depth":60}' data-play="loop">60%: はっきり詰まる</button>
+  <button data-set='{"depth":100}' data-play="loop">100%: 派手なエフェクト</button>
+</p>
+
+<h2>Curve: 下げる力と、上げる力</h2>
+<p>
+ふつうのコンプレッサーは、大きい音を下げるだけです。Overtop は小さい音を上げることもします。境目が <b>Threshold</b> (しきい値) です。
+</p>
+<ul>
+  <li><b>Down Ratio</b>: しきい値より大きい音を、どれだけ強く押さえるか。20 なら、しきい値を 20 dB 超えた音が 1 dB 超えるだけに押さえられます。</li>
+  <li><b>Up Ratio</b>: しきい値より小さい音を、どれだけ持ち上げるか。数字が大きいほど、小さい音がしきい値に引き寄せられます。</li>
+  <li><b>Max Boost</b>: 持ち上げる量の上限です。無音のときのノイズまで大きくしないための天井です。</li>
+</ul>
+<p>
+ドラムで聴くと、スネアやハイハットの消えかけの<b>余韻 (テール) が持ち上がって、アタックと同じくらいの大きさに迫ってくる</b>のがわかります。
+</p>
+<p>
+  <button data-set='{"depth":100,"thresholdDb":-30,"upwardRatio":1,"downwardRatio":20}' data-play="loop">下げるだけ (Up Ratio 1)</button>
+  <button data-set='{"depth":100,"thresholdDb":-30,"upwardRatio":8,"downwardRatio":1}' data-play="loop">上げるだけ (Down Ratio 1)</button>
+  <button data-set='{"depth":100,"thresholdDb":-30,"upwardRatio":4,"downwardRatio":20}' data-play="loop">両方 (既定)</button>
+  <button data-set='{"depth":100,"thresholdDb":-45,"upwardRatio":4,"downwardRatio":20}' data-play="loop">Threshold −45 dB: もっと詰まる</button>
+</p>
+
+<h2>Timing: どれだけ速く反応するか</h2>
+<p>
+<b>Attack</b> は音量を下げはじめるまでの速さ、<b>Release</b> は戻るまでの速さです。
+Attack を長めにすると、ドラムの「パン」という頭が押さえられずに残り、パンチが出ます。Release を短くすると、余韻がすばやく持ち上がって、よりにぎやかになります。
+</p>
+<p>
+  <button data-set='{"depth":100,"attackMs":30,"releaseMs":100}' data-play="loop">Attack 30 ms: アタックを残す</button>
+  <button data-set='{"depth":100,"attackMs":1,"releaseMs":30}' data-play="loop">Attack 1 ms / Release 30 ms: 速くにぎやか</button>
+</p>
+
+<h2>Crossover と Band Gain</h2>
+<p>
+<b>Low/Mid</b> と <b>Mid/High</b> は、3 つの帯域の境目の周波数です。既定では 90 Hz より下が低域、2.5 kHz より上が高域です。
+<b>Band Gain</b> の Low・Mid・High は、処理したあとの各帯域の音量です。Overtop は高域を持ち上げやすいので、まぶしすぎるときは High を少し下げます。
+</p>
+<p>
+  <button data-set='{"depth":100,"lowGainDb":3,"midGainDb":0,"highGainDb":-6}' data-play="loop">低域 +3 dB、高域 −6 dB</button>
+</p>
+<p class="note">
+アプリでは、パネルの上に帯域ごとの音量のメーターと曲線が出て、いまの音がしきい値のどこにいるかが見えます。このページではメーターは出ません。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="110"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Drum Synth (808 Classic)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0,36,120],[4,38,110],[8,36,120],[10,36,90],[12,38,110],[0,42,80],[2,46,70],[4,42,80],[6,46,70],[8,42,80],[10,46,70],[12,42,80],[14,46,70]],
+  "Clap and toms": [[0,36,120],[4,39,110],[8,36,120],[12,39,110],[11,50,90],[13,45,90],[15,41,90],[6,56,70],[3,37,80]],
+  "Kick only": [[0,36,120],[4,36,120],[8,36,120],[12,36,120]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 
 #include "KernelPlugin.h"
 #include "kernels/distortion/Distortion.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -10,7 +11,11 @@ namespace carve::plugins
 // sound is kernels::distortion. Being internal, its settings live in the
 // .carve as plain properties and a song opens on a machine that has never
 // scanned a plugin.
-class DistortionPlugin final : public KernelPlugin<kernels::distortion::Distortion>
+// The sound: carve-core's port of kernels::distortion::Distortion where the build links carve-core,
+// the C++ itself where it does not (kernels/plugin/RustPort.h).
+using DistortionKernel = kernels::Ported<kernels::distortion::Distortion>;
+
+class DistortionPlugin final : public KernelPlugin<DistortionKernel>
 {
 public:
     using KernelPlugin::KernelPlugin;
@@ -24,7 +29,7 @@ public:
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -11.0f;
 
-    const te::AutomatableParameter::Ptr outputDb = getParameterPtr (Kernel::outputDb);
+    const te::AutomatableParameter::Ptr outputDb = getParameterPtr (kernels::distortion::Distortion::outputDb);
 };
 
 } // namespace carve::plugins

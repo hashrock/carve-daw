@@ -231,12 +231,13 @@ namespace
                     d->setProperty ("centred", item.centred);
                     break;
                 case Kind::graph:
-                    d->setProperty ("columns", item.columns);
                 {
                     using kernels::layout::GraphAxes;
-                    d->setProperty ("axes", item.axes == GraphAxes::level ? "level"
-                                          : item.axes == GraphAxes::time  ? "time"
-                                                                          : "frequency");
+                    d->setProperty ("columns", item.columns);
+                    d->setProperty ("axes", item.axes == GraphAxes::amplitude ? "amplitude"
+                                          : item.axes == GraphAxes::level   ? "level"
+                                          : item.axes == GraphAxes::time    ? "time"
+                                                                            : "frequency");
                     d->setProperty ("low", item.low);
                     d->setProperty ("high", item.high);
 

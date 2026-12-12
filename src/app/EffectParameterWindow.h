@@ -353,16 +353,20 @@ private:
                 addAndMakeVisible (*meter);
             }
 
-            // A picture for the few that say what they do better as one;
-            // under it the editor a type's layout table describes, or else a
-            // slider list. Where there is a picture, the table's own graphs
-            // are left out: it draws the same thing, and more.
+            // A picture for the few that say what they do better as one: the
+            // ones a user drags, or that show a live meter or history (the
+            // EQ's handles, the Bus Compressor's history, the Ducker's shape,
+            // the Stereo Imager's and Overtop's meters), which a layout's
+            // graphs do not do. Under it the editor a type's layout table
+            // describes, or else a slider list. Where there is a picture, the
+            // table's own graphs are left out: the picture draws the same
+            // thing, and more.
+            std::unique_ptr<juce::Component> panel;
+
             graph = createEffectGraph (plugin);
 
             if (graph)
                 addAndMakeVisible (*graph.component);
-
-            std::unique_ptr<juce::Component> panel;
 
             if (const auto* layout = plugins::findEditorLayout (plugin.getPluginType()))
                 panel = std::make_unique<EffectLayoutPanel> (plugin, *layout, ! graph);

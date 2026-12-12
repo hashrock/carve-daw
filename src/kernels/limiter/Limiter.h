@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <span>
 #include <vector>
 
 #include "../plugin/EditorLayout.h"
@@ -55,27 +57,30 @@ public:
 
     double latencySamples() const noexcept  { return lookaheadSamples; }
 
-    // For the port (kernels/plugin/RustPort.h): the reduction out, as
-    // carve-core/src/effects/limiter.rs numbers it.
+    // For the port (kernels/plugin/RustPort.h): the reduction it reports, as
+    // carve-core/src/effects/limiter.rs numbers it, into the meter; and read
+    // back for --check-rust-ports.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (! meters.empty())
+            s.gainReductionDb.store (meters[0], std::memory_order_relaxed);
+    }
+
+    static std::array<float, 1> meterValues (const Shared& s) noexcept
+    {
+        return { s.gainReductionDb.load (std::memory_order_relaxed) };
+    }
+
+    // A new kernel starts the meter at zero, as the constructor does.
     struct PortBridge
     {
-        static constexpr size_t numInputs = 0, numOutputs = 1;
+        static constexpr size_t numInputs = 0;
 
-        explicit PortBridge (Shared& s) : shared (s)
-        {
-            shared.gainReductionDb.store (0.0f, std::memory_order_relaxed);
-        }
+        explicit PortBridge (Shared& s)  { s.gainReductionDb.store (0.0f, std::memory_order_relaxed); }
 
         void prepare (const ProcessSpec&) {}
         void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept {}
-
-        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
-        {
-            if (block.numChannels > 0)
-                shared.gainReductionDb.store (outputs[0], std::memory_order_relaxed);
-        }
-
-        Shared& shared;
+        void after (const ProcessBlock&) noexcept {}
     };
 
 private:

@@ -52,39 +52,33 @@ pub extern "C" fn carve_fx_prepare(fx: *mut CarveFx, sample_rate: f64, max_block
     }
 }
 
-/// Processes `num_samples` of `num_channels` channels in place (the first two
-/// are used, as the C++ kernels use them). `params` has one value per
-/// parameter, in the C++ table's order. Audio thread: no allocation.
+/// The delay the effect adds, in samples, after `carve_fx_prepare`. Any
+/// thread the effect is not processing on.
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_fx_process(
-    fx: *mut CarveFx,
-    params: *const f32,
-    num_params: usize,
-    channels: *const *mut f32,
-    num_channels: c_int,
-    num_samples: c_int,
-) {
-    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
-    let (Ok(n_ch), Ok(n)) = (usize::try_from(num_channels), usize::try_from(num_samples)) else { return };
-    if fx.poisoned || params.is_null() || channels.is_null() || num_params < fx.num_params || n == 0 {
-        return;
+pub extern "C" fn carve_fx_latency(fx: *const CarveFx) -> f64 {
+    let Some(fx) = (unsafe { fx.as_ref() }) else { return 0.0 };
+    catch_unwind(AssertUnwindSafe(|| fx.effect.latency_samples())).unwrap_or(0.0)
+}
+
+/// Copies what the effect publishes for its editor after a block (at most
+/// `capacity` values into `out`) and returns how many it has. Audio thread,
+/// right after `carve_fx_process_block`: no allocation.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_meters(fx: *const CarveFx, out: *mut f32, capacity: usize) -> usize {
+    let Some(fx) = (unsafe { fx.as_ref() }) else { return 0 };
+    if fx.poisoned {
+        return 0;
     }
-    // SAFETY: the caller passes num_params floats and num_channels channels
-    // of num_samples floats each, distinct and live for the call.
-    let params = unsafe { std::slice::from_raw_parts(params, num_params) };
-    let pointers = unsafe { std::slice::from_raw_parts(channels, n_ch) };
-    let mut slices: [&mut [f32]; 2] = [&mut [], &mut []];
-    let used = n_ch.min(2);
-    for (slot, &p) in slices.iter_mut().zip(pointers.iter()).take(used) {
-        if p.is_null() {
-            return;
+    catch_unwind(AssertUnwindSafe(|| {
+        let meters = fx.effect.meters();
+        let n = meters.len().min(capacity);
+        if n > 0 && !out.is_null() {
+            // SAFETY: the caller passes room for `capacity` floats.
+            unsafe { std::slice::from_raw_parts_mut(out, n) }.copy_from_slice(&meters[..n]);
         }
-        *slot = unsafe { std::slice::from_raw_parts_mut(p, n) };
-    }
-    let effect = &mut fx.effect;
-    if catch_unwind(AssertUnwindSafe(|| effect.process(&mut slices[..used], params))).is_err() {
-        fx.poisoned = true;
-    }
+        meters.len()
+    }))
+    .unwrap_or(0)
 }
 
 /// carve_fx_process_block's block, as include/carve_effects.h lays it out.
@@ -100,8 +94,6 @@ pub struct CarveFxBlock {
     bpm: f64,
     inputs: *const f32,
     num_inputs: usize,
-    outputs: *mut f32,
-    num_outputs: usize,
     events: *const f64,
     num_events: usize,
 }
@@ -116,9 +108,12 @@ unsafe fn slice_or_empty<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     if ptr.is_null() || len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
 }
 
-/// One block with its surroundings (see carve_fx_process): every channel
-/// given, up to eight, the transport, inputs, outputs and events. Audio
-/// thread: no allocation.
+/// Processes one block in place, with what the host knows besides audio and
+/// parameters (effects::Context): every channel given, up to eight (the
+/// audio pair first, then what the host adds, as the C++ kernels take them),
+/// the transport and tempo, inputs and events. `params` has one value per
+/// parameter, in the C++ table's order. What the effect reports back is
+/// carve_fx_meters. Audio thread: no allocation.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFxBlock) {
     let (Some(fx), Some(b)) = (unsafe { fx.as_mut() }, unsafe { block.as_ref() }) else { return };
@@ -132,8 +127,6 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
     let pointers = unsafe { std::slice::from_raw_parts(b.channels, n_ch) };
     let inputs = unsafe { slice_or_empty(b.inputs, b.num_inputs) };
     let events = unsafe { slice_or_empty(b.events, b.num_events) };
-    let outputs: &mut [f32] =
-        if b.outputs.is_null() || b.num_outputs == 0 { &mut [] } else { unsafe { std::slice::from_raw_parts_mut(b.outputs, b.num_outputs) } };
 
     let mut slices: [&mut [f32]; MAX_CHANNELS] = Default::default();
     let used = n_ch.min(MAX_CHANNELS);
@@ -144,17 +137,11 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
         *slot = unsafe { std::slice::from_raw_parts_mut(p, n) };
     }
 
-    let mut ctx = effects::Context { playing: b.playing, time: b.time, bpm: b.bpm, inputs, outputs, events };
+    let ctx = effects::Context { playing: b.playing, time: b.time, bpm: b.bpm, inputs, events };
     let effect = &mut fx.effect;
-    if catch_unwind(AssertUnwindSafe(|| effect.process_with(&mut slices[..used], params, &mut ctx))).is_err() {
+    if catch_unwind(AssertUnwindSafe(|| effect.process_with(&mut slices[..used], params, &ctx))).is_err() {
         fx.poisoned = true;
     }
-}
-
-/// The delay the effect adds, in samples, after carve_fx_prepare.
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_fx_latency(fx: *const CarveFx) -> f64 {
-    unsafe { fx.as_ref() }.map_or(0.0, |fx| catch_unwind(AssertUnwindSafe(|| fx.effect.latency_samples())).unwrap_or(0.0))
 }
 
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the

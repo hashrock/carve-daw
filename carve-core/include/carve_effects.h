@@ -4,8 +4,8 @@
 //
 // An effect is made by its PLUGIN type name ("carveFilter") and fed one float
 // per parameter, in the order of the C++ kernel's parameter table, each
-// block. carve_fx_process is the only call for the audio thread: it neither
-// allocates nor frees. carve_fx_graph allocates nothing and may be called
+// block. carve_fx_process_block and carve_fx_meters are the calls for the
+// audio thread: they neither allocate nor free. carve_fx_graph allocates nothing and may be called
 // from any thread.
 #pragma once
 
@@ -22,16 +22,13 @@ typedef struct CarveFx CarveFx;
 CarveFx* carve_fx_new (const char* type_name);
 void carve_fx_free (CarveFx*);
 void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
-void carve_fx_process (CarveFx*, const float* params, size_t num_params,
-                       float* const* channels, int num_channels, int num_samples);
-
-// A block with what the host knows besides audio and parameters, for the
-// ports that use it (carve_fx_process is this with all of it empty):
-// every channel the host has (the ones after the audio pair are its own,
-// such as a sidechain), the transport, values it hands over (inputs), values
-// the effect reports back (outputs, meters), and timed events (the Ducker's
-// kick notes, as pairs of a time in seconds and the seconds a beat lasts).
-// What a type's inputs, outputs and events are is its port's (src/effects).
+// One block, in place, with what the host knows besides audio and
+// parameters: every channel it has (the ones after the audio pair are its
+// own, such as a sidechain), the transport and the tempo (a kernel whose
+// PluginInfo has readsTempo follows `bpm`), values it hands over (inputs),
+// and timed events (the Ducker's kick notes, as pairs of a time in seconds
+// and the seconds a beat lasts). What a type's inputs and events are is its
+// port's (src/effects); a type with none of them ignores them.
 typedef struct CarveFxBlock
 {
     const float* params;
@@ -44,13 +41,17 @@ typedef struct CarveFxBlock
     double bpm;
     const float* inputs;
     size_t num_inputs;
-    float* outputs;
-    size_t num_outputs;
     const double* events;
     size_t num_events;   // doubles, not pairs
 } CarveFxBlock;
 
 void carve_fx_process_block (CarveFx*, const CarveFxBlock*);
+
+// What the effect publishes for its editor after a block (the C++ kernel's
+// Shared meters): copies at most `capacity` values into `out`, returns how
+// many it has (none after a block it had nothing to report from). Audio
+// thread, after carve_fx_process_block.
+size_t carve_fx_meters (const CarveFx*, float* out, size_t capacity);
 
 // The delay the effect adds, in samples, after carve_fx_prepare.
 double carve_fx_latency (const CarveFx*);

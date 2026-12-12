@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::effects
@@ -24,6 +25,7 @@ public:
 
     enum Parameter { depthMs, speedHz, width, mix };
     static const std::array<ParameterInfo, 4> parameters;
+    static const layout::EditorLayout editorLayout;
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

@@ -238,7 +238,9 @@ public:
                 // Log-spaced across 20Hz-20kHz: an octave takes the same
                 // width wherever it is, as hearing has it.
                 case layout::GraphAxes::frequency: xs[i] = minHz * std::pow (maxHz / minHz, t); break;
-                // The levels in, on the same scale as the levels out.
+                // Evenly across the input's range, on the same scale as the
+                // output's: a waveshaper's amplitudes, a compressor's levels.
+                case layout::GraphAxes::amplitude:
                 case layout::GraphAxes::level:     xs[i] = low + (high - low) * t; break;
                 case layout::GraphAxes::time:      xs[i] = span * t; break;
             }
@@ -263,6 +265,13 @@ public:
     {
         const auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
 
+        // A waveshaper's curve has a square picture of its own.
+        if (axes == layout::GraphAxes::amplitude)
+        {
+            paintTransfer (g, area);
+            return;
+        }
+
         g.setFont (uiFont (fonts::small));
 
         switch (axes)
@@ -270,6 +279,7 @@ public:
             case layout::GraphAxes::frequency: paintFrequencyGrid (g, area); break;
             case layout::GraphAxes::level:     paintLevelGrid (g, area); break;
             case layout::GraphAxes::time:      paintTimeGrid (g, area); break;
+            case layout::GraphAxes::amplitude: break;
         }
 
         juce::Path curve;
@@ -300,6 +310,37 @@ private:
 
     static inline const juce::Colour line { 0xff3a3a42 }, lineZero { 0xff4a4a54 }, lineFaint { 0xff34343c },
                                      label { 0xff7a7a84 };
+
+    // An amplitude graph: square, centred, with the axes through zero and
+    // the straight line a clean signal would follow, so a bend reads as one.
+    void paintTransfer (juce::Graphics& g, juce::Rectangle<float> bounds) const
+    {
+        const auto side = juce::jmin (bounds.getWidth(), bounds.getHeight());
+        const auto area = bounds.withSizeKeepingCentre (side, side);
+        const auto xFor = [&] (float v) { return area.getX() + area.getWidth() * (juce::jlimit (low, high, v) - low) / (high - low); };
+
+        g.setColour (juce::Colour (0xff34343c));
+        g.drawRect (area);
+        g.setColour (juce::Colour (0xff4a4a54));
+        g.drawVerticalLine (juce::roundToInt (xFor (0.0f)), area.getY(), area.getBottom());
+        g.drawHorizontalLine (juce::roundToInt (yFor (0.0f, area)), area.getX(), area.getRight());
+        g.setColour (juce::Colour (0xff3a3a42));
+        g.drawLine (xFor (low), yFor (low, area), xFor (high), yFor (high, area), 1.0f);
+
+        juce::Path curve;
+
+        for (size_t i = 0; i < ys.size(); ++i)
+        {
+            const juce::Point<float> point (xFor (xs[i]), yFor (ys[i], area));
+            if (i == 0)
+                curve.startNewSubPath (point);
+            else
+                curve.lineTo (point);
+        }
+
+        g.setColour (juce::Colour (0xffe0a24f));
+        g.strokePath (curve, juce::PathStrokeType (1.6f));
+    }
 
     static float proportionOf (float hz)
     {
