@@ -1,0 +1,409 @@
+//! carve-core's generators for a web page: one `Player` per generator the
+//! page plays, made from a patch in the app's own format (patch.rs), fed MIDI
+//! bytes and asked for blocks. The C interface below is what www/worklet.js
+//! calls from its AudioWorklet; the same `Player` runs natively in the tests,
+//! so the wasm and a native build can be compared sample for sample.
+
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+pub mod patch;
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use carve_core::event::{Event, TimedEvent};
+use carve_core::instrument::{Instrument, render_split};
+use carve_core::instruments;
+use carve_core::instruments::wavetable::engine::Engine;
+use carve_core::instruments::wavetable::table;
+use serde_json::Value;
+
+use patch::Kind;
+
+/// The most frames one `render` makes. A worklet asks for 128.
+pub const MAX_BLOCK: usize = 2048;
+
+enum Voice {
+    /// The engine the app's Wavetable runs (CARVE_RUST_WAVETABLE), driven
+    /// as the plugin drives it: new settings whenever the patch moves.
+    Wavetable {
+        engine: Box<Engine>,
+        tables: [usize; 2],
+    },
+    /// carve-core's instrument, updated in place where its type can be.
+    Core {
+        instrument: Box<dyn Instrument>,
+        spec: Value,
+    },
+}
+
+pub struct Player {
+    kind: Kind,
+    voice: Voice,
+    sample_rate: f64,
+    bpm: f64,
+    patch: Value,
+    events: Vec<TimedEvent>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+}
+
+impl Player {
+    /// `app_type` is the app's (`carveWavetable`...), `patch` the PLUGIN
+    /// element's properties as JSON.
+    pub fn new(
+        app_type: &str,
+        patch: &Value,
+        sample_rate: f64,
+        bpm: f64,
+    ) -> Result<Player, String> {
+        let kind = patch::kind_of(app_type)?;
+        let voice = match kind {
+            Kind::Wavetable => {
+                let p = patch::wavetable(patch, bpm)?;
+                let mut engine = Box::<Engine>::default();
+                engine.set_tables(
+                    table::factory_table(p.tables[0]),
+                    table::factory_table(p.tables[1]),
+                );
+                engine.set_settings(&p.settings);
+                engine.prepare(sample_rate);
+                Voice::Wavetable {
+                    engine,
+                    tables: p.tables,
+                }
+            }
+            Kind::DrumSynth | Kind::GabberKick => {
+                let spec = patch::core_spec(kind, patch)?;
+                let mut instrument = instruments::create(&spec)?;
+                instrument.prepare(sample_rate, MAX_BLOCK);
+                Voice::Core { instrument, spec }
+            }
+        };
+        Ok(Player {
+            kind,
+            voice,
+            sample_rate,
+            bpm,
+            patch: patch.clone(),
+            events: Vec::with_capacity(256),
+            left: vec![0.0; MAX_BLOCK],
+            right: vec![0.0; MAX_BLOCK],
+        })
+    }
+
+    /// A new patch for what is playing: held notes carry on with it, as
+    /// they do when a knob moves in the app.
+    pub fn set_patch(&mut self, patch: &Value) -> Result<(), String> {
+        match &mut self.voice {
+            Voice::Wavetable { engine, tables } => {
+                let p = patch::wavetable(patch, self.bpm)?;
+                engine.set_settings(&p.settings);
+                if p.tables != *tables {
+                    let old = engine.replace_tables(
+                        table::factory_table(p.tables[0]),
+                        table::factory_table(p.tables[1]),
+                    );
+                    drop(old);
+                    *tables = p.tables;
+                }
+            }
+            Voice::Core { instrument, spec } => {
+                let new = patch::core_spec(self.kind, patch)?;
+                let updated = match instruments::prepare_update(spec, &new, self.sample_rate) {
+                    Some(Ok(mut update)) => instrument.apply_update(&mut update),
+                    Some(Err(e)) => return Err(e),
+                    None => false,
+                };
+                if !updated {
+                    let mut fresh = instruments::create(&new)?;
+                    fresh.prepare(self.sample_rate, MAX_BLOCK);
+                    *instrument = fresh;
+                }
+                *spec = new;
+            }
+        }
+        self.patch = patch.clone();
+        Ok(())
+    }
+
+    /// The tempo synced LFOs follow.
+    pub fn set_bpm(&mut self, bpm: f64) -> Result<(), String> {
+        self.bpm = bpm;
+        let patch = self.patch.clone();
+        self.set_patch(&patch)
+    }
+
+    /// One MIDI message, `offset` samples into the next block.
+    pub fn midi(&mut self, status: u8, d1: u8, d2: u8, offset: usize) {
+        let event = match status & 0xf0 {
+            0x90 if d2 > 0 => Event::NoteOn {
+                note: d1 & 127,
+                velocity: Event::velocity_from_midi(d2),
+            },
+            0x80 | 0x90 => Event::NoteOff { note: d1 & 127 },
+            0xb0 => Event::Controller {
+                number: d1 & 127,
+                value: d2 & 127,
+            },
+            // As JUCE converts the wheel: (value - 8192) / 8192.0f.
+            0xe0 => Event::PitchBend(
+                (f32::from(u16::from(d2 & 127) << 7 | u16::from(d1 & 127)) - 8192.0) / 8192.0,
+            ),
+            _ => return,
+        };
+        // Sorted by offset, in arrival order on the same sample.
+        let at = self.events.partition_point(|e| e.offset <= offset);
+        self.events.insert(at, TimedEvent { offset, event });
+    }
+
+    /// Renders `n` frames (at most MAX_BLOCK) into `left` / `right`.
+    pub fn render(&mut self, n: usize) -> usize {
+        let n = n.min(MAX_BLOCK);
+        for e in &mut self.events {
+            e.offset = e.offset.min(n.saturating_sub(1));
+        }
+        let (left, right) = (&mut self.left[..n], &mut self.right[..n]);
+        match &mut self.voice {
+            Voice::Wavetable { engine, .. } => {
+                render_split(
+                    engine.as_mut(),
+                    &self.events,
+                    left,
+                    right,
+                    |e, ev| e.handle(ev),
+                    |e, l, r| e.render(l, r),
+                );
+            }
+            Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
+        }
+        self.events.clear();
+        n
+    }
+
+    pub fn left(&self) -> &[f32] {
+        &self.left
+    }
+
+    pub fn right(&self) -> &[f32] {
+        &self.right
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The C interface the worklet calls. Strings go in as UTF-8 the page writes
+// into memory from `cw_alloc`; an error is left for `cw_error_*`.
+
+thread_local! {
+    static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn fail(e: String) {
+    ERROR.with(|s| *s.borrow_mut() = e);
+}
+
+/// # Safety
+/// The page passes a region it got from `cw_alloc`.
+fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
+    if ptr.is_null() || len == 0 {
+        return "";
+    }
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) }).unwrap_or("")
+}
+
+fn json(ptr: *const u8, len: usize) -> Result<Value, String> {
+    let t = text(ptr, len);
+    if t.trim().is_empty() {
+        Ok(Value::Object(Default::default()))
+    } else {
+        serde_json::from_str(t).map_err(|e| e.to_string())
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_alloc(len: usize) -> *mut u8 {
+    let mut v = Vec::<u8>::with_capacity(len.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_dealloc(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_error_ptr() -> *const u8 {
+    ERROR.with(|s| s.borrow().as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_error_len() -> usize {
+    ERROR.with(|s| s.borrow().len())
+}
+
+/// A player, or null (see `cw_error_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_new(
+    type_ptr: *const u8,
+    type_len: usize,
+    patch_ptr: *const u8,
+    patch_len: usize,
+    sample_rate: f64,
+    bpm: f64,
+) -> *mut Player {
+    match json(patch_ptr, patch_len)
+        .and_then(|p| Player::new(text(type_ptr, type_len), &p, sample_rate, bpm))
+    {
+        Ok(p) => Box::into_raw(Box::new(p)),
+        Err(e) => {
+            fail(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_drop(p: *mut Player) {
+    if !p.is_null() {
+        drop(unsafe { Box::from_raw(p) });
+    }
+}
+
+/// 0, or -1 with the error left for `cw_error_*` (the old patch plays on).
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_patch(p: *mut Player, patch_ptr: *const u8, patch_len: usize) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else {
+        return -1;
+    };
+    match json(patch_ptr, patch_len).and_then(|v| p.set_patch(&v)) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_bpm(p: *mut Player, bpm: f64) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else {
+        return -1;
+    };
+    match p.set_bpm(bpm) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_midi(p: *mut Player, status: u32, d1: u32, d2: u32, offset: u32) {
+    if let Some(p) = unsafe { p.as_mut() } {
+        p.midi(status as u8, d1 as u8, d2 as u8, offset as usize);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_render(p: *mut Player, frames: u32) -> u32 {
+    match unsafe { p.as_mut() } {
+        Some(p) => p.render(frames as usize) as u32,
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_left(p: *const Player) -> *const f32 {
+    unsafe { p.as_ref() }.map_or(std::ptr::null(), |p| p.left.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_right(p: *const Player) -> *const f32 {
+    unsafe { p.as_ref() }.map_or(std::ptr::null(), |p| p.right.as_ptr())
+}
+
+/// Builds every factory table now, so the first note on each does not
+/// stall the audio thread while its mips are made.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_warm_tables() {
+    let tables: Vec<Option<Arc<table::Table>>> = (0..table::num_factory_tables())
+        .map(table::factory_table)
+        .collect();
+    // The factory cache holds tables weakly: keep these for good.
+    std::mem::forget(tables);
+}
+
+// ---------------------------------------------------------------------------
+// A fixed phrase, for comparing a wasm build with a native one (and for the
+// tests): the same notes through the same calls the worklet makes, in
+// 128-frame blocks. Interleaved stereo.
+
+/// (block, offset, status, note, velocity)
+const PHRASE: &[(usize, u32, u8, u8, u8)] = &[
+    (0, 17, 0x90, 36, 110),
+    (0, 17, 0x90, 48, 100),
+    (40, 3, 0x90, 55, 90),
+    (80, 64, 0x90, 60, 80),
+    (120, 0, 0x90, 38, 120),
+    (160, 100, 0x80, 48, 0),
+    (200, 5, 0x90, 42, 70),
+    (240, 9, 0x80, 55, 0),
+    (240, 9, 0x80, 60, 0),
+    (260, 0, 0x90, 46, 90),
+    (300, 50, 0x80, 36, 0),
+];
+const PHRASE_BLOCKS: usize = 400;
+
+pub fn render_phrase(app_type: &str, patch: &Value, sample_rate: f64) -> Result<Vec<f32>, String> {
+    let mut player = Player::new(app_type, patch, sample_rate, 120.0)?;
+    let mut out = Vec::with_capacity(PHRASE_BLOCKS * 128 * 2);
+    for block in 0..PHRASE_BLOCKS {
+        for &(_, offset, status, note, velocity) in PHRASE.iter().filter(|e| e.0 == block) {
+            player.midi(status, note, velocity, offset as usize);
+        }
+        let n = player.render(128);
+        for i in 0..n {
+            out.push(player.left[i]);
+            out.push(player.right[i]);
+        }
+    }
+    Ok(out)
+}
+
+thread_local! {
+    static PHRASE_OUT: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `render_phrase` for the page's checks: the frames (interleaved), or null.
+/// `*len` gets the number of floats. Valid until the next call.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_render_phrase(
+    type_ptr: *const u8,
+    type_len: usize,
+    patch_ptr: *const u8,
+    patch_len: usize,
+    sample_rate: f64,
+    len: *mut usize,
+) -> *const f32 {
+    match json(patch_ptr, patch_len)
+        .and_then(|p| render_phrase(text(type_ptr, type_len), &p, sample_rate))
+    {
+        Ok(v) => PHRASE_OUT.with(|o| {
+            let mut o = o.borrow_mut();
+            *o = v;
+            if let Some(l) = unsafe { len.as_mut() } {
+                *l = o.len();
+            }
+            o.as_ptr()
+        }),
+        Err(e) => {
+            fail(e);
+            std::ptr::null()
+        }
+    }
+}

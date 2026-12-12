@@ -10,6 +10,8 @@
 #   ./run.sh --sync-test              the property tests that need the engine
 #   ./run.sh --playground             the UI playground, arguments passed through
 #                                     (docs/ui-playground.md: --story, --snapshot)
+#   ./run.sh --web                    carve-core's generators in the browser, rebuilt
+#                                     on change (scripts/web-playground.sh, carve-core/docs/web.md)
 #   ./run.sh --check                  the fast checks: scripts, format, tidy,
 #                                     the property tests and the Quint specs
 #   ./run.sh --check-full             --check, then what needs the engine (sync
@@ -163,6 +165,7 @@ while [[ $# -gt 0 ]]; do
         --test)     mode=test; target=carve-tests; shift; break ;;
         --sync-test) mode=sync-test; target=carve-sync-tests; shift; break ;;
         --playground) target=carve-playground; shift; break ;;
+        --web)      shift; exec scripts/web-playground.sh "$@" ;;
         --check|--check-full) run_checks "$1"; exit ;;
         -h|--help)  usage; exit 0 ;;
         *)          break ;;

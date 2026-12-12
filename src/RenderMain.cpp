@@ -20,6 +20,7 @@
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
 #include "WavetableAnalysis.h"
+#include "WebGenerators.h"
 #include "VideoExportCheck.h"
 #include "PresetAudition.h"
 #include "UtauResynthesis.h"
@@ -109,6 +110,9 @@ void printUsage()
                  "  carve-render --analyse-wavetables <folder>\n"
                  "        measure how each factory wavetable changes along Position, and render a sweep\n"
                  "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
+                 "  carve-render --dump-web-generators <out.json>\n"
+                 "        write what the web playground needs about the generators carve-core plays:\n"
+                 "        parameters, choices and factory presets (see tests/WebGenerators.cpp)\n"
                  "  carve-render --list-device-types\n"
                  "        list the audio device types this build offers and the outputs each finds\n"
                  "  carve-render --check-video <out.mp4>\n"
@@ -653,6 +657,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
                            : args[0] == "--analyse-wavetables"                      ? 2
+                           : args[0] == "--dump-web-generators"                     ? 2
                            : args[0] == "--check-video"                             ? 2
                            : args[0] == "--check-ducker"                            ? 2
                            : args[0] == "--check-dry-replay"                        ? 2
@@ -784,6 +789,9 @@ int main (int argc, char* argv[])
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
             return renderSongToWav (engine, song, file) == 0;
         }, resolveFile (args[1]), args[2]);
+
+    if (args[0] == "--dump-web-generators")
+        return carve::test::dumpWebGenerators (engine, resolveFile (args[1]));
 
     if (args[0] == "--analyse-wavetables")
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));

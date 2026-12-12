@@ -1,0 +1,25 @@
+[package]
+name = "carve-web"
+version = "0.1.0"
+edition = "2024"
+description = "carve-core's generators as WebAssembly, for the web playground in www/"
+publish = false
+
+# Its own workspace: carve-core's builds and tests never see this crate.
+[workspace]
+
+[lib]
+# cdylib: the .wasm the page loads. rlib: the host tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# No audio device (cpal); the FFT JUCE uses off macOS, since wasm has no vDSP.
+carve-core = { path = "..", default-features = false, features = ["portable-fft"] }
+serde_json = "1"
+
+[profile.release]
+# Small enough to reload in a moment, fast enough for a worklet.
+opt-level = 3
+lto = "thin"
+panic = "abort"
+debug = false

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>carve-core playground</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>carve-core playground</h1>
+  <button id="start" class="primary">Start audio</button>
+  <label>Generator <select id="generator"></select></label>
+  <label>Preset <select id="preset"></select></label>
+  <span id="status" class="status"></span>
+</header>
+
+<main>
+  <section id="controls" class="controls"></section>
+
+  <aside class="side">
+    <div class="panel">
+      <h2>Play</h2>
+      <div class="row">
+        <label><input type="checkbox" id="loop"> Loop</label>
+        <select id="pattern"></select>
+        <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+        <label title="The page's own output level: the generator's sound is unchanged, but the app's master (and its limiter) is not here">Out <input type="number" id="out-level" min="-40" max="6" step="1" value="-6"> dB</label>
+      </div>
+      <div class="row small">
+        Keys: <kbd>A</kbd>–<kbd>;</kbd> play, <kbd>Z</kbd>/<kbd>X</kbd> octave (<span id="octave"></span>),
+        <kbd>C</kbd>/<kbd>V</kbd> velocity (<span id="velocity"></span>), <kbd>Esc</kbd> all off.
+        <span id="midi-status"></span>
+      </div>
+      <div id="piano" class="piano"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Scope</h2>
+      <canvas id="scope" width="560" height="120"></canvas>
+      <canvas id="spectrum" width="560" height="120"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>Patch</h2>
+      <p class="small">The plugin's properties, as the app keeps them. Edits apply as you type.</p>
+      <textarea id="patch-json" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="copy-preset">Copy .carvepreset</button>
+        <button id="download-preset">Download .carvepreset</button>
+        <button id="reset-patch">Reset to preset</button>
+      </div>
+      <p class="small">Import: paste a .carvepreset, a song's &lt;PLUGIN&gt; element or JSON below, or drop a file on the page.</p>
+      <textarea id="import" class="short" spellcheck="false" placeholder="&lt;CARVEPRESET ...&gt; or &lt;PLUGIN ...&gt; or { ... }"></textarea>
+      <div class="row"><button id="import-button">Import</button></div>
+    </div>
+  </aside>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
