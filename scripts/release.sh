@@ -84,12 +84,18 @@ notarize_file()
 
 # --- build -------------------------------------------------------------------
 
-[[ -d build ]] || cmake -B build -DCMAKE_BUILD_TYPE=Release
+# With carve-core (CARVE_RUST_WAVETABLE): its playback is a switch in the
+# settings, off unless turned on. Set on a build directory that exists too,
+# since one made by hand may have been configured without it.
+[[ -d build ]] || cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_RUST_WAVETABLE=ON
+cmake -B build -DCARVE_RUST_WAVETABLE=ON > /dev/null
 # A job count: bare --parallel is an unlimited make -j (see run.sh).
 cmake --build build --target carve --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"
 
 built="build/carve_artefacts/Release/Carve DAW.app"
 [[ -d $built ]] || die "no app at $built"
+nm "$built/Contents/MacOS/Carve DAW" | grep -q " T _carve_engine_free$" \
+    || die "the app has no carve-core in it: was the build configured with -DCARVE_RUST_WAVETABLE=ON?"
 
 version=$(plutil -extract CFBundleShortVersionString raw "$built/Contents/Info.plist")
 

@@ -228,7 +228,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   | 曲 E | 547 → 493 ms | 885 → 823 ms |
   | 曲 B | 1684 → 1685 ms | 3601 → 3850 ms |
 
-- アプリの大きさ: 配布版は `CARVE_RUST_WAVETABLE` が既定でオフなので変わらない (設定のスイッチも出ない)。オンにすると、Rust の部分はコード約 1.24 MB、データ約 0.13 MB。C++ 側の橋渡しとシンボルを足して、2〜3 MB 増えると見ている。
+- アプリの大きさ: `CARVE_RUST_WAVETABLE` をオフにしたビルドは変わらない (設定のスイッチも出ない)。Mac の DMG はオンにした (段階 1 の 6)。オンにすると、Rust の部分はコード約 1.24 MB、データ約 0.13 MB。C++ 側の橋渡しとシンボルを足して、2〜3 MB 増えると見ている。
 
 ### ライブの MIDI と録音 (2026-12-12、段階 1 の 1・2)
 
@@ -312,7 +312,10 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 3. ~~メーター: マスターとトラックごとのメーターを carve-core から取る。~~ 済んだ (上の「メーター」)。
 4. ~~再生位置の遅延補正と、大きな曲で編集したときの渡し直しの重さ。~~ 済んだ (上の「再生位置の遅延補正と渡し直しの重さ」)。
 5. 書き出しの画面とトラックのバウンスを carve-core に切り替える (M1 の書き出しが土台)。
-6. 配布版 (Mac、Windows、Linux、iPad) で `CARVE_RUST_WAVETABLE` をオンにする。まずスイッチを既定でオンにして使ってもらい、問題がなければ tracktion のほうを予備にする。
+6. 配布版 (Mac、Windows、Linux、iPad) で `CARVE_RUST_WAVETABLE` をオンにする。設定のスイッチは既定でオフのまま出す (2026-12-12 に決めた)。Mac から始める。
+    - Mac の DMG (`scripts/release.sh`、`.github/workflows/macos.yml`): オンにした。release.sh は、できたアプリに carve-core が入っているか (`_carve_engine_free` があるか) を確かめ、無ければ止まる。リンクする Rust のクレートのライセンスは `THIRD_PARTY_NOTICES.txt` に足した。
+    - Mac App Store 版 (`scripts/appstore.sh`): まだ。Intel と Apple Silicon の両方を入れるので、`x86_64-apple-darwin` のターゲットが要る。
+    - Windows、Linux、iPad: まだ。
 
 **段階 2: プラグインを tracktion から切り離す**
 
