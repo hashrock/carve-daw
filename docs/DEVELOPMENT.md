@@ -198,6 +198,13 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 - `scripts/check-orphans.py`: どのターゲットもコンパイルしない `.cpp` / `.mm` と、どこからも
   `#include` されないヘッダ。移動や削除の取り残しを見つける。意図して残すものはスクリプトの
   `EXCEPTIONS` に理由つきで足す
+- `scripts/check-build-jobs.py`: `cmake --build` の `--parallel` (または `-j`) にジョブ数がないもの。
+  スクリプト・ワークフロー・ドキュメント・コメントのどれでも落とす。数がないと make は `-j` 無制限になり、
+  次の人がそのコマンドを写す ([build-time-profile.md](build-time-profile.md))
+- `scripts/check-type-branches.py`: Generator / Effect の型の名前で分岐するコード
+  (`generator.isUtau()`、`getType() == Generator::...Type`) が、ファイルごとに増えていないか。
+  違いは型の表 (`GeneratorTypes.cpp`、`EffectTypes.cpp`) に書く (「ジェネレーターの型を足す」)。
+  ラチェットで、数が減ったらスクリプトの `BASELINE` も下げる。例外はその行に理由・期限・承認者を書く
 - `scripts/check-format.sh`: origin/main から変えた行が `.clang-format` に沿っているか。
   **参考表示で、失敗には数えない**。手で揃えた列や、続き行の演算子を括弧の 1 つ右に置く書き方など、
   clang-format で表せない書き方も指摘するため (`.clang-format` の冒頭)。差分を見て、良くなるものだけ

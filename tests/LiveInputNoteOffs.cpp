@@ -89,7 +89,7 @@ struct Rig
     model::Song song = model::Song::create ("Live");
     juce::UndoManager um;
     std::unique_ptr<te::Edit> edit = te::Edit::createSingleTrackEdit (test::syncTestEngine());
-    app::MidiInputController controller { test::syncTestEngine(), *edit, song, um };
+    app::MidiInputController controller { nullptr, *edit, song, um };
     std::vector<std::unique_ptr<TrackEar>> ears;
 };
 

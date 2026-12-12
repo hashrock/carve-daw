@@ -334,7 +334,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   - `plugins` が使っている tracktion の API は狭い。`te::Plugin` の殻 (`PluginCreationInfo`、`PluginInitialisationInfo`、`PluginRenderContext`)、`AutomatableParameter`、`copyPropertiesToCachedValues`、`te::IDs` くらいで、DSP の中身の多くはもともと `kernels` と `voice` にある。
   - tracktion の組み込みをそのまま使っているもの: 4OSC、Sampler、Compressor (Metered Compressor の土台)、Low / High Pass、Reverb、Chorus、Phaser、EQ。
 - **曲の読み取り**: carve-core は `model::Song` を直接読まず、EditSync が作った Edit からトラック、プラグインの並び、遅延、クリップを読む。
-- **アプリ**: `te::Engine` と `te::DeviceManager` (デバイス、MIDI 入力)、書き出しとバウンス (`te::Renderer`)、メーター、外部プラグインのスキャン、音声ファイルの波形表示など。
+- **アプリ**: `te::Engine` と `te::DeviceManager` (デバイス、MIDI 入力)、書き出しとバウンス (`te::Renderer`)、メーター、外部プラグインのスキャン、音声ファイルの波形表示など。 (デバイスと MIDI 入力は、段階 3 の 12 で Carve のものにした)
 
 ### 段取り
 
@@ -365,6 +365,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 11. ~~carve-core に渡す曲を、Edit を経由せず `model::Song` から直接作る。~~ 済んだ (上の「段階 3 の 11: 曲を model から」)。Carve のプラグインは、carve-core が kernel を直接持つようにした (下の「段階 3: Carve のプラグインを carve-core が直接持つ」)。外部プラグインと、まだ kernel にしていない 3 種は Edit のものを使う。
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
+    - デバイスと MIDI 入力は替えた (下の「段階 3 の 12: オーディオデバイス」)。tracktion はアプリの `AudioDeviceManager` から hosted デバイスとして音を受け取る。`te::Engine` の残り (設定ファイル、音声ファイルの読み取りと波形表示、書き出しとバウンス、プラグインの登録) はまだ。
 13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
 
 ### Carve 自前のプラグインの型 (2026-12-12、段階 2 の 7)
@@ -722,6 +723,51 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 - `--check-core-export` と `--check-core-playback`: サンプルの曲と曲 A〜G で、終了コードはすべて origin/main と同じ。各行の dBFS の値も、曲 B (外部プラグインのゆらぎ) と、前から落ちている「止めて書き出したあとに続けて鳴らす」の行 (再生の時間に左右される) のほかは同じ。
 - 歌の準備の使い回し: 曲 F・G で、音量を動かしたあとの曲の作り直しは、使い回しがあってもなくても 1 ms 未満で、時間の差は測れなかった。なくなったのは、作り直しのたびに Modelled Vocal が全部の音符の計画を作り直して古いものを捨てる手間。
 - `tests/SyncProperties.cpp` のオートメーションのテスト (2000 通り)、`--check`、`--sync-test`。
+
+### 段階 3 の 12: オーディオデバイス (2026-12-13)
+
+アプリが、オーディオデバイスと MIDI 入力を自分で開くようにした (`src/app/AudioDevices.h`、`src/app/MidiInputs.h`)。tracktion の `DeviceManager` は、もうデバイスを開かない。
+
+**作り**
+
+- `AudioDevices` が `juce::AudioDeviceManager` を 1 つ持つ。出力だけを開き、入力は開かない (`EngineSetup.h` にある JUCE 8.0.6 と CoreAudio の件)。設定画面のデバイスの選択も、これを指す。
+- デバイスで鳴らすものは、全部このデバイスのコールバックになる。JUCE が足し合わせる。
+  - carve-core の再生 (`sync::CorePlayback`)。
+  - ブラウザーの試聴。
+  - tracktion の再生グラフ。tracktion の `HostedAudioDeviceInterface` (プラグイン版の tracktion が使う口) に、デバイスのブロックをそのまま渡す。tracktion は「Hosted Device」という仮のデバイスで動く。デバイスのレートとブロックの大きさが変わると、`prepareToPlay` で tracktion に伝わる。tracktion の `getSampleRate` と `getBlockSize` も、それに従う (書き出し、バウンス、`HostedPlugin` が読んでいる)。
+- エンジンは、デバイスを自分で開かないように作る (`createEngine` の `deviceFromHost`、`EngineBehaviour::autoInitialiseDeviceManager`)。コンソールのレンダラーとテストは、これまでどおり tracktion の hosted デバイスで動かす。
+- carve-core のスイッチがオフでもオンでも、デバイスは同じ 1 つ。段階 3 の 13 で tracktion を外すときは、`AudioDevices.cpp` の `TracktionBridge` を消せばよい。
+- MIDI 入力は `MidiInputs` が開く。つないである MIDI 入力ごとに `juce::MidiKeyboardState` を持ち、`AudioDeviceManager` の MIDI のコールバックで、届いたメッセージをそこに入れる。`MidiInputController` は、そのキーボードの状態を聞く (これまでは tracktion の `MidiInputDevice::keyboardState`)。つないだり外したりは、`juce::MidiDeviceListConnection` で知る。
+  - 入力は、ユーザーがオフにしない限りオン。だから、覚えるのはオフにした入力の名前 (`midiInputsOff`)。これまでの「一度見た入力」の一覧 (`midiInputsSeen`) と同じ動きになる。名前で覚えるのは、起動のたびに識別子を変えるドライバーがあるため。
+  - tracktion は MIDI 入力を開かない (`useMidiDevices = false`)。ライブの音は、これまでどおり `injectLiveMidiMessage` (tracktion) か `playLive` (carve-core) で送るので、tracktion の MIDI 入力は要らない。
+
+**設定と引き継ぎ**
+
+- デバイスの設定は、Carve 自前のファイル `Carve.settings` に置く。場所は tracktion の `Settings.xml` と同じフォルダー (Mac では `~/Library/Carve DAW`)。
+  - `audioDevice`: `AudioDeviceManager::createStateXml` の形。ユーザーがデバイスを選ぶたびに書く。
+  - `midiInputsOff`: オフにした MIDI 入力の名前 (改行区切り)。
+  - `corePlayback`: carve-core のスイッチ。鳴らすエンジンを決めるので、ここに移した。
+- 自前のファイルにした理由: コンソールのレンダラーは tracktion を hosted デバイスで動かし、そのとき「Hosted Device」を `Settings.xml` の `audio_device_setup` に書く。アプリも同じファイルを読んでいたので、`--check-core-playback` などを走らせると、アプリのデバイスの設定が上書きされていた (このマシンの `Settings.xml` も、そうなっていた)。
+- 最初の起動で、tracktion の `Settings.xml` から引き継ぐ (`AudioDevices::takeOverFromTracktion`)。一度だけ (`takenOverFromTracktion`)。もとの設定は消さない。
+  - デバイス: `audio_device_setup`。ただし「Hosted Device」なら引き継がず、システムの既定のデバイスで始める。入力のデバイス名は消す。
+  - MIDI: `midiin_<名前>` の `enabled="0"` を、`midiInputsOff` に入れる。
+  - carve-core のスイッチ: `corePlayback`。
+- 言語、最近の曲、フォルダーなど、ほかの設定は、まだ tracktion の `Settings.xml` にある (`getPropertyStorage`、app の 10 ファイル)。段階 3 の 13 で、このファイルに移す。
+
+**変わること**
+
+- tracktion の再生位置の表示から、デバイスの出力遅延 (数ミリ秒) の補正が消える。hosted デバイスは遅延を 0 と答えるため。carve-core の再生は、もともとデバイスに直接つながっているので変わらない。
+- 3 チャンネル以上の出力を開いた古い設定では、3 チャンネル目から先は無音にする (tracktion は 2 チャンネルだけ書く)。
+
+**確かめたこと**
+
+- `tests/AudioDevicesTests.cpp` (`--sync-test`): 引き継ぎ (デバイス、入力のデバイス名を消すこと、オフの MIDI 入力、スイッチ、一度だけ)。「Hosted Device」を引き継がないこと。`tests/LiveInputNoteOffs.cpp` は、MIDI 入力なし (`nullptr`) の `MidiInputController` で通る。
+- 動いているアプリで (Cua Driver):
+  - 最初の起動で `Carve.settings` ができ、`Settings.xml` の「Hosted Device」は引き継がなかった。
+  - 設定画面にデバイスの一覧が出る。出力を別のデバイスに替えて戻すと、`Carve.settings` の `audioDevice` が書き変わる。carve-core で再生中に替えても、再生は止まらない。
+  - デモ曲が、tracktion (スイッチがオフ) でも carve-core (オン) でも鳴る (マスターのメーターが振れ、再生位置が進む)。
+  - 仮想の MIDI 入力 (CoreMIDI の仮想ソース) を作ると、設定画面の一覧に出る。弾いた音が届き (キャプチャのボタンが使えるようになる)、オフにすると `midiInputsOff` に名前が入り、オンに戻すと消える。
+- `--check` (carve-tests 367 件、Quint)、`--sync-test` (25 件)、`--check-core-playback` (56 項目すべて通る)、`--check-note-offs` (6 通りのうち残った音 0)、`--check-signal-path` (61 項目、落ちたもの 0)、変えた .cpp の clang-tidy、PCH なし・Rust なしの構文チェック、App Store 版の構成で変えたファイルのビルド: 通る。
 
 ### 決めること
 

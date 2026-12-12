@@ -12,7 +12,7 @@
 
 ## `--parallel` には必ずジョブ数を渡す
 
-`cmake --build --parallel` (数なし) は Makefile ジェネレータでは `make -j` (無制限) になる。
+`cmake --build` に数のない `--parallel` を付けると、Makefile ジェネレータでは `make -j` (無制限) になる。
 10 コアの Mac でクリーンビルドの clang が最大 145 本同時に走り、sys 時間が 8 倍、
 壁時計が `-j10` の 2〜3 倍になっていた。
 

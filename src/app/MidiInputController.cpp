@@ -12,12 +12,6 @@ namespace
     // model puts under a drawn one.
     constexpr double minNoteLengthBeats = model::Note::minLengthBeats;
 
-    // The physical MIDI inputs this app has already offered to switch on,
-    // kept beside the rest of the app's settings (see EngineSetup.h). It is
-    // what tells "a keyboard nobody has ever seen" from "a keyboard somebody
-    // switched off".
-    constexpr const char* seenMidiInputsKey = "midiInputsSeen";
-
     // Plenty for a phrase, and a bound on a session spent noodling.
     constexpr size_t maxPlayedNotes = 4096;
 
@@ -31,11 +25,13 @@ namespace
     }
 } // namespace
 
-MidiInputController::MidiInputController (te::Engine& engineToUse, te::Edit& editToUse,
+MidiInputController::MidiInputController (MidiInputs* inputsToUse, te::Edit& editToUse,
                                           model::Song songToUse, juce::UndoManager& um)
-    : engine (engineToUse), edit (editToUse), song (std::move (songToUse)), undoManager (um)
+    : inputs (inputsToUse), edit (editToUse), song (std::move (songToUse)), undoManager (um)
 {
-    engine.getDeviceManager().addChangeListener (this);
+    if (inputs != nullptr)
+        inputs->addChangeListener (this);
+
     refreshDevices();
     typing.state.addListener (this);
 
@@ -48,7 +44,9 @@ MidiInputController::~MidiInputController()
 {
     stopTimer();
     cancelPendingUpdate();
-    engine.getDeviceManager().removeChangeListener (this);
+    if (inputs != nullptr)
+        inputs->removeChangeListener (this);
+
     stopListening();
     typing.state.removeListener (this);
 }
@@ -118,68 +116,34 @@ void MidiInputController::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void MidiInputController::refreshDevices()
 {
-    auto wanted = engine.getDeviceManager().getMidiInDevices();
+    // Only the ones that are on: an input switched off in the settings is one
+    // this must not be holding a listener on. Which ones are on, and a
+    // keyboard just plugged in being one of them, is MidiInputs' business.
+    std::vector<std::shared_ptr<MidiInputs::Input>> wanted;
 
-    // Physical devices only. A virtual one (tracktion's "all MIDI ins") never
-    // sees the driver callback that feeds a keyboard state, so listening to
-    // it would be listening to nothing -- and listening to both would record
-    // every note twice.
-    std::erase_if (wanted, [] (const std::shared_ptr<te::MidiInputDevice>& device)
-    {
-        return device == nullptr
-                || device->getDeviceType() != te::InputDevice::physicalMidiDevice;
-    });
-
-    // A device the app has never seen is switched on, once. Opening a MIDI
-    // input is not the audio input this app deliberately leaves shut (see
-    // EngineSetup.h) -- a different driver and a different bug -- and a
-    // keyboard just plugged in should play without a trip to the settings.
-    // After that the setting is the user's: Settings > MIDI input turns them
-    // off and on, and this follows.
-    auto& properties = engine.getPropertyStorage().getPropertiesFile();
-    auto seen = juce::StringArray::fromTokens (properties.getValue (seenMidiInputsKey), "\n", "");
-    bool seenChanged = false;
-
-    for (auto& device : wanted)
-    {
-        if (seen.contains (device->getDeviceID()))
-            continue;
-
-        seen.add (device->getDeviceID());
-        seenChanged = true;
-
-        if (! device->isEnabled())
-            device->setEnabled (true);   // asks the engine for a rescan, asynchronously
-    }
-
-    if (seenChanged)
-        properties.setValue (seenMidiInputsKey, seen.joinIntoString ("\n"));
-
-    // Only the ones that are on: a device switched off in the settings is one
-    // this must not be holding a listener on.
-    std::erase_if (wanted, [] (const std::shared_ptr<te::MidiInputDevice>& device)
-    {
-        return ! device->isEnabled();
-    });
+    if (inputs != nullptr)
+        for (const auto& input : inputs->getInputs())
+            if (input->enabled)
+                wanted.push_back (input);
 
     std::vector<const juce::MidiKeyboardState*> dropped;
 
-    for (auto& device : listeningTo)
+    for (auto& input : listeningTo)
     {
-        if (std::find (wanted.begin(), wanted.end(), device) == wanted.end())
+        if (std::find (wanted.begin(), wanted.end(), input) == wanted.end())
         {
-            device->keyboardState.removeListener (this);
-            dropped.push_back (&device->keyboardState);
+            input->keyboardState.removeListener (this);
+            dropped.push_back (&input->keyboardState);
         }
     }
 
-    for (auto& device : wanted)
-        if (std::find (listeningTo.begin(), listeningTo.end(), device) == listeningTo.end())
-            device->keyboardState.addListener (this);
+    for (auto& input : wanted)
+        if (std::find (listeningTo.begin(), listeningTo.end(), input) == listeningTo.end())
+            input->keyboardState.addListener (this);
 
     listeningTo = std::move (wanted);
 
-    // A key still down on a device switched off or unplugged will never be
+    // A key still down on an input switched off or unplugged will never be
     // heard coming up, so its note is ended here or not at all.
     if (! dropped.empty())
         releaseHeldFrom (dropped);
@@ -187,8 +151,8 @@ void MidiInputController::refreshDevices()
 
 void MidiInputController::stopListening()
 {
-    for (auto& device : listeningTo)
-        device->keyboardState.removeListener (this);
+    for (auto& input : listeningTo)
+        input->keyboardState.removeListener (this);
 
     listeningTo.clear();
 }

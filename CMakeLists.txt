@@ -1253,6 +1253,10 @@ target_sources(carve PRIVATE
     src/app/KnobPanel.h
     src/app/MidiInputController.h
     src/app/MidiInputController.cpp
+    src/app/MidiInputs.h
+    src/app/MidiInputs.cpp
+    src/app/AudioDevices.h
+    src/app/AudioDevices.cpp
     src/app/MixerComponent.h
     src/app/MixerComponent.cpp
     src/app/MixerWindow.h
@@ -1497,7 +1501,7 @@ endif()
 # ...or by hand:
 #
 #   cmake -B build-tests -DCMAKE_BUILD_TYPE=Debug
-#   cmake --build build-tests --target carve-tests --parallel
+#   cmake --build build-tests --target carve-tests --parallel 8
 #   ./build-tests/carve-tests_artefacts/Debug/carve-tests
 #
 # Run the binary rather than ctest: enable_testing() here would also pull in
@@ -1662,15 +1666,18 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # already. `./run.sh --test` builds the model-layer suite in build-tests at
     # Debug; this one comes with the app:
     #
-    #   cmake --build build --target carve-sync-tests --parallel
+    #   cmake --build build --target carve-sync-tests --parallel 8
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
+        tests/AudioDevicesTests.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
+        src/app/MidiInputs.cpp
+        src/app/AudioDevices.cpp
         src/app/TypingKeyboard.cpp)
     carve_configure_target(carve-sync-tests)
     # The Quint traces QuintTraceReplay.cpp replays (scripts/quint-traces.py
@@ -1704,7 +1711,7 @@ endif()
 # which is this, then the binary in carve-playground_artefacts/Release
 # (inside carve-playground.app on the Mac):
 #
-#   cmake --build build --target carve-playground --parallel
+#   cmake --build build --target carve-playground --parallel 8
 #
 # Off with -DCARVE_BUILD_PLAYGROUND=OFF.
 option(CARVE_BUILD_PLAYGROUND "Build the UI playground (carve-playground)" ON)
@@ -1835,7 +1842,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     # headers precompiled), so an edit to the editor or the kernel is a
     # rebuild in seconds.
     #
-    #   cmake --build build --target carve-wavetable-host --parallel
+    #   cmake --build build --target carve-wavetable-host --parallel 8
     juce_add_gui_app(carve-wavetable-host
         PRODUCT_NAME "carve-wavetable-host"
         BUNDLE_ID    "com.hashrock.carve.wavetable-host"

@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "AudioDevices.h"
 #include "CorePlaybackSettings.h"
 #include "GeneratorWindowSettings.h"
 #include "LanguageSettings.h"
@@ -23,15 +24,16 @@ namespace carve::app
 //
 // The language is kept in the engine's settings file and read at the next
 // launch (see LanguageSettings.h); onRestart, when given, restarts the app
-// for it. The two device lists are the engine's own -- the audio half is JUCE's device selector
-// pointed at the AudioDeviceManager tracktion already owns, which saves and
-// reloads its own settings, and the MIDI half switches the engine's input
-// devices on and off. There is nothing to apply and nothing to remember here:
-// every control writes through to the thing it names.
+// for it. The two device lists are the app's own (AudioDevices.h) -- the
+// audio half is JUCE's device selector pointed at the app's AudioDeviceManager,
+// whose every change AudioDevices saves, and the MIDI half switches
+// MidiInputs on and off. There is nothing to apply and nothing to remember
+// here: every control writes through to the thing it names.
 //
 // Experimental (CorePlaybackSettings.h), in a build with carve-core:
 // onCorePlayback switches the engine and says whether carve-core plays now
-// (it may fail to start); the choice is kept for the next launch.
+// (it may fail to start); the choice is kept for the next launch, in the
+// devices' settings file, as it picks what plays on them.
 //
 // The audio selector is built with no input channels at all, and that is not a
 // simplification: opening an audio input is what this app deliberately does
@@ -43,7 +45,7 @@ class SettingsComponent : public juce::Component,
                           private juce::ChangeListener
 {
 public:
-    SettingsComponent (te::Engine&, std::function<void()> onRestart,
+    SettingsComponent (te::Engine&, AudioDevices&, std::function<void()> onRestart,
                        std::function<bool (bool)> onCorePlayback = {});
     ~SettingsComponent() override;
 
@@ -60,13 +62,13 @@ public:
     void resized() override;
 
 private:
-    // The engine's device list changed under us: a keyboard was plugged in, or
-    // something else in the app switched one on.
+    // The MIDI inputs changed under us: a keyboard was plugged in or pulled
+    // out.
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     void rebuildMidiInputs();
 
-    te::Engine& engine;
+    AudioDevices& devices;
 
     LanguageSettings language;
     GeneratorWindowSettings generatorWindow;
@@ -80,7 +82,7 @@ private:
     // can scroll when the machine has more of them than there is room for.
     struct MidiRow
     {
-        juce::String deviceID;
+        juce::String identifier;
         std::unique_ptr<juce::ToggleButton> button;
     };
 
