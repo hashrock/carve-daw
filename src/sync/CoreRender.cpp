@@ -20,6 +20,7 @@
 #include "plugins/CorePlugin.h"
 #include "plugins/HostedPlugin.h"
 #include "plugins/SamplerPlugin.h"
+#include "InstrumentSync.h"
 #include "RenderPreroll.h"
 #include "SongTempo.h"
 
@@ -333,7 +334,7 @@ namespace
             if (instance->core == nullptr)
                 instance->plugin = shell;
         }
-        if (instance->core != nullptr)
+        if (shell != nullptr && instance->core != nullptr)
         {
             if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
             {
@@ -342,7 +343,7 @@ namespace
                 // A sampler's sounds are the generator's, not its tree's.
                 if (! host.playback && ! instance->effect)
                     if (auto generator = host.song->findGenerator (generatorId))
-                        plugins::setSamplerSounds (*instance->core, plugins::samplerSoundsOf (*generator));
+                        plugins::setSamplerSounds (*instance->core, detail::samplerSoundsOf (*generator));
             }
             else
             {

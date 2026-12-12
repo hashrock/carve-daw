@@ -2,7 +2,6 @@
 
 #include "KernelPlugin.h"
 #include "kernels/sampler/Sampler.h"
-#include "model/SongModel.h"
 
 namespace carve::plugins
 {
@@ -33,9 +32,6 @@ void setSamplerSounds (SamplerPlugin&, const std::vector<SamplerSoundSpec>&);
 void setSamplerSounds (kernels::sampler::Sampler::Shared&, const std::vector<SamplerSoundSpec>&);
 class CorePlugin;
 bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>&);
-
-// What a Sampler or Drum Kit generator's sounds say, as the sampler takes them.
-std::vector<SamplerSoundSpec> samplerSoundsOf (const model::Generator&);
 
 // What setSamplerSounds handed over, for the message thread to show.
 const std::vector<kernels::sampler::Sampler::Shared::Summary>& getSamplerSounds (SamplerPlugin&);
