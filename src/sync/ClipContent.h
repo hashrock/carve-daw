@@ -56,20 +56,43 @@ std::vector<WantedController> wantedControllersFor (const model::Generator&, con
 
 std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauPlugin& singer, const model::Pattern&,
                                               double patternLength, double clipLength, int transpose,
-                                              double clipStartBeat, const te::TempoSequence& tempo);
+                                              double clipStartBeat, const tracktion::tempo::Sequence& tempo);
 
 std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelPlugin& singer, const model::Pattern&,
                                                    double patternLength, double clipLength, int transpose,
-                                                   double clipStartBeat, const te::TempoSequence& tempo,
+                                                   double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                                                    const juce::String& clipKey);
 
 void wantedBreakContentFor (const model::Pattern&, double patternLength, double clipLength,
-                            int transpose, double clipStartBeat, const te::TempoSequence& tempo,
+                            int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                             std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers);
 
 void wantedBassContentFor (const model::Pattern&, double patternLength, double clipLength,
-                           int transpose, double clipStartBeat, const te::TempoSequence& tempo,
+                           int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
                            std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers);
+
+// One MIDI clip a generator plays: a placement on the playlist, or in
+// Pattern mode the auditioned pattern from beat zero; where it sits, in
+// beats, and what it holds. The one compiler of both EditSync's clips and
+// the song carve-core plays (CoreSong.h), so the two hear the same notes.
+struct CompiledClip
+{
+    juce::String id, name;   // the placement's id (the key a live clip is found by), the pattern's name
+    double startBeat = 0.0, lengthBeats = 0.0;
+    std::vector<WantedNote> notes;
+    std::vector<WantedTrigger> triggers;
+    std::vector<WantedController> controllers;
+};
+
+// Every clip of `generator`, in playlist order. A singer's triggers name
+// notes its instance prepares as they are compiled: the caller brackets
+// this with its beginPreparing and endPreparing, and passes the singer its
+// type plays (null for the others). `audition` (with the loop it repeats
+// to fill, auditionLengthBeats) in place of the playlist: Pattern mode.
+std::vector<CompiledClip> compileClips (const model::Song&, const model::Generator&,
+                                        const tracktion::tempo::Sequence& tempo,
+                                        plugins::UtauPlugin* singer, plugins::VocalModelPlugin* vocalModel,
+                                        const Audition* audition, double auditionLoopBeats);
 
 // Whether a live clip already holds exactly this, so a steady-state resync
 // rewrites nothing.

@@ -478,6 +478,8 @@ set(CARVE_CORE_SOURCES
     src/sync/ClipSync.cpp
     src/sync/ClipContent.h
     src/sync/ClipContent.cpp
+    src/sync/SongTempo.h
+    src/sync/SongTempo.cpp
     src/sync/TriggerContent.cpp
     src/sync/EffectChains.h
     src/sync/EffectChains.cpp
