@@ -139,8 +139,15 @@ struct PlaybackOnlyEngineBehaviour : te::EngineBehaviour
         return limits;
     }
 
-    explicit PlaybackOnlyEngineBehaviour (bool singleThreadedAudioToUse = false)
-        : singleThreadedAudio (singleThreadedAudioToUse) {}
+    // The app opens the sound card itself (app/AudioDevices.h) and hands
+    // tracktion its blocks through the hosted interface: tracktion must not
+    // open the device first, or save the one it found over the user's.
+    bool autoInitialiseDeviceManager() override  { return ! deviceFromHost; }
+
+    bool deviceFromHost = false;
+
+    PlaybackOnlyEngineBehaviour (bool singleThreadedAudioToUse, bool deviceFromHostToUse)
+        : singleThreadedAudio (singleThreadedAudioToUse), deviceFromHost (deviceFromHostToUse) {}
 
     // Third-party plugins are Carve's own business now (plugins/PluginHost.h),
     // not tracktion's PluginManager's; held here so the list and the formats
@@ -177,13 +184,14 @@ inline void migrateSettingsFromFormerName()
 
 inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour> uiBehaviour = nullptr,
                                                  bool scanPluginsOutOfProcess = false,
-                                                 bool singleThreadedAudio = false)
+                                                 bool singleThreadedAudio = false,
+                                                 bool deviceFromHost = false)
 {
     migrateSettingsFromFormerName();
 
     auto engine = std::make_unique<te::Engine> (
         applicationName, std::move (uiBehaviour),
-        std::make_unique<PlaybackOnlyEngineBehaviour> (singleThreadedAudio));
+        std::make_unique<PlaybackOnlyEngineBehaviour> (singleThreadedAudio, deviceFromHost));
 
     // The scanned plugins: Carve's own list, taken over from tracktion's the
     // first time. Scans run in a child process where there is a message loop

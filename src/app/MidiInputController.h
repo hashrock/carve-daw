@@ -7,6 +7,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "MidiInputs.h"
 #include "TypingKeyboard.h"
 #include "model/Capture.h"
 #include "model/SongModel.h"
@@ -54,7 +55,9 @@ class MidiInputController : private juce::MidiKeyboardStateListener,
                             private juce::Timer
 {
 public:
-    MidiInputController (te::Engine&, te::Edit&, model::Song, juce::UndoManager&);
+    // `inputs` are the keyboards plugged in (AudioDevices.h); nullptr for
+    // none, only the typing keyboard (the tests). Not owned.
+    MidiInputController (MidiInputs* inputs, te::Edit&, model::Song, juce::UndoManager&);
     ~MidiInputController() override;
 
     void setSong (model::Song);
@@ -201,7 +204,7 @@ private:
     // stands still.
     double captureClock (double wallClockMs, double bpm);
 
-    te::Engine& engine;
+    MidiInputs* inputs = nullptr;
     te::Edit& edit;
     model::Song song;
     juce::UndoManager& undoManager;
@@ -210,10 +213,10 @@ private:
     bool patternMode = true;
     bool recording = false;
 
-    // The devices being listened to, held so they outlive the listener
-    // registration rather than only for as long as the device manager's list
+    // The inputs being listened to, held so they outlive the listener
+    // registration rather than only for as long as the list of them
     // happens to.
-    std::vector<std::shared_ptr<te::MidiInputDevice>> listeningTo;
+    std::vector<std::shared_ptr<MidiInputs::Input>> listeningTo;
 
     juce::CriticalSection eventLock;
     std::vector<Event> events;

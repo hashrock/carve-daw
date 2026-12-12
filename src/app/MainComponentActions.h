@@ -10,6 +10,8 @@ namespace tracktion { inline namespace engine { class Engine; } }
 namespace carve::app
 {
 
+class AudioDevices;
+
 // What the application (Main.cpp) asks of the main component: the menu bar's
 // actions, the recent and sample songs it lists, the question before quitting,
 // and the About and Notices windows it owns. MainComponent implements it.
@@ -86,6 +88,6 @@ public:
 };
 
 // The main component, made in MainComponent.cpp.
-std::unique_ptr<juce::Component> createMainComponent (tracktion::Engine& engine);
+std::unique_ptr<juce::Component> createMainComponent (tracktion::Engine& engine, AudioDevices& devices);
 
 } // namespace carve::app

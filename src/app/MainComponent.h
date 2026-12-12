@@ -3,6 +3,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "TouchUi.h"
+#include "AudioDevices.h"
 #include "GeneratorController.h"
 #include "GeneratorWindow.h"
 #include "MixerWindow.h"
@@ -46,7 +47,7 @@ class MainComponent : public juce::Component,
                       private juce::ValueTree::Listener
 {
 public:
-    explicit MainComponent (te::Engine& engineToUse);
+    MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUse);
     ~MainComponent() override;
 
     void resized() override;
@@ -327,6 +328,7 @@ private:
     void toggleReferenceSolo();
 
     te::Engine& engine;
+    AudioDevices& devices;
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<juce::Timer> coreSongBench;   // see startCoreSongBench
     juce::UndoManager undoManager;
@@ -388,7 +390,7 @@ private:
     PlaylistComponent playlist { undoManager };
     juce::Viewport playlistViewport;
     ClipPropertiesPanel clipProperties { undoManager };
-    SampleBrowser browser { engine };
+    SampleBrowser browser { engine, devices.getDeviceManager() };
     ShortcutHelpBar helpBar;
 
     // Touch only: the help bar has no room there, so this shows what it
