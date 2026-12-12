@@ -17,7 +17,14 @@ CONFIG="${2:-Release}"
 
 if [[ ! -f "$BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW" ]]; then
     echo "Error: Could not find built binary at $BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW"
-    echo "Please build first: cmake -B $BUILD_DIR -DCMAKE_BUILD_TYPE=$CONFIG && cmake --build $BUILD_DIR --target carve carve-render --parallel $(nproc)"
+    echo "Please build first: cmake -B $BUILD_DIR -DCMAKE_BUILD_TYPE=$CONFIG -DCARVE_RUST_WAVETABLE=ON && cmake --build $BUILD_DIR --target carve carve-render --parallel $(nproc)"
+    exit 1
+fi
+
+# carve-core (the Rust engine) is in every release build, as release.sh checks
+# for the Mac. No grep -q: under pipefail, nm cut off by a closed pipe fails.
+if ! nm "$BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW" | grep " T carve_engine_free$" > /dev/null; then
+    echo "Error: the app has no carve-core in it: configure with -DCARVE_RUST_WAVETABLE=ON"
     exit 1
 fi
 
