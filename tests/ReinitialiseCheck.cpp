@@ -7,7 +7,9 @@
 #include <set>
 #include <iostream>
 
+#include "plugins/BreakPlugin.h"
 #include "plugins/EffectTypes.h"
+#include "plugins/SoundFontPlugin.h"
 #include "sync/EngineIds.h"
 
 namespace te = tracktion;
@@ -202,6 +204,58 @@ namespace
         setAll ([&defaults] (int i) { return defaults[(size_t) i]; });
     }
 
+    // A loop for the break slicer to cut: a decaying tone and noise burst
+    // every eighth of a second, different in pitch each time so slices tell
+    // apart. Written once, to the temporary folder.
+    juce::File makeTestLoop()
+    {
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("carve-reinitialise-loop.wav");
+        constexpr double rate = 44100.0;
+        constexpr int frames = 88200;
+        juce::AudioBuffer<float> loop (2, frames);
+        std::uint32_t noise = 0x12345678u;
+        for (int i = 0; i < frames; ++i)
+        {
+            const int hit = i / 5512;
+            const double t = (i % 5512) / rate;
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            const auto white = (float) noise / 4294967296.0f * 2.0f - 1.0f;
+            const auto tone = (float) std::sin (2.0 * juce::MathConstants<double>::pi * (110.0 * (1 + hit % 5)) * t);
+            const auto envelope = (float) std::exp (-t * 30.0);
+            loop.setSample (0, i, 0.5f * envelope * (tone + 0.3f * white));
+            loop.setSample (1, i, 0.5f * envelope * (tone - 0.3f * white));
+        }
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+        const auto options = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (24);
+        if (auto writer = juce::WavAudioFormat().createWriterFor (stream, options))
+            writer->writeFromAudioSampleBuffer (loop, 0, frames);
+        return file;
+    }
+
+    // What a SoundFont player or a break slicer plays is set from outside
+    // (EditSync); without it both are silent and the check would prove
+    // nothing. The font is TinySoundFont's example (CMakeLists.txt).
+    void giveSource (te::Plugin& plugin)
+    {
+        if (auto* player = dynamic_cast<plugins::SoundFontPlugin*> (&plugin))
+        {
+           #ifdef CARVE_TEST_SOUNDFONT
+            player->setSource (juce::File (CARVE_TEST_SOUNDFONT), 0, 0);
+           #endif
+        }
+        else if (auto* slicer = dynamic_cast<plugins::BreakPlugin*> (&plugin))
+        {
+            static const auto loop = makeTestLoop();
+            std::vector<double> starts;
+            for (int i = 0; i < 16; ++i)
+                starts.push_back (i * 0.125);
+            slicer->setSource (loop, starts, 0.0, 120.0);
+        }
+    }
+
     juce::String describe (double at)
     {
         return at < 0.0 ? juce::String ("same") : "differs from " + juce::String (at, 3) + " s";
@@ -242,6 +296,8 @@ int runReinitialiseChecks (te::Engine& engine)
         }
         tracks[0]->pluginList.insertPlugin (first, 0, nullptr);
         tracks[1]->pluginList.insertPlugin (second, 0, nullptr);
+        giveSource (*first);
+        giveSource (*second);
 
         const auto fresh = render (*first, c.instrument);
         const auto again = render (*first, c.instrument);

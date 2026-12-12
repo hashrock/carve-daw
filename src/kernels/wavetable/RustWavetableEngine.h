@@ -25,7 +25,7 @@ namespace carve::kernels::wt::rust
 
 // A carve-core table, shared as a wt::Table is: whoever holds the last
 // reference frees it, so the audio thread must never be that one
-// (TableExchangeOf sees to it).
+// (kernels::Exchange sees to it).
 using RustTable = CarveWtTable;
 
 // The table the state says the osc plays, built by carve-core from the same
