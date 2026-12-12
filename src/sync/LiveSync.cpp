@@ -15,6 +15,7 @@
 #include "plugins/HostedInstance.h"
 #include "plugins/HostedPlugin.h"
 #include "plugins/LiveShared.h"
+#include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
 
@@ -221,6 +222,14 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
                 keys.insert (key);
             }
             continue;
+        }
+
+        // A drum kit's pads, lit by what its instrument plays (CoreRender).
+        if (generator.hasPads())
+        {
+            const auto monitorKey = LiveShared::monitorKey (generator.getId());
+            LiveShared::obtain<plugins::NoteMonitorKernel> (monitorKey);
+            keys.insert (monitorKey);
         }
 
         // Of another type now: the instance kept from when it was one goes.

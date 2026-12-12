@@ -59,11 +59,6 @@ juce::Identifier AcousticDrumsPlugin::getPropertyId (int pad, Param p)
     return ids[(size_t) (pad * numParams + (int) p)];
 }
 
-fx::BusCompressor::Settings AcousticDrumsPlugin::getCompressorSettings() const
-{
-    return K::makeCompressorSettings (currentValues());
-}
-
 void AcousticDrumsPlugin::readValuesFromState()
 {
     readValues (state, getShared());
@@ -80,36 +75,6 @@ void AcousticDrumsPlugin::readValues (const juce::ValueTree& tree, K::Shared& sh
         }
 
     shared.compressorOn.store ((bool) tree.getProperty ("compOn", false), std::memory_order_relaxed);
-}
-
-void AcousticDrumsPlugin::setValue (int pad, Param p, float value)
-{
-    const auto& spec = K::getParamSpec (p);
-    value = juce::jlimit (spec.minimum, spec.maximum, value);
-    const auto id = getPropertyId (pad, p);
-
-    // An edit of the kit's tree in the song, which this plugin follows. A
-    // knob at its default is no property at all, so a kit nobody touched
-    // stores nothing.
-    auto target = getEditState();
-    const bool atDefault = std::abs (value - spec.defaultValue) < 1.0e-6f;
-    if (atDefault ? ! target.hasProperty (id) : target[id] == juce::var (value))
-        return;
-
-    beginSettingStep ("Acoustic Drums");
-    if (atDefault)
-        target.removeProperty (id, getEditUndoManager());
-    else
-        target.setProperty (id, value, getEditUndoManager());
-}
-
-void AcousticDrumsPlugin::resetPad (int pad)
-{
-    auto target = getEditState();
-    if (auto* um = getEditUndoManager())
-        um->beginNewTransaction ("Acoustic Drums");
-    for (int p = 0; p < numParams; ++p)
-        target.removeProperty (getPropertyId (pad, (Param) p), getEditUndoManager());
 }
 
 void AcousticDrumsPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
@@ -142,11 +107,6 @@ const ctd::Instrument* AcousticDrumsPlugin::getInstrument (int pad)
             return kit->find (alias.of);
 
     return kit->find (id);
-}
-
-ctd::RenderOptions AcousticDrumsPlugin::getRenderOptions (int pad) const
-{
-    return K::makeRenderOptions (pad, getShared().values);
 }
 
 ctd::RenderOptions AcousticDrumsPlugin::getRenderOptions (int pad, const juce::ValueTree& tree)

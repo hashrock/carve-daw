@@ -121,21 +121,29 @@ void DrumPadGrid::setPadState (int pad, const PadInfo& info)
         pads[(size_t) pad].info = info;
 }
 
-void DrumPadGrid::setActivitySource (plugins::NoteMonitorPlugin* source)
+namespace
 {
-    monitor = source;
+    std::uint32_t hitsOf (const plugins::NoteMonitorKernel::Shared& shared, int midiNote)
+    {
+        return shared.hitCounts[(size_t) midiNote].load (std::memory_order_relaxed);
+    }
+} // namespace
+
+void DrumPadGrid::setActivitySource (ActivitySource source)
+{
+    monitor = std::move (source);
 
     // Start from the monitor's current counts rather than from zero, or every
     // pad that was ever hit would flash the moment the window opened.
     for (int pad = 0; pad < drumkit::numPads; ++pad)
     {
         auto& state = pads[(size_t) pad];
-        state.seenHits = source != nullptr ? source->getActivity (drumkit::getNoteForPad (pad)).hits : 0;
+        state.seenHits = monitor != nullptr ? hitsOf (*monitor, drumkit::getNoteForPad (pad)) : 0;
         state.lastHitMs = 0.0;
         state.lit = false;
     }
 
-    if (source != nullptr)
+    if (monitor != nullptr)
         startTimerHz (activityPollHz);
     else
         stopTimer();
@@ -145,12 +153,9 @@ void DrumPadGrid::setActivitySource (plugins::NoteMonitorPlugin* source)
 
 void DrumPadGrid::timerCallback()
 {
-    auto source = monitor.get();
-
-    if (source == nullptr)
+    if (monitor == nullptr)
     {
-        // The monitor went with its track; nothing is sounding through it.
-        setActivitySource (nullptr);
+        stopTimer();
         return;
     }
 
@@ -160,11 +165,13 @@ void DrumPadGrid::timerCallback()
     for (int pad = 0; pad < drumkit::numPads; ++pad)
     {
         auto& state = pads[(size_t) pad];
-        const auto activity = source->getActivity (drumkit::getNoteForPad (pad));
+        const auto note = drumkit::getNoteForPad (pad);
+        const auto hits = hitsOf (*monitor, note);
+        const auto held = monitor->held[(size_t) note].load (std::memory_order_relaxed);
 
-        if (activity.hits != state.seenHits)
+        if (hits != state.seenHits)
         {
-            state.seenHits = activity.hits;
+            state.seenHits = hits;
             state.lastHitMs = now;
         }
 
@@ -182,7 +189,7 @@ void DrumPadGrid::timerCallback()
         if (info.oneShot)
             lit = lit || (info.soundSeconds > 0.0 && sinceHit < info.soundSeconds);
         else
-            lit = lit || (activity.held && (info.soundSeconds <= 0.0 || sinceHit < info.soundSeconds));
+            lit = lit || (held && (info.soundSeconds <= 0.0 || sinceHit < info.soundSeconds));
 
         if (lit != state.lit)
         {

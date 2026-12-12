@@ -1,10 +1,10 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
-
-#include <tracktion_engine/tracktion_engine.h>
 
 #include "EffectParameterWindow.h"
 #include "EffectSlotList.h"
@@ -14,7 +14,10 @@
 #include "TouchUi.h"
 #include "model/SongModel.h"
 
-namespace te = tracktion;
+namespace carve::plugins
+{
+class HostedInstance;
+}
 
 namespace carve::app
 {
@@ -40,7 +43,7 @@ class MixerComponent : public juce::Component,
                        private juce::Timer
 {
 public:
-    MixerComponent (te::Edit&, juce::UndoManager&);
+    explicit MixerComponent (juce::UndoManager&);
     ~MixerComponent() override;
 
     void setSong (model::Song newSong);
@@ -63,11 +66,17 @@ public:
     // Where the meters read: carve-core's playback (empty: silent).
     void setPeakSource (PeakSource source)  { peakSource = std::move (source); }
 
+    // Where the playhead is, in seconds into the song: the tempo an effect's
+    // window draws in (the Ducker's beat) is the song's there. Empty: the
+    // song's start.
+    void setPlayheadSource (std::function<double()> source)  { playheadSeconds = std::move (source); }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
     PeakSource peakSource;
+    std::function<double()> playheadSeconds;
 
     // What every strip shares -- the insert chain, the fader and its readout
     // -- and the four kinds built on it.
@@ -85,17 +94,18 @@ private:
     // The gap that sets the master apart from the generators it sums.
     static constexpr int masterGap = 68;   // wide enough for the add-return button
 
-    // An open editor window, keyed by effect id. The Plugin::Ptr is a strong
-    // reference on purpose: removing the effect drops the track's own
-    // reference, and an external plugin's editor component would then be
-    // holding a freed AudioPluginInstance. Holding on keeps the plugin alive
-    // until the window has gone -- which is why `window` is declared last, so
-    // it is destroyed first.
+    // An open editor window, keyed by effect id, with what it was opened on:
+    // one of Carve's effects by its PLUGIN tree in the song, an external one
+    // by the instance the sync keeps for its model id. The window is stale
+    // once the song has a different one (an undo, a new instrument, a plugin
+    // reloaded). The instance is a strong reference on purpose: the sync lets
+    // go of it when the effect is removed, and the editor would then be
+    // holding a freed AudioPluginInstance -- which is why `window` is
+    // declared last, so it is destroyed first.
     struct OpenEffectWindow
     {
-        // Empty for a master insert: it belongs to no generator.
-        juce::String generatorId;
-        te::Plugin::Ptr plugin;
+        juce::ValueTree state;
+        std::shared_ptr<plugins::HostedInstance> hosted;
         std::unique_ptr<juce::DocumentWindow> window;
     };
 
@@ -132,18 +142,20 @@ private:
     void wireEffectSlots (Strip&);
     void wireEffectSlots (EffectSlotList&, const juce::String& ownerId);
 
-    // Matching a slot to its live plugin is sync::findEffectPlugin's job, for
-    // every kind of owner: the mixer having had its own idea of where a
-    // plugin lives is what closed a return's editor the moment it opened.
-    void openEffectEditor (const juce::String& generatorId, const juce::String& effectId);
+    // An effect is found by its id in the song, whatever chain it is on
+    // (sync::forEachEffect visits every one): the mixer having had its own
+    // idea of where an effect lives is what once closed a return's editor
+    // the moment it opened.
+    std::optional<model::Effect> findEffect (const juce::String& effectId) const;
+    void openEffectEditor (const juce::String& ownerId, const juce::String& effectId);
+    EffectGraphContext makeGraphContext (const juce::String& ownerId, const juce::String& effectId);
     SidechainPicker makeDuckerTriggerPicker (const juce::String& ownerId, const juce::String& effectId);
     void closeEffectWindow (const juce::String& effectId);
 
-    // Drops any window whose plugin the model or EditSync has replaced or
-    // taken away behind our back (an undo, a resync, another view).
+    // Drops any window whose effect the song has replaced or taken away
+    // behind our back (an undo, a resync, another view).
     void closeStaleEffectWindows();
 
-    te::Edit& edit;
     juce::UndoManager& undoManager;
 
     // Declared before the strips so it outlives them: every slider on them

@@ -62,12 +62,6 @@ namespace
     }
 }
 
-double BreakPlugin::getPlaybackRate() const
-{
-    const auto current = getShared().program.get();
-    return current != nullptr ? current->rate : 1.0;
-}
-
 juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared& shared, const juce::File& file,
                              const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm)
 {
@@ -122,12 +116,6 @@ void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& 
                              double repitchLoopBeats, double songBpm)
 {
     loadError = setBreakSource (getShared(), file, sliceStarts, repitchLoopBeats, songBpm);
-}
-
-std::shared_ptr<const BreakPlugin::Audio> BreakPlugin::getAudio() const
-{
-    const auto current = getShared().program.get();
-    return current != nullptr ? current->audio : nullptr;
 }
 
 } // namespace carve::plugins

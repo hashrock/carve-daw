@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -57,6 +59,11 @@ struct EffectDescriptor
     // to what the engine type reads now (tracktion's filter kept its mode as
     // text); nullptr for none.
     void (*migrateState) (juce::ValueTree&) = nullptr;
+
+    // The gain reduction the effect is pulling now, in dB, read from the
+    // Shared the sync keeps for its model id (LiveShared::effectKey): what
+    // its window's meter shows. nullptr for an effect with no such meter.
+    std::function<float()> (*gainReductionOf) (const juce::String& modelKey) = nullptr;
 };
 
 // Every internal insert, in the add menu's order.
@@ -68,6 +75,9 @@ const EffectDescriptor* findEffectDescriptor (const juce::String& type);
 
 // The row for a live plugin, by the type the engine built it as.
 const EffectDescriptor* findEffectDescriptor (te::Plugin&);
+
+// The row for an effect whose PLUGIN tree says `builtType` (its engine type).
+const EffectDescriptor* findBuiltEffectDescriptor (const juce::String& builtType);
 
 // The type the engine builds for a model effect type: the row's engineType,
 // the current type for a legacy one, else the type unchanged.

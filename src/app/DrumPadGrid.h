@@ -2,12 +2,13 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "model/SongModel.h"
-#include "plugins/NoteMonitorPlugin.h"
+#include "plugins/NoteMonitorKernel.h"
 
 namespace carve::app
 {
@@ -120,10 +121,12 @@ public:
     int getBank() const  { return bank; }
     void setBank (int newBank);
 
-    // Where the pads' note-ons are seen: the monitor EditSync keeps in front
-    // of the kit's sampler. Null stops the lights. Polled, and held weakly --
-    // the plugin can go with its track while the grid is up.
-    void setActivitySource (plugins::NoteMonitorPlugin*);
+    // Where the pads' note-ons are seen: the counts carve-core keeps of the
+    // notes handed to the kit's sampler, in the Shared kept for the kit
+    // (plugins::LiveShared::monitorKey). Null stops the lights. Polled.
+    using ActivitySource = std::shared_ptr<const plugins::NoteMonitorKernel::Shared>;
+    void setActivitySource (ActivitySource);
+    const ActivitySource& getActivitySource() const  { return monitor; }
 
     // Height needed for the bank tabs and four rows of pads; the pads take
     // whatever width there is.
@@ -166,7 +169,7 @@ private:
     int selectedPad = 0;
     int bank = 0;
     std::optional<int> dragTargetPad;
-    te::SafeSelectable<plugins::NoteMonitorPlugin> monitor;
+    ActivitySource monitor;
 
     // A filled pad held still for a moment opens its menu, as a right click
     // does: the only way to it with a finger. Each press is numbered so a

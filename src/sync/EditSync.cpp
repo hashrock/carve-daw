@@ -287,7 +287,7 @@ void syncSongToEdit (const model::Song& song, te::Edit& edit, bool rebuildInstru
     { perf::Scope p ("sync.automation"); syncAutomation (song, edit, tracks); }
     { perf::Scope p ("sync.modifiers"); syncModifiers (song, tracks); }
     { perf::Scope p ("sync.returns"); syncReturns (song, edit); }
-    { perf::Scope p ("sync.duckers"); syncDuckerNames (song, edit); syncDuckerTriggers (song, audition); }
+    { perf::Scope p ("sync.duckers"); syncDuckerTriggers (song, audition); }
 
    #if JUCE_DEBUG
     // Every debug session is a search for the class of bug this checks for:

@@ -3,14 +3,10 @@
 #include <functional>
 #include <memory>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "PresetManager.h"
 #include "TouchUi.h"
-#include "plugins/HostedPlugin.h"
+#include "plugins/HostedInstance.h"
 #include "plugins/PluginHost.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {
@@ -23,21 +19,28 @@ namespace carve::app
 class PluginEditorWindow : public juce::DocumentWindow
 {
 public:
-    // Preferred: from the tracktion plugin, which knows both its instance and
-    // the engine whose settings folder the presets live in. The plugin must
-    // have loaded -- there is no editor to show otherwise, which is why both
-    // call sites already test getAudioPluginInstance() first.
-    PluginEditorWindow (plugins::HostedPlugin& plugin, std::function<void()> onCloseCallback)
-        : PluginEditorWindow (*plugin.getAudioPluginInstance(), &plugin, std::move (onCloseCallback))
+    // The instance the sync keeps for the plugin's model id
+    // (plugins::LiveShared), which the window holds while it is open: an
+    // editor must not outlive the instance it edits. The plugin must have
+    // loaded -- there is no editor to show otherwise, which is why the call
+    // site tests getPlugin() first.
+    PluginEditorWindow (std::shared_ptr<plugins::HostedInstance> hostedInstance, std::function<void()> onCloseCallback)
+        : juce::DocumentWindow (hostedInstance->getPlugin()->getName(),
+                                juce::Colours::darkgrey,
+                                juce::DocumentWindow::closeButton),
+          onClose (std::move (onCloseCallback)),
+          hosted (std::move (hostedInstance))
     {
+        setContentOwned (new Content (hosted), true);
+        useSystemTitleBar (*this);
+        centreWithSize (juce::jmax (300, getWidth()), juce::jmax (200, getHeight()));
+        setVisible (true);
+        toFront (true);
     }
 
-    // Instance only: still opens the editor, but with no preset strip, since
-    // a juce::AudioPluginInstance has no route back to the engine.
-    PluginEditorWindow (juce::AudioPluginInstance& instance, std::function<void()> onCloseCallback)
-        : PluginEditorWindow (instance, nullptr, std::move (onCloseCallback))
-    {
-    }
+    // The editor goes before the instance it edits: the content would
+    // otherwise be deleted by ~ResizableWindow, after `hosted` let go.
+    ~PluginEditorWindow() override  { clearContentComponent(); }
 
     void closeButtonPressed() override
     {
@@ -46,34 +49,18 @@ public:
     }
 
 private:
-    PluginEditorWindow (juce::AudioPluginInstance& instance, te::Plugin* pluginForPresets,
-                        std::function<void()> onCloseCallback)
-        : juce::DocumentWindow (instance.getName(),
-                                juce::Colours::darkgrey,
-                                juce::DocumentWindow::closeButton),
-          onClose (std::move (onCloseCallback))
-    {
-        setContentOwned (new Content (instance, pluginForPresets), true);
-        useSystemTitleBar (*this);
-        centreWithSize (juce::jmax (300, getWidth()), juce::jmax (200, getHeight()));
-        setVisible (true);
-        toFront (true);
-    }
-
     // The plugin's editor plus the preset strip. A plugin editor resizes itself
     // -- a preset browser opening inside it, say -- so this follows it and lets
     // the window follow in turn.
     class Content : public juce::Component
     {
     public:
-        Content (juce::AudioPluginInstance& instance, te::Plugin* pluginForPresets)
+        explicit Content (const std::shared_ptr<plugins::HostedInstance>& hosted)
+            : presetBar (std::make_unique<PresetBar> (hosted))
         {
-            if (pluginForPresets != nullptr)
-            {
-                presetBar = std::make_unique<PresetBar> (*pluginForPresets);
-                addAndMakeVisible (*presetBar);
-            }
+            addAndMakeVisible (*presetBar);
 
+            auto& instance = *hosted->getPlugin();
             editor.reset (instance.createEditorAndMakeActive());
 
             if (editor == nullptr)
@@ -108,6 +95,8 @@ private:
     };
 
     std::function<void()> onClose;
+
+    std::shared_ptr<plugins::HostedInstance> hosted;
 };
 
 // Plugin scan/management window wrapping juce::PluginListComponent, over

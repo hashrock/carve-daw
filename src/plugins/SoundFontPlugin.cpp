@@ -5,13 +5,6 @@
 namespace carve::plugins
 {
 
-const std::vector<SoundFontPlugin::Preset>& SoundFontPlugin::getPresets() const
-{
-    static const std::vector<Preset> none;
-    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.UndefReturn): neither arm is null; the analyser loses the static.
-    return font != nullptr ? font->presets : none;
-}
-
 void SoundFontPlugin::setSource (const juce::File& file, int bank, int program)
 {
     JUCE_ASSERT_MESSAGE_THREAD

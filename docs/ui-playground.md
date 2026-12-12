@@ -98,8 +98,7 @@ src/playground/
 
   | フェイク | 本物 | 中身 | これで載ったもの |
   |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | DrumPadGrid、CompressorPanel |
-  | `plugins/NoteMonitorPlugin.h` | `src/plugins/NoteMonitorPlugin.h`（`te::Plugin`） | `getActivity` と、ストーリーが打鍵数を増やす `hit` | DrumPadGrid（パッドが光った状態も） |
+  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | CompressorPanel |
 
   ヘッダではなく実装を差し替えるものもある。`sync::TempoMap`（`src/sync/TempoMap.h`）の本物は
   tracktion のテンポ列の上にあるので、Playground は `src/playground/FakeTempoMap.cpp`（曲の
@@ -278,7 +277,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | 再生エンジン（`OtherTransport`、止まったまま）、テンポ（`FakeTempoMap.cpp`）、メーターのピーク |
 | `LevelMeterView`, `FaderLookAndFeel` | なし（ピークはストーリーが渡す。テーパーは `FaderTaper.h`） |
 | `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` は tracktion なし） |
-| `DrumPadGrid` | `plugins::NoteMonitorPlugin`、`te::SafeSelectable` |
+| `DrumPadGrid` | なし（パッドの光は `NoteMonitorKernel::Shared` の打鍵数。ストーリーが増やす） |
 | `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |
 | `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |
 

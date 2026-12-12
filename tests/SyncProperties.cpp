@@ -46,6 +46,8 @@
 #include "plugins/CorePlugin.h"
 #include "kernels/distortion/Distortion.h"
 #include "plugins/FactoryPresets.h"
+#include "plugins/InstrumentTargets.h"
+#include "plugins/LiveShared.h"
 #include "plugins/Parameter.h"
 #include "model/SampleSongs.h"
 #include "model/DemoSong.h"
@@ -843,22 +845,22 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
 }
 
 // The singer's Character menu sets a subset of the knobs a voice preset sets,
-// from the same list; picking one must read back as that one.
+// from the same list; picking one must read back as that one. On what the
+// window edits: the generator's tree in the song, through its history.
 TEST_CASE ("A singer's character reads back as itself", "[sync][presets]")
 {
     auto song = Song::create ("Characters");
-    song.addGenerator ("V", Generator::vocalModelType, nullptr);
+    juce::UndoManager um;
+    auto generator = song.addGenerator ("V", Generator::vocalModelType, &um);
+    generator.setInternalState (juce::ValueTree ("PLUGIN").setProperty ("type", carve::plugins::VocalModelTarget::xmlTypeName, nullptr), &um);
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::syncSongToEdit (song, *edit);
-
-    auto* singer = dynamic_cast<carve::plugins::VocalModelPlugin*> (sync::findInstrumentPlugin (*te::getAudioTracks (*edit)[0]));
-    REQUIRE (singer != nullptr);
+    carve::plugins::VocalModelTarget singer ({ carve::plugins::LiveShared::instrumentKey (generator.getId()),
+                                               generator.getInternalState (carve::plugins::VocalModelTarget::xmlTypeName), &um });
 
     for (int i = 0; i < carve::voice::vocal::numCharacters; ++i)
     {
-        singer->applyCharacter (i);
-        CHECK (singer->findCurrentCharacter() == i);
+        singer.applyCharacter (i);
+        CHECK (singer.findCurrentCharacter() == i);
     }
 }
 

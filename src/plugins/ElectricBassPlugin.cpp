@@ -55,12 +55,4 @@ void ElectricBassPlugin::readSwitches (const juce::ValueTree& v, K::Shared& shar
     shared.ampOn.store ((bool) v.getProperty ("ampOn", false), std::memory_order_relaxed);
 }
 
-void ElectricBassPlugin::setTechnique (Technique t)
-{
-    writeSetting ("technique", t == Technique::pluck ? "pluck" : t == Technique::slide ? "slide" : "hammer", "Technique");
-}
-
-fx::BassAmp::Settings ElectricBassPlugin::getAmpSettings() const  { return K::makeAmpSettings (currentValues()); }
-bass::Options ElectricBassPlugin::makeOptions() const            { return K::makeOptions (currentValues()); }
-
 } // namespace carve::plugins

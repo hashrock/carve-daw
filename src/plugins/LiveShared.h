@@ -41,6 +41,11 @@ public:
     static juce::String instrumentKey (const juce::String& generatorId)  { return "inst:" + generatorId; }
     static juce::String effectKey (const juce::String& effectId)         { return "fx:" + effectId; }
 
+    // What a drum kit's pads read of the notes its instrument is handed
+    // (NoteMonitorKernel): a key of its own, since the instrument's Shared
+    // is the sampler's.
+    static juce::String monitorKey (const juce::String& generatorId)     { return "mon:" + generatorId; }
+
     // The Shared of `key`'s plugin, made now if it has none (or one of
     // another type: the generator's instrument was changed).
     template <kernels::PluginKernel K>

@@ -1171,6 +1171,24 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - **ミキサーのエフェクトのウィンドウ**。`MixerComponent` と `MixerWindow` は、エフェクトのエディターを開くためだけに Edit を受け取る (`findEffectPlugin` で殻の `te::Plugin` を探す、`te::Plugin::Ptr` で開いている間それを保つ、Ducker のトリガーの選択で `findEffectChainSite`)。13c2 の 2 (エディターを殻から離す) と一緒に消す。
 - `EffectGraphs.cpp` (Ducker のグラフが 1 拍の秒数を求めるところ) と `CoreSongBench.cpp` は、まだ Edit のトランスポートを読む。13c から Edit のトランスポートは動かないので、Ducker のグラフはいつも曲の頭のテンポを使う (テンポが変わる曲でだけずれる)。殻の `DuckerPlugin` を読むグラフなので、エディターと一緒に直す。
 
+### 段階 3 の 13d の前に (B2・B2b): エディターを殻から離す (2026-12-13)
+
+13c2 の「まだ止めているもの」の 2 (エディター) と、B3 の残り (ミキサーのエフェクトのウィンドウ、Ducker のグラフのテンポ)。エディターはもう殻 (`te::Plugin`) を受け取らない。
+
+- **ターゲット** (`src/plugins/PluginTarget.h`)。ウィンドウが編集するものは、プラグインの model id (`LiveShared::instrumentKey` / `effectKey`)、曲の中の PLUGIN の木、曲の UndoManager の 3 つ (`PluginRef`)。ツマミは `plugins::Parameter` で木に書き、ツマミでない設定は `ModelBound::writeSetting` で書く (13a、13a2)。メーターや押されている鍵盤など、鳴らして初めて分かるものは、model id で `LiveShared` の Shared から読む。ウィンドウはターゲットを自分で持つので、下から消されることはない。プラグインが曲から消えたら (`isInSong`)、自分を止める。
+- **楽器のエディター (B2)**。11 種 (Slate、DrumSynth、Piano、BassModel、ElectricBass、AcousticDrums、VocalModel、GabberKick、SoundFont、Break、Utau) と Wavetable の操作部が、種類ごとのターゲット (`src/plugins/InstrumentTargets.h`) を編集する。ターゲットは殻と同じ名前を持ち、殻の static の補助関数を共有するので、両方が同じものを保存する。`InstrumentEditorBase` は tracktion を include しない。
+- **エフェクトのウィンドウ (B2b)**。`EffectParameterWindow` は `EffectWindowSource` (`PluginRef`、グラフの文脈、サイドチェーンの選択肢) から開く。ツマミの一覧はカーネルの表から作る (`EffectTarget`、`src/plugins/EffectTargets.h`)。
+  - グラフ (`createEffectGraph`) は PLUGIN の型で引く表になった。EQ、Overtop、Stereo Imager、Bus Compressor、Ducker の 5 つ。型ごとのターゲットを持つ。
+  - ゲインリダクションのメーターは、エフェクトの型の表 (`EffectDescriptor::gainReductionOf`) が model id の Shared から読む。殻の `GainReductionSource` は消した。
+  - エフェクトが鳴っているか (メーターを 0 に戻すか) は、殻の `isEnabled` でなく、曲の EFFECT の `enabled` と、マスタリングのチェーンならマスタリングモードで決める (ミキサーが `EffectGraphContext::isActive` として渡す)。
+  - Ducker のグラフの 1 拍の秒数は、アプリの `Transport` の位置での `sync::TempoMap` のテンポ。前は Edit のトランスポートを読んでいて、13c からは動かないので、いつも曲の頭のテンポだった。トリガーにしているキックの名前も、殻 (`syncDuckerNames` が書いていた) でなく曲から読む。
+- **ミキサー**。`MixerComponent` と `MixerWindow` は Edit を受け取らない。エフェクトは曲の中を id で探す (`sync::forEachEffect`)。開いたウィンドウは、開いたときの PLUGIN の木 (外部プラグインなら `HostedInstance`) を覚え、曲がそれと違うものを持ったら閉じる。
+- **外部プラグインのエディター**。`PluginEditorWindow` は、sync が model id で持つ `HostedInstance` から開き、開いている間それを持つ。エディターはインスタンスより先に消す。プリセットの帯もそのインスタンスに対して働く。`PresetBar (te::Plugin&)` と `PluginPresets (te::Plugin&)` は消した。
+- **ドラムキットのパッド**。carve-core が、ドラムキットの楽器に渡す MIDI を数える (`NoteMonitorKernel`、`CoreRender` の再生のときだけ)。数は model id で `LiveShared::monitorKey` の Shared に置き、パッドはそれを読む。音は変えない。13c から Edit が鳴らないので、パッドは再生しても光らなくなっていた。音の長さ (光る長さ) は、sync が埋めるサンプラーの Shared から読む。UI Playground の `NoteMonitorPlugin` の代役は消した。
+- **殻の片付け**。エディターだけが使っていた殻のメソッドを消した: 名前付きのツマミ (`ParameterPtr`)、メーターや状態を読むもの、エディターから設定を書くもの (`setTechnique`、`applyCharacter`、`importTable` など)。殻に残っているのは、tracktion に見せるためのものと、ターゲットや carve-core が共有する static の補助関数だけ。キャラクターのテストは、`VocalModelTarget` で曲の木に対して回す。
+- **ベンチ** (`CoreSongBench.cpp`) は、アプリの `Transport` で頭に戻して止める。DrumSynth のプリセットはターゲットに当てる。
+- 使われていなかった「サンプルを読み込み中」の進捗 (Edit のサンプラーを数えていて、読み込みが同期なので一度も出なかった) を消した。リファレンスプレイヤーのクリップの開始位置は、Edit のテンポでなく `TempoMap` で求める。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

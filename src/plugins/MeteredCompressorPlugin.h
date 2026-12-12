@@ -1,6 +1,5 @@
 #pragma once
 
-#include "GainReduction.h"
 #include "KernelPlugin.h"
 #include "kernels/compressor/Compressor.h"
 #include "kernels/plugin/RustPort.h"
@@ -20,8 +19,7 @@ using CompressorKernel = kernels::Ported<kernels::compressor::Compressor>;
 // Beyond the kernel's parameters it has what the mixer's sidechain needs:
 // a third input channel for the trigger (getChannelNames), and the
 // sidechainTrigger property MixerSync sets when a source is wired to it.
-class MeteredCompressorPlugin final : public KernelPlugin<CompressorKernel>,
-                                      public GainReductionSource
+class MeteredCompressorPlugin final : public KernelPlugin<CompressorKernel>
 {
 public:
     explicit MeteredCompressorPlugin (te::PluginCreationInfo);
@@ -31,12 +29,6 @@ public:
 
     void getChannelNames (juce::StringArray* ins, juce::StringArray* outs) override;
     void applyToBuffer (const te::PluginRenderContext&) override;
-
-    // Zero or less, in dB; zero while there is nothing to compress.
-    float getGainReductionDb() const noexcept override
-    {
-        return getShared().reductionDb.load (std::memory_order_relaxed);
-    }
 };
 
 } // namespace carve::plugins

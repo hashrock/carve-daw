@@ -22,8 +22,7 @@
 
 #include "kernels/wavetable/WavetableDsp.h"
 #include "plugins/FactoryPresets.h"
-#include "plugins/DrumSynthPlugin.h"
-#include "plugins/WavetablePlugin.h"
+#include "plugins/InstrumentTargets.h"
 
 namespace carve::app
 {
@@ -56,7 +55,7 @@ namespace
     juce::ValueTree wavetableState (const juce::var& j)
     {
         juce::ValueTree s ("PLUGIN");
-        s.setProperty (te::IDs::type, plugins::WavetablePlugin::xmlTypeName, nullptr);
+        s.setProperty ("type", plugins::WavetableTarget::xmlTypeName, nullptr);
 
         auto set = [&s] (const juce::var& from, const char* key, const juce::String& id)
         {
@@ -135,17 +134,16 @@ namespace
     }
 
     // A factory preset by name, then any knob the JSON sets on top of it.
-    juce::ValueTree drumSynthState (te::Edit& edit, const juce::var& j)
+    juce::ValueTree drumSynthState (const juce::var& j)
     {
-        auto plugin = edit.getPluginCache().createNewPlugin (plugins::DrumSynthPlugin::xmlTypeName, {});
-        if (plugin == nullptr)
-            return {};
+        // A tree of its own (no model id, no song), which the preset writes.
+        plugins::DrumSynthTarget target ({});
 
         if (j.hasProperty ("preset"))
-            plugins::presets::applyFactoryPreset (*plugin, plugins::presets::getFactoryPresetNames (*plugin).indexOf (j["preset"].toString()));
+            plugins::presets::applyFactoryPreset (target, plugins::presets::getFactoryPresetNames (target.getPluginType())
+                                                              .indexOf (j["preset"].toString()));
 
-        auto s = plugin->state.createCopy();
-        s.removeProperty (te::IDs::id, nullptr);
+        auto s = target.getEditState().createCopy();
 
         if (const auto* props = j.getDynamicObject())
             for (const auto& p : props->getProperties())
@@ -227,7 +225,7 @@ namespace
 
     struct Bench final : juce::Timer
     {
-        Bench (AudioDevices& d, te::Edit& ed, double s, std::function<void()> play) : devices (d), edit (ed), seconds (s)
+        Bench (AudioDevices& d, Transport& t, double s, std::function<void()> play) : devices (d), transport (t), seconds (s)
         {
             auto& adm = devices.getDeviceManager();
 
@@ -244,7 +242,7 @@ namespace
             // as it goes back in, and a play before that is lost.
             juce::Timer::callAfterDelay (500, [this, play]
             {
-                edit.getTransport().setPosition (te::TimePosition());
+                transport.setPosition (0.0);
                 play();
                 timed->peak = 0.0f;
                 started = juce::Time::getMillisecondCounterHiRes();
@@ -280,7 +278,7 @@ namespace
             if (elapsed >= seconds)
             {
                 stopTimer();
-                edit.getTransport().stop (false, false);
+                transport.stop();
                 std::printf ("done: worst peak load %.1f%%, overruns %llu, xruns %d, output peak %.2f dBFS\n", worst * 100.0,
                              (unsigned long long) timed->overruns.load(), adm.getXRunCount(),
                              juce::Decibels::gainToDecibels (timed->outputPeak.load(), -200.0f));
@@ -290,7 +288,7 @@ namespace
         }
 
         AudioDevices& devices;
-        te::Edit& edit;
+        Transport& transport;   // the app's, which carve-core plays from
         const double seconds;
         juce::AudioIODeviceCallback* tracktionCallback = nullptr;
         std::unique_ptr<TimedCallback> timed;
@@ -328,7 +326,7 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
 
         auto generator = built.addGenerator (track["name"].toString(),
                                             wavetable ? model::Generator::wavetableType : model::Generator::drumSynthType, nullptr);
-        generator.setInternalState (wavetable ? wavetableState (instrument) : drumSynthState (*edit, instrument), nullptr);
+        generator.setInternalState (wavetable ? wavetableState (instrument) : drumSynthState (instrument), nullptr);
         generator.setVolumeDb ((float) (double) track["volumeDb"], nullptr);
         generator.setPan ((float) (double) track["pan"], nullptr);
         generator.setMuted ((bool) track["mute"], nullptr);
@@ -361,7 +359,7 @@ void MainComponent::startCoreSongBench (const juce::File& file, double seconds, 
 
         // As the play button does, in song mode: the whole arrangement.
         transportBar->setPatternMode (false);
-        coreSongBench = std::make_unique<Bench> (devices, *edit, seconds, [this] { transportBar->togglePlay(); });
+        coreSongBench = std::make_unique<Bench> (devices, transportBar->getTransport(), seconds, [this] { transportBar->togglePlay(); });
     });
 }
 

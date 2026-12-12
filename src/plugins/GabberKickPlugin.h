@@ -39,14 +39,8 @@ public:
     gabber::Patch getPatch() const;
     void setPatch (const gabber::Patch&);
 
-    // The factory preset the patch currently is, or -1 once it has been edited.
-    int getMatchingFactoryPreset() const;
-
     // Moves whenever the patch actually changes, however it was changed.
     std::uint64_t getPatchRevision() const;
-
-    // Null until the first render is done.
-    std::shared_ptr<const RenderedKick> getRenderedKick() const  { return getShared().kicks.get(); }
 
     // The time spent rendering the kick, on its thread or in initialise().
     double getBackgroundSeconds() const noexcept override   { return renderTime.getSeconds(); }

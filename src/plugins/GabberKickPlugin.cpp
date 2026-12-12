@@ -62,11 +62,6 @@ gabber::Patch GabberKickPlugin::getPatch() const
     return latestPatch;
 }
 
-int GabberKickPlugin::getMatchingFactoryPreset() const
-{
-    return findFactoryPreset (getPatch());
-}
-
 int GabberKickPlugin::findFactoryPreset (const gabber::Patch& patch)
 {
     // The stages compared as stored text: a curve that has been through the
@@ -188,7 +183,7 @@ void GabberKickPlugin::renderIfStale()
         rate = renderRate;
     }
 
-    if (const auto current = getRenderedKick();
+    if (const auto current = getShared().kicks.get();
         current != nullptr && current->revision == revision && juce::exactlyEqual (current->sampleRate, rate))
         return;
 
@@ -211,7 +206,7 @@ std::shared_ptr<const GabberKickPlugin::RenderedKick> GabberKickPlugin::renderKi
 
 bool GabberKickPlugin::isRenderPending() const
 {
-    const auto kick = getRenderedKick();
+    const auto kick = getShared().kicks.get();
     return kick == nullptr || kick->revision != getPatchRevision();
 }
 

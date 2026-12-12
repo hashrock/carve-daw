@@ -7,9 +7,6 @@
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
 #include "../plugins/BuiltinEffects.h"
-#include "../plugins/BusCompressorPlugin.h"
-#include "../plugins/DuckerPlugin.h"
-#include "../plugins/StereoImagerPlugin.h"
 #include "kernels/plugin/RustPort.h"
 
 namespace carve::app
@@ -42,7 +39,7 @@ namespace
 } // namespace
 
 //==============================================================================
-EqualiserGraph::EqualiserGraph (plugins::EqualiserPlugin& eq) : plugin (eq)
+EqualiserGraph::EqualiserGraph (plugins::PluginRef ref) : plugin (std::move (ref))
 {
     setWantsKeyboardFocus (false);
     startTimerHz (15);
@@ -373,7 +370,8 @@ namespace
     constexpr float meterDecayDb = 1.5f;
 } // namespace
 
-OvertopGraph::OvertopGraph (plugins::OvertopPlugin& overtop) : plugin (overtop)
+OvertopGraph::OvertopGraph (plugins::PluginRef ref, std::function<bool()> isActiveTest)
+    : plugin (std::move (ref)), isActive (std::move (isActiveTest))
 {
     startTimerHz (30);
 }
@@ -529,7 +527,7 @@ void OvertopGraph::timerCallback()
 
     // A bypassed plugin is not called at all, so its last reading would
     // otherwise sit there.
-    const auto live = plugin->isEnabled();
+    const auto live = isActive == nullptr || isActive();
 
     for (int band = 0; band < 3; ++band)
     {
@@ -551,7 +549,7 @@ class StereoImagerGraph : public graphs::HandleGraph,
 public:
     static constexpr int preferredHeight = 130;
 
-    explicit StereoImagerGraph (plugins::StereoImagerPlugin& p) : plugin (&p)
+    explicit StereoImagerGraph (plugins::PluginRef ref) : plugin (std::move (ref))
     {
         setTooltip (TRANS ("Drag across for Mono Below (to the far left for off), up and down for Width"));
         startTimerHz (15);
@@ -561,7 +559,7 @@ protected:
     static constexpr double lowHz = 20.0, highHz = 20000.0;
     static constexpr float maxWidth = 200.0f;
 
-    plugins::StereoImagerPlugin* get() const  { return dynamic_cast<plugins::StereoImagerPlugin*> (plugin.get()); }
+    plugins::StereoImagerTarget* get() const  { return plugin.get(); }
 
     juce::Rectangle<float> getPlotArea() const override  { return getLocalBounds().toFloat().reduced (6.0f, 4.0f).withTrimmedBottom (14.0f); }
 
@@ -596,7 +594,7 @@ protected:
 
         const auto width = imager->width->getCurrentValue();
         const auto cutoff = imager->monoBelow->getCurrentValue();
-        const bool mono = cutoff > plugins::StereoImagerPlugin::monoOff + 0.5f;
+        const bool mono = cutoff > plugins::StereoImagerTarget::monoOff + 0.5f;
 
         juce::Path widthCurve;
         for (float x = p.getX(); x <= p.getRight(); x += 2.0f)
@@ -639,7 +637,7 @@ protected:
         return { { { xFor (cutoff), yFor (imager->width->getCurrentValue()) }, juce::Colour (graphs::colours::violet),
                    "Width " + imager->width->getCurrentValueAsStringWithLabel(),
                    "mono below " + imager->monoBelow->getCurrentValueAsStringWithLabel(),
-                   cutoff <= plugins::StereoImagerPlugin::monoOff + 0.5f } };
+                   cutoff <= plugins::StereoImagerTarget::monoOff + 0.5f } };
     }
 
     int handleForEmptyClick (juce::Point<float>) override  { return 0; }
@@ -664,7 +662,7 @@ protected:
         imager->width->setParameter (juce::jlimit (0.0f, maxWidth, std::round (w)), juce::sendNotification);
 
         const auto hz = (float) hzFor (position.x);
-        imager->monoBelow->setParameter (hz < 25.0f ? plugins::StereoImagerPlugin::monoOff : juce::jmin (500.0f, std::round (hz)),
+        imager->monoBelow->setParameter (hz < 25.0f ? plugins::StereoImagerTarget::monoOff : juce::jmin (500.0f, std::round (hz)),
                                          juce::sendNotification);
     }
 
@@ -682,57 +680,74 @@ protected:
         if (auto* imager = get())
         {
             imager->width->setParameter (100.0f, juce::sendNotification);
-            imager->monoBelow->setParameter (plugins::StereoImagerPlugin::monoOff, juce::sendNotification);
+            imager->monoBelow->setParameter (plugins::StereoImagerTarget::monoOff, juce::sendNotification);
         }
     }
 
 private:
     void timerCallback() override  { repaint(); }
 
-    te::SafeSelectable<te::Plugin> plugin;
+    HeldTarget<plugins::StereoImagerTarget> plugin;
 };
 
 //==============================================================================
-EffectGraph createEffectGraph (te::Plugin& plugin)
+namespace
 {
-    if (auto* imager = dynamic_cast<plugins::StereoImagerPlugin*> (&plugin))
-        return { std::make_unique<StereoImagerGraph> (*imager), StereoImagerGraph::preferredHeight };
-
-    if (auto* eq = dynamic_cast<plugins::EqualiserPlugin*> (&plugin))
-        return { std::make_unique<EqualiserGraph> (*eq), EqualiserGraph::preferredHeight };
-
-    if (auto* overtop = dynamic_cast<plugins::OvertopPlugin*> (&plugin))
-        return { std::make_unique<OvertopGraph> (*overtop), OvertopGraph::preferredHeight };
-
-    // The drum kit's compressor, drawn as it is in the kit's own panel.
-    if (auto* bus = dynamic_cast<plugins::BusCompressorPlugin*> (&plugin))
-        return { std::make_unique<CompressorPanel<plugins::BusCompressorPlugin>> (
-                     *bus, [alive = te::SafeSelectable<te::Plugin> (bus)] { return alive != nullptr; }, true), 150 };
-
-    if (auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (&plugin))
+    // One row per effect type with a picture.
+    struct GraphRow
     {
+        juce::String pluginType;
+        std::function<EffectGraph (const plugins::PluginRef&, const EffectGraphContext&)> make;
+    };
+
+    EffectGraph duckerGraph (const plugins::PluginRef& ref, const EffectGraphContext& context)
+    {
+        auto ducker = std::make_shared<plugins::DuckerTarget> (ref);
         DuckerGraph::Source source { ducker->depth, ducker->attack, ducker->hold,
                                      ducker->release, ducker->sync, ducker->curve };
 
-        te::SafeSelectable<te::Plugin> alive (ducker);
-        auto get = [alive]() -> plugins::DuckerPlugin* { return dynamic_cast<plugins::DuckerPlugin*> (alive.get()); };
-
-        source.isAlive = [get] { return get() != nullptr; };
-        source.triggerName = [get] { auto* d = get(); return d != nullptr ? d->getTriggerName() : juce::String(); };
-        source.secondsSinceTrigger = [get] { auto* d = get(); return d != nullptr ? d->getSecondsSinceTrigger() : -1.0; };
-        source.secondsPerBeat = [get]
-        {
-            auto* d = get();
-
-            if (d == nullptr)
-                return 0.5;
-
-            const auto now = d->edit.getTransport().getPosition();
-            return 1.0 / d->edit.tempoSequence.getBeatsPerSecondAt (now);
-        };
+        source.isAlive = [ducker] { return ducker->isInSong(); };
+        source.triggerName = [context] { return context.triggerName != nullptr ? context.triggerName() : juce::String(); };
+        source.secondsSinceTrigger = [ducker] { return ducker->getSecondsSinceTrigger(); };
+        source.secondsPerBeat = [context] { return context.secondsPerBeat != nullptr ? context.secondsPerBeat() : 0.5; };
 
         return { std::make_unique<DuckerGraph> (std::move (source)), DuckerGraph::preferredHeight };
     }
+
+    const std::vector<GraphRow>& getGraphTable()
+    {
+        static const std::vector<GraphRow> table
+        {
+            { plugins::StereoImagerTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
+              { return EffectGraph { std::make_unique<StereoImagerGraph> (ref), StereoImagerGraph::preferredHeight }; } },
+            { plugins::EqualiserTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
+              { return EffectGraph { std::make_unique<EqualiserGraph> (ref), EqualiserGraph::preferredHeight }; } },
+            { plugins::OvertopTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext& context)
+              { return EffectGraph { std::make_unique<OvertopGraph> (ref, context.isActive), OvertopGraph::preferredHeight }; } },
+
+            // The drum kit's compressor, drawn as it is in the kit's own panel.
+            { plugins::BusCompressorTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
+              {
+                  auto bus = std::make_shared<plugins::BusCompressorTarget> (ref);
+                  auto panel = std::make_unique<CompressorPanel<plugins::BusCompressorTarget>> (
+                      *bus, [bus] { return bus->isInSong(); }, true);
+                  return EffectGraph { std::move (panel), 150, std::move (bus) };
+              } },
+
+            { plugins::DuckerTarget::xmlTypeName, duckerGraph },
+        };
+
+        return table;
+    }
+} // namespace
+
+EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext context)
+{
+    const auto type = ref.state["type"].toString();
+
+    for (const auto& row : getGraphTable())
+        if (row.pluginType == type)
+            return row.make (ref, context);
 
     return {};
 }

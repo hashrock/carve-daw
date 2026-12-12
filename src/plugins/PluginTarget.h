@@ -40,14 +40,14 @@ struct PluginRef
 class PluginTarget : public ModelBound
 {
 public:
-    PluginTarget (PluginRef ref, const char* pluginType)
+    PluginTarget (PluginRef ref, const juce::String& pluginType)
         : key (std::move (ref.key)), state (ref.state), undoManager (ref.undoManager),
           root (ref.state.getRoot())
     {
         if (! state.isValid())
         {
             state = juce::ValueTree ("PLUGIN");
-            state.setProperty ("type", juce::String (pluginType), nullptr);
+            state.setProperty ("type", pluginType, nullptr);
             undoManager = nullptr;
         }
     }

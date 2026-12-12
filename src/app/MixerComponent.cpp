@@ -7,13 +7,13 @@
 #include "Fonts.h"
 #include "IconButton.h"
 
-#include "../sync/EffectChains.h"
-
 #include "LevelMeterView.h"
 #include "plugins/EffectTypes.h"
-#include "plugins/HostedPlugin.h"
+#include "plugins/HostedInstance.h"
+#include "plugins/LiveShared.h"
 
-#include "sync/EngineIds.h"
+#include "sync/SongPlugins.h"
+#include "sync/TempoMap.h"
 
 namespace carve::app
 {
@@ -31,11 +31,6 @@ namespace
     constexpr int groupRowHeight = forTouch (16, touchTarget::smallRow);
     constexpr int sendRowHeight = forTouch (14, touchTarget::smallRow);
     constexpr int panRowHeight = forTouch (18, touchTarget::smallRow);
-
-    // Stamped on to the tracktion plugin by EditSync, and the only way back
-    // from a model Effect to the live plugin that plays it. EditSync keeps its
-    // own copy of the name; there is no shared header to put it in yet.
-    using sync::effectIdProperty;
 
     // The name of the group a generator feeds, or nothing. One place, because
     // three of them want it and a group renamed under a strip must not leave
@@ -143,8 +138,7 @@ public:
 class MixerComponent::Strip : public juce::Component
 {
 public:
-    // ownerId is what the chain's EFFECTS node hangs off, and what
-    // sync::findEffectPlugin resolves to a live plugin: a generator's,
+    // ownerId is what the chain's EFFECTS node hangs off: a generator's,
     // group's or return's id, or nothing for the master.
     Strip (juce::String ownerIdToUse, model::EffectChain chain, juce::UndoManager& um)
         : undoManager (um),
@@ -547,22 +541,19 @@ private:
 };
 
 //==============================================================================
-// The master bus: the Edit's master fader, the level at the very end of the
-// graph, and the master insert chain -- which is where a limiter across the
-// mix goes.
+// The master bus: the master fader, the level at the very end of the graph,
+// and the master insert chain -- which is where a limiter across the mix
+// goes.
 //
 // Like every other strip it edits the song model -- the MASTER node's level
-// and its EFFECTS, the same EFFECT nodes a generator carries -- so master moves
-// undo and save, and EditSync pushes them into the Edit's master plugins. Only
-// the meter reads the Edit, since the level at the end of the graph exists
-// nowhere else.
+// and its EFFECTS, the same EFFECT nodes a generator carries -- so master
+// moves undo and save, and carve-core plays them from there.
 class MixerComponent::MasterStrip : public Strip,
                                     private juce::ValueTree::Listener
 {
 public:
     // The master's own chain belongs to no generator, so its owner id is
-    // empty -- what openEffectEditor and findEffectPlugin take to mean the
-    // master.
+    // empty -- what the song's automation targets take to mean the master.
     MasterStrip (model::MasterBus busToShow, juce::UndoManager& um)
         : Strip ({}, busToShow.getEffectChain(), um),
           bus (std::move (busToShow)),
@@ -592,8 +583,7 @@ public:
         nameLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe0a24f));
         nameLabel.setText ("MASTER", juce::dontSendNotification);
 
-        // Through the model, like every other fader, so it saves and undoes;
-        // EditSync pushes it into the Edit's master volume.
+        // Through the model, like every other fader, so it saves and undoes.
         setUpFader (FaderLookAndFeel::FaderKind::master, model::MasterBus::defaultVolumeDb,
                     [this] (float db) { bus.setVolumeDb (db, &undoManager); });
 
@@ -955,8 +945,8 @@ private:
 };
 
 //==============================================================================
-MixerComponent::MixerComponent (te::Edit& editToShow, juce::UndoManager& um)
-    : edit (editToShow), undoManager (um)
+MixerComponent::MixerComponent (juce::UndoManager& um)
+    : undoManager (um)
 {
     // The strips inherit it, so every fader, pan and send is a hardware one.
     setLookAndFeel (&faderLookAndFeel);
@@ -1166,7 +1156,7 @@ void MixerComponent::rebuildStrips()
     // The master strip binds to the song's master bus at construction the way
     // a channel strip binds to its generator, so a new song -- and setSong
     // always follows construction -- needs a new strip. Building it against
-    // the placeholder song left the fader writing into a tree EditSync never
+    // the placeholder song left the fader writing into a tree no engine ever
     // saw, which is why it used to do nothing.
     masterStrip = std::make_unique<MasterStrip> (song.getMasterBus(), undoManager);
 
@@ -1343,7 +1333,50 @@ void MixerComponent::setMasteringMode (bool on)
         masterStrip->setMasteringMode (on);
 }
 
-void MixerComponent::openEffectEditor (const juce::String& generatorId, const juce::String& effectId)
+std::optional<model::Effect> MixerComponent::findEffect (const juce::String& effectId) const
+{
+    std::optional<model::Effect> found;
+    sync::forEachEffect (song, [&found, &effectId] (model::Effect effect)
+    {
+        if (! found && effect.getId() == effectId)
+            found = std::move (effect);
+    });
+    return found;
+}
+
+// What only the mixer knows of an effect its window draws: whether it plays
+// (enabled, and for the mastering chain's, in mastering mode -- the chain is
+// bypassed otherwise), the Ducker's kick, and the tempo at the playhead.
+EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId, const juce::String& effectId)
+{
+    EffectGraphContext context;
+
+    context.isActive = [this, ownerId, effectId]
+    {
+        const auto effect = findEffect (effectId);
+        return effect && effect->isEnabled() && (ownerId != model::MasteringChain::ownerId || masteringMode);
+    };
+
+    context.triggerName = [this, effectId]
+    {
+        if (const auto effect = findEffect (effectId))
+            if (const auto kick = song.findDuckerTrigger (*effect))
+                return kick->getName();
+
+        return juce::String();
+    };
+
+    context.secondsPerBeat = [this]
+    {
+        const sync::TempoMap tempo (song);
+        const auto seconds = playheadSeconds != nullptr ? playheadSeconds() : 0.0;
+        return 60.0 / juce::jmax (1.0, tempo.bpmAt (tempo.beatAt (juce::jmax (0.0, seconds))));
+    };
+
+    return context;
+}
+
+void MixerComponent::openEffectEditor (const juce::String& ownerId, const juce::String& effectId)
 {
     if (auto existing = effectWindows.find (effectId); existing != effectWindows.end())
     {
@@ -1351,11 +1384,10 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
         return;
     }
 
-    // "generatorId" may name a return bus instead; both resolve to a track.
-    auto* plugin = sync::findEffectPlugin (song, edit, generatorId, effectId);
+    const auto effect = findEffect (effectId);
 
-    if (plugin == nullptr)
-        return;   // EditSync has not built this one yet
+    if (! effect)
+        return;
 
     // destruction is deferred: the close callback runs inside the window's own
     // member function
@@ -1368,65 +1400,69 @@ void MixerComponent::openEffectEditor (const juce::String& generatorId, const ju
         });
     };
 
-    std::unique_ptr<juce::DocumentWindow> window;
+    OpenEffectWindow open;
 
-    // An external effect brings its own UI; an internal one gets the generic
-    // parameter list, which is all a tracktion plugin can offer.
-    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (plugin))
+    // An external effect (no row in the effect table) brings its own UI, from
+    // the instance the sync keeps for the effect's model id; one of Carve's
+    // gets its knobs, on the effect's tree in the song.
+    const auto* row = plugins::findEffectDescriptor (effect->getType());
+
+    if (row == nullptr)
     {
-        if (external->getAudioPluginInstance() != nullptr)
-            window = std::make_unique<PluginEditorWindow> (*external, std::move (onClose));
+        open.hosted = plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::effectKey (effectId));
+
+        if (open.hosted != nullptr && open.hosted->getPlugin() != nullptr)
+            open.window = std::make_unique<PluginEditorWindow> (open.hosted, std::move (onClose));
     }
     else
     {
+        open.state = effect->getInternalState();
+
+        if (! open.state.isValid())
+            return;   // the sync has not stored this one's settings yet
+
         // The compressor has a sidechain input; the picker lets the user feed
         // another generator into it. The choice is written to the model, so it
-        // saves and undoes like everything else; EditSync routes the audio.
-        std::optional<SidechainPicker> picker;
-        const auto* row = plugins::findEffectDescriptor (*plugin);
-        const auto sidechain = row != nullptr ? row->sidechain : plugins::EffectSidechain::none;
+        // saves and undoes like everything else; the engine routes the audio.
+        EffectWindowSource source { { plugins::LiveShared::effectKey (effectId), open.state, &undoManager },
+                                    makeGraphContext (ownerId, effectId), std::nullopt };
+        const auto sidechain = row->sidechain;
 
         if (sidechain == plugins::EffectSidechain::audio)
         {
-            if (auto generator = song.findGenerator (generatorId))
+            if (auto generator = song.findGenerator (ownerId))
             {
-                if (auto effect = generator->getEffectChain().findEffect (effectId))
+                SidechainPicker built;
+                built.currentSourceId = effect->getSidechainSourceId();
+
+                // Every generator but the one this compressor sits on: a
+                // track feeding its own compressor's trigger is just
+                // ordinary compression with extra steps.
+                for (const auto& sidechainSource : song.getSoundingGenerators())
+                    if (sidechainSource.getId() != ownerId)
+                        built.sources.push_back ({ sidechainSource.getId(), sidechainSource.getName() });
+
+                built.onSourceChanged = [this, effectId] (const juce::String& sourceId)
                 {
-                    SidechainPicker built;
-                    built.currentSourceId = effect->getSidechainSourceId();
-
-                    // Every generator but the one this compressor sits on: a
-                    // track feeding its own compressor's trigger is just
-                    // ordinary compression with extra steps.
-                    for (const auto& source : song.getSoundingGenerators())
-                        if (source.getId() != generatorId)
-                            built.sources.push_back ({ source.getId(), source.getName() });
-
-                    built.onSourceChanged = [this, generatorId, effectId] (const juce::String& sourceId)
+                    if (auto e = findEffect (effectId))
                     {
-                        if (auto g = song.findGenerator (generatorId))
-                        {
-                            if (auto e = g->getEffectChain().findEffect (effectId))
-                            {
-                                undoManager.beginNewTransaction();
-                                e->setSidechainSourceId (sourceId, &undoManager);
-                            }
-                        }
-                    };
+                        undoManager.beginNewTransaction();
+                        e->setSidechainSourceId (sourceId, &undoManager);
+                    }
+                };
 
-                    picker = std::move (built);
-                }
+                source.sidechainPicker = std::move (built);
             }
         }
 
         if (sidechain == plugins::EffectSidechain::kickTrigger)
-            picker = makeDuckerTriggerPicker (generatorId, effectId);
+            source.sidechainPicker = makeDuckerTriggerPicker (ownerId, effectId);
 
-        window = std::make_unique<EffectParameterWindow> (*plugin, std::move (onClose), std::move (picker));
+        open.window = std::make_unique<EffectParameterWindow> (std::move (source), std::move (onClose));
     }
 
-    if (window != nullptr)
-        effectWindows[effectId] = { generatorId, te::Plugin::Ptr (plugin), std::move (window) };
+    if (open.window != nullptr)
+        effectWindows[effectId] = std::move (open);
 }
 
 // The Ducker's trigger: only Kick Designers, and only the ones the model
@@ -1439,26 +1475,16 @@ SidechainPicker MixerComponent::makeDuckerTriggerPicker (const juce::String& own
     built.prefix = TRANS ("Trigger: ");
     built.noneText = TRANS ("Trigger: none (no ducking)");
 
-    auto findEffect = [this, ownerId, effectId]() -> std::optional<model::Effect>
-    {
-        if (auto site = sync::findEffectChainSite (song, edit, ownerId))
-            for (const auto& effect : site->effects)
-                if (effect.getId() == effectId)
-                    return effect;
-
-        return std::nullopt;
-    };
-
-    if (auto effect = findEffect())
+    if (auto effect = findEffect (effectId))
         if (auto kick = song.findDuckerTrigger (*effect))
             built.currentSourceId = kick->getId();
 
     for (const auto& kick : song.getDuckerTriggerCandidates (ownerId))
         built.sources.push_back ({ kick.getId(), kick.getName() });
 
-    built.onSourceChanged = [this, findEffect] (const juce::String& kickId)
+    built.onSourceChanged = [this, effectId] (const juce::String& kickId)
     {
-        if (auto effect = findEffect())
+        if (auto effect = findEffect (effectId))
         {
             undoManager.beginNewTransaction();
             song.setDuckerTrigger (*effect, kickId, &undoManager);
@@ -1481,8 +1507,14 @@ void MixerComponent::closeStaleEffectWindows()
     juce::StringArray stale;
 
     for (const auto& [effectId, open] : effectWindows)
-        if (sync::findEffectPlugin (song, edit, open.generatorId, effectId) != open.plugin.get())
+    {
+        const auto effect = findEffect (effectId);
+        const bool same = effect && (open.hosted != nullptr
+                                         ? plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::effectKey (effectId)) == open.hosted
+                                         : effect->getInternalState() == open.state);
+        if (! same)
             stale.add (effectId);
+    }
 
     // Erasing inside the loop above would invalidate it.
     for (const auto& effectId : stale)

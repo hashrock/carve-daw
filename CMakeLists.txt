@@ -520,7 +520,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/MeteredCompressorPlugin.h
     src/plugins/MeteredCompressorPlugin.cpp
     src/plugins/DelayPlugin.h
-    src/plugins/GainReduction.h
     src/plugins/OvertopPlugin.h
     src/plugins/PitchShifterPlugin.h
     src/plugins/LimiterPlugin.h
@@ -548,6 +547,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/PluginTarget.h
     src/plugins/InstrumentTargets.h
     src/plugins/InstrumentTargets.cpp
+    src/plugins/EffectTargets.h
+    src/plugins/EffectTargets.cpp
     src/plugins/InstrumentData.h
     src/plugins/CtdDecoder.h
     src/plugins/AcousticDrumsKernel.h
@@ -1834,6 +1835,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/LayoutPage.cpp
         # The layout tables the layout stories draw.
         src/plugins/DrumSynthKernel.cpp
+        src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
         # The Wavetable editor's synth: the kernel's, with no engine.
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.

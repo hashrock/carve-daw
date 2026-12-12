@@ -56,21 +56,6 @@ public:
     void setSource (const juce::File&, const std::vector<double>& sliceStarts,
                     double repitchLoopBeats, double songBpm);
 
-    // How fast the loop plays now: 1 as recorded.
-    double getPlaybackRate() const;
-
-    // What setSource last managed to load, or null. For the editor's waveform
-    // and its zero-crossing snap.
-    std::shared_ptr<const Audio> getAudio() const;
-
-    // Why the last file did not load, or empty when it did.
-    juce::String getLoadError() const  { return loadError; }
-
-    // The slice sounding now and how far into the loop it is, for the
-    // editor's playhead; -1 when nothing is.
-    int getPlayingSlice() const       { return getShared().playingSlice.load (std::memory_order_relaxed); }
-    double getPlayingSeconds() const  { return getShared().playingSeconds.load (std::memory_order_relaxed); }
-
 private:
     juce::String loadError;
 

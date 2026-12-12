@@ -44,17 +44,6 @@ public:
     // font does not have falls back to its first. Message thread only.
     void setSource (const juce::File&, int bank, int program);
 
-    // What setSource last managed: the loaded file (empty if none, or if it
-    // could not be read), its presets in bank/program order, and the one
-    // actually playing -- which is not the asked-for one after a fallback.
-    juce::File getLoadedFile() const          { return loadedFile; }
-    const std::vector<Preset>& getPresets() const;
-    int getPlayingBank() const                { return playingBank; }
-    int getPlayingProgram() const             { return playingProgram; }
-
-    // Why the last file did not load, or empty when it did.
-    juce::String getLoadError() const         { return loadError; }
-
 private:
     std::shared_ptr<Font> font;
     juce::File loadedFile;

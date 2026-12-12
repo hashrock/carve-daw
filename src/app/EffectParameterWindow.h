@@ -6,8 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "AudioDevices.h"
 #include "Fonts.h"
 #include "EffectGraphs.h"
@@ -16,11 +14,9 @@
 #include "ParameterRows.h"
 #include "PresetManager.h"
 #include "../plugins/EditorLayouts.h"
-#include "../plugins/GainReduction.h"
-#include "../plugins/MeteredCompressorPlugin.h"
+#include "../plugins/EffectTargets.h"
+#include "../plugins/EffectTypes.h"
 #include "TouchUi.h"
-
-namespace te = tracktion;
 
 namespace carve::app
 {
@@ -34,8 +30,8 @@ namespace carve::app
 // at its defaults.
 //
 // A move is an edit of the song, like the rest of the mixer's: the parameter
-// writes the effect's tree in the model through the song's history, and the
-// sync has the plugin follow (plugins::Parameter, sync/PluginBinding.h).
+// writes the effect's tree in the model through the song's history, which is
+// what carve-core plays from (plugins::Parameter, plugins/EffectTargets.h).
 //
 // The 4OSC editor is the same rows in a structured layout; this one stays a
 // flat list, which is all the parameter list of an effect really is.
@@ -43,13 +39,12 @@ class EffectParameterPanel : public juce::Component,
                              private juce::Timer
 {
 public:
-    explicit EffectParameterPanel (te::Plugin& pluginToEdit)
-        : plugin (pluginToEdit)
+    explicit EffectParameterPanel (plugins::EffectTarget& targetToEdit)
+        : target (targetToEdit)
     {
-        if (auto* bound = dynamic_cast<plugins::ModelBound*> (&pluginToEdit))
-            for (size_t i = 0; i < bound->getNumParameters(); ++i)
-                rows.push_back (std::make_unique<ParameterSliderRow> (
-                                    bound->getParameter (i), [this] { return plugin != nullptr; }));
+        for (size_t i = 0; i < target.getNumParameters(); ++i)
+            rows.push_back (std::make_unique<ParameterSliderRow> (
+                                target.getParameter (i), [this] { return target.isInSong(); }));
 
         for (auto& row : rows)
             addAndMakeVisible (*row);
@@ -85,10 +80,11 @@ public:
 private:
     void timerCallback() override
     {
-        if (plugin == nullptr)
+        if (! target.isInSong())
         {
-            // EditSync deleted the plugin under us; the window is about to be
-            // closed, so stop touching anything until it is.
+            // The effect left the song under us (an undo, another view); the
+            // window is about to be closed, so stop touching anything until
+            // it is.
             setEnabled (false);
             stopTimer();
             return;
@@ -98,7 +94,7 @@ private:
             row->refresh();
     }
 
-    te::SafeSelectable<te::Plugin> plugin;
+    plugins::EffectTarget& target;
     std::vector<std::unique_ptr<ParameterSliderRow>> rows;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectParameterPanel)
@@ -106,8 +102,8 @@ private:
 
 // An effect whose editor is a layout table (plugins/EditorLayouts): the same
 // knobs, menus and graphs the web playground draws from that table, in place
-// of the slider list. Its parameters are the plugin's in table order, which
-// is the order KernelPlugin adds them in.
+// of the slider list. Its parameters are the target's, in the kernel's table
+// order, which is the layout's.
 //
 // Without `withGraphs` the table's graphs are left out: the window has a
 // richer picture of the same thing above (createEffectGraph: the EQ's
@@ -116,9 +112,9 @@ class EffectLayoutPanel : public juce::Component,
                           private juce::Timer
 {
 public:
-    EffectLayoutPanel (te::Plugin& pluginToEdit, const kernels::layout::EditorLayout& layout, bool withGraphs = true)
-        : plugin (pluginToEdit),
-          page (layout, makeParameters (pluginToEdit, layout, withGraphs))
+    EffectLayoutPanel (plugins::EffectTarget& targetToEdit, const kernels::layout::EditorLayout& layout, bool withGraphs = true)
+        : target (targetToEdit),
+          page (layout, makeParameters (layout, withGraphs))
     {
         addAndMakeVisible (page);
         setSize (juce::jmax (EffectParameterPanel::width, page.getPreferredWidth()), page.getPreferredHeight());
@@ -136,27 +132,24 @@ public:
     }
 
 private:
-    std::shared_ptr<LayoutParameters> makeParameters (te::Plugin& p, const kernels::layout::EditorLayout& layout, bool withGraphs)
+    std::shared_ptr<LayoutParameters> makeParameters (const kernels::layout::EditorLayout& layout, bool withGraphs)
     {
-        // A layout is only ever a Carve plugin's (plugins/EditorLayouts).
-        auto* bound = dynamic_cast<plugins::ModelBound*> (&p);
-        jassert (bound != nullptr);
         auto parameters = std::make_shared<EngineLayoutParameters> (
-            [bound] (int index) -> plugins::Parameter& { return bound->getParameter ((size_t) index); },
-            [this, bound] { return bound != nullptr && plugin != nullptr; });
+            [this] (int index) -> plugins::Parameter& { return target.getParameter ((size_t) index); },
+            [this] { return target.isInSong(); });
 
         // No graph source: getGraph says no, and the page leaves the box out.
         if (! withGraphs)
             return parameters;
 
-        // The rate playback runs at, which the plugin is prepared for.
+        // The rate playback runs at, which the kernel is prepared for.
         parameters->setGraphSource (layout, [] { return AudioDevices::currentSampleRate(); });
         return parameters;
     }
 
     void timerCallback() override
     {
-        if (plugin == nullptr)
+        if (! target.isInSong())
         {
             setEnabled (false);
             stopTimer();
@@ -166,7 +159,7 @@ private:
         page.refresh();
     }
 
-    te::SafeSelectable<te::Plugin> plugin;
+    plugins::EffectTarget& target;
     LayoutPage page;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectLayoutPanel)
@@ -178,18 +171,19 @@ private:
 //
 // Polled on its own timer rather than through the panel's refresh: a meter
 // wants to move at a rate a slider list has no reason to repaint at. The
-// plugin publishes one atomic float per block, so a tick costs a load and a
-// repaint. Fall-off is applied here, not in the plugin: the reading is per
-// block and would flicker at the block rate otherwise.
+// kernel publishes one atomic float per block in the Shared kept for the
+// effect's model id, so a tick costs a load and a repaint. Fall-off is
+// applied here, not in the kernel: the reading is per block and would
+// flicker at the block rate otherwise.
 class GainReductionMeter : public juce::Component,
                            private juce::Timer
 {
 public:
-    // Two references to the same object: one to know whether it is still
-    // alive and enabled, one to read from. The interface is not a Selectable,
-    // so it cannot answer the first question itself.
-    GainReductionMeter (te::Plugin& pluginToWatch, plugins::GainReductionSource& sourceToRead)
-        : plugin (pluginToWatch), source (&sourceToRead)
+    // `reading`: the reduction now, in dB (zero or less), as the effect's
+    // type table reads it (EffectDescriptor::gainReductionOf). `isActive`:
+    // whether the effect is in the song and plays.
+    GainReductionMeter (std::function<float()> reading, std::function<bool()> isActiveTest)
+        : reductionDb (std::move (reading)), isActive (std::move (isActiveTest))
     {
         setInterceptsMouseClicks (false, false);
         startTimerHz (30);
@@ -238,18 +232,16 @@ private:
 
     void timerCallback() override
     {
-        // EditSync can delete the plugin under an open window; a bypassed one
-        // is not called at all, so its last reading would otherwise stick.
-        const auto live = plugin != nullptr && plugin->isEnabled()
-                            ? -source->getGainReductionDb()
-                            : 0.0f;
+        // The effect can leave the song under an open window; a bypassed one
+        // is not run at all, so its last reading would otherwise stick.
+        const auto live = isActive() ? -reductionDb() : 0.0f;
 
         shownDb = juce::jmax (live, shownDb - decayDb);
         repaint();
     }
 
-    te::SafeSelectable<te::Plugin> plugin;
-    plugins::GainReductionSource* source = nullptr;
+    std::function<float()> reductionDb;
+    std::function<bool()> isActive;
     float shownDb = 0.0f;   // magnitude, so the maths above reads as a level
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GainReductionMeter)
@@ -271,18 +263,45 @@ struct SidechainPicker
     juce::String noneText = "Sidechain: none";
 };
 
+// What an effect's window is opened on: the effect's tree in the song, its
+// model id and the song's UndoManager (plugins::PluginRef), and what only the
+// window's owner knows (whether the effect plays, the Ducker's kick and the
+// tempo at the playhead, the sidechain sources).
+struct EffectWindowSource
+{
+    plugins::PluginRef ref;
+    EffectGraphContext context;
+    std::optional<SidechainPicker> sidechainPicker;
+};
+
 // The panel above in a floating window, matching PluginEditorWindow's
 // behaviour so the mixer can own both through one pointer.
 class EffectParameterWindow : public juce::DocumentWindow
 {
 public:
-    EffectParameterWindow (te::Plugin& plugin, std::function<void()> onCloseCallback,
-                           std::optional<SidechainPicker> sidechainPicker = std::nullopt)
-        : juce::DocumentWindow (plugin.getName(),
+    EffectParameterWindow (EffectWindowSource source, std::function<void()> onCloseCallback)
+        : EffectParameterWindow (std::make_unique<plugins::EffectTarget> (source.ref), std::move (source),
+                                 std::move (onCloseCallback))
+    {
+    }
+
+    void closeButtonPressed() override
+    {
+        if (onClose)
+            onClose();   // owner destroys this window (deferred)
+    }
+
+private:
+    // `source` by reference: the public constructor reads its ref for the
+    // target in the same call.
+    EffectParameterWindow (std::unique_ptr<plugins::EffectTarget> made, EffectWindowSource&& source,
+                           std::function<void()> onCloseCallback)
+        : juce::DocumentWindow (made->getName(),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (plugin, std::move (sidechainPicker))
+          target (std::move (made)),
+          content (*target, std::move (source))
     {
         const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
 
@@ -299,13 +318,6 @@ public:
         toFront (true);
     }
 
-    void closeButtonPressed() override
-    {
-        if (onClose)
-            onClose();   // owner destroys this window (deferred)
-    }
-
-private:
     static constexpr int maxHeight = 620;
 
     // The preset strip has to stay put while the parameters scroll, so the
@@ -313,9 +325,11 @@ private:
     class Content : public juce::Component
     {
     public:
-        Content (te::Plugin& plugin, std::optional<SidechainPicker> picker)
-            : presetBar (plugin)
+        Content (plugins::EffectTarget& target, EffectWindowSource source)
+            : presetBar (target)
         {
+            auto& picker = source.sidechainPicker;
+
             if (picker)
             {
                 sidechain = std::move (picker);
@@ -348,9 +362,17 @@ private:
                 addAndMakeVisible (*sidechainBox);
             }
 
-            if (auto* reduction = dynamic_cast<plugins::GainReductionSource*> (&plugin))
+            // The effects that pull a level down and say by how much, as the
+            // type table has it (the compressors and the limiter).
+            const auto* row = plugins::findBuiltEffectDescriptor (target.getPluginType());
+
+            if (row != nullptr && row->gainReductionOf != nullptr)
             {
-                meter = std::make_unique<GainReductionMeter> (plugin, *reduction);
+                auto isActive = [&target, active = source.context.isActive]
+                {
+                    return target.isInSong() && (active == nullptr || active());
+                };
+                meter = std::make_unique<GainReductionMeter> (row->gainReductionOf (target.getKey()), std::move (isActive));
                 addAndMakeVisible (*meter);
             }
 
@@ -364,15 +386,15 @@ private:
             // thing, and more.
             std::unique_ptr<juce::Component> panel;
 
-            graph = createEffectGraph (plugin);
+            graph = createEffectGraph (source.ref, source.context);
 
             if (graph)
                 addAndMakeVisible (*graph.component);
 
-            if (const auto* layout = plugins::findEditorLayout (plugin.getPluginType()))
-                panel = std::make_unique<EffectLayoutPanel> (plugin, *layout, ! graph);
+            if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
+                panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph);
             else
-                panel = std::make_unique<EffectParameterPanel> (plugin);
+                panel = std::make_unique<EffectParameterPanel> (target);
 
             panelHeight = panel->getHeight();
             panelWidth = panel->getWidth();
@@ -428,6 +450,9 @@ private:
     };
 
     std::function<void()> onClose;
+
+    // What the content edits: declared before it, so it outlives it.
+    std::unique_ptr<plugins::EffectTarget> target;
     Content content;
 };
 

@@ -4,7 +4,6 @@
 #include "EffectChains.h"
 #include "EffectSync.h"
 #include "EngineIds.h"
-#include "../plugins/DuckerPlugin.h"
 #include "../plugins/MeteredCompressorPlugin.h"
 
 namespace carve::sync::detail
@@ -125,22 +124,6 @@ void syncSidechains (const model::Song& song,
             }
         }
     }
-}
-
-// Names, on each Ducker's window, the Kick Designer it follows. Its trigger
-// times are the song's, which syncDuckerTriggers (LiveSync.h) hands over
-// without the Edit.
-void syncDuckerNames (const model::Song& song, te::Edit& edit)
-{
-    jassert (juce::String (plugins::DuckerPlugin::xmlTypeName) == model::Effect::duckerType);
-
-    for (const auto& site : sync::getEffectChainSites (song, edit))
-        for (const auto& effect : site.effects)
-            if (auto* ducker = dynamic_cast<plugins::DuckerPlugin*> (site.findPlugin (effect.getId())))
-            {
-                const auto kick = song.findDuckerTrigger (effect);
-                ducker->setTriggerName (kick ? kick->getName() : juce::String());
-            }
 }
 
 // The return tracks' own contents: an AuxReturn at the head, then the

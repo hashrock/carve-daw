@@ -753,10 +753,16 @@ namespace
 
             if (! o.lit.empty())
             {
-                grid.setActivitySource (&monitor);
+                grid.setActivitySource (monitor);
 
+                // A note-on of each since the grid looked, still held, as
+                // carve-core counts one.
                 for (auto pad : o.lit)
-                    monitor.hit (drumkit::getNoteForPad (pad), true);
+                {
+                    const auto note = (size_t) drumkit::getNoteForPad (pad);
+                    monitor->hitCounts[note].fetch_add (1, std::memory_order_relaxed);
+                    monitor->held[note].store (true, std::memory_order_relaxed);
+                }
             }
 
             addAndMakeVisible (grid);
@@ -766,7 +772,7 @@ namespace
         void resized() override  { grid.setBounds (getLocalBounds()); }
 
     private:
-        plugins::NoteMonitorPlugin monitor;   // the playground's fake; before the grid, which polls it
+        std::shared_ptr<plugins::NoteMonitorKernel::Shared> monitor = std::make_shared<plugins::NoteMonitorKernel::Shared>();
         DrumPadGrid grid;
     };
 

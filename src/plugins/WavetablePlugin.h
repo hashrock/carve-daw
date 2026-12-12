@@ -37,23 +37,8 @@ public:
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
     //==============================================================================
-    Parameter& getParam (wt::Param p)  { return getParameter ((size_t) p); }
-
-    //==============================================================================
     // The table an oscillator plays, for drawing. Message thread.
     std::shared_ptr<const wt::Table> getTable (int osc) const;
-    bool hasImportedTable (int osc) const  { return state.getChildWithName (wt::ids::importedTable (osc)).isValid(); }
-
-    // Reads a WAV (or AIFF, FLAC...) into the oscillator; the error, or empty.
-    // Undoable through the edit's undo manager, like the rest of the tree.
-    juce::String importTable (int osc, const juce::File&);
-
-    // Back to a factory table.
-    void selectFactoryTable (int osc, int index);
-
-    // For the editor. Any thread.
-    int getVoiceCount() const               { return getShared().voiceCount.load (std::memory_order_relaxed); }
-    float getLivePosition (int osc) const   { return getShared().livePosition[(size_t) (osc & 1)].load (std::memory_order_relaxed); }
 
 protected:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;

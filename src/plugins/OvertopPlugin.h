@@ -19,22 +19,6 @@ class OvertopPlugin final : public KernelPlugin<OvertopKernel>
 {
 public:
     using KernelPlugin::KernelPlugin;
-
-    // What each band is hearing and what it is doing about it, for the
-    // editor's display (OvertopGraph). Read on the message thread.
-    static constexpr int numBandsPublished = kernels::overtop::Overtop::numBands;
-
-    float getBandLevelDb (int band) const noexcept
-    {
-        return getShared().bandLevelDb[(size_t) juce::jlimit (0, numBandsPublished - 1, band)].load (std::memory_order_relaxed);
-    }
-
-    float getBandGainDb (int band) const noexcept
-    {
-        return getShared().bandGainDb[(size_t) juce::jlimit (0, numBandsPublished - 1, band)].load (std::memory_order_relaxed);
-    }
-
-    const ParameterPtr thresholdDb = getParameterPtr (kernels::overtop::Overtop::thresholdDb);
 };
 
 } // namespace carve::plugins

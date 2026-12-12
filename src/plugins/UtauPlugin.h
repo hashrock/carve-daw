@@ -33,13 +33,6 @@ public:
 
     UtauSinger& getSinger() const noexcept  { return *singer; }
 
-    // The window's.
-    std::shared_ptr<const voice::Voicebank> getVoicebank() const  { return singer->getVoicebank(); }
-    juce::String getLoadError() const                            { return singer->getLoadError(); }
-    juce::String getLastRenderError() const                      { return singer->getLastRenderError(); }
-    int getNumPending() const                                    { return singer->getNumPending(); }
-    int getNumFailed() const                                     { return singer->getNumFailed(); }
-    void setOutputGainDb (double db)                             { singer->setOutputGainDb (db); }
     double getBackgroundSeconds() const noexcept override        { return singer->getBackgroundSeconds(); }
 
 private:

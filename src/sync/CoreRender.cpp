@@ -19,6 +19,8 @@
 #include "EffectSync.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/HostedPlugin.h"
+#include "plugins/LiveShared.h"
+#include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
 #include "plugins/UtauSinger.h"
@@ -174,6 +176,12 @@ namespace
         int subBlock = 0;                     // samples per automation read; 0 the whole block
         std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
+
+        // A drum kit's instrument, in playback: what counts the notes it is
+        // handed for the kit's pads to light (NoteMonitorKernel), in the
+        // Shared kept for the generator (LiveShared::monitorKey).
+        std::shared_ptr<plugins::NoteMonitorKernel::Shared> monitorShared;
+        std::optional<plugins::NoteMonitorKernel> monitor;
         const Host* host = nullptr;  // the host it was made by, for whether the song plays
         // Made for playback, not an export or an analysis. Its own, not the
         // host's: the host is shared, and an analysis set up while the song
@@ -372,6 +380,13 @@ namespace
         instance->tempo = host.tempo;
         if (! instance->effect && std::getenv ("CARVE_LOG_MIDI") != nullptr)
             instance->logAs = generatorId;
+        if (host.playback && ! instance->effect && host.song)
+            if (const auto generator = host.song->findGenerator (generatorId); generator && generator->hasPads())
+            {
+                instance->monitorShared = plugins::LiveShared::obtain<plugins::NoteMonitorKernel> (plugins::LiveShared::monitorKey (generatorId));
+                instance->monitor.emplace (*instance->monitorShared);
+                instance->midiPointers.reserve (1024);
+            }
         instance->position = host.playback ? 0 : -host.preroll;
         instance->primed = host.playback;   // playback starts where it is, with nothing to throw away
         instance->host = &host;
@@ -436,6 +451,17 @@ namespace
                                    te::MPESourceID {});
         if (i.logAs.isNotEmpty())
             logMidi (i.logAs, i.position, i.sampleRate, i.midi);
+        if (i.monitor)
+        {
+            i.midiPointers.clear();
+            for (const auto& message : i.midi)
+                if (i.midiPointers.size() < i.midiPointers.capacity())
+                    i.midiPointers.push_back (&message);
+            kernels::ProcessBlock block;
+            block.numSamples = n;
+            block.midi = { i.midiPointers.data(), i.midiPointers.size() };
+            i.monitor->process (block);
+        }
 
         float* channels[] = { left, right };
         juce::AudioBuffer<float> buffer (channels, 2, n);

@@ -32,6 +32,13 @@ namespace
         state.setProperty (Kernel::parameters[Kernel::outputDb].property, PluginType::insertedOutputDb, nullptr);
     }
 
+    // A meter's reading, from the Shared kept for the effect's model id.
+    template <kernels::PluginKernel K, auto member>
+    std::function<float()> reductionOf (const juce::String& key)
+    {
+        return [shared = LiveShared::obtain<K> (key)] { return (shared.get()->*member).load (std::memory_order_relaxed); };
+    }
+
     std::vector<EffectDescriptor> makeDescriptors()
     {
         using S = EffectSidechain;
@@ -41,11 +48,14 @@ namespace
         // tied the two spellings together.
         return {
             { "compressor", "Compressor", "Comp", MeteredCompressorPlugin::xmlTypeName, nullptr,
-              S::audio, &registerBuiltIn<MeteredCompressorPlugin> },
+              S::audio, &registerBuiltIn<MeteredCompressorPlugin>, nullptr, nullptr,
+              &reductionOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb> },
             { BusCompressorPlugin::xmlTypeName, "Bus Compressor (parallel)", "BusComp", nullptr, nullptr,
-              S::none, &registerBuiltIn<BusCompressorPlugin> },
+              S::none, &registerBuiltIn<BusCompressorPlugin>, nullptr, nullptr,
+              &reductionOf<BusCompressorKernel, &kernels::SharedType<BusCompressorKernel>::reductionDb> },
             { LimiterPlugin::xmlTypeName, "Limiter", "Limit", nullptr, nullptr,
-              S::none, &registerBuiltIn<LimiterPlugin> },
+              S::none, &registerBuiltIn<LimiterPlugin>, nullptr, nullptr,
+              &reductionOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb> },
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
               S::none, &registerBuiltIn<OvertopPlugin> },
             { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,
@@ -95,8 +105,11 @@ const EffectDescriptor* findEffectDescriptor (const juce::String& type)
 
 const EffectDescriptor* findEffectDescriptor (te::Plugin& plugin)
 {
-    const auto built = plugin.getPluginType();
+    return findBuiltEffectDescriptor (plugin.getPluginType());
+}
 
+const EffectDescriptor* findBuiltEffectDescriptor (const juce::String& built)
+{
     for (const auto& descriptor : getEffectDescriptors())
         if (built == (descriptor.engineType != nullptr ? descriptor.engineType : descriptor.type))
             return &descriptor;

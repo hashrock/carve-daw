@@ -3,9 +3,7 @@
 #include <functional>
 #include <memory>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_audio_processors/juce_audio_processors.h>
 
 namespace carve::plugins
 {
@@ -53,10 +51,6 @@ public:
 
     // An external plugin, by the instance the sync keeps for it.
     explicit PluginPresets (std::shared_ptr<plugins::HostedInstance>);
-
-    // A plugin of the Edit, for a window not yet moved onto the above: one of
-    // Carve's shells (ModelBound) or an external plugin's.
-    explicit PluginPresets (te::Plugin&);
 
     static constexpr const char* fileExtension = ".carvepreset";
 
@@ -111,8 +105,6 @@ private:
 
     plugins::PluginTarget* target = nullptr;
     std::shared_ptr<plugins::HostedInstance> hosted;
-    te::SafeSelectable<te::Plugin> shell;
-    bool fromShell = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginPresets)
 };
@@ -129,7 +121,6 @@ class PresetBar : public juce::Component
 public:
     explicit PresetBar (plugins::PluginTarget&);
     explicit PresetBar (std::shared_ptr<plugins::HostedInstance>);
-    explicit PresetBar (te::Plugin&);
 
     static constexpr int height = 24;
 

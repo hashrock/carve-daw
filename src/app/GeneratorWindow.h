@@ -125,10 +125,10 @@ public:
 
     // The static half of a retarget: which surface to show. The dynamic half
     // (pad states, the sampler's sound name) is refresh(), called on every
-    // model change as well. `kitInstrument` is the engine's instrument for a
-    // drum kit, whose track's note monitor lights the pads; the editors find
-    // what they edit from the generator alone.
-    void setGenerator (const std::optional<model::Generator>& generator, te::Plugin* kitInstrument);
+    // model change as well. The editors find what they edit from the
+    // generator alone, and a drum kit's pads what lights them (the counts
+    // kept for its model id, plugins::LiveShared::monitorKey).
+    void setGenerator (const std::optional<model::Generator>& generator);
 
     // Pad states and the sampler's sound name, pushed on every model refresh
     // so a drop or an undo shows up while the window is open.
@@ -166,7 +166,6 @@ private:
     std::array<juce::Label, 3> padLabels;
     std::array<juce::Slider, 3> padControls;
     Kind shownKind = Kind::none;
-    te::Plugin* shownKitInstrument = nullptr;
     juce::String shownGeneratorId;
     juce::String shownEditorType;
     juce::ValueTree shownState;
@@ -264,7 +263,6 @@ public:
     // The whole retarget in one call: the picker's list, the Inst view's
     // editor, and the roll's pattern.
     void setGenerator (const std::optional<model::Generator>& generator,
-                       te::Plugin* instrument,
                        std::optional<model::Pattern> pattern,
                        const juce::String& title);
 

@@ -4,7 +4,6 @@
 
 #include "model/LegacyInstruments.h"
 #include "plugins/HostedInstance.h"
-#include "plugins/HostedPlugin.h"
 #include "plugins/PluginTarget.h"
 #include "kernels/slate/Slate.h"
 #include "Fonts.h"
@@ -36,28 +35,18 @@ PluginPresets::PluginPresets (std::shared_ptr<plugins::HostedInstance> instance)
 {
 }
 
-PluginPresets::PluginPresets (te::Plugin& pluginToEdit) : shell (pluginToEdit), fromShell (true)
-{
-    if (auto* external = dynamic_cast<plugins::HostedPlugin*> (&pluginToEdit))
-        hosted = external->getHosted();
-}
-
 bool PluginPresets::isAlive() const
 {
     if (target != nullptr)
         return target->isInSong();
 
-    // An instance held here is alive for as long as this; one reached
-    // through a shell, while the shell is.
-    return fromShell ? shell != nullptr : hosted != nullptr;
+    // An instance held here is alive for as long as this.
+    return hosted != nullptr;
 }
 
 plugins::ModelBound* PluginPresets::getInternal() const
 {
-    if (target != nullptr)
-        return target->isInSong() ? target : nullptr;
-
-    return hosted == nullptr ? dynamic_cast<plugins::ModelBound*> (shell.get()) : nullptr;
+    return target != nullptr && target->isInSong() ? target : nullptr;
 }
 
 juce::AudioPluginInstance* PluginPresets::getExternalInstance() const
@@ -68,7 +57,7 @@ juce::AudioPluginInstance* PluginPresets::getExternalInstance() const
 juce::String PluginPresets::getPluginType() const
 {
     if (auto* internal = getInternal())
-        return internal->getEditState()[te::IDs::type].toString();
+        return internal->getEditState()["type"].toString();
 
     return {};
 }
@@ -242,7 +231,7 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
     }
 
     auto* internal = getInternal();
-    auto* pluginXml = preset.getChildByName (te::IDs::PLUGIN.toString());
+    auto* pluginXml = preset.getChildByName ("PLUGIN");
 
     if (internal == nullptr || pluginXml == nullptr)
         return false;
@@ -329,11 +318,6 @@ PresetBar::PresetBar (plugins::PluginTarget& target)
 
 PresetBar::PresetBar (std::shared_ptr<plugins::HostedInstance> instance)
     : PresetBar (std::make_unique<PluginPresets> (std::move (instance)))
-{
-}
-
-PresetBar::PresetBar (te::Plugin& plugin)
-    : PresetBar (std::make_unique<PluginPresets> (plugin))
 {
 }
 

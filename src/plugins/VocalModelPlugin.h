@@ -47,17 +47,6 @@ public:
 
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
 
-    //==========================================================================
-    const ParameterPtr tractLength = getParameterPtr (K::tractLength), fold = getParameterPtr (K::fold),
-        resonance = getParameterPtr (K::resonance), breath = getParameterPtr (K::breath), press = getParameterPtr (K::press),
-        registerMix = getParameterPtr (K::registerMix), jitter = getParameterPtr (K::jitter), shimmer = getParameterPtr (K::shimmer),
-        throat = getParameterPtr (K::throat), pharynx = getParameterPtr (K::pharynx), twang = getParameterPtr (K::twang),
-        nasal = getParameterPtr (K::nasal), clarity = getParameterPtr (K::clarity), vowelPreset = getParameterPtr (K::vowelPreset),
-        vibrato = getParameterPtr (K::vibrato), vibratoRate = getParameterPtr (K::vibratoRate), drift = getParameterPtr (K::drift),
-        brightness = getParameterPtr (K::brightness), body = getParameterPtr (K::body), ring = getParameterPtr (K::ring),
-        air = getParameterPtr (K::air), reverb = getParameterPtr (K::reverb), volume = getParameterPtr (K::volume),
-        strength = getParameterPtr (K::strength), speed = getParameterPtr (K::speed);
-
     // What a live key sings (not automatable: text).
     juce::CachedValue<juce::String> liveLyric;
 
@@ -72,12 +61,6 @@ public:
     // start from a character all read.
     static std::vector<std::pair<juce::Identifier, double>> getCharacterSettings (int index);
 
-    // Sets every knob a character has, as one undoable change (message thread).
-    void applyCharacter (int index);
-
-    // Which character the knobs are at, or -1 when they are at none.
-    int findCurrentCharacter() const;
-
     //==========================================================================
     // What it sings is prepared by its VocalModelSinger, the one kept for the
     // generator's model id when the sync makes this (LiveShared); a shell
@@ -87,10 +70,6 @@ public:
 
     static juce::MidiMessage createTrigger (int id, double skipSec)                        { return K::createTrigger (id, skipSec); }
     static bool parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)        { return K::parseTrigger (m, id, skipSec); }
-
-    // For the editor.
-    bool isVoiced() const       { return getShared().voiced.load (std::memory_order_relaxed); }
-    float getSungHz() const     { return getShared().sungHz.load (std::memory_order_relaxed); }
 
     void bindModelState (juce::ValueTree modelState, juce::UndoManager* um, const juce::String& modelKey) override;
 

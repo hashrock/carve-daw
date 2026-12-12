@@ -11,7 +11,7 @@
 // against the real engine and never find it.
 //
 // What is here, and who needs it:
-//   SafeSelectable                         DrumPadGrid.h, InstrumentFxPanels.h
+//   SafeSelectable                         InstrumentFxPanels.h
 //   Plugin (an empty base)                 InstrumentFxPanels.h
 //
 // A header that names anything else fails to compile here: add the member

@@ -944,17 +944,10 @@ void MainComponent::retargetGeneratorWindow()
         if ((pattern = generator->findPattern (selectedPatternId)))
             title = generator->getName() + " / " + pattern->getName();
 
-    // Not findFirstPluginOfType<HostedPlugin>: an insert effect can be an
-    // external plugin too, and this must find the instrument.
-    te::Plugin* instrument = nullptr;
-
-    if (auto* track = sync::findGeneratorTrack (*edit, selectedGeneratorId))
-        instrument = sync::findInstrumentPlugin (*track);
-
     // Song before pattern: the roll counts its bars in the song's signature,
     // and this path is reached on load too.
     generatorWindow->setSong (song);
-    generatorWindow->setGenerator (generator, instrument, std::move (pattern), title);
+    generatorWindow->setGenerator (generator, std::move (pattern), title);
 }
 
 void MainComponent::previewNote (int pitch, int velocity)
@@ -1580,8 +1573,14 @@ void MainComponent::openMixer()
     {
         return safe != nullptr && safe->handleGlobalKey (key);
     };
-    mixerWindow = std::make_unique<MixerWindow> (*edit, undoManager,
-                                                 std::move (onClose), std::move (keyHandler));
+    mixerWindow = std::make_unique<MixerWindow> (undoManager, std::move (onClose), std::move (keyHandler));
+
+    // An effect's window draws in the tempo at the playhead (the Ducker's
+    // beat): the app's transport, which carve-core plays from.
+    mixerWindow->setPlayheadSource ([safe = juce::Component::SafePointer (this)]
+    {
+        return safe != nullptr && safe->transportBar != nullptr ? safe->transportBar->getTransport().getPosition() : 0.0;
+    });
 
     // The same door the playlist's row label is, so the mixer needs no way of
     // its own to get at a generator's editor.
@@ -1792,6 +1791,7 @@ void MainComponent::updateReferencePlayer()
 
     std::vector<plugins::ReferencePlayerPlugin::Clip> clips;
     double firstStart = 0.0;
+    const sync::TempoMap tempo (song);
 
     if (source)
         for (const auto& placement : song.getPlaylist().getAudioClips())
@@ -1799,7 +1799,7 @@ void MainComponent::updateReferencePlayer()
             {
                 plugins::ReferencePlayerPlugin::Clip clip;
                 clip.file = placement.getFile();
-                clip.start = edit->tempoSequence.toTime (te::BeatPosition::fromBeats (placement.getStart())).inSeconds();
+                clip.start = tempo.secondsAt (placement.getStart());
                 clip.length = placement.getLengthSeconds();
                 clip.fileOffset = placement.getOffsetSeconds();
                 firstStart = clips.empty() ? clip.start : juce::jmin (firstStart, clip.start);
@@ -2225,21 +2225,6 @@ void MainComponent::addActivitySources()
     activity.addSource ([this]() -> std::optional<Activity>
     {
         return generatorController != nullptr ? generatorController->getVoicebankUnpacking() : std::nullopt;
-    });
-
-    // The samplers read their sounds' files a moment after a sync asks for
-    // them, one instrument at a time.
-    activity.addSource ([this]() -> std::optional<Activity>
-    {
-        const auto sounds = sync::countSamplerSounds (*edit);
-
-        if (sounds.loaded >= sounds.total)
-            return std::nullopt;
-
-        return Activity { TRANS ("Loading samples <done> of <total>")
-                              .replace ("<done>", juce::String (sounds.loaded))
-                              .replace ("<total>", juce::String (sounds.total)),
-                          (float) sounds.loaded / (float) sounds.total };
     });
 
     // Notes the singers are still synthesising: a song with a sung part just

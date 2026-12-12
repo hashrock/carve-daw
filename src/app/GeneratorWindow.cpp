@@ -1,12 +1,12 @@
 #include "GeneratorWindow.h"
 #include "AppSettings.h"
 
-#include "plugins/SamplerPlugin.h"
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
+#include "plugins/NoteMonitorKernel.h"
+#include "kernels/sampler/Sampler.h"
 #include "KeyNames.h"
 
-#include "sync/EngineIds.h"
 #include "InstrumentEditors.h"
 #include "plugins/InstrumentData.h"
 #include "plugins/InstrumentTargets.h"
@@ -260,14 +260,13 @@ InstrumentView::~InstrumentView()
     clearEditors();
 }
 
-void InstrumentView::setGenerator (const std::optional<model::Generator>& generator, te::Plugin* kitInstrument)
+void InstrumentView::setGenerator (const std::optional<model::Generator>& generator)
 {
     const auto kind = kindFor (generator);
 
     // What the view shows is told apart by the generator, the type of its
     // built-in editor and the tree that editor edits (a new instrument is a
-    // new tree), or the external instance; a kit by the plugin whose track
-    // lights its pads.
+    // new tree), or the external instance; a kit by what lights its pads.
     const auto generatorId = generator ? generator->getId() : juce::String();
     const auto editorType = generator && kind == Kind::instrument ? getInstrumentEditorType (*generator) : juce::String();
     const auto state = editorType.isNotEmpty() && generator->keepsPluginState() ? generator->getInternalState (editorType)
@@ -276,9 +275,15 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
                       ? plugins::LiveShared::findObject<plugins::HostedInstance> (plugins::LiveShared::instrumentKey (generatorId))
                       : nullptr;
 
+    // A drum kit's pads light from the counts carve-core keeps of the notes
+    // its sampler is handed (CoreRender). Anything else has no pads to light.
+    const auto monitor = kind == Kind::drumKit
+                             ? plugins::LiveShared::obtain<plugins::NoteMonitorKernel> (plugins::LiveShared::monitorKey (generatorId))
+                             : nullptr;
+
     if (kind == shownKind && generatorId == shownGeneratorId && editorType == shownEditorType
          && state == shownState && hosted == shownHosted
-         && (kind != Kind::drumKit || kitInstrument == shownKitInstrument))
+         && (kind != Kind::drumKit || monitor == pads.getActivitySource()))
         return;
 
     clearEditors();
@@ -286,16 +291,9 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
     shownGeneratorId = generatorId;
     shownEditorType = editorType;
     shownState = state;
-    shownKitInstrument = kind == Kind::drumKit ? kitInstrument : nullptr;
 
-    // A drum kit's pads light from the note monitor on its track (see
-    // NoteMonitorPlugin.h). Anything else has no pads to light.
     const bool hasPads = kind == Kind::drumKit;
-    auto kitTrack = kind == Kind::drumKit && kitInstrument != nullptr
-                        ? dynamic_cast<te::AudioTrack*> (kitInstrument->getOwnerTrack())
-                        : nullptr;
-
-    pads.setActivitySource (kitTrack != nullptr ? sync::findNoteMonitorPlugin (*kitTrack) : nullptr);
+    pads.setActivitySource (monitor);
 
     pads.setVisible (hasPads);
     padTitle.setVisible (kind == Kind::drumKit);
@@ -417,9 +415,9 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
 
         // The live sampler knows how long each sound runs and whether it
         // plays through, which is what bounds a pad's light; the model
-        // only names the file. Matched by name, the way the sync fills
-        // the sampler from the model.
-        const auto sampler = dynamic_cast<plugins::SamplerPlugin*> (shownKitInstrument);
+        // only names the file. Read from the Shared the sync fills for the
+        // kit's model id, as it fills it from the model.
+        const auto sampler = plugins::LiveShared::find<kernels::sampler::Sampler> (plugins::LiveShared::instrumentKey (generator->getId()));
 
         for (int pad = 0; pad < drumkit::numPads; ++pad)
         {
@@ -430,7 +428,7 @@ void InstrumentView::refresh (const std::optional<model::Generator>& generator,
 
             // Every sound stops with its note: none plays through.
             if (sound && sampler != nullptr)
-                for (const auto& loaded : plugins::getSamplerSounds (*sampler))
+                for (const auto& loaded : sampler->summary)
                     if (loaded.minNote == drumkit::getNoteForPad (pad) && loaded.maxNote == drumkit::getNoteForPad (pad))
                     {
                         padInfo.soundSeconds = loaded.seconds
@@ -565,7 +563,6 @@ void InstrumentView::clearEditors()
     viewport.setViewedComponent (nullptr, false);
     removeChildComponent (&viewport);
     builtInEditor.reset();
-    shownKitInstrument = nullptr;
     shownEditorType = {};
     shownState = {};
     shownKind = Kind::none;
@@ -948,11 +945,10 @@ std::map<int, PianoRollComponent::DrumRow>
 }
 
 void GeneratorWindow::setGenerator (const std::optional<model::Generator>& generator,
-                   te::Plugin* instrument,
                    std::optional<model::Pattern> pattern,
                    const juce::String& title)
 {
-    instrumentView.setGenerator (generator, instrument);
+    instrumentView.setGenerator (generator);
     updatePatterns (generator, pattern ? pattern->getId() : juce::String());
 
     // The modelled English singer's sounds under the roll, timed with its

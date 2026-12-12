@@ -1,15 +1,11 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "ParameterRows.h"
-#include "../plugins/BuiltinEffects.h"
-#include "../plugins/OvertopPlugin.h"
-
-namespace te = tracktion;
+#include "../plugins/EffectTargets.h"
 
 namespace carve::app
 {
@@ -29,10 +25,43 @@ struct EffectGraph
     std::unique_ptr<juce::Component> component;
     int height = 0;
 
+    // What the component reads, where it does not own that itself.
+    std::shared_ptr<void> owned;
+
     explicit operator bool() const  { return component != nullptr; }
 };
 
-EffectGraph createEffectGraph (te::Plugin&);
+// What a picture needs to know that its effect's tree and Shared do not say:
+// whether the effect plays at all (a bypassed one is not run, so its meters
+// would stick at their last reading), and for the Ducker the kick it follows
+// and the tempo it is timed in at the playhead. Given by the window's owner,
+// which knows the song and the transport. Each may be left empty: the effect
+// then counts as playing, with no trigger, at 120 BPM.
+struct EffectGraphContext
+{
+    std::function<bool()> isActive;
+    std::function<juce::String()> triggerName;
+    std::function<double()> secondsPerBeat;
+};
+
+// The picture for the effect `ref` names, or none.
+EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext context = {});
+
+// A target a picture owns, null once its effect has left the song: as a
+// pointer, so a picture tests and reaches it as it did the plugin.
+template <typename TargetT>
+class HeldTarget
+{
+public:
+    explicit HeldTarget (plugins::PluginRef ref) : target (std::make_unique<TargetT> (std::move (ref))) {}
+
+    TargetT* get() const  { return target->isInSong() ? target.get() : nullptr; }
+    TargetT* operator->() const  { return target.get(); }
+    bool operator== (std::nullptr_t) const  { return get() == nullptr; }
+
+private:
+    std::unique_ptr<TargetT> target;
+};
 
 //==============================================================================
 // The EQ's response curve, with a handle per band.
@@ -49,7 +78,7 @@ class EqualiserGraph : public juce::Component,
                        private juce::Timer
 {
 public:
-    explicit EqualiserGraph (plugins::EqualiserPlugin&);
+    explicit EqualiserGraph (plugins::PluginRef);
 
     static constexpr int preferredHeight = 168;
 
@@ -84,7 +113,7 @@ private:
 
     juce::Rectangle<float> plotArea() const;
 
-    te::SafeSelectable<plugins::EqualiserPlugin> plugin;
+    HeldTarget<plugins::EqualiserTarget> plugin;
 
     int draggedBand = -1;
     int hoveredBand = -1;
@@ -109,7 +138,7 @@ class OvertopGraph : public juce::Component,
                      private juce::Timer
 {
 public:
-    explicit OvertopGraph (plugins::OvertopPlugin&);
+    OvertopGraph (plugins::PluginRef, std::function<bool()> isActive);
 
     static constexpr int preferredHeight = 172;
 
@@ -126,7 +155,8 @@ private:
     juce::Rectangle<float> plotArea() const;
     juce::Rectangle<float> columnFor (int band) const;
 
-    te::SafeSelectable<plugins::OvertopPlugin> plugin;
+    HeldTarget<plugins::OvertopTarget> plugin;
+    std::function<bool()> isActive;
 
     // Peak-holding what the meter shows, so a transient is readable rather
     // than a flicker between two repaints.

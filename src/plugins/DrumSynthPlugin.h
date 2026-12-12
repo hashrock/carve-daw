@@ -22,24 +22,6 @@ public:
     static int getNoteForDrum (Drum drum)          { return K::getNoteForDrum (drum); }
     static const char* getDrumName (Drum drum)     { return K::getDrumName (drum); }
 
-    DrumActivity getActivity (Drum drum) const
-    {
-        DrumActivity activity;
-        activity.hits = getShared().hitCounts[(size_t) drum].load (std::memory_order_relaxed);
-        activity.sounding = getShared().soundingDrums[(size_t) drum].load (std::memory_order_relaxed);
-        return activity;
-    }
-
-    const ParameterPtr kickTune = getParameterPtr (K::kickTune), kickDecay = getParameterPtr (K::kickDecay),
-        kickSweep = getParameterPtr (K::kickSweep), kickDrive = getParameterPtr (K::kickDrive),
-        kickClick = getParameterPtr (K::kickClick), snareSnappy = getParameterPtr (K::snareSnappy),
-        snareDecay = getParameterPtr (K::snareDecay), clapDecay = getParameterPtr (K::clapDecay),
-        closedHatDecay = getParameterPtr (K::closedHatDecay), openHatDecay = getParameterPtr (K::openHatDecay),
-        tomDecay = getParameterPtr (K::tomDecay), kickLevel = getParameterPtr (K::kickLevel),
-        rimLevel = getParameterPtr (K::rimLevel), snareLevel = getParameterPtr (K::snareLevel),
-        clapLevel = getParameterPtr (K::clapLevel), closedHatLevel = getParameterPtr (K::closedHatLevel),
-        openHatLevel = getParameterPtr (K::openHatLevel), tomLevel = getParameterPtr (K::tomLevel),
-        cowbellLevel = getParameterPtr (K::cowbellLevel);
 };
 
 } // namespace carve::plugins

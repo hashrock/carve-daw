@@ -81,42 +81,4 @@ std::vector<std::pair<juce::Identifier, double>> VocalModelPlugin::getCharacterS
              { "ring", c.ring }, { "air", c.air } };
 }
 
-void VocalModelPlugin::applyCharacter (int index)
-{
-    JUCE_ASSERT_MESSAGE_THREAD
-
-    // One undo step for the lot.
-    if (auto* um = getEditUndoManager())
-        um->beginNewTransaction();
-
-    for (const auto& [id, value] : getCharacterSettings (index))
-    {
-        auto* parameter = findParameter (id.toString());
-        jassert (parameter != nullptr);   // a character names a knob this plugin does not have
-
-        if (parameter != nullptr)
-            parameter->setValueInCurrentTransaction ((float) value);
-    }
-}
-
-int VocalModelPlugin::findCurrentCharacter() const
-{
-    auto& self = const_cast<VocalModelPlugin&> (*this);   // findParameter is not const
-
-    for (int i = 0; i < vocal::numCharacters; ++i)
-    {
-        const auto settings = getCharacterSettings (i);
-
-        if (std::all_of (settings.begin(), settings.end(), [&self] (const auto& setting)
-                         {
-                             auto* parameter = self.findParameter (setting.first.toString());
-                             return parameter != nullptr
-                                     && std::abs ((double) parameter->getCurrentValue() - setting.second) < 1.0e-3;
-                         }))
-            return i;
-    }
-
-    return -1;
-}
-
 } // namespace carve::plugins

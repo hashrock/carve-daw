@@ -22,17 +22,6 @@ public:
 
     explicit BassModelPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
-    const ParameterPtr style = getParameterPtr (K::style), pluck = getParameterPtr (K::pluck),
-        pickup = getParameterPtr (K::pickup), height = getParameterPtr (K::height), tone = getParameterPtr (K::tone),
-        action = getParameterPtr (K::action), sustain = getParameterPtr (K::sustain), bright = getParameterPtr (K::bright),
-        mute = getParameterPtr (K::mute), slide = getParameterPtr (K::slide), fretless = getParameterPtr (K::fretless),
-        legato = getParameterPtr (K::legato), drive = getParameterPtr (K::drive), amp = getParameterPtr (K::amp),
-        volume = getParameterPtr (K::volume);
-
-    const StringState& getStringState (int string) const
-    {
-        return getShared().strings[(size_t) juce::jlimit (0, bassmodel::numStrings - 1, string)];
-    }
 };
 
 } // namespace carve::plugins
