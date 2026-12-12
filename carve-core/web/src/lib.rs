@@ -216,6 +216,9 @@ impl Player {
             Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
         }
         for slot in self.effects.iter_mut().filter(|s| !s.bypass) {
+            // The page's tempo, as the app gives the song's: a synced delay
+            // follows the BPM box.
+            slot.effect.set_tempo(self.bpm);
             slot.effect.process(&mut [&mut *left, &mut *right], &slot.params);
         }
         self.events.clear();
