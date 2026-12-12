@@ -381,6 +381,8 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableParams.cpp
     src/kernels/wavetable/WavetableEngine.h
     src/kernels/wavetable/WavetableEngine.cpp
+    src/kernels/wavetable/WavetableKernel.h
+    src/kernels/wavetable/WavetableKernel.cpp
     src/kernels/plugin/PluginKernel.h
     src/kernels/plugin/Exchange.h
     src/kernels/bitcrusher/Bitcrusher.h
