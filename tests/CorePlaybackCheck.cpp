@@ -17,13 +17,10 @@
  #include "plugins/MasterAnalyzerKernel.h"
  #include "plugins/ReferencePlayerKernel.h"
  #include "sync/CoreRender.h"
- #include "sync/EditSync.h"
  #include "sync/LiveSync.h"
- #include "sync/EffectChains.h"
  #include "sync/RenderPreroll.h"
+ #include "ManualAudioDevice.h"
 #endif
-
-namespace te = tracktion;
 
 namespace carve::test
 {
@@ -59,12 +56,10 @@ namespace
     // playback and the song the pass plays (its own copy, to edit).
     using During = std::function<void (int block, sync::CorePlayback&, model::Song&)>;
 
-    // The Edit the pass running now plays, for a During that renders it.
-    te::Edit* editPlaying = nullptr;
-
-    // The first `seconds` of `edit`'s mix exported through carve-core at
-    // `rate`, as the Export window does (app::RenderJob); empty on a failure.
-    juce::AudioBuffer<float> exportWithCore (te::Edit& edit, const model::Song& song, double rate, double length)
+    // The first `seconds` of the song's mix exported through carve-core at
+    // `rate`, through the mastering chain, as the Export window does
+    // (app::RenderJob); empty on a failure.
+    juce::AudioBuffer<float> exportWithCore (const model::Song& song, double rate, double length)
     {
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-playback-export.wav").getNonexistentSibling();
@@ -74,7 +69,7 @@ namespace
         params.blockSize = blockSize;
         params.time = { 0.0, length };
         params.checkNodesForAudio = false;
-        params.mastering = sync::isMasteringActive (edit);
+        params.mastering = true;
         const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
         juce::String error;
         auto job = app::RenderJob::create (params, song, error);
@@ -110,37 +105,43 @@ namespace
         int reloads = 0;
         double firstLoadMs = 0.0;       // the UI thread's wait for the first load
         double slowestReloadMs = 0.0;   // and for the slowest after an edit
-        bool tracktionStayedAway = true;
         juce::String error;
     };
 
-    // One playback of `original` from its start, as the app plays it: an
-    // Edit kept in step by EditSync, its tracktion graph freed, carve-core
-    // playing its plugins and handed the song again after each edit. Or,
-    // not `rolling`, the same with the transport stopped.
-    Pass play (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& original, int blocks,
-               const During& during, bool rolling = true)
+    // A change to the song, as MainComponent hears one: a reload waits for
+    // the message loop to turn (coreSongChanged).
+    struct Changed : juce::ValueTree::Listener
+    {
+        bool pending = false;
+        void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { pending = true; }
+        void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override             { pending = true; }
+        void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override      { pending = true; }
+        void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override              { pending = true; }
+    };
+
+    // One playback of `original` from its start, as the app plays it:
+    // LiveSync keeping what carve-core plays from beside the song, carve-core
+    // playing it and handed the song again after each edit. Or, not
+    // `rolling`, the same with the transport stopped.
+    Pass play (ManualAudioDevices& rig, const model::Song& original, int blocks, const During& during, bool rolling = true)
     {
         Pass pass;
         model::Song song (original.state.createCopy());
-        auto edit = te::Edit::createSingleTrackEdit (engine);
-        // As MainComponent keeps them: what carve-core plays from beside the
-        // song filled first, the Edit's shells then playing from it.
         sync::LiveSync liveSync (song);
-        liveSync.setSampleRate (engine.getDeviceManager().getSampleRate());
-        sync::EditSync editSync (song, *edit);
+        liveSync.setSampleRate (sampleRate);
         pump (20);
-        sync::flushSamplerLoads (*edit, song);
-        edit->getTransport().freePlaybackContext();
 
-        auto playback = sync::CorePlayback::start (engine.getDeviceManager().deviceManager, pass.error);
+        auto playback = sync::CorePlayback::start (rig.getDeviceManager(), pass.error);
         if (playback == nullptr)
             return pass;
-        editPlaying = edit.get();
 
         juce::String error;
-        editSync.onEditChanged = [&]
+        Changed changed;
+        song.state.addListener (&changed);
+        auto reloadIfChanged = [&]
         {
+            if (! std::exchange (changed.pending, false))
+                return;
             ++pass.reloads;
             const auto started = juce::Time::getMillisecondCounterHiRes();
             liveSync.flush();
@@ -157,24 +158,24 @@ namespace
             playback->play();
         pass.audio.setSize (2, blocks * blockSize);
         juce::AudioBuffer<float> audio (2, blockSize);
-        juce::MidiBuffer midi;
         for (int b = 0; b < blocks; ++b)
         {
             if (during)
                 during (b, *playback, song);
             audio.clear();
-            hosted.processBlock (audio, midi);
+            rig.process (audio);
             for (int ch = 0; ch < 2; ++ch)
                 pass.audio.copyFrom (ch, b * blockSize, audio, ch, 0, blockSize);
             // The message loop turns between blocks, as the app's does
             // between audio callbacks.
             if ((b & 7) == 0)
+            {
                 pump (1);
-            if (edit->getCurrentPlaybackContext() != nullptr)
-                pass.tracktionStayedAway = false;
+                reloadIfChanged();
+            }
         }
+        song.state.removeListener (&changed);
         playback.reset();
-        editPlaying = nullptr;
         return pass;
     }
 
@@ -182,7 +183,7 @@ namespace
     // played from the Shared the windows read: in A the mix passes the
     // reference player untouched and the analyzer measures it; in B the
     // reference plays instead of the mix.
-    int checkMonitors (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& song,
+    int checkMonitors (ManualAudioDevices& rig, const model::Song& song,
                        const juce::AudioBuffer<float>& plain, int blocks)
     {
         int failures = 0;
@@ -204,7 +205,7 @@ namespace
 
         reference->listening = false;
         analyzer->momentary = -INFINITY;
-        const auto a = play (engine, hosted, song, blocks, monitored);
+        const auto a = play (rig, song, blocks, monitored);
         const auto aApart = largestDifference (a.audio, plain, 0, length);
         const double momentary = analyzer->momentary;
         check ("with the monitors at the master's end, A is the mix (" + juce::String (toDb (aApart), 1)
@@ -225,7 +226,7 @@ namespace
         reference->matched = false;
         reference->trimDb = 0.0f;
         reference->listening = true;
-        const auto b = play (engine, hosted, song, blocks, monitored);
+        const auto b = play (rig, song, blocks, monitored);
         reference->listening = false;
         reference->program.publish (nullptr);
 
@@ -259,7 +260,7 @@ namespace
     // references kept (not a song file of the user's).
     bool keyedScenarios = false;
 
-    int checkSong (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& song, const juce::String& name)
+    int checkSong (ManualAudioDevices& rig, const model::Song& song, const juce::String& name)
     {
         int failures = 0;
         auto check = [&] (const juce::String& what, bool ok)
@@ -272,7 +273,7 @@ namespace
         const int blocks = (int) std::ceil (seconds * sampleRate / blockSize);
         const int length = blocks * blockSize;
 
-        const auto plain = play (engine, hosted, song, blocks, {});
+        const auto plain = play (rig, song, blocks, {});
         if (plain.error.isNotEmpty() || plain.audio.getNumSamples() != length)
         {
             check ("played (" + plain.error + ")", false);
@@ -289,17 +290,16 @@ namespace
             const auto verdict = references::compare (key, plain.audio);
             check ("tracktion's playback, as kept: " + verdict.text, verdict.found && verdict.ok);
         }
-        check ("tracktion's playback graph stayed away", plain.tracktionStayedAway);
-        failures += checkMonitors (engine, hosted, song, plain.audio, blocks);
+        failures += checkMonitors (rig, song, plain.audio, blocks);
 
         // An external plugin may not play the same twice (-130 dB, say):
         // what a swap may move the output by is what playing it again does.
-        const auto again = play (engine, hosted, song, blocks, {});
+        const auto again = play (rig, song, blocks, {});
         const auto noise = largestDifference (again.audio, plain.audio, 0, length);
 
         // The same song handed over again every half second: the swaps keep
         // every instrument and effect, so not a sample moves.
-        const auto reloaded = play (engine, hosted, song, blocks, [] (int b, sync::CorePlayback& p, model::Song& s)
+        const auto reloaded = play (rig, song, blocks, [] (int b, sync::CorePlayback& p, model::Song& s)
         {
             if (b > 0 && b % 47 == 0)
             {
@@ -313,21 +313,16 @@ namespace
                reloaded.error.isEmpty() && swapped <= noise);
 
         // Mix Check while it plays: an analysis of the song set up and run
-        // on an Edit of its own (MixCheckWindow) shares carve-core's host
-        // with the playback, and must not touch what plays -- nor must the
-        // swaps after it.
-        std::unique_ptr<te::Edit> checkEdit;
+        // of its own (MixCheckWindow) shares carve-core's host with the
+        // playback, and must not touch what plays -- nor must the swaps
+        // after it.
         std::unique_ptr<sync::CoreAnalysis> analysis;
         juce::String analysisError;
-        const auto checked = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song& s)
+        const auto checked = play (rig, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song& s)
         {
             if (b == 20)
             {
-                checkEdit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-                sync::setMasteringActive (*checkEdit, true);
-                sync::syncSongToEdit (s, *checkEdit);
-                sync::flushSamplerLoads (*checkEdit, s);
-                analysis = sync::CoreAnalysis::prepare (s, sampleRate, analysisError, sync::isMasteringActive (*checkEdit));
+                analysis = sync::CoreAnalysis::prepare (s, sampleRate, analysisError, true);
                 if (analysis != nullptr && ! analysis->run (analysisError))
                     analysisError = "no report: " + analysisError;
             }
@@ -338,18 +333,17 @@ namespace
             }
         });
         analysis.reset();
-        checkEdit.reset();
         const auto checkedApart = largestDifference (checked.audio, plain.audio, 0, length);
         check ("a mix analysis set up and run while it plays changes no sample (" + juce::String (toDb (checkedApart), 1)
                    + " dBFS apart" + (analysisError.isEmpty() ? juce::String() : "; " + analysisError) + ")",
                checked.error.isEmpty() && analysisError.isEmpty() && checkedApart <= noise);
 
-        // Suspended for a render (an export or a bounce takes the Edit's
+        // Suspended for a render (an export or a bounce takes the
         // plugins): silent and stopped from then on, and playing again once
         // let go.
         const int suspendAt = 10, resumeAt = 40;
         double heldAt = -1.0;
-        const auto suspended = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        const auto suspended = play (rig, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
         {
             if (b == suspendAt)
                 p.setSuspended (true);
@@ -372,16 +366,16 @@ namespace
         // playback's: the plugins it shares with playback are left as
         // playback had them (initialised, at playback's rate, started over),
         // so playing on sounds as it does after an export at playback's own
-        // rate; and the file is the one an Edit nobody plays gives.
+        // rate; and the file is the one with nothing playing gives.
         constexpr double exportRate = 44100.0;
         auto exportWhileSuspended = [&] (double rate, juce::AudioBuffer<float>& file)
         {
-            return play (engine, hosted, song, blocks, [&, rate] (int b, sync::CorePlayback& p, model::Song& s)
+            return play (rig, song, blocks, [&, rate] (int b, sync::CorePlayback& p, model::Song& s)
             {
                 if (b == suspendAt)
                 {
                     p.setSuspended (true);
-                    file = exportWithCore (*editPlaying, s, rate, 2.0);
+                    file = exportWithCore (s, rate, 2.0);
                 }
                 if (b == resumeAt)
                 {
@@ -393,15 +387,13 @@ namespace
         juce::AudioBuffer<float> exportedWhilePlaying, exportedAtPlaybackRate;
         const auto exported = exportWhileSuspended (exportRate, exportedWhilePlaying);
         const auto exportedSameRate = exportWhileSuspended (sampleRate, exportedAtPlaybackRate);
-        // The same exports from an Edit nobody plays.
+        // The same exports with nothing playing.
         auto exportAlone = [&] (double rate)
         {
             model::Song copy (song.state.createCopy());
-            auto quiet = te::Edit::createSingleTrackEdit (engine);
-            sync::EditSync quietSync (copy, *quiet);
+            sync::LiveSync quietSync (copy);
             pump (20);
-            sync::flushSamplerLoads (*quiet, copy);
-            return exportWithCore (*quiet, copy, rate, 2.0);
+            return exportWithCore (copy, rate, 2.0);
         };
         auto fileApart = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
         {
@@ -449,7 +441,7 @@ namespace
                alone.getNumSamples() > 0 && (sampleForSample || loudnessApart <= 0.5));
 
         const auto playedOnApart = largestDifference (exported.audio, exportedSameRate.audio, resumeAt * blockSize, length);
-        check ("exports while suspended are the files from an Edit nobody plays (at "
+        check ("exports while suspended are the files with nothing playing (at "
                    + juce::String (exportRate / 1000.0, 1) + " kHz " + juce::String (toDb (otherRateApart), 1) + " dBFS apart, at "
                    + juce::String (sampleRate / 1000.0, 1) + " kHz " + juce::String (toDb (sameRateApart), 1)
                    + " dBFS), and playing on after either is the same (" + juce::String (toDb (playedOnApart), 1) + " dBFS apart)",
@@ -457,10 +449,10 @@ namespace
                    && sameRateApart <= noise && playedOnApart <= noise);
 
         // A fader moved mid-song, through the model as the mixer moves it:
-        // heard once EditSync has passed it on, and not before. (Heard, not
+        // heard once the app has handed it on, and not before. (Heard, not
         // 12 dB quieter: a limiter on the master takes some of it back.)
         const int moveAt = blocks / 2;
-        const auto moved = play (engine, hosted, song, blocks, [moveAt] (int b, sync::CorePlayback&, model::Song& s)
+        const auto moved = play (rig, song, blocks, [moveAt] (int b, sync::CorePlayback&, model::Song& s)
         {
             if (b == moveAt)
                 for (auto generator : s.getGenerators())
@@ -477,7 +469,7 @@ namespace
         // been rendered, held at the start until the start is heard.
         int latency = -1;
         double worstLag = 0.0;
-        const auto lagging = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        const auto lagging = play (rig, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
         {
             latency = p.getLatencySamples();
             const auto expected = std::max (0, b * blockSize - latency) / sampleRate;
@@ -489,7 +481,7 @@ namespace
 
         // A loop over the second second: the playhead never leaves it.
         double lowest = 1.0e9, highest = -1.0;
-        const auto looped = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        const auto looped = play (rig, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
         {
             if (b == 0)
             {
@@ -523,12 +515,12 @@ namespace
             if (b == upAt)
                 p.playLive (generatorId, key, 0);
         };
-        const auto unkeyed = play (engine, hosted, song, blocks, {}, false);
+        const auto unkeyed = play (rig, song, blocks, {}, false);
         // Stopped, nothing sounds: not an audio clip under the playhead either.
         const auto stoppedPeak = unkeyed.audio.getMagnitude (0, length);
         check ("nothing sounds while it is stopped (peak " + juce::String (toDb (stoppedPeak), 1) + " dBFS)",
                unkeyed.error.isEmpty() && stoppedPeak < 1.0e-6f);
-        const auto stoppedKey = play (engine, hosted, song, blocks, keyed, false);
+        const auto stoppedKey = play (rig, song, blocks, keyed, false);
         const auto heldPeak = stoppedKey.audio.getMagnitude (downAt * blockSize, (upAt - downAt) * blockSize);
         const auto lastSecond = stoppedKey.audio.getMagnitude (length - (int) sampleRate, (int) sampleRate);
         check ("a key played while it is stopped sounds from its block (" + juce::String (toDb (heldPeak), 1)
@@ -541,7 +533,7 @@ namespace
         float masterPeak = 0.0f, otherReader = 0.0f;
         std::map<juce::String, float> generatorPeaks;
         const int otherReaderKey = 0;
-        const auto metered = play (engine, hosted, song, blocks, [&] (int, sync::CorePlayback& p, model::Song&)
+        const auto metered = play (rig, song, blocks, [&] (int, sync::CorePlayback& p, model::Song&)
         {
             if (auto peaks = p.takePeaks ("master", &masterPeak))
                 masterPeak = std::max ({ masterPeak, peaks->first, peaks->second });
@@ -561,7 +553,7 @@ namespace
                metered.error.isEmpty() && juce::exactlyEqual (masterPeak, outputPeak) && juce::exactlyEqual (otherReader, masterPeak)
                    && movingMeters > 0);
 
-        const auto playingKey = play (engine, hosted, song, blocks, keyed);
+        const auto playingKey = play (rig, song, blocks, keyed);
         const auto keyBefore = largestDifference (playingKey.audio, plain.audio, 0, downAt * blockSize);
         const auto keyAfter = largestDifference (playingKey.audio, plain.audio, downAt * blockSize, length);
         check ("a key played while it plays joins the song from its block (" + juce::String (toDb (keyAfter), 1) + " dBFS apart after)",
@@ -575,7 +567,7 @@ namespace
     // three placements of one pattern with one note of three beats, and the
     // edit made a beat in. A note left on would sound in the quarter beat
     // before the next placement, where the control is silent.
-    int checkNoteOffs (te::Engine& engine, te::HostedAudioDeviceInterface& hosted)
+    int checkNoteOffs (ManualAudioDevices& rig)
     {
         int failures = 0;
         std::cout << "Notes ended by an edit while they sound\n";
@@ -643,7 +635,7 @@ namespace
 
         for (const auto& scenario : scenarios)
         {
-            const auto pass = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback&, model::Song& s)
+            const auto pass = play (rig, song, blocks, [&] (int b, sync::CorePlayback&, model::Song& s)
             {
                 if (b == editAt)
                     scenario.edit (s);
@@ -666,15 +658,9 @@ namespace
     }
 }
 
-int runCorePlaybackCheck (te::Engine& engine, const juce::File& songFile)
+int runCorePlaybackCheck (const juce::File& songFile)
 {
-    auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
-    te::HostedAudioDeviceInterface::Parameters parameters;
-    parameters.sampleRate = sampleRate;
-    parameters.blockSize = blockSize;
-    parameters.inputChannels = 0;
-    parameters.outputChannels = 2;
-    hosted.initialise (parameters);
+    ManualAudioDevices rig (sampleRate, blockSize);
 
     int failures = 0;
     if (songFile != juce::File())
@@ -685,39 +671,33 @@ int runCorePlaybackCheck (te::Engine& engine, const juce::File& songFile)
             std::cerr << "Could not parse project file: " << songFile.getFullPathName() << "\n";
             return 1;
         }
-        failures += checkSong (engine, hosted, *song, songFile.getFileName());
+        failures += checkSong (rig, *song, songFile.getFileName());
     }
     else
     {
         keyedScenarios = true;
         const auto names = model::sampleSongNames();
         for (int i = 0; i < names.size(); ++i)
-            failures += checkSong (engine, hosted, model::buildSampleSong (i), names[i]);
+            failures += checkSong (rig, model::buildSampleSong (i), names[i]);
         references::save();
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
-int runNoteOffPlaybackChecks (te::Engine& engine)
+int runNoteOffPlaybackChecks()
 {
-    auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
-    te::HostedAudioDeviceInterface::Parameters parameters;
-    parameters.sampleRate = sampleRate;
-    parameters.blockSize = blockSize;
-    parameters.inputChannels = 0;
-    parameters.outputChannels = 2;
-    hosted.initialise (parameters);
-    const int failures = checkNoteOffs (engine, hosted);
+    ManualAudioDevices rig (sampleRate, blockSize);
+    const int failures = checkNoteOffs (rig);
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
 #else
-int runCorePlaybackCheck (te::Engine&, const juce::File&)
+int runCorePlaybackCheck (const juce::File&)
 {
     std::cerr << "--check-core-playback needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
     return 1;
 }
-int runNoteOffPlaybackChecks (te::Engine&)
+int runNoteOffPlaybackChecks()
 {
     std::cerr << "--check-note-offs needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
     return 1;

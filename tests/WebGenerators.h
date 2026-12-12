@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_core/juce_core.h>
 
 namespace carve::test
 {
@@ -12,6 +12,6 @@ namespace carve::test
 // PLUGIN properties a .carvepreset holds. Written as JSON to `file`. Run by
 // carve-render --dump-web-generators; scripts/web-playground.sh --refresh.
 // Returns 0, or 1 when the file cannot be written.
-int dumpWebGenerators (tracktion::Engine&, const juce::File& file);
+int dumpWebGenerators (const juce::File& file);
 
 }

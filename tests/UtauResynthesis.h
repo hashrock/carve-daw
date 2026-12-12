@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_core/juce_core.h>
 
 namespace carve::test
 {
@@ -14,6 +14,6 @@ namespace carve::test
 // synthesised and how many are dropped unstarted, and what that costs.
 // Prints a report; returns the number of counts that were not as expected.
 // Run by carve-render --check-utau-resynthesis <voicebank folder>.
-int runUtauResynthesisChecks (tracktion::Engine&, const juce::File& voicebankFolder);
+int runUtauResynthesisChecks (const juce::File& voicebankFolder);
 
 }

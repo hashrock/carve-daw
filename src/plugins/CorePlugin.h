@@ -4,11 +4,10 @@
 #include <span>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include "kernels/plugin/PluginKernel.h"
 
-namespace te = tracktion;
 
 namespace carve::plugins
 {
@@ -136,11 +135,11 @@ public:
 private:
     struct AutoPoint
     {
-        te::TimePosition time;
+        double time;   // seconds
         float value;
     };
 
-    int updateIndex (te::TimePosition) const noexcept;
+    int updateIndex (double seconds) const noexcept;
 
     std::vector<AutoPoint> points;
     juce::Range<float> range;

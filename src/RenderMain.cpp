@@ -8,8 +8,6 @@
 #ifdef CARVE_RUST_WAVETABLE
  #include "sync/CoreRender.h"
 #endif
-#include "sync/EditSync.h"
-#include "sync/EffectChains.h"
 #include "sync/LiveSync.h"
 #include "sync/RenderPreroll.h"
 #include "sync/SongPlugins.h"
@@ -528,10 +526,9 @@ int renderSampleSong (const juce::String& nameOrNumber,
     return renderSongToWav (carve::model::buildSampleSong (index), outputFile);
 }
 
-int scanPlugins (te::Engine& engine)
+int scanPlugins()
 {
-    juce::ignoreUnused (engine);   // the list is Carve's own (plugins/PluginHost.h), restored by createEngine
-    carve::plugins::PluginHost::Ptr host;
+    carve::plugins::PluginHost::Ptr host;   // Carve's own list, restored by startPluginHost
 
     for (auto* format : host->formats.getFormats())
     {
@@ -703,36 +700,39 @@ int main (int argc, char* argv[])
     if (args[0] == "--check-video")
         return carve::test::runVideoExportCheck (resolveFile (args[1]));
 
-    auto enginePtr = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(),
-                                          false, /*singleThreadedAudio*/ true);
-    auto& engine = *enginePtr;
+    // The scanned plugins, for a song that hosts any.
+    const auto pluginHost = carve::startPluginHost (false);
 
     if (args[0] == "--scan")
-        return scanPlugins (engine);
+        return scanPlugins();
 
     if (args[0] == "--check-note-offs")
-        return carve::test::runNoteOffPlaybackChecks (engine);
+        return carve::test::runNoteOffPlaybackChecks();
 
+    // The one check left on tracktion's plugins (M3 13d-2 retires it).
     if (args[0] == "--check-reinitialise")
-        return carve::test::runReinitialiseChecks (engine);
+    {
+        auto engine = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>(), false, /*singleThreadedAudio*/ true);
+        return carve::test::runReinitialiseChecks (*engine);
+    }
 
     if (args[0] == "--check-rust-ports")
         return carve::test::runRustPortChecks();
 
     if (args[0] == "--check-dry-replay")
-        return carve::test::runDryReplayCheck (engine, resolveFile (args[1]));
+        return carve::test::runDryReplayCheck (resolveFile (args[1]));
 
     if (args[0] == "--check-core-playback")
-        return carve::test::runCorePlaybackCheck (engine, args.size() > 1 ? resolveFile (args[1]) : juce::File());
+        return carve::test::runCorePlaybackCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-core-export")
-        return carve::test::runCoreExportCheck (engine, args.size() > 1 ? resolveFile (args[1]) : juce::File());
+        return carve::test::runCoreExportCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-utau-resynthesis")
-        return carve::test::runUtauResynthesisChecks (engine, resolveFile (args[1]));
+        return carve::test::runUtauResynthesisChecks (resolveFile (args[1]));
 
     if (args[0] == "--bench-utau-memory")
-        return carve::test::runUtauMemoryBench (engine, resolveFile (args[1]),
+        return carve::test::runUtauMemoryBench (resolveFile (args[1]),
                                                 args.size() > 2 ? args[2].getIntValue() : 20,
                                                 args.size() > 3 ? args[3].getDoubleValue() : 1.0,
                                                 args.size() > 4 ? args[4].getIntValue() : 0);
@@ -765,7 +765,7 @@ int main (int argc, char* argv[])
         // a preset that clips should be seen clipping.
         renderMastering = false;
 
-        return carve::test::runPresetAudition (engine, [] (const carve::model::Song& song, const juce::File& file,
+        return carve::test::runPresetAudition ([] (const carve::model::Song& song, const juce::File& file,
                                                                   double sampleRate)
         {
             const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
@@ -786,7 +786,7 @@ int main (int argc, char* argv[])
         }, resolveFile (args[1]), args[2]);
 
     if (args[0] == "--dump-web-generators")
-        return carve::test::dumpWebGenerators (engine, resolveFile (args[1]));
+        return carve::test::dumpWebGenerators (resolveFile (args[1]));
 
     if (args[0] == "--analyse-wavetables")
         return carve::test::runWavetableAnalysis (resolveFile (args[1]));

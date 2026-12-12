@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_core/juce_core.h>
 
 namespace carve::test
 {
@@ -12,7 +12,7 @@ namespace carve::test
 // re-use. For judging what a phone can afford. `analysisCacheMb` bounds the
 // kept analyses as a phone's would be; 0 leaves this platform's bound.
 // Run by carve-render --bench-utau-memory <voicebank folder> [phrases] [beats a note] [analysis cache MB].
-int runUtauMemoryBench (tracktion::Engine&, const juce::File& voicebankFolder, int numPhrases, double beatsPerNote,
+int runUtauMemoryBench (const juce::File& voicebankFolder, int numPhrases, double beatsPerNote,
                         int analysisCacheMb = 0);
 
 }

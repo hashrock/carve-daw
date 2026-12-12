@@ -9,10 +9,8 @@
 #include <vector>
 
 #include "model/SongModel.h"
-#include "plugins/UtauPlugin.h"
-#include "sync/EditSync.h"
-
-namespace te = tracktion;
+#include "SongPreparer.h"
+#include "sync/TempoMap.h"
 
 namespace carve::test
 {
@@ -24,15 +22,6 @@ using SingParam = model::Note::SingParam;
 void pump (int ms)
 {
     juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
-}
-
-plugins::UtauSinger* findSinger (te::Edit& edit)
-{
-    for (auto* track : te::getAudioTracks (edit))
-        if (auto* singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
-            return &singer->getSinger();
-
-    return nullptr;
 }
 
 struct Counts
@@ -52,7 +41,7 @@ struct Counts
     }
 };
 
-// Lets EditSync's resync run, then waits for the workers. A sync can be held
+// Lets the app's pass over the song run (SongPreparer), then waits for the workers. A sync can be held
 // back behind a timer, so the loop is pumped until nothing new has been sent
 // for a while and nothing is pending.
 double settle (plugins::UtauSinger& singer)
@@ -81,7 +70,7 @@ double settle (plugins::UtauSinger& singer)
 // the edit reached without asking each of them), so what is measured is
 // what that pass costs on the message thread, and that it still sends only
 // the note that changed.
-int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
+int checkLongPart (const juce::File& voicebankFolder)
 {
     constexpr int numPhrases = 40, perPhrase = 12;
     const char* lyrics[] = { "さ", "く", "ら", "さ", "く", "ら", "や", "よ", "い", "の", "そ", "ら" };
@@ -103,11 +92,10 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
 
     song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
 
-    auto edit = te::Edit::createSingleTrackEdit (engine);
-    sync::EditSync editSync (song, *edit);
+    SongPreparer preparer (song);
     pump (50);
 
-    auto* singer = findSinger (*edit);
+    auto* singer = preparer.findUtauSinger (generator.getId());
 
     if (singer == nullptr || singer->getVoicebank() == nullptr)
         return 1;
@@ -196,7 +184,7 @@ int checkLongPart (te::Engine& engine, const juce::File& voicebankFolder)
 
 } // namespace
 
-int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFolder)
+int runUtauResynthesisChecks (const juce::File& voicebankFolder)
 {
     if (! voicebankFolder.isDirectory())
     {
@@ -226,11 +214,10 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
 
     song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
 
-    auto edit = te::Edit::createSingleTrackEdit (engine);
-    sync::EditSync editSync (song, *edit);
+    SongPreparer preparer (song);
     pump (50);
 
-    auto* singer = findSinger (*edit);
+    auto* singer = preparer.findUtauSinger (generator.getId());
 
     if (singer == nullptr || singer->getVoicebank() == nullptr)
     {
@@ -418,7 +405,7 @@ int runUtauResynthesisChecks (te::Engine& engine, const juce::File& voicebankFol
     }
     drag ("Drag: consonant of notes 1..5 together from 0 to -60", { 1, 2, 3, 4, 5 }, SingParam::consonant, 0, -60, 30);
 
-    failures += checkLongPart (engine, voicebankFolder);
+    failures += checkLongPart (voicebankFolder);
 
     std::printf ("\n%d unexpected\n", failures);
     return failures;

@@ -15,12 +15,10 @@
 #ifdef CARVE_RUST_WAVETABLE
  #include "app/RenderJob.h"
  #include "sync/CoreRender.h"
- #include "sync/EditSync.h"
- #include "sync/EngineIds.h"
+ #include "sync/LiveSync.h"
+ #include "sync/SongTempo.h"
  #include "sync/RenderPreroll.h"
 #endif
-
-namespace te = tracktion;
 
 namespace carve::test
 {
@@ -51,18 +49,16 @@ namespace
 
     using Tracks = std::optional<std::set<juce::String>>;
 
-    // One file as ExportComponent renders it, from a song (synced to an Edit
-    // of its own). `tracks` as CoreExportRequest's.
-    Rendered render (te::Engine& engine, const model::Song& original, juce::Range<double> range,
-                     const Tracks& tracks, bool masterPlugins)
+    // One file as ExportComponent renders it, from a song (with what
+    // LiveSync keeps beside it, as the app has). `tracks` as
+    // CoreExportRequest's. Through the mastering chain.
+    Rendered render (const model::Song& original, juce::Range<double> range, const Tracks& tracks, bool masterPlugins)
     {
         Rendered out;
         model::Song song (original.state.createCopy());
-        auto owned = te::Edit::createSingleTrackEdit (engine);
-        auto& edit = *owned;
-        sync::EditSync editSync (song, edit);
+        sync::LiveSync liveSync (song);
+        liveSync.setSampleRate (sampleRate);
         pump (20);
-        sync::flushSamplerLoads (edit, song);
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-export-check.wav").getNonexistentSibling();
 
@@ -74,7 +70,7 @@ namespace
         params.useMasterPlugins = masterPlugins;
         params.checkNodesForAudio = false;
         params.tracks = tracks;
-        params.mastering = editSync.isMasteringActive();
+        params.mastering = true;
         const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
 
         const auto started = juce::Time::getMillisecondCounterHiRes();
@@ -171,7 +167,7 @@ namespace
     // references kept (not a song file of the user's).
     bool keyedScenarios = false;
 
-    int checkSong (te::Engine& engine, const model::Song& original, const juce::String& name)
+    int checkSong (const model::Song& original, const juce::String& name)
     {
         std::cout << name << "\n";
         int failures = 0;
@@ -182,11 +178,7 @@ namespace
                 ++failures;
         };
 
-        // An Edit of the song only to find its length and its generators'
-        // tracks; each render makes its own.
         const model::Song& song = original;
-        auto edit = te::Edit::createSingleTrackEdit (engine);
-        sync::syncSongToEdit (song, *edit);
 
         // Against tracktion's render of the same, as it was kept
         // (CoreReferences.h): the loudness of every 0.1 s within 0.1 dB, the
@@ -194,7 +186,7 @@ namespace
         const bool keyed = keyedScenarios;
         auto compare = [&] (const juce::String& what, juce::Range<double> range, const Tracks& tracks, bool master)
         {
-            const auto byCore = render (engine, song, range, tracks, master);
+            const auto byCore = render (song, range, tracks, master);
             const auto key = name + " / " + what;
             const auto peak = byCore.audio.getMagnitude (0, byCore.audio.getNumSamples());
             // CARVE_CORE_EXPORT_DUMP=<folder> keeps the file.
@@ -216,16 +208,16 @@ namespace
         };
 
         const Tracks everything;
-        const auto length = std::min (edit->getLength().inSeconds() + 1.0, 30.0);
+        const auto length = std::min (sync::songLengthSeconds (song) + 1.0, 30.0);
         compare ("the mix", { 0.0, length }, everything, true);
         // From inside notes, which both strike again where the range starts.
         compare ("the mix from the middle", { length / 3.0, length * 2.0 / 3.0 }, everything, true);
 
-        // A stem: the track, the returns, no master (ExportComponent's).
+        // A stem: the track, the returns, no master (ExportComponent's). Of
+        // a track that plays into the master, not a group.
         for (const auto& generator : song.getSoundingGenerators())
         {
-            auto* track = sync::findGeneratorTrack (*edit, generator.getId());
-            if (track == nullptr || track->getOutput().getDestinationTrack() != nullptr)
+            if (song.findGroup (generator.getGroupId()))
                 continue;
             compare ("the stem of " + generator.getName(), { 0.0, length },
                      sync::stemTrackIds (song, generator.getId()), false);
@@ -234,7 +226,7 @@ namespace
     }
 }
 
-int runCoreExportCheck (te::Engine& engine, const juce::File& songFile)
+int runCoreExportCheck (const juce::File& songFile)
 {
     int failures = 0;
     if (songFile != juce::File())
@@ -245,18 +237,18 @@ int runCoreExportCheck (te::Engine& engine, const juce::File& songFile)
             std::cerr << "Could not parse project file: " << songFile.getFullPathName() << "\n";
             return 1;
         }
-        failures += checkSong (engine, *song, songFile.getFileName());
+        failures += checkSong (*song, songFile.getFileName());
     }
     else
     {
         keyedScenarios = true;
         const auto names = model::sampleSongNames();
         for (int i = 0; i < names.size(); ++i)
-            failures += checkSong (engine, model::buildSampleSong (i), names[i]);
+            failures += checkSong (model::buildSampleSong (i), names[i]);
 
-        failures += checkSong (engine, mutedLatencySong(), "a limiter on a muted track");
+        failures += checkSong (mutedLatencySong(), "a limiter on a muted track");
        #ifdef CARVE_TEST_SOUNDFONT
-        failures += checkSong (engine, soundFontSong(), "a SoundFont player");
+        failures += checkSong (soundFontSong(), "a SoundFont player");
        #endif
         references::save();
     }
@@ -264,7 +256,7 @@ int runCoreExportCheck (te::Engine& engine, const juce::File& songFile)
     return failures;
 }
 #else
-int runCoreExportCheck (te::Engine&, const juce::File&)
+int runCoreExportCheck (const juce::File&)
 {
     std::cerr << "--check-core-export needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
     return 1;

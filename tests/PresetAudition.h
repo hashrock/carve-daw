@@ -41,6 +41,6 @@ struct AuditionOptions
     juce::Array<juce::File> states;
 };
 
-int runPresetAudition (tracktion::Engine&, RenderSong render, const juce::File& folder, const AuditionOptions&);
+int runPresetAudition (RenderSong render, const juce::File& folder, const AuditionOptions&);
 
 }

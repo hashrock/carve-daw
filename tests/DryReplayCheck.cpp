@@ -15,7 +15,6 @@
  #include "sync/SongPlugins.h"
 #endif
 
-namespace te = tracktion;
 
 namespace carve::test
 {
@@ -79,7 +78,7 @@ namespace
     }
 }
 
-int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
+int runDryReplayCheck (const juce::File& songFile)
 {
     auto song = model::Song::loadFromFile (songFile);
     if (! song)
@@ -89,7 +88,6 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     }
 
     // As the lab makes it: from the song, the mastering chain on.
-    juce::ignoreUnused (engine);
     sync::fillLiveShared (*song, nullptr, sampleRate);
     constexpr bool mastering = true;
 
@@ -287,7 +285,7 @@ int runDryReplayCheck (te::Engine& engine, const juce::File& songFile)
     return failures;
 }
 #else
-int runDryReplayCheck (te::Engine&, const juce::File&)
+int runDryReplayCheck (const juce::File&)
 {
     std::cerr << "--check-dry-replay needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
     return 1;

@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "plugins/FactoryPresets.h"
+#include "plugins/EffectTargets.h"
 #include "sync/EngineIds.h"
+#include "sync/ModelInstances.h"
 
 namespace carve::test
 {
@@ -236,18 +238,18 @@ namespace
         return m;
     }
 
-    // The plugin's tree with a preset applied, as a song would store it.
-    juce::ValueTree capturePreset (te::Edit& edit, const char* pluginType, int index)
+    // The plugin's tree with a preset applied, as a song would store it: a
+    // new instrument's tree, the preset applied through what its window
+    // edits it with.
+    juce::ValueTree capturePreset (const char* pluginType, int index)
     {
-        auto plugin = edit.getPluginCache().createNewPlugin (pluginType, {});
+        auto state = sync::newInstrumentState (pluginType);
+        plugins::EffectTarget target ({ {}, state, nullptr });
 
-        if (plugin == nullptr || ! plugins::presets::applyFactoryPreset (*plugin, index))
+        if (! plugins::presets::applyFactoryPreset (target, index))
             return {};
 
-        auto copy = plugin->state.createCopy();
-        copy.removeProperty (te::IDs::id, nullptr);
-        copy.removeProperty (sync::effectIdProperty, nullptr);
-        return copy;
+        return state;
     }
 
     juce::String fixed (double v, int decimals)  { return v <= -199.0 ? juce::String ("-inf") : juce::String (v, decimals); }
@@ -267,13 +269,13 @@ namespace
         {
             name = xml->getStringAttribute ("name", name);
 
-            if (auto* plugin = xml->getChildByName (te::IDs::PLUGIN.toString()))
+            if (auto* plugin = xml->getChildByName (juce::String ("PLUGIN")))
                 return juce::ValueTree::fromXml (*plugin);
 
             return {};
         }
 
-        return xml->hasTagName (te::IDs::PLUGIN.toString()) ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
+        return xml->hasTagName (juce::String ("PLUGIN")) ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
     }
 
     // One preset to play: a factory one, or a state from a file.
@@ -489,11 +491,9 @@ namespace
     }
 } // namespace
 
-int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce::File& folder, const AuditionOptions& options)
+int runPresetAudition (RenderSong render, const juce::File& folder, const AuditionOptions& options)
 {
     folder.createDirectory();
-
-    auto scratch = te::Edit::createSingleTrackEdit (engine);
 
     //==============================================================================
     // What to play: the factory presets, or the states given.
@@ -503,12 +503,9 @@ int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce:
     {
         for (const auto& instrument : instruments)
         {
-            auto plugin = scratch->getPluginCache().createNewPlugin (instrument.pluginType, {});
-
-            if (plugin == nullptr)
-                continue;
-
-            const auto names = plugins::presets::getFactoryPresetNames (*plugin);
+            auto state = sync::newInstrumentState (instrument.pluginType);
+            plugins::EffectTarget plugin ({ {}, state, nullptr });
+            const auto names = plugins::presets::getFactoryPresetNames (juce::String (instrument.pluginType));
 
             for (int i = 0; i < names.size(); ++i)
             {
@@ -519,12 +516,12 @@ int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce:
                 Entry entry { &instrument, i + 1, names[i], {}, {} };
 
                 // The preset bar's tick: applied, it should read as itself.
-                plugins::presets::applyFactoryPreset (*plugin, i);
+                plugins::presets::applyFactoryPreset (plugin, i);
 
-                if (plugins::presets::findMatchingFactoryPreset (*plugin) != i)
+                if (plugins::presets::findMatchingFactoryPreset (plugin) != i)
                     entry.notes.add ("not recognised after loading");
 
-                entry.state = capturePreset (*scratch, instrument.pluginType, i);
+                entry.state = capturePreset (instrument.pluginType, i);
                 entries.push_back (std::move (entry));
             }
         }
@@ -538,7 +535,7 @@ int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce:
             ++number;
             juce::String name;
             auto state = readState (file, name);
-            const auto type = state[te::IDs::type].toString();
+            const auto type = state["type"].toString();
             const Instrument* instrument = nullptr;
 
             for (const auto& candidate : instruments)
@@ -552,7 +549,7 @@ int runPresetAudition (tracktion::Engine& engine, RenderSong render, const juce:
                 return 1;
             }
 
-            state.removeProperty (te::IDs::id, nullptr);
+            state.removeProperty ("id", nullptr);
             state.removeProperty (sync::effectIdProperty, nullptr);
             entries.push_back ({ instrument, number, name, state, {} });
         }

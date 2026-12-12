@@ -9,9 +9,11 @@
 #include "kernels/wavetable/WavetableParams.h"
 #include "plugins/DrumSynthKernel.h"
 #include "plugins/EditorLayouts.h"
+#include "plugins/CorePlugin.h"
+#include "plugins/EffectTargets.h"
 #include "plugins/FactoryPresets.h"
+#include "sync/ModelInstances.h"
 
-namespace te = tracktion;
 
 namespace carve::test
 {
@@ -264,10 +266,14 @@ namespace
     }
 
     // A plugin's settings as a preset keeps them: its tree's properties,
-    // less what says where it sits in the Edit.
-    juce::var settingsOf (te::Plugin& plugin)
+    // every knob's value among them, less what says where it sits in a song.
+    juce::var settingsOf (plugins::EffectTarget& target)
     {
-        auto state = plugin.state.createCopy();
+        for (size_t i = 0; i < target.getNumParameters(); ++i)
+            if (auto& parameter = target.getParameter (i); ! target.getEditState().hasProperty (parameter.property))
+                target.getEditState().setProperty (parameter.property, parameter.getCurrentValue(), nullptr);
+
+        auto state = target.getEditState().createCopy();
         plugins::presets::stripStructuralParts (state);
 
         auto props = object();
@@ -280,7 +286,7 @@ namespace
         return props;
     }
 
-    juce::var generator (te::Edit& edit, const juce::String& type, const juce::String& name, juce::var parameters, juce::var choices)
+    juce::var generator (const juce::String& type, const juce::String& name, juce::var parameters, juce::var choices)
     {
         auto o = object();
         auto* d = o.getDynamicObject();
@@ -290,29 +296,32 @@ namespace
         d->setProperty ("choices", choices);
 
         juce::Array<juce::var> presetList;
-        auto plugin = edit.getPluginCache().createNewPlugin (type, {});
 
-        if (plugin == nullptr)
+        if (plugins::corePluginInfo (type) == nullptr)
             return {};
+
+        // A new one of the type, as a song makes it, edited as its window
+        // edits it.
+        plugins::EffectTarget plugin ({ {}, sync::newInstrumentState (type), nullptr });
 
         // A fresh plugin first: what "Init" means in the page.
         {
             auto p = object();
             p.getDynamicObject()->setProperty ("name", "Init");
-            p.getDynamicObject()->setProperty ("settings", settingsOf (*plugin));
+            p.getDynamicObject()->setProperty ("settings", settingsOf (plugin));
             presetList.add (p);
         }
 
-        const auto names = plugins::presets::getFactoryPresetNames (*plugin);
+        const auto names = plugins::presets::getFactoryPresetNames (type);
 
         for (int i = 0; i < names.size(); ++i)
         {
-            if (! plugins::presets::applyFactoryPreset (*plugin, i))
+            if (! plugins::presets::applyFactoryPreset (plugin, i))
                 continue;
 
             auto p = object();
             p.getDynamicObject()->setProperty ("name", names[i]);
-            p.getDynamicObject()->setProperty ("settings", settingsOf (*plugin));
+            p.getDynamicObject()->setProperty ("settings", settingsOf (plugin));
             presetList.add (p);
         }
 
@@ -321,20 +330,18 @@ namespace
     }
 } // namespace
 
-int dumpWebGenerators (te::Engine& engine, const juce::File& file)
+int dumpWebGenerators (const juce::File& file)
 {
-    auto edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
-
     juce::Array<juce::var> list;
-    list.add (generator (*edit, "carveWavetable", "Wavetable", params (kernels::wt::WavetableKernel::parameters), wavetableChoices()));
-    list.add (generator (*edit, "carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
+    list.add (generator ("carveWavetable", "Wavetable", params (kernels::wt::WavetableKernel::parameters), wavetableChoices()));
+    list.add (generator ("carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
 
     // The layouts, for the types that have one (plugins/EditorLayouts.h).
     for (auto& g : list)
         if (auto* d = g.getDynamicObject())
             if (const auto* layout = plugins::findEditorLayout (d->getProperty ("type").toString()))
                 d->setProperty ("layout", layoutOf (*layout));
-    list.add (generator (*edit, "carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
+    list.add (generator ("carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
 
     // The effects with a layout table: those are the ones carve-core plays
     // (a port comes with its table), and so the ones the page can put after
@@ -349,9 +356,9 @@ int dumpWebGenerators (te::Engine& engine, const juce::File& file)
         if (isGenerator)
             continue;
 
-        auto plugin = edit->getPluginCache().createNewPlugin (type, {});
-        const auto name = plugin != nullptr ? plugin->getName() : type;
-        auto e = generator (*edit, type, name, params (layout->parameters), juce::Array<juce::var>());
+        const auto* info = plugins::corePluginInfo (type);
+        const auto name = info != nullptr ? juce::String (info->name) : type;
+        auto e = generator (type, name, params (layout->parameters), juce::Array<juce::var>());
 
         if (auto* d = e.getDynamicObject())
             d->setProperty ("layout", layoutOf (*layout));

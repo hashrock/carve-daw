@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_core/juce_core.h>
 
 namespace carve::test
 {
@@ -13,6 +13,6 @@ namespace carve::test
 // from the dry signals and in full again: the same samples again, and not
 // the first ones. Prints the times; returns the number of failed checks.
 // Only in a build with carve-core. Run by carve-render --check-dry-replay.
-int runDryReplayCheck (tracktion::Engine&, const juce::File& song);
+int runDryReplayCheck (const juce::File& song);
 
 }

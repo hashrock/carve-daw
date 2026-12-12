@@ -7,6 +7,8 @@
 #include <functional>
 #include <map>
 
+#include <tracktion_engine/tracktion_engine.h>
+
 #include "AcousticDrumsPlugin.h"
 #include "BassModelPlugin.h"
 #include "BitcrusherPlugin.h"
@@ -658,10 +660,10 @@ AutomationStream::AutomationStream (std::vector<Point> curvePoints, juce::Range<
 
         if (std::abs (v - lastValue) >= minValueDelta || curveIndex != lastCurveIndex)
         {
-            if (points.size() >= 1 && t - points.back().time > timeDelta * 10)
-                points.push_back ({ t - timeDelta, vp });
+            if (points.size() >= 1 && t.inSeconds() - points.back().time > (timeDelta * 10).inSeconds())
+                points.push_back ({ (t - timeDelta).inSeconds(), vp });
 
-            points.push_back ({ t, v });
+            points.push_back ({ t.inSeconds(), v });
             lastValue = v;
             lastCurveIndex = curveIndex;
         }
@@ -672,7 +674,7 @@ AutomationStream::AutomationStream (std::vector<Point> curvePoints, juce::Range<
 
 }
 
-int AutomationStream::updateIndex (te::TimePosition newTime) const noexcept
+int AutomationStream::updateIndex (double newTime) const noexcept
 {
     auto newIndex = currentIndex;
 
@@ -700,7 +702,7 @@ float AutomationStream::valueAt (double seconds) noexcept
         return 0.0f;
 
     // AutomationIterator::setPositionInterpolated.
-    const auto newTime = te::TimePosition::fromSeconds (seconds);
+    const auto newTime = seconds;
     const auto newIndex = updateIndex (newTime);
 
     if (currentIndex != newIndex)
@@ -714,9 +716,9 @@ float AutomationStream::valueAt (double seconds) noexcept
         const auto& p1 = points[(size_t) newIndex];
         const auto& p2 = points[(size_t) newIndex + 1];
 
-        const auto t = newTime.inSeconds();
-        const auto t1 = p1.time.inSeconds();
-        const auto t2 = p2.time.inSeconds();
+        const auto t = newTime;
+        const auto t1 = p1.time;
+        const auto t2 = p2.time;
 
         currentValue = std::lerp (p1.value, p2.value, float ((t - t1) / (t2 - t1)));
     }

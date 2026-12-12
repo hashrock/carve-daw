@@ -16,11 +16,9 @@
 #endif
 
 #include "model/SongModel.h"
-#include "plugins/UtauPlugin.h"
-#include "sync/EditSync.h"
+#include "SongPreparer.h"
+#include "sync/TempoMap.h"
 #include "voice/VoiceSynth.h"
-
-namespace te = tracktion;
 
 namespace carve::test
 {
@@ -77,15 +75,6 @@ void trim()
 #endif
 }
 
-plugins::UtauSinger* findSinger (te::Edit& edit)
-{
-    for (auto* track : te::getAudioTracks (edit))
-        if (auto* singer = track->pluginList.findFirstPluginOfType<plugins::UtauPlugin>())
-            return &singer->getSinger();
-
-    return nullptr;
-}
-
 double settle (plugins::UtauSinger& singer, double& peakMb)
 {
     const auto start = juce::Time::getMillisecondCounterHiRes();
@@ -115,7 +104,7 @@ void report (const char* stage, const Rss& rss)
 
 } // namespace
 
-int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, int numPhrases, double beatsPerNote,
+int runUtauMemoryBench (const juce::File& voicebankFolder, int numPhrases, double beatsPerNote,
                         int analysisCacheMb)
 {
     voice::setAnalysisCacheBudget ((size_t) juce::jmax (0, analysisCacheMb) << 20);
@@ -154,11 +143,10 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
 
     song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
 
-    auto edit = te::Edit::createSingleTrackEdit (engine);
-    sync::EditSync editSync (song, *edit);
+    SongPreparer preparer (song);
     pump (50);
 
-    auto* singer = findSinger (*edit);
+    auto* singer = preparer.findUtauSinger (generator.getId());
 
     if (singer == nullptr || singer->getVoicebank() == nullptr)
     {
@@ -166,7 +154,7 @@ int runUtauMemoryBench (te::Engine& engine, const juce::File& voicebankFolder, i
         return 1;
     }
 
-    const auto songSec = edit->tempoSequence.toTime (tracktion::BeatPosition::fromBeats (numPhrases * phraseBeats)).inSeconds();
+    const auto songSec = sync::TempoMap (song).secondsAt (numPhrases * phraseBeats);
     std::printf ("  bank: %d aliases; song %.1f s, %d notes\n", singer->getVoicebank()->getNumAliases(), songSec, n);
 
     trim();
