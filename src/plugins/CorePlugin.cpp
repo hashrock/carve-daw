@@ -301,12 +301,12 @@ namespace
             add (std::type_identity<kernels::effects::Phaser>());
             add (std::type_identity<kernels::effects::Reverb>());
             add (std::type_identity<kernels::effects::Equaliser>());
-            add (std::type_identity<kernels::distortion::Distortion>());
-            add (std::type_identity<kernels::overtop::Overtop>());
+            add (std::type_identity<DistortionKernel>());
+            add (std::type_identity<OvertopKernel>());
             add (std::type_identity<kernels::limiter::Limiter>());
             add (std::type_identity<kernels::pitchshifter::PitchShifter>());
-            add (std::type_identity<kernels::saturation::Saturation>());
-            add (std::type_identity<kernels::stereoimager::StereoImager>());
+            add (std::type_identity<SaturationKernel>());
+            add (std::type_identity<StereoImagerKernel>());
             add (std::type_identity<kernels::buscompressor::BusCompressor>());
             add (std::type_identity<kernels::compressor::Compressor>());
             add (std::type_identity<kernels::ducker::Ducker>());

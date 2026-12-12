@@ -1,5 +1,8 @@
 #include "Saturation.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace carve::kernels::saturation
 {
 
@@ -58,11 +61,77 @@ const std::array<ParameterInfo, 4> Saturation::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
-Saturation::Saturation()
-    // 2x, polyphase IIR halfband: the cheap option, and its latency is a
-    // couple of samples rather than the FIR's tens.
-    : oversampling (maxChannels, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, false)
+void HalfBand2x::prepare (int maxBlock)
 {
+    for (auto& channel : buffer)
+        channel.assign ((size_t) (2 * maxBlock), 0.0f);
+
+    upState = {};
+    downState = {};
+    downDelay = {};
+}
+
+namespace
+{
+    // A cascade of first-order allpass sections (in z^-2, at the inner
+    // rate), as Oversampling2TimesPolyphaseIIR runs them.
+    template <size_t N>
+    float allpasses (const std::array<float, N>& coefficients, float* state, size_t from, size_t to, float input) noexcept
+    {
+        for (auto n = from; n < to; ++n)
+        {
+            const auto alpha = coefficients[n];
+            const auto output = alpha * input + state[n];
+            state[n] = input - alpha * output;
+            input = output;
+        }
+
+        return input;
+    }
+} // namespace
+
+void HalfBand2x::up (float* const* channels, int numChannels, int numSamples) noexcept
+{
+    constexpr auto numStages = upCoefficients.size();
+    constexpr auto directStages = numStages - numStages / 2;
+
+    for (int channel = 0; channel < numChannels; ++channel)
+    {
+        auto* out = buffer[(size_t) channel].data();
+        auto* state = upState[(size_t) channel].data();
+        const auto* samples = channels[channel];
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            out[i << 1] = allpasses (upCoefficients, state, 0, directStages, samples[i]);
+            out[(i << 1) + 1] = allpasses (upCoefficients, state, directStages, numStages, samples[i]);
+        }
+    }
+}
+
+void HalfBand2x::down (float* const* channels, int numChannels, int numSamples) noexcept
+{
+    constexpr auto numStages = downCoefficients.size();
+    constexpr auto directStages = numStages - numStages / 2;
+
+    for (int channel = 0; channel < numChannels; ++channel)
+    {
+        const auto* in = buffer[(size_t) channel].data();
+        auto* state = downState[(size_t) channel].data();
+        auto* samples = channels[channel];
+        auto delay = downDelay[(size_t) channel];
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const auto directOut = allpasses (downCoefficients, state, 0, directStages, in[i << 1]);
+            const auto delayedOut = allpasses (downCoefficients, state, directStages, numStages, in[(i << 1) + 1]);
+
+            samples[i] = (delay + directOut) * 0.5f;
+            delay = delayedOut;
+        }
+
+        downDelay[(size_t) channel] = delay;
+    }
 }
 
 void Saturation::prepare (const ProcessSpec& spec)
@@ -72,16 +141,16 @@ void Saturation::prepare (const ProcessSpec& spec)
     // The only allocations, made here so process never has to. A block
     // longer than this is processed in pieces rather than trusted not to
     // happen.
-    const auto capacity = juce::jmax (1, spec.maxBlockSize);
-    oversampling.initProcessing ((size_t) capacity);
-    oversampling.reset();
-    dryBuffer.setSize (maxChannels, capacity);
+    capacity = juce::jmax (1, spec.maxBlockSize);
+    oversampling.prepare (capacity);
+
+    for (auto& channel : dryBuffer)
+        channel.assign ((size_t) capacity, 0.0f);
 }
 
 void Saturation::process (const ProcessBlock& block) noexcept
 {
     const auto numChannels = juce::jmin (maxChannels, block.numChannels);
-    const auto capacity = dryBuffer.getNumSamples();
 
     if (numChannels == 0 || capacity == 0)
         return;
@@ -108,35 +177,33 @@ void Saturation::process (const ProcessBlock& block) noexcept
     {
         const auto numSamples = juce::jmin (capacity, block.numSamples - start);
 
+        std::array<float*, maxChannels> wetChannels {};
         for (int channel = 0; channel < numChannels; ++channel)
-            dryBuffer.copyFrom (channel, 0, block.channels[channel] + start, numSamples);
+        {
+            wetChannels[(size_t) channel] = block.channels[channel] + start;
+            std::copy_n (wetChannels[(size_t) channel], numSamples, dryBuffer[(size_t) channel].data());
+        }
 
-        // The wet path is shaped in place at 2x, then brought back down. The
+        // The wet path is shaped at 2x, then brought back down in place. The
         // dry copy is not delayed to match: the halfband's latency is under
         // two samples, so the comb it makes against the dry sits above 10kHz
         // and only at a partial mix -- not worth a delay line.
-        std::array<float*, maxChannels> wetChannels {};
+        oversampling.up (wetChannels.data(), numChannels, numSamples);
+
         for (int channel = 0; channel < numChannels; ++channel)
-            wetChannels[(size_t) channel] = block.channels[channel] + start;
-
-        juce::dsp::AudioBlock<float> wetBlock (wetChannels.data(), (size_t) numChannels, (size_t) numSamples);
-
-        auto upsampled = oversampling.processSamplesUp (wetBlock);
-
-        for (size_t channel = 0; channel < upsampled.getNumChannels(); ++channel)
         {
-            auto* samples = upsampled.getChannelPointer (channel);
+            auto* samples = oversampling.inner (channel);
 
-            for (size_t i = 0; i < upsampled.getNumSamples(); ++i)
+            for (int i = 0; i < 2 * numSamples; ++i)
                 samples[i] = shape (samples[i]);
         }
 
-        oversampling.processSamplesDown (wetBlock);
+        oversampling.down (wetChannels.data(), numChannels, numSamples);
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
-            auto* samples = block.channels[channel] + start;
-            const auto* dry = dryBuffer.getReadPointer (channel);
+            auto* samples = wetChannels[(size_t) channel];
+            const auto* dry = dryBuffer[(size_t) channel].data();
             auto& t = tilt[channel];
             auto& blocker = dcBlocker[channel];
 

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <span>
+#include <type_traits>
 
 #include "PluginKernel.h"
 
@@ -38,7 +40,14 @@ public:
     // The C++ kernel this plays the port of (for --check-rust-ports).
     using Original = K;
 
-    RustPort() = default;
+    // K's Shared, if it has one, so the plugin and its editor read the same
+    // thing whichever plays (NoShared, which is none, otherwise). The port
+    // publishes into it after every block what the Rust hands back
+    // (carve_fx_meters), through K::publishMeters.
+    using Shared = SharedType<K>;
+
+    RustPort() requires (! hasShared<K>) = default;
+    explicit RustPort (Shared& s) requires hasShared<K> : shared (&s)  {}
     ~RustPort()  { carve_fx_free (fx); }
 
     RustPort (const RustPort&) = delete;
@@ -58,10 +67,27 @@ public:
     {
         carve_fx_process (fx, block.parameters.data(), block.parameters.size(),
                           block.channels, block.numChannels, block.numSamples);
+
+        if constexpr (hasShared<K>)
+        {
+            std::array<float, maxMeters> meters {};
+            const auto count = std::min (carve_fx_meters (fx, meters.data(), meters.size()), meters.size());
+            K::publishMeters (*shared, std::span<const float> (meters.data(), count));
+        }
+    }
+
+    // The port's delay, for a kernel that reports one.
+    double latencySamples() const noexcept
+        requires requires (const K& k) { k.latencySamples(); }
+    {
+        return carve_fx_latency (fx);
     }
 
 private:
+    static constexpr size_t maxMeters = 16;
+
     CarveFx* fx = nullptr;
+    [[no_unique_address]] std::conditional_t<hasShared<K>, Shared*, NoShared> shared {};
 };
 
 template <typename K>

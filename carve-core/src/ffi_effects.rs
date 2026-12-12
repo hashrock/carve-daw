@@ -87,6 +87,35 @@ pub extern "C" fn carve_fx_process(
     }
 }
 
+/// The delay the effect adds, in samples, after `carve_fx_prepare`. Any
+/// thread the effect is not processing on.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_latency(fx: *const CarveFx) -> f64 {
+    let Some(fx) = (unsafe { fx.as_ref() }) else { return 0.0 };
+    catch_unwind(AssertUnwindSafe(|| fx.effect.latency_samples())).unwrap_or(0.0)
+}
+
+/// Copies what the effect publishes for its editor after a block (at most
+/// `capacity` values into `out`) and returns how many it has. Audio thread,
+/// right after `carve_fx_process`: no allocation.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_meters(fx: *const CarveFx, out: *mut f32, capacity: usize) -> usize {
+    let Some(fx) = (unsafe { fx.as_ref() }) else { return 0 };
+    if fx.poisoned {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let meters = fx.effect.meters();
+        let n = meters.len().min(capacity);
+        if n > 0 && !out.is_null() {
+            // SAFETY: the caller passes room for `capacity` floats.
+            unsafe { std::slice::from_raw_parts_mut(out, n) }.copy_from_slice(&meters[..n]);
+        }
+        meters.len()
+    }))
+    .unwrap_or(0)
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.

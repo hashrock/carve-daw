@@ -25,6 +25,14 @@ void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
 void carve_fx_process (CarveFx*, const float* params, size_t num_params,
                        float* const* channels, int num_channels, int num_samples);
 
+// The delay the effect adds, in samples, after carve_fx_prepare.
+double carve_fx_latency (const CarveFx*);
+
+// What the effect publishes for its editor after a block (the C++ kernel's
+// Shared meters): copies at most `capacity` values into `out`, returns how
+// many it has. Audio thread, after carve_fx_process.
+size_t carve_fx_meters (const CarveFx*, float* out, size_t capacity);
+
 // ys[i] for xs[i] from one of the type's editor graphs ("response": Hz in,
 // dB out). False for a type or graph there is none of.
 bool carve_fx_graph (const char* type_name, const char* graph,

@@ -1,10 +1,16 @@
 #include "RustPortsCheck.h"
 
 #include <iostream>
+#include <optional>
 #include <vector>
 
 #include "plugins/BitcrusherPlugin.h"
 #include "plugins/BuiltinEffects.h"
+// Tone.
+#include "plugins/DistortionPlugin.h"
+#include "plugins/OvertopPlugin.h"
+#include "plugins/SaturationPlugin.h"
+#include "plugins/StereoImagerPlugin.h"
 
 namespace carve::test
 {
@@ -17,6 +23,9 @@ namespace
     {
         size_t samples = 0, differing = 0;
         float largest = 0.0f;
+        // Blocks after which what the editor reads (K's Shared) differed,
+        // and renders whose reported latency did.
+        size_t metersDiffer = 0, latencyDiffers = 0;
     };
 
     // What one render is: a rate, and how the parameters behave.
@@ -79,12 +88,41 @@ namespace
         auto rust = input[0], rustRight = input[1];
 
         auto values = valuesAt<K> (random, moves == Moves::defaults);
+        Result result;
 
-        K original;
-        Port port;
+        // A kernel with a Shared plays into one each, which are compared
+        // too: it is what the editor reads.
+        kernels::SharedType<K> originalShared, portShared;
+        std::optional<K> original;
+        std::optional<Port> port;
+
+        if constexpr (kernels::hasShared<K>)
+        {
+            original.emplace (originalShared);
+            port.emplace (portShared);
+        }
+        else
+        {
+            original.emplace();
+            port.emplace();
+        }
+
         const kernels::ProcessSpec spec { sampleRate, maxBlock, values };
-        original.prepare (spec);
-        port.prepare (spec);
+        original->prepare (spec);
+        port->prepare (spec);
+
+        if constexpr (requires { original->latencySamples(); })
+            if (! juce::exactlyEqual (original->latencySamples(), port->latencySamples()))
+                ++result.latencyDiffers;
+
+        std::array<float, 0> noMeters {};
+        auto metersOf = [&noMeters] (auto& shared)
+        {
+            if constexpr (requires { K::meterValues (shared); })
+                return K::meterValues (shared);
+            else
+                return noMeters;
+        };
 
         for (int start = 0; start < length;)
         {
@@ -102,14 +140,17 @@ namespace
             block.parameters = values;
 
             block.channels = a;
-            original.process (block);
+            original->process (block);
             block.channels = b;
-            port.process (block);
+            port->process (block);
+
+            const auto x = metersOf (originalShared), y = metersOf (portShared);
+            for (size_t m = 0; m < x.size(); ++m)
+                if (! juce::exactlyEqual (x[m], y[m]))
+                    ++result.metersDiffer;
 
             start += n;
         }
-
-        Result result;
 
         for (int ch = 0; ch < 2; ++ch)
         {
@@ -144,15 +185,23 @@ namespace
                 total.samples += r.samples;
                 total.differing += r.differing;
                 total.largest = juce::jmax (total.largest, r.largest);
+                total.metersDiffer += r.metersDiffer;
+                total.latencyDiffers += r.latencyDiffers;
             }
 
-        const auto same = total.differing == 0;
+        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.latencyDiffers == 0;
         std::cout << (same ? "  same    " : "  DIFFER  ") << K::info.xmlTypeName << ": "
                   << total.samples << " samples";
 
         if (! same)
             std::cout << ", " << total.differing << " differ, by up to "
                       << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
+
+        if (total.metersDiffer > 0)
+            std::cout << ", the editor's meters differ after " << total.metersDiffer << " blocks";
+
+        if (total.latencyDiffers > 0)
+            std::cout << ", the latency differs";
 
         std::cout << "\n";
         return same;
@@ -167,6 +216,11 @@ int runRustPortChecks()
     // A port adds its line here.
     failed += check<plugins::BitcrusherKernel>() ? 0 : 1;
     failed += check<plugins::FilterKernel>() ? 0 : 1;
+    // Tone.
+    failed += check<plugins::DistortionKernel>() ? 0 : 1;
+    failed += check<plugins::SaturationKernel>() ? 0 : 1;
+    failed += check<plugins::OvertopKernel>() ? 0 : 1;
+    failed += check<plugins::StereoImagerKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

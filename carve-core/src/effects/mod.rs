@@ -17,6 +17,11 @@
 
 pub mod bitcrusher;
 pub mod filter;
+// Tone: distortion and stereo.
+pub mod distortion;
+pub mod overtop;
+pub mod saturation;
+pub mod stereo_imager;
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -27,6 +32,19 @@ pub trait KernelEffect: Send {
     /// `max_block` prepared for); `params` one value per parameter in the C++
     /// table's order. Must not allocate, lock or block.
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]);
+
+    /// The delay the effect adds, in samples, as the C++ kernel's
+    /// `latencySamples()` reports it. After `prepare`.
+    fn latency_samples(&self) -> f64 {
+        0.0
+    }
+
+    /// What the effect publishes for its editor after a block (the C++
+    /// kernel's `Shared` meters), in the order the C++ reads them back
+    /// (`K::publishMeters`). Empty for an effect with none.
+    fn meters(&self) -> &[f32] {
+        &[]
+    }
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -57,6 +75,31 @@ pub const PORTS: &[Port] = &[
         num_params: filter::NUM_PARAMS,
         make: || Box::new(filter::Filter::default()),
         graphs: &[("response", filter::response_db)],
+    },
+    // Tone.
+    Port {
+        type_name: "carveDistortion",
+        num_params: distortion::NUM_PARAMS,
+        make: || Box::new(distortion::Distortion::default()),
+        graphs: &[("curve", distortion::curve)],
+    },
+    Port {
+        type_name: "carveSaturation",
+        num_params: saturation::NUM_PARAMS,
+        make: || Box::new(saturation::Saturation::default()),
+        graphs: &[("curve", saturation::curve)],
+    },
+    Port {
+        type_name: "carveOvertop",
+        num_params: overtop::NUM_PARAMS,
+        make: || Box::new(overtop::Overtop::default()),
+        graphs: &[("transfer", overtop::transfer_db)],
+    },
+    Port {
+        type_name: "carveStereoImager",
+        num_params: stereo_imager::NUM_PARAMS,
+        make: || Box::new(stereo_imager::StereoImager::default()),
+        graphs: &[("side", stereo_imager::side_db)],
     },
 ];
 
@@ -91,6 +134,24 @@ pub(crate) fn jlimit<T: PartialOrd>(lo: T, hi: T, v: T) -> T {
     } else {
         v
     }
+}
+
+/// juce::jmax: `a < b ? b : a`, NaN as JUCE has it.
+#[inline]
+pub(crate) fn jmax<T: PartialOrd>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+/// juce::jmin: `b < a ? b : a`, NaN as JUCE has it.
+#[inline]
+pub(crate) fn jmin<T: PartialOrd>(a: T, b: T) -> T {
+    if b < a { b } else { a }
+}
+
+/// kernels::gainToDb: -100 for silence.
+#[inline]
+pub(crate) fn gain_to_db(gain: f32) -> f32 {
+    if gain > 0.0 { 20.0 * gain.log10() } else { -100.0 }
 }
 
 /// kernels::dbToGain: tracktion's arithmetic, in float.

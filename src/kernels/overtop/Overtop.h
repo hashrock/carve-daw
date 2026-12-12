@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <span>
 
 #include "../plugin/PluginKernel.h"
 
@@ -61,6 +63,30 @@ public:
     };
 
     explicit Overtop (Shared& s) : shared (s)  {}
+
+    // What carve-core's port hands back after a block (the band levels, then
+    // the gains the curve gives them, in dB) into the Shared the editor
+    // reads (kernels/plugin/RustPort.h). And the same values read back, for
+    // --check-rust-ports to compare.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        for (size_t band = 0; band < (size_t) numBands && numBands + band < meters.size(); ++band)
+        {
+            s.bandLevelDb[band].store (meters[band], std::memory_order_relaxed);
+            s.bandGainDb[band].store (meters[numBands + band], std::memory_order_relaxed);
+        }
+    }
+
+    static std::array<float, 2 * numBands> meterValues (const Shared& s) noexcept
+    {
+        std::array<float, 2 * numBands> values {};
+        for (size_t band = 0; band < (size_t) numBands; ++band)
+        {
+            values[band] = s.bandLevelDb[band].load (std::memory_order_relaxed);
+            values[numBands + band] = s.bandGainDb[band].load (std::memory_order_relaxed);
+        }
+        return values;
+    }
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;
