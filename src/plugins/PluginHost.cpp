@@ -236,24 +236,33 @@ PluginHost::~PluginHost()
     known.removeChangeListener (this);
 }
 
-void PluginHost::restore (te::PropertyStorage& storage)
+void PluginHost::restore (const juce::File& settingsFolder)
 {
     if (restored)
         return;
 
     restored = true;
-    listFile = storage.getAppPrefsFolder().getChildFile ("KnownPlugins.xml");
+    listFile = settingsFolder.getChildFile ("KnownPlugins.xml");
 
     if (auto xml = juce::parseXML (listFile))
     {
         known.recreateFromXml (*xml);
     }
-    else if (auto former = storage.getXmlProperty (te::SettingID::knownPluginList64))
+    else if (const auto tracktionFile = settingsFolder.getChildFile ("Settings.xml"); tracktionFile.existsAsFile())
     {
         // Taken over from tracktion's PluginManager, which kept the list in
-        // the engine's settings. Left there, so an older build still finds it.
-        known.recreateFromXml (*former);
-        save();
+        // the engine's settings (te::SettingID::knownPluginList64). Read
+        // only, and left there, so an older build still finds it.
+        juce::PropertiesFile::Options options;
+        options.storageFormat = juce::PropertiesFile::storeAsXML;
+        options.millisecondsBeforeSaving = -1;
+        juce::PropertiesFile former (tracktionFile, options);
+
+        if (auto list = former.getXmlValue ("knownPluginList64"))
+        {
+            known.recreateFromXml (*list);
+            save();
+        }
     }
 
     known.addChangeListener (this);

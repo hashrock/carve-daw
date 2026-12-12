@@ -198,7 +198,8 @@ inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour
     // to talk to one (the app); the console renderer scans in-process.
     {
         plugins::PluginHost::Ptr host;
-        host->restore (engine->getPropertyStorage());
+        host->restore (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                           .getChildFile (applicationName));   // AppSettings::getFolder's
 
         if (scanPluginsOutOfProcess)
             host->scanInChildProcess();

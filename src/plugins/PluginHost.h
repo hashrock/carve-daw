@@ -33,12 +33,13 @@ public:
     juce::AudioPluginFormatManager formats;
     juce::KnownPluginList known;
 
-    // Reads the list from Carve's own file in the settings folder, and saves
-    // it there whenever it changes from then on. The first time there is no
-    // file, the list is tracktion's, which it kept in the same folder's
-    // settings: a user who scanned with an older build does not scan again.
-    // Only the first call reads; later ones (a second engine) do nothing.
-    void restore (te::PropertyStorage&);
+    // Reads the list from Carve's own file in `settingsFolder` (where
+    // Carve.settings is), and saves it there whenever it changes from then
+    // on. The first time there is no file, the list is tracktion's, which it
+    // kept in the same folder's Settings.xml, read as a file (no te::Engine):
+    // a user who scanned with an older build does not scan again. Only the
+    // first call reads; later ones (a second engine) do nothing.
+    void restore (const juce::File& settingsFolder);
 
     // Writes the list now. The app need not: a change saves it (from the
     // message loop, which a console tool may never run).

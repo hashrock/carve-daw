@@ -12,28 +12,18 @@ namespace te = tracktion;
 
 namespace
 {
-// Settings in a folder of the test's own, holding what tracktion would have
-// written there: its plugin list under knownPluginList64, and nothing else.
-struct FormerSettings : te::PropertyStorage
+// What tracktion would have written in the settings folder: its plugin list,
+// in its Settings.xml under knownPluginList64, and nothing else.
+void writeFormerSettings (const juce::File& folder, const juce::XmlElement* list)
 {
-    explicit FormerSettings (const juce::File& folderToUse)
-        : te::PropertyStorage ("carve-plugin-host-test"), folder (folderToUse)
-    {
-    }
-
-    juce::File getAppPrefsFolder() override  { return folder; }
-
-    std::unique_ptr<juce::XmlElement> getXmlProperty (te::SettingID setting) override
-    {
-        if (setting != te::SettingID::knownPluginList64 || former == nullptr)
-            return {};
-
-        return std::make_unique<juce::XmlElement> (*former);
-    }
-
-    juce::File folder;
-    std::unique_ptr<juce::XmlElement> former;
-};
+    juce::PropertiesFile::Options options;
+    options.storageFormat = juce::PropertiesFile::storeAsXML;
+    juce::PropertiesFile settings (folder.getChildFile ("Settings.xml"), options);
+    settings.clear();
+    if (list != nullptr)
+        settings.setValue ("knownPluginList64", list);
+    settings.saveIfNeeded();
+}
 
 juce::PluginDescription makeDescription (const juce::String& name, bool instrument)
 {
@@ -60,12 +50,11 @@ TEST_CASE ("The scanned plugins are taken over from tracktion's list, then kept 
     former.addType (makeDescription ("Squash", false));
     former.addToBlacklist ("/Library/Audio/Plug-Ins/VST3/Crashes.vst3");
 
-    FormerSettings settings (folder);
-    settings.former = former.createXml();
+    writeFormerSettings (folder, former.createXml().get());
 
     {
         carve::plugins::PluginHost host;
-        host.restore (settings);
+        host.restore (folder);
 
         CHECK (host.known.getNumTypes() == 2);
         CHECK (host.known.getBlacklistedFiles().contains ("/Library/Audio/Plug-Ins/VST3/Crashes.vst3"));
@@ -74,11 +63,11 @@ TEST_CASE ("The scanned plugins are taken over from tracktion's list, then kept 
 
     // From then on the file is the list: tracktion's is no longer read, so
     // a plugin removed in Carve does not come back from it.
-    settings.former->deleteAllChildElements();
+    writeFormerSettings (folder, nullptr);
 
     {
         carve::plugins::PluginHost host;
-        host.restore (settings);
+        host.restore (folder);
         CHECK (host.known.getNumTypes() == 2);
 
         host.known.removeType (*host.known.getTypeForFile ("/Library/Audio/Plug-Ins/VST3/Squash.vst3"));
@@ -87,7 +76,7 @@ TEST_CASE ("The scanned plugins are taken over from tracktion's list, then kept 
 
     {
         carve::plugins::PluginHost host;
-        host.restore (settings);
+        host.restore (folder);
         REQUIRE (host.known.getNumTypes() == 1);
         CHECK (host.known.getTypes()[0].name == "Keys");
     }
