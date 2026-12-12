@@ -6,6 +6,7 @@
 #include <memory>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -45,6 +46,10 @@ struct PluginInfo
     bool takesMidi = false;
 
     int maxOutputChannels = 2;
+
+    // Wants ProcessBlock::bpm: the song's tempo where the block starts (a
+    // delay synced to the beat). Off, bpm is left at its default.
+    bool readsTempo = false;
 };
 
 // One automatable parameter. Its value lives in the PLUGIN element as a
@@ -98,11 +103,43 @@ struct ProcessBlock
     // Where the block starts on the song's timeline, in seconds.
     double time = 0.0;
 
+    // The tempo there, in beats a minute. Only when PluginInfo::readsTempo.
+    double bpm = 120.0;
+
     bool playing = false;
 };
 
+// What a kernel shares with the rest of the program for as long as the
+// plugin lives, if it declares one: K::Shared. A reset makes the kernel new
+// but keeps this, so it is the place for what is not the sound's state --
+// readings for the window (a gain-reduction meter, a level history), and what
+// the message thread hands the audio thread (a ducker's trigger times). Its
+// own members say how it is safe to read and write from both threads
+// (atomics, a try-locked hand-over). A kernel with one is made from it:
+// K (K::Shared&).
+struct NoShared {};
+
 template <typename K>
-concept PluginKernel = std::default_initializable<K>
+struct SharedOf
+{
+    using type = NoShared;
+};
+
+template <typename K>
+    requires requires { typename K::Shared; }
+struct SharedOf<K>
+{
+    using type = typename K::Shared;
+};
+
+template <typename K>
+using SharedType = typename SharedOf<K>::type;
+
+template <typename K>
+constexpr bool hasShared = ! std::is_same_v<SharedType<K>, NoShared>;
+
+template <typename K>
+concept PluginKernel = (hasShared<K> ? std::constructible_from<K, SharedType<K>&> : std::default_initializable<K>)
     && requires (K kernel, const ProcessSpec& spec, const ProcessBlock& block)
 {
     { K::info } -> std::convertible_to<PluginInfo>;
@@ -126,6 +163,8 @@ template <PluginKernel K>
 class Instance
 {
 public:
+    using Shared = SharedType<K>;
+
     Instance()  { replace(); }
 
     void prepare (const ProcessSpec& newSpec)
@@ -146,14 +185,24 @@ public:
 
     const ProcessSpec& getSpec() const noexcept  { return spec; }
 
+    // Outlives every kernel this instance makes (see NoShared above).
+    Shared& getShared() noexcept              { return shared; }
+    const Shared& getShared() const noexcept  { return shared; }
+
     // Fixed by prepare: a K reports what it was prepared to delay by.
-    int getLatencySamples() const noexcept  { return latencySamples; }
+    // In samples, and not always whole ones: an oversampler's halfband filter
+    // is late by a fraction of one, and that is what the engine is told.
+    double getLatencySamples() const noexcept  { return latencySamples; }
     double getTailSeconds() const noexcept  { return tailSeconds; }
 
 private:
     void replace()
     {
-        auto fresh = std::make_unique<K>();
+        std::unique_ptr<K> fresh;
+        if constexpr (hasShared<K>)
+            fresh = std::make_unique<K> (shared);
+        else
+            fresh = std::make_unique<K>();
         fresh->prepare (spec);
 
         if constexpr (requires { fresh->latencySamples(); })
@@ -169,9 +218,10 @@ private:
     }
 
     ProcessSpec spec;
+    Shared shared;   // before the kernel, which may hold on to it
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;
-    int latencySamples = 0;
+    double latencySamples = 0.0;
     double tailSeconds = 0.0;
 };
 
@@ -180,6 +230,18 @@ private:
 inline float dbToGain (float db) noexcept
 {
     return std::pow (10.0f, db * (1.0f / 20.0f));
+}
+
+// And its gainToDb.
+inline float gainToDb (float gain) noexcept
+{
+    return gain > 0.0f ? 20.0f * std::log10 (gain) : -100.0f;
+}
+
+// juce::NormalisableRange::setSkewForCentre's skew, for a ParameterInfo.
+inline float skewForCentre (float start, float end, float centre) noexcept
+{
+    return std::log (0.5f) / std::log ((centre - start) / (end - start));
 }
 
 } // namespace carve::kernels
