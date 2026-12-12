@@ -1,49 +1,38 @@
 #pragma once
 
-#include <atomic>
-
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "GainReduction.h"
-
-namespace te = tracktion;
+#include "KernelPlugin.h"
+#include "kernels/compressor/Compressor.h"
 
 namespace carve::plugins
 {
 
-// tracktion's compressor with a gain-reduction reading.
+// The insert compressor; its sound is kernels::compressor.
 //
-// CompressorPlugin keeps its detector private and publishes nothing about
-// what it is doing, and the plugin registry will not take a second type under
-// the name "compressor". So this is the same plugin under its own type name,
-// and the reduction is measured rather than read: the energy of the block
-// going in against the energy coming out, with the makeup gain taken back
-// off. Within a block that is the power-weighted mean of the gain the
-// compressor applied, which is what a meter wants to show anyway.
+// Songs say "compressor", tracktion's name; EffectTypes builds this for it
+// (a song saved since says carveCompressor, which reads the same). It was
+// once tracktion's compressor with a meter bolted on, hence the name.
 //
-// EditSync builds one of these wherever the model says "compressor", so the
-// .carve keeps tracktion's name and the sidechain machinery, which works on
-// the base class, is untouched.
-class MeteredCompressorPlugin : public te::CompressorPlugin,
-                                public GainReductionSource
+// Beyond the kernel's parameters it has what the mixer's sidechain needs:
+// a third input channel for the trigger (getChannelNames), and the
+// sidechainTrigger property MixerSync sets when a source is wired to it.
+class MeteredCompressorPlugin final : public KernelPlugin<kernels::compressor::Compressor>,
+                                      public GainReductionSource
 {
 public:
     explicit MeteredCompressorPlugin (te::PluginCreationInfo);
-    ~MeteredCompressorPlugin() override;
 
-    static const char* xmlTypeName;
+    // Whether the trigger channel drives the detector (MixerSync sets it).
+    juce::CachedValue<bool> useSidechainTrigger;
 
-    juce::String getPluginType() override  { return xmlTypeName; }
-
+    void getChannelNames (juce::StringArray* ins, juce::StringArray* outs) override;
     void applyToBuffer (const te::PluginRenderContext&) override;
 
-    // Negative or zero, in dB; zero while there is nothing to compress.
-    float getGainReductionDb() const noexcept override  { return gainReductionDb.load (std::memory_order_relaxed); }
-
-private:
-    std::atomic<float> gainReductionDb { 0.0f };
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MeteredCompressorPlugin)
+    // Zero or less, in dB; zero while there is nothing to compress.
+    float getGainReductionDb() const noexcept override
+    {
+        return getShared().reductionDb.load (std::memory_order_relaxed);
+    }
 };
 
 } // namespace carve::plugins

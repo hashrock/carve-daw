@@ -24,6 +24,7 @@ namespace
             // Rebuild it from the state we saved, so its parameters come back.
             auto copy = stored.createCopy();
             copy.removeProperty (te::IDs::id, nullptr);   // see captureInternalState
+            plugins::migrateEffectState (effect.getType(), copy);
             copy.setProperty (te::IDs::type, plugins::getEngineEffectType (copy[te::IDs::type].toString()), nullptr);
             plugin = edit.getPluginCache().createNewPlugin (copy);
         }

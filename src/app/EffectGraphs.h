@@ -6,6 +6,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "ParameterRows.h"
+#include "../plugins/BuiltinEffects.h"
 #include "../plugins/OvertopPlugin.h"
 
 namespace te = tracktion;
@@ -36,9 +37,9 @@ EffectGraph createEffectGraph (te::Plugin&);
 //==============================================================================
 // The EQ's response curve, with a handle per band.
 //
-// The curve is the plugin's own (getDBGainAtFrequency, which it computes from
-// the very filters it is running), so what is drawn is what is being heard
-// rather than a second implementation that can drift from it.
+// The curve is the plugin's own (Equaliser::responseDb, from the same filter
+// design the plugin runs), so what is drawn is what is being heard rather
+// than a second implementation that can drift from it.
 //
 // Drag a handle for frequency and gain, wheel over one for Q, double-click to
 // flatten that band. The frequency axis is logarithmic because hearing is: an
@@ -48,7 +49,7 @@ class EqualiserGraph : public juce::Component,
                        private juce::Timer
 {
 public:
-    explicit EqualiserGraph (te::EqualiserPlugin&);
+    explicit EqualiserGraph (plugins::EqualiserPlugin&);
 
     static constexpr int preferredHeight = 168;
 
@@ -83,7 +84,7 @@ private:
 
     juce::Rectangle<float> plotArea() const;
 
-    te::SafeSelectable<te::EqualiserPlugin> plugin;
+    te::SafeSelectable<plugins::EqualiserPlugin> plugin;
 
     int draggedBand = -1;
     int hoveredBand = -1;
