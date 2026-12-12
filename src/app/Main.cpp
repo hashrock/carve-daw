@@ -3,6 +3,8 @@
 
 #include "EngineSetup.h"
 #include "plugins/PluginHost.h"
+#include "model/AudioFormats.h"
+#include "AppSettings.h"
 #include "AudioDevices.h"
 #include "FactoryContent.h"
 #include "Fonts.h"
@@ -52,9 +54,13 @@ public:
         juce::ignoreUnused (commandLine);
        #endif
 
+        // Before anything reads a setting -- the language, next -- and taking
+        // over what tracktion's settings file held the first time.
+        settings = std::make_unique<carve::app::AppSettings>();
+
         // Before any window exists, as the look and feel is: menus and
         // dialogs read the table as they are made (see Localisation.h).
-        localisation::install (storedLanguageSetting());
+        localisation::install (settings->getFile().getValue (localisation::languageSettingKey));
 
         // Before any window exists: it decides how every label, menu and
         // button in them is drawn (see Fonts.h).
@@ -150,6 +156,7 @@ public:
         mainWindow.reset();   // destroys the Edit before the Engine
         devices.reset();      // after everything playing on them, before tracktion
         engine.reset();
+        settings.reset();     // last: everything above may write a setting as it goes
 
         if (isTouchUi)
             juce::Desktop::getInstance().removeGlobalMouseListener (&longPress);
@@ -187,25 +194,6 @@ public:
     }
 
 private:
-    // The language setting as the last run left it, read before the engine
-    // (and its own handle on the file) exists: the words have to be chosen
-    // before the first window is made. The file is the engine's Settings.xml,
-    // where SettingsComponent writes it; opened here only to read, so it is
-    // not written back.
-    static juce::String storedLanguageSetting()
-    {
-        const auto file = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                              .getChildFile (carve::applicationName)
-                              .getChildFile ("Settings.xml");
-
-        if (! file.existsAsFile())
-            return {};
-
-        juce::PropertiesFile::Options options;
-        options.storageFormat = juce::PropertiesFile::storeAsXML;
-        return juce::PropertiesFile (file, options).getValue (localisation::languageSettingKey);
-    }
-
    #if JUCE_MAC
     // Settings' Restart Now: a quit like Cmd-Q -- unsaved work is asked about
     // first, and saying Cancel keeps everything as it is -- that starts the
@@ -571,6 +559,12 @@ private:
     LongPressAsRightClick longPress;
 
     std::unique_ptr<te::Engine> engine;
+    std::unique_ptr<carve::app::AppSettings> settings;
+
+    // The audio formats, held for the app's life so every reader made from
+    // them (the browser's, the pads', carve-core's clips) shares one set
+    // rather than each building its own (model/AudioFormats.h).
+    juce::SharedResourcePointer<carve::model::AudioFormats> audioFormats;
     std::unique_ptr<carve::app::AudioDevices> devices;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<Menu> menu;

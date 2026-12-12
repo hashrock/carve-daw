@@ -180,12 +180,11 @@ namespace
         }
 
         RollWindowOptions options;
-        te::Engine engine;
         juce::UndoManager undo;
         model::Song song = model::Song::create ("Playground");
         std::optional<model::Pattern> pattern;
         std::shared_ptr<const voice::Voicebank> bank;
-        PianoRollContent content { engine, undo };
+        PianoRollContent content { undo };
     };
 
     carve::playground::Factory rollWindow (RollWindowOptions o)

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Delay のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveDelay" data-source="carveWavetable" data-source-preset="Pluck: Basic">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Delay</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Delay (ディレイ)</h1>
+
+<p>
+ディレイは、音を<b>少し遅らせてもう一度鳴らす</b>エフェクトです。山に向かって叫ぶと返ってくる「やまびこ」と同じしくみです。
+返ってきた音 (リピート) をまたディレイに戻すと、「タン、タン、タン…」と何度も繰り返しながら小さくなっていきます。
+</p>
+<p>
+右のパネルは、アプリの Delay と同じものです。このページでは、短いプラック (Wavetable の Pluck: Basic) のフレーズを Delay に通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、つまみを動かしてみてください。
+「エフェクトを外す」にチェックを入れると、ディレイを通す前の音に戻ります。
+</p>
+
+<h2>Time と Sync: どれだけ遅らせるか</h2>
+<p>
+<b>Time</b> は、元の音からリピートまでの時間です。数十ミリ秒だと音が厚くなるだけで「別の音」には聞こえませんが、100 ミリ秒を超えると、はっきり「もう 1 回鳴った」と聞こえます。
+</p>
+<p>
+<b>Time</b> の上のメニュー (<b>Sync</b>) で音符の長さを選ぶと、ディレイの時間が<b>曲のテンポに合わせて</b>決まります。
+たとえば 1/8 なら 8 分音符ぶん、1/4 なら 4 分音符ぶん遅れます。リピートが曲のリズムにぴったり乗るので、ふつうはこちらを使います。
+「1/8.」の点は付点 (1.5 倍)、「1/8T」の T は 3 連符です。<b>Free</b> にすると、Time のつまみで自由に決められます。
+</p>
+<p>
+  <button data-set='{"sync":3,"feedback":35,"mix":30,"pingPong":0}' data-play="loop">1/8: 基本の 8 分ディレイ</button>
+  <button data-set='{"sync":5,"feedback":40,"mix":30,"pingPong":0}' data-play="loop">1/8.: 付点 8 分</button>
+  <button data-set='{"sync":0,"timeMs":90,"feedback":10,"mix":35,"pingPong":0}' data-play="loop">Free 90 ms: スラップバック</button>
+</p>
+<p>
+付点 8 分のディレイは、元のリズムの「すき間」にリピートが入るので、少ない音数でも細かく刻んでいるように聞こえます。ギターのアルペジオなどでよく使われる定番の設定です。
+短い時間 (60〜120 ミリ秒) でリピートを 1 回だけ返すのは「スラップバック」と呼ばれ、昔のロックンロールの歌やギターの音です。
+</p>
+<p class="note">
+BPM を変えてみてください。Sync が Free 以外なら、リピートの間隔もテンポに合わせて変わります。
+Time を動かしたときは、ディレイの時間がなめらかに追いかけるので、すでに鳴っているリピートの高さが「ぐにゃっ」と曲がります。テープのディレイと同じふるまいです。
+</p>
+
+<h2>Feedback: 何回繰り返すか</h2>
+<p>
+<b>Feedback</b> は、リピートをもう一度ディレイに戻す量です。0% ならリピートは 1 回だけ、上げるほど何度も繰り返し、長く残ります。
+100% 近くにすると、なかなか消えずに音が積み重なっていきます。
+</p>
+<p>
+  <button data-set='{"sync":3,"feedback":0,"mix":35}' data-play="loop">0%: 1 回だけ</button>
+  <button data-set='{"sync":3,"feedback":45,"mix":35}' data-play="loop">45%: 何度か</button>
+  <button data-set='{"sync":3,"feedback":80,"mix":35}' data-play="loop">80%: 長く残る</button>
+</p>
+
+<h2>Low Cut と High Cut: リピートの音色</h2>
+<p>
+このディレイでは、リピートが 1 周するたびに、<b>Low Cut</b> より低い音と <b>High Cut</b> より高い音が少しずつ削られます。
+繰り返すほどリピートが細く、暗くなっていくので、元の音とぶつからず、奥のほうで鳴っているように聞こえます。
+アナログのテープやアナログディレイの、だんだんこもっていくリピートと同じです。
+</p>
+<p>
+  <button data-set='{"sync":3,"feedback":60,"lowCut":120,"highCut":2500,"mix":35}' data-play="loop">暗いリピート (テープ風)</button>
+  <button data-set='{"sync":3,"feedback":60,"lowCut":20,"highCut":20000,"mix":35}' data-play="loop">削らない (デジタル風)</button>
+</p>
+
+<h2>Ping-Pong と R Offset: 左右に跳ねる</h2>
+<p>
+<b>Ping-Pong</b> を上げると、リピートが<b>左右に交互に</b>跳ねます。100% で、左 → 右 → 左…と完全に行き来します。
+ヘッドフォンで聞くとよくわかります。
+<b>R Offset</b> は、右側のディレイ時間を左の何 % にするかです。100% 以外にすると、左右のリピートがずれて、広がりのある複雑な跳ね方になります。
+</p>
+<p>
+  <button data-set='{"sync":3,"feedback":50,"pingPong":100,"offset":100,"mix":35}' data-play="loop">ピンポン</button>
+  <button data-set='{"sync":3,"feedback":50,"pingPong":0,"offset":75,"mix":35}' data-play="loop">左右をずらす (75%)</button>
+</p>
+
+<h2>Mod Rate と Mod Depth: ゆらぎ</h2>
+<p>
+<b>Mod Depth</b> を上げると、ディレイの時間がゆっくり揺れて、リピートの高さがわずかに上下します。古いテープが伸び縮みするときの「ワウ・フラッター」です。
+<b>Mod Rate</b> は揺れる速さです。左右で揺れのタイミングがずれているので、揺らすと音が左右に広がります。
+</p>
+<p>
+  <button data-set='{"sync":3,"feedback":50,"modRate":0.6,"modDepth":30,"mix":35}' data-play="loop">ゆったり揺らす</button>
+  <button data-set='{"sync":0,"timeMs":25,"feedback":0,"modRate":1.2,"modDepth":60,"mix":50}' data-play="loop">短い時間で揺らす (コーラス風)</button>
+</p>
+
+<h2>Mix、Width、Output</h2>
+<p>
+<b>Mix</b> は、元の音とディレイの音の割合です。0% で元の音だけ、100% でディレイの音だけになります。歌や楽器に薄くかけるなら 15〜30% くらいが目安です。
+<b>Width</b> はディレイの音だけの左右の広がりで、0% にするとリピートが真ん中に集まります。<b>Output</b> は全体の音量です。
+</p>
+<p class="note">
+Mix を 100% にして、トラックではなくセンド (Return トラック) にディレイを置く使い方もあります。いくつもの楽器で同じディレイを共有でき、それぞれのかかり具合をセンドの量で決められます。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="100"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Pluck: Basic)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Sparse": [[0, 60, 110, 1], [6, 67, 100, 1], [10, 63, 100, 1]],
+  "Phrase": [[0, 60, 110, 1], [2, 63, 90, 1], [3, 67, 100, 1], [8, 70, 110, 1], [11, 67, 90, 1]],
+  "One hit": [[0, 67, 115, 1]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

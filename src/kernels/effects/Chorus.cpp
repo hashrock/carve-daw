@@ -43,6 +43,23 @@ const std::array<ParameterInfo, 4> Chorus::parameters {{
       [] (const juce::String& s) { return s.getFloatValue() * 0.01f; } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The sweep, then how wide and how much of it.
+    constexpr Item chorusItems[] {
+        section ("Chorus", 0, true),
+            knob (Chorus::depthMs, "Depth", Size::large), knob (Chorus::speedHz, "Speed", Size::large),
+        section ("Output", 0, true),
+            knob (Chorus::width, "Width", Size::medium), knob (Chorus::mix, "Mix", Size::medium),
+    };
+} // namespace
+
+const layout::EditorLayout Chorus::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "chorus", .parameters = parameters, .items = chorusItems
+};
+
 void Chorus::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

@@ -23,6 +23,12 @@ pub mod overtop;
 pub mod saturation;
 pub mod stereo_imager;
 
+// Time and modulation.
+pub mod chorus;
+pub mod delay;
+pub mod phaser;
+pub mod reverb;
+
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
     /// Before the first block, and again on a new rate. May allocate.
@@ -45,6 +51,10 @@ pub trait KernelEffect: Send {
     fn meters(&self) -> &[f32] {
         &[]
     }
+    /// The song's tempo where the next block starts, before it is processed:
+    /// for a kernel whose PluginInfo has readsTempo (a delay synced to the
+    /// beat). The rest ignore it.
+    fn set_tempo(&mut self, _bpm: f64) {}
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -99,6 +109,31 @@ pub const PORTS: &[Port] = &[
         type_name: "carveStereoImager",
         num_params: stereo_imager::NUM_PARAMS,
         make: || Box::new(stereo_imager::StereoImager::default()),
+        graphs: &[],
+    },
+    // Time and modulation.
+    Port {
+        type_name: "carveDelay",
+        num_params: delay::NUM_PARAMS,
+        make: || Box::new(delay::Delay::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveChorus",
+        num_params: chorus::NUM_PARAMS,
+        make: || Box::new(chorus::Chorus::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carvePhaser",
+        num_params: phaser::NUM_PARAMS,
+        make: || Box::new(phaser::Phaser::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveReverb",
+        num_params: reverb::NUM_PARAMS,
+        make: || Box::new(reverb::Reverb::default()),
         graphs: &[],
     },
 ];
@@ -158,4 +193,11 @@ pub(crate) fn gain_to_db(gain: f32) -> f32 {
 #[inline]
 pub(crate) fn db_to_gain(db: f32) -> f32 {
     10.0f32.powf(db * (1.0 / 20.0))
+}
+
+/// juce::roundToInt: through the 2^52 + 2^51 trick, so halves round to even
+/// as the FPU's default mode does, where f64::round would round them away.
+#[inline]
+pub(crate) fn round_to_int(v: f64) -> i32 {
+    (v + 6_755_399_441_055_744.0).to_bits() as u32 as i32
 }

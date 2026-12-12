@@ -4,6 +4,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "AppSettings.h"
 #include "MixerComponent.h"
 #include "ShortcutHelpBar.h"
 #include "TouchUi.h"
@@ -28,7 +29,7 @@ public:
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
           onKey (std::move (keyHandler)),
-          settings (createSettingsFile (edit.engine)),
+          settings (createSettingsFile()),
           mixer (edit, um)
     {
         viewport.setViewedComponent (&mixer, false);
@@ -118,18 +119,16 @@ private:
     static constexpr int defaultHeight = 340;
     static constexpr const char* boundsKey = "mixerWindowBounds";
 
-    // Window geometry is UI state, not part of the song, and tracktion's
-    // PropertyStorage only takes keys from its own fixed SettingID enum. A
-    // small PropertiesFile in the engine's own prefs folder keeps it in the
-    // single settings location the app already has (see EngineSetup.h).
-    static std::unique_ptr<juce::PropertiesFile> createSettingsFile (te::Engine& engine)
+    // Window geometry is UI state, not part of the song: a small file of its
+    // own, in the folder the app keeps its settings in (AppSettings.h).
+    static std::unique_ptr<juce::PropertiesFile> createSettingsFile()
     {
         juce::PropertiesFile::Options options;
         options.storageFormat = juce::PropertiesFile::storeAsXML;
         options.millisecondsBeforeSaving = 500;   // a drag writes on every frame
 
         return std::make_unique<juce::PropertiesFile> (
-            engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("windows.settings"),
+            AppSettings::getFolder().getChildFile ("windows.settings"),
             options);
     }
 

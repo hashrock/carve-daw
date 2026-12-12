@@ -77,7 +77,7 @@ namespace
         params.useMasterPlugins = masterPlugins;
         params.checkNodesForAudio = false;
         params.tracksToDo = tracks;
-        const auto preroll = sync::applyPreroll (params, engine);
+        const auto preroll = sync::applyPreroll (params);
 
         const auto started = juce::Time::getMillisecondCounterHiRes();
         auto job = app::RenderJob::create (params, song, withCore, "Check", out.error);
@@ -87,9 +87,9 @@ namespace
 
         sync::RenderOutput output;
         output.bitDepth = 32;
-        auto thread = job->makeThread ([&engine, preroll, output] (std::function<bool()> shouldStop)
+        auto thread = job->makeThread ([preroll, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (preroll, engine, output, std::move (shouldStop));
+            return sync::finishPreroll (preroll, output, std::move (shouldStop));
         });
         thread->startThread();
         while (! thread->hasFinished())

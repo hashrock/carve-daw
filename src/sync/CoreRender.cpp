@@ -1143,7 +1143,8 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
     carve_engine_set_playing (out->engine, 1);
 
     juce::StringPairArray metadata;
-    te::AudioFileUtils::addBWAVStartToMetadata (metadata, start);
+    // The start as tracktion's renderer stamps it (AudioFileUtils::addBWAVStartToMetadata).
+    metadata.addArray (juce::WavAudioFormat::createBWAVMetadata ({}, "tracktion", {}, juce::Time::getCurrentTime(), start, {}));
     params.destFile.deleteFile();
     std::unique_ptr<juce::OutputStream> stream (params.destFile.createOutputStream());
     if (stream == nullptr)

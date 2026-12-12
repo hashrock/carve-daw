@@ -9,6 +9,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "model/AudioFormats.h"
 #include "model/SongModel.h"
 
 namespace te = tracktion;
@@ -48,6 +49,12 @@ struct PrerollRender
     juce::File destination;   // where the finished file ends up
     juce::File renderFile;    // what the renderer actually writes
     juce::int64 prerollSamples = 0;
+
+    // What params.audioFormat points into: held for as long as the render
+    // is. Shared rather than a SharedResourcePointer, which a render that
+    // is assigned (ExportComponent's, TrackBouncer's) could not be.
+    std::shared_ptr<const juce::SharedResourcePointer<model::AudioFormats>> formats
+        = std::make_shared<const juce::SharedResourcePointer<model::AudioFormats>>();
 };
 
 // The Ogg Vorbis quality a render is written at unless asked otherwise: an
@@ -111,14 +118,14 @@ juce::int64 getPrerollSamples (int blockSize, double sampleRate);
 
 // Moves params' start back by the preroll and points it at a temporary float
 // WAV file. Call before creating the render task.
-PrerollRender applyPreroll (te::Renderer::Parameters&, te::Engine&);
+PrerollRender applyPreroll (te::Renderer::Parameters&);
 
 // Once the render has finished: writes everything after the preroll from the
 // render file into the destination, as `output` says, then deletes the
 // render file. Returns an error, or empty on success. Safe on any thread.
 // shouldStop, if given, is asked between chunks; a stop leaves neither file
 // and returns an error.
-juce::String finishPreroll (const PrerollRender&, te::Engine&, const RenderOutput&,
+juce::String finishPreroll (const PrerollRender&, const RenderOutput&,
                             std::function<bool()> shouldStop = {});
 
 // Throws a render away -- cancelled or failed -- leaving neither file.

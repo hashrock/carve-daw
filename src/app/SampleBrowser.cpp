@@ -1,4 +1,5 @@
 #include "SampleBrowser.h"
+#include "AppSettings.h"
 #include "FactoryContent.h"
 #include "Fonts.h"
 #include "SandboxAccess.h"
@@ -26,8 +27,8 @@ namespace
 //==============================================================================
 // SamplePreviewPlayer
 
-SamplePreviewPlayer::SamplePreviewPlayer (te::Engine& engineToUse, juce::AudioDeviceManager& devicesToUse)
-    : engine (engineToUse), devices (devicesToUse)
+SamplePreviewPlayer::SamplePreviewPlayer (juce::AudioDeviceManager& devicesToUse)
+    : devices (devicesToUse)
 {
     readThread.startThread();
     player.setSource (&transport);
@@ -48,7 +49,7 @@ bool SamplePreviewPlayer::play (const juce::File& file)
     stop();
 
     std::unique_ptr<juce::AudioFormatReader> reader (
-        engine.getAudioFileFormatManager().readFormatManager.createReaderFor (file));
+        formats->readers.createReaderFor (file));
 
     if (reader == nullptr)
         return false;
@@ -443,10 +444,9 @@ bool BrowserList::keyPressed (const juce::KeyPress& key)
 //==============================================================================
 // SampleBrowser
 
-SampleBrowser::SampleBrowser (te::Engine& engineToUse, juce::AudioDeviceManager& devices)
-    : engine (engineToUse),
-      settings (createSettingsFile (engine)),
-      preview (engine, devices)
+SampleBrowser::SampleBrowser (juce::AudioDeviceManager& devices)
+    : settings (createSettingsFile()),
+      preview (devices)
 {
     favouritesTitle.setText (TRANS ("Favorites"), juce::dontSendNotification);
     favouritesTitle.setColour (juce::Label::textColourId, dimColour);
@@ -570,18 +570,18 @@ SampleBrowser::~SampleBrowser()
 //==============================================================================
 // Settings
 
-std::unique_ptr<juce::PropertiesFile> SampleBrowser::createSettingsFile (te::Engine& engine)
+std::unique_ptr<juce::PropertiesFile> SampleBrowser::createSettingsFile()
 {
     // Its own file rather than a second handle on the mixer's: two
     // PropertiesFile objects on one path would each write the other's keys
     // back out stale. Same folder, so every setting the app has is in one
-    // place (see EngineSetup.h).
+    // place (AppSettings.h).
     juce::PropertiesFile::Options options;
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     options.millisecondsBeforeSaving = 500;
 
     return std::make_unique<juce::PropertiesFile> (
-        engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("browser.settings"),
+        AppSettings::getFolder().getChildFile ("browser.settings"),
         options);
 }
 
@@ -791,8 +791,7 @@ bool SampleBrowser::isAudioFile (const juce::File& file) const
     // The engine's read formats by extension, so what is listed is what a
     // pad or the playlist will accept -- but not through canOpen, which also
     // says yes to MIDI files, and a .mid is not a sample.
-    return engine.getAudioFileFormatManager().readFormatManager
-               .findFormatForFileExtension (file.getFileExtension()) != nullptr;
+    return formats->readers.findFormatForFileExtension (file.getFileExtension()) != nullptr;
 }
 
 std::vector<BrowserList::Entry> SampleBrowser::scanFolder (const juce::File& target) const

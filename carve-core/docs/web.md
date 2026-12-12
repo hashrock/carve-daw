@@ -120,6 +120,16 @@ Distortion、Saturation、Overtop、Stereo Imager を同じ形で移した。`--
 - **移す前との差** (`--check-reinitialise` のダンプ、Mac arm64): Distortion −123 dBFS、Saturation −92 dBFS、Overtop −84 dBFS、Stereo Imager −175 dBFS。どれも FMA を止めたぶん (Saturation は JUCE の dsp が FMA でコンパイルされていたぶんも)。Overtop はアタック / リリースの切り替わりがずれるので、ほかより大きく出る。
 - **グラフ**: Distortion と Saturation は、波形整形の入出力の曲線 (`GraphAxes::amplitude`、横が入力・縦が出力の線形軸)。Overtop と Stereo Imager は、ドラッグやメーターのあるアプリの専用のグラフ (`createEffectGraph`) をそのまま残し、配置表のパネルの上に出す。
 
+### 時間と変調のエフェクト (2026-12-13)
+
+Delay (`carveDelay`)、Chorus (`carveChorus`)、Phaser (`carvePhaser`)、Reverb (`carveReverb`) を移した。`--check-rust-ports` は 4 つとも 1,440,000 サンプルすべて同じ。配置表とヘルプ (`help/delay/` など) もある。
+
+- **テンポ**: Delay は Sync で曲のテンポに合わせる (`PluginInfo::readsTempo`)。`KernelEffect::set_tempo` (既定は何もしない) を足し、アプリの `RustPort<K>` は `readsTempo` の型だけ、各ブロックの前に `carve_fx_set_tempo` でテンポを渡す。Web の `Player` は、ページの BPM をエフェクトに毎ブロック渡す (`cargo test` の `a_synced_delay_follows_the_bpm` が、BPM で最初のリピートの位置が動くことを確かめる)。`--check-rust-ports` は、`readsTempo` の型ではブロックごとにテンポも動かす。
+- **テール**: Reverb の `tailSeconds()` は `RustPort<K>` も同じ値を返す (`K` にある型だけ)。
+- **`juce::roundToInt`**: 半分は偶数へ丸める (`f64::round` は 0 から遠いほうへ丸める)。Reverb のディレイの長さで使うので、`effects::round_to_int` に同じ計算を置いた。
+- **FMA を止めた分の変化** (Mac、`--check-reinitialise` のダンプを移す前と比べて): Delay 最大 −138 dBFS、Chorus −137 dBFS、Reverb −129 dBFS、Phaser −115 dBFS。Phaser は全通過フィルターを帰還するので、丸めの差がほかより残る。
+- **Pitch Shifter は移さない**: 音の中身は Signalsmith Stretch (MIT、ヘッダーだけの C++ のライブラリ。FFT を含むフェーズボコーダー) で、自前のコードは 100 行ほどの包みだけ。ビット単位で同じものを Rust で作るには、ライブラリと FFT ごと写すことになり、量が見合わない。C++ のまま `PORTS` に入れず、Web のページもない。Rust の側でピッチシフトが要るようになったら、ライブラリの Rust 版を探すか、別の方式で作る。
+
 ### 次のエフェクトを移す手順
 
 1. `carve-core/src/effects/<名前>.rs` に C++ のカーネルを 1 行ずつ写す。`f32` と `f64` の使い分け、計算の順番、`jlimit` まで同じにする。`NUM_PARAMS` は `K::parameters` の数。

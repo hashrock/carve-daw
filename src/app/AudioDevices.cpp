@@ -1,7 +1,7 @@
 #include "AudioDevices.h"
 
+#include "AppSettings.h"
 #include "CorePlaybackSettings.h"
-#include "EngineSetup.h"
 
 namespace carve::app
 {
@@ -13,25 +13,11 @@ namespace
     constexpr int inputChannels = 0;
     constexpr int outputChannels = 2;
 
-    juce::File settingsFolder()
-    {
-        // Where tracktion keeps its Settings.xml (PropertyStorage::getAppPrefsFolder),
-        // and the app its other settings files, so a user who goes looking
-        // finds them together.
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile (carve::applicationName);
-    }
+    // The app's, while one exists.
+    AudioDevices* live = nullptr;
 
-    std::unique_ptr<juce::PropertiesFile> openSettings()
-    {
-        juce::PropertiesFile::Options options;
-        options.storageFormat = juce::PropertiesFile::storeAsXML;
-        options.millisecondsBeforeSaving = 2000;
-
-        auto folder = settingsFolder();
-        folder.createDirectory();
-        return std::make_unique<juce::PropertiesFile> (folder.getChildFile (AudioDevices::settingsFileName), options);
-    }
+    constexpr double defaultSampleRate = 44100.0;
+    constexpr int defaultBlockSize = 512;
 
     // A saved device without its input: the app opens none, and a device
     // setup naming one would open it whatever the channel count asked for.
@@ -86,11 +72,12 @@ struct AudioDevices::TracktionBridge final : juce::AudioIODeviceCallback
 
 //==============================================================================
 AudioDevices::AudioDevices (te::Engine& engineToUse)
-    : engine (engineToUse), settings (openSettings())
+    : engine (engineToUse), settings (AppSettings::get())
 {
     // Before tracktion is pointed at the hosted device below: that writes
     // "Hosted Device" over the device tracktion had saved.
-    takeOverFromTracktion (engine.getPropertyStorage().getPropertiesFile(), *settings);
+    if (auto tracktionSettings = AppSettings::openTracktionSettings())
+        takeOverFromTracktion (*tracktionSettings, settings);
 
     auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
     te::HostedAudioDeviceInterface::Parameters parameters;
@@ -100,7 +87,7 @@ AudioDevices::AudioDevices (te::Engine& engineToUse)
     hosted.initialise (parameters);
     tracktion = std::make_unique<TracktionBridge> (hosted);
 
-    const auto saved = withoutInput (settings->getXmlValue (audioDeviceKey));
+    const auto saved = withoutInput (settings.getXmlValue (audioDeviceKey));
     const auto error = deviceManager.initialise (inputChannels, outputChannels, saved.get(), true);
 
     if (error.isNotEmpty())
@@ -109,16 +96,20 @@ AudioDevices::AudioDevices (te::Engine& engineToUse)
     deviceManager.addAudioCallback (tracktion.get());
     deviceManager.addChangeListener (this);
 
-    midiInputs = std::make_unique<MidiInputs> (deviceManager, *settings);
+    midiInputs = std::make_unique<MidiInputs> (deviceManager, settings);
+    live = this;
 }
 
 AudioDevices::~AudioDevices()
 {
+    if (live == this)
+        live = nullptr;
+
     midiInputs.reset();
     deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (tracktion.get());
     deviceManager.closeAudioDevice();
-    settings->saveIfNeeded();
+    settings.saveIfNeeded();
 }
 
 juce::AudioIODeviceCallback& AudioDevices::getTracktionCallback()
@@ -126,12 +117,32 @@ juce::AudioIODeviceCallback& AudioDevices::getTracktionCallback()
     return *tracktion;
 }
 
+double AudioDevices::currentSampleRate()
+{
+    if (live != nullptr)
+        if (auto* device = live->deviceManager.getCurrentAudioDevice())
+            if (const auto rate = device->getCurrentSampleRate(); rate > 0.0)
+                return rate;
+
+    return defaultSampleRate;
+}
+
+int AudioDevices::currentBlockSize()
+{
+    if (live != nullptr)
+        if (auto* device = live->deviceManager.getCurrentAudioDevice())
+            if (const auto size = device->getCurrentBufferSizeSamples(); size > 0)
+                return size;
+
+    return defaultBlockSize;
+}
+
 void AudioDevices::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     // The device as the user last chose it. Nothing when nothing was ever
     // chosen: the default device then stays whatever the system's is.
     if (auto state = deviceManager.createStateXml())
-        settings->setValue (audioDeviceKey, state.get());
+        settings.setValue (audioDeviceKey, state.get());
 }
 
 void AudioDevices::takeOverFromTracktion (juce::PropertiesFile& tracktionSettings, juce::PropertiesFile& carve)

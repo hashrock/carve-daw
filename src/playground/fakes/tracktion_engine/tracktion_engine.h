@@ -11,9 +11,6 @@
 // against the real engine and never find it.
 //
 // What is here, and who needs it:
-//   Engine (getPropertyStorage)            PianoRollWindow.h (PianoRollContent's settings file)
-//   Engine (getAudioFileFormatManager,
-//           getDeviceManager)              SampleBrowser.cpp (what it lists, its preview player)
 //   AutomatableParameter                   KnobPanel.h (ParameterKnob), ParameterRows.h
 //   LevelMeasurer                          LevelMeterView.h
 //   decibelsToVolumeFaderPosition & co.    FaderLookAndFeel.h, TransportBar.cpp
@@ -97,43 +94,6 @@ inline namespace engine
     {
         return position > 0.0f ? 20.0f * std::log (position) + 6.0f : -100.0f;
     }
-
-    //==========================================================================
-    struct PropertyStorage
-    {
-        juce::File getAppPrefsFolder() const
-        {
-            return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("carve-playground-prefs");
-        }
-    };
-
-    // JUCE's basic formats, so the browser lists the files the app would.
-    struct AudioFileFormatManager
-    {
-        AudioFileFormatManager()  { readFormatManager.registerBasicFormats(); }
-
-        juce::AudioFormatManager readFormatManager;
-    };
-
-    // A device manager that never opens a device: the browser's preview
-    // player hangs its callback on it and is never called.
-    struct DeviceManager
-    {
-        juce::AudioDeviceManager deviceManager;
-    };
-
-    class Engine
-    {
-    public:
-        PropertyStorage& getPropertyStorage()                  { return storage; }
-        AudioFileFormatManager& getAudioFileFormatManager()    { return formats; }
-        DeviceManager& getDeviceManager()                      { return devices; }
-
-    private:
-        PropertyStorage storage;
-        AudioFileFormatManager formats;
-        DeviceManager devices;
-    };
 
     //==========================================================================
     // A parameter with a value and a range, and nothing behind it: a story

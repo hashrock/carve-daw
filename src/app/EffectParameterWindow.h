@@ -8,6 +8,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "AudioDevices.h"
 #include "Fonts.h"
 #include "EffectGraphs.h"
 #include "KnobPanel.h"
@@ -139,11 +140,7 @@ private:
             [&p] (int index) -> te::AutomatableParameter& { return *p.getAutomatableParameter (index); },
             [this] { return plugin != nullptr; });
         // The rate playback runs at, which the plugin is prepared for.
-        parameters->setGraphSource (layout, [this]
-                                    {
-                                        const auto rate = plugin != nullptr ? plugin->edit.engine.getDeviceManager().getSampleRate() : 0.0;
-                                        return rate > 0.0 ? rate : 44100.0;
-                                    });
+        parameters->setGraphSource (layout, [] { return AudioDevices::currentSampleRate(); });
         return parameters;
     }
 

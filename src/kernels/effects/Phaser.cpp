@@ -26,6 +26,23 @@ const std::array<ParameterInfo, 3> Phaser::parameters {{
       [] (const juce::String& s) { return s.getFloatValue() * 0.01f; } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // The sweep, then how sharp its notches are.
+    constexpr Item phaserItems[] {
+        section ("Sweep", 0, true),
+            knob (Phaser::depth, "Depth", Size::large), knob (Phaser::rate, "Rate", Size::large),
+        section ("Resonance", 0, true),
+            knob (Phaser::feedback, "Feedback", Size::large),
+    };
+} // namespace
+
+const layout::EditorLayout Phaser::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "phaser", .parameters = parameters, .items = phaserItems
+};
+
 void Phaser::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

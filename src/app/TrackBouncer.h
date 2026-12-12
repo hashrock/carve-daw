@@ -7,6 +7,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "RenderJob.h"
+#include "model/AudioFormats.h"
 #include "RenderThread.h"
 #include "sync/RenderPreroll.h"
 
@@ -62,6 +63,7 @@ private:
     void stop (bool deleteFile);
 
     te::Edit& edit;
+    juce::SharedResourcePointer<model::AudioFormats> formats;
     juce::File destination;
     std::function<void (const juce::String&)> onDone;
 

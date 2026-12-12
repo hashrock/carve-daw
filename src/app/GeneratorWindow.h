@@ -200,11 +200,9 @@ class GeneratorWindow : public juce::DocumentWindow,
 public:
     enum class Tab { instrument, pianoRoll };
 
-    // The engine is only passed through: the roll keeps its view settings in
-    // the engine's prefs folder, beside the rest of the app's. The pattern
-    // picker and the Inst tab report their gestures to host, which must
-    // outlive the window.
-    GeneratorWindow (te::Engine& engine, juce::UndoManager& um, EditorHost& host,
+    // The pattern picker and the Inst tab report their gestures to host,
+    // which must outlive the window.
+    GeneratorWindow (juce::UndoManager& um, EditorHost& host,
                      std::function<void()> onCloseCallback,
                      std::function<bool (const juce::KeyPress&)> keyHandler);
 

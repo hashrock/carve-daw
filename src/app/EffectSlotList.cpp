@@ -25,14 +25,12 @@ namespace
     // rather than opening the editor.
     constexpr int ledColumnWidth = 14;
 
-    juce::Array<juce::PluginDescription> getScannedEffects (te::Engine& engine)
+    juce::Array<juce::PluginDescription> getScannedEffects()
     {
         juce::Array<juce::PluginDescription> result;
 
         // None in a build that hosts no plugins; see GeneratorController's
         // add menu for why this is not left to the list being empty.
-        // The engine's list is no longer the one: Carve keeps its own.
-        juce::ignoreUnused (engine);
 
        #if CARVE_PLUGIN_HOSTING
         for (const auto& type : plugins::PluginHost::Ptr()->known.getTypes())
@@ -77,8 +75,8 @@ namespace
 } // namespace
 
 //==============================================================================
-EffectSlotList::EffectSlotList (model::EffectChain chainToShow, juce::UndoManager& um, te::Engine& e)
-    : chain (std::move (chainToShow)), undoManager (um), engine (e)
+EffectSlotList::EffectSlotList (model::EffectChain chainToShow, juce::UndoManager& um)
+    : chain (std::move (chainToShow)), undoManager (um)
 {
     slots = readSlots (chain);
 }
@@ -284,7 +282,7 @@ void EffectSlotList::showAddMenu()
     for (int i = 0; i < numInternalEffects(); ++i)
         menu.addItem (internalMenuIdBase + i, internalEffects()[(size_t) i].menuName);
 
-    const auto plugins = getScannedEffects (engine);
+    const auto plugins = getScannedEffects();
 
     if (! plugins.isEmpty())
     {

@@ -11,6 +11,8 @@
 #include "plugins/OvertopPlugin.h"
 #include "plugins/SaturationPlugin.h"
 #include "plugins/StereoImagerPlugin.h"
+// Time and modulation.
+#include "plugins/DelayPlugin.h"
 
 namespace carve::test
 {
@@ -131,6 +133,10 @@ namespace
             if (moves == Moves::everyBlock)
                 values = valuesAt<K> (random, false);
 
+            // A kernel that follows the tempo gets one that moves too.
+            const auto bpm = K::info.readsTempo && moves == Moves::everyBlock ? 40.0 + 200.0 * random.nextDouble()
+                                                                               : 97.0;
+
             float* a[2] { cpp.data() + start, cppRight.data() + start };
             float* b[2] { rust.data() + start, rustRight.data() + start };
 
@@ -138,6 +144,7 @@ namespace
             block.numChannels = 2;
             block.numSamples = n;
             block.parameters = values;
+            block.bpm = bpm;
 
             block.channels = a;
             original->process (block);
@@ -221,6 +228,11 @@ int runRustPortChecks()
     failed += check<plugins::SaturationKernel>() ? 0 : 1;
     failed += check<plugins::OvertopKernel>() ? 0 : 1;
     failed += check<plugins::StereoImagerKernel>() ? 0 : 1;
+    // Time and modulation.
+    failed += check<plugins::DelayKernel>() ? 0 : 1;
+    failed += check<plugins::ChorusKernel>() ? 0 : 1;
+    failed += check<plugins::PhaserKernel>() ? 0 : 1;
+    failed += check<plugins::ReverbKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

@@ -8,6 +8,11 @@
 #include "kernels/overtop/Overtop.h"
 #include "kernels/saturation/Saturation.h"
 #include "kernels/stereoimager/StereoImager.h"
+// Time and modulation.
+#include "kernels/delay/Delay.h"
+#include "kernels/effects/Chorus.h"
+#include "kernels/effects/Phaser.h"
+#include "kernels/effects/Reverb.h"
 
 namespace carve::plugins
 {
@@ -24,6 +29,11 @@ namespace
         &kernels::saturation::Saturation::editorLayout,
         &kernels::overtop::Overtop::editorLayout,
         &kernels::stereoimager::StereoImager::editorLayout,
+        // Time and modulation.
+        &kernels::delay::Delay::editorLayout,
+        &kernels::effects::Chorus::editorLayout,
+        &kernels::effects::Phaser::editorLayout,
+        &kernels::effects::Reverb::editorLayout,
     };
 } // namespace
 

@@ -65,6 +65,9 @@ public:
 
     void process (const ProcessBlock& block) noexcept
     {
+        if constexpr (K::info.readsTempo)
+            carve_fx_set_tempo (fx, block.bpm);
+
         carve_fx_process (fx, block.parameters.data(), block.parameters.size(),
                           block.channels, block.numChannels, block.numSamples);
 
@@ -81,6 +84,14 @@ public:
         requires requires (const K& k) { k.latencySamples(); }
     {
         return carve_fx_latency (fx);
+    }
+
+    // K's tail, for a K that has one (Instance asks a kernel for it). A
+    // constant of the type, so a fresh K answers it.
+    double tailSeconds() const noexcept
+        requires requires (const K& k) { k.tailSeconds(); }
+    {
+        return K().tailSeconds();
     }
 
 private:

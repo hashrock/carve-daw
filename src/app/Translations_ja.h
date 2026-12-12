@@ -1054,6 +1054,7 @@ R"ja(
 
 // Layout tables (kernels/plugin/EditorLayout.h): choice tooltips
 "Which side of the cutoff gets through" = "カットオフ周波数のどちら側を通すか"
+"Lock the time to a note length of the song's tempo, or Free to use the Time knob" = "ディレイの時間を曲のテンポの音符の長さに合わせる。Free なら Time のつまみで決める"
 
 // EffectGraphs.cpp, EffectParameterWindow.h
 "Drag across for Mono Below (to the far left for off), up and down for Width" = "左右にドラッグで Mono Below（左端でオフ）、上下で Width"

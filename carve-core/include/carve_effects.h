@@ -32,6 +32,9 @@ double carve_fx_latency (const CarveFx*);
 // Shared meters): copies at most `capacity` values into `out`, returns how
 // many it has. Audio thread, after carve_fx_process.
 size_t carve_fx_meters (const CarveFx*, float* out, size_t capacity);
+// The song's tempo where the next block starts, before carve_fx_process, for
+// a kernel whose PluginInfo has readsTempo. Audio thread; allocates nothing.
+void carve_fx_set_tempo (CarveFx*, double bpm);
 
 // ys[i] for xs[i] from one of the type's editor graphs ("response": Hz in,
 // dB out). False for a type or graph there is none of.
