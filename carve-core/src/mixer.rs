@@ -35,9 +35,12 @@ pub fn fader_gain(db: f32) -> f32 {
     position_gain(fader_position(db))
 }
 
-// decibelsToVolumeFaderPosition.
+// decibelsToVolumeFaderPosition, held to the parameter's range (0 to 1) as
+// tracktion's volume and send-level parameters hold it: a fader tops out at
+// +6 dB, whatever dB the song asks for. (The mixer's faders never ask for
+// more; a song written some other way can.)
 fn fader_position(db: f32) -> f32 {
-    if db > -100.0 { ((db - 6.0) * (1.0 / VOL_SCALE)).exp() } else { 0.0 }
+    if db > -100.0 { ((db - 6.0) * (1.0 / VOL_SCALE)).exp().min(1.0) } else { 0.0 }
 }
 
 // volumeFaderPositionToGain: what volume automation's values (fader
@@ -321,6 +324,14 @@ mod tests {
         assert_eq!(gains(0.0, PanLaw::Linear), (1.0, 1.0));
         assert_eq!(gains(1.0, PanLaw::Linear), (0.0, 2.0));
         assert_eq!(gains(-0.5, PanLaw::Linear), (1.5, 0.5));
+    }
+
+    #[test]
+    fn a_fader_tops_out_at_plus_six_db_like_tracktions_parameter() {
+        let top = fader_gain(6.0);
+        assert!((top - 1.995_262).abs() < 1e-4, "{top}");
+        assert_eq!(fader_gain(12.0), top);
+        assert_eq!(fader_gain(40.0), top);
     }
 
     #[test]
