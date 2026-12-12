@@ -1078,6 +1078,9 @@ const LIVE_CAPACITY: usize = 128;
 #[derive(Default)]
 pub struct Status {
     position: AtomicU64,
+    /// Where the sound leaving now is in the song: `position` less the
+    /// output's latency (see `Player::audible`).
+    audible: AtomicU64,
     playing: AtomicBool,
     /// Arrangements the garbage queue had no room for, and so were leaked
     /// rather than freed on the audio thread. Should stay 0.
@@ -1088,8 +1091,17 @@ pub struct Status {
 }
 
 impl Status {
+    /// Where the song has been rendered to (the next block starts here).
     pub fn position(&self) -> u64 {
         self.position.load(Ordering::Relaxed)
+    }
+    /// Where the sound leaving the player now is in the song, what a
+    /// playhead shows: `position` less the output's latency while it plays
+    /// (through a loop's wrap), held where playback started or jumped to
+    /// until the sound from there arrives, as tracktion's does
+    /// (PlayHeadPositionNode). `position` while stopped.
+    pub fn audible(&self) -> u64 {
+        self.audible.load(Ordering::Relaxed)
     }
     pub fn is_playing(&self) -> bool {
         self.playing.load(Ordering::Relaxed)
@@ -1114,7 +1126,18 @@ pub struct Player {
     position: u64,
     looping: Option<(u64, u64)>,
     max_block: usize,
+    /// Samples output since the player was made.
+    elapsed: u64,
+    /// (`elapsed`, `position`) where playback started, jumped or wrapped,
+    /// oldest first: where the sound leaving now came from. Cleared by a
+    /// start or a jump, so the playhead holds there; a wrap keeps what came
+    /// before it. Fixed size, the oldest dropped.
+    marks: [(u64, u64); MARKS],
+    mark_count: usize,
 }
+
+/// More than enough marks for a latency's worth of loop wraps.
+const MARKS: usize = 64;
 
 /// Any other thread's half: sends commands, frees what the player hands back.
 pub struct Controller {
@@ -1140,6 +1163,9 @@ pub fn new(max_block: usize) -> (Controller, Player) {
         position: 0,
         looping: None,
         max_block,
+        elapsed: 0,
+        marks: [(0, 0); MARKS],
+        mark_count: 0,
     };
     (Controller { commands: cp, garbage: gc, status }, player)
 }
@@ -1213,8 +1239,19 @@ impl Player {
     fn apply_commands(&mut self, block_len: usize) {
         while let Ok(c) = self.commands.pop() {
             match c {
-                Command::Play => self.playing = true,
+                Command::Play => {
+                    if !self.playing {
+                        self.mark_count = 0;
+                        self.mark();
+                    }
+                    self.playing = true;
+                }
                 Command::Stop => {
+                    // Stopped where it is heard: playing again goes on from
+                    // there, as tracktion's transport does.
+                    if self.playing {
+                        self.position = self.audible();
+                    }
                     self.playing = false;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
@@ -1222,6 +1259,8 @@ impl Player {
                 }
                 Command::Seek(s) => {
                     self.position = s;
+                    self.mark_count = 0;
+                    self.mark();
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
                         a.locate(s);
@@ -1246,6 +1285,9 @@ impl Player {
                             let at = |s: u64| new.tempo.beat_to_sample(old.tempo.sample_to_beat(s));
                             self.position = at(self.position);
                             self.looping = self.looping.map(|(a, b)| (at(a), at(b).max(at(a) + 1)));
+                            for m in &mut self.marks[..self.mark_count] {
+                                m.1 = at(m.1);
+                            }
                         }
                     }
                     for t in &mut new.tracks {
@@ -1306,6 +1348,7 @@ impl Player {
         right.fill(0.0);
 
         let Some(a) = self.arrangement.as_deref_mut() else {
+            self.elapsed += n as u64;
             self.publish();
             return;
         };
@@ -1372,6 +1415,12 @@ impl Player {
                     a.release_all(offset, n);
                     a.locate(start);
                     self.position = start;
+                    if self.mark_count == MARKS {
+                        self.marks.copy_within(1.., 0);
+                        self.mark_count -= 1;
+                    }
+                    self.marks[self.mark_count] = (self.elapsed + offset as u64, start);
+                    self.mark_count += 1;
                 }
             }
         }
@@ -1397,6 +1446,7 @@ impl Player {
             a.peaks.note(a.tracks.len() + b, &bus.input.0[..n], &bus.input.1[..n]);
         }
         a.peaks.note(a.tracks.len() + a.busses.len(), left, right);
+        self.elapsed += n as u64;
         self.publish();
     }
 
@@ -1423,8 +1473,33 @@ impl Player {
         a.tracks.iter_mut().map(|t| t.wet.take().map_or_else(KeptSignal::default, |(l, r)| KeptSignal::new(&l, &r))).collect()
     }
 
+    /// Marks the position now (at the block's start) as where sound comes from.
+    fn mark(&mut self) {
+        if self.mark_count == MARKS {
+            self.marks.copy_within(1.., 0);
+            self.mark_count -= 1;
+        }
+        self.marks[self.mark_count] = (self.elapsed, self.position);
+        self.mark_count += 1;
+    }
+
+    /// See `Status::audible`. As of the block's end.
+    fn audible(&self) -> u64 {
+        let latency = self.arrangement.as_deref().map_or(0, |a| a.latency) as u64;
+        if !self.playing || self.mark_count == 0 {
+            return self.position;
+        }
+        let Some(heard) = self.elapsed.checked_sub(latency) else { return self.marks[0].1 };
+        match self.marks[..self.mark_count].iter().rev().find(|m| m.0 <= heard) {
+            Some(&(at, from)) => from + (heard - at),
+            // Before the oldest mark: what was playing before it started.
+            None => self.marks[0].1,
+        }
+    }
+
     fn publish(&self) {
         self.status.position.store(self.position, Ordering::Relaxed);
+        self.status.audible.store(self.audible(), Ordering::Relaxed);
         self.status.playing.store(self.playing, Ordering::Relaxed);
     }
 }

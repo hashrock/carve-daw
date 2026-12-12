@@ -80,7 +80,10 @@ int carve_engine_live_note (CarveEngine*, const char* track_id, int note, int ve
 int carve_engine_take_peaks (CarveEngine*, const char* id, float* left, float* right);
 // 1 while the audio half plays, as of its last block.
 int carve_engine_is_playing (CarveEngine*);
-// Seconds played; also frees what the audio half let go of. Call it from a UI timer.
+// Where the sound leaving now is in the song, in seconds: what a playhead
+// shows (the rendered position less the output's latency, held at a start or
+// a jump until its sound arrives). Also frees what the audio half let go of.
+// Call it from a UI timer.
 double carve_engine_position (CarveEngine*);
 // Samples the loaded song's output lags it by (its effects' latency, as
 // compensated): an export drops this many from its start.

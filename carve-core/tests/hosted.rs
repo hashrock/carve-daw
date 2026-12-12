@@ -225,6 +225,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     re_rendering_only_the_changed_tracks();
     located_as_playback_jumps();
     the_same_song_swapped_in_while_playing_changes_nothing();
+    the_playhead_shows_what_is_heard();
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
 }
 
@@ -389,4 +390,66 @@ fn the_same_song_swapped_in_while_playing_changes_nothing() {
     let first = plain.iter().zip(&swapped).position(|(a, b)| a.to_bits() != b.to_bits());
     let _ = std::fs::remove_file(&wav);
     assert_eq!(first, None, "first differs at {first:?} (block {})", first.unwrap_or(0) / 1024);
+}
+
+/// With an effect's latency, the playhead (`Status::audible`) is where the
+/// sound leaving now is: held where playback starts or jumps until its sound
+/// arrives, then that many samples behind, through a loop's wrap. Stopping
+/// leaves the song there.
+fn the_playhead_shows_what_is_heard() {
+    use carve_core::player::{self, Arrangement};
+
+    let mut s = song("fake");
+    s.tracks[0].effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 1000 })];
+    // It jumps: the fake is told to log its locates, not check them.
+    s.tracks[0].instrument["logLocate"] = true.into();
+    let (mut controller, mut player) = player::new(512);
+    let (a, _, _) = Arrangement::prepare_against(&s, 48000.0, 512, None).unwrap();
+    assert_eq!(a.latency(), 1000);
+    controller.replace(a).unwrap();
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    let mut block = |controller: &mut player::Controller| {
+        player.process(&mut l, &mut r);
+        (controller.status().position(), controller.status().audible())
+    };
+
+    controller.seek(10_000).unwrap();
+    assert_eq!(block(&mut controller), (10_000, 10_000), "stopped, it is where it is");
+    controller.play().unwrap();
+    assert_eq!(block(&mut controller), (10_512, 10_000), "held until the start is heard");
+    assert_eq!(block(&mut controller), (11_024, 10_024));
+    for _ in 0..8 {
+        block(&mut controller);
+    }
+    assert_eq!(block(&mut controller), (15_632, 14_632));
+
+    // A jump: held at once, then on from there.
+    controller.seek(48_000).unwrap();
+    assert_eq!(block(&mut controller), (48_512, 48_000));
+    assert_eq!(block(&mut controller), (49_024, 48_024));
+
+    // A loop over 2000 samples wraps (more than once in the latency): the
+    // playhead follows the wraps a latency late, never leaving the loop.
+    controller.set_loop(Some((50_000, 52_000))).unwrap();
+    controller.seek(51_000).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        seen.push(block(&mut controller).1);
+    }
+    assert_eq!(seen[0], 51_000);
+    assert_eq!(seen[1], 51_024, "{seen:?}");
+    // Block 4 ends 2048 output samples in, heard 1048: past the wrap at 1000.
+    assert_eq!(seen[3], 50_048, "{seen:?}");
+    assert!(seen.iter().all(|&p| (50_000..52_000).contains(&p)), "{seen:?}");
+
+    // Stopped: where it was heard, and playing again goes on from there.
+    let heard = seen[11];
+    controller.stop().unwrap();
+    assert_eq!(block(&mut controller), (heard, heard));
+    controller.set_loop(None).unwrap();
+    controller.play().unwrap();
+    assert_eq!(block(&mut controller), (heard + 512, heard));
+    drop(player);
+    controller.collect_garbage();
+    LOCATED.lock().unwrap().clear();
 }

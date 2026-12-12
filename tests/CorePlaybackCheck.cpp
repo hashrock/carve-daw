@@ -241,6 +241,20 @@ namespace
                    + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads)",
                moved.error.isEmpty() && before == 0.0f && after > 1.0e-3f && moved.reloads > 0);
 
+        // The playhead is what is heard: the effects' latency behind what has
+        // been rendered, held at the start until the start is heard.
+        int latency = -1;
+        double worstLag = 0.0;
+        const auto lagging = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            latency = p.getLatencySamples();
+            const auto expected = std::max (0, b * blockSize - latency) / sampleRate;
+            worstLag = std::max (worstLag, std::abs (p.getPosition() - expected));
+        });
+        check ("the playhead lags what is rendered by the latency (" + juce::String (latency) + " samples; off by at most "
+                   + juce::String (worstLag * sampleRate, 1) + ")",
+               lagging.error.isEmpty() && latency >= 0 && worstLag * sampleRate < 0.5);
+
         // A loop over the second second: the playhead never leaves it.
         double lowest = 1.0e9, highest = -1.0;
         const auto looped = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)

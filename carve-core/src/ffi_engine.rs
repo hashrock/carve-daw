@@ -145,8 +145,11 @@ pub extern "C" fn carve_engine_latency(e: *mut CarveEngine) -> u32 {
     e.session.latency() as u32
 }
 
-/// Seconds played, and frees what the audio half has let go of (a replaced
-/// song's instruments): call it from a UI timer.
+/// Where the sound leaving now is in the song, in seconds: what a playhead
+/// shows (`Status::audible`: the rendered position less the output's
+/// latency, held at a start or a jump until its sound arrives). Also frees
+/// what the audio half has let go of (a replaced song's instruments): call it
+/// from a UI timer.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
     let Some(e) = (unsafe { e.as_mut() }) else { return 0.0 };
@@ -154,7 +157,7 @@ pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
     catch_unwind(AssertUnwindSafe(|| {
         let c = e.session.controller();
         c.collect_garbage();
-        c.status().position() as f64 / rate
+        c.status().audible() as f64 / rate
     }))
     .unwrap_or(0.0)
 }
