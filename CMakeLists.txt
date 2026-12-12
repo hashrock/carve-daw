@@ -1529,6 +1529,9 @@ target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+# --check-reinitialise plays the SoundFont player from TinySoundFont's example font.
+target_compile_definitions(carve-render PRIVATE
+    CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
