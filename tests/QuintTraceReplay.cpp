@@ -7,19 +7,20 @@
 // C++ does what the model says, step for step. Each trace under
 // tests/traces/document (written by scripts/quint-traces.py, from runs that
 // kept every property) is a sequence of the model's states. Its actions are
-// done to a real Song, UndoManager and tracktion Edit, the way MainComponent
-// and GeneratorController do them, and after every one the two are compared:
+// done to a real Song and UndoManager, the way MainComponent, LiveSync and
+// GeneratorController do them, and after every one the two are compared:
 //
 //   * the generator: its type, its `other` (here its name), the instrument
 //     states it keeps -- which types, in which order, holding which knob --
 //     and whether it has a sample
-//   * the live instrument the sync built, and the knob on it
+//   * the live instrument carve-core would play (sync::ModelInstances, what
+//     CorePlayback reads), and the knob on it
 //   * what undo and redo can do
 //   * the file the last save wrote, and the copy the "*" is measured from
 //   * the "*" itself: model::isSameDocument on captured copies, as
 //     MainComponent::refreshUnsavedChanges asks it
-//   * what reopening the file would show, from a real reload into an Edit
-//     of its own
+//   * what reopening the file would show, from a real reload and the
+//     instrument carve-core would play from it
 //   * and model::findModelProblems, as everywhere else
 //
 // A difference is a place where the code and the model disagree about the
@@ -28,9 +29,9 @@
 // about something else. Both are worth knowing.
 //
 // The knob is a property of the instrument's state tree in the song, which
-// the live plugin follows (sync::bindPluginStates, applyModelPluginState), as
-// a plugins::Parameter writes it: a real parameter would do, but this one can
-// be read back without knowing which plugin it is on.
+// carve-core plays from (ModelInstances), as a plugins::Parameter writes it:
+// a real parameter would do, but this one can be read back without knowing
+// which plugin it is on.
 
 #include <cstdio>
 #include <map>
@@ -39,17 +40,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "EngineSetup.h"
 #include "ModelAssertions.h"
 #include "model/SongModel.h"
-#include "sync/EditSync.h"
 #include "sync/EngineIds.h"
-#include "sync/PluginBinding.h"
-
-namespace carve::test
-{
-te::Engine& syncTestEngine();   // SyncProperties.cpp, which owns it
-}
+#include "sync/ModelInstances.h"
+#include "sync/SongPlugins.h"
 
 namespace
 {
@@ -278,50 +273,36 @@ void requireMatches (const Song& song, const ModelDoc& doc, const char* what)
 }
 
 //==============================================================================
-// The app, as far as the model goes: MainComponent's song, history, Edit,
-// last file and saved copy, and what GeneratorController does to them.
+// The app, as far as the model goes: MainComponent's song, history, last file
+// and saved copy, what LiveSync writes into the song, and what
+// GeneratorController does to them.
 
-te::Plugin* liveInstrument (te::Edit& edit, const Song& song)
+// The instrument carve-core plays for the song's generator: its tree in the
+// song, or the defaults ModelInstances makes up for one the song keeps none
+// for.
+juce::ValueTree liveInstrument (const Song& song)
 {
-    if (auto* track = sync::findGeneratorTrack (edit, song.getGenerator (0).getId()))
-        return sync::findInstrumentPlugin (*track);
-
-    return nullptr;
+    return sync::ModelInstances (song).instrument (song.getGenerator (0).getId()).state;
 }
 
-// EditSync's listener, as far as plugin states go: a change to one in the
-// song is copied into the plugin bound to it.
-struct PluginStateFollower : public juce::ValueTree::Listener
+// A knob has a value from the moment its plugin is made, as a real
+// parameter does: the model's 0.
+juce::var knobOf (const juce::ValueTree& state)
 {
-    explicit PluginStateFollower (te::Edit& e) : edit (e) {}
-
-    void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property) override
-    {
-        if (const auto pluginState = sync::findEnclosingPluginState (tree); pluginState.isValid())
-            sync::applyModelPluginState (edit, pluginState, pluginState == tree ? &property : nullptr);
-    }
-
-    te::Edit& edit;
-};
+    return state.getProperty (knobMark, 0);
+}
 
 struct App
 {
     Song song = Song::create ("Replay");
     juce::UndoManager um { 1000 * 1000 * 1000, 1 };
-    std::unique_ptr<te::Edit> edit = te::Edit::createSingleTrackEdit (carve::test::syncTestEngine());
     juce::String file;
     juce::ValueTree savedCompare;
 
-    // Where reopening the file is tried, every step.
-    std::unique_ptr<te::Edit> reloadEdit = te::Edit::createSingleTrackEdit (carve::test::syncTestEngine());
-
-    PluginStateFollower follower { *edit };
-
     App()
     {
-        song.state.addListener (&follower);
         song.addGenerator (nameFor (0), Generator::synthType, nullptr).createPattern (nullptr, 4.0);
-        sync (true);
+        sync();
 
         // What the model starts from: a file holding the song as made, and
         // the copy a load marks saved (MainComponent::loadSong, markSaved).
@@ -329,26 +310,22 @@ struct App
         savedCompare = captured();
     }
 
-    ~App()  { song.state.removeListener (&follower); }
-
     Generator generator() const  { return song.getGenerator (0); }
 
-    // A plugin's knob has a value from the moment it is made, as a real
-    // parameter does: the model's 0. One built from a stored state already
-    // has the stored one.
-    static void settle (te::Edit& e, const Song& s)
+    // LiveSync's fill: a tree written into the song, without the history,
+    // for an instrument of Carve's it keeps none for (storeMadeUpPluginStates),
+    // holding the knob's value as a plugin made from defaults has it.
+    void sync()
     {
-        if (auto* plugin = liveInstrument (e, s); plugin != nullptr && ! plugin->state.hasProperty (knobMark))
-            plugin->state.setProperty (knobMark, 0, nullptr);
-    }
+        const auto generator = song.getGenerator (0);
+        const char* type = sync::findInstrumentPluginType (generator.getType());
+        const bool hadOne = type != nullptr && generator.getInternalState (type).isValid();
 
-    // EditSync::resyncNow: the sync, then the plugins pointed at their
-    // states in the song (one written for a plugin the song had none for).
-    void sync (bool rebuildInstruments = false)
-    {
-        sync::syncSongToEdit (song, *edit, rebuildInstruments);
-        settle (*edit, song);
-        sync::bindPluginStates (song, *edit, &um);
+        sync::storeMadeUpPluginStates (song);
+
+        if (type != nullptr && ! hadOne)
+            if (auto written = generator.getInternalState (type); written.isValid() && ! written.hasProperty (knobMark))
+                written.setProperty (knobMark, 0, nullptr);
     }
 
     void captureLive()  { sync::storeHostedPluginStates (song); }
@@ -415,15 +392,13 @@ struct App
         }
         else if (action == "load")
         {
-            // MainComponent::loadSong, into the same Edit.
+            // MainComponent::loadSong.
             auto loaded = Song::fromXml (file);
             REQUIRE (loaded.has_value());
             um.clearUndoHistory();
-            song.state.removeListener (&follower);
             song = *loaded;
-            song.state.addListener (&follower);
             sync::dropStaleInstrumentStates (song);
-            sync (true);
+            sync();
             savedCompare = captured();
         }
         else
@@ -433,14 +408,12 @@ struct App
     }
 
     // What reopening the file would show: loaded, the stale states dropped,
-    // and an instrument built from it in an Edit of its own.
+    // and the instrument carve-core would play from it.
     View reopened()
     {
         auto loaded = Song::fromXml (file);
         REQUIRE (loaded.has_value());
         sync::dropStaleInstrumentStates (*loaded);
-        sync::syncSongToEdit (*loaded, *reloadEdit, true);
-        settle (*reloadEdit, *loaded);
 
         const auto generator = loaded->getGenerator (0);
         View view;
@@ -449,8 +422,7 @@ struct App
         view.sounds = ! generator.getSounds().empty();
 
         if (generator.keepsPluginState())
-            if (auto* plugin = liveInstrument (*reloadEdit, *loaded))
-                view.knob = plugin->state[knobMark];
+            view.knob = knobOf (liveInstrument (*loaded));
 
         return view;
     }
@@ -460,12 +432,12 @@ struct App
         ::requireMatches (song, s.doc, "the song");
 
         // The live instrument, and the knob only it holds.
-        auto* plugin = liveInstrument (*edit, song);
-        REQUIRE (plugin != nullptr);
-        CHECK (plugin->getPluginType() == pluginTypeFor (s.liveType));
+        const auto live = liveInstrument (song);
+        REQUIRE (live.isValid());
+        CHECK (live["type"].toString() == pluginTypeFor (s.liveType));
 
         if (keeps (s.liveType))
-            CHECK (plugin->state[knobMark] == juce::var (s.liveKnob));
+            CHECK (knobOf (live) == juce::var (s.liveKnob));
 
         // The history: as many steps back and forward as the model's.
         CHECK (um.canUndo() == (s.pos > 0));
