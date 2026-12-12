@@ -80,7 +80,7 @@ namespace
     };
 
     template <>
-    struct CoreTraits<kernels::ducker::Ducker>
+    struct CoreTraits<DuckerKernel>
     {
         static constexpr bool needsShell = true;
         static void fromState (const juce::ValueTree&, kernels::ducker::Ducker::Shared&, bool) {}
@@ -111,7 +111,7 @@ namespace
     // The trigger switch is a property MixerSync sets; the shell copies it
     // in each block, which a shell that is not playing never does.
     template <>
-    struct CoreTraits<kernels::compressor::Compressor>
+    struct CoreTraits<CompressorKernel>
     {
         static constexpr bool needsShell = false;
         static void fromState (const juce::ValueTree& state, kernels::compressor::Compressor::Shared& shared, bool)
@@ -300,16 +300,16 @@ namespace
             add (std::type_identity<kernels::effects::Chorus>());
             add (std::type_identity<kernels::effects::Phaser>());
             add (std::type_identity<kernels::effects::Reverb>());
-            add (std::type_identity<kernels::effects::Equaliser>());
+            add (std::type_identity<EqualiserKernel>());
             add (std::type_identity<kernels::distortion::Distortion>());
             add (std::type_identity<kernels::overtop::Overtop>());
-            add (std::type_identity<kernels::limiter::Limiter>());
+            add (std::type_identity<LimiterKernel>());
             add (std::type_identity<kernels::pitchshifter::PitchShifter>());
             add (std::type_identity<kernels::saturation::Saturation>());
             add (std::type_identity<kernels::stereoimager::StereoImager>());
-            add (std::type_identity<kernels::buscompressor::BusCompressor>());
-            add (std::type_identity<kernels::compressor::Compressor>());
-            add (std::type_identity<kernels::ducker::Ducker>());
+            add (std::type_identity<BusCompressorKernel>());
+            add (std::type_identity<CompressorKernel>());
+            add (std::type_identity<DuckerKernel>());
             add (std::type_identity<kernels::slate::Slate>());
             add (std::type_identity<kernels::sampler::Sampler>());
             add (std::type_identity<kernels::breakslicer::BreakSlicer>());

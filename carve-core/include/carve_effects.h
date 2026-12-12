@@ -25,6 +25,36 @@ void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
 void carve_fx_process (CarveFx*, const float* params, size_t num_params,
                        float* const* channels, int num_channels, int num_samples);
 
+// A block with what the host knows besides audio and parameters, for the
+// ports that use it (carve_fx_process is this with all of it empty):
+// every channel the host has (the ones after the audio pair are its own,
+// such as a sidechain), the transport, values it hands over (inputs), values
+// the effect reports back (outputs, meters), and timed events (the Ducker's
+// kick notes, as pairs of a time in seconds and the seconds a beat lasts).
+// What a type's inputs, outputs and events are is its port's (src/effects).
+typedef struct CarveFxBlock
+{
+    const float* params;
+    size_t num_params;
+    float* const* channels;
+    int num_channels;
+    int num_samples;
+    bool playing;
+    double time;
+    double bpm;
+    const float* inputs;
+    size_t num_inputs;
+    float* outputs;
+    size_t num_outputs;
+    const double* events;
+    size_t num_events;   // doubles, not pairs
+} CarveFxBlock;
+
+void carve_fx_process_block (CarveFx*, const CarveFxBlock*);
+
+// The delay the effect adds, in samples, after carve_fx_prepare.
+double carve_fx_latency (const CarveFx*);
+
 // ys[i] for xs[i] from one of the type's editor graphs ("response": Hz in,
 // dB out). False for a type or graph there is none of.
 bool carve_fx_graph (const char* type_name, const char* graph,

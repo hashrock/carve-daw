@@ -53,6 +53,29 @@ public:
 
     double latencySamples() const noexcept  { return lookaheadSamples; }
 
+    // For the port (kernels/plugin/RustPort.h): the reduction out, as
+    // carve-core/src/effects/limiter.rs numbers it.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 0, numOutputs = 1;
+
+        explicit PortBridge (Shared& s) : shared (s)
+        {
+            shared.gainReductionDb.store (0.0f, std::memory_order_relaxed);
+        }
+
+        void prepare (const ProcessSpec&) {}
+        void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept {}
+
+        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
+        {
+            if (block.numChannels > 0)
+                shared.gainReductionDb.store (outputs[0], std::memory_order_relaxed);
+        }
+
+        Shared& shared;
+    };
+
 private:
     // The running minimum of the target gain over the lookahead window. A
     // plain scan would be O(window) a sample; keeping the deque monotonic

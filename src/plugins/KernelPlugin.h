@@ -7,6 +7,7 @@
 
 #include "base/RealtimeScope.h"
 #include "kernels/plugin/PluginKernel.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace te = tracktion;
 
@@ -34,7 +35,9 @@ template <kernels::PluginKernel K>
 class KernelPlugin : public te::Plugin
 {
 public:
-    using Kernel = K;
+    // The kernel's description: its parameter enums and helpers. For a port
+    // (kernels::Ported) that is the C++ kernel it was made from.
+    using Kernel = kernels::DescriptionOf<K>;
 
     static constexpr const char* xmlTypeName = K::info.xmlTypeName;
     static constexpr size_t numParameters = kernels::numParameters<K>;

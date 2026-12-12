@@ -22,7 +22,8 @@ using FilterPlugin = KernelPlugin<FilterKernel>;
 using ChorusPlugin = KernelPlugin<kernels::effects::Chorus>;
 using PhaserPlugin = KernelPlugin<kernels::effects::Phaser>;
 using ReverbPlugin = KernelPlugin<kernels::effects::Reverb>;
-using EqualiserPlugin = KernelPlugin<kernels::effects::Equaliser>;
+using EqualiserKernel = kernels::Ported<kernels::effects::Equaliser>;
+using EqualiserPlugin = KernelPlugin<EqualiserKernel>;
 
 // A "lowpass" state saved by tracktion's filter, whose mode was the text
 // "lowpass" or "highpass", as FilterPlugin reads it (highPass, 0 or 1).

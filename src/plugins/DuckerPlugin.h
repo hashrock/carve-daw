@@ -3,9 +3,13 @@
 #include "DuckerDsp.h"   // plugins::ducker, as the sync and the window spell it
 #include "KernelPlugin.h"
 #include "kernels/ducker/Ducker.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
+
+// The ducker's sound: carve-core's port where the build has it.
+using DuckerKernel = kernels::Ported<kernels::ducker::Ducker>;
 
 // Volume ducking keyed from a Kick Designer's notes; its sound is
 // kernels::ducker.
@@ -14,7 +18,7 @@ namespace carve::plugins
 // to Kick Designer generators by model::Song::setDuckerTrigger) and EditSync
 // hands this plugin the times that kick's notes start, re-reading them on
 // every sync so an edited pattern, a moved clip or a tempo change is followed.
-class DuckerPlugin final : public KernelPlugin<kernels::ducker::Ducker>
+class DuckerPlugin final : public KernelPlugin<DuckerKernel>
 {
 public:
     using KernelPlugin::KernelPlugin;

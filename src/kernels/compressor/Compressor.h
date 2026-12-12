@@ -41,6 +41,30 @@ public:
 
     explicit Compressor (Shared& s) : shared (s)  {}
 
+    // For the port (kernels/plugin/RustPort.h): the sidechain switch in, the
+    // reduction out, as carve-core/src/effects/compressor.rs numbers them.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 1, numOutputs = 1;
+
+        explicit PortBridge (Shared& s) : shared (s)  {}
+
+        void prepare (const ProcessSpec&)  { shared.reductionDb.store (0.0f, std::memory_order_relaxed); }
+
+        void before (const ProcessBlock&, std::span<float> inputs, std::span<const double>&) noexcept
+        {
+            inputs[0] = shared.useSidechain.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+        }
+
+        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
+        {
+            if (block.numChannels > 0)
+                shared.reductionDb.store (outputs[0], std::memory_order_relaxed);
+        }
+
+        Shared& shared;
+    };
+
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;
 

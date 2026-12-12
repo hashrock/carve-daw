@@ -17,6 +17,12 @@
 
 pub mod bitcrusher;
 pub mod filter;
+// Dynamics and EQ.
+pub mod bus_compressor;
+pub mod compressor;
+pub mod ducker;
+pub mod equaliser;
+pub mod limiter;
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -27,6 +33,49 @@ pub trait KernelEffect: Send {
     /// `max_block` prepared for); `params` one value per parameter in the C++
     /// table's order. Must not allocate, lock or block.
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]);
+
+    /// `process` with what the host knows besides audio and parameters: the
+    /// transport, inputs it hands over, and outputs (meters) to fill. For an
+    /// effect that needs none of that, the same as `process`. `channels` may
+    /// hold more than two: what follows the audio pair is the host's (a
+    /// sidechain), as the C++ kernels see it.
+    fn process_with(&mut self, channels: &mut [&mut [f32]], params: &[f32], _ctx: &mut Context) {
+        self.process(channels, params);
+    }
+
+    /// How many values `process_with` writes to `Context::outputs`.
+    fn num_outputs(&self) -> usize {
+        0
+    }
+
+    /// The delay it adds, after prepare, in samples.
+    fn latency_samples(&self) -> f64 {
+        0.0
+    }
+}
+
+/// A block's surroundings, for `KernelEffect::process_with`.
+pub struct Context<'a> {
+    /// The transport: whether it is running, and the song time (seconds) at
+    /// the block's first sample and the tempo there.
+    pub playing: bool,
+    pub time: f64,
+    pub bpm: f64,
+    /// Values the host hands over that are not parameters (whether a
+    /// sidechain is wired in), in the effect's own order.
+    pub inputs: &'a [f32],
+    /// What the effect reports back (meters), in its own order.
+    pub outputs: &'a mut [f32],
+    /// Timed data the host hands over, sorted (the Ducker's kick notes, as
+    /// pairs of a time in seconds and the seconds a beat lasts there).
+    pub events: &'a [f64],
+}
+
+impl<'a> Context<'a> {
+    /// Stopped, with nothing handed over: what a plain `process` means.
+    pub fn idle(inputs: &'a [f32], outputs: &'a mut [f32]) -> Context<'a> {
+        Context { playing: false, time: 0.0, bpm: 120.0, inputs, outputs, events: &[] }
+    }
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -57,6 +106,37 @@ pub const PORTS: &[Port] = &[
         num_params: filter::NUM_PARAMS,
         make: || Box::new(filter::Filter::default()),
         graphs: &[("response", filter::response_db)],
+    },
+    // Dynamics and EQ.
+    Port {
+        type_name: "carveCompressor",
+        num_params: compressor::NUM_PARAMS,
+        make: || Box::new(compressor::Compressor::default()),
+        graphs: &[("transfer", compressor::transfer_db)],
+    },
+    Port {
+        type_name: "carveBusCompressor",
+        num_params: bus_compressor::NUM_PARAMS,
+        make: || Box::new(bus_compressor::BusCompressor::default()),
+        graphs: &[("transfer", bus_compressor::transfer_db)],
+    },
+    Port {
+        type_name: "carveLimiter",
+        num_params: limiter::NUM_PARAMS,
+        make: || Box::new(limiter::Limiter::default()),
+        graphs: &[("transfer", limiter::transfer_db)],
+    },
+    Port {
+        type_name: "carveEq",
+        num_params: equaliser::NUM_PARAMS,
+        make: || Box::new(equaliser::Equaliser::default()),
+        graphs: &[("response", equaliser::response_db)],
+    },
+    Port {
+        type_name: "carveDucker",
+        num_params: ducker::NUM_PARAMS,
+        make: || Box::new(ducker::Ducker::default()),
+        graphs: &[("shape", ducker::shape)],
     },
 ];
 
@@ -97,4 +177,41 @@ pub(crate) fn jlimit<T: PartialOrd>(lo: T, hi: T, v: T) -> T {
 #[inline]
 pub(crate) fn db_to_gain(db: f32) -> f32 {
     10.0f32.powf(db * (1.0 / 20.0))
+}
+
+/// kernels::gainToDb.
+#[inline]
+pub(crate) fn gain_to_db(gain: f32) -> f32 {
+    if gain > 0.0 { 20.0 * gain.log10() } else { -100.0 }
+}
+
+/// juce::Decibels::decibelsToGain, with its -100 dB floor.
+#[inline]
+pub(crate) fn decibels_to_gain(db: f32) -> f32 {
+    if db > -100.0 { 10.0f32.powf(db * 0.05) } else { 0.0 }
+}
+
+/// juce::Decibels::gainToDecibels.
+#[inline]
+pub(crate) fn gain_to_decibels(gain: f32, minus_infinity_db: f32) -> f32 {
+    if gain > 0.0 { jmax(minus_infinity_db, gain.log10() * 20.0) } else { minus_infinity_db }
+}
+
+/// juce::jmax: (a < b) ? b : a.
+#[inline]
+pub(crate) fn jmax<T: PartialOrd>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+/// juce::jmin: (b < a) ? b : a.
+#[inline]
+pub(crate) fn jmin<T: PartialOrd>(a: T, b: T) -> T {
+    if b < a { b } else { a }
+}
+
+/// juce::roundToInt: through a double with the magic number, so halves go
+/// to even, as JUCE's does.
+#[inline]
+pub(crate) fn round_to_int(v: f64) -> i32 {
+    (v + 6_755_399_441_055_744.0).to_bits() as u32 as i32
 }

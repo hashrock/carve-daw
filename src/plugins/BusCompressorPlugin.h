@@ -4,9 +4,13 @@
 #include "InstrumentFx.h"   // plugins::fx, as the kit's panel spells it
 #include "KernelPlugin.h"
 #include "kernels/buscompressor/BusCompressor.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
+
+// The bus compressor's sound: carve-core's port where the build has it.
+using BusCompressorKernel = kernels::Ported<kernels::buscompressor::BusCompressor>;
 
 // The Acoustic Drums' bus compressor as an insert of its own; its sound is
 // kernels::buscompressor.
@@ -15,7 +19,7 @@ namespace carve::plugins
 // isCompressorOn and the rest -- so the panel that draws the one (see
 // CompressorPanel in InstrumentFxPanels.h) draws this too. As an insert it
 // is always on; the slot's own bypass switches it off.
-class BusCompressorPlugin final : public KernelPlugin<kernels::buscompressor::BusCompressor>,
+class BusCompressorPlugin final : public KernelPlugin<BusCompressorKernel>,
                                   public GainReductionSource
 {
 public:

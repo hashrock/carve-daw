@@ -3,9 +3,13 @@
 #include "GainReduction.h"
 #include "KernelPlugin.h"
 #include "kernels/compressor/Compressor.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
+
+// The compressor's sound: carve-core's port where the build has it.
+using CompressorKernel = kernels::Ported<kernels::compressor::Compressor>;
 
 // The insert compressor; its sound is kernels::compressor.
 //
@@ -16,7 +20,7 @@ namespace carve::plugins
 // Beyond the kernel's parameters it has what the mixer's sidechain needs:
 // a third input channel for the trigger (getChannelNames), and the
 // sidechainTrigger property MixerSync sets when a source is wired to it.
-class MeteredCompressorPlugin final : public KernelPlugin<kernels::compressor::Compressor>,
+class MeteredCompressorPlugin final : public KernelPlugin<CompressorKernel>,
                                       public GainReductionSource
 {
 public:

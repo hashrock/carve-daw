@@ -92,11 +92,36 @@ bool Ducker::Shared::hasTriggers() const
     return published != nullptr && ! published->empty();
 }
 
-//==============================================================================
-Ducker::Ducker (Shared& s) : shared (s)
+std::shared_ptr<const Ducker::Shared::TriggerList> Ducker::Shared::current() const
 {
-    const juce::SpinLock::ScopedLockType lock (shared.publishLock);
-    live = shared.published;
+    const juce::SpinLock::ScopedLockType lock (publishLock);
+    return published;
+}
+
+void Ducker::Shared::refresh (std::shared_ptr<const TriggerList>& held) const noexcept
+{
+    const juce::SpinLock::ScopedTryLockType lock (publishLock);
+
+    if (lock.isLocked() && held != published)
+        held = published;
+}
+
+double Ducker::secondsSinceTrigger (const Shared::TriggerList* triggers, const ProcessBlock& block, double sampleRate) noexcept
+{
+    if (! block.playing || triggers == nullptr)
+        return -1.0;
+
+    const auto blockEnd = block.time + block.numSamples / sampleRate;
+
+    if (const auto index = lastTriggerAtOrBefore (*triggers, blockEnd); index >= 0)
+        return blockEnd - (*triggers)[(size_t) index].time;
+
+    return -1.0;
+}
+
+//==============================================================================
+Ducker::Ducker (Shared& s) : shared (s), live (s.current())
+{
 }
 
 void Ducker::prepare (const ProcessSpec& spec)
@@ -106,12 +131,7 @@ void Ducker::prepare (const ProcessSpec& spec)
 
 void Ducker::process (const ProcessBlock& block) noexcept
 {
-    {
-        const juce::SpinLock::ScopedTryLockType lock (shared.publishLock);
-
-        if (lock.isLocked() && live != shared.published)
-            live = shared.published;
-    }
+    shared.refresh (live);
 
     const auto settings = settingsFor (block.parameters);
     const auto numChannels = juce::jmin (2, block.numChannels);
@@ -120,18 +140,7 @@ void Ducker::process (const ProcessBlock& block) noexcept
                                          block.channels, numChannels, block.numSamples);
 
     shared.currentGain.store ((float) gain, std::memory_order_relaxed);
-
-    double since = -1.0;
-
-    if (block.playing && live != nullptr)
-    {
-        const auto blockEnd = block.time + block.numSamples / processor.sampleRate;
-
-        if (const auto index = lastTriggerAtOrBefore (*live, blockEnd); index >= 0)
-            since = blockEnd - (*live)[(size_t) index].time;
-    }
-
-    shared.sinceTrigger.store (since, std::memory_order_relaxed);
+    shared.sinceTrigger.store (secondsSinceTrigger (live.get(), block, processor.sampleRate), std::memory_order_relaxed);
 }
 
 } // namespace carve::kernels::ducker

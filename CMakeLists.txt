@@ -396,6 +396,7 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/effects/Reverb.h
     src/kernels/effects/Reverb.cpp
     # Our own effects (stage 2, item 8).
+    src/kernels/fx/InstrumentFx.cpp
     src/kernels/fx/InstrumentFx.h
     src/kernels/distortion/Distortion.h
     src/kernels/distortion/Distortion.cpp
@@ -1008,7 +1009,14 @@ endif()
 # carve-render --check-rust-ports compares the two. A port adds its .cpp here.
 set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/bitcrusher/Bitcrusher.cpp
-    src/kernels/effects/Filter.cpp)
+    src/kernels/effects/Filter.cpp
+    # Dynamics and EQ.
+    src/kernels/buscompressor/BusCompressor.cpp
+    src/kernels/fx/InstrumentFx.cpp
+    src/kernels/compressor/Compressor.cpp
+    src/kernels/ducker/Ducker.cpp
+    src/kernels/effects/Equaliser.cpp
+    src/kernels/limiter/Limiter.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 

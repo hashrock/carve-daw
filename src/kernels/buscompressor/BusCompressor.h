@@ -29,6 +29,30 @@ public:
 
     explicit BusCompressor (Shared& s) : shared (s)  {}
 
+    // For the port (kernels/plugin/RustPort.h): the reduction and the input
+    // peak out, as carve-core/src/effects/bus_compressor.rs numbers them,
+    // into the meter and the window's history as process() keeps them.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 0, numOutputs = 2;
+
+        explicit PortBridge (Shared& s) : shared (s)  {}
+
+        void prepare (const ProcessSpec&) {}
+        void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept {}
+
+        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
+        {
+            if (block.numChannels <= 0)
+                return;
+
+            shared.history.push (juce::Decibels::gainToDecibels (outputs[1], -100.0f), outputs[0]);
+            shared.reductionDb.store (outputs[0], std::memory_order_relaxed);
+        }
+
+        Shared& shared;
+    };
+
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;
 

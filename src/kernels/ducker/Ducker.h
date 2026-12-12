@@ -47,9 +47,16 @@ public:
         std::atomic<float> currentGain { 1.0f };
         std::atomic<double> sinceTrigger { -1.0 };
 
-    private:
-        friend class Ducker;
         using TriggerList = std::vector<Trigger>;
+
+        // The list handed over last. Off the audio thread (it takes the lock).
+        std::shared_ptr<const TriggerList> current() const;
+
+        // Audio thread: `held` becomes the list handed over last, unless the
+        // message thread holds the lock just now (then it stays as it was).
+        void refresh (std::shared_ptr<const TriggerList>& held) const noexcept;
+
+    private:
 
         // As the Kick Designer hands its rendered kick to the audio thread:
         // the audio thread takes `published` with a try-lock, and `retained`
@@ -66,6 +73,41 @@ public:
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;
+
+    // How long before the block's end the last kick note was, for the
+    // window; negative when there was none or the transport was stopped.
+    static double secondsSinceTrigger (const Shared::TriggerList* triggers, const ProcessBlock&, double sampleRate) noexcept;
+
+    // For the port (kernels/plugin/RustPort.h): the kick notes in as events,
+    // pairs of a time and the seconds a beat lasts (Trigger's two doubles),
+    // and the gain out, as carve-core/src/effects/ducker.rs takes them.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 0, numOutputs = 1;
+        static_assert (sizeof (Trigger) == 2 * sizeof (double));
+
+        explicit PortBridge (Shared& s) : shared (s), live (s.current())  {}
+
+        void prepare (const ProcessSpec& spec)  { sampleRate = spec.sampleRate > 0.0 ? spec.sampleRate : 44100.0; }
+
+        void before (const ProcessBlock&, std::span<float>, std::span<const double>& events) noexcept
+        {
+            shared.refresh (live);
+
+            if (live != nullptr && ! live->empty())
+                events = { &live->front().time, live->size() * 2 };
+        }
+
+        void after (const ProcessBlock& block, std::span<const float> outputs) noexcept
+        {
+            shared.currentGain.store (outputs[0], std::memory_order_relaxed);
+            shared.sinceTrigger.store (secondsSinceTrigger (live.get(), block, sampleRate), std::memory_order_relaxed);
+        }
+
+        Shared& shared;
+        std::shared_ptr<const Shared::TriggerList> live;   // audio thread only
+        double sampleRate = 44100.0;
+    };
 
 private:
     Shared& shared;
