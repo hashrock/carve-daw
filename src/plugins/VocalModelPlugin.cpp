@@ -49,6 +49,9 @@ VocalModelPlugin::VocalModelPlugin (te::PluginCreationInfo info) : KernelPlugin 
 
 VocalModelPlugin::~VocalModelPlugin()
 {
+    // Before the members go, as KernelPlugin's own call would be too late
+    // for a listener that looks at this class.
+    notifyListenersOfDeletion();
     stopTimer();
 }
 

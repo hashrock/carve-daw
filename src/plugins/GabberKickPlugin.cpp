@@ -24,6 +24,9 @@ GabberKickPlugin::GabberKickPlugin (te::PluginCreationInfo info) : KernelPlugin 
 
 GabberKickPlugin::~GabberKickPlugin()
 {
+    // Before the members go, as KernelPlugin's own call would be too late
+    // for a listener that looks at this class.
+    notifyListenersOfDeletion();
     state.removeListener (&watcher);
     renderThread.stopThread (5000);
 }

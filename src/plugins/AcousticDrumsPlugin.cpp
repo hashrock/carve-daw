@@ -35,6 +35,9 @@ AcousticDrumsPlugin::AcousticDrumsPlugin (te::PluginCreationInfo info) : KernelP
 
 AcousticDrumsPlugin::~AcousticDrumsPlugin()
 {
+    // Before the members go, as KernelPlugin's own call would be too late
+    // for a listener that looks at this class.
+    notifyListenersOfDeletion();
     state.removeListener (&watcher);
 }
 
