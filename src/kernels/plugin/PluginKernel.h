@@ -99,6 +99,10 @@ struct ProcessBlock
     double time = 0.0;
 
     bool playing = false;
+
+    // The song's tempo where the block starts, for what follows the beat (a
+    // synced LFO).
+    double bpm = 120.0;
 };
 
 template <typename K>
@@ -114,6 +118,21 @@ concept PluginKernel = std::default_initializable<K>
 
 template <typename K>
 constexpr size_t numParameters = std::tuple_size_v<std::remove_cvref_t<decltype (K::parameters)>>;
+
+// What a kernel K may keep that outlives it: K::Shared, if K declares one.
+// Instance<K> owns one and hands it to every new K (K::attach) before
+// prepare. For what is not a parameter and does not start over with the
+// sound -- a sampler's loaded audio, which the message thread hands to the
+// audio thread through it. Everything else still belongs in K.
+template <typename K>
+concept HasShared = requires { typename K::Shared; };
+
+namespace detail
+{
+    struct NoShared {};
+    template <typename K> struct SharedOf          { using type = NoShared; };
+    template <HasShared K> struct SharedOf<K>      { using type = typename K::Shared; };
+}
 
 // One plugin's kernel, made new on every prepare and every reset.
 //
@@ -146,6 +165,9 @@ public:
 
     const ProcessSpec& getSpec() const noexcept  { return spec; }
 
+    // K::Shared, for a K that has one (HasShared).
+    auto& getShared() noexcept requires HasShared<K>  { return shared; }
+
     // Fixed by prepare: a K reports what it was prepared to delay by.
     int getLatencySamples() const noexcept  { return latencySamples; }
     double getTailSeconds() const noexcept  { return tailSeconds; }
@@ -154,6 +176,8 @@ private:
     void replace()
     {
         auto fresh = std::make_unique<K>();
+        if constexpr (HasShared<K>)
+            fresh->attach (shared);
         fresh->prepare (spec);
 
         if constexpr (requires { fresh->latencySamples(); })
@@ -168,6 +192,8 @@ private:
         // The old kernel goes here, outside the lock.
     }
 
+    // Before the kernel, so it outlives every kernel attached to it.
+    [[no_unique_address]] typename detail::SharedOf<K>::type shared;
     ProcessSpec spec;
     std::unique_ptr<K> kernel;
     juce::SpinLock swapLock;

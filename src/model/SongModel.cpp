@@ -1,4 +1,5 @@
 #include "SongModel.h"
+#include "LegacyInstruments.h"
 
 #include "FileWrite.h"
 
@@ -1912,6 +1913,7 @@ std::optional<Song> Song::fromXml (const juce::String& xml)
     song.dropDuplicateChanges();
     song.clampValues();
     song.dropDanglingReferences();
+    upgradeLegacyInstruments (song.state);
     return song;
 }
 

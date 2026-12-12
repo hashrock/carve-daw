@@ -123,7 +123,7 @@ namespace
     {
         static const std::vector<Factory> table
         {
-            plainEditorFor<SlateEditor, te::FourOscPlugin>(),
+            plainEditorFor<SlateEditor, plugins::SlatePlugin>(),
             plainEditorFor<VocalModelEditor, plugins::VocalModelPlugin>(),
             plainEditorFor<DrumSynthEditor, plugins::DrumSynthPlugin>(),
             plainEditorFor<AcousticDrumsEditor, plugins::AcousticDrumsPlugin>(),

@@ -1,4 +1,7 @@
 #include "PresetManager.h"
+
+#include "model/LegacyInstruments.h"
+#include "plugins/SlatePlugin.h"
 #include "Fonts.h"
 
 #include "plugins/FactoryPresets.h"
@@ -29,6 +32,11 @@ namespace
         if (auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin))
             return juce::File::createLegalFileName (external->desc.pluginFormatName
                                                       + "-" + external->desc.name).trim();
+
+        // Slate kept 4OSC's folder when it took 4OSC's place, so the presets
+        // saved for the one are there for the other (apply moves them over).
+        if (plugin.getPluginType() == plugins::SlatePlugin::xmlTypeName)
+            return "4osc";
 
         return plugin.getPluginType();
     }
@@ -207,7 +215,8 @@ bool PluginPresets::apply (const juce::XmlElement& preset)
     if (pluginXml == nullptr)
         return false;
 
-    const auto stored = juce::ValueTree::fromXml (*pluginXml);
+    // A preset saved from 4OSC reads as Slate (model/LegacyInstruments).
+    const auto stored = model::upgradeLegacyInstrumentState (juce::ValueTree::fromXml (*pluginXml));
 
     if (! stored.isValid())
         return false;

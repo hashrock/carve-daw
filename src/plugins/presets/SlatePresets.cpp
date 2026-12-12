@@ -1,5 +1,7 @@
 #include "FactoryBanks.h"
 
+#include "plugins/SlatePlugin.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -9,10 +11,11 @@ namespace carve::plugins::presets::banks
 
 namespace
 {
-    // Slate (4OSC). Every sound names its oscillators, filter and envelopes
-    // outright: what a preset leaves out goes back to the *engine's* default
-    // (a sine through no filter with a tenth of a second of attack), not to
-    // the brighter start a new Slate is given (EditSync's applyNewSynthDefaults).
+    // Slate (kernels/slate, which kept 4OSC's properties). Every sound names
+    // its oscillators, filter and envelopes outright: what a preset leaves out
+    // goes back to the synth's default (a sine through no filter with a tenth
+    // of a second of attack), not to the brighter start a new Slate is given
+    // (EditSync's applyNewSynthDefaults).
     //
     // Units as the tree holds them: waveShape 0 off 1 sine 2 square 3 saw
     // 4 triangle 5 noise; level and masterLevel dB; tune semitones, fineTune
@@ -25,7 +28,7 @@ namespace
     // oscillator more per note -- the CPU column in the PR measures it.
     Bank make()
     {
-        return { te::FourOscPlugin::xmlTypeName, {}, {
+        return { SlatePlugin::xmlTypeName, {}, {
             { "Fat Saw Bass", {
                 { "waveShape1", 3 }, { "voices1", 2 }, { "detune1", 0.08 }, { "spread1", 30 },
                 { "waveShape2", 2 }, { "tune2", -12 }, { "level2", -4 },

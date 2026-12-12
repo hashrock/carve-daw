@@ -383,7 +383,11 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableEngine.cpp
     src/kernels/plugin/PluginKernel.h
     src/kernels/bitcrusher/Bitcrusher.h
-    src/kernels/bitcrusher/Bitcrusher.cpp)
+    src/kernels/bitcrusher/Bitcrusher.cpp
+    src/kernels/slate/Slate.h
+    src/kernels/slate/Slate.cpp
+    src/kernels/sampler/Sampler.h
+    src/kernels/sampler/Sampler.cpp)
 
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
@@ -391,6 +395,8 @@ set(CARVE_CORE_SOURCES
     src/model/SongModel.cpp
     src/model/ModelProblems.h
     src/model/ModelProblems.cpp
+    src/model/LegacyInstruments.h
+    src/model/LegacyInstruments.cpp
     src/model/SongBundle.cpp
     src/model/MidiPatternIO.h
     src/model/MidiPatternIO.cpp
@@ -451,6 +457,9 @@ set(CARVE_CORE_SOURCES
     src/plugins/SaturationPlugin.h
     src/plugins/SaturationPlugin.cpp
     src/plugins/BitcrusherPlugin.h
+    src/plugins/SlatePlugin.h
+    src/plugins/SamplerPlugin.h
+    src/plugins/SamplerPlugin.cpp
     src/plugins/KernelPlugin.h
     src/plugins/DuckerDsp.h
     src/plugins/DuckerPlugin.h
@@ -1545,6 +1554,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/LegacyInstruments.cpp
         src/model/ModelProblems.cpp
         src/model/SongBundle.cpp
         src/model/Capture.cpp
@@ -1581,6 +1591,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/FfmpegVideoPlanTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
+        tests/SlateSamplerTests.cpp
         tests/DuckerTests.cpp
         tests/GeneratorEditTests.cpp
         tests/EffectChainTests.cpp
@@ -1762,6 +1773,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
+        src/model/LegacyInstruments.cpp
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
         src/model/VisualSampler.cpp

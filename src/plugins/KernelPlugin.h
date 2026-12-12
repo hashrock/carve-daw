@@ -115,6 +115,8 @@ public:
         block.parameters = current;
         block.time = fc.editTime.getStart().inSeconds();
         block.playing = fc.isPlaying;
+        tempoPosition.set (fc.editTime.getStart());
+        block.bpm = tempoPosition.getTempo();
 
         if constexpr (K::info.takesMidi)
         {
@@ -154,6 +156,9 @@ public:
     // Each parameter, in the order of K::parameters.
     te::AutomatableParameter& getParameter (size_t index)  { return *parameters[index]; }
 
+    // K::Shared (kernels::HasShared), for a K that keeps one.
+    auto& getShared() noexcept requires kernels::HasShared<K>  { return kernel.getShared(); }
+
 private:
     static constexpr int maxChannels = 8;
     static constexpr size_t maxMidiPerBlock = 1024;
@@ -162,6 +167,7 @@ private:
     std::array<te::AutomatableParameter::Ptr, numParameters> parameters;
     std::vector<juce::MidiMessage> midiScratch;
     kernels::Instance<K> kernel;
+    te::tempo::Sequence::Position tempoPosition { te::createPosition (edit.tempoSequence) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KernelPlugin)
 };

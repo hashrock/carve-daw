@@ -1137,6 +1137,11 @@ R"ja(
 
 // SlateEditor.cpp, SoundFontEditor.cpp, SoundFontEditor.h
 "What LFO 1 moves" = "LFO 1 が動かすもの"
+"Wave" = "波形"
+"Filter type" = "フィルターの種類"
+"Filter slope" = "フィルターの傾き"
+"Voice mode" = "発音のしかた"
+"LFO wave" = "LFO の波形"
 "Load SF2..." = "SF2 を読み込む..."
 "Filter presets" = "プリセットを絞り込む"
 "Click a preset to hear it.  Drop an .sf2 anywhere here to load it." = "プリセットをクリックで試聴。.sf2 をここのどこかにドロップで読み込みます。"

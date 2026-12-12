@@ -28,6 +28,8 @@
 #include "plugins/MeteredCompressorPlugin.h"
 #include "plugins/OvertopPlugin.h"
 #include "plugins/NoteMonitorPlugin.h"
+#include "plugins/SlatePlugin.h"
+#include "plugins/SamplerPlugin.h"
 #include "plugins/SaturationPlugin.h"
 #include "plugins/BitcrusherPlugin.h"
 #include "plugins/DuckerPlugin.h"
@@ -213,6 +215,8 @@ inline std::unique_ptr<te::Engine> createEngine (std::unique_ptr<te::UIBehaviour
     engine->getPluginManager().createBuiltInType<plugins::UtauPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::VocalModelPlugin>();
     engine->getPluginManager().createBuiltInType<plugins::NoteMonitorPlugin>();
+    engine->getPluginManager().createBuiltInType<plugins::SlatePlugin>();
+    engine->getPluginManager().createBuiltInType<plugins::SamplerPlugin>();
 
     return engine;
 }
