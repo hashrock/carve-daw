@@ -10,6 +10,8 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "BackgroundLoad.h"
+#include "KernelPlugin.h"
+#include "UtauKernel.h"
 #include "voice/Voicebank.h"
 #include "voice/UtauLayout.h"
 #include "voice/VoiceSynth.h"
@@ -40,32 +42,21 @@ namespace carve::plugins
 // Live notes -- a keyboard, the piano roll's previews -- arrive as plain MIDI
 // with no lyric and no time to synthesise, so they play the bank's "あ"
 // recording, transposed. A guide, not the song.
-class UtauPlugin : public te::Plugin,
-                   public BackgroundWorker,
-                   private juce::Timer
+//
+// The playing is UtauKernel's, on Carve's own plugin type (KernelPlugin): a
+// reset makes it new, voices and all. This class is the preparing.
+class UtauPlugin final : public KernelPlugin<UtauKernel>,
+                         public BackgroundWorker,
+                         private juce::Timer
 {
 public:
     explicit UtauPlugin (te::PluginCreationInfo);
     ~UtauPlugin() override;
 
     static const char* getPluginName()  { return NEEDS_TRANS ("UTAU Singer"); }
-    static const char* xmlTypeName;
-
-    juce::String getName() const override             { return "UTAU Singer"; }
-    juce::String getPluginType() override             { return xmlTypeName; }
-    juce::String getShortName (int) override          { return "UTAU"; }
-    juce::String getSelectableDescription() override  { return TRANS ("UTAU Singer"); }
 
     int getNumOutputChannelsGivenInputs (int) override  { return 2; }
-    bool takesMidiInput() override                    { return true; }
     bool takesAudioInput() override                   { return false; }
-    bool isSynth() override                           { return true; }
-    bool producesAudioWhenNoAudioInput() override     { return true; }
-
-    void initialise (const te::PluginInitialisationInfo&) override;
-    void deinitialise() override;
-    void reset() override;
-    void applyToBuffer (const te::PluginRenderContext&) override;
 
     //==========================================================================
     // Message thread.
@@ -104,7 +95,7 @@ public:
     // The level alone, as the Gain knob turns (setVoiceStyle sets it too).
     void setOutputGainDb (double db)
     {
-        outputGain.store (juce::Decibels::decibelsToGain ((float) db), std::memory_order_relaxed);
+        getShared().outputGain.store (juce::Decibels::decibelsToGain ((float) db), std::memory_order_relaxed);
     }
     juce::String getLoadError() const                            { return loadError; }
 
@@ -231,25 +222,11 @@ public:
 
     // The trigger SysEx: plays snippet `id`, starting skipSec into it -- for
     // a note whose lead-in would start before its clip does.
-    static juce::MidiMessage createTrigger (int id, double skipSec);
-    static bool parseTrigger (const juce::MidiMessage&, int& id, double& skipSec);
+    static juce::MidiMessage createTrigger (int id, double skipSec)  { return UtauKernel::createTrigger (id, skipSec); }
+    static bool parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)  { return UtauKernel::parseTrigger (m, id, skipSec); }
 
-    // What a trigger plays: one note, synthesised. The audio is written once
-    // by its worker and read-only after `ready`.
-    struct Snippet
-    {
-        juce::AudioBuffer<float> audio;
-        double sampleRate = 44100.0;
-        std::atomic<bool> ready { false };
-        std::atomic<int> playing { 0 };     // voices reading it right now
-
-        // Whether the song still has this note. A synthesis that has not
-        // started by the time it is no longer wanted -- a knob moved, a
-        // phrase rewritten -- is skipped, and started again should the note
-        // come back.
-        std::atomic<bool> wanted { true };
-        std::atomic<bool> skipped { false };
-    };
+    // What a trigger plays: one note, synthesised (UtauKernel::Snippet).
+    using Snippet = UtauKernel::Snippet;
 
     // Shared with the worker jobs, which can outlive the plugin.
     struct RenderState
@@ -298,49 +275,11 @@ private:
     void dropAllSnippets();
     void retire (int id);
 
-    struct Voice
-    {
-        Snippet* snippet = nullptr;          // a sung note, or
-        const juce::AudioBuffer<float>* raw = nullptr;   // the live-note recording
-        double position = 0.0, step = 1.0;   // position below 0: still waiting to start
-        std::uint64_t startedAt = 0;         // order the sung notes started in
-        int note = -1;                       // live notes only, for their note-off
-        float gain = 1.0f;
-        int releaseLeft = -1;                // counting down a fade-out; -1 while held
-        int releaseLength = 1;
-        bool active = false;
-    };
-
-    void startSnippet (int id, double skipSec);
-
-    // How long to hold back a note's sound, in host samples, so that it comes
-    // in on the same phase as the sound it crossfades with: each note is
-    // synthesised on its own, and two waves half a period apart cancel
-    // where they overlap -- a dip in the level at the join. UTAU's wavtool
-    // has its crossfade optimisation and OpenUtau's convergence for this; the
-    // delay is at most one period of the voice, a few ms. 0 when nothing is
-    // sounding to join.
-    int alignmentDelay (const Snippet& next, double nextPosition, double nextStep) const;
-    std::uint64_t voicesStarted = 0;
-    void startLiveNote (int note, float velocity);
-    void releaseLiveNote (int note);
-    void stopAll (int fadeSamples);
-    void renderVoices (juce::AudioBuffer<float>&, int start, int numSamples);
-    void finish (Voice&);
-
-    // The dynamics (Pattern::Controller::singDynamics), as CC 11 brings
-    // them: a gain on everything the singer sings, eased towards over a few
-    // ms so the curve's steps do not click. Audio thread only.
-    float expressionTarget = 1.0f, expressionGain = 1.0f;
-    std::atomic<float> outputGain { 1.0f };   // the Inst tab's Gain, on top of the expression
-    void applyExpression (juce::AudioBuffer<float>&, int start, int numSamples);
-
 public:
     // CC 11's step as the gain it stands for.
-    static float gainForExpressionStep (int step);
+    static float gainForExpressionStep (int step)  { return UtauKernel::gainForExpressionStep (step); }
 
 private:
-
     std::shared_ptr<const voice::Voicebank> bank;
     juce::String loadError;
     juce::File bankFolder;           // what bank was loaded from, and when that was last checked
@@ -348,15 +287,9 @@ private:
     static constexpr double bankRecheckMs = 10000.0;
     voice::VoiceStyle style;
 
-    // The live-note recording, swapped in and out under the lock the audio
-    // thread only tries.
-    std::shared_ptr<voice::RawSample> liveSample;
-    juce::CriticalSection liveLock;
-
-    // id -> snippet, read by the audio thread. Ids are handed out in order and
-    // wrap; a slot is only reused long after what was in it went quiet.
-    static constexpr int maxSnippets = 1 << 16;
-    std::unique_ptr<std::atomic<Snippet*>[]> table;
+    // id -> snippet, in the kernel's Shared, read by the audio thread.
+    static constexpr int maxSnippets = UtauKernel::maxSnippets;
+    std::atomic<Snippet*>* table = getShared().table.get();
 
     struct Slot
     {
@@ -399,13 +332,7 @@ private:
     };
     std::vector<Retired> retired;
 
-    // Live-note recordings replaced by a new bank: a held key may still be
-    // reading one, and a low note reads it slowly.
-    std::vector<std::pair<std::shared_ptr<voice::RawSample>, double>> retiredLiveSamples;
-
     std::shared_ptr<RenderState> renderState = std::make_shared<RenderState>();
-
-    std::array<Voice, 32> voices;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UtauPlugin)
 };
