@@ -152,55 +152,71 @@ bool applyModelPluginState (te::Edit& edit, const juce::ValueTree& modelPluginSt
     return true;
 }
 
-std::set<juce::String> bindPluginStates (const model::Song& song, te::Edit& edit, juce::UndoManager* um)
+namespace
 {
-    using plugins::LiveShared;
-    std::set<juce::String> keys;
-
-    for (auto& site : getEffectChainSites (song, edit))
+    // bindPluginStates, or (`bindToo` false) only the trees it writes.
+    std::set<juce::String> storeAndBind (const model::Song& song, te::Edit& edit, juce::UndoManager* um, bool bindToo)
     {
-        for (auto effect : site.effects)
-        {
-            const auto key = LiveShared::effectKey (effect.getId());
-            keys.insert (key);
-            auto* plugin = site.findPlugin (effect.getId());
+        using plugins::LiveShared;
+        std::set<juce::String> keys;
 
-            if (asBound (plugin) == nullptr)
+        for (auto& site : getEffectChainSites (song, edit))
+        {
+            for (auto effect : site.effects)
+            {
+                const auto key = LiveShared::effectKey (effect.getId());
+                keys.insert (key);
+                auto* plugin = site.findPlugin (effect.getId());
+
+                if (asBound (plugin) == nullptr)
+                    continue;
+
+                if (auto stored = effect.getInternalState(); ! stored.isValid() || storedDiffersFromBuilt (effect, stored))
+                    effect.setInternalState (detail::captureInternalState (*plugin), nullptr);
+
+                if (bindToo)
+                    bind (*plugin, effect.getInternalState(), um, key);
+            }
+        }
+
+        for (auto generator : song.getSoundingGenerators())
+        {
+            const auto key = LiveShared::instrumentKey (generator.getId());
+            keys.insert (key);
+
+            if (! generator.keepsPluginState())
                 continue;
 
-            if (auto stored = effect.getInternalState(); ! stored.isValid() || storedDiffersFromBuilt (effect, stored))
-                effect.setInternalState (detail::captureInternalState (*plugin), nullptr);
+            const char* typeName = findInstrumentPluginType (generator.getType());
+            auto* track = findGeneratorTrack (edit, generator.getId());
+            auto* plugin = track != nullptr ? findInstrumentPlugin (*track) : nullptr;
 
-            bind (*plugin, effect.getInternalState(), um, key);
+            // Only the instrument the generator's type plays: a track not yet
+            // rebuilt for a replaced instrument still holds the old one.
+            if (asBound (plugin) == nullptr || typeName == nullptr || plugin->getPluginType() != typeName)
+                continue;
+
+            // A plugin just made from its defaults: the song keeps its tree from
+            // now on, on the end of the generator, as a capture would write it.
+            if (! generator.getInternalState (typeName).isValid())
+                generator.setInternalState (detail::captureInternalState (*plugin), nullptr);
+
+            if (bindToo)
+                bind (*plugin, generator.getInternalState (typeName), um, key);
         }
+
+        return keys;
     }
+} // namespace
 
-    for (auto generator : song.getSoundingGenerators())
-    {
-        const auto key = LiveShared::instrumentKey (generator.getId());
-        keys.insert (key);
+std::set<juce::String> bindPluginStates (const model::Song& song, te::Edit& edit, juce::UndoManager* um)
+{
+    return storeAndBind (song, edit, um, true);
+}
 
-        if (! generator.keepsPluginState())
-            continue;
-
-        const char* typeName = findInstrumentPluginType (generator.getType());
-        auto* track = findGeneratorTrack (edit, generator.getId());
-        auto* plugin = track != nullptr ? findInstrumentPlugin (*track) : nullptr;
-
-        // Only the instrument the generator's type plays: a track not yet
-        // rebuilt for a replaced instrument still holds the old one.
-        if (asBound (plugin) == nullptr || typeName == nullptr || plugin->getPluginType() != typeName)
-            continue;
-
-        // A plugin just made from its defaults: the song keeps its tree from
-        // now on, on the end of the generator, as a capture would write it.
-        if (! generator.getInternalState (typeName).isValid())
-            generator.setInternalState (detail::captureInternalState (*plugin), nullptr);
-
-        bind (*plugin, generator.getInternalState (typeName), um, key);
-    }
-
-    return keys;
+void storeMissingPluginStates (const model::Song& song, te::Edit& edit)
+{
+    storeAndBind (song, edit, nullptr, false);
 }
 
 } // namespace carve::sync

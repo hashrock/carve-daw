@@ -24,6 +24,7 @@
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 #include "InstrumentSync.h"
+#include "PluginBinding.h"
 #include "RenderPreroll.h"
 #include "SongTempo.h"
 
@@ -943,6 +944,7 @@ namespace
     juce::var toCoreSong (te::Edit& edit, const model::Song& song, double sampleRate, const Listening& listening,
                           juce::StringArray& skipped)
     {
+        storeMissingPluginStates (song, edit);
         ModelInstances instances (song, &edit);
         return coreSongOf (song, sampleRate, listening, instances, edit.engine, skipped);
     }

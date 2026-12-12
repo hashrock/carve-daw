@@ -25,6 +25,12 @@ namespace carve::sync
 // external ones and Carve's alike: what the sync keeps shared for it.
 std::set<juce::String> bindPluginStates (const model::Song&, te::Edit&, juce::UndoManager*);
 
+// Of bindPluginStates, only the trees it writes for plugins the song has none
+// for (or one stored before a migration): what carve-core reads a plugin from
+// (ModelInstances), for a song no EditSync has bound -- the console renderer's,
+// an analysis's. Binds nothing.
+void storeMissingPluginStates (const model::Song&, te::Edit&);
+
 // Copies a change to one model PLUGIN tree into the Carve plugin bound to it,
 // if there is one: what a change to that tree (a knob, a preset, an undo)
 // needs to be heard. One property, or (null) the tree's children. False if
