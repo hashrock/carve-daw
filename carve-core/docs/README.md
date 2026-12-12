@@ -726,9 +726,10 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 |---|---|---|
 | Bitcrusher、Delay、Filter、Chorus、Phaser、Reverb、Equaliser、Distortion、Overtop、Limiter、PitchShifter、Saturation、StereoImager、BusCompressor、Compressor、Slate、Sampler、Wavetable、DrumSynth、BassModel、Piano、ElectricBass、AcousticDrums | 自前の kernel と Shared | 自前の kernel。Shared は殻のものを借りる (エディターの表示: メーター、鍵盤、弦の動きなど) |
 | UTAU、Modelled Vocal、Break、Ducker | 自前の kernel。Shared は殻のもの | 同じ (準備した音符、Break の音声、Ducker のトリガーは殻が入れる) |
-| GabberKick、SoundFont、ReferencePlayer、外部プラグイン | Edit の `te::Plugin` | 同じ |
+| GabberKick、SoundFont、ReferencePlayer | 自前の kernel と Shared (段階 3 の 13 の前に、で移した) | 自前の kernel。Shared は借りる |
+| 外部プラグイン | Edit の `te::Plugin` | 同じ |
 
-**まだ Edit に頼っているところ**
+**まだ Edit に頼っているところ** (このときのもの。GabberKick、SoundFont、ReferencePlayer、殻の Shared、ミュートの遅延は「段階 3 の 13 の前に」で片付けた)
 
 - ツマミの値: セッション中のツマミの値は、殻の `state` ツリーにある (model の `getInternalState` は保存と比較のときにしか取り込まない)。carve-core は `te::Plugin` ではなく、このツリーを読む。殻を探すのに `EditInstances` を使う。
 - 再生中に借りる殻の Shared: エディターの表示、歌の準備した音符、Break の音声、Ducker のトリガー。
@@ -843,6 +844,66 @@ carve-core の再生と書き出しで、Carve のプラグインを `te::Plugin
 - 音が変わらないこと: main のビルドとこのビルドの `carve-render --demo` (tracktion と `--core`) の WAV は、`data` と `fmt` のチャンクが一致する (BWAV の日時だけが違う)。
 - UI playground: 全 271 枚のスナップショットが main と同じ (Sound Library の 2 枚は `--snapshot-all` のときだけ非同期の文言の時刻で揺れ、1 枚ずつ撮ると同じ)。
 - `--check` (carve-tests 367 件、Quint)、`--sync-test` (27 件)、`--check-core-playback` (56 項目)、`--check-core-export` (21 項目)、`--check-signal-path` (61 項目、落ちたもの 0)、`--check-note-offs` (6 通りのうち残った音 0)、`scripts/fuzz.sh --replay` (31 入力)、変えた .cpp 27 本の clang-tidy、PCH なしの構文チェック (Rust あり・なし)、App Store 版の構成で変えたファイルの構文チェック: 通る。
+
+### 段階 3 の 13 の前に: Carve のプラグインを殻から離す (2026-12-13)
+
+段階 3 の「まだ Edit に頼っているところ」のうち、プラグイン側のものを片付けた。carve-core の再生と書き出しは、Carve のプラグインについて `te::Plugin` を一切触らない。
+
+**作り**
+
+- `src/plugins/LiveShared.h`: アプリのプラグイン (`KernelPlugin`) の Shared を、そのプラグインの `PLUGIN` ツリーで引ける登録簿。`KernelPlugin` は Shared を `shared_ptr` で別に持ち、作るときにツリーと一緒に登録する (kernel はそれを借りる)。最後の持ち主が手放すと消える。
+- `makeCorePlugin (state, ownShared)`: 引数から `te::Plugin*` を外した。再生 (`ownShared` が false) と、Shared を自前で作れない型 (UTAU、Modelled Vocal、Break、Ducker) は、`LiveShared` からツリーで引いた Shared を借りる。`KernelCorePlugin` は殻ではなく Shared の `shared_ptr` を握る。
+- GabberKick、SoundFont、ReferencePlayer も CorePlugin の型にした。レートに合わせて Shared に作るものは、`CoreTraits<K>::atRate` (`prepare` の前、メッセージスレッド) で作る。
+  - GabberKick: ツリーのパッチ (`GabberKickPlugin::readPatch`) を、準備したレートで描く (`renderKick`)。借りた Shared では、もうそのレートのキックがあれば何もしない。アプリのプラグインは tracktion が最後に `initialise` したレートで描くので、carve-core の再生だけで使うとレートが合わず、再標本化で鳴る (鳴りはするが質は落ちる)。
+  - SoundFont: フォントはツリーではなく generator のもの。`setSoundFontSource (core, file, bank, program)` を、Sampler の音と同じく `CoreRender` の `create` で書き出しと解析のときに呼ぶ。準備したレートで `makeSource` する。
+  - ReferencePlayer: 自前の Shared では何も鳴らさず通すだけ (ミックスの書き出しはそれでよい)。ただし model のマスターのチェーンには入っていないので、carve-core の曲には今も出てこない (下の「残り」)。
+- `CoreInstances` が返すのは `CorePluginRef { state, hosted }`。Carve のプラグインは `PLUGIN` ツリーだけで、`te::Plugin` は外部プラグイン (`hosted`) にしか渡さない。歌い手の準備のための `singer (generatorId)` を別にした。
+- ミュートしたトラックの遅延: Edit と同じく数える。carve-core (`player.rs` の `prepare_against`) は、サイドチェインに聞かれていないミュートのトラックのエフェクトのチェーンも作り (動かさない)、その遅延を、グループ、リターン、マスターへの合流の待ち合わせに入れる。インスタンスがあるので、C++ の `Latencies` (オートメーションと時刻のずれ) もそれを数える。楽器の遅延は数えない (Carve の楽器には遅延がない)。
+  - `--check-core-export` に「a limiter on a muted track」を足した。ミュートのトラックにだけ Limiter (96 サンプル) があり、同じグループの Ducker が時刻でトリガーを読む曲。直す前は tracktion と -18.3 dBFS ずれ、直したあとは -999 dBFS。出力全体の遅れはどのトラックにも同じで書き出しが削るので、時刻を読むもの (Ducker、オートメーション) がないと差は出ない。
+  - 同じく「a SoundFont player」を足した (TinySoundFont の例のフォント)。
+
+**段階 3 の 13 に残したもの (carve-core とアプリを te::Edit、EditSync、tracktion につなぐところ)**
+
+プラグインの値と Shared:
+
+- ツマミの値の置き場: セッション中のツマミの値は、まだ Edit の中の `PLUGIN` ツリーにある。`EditInstances` が Edit からそのツリーを探して `CoreInstances` に渡す。model の `PLUGIN` (`Generator::getInternalState`、`Effect` の状態) は保存と比較のときにしか取り込まれない (`EditSync` の `captureInternalState`)。model を唯一の置き場にするには、エディターが `te::AutomatableParameter` を通さずに model のツリーを書くこと、`isSameDocument` と undo の扱い (今はツマミの動きは undo に積まない)、Wavetable のテーブルのように状態を入れ直すと重いものの扱いを、同時に決める必要がある。今回は手を付けていない。
+- `LiveShared` に登録するのは `KernelPlugin` (tracktion の殻) だけ。殻をなくすときは、エディターと sync が読み書きする Shared を、model の id で持つ持ち主 (sync の層) に移す。
+- 歌い手の準備: `CoreInstances::singer` が `UtauPlugin` と `VocalModelPlugin` (殻) を返し、`compileClipsPreparing` が殻に音符を準備させる。準備を殻の外に出す必要がある。
+- Break の音声と Ducker のトリガーは、EditSync (`syncDuckers` は Edit のクリップから) が殻の Shared に入れる。
+- ReferencePlayer: アプリが Edit のマスターの殻に `setClips` と `setListening` で入れる。model の曲に無いので、carve-core の再生では参照曲を聞けない。
+- GabberKick のキックを描くスレッドは殻にある (エディターでツマミを回したときの描き直し)。
+
+外部プラグイン (`HostedPlugin`) が tracktion から使うもの:
+
+- `te::Plugin` としての作成と状態 (`PluginHost::restore`、`createEngine` の登録、Edit の中のプラグインのリスト)。
+- `baseClassInitialise` / `initialise` / `deinitialise` / `reset`、`applyToBuffer` (`te::PluginRenderContext`)、`getLatencySeconds`。
+- `te::PluginInitialisationInfo` のレートとブロックの大きさ (段階 3 の 12 で外したもの)。
+- 状態の保存 (`flushPluginStateToValueTree`) と、エディターのウィンドウ (`te::Plugin` のウィンドウの状態)。
+- 書き出しで再生中のものを借りたときの初期化のやり直し (`prepareHosted`)。
+
+ほかに Edit を使うところ (段階 3 の 12 の一覧のまま):
+
+- Edit を作るところ (`MainComponent`、Mix Check、`RenderMain`、テスト)。`CoreRender` の `Host::edit` と `EditInstances`。
+- `te::Renderer::Parameters` を使う書き出しとバウンス (`RenderJob`、`ExportComponent`、`TrackBouncer`)。
+- `TracktionBridge`、プラグインの登録、`CoreSong` のループ情報 (`te::AudioFile`)、`EditSync` の `forceFileUpdate`、`RenderMain` の書き出しの形式。
+
+**確かめたこと**
+
+- origin/main (d8cd4ea) のビルドと `carve-render --core` の WAV の `data` チャンクを比べた。サンプルの 4 曲、デモ、曲 A〜G で、曲 B (外部プラグインのゆらぎ) 以外すべて同じ。曲 F には Kick Designer が入っている。
+- `--check-core-export` (足した 2 曲を含めて全部通る)、`--check-core-playback`、`--check-reinitialise` (30 型で 0)、`--check-signal-path` (落ちたもの 0)、`--check-note-offs` (6 通りで 0)、`--check-rust-ports` (0)。曲 F の `--check-core-playback` で落ちる 2 行は、main のビルドでも同じ値で落ちる (前からのもの)。
+- `--check` (carve-tests 367 件、Quint)、`--sync-test` (27 件)、RTSan の `--demo` (tracktion と `--core` で、どちらもエラー 0)、変えた .cpp の clang-tidy、PCH なしの構文チェック (Rust あり・なし)。
+
+**EQ の移植の確かめ (E1 の残り)**
+
+自分で作った曲で、E1 の前 (cd79586) と後 (d8cd4ea) を比べた。デモの曲の Chords と Bass に 4-Band EQ を挿し、7 つのパラメーター (Low-shelf gain、Mid freq 1、Mid gain 1、Mid Q 1、Mid freq 2、Mid gain 2、High-shelf gain) にオートメーションを付けた (44.1 kHz、9 秒)。オートメーションのレーンは tracktion の id (`Mid freq 1` など) で書く。プロパティ名 (`midFreq1`) で書くと効かない。
+
+| 曲 | 差の RMS | 差のピーク | 差の大きいところ |
+|---|---|---|---|
+| 固定の設定 | -93.2 dBFS | -79.0 dBFS (0.755 s) | 音の大きい 0.7 s、2.8 s あたり |
+| 滑らかに動かす (1/4 拍ごとの点、正弦の形) | -91.6 dBFS | -76.3 dBFS (3.413 s、元の音は -0.3 dBFS) | 6.7 s、3.6 s あたり。音の大きいところに散らばる |
+| 端から端へ飛ばす (1/16 拍ごと、20 Hz〜20 kHz、±20 dB、Q 0.1〜4、曲がったカーブ) | -79.5 dBFS | -58.5 dBFS (6.537 s) | 1.4 s、5.8 s、6.5 s あたり。-60 dBFS を超えて違うのは 0.01% のサンプル |
+
+tracktion の経路と `--core` でほぼ同じ数字。動かしても差は浮動小数の丸めの範囲で、E1 が見た -15.9 dBFS の差は、この曲では出なかった。E1 の数字は、同じ曲でない (別の比べ方や、モジュレーターなど) ためと考えられる。
 
 ### 決めること
 
