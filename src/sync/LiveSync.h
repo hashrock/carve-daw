@@ -44,6 +44,7 @@ public:
 
     // Pattern mode, as the playback plays it: the ducker's kick follows it.
     void setAudition (std::optional<Audition>);
+    const std::optional<Audition>& getAudition() const  { return audition; }
 
     // The rate the playback runs at: what an SF2 font and a rendered kick
     // are made for.
