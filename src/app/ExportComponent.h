@@ -9,6 +9,7 @@
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "model/SongModel.h"
+#include "RenderJob.h"
 #include "RenderThread.h"
 #include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
@@ -103,6 +104,10 @@ public:
     // hand an unmastered mix to someone else). A stem render leaves the
     // master's plugins out entirely, so it does not care either way.
     std::function<void (bool rendering, bool withMastering)> onRenderingChanged;
+
+    // Asked as each file starts: whether carve-core plays the song, and so
+    // renders it too (see RenderJob). Empty: tracktion.
+    std::function<bool()> renderWithCarveCore;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -215,10 +220,9 @@ private:
     // Video window, or an undo.
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
 
-    // Written by the render thread, read by the timer, which folds it into the
-    // batch's overall progress for the bar to show. Declared before the bar:
-    // ProgressBar reads the value it is given in its constructor.
-    std::atomic<float> progress { 0.0f };
+    // The batch's overall progress, which the timer works out from the
+    // render's. Declared before the bar: ProgressBar reads the value it is
+    // given in its constructor.
     double progressForBar = 0.0;
 
     juce::Label headingLabel, contentLabel, formatLabel, rangeLabel, sampleRateLabel, bitDepthLabel;
@@ -261,7 +265,7 @@ private:
     // thread, so the transport is only reallocated once nothing is rendering.
     // It is held for the whole batch, not per file.
     std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
-    std::unique_ptr<te::Renderer::RenderTask> renderTask;
+    std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
 
     // The file being rendered starts early and is trimmed into its

@@ -896,12 +896,10 @@ bool ExportComponent::startCurrentJob()
     // whenever the graph has latency -- the master limiter's is enough.
     preroll = sync::applyPreroll (params, engine);
 
-    progress = 0.0f;
+    juce::String why;
+    renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Export", why);
 
-    // Builds the playback graph, on this (the message) thread.
-    renderTask = te::render_utils::createRenderTask (params, "Export", &progress, nullptr);
-
-    if (renderTask == nullptr)
+    if (renderJob == nullptr)
     {
         sync::discardPreroll (preroll);
         setStatus (TRANS ("Could not build a render graph for <name>").replace ("<name>", job.label), errorColour);
@@ -909,7 +907,7 @@ bool ExportComponent::startCurrentJob()
         return false;
     }
 
-    renderThread = std::make_unique<RenderThread> (*renderTask,
+    renderThread = renderJob->makeThread (
         [&engine, render = preroll, output = [this]
         {
             auto o = getRenderOutput();
@@ -938,7 +936,7 @@ void ExportComponent::stopRender (bool deletePartialFile)
     // render status has to outlive both so the transport is not reallocated
     // into a graph that is still being rendered.
     renderThread.reset();
-    renderTask.reset();
+    renderJob.reset();
     renderStatus.reset();
 
     // The transport is back, so the Edit can go back to what it was playing.
@@ -981,7 +979,7 @@ void ExportComponent::timerCallback()
     // One bar for the batch: the files already written, plus how far into
     // this one the render has got.
     const auto total = (double) juce::jmax ((size_t) 1, jobs.size());
-    progressForBar = ((double) currentJob + (double) progress.load()) / total;
+    progressForBar = ((double) currentJob + (renderJob != nullptr ? (double) renderJob->getProgress() : 0.0)) / total;
     progressBar.repaint();
 
     if (renderThread != nullptr && renderThread->hasFinished())
@@ -991,7 +989,7 @@ void ExportComponent::timerCallback()
 void ExportComponent::renderFinished()
 {
     // Read before stopRender destroys the task.
-    auto error = renderTask != nullptr ? renderTask->errorMessage : juce::String();
+    auto error = renderJob != nullptr ? renderJob->getError() : juce::String();
 
     if (error.isEmpty() && renderThread != nullptr)
         error = renderThread->getAfterRenderError();
@@ -1019,7 +1017,7 @@ void ExportComponent::renderFinished()
         // Between files the thread and the task go and the render status
         // stays, so the next stem starts on the graph this one just used.
         renderThread.reset();
-        renderTask.reset();
+        renderJob.reset();
 
         if (! startCurrentJob())
             return;

@@ -6,6 +6,7 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
+#include "RenderJob.h"
 #include "RenderThread.h"
 #include "sync/RenderPreroll.h"
 
@@ -29,7 +30,8 @@ namespace carve::app
 class TrackBouncer : private juce::Timer
 {
 public:
-    explicit TrackBouncer (te::Edit&);
+    // `song` is what the Edit plays: carve-core reads it to render.
+    TrackBouncer (te::Edit&, model::Song);
     ~TrackBouncer() override;
 
     bool isBouncing() const  { return renderThread != nullptr; }
@@ -49,19 +51,23 @@ public:
     std::function<void (bool rendering)> onRenderingChanged;
 
     // 0..1 through the render, for whatever shows it.
-    float getProgress() const  { return progress.load(); }
+    float getProgress() const  { return renderJob != nullptr ? renderJob->getProgress() : 0.0f; }
+
+    // Asked as a bounce starts: whether carve-core plays the song, and so
+    // renders it too (see RenderJob). Empty: tracktion.
+    std::function<bool()> renderWithCarveCore;
 
 private:
     void timerCallback() override;
     void stop (bool deleteFile);
 
     te::Edit& edit;
-    std::atomic<float> progress { 0.0f };
+    model::Song song;
     juce::File destination;
     std::function<void (const juce::String&)> onDone;
 
     std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
-    std::unique_ptr<te::Renderer::RenderTask> renderTask;
+    std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
     sync::PrerollRender preroll;
 

@@ -940,7 +940,10 @@ namespace
         return host;
     }
 
-    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error, bool playback = false)
+    // `preroll`: the silence an export's instruments run before the song
+    // (Host::preroll); unset, what a render from the song's start runs.
+    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error, bool playback = false,
+                     std::optional<std::int64_t> preroll = {})
     {
         auto& host = theHost();
         static CarveInstrumentHost table {};
@@ -953,7 +956,7 @@ namespace
         // renderer runs before even that (NodeRenderContext's
         // numPreRenderBlocks): everything an instrument hears before the song.
         const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
-        host.preroll = getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock;
+        host.preroll = preroll.value_or (getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock);
 
         if (installed)
             return true;
@@ -1014,6 +1017,206 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
     carve_engine_audio_free (audio);
     carve_engine_free (engine);
     return result;
+}
+
+//==============================================================================
+namespace
+{
+    // `coreSong` cut down to what a render of `included` tracks (tracktion's
+    // tracksToDo) plays: a generator in it, or playing through a group in
+    // it -- a group pulls in what feeds it, in tracktion's graph -- and the
+    // busses in it. A send to a return left out goes; a sidechain on a track
+    // left out hears nothing, as in tracktion. Without the master's
+    // plugins, no master effects and the master fader at 0 dB.
+    void keepOnly (juce::var& coreSong, te::Edit& edit, const juce::Array<te::Track*>& included, bool masterPlugins)
+    {
+        auto* root = coreSong.getDynamicObject();
+        auto in = [&] (te::Track* track) { return track != nullptr && included.contains (track); };
+
+        juce::StringArray groups, returns;
+        juce::Array<juce::var> keptGroups, keptReturns, keptTracks;
+        for (const auto& group : *coreSong["groups"].getArray())
+            if (in (findBusTrack (edit, "group:" + group["id"].toString())))
+            {
+                groups.add (group["id"].toString());
+                keptGroups.add (group);
+            }
+        for (const auto& ret : *coreSong["returns"].getArray())
+            if (in (findBusTrack (edit, "return:" + ret["id"].toString())))
+            {
+                returns.add (ret["id"].toString());
+                keptReturns.add (ret);
+            }
+        for (const auto& track : *coreSong["tracks"].getArray())
+        {
+            const auto group = track["group"].toString();
+            const bool kept = group.isNotEmpty() ? groups.contains (group)
+                                                 : in (findGeneratorTrack (edit, track["id"].toString()));
+            if (! kept)
+                continue;
+            juce::Array<juce::var> sends;
+            for (const auto& send : *track["sends"].getArray())
+                if (returns.contains (send["to"].toString()))
+                    sends.add (send);
+            track.getDynamicObject()->setProperty ("sends", sends);
+            keptTracks.add (track);
+        }
+        root->setProperty ("tracks", keptTracks);
+        root->setProperty ("groups", keptGroups);
+        root->setProperty ("returns", keptReturns);
+        if (! masterPlugins)
+        {
+            root->setProperty ("masterEffects", juce::Array<juce::var>());
+            root->setProperty ("masterVolumeDb", 0.0);
+        }
+    }
+}
+
+std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters& params, const model::Song& song,
+                                                 juce::String& error)
+{
+    auto& edit = *params.edit;
+    const auto rate = params.sampleRateForAudio;
+    juce::StringArray skipped;
+    auto coreSong = toCoreSong (edit, song, rate, skipped);
+    if (! skipped.isEmpty())
+    {
+        error = "carve-core does not carry " + skipped.joinIntoString ("; ");
+        return nullptr;
+    }
+
+    const auto included = te::toTrackArray (edit, params.tracksToDo);
+    keepOnly (coreSong, edit, included, params.useMasterPlugins);
+    if (params.checkNodesForAudio && coreSong["tracks"].getArray()->isEmpty())
+    {
+        error = TRANS ("Didn't find any audio to render");
+        return nullptr;
+    }
+
+    // How tracktion's renderer starts (NodeRenderContext): pre-render
+    // blocks before the range, the first half with the transport stopped,
+    // the second playing the song -- here, carve-core playing from there,
+    // and the instruments run through the first half as silence (with the
+    // song's start, when that is later). Its blocks are on the same grid.
+    const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSizeForAudio);
+    const auto preRenderBlocks = (std::int64_t) (rate / 2 / (double) blockSize + 1);
+    const auto start = te::toSamples (params.time.getStart(), rate);
+    const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
+    const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
+    if (! useHostFor (edit, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
+        return nullptr;
+
+    std::unique_ptr<CoreExport> out (new CoreExport());
+    out->engine = carve_engine_new (rate, &out->audio);
+    if (out->engine == nullptr)
+    {
+        error = "carve-core would not start";
+        return nullptr;
+    }
+    char err[512] {};
+    if (carve_engine_load (out->engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
+    {
+        error = err;
+        return nullptr;
+    }
+
+    // The file tracktion would write: the range and as much again as the
+    // output lags, less that lag from the front (NodeRenderContext), from the
+    // range's start -- before the song, silence.
+    const auto latency = (std::int64_t) carve_engine_latency (out->engine);
+    const auto seekTo = std::max<std::int64_t> (0, playsFrom);
+    out->total = te::toSamples (params.time.getLength() + te::TimeDuration::fromSamples (latency, rate), rate) - latency;
+    out->toWrite = out->total;
+    out->silentLeft = std::max<std::int64_t> (0, -start);
+    // What carve-core plays before the range, then its output's lag.
+    out->latencyLeft = std::max<std::int64_t> (0, start) - seekTo + latency;
+    out->blockSize = (int) blockSize;
+    const auto offGrid = (int) ((seekTo - playsFrom) % blockSize);
+    out->nextBlock = offGrid > 0 ? (int) blockSize - offGrid : (int) blockSize;
+    carve_engine_seek (out->engine, (double) seekTo / rate);
+    carve_engine_set_playing (out->engine, 1);
+
+    juce::StringPairArray metadata;
+    te::AudioFileUtils::addBWAVStartToMetadata (metadata, start);
+    params.destFile.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream (params.destFile.createOutputStream());
+    if (stream == nullptr)
+    {
+        error = TRANS ("Couldn't write to target file");
+        return nullptr;
+    }
+    auto options = juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (32)
+                       .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    for (int i = 0; i < metadata.size(); ++i)
+        options = options.withMetadata (metadata.getAllKeys()[i], metadata.getAllValues()[i]);
+    out->writer = juce::WavAudioFormat().createWriterFor (stream, options);
+    if (out->writer == nullptr)
+    {
+        error = TRANS ("Couldn't write to target file");
+        return nullptr;
+    }
+    out->block.setSize (2, (int) exportBlock);
+    out->rendered.setSize (2, (int) blockSize);
+    return out;
+}
+
+CoreExport::~CoreExport()
+{
+    writer.reset();
+    carve_engine_audio_free (audio);
+    carve_engine_free (engine);
+}
+
+bool CoreExport::renderNext()
+{
+    if (writer == nullptr)
+        return true;
+
+    const int n = (int) std::min<std::int64_t> (exportBlock, toWrite);
+    if (n <= 0)
+    {
+        writer.reset();   // finishes the file
+        progress = 1.0f;
+        return true;
+    }
+
+    block.clear();
+    const int silent = (int) std::min<std::int64_t> (n, silentLeft);
+    silentLeft -= silent;
+    // The rest from carve-core, once its output has caught up with the song.
+    for (int done = silent; done < n;)
+    {
+        if (pending == 0)
+        {
+            const int len = std::exchange (nextBlock, blockSize);
+            carve_engine_process (audio, rendered.getWritePointer (0), rendered.getWritePointer (1), (uint32_t) len);
+            const int drop = (int) std::min<std::int64_t> (latencyLeft, len);
+            latencyLeft -= drop;
+            if (drop > 0)
+                for (int ch = 0; ch < 2; ++ch)
+                    juce::FloatVectorOperations::copy (rendered.getWritePointer (ch), rendered.getReadPointer (ch, drop), len - drop);
+            pending = len - drop;
+            continue;
+        }
+        const int take = std::min (pending, n - done);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            block.copyFrom (ch, done, rendered, ch, 0, take);
+            juce::FloatVectorOperations::copy (rendered.getWritePointer (ch), rendered.getReadPointer (ch, take), pending - take);
+        }
+        pending -= take;
+        done += take;
+    }
+
+    if (! writer->writeFromAudioSampleBuffer (block, 0, n))
+    {
+        error = TRANS ("Couldn't write to target file");
+        writer.reset();
+        return true;
+    }
+    toWrite -= n;
+    progress = total > 0 ? (float) (total - toWrite) / (float) total : 1.0f;
+    return false;
 }
 
 //==============================================================================

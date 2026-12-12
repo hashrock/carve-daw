@@ -65,7 +65,7 @@ EXCEPTIONS = {
     **{("src/RenderMain.cpp", f"tests/{name}"): "V5: the renderer's --check-* modes live in tests/"
        for name in ["NoteOffPlayback.h", "SignalPathChecks.h", "DuckerCheck.h", "ReinitialiseCheck.h", "DryReplayCheck.h", "WavetableAnalysis.h",
                     "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h", "UtauMemoryBench.h",
-                    "EnglishSinging.h", "CorePlaybackCheck.h"]},
+                    "EnglishSinging.h", "CorePlaybackCheck.h", "CoreExportCheck.h"]},
 }
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^">]+)[">]')

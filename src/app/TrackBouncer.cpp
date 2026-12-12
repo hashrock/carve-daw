@@ -6,8 +6,8 @@
 namespace carve::app
 {
 
-TrackBouncer::TrackBouncer (te::Edit& editToRender)
-    : edit (editToRender)
+TrackBouncer::TrackBouncer (te::Edit& editToRender, model::Song songPlayed)
+    : edit (editToRender), song (std::move (songPlayed))
 {
 }
 
@@ -62,7 +62,6 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     destination = file;
     destination.deleteFile();
     onDone = std::move (whenDone);
-    progress = 0.0f;
 
     renderStatus = std::make_unique<te::Edit::ScopedRenderStatus> (edit, true);
 
@@ -83,9 +82,10 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     params.tracksToDo = tracks;
 
     preroll = sync::applyPreroll (params, engine);
-    renderTask = te::render_utils::createRenderTask (params, "Bounce", &progress, nullptr);
+    juce::String why;
+    renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Bounce", why);
 
-    if (renderTask == nullptr)
+    if (renderJob == nullptr)
     {
         stop (true);
         return "Could not build a render graph for the track";
@@ -94,7 +94,7 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
     sync::RenderOutput output;
     output.bitDepth = 24;
 
-    renderThread = std::make_unique<RenderThread> (*renderTask,
+    renderThread = renderJob->makeThread (
         [&engine, render = preroll, output] (std::function<bool()> shouldStop)
         {
             return sync::finishPreroll (render, engine, output, std::move (shouldStop));
@@ -118,7 +118,7 @@ void TrackBouncer::stop (bool deleteFile)
     // The thread first (it is what runs the task), then the task, then the
     // render status, which hands the transport back.
     renderThread.reset();
-    renderTask.reset();
+    renderJob.reset();
     renderStatus.reset();
 
     if (deleteFile)
@@ -135,7 +135,7 @@ void TrackBouncer::timerCallback()
     if (renderThread == nullptr || ! renderThread->hasFinished())
         return;
 
-    auto error = renderTask != nullptr ? renderTask->errorMessage : juce::String();
+    auto error = renderJob != nullptr ? renderJob->getError() : juce::String();
 
     if (error.isEmpty())
         error = renderThread->getAfterRenderError();
