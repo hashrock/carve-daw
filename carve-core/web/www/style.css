@@ -111,3 +111,22 @@ canvas { width: 100%; display: block; background: #121317; border-radius: 4px; m
 .piano .black span { color: #aaa; }
 
 body.dragging { outline: 3px dashed var(--accent); outline-offset: -3px; }
+
+/* The layout editor (layout.js): the app's look, from app/Knobs.h and
+   app/LayoutPage.cpp. Positions are set in layout.js. */
+.layout-page { font: 13px -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; border-radius: 4px; }
+.layout-page .layout-title { color: #e0a24f; font-weight: bold; font-size: 14px; line-height: 26px; white-space: nowrap; }
+.layout-page .layout-label { text-align: center; line-height: 15px; white-space: nowrap; pointer-events: none; }
+.layout-page .layout-knob { cursor: ns-resize; touch-action: none; }
+.layout-page .layout-pad {
+  padding: 0; border: none; border-radius: 4px; background: #3a3a42; color: #e8e8ec;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 15px;
+  font: inherit; touch-action: none;
+}
+.layout-page .layout-pad:hover { background: #4a4a54; border: none; }
+.layout-page .layout-pad span { opacity: 0.7; }
+.layout-page .layout-pad.lit, .layout-page .layout-pad:active { background: #e0a24f; color: #232327; }
+.layout-page .layout-choice { padding: 0 4px; font-size: 14px; }
+.layout-page .layout-toggle { display: flex; align-items: center; gap: 4px; color: #d8dae0; font-size: 14px; }
+.controls.has-layout { display: block; overflow-x: auto; }
+.layout-page canvas { background: none; border-radius: 0; margin: 0; }

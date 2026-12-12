@@ -55,7 +55,7 @@ build() {
 }
 
 write_build_id() {
-    echo "$(hash_of "$www/carve_web.wasm") $(hash_of "$www"/*.html "$www"/*.js "$www"/*.css "$www/generators.json")" > "$www/build-id.txt"
+    echo "$(hash_of "$www/carve_web.wasm") $(hash_of "$www"/*.html "$www"/*.js "$www"/*.css "$www/generators.json" "$www"/help/*.* "$www"/help/*/*.html)" > "$www/build-id.txt"
 }
 
 build
