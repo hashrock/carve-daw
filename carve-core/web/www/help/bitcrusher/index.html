@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Bitcrusher のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveBitcrusher" data-source="carveDrumSynth" data-source-preset="808 Classic">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Bitcrusher</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Bitcrusher</h1>
+
+<p>
+Bitcrusher は、音を「わざと粗いデジタル音」にするエフェクトです。
+昔のゲーム機やサンプラーのような、ザラザラ・ジャリジャリした音になります。
+ドラムに薄くかけて汚したり、強くかけてまったく別の音にしたりできます。
+</p>
+<p>
+右のパネルは、アプリの Bitcrusher と同じものです。このページでは、Drum Synth のビートを Bitcrusher に通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、つまみを上下にドラッグしてみてください。
+「エフェクトを外す」にチェックを入れると、Bitcrusher を通す前の音に戻ります。聴き比べると、何が変わったかがよくわかります。
+</p>
+
+<h2>デジタルの音は「点の並び」</h2>
+<p>
+コンピューターの中の音は、なめらかな波ではなく、細かい点の並びです。
+点を打つ間隔が「サンプリングレート」(1 秒に何回打つか)、点の高さを何段階で表すかが「ビット数」です。
+CD は 1 秒に 44,100 回、高さを 65,536 段階 (16 ビット) で表しているので、耳ではなめらかな波と区別がつきません。
+</p>
+<p>
+Bitcrusher は、この点を<b>わざと少なく</b>します。
+高さの段階を減らすのが <b>Bits</b>、点を打つ回数を減らすのが <b>Rate</b> です。
+どちらも、元の音にはなかった音 (ノイズや、ありえない高さの音) を生み出します。それが「デジタルっぽい汚れ」の正体です。
+</p>
+
+<h2>Bits (ビット数)</h2>
+<p>
+高さを何段階で表すか。1〜16 ビットで、初期値は 8 ビットです。
+段階が少ないと、波は階段のようにカクカクになり、「サー」「ジー」というノイズが乗ります。
+とくに音が小さくなるところ (シンバルの余韻など) で目立ちます。
+</p>
+<p>
+  <button data-set='{"bits":12,"rateHz":48000}' data-play="loop">12 ビット: ほとんどわからない</button>
+  <button data-set='{"bits":6,"rateHz":48000}' data-play="loop">6 ビット: ザラついてくる</button>
+  <button data-set='{"bits":3,"rateHz":48000}' data-play="loop">3 ビット: 割れたような音</button>
+</p>
+<p class="note">
+1 ビットまで下げると、音は「鳴っている / いない」の 2 つしかなくなります。ほとんど矩形波のような、ブザーの音になります。
+</p>
+
+<h2>Rate (サンプリングレート)</h2>
+<p>
+1 秒に何回、音を拾い直すか。200 Hz〜48 kHz で、初期値は 11 kHz (CD の 4 分の 1) です。
+回数を減らすと、その間は前の値をそのまま持ち続けます。
+すると、高い音がキラキラした「金属的な」別の音に化けます (エイリアシングといいます)。
+初期のサンプラーや、携帯ゲーム機の効果音のような響きです。
+</p>
+<p>
+  <button data-set='{"bits":16,"rateHz":11025}' data-play="loop">11 kHz: 昔のサンプラー</button>
+  <button data-set='{"bits":16,"rateHz":4000}' data-play="loop">4 kHz: こもって金属的</button>
+  <button data-set='{"bits":16,"rateHz":800}' data-play="loop">800 Hz: 原形がなくなる</button>
+</p>
+<p class="note">
+アプリのプロジェクトのサンプリングレート (多くは 44.1 kHz か 48 kHz) 以上にすると、Rate は効かなくなります。
+</p>
+
+<h2>Mix と Output</h2>
+<dl>
+  <dt>Mix</dt>
+  <dd>元の音と、粗くした音を混ぜる割合。100% で粗くした音だけ、50% なら半分ずつです。強くかけた音を少しだけ混ぜると、元の音の芯を残したまま、ザラつきだけを足せます。</dd>
+  <dt>Output</dt>
+  <dd>最後の音量 (−24〜+12 dB)。ビット数を下げると音量が変わって聞こえるので、エフェクトを外したときと同じ大きさにそろえてから聴き比べると、判断を誤りません。</dd>
+</dl>
+<p>
+  <button data-set='{"bits":4,"rateHz":3000,"mix":0.35}' data-play="loop">強めの設定を 35% だけ混ぜる</button>
+  <button data-set='{"bits":8,"rateHz":11025,"mix":1,"outputDb":0}' data-play="loop">初期値に戻す</button>
+</p>
+
+<h2>使いどころ</h2>
+<ul>
+  <li>ドラム全体に薄く (Bits 10 前後、Rate 20 kHz 前後) かけて、ローファイな質感を出す。</li>
+  <li>スネアやハットだけに強くかけて、ほかの楽器と違う「キャラクター」をつける。</li>
+  <li>Rate のつまみをオートメーションで動かして、音がだんだん崩れていく演出にする。</li>
+</ul>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="100"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Drum Synth (808 Classic)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0, 36, 120], [4, 38, 110], [8, 36, 120], [10, 36, 90], [12, 38, 110],
+    [0, 42, 80], [2, 42, 60], [4, 42, 80], [6, 42, 60], [8, 42, 80], [10, 42, 60], [12, 42, 80], [14, 46, 80]],
+  "Hats": [[0, 42, 100], [1, 42, 60], [2, 42, 80], [3, 42, 60], [4, 46, 100], [6, 42, 80], [7, 42, 60],
+    [8, 42, 100], [9, 42, 60], [10, 42, 80], [11, 42, 60], [12, 46, 100], [14, 42, 80], [15, 42, 60]],
+  "Cowbell": [[0, 56, 110], [3, 56, 90], [6, 56, 110], [10, 56, 90], [12, 56, 110]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>
