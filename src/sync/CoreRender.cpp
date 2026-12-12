@@ -241,7 +241,11 @@ namespace
         int subBlock = 0;                     // samples per automation read; 0 the whole block
         std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
-        const Host* host = nullptr;  // the host it was made by, for its playback flags
+        const Host* host = nullptr;  // the host it was made by, for whether the song plays
+        // Made for playback, not an export or an analysis. Its own, not the
+        // host's: the host is shared, and an analysis set up while the song
+        // plays (Mix Check) turns the host's off under instances playing.
+        bool playback = false;
     };
 
     // A group's or a return's track, by carve-core's name for it:
@@ -295,6 +299,7 @@ namespace
         instance->position = host.playback ? 0 : -host.preroll;
         instance->primed = host.playback;   // playback starts where it is, with nothing to throw away
         instance->host = &host;
+        instance->playback = host.playback;
         return instance;
     }
 
@@ -476,7 +481,7 @@ namespace
 
             juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
             const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
-            const bool playback = i.host->playback;
+            const bool playback = i.playback;
             te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
                                              midi, 0.0, time, playback ? i.host->playing.load (std::memory_order_relaxed) : true,
                                              false, ! playback, false);
@@ -543,7 +548,7 @@ namespace
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
         if (i.plugin->baseClassNeedsInitialising())
             i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
-        if (i.host->playback)
+        if (i.playback)
         {
             // What follows starts a plugin over for an export. In playback it
             // is the plugin the user hears and edits: a track re-made while
@@ -594,7 +599,7 @@ namespace
         auto* i = static_cast<Instance*> (instance);
         // Playback leaves the plugin as it found it: the Edit still has it,
         // and a newer instance (the song loaded again) may be playing it.
-        if (i->host->playback)
+        if (i->playback)
         {
             delete i;
             return;
@@ -1143,6 +1148,7 @@ std::unique_ptr<CorePlayback> CorePlayback::start (te::Edit& edit, juce::AudioDe
 
 CorePlayback::~CorePlayback()
 {
+    stopTimer();
     cancelPendingUpdate();
     close();
     theHost().playing = false;
@@ -1158,8 +1164,27 @@ bool CorePlayback::open (double sampleRate, juce::String& error)
         error = "carve-core would not start";
         return false;
     }
-    devices.addAudioCallback (this);
+    if (! suspended)
+        devices.addAudioCallback (this);
     return true;
+}
+
+void CorePlayback::setSuspended (bool shouldBeSuspended)
+{
+    if (shouldBeSuspended == suspended)
+        return;
+    suspended = shouldBeSuspended;
+    if (suspended)
+    {
+        stop();
+        timerCallback();   // guide notes let go now, not into a device gone quiet
+        // Once this returns, the callback is not running and will not run.
+        devices.removeAudioCallback (this);
+    }
+    else
+    {
+        devices.addAudioCallback (this);
+    }
 }
 
 void CorePlayback::close()
@@ -1228,6 +1253,45 @@ double CorePlayback::getPosition()
         return *movedTo;
     movedTo.reset();
     return rendered;
+}
+
+bool CorePlayback::playLive (const juce::String& generatorId, int note, int velocity)
+{
+    return engine != nullptr && carve_engine_live_note (engine, generatorId.toRawUTF8(), note, velocity) == 0;
+}
+
+void CorePlayback::playGuideNote (const juce::String& generatorId, int note, int velocity)
+{
+    // The ones before end first (as stopOtherFirst does for MainComponent's
+    // tracktion guide notes).
+    timerCallback();
+    const auto key = juce::jlimit (0, 127, note);
+    if (playLive (generatorId, key, juce::jlimit (1, 127, velocity)))
+        guideNotes.emplace_back (generatorId, key);
+    startTimer (100);
+}
+
+std::optional<std::pair<float, float>> CorePlayback::takePeaks (const juce::String& id, const void* reader)
+{
+    float left = 0.0f, right = 0.0f;
+    if (engine == nullptr || carve_engine_take_peaks (engine, id.toRawUTF8(), &left, &right) != 0)
+        return std::nullopt;
+
+    // The fresh peaks go to every reader of this id, so none of them misses
+    // what another took first.
+    auto& readers = peaksByReader[id];
+    readers.try_emplace (reader, 0.0f, 0.0f);
+    for (auto& [who, peaks] : readers)
+        peaks = { std::max (peaks.first, left), std::max (peaks.second, right) };
+    return std::exchange (readers[reader], { 0.0f, 0.0f });
+}
+
+void CorePlayback::timerCallback()
+{
+    stopTimer();
+    for (const auto& [generatorId, note] : guideNotes)
+        playLive (generatorId, note, 0);
+    guideNotes.clear();
 }
 
 int CorePlayback::getLatencySamples() const

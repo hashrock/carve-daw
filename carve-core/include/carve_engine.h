@@ -66,9 +66,24 @@ int carve_engine_seek (CarveEngine*, double seconds);
 // Loops start..end (seconds) while `looping` is not 0, else plays straight
 // through. -1 for a loop shorter than a sample.
 int carve_engine_set_loop (CarveEngine*, int looping, double start, double end);
+// A key played live into the loaded song's track `track_id` (a generator's
+// id) at the audio half's next block, playing or not: struck at `velocity`
+// (1..127), released at 0. Held until released, through stops, seeks and
+// new versions of the song. 0 when sent, 1 when there is no such track, -1
+// on error.
+int carve_engine_live_note (CarveEngine*, const char* track_id, int note, int velocity);
+// The loudest sample on each side of the loaded song's track `id` (a
+// generator's id), bus ("group:" or "return:", then its id) or "master" since
+// the last call for it: what its meter shows. Tracks after their faders (a
+// muted one is left out: 1), busses after theirs, the master as it leaves. 0 with the
+// peaks, 1 when the song has no such thing, -1 on error.
+int carve_engine_take_peaks (CarveEngine*, const char* id, float* left, float* right);
 // 1 while the audio half plays, as of its last block.
 int carve_engine_is_playing (CarveEngine*);
-// Seconds played; also frees what the audio half let go of. Call it from a UI timer.
+// Where the sound leaving now is in the song, in seconds: what a playhead
+// shows (the rendered position less the output's latency, held at a start or
+// a jump until its sound arrives). Also frees what the audio half let go of.
+// Call it from a UI timer.
 double carve_engine_position (CarveEngine*);
 // Samples the loaded song's output lags it by (its effects' latency, as
 // compensated): an export drops this many from its start.

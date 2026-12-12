@@ -454,10 +454,17 @@ public:
     // Called every tick with the track this strip currently maps to; the track
     // can be destroyed and recreated by EditSync, so re-resolve rather than
     // caching it.
-    void updateMeter (te::AudioTrack* track)
+    void updateMeter (te::AudioTrack* track, const PeakSource& peaks)
     {
-        auto* meterPlugin = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
-        meter.update (meterPlugin != nullptr ? &meterPlugin->measurer : nullptr);
+        if (peaks)
+        {
+            meter.update (peaks, generator.getId());
+        }
+        else
+        {
+            auto* meterPlugin = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
+            meter.update (meterPlugin != nullptr ? &meterPlugin->measurer : nullptr);
+        }
         updateLoad (track);
     }
 
@@ -727,8 +734,10 @@ public:
 
     // The level at the end of the graph, which only exists while there is a
     // playback context to render it.
-    void updateMeter()
+    void updateMeter (const PeakSource& peaks)
     {
+        if (peaks)
+            return meter.update (peaks, "master");
         auto* context = edit.getCurrentPlaybackContext();
         meter.update (context != nullptr ? &context->masterLevels : nullptr);
     }
@@ -969,8 +978,10 @@ public:
 
     std::function<void()> onRemove;
 
-    void updateMeter (te::AudioTrack* track)
+    void updateMeter (te::AudioTrack* track, const PeakSource& peaks)
     {
+        if (peaks)
+            return meter.update (peaks, "group:" + group.getId());
         auto* meterPlugin = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
         meter.update (meterPlugin != nullptr ? &meterPlugin->measurer : nullptr);
     }
@@ -1589,7 +1600,7 @@ void MixerComponent::timerCallback()
             generatorTracks.add (track);
 
     for (size_t i = 0; i < strips.size(); ++i)
-        strips[i]->updateMeter (i < (size_t) generatorTracks.size() ? generatorTracks[(int) i] : nullptr);
+        strips[i]->updateMeter (i < (size_t) generatorTracks.size() ? generatorTracks[(int) i] : nullptr, peakSource);
 
     for (auto& strip : groupStrips)
     {
@@ -1599,10 +1610,10 @@ void MixerComponent::timerCallback()
             if (sync::getGroupTrackId (*track) == strip->getGroupId())
                 groupTrack = track;
 
-        strip->updateMeter (groupTrack);
+        strip->updateMeter (groupTrack, peakSource);
     }
 
-    masterStrip->updateMeter();
+    masterStrip->updateMeter (peakSource);
     masterStrip->refresh();
 }
 

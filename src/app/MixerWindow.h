@@ -75,6 +75,7 @@ public:
     // Mastering mode belongs to the app; the master strip shows it and asks
     // to change it.
     void setMasteringMode (bool on)  { mixer.setMasteringMode (on); }
+    void setPeakSource (PeakSource source)  { mixer.setPeakSource (std::move (source)); }
 
     void setMasteringModeHandler (std::function<void (bool)> handler)
     {

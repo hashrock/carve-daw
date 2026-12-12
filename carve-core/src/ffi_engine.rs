@@ -91,6 +91,45 @@ pub extern "C" fn carve_engine_set_loop(e: *mut CarveEngine, looping: c_int, sta
     guard(|| e.session.controller().set_loop(region), std::ptr::null_mut(), 0).map_or(-1, |_| 0)
 }
 
+/// Plays a key live into the loaded song's track `track_id` (a generator's
+/// id), at the start of the audio half's next block, playing or not: struck
+/// at `velocity` (1..127), released at 0. The track holds it until its
+/// release, through stops, seeks and new versions of the song. UI thread.
+/// 0 when sent, 1 when the song has no such track, -1 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_live_note(e: *mut CarveEngine, track_id: *const c_char, note: c_int, velocity: c_int) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let note = note.clamp(0, 127) as u8;
+    let velocity = (velocity > 0).then(|| crate::event::Event::velocity_from_midi(velocity.min(127) as u8));
+    guard(|| e.session.live(read_str(track_id)?, note, velocity), std::ptr::null_mut(), 0).map_or(-1, |sent| if sent { 0 } else { 1 })
+}
+
+/// The loudest sample on each side (`*left`, `*right`) of the loaded song's
+/// track `id` (a generator's id), bus ("group:" or "return:", then its id) or
+/// "master" since the last call for it: what its meter shows. Tracks after
+/// their faders (a muted one is left out: 1); busses after theirs; the master as it
+/// leaves. UI thread. 0 with the peaks, 1 when the song has no such thing,
+/// -1 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_take_peaks(e: *mut CarveEngine, id: *const c_char, left: *mut f32, right: *mut f32) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    let (l, r) = match guard(|| Ok(e.session.take_peaks(read_str(id)?)), std::ptr::null_mut(), 0) {
+        Some(Some(peaks)) => peaks,
+        Some(None) => return 1,
+        None => return -1,
+    };
+    // SAFETY: the caller passes two floats (or nulls, skipped).
+    unsafe {
+        if let Some(left) = left.as_mut() {
+            *left = l;
+        }
+        if let Some(right) = right.as_mut() {
+            *right = r;
+        }
+    }
+    0
+}
+
 /// 1 while the audio half plays, as of its last block. UI thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_is_playing(e: *mut CarveEngine) -> c_int {
@@ -106,8 +145,11 @@ pub extern "C" fn carve_engine_latency(e: *mut CarveEngine) -> u32 {
     e.session.latency() as u32
 }
 
-/// Seconds played, and frees what the audio half has let go of (a replaced
-/// song's instruments): call it from a UI timer.
+/// Where the sound leaving now is in the song, in seconds: what a playhead
+/// shows (`Status::audible`: the rendered position less the output's
+/// latency, held at a start or a jump until its sound arrives). Also frees
+/// what the audio half has let go of (a replaced song's instruments): call it
+/// from a UI timer.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
     let Some(e) = (unsafe { e.as_mut() }) else { return 0.0 };
@@ -115,7 +157,7 @@ pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
     catch_unwind(AssertUnwindSafe(|| {
         let c = e.session.controller();
         c.collect_garbage();
-        c.status().position() as f64 / rate
+        c.status().audible() as f64 / rate
     }))
     .unwrap_or(0.0)
 }

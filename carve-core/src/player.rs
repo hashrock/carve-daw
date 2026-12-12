@@ -18,7 +18,7 @@
 
 use crate::kept::KeptSignal;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::effect::{self, Effect};
 use crate::event::{Event, RawMidi, TimedEvent};
@@ -101,6 +101,44 @@ pub struct Arrangement {
     post: Vec<(Vec<f32>, Vec<f32>)>,
     /// `max_block` samples for the mix to work in.
     temp: (Vec<f32>, Vec<f32>),
+    /// What each track, bus and the master peaked at, for meters.
+    peaks: Arc<Peaks>,
+}
+
+/// The loudest sample (its magnitude) on each side of every track, bus and
+/// the master since the last look: what a mixer's meters show. Tracks first
+/// in the arrangement's order, after their faders and before their delays
+/// (a muted one kept for a sidechain shows nothing); then the busses, after
+/// theirs (a muted one nothing); then
+/// the master, as it leaves. Written by the audio thread, taken by any other.
+#[derive(Default)]
+pub struct Peaks {
+    levels: Vec<[AtomicU32; 2]>,
+}
+
+impl Peaks {
+    fn new(count: usize) -> Peaks {
+        Peaks { levels: (0..count).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect() }
+    }
+
+    /// Raises entry `i` to the block's peaks. Never allocates.
+    fn note(&self, i: usize, left: &[f32], right: &[f32]) {
+        let Some(level) = self.levels.get(i) else { return };
+        for (side, x) in level.iter().zip([left, right]) {
+            let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            // A magnitude's bits order as the magnitudes do.
+            if peak > 0.0 {
+                side.fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Entry `i`'s peaks (left, right) since the last take, and starts again.
+    pub fn take(&self, i: usize) -> Option<(f32, f32)> {
+        let level = self.levels.get(i)?;
+        let take = |a: &AtomicU32| f32::from_bits(a.swap(0, Ordering::Relaxed));
+        Some((take(&level[0]), take(&level[1])))
+    }
 }
 
 /// An effect's sidechain input: the track it hears, after that track's
@@ -267,6 +305,8 @@ pub struct Layout {
     /// The audio files its clips play, by path: what the next version reuses
     /// rather than reads again.
     files: Vec<(String, Arc<AudioFile>)>,
+    /// The arrangement's meters.
+    peaks: Arc<Peaks>,
 }
 
 impl Layout {
@@ -524,7 +564,7 @@ impl Arrangement {
                     Some(j)
                 })
                 .collect();
-            let capacity = events.len() + 128;
+            let capacity = events.len() + 128 + LIVE_CAPACITY;
             let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             // A send to a return that is not there goes nowhere, as in
@@ -724,6 +764,7 @@ impl Arrangement {
         layout.master_latencies = master_latencies;
         layout.latency = slowest + master_latency;
         layout.files = files;
+        layout.peaks = Arc::new(Peaks::new(tracks.len() + busses.len() + 1));
         let arrangement = Arrangement {
             sample_rate,
             tempo,
@@ -743,6 +784,7 @@ impl Arrangement {
             order,
             post,
             temp: (vec![0.0; max_block], vec![0.0; max_block]),
+            peaks: layout.peaks.clone(),
         };
         Ok((arrangement, layout, reuse))
     }
@@ -1022,13 +1064,23 @@ enum Command {
     Seek(u64),
     SetLoop(Option<(u64, u64)>),
     Replace(Box<Arrangement>),
+    /// A key played live into the track at this index: struck at `velocity`
+    /// (0..1), or released when that is `None`.
+    Live { track: usize, note: u8, velocity: Option<f32> },
 }
+
+/// Room in each track's block for keys played live, on top of what its
+/// own notes need: more than any hands play in one block.
+const LIVE_CAPACITY: usize = 128;
 
 /// What the audio thread publishes for the UI. Relaxed: each value is read on
 /// its own, for display.
 #[derive(Default)]
 pub struct Status {
     position: AtomicU64,
+    /// Where the sound leaving now is in the song: `position` less the
+    /// output's latency (see `Player::audible`).
+    audible: AtomicU64,
     playing: AtomicBool,
     /// Arrangements the garbage queue had no room for, and so were leaked
     /// rather than freed on the audio thread. Should stay 0.
@@ -1039,8 +1091,17 @@ pub struct Status {
 }
 
 impl Status {
+    /// Where the song has been rendered to (the next block starts here).
     pub fn position(&self) -> u64 {
         self.position.load(Ordering::Relaxed)
+    }
+    /// Where the sound leaving the player now is in the song, what a
+    /// playhead shows: `position` less the output's latency while it plays
+    /// (through a loop's wrap), held where playback started or jumped to
+    /// until the sound from there arrives, as tracktion's does
+    /// (PlayHeadPositionNode). `position` while stopped.
+    pub fn audible(&self) -> u64 {
+        self.audible.load(Ordering::Relaxed)
     }
     pub fn is_playing(&self) -> bool {
         self.playing.load(Ordering::Relaxed)
@@ -1065,7 +1126,18 @@ pub struct Player {
     position: u64,
     looping: Option<(u64, u64)>,
     max_block: usize,
+    /// Samples output since the player was made.
+    elapsed: u64,
+    /// (`elapsed`, `position`) where playback started, jumped or wrapped,
+    /// oldest first: where the sound leaving now came from. Cleared by a
+    /// start or a jump, so the playhead holds there; a wrap keeps what came
+    /// before it. Fixed size, the oldest dropped.
+    marks: [(u64, u64); MARKS],
+    mark_count: usize,
 }
+
+/// More than enough marks for a latency's worth of loop wraps.
+const MARKS: usize = 64;
 
 /// Any other thread's half: sends commands, frees what the player hands back.
 pub struct Controller {
@@ -1091,6 +1163,9 @@ pub fn new(max_block: usize) -> (Controller, Player) {
         position: 0,
         looping: None,
         max_block,
+        elapsed: 0,
+        marks: [(0, 0); MARKS],
+        mark_count: 0,
     };
     (Controller { commands: cp, garbage: gc, status }, player)
 }
@@ -1119,6 +1194,16 @@ impl Controller {
         }
         self.send(Command::SetLoop(region))
     }
+    /// Plays a key into the track at `track` (in the arrangement's order) at
+    /// the start of the player's next block, whether or not the song plays:
+    /// struck at `velocity` (0..1), or released when that is `None`. Keys
+    /// played this way are the player's to hold, not the song's: a stop, a
+    /// seek or a loop's jump does not release them, the next `Live` release
+    /// does.
+    pub fn live(&mut self, track: usize, note: u8, velocity: Option<f32>) -> Result<(), String> {
+        self.send(Command::Live { track, note: note.min(127), velocity })
+    }
+
     /// Swaps the song while it plays; the position is kept. The arrangement
     /// must have been prepared at the player's sample rate.
     pub fn replace(&mut self, arrangement: Arrangement) -> Result<(), String> {
@@ -1154,8 +1239,19 @@ impl Player {
     fn apply_commands(&mut self, block_len: usize) {
         while let Ok(c) = self.commands.pop() {
             match c {
-                Command::Play => self.playing = true,
+                Command::Play => {
+                    if !self.playing {
+                        self.mark_count = 0;
+                        self.mark();
+                    }
+                    self.playing = true;
+                }
                 Command::Stop => {
+                    // Stopped where it is heard: playing again goes on from
+                    // there, as tracktion's transport does.
+                    if self.playing {
+                        self.position = self.audible();
+                    }
                     self.playing = false;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
@@ -1163,12 +1259,23 @@ impl Player {
                 }
                 Command::Seek(s) => {
                     self.position = s;
+                    self.mark_count = 0;
+                    self.mark();
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
                         a.locate(s);
                     }
                 }
                 Command::SetLoop(l) => self.looping = l,
+                Command::Live { track, note, velocity } => {
+                    if let Some(t) = self.arrangement.as_mut().and_then(|a| a.tracks.get_mut(track)) {
+                        let event = match velocity {
+                            Some(velocity) => Event::NoteOn { note, velocity },
+                            None => Event::NoteOff { note },
+                        };
+                        push_event(t, TimedEvent { offset: 0, event });
+                    }
+                }
                 Command::Replace(mut new) => {
                     let mut old = self.arrangement.take();
                     if let Some(old) = old.as_deref_mut() {
@@ -1178,6 +1285,9 @@ impl Player {
                             let at = |s: u64| new.tempo.beat_to_sample(old.tempo.sample_to_beat(s));
                             self.position = at(self.position);
                             self.looping = self.looping.map(|(a, b)| (at(a), at(b).max(at(a) + 1)));
+                            for m in &mut self.marks[..self.mark_count] {
+                                m.1 = at(m.1);
+                            }
                         }
                     }
                     for t in &mut new.tracks {
@@ -1188,6 +1298,20 @@ impl Player {
                         None => new.tracks.iter().filter(|t| t.instrument.is_none()).count() as u64,
                     };
                     self.status.missing.fetch_add(missing, Ordering::Relaxed);
+                    // What this block already sent the instruments taken
+                    // over (keys played live, releases) goes with them: a
+                    // release left behind would leave its key held.
+                    if let Some(old) = old.as_deref() {
+                        for t in &mut new.tracks {
+                            if let Source::TakeOver { from, .. } = t.source
+                                && let Some(o) = old.tracks.get(from)
+                            {
+                                for e in &o.block_events {
+                                    push_event(t, *e);
+                                }
+                            }
+                        }
+                    }
                     new.locate(self.position);
                     self.arrangement = Some(new);
                     // Instruments not taken over stop mid-sound with it: a
@@ -1224,6 +1348,7 @@ impl Player {
         right.fill(0.0);
 
         let Some(a) = self.arrangement.as_deref_mut() else {
+            self.elapsed += n as u64;
             self.publish();
             return;
         };
@@ -1290,6 +1415,12 @@ impl Player {
                     a.release_all(offset, n);
                     a.locate(start);
                     self.position = start;
+                    if self.mark_count == MARKS {
+                        self.marks.copy_within(1.., 0);
+                        self.mark_count -= 1;
+                    }
+                    self.marks[self.mark_count] = (self.elapsed + offset as u64, start);
+                    self.mark_count += 1;
                 }
             }
         }
@@ -1303,11 +1434,19 @@ impl Player {
             // Vec's place neither allocates nor frees).
             let mut post = std::mem::take(&mut a.post[i]);
             let time = BlockTime { start: block_start, len: n, rate: a.sample_rate };
-            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time);
+            render_track(&mut a.tracks[i], &mut scratch_l, &mut scratch_r, (&mut post.0[..n], &mut post.1[..n]), &a.post, time, self.playing);
             a.post[i] = post;
         }
         let stem_count = stems_l.len().min(stems_r.len()).checked_div(n).unwrap_or(0);
         a.mix(left, right, &mut stems_l[..stem_count * n], &mut stems_r[..stem_count * n], block_start);
+        for i in (0..a.tracks.len()).filter(|&i| a.tracks[i].audible) {
+            a.peaks.note(i, &a.post[i].0[..n], &a.post[i].1[..n]);
+        }
+        for (b, bus) in a.busses.iter().enumerate().filter(|(_, b)| b.audible) {
+            a.peaks.note(a.tracks.len() + b, &bus.input.0[..n], &bus.input.1[..n]);
+        }
+        a.peaks.note(a.tracks.len() + a.busses.len(), left, right);
+        self.elapsed += n as u64;
         self.publish();
     }
 
@@ -1334,8 +1473,33 @@ impl Player {
         a.tracks.iter_mut().map(|t| t.wet.take().map_or_else(KeptSignal::default, |(l, r)| KeptSignal::new(&l, &r))).collect()
     }
 
+    /// Marks the position now (at the block's start) as where sound comes from.
+    fn mark(&mut self) {
+        if self.mark_count == MARKS {
+            self.marks.copy_within(1.., 0);
+            self.mark_count -= 1;
+        }
+        self.marks[self.mark_count] = (self.elapsed, self.position);
+        self.mark_count += 1;
+    }
+
+    /// See `Status::audible`. As of the block's end.
+    fn audible(&self) -> u64 {
+        let latency = self.arrangement.as_deref().map_or(0, |a| a.latency) as u64;
+        if !self.playing || self.mark_count == 0 {
+            return self.position;
+        }
+        let Some(heard) = self.elapsed.checked_sub(latency) else { return self.marks[0].1 };
+        match self.marks[..self.mark_count].iter().rev().find(|m| m.0 <= heard) {
+            Some(&(at, from)) => from + (heard - at),
+            // Before the oldest mark: what was playing before it started.
+            None => self.marks[0].1,
+        }
+    }
+
     fn publish(&self) {
         self.status.position.store(self.position, Ordering::Relaxed);
+        self.status.audible.store(self.audible(), Ordering::Relaxed);
         self.status.playing.store(self.playing, Ordering::Relaxed);
     }
 }
@@ -1344,8 +1508,10 @@ impl Player {
 /// offline render's block, so exports split work where they always have.
 pub const SCRATCH: usize = 512;
 
-// One track's block, up to its fader, into `out`.
-fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime) {
+// One track's block, up to its fader, into `out`. Its audio clips sound only
+// while the song plays: stopped, the playhead stands still, and a clip under
+// it would repeat the same block.
+fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRATCH], out: (&mut [f32], &mut [f32]), post: &[(Vec<f32>, Vec<f32>)], time: BlockTime, playing: bool) {
     let (out_l, out_r) = out;
     let n = out_l.len();
     out_l.fill(0.0);
@@ -1377,8 +1543,10 @@ fn render_track(t: &mut TrackState, sl: &mut [f32; SCRATCH], sr: &mut [f32; SCRA
         } else {
             instrument.locate(time.start + from as i64);
             instrument.render(&t.block_events[first..ev], &mut sl[..len], &mut sr[..len]);
-            for clip in &mut t.audio {
-                clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+            if playing {
+                for clip in &mut t.audio {
+                    clip.add_into(time.start + from as i64, &mut sl[..len], &mut sr[..len]);
+                }
             }
             if let Dry::Capture((cl, cr)) = &mut t.dry {
                 copy_into(&sl[..len], cl, at);
@@ -1585,8 +1753,31 @@ impl Session {
         &mut self.controller
     }
 
+    /// `Controller::live` into the loaded song's track with this id. False
+    /// when it has none (nothing loaded, or a track left out).
+    pub fn live(&mut self, track_id: &str, note: u8, velocity: Option<f32>) -> Result<bool, String> {
+        let Some(track) = self.layout.as_ref().and_then(|l| l.tracks.iter().position(|t| t.id == track_id)) else { return Ok(false) };
+        self.controller.live(track, note, velocity)?;
+        Ok(true)
+    }
+
     pub fn sample_rate(&self) -> f64 {
         self.sample_rate
+    }
+
+    /// The peaks (left, right) of the loaded song's track with this id, of
+    /// a bus ("group:" or "return:", then its id), or of "master", since
+    /// the last look (`Peaks`). None when it has none.
+    pub fn take_peaks(&self, id: &str) -> Option<(f32, f32)> {
+        let l = self.layout.as_ref()?;
+        let i = if id == "master" {
+            l.tracks.len() + l.busses.len()
+        } else if let Some(t) = l.tracks.iter().position(|t| t.id == id) {
+            t
+        } else {
+            l.tracks.len() + l.busses.iter().position(|b| b.id == id)?
+        };
+        l.peaks.take(i)
     }
 
     /// The loaded song's output latency, in samples (0 before a load).

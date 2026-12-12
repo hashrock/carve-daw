@@ -134,3 +134,40 @@ fn device_block_size_does_not_change_the_sound() {
         assert_eq!(run(&mut p, 50000, block), reference, "block {block}");
     }
 }
+
+#[test]
+fn an_audio_clip_is_silent_while_the_song_is_stopped() {
+    // A second of a 441 Hz sine as a 16-bit WAV, played from the song's start.
+    let wav = std::env::temp_dir().join(format!("carve-core-stopped-{}.wav", std::process::id()));
+    let frames: Vec<i16> = (0..44100).map(|i| ((i as f32 * 0.0628).sin() * 12000.0) as i16).collect();
+    let data = (frames.len() * 2) as u32;
+    let mut bytes = Vec::new();
+    for chunk in [&b"RIFF"[..], &(36 + data).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &44100u32.to_le_bytes(), &88200u32.to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &data.to_le_bytes()] {
+        bytes.extend_from_slice(chunk);
+    }
+    for f in &frames {
+        bytes.extend_from_slice(&f.to_le_bytes());
+    }
+    std::fs::write(&wav, bytes).unwrap();
+    let song = Song::from_json(&format!(
+        r#"{{ "bpm": 120, "tail": 0, "tracks": [ {{ "instrument": {{ "type": "silence" }}, "clips": [],
+              "audioClips": [ {{ "start": 0, "length": 1, "file": {:?} }} ] }} ] }}"#,
+        wav.to_str().unwrap()
+    ))
+    .unwrap();
+    let (mut c, mut p) = player::new(512);
+    c.replace(arrangement(&song, 512)).unwrap();
+
+    // Stopped half way into the clip: the playhead does not move, and the
+    // clip must not repeat the block under it.
+    c.seek(22050).unwrap();
+    let stopped = run(&mut p, 4096, 512);
+    c.play().unwrap();
+    let playing = run(&mut p, 4096, 512);
+    c.stop().unwrap();
+    let after = run(&mut p, 4096, 512);
+    let _ = std::fs::remove_file(&wav);
+    assert!(stopped.iter().all(|s| *s == 0.0), "the clip sounds while stopped");
+    assert!(rms(&playing) > 0.01, "the clip did not play");
+    assert!(after.iter().all(|s| *s == 0.0), "the clip sounds after the stop");
+}

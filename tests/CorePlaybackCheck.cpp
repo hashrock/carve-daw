@@ -1,15 +1,19 @@
 #include "CorePlaybackCheck.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <map>
 
+#include "model/GeneratorTypes.h"
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 
 #ifdef CARVE_RUST_WAVETABLE
  #include "sync/CoreRender.h"
  #include "sync/EditSync.h"
+ #include "sync/EffectChains.h"
 #endif
 
 namespace te = tracktion;
@@ -52,15 +56,18 @@ namespace
     {
         juce::AudioBuffer<float> audio;
         int reloads = 0;
+        double firstLoadMs = 0.0;       // the UI thread's wait for the first load
+        double slowestReloadMs = 0.0;   // and for the slowest after an edit
         bool tracktionStayedAway = true;
         juce::String error;
     };
 
     // One playback of `original` from its start, as the app plays it: an
     // Edit kept in step by EditSync, its tracktion graph freed, carve-core
-    // playing its plugins and handed the song again after each edit.
+    // playing its plugins and handed the song again after each edit. Or,
+    // not `rolling`, the same with the transport stopped.
     Pass play (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& original, int blocks,
-               const During& during)
+               const During& during, bool rolling = true)
     {
         Pass pass;
         model::Song song (original.state.createCopy());
@@ -78,13 +85,18 @@ namespace
         editSync.onEditChanged = [&]
         {
             ++pass.reloads;
+            const auto started = juce::Time::getMillisecondCounterHiRes();
             if (! playback->load (song, error))
                 pass.error = error;
+            pass.slowestReloadMs = std::max (pass.slowestReloadMs, juce::Time::getMillisecondCounterHiRes() - started);
         };
+        const auto loading = juce::Time::getMillisecondCounterHiRes();
         if (! playback->load (song, pass.error))
             return pass;
+        pass.firstLoadMs = juce::Time::getMillisecondCounterHiRes() - loading;
 
-        playback->play();
+        if (rolling)
+            playback->play();
         pass.audio.setSize (2, blocks * blockSize);
         juce::AudioBuffer<float> audio (2, blockSize);
         juce::MidiBuffer midi;
@@ -220,6 +232,62 @@ namespace
                    + juce::String (toDb (swapped), 1) + " dBFS apart; played again, " + juce::String (toDb (noise), 1) + ")",
                reloaded.error.isEmpty() && swapped <= noise);
 
+        // Mix Check while it plays: an analysis of the song set up and run
+        // on an Edit of its own (MixCheckWindow) shares carve-core's host
+        // with the playback, and must not touch what plays -- nor must the
+        // swaps after it.
+        std::unique_ptr<te::Edit> checkEdit;
+        std::unique_ptr<sync::CoreAnalysis> analysis;
+        juce::String analysisError;
+        const auto checked = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song& s)
+        {
+            if (b == 20)
+            {
+                checkEdit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
+                sync::setMasteringActive (*checkEdit, true);
+                sync::syncSongToEdit (s, *checkEdit);
+                sync::flushSamplerLoads (*checkEdit);
+                analysis = sync::CoreAnalysis::prepare (*checkEdit, s, sampleRate, analysisError);
+                if (analysis != nullptr && ! analysis->run (analysisError))
+                    analysisError = "no report: " + analysisError;
+            }
+            if (b > 20 && b % 47 == 0)
+            {
+                juce::String e;
+                p.load (s, e);
+            }
+        });
+        analysis.reset();
+        checkEdit.reset();
+        const auto checkedApart = largestDifference (checked.audio, plain.audio, 0, length);
+        check ("a mix analysis set up and run while it plays changes no sample (" + juce::String (toDb (checkedApart), 1)
+                   + " dBFS apart" + (analysisError.isEmpty() ? juce::String() : "; " + analysisError) + ")",
+               checked.error.isEmpty() && analysisError.isEmpty() && checkedApart <= noise);
+
+        // Suspended for a render (an export or a bounce takes the Edit's
+        // plugins): silent and stopped from then on, and playing again once
+        // let go.
+        const int suspendAt = 10, resumeAt = 40;
+        double heldAt = -1.0;
+        const auto suspended = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            if (b == suspendAt)
+                p.setSuspended (true);
+            if (b == resumeAt)
+            {
+                heldAt = p.getPosition();
+                p.setSuspended (false);
+                p.play();
+            }
+        });
+        const auto whileSuspended = suspended.audio.getMagnitude (suspendAt * blockSize, (resumeAt - suspendAt) * blockSize);
+        const auto afterResume = suspended.audio.getMagnitude (resumeAt * blockSize, length - resumeAt * blockSize);
+        check ("suspended for a render, it is silent and stays where it was (" + juce::String (toDb (whileSuspended), 1)
+                   + " dBFS, at " + juce::String (heldAt, 3) + " s), and plays again after ("
+                   + juce::String (toDb (afterResume), 1) + " dBFS)",
+               suspended.error.isEmpty() && whileSuspended == 0.0f && heldAt > 0.0
+                   && heldAt <= suspendAt * blockSize / sampleRate && afterResume > 1.0e-3f);
+
         // A fader moved mid-song, through the model as the mixer moves it:
         // heard once EditSync has passed it on, and not before. (Heard, not
         // 12 dB quieter: a limiter on the master takes some of it back.)
@@ -233,8 +301,23 @@ namespace
         const auto before = largestDifference (moved.audio, plain.audio, 0, moveAt * blockSize);
         const auto after = largestDifference (moved.audio, plain.audio, moveAt * blockSize, length);
         check ("a fader moved while it plays: the same before (" + juce::String (toDb (before), 1) + " dBFS apart), quieter after ("
-                   + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads)",
+                   + juce::String (toDb (after), 1) + " dBFS apart, " + juce::String (moved.reloads) + " reloads, the slowest "
+                   + juce::String (moved.slowestReloadMs, 1) + " ms; the first load " + juce::String (moved.firstLoadMs, 1) + " ms)",
                moved.error.isEmpty() && before == 0.0f && after > 1.0e-3f && moved.reloads > 0);
+
+        // The playhead is what is heard: the effects' latency behind what has
+        // been rendered, held at the start until the start is heard.
+        int latency = -1;
+        double worstLag = 0.0;
+        const auto lagging = play (engine, hosted, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            latency = p.getLatencySamples();
+            const auto expected = std::max (0, b * blockSize - latency) / sampleRate;
+            worstLag = std::max (worstLag, std::abs (p.getPosition() - expected));
+        });
+        check ("the playhead lags what is rendered by the latency (" + juce::String (latency) + " samples; off by at most "
+                   + juce::String (worstLag * sampleRate, 1) + ")",
+               lagging.error.isEmpty() && latency >= 0 && worstLag * sampleRate < 0.5);
 
         // A loop over the second second: the playhead never leaves it.
         double lowest = 1.0e9, highest = -1.0;
@@ -255,6 +338,66 @@ namespace
         check ("a loop from 1 s to 2 s keeps the playhead inside it (" + juce::String (lowest, 3) + " to "
                    + juce::String (highest, 3) + " s)",
                looped.error.isEmpty() && lowest >= 1.0 && highest < 2.0 && highest > 1.9);
+
+        // A key played live into the first generator, as a keyboard plays it
+        // (MidiInputController): heard whether the song plays or not, from
+        // the block it went down in, and let go when it is released.
+        const auto generators = song.getSoundingGenerators();
+        if (generators.empty())
+            return failures;
+        const auto generatorId = generators.front().getId();
+        const auto key = generators.front().getTypeInfo().typingHomeNote;
+        const int downAt = 4, upAt = (int) (1.0 * sampleRate / blockSize);
+        auto keyed = [&] (int b, sync::CorePlayback& p, model::Song&)
+        {
+            if (b == downAt && ! p.playLive (generatorId, key, 100))
+                std::cout << "  (no track for " << generatorId << ")\n";
+            if (b == upAt)
+                p.playLive (generatorId, key, 0);
+        };
+        const auto unkeyed = play (engine, hosted, song, blocks, {}, false);
+        // Stopped, nothing sounds: not an audio clip under the playhead either.
+        const auto stoppedPeak = unkeyed.audio.getMagnitude (0, length);
+        check ("nothing sounds while it is stopped (peak " + juce::String (toDb (stoppedPeak), 1) + " dBFS)",
+               unkeyed.error.isEmpty() && stoppedPeak < 1.0e-6f);
+        const auto stoppedKey = play (engine, hosted, song, blocks, keyed, false);
+        const auto heldPeak = stoppedKey.audio.getMagnitude (downAt * blockSize, (upAt - downAt) * blockSize);
+        const auto lastSecond = stoppedKey.audio.getMagnitude (length - (int) sampleRate, (int) sampleRate);
+        check ("a key played while it is stopped sounds from its block (" + juce::String (toDb (heldPeak), 1)
+                   + " dBFS) and ends after its release (" + juce::String (toDb (lastSecond), 1) + " dBFS in the last second)",
+               stoppedKey.error.isEmpty() && largestDifference (stoppedKey.audio, unkeyed.audio, 0, downAt * blockSize) == 0.0f
+                   && heldPeak > 1.0e-3f && lastSecond < heldPeak * 0.1f);
+        // Meters: what the master's shows is the loudest sample the device
+        // was given, to the bit, and every sounding generator's moves. Two
+        // readers of the master each see every peak.
+        float masterPeak = 0.0f, otherReader = 0.0f;
+        std::map<juce::String, float> generatorPeaks;
+        const int otherReaderKey = 0;
+        const auto metered = play (engine, hosted, song, blocks, [&] (int, sync::CorePlayback& p, model::Song&)
+        {
+            if (auto peaks = p.takePeaks ("master", &masterPeak))
+                masterPeak = std::max ({ masterPeak, peaks->first, peaks->second });
+            if (auto peaks = p.takePeaks ("master", &otherReaderKey))
+                otherReader = std::max ({ otherReader, peaks->first, peaks->second });
+            for (const auto& g : generators)
+                if (auto peaks = p.takePeaks (g.getId(), &generatorPeaks))
+                    generatorPeaks[g.getId()] = std::max ({ generatorPeaks[g.getId()], peaks->first, peaks->second });
+        });
+        // Each look takes the blocks before it: the last block is never taken.
+        const auto outputPeak = metered.audio.getMagnitude (0, (blocks - 1) * blockSize);
+        const auto movingMeters = std::count_if (generatorPeaks.begin(), generatorPeaks.end(), [] (const auto& p) { return p.second > 0.0f; });
+        check ("the master's meter peaks where the output does (" + juce::String (toDb (masterPeak), 2) + " against "
+                   + juce::String (toDb (outputPeak), 2) + " dBFS; the other reader " + juce::String (toDb (otherReader), 2)
+                   + "), and the meters of " + juce::String ((int) movingMeters) + " of " + juce::String ((int) generatorPeaks.size())
+                   + " generators move (the others are silent so far)",
+               metered.error.isEmpty() && juce::exactlyEqual (masterPeak, outputPeak) && juce::exactlyEqual (otherReader, masterPeak)
+                   && movingMeters > 0);
+
+        const auto playingKey = play (engine, hosted, song, blocks, keyed);
+        const auto keyBefore = largestDifference (playingKey.audio, plain.audio, 0, downAt * blockSize);
+        const auto keyAfter = largestDifference (playingKey.audio, plain.audio, downAt * blockSize, length);
+        check ("a key played while it plays joins the song from its block (" + juce::String (toDb (keyAfter), 1) + " dBFS apart after)",
+               playingKey.error.isEmpty() && keyBefore == 0.0f && keyAfter > 1.0e-3f);
         return failures;
     }
 }

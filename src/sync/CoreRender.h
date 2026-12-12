@@ -1,8 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -128,7 +130,8 @@ private:
 // freed while this lives. Everything but the device's callback on the
 // message thread.
 class CorePlayback : private juce::AudioIODeviceCallback,
-                     private juce::AsyncUpdater
+                     private juce::AsyncUpdater,
+                     private juce::Timer
 {
 public:
     // Starts on `devices`' current device, silent until a song is loaded.
@@ -149,6 +152,13 @@ public:
     void play();
     void stop();
     bool isPlaying() const  { return playing; }
+
+    // Off the device while tracktion renders the same Edit (an export, a
+    // bounce): its plugins are the ones playback calls, and two threads
+    // must not. Stops, and calls nothing until let go; the device hears
+    // silence from it meanwhile.
+    void setSuspended (bool shouldBeSuspended);
+    bool isSuspended() const  { return suspended; }
     // Seconds into the song. Moving releases what sounds.
     void setPosition (double seconds);
     // Where playback is, as the device last rendered it (or as just set).
@@ -159,9 +169,28 @@ public:
     // carve-core lines the tracks up for it (an export drops as many).
     int getLatencySamples() const;
 
+    // A key played live into `generatorId`'s instrument from the device's
+    // next block, playing or not: struck at `velocity` (1..127), released
+    // at 0. Held until released, through stops, seeks and reloads. False
+    // when the song has no track for that generator.
+    bool playLive (const juce::String& generatorId, int note, int velocity);
+    // A note the piano roll lets be heard, as tracktion's guide notes are
+    // (AudioTrack::playGuideNote, stopping the others first, with
+    // autorelease): the ones still sounding are released, this one struck,
+    // and released 100 ms after.
+    void playGuideNote (const juce::String& generatorId, int note, int velocity);
+
+    // What a meter shows: the loudest sample (a gain) on each side of a
+    // generator's track (by its id, after its fader), a bus ("group:" or
+    // "return:", then its id) or "master" since `reader` last asked. Each
+    // reader has its own: two meters on the master each see every peak.
+    // Nothing when the song has no such thing (a muted track, say).
+    std::optional<std::pair<float, float>> takePeaks (const juce::String& id, const void* reader);
+
 private:
     CorePlayback (te::Edit&, juce::AudioDeviceManager&);
 
+    bool suspended = false;
     bool open (double sampleRate, juce::String& error);
     void close();
 
@@ -172,6 +201,8 @@ private:
     void audioDeviceStopped() override {}
     // The device came back at another rate: the engine is made again at it.
     void handleAsyncUpdate() override;
+    // Releases the guide notes.
+    void timerCallback() override;
 
     te::Edit& edit;
     juce::AudioDeviceManager& devices;
@@ -187,6 +218,10 @@ private:
     double loopStart = 0.0, loopEnd = 0.0;
     std::optional<double> movedTo;   // a position set that the device has not rendered from yet
     double renderedBeforeMove = 0.0;
+    std::vector<std::pair<juce::String, int>> guideNotes;   // sounding: generator, key
+    // Per id, per reader: the peaks carve-core gave since that reader last
+    // took them.
+    std::map<juce::String, std::map<const void*, std::pair<float, float>>> peaksByReader;
 };
 
 // Puts a plugin in front of every generator's instrument that logs the MIDI
