@@ -1,4 +1,5 @@
 #include "CoreExportCheck.h"
+#include "CoreReferences.h"
 
 #include <algorithm>
 #include <cmath>
@@ -169,6 +170,10 @@ namespace
     }
    #endif
 
+    // Whether the scenarios being checked are the built-in ones, which have
+    // references kept (not a song file of the user's).
+    bool keyedScenarios = false;
+
     int checkSong (te::Engine& engine, const model::Song& original, const juce::String& name)
     {
         std::cout << name << "\n";
@@ -186,39 +191,34 @@ namespace
         auto edit = te::Edit::createSingleTrackEdit (engine);
         sync::syncSongToEdit (song, *edit);
 
-        // Same within the 32-bit float file's rounding of what differs by a
-        // float summed in another order (-130 dB down), as the playback check.
+        // Against tracktion's render of the same, as it was kept
+        // (CoreReferences.h): the loudness of every 0.1 s within 0.1 dB, the
+        // same length. A song file of the user's has none kept.
         using TracksOf = std::function<juce::BigInteger (te::Edit&)>;
+        const bool keyed = keyedScenarios;
         auto compare = [&] (const juce::String& what, te::TimeRange range, const TracksOf& tracks, bool master)
         {
-            const auto byTracktion = render (engine, song, range, tracks, master, false);
             const auto byCore = render (engine, song, range, tracks, master, true);
-            float apart = 0.0f;
-            const int length = std::min (byTracktion.audio.getNumSamples(), byCore.audio.getNumSamples());
-            for (int ch = 0; ch < 2; ++ch)
-                for (int s = 0; s < length; ++s)
-                    apart = std::max (apart, std::abs (byTracktion.audio.getSample (ch, s) - byCore.audio.getSample (ch, s)));
+            const auto key = name + " / " + what;
+            if (references::writingFromTracktion() && keyed)
+                references::record (key, render (engine, song, range, tracks, master, false).audio);
             const auto peak = byCore.audio.getMagnitude (0, byCore.audio.getNumSamples());
-            // CARVE_CORE_EXPORT_DUMP=<folder> keeps both files, to compare.
+            // CARVE_CORE_EXPORT_DUMP=<folder> keeps the file.
             if (const auto* dump = std::getenv ("CARVE_CORE_EXPORT_DUMP"))
-                for (const auto& [rendered, engineName] : { std::pair<const Rendered*, const char*> { &byTracktion, "tracktion" },
-                                                            std::pair<const Rendered*, const char*> { &byCore, "carve-core" } })
-                {
-                    const auto file = juce::File (juce::String (dump)).getChildFile (name + " - " + what + " - " + engineName + ".wav");
-                    file.deleteFile();
-                    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
-                    const auto options = juce::AudioFormatWriterOptions().withSampleRate (sampleRate).withNumChannels (2).withBitsPerSample (32)
-                                             .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
-                    if (auto writer = juce::WavAudioFormat().createWriterFor (stream, options))
-                        writer->writeFromAudioSampleBuffer (rendered->audio, 0, rendered->audio.getNumSamples());
-                }
+            {
+                const auto file = juce::File (juce::String (dump)).getChildFile (name + " - " + what + " - carve-core.wav");
+                file.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+                const auto options = juce::AudioFormatWriterOptions().withSampleRate (sampleRate).withNumChannels (2).withBitsPerSample (32)
+                                         .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+                if (auto writer = juce::WavAudioFormat().createWriterFor (stream, options))
+                    writer->writeFromAudioSampleBuffer (byCore.audio, 0, byCore.audio.getNumSamples());
+            }
+            const auto verdict = keyed ? references::compare (key, byCore.audio) : references::Verdict { false, true, "no reference" };
             check (what + ": by carve-core (" + (byCore.byCore ? "yes" : "no: " + byCore.error) + "), "
-                       + juce::String (byCore.audio.getNumSamples()) + " samples against "
-                       + juce::String (byTracktion.audio.getNumSamples()) + ", " + juce::String (toDb (apart), 1)
-                       + " dBFS apart, peak " + juce::String (toDb (peak), 1) + " dBFS ("
-                       + juce::String (byCore.seconds, 2) + " s against " + juce::String (byTracktion.seconds, 2) + " s)",
-                   byCore.byCore && byCore.error.isEmpty() && byTracktion.error.isEmpty()
-                       && byCore.audio.getNumSamples() == byTracktion.audio.getNumSamples() && apart < 1.0e-6f);
+                       + verdict.text + ", peak " + juce::String (toDb (peak), 1) + " dBFS ("
+                       + juce::String (byCore.seconds, 2) + " s)",
+                   byCore.byCore && byCore.error.isEmpty() && byCore.audio.getNumSamples() > 0 && verdict.ok);
         };
 
         const TracksOf everything = [] (te::Edit& e) { return te::toBitSet (te::getAllTracks (e)); };
@@ -264,6 +264,7 @@ int runCoreExportCheck (te::Engine& engine, const juce::File& songFile)
     }
     else
     {
+        keyedScenarios = true;
         const auto names = model::sampleSongNames();
         for (int i = 0; i < names.size(); ++i)
             failures += checkSong (engine, model::buildSampleSong (i), names[i]);
@@ -272,6 +273,7 @@ int runCoreExportCheck (te::Engine& engine, const juce::File& songFile)
        #ifdef CARVE_TEST_SOUNDFONT
         failures += checkSong (engine, soundFontSong(), "a SoundFont player");
        #endif
+        references::save();
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;

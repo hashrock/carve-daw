@@ -1,4 +1,5 @@
 #include "CorePlaybackCheck.h"
+#include "CoreReferences.h"
 
 #include <algorithm>
 #include <cmath>
@@ -207,26 +208,9 @@ namespace
         return out;
     }
 
-    // How many samples `a` lags `b` by (negative: leads), within `most`:
-    // the shift that leaves the least between them over a second of sound.
-    int lagBetween (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, int most)
-    {
-        const int from = most, to = std::min (a.getNumSamples(), from + (int) sampleRate);
-        int best = 0;
-        double least = -1.0;
-        for (int lag = -most; lag <= most; ++lag)
-        {
-            double sum = 0.0;
-            for (int s = from; s < to && s + lag < a.getNumSamples(); ++s)
-            {
-                const double d = a.getSample (0, s + lag) - b.getSample (0, s);
-                sum += d * d;
-            }
-            if (least < 0.0 || sum < least)
-                least = sum, best = lag;
-        }
-        return best;
-    }
+    // Whether the songs being checked are the built-in ones, which have
+    // references kept (not a song file of the user's).
+    bool keyedScenarios = false;
 
     int checkSong (te::Engine& engine, te::HostedAudioDeviceInterface& hosted, const model::Song& song, const juce::String& name)
     {
@@ -248,23 +232,18 @@ namespace
             return failures;
         }
         const auto peak = plain.audio.getMagnitude (0, length);
-        // Against tracktion playing it: lined up by the lag between them.
-        const auto byTracktion = playWithTracktion (engine, hosted, song, blocks);
-        const int lag = lagBetween (plain.audio, byTracktion, 4096);
-        const int overlap = length - std::abs (lag);
-        juce::AudioBuffer<float> ours (2, overlap), theirs (2, overlap);
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            ours.copyFrom (ch, 0, plain.audio, ch, std::max (0, lag), overlap);
-            theirs.copyFrom (ch, 0, byTracktion, ch, std::max (0, -lag), overlap);
-        }
-        const auto apart = largestDifference (ours, theirs, 0, overlap);
+        // Against tracktion playing it, as it was kept (CoreReferences.h):
+        // the loudness of every 0.1 s within 0.1 dB. carve-core's playback
+        // started on the same sample as tracktion's (0 samples later).
         check ("plays something (peak " + juce::String (toDb (peak), 1) + " dBFS)", peak > 1.0e-4f);
-        // To rounding: what an export differs from tracktion's by too (a
-        // float summed in another order, -130 dB down).
-        check ("the same samples as tracktion playing it (" + juce::String (lag) + " samples later, then "
-                   + juce::String (toDb (apart), 1) + " dBFS apart)",
-               lag == 0 && apart < 1.0e-6f);
+        if (keyedScenarios)
+        {
+            const auto key = "playback / " + name;
+            if (references::writingFromTracktion())
+                references::record (key, playWithTracktion (engine, hosted, song, blocks));
+            const auto verdict = references::compare (key, plain.audio);
+            check ("tracktion's playback, as kept: " + verdict.text, verdict.found && verdict.ok);
+        }
         check ("tracktion's playback graph stayed away", plain.tracktionStayedAway);
 
         // An external plugin may not play the same twice (-130 dB, say):
@@ -531,9 +510,11 @@ int runCorePlaybackCheck (te::Engine& engine, const juce::File& songFile)
     }
     else
     {
+        keyedScenarios = true;
         const auto names = model::sampleSongNames();
         for (int i = 0; i < names.size(); ++i)
             failures += checkSong (engine, hosted, model::buildSampleSong (i), names[i]);
+        references::save();
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;

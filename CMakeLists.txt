@@ -1517,14 +1517,16 @@ juce_add_console_app(carve-render
 # NoteOffPlayback and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
 target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
-    tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
+    tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/CoreReferences.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
     tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp
     # --check-core-export renders through the app's own render jobs.
     src/app/RenderJob.cpp)
 target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 # --check-reinitialise plays the SoundFont player from TinySoundFont's example font.
 target_compile_definitions(carve-render PRIVATE
-    CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2")
+    CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2"
+    # Where tracktion's renders of the carve-core checks' scenarios are kept.
+    CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
 carve_configure_target(carve-render)
