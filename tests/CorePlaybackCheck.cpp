@@ -11,9 +11,11 @@
 #include "model/SongModel.h"
 
 #ifdef CARVE_RUST_WAVETABLE
+ #include "app/RenderJob.h"
  #include "sync/CoreRender.h"
  #include "sync/EditSync.h"
  #include "sync/EffectChains.h"
+ #include "sync/RenderPreroll.h"
 #endif
 
 namespace te = tracktion;
@@ -52,6 +54,57 @@ namespace
     // playback and the song the pass plays (its own copy, to edit).
     using During = std::function<void (int block, sync::CorePlayback&, model::Song&)>;
 
+    // The Edit the pass running now plays, for a During that renders it.
+    te::Edit* editPlaying = nullptr;
+
+    // The first `seconds` of `edit`'s mix exported through carve-core at
+    // `rate`, as the Export window does (app::RenderJob); empty on a failure.
+    juce::AudioBuffer<float> exportWithCore (te::Edit& edit, const model::Song& song, double rate, double length)
+    {
+        auto& engine = edit.engine;
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("carve-playback-export.wav").getNonexistentSibling();
+        te::Edit::ScopedRenderStatus status (edit, true);
+        te::Renderer::Parameters params (edit);
+        params.destFile = file;
+        params.audioFormat = engine.getAudioFileFormatManager().getDefaultFormat();
+        params.bitDepth = 32;
+        params.sampleRateForAudio = rate;
+        params.blockSizeForAudio = blockSize;
+        params.time = { te::TimePosition(), te::TimePosition::fromSeconds (length) };
+        params.usePlugins = true;
+        params.useMasterPlugins = true;
+        params.checkNodesForAudio = false;
+        params.tracksToDo = te::toBitSet (te::getAllTracks (edit));
+        const auto preroll = sync::applyPreroll (params, engine);
+        juce::String error;
+        auto job = app::RenderJob::create (params, song, true, "Check", error);
+        juce::AudioBuffer<float> out;
+        if (job == nullptr || ! job->isCarveCore())
+            return out;
+        sync::RenderOutput output;
+        output.bitDepth = 32;
+        auto thread = job->makeThread ([&engine, preroll, output] (std::function<bool()> shouldStop)
+        {
+            return sync::finishPreroll (preroll, engine, output, std::move (shouldStop));
+        });
+        thread->startThread();
+        while (! thread->hasFinished())
+            pump (5);
+        const bool failed = job->getError().isNotEmpty() || thread->getAfterRenderError().isNotEmpty();
+        thread.reset();
+        job.reset();
+        juce::WavAudioFormat wav;
+        if (std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+            reader != nullptr && ! failed)
+        {
+            out.setSize (2, (int) reader->lengthInSamples);
+            reader->read (&out, 0, (int) reader->lengthInSamples, 0, true, true);
+        }
+        file.deleteFile();
+        return out;
+    }
+
     struct Pass
     {
         juce::AudioBuffer<float> audio;
@@ -80,6 +133,7 @@ namespace
         auto playback = sync::CorePlayback::start (*edit, engine.getDeviceManager().deviceManager, pass.error);
         if (playback == nullptr)
             return pass;
+        editPlaying = edit.get();
 
         juce::String error;
         editSync.onEditChanged = [&]
@@ -116,6 +170,7 @@ namespace
                 pass.tracktionStayedAway = false;
         }
         playback.reset();
+        editPlaying = nullptr;
         return pass;
     }
 
@@ -287,6 +342,57 @@ namespace
                    + juce::String (toDb (afterResume), 1) + " dBFS)",
                suspended.error.isEmpty() && whileSuspended == 0.0f && heldAt > 0.0
                    && heldAt <= suspendAt * blockSize / sampleRate && afterResume > 1.0e-3f);
+
+        // An export through carve-core while suspended, at another rate than
+        // playback's: the plugins it shares with playback are left as
+        // playback had them (initialised, at playback's rate, started over),
+        // so playing on sounds as it does after an export at playback's own
+        // rate; and the file is the one an Edit nobody plays gives.
+        constexpr double exportRate = 44100.0;
+        auto exportWhileSuspended = [&] (double rate, juce::AudioBuffer<float>& file)
+        {
+            return play (engine, hosted, song, blocks, [&, rate] (int b, sync::CorePlayback& p, model::Song& s)
+            {
+                if (b == suspendAt)
+                {
+                    p.setSuspended (true);
+                    file = exportWithCore (*editPlaying, s, rate, 2.0);
+                }
+                if (b == resumeAt)
+                {
+                    p.setSuspended (false);
+                    p.play();
+                }
+            });
+        };
+        juce::AudioBuffer<float> exportedWhilePlaying, exportedAtPlaybackRate;
+        const auto exported = exportWhileSuspended (exportRate, exportedWhilePlaying);
+        const auto exportedSameRate = exportWhileSuspended (sampleRate, exportedAtPlaybackRate);
+        // The same exports from an Edit nobody plays.
+        auto exportAlone = [&] (double rate)
+        {
+            model::Song copy (song.state.createCopy());
+            auto quiet = te::Edit::createSingleTrackEdit (engine);
+            sync::EditSync quietSync (copy, *quiet);
+            pump (20);
+            sync::flushSamplerLoads (*quiet);
+            quiet->getTransport().freePlaybackContext();
+            return exportWithCore (*quiet, copy, rate, 2.0);
+        };
+        auto fileApart = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+        {
+            return a.getNumSamples() > 0 && a.getNumSamples() == b.getNumSamples()
+                       ? largestDifference (a, b, 0, a.getNumSamples()) : 1.0f;
+        };
+        const auto otherRateApart = fileApart (exportedWhilePlaying, exportAlone (exportRate));
+        const auto sameRateApart = fileApart (exportedAtPlaybackRate, exportAlone (sampleRate));
+        const auto playedOnApart = largestDifference (exported.audio, exportedSameRate.audio, resumeAt * blockSize, length);
+        check ("exports while suspended are the files from an Edit nobody plays (at "
+                   + juce::String (exportRate / 1000.0, 1) + " kHz " + juce::String (toDb (otherRateApart), 1) + " dBFS apart, at "
+                   + juce::String (sampleRate / 1000.0, 1) + " kHz " + juce::String (toDb (sameRateApart), 1)
+                   + " dBFS), and playing on after either is the same (" + juce::String (toDb (playedOnApart), 1) + " dBFS apart)",
+               exported.error.isEmpty() && exportedSameRate.error.isEmpty() && otherRateApart <= noise
+                   && sameRateApart <= noise && playedOnApart <= noise);
 
         // A fader moved mid-song, through the model as the mixer moves it:
         // heard once EditSync has passed it on, and not before. (Heard, not

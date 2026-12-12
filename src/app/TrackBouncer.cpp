@@ -6,8 +6,8 @@
 namespace carve::app
 {
 
-TrackBouncer::TrackBouncer (te::Edit& editToRender, model::Song songPlayed)
-    : edit (editToRender), song (std::move (songPlayed))
+TrackBouncer::TrackBouncer (te::Edit& editToRender)
+    : edit (editToRender)
 {
 }
 
@@ -18,7 +18,7 @@ TrackBouncer::~TrackBouncer()
 }
 
 juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, const juce::File& file,
-                                  std::function<void (const juce::String&)> whenDone)
+                                  const model::Song& song, std::function<void (const juce::String&)> whenDone)
 {
     if (isBouncing())
         return "A bounce is already running";

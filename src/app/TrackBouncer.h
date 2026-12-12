@@ -30,18 +30,18 @@ namespace carve::app
 class TrackBouncer : private juce::Timer
 {
 public:
-    // `song` is what the Edit plays: carve-core reads it to render.
-    TrackBouncer (te::Edit&, model::Song);
+    explicit TrackBouncer (te::Edit&);
     ~TrackBouncer() override;
 
     bool isBouncing() const  { return renderThread != nullptr; }
 
     // Renders `track` over `range` into `destination` (a WAV, replaced if it
-    // is there). Returns an error, or empty when the render has started --
+    // is there). `song` is what the Edit plays: carve-core reads it to
+    // render. Returns an error, or empty when the render has started --
     // then onDone hears how it ended, on the message thread: empty for a file
     // written, otherwise why not.
     juce::String start (te::AudioTrack& track, te::TimeRange range, const juce::File& destination,
-                        std::function<void (const juce::String& error)> onDone);
+                        const model::Song& song, std::function<void (const juce::String& error)> onDone);
 
     // Stops a running bounce and throws its file away. onDone is not called.
     void cancel();
@@ -62,7 +62,6 @@ private:
     void stop (bool deleteFile);
 
     te::Edit& edit;
-    model::Song song;
     juce::File destination;
     std::function<void (const juce::String&)> onDone;
 

@@ -6,6 +6,7 @@
 #include <utility>
 #include <map>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <optional>
 
@@ -225,6 +226,15 @@ namespace
         std::atomic<bool> playing { false };
     };
 
+    // The rate and block size playback last prepared each plugin for, by its
+    // id: an export of the same Edit's plugins initialises them for its own,
+    // and puts them back to these after. Message thread only.
+    std::map<te::EditItemID, std::pair<double, int>>& theHostFormats()
+    {
+        static std::map<te::EditItemID, std::pair<double, int>> formats;
+        return formats;
+    }
+
     struct Instance
     {
         te::Plugin::Ptr plugin;
@@ -246,6 +256,7 @@ namespace
         // host's: the host is shared, and an analysis set up while the song
         // plays (Mix Check) turns the host's off under instances playing.
         bool playback = false;
+        bool initialised = false;    // counted in the plugin's initialiseCount, undone by destroy
     };
 
     // A group's or a return's track, by carve-core's name for it:
@@ -546,10 +557,14 @@ namespace
         i.midi.reserve (1024);
         if (i.effect && i.plugin->getSidechainSourceID().isValid())
             i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
-        if (i.plugin->baseClassNeedsInitialising())
-            i.plugin->baseClassInitialise ({ te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock });
+        const te::PluginInitialisationInfo format { te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock };
         if (i.playback)
         {
+            // Playback's instances share the plugin's one initialisation,
+            // which they never undo: a track re-made while playing carries on.
+            if (i.plugin->baseClassNeedsInitialising())
+                i.plugin->baseClassInitialise (format);
+            theHostFormats()[i.plugin->itemID] = { sampleRate, (int) maxBlock };
             // What follows starts a plugin over for an export. In playback it
             // is the plugin the user hears and edits: a track re-made while
             // playing (another instance over the same plugin) carries on.
@@ -557,6 +572,21 @@ namespace
                 i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
             i.subMidi.reserve (1024);
             return;
+        }
+        // Counted, so destroy's deinitialise leaves a plugin playback holds
+        // initialised; at this rate and block size even then (tracktion
+        // initialises again when they change), as tracktion's renderer does.
+        // Held by playback (the main Edit's, exported while carve-core plays
+        // it), it is started over as a new instance besides: initialising
+        // again would leave it as it was, and reset alone does not start
+        // every plugin over (--check-reinitialise, "reset while held").
+        const bool held = ! i.plugin->baseClassNeedsInitialising();
+        i.plugin->baseClassInitialise (format);
+        i.initialised = true;
+        if (held)
+        {
+            i.plugin->deinitialise();
+            i.plugin->initialise (format);
         }
         // Initialising again leaves a plugin as it was (playback keeps a
         // voice going through a graph rebuild); reset is what starts it over
@@ -607,8 +637,22 @@ namespace
         if (auto* external = dynamic_cast<te::ExternalPlugin*> (i->plugin.get()))
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (false);
-        if (! i->plugin->baseClassNeedsInitialising())
+        if (i->initialised)
             i->plugin->baseClassDeinitialise();
+        // Still held by playback (the main Edit's, exported meanwhile): back
+        // to playback's rate and block size, and started over as a new
+        // instance, so what the export left in it (voices, a reverb's tail)
+        // is not heard when playback goes on.
+        if (! i->plugin->baseClassNeedsInitialising())
+            if (const auto f = theHostFormats().find (i->plugin->itemID); f != theHostFormats().end())
+            {
+                const te::PluginInitialisationInfo format { te::TimePosition(), f->second.first, f->second.second };
+                i->plugin->baseClassInitialise (format);   // the rate and block size it keeps
+                i->plugin->baseClassDeinitialise();
+                i->plugin->deinitialise();
+                i->plugin->initialise (format);
+                i->plugin->reset();
+            }
         delete i;
     }
 }
@@ -1192,9 +1236,10 @@ bool CoreExport::renderNext()
             carve_engine_process (audio, rendered.getWritePointer (0), rendered.getWritePointer (1), (uint32_t) len);
             const int drop = (int) std::min<std::int64_t> (latencyLeft, len);
             latencyLeft -= drop;
+            // Overlapping: memmove, not FloatVectorOperations::copy (memcpy).
             if (drop > 0)
                 for (int ch = 0; ch < 2; ++ch)
-                    juce::FloatVectorOperations::copy (rendered.getWritePointer (ch), rendered.getReadPointer (ch, drop), len - drop);
+                    std::memmove (rendered.getWritePointer (ch), rendered.getReadPointer (ch, drop), sizeof (float) * (size_t) (len - drop));
             pending = len - drop;
             continue;
         }
@@ -1202,7 +1247,7 @@ bool CoreExport::renderNext()
         for (int ch = 0; ch < 2; ++ch)
         {
             block.copyFrom (ch, done, rendered, ch, 0, take);
-            juce::FloatVectorOperations::copy (rendered.getWritePointer (ch), rendered.getReadPointer (ch, take), pending - take);
+            std::memmove (rendered.getWritePointer (ch), rendered.getReadPointer (ch, take), sizeof (float) * (size_t) (pending - take));
         }
         pending -= take;
         done += take;
