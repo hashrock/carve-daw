@@ -63,6 +63,10 @@ jobs:
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
+
       # A cache of its own: with no PCH, carve-core's objects are not the ones
       # test.yml makes, and the two would evict each other from one cache.
       - name: Set up ccache

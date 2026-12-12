@@ -46,13 +46,10 @@ namespace
         double seconds = 0.0;
     };
 
-    // One file as ExportComponent renders it, by tracktion or carve-core, from
-    // an Edit of its own: tracktion's renderer does not start a plugin over
-    // (an instrument's random phases go on from the last render), so two
-    // renders from one Edit differ by that much even through tracktion.
-    // `tracks` picks from te::getAllTracks of that Edit.
+    // One file as ExportComponent renders it, from a song and an Edit of its
+    // own. `tracks` picks from te::getAllTracks of that Edit.
     Rendered render (te::Engine& engine, const model::Song& original, te::TimeRange range,
-                     const std::function<juce::BigInteger (te::Edit&)>& tracksOf, bool masterPlugins, bool withCore)
+                     const std::function<juce::BigInteger (te::Edit&)>& tracksOf, bool masterPlugins)
     {
         Rendered out;
         model::Song song (original.state.createCopy());
@@ -61,7 +58,6 @@ namespace
         sync::EditSync editSync (song, edit);
         pump (20);
         sync::flushSamplerLoads (edit);
-        edit.getTransport().freePlaybackContext();
         const auto tracks = tracksOf (edit);
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getChildFile ("carve-export-check.wav").getNonexistentSibling();
@@ -81,10 +77,10 @@ namespace
         const auto preroll = sync::applyPreroll (params);
 
         const auto started = juce::Time::getMillisecondCounterHiRes();
-        auto job = app::RenderJob::create (params, song, withCore, "Check", out.error);
+        auto job = app::RenderJob::create (params, song, out.error);
         if (job == nullptr)
             return out;
-        out.byCore = job->isCarveCore();
+        out.byCore = true;
 
         sync::RenderOutput output;
         output.bitDepth = 32;
@@ -198,10 +194,8 @@ namespace
         const bool keyed = keyedScenarios;
         auto compare = [&] (const juce::String& what, te::TimeRange range, const TracksOf& tracks, bool master)
         {
-            const auto byCore = render (engine, song, range, tracks, master, true);
+            const auto byCore = render (engine, song, range, tracks, master);
             const auto key = name + " / " + what;
-            if (references::writingFromTracktion() && keyed)
-                references::record (key, render (engine, song, range, tracks, master, false).audio);
             const auto peak = byCore.audio.getMagnitude (0, byCore.audio.getNumSamples());
             // CARVE_CORE_EXPORT_DUMP=<folder> keeps the file.
             if (const auto* dump = std::getenv ("CARVE_CORE_EXPORT_DUMP"))

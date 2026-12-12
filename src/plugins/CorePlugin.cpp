@@ -20,6 +20,7 @@
 #include "ElectricBassPlugin.h"
 #include "GabberKickPlugin.h"
 #include "LimiterPlugin.h"
+#include "MasterAnalyzerPlugin.h"
 #include "MeteredCompressorPlugin.h"
 #include "OvertopPlugin.h"
 #include "PianoPlugin.h"
@@ -401,6 +402,7 @@ namespace
             add (std::type_identity<GabberKickKernel>());
             add (std::type_identity<soundfont::SoundFontKernel>());
             add (std::type_identity<ReferencePlayerKernel>());
+            add (std::type_identity<MasterAnalyzerKernel>());
             return t;
         }();
         return types;

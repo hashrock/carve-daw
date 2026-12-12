@@ -174,7 +174,7 @@ python3 scripts/quint-traces.py            # 16 本 × 24 ステップ、seed 7
 - `playback`: 曲の MIDI クリップ。再生中に編集され、EditSync がクリップを作り直す。
 - `live`: コンピューターのキーボードや MIDI 機器で弾く鍵盤（`MidiInputController`）。弾いている間に選択が移り、Generator が消えたり戻ったり、楽器が差し替わったりする。
 
-対応する実装は `notes.qnt` の各モジュールの前に書いてある。`carve-render --check-note-offs`（`tests/NoteOffPlayback.cpp`）の 6 つのシナリオは、`playback` の中の決まった道筋のいくつかにあたる。
+対応する実装は `notes.qnt` の各モジュールの前に書いてある。`carve-render --check-note-offs`（`tests/CorePlaybackCheck.cpp`）の 6 つのシナリオは、`playback` の中の決まった道筋のいくつかにあたる。tracktion の再生をやめてからは、MIDI を覗くのではなく、carve-core の再生を耳で (出力の音量で) 確かめている。
 
 ## playback
 

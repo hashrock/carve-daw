@@ -12,7 +12,7 @@
 | どれでも | `./run.sh --check` (層・翻訳・孤立ファイル・ジョブ数・型の分岐・clang-tidy・`carve-tests`・Quint)。format は参考表示 |
 | `src/model` | 上に加えて、該当するプロパティテストを多めに: `RC_PARAMS="max_success=2000" ./run.sh --test "<名前>"` |
 | `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py` でトレースを作り直す |
-| 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー) | `./run.sh --render --check-signal-path`、`--check-note-offs`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
+| 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー、`src/sync/Core*`) | `./run.sh --render --check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
 | `applyToBuffer` を足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
 | ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 600 <対象>` も回す (DEVELOPMENT.md「ファジング」) |
 | UI | `./run.sh --playground --story <名前> --snapshot` で前後を見比べる ([docs/ui-playground.md](docs/ui-playground.md)) |

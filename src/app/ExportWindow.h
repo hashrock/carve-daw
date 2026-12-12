@@ -58,12 +58,6 @@ public:
         content.setMasteringMode (on);
     }
 
-    // See ExportComponent::renderWithCarveCore.
-    void setRenderWithCarveCore (std::function<bool()> callback)
-    {
-        content.renderWithCarveCore = std::move (callback);
-    }
-
     // See ExportComponent::onRenderingChanged.
     void setOnRenderingChanged (std::function<void (bool, bool)> callback)
     {

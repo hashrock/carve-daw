@@ -79,12 +79,12 @@ juce::String TrackBouncer::start (te::AudioTrack& track, te::TimeRange range, co
 
     preroll = sync::applyPreroll (params);
     juce::String why;
-    renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Bounce", why);
+    renderJob = RenderJob::create (params, song, why, audition);
 
     if (renderJob == nullptr)
     {
         stop (true);
-        return "Could not build a render graph for the track";
+        return why.isNotEmpty() ? why : juce::String ("Could not build a render graph for the track");
     }
 
     sync::RenderOutput output;

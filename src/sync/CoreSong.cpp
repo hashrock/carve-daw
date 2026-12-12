@@ -647,6 +647,9 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
         skipped.add ("master effects: a sidechain from a track left out");
         masterEffects.clear();
     }
+    if (listening.monitors)
+        for (const auto* id : { referencePlayerEffectId, masterAnalyzerEffectId })
+            masterEffects.add (object ({ { "type", "hosted" }, { "effect", juce::String (id) } }));
 
     juce::Array<juce::var> tempoChanges;
     for (const auto& change : song.getTempoChanges())

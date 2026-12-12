@@ -2,9 +2,9 @@ name: carve-core bridge
 
 # carve-daw built with carve-core (CARVE_RUST_WAVETABLE, CMakeLists.txt) on
 # Linux and Windows, where no desk builds it: the Rust library linked into
-# carve-render, and the engines compared on the sample songs
-# (scripts/compare-core-render.py: carve-core's render against tracktion's,
-# to tracktion's 24-bit rounding). A full build of the app's engine, so not
+# carve-render, and the exports of the sample songs held to tracktion's last
+# renders of them (--check-core-export, tests/references; the engines are no
+# longer compared, as tracktion renders nothing). A full build of the app's engine, so not
 # on every change: by hand, and on a change to what joins the two or to the
 # plugins and kernels carve-core plays. Those build differently with carve-core
 # (CARVE_RUST_WAVETABLE), and GCC and MSVC catch what the Mac build does not:
@@ -19,7 +19,8 @@ on:
       - src/plugins/**
       - src/kernels/**
       - CMakeLists.txt
-      - scripts/compare-core-render.py
+      - tests/references/**
+      - tests/Core*
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -102,7 +103,7 @@ jobs:
 
       - name: Smoke test
         shell: bash
-        run: ${{ matrix.render }} --core --demo demo.wav && test -s demo.wav
+        run: ${{ matrix.render }} --demo demo.wav && test -s demo.wav
 
       # Each effect ported to Rust against its C++ kernel, sample for sample.
       # GCC and MSVC are where contraction and libm differ from the Mac.
@@ -110,9 +111,9 @@ jobs:
         shell: bash
         run: ${{ matrix.render }} --check-rust-ports
 
-      # Every sample song, rendered by both engines in this one build.
-      - name: Compare the engines
+      # Every sample song exported as the app does, held to tracktion's
+      # renders of it as kept (tests/CoreReferences.h). GCC and MSVC differ
+      # from the Mac in the last bits; the loudness compared does not.
+      - name: Exports match the references
         shell: bash
-        run: |
-          python3 -m pip install numpy
-          python3 scripts/compare-core-render.py --carve-render "${{ matrix.render }}"
+        run: ${{ matrix.render }} --check-core-export

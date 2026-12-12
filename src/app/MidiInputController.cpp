@@ -216,13 +216,8 @@ void MidiInputController::handleEvents (const std::vector<Event>& pending)
 
 double MidiInputController::currentPlayheadSeconds()
 {
-    if (otherEngine != nullptr)
-        return otherEngine->getPlayheadSeconds();
-
-    if (auto* context = edit.getCurrentPlaybackContext(); context != nullptr && edit.getTransport().isPlaying())
-        return context->getPosition().inSeconds();
-
-    return -1.0;
+    // The engine playing the song; none: nothing plays.
+    return otherEngine != nullptr ? otherEngine->getPlayheadSeconds() : -1.0;
 }
 
 void MidiInputController::handleEvent (const Event& event, double nowMs, double playheadSeconds)
@@ -328,25 +323,10 @@ void MidiInputController::timerCallback()
 //==============================================================================
 void MidiInputController::sound (const Target& target, int pitch, int velocity, bool noteOn)
 {
+    // carve-core plays the key, one message per key: notes end as they are
+    // let go, and one chord held while another is played works.
     if (otherEngine != nullptr)
-        return otherEngine->playLive (target.generatorId, pitch, noteOn ? velocity : 0);
-
-    auto* track = sync::findGeneratorTrack (edit, target.generatorId);
-
-    if (track == nullptr)
-        return;
-
-    // Live MIDI needs somewhere to go: there is no playback context until the
-    // transport has been started once.
-    edit.getTransport().ensureContextAllocated();
-
-    // Not playGuideNote: that one keeps a list of what it started and can only
-    // end the lot of them at once, which is no way to play a keyboard. This is
-    // the path underneath it, one message per key, so notes end as they are
-    // let go and holding one chord while playing another works.
-    track->injectLiveMidiMessage (noteOn ? juce::MidiMessage::noteOn (1, pitch, (juce::uint8) velocity)
-                                         : juce::MidiMessage::noteOff (1, pitch),
-                                  {});
+        otherEngine->playLive (target.generatorId, pitch, noteOn ? velocity : 0);
 }
 
 //==============================================================================

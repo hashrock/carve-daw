@@ -106,10 +106,6 @@ public:
     // master's plugins out entirely, so it does not care either way.
     std::function<void (bool rendering, bool withMastering)> onRenderingChanged;
 
-    // Asked as each file starts: whether carve-core plays the song, and so
-    // renders it too (see RenderJob). Empty: tracktion.
-    std::function<bool()> renderWithCarveCore;
-
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -269,6 +265,10 @@ private:
     std::unique_ptr<te::Edit::ScopedRenderStatus> renderStatus;
     std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
+
+    // What the files of this export left out (RenderJob::getSkipped), said
+    // with the result.
+    juce::StringArray leftOut;
 
     // The file being rendered starts early and is trimmed into its
     // destination once done (see RenderPreroll.h); this is that render's

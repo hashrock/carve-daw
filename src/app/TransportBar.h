@@ -398,7 +398,7 @@ private:
     void setMasterVolumeFromKnob();
 
     te::Edit& edit;
-    Transport transport { edit };
+    Transport transport;
     model::Song song;
     juce::UndoManager& undoManager;
 

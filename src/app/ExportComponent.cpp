@@ -822,6 +822,8 @@ void ExportComponent::startJobs (std::vector<Job> newJobs)
     if (isRendering() || newJobs.empty())
         return;
 
+    leftOut.clear();
+
     if (formats->getWavFormat() == nullptr)
     {
         setStatus (TRANS ("No audio format available to write with"), errorColour);
@@ -895,15 +897,19 @@ bool ExportComponent::startCurrentJob()
     preroll = sync::applyPreroll (params);
 
     juce::String why;
-    renderJob = RenderJob::create (params, song, renderWithCarveCore != nullptr && renderWithCarveCore(), "Export", why);
+    renderJob = RenderJob::create (params, song, why);
 
     if (renderJob == nullptr)
     {
         sync::discardPreroll (preroll);
-        setStatus (TRANS ("Could not build a render graph for <name>").replace ("<name>", job.label), errorColour);
+        setStatus (TRANS ("Could not build a render graph for <name>").replace ("<name>", job.label)
+                       + (why.isNotEmpty() ? ": " + why : juce::String()), errorColour);
         stopRender (true);
         return false;
     }
+
+    leftOut.addArray (renderJob->getSkipped());
+    leftOut.removeDuplicates (false);
 
     renderThread = renderJob->makeThread (
         [render = preroll, output = [this]
@@ -1035,10 +1041,14 @@ void ExportComponent::renderFinished()
         return;
     }
 
+    // A track carve-core does not play yet is not in the file: said, not hidden.
+    const auto missing = leftOut.isEmpty() ? juce::String()
+                                           : "\n" + TRANS ("Left out: <tracks>").replace ("<tracks>", leftOut.joinIntoString ("; "));
+
     if (folder != juce::File())
         setStatus ((count == 1 ? TRANS ("Exported <n> stem to <folder>") : TRANS ("Exported <n> stems to <folder>"))
                        .replace ("<n>", juce::String (count))
-                       .replace ("<folder>", appfiles::describe (folder)) + "  (" + total + ")",
+                       .replace ("<folder>", appfiles::describe (folder)) + "  (" + total + ")" + missing,
                    okColour);
     else
     {
@@ -1055,7 +1065,8 @@ void ExportComponent::renderFinished()
                          << (lastReport->heldByCeiling ? ", " + TRANS ("held at the peak ceiling") : juce::String()) << ")";
         }
 
-        setStatus (TRANS ("Exported <file>").replace ("<file>", appfiles::describe (file)) + "  (" + total + ")" + loudness, okColour);
+        setStatus (TRANS ("Exported <file>").replace ("<file>", appfiles::describe (file)) + "  (" + total + ")" + loudness + missing,
+                   okColour);
     }
 }
 

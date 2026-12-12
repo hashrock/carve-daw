@@ -849,7 +849,13 @@ carve_strict_warnings(carve-kernels)
 # ones so far, the others only compiled for (cargo --target).
 #
 #   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON
-option(CARVE_RUST_WAVETABLE "Play the Wavetable synth with carve-core's Rust port (needs cargo)" OFF)
+# carve-core (the Rust engine in carve-core/) is what plays, exports and
+# analyses every song (M3 stage 3 item 13): the option is kept for the
+# scripts that still pass it, and can no longer be off. Needs cargo.
+option(CARVE_RUST_WAVETABLE "Link carve-core, the engine that plays the song (needs cargo)" ON)
+if(NOT CARVE_RUST_WAVETABLE)
+    message(FATAL_ERROR "CARVE_RUST_WAVETABLE must be ON: carve-core is the only engine. Install Rust (https://rustup.rs).")
+endif()
 if(CARVE_RUST_WAVETABLE)
     set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/carve-core" CACHE PATH "carve-core's sources (the Rust engine, in this repository)")
     # release: the sound as shipped. dev: unoptimised, and the library then
@@ -1514,9 +1520,9 @@ endif()
 if(NOT CARVE_IOS)
 juce_add_console_app(carve-render
     PRODUCT_NAME "carve-render")
-# NoteOffPlayback and SignalPathChecks are tests, but they need a playing
+# The playback checks and SignalPathChecks are tests, but they need a playing
 # engine, and carve-render is the console target that already links one.
-target_sources(carve-render PRIVATE src/RenderMain.cpp tests/NoteOffPlayback.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
+target_sources(carve-render PRIVATE src/RenderMain.cpp tests/SignalPathChecks.cpp tests/DuckerCheck.cpp
     tests/ReinitialiseCheck.cpp tests/DryReplayCheck.cpp tests/CorePlaybackCheck.cpp tests/CoreExportCheck.cpp tests/CoreReferences.cpp tests/PresetAudition.cpp tests/UtauResynthesis.cpp tests/UtauMemoryBench.cpp tests/WavetableAnalysis.cpp
     tests/WebGenerators.cpp tests/EnglishSinging.cpp tests/VideoExportCheck.cpp tests/RustPortsCheck.cpp
     # --check-core-export renders through the app's own render jobs.

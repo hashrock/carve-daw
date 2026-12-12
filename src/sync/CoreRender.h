@@ -63,9 +63,12 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
 class CoreExport
 {
 public:
-    // Nothing, and why, when carve-core cannot render it as tracktion would
-    // (something it does not carry yet: `skipped`); render with tracktion then.
-    static std::unique_ptr<CoreExport> prepare (const te::Renderer::Parameters&, const model::Song&, juce::String& error);
+    // Nothing, and why, when it cannot be rendered. A track carve-core does
+    // not carry yet is left out of the file, said in getSkipped: there is no
+    // other engine to render it. `audition`: a pattern played in Pattern
+    // mode instead of the song (a bounce of it).
+    static std::unique_ptr<CoreExport> prepare (const te::Renderer::Parameters&, const model::Song&, juce::String& error,
+                                                const std::optional<Audition>& audition = std::nullopt);
     ~CoreExport();
 
     CoreExport (const CoreExport&) = delete;
@@ -75,6 +78,9 @@ public:
     // do: the file is complete, or getError says why not.
     bool renderNext();
     const juce::String& getError() const  { return error; }
+
+    // What was left out, and why (empty when nothing was).
+    const juce::StringArray& getSkipped() const  { return skipped; }
 
     // 0..1 through the range.
     float getProgress() const  { return progress.load(); }
@@ -98,6 +104,7 @@ private:
     std::int64_t toWrite = 0;      // samples of the file still to write
     std::int64_t total = 0;
     juce::String error;
+    juce::StringArray skipped;
     std::atomic<float> progress { 0.0f };
 };
 

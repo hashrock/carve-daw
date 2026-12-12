@@ -3,11 +3,13 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include <tracktion_engine/tracktion_engine.h>
 
 #include "RenderThread.h"
 #include "model/SongModel.h"
+#include "sync/EditSync.h"
 
 namespace te = tracktion;
 
@@ -19,20 +21,21 @@ class CoreExport;
 namespace carve::app
 {
 
-// One file of an export or a bounce, rendered by whichever engine plays the
-// song: carve-core's when it does (sync::CoreExport), else tracktion's
-// Renderer. Both write the same early-started float WAV (RenderPreroll.h),
-// so what follows -- the trim, normalising, the format -- is one path.
+// One file of an export or a bounce, rendered by carve-core
+// (sync::CoreExport) into the early-started float WAV RenderPreroll.h trims;
+// what follows -- the trim, normalising, the format -- is the caller's.
+// te::Renderer::Parameters only carries the request (M3 stage 3 item 13d
+// replaces it).
 //
 // Made and destroyed on the message thread; the thread it makes runs it.
 class RenderJob
 {
 public:
-    // `params` after applyPreroll. With carve-core when `withCore` and it
-    // carries the song (a song it does not falls back to tracktion, said in
-    // the log). Nothing, and why, when neither engine can render it.
+    // `params` after applyPreroll. Nothing, and why, when it cannot be
+    // rendered. `audition`: the pattern a bounce in Pattern mode plays.
     static std::unique_ptr<RenderJob> create (const te::Renderer::Parameters& params, const model::Song& song,
-                                              bool withCore, const juce::String& description, juce::String& error);
+                                              juce::String& error,
+                                              const std::optional<sync::Audition>& audition = std::nullopt);
     ~RenderJob();
 
     // The thread that runs it, not yet started; afterRender as RenderThread's.
@@ -44,24 +47,13 @@ public:
     // Why the render failed, once its thread has finished; empty when it did not.
     juce::String getError() const;
 
-    bool isCarveCore() const
-    {
-       #ifdef CARVE_RUST_WAVETABLE
-        return core != nullptr;
-       #else
-        return false;
-       #endif
-    }
+    // Tracks carve-core does not carry yet, left out of the file, and why.
+    juce::StringArray getSkipped() const;
 
 private:
     RenderJob() = default;
 
-    std::atomic<float> progress { 0.0f };
-    std::unique_ptr<te::Renderer::RenderTask> task;
-   #ifdef CARVE_RUST_WAVETABLE
-    // Only in a build with carve-core, which defines it (sync/CoreRender.cpp).
     std::unique_ptr<sync::CoreExport> core;
-   #endif
 };
 
 } // namespace carve::app

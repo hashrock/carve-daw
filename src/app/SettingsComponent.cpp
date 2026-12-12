@@ -22,8 +22,7 @@ namespace
 } // namespace
 
 SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
-                                      std::function<void()> onRestart,
-                                      std::function<bool (bool)> onCorePlaybackCallback)
+                                      std::function<void()> onRestart)
     : devices (devicesToUse),
       language (localisation::choiceFromSetting (AppSettings::get()
                                                      .getValue (localisation::languageSettingKey)),
@@ -51,19 +50,7 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
                           auto& settings = AppSettings::get();
                           settings.setValue (updates::automaticKey, automatic);
                           settings.saveIfNeeded();
-                      }),
-      onCorePlayback (std::move (onCorePlaybackCallback)),
-      corePlayback (devicesToUse.getSettings().getBoolValue (corePlaybackSettingKey, false),
-                    [this] (bool on)
-                    {
-                        auto& settings = devices.getSettings();
-                        settings.setValue (corePlaybackSettingKey, on);
-                        settings.saveIfNeeded();
-
-                        // The box shows what plays: carve-core may not start.
-                        if (onCorePlayback)
-                            corePlayback.setOn (onCorePlayback (on));
-                    })
+                      })
 {
     // No heading: the window is called Settings, and saying it twice in the
     // same 20 pixels is not saying it twice as clearly.
@@ -98,9 +85,6 @@ SettingsComponent::SettingsComponent (AudioDevices& devicesToUse,
 
     if constexpr (updates::available)
         addAndMakeVisible (updateSettings);
-
-    if constexpr (corePlaybackAvailable)
-        addAndMakeVisible (corePlayback);
 
     addAndMakeVisible (*audioSelector);
 
@@ -191,9 +175,6 @@ void SettingsComponent::paint (juce::Graphics& g)
 
     if (updateSettings.isVisible())
         g.drawHorizontalLine (updateSettings.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
-
-    if (corePlayback.isVisible())
-        g.drawHorizontalLine (corePlayback.getBottom() + 10, 14.0f, (float) getWidth() - 14.0f);
 }
 
 void SettingsComponent::resized()
@@ -208,12 +189,6 @@ void SettingsComponent::resized()
     if constexpr (updates::available)
     {
         updateSettings.setBounds (area.removeFromTop (UpdateSettings::preferredHeight));
-        area.removeFromTop (21);
-    }
-
-    if constexpr (corePlaybackAvailable)
-    {
-        corePlayback.setBounds (area.removeFromTop (CorePlaybackSettings::preferredHeight));
         area.removeFromTop (21);
     }
 

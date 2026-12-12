@@ -7,9 +7,8 @@ namespace te = tracktion;
 namespace carve::app
 {
 
-// Something other than tracktion playing the song: carve-core's playback
-// (Settings > Experimental, or CARVE_CORE_PLAYBACK; MainComponent sets it up). Seconds into the
-// song, as tracktion's transport counts them.
+// The engine playing the song: carve-core's playback (MainComponent sets it
+// up). Seconds into the song.
 class OtherTransport
 {
 public:
@@ -23,106 +22,77 @@ public:
     virtual void setLoop (bool looping, double start, double end) = 0;
 };
 
-// The transport the app drives -- play, stop, the playhead, the loop --
-// whichever engine plays: tracktion's TransportControl, or another once
-// `use` has handed one over. What the views ask of a transport, and no more.
+// The transport the app drives -- play, stop, the playhead, the loop -- over
+// the engine `use` has handed over. Without one (the audio device did not
+// open, or a view shown on its own) it plays nothing and keeps the position
+// and the loop for when there is. What the views ask of a transport, and no
+// more.
 class Transport
 {
 public:
-    explicit Transport (te::Edit& editToPlay) : edit (editToPlay) {}
+    Transport() = default;
 
-    // Plays through `other` from now on (nullptr: tracktion again), with
-    // the loop as the app last set it. Not owned; it must outlive its use
-    // here. The position is the caller's to carry over.
+    // Plays through `other` from now on (nullptr: nothing), with the loop as
+    // the app last set it. Not owned; it must outlive its use here. The
+    // position is the caller's to carry over.
     void use (OtherTransport* other)
     {
-        alternative = other;
-        if (alternative != nullptr)
-        {
-            alternative->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
-        }
-        else
-        {
-            edit.getTransport().looping = looping;
-            edit.getTransport().setLoopRange (loopRange);
-        }
+        engine = other;
+        if (engine != nullptr)
+            engine->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
     }
-    bool isTracktion() const  { return alternative == nullptr; }
 
-    bool isPlaying() const
-    {
-        return alternative != nullptr ? alternative->isPlaying() : edit.getTransport().isPlaying();
-    }
+    bool isPlaying() const  { return engine != nullptr && engine->isPlaying(); }
 
     void play()
     {
-        if (alternative != nullptr)
-            return alternative->play();
-        auto& transport = edit.getTransport();
-        transport.ensureContextAllocated();
-        transport.play (false);
+        if (engine != nullptr)
+            engine->play();
     }
 
     void stop()
     {
-        if (alternative != nullptr)
-            return alternative->stop();
-        edit.getTransport().stop (false, false);
+        if (engine != nullptr)
+            engine->stop();
     }
 
     te::TimePosition getPosition() const
     {
-        return alternative != nullptr ? te::TimePosition::fromSeconds (alternative->getPosition())
-                                      : edit.getTransport().getPosition();
+        return engine != nullptr ? te::TimePosition::fromSeconds (engine->getPosition()) : position;
     }
 
-    void setPosition (te::TimePosition position)
+    void setPosition (te::TimePosition newPosition)
     {
-        if (alternative != nullptr)
-            return alternative->setPosition (position.inSeconds());
-        edit.getTransport().setPosition (position);
+        position = newPosition;
+        if (engine != nullptr)
+            engine->setPosition (newPosition.inSeconds());
     }
 
-    bool isLooping() const
-    {
-        return alternative != nullptr ? looping : edit.getTransport().looping.get();
-    }
+    bool isLooping() const  { return looping; }
 
     void setLooping (bool shouldLoop)
     {
         looping = shouldLoop;
-        if (alternative != nullptr)
-            return alternative->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
-        edit.getTransport().looping = shouldLoop;
+        if (engine != nullptr)
+            engine->setLoop (looping, loopRange.getStart().inSeconds(), loopRange.getEnd().inSeconds());
     }
 
-    te::TimeRange getLoopRange() const
-    {
-        return alternative != nullptr ? loopRange : edit.getTransport().getLoopRange();
-    }
+    te::TimeRange getLoopRange() const  { return loopRange; }
 
     void setLoopRange (te::TimeRange range)
     {
         loopRange = range;
-        if (alternative != nullptr)
-            return alternative->setLoop (looping, range.getStart().inSeconds(), range.getEnd().inSeconds());
-        edit.getTransport().setLoopRange (range);
-    }
-
-    // tracktion's playback graph, which another engine plays without.
-    void ensureContextAllocated()
-    {
-        if (alternative == nullptr)
-            edit.getTransport().ensureContextAllocated();
+        if (engine != nullptr)
+            engine->setLoop (looping, range.getStart().inSeconds(), range.getEnd().inSeconds());
     }
 
 private:
-    te::Edit& edit;
-    OtherTransport* alternative = nullptr;
-    // The loop as the app last set it, for an engine that keeps none itself
-    // to read back.
+    OtherTransport* engine = nullptr;
+    // The loop as the app last set it, which the engine keeps none of to
+    // read back, and the position while there is no engine.
     bool looping = false;
     te::TimeRange loopRange;
+    te::TimePosition position;
 };
 
 } // namespace carve::app

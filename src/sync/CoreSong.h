@@ -22,7 +22,16 @@ struct Listening
 {
     std::optional<Audition> audition;
     bool mastering = true;
+    // The app's own two at the master's end, after everything a file gets:
+    // the reference player (A/B) and the analyzer. Only as it plays.
+    bool monitors = false;
 };
+
+// Their effect ids in carve-core's song; their Shared is LiveShared's under
+// LiveShared::effectKey of these (MainComponent makes the windows' shells
+// with it), and ModelInstances answers for them.
+inline constexpr const char* referencePlayerEffectId = "app-reference-player";
+inline constexpr const char* masterAnalyzerEffectId = "app-master-analyzer";
 
 // The song as carve-core reads it (its song.rs), made from the model: each
 // sounding generator a track whose instrument is { "type": "hosted",

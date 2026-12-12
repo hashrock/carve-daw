@@ -19,6 +19,8 @@
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
 
+曲を鳴らし、書き出し、解析するのは carve-core (Rust、`carve-core/`) だけなので、ビルドには Rust (cargo、<https://rustup.rs>) が要る。`CARVE_RUST_WAVETABLE` は常に ON で、OFF にすると configure が止まる (M3 段階 3 の 13c で tracktion の再生をやめた。[carve-core/docs/README.md](../carve-core/docs/README.md))。
+
 Mac では `tracktion_engine.h` をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
 全ソースの先頭に入るので、JUCE / tracktion の `#include` を書き忘れても Mac では通って
 しまう。確かめるときは `-DCARVE_USE_PCH=OFF` で (Linux / Windows は既定で OFF)。
@@ -137,7 +139,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 
 エンジンを通す検査と計測は `carve-render` の次のコマンド (`carve-render` を引数なしで起動すると一覧が出る)。
 
-- `carve-render --check-note-offs`（`tests/NoteOffPlayback.cpp`）。再生中にノート・クリップ・パターンを消して、鳴っていた音のノートオフが楽器に届くかを、ホスト型オーディオデバイスでブロック単位に回して確かめる。終了コードは鳴りっぱなしになったシナリオ数。
+- `carve-render --check-note-offs`（`tests/CorePlaybackCheck.cpp`）。carve-core の再生中にノート・クリップ・パターンを消して、鳴っていた音が止まるかを、ホスト型オーディオデバイスでブロック単位に回して確かめる。次の配置の手前で無音になっていれば止まっている (伸ばしたノートが聞こえるシナリオで、この窓が鳴りっぱなしを聞き取れることも確かめる)。終了コードは失敗したシナリオ数。
 - `carve-render --audition-presets <フォルダ> [絞り込み] [--compare <前のフォルダ>] [--state <ファイル>...]`（`tests/PresetAudition.cpp`）。内蔵音源のファクトリープリセットを 1 つずつ、役割に合うフレーズ (キットはビート、ベースはライン、鍵盤は和音とメロディ、歌声は歌詞つきの旋律) で WAV に書き出し、ピーク・最大 400ms の RMS・200Hz 以下の割合・レンダー時間 (実時間比) を表にする。フォルダには `presets.md`、`presets.json`、全行にプレーヤーの付いた `index.html` が入る。読み込んだプリセットが自分自身と認識されるかも見る。終了コードは無音・クリップ・認識漏れの数。プリセットを足したり音源の音量を変えたりしたら回す。
   - `--compare <前のフォルダ>`: 前の実行と比べ、プリセットごとに「バイト単位で同じ / 変わった (差の最大値と、ピーク・RMS・低域の差) / 新しい / なくなった」を出す。`index.html` は前後のプレーヤーを並べ、「変わったものだけ」に絞れる。DSP やプリセットを直す前に一度書き出しておき、直したあとに `--compare` で回すと、音が変わったものだけが分かる。
   - ファクトリープリセットは `src/plugins/presets/<楽器>Presets.cpp` に楽器ごとに分かれている (1 つを直すと再ビルドはそのファイルだけ、約 2 秒)。適用と認識の仕組みは `src/plugins/FactoryPresets.cpp`。
@@ -146,8 +148,10 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
 - `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。楽器と内蔵エフェクトを 1 種類ずつ、同じ入力で 4 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを initialise と `reset()` し直したもの、2 つ目の新しいインスタンス、1 回鳴らしたあと initialise したまま `reset()` だけしたもの。Mix Check は解析用の Edit を使い回し、書き出しのたびにプラグインを initialise と `reset()` し直すので (`sync/CoreRender.cpp`)、`reset()` で戻りきらない状態 (鳴り残ったボイス、ノイズの乱数の位置、平滑化中の値) があると、同じ曲を測るたびに結果が変わる。インスタンス同士で状態を共有していると、新しい Edit でも変わる。終了コードは違った種類の数。known の一覧はない (時刻から乱数を作る Modelled Drums をなくして空になった)。最後の 1 通り (`reset()` だけ) は、自前のプラグインの型 (`src/kernels/plugin/PluginKernel.h`) に載ったものなら必ず通る (reset で kernel を作り直すため)。新しいプラグインはこの型に載せる。
-- `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`、carve-core を入れたビルドだけ）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
-- `carve-lab <song.carve>`（`src/app/lab/`、carve-core を入れたビルドだけ、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
+- `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。終了コードは失敗した検査の数。
+- `carve-render --check-core-playback [song.carve]`（`tests/CorePlaybackCheck.cpp`）。carve-core の再生をホスト型デバイスでブロック単位に回し、tracktion が最後に鳴らした音 (同じ参照ファイル) と、その曲の書き出し (レイテンシ分ずらしてサンプル単位、プラグインが先に走って LFO がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内) と比べる。再生中に同じ曲を渡し直しても、解析を走らせても 1 サンプルも変わらないこと、書き出しのための一時停止、フェーダー、ループ、停止中の無音、鍵盤もここで確かめる。終了コードは失敗した検査の数。
+- `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
+- `carve-lab <song.carve>`（`src/app/lab/`、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
 - `carve-render --check-ducker <フォルダ>`（`tests/DuckerCheck.cpp`）。Kick Designer のループとベースを Ducker に通して描画し、ベースの音量を DSP をオフラインで回した結果と比べる。WAV と `levels.csv` をフォルダに書き、終了コードは失敗した項目数。中身は [ducker.md](ducker.md) の「確認」。
 - `carve-render --bench-utau-memory <音源フォルダ> [句数] [1 ノートの拍数] [解析キャッシュ MB]`（`tests/UtauMemoryBench.cpp`）。パートを歌わせて、UTAU Singer が持つメモリを出す計測。合否はない。
 - `carve-render --analyse-wavetables <フォルダ>`（`tests/WavetableAnalysis.cpp`）。ファクトリーのウェーブテーブルごとに Position に沿った変化を測り、スイープとベロシティ違いを WAV に書いて `report.html` にまとめる。テーブルやプリセットを足したら見る。
@@ -219,7 +223,7 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 `--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
 `carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
 `carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs`、
-`carve-render --check-reinitialise` を回す。
+`carve-render --check-core-export`、`carve-render --check-reinitialise` を回す。
 エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
 fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
@@ -261,7 +265,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-reinitialise` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
+| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-reinitialise` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
 | `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
 | `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れを PR のうちに見つける) | 温まっていれば数分、冷えていると 30 分前後 |
 
@@ -333,8 +337,8 @@ $BIN --demo demo.wav              # デモ曲をレンダリング
 $BIN --sample                     # 付属サンプル曲の一覧
 $BIN --sample "Neon Streets" a.wav  # サンプル曲をレンダリング (番号でも可)
 $BIN --write-demo demo.carve      # デモ曲を .carve として書き出し
-$BIN song.carve out.wav           # .carve をレンダリング
-$BIN edit.tracktionedit out.wav   # tracktion の edit ファイルをそのままレンダリング
+$BIN song.carve out.wav           # .carve を carve-core でレンダリング (32 bit float WAV。--core は付けても何もしない)
+$BIN song.carve out.json          # carve-core のミックス解析 (Mix Check と同じもの) を JSON で
 $BIN --scan                       # VST3/AU をスキャン (GUI と設定を共有)
 $BIN --plugin-demo <名前> out.wav  # 名前でマッチした VSTi でデモ曲をレンダ
 $BIN --audition-presets out/      # 内蔵音源のファクトリープリセットを全部書き出して測る

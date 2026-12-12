@@ -1012,6 +1012,33 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - carve-tests (368 件)、carve-sync-tests (29 件。保存で状態を集めるテストを、束ねた曲への書き換えのテストに書き直した)、型の分岐・層・翻訳ほかの検査、変えたファイルの clang-tidy、`scripts/check-specs.sh`、`scripts/fuzz.sh --replay`。
 - PCH なしの構文チェックを Rust あり・なし・App Store の 3 通りで、変えた .cpp に回した。
 
+### 段階 3 の 13c: carve-core だけで鳴らす (2026-12-13)
+
+再生、書き出し、バウンス、Mix Check、`carve-render` は carve-core だけで動く。tracktion のグラフで鳴らす道と、それを選ぶスイッチはなくなった。
+
+- **参照を先に取った**: tracktion がまだ書き出せたビルド (4ed7386) で、`--check-core-export` と `--check-core-playback` の組み込みのシナリオ (サンプル曲 4 つの曲全体・途中からの範囲・ステム、ミュートしたトラックのリミッター、SoundFont、サンプル曲の再生) を tracktion で鳴らし、`tests/references/core-references.json` (57 KB) に残した。チャンネルごとに、4800 サンプル (48 kHz で 0.1 秒) ごとの RMS を 0.01 dB 単位で、長さとピークと一緒に持つ。WAV そのものは持たない。
+- **検査の土台を替えた**: 2 つの検査は carve-core だけで鳴らし、残した参照と比べる (どの窓の音量も 0.1 dB 以内、長さが同じ)。加えて carve-core の中での約束を確かめる: 再生は書き出しと同じ音 (レイテンシ分ずらしてサンプル単位。プラグインが書き出しの先回しで先に走り、LFO の位相がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内)、再生中に渡し直しても解析を走らせても 1 サンプルも変わらない、一時停止中の書き出しは誰も鳴らしていない曲からの書き出しと同じ、など (もとからあったもの)。`scripts/compare-core-render.py` (2 つのエンジンを比べる) は役目がなくなったので消し、CI の carve-core bridge では `--check-core-export` を回す。
+- **失ったもの**: tracktion とのサンプル単位の一致 (-130 dB) は、もう確かめられない。参照は音量の包絡なので、0.1 dB に満たない差、窓の中での位相やずれ、音楽より 60 dB 以上小さい変化は見えない。参照は作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直し、以後は「変わっていないこと」の検査になる。ユーザーの曲を渡したときは比べる参照がない。
+- **スイッチ**: `corePlayback` の設定と設定画面の「試験中の機能」はなくなった。保存されている値は読まない (消しもしない)。`CARVE_CORE_PLAYBACK` 環境変数も読まない。デバイスが開けず carve-core が始まらないときは、何も鳴らない (トランスポートは位置とループを覚えておくだけ)。
+- **書き出し・バウンス**: `app::RenderJob` は carve-core だけで書く。tracktion に戻す道がなくなったので、carve-core がまだ鳴らせないトラック (読めない音声ファイル、伸縮・ループ・フェード・逆再生した音声クリップ、それをサイドチェーンで聞くもの) は、書き出しから外して、結果の表示に「書き出さなかったもの」として出す (前は tracktion で書き出していた)。Pattern モードのパターンのバウンスも carve-core で書く (`CoreExport::prepare` に audition を渡す)。`te::Renderer::Parameters` は依頼を運ぶ入れ物として残っている。
+- **鍵盤とプレビュー**: `MidiInputController` と `previewNote` は carve-core にだけ送る。tracktion のライブ MIDI の道 (`injectLiveMidiMessage`、`playGuideNote`) は使わない。`tests/LiveInputNoteOffs.cpp` は、トラックを聞くかわりに `OtherEngine` として鍵盤を受け取って確かめる。
+- **`carve-render`**: 既定が carve-core になった (`--core` は受け付けて何もしない)。WAV は 32 bit float で、`--core` のときと同じファイル。`.ogg` / `.m4a` / `.mp3` と `--game-loop` は、書き出しウインドウと同じ `CoreExport` と先回し (RenderPreroll) で書く。`.tracktionedit` の入力と `CARVE_LOG_MIDI` (tracktion 側の MIDI の記録) はなくなった。
+- **`--check-note-offs`**: tracktion の再生に MIDI を覗くプラグインを挿していたもの (`tests/NoteOffPlayback.cpp`) を消し、carve-core の再生で同じ 6 つのシナリオを耳で確かめるものにした (`tests/CorePlaybackCheck.cpp`)。次の配置の手前の窓で無音なら止まっている。ノートを伸ばしたシナリオで、その窓が鳴りっぱなしを聞き取れることも確かめる。
+- **ビルド**: `CARVE_RUST_WAVETABLE` は常に ON (OFF にすると configure が止まる)。CI の macOS のジョブ (test、no-pch、nightly) にも Rust を入れた。
+
+**まだ tracktion に頼っているところ (13d で消すもの)**
+
+- Edit と EditSync。アプリはいまも曲を Edit に写す。殻は作られるが、グラフは作られない (再生のコンテキストを確保しない)。EditSync が要る理由は次のとおり。
+  - 歌い手: `ModelInstances::singer` が Edit の `UtauPlugin` / `VocalModelPlugin` から歌い手を取る。
+  - carve-core の入口 (`CorePlayback::start`、`CoreExport::prepare`、`CoreAnalysis::prepare`、`renderWithCore`) が `te::Edit` を受け取る: 歌い手、マスタリングのオンオフ (`isMasteringActive`)、書き出すトラック (`tracksToDo`)、ゲームループの範囲、曲の長さ、テンポ (`tempoSequence`)。
+  - Pattern モードの audition (`sync::Audition` は `EditSync.h` にある)。
+  - Break の音は殻が持ち主の `Shared` に書く。リファレンスの再生 (`ReferencePlayer`) は carve-core ではまだ鳴らない (tracktion のグラフがないので、いまは鳴らない)。
+  - `PluginEditorWindow` とプリセットバーは `HostedPlugin` を受け取る。Lab のオートメーションの一覧は `getAutomatableParameters`。
+- 殻 (`KernelPlugin`、`HostedPlugin` ほか)、`TracktionBridge`、`PluginManager` への型の登録、`te::Engine`。
+- メーターの tracktion 側 (`LevelMeterView::update (te::LevelMeasurer*)`、ミキサーの `getLevelMeterPlugin`)。carve-core の peaks があるかぎり使われない。playground のストーリーがまだこちらで描いている。
+- `Transport` / `TransportBar` / `MidiInputController` は `te::TimePosition` と Edit の `tempoSequence` を使う。
+- 検査: `carve-sync-tests` (EditSync の性質、Quint のトレースを EditSync で再生する `[quint]`)、`--check-dry-replay`、`--check-signal-path`、`--check-reinitialise`、`--audition-presets` は Edit / tracktion のプラグインを通す。undo と「未保存」(`isSameDocument`) の検査は `[quint]` が持っているので、EditSync を消すときに model だけで再生するものに移す。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

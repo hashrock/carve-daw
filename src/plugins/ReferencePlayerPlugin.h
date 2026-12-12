@@ -45,6 +45,10 @@ public:
     // zero, and plays the reference from its first clip.
     void setClips (std::vector<Clip>, float trimDb, bool levelMatched, double timeShiftSeconds);
 
+    // The rate the files are brought to: the device's, which carve-core
+    // plays at (tracktion told it in initialise).
+    void setPlaybackRate (double);
+
     // B (true) or A.
     void setListening (bool shouldPlayReference)  { getShared().listening.store (shouldPlayReference, std::memory_order_relaxed); }
     bool isListening() const                      { return getShared().listening.load (std::memory_order_relaxed); }

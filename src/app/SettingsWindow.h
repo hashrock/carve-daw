@@ -19,12 +19,12 @@ class SettingsWindow : public juce::DocumentWindow
 {
 public:
     SettingsWindow (AudioDevices& devices, std::function<void()> onCloseCallback,
-                    std::function<void()> onRestart, std::function<bool (bool)> onCorePlayback = {})
+                    std::function<void()> onRestart)
         : juce::DocumentWindow (TRANS ("Settings"),
                                 juce::Colour (0xff232327),
                                 juce::DocumentWindow::closeButton),
           onClose (std::move (onCloseCallback)),
-          content (devices, std::move (onRestart), std::move (onCorePlayback))
+          content (devices, std::move (onRestart))
     {
         setContentNonOwned (&content, true);
         useSystemTitleBar (*this);

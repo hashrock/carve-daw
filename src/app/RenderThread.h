@@ -3,38 +3,22 @@
 #include <atomic>
 #include <functional>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_core/juce_core.h>
 
 namespace carve::app
 {
 
 //==============================================================================
 // A render on a thread of its own: a step renders one block per call and
-// says when the file is complete -- tracktion's RenderTask::runJob, or
-// carve-core's (sync::CoreExport::renderNext). The export and a bounce both
-// run theirs here.
-//
-// Cancelling is safe even while the task is inside tracktion's callBlocking
-// (which it is for the first block, building the playback graph): that wait
-// polls juce::Thread::threadShouldExit(), so signalling this thread unblocks it
-// within 50ms instead of deadlocking against a message thread that is waiting
-// for us.
+// says when the file is complete (sync::CoreExport::renderNext). The export
+// and a bounce both run theirs here.
 class RenderThread : public juce::Thread
 {
 public:
-    // afterRender runs here, on this thread, once the task has finished
+    // afterRender runs here, on this thread, once the render has finished
     // without an error or a cancel: the trim of the early start (see
     // RenderPreroll.h), which on a long render is too much copying for the
     // message thread. It is handed a "should I stop" to poll.
-    RenderThread (te::Renderer::RenderTask& task,
-                  std::function<juce::String (std::function<bool()>)> afterRenderToRun)
-        : RenderThread ([&task] { return task.runJob() == juce::ThreadPoolJob::jobHasFinished; },
-                        [&task] { return task.errorMessage; }, std::move (afterRenderToRun))
-    {
-    }
-
     // `step` renders a block, true once done; `renderError` is then read.
     RenderThread (std::function<bool()> stepToRun, std::function<juce::String()> renderErrorToRead,
                   std::function<juce::String (std::function<bool()>)> afterRenderToRun)

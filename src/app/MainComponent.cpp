@@ -1,6 +1,5 @@
 #include "MainComponent.h"
 #include "AppSettings.h"
-#include "CorePlaybackSettings.h"
 #include "MessageBoxes.h"
 #include "base/PerfProbe.h"
 #include "SampleSongMenu.h"
@@ -19,6 +18,7 @@
 #include "model/SongBundle.h"
 
 #ifdef CARVE_RUST_WAVETABLE
+ #include "plugins/LiveShared.h"
  #include "sync/CoreRender.h"
 #endif
 
@@ -86,15 +86,24 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
     watchedEditState = edit->state;
     watchedEditState.addListener (&pluginStateWatcher);
 
-    // The reference player, last on the master, for as long as the Edit lasts.
-    referencePlayerPlugin = edit->getPluginCache().createNewPlugin (plugins::ReferencePlayerPlugin::xmlTypeName, {});
+    // The reference player, last on the master, for as long as the Edit
+    // lasts. Made under the key carve-core plays it by (Listening::monitors):
+    // this one loads the files and the windows read it, carve-core's plays
+    // from the same Shared.
+    {
+        const plugins::LiveShared::ScopedCreation creating (plugins::LiveShared::effectKey (sync::referencePlayerEffectId));
+        referencePlayerPlugin = edit->getPluginCache().createNewPlugin (plugins::ReferencePlayerPlugin::xmlTypeName, {});
+    }
     referencePlayer = dynamic_cast<plugins::ReferencePlayerPlugin*> (referencePlayerPlugin.get());
 
     if (referencePlayerPlugin != nullptr)
         edit->getMasterPluginList().insertPlugin (referencePlayerPlugin, -1, nullptr);
 
     // And after it, the analyzer: what it measures is what is heard.
-    analyzerPlugin = edit->getPluginCache().createNewPlugin (plugins::MasterAnalyzerPlugin::xmlTypeName, {});
+    {
+        const plugins::LiveShared::ScopedCreation creating (plugins::LiveShared::effectKey (sync::masterAnalyzerEffectId));
+        analyzerPlugin = edit->getPluginCache().createNewPlugin (plugins::MasterAnalyzerPlugin::xmlTypeName, {});
+    }
     analyzer = dynamic_cast<plugins::MasterAnalyzerPlugin*> (analyzerPlugin.get());
 
     if (analyzerPlugin != nullptr)
@@ -422,11 +431,10 @@ MainComponent::MainComponent (te::Engine& engineToUse, AudioDevices& devicesToUs
     playlistHelpEntries = globalShortcutHelp();
     setBrowserShown (browser.wasShownLastSession());
 
-   #ifdef CARVE_RUST_WAVETABLE
-    if (std::getenv ("CARVE_CORE_PLAYBACK") != nullptr
-        || devices.getSettings().getBoolValue (corePlaybackSettingKey, false))
-        startCorePlayback();
-   #endif
+    // carve-core plays the song: the only engine there is. The switch that
+    // chose it ("corePlayback" in the settings) is gone; a stored value is
+    // ignored.
+    startCorePlayback();
 
     // An empty song, not the demo: the app opens on the user's next piece,
     // and the demo is a menu item away for anyone who wants to see one.
@@ -457,7 +465,6 @@ MainComponent::~MainComponent()
     coreTransport.reset();
     corePlayback.reset();
    #endif
-    edit->getTransport().stop (false, false);
 }
 
 void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
@@ -536,13 +543,6 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
     updateAudition();
     videoChanged();
 
-    // The playback context is allocated up front rather than lazily on the
-    // first note preview, so the first preview doesn't pay for the allocation
-    // cascade (the live MIDI node's listener registration schedules a second
-    // graph rebuild) -- and so the mixer's master meter has a context to read
-    // while stopped.
-    transportBar->getTransport().ensureContextAllocated();
-
     transportBar->setSong (song);
     playlist.setSong (song);
     clipProperties.setSong (song);
@@ -586,14 +586,10 @@ bool MainComponent::startCorePlayback()
 
     if (corePlayback == nullptr)
     {
+        // Nothing plays then: the transport keeps its place for nobody.
         juce::Logger::writeToLog ("carve-core playback did not start: " + error);
         return false;
     }
-
-    // tracktion's graph would play the same plugins on the same device: it
-    // goes, and stays gone (Transport::ensureContextAllocated leaves it).
-    edit->getTransport().stop (false, false);
-    edit->getTransport().freePlaybackContext();
 
     coreTransport = std::make_unique<CoreTransport> (*corePlayback);
     transportBar->getTransport().use (coreTransport.get());
@@ -602,50 +598,6 @@ bool MainComponent::startCorePlayback()
     updatePeakSources();
     juce::Logger::writeToLog ("carve-core plays the song");
     return true;
-}
-
-void MainComponent::stopCorePlayback()
-{
-    // The bar first, so nothing asks the engine about to go.
-    transportBar->getTransport().use (nullptr);
-    midiInput->setOtherEngine (nullptr);
-    coreTransport.reset();
-    corePlayback.reset();
-    coreReloadPending = false;
-    updatePeakSources();
-
-    // tracktion's graph back, for the meters and the keyboard.
-    transportBar->getTransport().ensureContextAllocated();
-    juce::Logger::writeToLog ("tracktion plays the song");
-}
-
-bool MainComponent::setCorePlayback (bool on)
-{
-    if (on == (corePlayback != nullptr))
-        return on;
-
-    // Where it was and whether it played: the other engine carries on
-    // from there (it starts from silence, not mid-note).
-    auto& transport = transportBar->getTransport();
-    const bool wasPlaying = transport.isPlaying();
-    const auto position = transport.getPosition();
-    transport.stop();
-
-    if (on)
-    {
-        if (startCorePlayback())
-            reloadCorePlayback();
-    }
-    else
-    {
-        stopCorePlayback();
-    }
-
-    transport.setPosition (position);
-    if (wasPlaying)
-        transport.play();
-
-    return corePlayback != nullptr;
 }
 
 void MainComponent::reloadCorePlayback()
@@ -665,9 +617,12 @@ void MainComponent::reloadCorePlayback()
     const auto started = juce::Time::getMillisecondCounterHiRes();
     juce::String error;
 
+    if (referencePlayer != nullptr)
+        referencePlayer->setPlaybackRate (AudioDevices::currentSampleRate());
+
     // How the user listens -- Pattern mode, mastering -- as the Edit was
     // last synced for it: carve-core reads the song, not the Edit.
-    if (! corePlayback->load (song, error, { editSync->getAudition(), editSync->isMasteringActive() }))
+    if (! corePlayback->load (song, error, { editSync->getAudition(), editSync->isMasteringActive(), true }))
         juce::Logger::writeToLog ("carve-core playback: " + error);
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
@@ -997,26 +952,11 @@ void MainComponent::retargetGeneratorWindow()
 
 void MainComponent::previewNote (int pitch, int velocity)
 {
-    // A generator with no track (a visual sampler) has nothing to hear.
-    auto* track = sync::findGeneratorTrack (*edit, selectedGeneratorId);
-
-    if (track == nullptr)
-        return;
-
-   #ifdef CARVE_RUST_WAVETABLE
+    // The engine ends it: the roll only tells us a note was touched, never
+    // that it was let go. A generator it plays nothing for (a visual
+    // sampler) is not heard.
     if (corePlayback != nullptr)
-        return corePlayback->playGuideNote (selectedGeneratorId, pitch, velocity);
-   #endif
-
-    // Guide notes go through tracktion's live MIDI path, which needs a
-    // playback context -- there isn't one until the transport has been
-    // started once.
-
-    edit->getTransport().ensureContextAllocated();
-
-    // autorelease: the roll only tells us a note was touched, never that it
-    // was let go, so the engine has to end it for us.
-    track->playGuideNote (pitch, te::MidiChannel (1), velocity, true, false, true);
+        corePlayback->playGuideNote (selectedGeneratorId, pitch, velocity);
 }
 
 namespace
@@ -1163,12 +1103,6 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     if (bouncer == nullptr)
     {
         bouncer = std::make_unique<TrackBouncer> (*edit);
-        // A pattern auditioned is the Edit's alone (EditSync's audition):
-        // carve-core reads the song, so only a bounce from the song is its.
-        bouncer->renderWithCarveCore = [safe = juce::Component::SafePointer (this)]
-        {
-            return safe != nullptr && safe->bounceFromSong && safe->playsWithCarveCore();
-        };
         bouncer->onRenderingChanged = [safe = juce::Component::SafePointer (this)] (bool rendering)
         {
             if (safe == nullptr)
@@ -1186,6 +1120,9 @@ void MainComponent::startBounce (const juce::String& generatorId, const BounceRa
     }
 
     const auto lengthBeats = endBeat - startBeat;
+
+    // A pattern in Pattern mode, as it is auditioned; the song otherwise.
+    bouncer->audition = bounceFromSong ? std::nullopt : editSync->getAudition();
 
     // The song now, not when the bouncer was made: the Edit outlives it.
     const auto error = bouncer->start (*track, range, file, song,
@@ -1257,11 +1194,6 @@ void MainComponent::openExport()
     exportWindow = std::make_unique<ExportWindow> (*edit, song, std::move (onClose));
     exportWindow->setUndoManager (&undoManager);
 
-    // An export is of the song, whichever mode the transport is in.
-    exportWindow->setRenderWithCarveCore ([safe = juce::Component::SafePointer (this)]
-    {
-        return safe != nullptr && safe->playsWithCarveCore();
-    });
     exportWindow->setOnRenderingChanged ([safe = juce::Component::SafePointer (this)] (bool rendering,
                                                                                     bool withMastering)
     {
@@ -1507,16 +1439,7 @@ void MainComponent::openSettings()
                 safe->onRestart();
         };
 
-    std::function<bool (bool)> switchEngine;
-   #ifdef CARVE_RUST_WAVETABLE
-    switchEngine = [safe = juce::Component::SafePointer (this)] (bool on)
-    {
-        return safe != nullptr && safe->setCorePlayback (on);
-    };
-   #endif
-
-    settingsWindow = std::make_unique<SettingsWindow> (devices, std::move (onClose), std::move (restart),
-                                                       std::move (switchEngine));
+    settingsWindow = std::make_unique<SettingsWindow> (devices, std::move (onClose), std::move (restart));
 }
 
 void MainComponent::openSoundLibrary (const juce::String& packId)
@@ -1675,25 +1598,9 @@ void MainComponent::updateCoreSuspension()
     const bool rendering = bouncing || exportingSong;
     if (rendering == corePlayback->isSuspended())
         return;
-    if (! rendering)
-    {
-        // A tracktion render gives the transport its playback context back as
-        // it ends (ScopedRenderStatus): its graph would play the plugins
-        // carve-core plays, on the same device. It goes again.
-        edit->getTransport().freePlaybackContext();
-    }
     corePlayback->setSuspended (rendering);
     if (! rendering)
         reloadCorePlayback();
-   #endif
-}
-
-bool MainComponent::playsWithCarveCore() const
-{
-   #ifdef CARVE_RUST_WAVETABLE
-    return corePlayback != nullptr;
-   #else
-    return false;
    #endif
 }
 
@@ -1828,6 +1735,9 @@ void MainComponent::updateReferencePlayer()
 {
     if (referencePlayer == nullptr)
         return;
+
+    // carve-core plays it at the device's rate (and so after a device change).
+    referencePlayer->setPlaybackRate (AudioDevices::currentSampleRate());
 
     std::vector<model::Generator> soloed;
 

@@ -12,7 +12,6 @@
 #include "sync/EffectChains.h"
 #include "sync/RenderPreroll.h"
 #include "export/AudioEncoder.h"
-#include "NoteOffPlayback.h"
 #include "SignalPathChecks.h"
 #include "DuckerCheck.h"
 #include "DryReplayCheck.h"
@@ -65,12 +64,11 @@ void printUsage()
                  "        (a substring of its name, or its number; --sample with no name lists them)\n"
                  "  carve-render --write-demo <out.carve>  write the demo song as a project file\n"
                  "  carve-render <song.carve> <out.wav>    render an Carve project file\n"
-                 "  carve-render <in.tracktionedit> <out.wav>  render a raw tracktion edit\n"
                  "  carve-render --scan                    scan VST3/AU plugins (cached in settings)\n"
                  "  carve-render --plugin-demo <name> <out.wav>\n"
                  "        render the demo song using the named (substring-matched) instrument plugin\n"
-                 "  carve-render --check-note-offs         play a song and delete what is sounding;\n"
-                 "        exits with the number of notes left ringing (see tests/NoteOffPlayback.cpp)\n"
+                 "  carve-render --check-note-offs         play a song with carve-core and delete what is\n"
+                 "        sounding; exits with the number of notes left ringing (see tests/CorePlaybackCheck.cpp)\n"
                  "  carve-render --check-utau-resynthesis <voicebank folder>\n"
                  "        edit a sung part note by note and count what is synthesised again;\n"
                  "        exits with the number of unexpected counts (see tests/UtauResynthesis.cpp)\n"
@@ -130,9 +128,11 @@ void printUsage()
                  "  --no-mastering leave the song's mastering chain out (it is rendered by\n"
                  "                 default, as an export from the app does)\n"
                  "\n"
-                 "The output's extension picks the format: .ogg writes Ogg Vorbis (192 kbps),\n"
-                 ".m4a AAC and .mp3 MP3 where this machine has an encoder for them (exits 2\n"
-                 "when it has not), anything else 24-bit WAV.\n";
+                 "Every render is carve-core's. The output's extension picks the format: .json\n"
+                 "writes carve-core's mix analysis, .ogg Ogg Vorbis (192 kbps), .m4a AAC and .mp3\n"
+                 "MP3 where this machine has an encoder for them (exits 2 when it has not),\n"
+                 "anything else a 32-bit float WAV (24-bit with --game-loop). --core, which\n"
+                 "chose carve-core when tracktion rendered too, is accepted and does nothing.\n";
 }
 
 // The rate every render in this process runs at. Set once from the command
@@ -161,24 +161,16 @@ bool takeMasteringOption (juce::StringArray& args)
     return true;
 }
 
-// --core: render through carve-core (sync/CoreRender.h) rather than
-// tracktion's graph. Only in a build with CARVE_RUST_WAVETABLE. An output
-// ending in .json gets carve-core's mix analysis instead of the audio.
-bool renderWithCarveCore = false;
-
 // --only <generator name>: every other generator muted, to compare one
 // track's sound at a time.
 juce::String renderOnly;
 
 bool takeCoreOption (juce::StringArray& args)
 {
-    const auto index = args.indexOf ("--core");
-
-    if (index >= 0)
-    {
-        renderWithCarveCore = true;
+    // --core picked carve-core when tracktion rendered by default; carve-core
+    // is all there is now, and scripts that still pass it keep working.
+    if (const auto index = args.indexOf ("--core"); index >= 0)
         args.remove (index);
-    }
 
     if (const auto only = args.indexOf ("--only"); only >= 0)
     {
@@ -322,17 +314,13 @@ void stampFixedOriginationTime (const juce::File& file)
         out.write (fixedDateAndTime.toRawUTF8(), (size_t) fixedDateAndTime.length());
 }
 
+// The song as the Export window writes it (sync::CoreExport, then the trim
+// and the format of RenderPreroll.h): for a format other than a float WAV,
+// and for --game-loop. Te::Renderer::Parameters only carries the request.
 int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::String& name,
-                     const carve::model::Song* song = nullptr)
+                     const carve::model::Song& song)
 {
     // Render the whole edit plus a second of tail.
-    //
-    // This goes through Renderer::Parameters rather than the convenient
-    // renderToFile(task, file, edit, range, tracks, ...) overload on purpose:
-    // that one wraps the render in a FreezePointPlugin::ScopedTrackSoloIsolator,
-    // which unmutes every track it is asked to render ("useful for rendering",
-    // per tracktion). A generator muted in the mixer would still be audible in
-    // the exported file.
     auto& engine = edit.engine;
 
     const te::Edit::ScopedRenderStatus renderStatus (edit, true);
@@ -377,8 +365,7 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
 
     if (renderGameLoop)
     {
-        const auto loop = song != nullptr ? carve::sync::getGameLoop (*song, edit, renderSampleRate)
-                                          : std::nullopt;
+        const auto loop = carve::sync::getGameLoop (song, edit, renderSampleRate);
 
         if (! loop)
         {
@@ -402,16 +389,24 @@ int renderEditToWav (te::Edit& edit, const juce::File& outputFile, const juce::S
     // whenever the graph has latency. See RenderPreroll.h.
     const auto preroll = carve::sync::applyPreroll (params);
 
-    if (te::Renderer::renderToFile ("Render", params) == juce::File())
+    juce::String error;
+    auto core = carve::sync::CoreExport::prepare (params, song, error);
+    if (core != nullptr)
+        while (! core->renderNext())
+            ;
+    if (core == nullptr || core->getError().isNotEmpty())
     {
         carve::sync::discardPreroll (preroll);
-        std::cerr << "Render failed\n";
+        std::cerr << "Render failed: " << (core != nullptr ? core->getError() : error) << "\n";
         return 1;
     }
+    for (const auto& s : core->getSkipped())
+        std::cout << "  left out (not carried yet): " << s << "\n";
+    core.reset();
 
-    if (const auto error = carve::sync::finishPreroll (preroll, output); error.isNotEmpty())
+    if (const auto failed = carve::sync::finishPreroll (preroll, output); failed.isNotEmpty())
     {
-        std::cerr << "Render failed: " << error << "\n";
+        std::cerr << "Render failed: " << failed << "\n";
         return 1;
     }
 
@@ -450,10 +445,7 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     carve::sync::flushSamplerLoads (*edit);
 
    #ifdef CARVE_RUST_WAVETABLE
-    if (std::getenv ("CARVE_LOG_MIDI") != nullptr && ! renderWithCarveCore)
-        carve::sync::logInstrumentMidi (*edit);
-
-    if (renderWithCarveCore && outputFile.hasFileExtension ("json"))
+    if (outputFile.hasFileExtension ("json"))
     {
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -477,7 +469,8 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
         return 0;
     }
 
-    if (renderWithCarveCore)
+    // A float WAV of the whole song: carve-core's render as it comes.
+    if (! renderGameLoop && ! outputFile.hasFileExtension ("ogg;m4a;mp3"))
     {
         juce::String error;
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -511,7 +504,7 @@ int renderSongToWav (te::Engine& engine, const carve::model::Song& song, const j
     }
    #endif
 
-    return renderEditToWav (*edit, outputFile, song.getName(), &song);
+    return renderEditToWav (*edit, outputFile, song.getName(), song);
 }
 
 // By number as listed, or by any substring of the name -- the same courtesy
@@ -832,15 +825,11 @@ int main (int argc, char* argv[])
         return 1;
     }
 
+    // carve-core reads songs, not tracktion's edits.
     if (inputFile.hasFileExtension ("tracktionedit"))
     {
-        auto edit = te::loadEditFromFile (engine, inputFile);
-        if (edit == nullptr)
-        {
-            std::cerr << "Could not parse edit file: " << args[0] << "\n";
-            return 1;
-        }
-        return renderEditToWav (*edit, resolveFile (args[1]), inputFile.getFileName());
+        std::cerr << "A .tracktionedit is no longer rendered: carve-core renders songs (.carve)\n";
+        return 1;
     }
 
     auto song = carve::model::Song::loadFromFile (inputFile);

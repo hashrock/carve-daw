@@ -73,8 +73,9 @@
 // with its neighbour's and removed the last one.
 //
 // Both were added by 783c237; before it, four of the six scenarios of
-// carve-render --check-note-offs (tests/NoteOffPlayback.cpp) left a note
-// ringing.
+// carve-render --check-note-offs (then tests/NoteOffPlayback.cpp, on
+// tracktion's playback; now carve-core's, tests/CorePlaybackCheck.cpp) left
+// a note ringing.
 
 module playback {
   const LOOPING: bool

@@ -71,6 +71,10 @@ jobs:
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
@@ -99,6 +103,10 @@ jobs:
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
@@ -123,6 +131,10 @@ jobs:
       # RealtimeSanitizer is LLVM 20 and later; Apple's clang has none.
       - name: Install LLVM
         run: brew install llvm
+
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1

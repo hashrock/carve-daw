@@ -91,14 +91,13 @@ jobs:
         shell: bash
         run: ./build/carve-render_artefacts/Release/carve-render.exe --demo demo.wav && test -s demo.wav
 
-      # carve-core is in: the demo through it, and each Rust port against its
-      # C++ kernel. A build without it says "has no carve-core" and plays
-      # nothing through it, so that line fails the step. carve.exe is linked
-      # from the same carve-kernels library, so it carries the same engine.
+      # Each Rust port against its C++ kernel (the demo above is already
+      # carve-core's: it is the only engine). A build without it says "has no
+      # carve-core", so that line fails the step. carve.exe is linked from the
+      # same carve-kernels library, so it carries the same engine.
       - name: carve-core check
         shell: bash
         run: |
-          ./build/carve-render_artefacts/Release/carve-render.exe --core --demo demo-core.wav && test -s demo-core.wav
           ./build/carve-render_artefacts/Release/carve-render.exe --check-rust-ports | tee rust-ports.txt
           ! grep -q "has no carve-core" rust-ports.txt
 

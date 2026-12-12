@@ -1109,17 +1109,14 @@ namespace
 }
 
 std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters& params, const model::Song& song,
-                                                 juce::String& error)
+                                                 juce::String& error, const std::optional<Audition>& audition)
 {
     auto& edit = *params.edit;
     const auto rate = params.sampleRateForAudio;
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (edit, song, rate, { {}, isMasteringActive (edit) }, skipped);
+    auto coreSong = toCoreSong (edit, song, rate, { audition, isMasteringActive (edit) }, skipped);
     if (! skipped.isEmpty())
-    {
-        error = "carve-core does not carry " + skipped.joinIntoString ("; ");
-        return nullptr;
-    }
+        juce::Logger::writeToLog ("Exported without what carve-core does not carry: " + skipped.joinIntoString ("; "));
 
     const auto included = te::toTrackArray (edit, params.tracksToDo);
     keepOnly (coreSong, idsOf (included), params.useMasterPlugins);
@@ -1143,6 +1140,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
         return nullptr;
 
     std::unique_ptr<CoreExport> out (new CoreExport());
+    out->skipped = skipped;
     out->engine = carve_engine_new (rate, &out->audio);
     if (out->engine == nullptr)
     {

@@ -261,14 +261,18 @@ void ReferencePlayerPlugin::buildIfStale()
 void ReferencePlayerPlugin::initialise (const te::PluginInitialisationInfo& info)
 {
     KernelPlugin::initialise (info);
+    setPlaybackRate (info.sampleRate);
+}
 
+void ReferencePlayerPlugin::setPlaybackRate (double rate)
+{
     {
         const juce::ScopedLock sl (requestLock);
 
-        if (std::abs (wantedRate - info.sampleRate) < 1.0e-6)
+        if (std::abs (wantedRate - rate) < 1.0e-6)
             return;
 
-        wantedRate = info.sampleRate;
+        wantedRate = rate;
     }
 
     loader.notify();

@@ -1,11 +1,14 @@
 #include "ModelInstances.h"
 
+#include "CoreSong.h"
 #include "EditSync.h"
 #include "EngineIds.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
+#include "plugins/MasterAnalyzerKernel.h"
+#include "plugins/ReferencePlayerKernel.h"
 #include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 
@@ -63,6 +66,20 @@ CorePluginRef ModelInstances::instrument (const juce::String& generatorId)
 CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& effectId)
 {
     using plugins::LiveShared;
+
+    // The app's monitors at the master's end (Listening::monitors): not the
+    // song's, and with nothing to set.
+    for (const auto& [id, type] : { std::pair { referencePlayerEffectId, plugins::ReferencePlayerKernel::info.xmlTypeName },
+                                    std::pair { masterAnalyzerEffectId, plugins::MasterAnalyzerKernel::info.xmlTypeName } })
+        if (effectId == id)
+        {
+            CorePluginRef ref;
+            ref.key = LiveShared::effectKey (effectId);
+            ref.state = defaultPluginState (type);
+            ref.madeUp = true;
+            return ref;
+        }
+
     const auto found = effects.find (effectId);
     if (found == effects.end())
         return {};

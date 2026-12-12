@@ -109,6 +109,10 @@ jobs:
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
+
       # 1G is room for all of this job's targets: -O1 with no -g (the flags
       # below) makes small objects, ~120MB for everything uncompressed, and
       # the three precompiled headers are most of the rest.
@@ -203,12 +207,18 @@ jobs:
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-signal-path
 
-      # Notes, clips and patterns deleted while they sound, played block by
-      # block on a hosted device: every note-on must get its note-off. The
-      # exit status is the number of scenarios left hanging.
+      # Notes, clips and patterns deleted while they sound, played by
+      # carve-core block by block on a hosted device: each must stop. The
+      # exit status is the number of scenarios that failed.
       - name: Check note-offs
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-note-offs
+
+      # The export window's path for the sample songs, held to tracktion's
+      # last renders of them (tests/references, tests/CoreReferences.h).
+      - name: Check exports against the references
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-export
 
       # Every instrument and internal effect rendered again after a reset,
       # and by a second instance: the same samples, or Mix Check's kept Edit
@@ -240,6 +250,10 @@ jobs:
 
       - name: Clone GitHub over HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      # carve-core (Rust) is the only engine: every build links it
+      # (CARVE_RUST_WAVETABLE is always on).
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1

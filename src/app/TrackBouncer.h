@@ -3,6 +3,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -54,9 +55,8 @@ public:
     // 0..1 through the render, for whatever shows it.
     float getProgress() const  { return renderJob != nullptr ? renderJob->getProgress() : 0.0f; }
 
-    // Asked as a bounce starts: whether carve-core plays the song, and so
-    // renders it too (see RenderJob). Empty: tracktion.
-    std::function<bool()> renderWithCarveCore;
+    // The pattern the next bounce plays in Pattern mode; none: the song.
+    std::optional<sync::Audition> audition;
 
 private:
     void timerCallback() override;

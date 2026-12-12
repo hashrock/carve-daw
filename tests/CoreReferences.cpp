@@ -107,18 +107,6 @@ namespace
     }
 }
 
-bool writingFromTracktion()
-{
-    const auto* mode = std::getenv ("CARVE_WRITE_CORE_REFERENCES");
-    return mode != nullptr && juce::String (mode) == "1";
-}
-
-void record (const juce::String& key, const juce::AudioBuffer<float>& byTracktion)
-{
-    if (writingFromTracktion())
-        recorded()[key] = toVar (envelopeOf (byTracktion));
-}
-
 bool writingFromCore()
 {
     const auto* mode = std::getenv ("CARVE_WRITE_CORE_REFERENCES");
@@ -129,12 +117,6 @@ Verdict compare (const juce::String& key, const juce::AudioBuffer<float>& audio)
 {
     Verdict verdict;
     const auto ours = envelopeOf (audio);
-    if (writingFromTracktion())
-    {
-        verdict.found = verdict.ok = true;
-        verdict.text = "recording tracktion's";
-        return verdict;
-    }
     if (writingFromCore())
     {
         recorded()[key] = toVar (ours);

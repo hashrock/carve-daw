@@ -3,12 +3,12 @@
 // real MidiInputController.
 //
 // The controller is driven through the typing keyboard's MidiKeyboardState,
-// the way TypingKeyboard and the on-screen keyboard drive it, and every
-// message it sends a generator's track is recorded by listening to the track
-// (AudioTrack::injectLiveMidiMessage is where sound() puts them). A pitch
-// left on in a track's record at the end is a note its instrument would
-// still be sounding with every key up.
+// the way TypingKeyboard and the on-screen keyboard drive it, and every key
+// it sends the engine (OtherEngine::playLive, carve-core's playback in the
+// app) is recorded. A pitch left on in a generator's record at the end is a
+// note its instrument would still be sounding with every key up.
 
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -18,8 +18,6 @@
 #include "EngineSetup.h"
 #include "app/MidiInputController.h"
 #include "model/SongModel.h"
-#include "sync/EditSync.h"
-#include "sync/EngineIds.h"
 
 namespace carve::test
 {
@@ -31,28 +29,23 @@ namespace
 
 using namespace carve;
 
-// What one track's instrument has been told is down, pitch by pitch: on adds
-// it, off ends it however many times it was started (as every instrument of
-// ours does).
-struct TrackEar : te::AudioTrack::Listener
+// What each generator's instrument has been told is down, pitch by pitch:
+// on adds it, off ends it however many times it was started (as every
+// instrument of ours does). The engine the controller plays keys through.
+struct Ears : app::MidiInputController::OtherEngine
 {
-    explicit TrackEar (te::AudioTrack& t) : track (t)  { track.addListener (this); }
-    ~TrackEar() override                               { track.removeListener (this); }
+    double getPlayheadSeconds() override  { return -1.0; }
 
-    void injectLiveMidiMessage (te::AudioTrack&, const te::MidiMessageWithSource& m, bool& wasUsed) override
+    void playLive (const juce::String& generatorId, int pitch, int velocity) override
     {
-        wasUsed = true;
-
-        if (m.isNoteOn())
-            sounding.insert (m.getNoteNumber());
-        else if (m.isNoteOff())
-            sounding.erase (m.getNoteNumber());
+        auto& sounding = byGenerator[generatorId];
+        if (velocity > 0)
+            sounding.insert (pitch);
+        else
+            sounding.erase (pitch);
     }
 
-    void recordedMidiMessageSentToPlugins (te::AudioTrack&, const juce::MidiMessage&) override {}
-
-    te::AudioTrack& track;
-    std::set<int> sounding;
+    std::map<juce::String, std::set<int>> byGenerator;
 };
 
 void pump()
@@ -67,16 +60,17 @@ struct Rig
         for (const auto* name : { "A", "B" })
             song.addGenerator (name, model::Generator::synthType, &um).addPattern ("P", 4.0, &um);
 
-        sync::syncSongToEdit (song, *edit);
-
-        for (const auto& generator : song.getGenerators())
-            ears.push_back (std::make_unique<TrackEar> (*sync::findGeneratorTrack (*edit, generator.getId())));
-
+        controller.setOtherEngine (&heard);
         controller.setTarget (idOf (0), patternOf (0));
     }
 
+    ~Rig()  { controller.setOtherEngine (nullptr); }
+
     juce::String idOf (int i) const       { return song.getGenerators()[(size_t) i].getId(); }
     juce::String patternOf (int i) const  { return song.getGenerators()[(size_t) i].getPatterns()[0].getId(); }
+
+    // What generator `i` sounds now.
+    const std::set<int>& sounding (int i)  { return heard.byGenerator[idOf (i)]; }
 
     // Handled at once rather than after a pump: under a sanitizer, the
     // message thread had other work queued ahead of the key, and 20 ms of
@@ -90,7 +84,7 @@ struct Rig
     juce::UndoManager um;
     std::unique_ptr<te::Edit> edit = te::Edit::createSingleTrackEdit (test::syncTestEngine());
     app::MidiInputController controller { nullptr, *edit, song, um };
-    std::vector<std::unique_ptr<TrackEar>> ears;
+    Ears heard;
 };
 
 } // namespace
@@ -110,14 +104,14 @@ TEST_CASE ("A note pressed twice on one keyboard ends on the generator it sounds
     rig.release (60);   // the state lets go once; the second key's release it swallows
     rig.release (60);
 
-    CHECK (rig.ears[0]->sounding.empty());
+    CHECK (rig.sounding (0).empty());
 
     rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
     rig.press (60);
     rig.release (60);
 
-    CHECK (rig.ears[0]->sounding.empty());
-    CHECK (rig.ears[1]->sounding.empty());
+    CHECK (rig.sounding (0).empty());
+    CHECK (rig.sounding (1).empty());
 }
 
 // The same press twice must not leave the first one to be ended by a later
@@ -132,8 +126,8 @@ TEST_CASE ("A key pressed again after the selection moved ends both notes", "[li
     rig.press (64);
     rig.release (64);
 
-    CHECK (rig.ears[0]->sounding.empty());
-    CHECK (rig.ears[1]->sounding.empty());
+    CHECK (rig.sounding (0).empty());
+    CHECK (rig.sounding (1).empty());
 }
 
 // A key still in the queue when the selection moves -- pressed, and the
@@ -147,11 +141,11 @@ TEST_CASE ("A key queued before the selection moved sounds and ends where it was
     rig.keyboard().noteOn (1, 67, 0.8f);   // queued, not handled
     rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
 
-    CHECK (rig.ears[0]->sounding.count (67) == 1);
-    CHECK (rig.ears[1]->sounding.empty());
+    CHECK (rig.sounding (0).count (67) == 1);
+    CHECK (rig.sounding (1).empty());
 
     rig.release (67);
 
-    CHECK (rig.ears[0]->sounding.empty());
-    CHECK (rig.ears[1]->sounding.empty());
+    CHECK (rig.sounding (0).empty());
+    CHECK (rig.sounding (1).empty());
 }

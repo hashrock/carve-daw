@@ -1,7 +1,6 @@
 #include "AudioDevices.h"
 
 #include "AppSettings.h"
-#include "CorePlaybackSettings.h"
 
 namespace carve::app
 {
@@ -173,10 +172,6 @@ void AudioDevices::takeOverFromTracktion (juce::PropertiesFile& tracktionSetting
 
     if (! off.isEmpty() && ! carve.containsKey (MidiInputs::offKey))
         carve.setValue (MidiInputs::offKey, off.joinIntoString ("\n"));
-
-    // The carve-core switch, which picks the engine the device plays.
-    if (tracktionSettings.containsKey (corePlaybackSettingKey) && ! carve.containsKey (corePlaybackSettingKey))
-        carve.setValue (corePlaybackSettingKey, tracktionSettings.getBoolValue (corePlaybackSettingKey));
 
     carve.setValue (takenOverKey, true);
     carve.saveIfNeeded();

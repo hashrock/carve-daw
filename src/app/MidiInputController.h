@@ -75,10 +75,8 @@ public:
 
     void setPatternMode (bool);
 
-    // Another engine playing the song in tracktion's place (carve-core's
-    // playback): keys sound through it, and a recording follows its
-    // playhead. tracktion's live MIDI path would bring tracktion's playback
-    // graph back over the same plugins.
+    // The engine playing the song (carve-core's playback): keys sound
+    // through it, and a recording follows its playhead.
     class OtherEngine
     {
     public:
@@ -90,7 +88,7 @@ public:
         virtual void playLive (const juce::String& generatorId, int pitch, int velocity) = 0;
     };
 
-    // nullptr: tracktion again. Not owned; it must outlive its use here.
+    // nullptr: keys sound nowhere. Not owned; it must outlive its use here.
     void setOtherEngine (OtherEngine* other)  { otherEngine = other; }
 
     bool isRecording() const  { return recording; }

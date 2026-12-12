@@ -5,7 +5,6 @@
 
 #include "app/AppSettings.h"
 #include "app/AudioDevices.h"
-#include "app/CorePlaybackSettings.h"
 
 namespace
 {
@@ -39,7 +38,7 @@ using carve::app::AudioDevices;
 using carve::app::MidiInputs;
 } // namespace
 
-TEST_CASE ("The device, the MIDI inputs switched off and the engine switch are taken over from tracktion's settings",
+TEST_CASE ("The device and the MIDI inputs switched off are taken over from tracktion's settings",
            "[devices]")
 {
     const juce::TemporaryFile tracktionFile (".xml"), carveFile (".settings");
@@ -51,7 +50,6 @@ TEST_CASE ("The device, the MIDI inputs switched off and the engine switch are t
     const auto on = midiInput (true), off = midiInput (false);
     tracktion->setValue ("midiin_Keys", &on);
     tracktion->setValue ("midiin_Pads", &off);
-    tracktion->setValue (carve::app::corePlaybackSettingKey, true);
 
     AudioDevices::takeOverFromTracktion (*tracktion, *carve);
 
@@ -64,7 +62,6 @@ TEST_CASE ("The device, the MIDI inputs switched off and the engine switch are t
     CHECK (taken->getStringAttribute ("audioInputDeviceName").isEmpty());
 
     CHECK (juce::StringArray::fromLines (carve->getValue (MidiInputs::offKey)) == juce::StringArray ("Pads"));
-    CHECK (carve->getBoolValue (carve::app::corePlaybackSettingKey));
 
     // Once: a device chosen since is not put back by a second launch.
     const auto chosen = deviceSetup ("CoreAudio", "Interface");

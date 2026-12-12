@@ -293,14 +293,11 @@ private:
     std::unique_ptr<AnalyzerWindow> analyzerWindow;
     void openAnalyzer();
 
-    // Points the meters at carve-core while it plays, back at tracktion's
-    // measurers when it does not.
+    // Points the meters at carve-core's peaks.
     void updatePeakSources();
     // Takes carve-core off the device while an export or a bounce renders
-    // the Edit's plugins through tracktion, and puts it back after.
+    // (their own instances of the plugins it plays), and puts it back after.
     void updateCoreSuspension();
-    // Whether carve-core plays the song (and so renders its exports).
-    bool playsWithCarveCore() const;
 
    #ifdef CARVE_RUST_WAVETABLE
     // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,
@@ -308,18 +305,13 @@ private:
     std::unique_ptr<MixCheckWindow> mixCheckWindow;
     void openMixCheck();
 
-    // carve-core playing the song in tracktion's place: an experiment, on
-    // from Settings > Experimental (kept for the next launch) or with
-    // CARVE_CORE_PLAYBACK=1. The engine, the transport the bar drives it
-    // by, and the song handed to it again after each edit.
+    // carve-core playing the song: the engine, the transport the bar drives
+    // it by, and the song handed to it again after each edit.
     std::unique_ptr<sync::CorePlayback> corePlayback;
     std::unique_ptr<OtherTransport> coreTransport;
     bool coreReloadPending = false;
     bool startCorePlayback();
-    void stopCorePlayback();
     void reloadCorePlayback();
-    // Switches engines now, playing or not; true when carve-core plays after.
-    bool setCorePlayback (bool on);
    #endif
     void coreSongChanged();
     void mixCheckSongChanged();

@@ -13,20 +13,17 @@
 // about 0.1 dB in a window's loudness (a phase, a sample's shift inside a
 // window, a change 60 dB under the music).
 //
-// CARVE_WRITE_CORE_REFERENCES=1 made the file, from a build that still had
-// tracktion's renderer; nothing can write it now. A scenario changed on
-// purpose has its entry removed (it is then reported as having none) or
-// written again from carve-core's own render with CARVE_WRITE_CORE_REFERENCES=core.
+// CARVE_WRITE_CORE_REFERENCES=1 made the file, from the last build that had
+// tracktion's renderer (4ed7386); nothing can write tracktion's renders
+// again. A scenario changed on purpose is written again from carve-core's
+// own render with CARVE_WRITE_CORE_REFERENCES=core: from then on it guards
+// against change, not against tracktion.
 namespace carve::test::references
 {
 
-// Which renders a run records instead of comparing: tracktion's (=1, while
-// it still rendered), carve-core's own (=core), or none.
-bool writingFromTracktion();
+// Whether this run records carve-core's renders instead of comparing them
+// (CARVE_WRITE_CORE_REFERENCES=core).
 bool writingFromCore();
-
-// Records tracktion's render of `key`, when writingFromTracktion.
-void record (const juce::String& key, const juce::AudioBuffer<float>& byTracktion);
 
 // The verdict on one render against its kept envelope.
 struct Verdict
