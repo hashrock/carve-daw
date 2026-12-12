@@ -1,10 +1,11 @@
-// Properties of the Edit the sync builds from a song.
+// Properties of what the app plays a song from, kept in step with it.
 //
 // SongStateProperties.cpp drives the document itself: a generated sequence of
 // edits, invariants after every one. That covers the model, and the model is
-// only half of what the app is -- the other half is the tracktion Edit the
-// model is projected onto, and every bug this file exists because of lived
-// there:
+// only half of what the app is -- the other half is what carve-core is handed
+// for it (sync::coreSongOf, sync::ModelInstances) and what LiveSync writes
+// beside it, and every bug this file exists because of lived there, back when
+// that was a tracktion Edit:
 //
 //   * saving walked the returns and the generators and not the master, so a
 //     limiter on the master came back at its defaults
@@ -12,18 +13,14 @@
 //     returns, so a return bus's effect editor closed the moment it opened
 //
 // Group busses are a fourth kind of owner, and the routing that goes with
-// them -- a generator in a group feeds the group's track, one in none feeds
+// them -- a generator in a group feeds the group's bus, one in none feeds
 // the master -- is checked here too.
 //
 // Both were the same shape: three kinds of owner, enumerated by hand in one
 // place and enumerated differently in another. So the sequence here is made of
 // the edits that add and remove owners and the things they own, and after
-// every one the Edit is rebuilt and asked whether it still agrees with the
-// song (sync::findSyncProblems, which a debug build asserts on too).
-//
-// This binary links the engine, which the model-layer tests deliberately do
-// not: it is built in the app's own build directory so that tracktion is
-// compiled once for both.
+// every one the song carve-core would play is made again and asked whether it
+// still agrees with the model (coreSongProblems).
 //
 // The properties run 100 cases each by default; RC_PARAMS tunes that, as in
 // the other files.
@@ -36,15 +33,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 
-#include "EngineSetup.h"
 #include "model/SongModel.h"
-#include "sync/EditSync.h"
-#include "sync/EffectChains.h"
+#include "sync/ClipContent.h"
+#include "sync/CoreSong.h"
 #include "sync/EngineIds.h"
+#include "sync/ModelInstances.h"
+#include "sync/SongPlugins.h"
 #include "sync/SongTempo.h"
-#include "sync/EffectSync.h"
-#include "plugins/CorePlugin.h"
-#include "kernels/distortion/Distortion.h"
+#include "plugins/EffectTargets.h"
 #include "plugins/FactoryPresets.h"
 #include "plugins/InstrumentTargets.h"
 #include "plugins/LiveShared.h"
@@ -60,16 +56,6 @@ using namespace carve::model;
 namespace sync = carve::sync;
 
 //==============================================================================
-// One engine for the whole run: building one opens the device manager and
-// reads the settings folder, which is far too much to do per generated case.
-// main() owns it, and the note down there says why it is not a static.
-te::Engine* liveEngine = nullptr;
-
-te::Engine& testEngine()
-{
-    return *liveEngine;
-}
-
 //==============================================================================
 // The edits that move an owner or a chain around -- the surface the sync has
 // to keep up with. Notes and their timing are SongStateProperties' business;
@@ -126,7 +112,7 @@ const char* effectTypeFor (int index)
     return types[(size_t) wrapIndex (index, 6)];
 }
 
-void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
+void apply (Song& song, juce::UndoManager& um, bool& mastering, const Step& step)
 {
     const auto [rawOp, a, b] = step;
     const auto op = (Op) rawOp;
@@ -326,9 +312,9 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
             break;
 
         case Op::setMasteringActive:
-            // Not a song edit -- nothing to undo -- but the next sync has to
-            // honour it all the same.
-            sync::setMasteringActive (edit, (a % 2) == 0);
+            // Not a song edit -- nothing to undo -- but what plays next has
+            // to honour it all the same.
+            mastering = (a % 2) == 0;
             break;
 
         case Op::removeEffect:
@@ -423,7 +409,6 @@ void apply (Song& song, juce::UndoManager& um, te::Edit& edit, const Step& step)
     }
 }
 
-//==============================================================================
 juce::String describe (const std::vector<juce::String>& problems)
 {
     juce::String text;
@@ -434,23 +419,129 @@ juce::String describe (const std::vector<juce::String>& problems)
     return text;
 }
 
+// What carve-core is handed for the song, as the app's playback asks for it.
+juce::var coreSong (const Song& song, bool mastering)
+{
+    sync::ModelInstances instances (song);
+    juce::StringArray skipped;
+    return sync::coreSongOf (song, 48000.0, { std::nullopt, mastering, false }, instances, skipped);
+}
+
+// Where the song carve-core would play disagrees with the model: a sounding
+// generator without its track (or a track for something else), an owner's
+// chain not as the model has it, an effect whose settings nothing can find,
+// a generator routed past its group, a send to no return.
+std::vector<juce::String> coreSongProblems (const Song& song, bool mastering)
+{
+    std::vector<juce::String> problems;
+    const auto core = coreSong (song, mastering);
+    sync::ModelInstances instances (song);
+
+    auto checkChain = [&] (const juce::String& owner, const juce::String& ownerId, const juce::var& effects,
+                           std::vector<Effect> wanted)
+    {
+        std::erase_if (wanted, [] (const Effect& e) { return ! e.isEnabled(); });
+        const auto* list = effects.getArray();
+        const int count = list != nullptr ? list->size() : 0;
+
+        if (count != (int) wanted.size())
+        {
+            problems.push_back (owner + ": " + juce::String (count) + " effects, the model has " + juce::String ((int) wanted.size()));
+            return;
+        }
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto id = (*list)[i]["effect"].toString();
+            if (id != wanted[(size_t) i].getId())
+                problems.push_back (owner + ": effect " + juce::String (i) + " is " + id + ", not " + wanted[(size_t) i].getId());
+            if (! instances.effect (ownerId, id).exists())
+                problems.push_back (owner + ": nothing plays effect " + id);
+        }
+    };
+
+    const auto sounding = song.getSoundingGenerators();
+    const auto* tracks = core["tracks"].getArray();
+    const int trackCount = tracks != nullptr ? tracks->size() : 0;
+
+    if (trackCount != (int) sounding.size())
+        problems.push_back (juce::String (trackCount) + " tracks for " + juce::String ((int) sounding.size()) + " sounding generators");
+
+    for (int i = 0; i < juce::jmin (trackCount, (int) sounding.size()); ++i)
+    {
+        const auto& track = (*tracks)[i];
+        const auto& generator = sounding[(size_t) i];
+        const auto owner = "track " + juce::String (i);
+
+        if (track["id"].toString() != generator.getId())
+        {
+            problems.push_back (owner + " is " + track["id"].toString() + ", not " + generator.getId());
+            continue;
+        }
+
+        if (! generator.isAudio() && ! instances.instrument (generator.getId()).exists())
+            problems.push_back (owner + ": nothing plays its instrument");
+
+        checkChain (owner, generator.getId(), track["effects"], generator.getEffectChain().getEffects());
+
+        const auto group = song.findGroup (generator.getGroupId()) ? generator.getGroupId() : juce::String();
+        if (track["group"].toString() != group)
+            problems.push_back (owner + ": routed to '" + track["group"].toString() + "', not '" + group + "'");
+
+        if (const auto* sends = track["sends"].getArray())
+            for (const auto& send : *sends)
+                if (! song.findReturn (send["to"].toString()))
+                    problems.push_back (owner + ": a send to no return");
+    }
+
+    auto checkBusses = [&] (const char* key, const char* kind, auto busses, auto&& idOf)
+    {
+        const auto* list = core[key].getArray();
+        const int count = list != nullptr ? list->size() : 0;
+        if (count != (int) busses.size())
+        {
+            problems.push_back (juce::String (count) + " " + key + " for " + juce::String ((int) busses.size()));
+            return;
+        }
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& bus = busses[(size_t) i];
+            if ((*list)[i]["id"].toString() != bus.getId())
+                problems.push_back (juce::String (key) + " " + juce::String (i) + " is not " + bus.getId());
+            checkChain (juce::String (kind) + " " + bus.getId(), idOf (bus), (*list)[i]["effects"], bus.getEffectChain().getEffects());
+        }
+    };
+    checkBusses ("groups", "group", song.getGroups(), [] (const auto& g) { return "group:" + g.getId(); });
+    checkBusses ("returns", "return", song.getReturns(), [] (const auto& r) { return "return:" + r.getId(); });
+
+    // The master's chain, then the mastering chain's -- heard only in
+    // mastering mode.
+    auto master = song.getMasterBus().getEffectChain().getEffects();
+    if (mastering)
+        for (const auto& e : song.getMasteringChain().getEffectChain().getEffects())
+            master.push_back (e);
+    checkChain ("master", {}, core["masterEffects"], master);
+
+    return problems;
+}
+
 } // namespace
 
 //==============================================================================
-TEST_CASE ("The edit the sync builds agrees with the song that built it", "[sync]")
+TEST_CASE ("What carve-core plays agrees with the song that made it", "[sync]")
 {
     REQUIRE (rc::check ("no chain is left behind, whoever owns it", [] {
         auto song = Song::create ("Properties");
         juce::UndoManager um (1000 * 1000 * 1000, 1);
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        bool mastering = false;
 
         for (const auto& step : *genSteps())
         {
-            apply (song, um, *edit, step);
-            sync::syncSongToEdit (song, *edit);
+            apply (song, um, mastering, step);
+            sync::storeMadeUpPluginStates (song);
             carve::test::requireNoModelProblems (song);
 
-            const auto problems = sync::findSyncProblems (song, *edit);
+            const auto problems = coreSongProblems (song, mastering);
 
             if (! problems.empty())
                 RC_LOG() << describe (problems).toStdString();
@@ -460,24 +551,25 @@ TEST_CASE ("The edit the sync builds agrees with the song that built it", "[sync
     }));
 }
 
-TEST_CASE ("Undoing a sequence leaves an edit that still agrees", "[sync][undo]")
+TEST_CASE ("Undoing a sequence leaves a song carve-core still agrees with", "[sync][undo]")
 {
     REQUIRE (rc::check ("walking back is as valid as walking forward", [] {
         auto song = Song::create ("Properties");
         juce::UndoManager um (1000 * 1000 * 1000, 1);
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
+        bool mastering = false;
 
         for (const auto& step : *genSteps())
-            apply (song, um, *edit, step);
-
-        sync::syncSongToEdit (song, *edit);
+        {
+            apply (song, um, mastering, step);
+            sync::storeMadeUpPluginStates (song);
+        }
 
         while (um.undo())
         {
-            sync::syncSongToEdit (song, *edit);
+            sync::storeMadeUpPluginStates (song);
             carve::test::requireNoModelProblems (song);
 
-            const auto problems = sync::findSyncProblems (song, *edit);
+            const auto problems = coreSongProblems (song, mastering);
 
             if (! problems.empty())
                 RC_LOG() << describe (problems).toStdString();
@@ -490,9 +582,10 @@ TEST_CASE ("Undoing a sequence leaves an edit that still agrees", "[sync][undo]"
 //==============================================================================
 // The other direction: what a plugin's window sets has to land in the song,
 // or it is not in the file. A capture once copied it back, and the master
-// chain was missed for as long as that existed; now every plugin of every
-// chain writes the song itself, once the sync has bound it.
-TEST_CASE ("What the plugins hold comes back into the song", "[sync][capture]")
+// chain was missed for as long as that existed; now every window writes the
+// song itself, on the tree LiveSync writes for every plugin of every chain
+// (storeMadeUpPluginStates) -- the same tree carve-core plays from.
+TEST_CASE ("What the windows set is in the song", "[sync][capture]")
 {
     REQUIRE (rc::check ("every chain's settings are written into the song", [] {
         auto song = Song::create ("Capture");
@@ -523,151 +616,60 @@ TEST_CASE ("What the plugins hold comes back into the song", "[sync][capture]")
         for (int i = 0; i < effectsPerChain; ++i)
             song.getMasteringChain().getEffectChain().addEffect (effectTypeFor (i), nullptr, &um);
 
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-
         // Bypassed or not, a mastering effect's settings are the song's.
-        sync::setMasteringActive (*edit, *rc::gen::arbitrary<bool>());
-        sync::syncSongToEdit (song, *edit);
-        RC_ASSERT (sync::findSyncProblems (song, *edit).empty());
-        sync::bindPluginStates (song, *edit, &um);
+        const bool mastering = *rc::gen::arbitrary<bool>();
+        sync::storeMadeUpPluginStates (song);
+        RC_ASSERT (coreSongProblems (song, mastering).empty());
 
-        // A mark through every live plugin, the way a window's switch
+        // A mark through every effect's window, the way a window's switch
         // writes one (ModelBound::writeSetting)...
         static const juce::Identifier marker ("carveTestMark");
         int mark = 0;
-
-        for (auto& site : sync::getEffectChainSites (song, *edit))
-            for (const auto& effect : site.effects)
-                if (auto* bound = dynamic_cast<carve::plugins::ModelBound*> (site.findPlugin (effect.getId())))
-                    bound->writeSetting (marker, ++mark, "Mark");
+        sync::forEachEffect (song, [&] (Effect effect)
+        {
+            carve::plugins::EffectTarget target ({ carve::plugins::LiveShared::effectKey (effect.getId()),
+                                                   effect.getInternalState(), &um });
+            target.writeSetting (marker, ++mark, "Mark");
+        });
 
         RC_ASSERT (mark > 0);
 
-        // ...and every one of them has to be in the song, with nothing
-        // copied back: the binding reached every kind of chain.
+        // ...and every one of them is in the song, and in what carve-core
+        // plays it from.
         int found = 0;
-
-        for (auto& site : sync::getEffectChainSites (song, *edit))
+        sync::ModelInstances instances (song);
+        sync::forEachEffect (song, [&] (Effect effect)
         {
-            for (const auto& effect : site.effects)
-            {
-                const auto stored = effect.getInternalState();
-                RC_ASSERT (stored.isValid());
-                RC_ASSERT (stored.hasProperty (marker));
-                ++found;
-            }
-        }
+            const auto stored = effect.getInternalState();
+            RC_ASSERT (stored.isValid());
+            RC_ASSERT (stored.hasProperty (marker));
+            RC_ASSERT (instances.effect ({}, effect.getId()).state == stored);
+            ++found;
+        });
 
         RC_ASSERT (found == mark);
     }));
 }
 
 //==============================================================================
-// A generator's instrument is a live plugin whose knobs reach the song only
-// when it is captured (on save). So the track that carries it has to stay
-// that generator's however the others around it come and go: handed to the
-// generator after it, it plays that one's notes with this one's sound, and
-// the next save writes this one's knobs into the other.
+// The MIDI controller events of a generator's clips, as carve-core is handed
+// them (ClipContent.h): beat and value, in order.
 namespace
 {
-const juce::Identifier ownerMark ("carveTestOwner");
-
-juce::Array<te::AudioTrack*> generatorTracks (te::Edit& edit)
+std::vector<std::tuple<double, int, int>> controllersOf (const Song& song, const Generator& generator)
 {
-    juce::Array<te::AudioTrack*> tracks;
+    std::vector<std::tuple<double, int, int>> events;
+    const auto tempo = sync::tempoSequenceOf (song);
 
-    for (auto track : te::getAudioTracks (edit))
-        if (! sync::isBusTrack (*track))
-            tracks.add (track);
+    for (const auto& clip : sync::detail::compileClips (song, generator, tempo, nullptr, nullptr, nullptr, 0.0))
+        for (const auto& c : clip.controllers)
+            events.emplace_back (clip.startBeat + c.beat, c.type, c.value);
 
-    return tracks;
+    std::sort (events.begin(), events.end());
+    return events;
+}
 }
 
-// Marks every live instrument with the generator it belongs to, the way a
-// knob move leaves a mark only the live plugin knows about.
-void markInstruments (const Song& song, te::Edit& edit)
-{
-    const auto generators = song.getGenerators();
-    const auto tracks = generatorTracks (edit);
-
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
-        if (auto instrument = sync::findInstrumentPlugin (*tracks[i]))
-            if (! instrument->state.hasProperty (ownerMark))
-                instrument->state.setProperty (ownerMark, generators[(size_t) i].getId(), nullptr);
-}
-
-// Which generators' tracks are carrying some other generator's instrument.
-std::vector<juce::String> strayInstruments (const Song& song, te::Edit& edit)
-{
-    std::vector<juce::String> stray;
-    const auto generators = song.getGenerators();
-    const auto tracks = generatorTracks (edit);
-
-    for (int i = 0; i < (int) generators.size() && i < tracks.size(); ++i)
-        if (auto instrument = sync::findInstrumentPlugin (*tracks[i]))
-            if (const auto owner = instrument->state[ownerMark].toString();
-                owner.isNotEmpty() && owner != generators[(size_t) i].getId())
-                stray.push_back (generators[(size_t) i].getName() + " plays " + owner + "'s instrument");
-
-    return stray;
-}
-} // namespace
-
-TEST_CASE ("A generator keeps its live instrument while others come and go", "[sync][tracks]")
-{
-    REQUIRE (rc::check ("no track is handed to another generator", [] {
-        auto song = Song::create ("Tracks");
-        juce::UndoManager um (1000 * 1000 * 1000, 1);
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-
-        const auto count = *rc::gen::inRange (2, 6);
-
-        for (int i = 0; i < count; ++i)
-            song.addGenerator ("G" + juce::String (i), Generator::synthType, &um);
-
-        sync::syncSongToEdit (song, *edit);
-        markInstruments (song, *edit);
-
-        // Removals and duplicates anywhere in the list, then all of it undone.
-        const auto edits = *rc::gen::container<std::vector<std::pair<bool, int>>> (
-            rc::gen::pair (rc::gen::arbitrary<bool>(), rc::gen::inRange (0, 100)));
-
-        for (const auto& [remove, at] : edits)
-        {
-            const auto generators = song.getGenerators();
-
-            if (generators.empty())
-                break;
-
-            const auto& target = generators[(size_t) (at % (int) generators.size())];
-            um.beginNewTransaction();
-
-            if (remove)
-                song.removeGenerator (target, &um);
-            else
-                song.duplicateGenerator (target, &um);
-
-            sync::syncSongToEdit (song, *edit);
-            markInstruments (song, *edit);
-
-            const auto stray = strayInstruments (song, *edit);
-            RC_ASSERT (stray.empty());
-            RC_ASSERT (sync::findSyncProblems (song, *edit).empty());
-        }
-
-        while (um.undo())
-        {
-            sync::syncSongToEdit (song, *edit);
-            carve::test::requireNoModelProblems (song);
-
-            const auto stray = strayInstruments (song, *edit);
-            RC_ASSERT (stray.empty());
-            RC_ASSERT (sync::findSyncProblems (song, *edit).empty());
-        }
-    }));
-}
-
-//==============================================================================
 // A pattern's pitch-wheel curve reaches its clips as controller events, back
 // at rest by the end, and only on an instrument that reads the wheel.
 TEST_CASE ("A drawn bend is played as the pitch wheel", "[sync][controllers]")
@@ -686,47 +688,22 @@ TEST_CASE ("A drawn bend is played as the pitch wheel", "[sync][controllers]")
         song.getPlaylist().addClip (generator, pattern, 0.0, &um);
     }
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::syncSongToEdit (song, *edit);
-
-    const auto tracks = generatorTracks (*edit);
-    REQUIRE (tracks.size() == 2);
-
-    auto controllersOn = [] (te::AudioTrack& track)
-    {
-        std::vector<std::pair<double, int>> events;
-
-        for (auto clip : track.getClips())
-            if (auto midi = dynamic_cast<te::MidiClip*> (clip))
-                for (auto* event : midi->getSequence().getControllerEvents())
-                    if (event->getType() == te::MidiControllerEvent::pitchWheelType)
-                        events.emplace_back (event->getBeatPosition().inBeats(), event->getControllerValue());
-
-        std::sort (events.begin(), events.end());
-        return events;
-    };
-
-    const auto bend = controllersOn (*tracks[0]);
+    const auto bend = controllersOf (song, synth);
     REQUIRE (bend.size() > 10);   // a glide, not a jump
-    CHECK (bend.front().second == 8192);
-    CHECK (std::any_of (bend.begin(), bend.end(), [] (const auto& e) { return e.second == 16383; }));
-    CHECK (bend.back().second == 8192);
-    CHECK (bend.back().first < 4.0);
+    CHECK (std::get<2> (bend.front()) == 8192);
+    CHECK (std::any_of (bend.begin(), bend.end(), [] (const auto& e) { return std::get<2> (e) == 16383; }));
+    CHECK (std::get<2> (bend.back()) == 8192);
+    CHECK (std::get<0> (bend.back()) < 4.0);
 
     for (size_t i = 1; i < bend.size(); ++i)
-        CHECK (bend[i].second != bend[i - 1].second);   // no event that changes nothing
+    {
+        CHECK (std::get<1> (bend[i]) == std::get<1> (bend[0]));   // one controller: the wheel
+        CHECK (std::get<2> (bend[i]) != std::get<2> (bend[i - 1]));   // no event that changes nothing
+    }
 
-    CHECK (controllersOn (*tracks[1]).empty());
-
-    // A second sync finds the clip as it should be and leaves it alone.
-    auto* clip = dynamic_cast<te::MidiClip*> (tracks[0]->getClips()[0]);
-    REQUIRE (clip != nullptr);
-    const auto* first = clip->getSequence().getControllerEvents()[0];
-    sync::syncSongToEdit (song, *edit);
-    CHECK (clip->getSequence().getControllerEvents()[0] == first);
+    CHECK (controllersOf (song, kit).empty());
 }
 
-//==============================================================================
 // A singer's drawn dynamics reach its clips as CC 11 (Expression), in whole
 // steps, back at 0 dB by the end; nothing else is sent them.
 TEST_CASE ("A singer's drawn dynamics are played as Expression", "[sync][controllers]")
@@ -745,47 +722,27 @@ TEST_CASE ("A singer's drawn dynamics are played as Expression", "[sync][control
         song.getPlaylist().addClip (generator, pattern, 0.0, &um);
     }
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::syncSongToEdit (song, *edit);
-
-    const auto tracks = generatorTracks (*edit);
-    REQUIRE (tracks.size() == 2);
-
-    auto expressionOn = [] (te::AudioTrack& track)
-    {
-        std::vector<std::pair<double, int>> events;
-
-        for (auto clip : track.getClips())
-            if (auto midi = dynamic_cast<te::MidiClip*> (clip))
-                for (auto* event : midi->getSequence().getControllerEvents())
-                {
-                    CHECK (event->getType() == 11);
-                    events.emplace_back (event->getBeatPosition().inBeats(), event->getControllerValue());
-                }
-
-        std::sort (events.begin(), events.end());
-        return events;
-    };
-
     const auto rest = Pattern::dynamicsRestStep << 7;
-    const auto expression = expressionOn (*tracks[0]);
+    const auto expression = controllersOf (song, singer);
     REQUIRE (expression.size() > 10);
-    CHECK (expression.front().second == rest);
-    CHECK (std::any_of (expression.begin(), expression.end(), [] (const auto& e) { return e.second == 0; }));
-    CHECK (expression.back().second == rest);
+    CHECK (std::get<2> (expression.front()) == rest);
+    CHECK (std::any_of (expression.begin(), expression.end(), [] (const auto& e) { return std::get<2> (e) == 0; }));
+    CHECK (std::get<2> (expression.back()) == rest);
 
-    for (const auto& [beat, value] : expression)
+    for (const auto& [beat, type, value] : expression)
+    {
+        CHECK (type == 11);
         CHECK ((value & 127) == 0);   // whole steps: the engine sends value >> 7
+    }
 
-    CHECK (expressionOn (*tracks[1]).empty());
-    CHECK (sync::findSyncProblems (song, *edit).empty());
+    CHECK (controllersOf (song, synth).empty());
 }
 
 //==============================================================================
 // A factory preset is the plugin's tree like any other setting, so it has to
-// survive what every setting does: the capture into the song, a save, a
-// reload into a new Edit -- and still be recognised as the preset it was. And
-// what a preset leaves alone (how the part is played) stays where it was.
+// survive what every setting does: a save and a reload -- and still be
+// recognised as the preset it was. And what a preset leaves alone (how the
+// part is played) stays where it was.
 TEST_CASE ("Factory presets come back as themselves after a save and reload", "[sync][presets]")
 {
     namespace presets = carve::plugins::presets;
@@ -796,17 +753,17 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
                               Generator::wavetableType })
     {
         auto song = Song::create ("Presets");
-        song.addGenerator ("G", type, nullptr);
+        juce::UndoManager um;
+        auto generator = song.addGenerator ("G", type, nullptr);
+        sync::storeMadeUpPluginStates (song);   // LiveSync's, as the window opens on it
 
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::EditSync editSync (song, *edit);   // a preset is an edit of the song, which the plugin follows
+        const char* pluginType = sync::findInstrumentPluginType (type);
+        REQUIRE (pluginType != nullptr);
+        auto stored = generator.getInternalState (pluginType);
+        REQUIRE (stored.isValid());
+        carve::plugins::EffectTarget target ({ carve::plugins::LiveShared::instrumentKey (generator.getId()), stored, &um });
 
-        auto* track = te::getAudioTracks (*edit)[0];
-        REQUIRE (track != nullptr);
-        auto* plugin = sync::findInstrumentPlugin (*track);
-        REQUIRE (plugin != nullptr);
-
-        const auto names = presets::getFactoryPresetNames (*plugin);
+        const auto names = presets::getFactoryPresetNames (pluginType);
         INFO (type);
         CHECK (names.size() >= 6);
 
@@ -818,15 +775,14 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
                                                                              : juce::Identifier();
         const juce::var kept = juce::String (type) == Generator::electricBassType ? juce::var ("slide") : juce::var (1.0);
 
-        auto stored = dynamic_cast<carve::plugins::ModelBound&> (*plugin).getEditState();
         if (keep.isValid())
             stored.setProperty (keep, kept, nullptr);
 
         for (int i = 0; i < names.size(); ++i)
         {
             INFO (names[i]);
-            REQUIRE (presets::applyFactoryPreset (*plugin, i));
-            CHECK (presets::findMatchingFactoryPreset (*plugin) == i);
+            REQUIRE (presets::applyFactoryPreset (target, i));
+            CHECK (presets::findMatchingFactoryPreset (target) == i);
 
             if (keep.isValid())
                 CHECK (stored[keep] == kept);
@@ -835,11 +791,10 @@ TEST_CASE ("Factory presets come back as themselves after a save and reload", "[
             const auto reloaded = Song::fromXml (song.toXmlString());
             REQUIRE (reloaded.has_value());
 
-            auto again = te::Edit::createSingleTrackEdit (testEngine());
-            sync::syncSongToEdit (*reloaded, *again);
-            auto* reloadedPlugin = sync::findInstrumentPlugin (*te::getAudioTracks (*again)[0]);
-            REQUIRE (reloadedPlugin != nullptr);
-            CHECK (presets::findMatchingFactoryPreset (*reloadedPlugin) == i);
+            const auto reloadedState = sync::ModelInstances (*reloaded).instrument (reloaded->getGenerator (0).getId()).state;
+            REQUIRE (reloadedState.isValid());
+            carve::plugins::EffectTarget again ({ {}, reloadedState, nullptr });
+            CHECK (presets::findMatchingFactoryPreset (again) == i);
         }
     }
 }
@@ -865,12 +820,8 @@ TEST_CASE ("A singer's character reads back as itself", "[sync][presets]")
 }
 
 //==============================================================================
-// The engine and JUCE's own state are owned here rather than by a static
-// inside testEngine(), and the difference is not tidiness.
-//
-//==============================================================================
 // A visual sampler has no track: the generators either side of it keep
-// theirs, found by id, and nothing in the engine plays its notes.
+// theirs, found by id, and nothing carve-core plays is its.
 TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
 {
     auto song = Song::create ("Video");
@@ -881,272 +832,25 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
 
     song.getPlaylist().addVisualClip (visual, juce::File ("/tmp/a.png"), 0.0, 4.0, &um);
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::syncSongToEdit (song, *edit);
-
-    const auto tracks = generatorTracks (*edit);
-    REQUIRE (tracks.size() == 2);
-    CHECK (sync::getGeneratorTrackId (*tracks[0]) == lead.getId());
-    CHECK (sync::getGeneratorTrackId (*tracks[1]) == kit.getId());
-    CHECK (sync::findGeneratorTrack (*edit, visual.getId()) == nullptr);
-    CHECK (sync::findGeneratorTrack (*edit, kit.getId()) == tracks[1]);
-    CHECK (sync::findSyncProblems (song, *edit).empty());
+    const auto core = coreSong (song, false);
+    const auto* tracks = core["tracks"].getArray();
+    REQUIRE (tracks != nullptr);
+    REQUIRE (tracks->size() == 2);
+    CHECK ((*tracks)[0]["id"].toString() == lead.getId());
+    CHECK ((*tracks)[1]["id"].toString() == kit.getId());
+    CHECK (coreSongProblems (song, false).empty());
 
     CHECK (song.getSoundingGenerators().size() == 2);
     CHECK (! visual.makesSound());
     CHECK (! visual.playsPatterns());
 
-    // Taking it away moves nothing.
     song.removeGenerator (visual, &um);
-    sync::syncSongToEdit (song, *edit);
-    CHECK (generatorTracks (*edit) == tracks);
-    CHECK (sync::findSyncProblems (song, *edit).empty());
-}
-
-//==============================================================================
-// EditSync's cheap path for a tempo marker (applyTempoOnly) moves clips and
-// rewrites none -- found by spec/editsync.qnt. It used to hand every
-// generator to syncAudioClips, which keeps only wave clips: a marker moved
-// took every MIDI clip off its track until some other edit resynced.
-namespace
-{
-    int countMidiClips (te::AudioTrack& track)
-    {
-        int n = 0;
-
-        for (auto clip : track.getClips())
-            if (dynamic_cast<te::MidiClip*> (clip) != nullptr)
-                ++n;
-
-        return n;
-    }
-}
-
-TEST_CASE ("A tempo marker moved keeps every clip, in either mode", "[sync][tempo]")
-{
-    auto song = Song::create ("Tempo");
-    auto lead = song.addGenerator ("Lead", Generator::synthType, nullptr);
-    auto pattern = lead.addPattern ("P", 16.0, nullptr);
-    pattern.addNote (0.0, 1.0, 60, 100, nullptr);
-    auto marker = song.addTempoChange (4.0, 140.0, nullptr);
-
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-
-    SECTION ("song mode")
-    {
-        song.getPlaylist().addClip (lead, pattern, 0.0, nullptr);
-        sync::EditSync editSync (song, *edit);
-        REQUIRE (countMidiClips (*generatorTracks (*edit)[0]) == 1);
-
-        marker.setBpm (90.0, nullptr);   // applyTempoOnly, synchronously
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-
-        CHECK (countMidiClips (*generatorTracks (*edit)[0]) == 1);
-    }
-
-    SECTION ("pattern mode, the pattern on no playlist")
-    {
-        sync::EditSync editSync (song, *edit);
-        sync::Audition audition;
-        audition.entries.push_back ({ lead.getId(), pattern.getId() });
-        editSync.setAudition (audition);
-
-        auto& track = *generatorTracks (*edit)[0];
-        REQUIRE (countMidiClips (track) == 1);
-
-        marker.setBpm (60.0, nullptr);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-
-        REQUIRE (countMidiClips (track) == 1);
-        auto* clip = dynamic_cast<te::MidiClip*> (track.getClips()[0]);
-        const auto wanted = edit->tempoSequence.toTime (te::BeatPosition::fromBeats (16.0));
-        CHECK (std::abs ((clip->getPosition().getEnd() - wanted).inSeconds()) < 1.0e-6);
-    }
-}
-
-// What compiles clips and the song carve-core plays converts beats with the
-// model's own tempo map (SongTempo.h), not the Edit's: the two must agree to
-// the last bit, or a clip's notes would land a sample apart.
-TEST_CASE ("The song's tempo map is the Edit's, to the bit", "[sync][tempo]")
-{
-    REQUIRE (rc::check ("every beat lands on the same second", [] {
-        auto song = Song::create ("Tempo");
-        song.setTempo (*rc::gen::inRange (40, 260), nullptr);
-
-        const auto tempos = *rc::gen::inRange (0, 5);
-        for (int i = 0; i < tempos; ++i)
-            song.addTempoChange (*rc::gen::inRange (0, 128) * 0.5, *rc::gen::inRange (30, 280) + 0.25, nullptr);
-
-        const auto signatures = *rc::gen::inRange (0, 4);
-        for (int i = 0; i < signatures; ++i)
-            song.addTimeSigChange (*rc::gen::inRange (0, 32) * 2.0,
-                                   { *rc::gen::inRange (1, 13), *rc::gen::element (2, 4, 8, 16) }, nullptr);
-
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::syncSongToEdit (song, *edit);
-        const auto ours = sync::tempoSequenceOf (song);
-
-        for (double beat = 0.0; beat < 80.0; beat += 0.37)
-        {
-            const auto b = te::BeatPosition::fromBeats (beat);
-            const auto time = edit->tempoSequence.toTime (b);
-            RC_ASSERT (juce::exactlyEqual (ours.toTime (b).inSeconds(), time.inSeconds()));
-            RC_ASSERT (juce::exactlyEqual (ours.toBeats (time).inBeats(), edit->tempoSequence.toBeats (time).inBeats()));
-        }
-    }));
-}
-
-// carve-core reads a Carve plugin's automation itself (plugins::
-// AutomationStream), from the model's lanes, where tracktion reads the curve
-// AutomationSync puts on the te::Plugin's parameter. Played through in
-// 128-sample steps, with jumps back and before the song's start, both give
-// the same value, to the bit, whatever the points and their curves.
-TEST_CASE ("A plugin's automation reads as tracktion's, to the bit", "[sync][automation]")
-{
-    using Distortion = carve::kernels::distortion::Distortion;
-
-    REQUIRE (rc::check ("every read is tracktion's", [] {
-        auto song = Song::create ("Automation");
-        song.setTempo (*rc::gen::inRange (60, 200), nullptr);
-        if (*rc::gen::arbitrary<bool>())
-            song.addTempoChange (*rc::gen::inRange (1, 32) * 0.5, *rc::gen::inRange (40, 240) + 0.5, nullptr);
-
-        auto generator = song.addGenerator ("Synth", Generator::synthType, nullptr);
-        const auto effect = generator.getEffectChain().addEffect (Distortion::info.xmlTypeName, nullptr, nullptr);
-
-        const auto& info = Distortion::parameters[(size_t) *rc::gen::inRange (0, (int) Distortion::parameters.size())];
-        auto lane = generator.addAutomationLane (effect.getId(), info.id, nullptr);
-        const auto points = *rc::gen::inRange (1, 8);
-        for (int i = 0; i < points; ++i)
-        {
-            // Values a little past the range too: the parameter clips them.
-            const auto span = info.end - info.start;
-            const auto value = info.start - span * 0.1f + span * 1.2f * (float) *rc::gen::inRange (0, 1001) / 1000.0f;
-            auto point = lane.addPoint (*rc::gen::inRange (0, 64) * 0.25, value, nullptr);
-            point.setCurve (*rc::gen::element (0.0f, 0.0f, 0.25f, -0.4f, 0.5f, -0.5f, 0.75f, -0.9f, 1.0f, -1.0f), nullptr);
-        }
-
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::syncSongToEdit (song, *edit);
-        auto* track = sync::findGeneratorTrack (*edit, generator.getId());
-        RC_ASSERT (track != nullptr);
-        auto* plugin = sync::detail::findEffectPlugin (*track, effect.getId());
-        RC_ASSERT (plugin != nullptr);
-        auto parameter = plugin->getAutomatableParameterByID (info.id);
-        RC_ASSERT (parameter != nullptr);
-
-        std::vector<carve::plugins::AutomationStream::Point> ours;
-        for (const auto& point : lane.getPoints())
-            ours.push_back ({ song.secondsFromBeats (point.getBeat()), point.getValue(), point.getCurve() });
-        carve::plugins::AutomationStream stream (ours, parameter->getValueRange());
-
-        // A curve too short to follow leaves the parameter unautomated, at
-        // the curve's value.
-        RC_ASSERT (parameter->isAutomationActive() == ! stream.isEmpty());
-        if (stream.isEmpty())
-        {
-            RC_ASSERT (juce::exactlyEqual (stream.fixedValue(), parameter->getCurrentValue()));
-            return;
-        }
-
-        const double rate = 44100.0;
-        auto check = [&] (std::int64_t sample)
-        {
-            const auto time = te::TimePosition::fromSamples (sample, rate);
-            parameter->updateFromAutomationSources (time);
-            RC_ASSERT (juce::exactlyEqual (stream.valueAt (time.inSeconds()), parameter->getCurrentValue()));
-        };
-        for (std::int64_t sample = -4096; sample < (std::int64_t) (rate * 20); sample += 128)
-            check (sample);
-        for (int jump = 0; jump < 50; ++jump)
-            check ((std::int64_t) *rc::gen::inRange (-20000, (int) (rate * 22)));
-    }));
-}
-
-// The cheap paths match generators to tracks by position, which holds only
-// once the Edit has caught up with the song's layout. A generator added or
-// removed and then, before the resync it schedules has run (one undo or
-// redo replaying several changes; two quick ones while playing), a tempo
-// marker or a fader moved: found by spec/editsync.qnt.
-namespace
-{
-    juce::File writeTestWav()
-    {
-        auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                        .getNonexistentChildFile ("carve-sync-test", ".wav");
-        juce::AudioBuffer<float> audio (1, 44100);
-        audio.clear();
-
-        if (auto stream = file.createOutputStream())
-        {
-            juce::WavAudioFormat wav;
-            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.release(), 44100.0, 1, 16, {}, 0));
-
-            if (writer != nullptr)
-                writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
-        }
-
-        return file;
-    }
-}
-
-TEST_CASE ("A cheap path waits for the resync a layout change is waiting on", "[sync][tempo][mixer]")
-{
-    auto song = Song::create ("Pending");
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-
-    SECTION ("an audio generator's clip never lands on a return's track")
-    {
-        song.addReturn ("Reverb", nullptr);
-        auto marker = song.addTempoChange (4.0, 140.0, nullptr);
-        sync::EditSync editSync (song, *edit);
-
-        const auto wav = writeTestWav();
-        auto audio = song.addGenerator ("Loop", Generator::audioType, nullptr);
-        song.getPlaylist().addAudioClip (audio, wav, 0.0, 1.0, nullptr);
-        marker.setBpm (90.0, nullptr);   // before the resync the two above scheduled
-
-        for (int i = 0; i < 100 && editSync.isResyncPending(); ++i)
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-
-        REQUIRE (! editSync.isResyncPending());
-
-        for (auto track : te::getAudioTracks (*edit))
-            if (sync::isBusTrack (*track))
-                CHECK (track->getClips().isEmpty());
-
-        for (const auto& problem : sync::findSyncProblems (song, *edit))
-            FAIL_CHECK (problem.toStdString());
-
-        wav.deleteFile();
-    }
-
-    SECTION ("a fader moves its own generator's track")
-    {
-        auto first = song.addGenerator ("A", Generator::synthType, nullptr);
-        auto second = song.addGenerator ("B", Generator::synthType, nullptr);
-        sync::EditSync editSync (song, *edit);
-
-        auto* firstTrack = sync::findGeneratorTrack (*edit, first.getId());
-        REQUIRE (firstTrack != nullptr);
-        const auto before = firstTrack->getVolumePlugin()->getVolumeDb();
-
-        song.removeGenerator (first, nullptr);
-        second.setVolumeDb (-12.0f, nullptr);
-
-        // Until the resync takes it away, A's track is still A's.
-        CHECK (std::abs (firstTrack->getVolumePlugin()->getVolumeDb() - before) < 0.01f);
-
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-        auto* secondTrack = sync::findGeneratorTrack (*edit, second.getId());
-        REQUIRE (secondTrack != nullptr);
-        CHECK (std::abs (secondTrack->getVolumePlugin()->getVolumeDb() + 12.0f) < 0.01f);
-    }
+    CHECK (coreSongProblems (song, false).empty());
 }
 
 // The engine's table of instrument plugins and the model's type table agree:
 // every instrument type has a plugin to be played by, and nothing else does.
-// A type added to one and forgotten in the other would sync to silence.
+// A type added to one and forgotten in the other would play silence.
 TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
 {
     const juce::StringArray types { Generator::synthType, Generator::wavetableType, Generator::drumSynthType,
@@ -1178,8 +882,7 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
         CHECK (sync::isTimedInSeconds (content) == (info.singsLyrics || type == Generator::breakType));
     }
 
-    // And each built-in one is a plugin the engine can make and then find
-    // again as the track's instrument.
+    // And each built-in one is what carve-core is handed for its generator.
     auto song = Song::create ("Types");
     juce::UndoManager um;
 
@@ -1187,18 +890,13 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
         if (getGeneratorTypeInfo (type).family == GeneratorFamily::instrument && type != Generator::pluginType)
             song.addGenerator (type, type, &um);
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::syncSongToEdit (song, *edit);
-
-    const auto generators = song.getSoundingGenerators();
-    for (const auto& generator : generators)
+    sync::ModelInstances instances (song);
+    for (const auto& generator : song.getSoundingGenerators())
     {
         INFO (generator.getType());
-        auto* track = sync::findGeneratorTrack (*edit, generator.getId());
-        REQUIRE (track != nullptr);
-        auto* instrument = sync::findInstrumentPlugin (*track);
-        REQUIRE (instrument != nullptr);
-        CHECK (instrument->getPluginType() == sync::findInstrumentPluginType (generator.getType()));
+        const auto ref = instances.instrument (generator.getId());
+        REQUIRE (ref.state.isValid());
+        CHECK (ref.state["type"].toString() == sync::findInstrumentPluginType (generator.getType()));
     }
 }
 
@@ -1208,38 +906,39 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
 // is full of edits it must not disturb -- it remembers a child by its index.
 // It once lost a synth's sound: tweak it, replace it with a wavetable, save,
 // undo, save, reopen. A setting here is a mark written as a window writes one
-// (ModelBound::writeSetting); the sync is a real EditSync, which the live
-// plugin follows the song through.
+// (ModelBound::writeSetting); what plays is what carve-core is handed
+// (ModelInstances), after LiveSync's step (storeMadeUpPluginStates).
 namespace
 {
 const juce::Identifier knobMark ("carveTestKnob");
 
-te::Plugin* liveInstrument (te::Edit& edit)
+juce::ValueTree liveInstrument (const Song& song)
 {
-    const auto tracks = generatorTracks (edit);
-    return tracks.isEmpty() ? nullptr : sync::findInstrumentPlugin (*tracks[0]);
+    return sync::ModelInstances (song).instrument (song.getGenerator (0).getId()).state;
 }
 
-// What the live instrument plays: its own tree, which follows the song's.
-juce::var liveKnob (te::Edit& edit)
+juce::var liveKnob (const Song& song)
 {
-    auto* plugin = liveInstrument (edit);
-    return plugin != nullptr ? plugin->state[knobMark] : juce::var();
+    return liveInstrument (song)[knobMark];
 }
 
-void turnKnob (te::Edit& edit, int value)
+void turnKnob (Song& song, juce::UndoManager& um, int value)
 {
-    if (auto* bound = dynamic_cast<carve::plugins::ModelBound*> (liveInstrument (edit)))
-        bound->writeSetting (knobMark, value, "Knob");
+    const auto generator = song.getGenerator (0);
+    const auto stored = generator.getInternalState (sync::findInstrumentPluginType (generator.getType()));
+    if (! stored.isValid())
+        return;
+    carve::plugins::EffectTarget target ({ carve::plugins::LiveShared::instrumentKey (generator.getId()), stored, &um });
+    target.writeSetting (knobMark, value, "Knob");
 }
 
 enum { turnStep, storeStep, replaceStep, undoStep, redoStep, addPatternStep, numSteps };
 
-void runStep (int step, Song& song, Generator& generator, juce::UndoManager& um, te::Edit& edit, int& nextKnob)
+void runStep (int step, Song& song, Generator& generator, juce::UndoManager& um, int& nextKnob)
 {
     switch (step)
     {
-        case turnStep:       turnKnob (edit, ++nextKnob); break;
+        case turnStep:       turnKnob (song, um, ++nextKnob); break;
         case storeStep:      sync::storeHostedPluginStates (song); break;   // a save, a duplicate
         case replaceStep:
             sync::storeHostedPluginStates (song);
@@ -1266,16 +965,13 @@ TEST_CASE ("A save keeps the settings the instrument was playing with, whatever 
         juce::UndoManager um (1000 * 1000 * 1000, 1);
         auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
         generator.createPattern (nullptr, 4.0);
-
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::EditSync editSync (song, *edit);
-        editSync.setUndoManager (&um);
+        sync::storeMadeUpPluginStates (song);
         int nextKnob = 0;
 
         for (const auto step : *rc::gen::container<std::vector<int>> (rc::gen::inRange (0, (int) numSteps)))
         {
-            runStep (step, song, generator, um, *edit, nextKnob);
-            editSync.resyncNow();
+            runStep (step, song, generator, um, nextKnob);
+            sync::storeMadeUpPluginStates (song);
             carve::test::requireNoModelProblems (song);
 
             // One INSTRUMENT holder per type, however the history went.
@@ -1290,7 +986,7 @@ TEST_CASE ("A save keeps the settings the instrument was playing with, whatever 
         }
 
         // Save and reopen.
-        const auto heard = liveKnob (*edit);
+        const auto heard = liveKnob (song);
         const auto type = generator.getType();
         sync::storeHostedPluginStates (song);
 
@@ -1300,11 +996,8 @@ TEST_CASE ("A save keeps the settings the instrument was playing with, whatever 
         carve::test::requireNoModelProblems (*reloaded);
         RC_ASSERT (reloaded->getGenerator (0).getNumInternalStates() <= 1);
 
-        auto again = te::Edit::createSingleTrackEdit (testEngine());
-        sync::syncSongToEdit (*reloaded, *again);
-
         RC_ASSERT (reloaded->getGenerator (0).getType() == type);
-        RC_ASSERT (liveKnob (*again) == heard);
+        RC_ASSERT (liveKnob (*reloaded) == heard);
     }));
 }
 
@@ -1318,36 +1011,31 @@ TEST_CASE ("Undo and redo bring an instrument back with the settings the song ke
         juce::UndoManager um (1000 * 1000 * 1000, 1);
         auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
         generator.createPattern (nullptr, 4.0);
-
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::EditSync editSync (song, *edit);
-        editSync.setUndoManager (&um);
+        sync::storeMadeUpPluginStates (song);
         int nextKnob = 0;
 
         for (const auto step : *rc::gen::container<std::vector<int>> (rc::gen::inRange (0, (int) numSteps)))
         {
-            runStep (step, song, generator, um, *edit, nextKnob);
-            editSync.resyncNow();
+            runStep (step, song, generator, um, nextKnob);
+            sync::storeMadeUpPluginStates (song);
             carve::test::requireNoModelProblems (song);
 
-            if (auto* plugin = liveInstrument (*edit))
-                RC_ASSERT (plugin->state[knobMark] == generator.getInternalState (plugin->getPluginType())[knobMark]);
+            const auto live = liveInstrument (song);
+            RC_ASSERT (live.isValid());
+            RC_ASSERT (live == generator.getInternalState (live["type"].toString()));
         }
     }));
 }
 
 // What "unsaved" compares: the song as it is (with the external plugins'
-// own states read into a copy). A knob is a difference; a parameter
-// automation drives is not, because playback moves only the live plugin.
-TEST_CASE ("A knob turned is an unsaved change, an automated one is not", "[sync][capture][dirty]")
+// own states read into a copy). A knob is a difference; automation is not,
+// because playback moves only what carve-core holds, never the song.
+TEST_CASE ("A knob turned is an unsaved change", "[sync][capture][dirty]")
 {
     auto song = Song::create ("Dirty");
     juce::UndoManager um;
     auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
-
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::EditSync editSync (song, *edit);
-    editSync.setUndoManager (&um);
+    sync::storeMadeUpPluginStates (song);
 
     auto captured = [&]
     {
@@ -1356,68 +1044,56 @@ TEST_CASE ("A knob turned is an unsaved change, an automated one is not", "[sync
         return document;
     };
 
-    auto* plugin = liveInstrument (*edit);
-    REQUIRE (plugin != nullptr);
-    auto* bound = dynamic_cast<carve::plugins::ModelBound*> (plugin);
-    REQUIRE (bound != nullptr);
-    REQUIRE (bound->getNumParameters() >= 2);
-    auto& turned = bound->getParameter (0);
-    auto& automated = bound->getParameter (1);
-    const auto was = turned.getCurrentBaseValue();
+    const auto stored = generator.getInternalState (sync::findInstrumentPluginType (Generator::synthType));
+    REQUIRE (stored.isValid());
+    carve::plugins::EffectTarget target ({ carve::plugins::LiveShared::instrumentKey (generator.getId()), stored, &um });
+    REQUIRE (target.getNumParameters() >= 2);
+    auto& turned = target.getParameter (0);
+    const auto was = turned.getCurrentValue();
     const auto range = turned.getValueRange();
 
     // Written once as it is, so the property is in the tree on both sides:
-    // a value the plugin has never stored reads as a difference from one it
-    // has, however equal.
-    turned.setParameter (was);
+    // a value never stored reads as a difference from one that is, however
+    // equal.
+    turned.setParameter (was, juce::sendNotification);
     const auto saved = captured();
     CHECK (isSameDocument (saved, captured()));
 
-    turned.setParameter (juce::exactlyEqual (was, range.getStart()) ? range.getEnd() : range.getStart());
+    turned.setParameter (juce::exactlyEqual (was, range.getStart()) ? range.getEnd() : range.getStart(), juce::sendNotification);
     CHECK (! isSameDocument (saved, captured()));
 
-    turned.setParameter (was);
+    turned.setParameter (was, juce::sendNotification);
     CHECK (isSameDocument (saved, captured()));
 
-    // A lane on the second, and playback moving it: the live plugin's own
-    // tree, never the song's.
+    // A lane on the second: what plays follows it, the song keeps the lane.
     um.beginNewTransaction();
-    generator.addAutomationLane (AutomationLane::instrumentTarget, automated.paramID, &um).addPoint (0.0, 0.25f, &um);
-    editSync.resyncNow();
-
+    generator.addAutomationLane (AutomationLane::instrumentTarget, target.getParameter (1).paramID, &um).addPoint (0.0, 0.25f, &um);
     const auto savedWithLane = captured();
-    plugin = liveInstrument (*edit);
-    REQUIRE (plugin != nullptr);
-    plugin->state.setProperty (juce::Identifier (automated.paramID), 0.123, nullptr);
     CHECK (isSameDocument (savedWithLane, captured()));
 }
 
 // A knob is a setting of the song (plugins::Parameter): the window writes the
-// plugin's tree in the model through the song's history, the live plugin
-// follows it, and an undo puts both back. A drag is one step, a preset is one.
+// plugin's tree in the model through the song's history, which carve-core
+// plays from, and an undo puts it back. A drag is one step, a preset is one.
 TEST_CASE ("A knob is an edit of the song, and undoes as one", "[sync][parameters][undo]")
 {
     auto song = Song::create ("Knobs");
     juce::UndoManager um;
     auto generator = song.addGenerator ("Lead", Generator::synthType, nullptr);
     auto effect = generator.getEffectChain().addEffect ("reverb", nullptr, nullptr);
+    sync::storeMadeUpPluginStates (song);
 
-    auto edit = te::Edit::createSingleTrackEdit (testEngine());
-    sync::EditSync editSync (song, *edit);
-    editSync.setUndoManager (&um);
-
-    auto check = [&] (te::Plugin& plugin, juce::ValueTree stored)
+    auto check = [&] (juce::ValueTree stored, auto&& played)
     {
-        auto* bound = dynamic_cast<carve::plugins::ModelBound*> (&plugin);
-        REQUIRE (bound != nullptr);
         REQUIRE (stored.isValid());
-        CHECK (bound->getEditState() == stored);
+        CHECK (played() == stored);
+        carve::plugins::EffectTarget target ({ {}, stored, &um });
+        REQUIRE (target.getNumParameters() > 0);
 
-        auto& parameter = bound->getParameter (0);
-        auto* engine = plugin.getAutomatableParameters()[0];
+        auto& parameter = target.getParameter (0);
         const auto was = parameter.getCurrentValue();
         const auto range = parameter.getValueRange();
-        const auto to = was == range.getStart() ? range.getEnd() : range.getStart();
+        const auto to = juce::exactlyEqual (was, range.getStart()) ? range.getEnd() : range.getStart();
 
         um.clearUndoHistory();
         parameter.parameterChangeGestureBegin();
@@ -1425,49 +1101,46 @@ TEST_CASE ("A knob is an edit of the song, and undoes as one", "[sync][parameter
         parameter.setParameter (to, juce::sendNotification);
         parameter.parameterChangeGestureEnd();
 
-        CHECK ((float) stored[parameter.property] == to);
-        CHECK (engine->getCurrentValue() == to);
-        CHECK (parameter.getCurrentValue() == to);
+        CHECK (juce::exactlyEqual ((float) stored[parameter.property], to));
+        CHECK (juce::exactlyEqual ((float) played()[parameter.property], to));
+        CHECK (juce::exactlyEqual (parameter.getCurrentValue(), to));
 
         REQUIRE (um.undo());
         CHECK (! um.canUndo());
-        CHECK (engine->getCurrentValue() == was);
-        CHECK (parameter.getCurrentValue() == was);
+        CHECK (juce::exactlyEqual (parameter.getCurrentValue(), was));
 
         REQUIRE (um.redo());
-        CHECK (engine->getCurrentValue() == to);
+        CHECK (juce::exactlyEqual ((float) played()[parameter.property], to));
     };
 
     SECTION ("an instrument's")
     {
-        auto* plugin = liveInstrument (*edit);
-        REQUIRE (plugin != nullptr);
-        check (*plugin, generator.getInternalState (plugin->getPluginType()));
+        check (generator.getInternalState (sync::findInstrumentPluginType (Generator::synthType)),
+               [&] { return liveInstrument (song); });
     }
 
     SECTION ("an effect's")
     {
-        auto* plugin = sync::findEffectPlugin (song, *edit, generator.getId(), effect.getId());
-        REQUIRE (plugin != nullptr);
-        check (*plugin, effect.getInternalState());
+        check (effect.getInternalState(),
+               [&] { return sync::ModelInstances (song).effect (generator.getId(), effect.getId()).state; });
     }
 
     SECTION ("a factory preset, as one step")
     {
-        auto* plugin = liveInstrument (*edit);
-        REQUIRE (plugin != nullptr);
-        REQUIRE (carve::plugins::presets::hasFactoryPresets (*plugin));
-        const auto before = generator.getInternalState (plugin->getPluginType()).createCopy();
+        auto stored = generator.getInternalState (sync::findInstrumentPluginType (Generator::synthType));
+        REQUIRE (stored.isValid());
+        carve::plugins::EffectTarget target ({ {}, stored, &um });
+        const auto before = stored.createCopy();
 
         um.clearUndoHistory();
-        REQUIRE (carve::plugins::presets::applyFactoryPreset (*plugin, 1));
-        CHECK (carve::plugins::presets::findMatchingFactoryPreset (*plugin) == 1);
-        CHECK (! generator.getInternalState (plugin->getPluginType()).isEquivalentTo (before));
+        REQUIRE (carve::plugins::presets::applyFactoryPreset (target, 1));
+        CHECK (carve::plugins::presets::findMatchingFactoryPreset (target) == 1);
+        CHECK (! stored.isEquivalentTo (before));
 
         REQUIRE (um.undo());
         CHECK (! um.canUndo());
-        CHECK (generator.getInternalState (plugin->getPluginType()).isEquivalentTo (before));
-        CHECK (carve::plugins::presets::findMatchingFactoryPreset (*plugin) != 1);
+        CHECK (stored.isEquivalentTo (before));
+        CHECK (carve::plugins::presets::findMatchingFactoryPreset (target) != 1);
     }
 }
 
@@ -1495,15 +1168,14 @@ TEST_CASE ("The demo and sample songs keep the model's rules", "[sync][model]")
 
 // What the app pays for each "unsaved?" check (MainComponent::
 // refreshUnsavedChanges, at most four a second while things change): a copy
-// of the song, every live plugin captured into it, a comparison. Hidden;
-// run with "[bench]".
+// of the song, every external plugin's state read into it, a comparison.
+// Hidden; run with "[bench]".
 TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
 {
     for (int index = 0; index < carve::model::sampleSongNames().size(); ++index)
     {
         auto song = carve::model::buildSampleSong (index);
-        auto edit = te::Edit::createSingleTrackEdit (testEngine());
-        sync::syncSongToEdit (song, *edit);
+        sync::storeMadeUpPluginStates (song);
 
         const auto saved = song.state.createCopy();
         constexpr int runs = 20;
@@ -1523,32 +1195,13 @@ TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
     }
 }
 
-// For the other files of this suite (QuintTraceReplay.cpp).
-namespace carve::test
-{
-te::Engine& syncTestEngine()  { return testEngine(); }
-}
-
-// A function-local static is destroyed by atexit, after main has returned,
-// among every other static in the program -- Catch2's included. Torn down
-// there, a run where every property passed still ended in SIGABRT: the engine
-// went down, then ~ScopedJuceInitialiser_GUI walked JUCE's list of
-// shutdown-owned singletons and freed something that was no longer a heap
-// block. The app never hit it because JUCEApplicationBase owns the same two
-// things in a scope and closes them in order, which is what this does.
+// JUCE's own state is owned here rather than by a static, and the difference
+// is not tidiness: a function-local static is destroyed by atexit, after main
+// has returned, among every other static in the program -- Catch2's included
+// -- and ~ScopedJuceInitialiser_GUI walking JUCE's shutdown-owned singletons
+// there once ended a passing run in SIGABRT.
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceState;
-
-    auto engine = carve::createEngine (std::make_unique<carve::HeadlessUIBehaviour>());
-    liveEngine = engine.get();
-
-    const auto result = Catch::Session().run (argc, argv);
-
-    // Explicit, and in this order: the engine first, then JUCE as juceState
-    // goes out of scope -- both before anything static is touched.
-    liveEngine = nullptr;
-    engine.reset();
-
-    return result;
+    return Catch::Session().run (argc, argv);
 }

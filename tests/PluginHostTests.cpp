@@ -89,7 +89,7 @@ TEST_CASE ("A hosted plugin's PLUGIN element names the plugin it was made from",
     const auto description = makeDescription ("Keys", true);
     const auto state = carve::plugins::HostedPlugin::create (description);
 
-    CHECK (state[te::IDs::type].toString() == carve::plugins::HostedPlugin::xmlTypeName);
+    CHECK (state["type"].toString() == carve::plugins::HostedPlugin::xmlTypeName);
 
     auto xml = juce::parseXML (state["description"].toString());
     REQUIRE (xml != nullptr);

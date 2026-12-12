@@ -1,18 +1,15 @@
 // An audio clip's file says it is a loop or a note (sync::saysItIsALoopOrANote)
 // as tracktion's LoopInfo read it, which carve-core's song leaves out: read
 // with JUCE alone, so that carve-core needs no te::Engine to build a song.
+// What tracktion said of each case is written down here, from its last run
+// beside this (M3 13d): tracktion is gone, and its answers stay the test.
+
+#include <map>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "model/AudioFormats.h"
 #include "sync/CoreSong.h"
-
-namespace te = tracktion;
-
-namespace carve::test
-{
-te::Engine& syncTestEngine();   // SyncProperties.cpp, which owns it
-}
 
 namespace
 {
@@ -33,12 +30,6 @@ juce::File writeWav (const juce::File& folder, const juce::String& name, const j
     buffer.clear();
     REQUIRE (writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples()));
     return file;
-}
-
-bool tracktionSays (const juce::File& file)
-{
-    const auto loop = te::AudioFile (carve::test::syncTestEngine(), file).getInfo().loopInfo;
-    return loop.isLoopable() || loop.getRootNote() != -1;
 }
 } // namespace
 
@@ -78,23 +69,30 @@ TEST_CASE ("An audio file is a loop or a note as tracktion's LoopInfo read it", 
         { "cue", acid ({ { "CueLabel0Text", "Tempo: 240" }, { "NumCueLabels", "1" } }) },
     };
 
+
+    // tracktion's LoopInfo, isLoopable() or a root note, for each.
+    const std::map<juce::String, bool> tracktionSaid {
+        { "plain", false },
+        { "loop", true },
+        { "oneshot", false },
+        { "beatsOnly", false },
+        { "rooted", true },
+        { "rootNotSet", false },
+        { "unityNote", false },
+        { "ownLoopInfo", true },
+        { "ownOneShot", false },
+        { "ownRoot", true },
+        { "beat_240bpm", true },
+        { "beat_120bpm", false },
+        { "beat_243_C", true },
+        { "beat_0240", true },
+        { "cue", true },
+    };
+
     for (const auto& [name, metadata] : cases)
     {
         const auto file = writeWav (folder, name, metadata);
         INFO (name);
-        CHECK (carve::sync::saysItIsALoopOrANote (file, formats->readers) == tracktionSays (file));
-    }
-
-    // Files of one's own, to compare many: CARVE_LOOPINFO_DIR=<folder>.
-    if (const auto* dir = std::getenv ("CARVE_LOOPINFO_DIR"))
-    {
-        int compared = 0;
-        for (const auto& entry : juce::RangedDirectoryIterator (juce::File (dir), true, "*.wav;*.aif;*.aiff;*.mp3;*.m4a;*.flac;*.ogg"))
-        {
-            INFO (entry.getFile().getFullPathName());
-            CHECK (carve::sync::saysItIsALoopOrANote (entry.getFile(), formats->readers) == tracktionSays (entry.getFile()));
-            ++compared;
-        }
-        WARN ("compared " << compared << " files");
+        CHECK (carve::sync::saysItIsALoopOrANote (file, formats->readers) == tracktionSaid.at (name));
     }
 }
