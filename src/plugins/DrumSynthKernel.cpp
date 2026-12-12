@@ -83,6 +83,54 @@ const std::array<kernels::ParameterInfo, 19> DrumSynthKernel::parameters {{
     { "cowbellLevel", "cowbellLevel", "Cowbell Level", -24.0f, 6.0f, 0.0f, 1.0f, 0.0f, dbText, plainValue },
 }};
 
+namespace
+{
+    using namespace kernels::layout;
+    using D = DrumSynthKernel;
+
+    constexpr Item drumPad (const char* name, D::Drum drum)
+    {
+        return pad (name, D::getNoteForDrum (drum), (int) drum);
+    }
+
+    // Short names on the pads -- "Low Tom" does not fit a pad -- with the
+    // note under each, so the pads double as the key map for drawing a
+    // pattern. The kick, the one drum with a sound of its own to shape, is
+    // two columns wide.
+    constexpr Item drumSynthItems[] {
+        section ("", 2, true), drumPad ("Kick", D::Drum::kick),
+            knob (D::kickLevel, "Level", Size::large), row(),
+            knob (D::kickTune, "Tune", Size::medium), knob (D::kickDecay, "Decay", Size::medium), row(),
+            knob (D::kickSweep, "Sweep", Size::small), knob (D::kickDrive, "Drive", Size::small),
+            knob (D::kickClick, "Click", Size::small),
+        section ("", 1, true), drumPad ("Rim", D::Drum::rim),
+            knob (D::rimLevel, "Level", Size::large),
+        section ("", 1, true), drumPad ("Snare", D::Drum::snare),
+            knob (D::snareLevel, "Level", Size::large), row(),
+            knob (D::snareSnappy, "Snappy", Size::small), row(),
+            knob (D::snareDecay, "Decay", Size::small),
+        section ("", 1, true), drumPad ("Clap", D::Drum::clap),
+            knob (D::clapLevel, "Level", Size::large), row(),
+            knob (D::clapDecay, "Decay", Size::medium),
+        section ("", 1, true), drumPad ("CH", D::Drum::closedHat),
+            knob (D::closedHatLevel, "Level", Size::large), row(),
+            knob (D::closedHatDecay, "Decay", Size::medium),
+        section ("", 1, true), drumPad ("OH", D::Drum::openHat),
+            knob (D::openHatLevel, "Level", Size::large), row(),
+            knob (D::openHatDecay, "Decay", Size::medium),
+        section ("", 2, true), drumPad ("LT", D::Drum::lowTom), drumPad ("MT", D::Drum::midTom),
+            drumPad ("HT", D::Drum::highTom),
+            knob (D::tomLevel, "Level", Size::large), row(),
+            knob (D::tomDecay, "Decay", Size::medium),
+        section ("", 1, true), drumPad ("Bell", D::Drum::cowbell),
+            knob (D::cowbellLevel, "Level", Size::large),
+    };
+} // namespace
+
+const kernels::layout::EditorLayout DrumSynthKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "drum-synth", .parameters = parameters, .items = drumSynthItems
+};
+
 DrumSynthKernel::DrumSynthKernel (Shared& s) : shared (s)
 {
     for (int i = 0; i < numDrums; ++i)
@@ -170,25 +218,6 @@ void DrumSynthKernel::process (const kernels::ProcessBlock& block) noexcept
 
 
 //==============================================================================
-int DrumSynthKernel::getNoteForDrum (Drum drum)
-{
-    switch (drum)
-    {
-        case Drum::kick:      return 36;
-        case Drum::rim:       return 37;
-        case Drum::snare:     return 38;
-        case Drum::clap:      return 39;
-        case Drum::lowTom:    return 41;
-        case Drum::closedHat: return 42;
-        case Drum::midTom:    return 45;
-        case Drum::openHat:   return 46;
-        case Drum::highTom:   return 48;
-        case Drum::cowbell:   return 56;
-    }
-
-    return 36;
-}
-
 const char* DrumSynthKernel::getDrumName (Drum drum)
 {
     switch (drum)
