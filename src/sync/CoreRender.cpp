@@ -1,6 +1,7 @@
 #include "CoreRender.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <utility>
 #include <map>
@@ -16,8 +17,11 @@
 #include "CoreSong.h"
 #include "EffectChains.h"
 #include "EffectSync.h"
+#include "plugins/CorePlugin.h"
 #include "plugins/HostedPlugin.h"
+#include "plugins/SamplerPlugin.h"
 #include "RenderPreroll.h"
+#include "SongTempo.h"
 
 namespace carve::sync
 {
@@ -81,12 +85,37 @@ void logInstrumentMidi (te::Edit& edit)
 namespace
 {
     //==============================================================================
-    // carve-core's instrument host (carve_engine.h) over the plugins EditSync
-    // made: the generator's instrument, found on its track, driven as
-    // tracktion's PluginNode would drive it.
+    // A song's place for the plugins that play it, by carve-core's names: a
+    // generator's instrument "i:<generator id>", an effect "e:<owner>:<effect
+    // id>" (its owner as the song names it: a generator's id, "group:<id>",
+    // "return:<id>", or empty for the master's chain).
+    juce::String instrumentKey (const juce::String& generatorId)  { return "i:" + generatorId; }
+    juce::String effectKey (const juce::String& ownerId, const juce::String& effectId)  { return "e:" + ownerId + ":" + effectId; }
+
+    struct Instance;
+
+    // The instances a song is played with now, by their keys: what an
+    // instance's latency compensation is worked out from (shiftOf). Playback
+    // keeps one for as long as it plays, as a song loaded again takes over
+    // what did not change; an export or an analysis has one of its own.
+    // Message thread.
+    struct LiveInstances
+    {
+        std::map<juce::String, Instance*> byKey;
+    };
+
+    //==============================================================================
+    // carve-core's instrument host (carve_engine.h): each generator's
+    // instrument and each effect the song names, driven as tracktion's
+    // PluginNode would drive it. Carve's own plugins are their kernels
+    // (plugins::CorePlugin), read from their PLUGIN trees; an external
+    // plugin, and the few of Carve's that only their te::Plugin can make
+    // (CorePlugin.h), are the te::Plugin EditSync made.
     struct Host
     {
-        te::Edit* edit = nullptr;   // the edit whose plugins the next song plays
+        te::Edit* edit = nullptr;   // the edit whose plugin trees the next song plays
+        std::optional<model::Song> song;   // the song loaded next: its automation, its routing
+        std::shared_ptr<const te::tempo::Sequence> tempo;   // the song's, for a kernel that reads it
         double sampleRate = 48000.0;
         std::int64_t preroll = 0;   // samples of silence each instrument runs before the song
         // Playback (CorePlayback) rather than an export: the plugins are the
@@ -95,11 +124,25 @@ namespace
         // told whether the transport runs rather than that they render.
         bool playback = false;
         std::atomic<bool> playing { false };
+        std::shared_ptr<LiveInstances> live;   // the next song's (playbackLive, or one of its own)
+        std::shared_ptr<LiveInstances> playbackLive = std::make_shared<LiveInstances>();
+
+        // Playback's kernels, by the tree they read: a track a song loaded
+        // again makes anew plays on with the same kernel, as it did with the
+        // same te::Plugin. Message thread.
+        struct Kept
+        {
+            juce::ValueTree state;
+            std::weak_ptr<plugins::CorePlugin> plugin;
+            double sampleRate = 0.0;
+            int maxBlock = 0;
+        };
+        std::vector<Kept> kept;
     };
 
-    // The rate and block size playback last prepared each plugin for, by its
-    // id: an export of the same Edit's plugins initialises them for its own,
-    // and puts them back to these after. Message thread only.
+    // The rate and block size playback last prepared each te::Plugin for, by
+    // its id: an export of the same Edit's plugins initialises them for its
+    // own, and puts them back to these after. Message thread only.
     std::map<te::EditItemID, std::pair<double, int>>& theHostFormats()
     {
         static std::map<te::EditItemID, std::pair<double, int>> formats;
@@ -108,7 +151,16 @@ namespace
 
     struct Instance
     {
+        // One of the two: Carve's own plugin, or a te::Plugin.
+        std::shared_ptr<plugins::CorePlugin> core;
         te::Plugin::Ptr plugin;
+
+        juce::String key;            // in `live`
+        std::shared_ptr<LiveInstances> live;
+        std::optional<model::Song> song;
+        std::shared_ptr<const te::tempo::Sequence> tempo;
+        std::optional<te::tempo::Sequence::Position> tempoPosition;
+
         double sampleRate = 48000.0;
         int maxBlock = 0;
         te::MidiMessageArray midi;
@@ -116,6 +168,8 @@ namespace
         bool effect = false;         // processes the block in place, rather than writing it
         bool primed = false;         // run through what an export runs before the song (prime)
         std::vector<float> primeLeft, primeRight;   // prime's silence, made in prepare
+        bool hearsSidechain = false;          // the song gives it a sidechain source
+        std::vector<plugins::SidechainWire> wires;   // a core plugin's, from its tree
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
         te::MidiMessageArray subMidi;         // a sub-block's share of `midi`
         int subBlock = 0;                     // samples per automation read; 0 the whole block
@@ -127,6 +181,32 @@ namespace
         // plays (Mix Check) turns the host's off under instances playing.
         bool playback = false;
         bool initialised = false;    // counted in the plugin's initialiseCount, undone by destroy
+
+        // A core plugin's parameters: one curve per automated one (null for
+        // the rest), and room for a block's values and MIDI.
+        std::vector<std::unique_ptr<plugins::AutomationStream>> automation;
+        std::vector<std::optional<float>> fixed;   // a curve too short to follow: its one value
+        std::vector<float> values;
+        std::vector<const juce::MidiMessage*> midiPointers;
+        double latencySeconds = 0.0;   // as KernelPlugin reports it: samples at the rate prepared for
+
+        bool isAutomated() const
+        {
+            if (plugin != nullptr)
+                return plugin->isAutomationNeeded();
+            return std::any_of (automation.begin(), automation.end(), [] (const auto& a) { return a != nullptr; });
+        }
+
+        // In samples, as tracktion's PluginNode rounds it. `ifEnabled`: none
+        // for a bypassed te::Plugin, as the graph counts it.
+        std::int64_t latencySamples (bool ifEnabled = true) const
+        {
+            if (plugin != nullptr)
+                return ! ifEnabled || plugin->isEnabled() ? juce::jmax (0, juce::roundToInt (plugin->getLatencySeconds() * sampleRate)) : 0;
+            if (core != nullptr)
+                return juce::jmax (0, juce::roundToInt (latencySeconds * sampleRate));
+            return 0;
+        }
     };
 
     // A group's or a return's track, by carve-core's name for it:
@@ -149,7 +229,8 @@ namespace
     }
 
     // The plugins EditSync made, found by the model's ids: what the song
-    // carve-core plays (CoreSong.h) names, and all it reads of the Edit.
+    // carve-core plays (CoreSong.h) names. Of a plugin of Carve's own, only
+    // its tree is read (and its Shared borrowed, see CorePlugin.h).
     class EditInstances : public CoreInstances
     {
     public:
@@ -174,6 +255,60 @@ namespace
         te::Edit& edit;
     };
 
+    //==============================================================================
+    // The model's automation of one of a generator's plugins (`target`: the
+    // effect's id, or the instrument's), as AutomationSync puts it on the
+    // te::Plugin's parameters: each automated parameter's points, in
+    // seconds. Effects of busses and the master have none.
+    void readAutomation (Instance& i, const model::Song& song, const juce::String& generatorId, const juce::String& target)
+    {
+        auto& plugin = *i.core;
+        i.automation.resize (plugin.getNumParameters());
+        i.fixed.resize (plugin.getNumParameters());
+        auto generator = song.findGenerator (generatorId);
+        if (! generator)
+            return;
+
+        for (size_t p = 0; p < plugin.getNumParameters(); ++p)
+        {
+            const auto& info = plugin.getParameterInfo (p);
+            std::vector<plugins::AutomationStream::Point> points;
+            for (const auto& lane : generator->getAutomationLanes())
+                if (lane.getTarget() == target && lane.getParam() == info.id)
+                    for (const auto& point : lane.getPoints())
+                        points.push_back ({ song.secondsFromBeats (point.getBeat()), point.getValue(), point.getCurve() });
+            if (points.empty())
+                continue;
+            auto stream = std::make_unique<plugins::AutomationStream> (std::move (points), juce::Range<float> (info.start, info.end));
+            if (stream->isEmpty())
+                i.fixed[p] = stream->fixedValue();
+            else
+                i.automation[p] = std::move (stream);
+        }
+    }
+
+    // A core plugin for `shell`'s tree. Playback's plays on through a song
+    // loaded again (Host::kept), from the shell's Shared; an export's and an
+    // analysis's is a new one of its own (CorePlugin.h).
+    std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, te::Plugin& shell)
+    {
+        if (! plugins::isCorePluginType (shell.getPluginType()))
+            return nullptr;
+
+        if (! host.playback)
+            return plugins::makeCorePlugin (shell.state, &shell, true);
+
+        std::erase_if (host.kept, [] (const Host::Kept& k) { return k.plugin.expired(); });
+        for (const auto& k : host.kept)
+            if (k.state == shell.state)
+                return k.plugin.lock();
+
+        std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (shell.state, &shell, false);
+        if (made != nullptr)
+            host.kept.push_back ({ shell.state, made });
+        return made;
+    }
+
     void* create (void* context, const char* specJson, char*, size_t)
     {
         auto& host = *static_cast<Host*> (context);
@@ -190,8 +325,39 @@ namespace
         EditInstances instances (*host.edit);
         auto* instance = new Instance();
         instance->effect = effectId.isNotEmpty();
-        instance->plugin = instance->effect ? instances.effect (busId.isNotEmpty() ? busId : generatorId, effectId)
-                                            : instances.instrument (generatorId);
+        const auto owner = busId.isNotEmpty() ? busId : generatorId;
+        auto* shell = instance->effect ? instances.effect (owner, effectId) : instances.instrument (generatorId);
+        if (shell != nullptr)
+        {
+            instance->core = corePluginFor (host, *shell);
+            if (instance->core == nullptr)
+                instance->plugin = shell;
+        }
+        if (instance->core != nullptr)
+        {
+            if (host.song && busId.isEmpty() && generatorId.isNotEmpty())
+            {
+                readAutomation (*instance, *host.song, generatorId, instance->effect ? effectId : juce::String (model::AutomationLane::instrumentTarget));
+
+                // A sampler's sounds are the generator's, not its tree's.
+                if (! host.playback && ! instance->effect)
+                    if (auto generator = host.song->findGenerator (generatorId))
+                        plugins::setSamplerSounds (*instance->core, plugins::samplerSoundsOf (*generator));
+            }
+            else
+            {
+                instance->automation.resize (instance->core->getNumParameters());
+                instance->fixed.resize (instance->core->getNumParameters());
+            }
+            instance->values.resize (instance->core->getNumParameters());
+            instance->wires = plugins::sidechainWiresOf (shell->state);
+        }
+        instance->hearsSidechain = spec["sidechain"].toString().isNotEmpty();
+        instance->key = instance->effect ? effectKey (owner, effectId) : instrumentKey (generatorId);
+        instance->live = host.live;
+        instance->live->byKey[instance->key] = instance;
+        instance->song = host.song;
+        instance->tempo = host.tempo;
         if (! instance->effect && std::getenv ("CARVE_LOG_MIDI") != nullptr)
             instance->logAs = generatorId;
         instance->position = host.playback ? 0 : -host.preroll;
@@ -204,6 +370,8 @@ namespace
     void process (Instance&, juce::AudioBuffer<float>&);
 
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples);
+
+    bool hasPlugin (const Instance& i)  { return i.plugin != nullptr || i.core != nullptr; }
 
     // The audio half of prepare, run at the first block, on whichever thread
     // renders.
@@ -233,7 +401,7 @@ namespace
     void render (void* instance, const CarveHostEvent* events, size_t numEvents, float* left, float* right, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
-        if (i.plugin == nullptr)
+        if (! hasPlugin (i))
         {
             // No plugin (create): silence, or the input as it is.
             if (! i.effect)
@@ -265,86 +433,202 @@ namespace
     void locate (void* instance, std::int64_t sample)
     {
         auto& i = *static_cast<Instance*> (instance);
-        if (i.plugin != nullptr && ! i.primed)
+        if (hasPlugin (i) && ! i.primed)
             prime (i);
         i.position = sample;
     }
 
-    // The latency of the plugins up to and including this one on its track:
-    // PluginNode reads a plugin's automation that much earlier
-    // (automationAdjustmentTime), so it moves with the sound it acts on.
-    std::int64_t latencyOf (te::Plugin& plugin, double sampleRate)
+    //==============================================================================
+    // How late a plugin's input is, in samples: the latency of what comes
+    // before it, as tracktion's graph lines its tracks up. PluginNode reads
+    // a plugin's automation (and tells it the edit time) that much earlier
+    // (automationAdjustmentTime), so both move with the sound it acts on.
+    //
+    // Worked out from the song, as tracktion works it out from the Edit's
+    // plugin lists: a generator's track holds its instrument, its effects,
+    // its fader and then its sends (post-fader); a group's track the tracks
+    // routed into it; a return's the sends to it. What plays nothing here --
+    // a muted track's plugins, which tracktion still counts -- counts nothing.
+    class Latencies
     {
-        return plugin.isEnabled() ? juce::jmax (0, juce::roundToInt (plugin.getLatencySeconds() * sampleRate)) : 0;
-    }
+    public:
+        Latencies (const model::Song& s, const LiveInstances& l) : song (s), live (l) {}
 
-    // The plugins in `list` up to and including `plugin` (all of them when
-    // it is not there), and whether it was.
-    std::pair<std::int64_t, bool> latencyUpTo (te::PluginList& list, te::Plugin* plugin, double sampleRate)
-    {
-        std::int64_t total = 0;
-        for (auto* p : list)
+        std::int64_t before (const juce::String& key) const
         {
-            total += latencyOf (*p, sampleRate);
-            if (p == plugin)
-                return { total, true };
+            if (key.startsWith ("i:"))
+                return latencyOf (key);   // nothing reaches a generator's track before its instrument
+
+            const auto rest = key.fromFirstOccurrenceOf ("e:", false, false);
+            const auto effectId = rest.fromLastOccurrenceOf (":", false, false);
+            const auto owner = rest.upToLastOccurrenceOf (":", false, false);
+
+            if (owner.isEmpty())
+            {
+                std::int64_t slowest = 0;
+                for (const auto& generator : song.getSoundingGenerators())
+                    if (groupOf (generator).isEmpty())
+                        slowest = std::max (slowest, outputOfGenerator (generator));
+                for (const auto& group : song.getGroups())
+                    slowest = std::max (slowest, outputOfBus ("group:" + group.getId()));
+                for (const auto& ret : song.getReturns())
+                    slowest = std::max (slowest, outputOfBus ("return:" + ret.getId()));
+                return slowest + upTo (masterChain(), {}, effectId);
+            }
+
+            if (owner.startsWith ("group:") || owner.startsWith ("return:"))
+                return inputOfBus (owner) + upTo (busChain (owner), owner, effectId);
+
+            return upTo (chainOf (owner), owner, effectId, instrumentKey (owner));
         }
-        return { total, false };
-    }
 
-    std::int64_t outputLatency (te::AudioTrack&, double sampleRate);
-
-    // What reaches a track's plugins from other tracks, lined up with the
-    // slowest of them: the tracks routed into it (a group's members) and,
-    // for a return, the sends into its bus.
-    std::int64_t inputLatency (te::AudioTrack& track, double sampleRate)
-    {
-        auto* auxReturn = track.pluginList.findFirstPluginOfType<te::AuxReturnPlugin>();
-        std::int64_t slowest = 0;
-        for (auto* other : te::getAudioTracks (track.edit))
+    private:
+        std::int64_t latencyOf (const juce::String& key) const
         {
-            if (other == &track)
-                continue;
-            if (other->getOutput().getDestinationTrack() == &track)
-                slowest = std::max (slowest, outputLatency (*other, sampleRate));
-            if (auxReturn != nullptr)
-                for (auto* p : other->pluginList)
-                    if (auto* send = dynamic_cast<te::AuxSendPlugin*> (p); send != nullptr && send->isEnabled()
-                                                                           && send->busNumber.get() == auxReturn->busNumber.get())
-                        slowest = std::max (slowest, latencyUpTo (other->pluginList, send, sampleRate).first);
+            const auto found = live.byKey.find (key);
+            return found != live.byKey.end() ? found->second->latencySamples() : 0;
         }
-        return slowest;
+
+        // The chain's plugins up to and including `effectId` (all of them
+        // when empty), after `first` (an instrument).
+        std::int64_t upTo (const std::vector<model::Effect>& chain, const juce::String& owner, const juce::String& effectId,
+                           const juce::String& first = {}) const
+        {
+            std::int64_t total = first.isNotEmpty() ? latencyOf (first) : 0;
+            for (const auto& effect : chain)
+            {
+                total += latencyOf (effectKey (owner, effect.getId()));
+                if (effect.getId() == effectId)
+                    break;
+            }
+            return total;
+        }
+
+        std::vector<model::Effect> chainOf (const juce::String& generatorId) const
+        {
+            auto generator = song.findGenerator (generatorId);
+            return generator ? generator->getEffectChain().getEffects() : std::vector<model::Effect>();
+        }
+
+        std::vector<model::Effect> busChain (const juce::String& busId) const
+        {
+            const auto id = busId.fromFirstOccurrenceOf (":", false, false);
+            if (busId.startsWith ("group:"))
+                if (auto group = song.findGroup (id))
+                    return group->getEffectChain().getEffects();
+            for (const auto& ret : song.getReturns())
+                if (busId == "return:" + ret.getId())
+                    return ret.getEffectChain().getEffects();
+            return {};
+        }
+
+        std::vector<model::Effect> masterChain() const
+        {
+            auto chain = song.getMasterBus().getEffectChain().getEffects();
+            for (const auto& effect : song.getMasteringChain().getEffectChain().getEffects())
+                chain.push_back (effect);
+            return chain;
+        }
+
+        // A group id naming no group is no group (MixerSync's applyRouting).
+        juce::String groupOf (const model::Generator& generator) const
+        {
+            const auto group = generator.getGroupId();
+            return group.isNotEmpty() && song.findGroup (group) ? group : juce::String();
+        }
+
+        std::int64_t outputOfGenerator (const model::Generator& generator) const
+        {
+            return upTo (generator.getEffectChain().getEffects(), generator.getId(), {}, instrumentKey (generator.getId()));
+        }
+
+        std::int64_t inputOfBus (const juce::String& busId) const
+        {
+            std::int64_t slowest = 0;
+            for (const auto& generator : song.getSoundingGenerators())
+            {
+                if (busId == "group:" + groupOf (generator))
+                    slowest = std::max (slowest, outputOfGenerator (generator));
+                for (const auto& send : generator.getSends())
+                    if (busId == "return:" + send.getReturnId())
+                        slowest = std::max (slowest, outputOfGenerator (generator));
+            }
+            return slowest;
+        }
+
+        std::int64_t outputOfBus (const juce::String& busId) const
+        {
+            return inputOfBus (busId) + upTo (busChain (busId), busId, {});
+        }
+
+        const model::Song& song;
+        const LiveInstances& live;
+    };
+
+    std::int64_t shiftOf (const Instance& i)
+    {
+        if (! i.song)
+            return 0;
+        return Latencies (*i.song, *i.live).before (i.key);
     }
 
-    std::int64_t outputLatency (te::AudioTrack& track, double sampleRate)
+    //==============================================================================
+    // A core plugin's (sub-)block, as KernelPlugin::applyToBuffer runs its
+    // kernel under tracktion.
+    void processCore (Instance& i, juce::AudioBuffer<float>& part, const te::MidiMessageArray& midi, const te::TimeRange& time,
+                      bool playing, bool rendering) noexcept
     {
-        return inputLatency (track, sampleRate) + latencyUpTo (track.pluginList, nullptr, sampleRate).first;
-    }
+        auto& plugin = *i.core;
+        const auto& info = plugin.getInfo();
 
-    std::int64_t latencyBefore (te::Plugin& plugin, double sampleRate)
-    {
-        auto& edit = plugin.edit;
-        if (auto* track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack()))
-            return inputLatency (*track, sampleRate) + latencyUpTo (track->pluginList, &plugin, sampleRate).first;
+        // The tree's values, and the curves' where a parameter is automated
+        // (updateParameterStreams, at the block's start).
+        plugin.getValues (i.values);
+        for (size_t p = 0; p < i.automation.size(); ++p)
+            if (i.automation[p] != nullptr)
+                i.values[p] = i.automation[p]->valueAt (time.getStart().inSeconds());
+            else if (i.fixed[p])
+                i.values[p] = *i.fixed[p];
 
-        // A master plugin: its input is the tracks that reach the master,
-        // lined up with the slowest.
-        std::int64_t slowest = 0;
-        for (auto* track : te::getAudioTracks (edit))
-            if (track->getOutput().getDestinationTrack() == nullptr)
-                slowest = std::max (slowest, outputLatency (*track, sampleRate));
-        return slowest + latencyUpTo (edit.getMasterPluginList(), &plugin, sampleRate).first;
+        constexpr int maxChannels = 8;
+        std::array<float*, maxChannels> channels {};
+        const auto numChannels = juce::jmin (maxChannels, part.getNumChannels());
+        for (int channel = 0; channel < numChannels; ++channel)
+            channels[(size_t) channel] = part.getWritePointer (channel);
+
+        kernels::ProcessBlock block;
+        block.channels = channels.data();
+        block.numChannels = numChannels;
+        block.numSamples = part.getNumSamples();
+        block.parameters = i.values;
+        block.time = time.getStart().inSeconds();
+        block.playing = playing;
+        block.rendering = rendering;
+
+        if (info.readsTempo && i.tempoPosition)
+        {
+            i.tempoPosition->set (time.getStart());
+            block.bpm = juce::jmax (1.0, i.tempoPosition->getTempo());
+        }
+
+        if (info.takesMidi)
+        {
+            i.midiPointers.clear();
+            for (const auto& message : midi)
+                if (i.midiPointers.size() < i.midiPointers.capacity())
+                    i.midiPointers.push_back (&message);
+            block.midi = { i.midiPointers.data(), i.midiPointers.size() };
+        }
+
+        plugin.process (block);
     }
 
     void process (Instance& i, juce::AudioBuffer<float>& buffer)
     {
-        if (! i.shift)
-            i.shift = latencyBefore (*i.plugin, i.sampleRate);
-
         const int n = buffer.getNumSamples();
         const auto blockStart = te::TimePosition::fromSamples (i.position, i.sampleRate);
         const auto blockLength = te::TimePosition::fromSamples (i.position + n, i.sampleRate) - blockStart;
-        const auto adjust = te::TimeDuration::fromSamples (-*i.shift, i.sampleRate);
+        const auto adjust = te::TimeDuration::fromSamples (-i.shift.value_or (0), i.sampleRate);
 
         // PluginNode::process: an automated plugin goes in sub-blocks, each
         // reading its parameters at its own start, with the MIDI split to
@@ -376,13 +660,33 @@ namespace
             juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
             const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
             const bool playback = i.playback;
-            te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
-                                             midi, 0.0, time, playback ? i.host->playing.load (std::memory_order_relaxed) : true,
-                                             false, ! playback, false);
-            i.plugin->applyToBufferWithAutomation (context);
+            const bool playing = playback ? i.host->playing.load (std::memory_order_relaxed) : true;
+            if (i.core != nullptr)
+            {
+                processCore (i, part, *midi, time, playing, ! playback);
+            }
+            else
+            {
+                te::PluginRenderContext context (&part, juce::AudioChannelSet::canonicalChannelSet (part.getNumChannels()), 0, len,
+                                                 midi, 0.0, time, playing, false, ! playback, false);
+                i.plugin->applyToBufferWithAutomation (context);
+            }
             done += len;
         }
         i.position += n;
+    }
+
+    // The wires of a sidechained plugin: a core plugin's from its tree, a
+    // te::Plugin's from itself.
+    std::vector<plugins::SidechainWire> wiresOf (const Instance& i)
+    {
+        if (i.core != nullptr)
+            return i.wires;
+        std::vector<plugins::SidechainWire> wires;
+        for (int w = 0; w < i.plugin->getNumWires(); ++w)
+            if (auto* wire = i.plugin->getWire (w))
+                wires.push_back ({ wire->sourceChannelIndex, wire->destChannelIndex });
+        return wires;
     }
 
     // The channels a sidechained plugin gets, as tracktion's graph lays them
@@ -390,28 +694,29 @@ namespace
     // each wire adds a source channel -- the track's own first, then the
     // sidechain source's -- into a plugin channel. None at all: the track
     // as it is.
-    int sidechainChannels (te::Plugin& plugin)
+    int sidechainChannels (const Instance& i)
     {
         int inputs = 2;
-        for (int w = 0; w < plugin.getNumWires(); ++w)
-            if (auto* wire = plugin.getWire (w))
-                inputs = juce::jmax (inputs, wire->destChannelIndex + 1);
-        return juce::jmax (inputs, plugin.getNumOutputChannelsGivenInputs (inputs));
+        for (const auto& wire : wiresOf (i))
+            inputs = juce::jmax (inputs, wire.dest + 1);
+        if (i.core != nullptr)   // KernelPlugin: as many out as in, up to the kernel's most
+            return juce::jmax (inputs, juce::jmin (inputs, i.core->getInfo().maxOutputChannels));
+        return juce::jmax (inputs, i.plugin->getNumOutputChannelsGivenInputs (inputs));
     }
 
     void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
     {
         auto& i = *static_cast<Instance*> (instance);
-        if (i.plugin == nullptr)
+        if (! hasPlugin (i))
             return;
         if (! i.primed)
             prime (i);
         const int n = (int) numSamples;
         i.midi.clear();
 
-        auto& plugin = *i.plugin;
+        const int numWires = i.core != nullptr ? (int) i.wires.size() : i.plugin->getNumWires();
         const int channelCount = i.sidechain.getNumChannels();
-        if (plugin.getNumWires() == 0 || channelCount <= 0)
+        if (numWires == 0 || channelCount <= 0)
         {
             float* channels[] = { left, right };
             juce::AudioBuffer<float> buffer (channels, 2, n);
@@ -421,29 +726,88 @@ namespace
         juce::AudioBuffer<float> buffer (i.sidechain.getArrayOfWritePointers(), channelCount, n);
         buffer.clear();
         const float* sources[] = { left, right, sideLeft, sideRight };
-        for (int w = 0; w < plugin.getNumWires(); ++w)
-            if (auto* wire = plugin.getWire (w))
-            {
-                const int from = wire->sourceChannelIndex, to = wire->destChannelIndex;
-                if (juce::isPositiveAndBelow (from, 4) && juce::isPositiveAndBelow (to, buffer.getNumChannels()))
-                    buffer.addFrom (to, 0, sources[from], n);
-            }
+        auto wire = [&] (int from, int to)
+        {
+            if (juce::isPositiveAndBelow (from, 4) && juce::isPositiveAndBelow (to, buffer.getNumChannels()))
+                buffer.addFrom (to, 0, sources[from], n);
+        };
+        if (i.core != nullptr)
+        {
+            for (const auto& w : i.wires)
+                wire (w.source, w.dest);
+        }
+        else
+        {
+            for (int w = 0; w < numWires; ++w)
+                if (auto* w2 = i.plugin->getWire (w))
+                    wire (w2->sourceChannelIndex, w2->destChannelIndex);
+        }
 
         process (i, buffer);
         juce::FloatVectorOperations::copy (left, buffer.getReadPointer (0), n);
         juce::FloatVectorOperations::copy (right, buffer.getReadPointer (1), n);
     }
 
-    void prepare (void* instance, double sampleRate, uint32_t maxBlock)
+    // The rest of prepare: what both kinds of plugin do the same.
+    void prepareCommon (Instance& i, double sampleRate, uint32_t maxBlock)
     {
-        auto& i = *static_cast<Instance*> (instance);
-        i.sampleRate = sampleRate;
-        i.maxBlock = (int) maxBlock;
-        if (i.plugin == nullptr)
-            return;
-        i.midi.reserve (1024);
-        if (i.effect && i.plugin->getSidechainSourceID().isValid())
-            i.sidechain.setSize (sidechainChannels (*i.plugin), (int) maxBlock);
+        // shouldUseFineGrainAutomation: automation (curves or modifiers)
+        // makes tracktion read a plugin's parameters every 128 samples.
+        if (i.isAutomated())
+        {
+            i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
+            i.subMidi.reserve (1024);
+        }
+
+        // Prepared after what comes before it in the song (carve-core makes
+        // the tracks first, then the busses, then the master's chain), so
+        // all it waits for is here.
+        i.shift = shiftOf (i);
+
+        // The rest is audio, and waits for the first block (prime): this
+        // runs on the message thread, which a mix analysis must not hold up
+        // for what can take a few hundred milliseconds of rendering. Its
+        // buffers are made here, as the render must not allocate.
+        if (! i.playback)
+        {
+            i.primeLeft.assign ((size_t) maxBlock, 0.0f);
+            i.primeRight.assign ((size_t) maxBlock, 0.0f);
+        }
+    }
+
+    void prepareCore (Instance& i, double sampleRate, uint32_t maxBlock)
+    {
+        auto& plugin = *i.core;
+        // Playback's kernel is shared by the instances made over it (a
+        // track made again while playing carries on): prepared once at this
+        // rate and block size, as tracktion initialises a plugin once.
+        auto* kept = [&]() -> Host::Kept*
+        {
+            if (! i.playback)
+                return nullptr;
+            for (auto& k : const_cast<Host*> (i.host)->kept)
+                if (k.plugin.lock() == i.core)
+                    return &k;
+            return nullptr;
+        }();
+        if (kept == nullptr || ! plugin.isPrepared() || ! juce::exactlyEqual (kept->sampleRate, sampleRate) || kept->maxBlock != (int) maxBlock)
+        {
+            plugin.prepare (sampleRate, (int) maxBlock);
+            if (kept != nullptr)
+            {
+                kept->sampleRate = sampleRate;
+                kept->maxBlock = (int) maxBlock;
+            }
+        }
+        i.latencySeconds = plugin.getLatencySamples() / sampleRate;
+        if (plugin.getInfo().takesMidi)
+            i.midiPointers.reserve (1024);
+        if (i.tempo != nullptr)
+            i.tempoPosition.emplace (*i.tempo);
+    }
+
+    void prepareHosted (Instance& i, double sampleRate, uint32_t maxBlock)
+    {
         const te::PluginInitialisationInfo format { te::TimePosition::fromSamples (i.position, sampleRate), sampleRate, (int) maxBlock };
         if (i.playback)
         {
@@ -452,12 +816,6 @@ namespace
             if (i.plugin->baseClassNeedsInitialising())
                 i.plugin->baseClassInitialise (format);
             theHostFormats()[i.plugin->itemID] = { sampleRate, (int) maxBlock };
-            // What follows starts a plugin over for an export. In playback it
-            // is the plugin the user hears and edits: a track re-made while
-            // playing (another instance over the same plugin) carries on.
-            if (i.plugin->isAutomationNeeded())
-                i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
-            i.subMidi.reserve (1024);
             return;
         }
         // Counted, so destroy's deinitialise leaves a plugin playback holds
@@ -481,39 +839,42 @@ namespace
         // (tests/ReinitialiseCheck.cpp). An external plugin's is in prime.
         if (dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()) == nullptr)
             i.plugin->reset();
-        // shouldUseFineGrainAutomation: automation (curves or modifiers)
-        // makes tracktion read a plugin's parameters every 128 samples.
-        if (i.plugin->isAutomationNeeded())
-        {
-            i.subBlock = std::max (128, 128 * juce::roundToInt (sampleRate / 44100.0));
-            i.subMidi.reserve (1024);
-        }
-
-        // The rest is audio, and waits for the first block (prime): this
-        // runs on the message thread, which a mix analysis must not hold up
-        // for what can take a few hundred milliseconds of rendering. Its
-        // buffers are made here, as the render must not allocate.
-        i.primeLeft.assign ((size_t) maxBlock, 0.0f);
-        i.primeRight.assign ((size_t) maxBlock, 0.0f);
         if (auto* external = dynamic_cast<plugins::HostedPlugin*> (i.plugin.get()); external != nullptr && external->isEnabled())
             if (auto* pluginInstance = external->getAudioPluginInstance())
                 pluginInstance->setNonRealtime (true);
     }
 
-    // In samples, as tracktion's PluginNode rounds it.
-    uint32_t latency (void* instance)
+    void prepare (void* instance, double sampleRate, uint32_t maxBlock)
     {
         auto& i = *static_cast<Instance*> (instance);
-        if (i.plugin == nullptr)
-            return 0;
-        return (uint32_t) juce::jmax (0, juce::roundToInt (i.plugin->getLatencySeconds() * i.sampleRate));
+        i.sampleRate = sampleRate;
+        i.maxBlock = (int) maxBlock;
+        if (! hasPlugin (i))
+            return;
+        i.midi.reserve (1024);
+        if (i.effect && i.hearsSidechain)
+            i.sidechain.setSize (sidechainChannels (i), (int) maxBlock);
+        if (i.core != nullptr)
+            prepareCore (i, sampleRate, maxBlock);
+        else
+            prepareHosted (i, sampleRate, maxBlock);
+        prepareCommon (i, sampleRate, maxBlock);
+    }
+
+    uint32_t latency (void* instance)
+    {
+        return (uint32_t) static_cast<Instance*> (instance)->latencySamples (false);
     }
 
     void destroy (void* instance)
     {
         auto* i = static_cast<Instance*> (instance);
+        if (const auto found = i->live->byKey.find (i->key); found != i->live->byKey.end() && found->second == i)
+            i->live->byKey.erase (found);
+
         // Playback leaves the plugin as it found it: the Edit still has it,
         // and a newer instance (the song loaded again) may be playing it.
+        // A core plugin is the instance's own, or playback's (Host::kept).
         if (i->playback || i->plugin == nullptr)
         {
             delete i;
@@ -569,7 +930,7 @@ namespace
 
     // `preroll`: the silence an export's instruments run before the song
     // (Host::preroll); unset, what a render from the song's start runs.
-    bool useHostFor (te::Edit& edit, double sampleRate, juce::String& error, bool playback = false,
+    bool useHostFor (te::Edit& edit, const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
                      std::optional<std::int64_t> preroll = {})
     {
         auto& host = theHost();
@@ -577,8 +938,13 @@ namespace
         static bool installed = false;
 
         host.edit = &edit;
+        host.song = song;
+        host.tempo = std::make_shared<const te::tempo::Sequence> (tempoSequenceOf (song));
         host.sampleRate = sampleRate;
         host.playback = playback;
+        // Playback goes on with what the last song left playing; anything
+        // else starts with nothing.
+        host.live = playback ? host.playbackLive : std::make_shared<LiveInstances>();
         // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
         // renderer runs before even that (NodeRenderContext's
         // numPreRenderBlocks): everything an instrument hears before the song.
@@ -606,7 +972,7 @@ std::optional<CoreRender> renderWithCore (te::Edit& edit, const model::Song& son
     CoreRender result;
     const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, result.skipped);
 
-    if (! useHostFor (edit, sampleRate, error))
+    if (! useHostFor (edit, song, sampleRate, error))
         return std::nullopt;
 
     CarveEngineAudio* audio = nullptr;
@@ -742,7 +1108,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const te::Renderer::Parameters&
     const auto start = te::toSamples (params.time.getStart(), rate);
     const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
     const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
-    if (! useHostFor (edit, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
+    if (! useHostFor (edit, song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
         return nullptr;
 
     std::unique_ptr<CoreExport> out (new CoreExport());
@@ -866,7 +1232,7 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (te::Edit& edit, const model
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
     const auto coreSong = toCoreSong (edit, song, sampleRate, { {}, isMasteringActive (edit) }, analysis->skipped);
 
-    if (! useHostFor (edit, sampleRate, error))
+    if (! useHostFor (edit, song, sampleRate, error))
         return nullptr;
 
     char err[512] {};
@@ -1053,7 +1419,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
 
     juce::StringArray left;
     const auto coreSong = toCoreSong (edit, songToPlay, rate, listening, left);
-    if (! useHostFor (edit, rate, error, true))
+    if (! useHostFor (edit, songToPlay, rate, error, true))
         return false;
 
     char err[512] {};
