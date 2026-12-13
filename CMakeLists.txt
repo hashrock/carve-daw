@@ -535,6 +535,8 @@ set(CARVE_CORE_SOURCES
     src/voice/VocalScore.cpp
     src/plugins/VocalModelKernel.h
     src/plugins/VocalModelKernel.cpp
+    src/plugins/VocalModelEngine.h
+    src/plugins/VocalModelEngine.cpp
     src/plugins/VocalModelPlugin.h
     src/plugins/VocalModelPlugin.cpp
     src/plugins/VocalModelSinger.cpp
@@ -982,7 +984,8 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/plugins/BassModel.cpp
     src/plugins/BassModelKernel.cpp
     src/plugins/AcousticDrumsKernel.cpp
-    src/plugins/SoundFontKernel.cpp)
+    src/plugins/SoundFontKernel.cpp
+    src/plugins/VocalModelEngine.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 

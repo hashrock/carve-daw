@@ -243,10 +243,9 @@ void VocalModelKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     const auto o = makeOptions (spec.parameters);
-    synth = std::make_unique<vocal::Synth> (sampleRate, o);
+    synth = std::make_unique<VocalModelEngine> (sampleRate, o, backend);
     applied.values = optionValues (o);
     applied.vowelPreset = o.vowelPreset;
-    room.prepare (sampleRate);
 }
 
 void VocalModelKernel::updateSynthOptions (std::span<const float> p)
@@ -265,32 +264,6 @@ void VocalModelKernel::updateSynthOptions (std::span<const float> p)
     {
         synth->setVowelPreset (o.vowelPreset);
         applied.vowelPreset = o.vowelPreset;
-    }
-}
-
-void VocalModelKernel::render (float* left, float* right, int numSamples, float wet)
-{
-    while (numSamples > 0)
-    {
-        const int n = juce::jmin (numSamples, (int) mono.size());
-        synth->process (mono.data(), n);
-
-        for (int i = 0; i < n; ++i)
-        {
-            left[i] = mono[(size_t) i];
-
-            if (right != nullptr)
-                right[i] = mono[(size_t) i];
-        }
-
-        room.process (mono.data(), left, right, n, wet);
-
-        left += n;
-
-        if (right != nullptr)
-            right += n;
-
-        numSamples -= n;
     }
 }
 
@@ -318,7 +291,7 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block) noexcept
 
         if (at > pos)
         {
-            render (left + pos, right != nullptr ? right + pos : nullptr, at - pos, wet);
+            synth->render (left + pos, right != nullptr ? right + pos : nullptr, at - pos, wet);
             pos = at;
         }
 
@@ -346,84 +319,10 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block) noexcept
     }
 
     if (pos < block.numSamples)
-        render (left + pos, right != nullptr ? right + pos : nullptr, block.numSamples - pos, wet);
+        synth->render (left + pos, right != nullptr ? right + pos : nullptr, block.numSamples - pos, wet);
 
     shared.voiced.store (synth->isVoiced(), std::memory_order_relaxed);
     shared.sungHz.store (synth->isVoiced() ? (float) synth->getMeasuredHz() : 0.0f, std::memory_order_relaxed);
-}
-
-//==============================================================================
-// The room
-
-void VocalModelKernel::Room::prepare (double rate)
-{
-    // Mutually prime-ish lengths, 30-75ms; decaying 60dB in about 2.3s, as
-    // the prototype's impulse response (a 0.33s time constant) does.
-    constexpr double lengthsMs[numLines] = { 29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.1, 73.3 };
-    constexpr double rt60 = 2.3;
-
-    for (int i = 0; i < numLines; ++i)
-    {
-        const auto length = juce::jmax (1, (int) std::lround (lengthsMs[i] * 0.001 * rate));
-        lines[(size_t) i].assign ((size_t) length, 0.0f);
-        positions[(size_t) i] = 0;
-        feedback[(size_t) i] = (float) std::pow (10.0, -3.0 * (double) length / (rt60 * rate));
-        damp[(size_t) i] = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * 6000.0 / rate));
-        state[(size_t) i] = 0.0f;
-    }
-}
-
-void VocalModelKernel::Room::process (const float* in, float* left, float* right, int n, float wet)
-{
-    if (lines[0].empty())
-        return;
-
-    // The energy the loop adds up to, taken back out: an impulse leaves the
-    // room about as loud as it went in.
-    float g2 = 0.0f;
-
-    for (auto g : feedback)
-        g2 += g * g;
-
-    const float norm = std::sqrt (juce::jmax (0.0f, 1.0f - g2 / (float) numLines)) * 1.4142f;
-    const float inGain = 1.0f / std::sqrt ((float) numLines);
-
-    for (int i = 0; i < n; ++i)
-    {
-        std::array<float, numLines> out {};
-        float sum = 0.0f;
-
-        for (size_t k = 0; k < (size_t) numLines; ++k)
-        {
-            out[k] = lines[k][(size_t) positions[k]];
-            sum += out[k];
-        }
-
-        float l = 0.0f, r = 0.0f;
-
-        for (size_t k = 0; k < (size_t) numLines; ++k)
-        {
-            (k % 2 == 0 ? l : r) += out[k];
-
-            // Householder mixing, a loss for the decay, a low-pass for the air.
-            const auto mixed = (out[k] - 2.0f / (float) numLines * sum) * feedback[k];
-            state[k] += (mixed - state[k]) * damp[k];
-            lines[k][(size_t) positions[k]] = state[k] + in[i] * inGain;
-
-            if (++positions[k] >= (int) lines[k].size())
-                positions[k] = 0;
-        }
-
-        if (wet > 0.0f)
-        {
-            left[i] += l * norm * wet;
-
-            if (right != nullptr)
-                right[i] += r * norm * wet;
-            else
-                left[i] += r * norm * wet;
-        }
-    }
 }
 
 } // namespace carve::plugins

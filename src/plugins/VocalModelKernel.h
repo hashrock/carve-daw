@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "VocalModelEngine.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
@@ -21,7 +22,8 @@ namespace carve::plugins
 //
 // The kernel (kernels/plugin/PluginKernel.h): a reset is a new kernel, which
 // is a new voice with its noise and random sources at their seeds. The plans
-// and the live lyric are handed in through Shared.
+// and the live lyric are handed in through Shared. The voice and its room are
+// carve-core's port (VocalModelEngine); the planning stays here.
 class VocalModelKernel
 {
 public:
@@ -81,6 +83,10 @@ public:
 
     explicit VocalModelKernel (Shared& s) : shared (s) {}
 
+    // `backend`: what renders the voice -- the port the app plays, or the C++
+    // original `carve-render --check-rust-ports` compares it with.
+    VocalModelKernel (Shared& s, VocalModelEngine::Backend b) : shared (s), backend (b) {}
+
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;
 
@@ -91,10 +97,10 @@ private:
     void liveNoteOn (int note, double speedNow);
     void liveNoteOff (int note);
     void stopAll();
-    void render (float* left, float* right, int numSamples, float wet);
 
     double sampleRate = 44100.0;
-    std::unique_ptr<voice::vocal::Synth> synth;
+    VocalModelEngine::Backend backend = VocalModelEngine::defaultBackend;
+    std::unique_ptr<VocalModelEngine> synth;
 
     struct Applied
     {
@@ -116,22 +122,6 @@ private:
     voice::vocal::PlanState liveState;
     voice::vocal::EventList scratchEvents;
 
-    // The room: a small feedback delay network, in place of the prototype's
-    // convolution with decaying noise (1.8s, a 0.33s time constant).
-    struct Room
-    {
-        void prepare (double rate);
-        void process (const float* in, float* left, float* right, int n, float wet);
-
-        static constexpr int numLines = 8;
-        std::array<std::vector<float>, numLines> lines;
-        std::array<int, numLines> positions {};
-        std::array<float, numLines> feedback {}, damp {};
-        std::array<float, numLines> state {};
-    };
-
-    Room room;
-    std::array<float, 512> mono {};
 };
 
 } // namespace carve::plugins
