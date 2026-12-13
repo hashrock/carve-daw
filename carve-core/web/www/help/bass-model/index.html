@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Modelled Bass のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveBassModel">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Modelled Bass</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Modelled Bass</h1>
+
+<p>
+Modelled Bass は、4 弦のエレキベースの楽器です。
+録音した音は 1 つも持っていません。
+指やピックが弦をはじき、弦が震えてフレットに当たり、その震えをピックアップが電気に変え、アンプが鳴らす――その動きを、1 サンプルごとに計算して音にしています。
+</p>
+<p>
+となりの <a href="../electric-bass/">Electric Bass</a> は、その逆の作りです。
+本物のベースの録音を分析したデータから、音を作り直します。
+録音ならではのリアルさは Electric Bass のほうが上ですが、Modelled Bass は弦そのものを計算しているので、弾き方やピックアップの位置、弦の高さといった「楽器のつくり」を自由に変えられます。
+</p>
+<p>
+つまみは、ベースの上で音が生まれる順に並んでいます。
+<b>Right Hand</b> (はじく手)、<b>Fretting Hand</b> (押さえる手)、<b>Strings</b> (弦)、<b>Pickups</b> (ピックアップ)、<b>Amp</b> (アンプ) です。
+右のパネルは、アプリの Modelled Bass と同じつまみです (アプリでは、その下に弦の動きを描いたネックの絵があり、クリックすると鳴ります)。
+「音を出す」を押してから「Loop」をオンにすると、フレーズを流しながらつまみを試せます。
+つまみは上下にドラッグすると動き、ダブルクリックで元に戻ります。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>Right Hand: はじく手</h2>
+<p>
+ベースの音は、まず弦をどうはじくかで決まります。
+指で弾くと、弦は指の腹で丸く押されてから離れるので、柔らかく太い音になります。
+ピックで弾くと、細い角で鋭くはじくので、高い倍音 (音に含まれる、高さが 2 倍、3 倍…の成分) が多い、輪郭のはっきりした音になります。
+親指で叩きつける (サムピング) と、弦がフレットにぶつかる「バチン」というアタックが出ます。
+弦を引っぱり上げて離す (プル、ポップ) と、弦が指板に当たって跳ねる、金属的な音になります。
+</p>
+<dl>
+  <dt>弾き方 (メニュー)</dt>
+  <dd>Fingers (指)、Pick (ピック)、Thumb (親指)、Pop (引っぱり上げる)、Slap &amp; Pop (低い 2 本の弦は親指で叩き、高い 2 本はポップする、スラップ奏法)。</dd>
+  <dt>Position</dt>
+  <dd>弦をはじく位置。ブリッジ (弦の根元) から何 cm のところかで表示します。ブリッジに近いほど、高い倍音が多い、硬く芯のある音に。ネックに近づけるほど、倍音の少ない丸く太い音になります。弦は、はじいた場所に「節」のある倍音を鳴らせないので、位置で音色が変わります。</dd>
+</dl>
+<p>
+  <button data-set='{"style":0,"pluck":0.2}' data-play="33" data-length="1200">指</button>
+  <button data-set='{"style":1,"pluck":0.12}' data-play="33" data-length="1200">ピック</button>
+  <button data-set='{"style":2}' data-play="33" data-length="1200">親指</button>
+  <button data-set='{"style":3,"pluck":0.2}' data-play="45" data-length="1200">ポップ</button>
+</p>
+<p>
+  <button data-set='{"style":0,"pluck":0.07}' data-play="33" data-length="1500">ブリッジのすぐ近く</button>
+  <button data-set='{"style":0,"pluck":0.2}' data-play="33" data-length="1500">ふつうの位置</button>
+  <button data-set='{"style":0,"pluck":0.42}' data-play="33" data-length="1500">ネック寄り</button>
+</p>
+
+<h2>Fretting Hand: 押さえる手</h2>
+<p>
+左手は、どの弦のどのフレットで弾くかを決めます。
+このベースは、弾く音の高さが来るたびに、いま手がある場所に近く、まだ鳴っている弦を避けて、弦とフレットを選びます (アプリのネックの絵で、どの弦が鳴っているか見えます)。
+</p>
+<p>
+前の音を押さえたまま次の音を弾くと、弾きなおさずに左手だけで音を変えます。
+上の音へは、指でフレットを叩きつけて鳴らし (ハンマリング)、下の音へは、離れていく指で弦を引っかけて鳴らします (プリング)。
+指を弦に沿って滑らせれば、スライドになります。
+押さえていた後の音を離すと、まだ押さえている前の音に戻ります。速く繰り返せばトリルです。
+</p>
+<dl>
+  <dt>Legato (メニュー)</dt>
+  <dd>押さえたままの音に重ねて弾いた音を、どう鳴らすか。Retrigger は毎回はじきなおし、Hammer-on はハンマリングとプリング、Slide はスライド。和音のように同時に弾いた音は、いつもはじきます。</dd>
+  <dt>Fretless</dt>
+  <dd>オンにすると、スライドがフレットを 1 つずつ越えずに、なめらかに音程を変えます (フレットレスベースのグライド)。オフのときは、フレットを越えるたびに半音ずつ段になり、越えるたびに小さく「カッ」と鳴ります。</dd>
+  <dt>Slide</dt>
+  <dd>スライドにかかる時間 (ミリ秒)。</dd>
+</dl>
+<p>
+  パターンを「Legato」にしてから試してください。
+</p>
+<p>
+  <button data-set='{"legato":0}' data-play="loop">毎回はじく</button>
+  <button data-set='{"legato":1}' data-play="loop">ハンマリング</button>
+  <button data-set='{"legato":2,"fretless":0,"slide":0.12}' data-play="loop">スライド</button>
+  <button data-set='{"legato":2,"fretless":1,"slide":0.2}' data-play="loop">フレットレスでスライド</button>
+</p>
+
+<h2>Strings: 弦</h2>
+<p>
+弦は、両端で何度も跳ね返りながら震え続けます。
+1 往復するたびに少しずつエネルギーを失い、高い倍音ほど早く消えていきます。
+張りたての新しい弦は高い倍音が長く残ってきらびやかに、古くなった弦は早く丸い音になります。
+弦が低くセッティングされていると、震えた弦がフレットに当たって「ビリビリ」と鳴ります (フレットバズ)。
+</p>
+<dl>
+  <dt>Action</dt>
+  <dd>弦の高さ。下げるほど、強く弾いたときに弦がフレットに当たってバズが出ます。上げるとバズのない、すっきりした音に。</dd>
+  <dt>Sustain</dt>
+  <dd>音の伸び。×1.00 が設計どおり。上げるほど長く鳴り、下げるほど短く切れます。</dd>
+  <dt>Age</dt>
+  <dd>弦の新しさ。100% new が張りたての弦で、高い倍音が長く残ります。下げるほど古い弦の、こもって落ち着いた音になります。古いフラットワウンド弦のような音は、ここを下げて作ります。</dd>
+  <dt>Mute</dt>
+  <dd>手のひらでブリッジ近くの弦に軽く触れて、響きを抑える (パームミュート)。上げるほど、音が短く詰まった「ボン」という音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"action":0.05}' data-play="28" data-length="1500">弦を低く (バズ)</button>
+  <button data-set='{"action":0.5}' data-play="28" data-length="1500">ふつうの高さ</button>
+  <button data-set='{"bright":1}' data-play="40" data-length="2500">新しい弦</button>
+  <button data-set='{"bright":0.05}' data-play="40" data-length="2500">古い弦</button>
+  <button data-set='{"mute":0.7}' data-play="loop">ミュート</button>
+</p>
+
+<h2>Pickups: ピックアップ</h2>
+<p>
+エレキベースは、弦の震えそのものを鳴らしているのではありません。
+弦の下にある磁石とコイル (ピックアップ) が、鉄の弦が動くたびに起きる磁気の変化を電気に変えています。
+このベースには、ネック寄りとブリッジ寄りの 2 つのピックアップがあります (ジャズベース型)。
+ピックアップは、真上に節がある倍音を拾えないので、置き場所で音色が変わります。
+ネック寄りは太く丸く、ブリッジ寄りは低音が細く、中高音の「ゴリッ」とした芯のある音です。
+</p>
+<dl>
+  <dt>Neck/Bridge</dt>
+  <dd>2 つのピックアップの混ぜ具合。左いっぱいがネック、右いっぱいがブリッジ、まんなかが両方です。</dd>
+  <dt>Height</dt>
+  <dd>ピックアップと弦の近さ。近づけるほど出力が大きくなり、強く弾いたときに少し歪んだ、うなるような音になります (磁気は近いほど急に強くなるので)。</dd>
+  <dt>Tone</dt>
+  <dd>ベース本体のトーンつまみ。コイルの共振の高さで、下げるほど高音が削れて、こもった音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"pickup":0}' data-play="loop">ネック</button>
+  <button data-set='{"pickup":0.5}' data-play="loop">両方</button>
+  <button data-set='{"pickup":1,"height":0.85}' data-play="loop">ブリッジ、近づけて</button>
+  <button data-set='{"tone":0.1}' data-play="loop">トーンを絞る</button>
+</p>
+
+<h2>Amp: アンプ</h2>
+<dl>
+  <dt>DI/Amp</dt>
+  <dd>ベースの音を、そのまま録った音 (DI、左いっぱい) と、アンプとスピーカーを通した音 (右いっぱい) の混ぜ具合。スピーカーは低すぎる音と高すぎる音を出さず、110Hz あたりが少し持ち上がるので、アンプ側に回すほど、ベースらしいまとまった音になります。</dd>
+  <dt>Drive</dt>
+  <dd>アンプの歪み。アンプ側に回したぶんだけ効きます。上げるほど音が太く潰れ、いっぱいでファズのような音になります。</dd>
+  <dt>Volume</dt>
+  <dd>全体の音量 (0 dB が設計どおり)。</dd>
+</dl>
+<p>
+  <button data-set='{"amp":0,"drive":0.2}' data-play="loop">DI</button>
+  <button data-set='{"amp":0.8,"drive":0.3}' data-play="loop">アンプ</button>
+  <button data-set='{"amp":1,"drive":0.95}' data-play="loop">ファズ</button>
+</p>
+
+<h2>音作りのこつ</h2>
+<p class="note">
+まずプリセットを選んでみてください。指弾きのジャズベース (Jazz Bass, Fingers)、古いフラット弦 (Vintage Flats)、ブリッジ寄りのうなる音 (Bridge Growl)、ピックのロック (Pick Rock)、スラップ (Slap &amp; Pop)、ダブ (Dub) などがそろっています。
+曲の中で低音が聞こえにくいときは、Volume より先に、Pickups の Height を上げるか、DI/Amp をアンプ側に回してみてください。小さなスピーカーでも聞こえる中音域が増えます。
+低音がぼやけるときは、Mute を少し上げて音を短くするか、Age を下げて高い倍音を減らすと、ほかの楽器とぶつかりにくくなります。
+フレーズを打ち込むときは、つなげたい音を前の音に少し重ねて置くと、ハンマリングやスライドになります。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="100"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Groove": [[0,28,110,2],[3,28,80,1],[4,40,100,1],[6,28,90,2],[8,31,110,2],[10,33,100,2],[12,35,100,1],[14,36,90,2]],
+  "Legato": [[0,33,110,3],[2,35,100,2],[4,36,100,4],[8,28,110,3],[10,31,100,2],[12,33,100,4]],
+  "Octaves": [[0,28,110,1],[2,40,100,1],[4,28,110,1],[6,40,100,1],[8,31,110,1],[10,43,100,1],[12,33,110,1],[14,45,100,1]],
+  "Held note": [[0,28,100,16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

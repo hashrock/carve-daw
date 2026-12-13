@@ -8480,6 +8480,569 @@
       }
     },
     {
+      "type": "carveBassModel",
+      "name": "Modelled Bass",
+      "params": [
+        {
+          "property": "style",
+          "name": "Playing Style",
+          "min": 0.0,
+          "max": 4.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Fingers"
+        },
+        {
+          "property": "pluck",
+          "name": "Pluck Position",
+          "min": 0.059999998658895,
+          "max": 0.449999988079071,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.200000002980232,
+          "text": "17 cm"
+        },
+        {
+          "property": "pickup",
+          "name": "Pickup Blend",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50% bridge"
+        },
+        {
+          "property": "height",
+          "name": "Pickup Height",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        },
+        {
+          "property": "tone",
+          "name": "Tone",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.699999988079071,
+          "text": "70%"
+        },
+        {
+          "property": "action",
+          "name": "Action",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        },
+        {
+          "property": "sustain",
+          "name": "Sustain",
+          "min": 0.200000002980232,
+          "max": 2.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "bright",
+          "name": "String Age",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50% new"
+        },
+        {
+          "property": "mute",
+          "name": "Palm Mute",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0%"
+        },
+        {
+          "property": "slide",
+          "name": "Slide Time",
+          "min": 0.019999999552965,
+          "max": 0.400000005960464,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.090000003576279,
+          "text": "90 ms"
+        },
+        {
+          "property": "fretless",
+          "name": "Fretless Slides",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "off"
+        },
+        {
+          "property": "legato",
+          "name": "Legato",
+          "min": 0.0,
+          "max": 2.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "Hammer-on"
+        },
+        {
+          "property": "drive",
+          "name": "Drive",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.200000002980232,
+          "text": "20%"
+        },
+        {
+          "property": "amp",
+          "name": "DI / Amp",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.400000005960464,
+          "text": "40%"
+        },
+        {
+          "property": "volume",
+          "name": "Volume",
+          "min": 0.0,
+          "max": 1.5,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.800000011920929,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.200000002980232,
+            "pickup": 0.5,
+            "height": 0.5,
+            "tone": 0.699999988079071,
+            "action": 0.5,
+            "sustain": 1.0,
+            "bright": 0.5,
+            "mute": 0.0,
+            "slide": 0.090000003576279,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.200000002980232,
+            "amp": 0.400000005960464,
+            "volume": 0.800000011920929
+          }
+        },
+        {
+          "name": "Jazz Bass, Fingers",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.2,
+            "pickup": 0.5,
+            "height": 0.5,
+            "tone": 0.7,
+            "action": 0.5,
+            "sustain": 1.0,
+            "bright": 0.5,
+            "mute": 0.0,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.2,
+            "amp": 0.4,
+            "volume": 1.0
+          }
+        },
+        {
+          "name": "Vintage Flats",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.3,
+            "pickup": 0.1,
+            "height": 0.45,
+            "tone": 0.35,
+            "action": 0.6,
+            "sustain": 0.8,
+            "bright": 0.1,
+            "mute": 0.35,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.25,
+            "amp": 0.7,
+            "volume": 0.42
+          }
+        },
+        {
+          "name": "Bridge Growl",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.09,
+            "pickup": 1.0,
+            "height": 0.85,
+            "tone": 0.75,
+            "action": 0.4,
+            "sustain": 1.2,
+            "bright": 0.6,
+            "mute": 0.0,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.3,
+            "amp": 0.5,
+            "volume": 0.37
+          }
+        },
+        {
+          "name": "Pick Rock",
+          "settings": {
+            "style": 1.0,
+            "pluck": 0.12,
+            "pickup": 0.7,
+            "height": 0.6,
+            "tone": 0.8,
+            "action": 0.45,
+            "sustain": 1.0,
+            "bright": 0.7,
+            "mute": 0.1,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.55,
+            "amp": 0.8,
+            "volume": 0.32
+          }
+        },
+        {
+          "name": "Pick, Palm Muted",
+          "settings": {
+            "style": 1.0,
+            "pluck": 0.1,
+            "pickup": 0.6,
+            "height": 0.55,
+            "tone": 0.6,
+            "action": 0.5,
+            "sustain": 0.9,
+            "bright": 0.5,
+            "mute": 0.7,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.4,
+            "amp": 0.7,
+            "volume": 0.47
+          }
+        },
+        {
+          "name": "Slap & Pop",
+          "settings": {
+            "style": 4.0,
+            "pluck": 0.2,
+            "pickup": 0.45,
+            "height": 0.55,
+            "tone": 0.8,
+            "action": 0.3,
+            "sustain": 1.1,
+            "bright": 0.85,
+            "mute": 0.0,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.1,
+            "amp": 0.4,
+            "volume": 0.78
+          }
+        },
+        {
+          "name": "Dub",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.45,
+            "pickup": 0.0,
+            "height": 0.5,
+            "tone": 0.08,
+            "action": 0.75,
+            "sustain": 1.4,
+            "bright": 0.05,
+            "mute": 0.08,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.2,
+            "amp": 1.0,
+            "volume": 0.6
+          }
+        },
+        {
+          "name": "Ballad, Slow Slides",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.28,
+            "pickup": 0.25,
+            "height": 0.5,
+            "tone": 0.55,
+            "action": 0.55,
+            "sustain": 1.6,
+            "bright": 0.4,
+            "mute": 0.0,
+            "slide": 0.22,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.1,
+            "amp": 0.5,
+            "volume": 0.85
+          }
+        },
+        {
+          "name": "Fuzz",
+          "settings": {
+            "style": 1.0,
+            "pluck": 0.14,
+            "pickup": 0.6,
+            "height": 0.7,
+            "tone": 0.7,
+            "action": 0.45,
+            "sustain": 1.0,
+            "bright": 0.6,
+            "mute": 0.0,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.95,
+            "amp": 1.0,
+            "volume": 0.26
+          }
+        },
+        {
+          "name": "Thick Round",
+          "settings": {
+            "style": 0.0,
+            "pluck": 0.25,
+            "pickup": 0.25,
+            "height": 0.7,
+            "tone": 0.55,
+            "action": 0.55,
+            "sustain": 1.3,
+            "bright": 0.35,
+            "mute": 0.05,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.3,
+            "amp": 0.7,
+            "volume": 0.55
+          }
+        },
+        {
+          "name": "Muted Pick Punch",
+          "settings": {
+            "style": 1.0,
+            "pluck": 0.1,
+            "pickup": 0.5,
+            "height": 0.65,
+            "tone": 0.7,
+            "action": 0.5,
+            "sustain": 0.8,
+            "bright": 0.5,
+            "mute": 0.55,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.45,
+            "amp": 0.85,
+            "volume": 0.5
+          }
+        },
+        {
+          "name": "Thumb, Deep",
+          "settings": {
+            "style": 2.0,
+            "pluck": 0.35,
+            "pickup": 0.15,
+            "height": 0.6,
+            "tone": 0.4,
+            "action": 0.6,
+            "sustain": 1.2,
+            "bright": 0.3,
+            "mute": 0.2,
+            "slide": 0.09,
+            "fretless": 0.0,
+            "legato": 1.0,
+            "drive": 0.25,
+            "amp": 0.7,
+            "volume": 0.5
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Right Hand",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "choice",
+            "parameter": 0,
+            "property": "style",
+            "text": "Playing style",
+            "options": "Fingers|Pick|Thumb|Pop|Slap & Pop",
+            "values": ""
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "pluck",
+            "text": "Position",
+            "size": "large"
+          },
+          {
+            "kind": "section",
+            "text": "Fretting Hand",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "choice",
+            "parameter": 11,
+            "property": "legato",
+            "text": "What a note played over a held one does",
+            "options": "Retrigger|Hammer-on|Slide",
+            "values": ""
+          },
+          {
+            "kind": "toggle",
+            "parameter": 10,
+            "property": "fretless",
+            "text": "Fretless"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "slide",
+            "text": "Slide",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Strings",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "action",
+            "text": "Action",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "sustain",
+            "text": "Sustain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "bright",
+            "text": "Age",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "mute",
+            "text": "Mute",
+            "size": "medium"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Pickups",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "pickup",
+            "text": "Neck/Bridge",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "height",
+            "text": "Height",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "tone",
+            "text": "Tone",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Amp",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 13,
+            "property": "amp",
+            "text": "DI/Amp",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 12,
+            "property": "drive",
+            "text": "Drive",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 14,
+            "property": "volume",
+            "text": "Volume",
+            "size": "large"
+          }
+        ],
+        "helpPage": "bass-model"
+      }
+    },
+    {
       "type": "carveGabberKick",
       "name": "Kick Designer",
       "params": [
