@@ -18,7 +18,14 @@ namespace
     // past any clamp, or one bad sample would poison the whole render.
     double clamp (double v, double lo, double hi)
     {
-        return std::max (lo, std::min (hi, std::isfinite (v) ? v : lo));
+        // std::max (lo, std::min (hi, x)), spelled out by value (the same
+        // comparisons, so the same sign of zero). Through std::min and
+        // std::max, which return references, MSVC 14.52's optimiser
+        // dereferenced a double as a pointer here (--check-rust-ports
+        // crashed on Windows with a random patch).
+        const auto x = std::isfinite (v) ? v : lo;
+        const auto below = x < hi ? x : hi;
+        return lo < below ? below : lo;
     }
 
     double db (double v)  { return std::pow (10.0, v / 20.0); }
