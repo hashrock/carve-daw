@@ -471,6 +471,12 @@ int dumpWebGenerators (const juce::File& file)
             continue;
 
         const auto* info = plugins::corePluginInfo (type);
+
+        // An instrument with a table but no page of its own (the UTAU
+        // singer, whose voicebanks the web cannot have): only its help.
+        if (info != nullptr && info->instrument)
+            continue;
+
         const auto name = info != nullptr ? juce::String (info->name) : type;
         auto e = generator (type, name, params (layout->parameters), juce::Array<juce::var>());
 

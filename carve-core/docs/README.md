@@ -1389,6 +1389,19 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 - **エディター**: つまみを表 (`VocalModelKernel::editorLayout`) から組むようにした。母音の形のメニューは、上の帯から Mouth の箱の見出しに移した。Character のメニュー、鍵盤で歌う歌詞、いま歌っている高さは手組みのまま。「?」は表の `helpPage` から、プリセットの帯に出る。
 - **Web**: Web には歌い方の計算がないので、`carve-render --dump-web-generators` がアプリの `planPart` で 4 つのフレーズ (かなの歌詞、自作の節) を計算して `generators.json` の `phrases` に書く。ページのボタンで `cw_sing` を呼ぶと、ノートごとのトリガーの時刻に、その動きを声に渡す (アプリの同期と同じ渡し方)。計算はつまみの最初の値で済ませてあるので、Web で Folds、Expression、Speed を動かしても、声の響きは変わるが、歌い方は作り直されない。鍵盤では歌わない。
 
+### UTAU を Rust に移す (2026-12-13)
+
+ボイスバンクの録音で歌う UTAU の、再生のところ (`src/plugins/UtauKernel.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/utau.rs`)。アプリは Rust の UTAU で鳴らす。Web の playground には入れない (ボイスバンクは配れないので、Web 版は作らないと決めた)。ヘルプの記事 (`help/utau/`) は、音を試すパネルなしで書いた。
+
+- **移し方**: ほかと同じ「移したカーネル」(`effects::PORTS` の `carveUtau`、アプリ側は `UtauPortKernel` = `kernels::Ported<UtauKernel>`)。パラメーターはない。
+  - **ノートの合成 (WORLD で高さと長さを変える) と、ボイスバンクと oto.ini の読み込み、録音の選び方と置き方は、これまでどおり C++** (`UtauSinger`、`voice::renderNote`、`voice::utau::layoutNote`)。合成はノートを置いたときに裏のスレッドで済ませ、結果 (スニペット) を Shared の表に入れる。WORLD (Harvest、CheapTrick、D4C) は外のライブラリーで、音のスレッドでは動かないので移さなかった。
+  - Rust に移したのは、音のスレッドで動くところ全部: トリガーの SysEx でスニペットを鳴らす (レートを合わせる線形補間、途中から鳴らすスキップ)、前の音と波の位相をそろえる遅らせ (`alignmentDelay`)、鍵盤で弾いた音に「あ」の録音を高さを変えて鳴らすことと、離したときのフェード、CC 11 の強弱と Gain のなめらかな追従。
+  - Rust にはスニペットを指すポインターだけを渡す (`CarveFxSnippet`、`carve_fx_set_snippets`)。`UtauKernel::PortBridge` が、ブロックの前に、そのブロックのトリガーが指すスニペットのうち合成の済んだものと、ノートオンがあれば「あ」の録音を渡す。C++ の `UtauKernel::SnippetView` は同じ並びで、`UtauKernel.cpp` と `RustPort.h` の `static_assert` が大きさとオフセットを確かめる。Gain は入力 (`inputs[0]`) で渡す。
+  - スニペットを放してよいかは、C++ では声が `playing` を数えて決めていた。Rust では、ブロックのあとに、声がまだ読んでいるものの目印を `carve_fx_held` で返し、ブリッジが `playing` を数え、「あ」の録音を持つ。表を引くのはトリガーの時刻ではなくブロックの頭になるが、`UtauSinger` が放すまで 5 秒待つので、C++ のときと同じく問題ない。
+- **ビット単位で同じ**: `--check-rust-ports` に足した (「carveUtau」の行)。スニペットは、作った声らしい音 (フレーズの高さのまわりの倍音、いろいろなレートと長さ、1 サンプルのもの、無音のもの) と、手元にボイスバンクがあれば (`CARVE_UTAU_BANK`、なければ `~/utau` から「か」を歌えるもの) 本物の合成 16 音 (歌詞、高さ、前の高さからのすべり、手描きの高さ、Voice と Expression のつまみをすべてランダムに)。重なるように並べたトリガー、同時に 2 つ、あとから途中から鳴らすもの、表にない id、表の外の id、途中で合成が済むもの、鍵盤 (ベロシティ 0、押していない鍵盤の離し)、途中で替わる「あ」の録音 (高さが分からないものと、ないものも)、CC 11、Gain の変化、オールノートオフとオールサウンドオフを混ぜて、44.1 / 48 / 96 / 22.05 kHz、モノ・ステレオ・3 チャンネルで鳴らす。9,199,800 サンプルがすべて一致し、ブロックごとのスニペットの `playing` の数も、カーネルを消したあと 0 に戻ることも一致。わざと Rust を 2 か所 (位相をそろえる遅らせの選び方、離したときのフェード) 変えると、どちらも DIFFER になることも確かめた。
+- **出荷版との音の差**: UtauKernel.cpp も `-ffp-contract=off` でビルドするようになった。手元の曲 (曲 A〜H) のうち UTAU を使う 5 曲で、main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は最大 −138.5 dBFS (1 曲は差なし)。C++ を FMA なしでビルドしたものとは、鳴る 4 曲ともバイト単位で同じ。
+- **エディター**: アプリの `UtauEditor` (歌い手の選択、つまみ、高さの動きの絵) は手組みのまま。表 (`UtauKernel::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は歌い手の名前の右 (画面の右上) に出す。`--dump-web-generators` は、表を持つ楽器を Effect として書き出さないようにした (UTAU が `generators.json` に入らないように)。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

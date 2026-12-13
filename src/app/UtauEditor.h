@@ -169,6 +169,8 @@ private:
     bool dragOver = false;
 
     SingerButton singerButton;
+    // The singer's page in the interactive help (HelpLink.h).
+    juce::TextButton helpButton { "?" };
     juce::Label statusLabel;
     std::optional<model::Pattern> pattern;
 

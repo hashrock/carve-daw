@@ -1058,6 +1058,9 @@ R"ja(
 "MIDI note <n>" = "MIDI ノート <n>"
 "How this works, with the sound to try, in the interactive help (opens the browser)" = "しくみの説明と、音を試せるページを Web で開きます"
 
+// UtauEditor.cpp: the "?" (its page has nothing to play)
+"How UTAU singing works, in the interactive help (opens the browser)" = "UTAU の歌のしくみの説明を Web で開きます"
+
 // Layout tables (kernels/plugin/EditorLayout.h): choice tooltips
 "Which side of the cutoff gets through" = "カットオフ周波数のどちら側を通すか"
 "Lock the time to a note length of the song's tempo, or Free to use the Time knob" = "ディレイの時間を曲のテンポの音符の長さに合わせる。Free なら Time のつまみで決める"

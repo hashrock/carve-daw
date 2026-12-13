@@ -1,4 +1,5 @@
 #include "UtauEditor.h"
+#include "HelpLink.h"
 
 namespace carve::app
 {
@@ -46,6 +47,12 @@ UtauEditor::UtauEditor (plugins::PluginRef ref)
 
     singerButton.onClick = [this] { showSingerMenu(); };
     addAndMakeVisible (singerButton);
+
+    helpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
+    helpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
+    helpButton.setTooltip (TRANS ("How UTAU singing works, in the interactive help (opens the browser)"));
+    helpButton.onClick = [] { helpPageFor (plugins::UtauKernel::info.xmlTypeName).launchInDefaultBrowser(); };
+    addAndMakeVisible (helpButton);
 
     statusLabel.setMinimumHorizontalScale (0.7f);
     statusLabel.setFont (uiFont (fonts::small));
@@ -144,7 +151,10 @@ void UtauEditor::resized()
 
     // The singer menu and what is going on with it run along the top, as
     // wide as there is room for and no wider than reads well.
-    singerButton.setBounds (area.removeFromTop (singerHeight).withWidth (juce::jmin (area.getWidth(), maxSingerWidth)));
+    auto top = area.removeFromTop (singerHeight);
+    helpButton.setBounds (top.removeFromRight (26).withSizeKeepingCentre (26, 26));
+    top.removeFromRight (8);
+    singerButton.setBounds (top.withWidth (juce::jmin (top.getWidth(), maxSingerWidth)));
     area.removeFromTop (4);
     statusLabel.setBounds (area.removeFromTop (statusHeight));
     area.removeFromTop (6);
