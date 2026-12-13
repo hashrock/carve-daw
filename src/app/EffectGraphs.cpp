@@ -140,15 +140,8 @@ void EqualiserGraph::paint (juce::Graphics& g)
 
         g.setColour (labelled ? gridZero : grid);
         g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
-
-        if (labelled)
-        {
-            g.setColour (text);
-            g.drawText (hz < 1000.0f ? juce::String ((int) hz) : juce::String ((int) (hz / 1000.0f)) + "k",
-                        juce::Rectangle<float> (x - 20.0f, area.getBottom(), 40.0f, 16.0f),
-                        juce::Justification::centred);
-        }
     }
+    SpectrumPreview::paintFrequencyLabels (g, area, [this] (float hz) { return frequencyToX (hz); });
 
     for (float db : { -18.0f, -12.0f, -6.0f, 0.0f, 6.0f, 12.0f, 18.0f })
     {
@@ -764,6 +757,27 @@ namespace
 
         return table;
     }
+
+    // Pictures one above another, each at its own height.
+    class StackedGraphs : public juce::Component
+    {
+    public:
+        void add (std::unique_ptr<juce::Component> graph, int height)
+        {
+            addAndMakeVisible (*graph);
+            parts.push_back ({ std::move (graph), height });
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds();
+            for (auto& [graph, height] : parts)
+                graph->setBounds (area.removeFromTop (height));
+        }
+
+    private:
+        std::vector<std::pair<std::unique_ptr<juce::Component>, int>> parts;
+    };
 } // namespace
 
 EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext context)
@@ -783,7 +797,7 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
         || effect->makePreviewer == nullptr)
         return graph;
 
-    if (! graph && effect->preview == plugins::EffectPreviewKind::dynamics)
+    if (effect->preview == plugins::EffectPreviewKind::dynamics)
     {
         // Read from the effect's tree, in its kernel's order.
         auto target = std::make_shared<plugins::EffectTarget> (ref);
@@ -794,8 +808,22 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
                 current[i] = target->getParameter (i).getCurrentValue();
             return current;
         };
-        graph = { std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
-                  DynamicsPreviewGraph::preferredHeight, target };
+        EffectGraph preview { std::make_unique<PreviewedGraph> (
+                                  std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
+                                  context.preview),
+                              DynamicsPreviewGraph::preferredHeight + PreviewedGraph::headerHeight, target };
+        if (! graph)
+            return preview;
+
+        // Its row's own picture (the Bus Compressor's panel), with the
+        // preview under it.
+        auto stack = std::make_unique<StackedGraphs>();
+        stack->add (std::move (graph.component), graph.height);
+        stack->add (std::move (preview.component), preview.height);
+        const auto height = graph.height + preview.height;
+        auto owned = std::make_shared<std::pair<std::shared_ptr<void>, std::shared_ptr<void>>> (std::move (graph.owned),
+                                                                                                   std::move (preview.owned));
+        return { std::move (stack), height, std::move (owned) };
     }
 
     if (! graph)

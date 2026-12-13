@@ -209,10 +209,11 @@ private:
 // What one effect hears, rendered ahead of time by carve-core (its
 // preview.rs) for the effect's window: the look-ahead preview
 // (carve-core/docs/README.md, stage 4 item 14). The song is rewritten to play
-// only the signal reaching effect `effectId` -- on a track, a group or the
-// master -- and, beside it, track `overlayTrackId`'s (a generator id; empty
-// for none). Its own instruments, as an analysis has: prepared and destroyed
-// on the message thread, `run` on another. Never the audio thread.
+// only the signal reaching effect `effectId` -- on a track, a group, a return
+// or the master -- and, beside it, track `overlayTrackId`'s (a generator id;
+// empty for none). Its own instruments, made by a host of its own, so all of
+// it -- `prepare`, `run` and the destructor -- runs on a worker thread and
+// never holds up the message thread. Never the audio thread.
 class CorePreview
 {
 public:
@@ -222,8 +223,26 @@ public:
     // an EQ's picture to reach 16 kHz.
     static constexpr double sampleRate = 32000.0;
 
-    // Nothing (and `error`) on failure. A bypassed effect is previewed as if
-    // it were on, so its window shows what it would do.
+    // What the message thread hands the worker: the song as carve-core is
+    // to play it, worked out from the model. A bypassed effect is previewed
+    // as if it were on, so its window shows what it would do.
+    struct Request
+    {
+        juce::String coreSong;   // JSON
+        juce::String effectId, overlayTrackId;
+        std::optional<model::Song> song;   // a copy of its own, for the host
+        bool hasSingers = false;   // with notes still to synthesise
+    };
+    static Request request (const model::Song& song, const juce::String& effectId, const juce::String& overlayTrackId);
+
+    // Whether the song's singers have their notes ready, waiting at most
+    // `timeoutMs`; a preview renders only once they have.
+    static bool singersReady (const Request&, int timeoutMs);
+
+    // Any thread. Nothing (and `error`) on failure.
+    static std::unique_ptr<CorePreview> prepare (const Request&, juce::String& error);
+
+    // The message thread, in one step: request, wait for the singers, prepare.
     static std::unique_ptr<CorePreview> prepare (const model::Song& song, const juce::String& effectId,
                                                  const juce::String& overlayTrackId, juce::String& error);
     ~CorePreview();
@@ -231,12 +250,17 @@ public:
     CorePreview (const CorePreview&) = delete;
     CorePreview& operator= (const CorePreview&) = delete;
 
-    // Renders, once.
-    std::optional<Signals> run (juce::String& error);
+    // Renders song seconds [from, to) once (to 0: to the song's end; both 0:
+    // the whole song). `cancel`, if given, is read between blocks: set, the
+    // render stops and gives back nothing, with error "cancelled".
+    std::optional<Signals> run (juce::String& error, double fromSeconds = 0.0, double toSeconds = 0.0,
+                                const std::atomic<std::int32_t>* cancel = nullptr);
 
 private:
-    CorePreview() = default;
+    CorePreview();
 
+    struct Own;
+    std::unique_ptr<Own> own;
     ::CarvePreview* handle = nullptr;
 };
 

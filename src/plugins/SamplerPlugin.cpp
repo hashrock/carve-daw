@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <map>
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -27,6 +28,11 @@ namespace
 
     std::shared_ptr<const AudioData> readFile (const juce::File& file)
     {
+        // A preview's instruments read their sounds on its worker
+        // (sync::CorePreview) while the sync reads on the message thread.
+        // The mutex before the cache, so it is destroyed after it at exit.
+        static std::mutex mutex;
+        const std::lock_guard<std::mutex> lock (mutex);
         static std::map<juce::String, CachedFile> cache;
 
         const auto path = file.getFullPathName();

@@ -36,7 +36,9 @@ public:
                           std::unique_ptr<plugins::EffectPreviewer>);
     ~DynamicsPreviewGraph() override;
 
-    static constexpr int preferredHeight = 170;
+    // The plot, the seconds under it, and a row for the legend below those,
+    // where it covers nothing.
+    static constexpr int preferredHeight = 186;
 
     // Seconds shown before the playhead and after it.
     static constexpr double secondsBefore = 1.0;
@@ -85,8 +87,14 @@ public:
     // moved on. True when they changed.
     bool update (std::span<const float> parameters);
 
-    // Draws the three over `area`, frequency along it through `hzToX`.
+    // Draws the three over `area`, frequency along it through `hzToX`, with
+    // a key to them in its top right corner (the top left is where an EQ
+    // spells out the band under the pointer).
     void paint (juce::Graphics&, juce::Rectangle<float> area, const std::function<float (float)>& hzToX) const;
+
+    // The frequencies along the bottom of `area`, in the 16 pixels under it.
+    static void paintFrequencyLabels (juce::Graphics&, juce::Rectangle<float> area,
+                                      const std::function<float (float)>& hzToX);
 
 private:
     std::shared_ptr<EffectPreviewFeed> source;

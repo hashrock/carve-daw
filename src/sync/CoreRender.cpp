@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <set>
 
@@ -260,9 +261,14 @@ namespace
         return made;
     }
 
+    // A host of a caller's own for the instruments made on this thread now
+    // (CorePreview, on its worker): the process has one host table, and the
+    // message thread may point theHost() at another song meanwhile.
+    thread_local Host* ownHost = nullptr;
+
     void* create (void* context, const char* specJson, char*, size_t)
     {
-        auto& host = *static_cast<Host*> (context);
+        auto& host = ownHost != nullptr ? *ownHost : *static_cast<Host*> (context);
         const auto spec = juce::JSON::parse (juce::String::fromUTF8 (specJson));
         const juce::String generatorId = spec["generator"];
         const juce::String busId = spec["bus"];
@@ -937,13 +943,32 @@ namespace
 
     // `preroll`: the silence an export's instruments run before the song
     // (Host::preroll); unset, what a render from the song's start runs.
-    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
-                     std::optional<std::int64_t> preroll = {})
+    // carve-core's one host table, pointing at theHost(). Once, from
+    // whichever thread gets here first.
+    bool installHost (juce::String& error)
     {
-        auto& host = theHost();
+        static std::mutex mutex;
         static CarveInstrumentHost table {};
         static bool installed = false;
+        const std::lock_guard<std::mutex> lock (mutex);
+        if (installed)
+            return true;
 
+        table = { &theHost(), create, prepare, render, destroy, latency, renderSidechain, locate };
+        char err[512] {};
+        if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
+        {
+            error = err;
+            return false;
+        }
+        installed = true;
+        return true;
+    }
+
+    // `host` set up for `song`, as a render other than playback has it.
+    void pointHostAt (Host& host, const model::Song& song, double sampleRate, bool playback,
+                      std::optional<std::int64_t> preroll)
+    {
         host.song = song;
         host.tempo = std::make_shared<const TempoSequence> (tempoSequenceOf (song));
         host.sampleRate = sampleRate;
@@ -956,19 +981,13 @@ namespace
         // numPreRenderBlocks): everything an instrument hears before the song.
         const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
         host.preroll = preroll.value_or (getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock);
+    }
 
-        if (installed)
-            return true;
-
-        table = { &host, create, prepare, render, destroy, latency, renderSidechain, locate };
-        char err[512] {};
-        if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
-        {
-            error = err;
-            return false;
-        }
-        installed = true;
-        return true;
+    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
+                     std::optional<std::int64_t> preroll = {})
+    {
+        pointHostAt (theHost(), song, sampleRate, playback, preroll);
+        return installHost (error);
     }
 }
 
@@ -1288,8 +1307,15 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error)
 }
 
 //==============================================================================
-std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, const juce::String& effectId,
-                                                   const juce::String& overlayTrackId, juce::String& error)
+struct CorePreview::Own
+{
+    Host host;
+};
+
+CorePreview::CorePreview() : own (std::make_unique<Own>()) {}
+
+CorePreview::Request CorePreview::request (const model::Song& song, const juce::String& effectId,
+                                           const juce::String& overlayTrackId)
 {
     // A copy, with the effect switched on: a bypassed one is not in the song
     // carve-core reads at all.
@@ -1302,7 +1328,6 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, cons
 
     juce::StringArray skipped;
     auto coreSong = toCoreSong (copy, sampleRate, { {}, true }, skipped);
-    waitForVoiceRenders (copy, 300000);
 
     // External plugins stay out: the instance playback plays is the only
     // one there is (LiveShared), and a render beside it would run it on
@@ -1343,13 +1368,37 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, cons
         object->setProperty ("masterEffects", withoutExternal (object->getProperty ("masterEffects")));
     }
 
-    if (! useHostFor (copy, sampleRate, error))
+    Request r;
+    r.coreSong = juce::JSON::toString (coreSong, true);
+    r.effectId = effectId;
+    r.overlayTrackId = overlayTrackId;
+    r.song = copy;
+    // Handed their queued notes here (only the message thread does that),
+    // so a worker need only wait for them.
+    r.hasSingers = ! waitForVoiceRenders (copy, 0);
+    return r;
+}
+
+bool CorePreview::singersReady (const Request& r, int timeoutMs)
+{
+    return ! r.hasSingers || r.song == std::nullopt || waitForVoiceRenders (*r.song, timeoutMs);
+}
+
+std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::String& error)
+{
+    if (r.song == std::nullopt || ! installHost (error))
         return nullptr;
 
     std::unique_ptr<CorePreview> preview (new CorePreview());
+    pointHostAt (preview->own->host, *r.song, sampleRate, false, std::nullopt);
+
+    // The instruments carve_preview_new makes on this thread are this
+    // preview's host's, whatever the message thread does with theHost().
+    ownHost = &preview->own->host;
     char err[512] {};
-    preview->handle = carve_preview_new (juce::JSON::toString (coreSong, true).toRawUTF8(), effectId.toRawUTF8(),
-                                         overlayTrackId.toRawUTF8(), err, sizeof (err));
+    preview->handle = carve_preview_new (r.coreSong.toRawUTF8(), r.effectId.toRawUTF8(), r.overlayTrackId.toRawUTF8(),
+                                         err, sizeof (err));
+    ownHost = nullptr;
     if (preview->handle == nullptr)
     {
         error = err;
@@ -1358,15 +1407,29 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, cons
     return preview;
 }
 
+std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, const juce::String& effectId,
+                                                   const juce::String& overlayTrackId, juce::String& error)
+{
+    const auto r = request (song, effectId, overlayTrackId);
+    singersReady (r, 300000);
+    return prepare (r, error);
+}
+
 CorePreview::~CorePreview()
 {
     carve_preview_free (handle);
 }
 
-std::optional<CorePreview::Signals> CorePreview::run (juce::String& error)
+std::optional<CorePreview::Signals> CorePreview::run (juce::String& error, double fromSeconds, double toSeconds,
+                                                      const std::atomic<std::int32_t>* cancel)
 {
+    static_assert (sizeof (std::atomic<std::int32_t>) == sizeof (std::int32_t)
+                   && std::atomic<std::int32_t>::is_always_lock_free);
+    const auto toSample = [] (double seconds) { return (std::uint64_t) std::llround (std::max (0.0, seconds) * sampleRate); };
     char err[512] {};
-    if (carve_preview_run (handle, err, sizeof (err)) != 0)
+    if (carve_preview_run (handle, toSample (fromSeconds), toSample (toSeconds),
+                           cancel != nullptr ? reinterpret_cast<const std::int32_t*> (cancel) : nullptr,
+                           err, sizeof (err)) != 0)
     {
         error = err;
         return std::nullopt;
@@ -1377,11 +1440,13 @@ std::optional<CorePreview::Signals> CorePreview::run (juce::String& error)
     {
         const float* data = nullptr;
         size_t length = 0;
-        if (carve_preview_signal (handle, which, &data, &length, &signals.sampleRate) != 0)
+        std::uint64_t start = 0;
+        if (carve_preview_signal (handle, which, &data, &length, &signals.sampleRate, &start) != 0)
         {
             error = "the preview kept nothing";
             return std::nullopt;
         }
+        signals.start = (std::int64_t) start;
         (which == 0 ? signals.input : signals.overlay).assign (data, data + length);
     }
     return signals;

@@ -11,6 +11,8 @@
 //! turning a knob needs no new render: what reaches the effect does not
 //! depend on the effect's own knobs.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde_json::{Value, json};
 
 use crate::effect;
@@ -28,6 +30,9 @@ pub enum Tap {
     MixLessOverlay,
     /// The mix (the master's input).
     Mix,
+    /// The mix less every track's own stem: what comes back from the one
+    /// return left (a return's input, its tracks sending into it).
+    Return,
 }
 
 /// A song rewritten to play what one effect hears.
@@ -40,13 +45,18 @@ pub struct Plan {
     pub overlay: Option<usize>,
 }
 
-/// What `render` keeps: mono, at the song's rate, from the song's start.
+/// What `render` keeps: mono, at the song's rate, from sample `start` of
+/// the song on.
 #[derive(Debug, Clone, Default)]
 pub struct Preview {
     pub sample_rate: f64,
+    pub start: u64,
     pub input: Vec<f32>,
     pub overlay: Vec<f32>,
 }
+
+/// What `render` gives back when told to stop part way.
+pub const CANCELLED: &str = "cancelled";
 
 fn effect_id(spec: &Value) -> Option<&str> {
     spec.get("effect").and_then(|e| e.as_str())
@@ -91,9 +101,8 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
     let groups = array(&v, "groups").to_vec();
     let in_group = groups.iter().enumerate().find_map(|(g, b)| chain_position(array(b, "effects")).map(|k| (g, k)));
     let in_master = chain_position(array(&v, "masterEffects"));
-    if array(&v, "returns").iter().any(|b| chain_position(array(b, "effects")).is_some()) {
-        return Err("an effect on a return has no preview yet".into());
-    }
+    let returns = array(&v, "returns").to_vec();
+    let in_return = returns.iter().enumerate().find_map(|(r, b)| chain_position(array(b, "effects")).map(|k| (r, k)));
 
     let neutral = |t: &mut Value| {
         t["volumeDb"] = json!(0.0);
@@ -182,6 +191,51 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
         v["returns"] = json!([]);
         v["masterEffects"] = json!([]);
         v["masterVolumeDb"] = json!(0.0);
+    } else if let Some((r, k)) = in_return {
+        // The tracks that send into it, straight to the master and sending
+        // only there: the mix less their own stems is what comes back.
+        let return_id = returns[r].get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
+        let sends_here = |t: &Value| array(t, "sends").iter().any(|s| s.get("to").and_then(|x| x.as_str()) == Some(return_id.as_str()));
+        let senders: Vec<usize> = (0..tracks.len()).filter(|&i| !tracks[i].get("mute").and_then(|m| m.as_bool()).unwrap_or(false) && sends_here(&tracks[i])).collect();
+        let mut start = senders.clone();
+        start.extend(overlay_at.filter(|o| !senders.contains(o)));
+        let return_effects = array(&returns[r], "effects")[..k].to_vec();
+        for source in return_effects.iter().filter_map(effect::sidechain_source) {
+            start.extend(tracks.iter().position(|t| track_id(t) == source));
+        }
+        let mut keep = with_sidechain_sources(&tracks, start);
+        keep.sort_unstable();
+        keep.dedup();
+        let mut out = Vec::new();
+        for &i in &keep {
+            let mut t = tracks[i].clone();
+            if let Some(o) = t.as_object_mut() {
+                o.remove("group");
+            }
+            if senders.contains(&i) {
+                let only_here: Vec<Value> = array(&t, "sends")
+                    .iter()
+                    .filter(|s| s.get("to").and_then(|x| x.as_str()) == Some(return_id.as_str()))
+                    .cloned()
+                    .collect();
+                t["sends"] = Value::Array(only_here);
+            } else {
+                alone(&mut t);
+                t["mute"] = json!(Some(i) != overlay_at);
+            }
+            out.push(t);
+        }
+        let mut bus = returns[r].clone();
+        if let Some(e) = bus.get_mut("effects").and_then(|e| e.as_array_mut()) {
+            e.truncate(k);
+        }
+        neutral(&mut bus);
+        tap = Tap::Return;
+        v["tracks"] = Value::Array(out);
+        v["groups"] = json!([]);
+        v["returns"] = json!([bus]);
+        v["masterEffects"] = json!([]);
+        v["masterVolumeDb"] = json!(0.0);
     } else if let Some(k) = in_master {
         if let Some(e) = v.get_mut("masterEffects").and_then(|e| e.as_array_mut()) {
             e.truncate(k);
@@ -214,10 +268,27 @@ pub fn prepare(plan: Plan) -> Result<Prepared, String> {
 /// Renders the whole song once. Any one thread; the instruments come back
 /// to be dropped where the caller chooses (`Played`).
 pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
+    render_window(prepared, None, &AtomicBool::new(false))
+}
+
+/// Renders song samples `[from, to)` (clamped to the song), or the whole
+/// song for `None`: a window around the playhead costs a fraction of the
+/// song. The instruments start at `from`, so the caller asks for a few
+/// seconds before what it shows, for them and the effects to settle.
+/// `cancel`, read between blocks, ends it early with `CANCELLED`.
+pub fn render_window(prepared: Prepared, window: Option<(u64, u64)>, cancel: &AtomicBool) -> Result<(Preview, Played), String> {
+    render_window_until(prepared, window, || cancel.load(Ordering::Relaxed))
+}
+
+/// `render_window`, stopping when `cancelled` says so (asked between blocks).
+pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cancelled: impl Fn() -> bool) -> Result<(Preview, Played), String> {
     let Prepared { plan, arrangement } = prepared;
     let latency = arrangement.latency();
     let track_latency = latency - arrangement.master_latency();
-    let total = usize::try_from(arrangement.export_length()).map_err(|_| "song too long".to_string())? + latency;
+    let song_length = arrangement.export_length();
+    let (from, to) = window.map_or((0, song_length), |(a, b)| (a.min(song_length), b.min(song_length)));
+    let to = to.max(from);
+    let total = usize::try_from(to - from).map_err(|_| "song too long".to_string())? + latency;
 
     // Stems by arrangement index: the tracks that play come first, in order,
     // so a playing track's arrangement index is its index among them.
@@ -228,11 +299,16 @@ pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
         _ => None,
     };
     let overlay_stem = plan.overlay.and_then(stem_of);
-    let stems = tap_stem.max(overlay_stem).map_or(0, |s| s + 1);
+    // A return's input is the mix less every playing track's stem.
+    let stems = if plan.tap == Tap::Return { playing.len() } else { tap_stem.max(overlay_stem).map_or(0, |s| s + 1) };
 
     let (mut controller, mut player) = player::new(BLOCK_SIZE);
     controller.replace(arrangement)?;
+    if from > 0 {
+        controller.seek(from)?;
+    }
     controller.play()?;
+    let mut tracks_sum = if plan.tap == Tap::Return { vec![0.0f32; total] } else { Vec::new() };
 
     let mut mix = vec![0.0f32; total];
     let mut tapped = if tap_stem.is_some() { vec![0.0f32; total] } else { Vec::new() };
@@ -246,6 +322,9 @@ pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
     };
     let mut at = 0;
     while at < total {
+        if cancelled() {
+            return Err(CANCELLED.into());
+        }
         let n = BLOCK_SIZE.min(total - at);
         let (bl, br) = (&mut l[..n], &mut r[..n]);
         let (stl, str_) = (&mut sl[..n * stems], &mut sr[..n * stems]);
@@ -256,6 +335,14 @@ pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
         }
         if let Some(s) = overlay_stem {
             mono(&mut overlay[at..at + n], &stl[s * n..(s + 1) * n], &str_[s * n..(s + 1) * n]);
+        }
+        if !tracks_sum.is_empty() {
+            let sum = &mut tracks_sum[at..at + n];
+            for s in 0..stems {
+                for (i, d) in sum.iter_mut().enumerate() {
+                    *d += 0.5 * (stl[s * n + i] + str_[s * n + i]);
+                }
+            }
         }
         at += n;
     }
@@ -272,6 +359,11 @@ pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
     };
     trim(&mut tapped);
     trim(&mut overlay);
+    // The stems' sum lags as the mix does: it went into it.
+    if !tracks_sum.is_empty() {
+        tracks_sum.drain(..latency.min(tracks_sum.len()));
+        tracks_sum.resize(length, 0.0);
+    }
     let input = match plan.tap {
         Tap::Track(_) => tapped,
         Tap::Mix => mix,
@@ -281,8 +373,14 @@ pub fn render(prepared: Prepared) -> Result<(Preview, Played), String> {
             }
             mix
         }
+        Tap::Return => {
+            for (m, t) in mix.iter_mut().zip(&tracks_sum) {
+                *m -= t;
+            }
+            mix
+        }
     };
-    Ok((Preview { sample_rate: plan.song.sample_rate, input, overlay }, (controller, player)))
+    Ok((Preview { sample_rate: plan.song.sample_rate, start: from, input, overlay }, (controller, player)))
 }
 
 #[cfg(test)]
@@ -396,5 +494,74 @@ mod tests {
         let mono: Vec<f32> = full.left.iter().zip(&full.right).map(|(l, r)| 0.5 * (l + r)).collect();
         assert_eq!(preview.input.len(), mono.len());
         assert!(preview.input == mono, "the master's input differs from the mix");
+    }
+
+    // A window from the middle of the song: once its instruments have run a
+    // couple of seconds, it is what the whole song's render has there.
+    #[test]
+    fn a_window_is_the_songs_render_there() {
+        let rate = 32000.0;
+        let (whole, _a) = render(prepare(plan(&demo(), "bass-eq", Some("808")).unwrap()).unwrap()).unwrap();
+        let from = (6.0 * rate) as u64;
+        let to = from + (7.0 * rate) as u64;
+        let (window, _b) =
+            render_window(prepare(plan(&demo(), "bass-eq", Some("808")).unwrap()).unwrap(), Some((from, to)), &AtomicBool::new(false)).unwrap();
+        assert_eq!(window.start, from);
+        assert_eq!(window.input.len() as u64, to - from);
+        let settled = (2.0 * rate) as usize;
+        assert!(rms(&whole.input[from as usize + settled..to as usize]) > 1e-3, "the bass plays there");
+        for (got, all) in [(&window.input, &whole.input), (&window.overlay, &whole.overlay)] {
+            let want = &all[from as usize + settled..to as usize];
+            // By level, 100 ms at a time: a synth's oscillators run on from
+            // where they were, so the samples themselves need not match.
+            let envelope = |x: &[f32]| x.chunks(3200).map(rms).collect::<Vec<f64>>();
+            let (a, b) = (envelope(&got[settled..]), envelope(want));
+            let off = a.iter().zip(&b).map(|(x, y)| (x - y) * (x - y)).sum::<f64>().sqrt();
+            let size = b.iter().map(|y| y * y).sum::<f64>().sqrt();
+            assert!(off < 0.1 * size.max(1e-9), "window's level off by {off} (of {size})");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_render_stops() {
+        let cancel = AtomicBool::new(true);
+        let r = render_window(prepare(plan(&demo(), "bass-eq", None).unwrap()).unwrap(), None, &cancel);
+        assert_eq!(r.err().as_deref(), Some(CANCELLED));
+    }
+
+    fn with_return() -> Value {
+        let mut v = demo();
+        v["tracks"][1]["effects"] = json!([]);
+        v["tracks"][0]["sends"] = json!([{ "to": "verb", "gainDb": -6.0 }]);
+        v["tracks"][2]["sends"] = json!([{ "to": "verb", "gainDb": -3.0 }]);
+        v["returns"] = json!([{ "id": "verb", "name": "Verb", "volumeDb": -8.0, "effects": [{ "type": "hosted", "effect": "verb-eq" }] }]);
+        v
+    }
+
+    #[test]
+    fn a_returns_effect_hears_the_tracks_sending_into_it() {
+        let p = plan(&with_return(), "verb-eq", Some("808")).unwrap();
+        assert_eq!(names(&p), ["Pad", "Pluck", "808"]);
+        assert_eq!(p.tap, Tap::Return);
+        assert!(p.song.returns.len() == 1 && p.song.returns[0].effects.is_empty() && p.song.returns[0].volume_db == 0.0);
+
+        let (preview, _played) = render(prepare(p).unwrap()).unwrap();
+        // The whole song with the return's fader at unity, less what each
+        // track adds itself: what comes back from the return.
+        let mut full = with_return();
+        full["returns"][0]["effects"] = json!([]);
+        full["returns"][0]["volumeDb"] = json!(0.0);
+        full["masterVolumeDb"] = json!(0.0);
+        let (mix, stems) = render::render_stems(&Song::from_json(&full.to_string()).unwrap()).unwrap();
+        let mut back: Vec<f32> = mix.left.iter().zip(&mix.right).map(|(l, r)| 0.5 * (l + r)).collect();
+        for s in &stems {
+            for (b, (l, r)) in back.iter_mut().zip(s.left.iter().zip(&s.right)) {
+                *b -= 0.5 * (l + r);
+            }
+        }
+        assert!(rms(&back) > 1e-3, "the return plays");
+        let n = preview.input.len().min(back.len());
+        let diff: Vec<f32> = preview.input[..n].iter().zip(&back[..n]).map(|(a, b)| a - b).collect();
+        assert!(rms(&diff) < 1e-4 * rms(&back).max(1.0), "return input off by {} (rms {})", rms(&diff), rms(&back));
     }
 }

@@ -4,13 +4,17 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <optional>
+#include <thread>
 
 #include "kernels/compressor/Compressor.h"
 #include "kernels/effects/Equaliser.h"
 #include "model/DemoSong.h"
 #include "plugins/EffectTypes.h"
 #include "sync/CoreRender.h"
+#include "sync/LiveSync.h"
 #include "sync/ModelInstances.h"
 
 using namespace carve;
@@ -92,4 +96,112 @@ TEST_CASE ("A preview hears what plays into the effect", "[sync][preview]")
                                                     0, length, 0, 256);
     REQUIRE (! dynamics.reductionDb.empty());
     CHECK (*std::max_element (dynamics.reductionDb.begin(), dynamics.reductionDb.end()) > 3.0f);
+}
+
+
+namespace
+{
+    // A song of one generator of `type` playing note 48 at the start, with
+    // a compressor to preview; `setUp` gives the generator what it plays.
+    template <typename SetUp>
+    std::pair<model::Song, model::Effect> oneNote (const char* type, SetUp&& setUp)
+    {
+        auto song = model::Song::create ("Pitch");
+        auto generator = song.addGenerator ("One", type, nullptr);
+        setUp (generator);
+        auto pattern = generator.createPattern (nullptr, 4.0);
+        pattern.addNote (0.0, 1.0, 48, 127, nullptr);
+        song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+        auto effect = generator.getEffectChain().addEffect ("compressor", nullptr, nullptr);
+        sync::storeMadeUpPluginStates (song);
+        return { song, effect };
+    }
+
+    // How often it crosses zero over [30, 230) ms: its pitch, near enough.
+    int crossings (const float* x, size_t length, double rate)
+    {
+        int count = 0;
+        for (auto i = (size_t) (0.03 * rate) + 1; i < std::min (length, (size_t) (0.23 * rate)); ++i)
+            if ((x[i - 1] < 0.0f) != (x[i] < 0.0f))
+                ++count;
+        return count;
+    }
+
+    // The preview, with what the app keeps for playback made at the
+    // device's rate (48 kHz), against a render of the song at the preview's.
+    void checkPitch (const model::Song& song, const model::Effect& effect)
+    {
+        sync::fillLiveShared (song, nullptr, 48000.0);
+        juce::String error;
+        auto preview = sync::CorePreview::prepare (song, effect.getId(), {}, error);
+        REQUIRE (preview != nullptr);
+        const auto signals = preview->run (error);
+        INFO (error.toStdString());
+        REQUIRE (signals.has_value());
+        const auto full = sync::renderWithCore (song, sync::CorePreview::sampleRate, 1.0, error);
+        REQUIRE (full.has_value());
+
+        const auto heard = crossings (signals->input.data(), signals->input.size(), signals->sampleRate);
+        const auto played = crossings (full->audio.getReadPointer (0), (size_t) full->audio.getNumSamples(),
+                                       sync::CorePreview::sampleRate);
+        INFO ("preview " << heard << " crossings, render " << played);
+        CHECK (played > 10);
+        CHECK (std::abs (heard - played) <= std::max (2, played / 50));
+    }
+}
+
+TEST_CASE ("A preview plays a Kick Designer and an SF2 at their pitch", "[sync][preview]")
+{
+    SECTION ("Kick Designer")
+    {
+        const auto [song, effect] = oneNote (model::Generator::gabberKickType, [] (model::Generator&) {});
+        checkPitch (song, effect);
+    }
+   #ifdef CARVE_TEST_SOUNDFONT
+    SECTION ("SF2")
+    {
+        const auto [song, effect] = oneNote (model::Generator::soundFontType, [] (model::Generator& g)
+                                             { g.setSoundFontFile (juce::File (CARVE_TEST_SOUNDFONT), nullptr); });
+        checkPitch (song, effect);
+    }
+   #endif
+}
+
+TEST_CASE ("A preview renders a window, and stops when told", "[sync][preview]")
+{
+    Fixture f;
+    juce::String error;
+    {
+        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, error);
+        REQUIRE (preview != nullptr);
+        const auto signals = preview->run (error, 2.0, 5.0);
+        INFO (error.toStdString());
+        REQUIRE (signals.has_value());
+        CHECK (signals->start == (std::int64_t) (2.0 * sync::CorePreview::sampleRate));
+        CHECK (signals->input.size() == (size_t) (3.0 * sync::CorePreview::sampleRate));
+    }
+    {
+        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, error);
+        REQUIRE (preview != nullptr);
+        std::atomic<std::int32_t> cancel { 1 };
+        CHECK (! preview->run (error, 0.0, 0.0, &cancel).has_value());
+        CHECK (error == "cancelled");
+    }
+}
+
+TEST_CASE ("A preview made off the message thread", "[sync][preview]")
+{
+    Fixture f;
+    const auto request = sync::CorePreview::request (f.song, f.eq.getId(), {});
+    std::optional<sync::CorePreview::Signals> signals;
+    juce::String error;
+    auto worker = std::thread ([&]
+    {
+        if (auto preview = sync::CorePreview::prepare (request, error))
+            signals = preview->run (error, 0.0, 4.0);
+    });
+    worker.join();
+    INFO (error.toStdString());
+    REQUIRE (signals.has_value());
+    CHECK (rms (signals->input) > 1.0e-4);
 }
