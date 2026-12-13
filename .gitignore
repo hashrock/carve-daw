@@ -20,3 +20,6 @@ _apalache-out/
 /fuzz/artifacts/
 # The update feed, written at deploy by scripts/update-feed.py.
 /website/update.json
+
+# clangd's index
+.cache/
