@@ -25,7 +25,13 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carvePiano", Kind::Port),
     ("carveBassModel", Kind::Port),
     ("carveAcousticDrums", Kind::Port),
+    ("carveSampler", Kind::Port),
 ];
+
+/// The ported types that play a sample: the page has no song to take files
+/// from, so the player starts on a built-in one and the page can hand it a
+/// file of its own (lib.rs `Player::set_sample`).
+pub const SAMPLE_PLAYERS: &[&str] = &["carveSampler"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -357,7 +363,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
 
 // ---------------------------------------------------------------------------
 // Ported kernels (Slate, the Electric Bass, the Modelled Piano, the Modelled
-// Bass, Acoustic Drums): one takes one value per parameter, in the order of the
+// Bass, Acoustic Drums, the Sampler): one takes one value per parameter, in the order of the
 // app's table, which generators.json lists in that order.
 
 /// A ported generator's parameters from a patch, in the app's table order:

@@ -136,3 +136,8 @@ body.dragging { outline: 3px dashed var(--accent); outline-offset: -3px; }
 .layout-page .layout-toggle { display: flex; align-items: center; gap: 4px; color: #d8dae0; font-size: 14px; }
 .controls.has-layout { display: block; overflow-x: auto; }
 .layout-page canvas { background: none; border-radius: 0; margin: 0; }
+
+/* A sampler's sample, above its knobs. */
+.sample-panel { margin-bottom: 12px; }
+.sample-panel .sample-name { font-weight: bold; min-width: 12em; }
+.sample-panel .root input { width: 4em; }

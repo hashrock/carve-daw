@@ -76,6 +76,83 @@ const controls = new Map(); // property -> { update(value) }
 
 let layoutEditor = null;
 
+// ---------------------------------------------------------------------------
+// A sampler's sample: the page has no song to take files from, so the player
+// starts on a built-in pluck on middle C (lib.rs Sample::built_in), and a
+// file dropped here or chosen replaces it, decoded by the browser. Kept in
+// memory only (too big for localStorage); its root note is in the state.
+
+const SAMPLE_TYPES = new Set(["carveSampler"]);
+const MAX_SAMPLE_SECONDS = 60;
+let sample = null; // { name, left, right, rate }, or null for the built-in one
+
+function sendSample() {
+  post({ type: "sample", sample: sample && { left: sample.left, right: sample.right, rate: sample.rate, root: state.sampleRoot ?? 60 } });
+}
+
+async function loadSampleFile(file) {
+  try {
+    const bytes = await file.arrayBuffer();
+    const ctx = audio?.ctx ?? new OfflineAudioContext(1, 1, 48000);
+    const buffer = await ctx.decodeAudioData(bytes);
+    const n = Math.min(buffer.length, Math.round(MAX_SAMPLE_SECONDS * buffer.sampleRate));
+    sample = {
+      name: file.name,
+      left: buffer.getChannelData(0).slice(0, n),
+      right: buffer.numberOfChannels > 1 ? buffer.getChannelData(1).slice(0, n) : null,
+      rate: buffer.sampleRate,
+    };
+    sendSample();
+    buildControls();
+    setStatus(`${file.name}: ${(n / buffer.sampleRate).toFixed(2)} s at ${buffer.sampleRate} Hz` + (n < buffer.length ? ` (the first ${MAX_SAMPLE_SECONDS} s)` : ""));
+  } catch (err) {
+    setStatus(`${file.name}: could not decode it (${err})`, true);
+  }
+}
+
+function samplePanel() {
+  const div = document.createElement("div");
+  div.className = "group sample-panel";
+  div.innerHTML = `<h3>Sample</h3><div class="row"><span class="sample-name"></span>
+    <button class="load">Load audio file…</button><button class="builtin">Built-in</button>
+    <label class="root">Root <input type="number" min="0" max="127" step="1"> <span class="small"></span></label></div>
+    <div class="small">Or drop an audio file here. Every key plays it, pitched from its root note.</div>`;
+  const name = div.querySelector(".sample-name");
+  name.textContent = sample ? sample.name : "Built-in pluck (C3)";
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = "audio/*";
+  picker.onchange = () => picker.files[0] && loadSampleFile(picker.files[0]);
+  div.querySelector(".load").onclick = () => picker.click();
+  const builtin = div.querySelector(".builtin");
+  builtin.disabled = !sample;
+  builtin.onclick = () => { sample = null; sendSample(); buildControls(); };
+  const root = div.querySelector(".root");
+  root.hidden = !sample;
+  const rootInput = root.querySelector("input"), rootName = root.querySelector("span");
+  rootInput.value = state.sampleRoot ?? 60;
+  rootName.textContent = noteName(Number(rootInput.value));
+  rootInput.onchange = () => {
+    state.sampleRoot = Math.min(127, Math.max(0, Math.round(Number(rootInput.value) || 60)));
+    rootInput.value = state.sampleRoot;
+    rootName.textContent = noteName(state.sampleRoot);
+    save();
+    sendSample();
+  };
+  return div;
+}
+
+// Files dropped anywhere on the controls, while a sampler is on show.
+el("controls").addEventListener("dragover", (e) => {
+  if (SAMPLE_TYPES.has(state.type)) e.preventDefault();
+});
+el("controls").addEventListener("drop", (e) => {
+  if (!SAMPLE_TYPES.has(state.type)) return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) loadSampleFile(file);
+});
+
 function buildControls() {
   const g = gen();
   const root = el("controls");
@@ -93,6 +170,7 @@ function buildControls() {
       padDown: (note) => noteOn(note),
       padUp: (note) => noteOff(note),
     });
+    if (SAMPLE_TYPES.has(g.type)) root.append(samplePanel());
     root.append(layoutEditor.element);
     refreshControls();
     return;
@@ -460,6 +538,7 @@ async function startAudio() {
   });
   post({ type: "bpm", bpm: state.bpm });
   post({ type: "generator", appType: state.type, patch: patch() });
+  if (sample) sendSample();
   sendEffects();
   sendLoop(true);
   effectEditor?.refresh(); // the graphs at the context's own rate
@@ -503,7 +582,7 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteName = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 2);
 // Where the computer keys start, per type: the synths an octave or so up,
 // the drums at the kick.
-const KEY_BASES = { carveWavetable: 60, carveSlate: 48, carvePiano: 60 };
+const KEY_BASES = { carveWavetable: 60, carveSlate: 48, carvePiano: 60, carveSampler: 60 };
 const base = () => (state.bases[state.type] ??= KEY_BASES[state.type] ?? 36);
 const down = new Set();
 
@@ -641,6 +720,12 @@ const PATTERNS = {
       [0, 51, 90, 1], [2, 51, 70, 1], [4, 51, 85, 1], [6, 51, 70, 1], [8, 53, 95, 1], [10, 51, 70, 1], [11, 50, 100, 1], [13, 45, 105, 1], [15, 43, 110, 1]],
     "Percussion": [[0, 63, 100, 1], [3, 62, 80, 1], [6, 64, 95, 1], [8, 60, 90, 1], [10, 61, 85, 1], [12, 56, 90, 1], [14, 75, 90, 1],
       [0, 70, 70, 1], [2, 70, 60, 1], [4, 70, 70, 1], [6, 70, 60, 1], [8, 70, 70, 1], [10, 70, 60, 1], [12, 70, 70, 1], [14, 70, 60, 1]],
+  },
+  // The sample, repitched: the built-in pluck, or whatever was dropped in.
+  carveSampler: {
+    "Melody": [[0, 60, 110, 2], [2, 63, 90, 2], [4, 67, 100, 2], [6, 70, 90, 2], [8, 72, 110, 3], [11, 70, 80, 1], [12, 67, 100, 4]],
+    "Chords": [[0, 48, 100, 7], [0, 55, 90, 7], [0, 60, 90, 7], [0, 63, 90, 7], [8, 44, 100, 7], [8, 51, 90, 7], [8, 56, 90, 7], [8, 60, 90, 7]],
+    "Root, again and again": [0, 2, 4, 6, 8, 10, 12, 14].map((s) => [s, 60, s % 4 ? 90 : 120, 1]),
   },
   carveGabberKick: {
     "Four on the floor": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],

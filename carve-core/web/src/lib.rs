@@ -47,6 +47,62 @@ enum Voice {
     },
 }
 
+/// The audio a sampler plays, the page's: kept here for as long as the
+/// kernel holds pointers into it (effects::Sound).
+struct Sample {
+    left: Vec<f32>,
+    /// None for a mono sample, which plays its one channel on both sides.
+    right: Option<Vec<f32>>,
+    rate: f64,
+    root: i32,
+}
+
+impl Sample {
+    /// What the page plays before it is handed a file: a plucked string on
+    /// middle C (Karplus-Strong, a fixed seed), a second and a half at 48kHz.
+    fn built_in() -> Sample {
+        let rate = 48000.0;
+        let period = (rate / 261.625_565_3_f64).round() as usize;
+        let mut line: Vec<f32> = Vec::with_capacity(period);
+        let mut seed = 0x1234_5678u32;
+        for _ in 0..period {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            line.push(((seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0);
+        }
+        let n = (rate * 1.5) as usize;
+        let mut left = Vec::with_capacity(n);
+        for i in 0..n {
+            let a = line[i % period];
+            let b = line[(i + 1) % period];
+            let y = 0.4985 * (a + b);
+            line[i % period] = y;
+            // Faded out over its last tenth, so it ends at silence.
+            let tail = ((n - i) as f32 / (n as f32 * 0.1)).min(1.0);
+            left.push(a * 0.6 * tail);
+        }
+        Sample { left, right: None, rate, root: 60 }
+    }
+
+    /// The one sound it is: the whole sample on every key, from its root.
+    fn sound(&self) -> effects::Sound {
+        let left = self.left.as_ptr();
+        effects::Sound {
+            left,
+            right: self.right.as_ref().map_or(left, |r| r.as_ptr()),
+            audio: left.cast(),
+            sample_rate: self.rate,
+            frames: self.left.len() as i32,
+            start: 0,
+            length: self.left.len() as i32,
+            root_note: self.root,
+            min_note: 0,
+            max_note: 127,
+            gain_db: 0.0,
+            pan: 0.0,
+        }
+    }
+}
+
 /// One effect after the generator: a ported kernel and its parameters, in
 /// the order of the app's table (as the page reads it from generators.json).
 pub struct EffectSlot {
@@ -84,6 +140,8 @@ pub struct Player {
     /// pad makes room for). Each is cleared once used.
     into: [Vec<f32>; 2],
     beside: [Vec<f32>; 2],
+    /// A sampler's sound (patch::SAMPLE_PLAYERS), None for the rest.
+    sample: Option<Sample>,
 }
 
 /// Adds a second-source block to the output, leaving the buffers empty.
@@ -146,7 +204,7 @@ impl Player {
                 Voice::Port { kernel, params, inputs }
             }
         };
-        Ok(Player {
+        let mut player = Player {
             app_type: app_type.to_string(),
             kind,
             voice,
@@ -164,7 +222,36 @@ impl Player {
             beats: Vec::new(),
             into: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
             beside: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
-        })
+            sample: None,
+        };
+        if patch::SAMPLE_PLAYERS.contains(&app_type) {
+            player.replace_sample(Sample::built_in());
+        }
+        Ok(player)
+    }
+
+    /// A sampler's new sound: the kernel is handed it before the old one goes,
+    /// so no voice reads audio that has been freed.
+    fn replace_sample(&mut self, sample: Sample) {
+        if let Voice::Port { kernel, .. } = &mut self.voice {
+            kernel.set_sounds(&[sample.sound()]);
+            let old = self.sample.replace(sample);
+            drop(old);
+        }
+    }
+
+    /// The page's own sample for a sampler, from a decoded file: one channel
+    /// or two, at `rate`, played from `root` on every key. An error for a
+    /// type that plays none.
+    pub fn set_sample(&mut self, left: Vec<f32>, right: Option<Vec<f32>>, rate: f64, root: i32) -> Result<(), String> {
+        if self.sample.is_none() {
+            return Err(format!("{} plays no sample", self.app_type));
+        }
+        if left.is_empty() || right.as_ref().is_some_and(|r| r.len() != left.len()) || !(rate > 0.0) {
+            return Err("an empty sample, or channels of different lengths".into());
+        }
+        self.replace_sample(Sample { left, right, rate, root: root.clamp(0, 127) });
+        Ok(())
     }
 
     /// Appends an effect of a ported type to the chain; its index.
@@ -459,6 +546,28 @@ pub extern "C" fn cw_set_patch(p: *mut Player, patch_ptr: *const u8, patch_len: 
 
 /// The loop's transport: running or not, and the seconds into it the next
 /// block starts at.
+/// A sampler's sound from the page: `frames` floats at `left` (and `right`,
+/// or null for mono) that the page wrote into memory from `cw_alloc`, copied
+/// here; at `rate`, played from `root`. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_sample(p: *mut Player, left: *const f32, right: *const f32, frames: usize, rate: f64, root: i32) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else { return -1 };
+    if left.is_null() || frames == 0 {
+        fail("no sample".into());
+        return -1;
+    }
+    // SAFETY: the page passes `frames` floats at each pointer it gives.
+    let l = unsafe { std::slice::from_raw_parts(left, frames) }.to_vec();
+    let r = (!right.is_null()).then(|| unsafe { std::slice::from_raw_parts(right, frames) }.to_vec());
+    match p.set_sample(l, r, rate, root) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn cw_set_transport(p: *mut Player, playing: u32, time: f64) {
     if let Some(p) = unsafe { p.as_mut() } {

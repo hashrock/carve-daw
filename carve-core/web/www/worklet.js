@@ -29,6 +29,10 @@ class CarveProcessor extends AudioWorkletProcessor {
     // The second source: { appType, patch, beside } or null, its player, its
     // part of the loop and its sounding notes.
     this.second = null;
+    // The page's own sample for a sampler: { left, right, rate, root }, or
+    // null for the player's built-in one. Handed to every player made for
+    // a sampler.
+    this.sample = null;
     this.player2 = 0;
     this.events2 = [];
     this.held2 = new Set();
@@ -133,7 +137,26 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.w.cw_dealloc(pp, pl);
     if (!this.player) return this.report("error", this.error());
     this.setEffects(this.chain);
+    this.applySample();
     this.report("ok", "");
+  }
+
+  // The page's sample into a sampler's player (lib.rs cw_set_sample). Only
+  // a type that plays one takes it; the rest are left alone.
+  applySample() {
+    if (!this.player || !this.sample || this.appType !== "carveSampler") return;
+    const { left, right, rate, root } = this.sample;
+    const bytes = left.length * 4;
+    const lp = this.w.cw_alloc(bytes);
+    new Float32Array(this.w.memory.buffer, lp, left.length).set(left);
+    let rp = 0;
+    if (right) {
+      rp = this.w.cw_alloc(bytes);
+      new Float32Array(this.w.memory.buffer, rp, right.length).set(right);
+    }
+    if (this.w.cw_set_sample(this.player, lp, rp, left.length, rate, root) !== 0) this.report("error", this.error());
+    this.w.cw_dealloc(lp, bytes);
+    if (rp) this.w.cw_dealloc(rp, bytes);
   }
 
   setPatch(patch) {
@@ -158,6 +181,11 @@ class CarveProcessor extends AudioWorkletProcessor {
         this.patch = m.patch;
         return this.makePlayer();
       case "patch": return this.setPatch(m.patch);
+      case "sample":
+        this.sample = m.sample;
+        // Back to the built-in sound: a fresh player has it.
+        if (!m.sample) return this.makePlayer();
+        return this.applySample();
       case "effects": return this.setEffects(m.chain);
       case "bpm":
         this.bpm = m.bpm;

@@ -1334,6 +1334,19 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **出荷版との音の差**: Acoustic Drums を使うのは、サンプル曲の Back Room と曲 G (Modelled Drums からの読み替え) だけ。どちらも main と同じ鳴らし方 (C++ を FMA ありでビルド) の WAV とバイト単位で同じ。
 - **エディター**: アプリの `AcousticDrumsEditor` は、選んだパッドの 7 つのつまみ (パラメーターではない) と、コンプのメーターと履歴の絵があるので、手組みのまま残した。表 (`AcousticDrumsKernel::editorLayout`、`src/plugins/AcousticDrumsTables.cpp`) には、28 個のパッドを 6 つの箱 (Kick & Snare、Hi-Hat、Toms、Cymbals、Percussion、Hand Drums) に、コンプの 6 つのつまみを Compressor の箱に載せた。Web はこの表を描き、アプリは表の `helpPage` からプリセットの帯の「?」を出す。UI Playground の `Generators/LayoutPage` に「Acoustic Drums」。
 
+### Sampler を Rust に移す (2026-12-13)
+
+読み込んだ音を鍵盤の高さに合わせて鳴らす Sampler (`src/kernels/sampler/Sampler.cpp`。Drum Kit もこれで鳴る) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/sampler.rs`)。アプリは Rust の Sampler で鳴らす。Web の playground と、ヘルプの記事 (`help/sampler/`) でも同じコードが鳴る。
+
+- **移し方**: ほかと同じ「移したカーネル」(`effects::PORTS` の `carveSampler`、アプリ側は `SamplerPortKernel` = `kernels::Ported<kernels::sampler::Sampler>`)。
+  - ファイルを読むのと音声への変換は、これまでどおり C++ がする。Rust には、変換済みの音声を指すポインターだけを渡す。
+  - Shared に音の組を publish するとき、音ごとに平たい `SoundView` (左右のチャンネルの先頭、音声の持ち主の目印、レート、長さ、切り出し、ルート、鍵盤の範囲、ゲイン、パン) も作っておく。C の `CarveFxSound` (`carve_effects.h`) と同じ並びで、`SamplerPlugin.cpp` の `static_assert` がオフセットを確かめる。
+  - `Sampler::PortBridge` は、組が変わったブロックと、prepare のあとの最初のブロックの前に、その組を `carve_fx_set_sounds` で渡す (`RustPort.h` は、ブリッジに `changedSounds()` があるときだけ呼ぶ)。prepare で新しいカーネルが作られても、前に publish した組を受け取れる。
+  - Rust は C++ と同じく、渡された組にない音声を鳴らしている声を、その呼び出しの中で止める。古い組を Shared が手放すのは、そのあとになる。持てる音は 1024 個まで (作るときに場所を取っておき、音のスレッドではメモリを取らない)。それより多い分は無視される。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムな音の組 (モノとステレオ、44.1 kHz 以外のファイル、終わりを越える切り出し、空のもの、重なる鍵盤の範囲、端を越えるゲインとパン) を作り、ノートが鳴っているあいだにも、ときどき新しい組や空の組に替える。ランダムなノートと Level で、44.1 / 48 / 96 kHz で鳴らす。1,440,000 サンプルがすべて一致。わざと Rust の補間を 1 か所変えると DIFFER になることも確かめた。
+- **出荷版との音の差**: Sampler.cpp も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち、Sampler (Drum Kit を含む) を使うのは曲 C と曲 D だけ。曲 D はバイト単位で同じ、曲 C は最大 −132.5 dBFS の差 (FMA を許した C++ との差)。
+- **エディター**: アプリの Sampler と Drum Kit の画面 (波形、パッド、ファイルの読み込み) は手組みのまま。表 (`Sampler::editorLayout`) は Level のつまみだけで、Web のパネルと「?」に使う。「?」は Sampler と Drum Kit の画面の右上に出す。UI Playground の `Generators/LayoutPage` に「Sampler」。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

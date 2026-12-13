@@ -132,7 +132,8 @@ el("bpm").onchange = () => post({ type: "bpm", bpm: Number(el("bpm").value) || 1
 // A setting the article describes is one click from being heard: data-play
 // is a note to hit, or "loop" to have the loop running (and the effect on);
 // data-length how long the note is held, in milliseconds (a synth's note
-// needs longer than a drum's hit to be heard).
+// needs longer than a drum's hit to be heard), and data-velocity how hard it
+// is struck (110 unless it says).
 for (const button of document.querySelectorAll("[data-set]")) {
   button.onclick = () => {
     const settings = JSON.parse(button.dataset.set);
@@ -152,7 +153,7 @@ for (const button of document.querySelectorAll("[data-set]")) {
       });
     } else if (note) {
       const length = Number(button.dataset.length ?? 150);
-      noteOn(Number(note)).then(() => setTimeout(() => noteOff(Number(note)), length));
+      noteOn(Number(note), Number(button.dataset.velocity ?? 110)).then(() => setTimeout(() => noteOff(Number(note)), length));
     }
   };
 }

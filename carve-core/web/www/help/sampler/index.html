@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Sampler のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveSampler">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Sampler</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Sampler</h1>
+
+<p>
+Sampler は、録音した音 (サンプル) をそのまま楽器にするしくみです。
+声でも、ギターの 1 音でも、ドアを閉める音でも、オーディオファイルを 1 つ渡せば、鍵盤で弾けるようになります。
+</p>
+<p>
+アプリでは、Sampler の楽器ウインドウに音のファイルをドロップするか、「Load Sample...」で選びます。
+Drum Kit も、中身はこの Sampler です。パッドごとに 1 つずつ音を持ち、パッドの音符で鳴らしています。
+</p>
+<p>
+このページでは、ブラウザーの中に入っている「はじいた弦」の音 (C3 の高さ) で試せます。
+「音を出す」を押してから「Loop」をオンにするか、下のボタンを押してください。
+自分の音で試したいときは、<a href="../">Playground</a> で Sampler を選び、ファイルをドロップしてください。
+</p>
+
+<h2>高さを変える: 速さを変える</h2>
+<p>
+サンプルには、録音したときの高さがあります。これを<b>ルート</b> (元の高さの鍵盤) と呼びます。
+ルートの鍵盤を弾くと、録音したとおりの音が鳴ります。
+</p>
+<p>
+ほかの鍵盤を弾くと、Sampler は録音を<b>速く、または遅く再生</b>して高さを合わせます。
+1 オクターブ上なら 2 倍の速さで、1 オクターブ下なら半分の速さです。
+テープやレコードの回転を速くしたり遅くしたりするのと同じで、高さと一緒に<b>長さも変わります</b>。
+高くすると短く、低くすると長くなり、声なら高い鍵盤ほど子どもっぽく、低い鍵盤ほど太くゆっくりした声になります。
+</p>
+<p>
+  <button data-set='{}' data-play="36" data-length="3000">2 オクターブ下</button>
+  <button data-set='{}' data-play="48" data-length="2000">1 オクターブ下</button>
+  <button data-set='{}' data-play="60" data-length="1500">ルート (C3)</button>
+  <button data-set='{}' data-play="72" data-length="1000">1 オクターブ上</button>
+  <button data-set='{}' data-play="84" data-length="800">2 オクターブ上</button>
+</p>
+<p class="note">
+録音のサンプルとサンプルのあいだの値は、前後 4 つのサンプルから滑らかな曲線を引いて求めています (エルミート補間)。
+大きく上げると、元の録音にあった高い成分が折り返して、ざらついた音が混じることがあります。
+自然に聞こえるのは、ルートから上下 1 オクターブくらいまでが目安です。
+</p>
+
+<h2>強さ: ベロシティ</h2>
+<p>
+鍵盤を弾く強さ (ベロシティ) で、音の大きさが変わります。
+いちばん強く弾いたときがサンプルそのままの大きさで、弱く弾くほど小さくなり、いちばん弱いときで 20 dB (およそ 10 分の 1) 下がります。
+音色は変わりません。強く叩いた音と弱く叩いた音の違いまで出したいときは、それぞれ別に録音したものを使います。
+</p>
+<p>
+  <button data-set='{}' data-play="60" data-length="1200" data-velocity="127">いちばん強く</button>
+  <button data-set='{}' data-play="60" data-length="1200" data-velocity="64">まんなか</button>
+  <button data-set='{}' data-play="60" data-length="1200" data-velocity="10">ごく弱く</button>
+</p>
+
+<h2>鳴りはじめと止まり方</h2>
+<p>
+鍵盤を押しているあいだ、サンプルは最後まで鳴ります。サンプルが終われば、押したままでも音は止まります。
+途中で鍵盤を離すと、そこで止まります。そのとき、プツッという音が出ないように、3 ミリ秒 (1000 分の 3 秒) かけて音を消しています。
+</p>
+<p>
+同じ鍵盤をもう一度弾くと、前に鳴っていた音は止まり、新しい音が頭から鳴ります。
+同じ高さの音がどんどん重なって、にごったり大きくなりすぎたりしないためです。
+違う鍵盤なら重なって鳴るので、和音も弾けます (同時に 64 音まで)。
+</p>
+<p>
+  <button data-set='{}' data-play="60" data-length="120">短く押す</button>
+  <button data-set='{}' data-play="60" data-length="1500">長く押す</button>
+</p>
+
+<h2>Drum Kit: パッドごとに 1 つの音</h2>
+<p>
+Drum Kit では、パッド (16 個ずつ、A〜D の 4 バンクで 64 個) それぞれに 1 つずつサンプルを割り当てます。
+それぞれの音は自分のパッドの鍵盤だけで鳴り、その鍵盤がルートなので、ふだんは録音したとおりの高さで鳴ります。
+パッドごとの「Volume」は大きさ、「Pitch」は半音単位で高さを上げ下げするつまみ (上げると、上で聞いたとおり短くなります)、「Length」はサンプルのどこまでを鳴らすかです。
+Break Slicer で切った音をパッドに送ると、切ったひとかけらがそのパッドの音になります。
+</p>
+<p>
+左右に振る (パン) ときは、まんなかで左右とも元の大きさのまま、右に振ると左だけが小さくなり、左に振ると右だけが小さくなる振り方をします。
+ステレオの音を振っても、片側の音が反対側に移ることはありません。
+</p>
+
+<h2>Level</h2>
+<dl>
+  <dt>Level</dt>
+  <dd>Sampler 全体の出力の大きさ。0 dB がそのままで、−60 dB から +12 dB まで動かせます。回しているあいだも、プツプツいわないように、1 回の処理 (ブロック) をかけて滑らかに変わります。ミキサーのフェーダーとは別に、楽器の側で大きさをそろえたいときに使います。</dd>
+</dl>
+<p>
+  <button data-set='{"level":-12}' data-play="60" data-length="1200">−12 dB</button>
+  <button data-set='{"level":0}' data-play="60" data-length="1200">0 dB</button>
+</p>
+
+<h2>音作りのこつ</h2>
+<p class="note">
+サンプルは、鳴らしたい音の頭から始まるように切っておくと、鍵盤を押したときの反応がよくなります。
+ルートは、サンプルの実際の高さに合わせておきます。合っていないと、鍵盤の高さとずれて鳴ります。
+楽器の 1 音をたくさんの鍵盤で使うより、高さの近い鍵盤にだけ使うほうが、元の音らしさが残ります。
+Sampler の後ろにエフェクトを挿せば、同じ音から思いがけない楽器が作れます。Low / High Pass で削ったり、Reverb で遠くに置いたりしてみてください。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="96"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Melody": [[0,60,110,2],[2,63,90,2],[4,67,100,2],[6,70,90,2],[8,72,110,3],[11,70,80,1],[12,67,100,4]],
+  "Chords": [[0,48,100,7],[0,55,90,7],[0,60,90,7],[0,63,90,7],[8,44,100,7],[8,51,90,7],[8,56,90,7],[8,60,90,7]],
+  "Root, again and again": [[0,60,120,1],[2,60,90,1],[4,60,120,1],[6,60,90,1],[8,60,120,1],[10,60,90,1],[12,60,120,1],[14,60,90,1]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

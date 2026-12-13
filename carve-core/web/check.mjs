@@ -1,7 +1,7 @@
 // Headless check of the wasm the page loads (node check.mjs <wasm> [native.f32 type preset rate]):
 // every factory preset of every generator renders sound through
 // cw_render_phrase, the worklet's own calls (cw_new / cw_midi / cw_render)
-// make sound, and, given a native render of one preset (examples/phrase.rs),
+// make sound, a sampler plays a sample handed to it (cw_set_sample), and, given a native render of one preset (examples/phrase.rs),
 // the wasm's matches it. Not bit for bit: carve-core calls the platform's libm
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
@@ -57,6 +57,42 @@ for (const g of generators) {
   w.cw_drop(player);
   console.log(`${g.type}: ${g.presets.length} presets, worklet path peak ${pk.toFixed(3)}`);
   if (!(pk > 1e-3)) failed++;
+}
+
+// A sampler takes the page's own sample (worklet.js applySample): a quiet
+// sine an octave below its root plays an octave down; a type that plays no
+// sample refuses one.
+{
+  const sample = (type) => {
+    const g = generators.find((g) => g.type === type);
+    const [tp, tl] = put(type), [pp, pl] = put(JSON.stringify(g.presets[0].settings));
+    const player = w.cw_new(tp, tl, pp, pl, 48000, 120);
+    const frames = 44100, lp = w.cw_alloc(frames * 4);
+    new Float32Array(w.memory.buffer, lp, frames).set(Float32Array.from({ length: frames }, (_, i) => 0.25 * Math.sin((2 * Math.PI * 440 * i) / 44100)));
+    const result = w.cw_set_sample(player, lp, 0, frames, 44100, 69);
+    w.cw_dealloc(lp, frames * 4);
+    return [player, result];
+  };
+  const [player, result] = sample("carveSampler");
+  w.cw_midi(player, 0x90, 57, 127, 0);
+  let pk = 0;
+  const left = [];
+  for (let b = 0; b < 40; b++) {
+    const n = w.cw_render(player, 128);
+    const block = new Float32Array(w.memory.buffer, w.cw_left(player), n);
+    pk = Math.max(pk, peak(block));
+    left.push(...block);
+  }
+  w.cw_drop(player);
+  // Its pitch from the rising zero crossings: 220 Hz, give or take the
+  // window's ends.
+  let ups = 0;
+  for (let i = 1; i < left.length; i++) if (left[i - 1] < 0 && left[i] >= 0) ups++;
+  const hz = (ups * 48000) / left.length;
+  const [other, refused] = sample("carveSlate");
+  w.cw_drop(other);
+  console.log(`carveSampler with the page's sample: peak ${pk.toFixed(3)}, ${hz.toFixed(0)} Hz; a Slate refuses one ${refused !== 0}`);
+  if (result !== 0 || !(Math.abs(pk - 0.25) < 0.01) || !(Math.abs(hz - 220) < 10) || refused === 0) failed++;
 }
 
 // An effect after the Drum Synth's kick, as the worklet runs it: the left

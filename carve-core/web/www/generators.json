@@ -9264,7 +9264,7 @@
           {
             "kind": "section",
             "text": "Kick & Snare",
-            "columns": 0,
+            "columns": 4,
             "centred": false
           },
           {
@@ -9294,7 +9294,7 @@
           {
             "kind": "section",
             "text": "Hi-Hat",
-            "columns": 0,
+            "columns": 5,
             "centred": false
           },
           {
@@ -9328,9 +9328,12 @@
             "id": 8
           },
           {
+            "kind": "pageRow"
+          },
+          {
             "kind": "section",
             "text": "Toms",
-            "columns": 0,
+            "columns": 4,
             "centred": false
           },
           {
@@ -9360,7 +9363,7 @@
           {
             "kind": "section",
             "text": "Cymbals",
-            "columns": 0,
+            "columns": 3,
             "centred": false
           },
           {
@@ -9387,7 +9390,7 @@
           {
             "kind": "section",
             "text": "Percussion",
-            "columns": 0,
+            "columns": 6,
             "centred": false
           },
           {
@@ -9425,6 +9428,12 @@
             "text": "WB Lo",
             "note": 77,
             "id": 21
+          },
+          {
+            "kind": "section",
+            "text": "Hand Drums",
+            "columns": 6,
+            "centred": false
           },
           {
             "kind": "pad",
@@ -9515,6 +9524,49 @@
           }
         ],
         "helpPage": "acoustic-drums"
+      }
+    },
+    {
+      "type": "carveSampler",
+      "name": "Sampler",
+      "params": [
+        {
+          "property": "level",
+          "name": "Level",
+          "min": -60.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "level": 0.0
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "OUT",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "level",
+            "text": "Level",
+            "size": "large"
+          }
+        ],
+        "helpPage": "sampler"
       }
     },
     {
