@@ -13,6 +13,7 @@
 #include "kernels/effects/Chorus.h"
 #include "kernels/effects/Phaser.h"
 #include "kernels/effects/Reverb.h"
+#include "kernels/pitchshifter/PitchShifter.h"
 // Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
@@ -51,6 +52,7 @@ namespace
         &kernels::effects::Chorus::editorLayout,
         &kernels::effects::Phaser::editorLayout,
         &kernels::effects::Reverb::editorLayout,
+        &kernels::pitchshifter::PitchShifter::editorLayout,
         // Dynamics and EQ.
         &kernels::compressor::Compressor::editorLayout,
         &kernels::buscompressor::BusCompressor::editorLayout,

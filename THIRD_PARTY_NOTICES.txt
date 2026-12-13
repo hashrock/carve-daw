@@ -89,7 +89,9 @@ Signalsmith Stretch
 -------------------
 
 The phase vocoder behind the Pitch Shifter effect. Fetched at commit
-a670068d9aeb64913331d5cc29337b19a457a7df (1.4.0).
+a670068d9aeb64913331d5cc29337b19a457a7df (1.4.0). What plays is carve-core's
+translation of it into Rust (carve-core/src/effects/pitch_shifter), under
+the same licence.
 https://github.com/Signalsmith-Audio/signalsmith-stretch
 
 It uses Signalsmith Linear (0.6.4) for its FFT, under the same licence text:

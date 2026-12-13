@@ -24,6 +24,7 @@ export function unitOf(p) {
   if (/%$/.test(t)) return p.min < 0 ? "bipolar" : "percent";
   if (/kHz|Hz/.test(t)) return "hz";
   if (/ms$| s$/.test(t)) return "seconds";
+  if (t === "Original pitch") return "shift";
   if (/st$/.test(t)) return "semitones";
   if (/ct$/.test(t)) return "cents";
   if (/^(C|L\d+|R\d+)$/.test(t)) return "pan";
@@ -40,6 +41,8 @@ export function format(p, v) {
     case "hz": return v < 1000 ? v.toFixed(v < 10 ? 2 : 0) + " Hz" : (v / 1000).toFixed(2) + " kHz";
     case "seconds": return v < 1 ? (v * 1000).toFixed(v < 0.01 ? 1 : 0) + " ms" : v.toFixed(2) + " s";
     case "semitones": return signed(Math.round(v)) + " st";
+    // The Pitch Shifter's: hundredths of a semitone, and a name for none.
+    case "shift": return Math.abs(v) < 0.01 ? "Original pitch" : signed(v, 2) + " st";
     case "cents": return signed(Math.round(v)) + " ct";
     case "pan": { const x = Math.round(v * 100); return x === 0 ? "C" : (x < 0 ? "L" : "R") + Math.abs(x); }
     case "gain": return v <= 0 ? "-inf dB" : (20 * Math.log10(v)).toFixed(1) + " dB";

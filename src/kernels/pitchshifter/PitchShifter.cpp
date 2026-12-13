@@ -59,6 +59,21 @@ const std::array<ParameterInfo, 1> PitchShifter::parameters {{
       } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    // One knob, and the page that says what it does.
+    constexpr Item pitchShifterItems[] {
+        section ("Pitch", 0, true),
+            knob (PitchShifter::semitones, "Semitones", Size::xlarge),
+    };
+} // namespace
+
+const layout::EditorLayout PitchShifter::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "pitch-shifter", .parameters = parameters, .items = pitchShifterItems
+};
+
 PitchShifter::PitchShifter() : stretcher (std::make_unique<Stretcher>())  {}
 PitchShifter::~PitchShifter() = default;
 

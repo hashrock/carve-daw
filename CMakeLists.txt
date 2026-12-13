@@ -965,6 +965,7 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/effects/Chorus.cpp
     src/kernels/effects/Phaser.cpp
     src/kernels/effects/Reverb.cpp
+    src/kernels/pitchshifter/PitchShifter.cpp
     # Dynamics and EQ.
     src/kernels/buscompressor/BusCompressor.cpp
     src/kernels/fx/InstrumentFx.cpp

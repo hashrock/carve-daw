@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::pitchshifter
@@ -9,8 +10,12 @@ namespace carve::kernels::pitchshifter
 
 // Moves a sound up or down by semitones without changing how long it lasts,
 // with Signalsmith Stretch (a phase vocoder, MIT). It works in overlapping
-// blocks, so it is late by a block or so (about 0.15 s); that latency is fixed
+// blocks, so it is late by a block (0.12 s); that latency is fixed
 // whatever the shift, and it is reported.
+//
+// carve-core has this line for line, the stretcher and its FFT included
+// (carve-core/src/effects/pitch_shifter); the app plays that one
+// (plugins/PitchShifterPlugin.h). This file is what it is checked against.
 class PitchShifter
 {
 public:
@@ -24,6 +29,9 @@ public:
 
     enum Parameter { semitones };
     static const std::array<ParameterInfo, 1> parameters;
+
+    // Its editor: the one knob (plugins/EditorLayouts).
+    static const layout::EditorLayout editorLayout;
 
     // What tracktion's did too: notes passing through follow the audio.
     static int midiTranspose (std::span<const float> p) noexcept  { return juce::roundToInt (p[semitones]); }

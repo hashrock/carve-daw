@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <span>
 #include <type_traits>
 
@@ -246,6 +247,14 @@ public:
         requires requires (const K& k) { k.latencySamples(); }
     {
         return carve_fx_latency (fx);
+    }
+
+    // K's transposition of the notes passing through, for a K that has one
+    // (the Pitch Shifter's): a function of the parameters alone, so K's own.
+    static int midiTranspose (std::span<const float> p) noexcept
+        requires requires { { K::midiTranspose (p) } -> std::convertible_to<int>; }
+    {
+        return K::midiTranspose (p);
     }
 
     // K's tail, for a K that has one (Instance asks a kernel for it). A

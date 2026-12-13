@@ -15,6 +15,7 @@
 #include "kernels/stereoimager/StereoImager.h"
 #include "kernels/effects/Phaser.h"
 #include "kernels/effects/Reverb.h"
+#include "kernels/pitchshifter/PitchShifter.h"
 // Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
@@ -264,6 +265,11 @@ CARVE_STORY ("Effects", "LayoutEffects")
     {
         p.setValue (kernels::effects::Reverb::freeze, 1.0f);
         p.setValue (kernels::effects::Reverb::roomSize, 0.9f);
+    }));
+    story.add ("Pitch Shifter", editor (kernels::pitchshifter::PitchShifter::editorLayout));
+    story.add ("Pitch Shifter, up a fifth", editor (kernels::pitchshifter::PitchShifter::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (kernels::pitchshifter::PitchShifter::semitones, 7.0f);
     }));
     // Dynamics and EQ. In the app the EQ, the Bus Compressor and the Ducker
     // show their own pictures above and leave these graphs out; the web page

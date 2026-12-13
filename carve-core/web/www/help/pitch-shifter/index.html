@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Pitch Shifter のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carvePitchShifter" data-source="carveWavetable" data-source-preset="Keys: E-Piano">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Pitch Shifter</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Pitch Shifter (ピッチシフター)</h1>
+
+<p>
+ピッチシフターは、音の<b>長さを変えずに、高さだけを上げ下げする</b>エフェクトです。
+テープやレコードを速く回すと、音は高くなりますが、同時に速く (短く) もなります。ピッチシフターは、速さはそのままで高さだけを動かします。
+</p>
+<p>
+右のパネルは、アプリの Pitch Shifter と同じものです。このページでは、エレピ (Wavetable の Keys: E-Piano) のフレーズを Pitch Shifter に通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、つまみを動かしてみてください。
+「エフェクトを外す」にチェックを入れると、通す前の音に戻ります。
+</p>
+
+<h2>しくみ: 細かく切って、高さをずらして、つなぎ直す</h2>
+<p>
+Pitch Shifter は、入ってきた音を 0.12 秒ずつの短い区切りに切り出します。区切りは 0.03 秒ずつずらしながら取るので、となりどうしが大きく重なっています。
+区切りごとに、音を<b>高さ (周波数) ごとの成分</b>に分解し (FFT という計算です)、成分を決めた分だけ上か下にずらしてから、音に戻してつなぎ直します。
+</p>
+<p>
+ずらしたあとも音がなめらかにつながるように、成分ごとの「波の向き (位相)」を、前の区切りやとなりの高さの成分から予想して合わせています。
+このやり方を「フェーズボコーダー」といいます。中身は Signalsmith Stretch というライブラリと同じ計算です。
+</p>
+
+<h2>Semitones: どれだけ動かすか</h2>
+<p>
+つまみは 1 つだけで、<b>Semitones</b> は動かす量を半音 (ピアノのとなりの鍵盤どうし) の数で決めます。
++12 で 1 オクターブ上、−12 で 1 オクターブ下、上下 24 (2 オクターブ) まで動かせます。0 のときは「Original pitch」(元の高さ) と表示されます。
+</p>
+<p>
+  <button data-set='{"semitonesUp":0}' data-play="loop">0: 元の高さ</button>
+  <button data-set='{"semitonesUp":12}' data-play="loop">+12: 1 オクターブ上</button>
+  <button data-set='{"semitonesUp":-12}' data-play="loop">−12: 1 オクターブ下</button>
+  <button data-set='{"semitonesUp":7}' data-play="loop">+7: 5 度上</button>
+  <button data-set='{"semitonesUp":-5}' data-play="loop">−5: 4 度下</button>
+</p>
+<p>
+半音の途中の値 (+0.5 など) も使えます。+0.5 は半音の半分で、音楽では「50 セント」と呼ぶ量です。
+録音した音のチューニングが少しずれているのを合わせるときや、わざと少しだけずらして音を厚くするときに使います。
+</p>
+<p>
+  <button data-set='{"semitonesUp":0.5}' data-play="loop">+0.5: 半音の半分</button>
+  <button data-set='{"semitonesUp":-0.15}' data-play="loop">−0.15: ほんの少し低く</button>
+</p>
+<p class="note">
+このページでは、つまみをダブルクリックすると 0 に戻ります。
+</p>
+
+<h2>声やドラムに使うと</h2>
+<p>
+このピッチシフターは、音の成分を<b>まるごと</b>ずらします。声の「あ」や「い」の違いを作っている響き (フォルマント) も一緒に動くので、
+声を上げると小さな子どもやアニメのキャラクターのような声に、下げると大きな怪獣のような声になります。わざとそういう声にしたいときに使えます。
+</p>
+<p>
+ドラムのような短く鋭い音は、0.12 秒の区切りの中でにじんで、アタックが少しぼやけます。
+大きく動かすほど (とくに 1 オクターブを超えると)、音が少しにごったり、シュワシュワした響きが残ったりします。
+大きく動かした音は、ほかの音の後ろに混ぜて使うと目立ちにくくなります。
+</p>
+<p>
+  <button data-set='{"semitonesUp":24}' data-play="loop">+24: 2 オクターブ上 (にごりが出る)</button>
+  <button data-set='{"semitonesUp":-24}' data-play="loop">−24: 2 オクターブ下</button>
+</p>
+
+<h2>遅れについて</h2>
+<p>
+区切りをためてから計算するので、Pitch Shifter を通った音は約 0.12 秒 (区切り 1 つぶん) 遅れて出てきます。動かす量が 0 でも同じだけ遅れます。
+アプリはこの遅れの長さを知っていて、ほかのトラックも同じだけ遅らせて、曲の中でタイミングがずれないようにそろえます (遅延補償)。
+このページにはその仕組みがないので、「エフェクトを外す」を切り替えると、音の出るタイミングが少し前後します。
+</p>
+
+<h2>よくある使い方</h2>
+<ul>
+  <li><b>オクターブを重ねる</b>: このエフェクトには元の音と混ぜるつまみ (Mix) がありません。元の音に 1 オクターブ上や下を重ねたいときは、Pitch Shifter をリターントラックに置き、楽器のトラックからセンドで送ります。センドの量が、重ねる音の大きさになります。</li>
+  <li><b>5 度を重ねる</b>: +7 (5 度上) を重ねると、ギターのパワーコードのような力強い響きになります。</li>
+  <li><b>音を厚くする</b>: ±0.1 くらいだけずらした音を元の音と重ねると、2 人で同時に鳴らしたような厚みが出ます。</li>
+  <li><b>素材の高さを合わせる</b>: サンプルやループの高さが曲のキーと合わないとき、長さを変えずに半音単位で合わせられます。</li>
+  <li><b>効果音</b>: 声や環境音を大きく下げると、低くうなるような効果音になります。</li>
+</ul>
+<p class="note small">
+Pitch Shifter の計算は、Signalsmith Stretch と Signalsmith Linear (MIT ライセンス、Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.、Copyright (c) 2025 Signalsmith Audio) を Rust に書き写したものです。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="96"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Wavetable (Keys: E-Piano)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Phrase": [[0, 60, 105, 2], [2, 64, 95, 2], [4, 67, 100, 2], [6, 72, 110, 4], [10, 71, 95, 2], [12, 67, 100, 4]],
+  "Chord": [[0, 60, 100, 8], [0, 64, 95, 8], [0, 67, 95, 8], [8, 62, 100, 8], [8, 65, 95, 8], [8, 69, 95, 8]],
+  "One note": [[0, 69, 110, 8]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

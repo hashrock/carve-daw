@@ -126,7 +126,9 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### Signalsmith Stretch
 
 The phase vocoder behind the Pitch Shifter, with Signalsmith Linear for its
-FFT. Both are under the same MIT text.
+FFT. Both are under the same MIT text. The Pitch Shifter plays carve-core's
+line-for-line translation of the two into Rust
+(`carve-core/src/effects/pitch_shifter`), which carries the same notice.
 <https://github.com/Signalsmith-Audio/signalsmith-stretch>
 <https://github.com/Signalsmith-Audio/linear>
 

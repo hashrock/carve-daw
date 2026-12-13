@@ -14472,6 +14472,49 @@
       }
     },
     {
+      "type": "carvePitchShifter",
+      "name": "Pitch Shifter",
+      "params": [
+        {
+          "property": "semitonesUp",
+          "name": "Semitones",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Original pitch"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "semitonesUp": 0.0
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Pitch",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "semitonesUp",
+            "text": "Semitones",
+            "size": "xlarge"
+          }
+        ],
+        "helpPage": "pitch-shifter"
+      }
+    },
+    {
       "type": "carveCompressor",
       "name": "Compressor",
       "params": [

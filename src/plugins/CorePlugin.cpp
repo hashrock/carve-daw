@@ -381,7 +381,7 @@ namespace
             add (std::type_identity<DistortionKernel>());
             add (std::type_identity<OvertopKernel>());
             add (std::type_identity<LimiterKernel>());
-            add (std::type_identity<kernels::pitchshifter::PitchShifter>());
+            add (std::type_identity<PitchShifterKernel>());
             add (std::type_identity<SaturationKernel>());
             add (std::type_identity<StereoImagerKernel>());
             add (std::type_identity<BusCompressorKernel>());

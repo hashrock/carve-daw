@@ -16,6 +16,7 @@
 #include "plugins/StereoImagerPlugin.h"
 // Time and modulation.
 #include "plugins/DelayPlugin.h"
+#include "plugins/PitchShifterPlugin.h"
 // Dynamics and EQ.
 #include "plugins/BusCompressorPlugin.h"
 #include "plugins/DuckerPlugin.h"
@@ -1321,6 +1322,156 @@ namespace
         return result;
     }
 
+    // How the Pitch Shifter's one knob moves through a render.
+    enum class ShiftMoves { none, held, everyBlock, ramp, steps };
+
+    // The Pitch Shifter: its stretcher keeps state over blocks of 120 ms
+    // (and quiets down to a plain copy after a while of silence), so a render
+    // here is long, with silence and near-silence in it, and is prepared
+    // again part way (as a new rate or a reset does) with another largest
+    // block. Mono, stereo and three channels; blocks of any length, some
+    // longer than the largest prepared for (the kernel splits them).
+    Result comparePitchShifter (double sampleRate, int numChannels, ShiftMoves moves, int seed)
+    {
+        using K = kernels::pitchshifter::PitchShifter;
+        using Port = kernels::RustPort<K>;
+
+        juce::Random random (seed);
+        const int length = (int) (sampleRate * 2.5);
+        int maxBlock = 64 + random.nextInt (1024);
+
+        // Tones that glide, noise, a stretch of silence long enough for the
+        // stretcher to give up on (past two blocks), then one quiet enough
+        // to count as silence, then sound again.
+        std::vector<std::vector<float>> cpp ((size_t) numChannels, std::vector<float> ((size_t) length)), rust;
+        double phase = 0.0;
+        const auto silenceFrom = (int) (sampleRate * (0.8 + 0.3 * random.nextDouble()));
+        const auto silenceTo = silenceFrom + (int) (sampleRate * 0.5);
+        for (int i = 0; i < length; ++i)
+        {
+            phase += juce::MathConstants<double>::twoPi * (110.0 + 600.0 * i / length) / sampleRate;
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                auto v = 0.4f * (float) std::sin (phase * (ch + 1)) + 0.2f * (float) std::sin (phase * 3.01)
+                       + 0.05f * (random.nextFloat() - 0.5f);
+                if (i >= silenceFrom && i < silenceTo)
+                    v = i < silenceFrom + (silenceTo - silenceFrom) / 2 ? 0.0f : v * 1.0e-9f;
+                cpp[(size_t) ch][(size_t) i] = v;
+            }
+        }
+        rust = cpp;
+
+        auto knob = [&random]
+        {
+            const auto r = random.nextInt (6);
+            return r == 0 ? 0.0f : r == 1 ? (float) (random.nextInt (49) - 24) : r == 2 ? (random.nextBool() ? -24.0f : 24.0f)
+                                                                                         : -24.0f + 48.0f * random.nextFloat();
+        };
+        std::array<float, 1> values { moves == ShiftMoves::none ? 0.0f : knob() };
+        const auto rampTo = knob();
+
+        Result result;
+        K original;
+        Port port;
+        kernels::ProcessSpec spec { sampleRate, maxBlock, values };
+        original.prepare (spec);
+        port.prepare (spec);
+        auto latencyOf = [&] { return ! juce::exactlyEqual (original.latencySamples(), port.latencySamples()) ? 1 : 0; };
+        result.latencyDiffers += (size_t) latencyOf();
+
+        const auto prepareAgainAt = random.nextBool() ? (int) (length * (0.3 + 0.5 * random.nextDouble())) : length;
+        bool preparedAgain = false;
+
+        for (int start = 0; start < length;)
+        {
+            const auto n = juce::jmin (length - start, random.nextInt (8) == 0 ? maxBlock + random.nextInt (2 * maxBlock)
+                                                                               : 1 + random.nextInt (maxBlock));
+
+            if (moves == ShiftMoves::everyBlock)
+                values[0] = knob();
+            else if (moves == ShiftMoves::ramp)
+                values[0] = values[0] + (rampTo - values[0]) * 0.01f;
+            else if (moves == ShiftMoves::steps && random.nextInt (40) == 0)
+                values[0] = knob();
+
+            if (! preparedAgain && start >= prepareAgainAt)
+            {
+                preparedAgain = true;
+                maxBlock = 64 + random.nextInt (1024);
+                spec = { sampleRate, maxBlock, values };
+                original.prepare (spec);
+                port.prepare (spec);
+                result.latencyDiffers += (size_t) latencyOf();
+            }
+
+            std::vector<float*> a, b;
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                a.push_back (cpp[(size_t) ch].data() + start);
+                b.push_back (rust[(size_t) ch].data() + start);
+            }
+
+            kernels::ProcessBlock block;
+            block.numChannels = numChannels;
+            block.numSamples = n;
+            block.parameters = values;
+            block.channels = a.data();
+            original.process (block);
+            block.channels = b.data();
+            port.process (block);
+            start += n;
+        }
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (size_t i = 0; i < (size_t) length; ++i)
+            {
+                const auto x = cpp[(size_t) ch][i], y = rust[(size_t) ch][i];
+                ++result.samples;
+                result.peak = juce::jmax (result.peak, std::abs (x));
+                if (! juce::exactlyEqual (x, y))
+                {
+                    ++result.differing;
+                    result.largest = juce::jmax (result.largest, std::abs (x - y));
+                }
+            }
+
+        return result;
+    }
+
+    bool checkPitchShifter()
+    {
+        Result total;
+        int seed = 1;
+        int renders = 0;
+
+        // The rates cover each FFT shape the stretcher picks: a power of 2
+        // times 3 (most), times 1 (32 kHz) and times 5 (40 kHz).
+        for (const auto rate : { 44100.0, 48000.0, 96000.0, 22050.0, 32000.0, 40000.0 })
+            for (const auto channels : { 1, 2, 3 })
+                for (const auto moves : { ShiftMoves::none, ShiftMoves::held, ShiftMoves::everyBlock, ShiftMoves::ramp,
+                                          ShiftMoves::steps })
+                {
+                    const auto r = comparePitchShifter (rate, channels, moves, seed++);
+                    ++renders;
+                    total.samples += r.samples;
+                    total.differing += r.differing;
+                    total.largest = juce::jmax (total.largest, r.largest);
+                    total.latencyDiffers += r.latencyDiffers;
+                    total.peak = juce::jmax (total.peak, r.peak);
+                }
+
+        const auto same = total.differing == 0 && total.latencyDiffers == 0 && total.peak > 0.0f;
+        std::cout << (same ? "  same    " : "  DIFFER  ") << kernels::pitchshifter::PitchShifter::info.xmlTypeName << ": "
+                  << total.samples << " samples in " << renders << " renders";
+        if (total.differing > 0)
+            std::cout << ", " << total.differing << " differ, by up to "
+                      << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
+        if (total.latencyDiffers > 0)
+            std::cout << ", the latency differs";
+        std::cout << ", peak " << juce::Decibels::gainToDecibels (total.peak, -400.0f) << " dBFS\n";
+        return same;
+    }
+
     bool checkVocalModel()
     {
         Result total;
@@ -1835,6 +1986,7 @@ int runRustPortChecks()
     failed += check<plugins::ChorusKernel>() ? 0 : 1;
     failed += check<plugins::PhaserKernel>() ? 0 : 1;
     failed += check<plugins::ReverbKernel>() ? 0 : 1;
+    failed += checkPitchShifter() ? 0 : 1;
     // Dynamics and EQ.
     failed += check<plugins::CompressorKernel>() ? 0 : 1;
     failed += check<plugins::BusCompressorKernel>() ? 0 : 1;

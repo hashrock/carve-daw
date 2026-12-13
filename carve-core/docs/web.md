@@ -137,7 +137,7 @@ Delay (`carveDelay`)、Chorus (`carveChorus`)、Phaser (`carvePhaser`)、Reverb 
 - **テール**: Reverb の `tailSeconds()` は `RustPort<K>` も同じ値を返す (`K` にある型だけ)。
 - **`juce::roundToInt`**: 半分は偶数へ丸める (`f64::round` は 0 から遠いほうへ丸める)。Reverb のディレイの長さで使うので、`effects::round_to_int` に同じ計算を置いた。
 - **FMA を止めた分の変化** (Mac、`--check-reinitialise` のダンプを移す前と比べて): Delay 最大 −138 dBFS、Chorus −137 dBFS、Reverb −129 dBFS、Phaser −115 dBFS。Phaser は全通過フィルターを帰還するので、丸めの差がほかより残る。
-- **Pitch Shifter は移さない**: 音の中身は Signalsmith Stretch (MIT、ヘッダーだけの C++ のライブラリ。FFT を含むフェーズボコーダー) で、自前のコードは 100 行ほどの包みだけ。ビット単位で同じものを Rust で作るには、ライブラリと FFT ごと写すことになり、量が見合わない。C++ のまま `PORTS` に入れず、Web のページもない。Rust の側でピッチシフトが要るようになったら、ライブラリの Rust 版を探すか、別の方式で作る。
+- **Pitch Shifter**: はじめは移さないことにしていた (中身が Signalsmith Stretch で、FFT ごと写すことになるため) が、あとで移した。ライブラリの使うところと FFT を 1 行ずつ写し、ビット単位で同じ。Web のページとヘルプ (`help/pitch-shifter/`) もある。経緯は [README.md](README.md) の「Pitch Shifter を Rust に移す」。
 
 ### 次のエフェクトを移す手順
 
@@ -166,7 +166,7 @@ Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker も移した。この
 ## まだやっていないこと
 
 - Wavetable の取り込んだテーブル (`WAVETABLE_A` / `B` の子要素) は鳴らさない。ファクトリーテーブルの番号だけを使う。
-- 移したエフェクトは 15 種類 (Bitcrusher、Low / High Pass、Distortion、Saturation、Overtop、Stereo Imager、Delay、Chorus、Phaser、Reverb、Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker)。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター 2 つまで)。
+- 移したエフェクトは 16 種類 (Bitcrusher、Low / High Pass、Distortion、Saturation、Overtop、Stereo Imager、Delay、Chorus、Phaser、Reverb、Pitch Shifter、Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker)。これで自前のエフェクトは全部。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター 2 つまで)。
 - Web では、Compressor のサイドチェインに音を入れられない。Ducker は拍でしかきっかけを作れない。メーター (`KernelEffect::meters`) は Rust から返っているが、ページはまだ表示しない。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
 - 表に載っているのは Drum Synth、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler、SF2 Player、Break、Modelled Voice と、移したエフェクト。Modelled Voice のアプリのパネルは、つまみが表から、その上の Character と鍵盤の歌詞が手組み (Web はフレーズのボタンを自前で出す)。Break の表も空 (「?」のための `helpPage` だけ) で、アプリの波形と切れ目の画面は手組み、Web はループのパネルを自前で出す。Sampler の表は Level だけで、アプリの Sampler と Drum Kit の画面は手組み。SF2 Player の表は空 (「?」のための `helpPage` だけ) で、アプリのフォントとプリセットの画面は手組み、Web は一覧を自前で出す。Acoustic Drums のアプリのパネルは、選んだパッドのつまみ (パラメーターではない) とコンプのメーターがあるので手組みのまま (表はパッドとコンプのつまみだけで、Web のパネルと「?」に使う)。Electric Bass のアプリのパネルは、取っ手をドラッグする絵でできているので手組みのまま (表は Web のパネルと「?」に使う)。Modelled Piano のアプリのパネルは、つまみが表から、その下の鍵盤が手組み。Modelled Bass も、つまみが表から、その下のネックの絵が手組み。ほかの型はまだ手で組んだパネル。

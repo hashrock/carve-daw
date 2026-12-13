@@ -27,6 +27,7 @@ pub mod stereo_imager;
 pub mod chorus;
 pub mod delay;
 pub mod phaser;
+pub mod pitch_shifter;
 pub mod reverb;
 
 // Dynamics and EQ.
@@ -357,6 +358,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveReverb",
         num_params: reverb::NUM_PARAMS,
         make: || Box::new(reverb::Reverb::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carvePitchShifter",
+        num_params: pitch_shifter::NUM_PARAMS,
+        make: || Box::new(pitch_shifter::PitchShifter::default()),
         graphs: &[],
     },
     // Dynamics and EQ.

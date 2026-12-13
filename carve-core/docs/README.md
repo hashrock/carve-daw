@@ -1402,6 +1402,22 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 - **出荷版との音の差**: UtauKernel.cpp も `-ffp-contract=off` でビルドするようになった。手元の曲 (曲 A〜H) のうち UTAU を使う 5 曲で、main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は最大 −138.5 dBFS (1 曲は差なし)。C++ を FMA なしでビルドしたものとは、鳴る 4 曲ともバイト単位で同じ。
 - **エディター**: アプリの `UtauEditor` (歌い手の選択、つまみ、高さの動きの絵) は手組みのまま。表 (`UtauKernel::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は歌い手の名前の右 (画面の右上) に出す。`--dump-web-generators` は、表を持つ楽器を Effect として書き出さないようにした (UTAU が `generators.json` に入らないように)。
 
+### Pitch Shifter を Rust に移す (2026-12-13)
+
+最後まで C++ だったエフェクト、Pitch Shifter (`carvePitchShifter`) を Rust に移した (`carve-core/src/effects/pitch_shifter/`)。これで自前のエフェクトはすべて Rust で鳴る。Web の playground と、ヘルプの記事 (`help/pitch-shifter/`) でも同じコードが鳴る。
+
+- **移し方**: 中身は外のライブラリー Signalsmith Stretch 1.4.0 と、その FFT の Signalsmith Linear 0.6.4 (どちらも MIT)。はじめは「FFT ごと写すことになる」ので移さないつもりだった (web.md) が、Pitch Shifter が通る道だけを 1 行ずつ写した。
+  - `stretch.rs`: `SignalsmithStretch<float>` の `presetDefault`、`reset`、`setTransposeSemitones`、`process`、`processSpectrum` (ピーク探し、高さの写像、位相の予測)。フォルマントや時間の伸び縮みなど、Pitch Shifter が使わない機能は写していない。
+  - `stft.rs`: `DynamicSTFT` (Kaiser 窓、完全再構成の補正、解析と合成)。`fft.rs`: `RealFFT` (半ビンずらし) → `SplitFFT` (外側 1・3・5) → `SimpleFFT` (基数 4)。Mac では Accelerate を使わない道なので、そのまま写せる。
+  - libc++ の中身に合わせたところ: 乱数 (`default_random_engine` は minstd_rand、`uniform_real_distribution<float>` は 1 回引くだけ)、`std::polar` は clang が `sincos` にまとめるので `libm::sin_cos_f32`、`std::pow (2, float)` は double で計算する。
+  - アプリ側は `PitchShifterKernel` = `kernels::Ported<kernels::pitchshifter::PitchShifter>`。MIDI を移調する量 (`midiTranspose`) は C++ の表から読む (`RustPort` に足した)。
+- **ビット単位で同じ**: `--check-rust-ports` に足した (「carvePitchShifter」の行)。44.1 / 48 / 96 / 22.05 / 32 / 40 kHz (FFT の外側の大きさが 1・3・5 のすべて)、モノ・ステレオ・3 チャンネル、つまみの動き 5 通り (動かさない、途中で 1 回、毎ブロック、ゆっくり、段々)、無音と無音に近い区間、ブロックの大きさを変えた準備し直しを混ぜた 90 本、21,161,250 サンプルと遅延がすべて一致。わざと Rust を 2 か所 (FFT の 3 の段の足し算の順、エネルギーをならす係数) 変えると、どちらも DIFFER になることも確かめた。
+  - 乱数を使うところ (`timeFactor` が大きいとき) は、リセットのあとと無音のあとの最初のブロックでしか通らず、そのときは過去の入力が無音なので、音には出ない。そのため `--check-rust-ports` では見えない。代わりに Rust のテスト (`uniform_matches_libcxx`) が、libc++ でビルドしたプログラムの出した値と比べる。
+- **出荷版との音の差**: PitchShifter.cpp も `-ffp-contract=off` でビルドするようになった。手元の曲には Pitch Shifter を使うものがないので、手元の曲 8 つの全部の楽器とマスターに Pitch Shifter (−24〜+24 半音のいろいろな値) を差したものを作って比べた。C++ を FMA なしでビルドしたものとは 8 曲ともバイト単位で同じ。main と同じ鳴らし方 (C++ を FMA ありでビルド) とは、サンプルの差が最大 +0.8 dBFS (1 曲は差なし) と大きいが、100 ms ごとの音量の差は最大 0.93 dB。フェーズボコーダーは、1 ulp の違いでピークの選び方が変わり、位相がずれていくため。聞こえ方 (音量と音色) はほぼ同じで、波形がそろわない。
+- **速さ**: Rust の FFT は C++ より少し遅い。Pitch Shifter を 9 つ差した曲の書き出しで、main より約 10% 長くかかった (FFT の内側のループを、境界の確かめが減るように書き直したあと)。
+- **エディター**: これまでの横長のスライダー 1 本から、表 (`PitchShifter::editorLayout`) で組む大きなつまみ 1 つにした。「?」は表の `helpPage` から、プリセットの帯に出る。UI Playground の `LayoutEffects` に「Pitch Shifter」と「Pitch Shifter, up a fifth」。
+- **Web**: `generators.json` の `effects` に入った。値の表示は、0 のとき「Original pitch」、それ以外は小数 2 桁の半音 (`values.js` の `shift`)。Web には遅延補償がないので、Bypass を切り替えると音が約 0.12 秒前後する。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
