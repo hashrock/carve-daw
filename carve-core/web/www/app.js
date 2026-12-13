@@ -142,15 +142,94 @@ function samplePanel() {
   return div;
 }
 
-// Files dropped anywhere on the controls, while a sampler is on show.
+// ---------------------------------------------------------------------------
+// A break slicer's loop: likewise, the player starts on a bar of breakbeat
+// made in Rust (break_slicer::built_in_loop, cut on its sixteenths, following
+// the tempo), and an audio file dropped here or chosen replaces it, decoded by
+// the browser and cut evenly into the slices chosen. Slice 1 is on C1 (note
+// 36), the next on the next key. Like the app's Repitch, the loop can be made
+// to last its bars at the page's tempo, played faster or slower, pitch and
+// all.
+
+const LOOP_TYPES = new Set(["carveBreak"]);
+let loopFile = null; // { name, left, right, rate }, or null for the built-in one
+
+function sendBreakLoop() {
+  if (!loopFile) return post({ type: "loopFile", loop: null });
+  const count = state.loopSlices ?? 16;
+  const seconds = loopFile.left.length / loopFile.rate;
+  const slices = Array.from({ length: count }, (_, i) => (seconds * i) / count);
+  const beats = state.loopRepitch === false ? 0 : 4 * (state.loopBars ?? 1);
+  post({ type: "loopFile", loop: { left: loopFile.left, right: loopFile.right, rate: loopFile.rate, slices, beats } });
+}
+
+async function loadLoopFile(file) {
+  try {
+    const bytes = await file.arrayBuffer();
+    const ctx = audio?.ctx ?? new OfflineAudioContext(1, 1, 48000);
+    const buffer = await ctx.decodeAudioData(bytes);
+    const n = Math.min(buffer.length, Math.round(MAX_SAMPLE_SECONDS * buffer.sampleRate));
+    loopFile = {
+      name: file.name,
+      left: buffer.getChannelData(0).slice(0, n),
+      right: buffer.numberOfChannels > 1 ? buffer.getChannelData(1).slice(0, n) : null,
+      rate: buffer.sampleRate,
+    };
+    sendBreakLoop();
+    buildControls();
+    setStatus(`${file.name}: ${(n / buffer.sampleRate).toFixed(2)} s at ${buffer.sampleRate} Hz` + (n < buffer.length ? ` (the first ${MAX_SAMPLE_SECONDS} s)` : ""));
+  } catch (err) {
+    setStatus(`${file.name}: could not decode it (${err})`, true);
+  }
+}
+
+function loopPanel() {
+  const div = document.createElement("div");
+  div.className = "group sample-panel";
+  div.innerHTML = `<h3>Loop</h3><div class="row"><span class="sample-name"></span>
+    <button class="load">Load audio file…</button><button class="builtin">Built-in</button></div>
+    <div class="row file-only">
+      <label>Slices <select class="slices"><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+      <label>Bars <select class="bars"><option>1</option><option>2</option><option>4</option><option>8</option></select></label>
+      <label><input type="checkbox" class="repitch"> Repitch to the tempo</label></div>
+    <div class="small">Or drop an audio file here. Slice 1 is on C1, the next slice on the next key.</div>`;
+  div.querySelector(".sample-name").textContent = loopFile ? loopFile.name : "Built-in break (16 slices, 1 bar)";
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = "audio/*";
+  picker.onchange = () => picker.files[0] && loadLoopFile(picker.files[0]);
+  div.querySelector(".load").onclick = () => picker.click();
+  const builtin = div.querySelector(".builtin");
+  builtin.disabled = !loopFile;
+  builtin.onclick = () => { loopFile = null; sendBreakLoop(); buildControls(); };
+  div.querySelector(".file-only").hidden = !loopFile;
+  const slices = div.querySelector(".slices"), bars = div.querySelector(".bars"), repitch = div.querySelector(".repitch");
+  slices.value = String(state.loopSlices ?? 16);
+  bars.value = String(state.loopBars ?? 1);
+  repitch.checked = state.loopRepitch !== false;
+  bars.disabled = !repitch.checked;
+  const changed = () => {
+    state.loopSlices = Number(slices.value);
+    state.loopBars = Number(bars.value);
+    state.loopRepitch = repitch.checked;
+    bars.disabled = !repitch.checked;
+    save();
+    sendBreakLoop();
+  };
+  slices.onchange = bars.onchange = repitch.onchange = changed;
+  return div;
+}
+
+// Files dropped anywhere on the controls, while a sampler or a slicer is on
+// show.
 el("controls").addEventListener("dragover", (e) => {
-  if (SAMPLE_TYPES.has(state.type)) e.preventDefault();
+  if (SAMPLE_TYPES.has(state.type) || LOOP_TYPES.has(state.type)) e.preventDefault();
 });
 el("controls").addEventListener("drop", (e) => {
-  if (!SAMPLE_TYPES.has(state.type)) return;
+  if (!SAMPLE_TYPES.has(state.type) && !LOOP_TYPES.has(state.type)) return;
   e.preventDefault();
   const file = e.dataTransfer.files[0];
-  if (file) loadSampleFile(file);
+  if (file) (LOOP_TYPES.has(state.type) ? loadLoopFile : loadSampleFile)(file);
 });
 
 // ---------------------------------------------------------------------------
@@ -235,6 +314,7 @@ function buildControls() {
     });
     if (SAMPLE_TYPES.has(g.type)) root.append(samplePanel());
     if (FONT_TYPES.has(g.type)) root.append(fontPanel());
+    if (LOOP_TYPES.has(g.type)) root.append(loopPanel());
     root.append(layoutEditor.element);
     refreshControls();
     return;
@@ -610,6 +690,7 @@ async function startAudio() {
   post({ type: "generator", appType: state.type, patch: patch() });
   if (sample) sendSample();
   if (font) sendFont();
+  if (loopFile) sendBreakLoop();
   sendEffects();
   sendLoop(true);
   effectEditor?.refresh(); // the graphs at the context's own rate
@@ -793,6 +874,14 @@ const PATTERNS = {
       [0, 70, 70, 1], [2, 70, 60, 1], [4, 70, 70, 1], [6, 70, 60, 1], [8, 70, 70, 1], [10, 70, 60, 1], [12, 70, 70, 1], [14, 70, 60, 1]],
   },
   // The sample, repitched: the built-in pluck, or whatever was dropped in.
+  // Slice 1 is on note 36: the built-in break's sixteenths in order, then
+  // cut up.
+  carveBreak: {
+    "As recorded": Array.from({ length: 16 }, (_, s) => [s, 36 + s, 110, 1]),
+    "Chopped": [0, 1, 4, 3, 8, 9, 12, 4, 0, 2, 4, 6, 12, 12, 14, 15].map((slice, s) => [s, 36 + slice, s % 4 ? 95 : 120, 1]),
+    "Stutter": [[0, 36, 120, 1], [1, 36, 90, 1], [2, 36, 100, 1], [3, 40, 110, 1], [4, 40, 110, 2], [6, 42, 90, 1], [7, 43, 90, 1],
+      [8, 36, 120, 2], [10, 46, 100, 1], [11, 48, 100, 1], [12, 48, 80, 1], [13, 48, 90, 1], [14, 48, 100, 1], [15, 48, 120, 1]],
+  },
   carveSampler: {
     "Melody": [[0, 60, 110, 2], [2, 63, 90, 2], [4, 67, 100, 2], [6, 70, 90, 2], [8, 72, 110, 3], [11, 70, 80, 1], [12, 67, 100, 4]],
     "Chords": [[0, 48, 100, 7], [0, 55, 90, 7], [0, 60, 90, 7], [0, 63, 90, 7], [8, 44, 100, 7], [8, 51, 90, 7], [8, 56, 90, 7], [8, 60, 90, 7]],

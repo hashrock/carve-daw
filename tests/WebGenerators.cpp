@@ -15,6 +15,7 @@
 #include "plugins/PianoKernel.h"
 #include "plugins/BassModelKernel.h"
 #include "plugins/SoundFontKernel.h"
+#include "kernels/breakslicer/BreakSlicer.h"
 #include "plugins/EditorLayouts.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTargets.h"
@@ -354,6 +355,8 @@ int dumpWebGenerators (const juce::File& file)
     list.add (generator ("carveSampler", "Sampler", params (kernels::sampler::Sampler::parameters),
                          juce::Array<juce::var>()));
     list.add (generator ("carveSoundFont", "SF2 Player", params (plugins::soundfont::SoundFontKernel::parameters),
+                         juce::Array<juce::var>()));
+    list.add (generator ("carveBreak", "Break Slicer", params (kernels::breakslicer::BreakSlicer::parameters),
                          juce::Array<juce::var>()));
 
     // The layouts, for the types that have one (plugins/EditorLayouts.h).

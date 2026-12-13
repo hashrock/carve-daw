@@ -38,6 +38,10 @@ class CarveProcessor extends AudioWorkletProcessor {
     // for the font's first). Handed to every player made for one.
     this.font = null;
     this.preset = null;
+    // The page's own loop for a break slicer: { left, right, rate, slices
+    // (seconds), beats }, or null for the player's built-in one. Handed to
+    // every player made for one.
+    this.loopFile = null;
     this.player2 = 0;
     this.events2 = [];
     this.held2 = new Set();
@@ -144,6 +148,7 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.setEffects(this.chain);
     this.applySample();
     this.applyFont();
+    this.applyLoop();
     this.report("ok", "");
   }
 
@@ -198,6 +203,27 @@ class CarveProcessor extends AudioWorkletProcessor {
     if (rp) this.w.cw_dealloc(rp, bytes);
   }
 
+  // The page's loop into a break slicer's player (lib.rs cw_set_loop).
+  applyLoop() {
+    if (!this.player || !this.loopFile || this.appType !== "carveBreak") return;
+    const { left, right, rate, slices, beats } = this.loopFile;
+    const bytes = left.length * 4;
+    const lp = this.w.cw_alloc(bytes);
+    new Float32Array(this.w.memory.buffer, lp, left.length).set(left);
+    let rp = 0;
+    if (right) {
+      rp = this.w.cw_alloc(bytes);
+      new Float32Array(this.w.memory.buffer, rp, right.length).set(right);
+    }
+    const sb = Math.max(8, slices.length * 8);
+    const sp = this.w.cw_alloc(sb);
+    new Float64Array(this.w.memory.buffer, sp, slices.length).set(slices);
+    if (this.w.cw_set_loop(this.player, lp, rp, left.length, rate, sp, slices.length, beats) !== 0) this.report("error", this.error());
+    this.w.cw_dealloc(lp, bytes);
+    if (rp) this.w.cw_dealloc(rp, bytes);
+    this.w.cw_dealloc(sp, sb);
+  }
+
   setPatch(patch) {
     this.patch = patch;
     if (!this.player) return this.makePlayer();
@@ -225,6 +251,11 @@ class CarveProcessor extends AudioWorkletProcessor {
         // Back to the built-in sound: a fresh player has it.
         if (!m.sample) return this.makePlayer();
         return this.applySample();
+      case "loopFile":
+        this.loopFile = m.loop;
+        // Back to the built-in loop: a fresh player has it.
+        if (!m.loop) return this.makePlayer();
+        return this.applyLoop();
       case "font":
         this.font = m.bytes;
         this.preset = null;

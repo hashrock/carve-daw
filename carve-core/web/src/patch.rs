@@ -27,6 +27,7 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveAcousticDrums", Kind::Port),
     ("carveSampler", Kind::Port),
     ("carveSoundFont", Kind::Port),
+    ("carveBreak", Kind::Port),
 ];
 
 /// The ported types that play a sample: the page has no song to take files
@@ -38,6 +39,11 @@ pub const SAMPLE_PLAYERS: &[&str] = &["carveSampler"];
 /// tiny built-in one (soundfont::built_in) and the page can hand it a file
 /// (lib.rs `Player::set_font`).
 pub const FONT_PLAYERS: &[&str] = &["carveSoundFont"];
+
+/// The ported types that play a loop cut into slices: likewise, the player
+/// starts on a breakbeat made in Rust (break_slicer::built_in_loop) and the
+/// page can hand it a file and its cuts (lib.rs `Player::set_loop`).
+pub const LOOP_PLAYERS: &[&str] = &["carveBreak"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -369,7 +375,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
 
 // ---------------------------------------------------------------------------
 // Ported kernels (Slate, the Electric Bass, the Modelled Piano, the Modelled
-// Bass, Acoustic Drums, the Sampler, the SF2 player): one takes one value per parameter, in the order of the
+// Bass, Acoustic Drums, the Sampler, the SF2 player, the break slicer): one takes one value per parameter, in the order of the
 // app's table, which generators.json lists in that order.
 
 /// A ported generator's parameters from a patch, in the app's table order:

@@ -3,7 +3,8 @@
 // cw_render_phrase, the worklet's own calls (cw_new / cw_midi / cw_render)
 // make sound, a sampler plays a sample handed to it (cw_set_sample), the SF2
 // player lists and plays its built-in font's presets and reads a font handed
-// to it (cw_set_font, cw_set_preset, cw_font_presets), and, given a native render of one preset (examples/phrase.rs),
+// to it (cw_set_font, cw_set_preset, cw_font_presets), the break slicer
+// plays its built-in loop and one handed to it (cw_set_loop), and, given a native render of one preset (examples/phrase.rs),
 // the wasm's matches it. Not bit for bit: carve-core calls the platform's libm
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
@@ -155,6 +156,55 @@ for (const g of generators) {
   if (builtIn.presets.length !== 4 || quiet > 0 || handed !== 0 || mine?.presets.length !== 1 || mine.presets[0].name !== "JS sine"
       || mine.bank !== 0 || mine.program !== 5 || !(pk > 0.1) || !(Math.abs(hz - 220.5) < 10) || garbage === 0
       || stillMine !== "JS sine" || !slateRefuses) failed++;
+}
+
+// The break slicer: its built-in loop's slices each sound; then a loop
+// handed over (a 441 Hz sine in its first half, silence in its second, cut
+// in two) plays the sine on slice 1 (note 36) and silence on slice 2: at
+// 441 Hz as recorded, an octave up when its 2 s are to last a beat at 60 bpm
+// (Repitch); and a Slate refuses one.
+{
+  const make = (type) => {
+    const [tp, tl] = put(type), [pp, pl] = put("{}");
+    return w.cw_new(tp, tl, pp, pl, 48000, 60);
+  };
+  const play = (player, note) => {
+    w.cw_midi(player, 0x90, note, 127, 0);
+    const left = [];
+    for (let b = 0; b < 60; b++) {
+      const n = w.cw_render(player, 128);
+      left.push(...new Float32Array(w.memory.buffer, w.cw_left(player), n));
+    }
+    w.cw_midi(player, 0x80, note, 0, 0);
+    for (let b = 0; b < 40; b++) w.cw_render(player, 128);
+    let ups = 0;
+    for (let i = 1; i < left.length; i++) if (left[i - 1] < 0 && left[i] >= 0) ups++;
+    return { pk: peak(left), hz: (ups * 48000) / left.length };
+  };
+  const hand = (player, beats) => {
+    const frames = 88200, lp = w.cw_alloc(frames * 4), sp = w.cw_alloc(16);
+    new Float32Array(w.memory.buffer, lp, frames).set(Float32Array.from({ length: frames }, (_, i) => (i < 44100 ? 0.5 * Math.sin((2 * Math.PI * 441 * i) / 44100) : 0)));
+    new Float64Array(w.memory.buffer, sp, 2).set([0, 1]);
+    const result = w.cw_set_loop(player, lp, 0, frames, 44100, sp, 2, beats);
+    w.cw_dealloc(lp, frames * 4);
+    w.cw_dealloc(sp, 16);
+    return result;
+  };
+
+  const player = make("carveBreak");
+  let silent = 0;
+  for (let s = 0; s < 16; s++) if (!(play(player, 36 + s).pk > 1e-3)) silent++;
+  const asRecorded = hand(player, 0);
+  const sine = play(player, 36), rest = play(player, 37);
+  const faster = hand(player, 1);
+  const up = play(player, 36);
+  w.cw_drop(player);
+  const other = make("carveSlate");
+  const refused = hand(other, 0);
+  w.cw_drop(other);
+  console.log(`carveBreak: ${16 - silent}/16 built-in slices sound; the page's loop: slice 1 peak ${sine.pk.toFixed(3)} at ${sine.hz.toFixed(0)} Hz, slice 2 peak ${rest.pk.toFixed(4)}, repitched ${up.hz.toFixed(0)} Hz; a Slate refuses one ${refused !== 0}`);
+  if (silent || asRecorded !== 0 || faster !== 0 || !(Math.abs(sine.pk - 0.5) < 0.02) || !(Math.abs(sine.hz - 441) < 10) || !(rest.pk < 1e-4)
+      || !(Math.abs(up.hz - 882) < 15) || refused === 0) failed++;
 }
 
 // A one-preset SF2: a looped 441 Hz sine (100 samples a cycle at 44.1 kHz),

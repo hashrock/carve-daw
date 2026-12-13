@@ -16,6 +16,7 @@ use carve_core::effects::{self, KernelEffect};
 use carve_core::event::{Event, TimedEvent};
 use carve_core::instrument::{Instrument, render_split};
 use carve_core::instruments;
+use carve_core::instruments::break_slicer;
 use carve_core::instruments::soundfont;
 use carve_core::instruments::wavetable::engine::Engine;
 use carve_core::instruments::wavetable::table;
@@ -104,6 +105,45 @@ impl Sample {
     }
 }
 
+/// The loop a break slicer plays, the page's: kept here for as long as the
+/// kernel holds pointers into it (effects::LoopView).
+struct Loop {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    rate: f64,
+    slices: Vec<f64>,
+    /// How many beats the whole loop lasts when it follows the page's tempo
+    /// (the app's Repitch: played faster or slower, pitch and all), or 0 to
+    /// play it as recorded.
+    beats: f64,
+}
+
+impl Loop {
+    /// What the page plays before it is handed a file: a bar of breakbeat
+    /// made in Rust, cut on its sixteenths, following the tempo.
+    fn built_in() -> Loop {
+        let b = break_slicer::built_in_loop();
+        Loop { left: b.left, right: b.right, rate: b.sample_rate, slices: b.slices, beats: 4.0 }
+    }
+
+    /// The loop as the kernel reads it, at `bpm`: the speed the app's
+    /// setBreakSource works out, held to the same range.
+    fn view(&self, bpm: f64) -> effects::LoopView {
+        let seconds = self.left.len() as f64 / self.rate;
+        let speed = if self.beats > 0.0 && bpm > 0.0 { (seconds / (self.beats * 60.0 / bpm)).clamp(0.125, 8.0) } else { 1.0 };
+        effects::LoopView {
+            left: self.left.as_ptr(),
+            right: self.right.as_ptr(),
+            audio: self.left.as_ptr().cast(),
+            sample_rate: self.rate,
+            frames: self.left.len() as i32,
+            num_slices: self.slices.len() as i32,
+            slices: self.slices.as_ptr(),
+            rate: speed,
+        }
+    }
+}
+
 /// One effect after the generator: a ported kernel and its parameters, in
 /// the order of the app's table (as the page reads it from generators.json).
 pub struct EffectSlot {
@@ -147,6 +187,8 @@ pub struct Player {
     /// the kernel holds views into it, and the bank and program it plays.
     font: Option<Box<soundfont::Font>>,
     preset: (i32, i32),
+    /// A break slicer's loop (patch::LOOP_PLAYERS), None for the rest.
+    lp: Option<Loop>,
 }
 
 /// Adds a second-source block to the output, leaving the buffers empty.
@@ -230,12 +272,16 @@ impl Player {
             sample: None,
             font: None,
             preset: (0, 0),
+            lp: None,
         };
         if patch::SAMPLE_PLAYERS.contains(&app_type) {
             player.replace_sample(Sample::built_in());
         }
         if patch::FONT_PLAYERS.contains(&app_type) {
             player.replace_font(soundfont::built_in());
+        }
+        if patch::LOOP_PLAYERS.contains(&app_type) {
+            player.replace_loop(Loop::built_in());
         }
         Ok(player)
     }
@@ -315,6 +361,35 @@ impl Player {
         Ok(())
     }
 
+    /// A break slicer's new loop: the kernel is handed it before the old one
+    /// goes, so no voice reads audio that has been freed.
+    fn replace_loop(&mut self, lp: Loop) {
+        if let Voice::Port { kernel, .. } = &mut self.voice {
+            kernel.set_loop(Some(lp.view(self.bpm)));
+            let old = self.lp.replace(lp);
+            drop(old);
+        }
+    }
+
+    /// The page's own loop for a break slicer, from a decoded file: one
+    /// channel or two at `rate`, cut at `slices` (seconds, in order; held to
+    /// the file), lasting `beats` of the page's tempo, or 0 to play as
+    /// recorded. An error for a type that plays none.
+    pub fn set_loop(&mut self, left: Vec<f32>, right: Option<Vec<f32>>, rate: f64, slices: &[f64], beats: f64) -> Result<(), String> {
+        if self.lp.is_none() {
+            return Err(format!("{} plays no loop", self.app_type));
+        }
+        if left.len() < 2 || right.as_ref().is_some_and(|r| r.len() != left.len()) || !(rate > 0.0) {
+            return Err("an empty loop, or channels of different lengths".into());
+        }
+        let length = left.len() as f64;
+        let mut cuts: Vec<f64> = slices.iter().map(|s| (s * rate).clamp(0.0, length)).collect();
+        cuts.sort_by(f64::total_cmp);
+        let right = right.unwrap_or_else(|| left.clone());
+        self.replace_loop(Loop { left, right, rate, slices: cuts, beats: beats.max(0.0) });
+        Ok(())
+    }
+
     /// Appends an effect of a ported type to the chain; its index.
     pub fn add_effect(&mut self, type_name: &str) -> Result<usize, String> {
         let port = effects::port(type_name).ok_or_else(|| format!("'{type_name}' is not ported to carve-core"))?;
@@ -389,6 +464,11 @@ impl Player {
     /// The tempo synced LFOs follow.
     pub fn set_bpm(&mut self, bpm: f64) -> Result<(), String> {
         self.bpm = bpm;
+        // A loop that follows the tempo plays at another speed: the same
+        // audio, so what sounds keeps sounding.
+        if let (Some(lp), Voice::Port { kernel, .. }) = (&self.lp, &mut self.voice) {
+            kernel.set_loop(Some(lp.view(bpm)));
+        }
         let patch = self.patch.clone();
         self.set_patch(&patch)
     }
@@ -619,6 +699,41 @@ pub extern "C" fn cw_set_sample(p: *mut Player, left: *const f32, right: *const 
     let l = unsafe { std::slice::from_raw_parts(left, frames) }.to_vec();
     let r = (!right.is_null()).then(|| unsafe { std::slice::from_raw_parts(right, frames) }.to_vec());
     match p.set_sample(l, r, rate, root) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+/// A break slicer's loop from the page: `frames` floats at `left` (and
+/// `right`, or null for mono) at `rate`, and `num_slices` cuts in seconds at
+/// `slices`, all written into memory from `cw_alloc` and copied here; the
+/// whole loop lasting `beats` of the page's tempo, or 0 to play as recorded.
+/// 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_loop(
+    p: *mut Player,
+    left: *const f32,
+    right: *const f32,
+    frames: usize,
+    rate: f64,
+    slices: *const f64,
+    num_slices: usize,
+    beats: f64,
+) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else { return -1 };
+    if left.is_null() || frames == 0 {
+        fail("no loop".into());
+        return -1;
+    }
+    // SAFETY: the page passes `frames` floats at each pointer it gives, and
+    // `num_slices` doubles at `slices` (or null for none).
+    let l = unsafe { std::slice::from_raw_parts(left, frames) }.to_vec();
+    let r = (!right.is_null()).then(|| unsafe { std::slice::from_raw_parts(right, frames) }.to_vec());
+    let cuts = if slices.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(slices, num_slices) } };
+    match p.set_loop(l, r, rate, cuts, beats) {
         Ok(()) => 0,
         Err(e) => {
             fail(e);

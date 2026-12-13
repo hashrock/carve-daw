@@ -9587,6 +9587,23 @@
       }
     },
     {
+      "type": "carveBreak",
+      "name": "Break Slicer",
+      "params": [],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [],
+        "helpPage": "break"
+      }
+    },
+    {
       "type": "carveGabberKick",
       "name": "Kick Designer",
       "params": [
