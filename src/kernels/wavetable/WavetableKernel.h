@@ -15,8 +15,9 @@
 namespace carve::kernels::wt
 {
 
-// The Wavetable synth on Carve's plugin type: the engine (the C++ one, or
-// carve-core's port under CARVE_RUST_WAVETABLE), playing what the message
+// The Wavetable synth on Carve's plugin type: carve-core's port of the
+// engine (the C++ wt::Engine stays for carve-wavetable-host and the tests),
+// playing what the message
 // thread hands it through Shared -- the two oscillators' tables and the
 // choices (warp modes, filter type, matrix routings...) -- with the
 // automatable parameters as the type gives them.
@@ -42,9 +43,6 @@ public:
    #ifdef CARVE_RUST_WAVETABLE
     using SynthEngine = rust::Engine;
     using SynthTable = rust::RustTable;
-   #else
-    using SynthEngine = Engine;
-    using SynthTable = Table;
    #endif
 
     struct Shared

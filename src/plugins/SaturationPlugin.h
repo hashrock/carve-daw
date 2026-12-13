@@ -20,8 +20,7 @@ namespace carve::plugins
 // Its sound is kernels::saturation. Like the distortion it is a built-in
 // type: its settings are plain properties in the .carve and a song opens
 // without any plugin scan.
-// The sound: carve-core's port of kernels::saturation::Saturation where the build links carve-core,
-// the C++ itself where it does not (kernels/plugin/RustPort.h).
+// The sound: carve-core's port of kernels::saturation::Saturation (kernels/plugin/RustPort.h).
 using SaturationKernel = kernels::Ported<kernels::saturation::Saturation>;
 
 struct SaturationPlugin : PluginType<SaturationKernel>

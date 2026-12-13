@@ -936,22 +936,11 @@ if(CARVE_RUST_WAVETABLE)
     unset(_rust_link)
 endif()
 
-# To compare the two synths through the real engine: carve-core matches the
-# C++ kernel to the bit only when the C++ fuses no multiply-adds, which clang
-# does by default on arm64. With this on (and CARVE_RUST_WAVETABLE off) the
-# C++ kernel is built as carve-core's reference/wavetable builds it.
-option(CARVE_WAVETABLE_NO_FMA "Build the C++ Wavetable kernel with -ffp-contract=off (for comparing with carve-core)" OFF)
-if(CARVE_WAVETABLE_NO_FMA)
-    set_source_files_properties(src/kernels/wavetable/WavetableDsp.cpp src/kernels/wavetable/WavetableEngine.cpp
-        src/kernels/wavetable/WavetableParams.cpp
-        PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
-endif()
-
 # The kernels ported to carve-core (kernels/plugin/RustPort.h): compiled
-# without fused multiply-adds in every build, so the C++ that plays where
-# carve-core is not linked is the same to the bit as the Rust port that plays
-# where it is (clang fuses a*b+c by default on arm64; Rust never does).
-# carve-render --check-rust-ports compares the two. A port adds its .cpp here.
+# without fused multiply-adds in every build, so the C++ reference is the same
+# to the bit as the Rust port the app plays (clang fuses a*b+c by default on
+# arm64; Rust never does). carve-render --check-rust-ports compares the two.
+# A port adds its .cpp here.
 set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/bitcrusher/Bitcrusher.cpp
     src/kernels/effects/Filter.cpp

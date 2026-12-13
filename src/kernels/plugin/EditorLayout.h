@@ -40,8 +40,7 @@ namespace carve::kernels::layout
 // (carve-core/src/effects, Port::graphs). Both renderers ask the port for the
 // curve over the parameters' current values -- the app through
 // kernels::portGraph, the page through the wasm -- and only draw the
-// polyline, so a picture and the sound come from the same code. A build
-// without carve-core leaves the box out.
+// polyline, so a picture and the sound come from the same code.
 
 enum class Size { small, medium, large, xlarge };
 

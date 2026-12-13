@@ -228,7 +228,6 @@ public:
     // a drag makes, one undo step).
     gabber::Patch getPatch() const;
     void setPatch (const gabber::Patch&);
-    int getMatchingFactoryPreset() const;
 
     // The kick playing now, rendered from the patch by whoever plays it.
     std::shared_ptr<const RenderedKick> getRenderedKick() const  { return getShared().kicks.get(); }

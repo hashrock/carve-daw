@@ -47,7 +47,6 @@ public:
 
     // The note divisions Sync steps through, longest last. Index 0 is Free,
     // where the Time knob decides instead.
-    static int getNumSyncDivisions();
     static const char* getSyncDivisionName (int index);
     static double getSyncDivisionBeats (int index);
 

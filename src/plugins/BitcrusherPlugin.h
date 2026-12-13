@@ -8,7 +8,7 @@ namespace carve::plugins
 {
 
 // The first plugin on Carve's own type: its sound is kernels::bitcrusher
-// (carve-core's port of it, where the build links carve-core), which
+// (carve-core's port of it), which
 // carve-core plays as a CorePlugin.
 using BitcrusherKernel = kernels::Ported<kernels::bitcrusher::Bitcrusher>;
 using BitcrusherPlugin = PluginType<BitcrusherKernel>;

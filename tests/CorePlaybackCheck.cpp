@@ -691,17 +691,6 @@ int runNoteOffPlaybackChecks()
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
-#else
-int runCorePlaybackCheck (const juce::File&)
-{
-    std::cerr << "--check-core-playback needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
-    return 1;
-}
-int runNoteOffPlaybackChecks()
-{
-    std::cerr << "--check-note-offs needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
-    return 1;
-}
 #endif
 
 } // namespace carve::test

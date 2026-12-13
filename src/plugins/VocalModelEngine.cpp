@@ -73,8 +73,6 @@ VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& opt
         if (port != nullptr)
             return;
     }
-   #else
-    juce::ignoreUnused (backend);
    #endif
 
     synth = std::make_unique<vocal::Synth> (sampleRate, options);

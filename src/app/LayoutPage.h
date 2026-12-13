@@ -31,8 +31,8 @@ public:
     virtual void setValue (int index, float value) = 0;
 
     // One of the type's graphs (EditorLayout's graph items) over `xs`, from
-    // the parameters' values now: false where this one cannot be drawn (a
-    // build without carve-core), and the page leaves its box out.
+    // the parameters' values now: false where this one cannot be drawn, and
+    // the page leaves its box out.
     virtual bool getGraph (const char* /*name*/, std::span<const float> /*xs*/, std::span<float> /*ys*/)
     {
         return false;

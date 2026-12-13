@@ -102,18 +102,6 @@ void Ducker::Shared::setTriggers (std::vector<Trigger> triggers)
     published = std::move (fresh);
 }
 
-std::vector<Trigger> Ducker::Shared::getTriggers() const
-{
-    const juce::SpinLock::ScopedLockType lock (publishLock);
-    return published != nullptr ? *published : std::vector<Trigger>();
-}
-
-bool Ducker::Shared::hasTriggers() const
-{
-    const juce::SpinLock::ScopedLockType lock (publishLock);
-    return published != nullptr && ! published->empty();
-}
-
 std::shared_ptr<const Ducker::Shared::TriggerList> Ducker::Shared::current() const
 {
     const juce::SpinLock::ScopedLockType lock (publishLock);

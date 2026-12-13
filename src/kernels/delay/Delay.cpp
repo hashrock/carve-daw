@@ -81,7 +81,6 @@ namespace
     float plainValue (const juce::String& s)    { return s.getFloatValue(); }
 } // namespace
 
-int Delay::getNumSyncDivisions()                    { return numSyncDivisions; }
 const char* Delay::getSyncDivisionName (int index)  { return syncDivisions[juce::jlimit (0, numSyncDivisions - 1, index)].name; }
 double Delay::getSyncDivisionBeats (int index)      { return syncDivisions[juce::jlimit (0, numSyncDivisions - 1, index)].beats; }
 

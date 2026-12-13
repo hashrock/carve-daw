@@ -152,8 +152,6 @@ namespace
                 auto& exchange = shared.tables[(size_t) osc];
                #ifdef CARVE_RUST_WAVETABLE
                 auto table = wt::rust::loadTable (state, osc).synth;
-               #else
-                auto table = wt::loadTable (state, osc);
                #endif
                 if (table != exchange.get())
                     exchange.publish (std::move (table));

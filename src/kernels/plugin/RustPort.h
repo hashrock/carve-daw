@@ -18,12 +18,11 @@ namespace carve::kernels
 // A kernel whose sound has been ported to carve-core (carve-core/src/effects):
 // Ported<K> is what the plugin and carve-core's host play.
 //
-// With CARVE_RUST_WAVETABLE it is RustPort<K>: K's description (its info and
-// parameter table, so songs, automation and the editor are unchanged) with
-// the processing done by the Rust port of K, through carve_effects.h. The web
-// playground runs the same Rust, so the app and the page sound the same.
-// Without it (the App Store build, and the platforms that do not link
-// carve-core yet) it is K itself, the C++ the port was made from.
+// It is RustPort<K>: K's description (its info and parameter table, so
+// songs, automation and the editor are unchanged) with the processing done by
+// the Rust port of K, through carve_effects.h. The web playground runs the
+// same Rust, so the app and the page sound the same. K itself, the C++ the
+// port was made from, stays as the reference the port is checked against.
 //
 // The two are the same to the bit: K's source is built without fused
 // multiply-adds (CMakeLists.txt, CARVE_PORTED_KERNEL_SOURCES), and
@@ -289,23 +288,13 @@ using Ported = RustPort<K>;
 
 // One of a ported type's editor graphs (EditorLayout's graph items), from
 // the parameters' values in the order of its table: ys[i] for xs[i]. False
-// where there is no such graph, or no carve-core in this build.
+// where there is no such graph.
 inline bool portGraph (const char* pluginType, const char* graph, std::span<const float> parameterValues,
                        double sampleRate, std::span<const float> xs, std::span<float> ys)
 {
     return xs.size() == ys.size()
         && carve_fx_graph (pluginType, graph, parameterValues.data(), parameterValues.size(),
                            sampleRate, xs.data(), ys.data(), xs.size());
-}
-
-#else
-
-template <typename K>
-using Ported = K;
-
-inline bool portGraph (const char*, const char*, std::span<const float>, double, std::span<const float>, std::span<float>)
-{
-    return false;
 }
 
 #endif

@@ -165,11 +165,6 @@ void GabberKickTarget::setPatch (const gabber::Patch& patch)
     }
 }
 
-int GabberKickTarget::getMatchingFactoryPreset() const
-{
-    return GabberKickPlugin::findFactoryPreset (getPatch());
-}
-
 std::uint64_t GabberKickTarget::getPatchRevision() const
 {
     if (auto patch = getPatch(); ! (patch == seenPatch))
@@ -195,9 +190,6 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
             s = { playing, {}, {}, kernels::wt::rust::viewTable (getEditState(), osc, playing) };
         return s.view;
     }
-   #else
-    if (playing != nullptr)
-        return playing;
    #endif
 
     // Nothing plays it yet: the tree's own, loaded once per choice.
@@ -209,8 +201,6 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
     {
        #ifdef CARVE_RUST_WAVETABLE
         s = { nullptr, imported, index, kernels::wt::rust::loadTable (tree, osc).view };
-       #else
-        s = { nullptr, imported, index, kernels::wt::loadTable (tree, osc) };
        #endif
     }
 

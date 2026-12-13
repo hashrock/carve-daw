@@ -213,7 +213,7 @@ CARVE_STORY ("Generators", "LayoutPage")
 
 // The effects with a layout table: what their window shows above its preset
 // bar (app/EffectParameterWindow.h). The Filter's graph is its carve-core
-// port's response, so a build without carve-core shows the knobs alone.
+// port's response.
 CARVE_STORY ("Effects", "LayoutEffects")
 {
     using B = kernels::bitcrusher::Bitcrusher;

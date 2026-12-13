@@ -200,10 +200,6 @@ public:
 
     void prepare (double sampleRate);
 
-    // Not on the audio thread: as a new synth, prepared. The tables and the
-    // settings stay; they are set again every block.
-    void reset (double sampleRate);
-
     void setTables (const Table* a, const Table* b) noexcept
     {
         // A view (Table::view) has frames to draw but nothing to play.

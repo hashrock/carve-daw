@@ -60,9 +60,6 @@ struct Kit
 
     // Null if the bytes are not a BAS1 kit this reads.
     static std::unique_ptr<Kit> parse (const void* bytes, std::size_t size);
-
-    double lowestMidi() const   { return midi.empty() ? 0.0 : midi.front(); }
-    double highestMidi() const  { return midi.empty() ? 0.0 : midi.back(); }
 };
 
 inline double midiHz (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0); }

@@ -17,8 +17,7 @@ namespace carve::plugins
 // old type name ("pitchShifter") onto this plugin (EffectTypes.cpp).
 //
 // The sound: carve-core's port of kernels::pitchshifter::PitchShifter (its
-// stretcher and FFT included) where the build links carve-core, the C++
-// itself where it does not (kernels/plugin/RustPort.h).
+// stretcher and FFT included; kernels/plugin/RustPort.h).
 using PitchShifterKernel = kernels::Ported<kernels::pitchshifter::PitchShifter>;
 
 struct PitchShifterPlugin : PluginType<PitchShifterKernel>

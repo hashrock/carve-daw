@@ -25,12 +25,10 @@ class VocalModelEngine
 public:
     enum class Backend { rust, cpp };
 
-    // What the app plays: the port when carve-core is linked.
+    // What the app plays: the port.
     static constexpr Backend defaultBackend =
        #ifdef CARVE_RUST_WAVETABLE
         Backend::rust;
-       #else
-        Backend::cpp;
        #endif
 
     VocalModelEngine (double sampleRate, const voice::vocal::Options&, Backend);

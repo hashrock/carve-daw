@@ -2010,14 +2010,6 @@ int runRustPortChecks()
     return failed;
 }
 
-#else
-
-int runRustPortChecks()
-{
-    std::cout << "This build has no carve-core (CARVE_RUST_WAVETABLE is off): nothing to compare.\n";
-    return 0;
-}
-
 #endif
 
 } // namespace carve::test

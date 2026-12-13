@@ -108,11 +108,13 @@ cmake --build build --target carve-render --parallel 8    # cargo も一緒に�
   (取り込んだフレーム、またはファクトリー番号) から作り、`TableExchangeOf` で音声スレッドへ渡す。
   エディタが描く C++ のテーブルはそのまま残る (テーブルのメモリは 2 倍)。
 - `CARVE_RUST_PROFILE=dev` にすると、Rust 側の音声スレッドの入口で確保したら abort する (assert_no_alloc)。
-- 比べ方: C++ を `-DCARVE_WAVETABLE_NO_FMA=ON` (カーネルだけ `-ffp-contract=off`) でビルドすると、
-  `--audition-presets <dir> Wavetable` の 52 本 (と取り込みテーブルを使う `--state`) が、
-  32bit float で書き出してもビットまで一致する (2026-12)。出荷ビルド (FMA あり) とは 51 本が
-  最大 2e-5 (-94 dBFS) までずれ、Feedback warp を使う Bass: Growl だけは軌道が分かれて 0.42 ずれる。
-  これは C++ どうしでも FMA の有無だけで同じだけずれる。
+- 比べ方: C++ を `-ffp-contract=off` でビルドすると、Rust 版とビットまで一致した (2026-12、
+  `--audition-presets <dir> Wavetable` の 52 本と、取り込みテーブルを使う `--state`)。出荷ビルド
+  (FMA あり) とは 51 本が最大 2e-5 (-94 dBFS) までずれ、Feedback warp を使う Bass: Growl だけは
+  軌道が分かれて 0.42 ずれる。これは C++ どうしでも FMA の有無だけで同じだけずれる。いまはアプリが
+  C++ の Wavetable を鳴らさないので、比べるのは `carve-core/reference/wavetable` (自前で
+  `-ffp-contract=off` のビルドを作る) だけになり、そのための CMake のオプション
+  (`CARVE_WAVETABLE_NO_FMA`) はなくした。
 - 速さ: プラグインの `applyToBuffer` の合計時間で、Rust は出荷の C++ と同程度 (+5%、ばらつきの範囲)、
   FMA なしの C++ より 15% 速い。
 - サイズ: アプリの実行ファイルが +3.2 MB (strip 後 +2.0 MB)。carve-core の静的ライブラリは

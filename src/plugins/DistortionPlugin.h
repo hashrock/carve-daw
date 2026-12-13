@@ -11,8 +11,7 @@ namespace carve::plugins
 // sound is kernels::distortion. Being internal, its settings live in the
 // .carve as plain properties and a song opens on a machine that has never
 // scanned a plugin.
-// The sound: carve-core's port of kernels::distortion::Distortion where the build links carve-core,
-// the C++ itself where it does not (kernels/plugin/RustPort.h).
+// The sound: carve-core's port of kernels::distortion::Distortion (kernels/plugin/RustPort.h).
 using DistortionKernel = kernels::Ported<kernels::distortion::Distortion>;
 
 struct DistortionPlugin : PluginType<DistortionKernel>

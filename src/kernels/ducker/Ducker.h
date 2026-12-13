@@ -42,8 +42,6 @@ public:
         // already has costs a comparison and nothing else, so the sync can
         // call this on every pass.
         void setTriggers (std::vector<Trigger>);
-        std::vector<Trigger> getTriggers() const;
-        bool hasTriggers() const;
 
         // The gain the last block ended on (1 = untouched), and how long
         // before that block's end the last kick note was (negative when there

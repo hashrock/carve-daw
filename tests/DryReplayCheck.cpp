@@ -284,12 +284,6 @@ int runDryReplayCheck (const juce::File& songFile)
            sameAgain == compared);
     return failures;
 }
-#else
-int runDryReplayCheck (const juce::File&)
-{
-    std::cerr << "--check-dry-replay needs a build with carve-core (CARVE_RUST_WAVETABLE)\n";
-    return 1;
-}
 #endif
 
 } // namespace carve::test
