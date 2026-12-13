@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Wavetable のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveWavetable">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Wavetable</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Wavetable (ウェーブテーブル)</h1>
+
+<p>
+Wavetable は、<b>波の形を少しずつ変えながら鳴らせる</b>シンセサイザーです。
+ふつうのシンセ (たとえば <a href="../slate/">Slate</a>) は、のこぎり波や四角い波など、決まった形の波を鳴らします。
+Wavetable は、形の違う波を何十枚も順番に並べた<b>ウェーブテーブル</b> (波の表) を持っていて、その中のどこを鳴らすかを動かせます。
+動かすと音色がなめらかに変わっていくので、うねるベースや、表情の変わるパッドが作れます。
+</p>
+<p>
+右のパネルでは、アプリの Wavetable と同じつまみを、横向きのスライダーで動かせます (アプリの画面は、つまみと波の絵でできています)。
+「音を出す」を押してから「Loop」をオンにすると、フレーズを流しながら試せます。
+Preset のメニューには、アプリと同じ工場出荷時の音が 50 種類以上並んでいます。まずはいくつか聴いてみて、気に入った音のつまみを動かしてみるのがおすすめです。
+スライダーはダブルクリックで元の値に戻ります。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>音の通り道</h2>
+<ol>
+  <li><b>OSC A・OSC B</b> (オシレーター): ウェーブテーブルを鳴らす 2 つの音源。</li>
+  <li><b>Sub</b> と <b>Noise</b>: 1 オクターブ下などの低い音と、シャーという雑音を足す。</li>
+  <li><b>Filter</b>: 全部をまとめて、高い成分や低い成分を削る。</li>
+  <li><b>Amp</b>: 鍵盤を押してから離すまでの音量の変わり方を決める。</li>
+  <li><b>Voice</b>: 同時に鳴らす数、音の移り方、全体の音量。</li>
+</ol>
+<p>
+これとは別に、<b>Env 2・Env 3</b> (エンベロープ) と <b>LFO 1・LFO 2</b> が「動かす係」で、<b>Mod</b> (モジュレーション) の 8 つの欄で、どの係がどのつまみを動かすかを決めます。
+</p>
+
+<h2>OSC A と OSC B: ウェーブテーブルを鳴らす</h2>
+<p>
+<b>On</b> でオシレーターを使うかどうか、<b>Table</b> でどのウェーブテーブルを鳴らすかを選びます。
+テーブルは 64 種類あり、「Basic」(基本の波)、「Analog」(アナログシンセ風)、「FM &amp; Sync」(金属的・攻撃的な音)、「Drive」(歪んだ音)、「Phase」(昔のデジタルシンセ風)、「Vocal」(人の声のような音)、「Digital」(ベルやガラスのような音)、「Instrument」(楽器の音色) に分かれています。
+</p>
+<dl>
+  <dt>Position</dt>
+  <dd>テーブルの中のどの波を鳴らすか。0% が最初の波、100% が最後の波です。これが Wavetable のいちばん大事なつまみです。たとえば「Basic Shapes」は、サイン波 → 三角波 → のこぎり波 → 四角い波の順に並んでいます。</dd>
+  <dt>Semitones と Fine</dt>
+  <dd>音の高さを半音単位と、半音の 100 分の 1 (セント) 単位でずらします。OSC B を -12 (1 オクターブ下) や +7 (5 度上) にして重ねるのが定番です。</dd>
+  <dt>Level と Pan</dt>
+  <dd>そのオシレーターの音量と、左右の位置。</dd>
+</dl>
+<p>
+  <button data-set='{"aTable":0,"aPos":0}' data-play="loop">Basic Shapes, 0%: サイン波</button>
+  <button data-set='{"aTable":0,"aPos":0.666667}' data-play="loop">67%: のこぎり波</button>
+  <button data-set='{"aTable":38,"aPos":0.3}' data-play="loop">Vowels: 声のような波</button>
+  <button data-set='{"aTable":50,"aPos":0.5}' data-play="loop">Bell: ベルのような波</button>
+</p>
+<p class="note">
+Loop を流しながら Position のスライダーをゆっくり動かすと、ウェーブテーブルの「音色が移り変わる」感じがよくわかります。
+</p>
+
+<h3>Warp: 波をさらに曲げる</h3>
+<p>
+<b>Warp Mode</b> で曲げ方を選び、<b>Warp</b> のつまみでどれだけ曲げるかを決めます。テーブルの波をそのまま鳴らすのではなく、読み出し方を変えて新しい音色を作ります。
+</p>
+<ul>
+  <li><b>Sync</b>: 波を何倍も速く読み、途中で頭に戻す。ハードシンクと呼ばれる、ギラギラした音。</li>
+  <li><b>Bend</b>: 波の前半を縮め、後半を伸ばす。音色が明るく、鼻にかかったようになる。</li>
+  <li><b>PWM</b>: 波の前半と後半の長さの割合を変える。四角い波のパルス幅を変えるのと同じ効果。</li>
+  <li><b>Mirror</b>: 波を折り返して左右対称にする。</li>
+  <li><b>FM (other)</b>: もう一方のオシレーター (A なら B) の音で、読み出す位置を揺らす。金属的な音やベルの音。</li>
+  <li><b>Feedback</b>: 自分の出した音で、自分の読み出す位置を揺らす。ざらついた音になる。</li>
+  <li><b>Fold</b>: 波を大きくして、はみ出したところを折り返す。倍音が増えて、硬く派手な音になる。</li>
+</ul>
+<p>
+  <button data-set='{"aTable":0,"aPos":0.666667,"aWarp":1,"aWarpAmt":0.5}' data-play="loop">Sync 50%</button>
+  <button data-set='{"aTable":0,"aPos":0,"aWarp":7,"aWarpAmt":0.6}' data-play="loop">サイン波を Fold</button>
+  <button data-set='{"aTable":0,"aPos":0.666667,"aWarp":0,"aWarpAmt":0}' data-play="loop">Warp なし</button>
+</p>
+
+<h3>Unison: 何人分で鳴らすか</h3>
+<p>
+<b>Voices</b> (アプリでは Unison) を 2 以上にすると、1 つの音を、少しずつ高さのずれた何本もの波で同時に鳴らします。合唱やストリングスのように厚く、広がった音になります。
+</p>
+<dl>
+  <dt>Detune</dt><dd>何本もの波の、高さのずらし具合。上げるほど揺れが大きく、にぎやかになります。</dd>
+  <dt>Blend</dt><dd>真ん中の波と、外側 (いちばんずれた) の波の音量の割合。下げると、真ん中の波が中心になり、芯のある音になります。</dd>
+  <dt>Width</dt><dd>ずれた波を左右にどれだけ広げるか。0% で真ん中に集まり、100% でいっぱいに広がります。ベースは狭めにすると、低音がぼやけません。</dd>
+  <dt>Phase と Random Phase</dt><dd>鍵盤を押したとき、波をどこから鳴らし始めるか。Random Phase を上げると、毎回ばらばらの位置から始まり、自然な厚みが出ます。0% にすると毎回同じ位置から始まり、アタックがそろいます (キックやベースのアタックをそろえたいとき)。</dd>
+</dl>
+<p>
+  <button data-set='{"aTable":0,"aPos":0.666667,"aVoices":1}' data-play="loop">1 本</button>
+  <button data-set='{"aTable":0,"aPos":0.666667,"aVoices":7,"aDetune":0.35,"aBlend":0.8,"aWidth":1}' data-play="loop">7 本: スーパーソウ</button>
+</p>
+
+<h2>Sub と Noise</h2>
+<p>
+<b>Sub</b> は、鳴らしている音より低い音を足す小さなオシレーターです。<b>On</b> で使い、形 (Sine、Triangle、Saw、Square) と、何オクターブ下か (-2 oct、-1 oct、0 oct) を選び、<b>Level</b> で音量を決めます。
+ベースの土台を太くするのによく使います。
+</p>
+<p>
+<b>Noise</b> は、「シャー」という雑音を足します。<b>Level</b> で音量、<b>Colour</b> で音色を決めます。Colour を下げるとこもった「ゴー」、上げると細かい「シー」になります。
+少しだけ足すと、息の音やアナログらしいざらつきになります。
+</p>
+<p>
+  <button data-set='{"subOn":1,"subShape":0,"subOctave":-1,"subLevel":0.6}' data-play="loop">Sub を足す (1 オクターブ下のサイン波)</button>
+  <button data-set='{"noiseOn":1,"noiseLevel":0.2,"noiseColour":0.7}' data-play="loop">Noise を少し足す</button>
+</p>
+
+<h2>Filter: 音色を削る</h2>
+<p>
+<b>Filter Type</b> で、どんなふうに削るかを選びます。<b>Low 12・Low 24</b> は高い音を削り (ローパス)、<b>High 12・High 24</b> は低い音を削ります (ハイパス)。<b>Band</b> はある高さのまわりだけを残し、<b>Notch</b> はある高さだけを削ります。
+12 と 24 は削り方の急さで、24 のほうが急です。<b>Off</b> だとフィルターを通しません。
+</p>
+<dl>
+  <dt>Cutoff</dt><dd>どこから削るか。ローパスなら、下げるほど音がこもって暗くなります。</dd>
+  <dt>Resonance</dt><dd>Cutoff のあたりを強調します。上げると「ミョーン」というクセのある音になります。</dd>
+  <dt>Drive</dt><dd>フィルターに入る前に音を歪ませます。太く、荒々しくなります。</dd>
+  <dt>Key Track</dt><dd>高い鍵盤ほど Cutoff を上げます。上げておくと、高い音がこもりすぎず、低い音から高い音まで明るさがそろいます。</dd>
+  <dt>Filter Env (アプリでは Env 2)</dt><dd>Env 2 の動きで Cutoff を動かす量。プラスなら鍵盤を押した瞬間に明るく開いて、だんだん閉じます。プラック (はじく音) のいちばん基本の作り方です。</dd>
+</dl>
+<p>
+  <button data-set='{"filterType":2,"cutoff":600,"resonance":0.3,"filterEnv":0}' data-play="loop">Low 24, 600 Hz: こもった音</button>
+  <button data-set='{"filterType":2,"cutoff":500,"resonance":0.25,"filterEnv":0.6,"env2A":0,"env2D":0.2,"env2S":0,"ampS":0,"ampD":0.4}' data-play="loop">Env 2 で開く: プラック</button>
+  <button data-set='{"filterType":0}' data-play="loop">Filter Off</button>
+</p>
+
+<h2>Amp、Env 2、Env 3: 時間の変化</h2>
+<p>
+どれも <b>A・D・S・R</b> の 4 つで、鍵盤を押してから離すまでの変化の形を決めます。
+<b>Attack</b> は押してからいちばん大きくなるまでの時間、<b>Decay</b> はそこから下がるまでの時間、<b>Sustain</b> は押し続けている間の大きさ、<b>Release</b> は離してから消えるまでの時間です。
+</p>
+<p>
+<b>Amp</b> は音量の変化です。Attack を長くするとふわっと立ち上がるパッドに、Sustain を 0 にして Decay を短くすると、はじいてすぐ消えるプラックになります。
+<b>Env 2</b> はフィルターの開き具合 (Filter Env) を動かし、Mod の欄で別のつまみにもつなげます。<b>Env 3</b> は Mod の欄でだけ使う、もう 1 つのエンベロープです。
+</p>
+<p>
+  <button data-set='{"ampA":0.6,"ampD":1,"ampS":1,"ampR":1.5}' data-play="loop">ゆっくり立ち上がる (パッド)</button>
+  <button data-set='{"ampA":0,"ampD":0.3,"ampS":0,"ampR":0.2}' data-play="loop">すぐ消える (プラック)</button>
+</p>
+
+<h2>LFO と Mod: つまみを自動で動かす</h2>
+<p>
+<b>LFO</b> は、ゆっくり繰り返す揺れです。<b>Shape</b> で揺れの形 (Sine、Triangle、Saw Up、Saw Down、Square、S&amp;H (段々にランダム)、Smooth (なめらかにランダム)) を選び、<b>Rate</b> で速さを決めます。
+<b>Sync</b> を Hz 以外 (1/4、1/8 など) にすると、曲のテンポに合わせて揺れます。<b>Retrigger</b> をオンにすると、鍵盤を押すたびに揺れが最初から始まります。
+</p>
+<p>
+<b>Mod 1〜8</b> の欄で、<b>Source</b> (動かす係: Env 2、Env 3、LFO 1、LFO 2、Velocity (鍵盤の強さ)、Note (鍵盤の高さ)、Mod Wheel、Random (押すたびにランダム)) と、
+<b>Destination</b> (動かされるつまみ: 各オシレーターの Position・Warp・Pitch・Level・Detune、Sub Level、Noise Level、Cutoff、Resonance、Drive、LFO の速さ、Pan、Amp) を選び、<b>Amount</b> でどれだけ動かすかを決めます。
+Amount はマイナスにもでき、そのときは逆向きに動きます。
+</p>
+<p>
+  <button data-set='{"filterType":2,"cutoff":300,"resonance":0.45,"lfo1Shape":0,"lfo1Sync":6,"lfo1Retrig":1,"m1Src":3,"m1Dst":13,"m1Amt":0.45}' data-play="loop">LFO 1 → Cutoff (1/8): ワブルベース</button>
+  <button data-set='{"aTable":38,"lfo2Rate":0.3,"lfo2Sync":0,"m2Src":4,"m2Dst":1,"m2Amt":0.5}' data-play="loop">LFO 2 → A Position: 声がゆっくり変わる</button>
+  <button data-set='{"m1Amt":0,"m2Amt":0}' data-play="loop">Mod を外す</button>
+</p>
+<p class="note">
+Position を LFO やエンベロープで動かすのが、Wavetable らしい使い方です。Env 2 → A Position にすると、鳴らした瞬間だけ音色が変わる、表情のあるアタックになります。
+</p>
+
+<h2>Voice: 鳴らし方と全体の音量</h2>
+<dl>
+  <dt>Polyphony</dt><dd>同時に鳴らせる音の数。1 (アプリでは Mono) にすると、1 音ずつしか鳴りません。ベースやリードは 1 音にすることが多いです。</dd>
+  <dt>Legato</dt><dd>オンにすると、前の音を押したまま次の音を押したとき、エンベロープを最初からやり直さず、なめらかにつながります。</dd>
+  <dt>Glide</dt><dd>次の音の高さへ、すべるように移る時間。0 だとすぐに移ります。</dd>
+  <dt>Velocity</dt><dd>鍵盤の強さで音量がどれだけ変わるか。0% だと、どの強さでも同じ音量です。</dd>
+  <dt>Volume</dt><dd>全体の音量。</dd>
+  <dt>Bend Range</dt><dd>ピッチベンドで動く幅 (半音)。</dd>
+</dl>
+
+<h2>よくある使い方</h2>
+<ul>
+  <li><b>ベース</b>: Polyphony 1、Legato オン、Sub を足す。Width を狭めにして低音をまんなかに。Preset の「Bass:」が参考になります。</li>
+  <li><b>スーパーソウのリード</b>: Basic Shapes ののこぎり波 (67%) で Voices を 7〜9、Detune を 30〜40%。</li>
+  <li><b>動くパッド</b>: Attack と Release を長く。LFO をゆっくりにして Position につなぐと、音色がずっと移り変わります。</li>
+  <li><b>プラック</b>: Amp の Sustain を 0、Decay を短く。Env 2 でフィルターを開きます。</li>
+</ul>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Bass": [[0,36,110,2],[3,36,80,1],[6,48,100,1],[8,36,110,2],[10,39,90,1],[12,43,100,2],[14,46,90,1]],
+  "Chords": [[0,48,90,7],[0,55,90,7],[0,58,90,7],[0,63,90,7],[8,44,90,7],[8,51,90,7],[8,55,90,7],[8,60,90,7]],
+  "Arp": [[0,60,100,1],[1,67,80,1],[2,72,90,1],[3,75,80,1],[4,79,100,1],[5,75,80,1],[6,72,90,1],[7,67,80,1],[8,56,100,1],[9,63,80,1],[10,68,90,1],[11,72,80,1],[12,75,100,1],[13,72,80,1],[14,68,90,1],[15,63,80,1]],
+  "Held note": [[0,48,100,16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

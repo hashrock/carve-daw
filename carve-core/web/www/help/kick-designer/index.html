@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Kick Designer のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveGabberKick">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Kick Designer</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Kick Designer (キックデザイナー)</h1>
+
+<p>
+Kick Designer は、<b>キック (バスドラム) を 1 つだけ作る</b>ための楽器です。
+とくに、ガバやハードコア、ハードスタイルのような、<b>歪ませて伸ばした太いキック</b>を作るのが得意です。
+もちろん、歪みを弱くすれば、テクノやハウスのすっきりしたキックも作れます。
+</p>
+<p>
+右のパネルでは、アプリの Kick Designer と同じつまみを、横向きのスライダーで動かせます (アプリの画面には、音の高さと音量の変わり方のグラフ、歪みの曲線、できたキックの波形も出ます)。
+「音を出す」を押してから「Loop」をオンにすると、4 つ打ちのキックが流れます。
+Preset のメニューには、アプリと同じ工場出荷時のキックが並んでいます。まず全部聴いてみると、このキックでどんな音が作れるかがわかります。
+</p>
+
+<h2>しくみ: 作ってから鳴らす</h2>
+<p>
+キックの音は、次の順番で作られます。
+</p>
+<ol>
+  <li><b>KICK</b>: 高いところから一気に下がるサイン波 (ドゥン、という胴の音) に、カチッという<b>クリック</b>と、シャッという<b>ノイズ</b>を足す。</li>
+  <li><b>DRIVE STAGES</b>: その音を、何段もの「歪ませる装置」に順番に通す。</li>
+  <li><b>OUTPUT</b>: できた音の大きさをそろえる。</li>
+</ol>
+<p>
+ふつうのシンセは鍵盤を押すたびにその場で音を計算しますが、Kick Designer は、つまみを動かしたときにキック 1 発分の音を<b>先に作っておき</b>、鍵盤を押すとそれを鳴らします。
+強い歪みを何段も重ねて、最後に音の大きさをそろえるには、キック全体ができあがっている必要があるからです。
+</p>
+<p>
+鍵盤は <b>C1 (ノート番号 36)</b> で、作ったとおりの高さで鳴ります。ほかの鍵盤を押すと、サンプラーのように高さ (と長さ) が変わります。
+新しく叩くと、前のキックは短くフェードアウトして止まります (2 発重ねると大きくなりすぎるため)。
+</p>
+
+<h2>KICK: 胴の音とアタック</h2>
+<h3>音の高さの変わり方</h3>
+<p>
+キックの「ドゥン」は、叩いた瞬間は高く、すぐに低いところまで下がるサイン波です。この下がり方を 3 つのつまみで決めます。
+</p>
+<dl>
+  <dt>Tune</dt><dd>最後に落ち着く高さ (Hz)。キックの音程で、曲のキーに合わせると低音がまとまります。55 Hz がだいたい A (ラ) です。</dd>
+  <dt>Sweep</dt><dd>叩いた瞬間に、Tune よりどれだけ高いところから始まるか (Hz)。大きいほど「ズドン」と勢いのあるアタックになります。0 にすると高さが変わらず、ただの低いサイン波になります。</dd>
+  <dt>Pitch Decay</dt><dd>高いところから Tune まで下がる速さ。短いと「カッ」と締まったアタック、長いと「ビョン」という、レーザーのような音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"base":55,"sweep":180,"pitchDecay":0.012}' data-play="36" data-length="400">ふつう</button>
+  <button data-set='{"sweep":500,"pitchDecay":0.008}' data-play="36" data-length="400">Sweep を大きく、速く</button>
+  <button data-set='{"sweep":300,"pitchDecay":0.06}' data-play="36" data-length="400">Pitch Decay を長く (ビョン)</button>
+  <button data-set='{"base":45}' data-play="36" data-length="400">Tune 45 Hz (低め)</button>
+</p>
+
+<h3>音量の変わり方</h3>
+<dl>
+  <dt>Attack</dt><dd>音が鳴り始めてから、いちばん大きくなるまでの時間 (0〜10 ミリ秒)。ほんの少し伸ばすと、アタックの「プチッ」というノイズが消えます。</dd>
+  <dt>Length</dt><dd>キック全体の長さ。ガバやハードスタイルのように、尾を長く伸ばして低音を響かせるなら長く、速いテンポで細かく刻むなら短くします。</dd>
+</dl>
+
+<h3>Click と Noise</h3>
+<dl>
+  <dt>Click</dt><dd>叩いた瞬間の、ごく短い「カチッ」という高い音 (2.4 kHz)。上げると、ほかの音にうもれずにキックの頭が聞こえます。</dd>
+  <dt>Noise</dt><dd>叩いた瞬間の、短い「シャッ」という雑音。アタックにざらつきと空気感を足します。</dd>
+</dl>
+<p>
+  <button data-set='{"click":0.8,"noise":0.1}' data-play="36" data-length="400">Click を強く</button>
+  <button data-set='{"click":0.1,"noise":0.5}' data-play="36" data-length="400">Noise を強く</button>
+  <button data-set='{"duration":0.3}' data-play="loop">Length 300 ms (短く)</button>
+  <button data-set='{"duration":1.0}' data-play="loop">Length 1 秒 (長く)</button>
+</p>
+
+<h2>DRIVE STAGES: 歪ませる</h2>
+<p>
+Kick Designer の音の個性は、ほとんどここで決まります。
+ステージ (段) を何段でも並べられ、音は上から順に全部を通ります。1 つのステージは、次の 2 つでできています。
+</p>
+<ol>
+  <li><b>DYNAMIC EQ</b>: ある高さのまわりを強めたり弱めたりするイコライザー。強める高さ (<b>start / end</b> の周波数) と量 (start / end の dB) が、キックの頭から終わりまでの間に移っていきます。<b>Q</b> は強める幅で、大きいほど狭くなります。</li>
+  <li><b>歪みの曲線</b> (シェイパー): 入ってきた音の大きさを、曲線のとおりに作り変える。<b>Drive</b> で曲線に入る音の大きさ、<b>Mix</b> で元の音と歪んだ音の割合、<b>Out</b> でステージから出る音の大きさを決めます。</li>
+</ol>
+<p>
+歪みの前に EQ で中高域を持ち上げておくと、その高さが強く歪んで、ガバらしい「ギャン」という鳴りになります。
+EQ の高さを時間で動かすので、頭と尾で歪み方が変わる、動きのあるキックになります。
+</p>
+<p>
+曲線の形は 6 種類から始めて、アプリではそのあと点をドラッグして自由に描き変えられます。
+</p>
+<ul>
+  <li><b>Soft Clip</b>: 大きいところをなめらかに丸める。太く、温かい歪み。</li>
+  <li><b>Hard Clip</b>: 大きいところをすぱっと切る。硬く、荒い歪み。</li>
+  <li><b>Asymmetric</b>: プラスとマイナスで歪み方が違う。偶数倍音が増えて、ざらっとした、インダストリアルな音。</li>
+  <li><b>Wavefold</b>: はみ出したところを折り返す。金属的で、うなるような音。</li>
+  <li><b>Rectifier</b>: マイナスを裏返す。オクターブ上の成分が出て、こもったような荒れ方をする。</li>
+  <li><b>Linear</b>: 曲げない (EQ だけを使いたいとき)。</li>
+</ul>
+<p>
+  <button data-set='{"stages":"[]"}' data-play="36" data-length="500">ステージなし (歪ませない)</button>
+  <button data-set='{"stages":"[{\"shape\":\"Soft Clip\",\"drive\":12}]"}' data-play="36" data-length="500">Soft Clip 1 段</button>
+  <button data-set='{"stages":"[{\"shape\":\"Hard Clip\",\"drive\":18}]"}' data-play="36" data-length="500">Hard Clip 1 段</button>
+  <button data-set='{"stages":"[{\"shape\":\"Wavefold\",\"drive\":10,\"mix\":0.6}]"}' data-play="36" data-length="500">Wavefold</button>
+  <button data-set='{"stages":"[{\"shape\":\"Soft Clip\",\"drive\":12},{\"shape\":\"Hard Clip\",\"drive\":12,\"startFreq\":2500,\"endFreq\":800}]"}' data-play="36" data-length="500">2 段重ねる</button>
+</p>
+<p class="note">
+このページでは、ステージはパネルの「Stages (JSON)」の欄に文字で表示されます。直接書き換えることもできますが、ふつうは上のボタンか Preset で選ぶのが簡単です。
+アプリでは、ステージがタブで並び、つまみと曲線で編集できます。ステージの順番の入れ替えやオン・オフもアプリでできます。
+</p>
+
+<h2>OUTPUT: 大きさをそろえる</h2>
+<p>
+アプリの <b>Normalize</b> がオンだと、できたキックのいちばん大きいところが -1 dBFS になるように大きさをそろえます。
+歪みを強くしても弱くしても、同じくらいの大きさで鳴るので、音色だけを比べられます。
+<b>Output</b> は、そのあとの音量 (dB) です。上げすぎて -0.1 dBFS を超えそうなときは、自動で下げられます (アプリの波形の下に、ピークの大きさと、下げたかどうかが出ます)。
+</p>
+<p>
+アプリの <b>Export</b> ボタンで、作ったキックを WAV ファイルに書き出せます。ほかのサンプラーやドラムキットで使えます。
+</p>
+
+<h2>よくある使い方</h2>
+<ul>
+  <li><b>ガバ・ハードコア</b>: BPM 170〜200。Length 0.4〜0.7 秒。Soft Clip や Asymmetric を強めに。Preset の「Oldschool Gabber」「Industrial」「Modern Hardcore」から始めるとよいです。</li>
+  <li><b>フレンチコア</b>: さらに速いテンポで、Length を 0.3 秒くらいに短く、Click を強めに (Preset「Frenchcore Tight」)。</li>
+  <li><b>ハードスタイル</b>: BPM 150 前後。Pitch Decay を少し長くし、Length を 0.9 秒くらいまで伸ばして、尾の低音に音程を持たせます (Preset「Hardstyle Long Tail」)。</li>
+  <li><b>テクノ・ハウス</b>: ステージを 1 段、Drive を弱めに。Length は 0.3〜0.5 秒 (Preset「Techno Punch (clean)」)。</li>
+  <li>キックの <b>Tune</b> を曲のキーの音に合わせると、ベースとぶつからず、低音がまとまります。</li>
+</ul>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="180"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Four on the floor": [[0,36,115,1],[4,36,115,1],[8,36,115,1],[12,36,115,1]],
+  "Offbeat fill": [[0,36,115,1],[4,36,115,1],[8,36,115,1],[11,36,100,1],[12,36,115,1],[14,36,105,1]],
+  "One hit": [[0,36,115,1]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

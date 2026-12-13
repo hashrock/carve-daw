@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/Exchange.h"
 #include "../plugin/PluginKernel.h"
 #include "WavetableEngine.h"
@@ -31,6 +32,12 @@ public:
 
     // In Param order, so a parameter's index is its Param.
     static const std::array<ParameterInfo, numParams> parameters;
+
+    // No knobs here: the table only names the help page, for the editor's
+    // "?". The editor itself (WavetableEditor: the oscillators' tables, the
+    // modulation matrix, the choices that are not parameters) is drawn by
+    // hand, and the web draws a control per parameter and choice.
+    static const layout::EditorLayout editorLayout;
 
    #ifdef CARVE_RUST_WAVETABLE
     using SynthEngine = rust::Engine;

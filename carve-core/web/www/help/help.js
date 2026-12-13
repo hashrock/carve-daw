@@ -1,7 +1,8 @@
 // A help page: an article on one generator or effect, with that type's own
 // editor beside it, playing through carve-core's wasm. The page says which
 // type it is about (<body data-type="carveDrumSynth">); the editor is drawn
-// from the type's layout table (layout.js), the sound is the app's (audio.js).
+// from the type's layout table (layout.js), or as the playground's sliders
+// for a type without one (controls.js); the sound is the app's (audio.js).
 //
 // An effect's page also names what plays into it: a generator and one of its
 // factory presets (<body data-type="carveFilter" data-source="carveWavetable"
@@ -18,6 +19,7 @@
 // .carvepreset" hands it to the app, as the playground does.
 
 import { renderLayout } from "../layout.js";
+import { renderControls } from "../controls.js";
 import { createAudio } from "../audio.js";
 import { loadEffectWasm, effectGraph, valuesOf } from "../effects.js";
 
@@ -108,13 +110,17 @@ async function ensureAudio() {
 const noteOn = (n, v = 110) => ensureAudio().then(() => { post({ type: "midi", data: [0x90, n, v] }); editor.lightPad(n, true); });
 const noteOff = (n) => { post({ type: "midi", data: [0x80, n, 0] }); editor.lightPad(n, false); };
 
-const editor = renderLayout(generator.layout, generator.params, {
-  value: (property) => patch[property],
-  set: setProp,
-  padDown: (note) => noteOn(note),
-  padUp: (note) => noteOff(note),
-  graph: effect ? (name, xs) => effectGraph(type, name, valuesOf(effect, patch), audio?.ctx.sampleRate ?? 48000, xs) : undefined,
-});
+// A type with no layout table (Wavetable, Kick Designer) gets the
+// playground's sliders instead.
+const editor = generator.layout
+  ? renderLayout(generator.layout, generator.params, {
+      value: (property) => patch[property],
+      set: setProp,
+      padDown: (note) => noteOn(note),
+      padUp: (note) => noteOff(note),
+      graph: effect ? (name, xs) => effectGraph(type, name, valuesOf(effect, patch), audio?.ctx.sampleRate ?? 48000, xs) : undefined,
+    })
+  : renderControls(generator, { value: (property) => patch[property], set: setProp });
 el("editor").append(editor.element);
 
 if (el("bypass")) {

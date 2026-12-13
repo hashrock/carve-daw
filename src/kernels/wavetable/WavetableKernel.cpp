@@ -55,6 +55,10 @@ namespace
 
 const std::array<ParameterInfo, numParams> WavetableKernel::parameters = makeParameters();
 
+const layout::EditorLayout WavetableKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "wavetable", .parameters = parameters, .items = {}
+};
+
 void WavetableKernel::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

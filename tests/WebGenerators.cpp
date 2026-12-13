@@ -450,12 +450,19 @@ int dumpWebGenerators (const juce::File& file)
     if (auto* d = list.getReference (list.size() - 1).getDynamicObject())
         d->setProperty ("phrases", vocalPhrases());
 
-    // The layouts, for the types that have one (plugins/EditorLayouts.h).
+    list.add (generator ("carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
+
+    // The layouts, for the types that have one (plugins/EditorLayouts.h). A
+    // table with no items for a type that has knobs only names the app's
+    // help page (Wavetable, Kick Designer): the page keeps drawing a control
+    // per parameter for those, so it gets no layout. One with no items for a
+    // type with no knobs goes with a panel of the page's own (SF2, Break)
+    // and is kept.
     for (auto& g : list)
         if (auto* d = g.getDynamicObject())
             if (const auto* layout = plugins::findEditorLayout (d->getProperty ("type").toString()))
-                d->setProperty ("layout", layoutOf (*layout));
-    list.add (generator ("carveGabberKick", "Kick Designer", gabberKickParams(), juce::Array<juce::var>()));
+                if (! layout->items.empty() || d->getProperty ("params").size() == 0)
+                    d->setProperty ("layout", layoutOf (*layout));
 
     // The effects with a layout table: those are the ones carve-core plays
     // (a port comes with its table), and so the ones the page can put after

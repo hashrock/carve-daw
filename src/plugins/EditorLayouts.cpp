@@ -24,6 +24,8 @@
 #include "kernels/breakslicer/BreakSlicer.h"
 #include "kernels/sampler/Sampler.h"
 #include "kernels/slate/Slate.h"
+#include "kernels/wavetable/WavetableKernel.h"
+#include "GabberKickKernel.h"
 #include "AcousticDrumsKernel.h"
 #include "ElectricBassKernel.h"
 #include "PianoKernel.h"
@@ -60,7 +62,9 @@ namespace
         &kernels::effects::Equaliser::editorLayout,
         &kernels::ducker::Ducker::editorLayout,
         // Instruments.
+        &kernels::wt::WavetableKernel::editorLayout,
         &kernels::slate::Slate::editorLayout,
+        &GabberKickKernel::editorLayout,
         &ElectricBassKernel::editorLayout,
         &AcousticDrumsKernel::editorLayout,
         &PianoKernel::editorLayout,

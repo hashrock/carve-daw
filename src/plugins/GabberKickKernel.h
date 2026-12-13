@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/Exchange.h"
 #include "kernels/plugin/PluginKernel.h"
 
@@ -28,6 +29,11 @@ public:
     // The patch is not automatable: it lives in the PLUGIN element as the
     // plugin's own properties.
     static const std::array<kernels::ParameterInfo, 0> parameters;
+
+    // No knobs here: the table only names the help page, for the editor's
+    // "?". The editor itself (GabberKickEditor: the knobs, the drive stages,
+    // the waveform) is drawn by hand.
+    static const kernels::layout::EditorLayout editorLayout;
 
     static constexpr int rootNote = 36;
 

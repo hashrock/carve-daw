@@ -5,8 +5,8 @@
 // The patch is the PLUGIN element's properties, the same map a .carvepreset
 // holds, so a sound made here goes back into the app as a preset file.
 
-import { toProportion, fromProportion, format } from "./values.js";
 import { renderLayout } from "./layout.js";
+import { renderControls } from "./controls.js";
 import { compileWasm, createAudio } from "./audio.js";
 import { loadEffectWasm, effectGraph, isPorted, valuesOf } from "./effects.js";
 
@@ -57,22 +57,6 @@ function setStatus(text, error = false) {
 
 // ---------------------------------------------------------------------------
 // Controls
-
-function groupOf(g, name) {
-  if (g.type === "carveGabberKick") return "Kick";
-  const m = name.match(/^(A|B|Sub|Noise|Amp|Env \d|LFO \d|Mod \d+)\b/);
-  if (m) return m[1];
-  if (/^(Cutoff|Resonance|Filter|Key Track)/.test(name)) return "Filter";
-  if (/^(Closed|Open) Hat/.test(name)) return "Hats";
-  if (g.type === "carveWavetable") return "Voice";
-  return name.split(" ")[0];
-}
-
-function shortName(group, name) {
-  return name.startsWith(group + " ") ? name.slice(group.length + 1) : name;
-}
-
-const controls = new Map(); // property -> { update(value) }
 
 let layoutEditor = null;
 
@@ -325,12 +309,10 @@ function buildControls() {
   const g = gen();
   const root = el("controls");
   root.replaceChildren();
-  controls.clear();
   layoutEditor = null;
   root.classList.toggle("has-layout", !!g.layout);
 
-  // A type with a layout table is drawn as the app draws it (layout.js);
-  // the rest get a slider per parameter.
+  // A type with a layout table is drawn as the app draws it (layout.js).
   if (g.layout) {
     layoutEditor = renderLayout(g.layout, g.params, {
       value: (property) => patch()[property],
@@ -347,106 +329,14 @@ function buildControls() {
     return;
   }
 
-  const groups = new Map();
-  const groupEl = (name) => {
-    if (!groups.has(name)) {
-      const div = document.createElement("div");
-      div.className = "group";
-      div.innerHTML = `<h3></h3>`;
-      div.firstChild.textContent = name;
-      groups.set(name, div);
-      root.append(div);
-    }
-    return groups.get(name);
-  };
-
-  // Choices first within their group (an osc's table before its knobs).
-  for (const c of g.choices) groupEl(groupOf(g, c.name)).append(choiceControl(c, shortName(groupOf(g, c.name), c.name)));
-  for (const p of g.params) groupEl(groupOf(g, p.name)).append(paramControl(p, shortName(groupOf(g, p.name), p.name)));
-
-  if (g.type === "carveGabberKick") root.append(stagesEditor());
+  // The rest get a slider per parameter (controls.js).
+  layoutEditor = renderControls(g, { value: (property) => patch()[property], set: setProp });
+  root.append(...layoutEditor.element.children);
   refreshControls();
-}
-
-function paramControl(p, label) {
-  const row = document.createElement("div");
-  row.className = "param";
-  row.innerHTML = `<label></label><input type="range" min="0" max="1000" step="1"><span class="value"></span>`;
-  const [lab, slider, value] = row.children;
-  lab.textContent = label;
-  lab.title = `${p.name} (${p.property}) — double-click to reset`;
-  slider.oninput = () => setProp(p.property, fromProportion(p, slider.value / 1000));
-  row.ondblclick = () => setProp(p.property, undefined);
-  controls.set(p.property, {
-    update(v) {
-      const current = v ?? p.default;
-      slider.value = Math.round(toProportion(p, current) * 1000);
-      value.textContent = format(p, current);
-      row.classList.toggle("changed", v !== undefined && Math.abs(v - p.default) > 1e-9);
-    },
-  });
-  return row;
-}
-
-function choiceControl(c, label) {
-  const row = document.createElement("div");
-  row.className = "param";
-  row.innerHTML = `<label></label>`;
-  row.firstChild.textContent = label;
-  row.firstChild.title = `${c.name} (${c.property})`;
-  let input;
-  if (c.toggle) {
-    input = document.createElement("input");
-    input.type = "checkbox";
-    input.onchange = () => setProp(c.property, input.checked ? 1 : 0);
-  } else {
-    input = document.createElement("select");
-    c.options.forEach((name, i) => input.add(new Option(name, String(c.first + i))));
-    input.onchange = () => setProp(c.property, Number(input.value));
-  }
-  row.append(input);
-  controls.set(c.property, {
-    update(v) {
-      const current = Number(v ?? c.default);
-      if (c.toggle) input.checked = current !== 0;
-      else input.value = String(Math.trunc(current));
-      row.classList.toggle("changed", v !== undefined && Number(v) !== c.default);
-    },
-  });
-  return row;
-}
-
-// The Kick Designer's drive stages: JSON text in the tree (stagesToJson).
-function stagesEditor() {
-  const div = document.createElement("div");
-  div.className = "group";
-  div.style.gridColumn = "1 / -1";
-  div.innerHTML = `<h3>Stages (JSON)</h3><textarea spellcheck="false"></textarea>`;
-  const area = div.querySelector("textarea");
-  area.oninput = () => {
-    try {
-      const stages = JSON.parse(area.value);
-      if (!Array.isArray(stages)) throw new Error("not an array");
-      area.classList.remove("invalid");
-      setProp("stages", JSON.stringify(stages));
-    } catch {
-      area.classList.add("invalid");
-    }
-  };
-  controls.set("stages", {
-    update(v) {
-      if (document.activeElement === area) return;
-      // Absent, the kick is the first factory preset's (readPatchFromState).
-      const text = v ?? gen().presets.find((p) => p.settings.stages)?.settings.stages ?? "[]";
-      try { area.value = JSON.stringify(JSON.parse(text), null, 1); } catch { area.value = text; }
-    },
-  });
-  return div;
 }
 
 function refreshControls() {
   const p = patch();
-  for (const [prop, c] of controls) c.update(p[prop]);
   layoutEditor?.refresh();
   const area = el("patch-json");
   if (document.activeElement !== area) area.value = JSON.stringify(p, null, 2);
@@ -596,7 +486,6 @@ el("patch-json").oninput = (e) => {
     e.target.classList.remove("invalid");
     state.patches[state.type] = v;
     save();
-    for (const [prop, c] of controls) c.update(v[prop]);
     layoutEditor?.refresh();
     post({ type: "patch", patch: v });
   } catch {
