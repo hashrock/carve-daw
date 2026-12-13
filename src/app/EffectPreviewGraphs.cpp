@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include "Fonts.h"
 
@@ -25,6 +26,25 @@ namespace
     // The detector's history: run this long before what is shown, so its
     // envelope has settled where the picture starts.
     constexpr double warmUpSeconds = 2.0;
+
+    // The dynamics graph's legend, in a row of its own under the seconds.
+    constexpr float legendHeight = 16.0f;
+
+    // A key's coloured square and its name, left to right along `row`.
+    // `line`: drawn as a short line, for what the picture draws as one.
+    void drawKey (juce::Graphics& g, juce::Rectangle<float>& row, juce::Colour colour, const juce::String& name, bool line = false)
+    {
+        g.setColour (colour);
+        const auto swatch = row.removeFromLeft (10.0f);
+        if (line)
+            g.fillRect (swatch.withSizeKeepingCentre (10.0f, 2.0f));
+        else
+            g.fillRect (swatch.withSizeKeepingCentre (8.0f, 8.0f));
+        row.removeFromLeft (3.0f);
+        g.setColour (text);
+        const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
+        g.drawText (name, row.removeFromLeft (width), juce::Justification::centredLeft);
+    }
 
     // A level per this many samples: a few milliseconds at a preview's rate.
     constexpr int stepSamples = 256;
@@ -108,7 +128,9 @@ void DynamicsPreviewGraph::recompute()
         return;
     }
 
-    const auto start = (std::int64_t) std::llround (steppedFrom * rate);
+    // In the render's own samples: it covers a stretch around the playhead,
+    // from song sample signals->start.
+    const auto start = (std::int64_t) std::llround (steppedFrom * rate) - signals->start;
     const auto end = start + (std::int64_t) ((secondsBefore + secondsAfter) * rate);
     // The overlay is what the detector hears when it is the sidechain's source.
     const auto fedToSidechain = source != nullptr && overlay.isNotEmpty() && overlay == source->getSidechainSource();
@@ -116,9 +138,11 @@ void DynamicsPreviewGraph::recompute()
 
     shown = plugins::previewDynamics (*previewer, values, rate, signals->input, side, start, end,
                                       (std::int64_t) (warmUpSeconds * rate), stepSamples);
+    shown.startSeconds += (double) signals->start / rate;
     overlayDb.clear();
     if (! signals->overlay.empty())
-        for (auto at = start; at < std::min<std::int64_t> (end, (std::int64_t) signals->overlay.size()); at += stepSamples)
+        for (auto at = std::max<std::int64_t> (0, start); at < std::min<std::int64_t> (end, (std::int64_t) signals->overlay.size());
+             at += stepSamples)
             overlayDb.push_back (peakDb (std::span<const float> (signals->overlay).subspan (
                 (size_t) at, (size_t) std::min<std::int64_t> (stepSamples, (std::int64_t) signals->overlay.size() - at))));
 
@@ -131,7 +155,10 @@ void DynamicsPreviewGraph::recompute()
 
 juce::Rectangle<float> DynamicsPreviewGraph::plotArea() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedBottom (14.0f);
+    // Room on the left for the levels, on the right for the last second's
+    // label, and under it for the seconds and the legend.
+    return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
+        .withTrimmedBottom (14.0f + legendHeight);
 }
 
 float DynamicsPreviewGraph::levelToY (float db) const
@@ -242,23 +269,12 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     for (size_t i = 0; i < shown.reductionDb.size(); ++i)
         if (shown.startSeconds + (double) i * stepSeconds >= playhead)
             most = std::max (most, shown.reductionDb[i]);
-    auto legend = area.reduced (4.0f, 2.0f).removeFromTop (14.0f);
-    g.setColour (background.withAlpha (0.75f));
-    g.fillRect (legend.withWidth (std::min (legend.getWidth(), 330.0f)));
-    const auto key = [&] (juce::Colour colour, const juce::String& name)
-    {
-        g.setColour (colour);
-        g.fillRect (legend.removeFromLeft (8.0f).withSizeKeepingCentre (8.0f, 8.0f));
-        legend.removeFromLeft (3.0f);
-        g.setColour (text);
-        const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
-        g.drawText (name, legend.removeFromLeft (width), juce::Justification::centredLeft);
-    };
-    key (inputColour.brighter (0.4f), TRANS ("Input"));
-    key (outputColour, TRANS ("Output"));
-    key (reductionColour, TRANS ("Gain reduction") + " " + juce::String (-most, 1) + " dB");
+    auto legend = juce::Rectangle<float> (area.getX(), area.getBottom() + 14.0f, area.getWidth(), legendHeight);
+    drawKey (g, legend, inputColour.brighter (0.4f), TRANS ("Input"));
+    drawKey (g, legend, outputColour, TRANS ("Output"), true);
+    drawKey (g, legend, reductionColour, TRANS ("Gain reduction") + " " + juce::String (-most, 1) + " dB");
     if (! overlayDb.empty())
-        key (overlayColour, TRANS ("Overlay"));
+        drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
 }
 
 //==============================================================================
@@ -282,17 +298,19 @@ bool SpectrumPreview::update (std::span<const float> parameters)
 
     const auto rate = signals->sampleRate;
     const auto playhead = source->getPlayheadSeconds();
-    // From the playhead on, or the song's last seconds when it is past them;
-    // a quarter of a second at a time, so playback does not redo it per frame.
-    const auto songSeconds = (double) signals->input.size() / rate;
-    const auto from = std::floor (std::clamp (playhead, 0.0, std::max (0.0, songSeconds - seconds)) * 4.0) / 4.0;
+    // From the playhead on, or the render's last seconds when it is past
+    // them (the song's, when the render reaches its end); a quarter of a
+    // second at a time, so playback does not redo it per frame.
+    const auto renderFrom = (double) signals->start / rate;
+    const auto renderTo = renderFrom + (double) signals->input.size() / rate;
+    const auto from = std::floor (std::clamp (playhead, renderFrom, std::max (renderFrom, renderTo - seconds)) * 4.0) / 4.0;
     const std::vector<float> values (parameters.begin(), parameters.end());
 
     const auto moved = generation != shownGeneration || ! juce::exactlyEqual (from, shownFrom);
     if (! moved && values == shownWith && ! input.empty())
         return false;
 
-    const auto start = (std::int64_t) std::llround (from * rate);
+    const auto start = (std::int64_t) std::llround (from * rate) - signals->start;
     const auto end = start + (std::int64_t) (seconds * rate);
     binHz = rate / (2.0 * numBins);
     if (moved)
@@ -358,6 +376,36 @@ void SpectrumPreview::paint (juce::Graphics& g, juce::Rectangle<float> area, con
     }
     g.setColour (juce::Colours::white.withAlpha (0.55f));
     g.strokePath (pathOf (output, false), juce::PathStrokeType (1.0f));
+
+    // What each is, in the top right corner.
+    g.setFont (uiFont (fonts::small));
+    std::vector<std::tuple<juce::Colour, juce::String, bool>> keys {
+        { inputColour.brighter (0.4f), TRANS ("Input"), false },
+        { juce::Colours::white.withAlpha (0.7f), TRANS ("Output"), true } };
+    if (! overlay.empty())
+        keys.emplace_back (overlayColour, TRANS ("Overlay"), true);
+    float width = 0.0f;
+    for (const auto& [colour, name, line] : keys)
+        width += 13.0f + (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
+    auto row = area.reduced (4.0f, 2.0f).removeFromTop (14.0f);
+    row = row.removeFromRight (std::min (width, row.getWidth()));
+    g.setColour (background.withAlpha (0.75f));
+    g.fillRect (row.expanded (2.0f, 0.0f));
+    for (const auto& [colour, name, line] : keys)
+        drawKey (g, row, colour, name, line);
+}
+
+void SpectrumPreview::paintFrequencyLabels (juce::Graphics& g, juce::Rectangle<float> area,
+                                            const std::function<float (float)>& hzToX)
+{
+    g.setFont (uiFont (fonts::small));
+    g.setColour (text);
+    for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        g.drawText (hz < 1000.0f ? juce::String ((int) hz) : juce::String ((int) (hz / 1000.0f)) + "k",
+                    juce::Rectangle<float> (hzToX (hz) - 20.0f, area.getBottom(), 40.0f, 16.0f),
+                    juce::Justification::centred);
+    g.drawText (TRANS ("Hz"), juce::Rectangle<float> (area.getRight() - 24.0f, area.getBottom(), 24.0f, 16.0f),
+                juce::Justification::centredRight);
 }
 
 //==============================================================================

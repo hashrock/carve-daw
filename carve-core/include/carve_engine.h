@@ -152,18 +152,21 @@ size_t carve_dry_bytes (const CarveDry*);
 // effect hears, rendered ahead of time for its editor. carve_preview_new
 // takes the song as carve_analysis_new does, the effect's id (an effect
 // spec's "effect") and a track id to show beside it (NULL for none), and
-// rewrites the song to play only what reaches that effect; it prepares it
-// on the UI thread (the host's create and prepare run in it), as
-// carve_preview_free destroys its instruments. carve_preview_run renders it
-// once, on any thread (0, or -1 with err filled). Then
-// carve_preview_signal hands out signal `which` -- 0 what the effect hears,
-// 1 the track beside it (0 samples long when there is none) -- mono, from
-// the song's start, at the song's rate; valid until the preview is freed.
+// rewrites the song to play only what reaches that effect; the host's
+// create and prepare run in it, as its destroy runs in carve_preview_free,
+// on whichever thread calls them. carve_preview_run renders song samples
+// [from, to) -- to 0 for the song's end -- on any thread (0, or -1 with err
+// filled); `cancel`, if not NULL, is read between blocks, and once non-zero
+// the render ends with -1 and err "cancelled". Then carve_preview_signal
+// hands out signal `which` -- 0 what the effect hears, 1 the track beside it
+// (0 samples long when there is none) -- mono from song sample `start`, at
+// the song's rate; valid until the preview is freed.
 typedef struct CarvePreview CarvePreview;
 CarvePreview* carve_preview_new (const char* song_json, const char* effect_id, const char* overlay_track_id,
                                  char* err, size_t err_len);
-int carve_preview_run (CarvePreview*, char* err, size_t err_len);
-int carve_preview_signal (const CarvePreview*, int which, const float** data, size_t* length, double* sample_rate);
+int carve_preview_run (CarvePreview*, uint64_t from, uint64_t to, const int32_t* cancel, char* err, size_t err_len);
+int carve_preview_signal (const CarvePreview*, int which, const float** data, size_t* length, double* sample_rate,
+                          uint64_t* start);
 void carve_preview_free (CarvePreview*);
 
 #ifdef __cplusplus

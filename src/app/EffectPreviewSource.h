@@ -18,14 +18,16 @@ namespace carve::app
 {
 
 // The look-ahead preview of one effect, for its window (carve-core/docs/
-// README.md, stage 4 item 14): what the effect hears over the whole song,
-// rendered by carve-core in the background (sync::CorePreview), kept until
-// the song changes in a way the effect would hear. The pictures run the
+// README.md, stage 4 item 14): what the effect hears around the playhead,
+// rendered by carve-core on a worker thread (sync::CorePreview), kept until
+// the song changes in a way the effect would hear or the playhead leaves it. The pictures run the
 // effect over it themselves (plugins::EffectPreviewer), so turning one of
 // its knobs redraws at once and renders nothing.
 //
-// Message thread. It renders a while after the song settles from an edit,
-// and only when what the effect hears has changed (sync::effectPreviewKey).
+// Message thread, which never waits for a render: one a newer one replaces,
+// or one still running when the window closes, is told to stop and dropped.
+// It renders a while after the song settles from an edit, and only when
+// what the effect hears has changed (sync::effectPreviewKey).
 class EffectPreviewSource : public EffectPreviewFeed,
                             private juce::Timer,
                             private juce::ValueTree::Listener
@@ -62,13 +64,15 @@ private:
     void changed();
     void start();
     void finish();
+    bool covers (double playhead) const;
 
     struct Job;
 
     Setup setup;
-    std::unique_ptr<Job> job;
+    std::shared_ptr<Job> job;
     std::shared_ptr<const plugins::PreviewSignals> signals;
     std::optional<std::int64_t> renderedKey;
+    double renderedFrom = 0.0, renderedTo = 0.0;   // seconds of the song the signals cover
     juce::String error;
     int generation = 0;
     bool dirty = true;

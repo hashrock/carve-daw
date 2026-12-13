@@ -998,6 +998,8 @@ R"ja(
 "Output" = "出力"
 "Gain reduction" = "ゲインリダクション"
 "Rendering the preview..." = "プレビューを描き出し中..."
+"Waiting for the singers..." = "歌のノートの合成を待っています..."
+"Hz" = "Hz"
 "No preview: <error>" = "プレビューなし: <error>"
 "Nothing plays into this effect" = "このエフェクトに入る音がありません"
 "Could not analyse the song: <error>" = "曲を解析できませんでした: <error>"

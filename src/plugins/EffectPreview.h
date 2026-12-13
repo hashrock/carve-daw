@@ -15,11 +15,12 @@
 namespace carve::plugins
 {
 
-// What a preview render keeps (sync::CorePreview): mono, from the song's
-// start.
+// What a preview render keeps (sync::CorePreview): mono, from song sample
+// `start` on -- a window around the playhead, not the whole song.
 struct PreviewSignals
 {
     double sampleRate = 0.0;
+    std::int64_t start = 0;
     std::vector<float> input;     // what the effect hears
     std::vector<float> overlay;   // the overlay track's, after its fader; empty for none
 };

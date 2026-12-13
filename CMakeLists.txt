@@ -1668,7 +1668,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     # writes them), read from the checkout rather than copied next to the
     # binary.
     target_compile_definitions(carve-sync-tests PRIVATE
-        CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces")
+        CARVE_TRACES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/traces"
+        # The preview's pitch test plays TinySoundFont's example font.
+        CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2")
     # Catch2 without its main(): this suite writes its own, so that the engine
     # and JUCE are opened and closed in a scope rather than at atexit. See the
     # note at the bottom of SyncProperties.cpp.
