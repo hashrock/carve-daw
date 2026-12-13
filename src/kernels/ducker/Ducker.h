@@ -38,7 +38,7 @@ public:
     class Shared
     {
     public:
-        // Message thread (EditSync). Sorted by time. Handing over the list it
+        // Message thread (LiveSync::syncDuckerTriggers). Sorted by time. Handing over the list it
         // already has costs a comparison and nothing else, so the sync can
         // call this on every pass.
         void setTriggers (std::vector<Trigger>);

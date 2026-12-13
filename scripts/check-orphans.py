@@ -93,7 +93,11 @@ def main():
         includes.update(INCLUDE.findall(text))
 
     for cmake in cmake_files():
-        includes.update(re.findall(r"<([\w./]+\.h)>", cmake.read_text(encoding="utf-8")))
+        text = cmake.read_text(encoding="utf-8")
+        includes.update(re.findall(r"<([\w./]+\.h)>", text))
+        # A precompiled header named by its path (src/JucePch.h).
+        for block in re.findall(r"target_precompile_headers\(([^)]*)\)", text):
+            includes.update(re.findall(r"/((?:src|tests)/[\w./]+\.h)", block))
 
     def included(path):
         return any(path == name or path.endswith("/" + name) for name in includes)

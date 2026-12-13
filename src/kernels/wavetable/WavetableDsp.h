@@ -12,8 +12,8 @@
 // The Wavetable synth's sound, free of the engine so the tests can render it
 // on their own: tables, oscillators, filter, envelopes, LFOs and the
 // modulation matrix. WavetableParams.h says what its state is and
-// WavetableEngine.h drives it from MIDI; WavetablePlugin (src/plugins) wraps
-// those as a te::Plugin.
+// WavetableEngine.h drives it from MIDI; carve-core hosts that as a
+// plugins::CorePlugin.
 //
 // A table is up to 256 single-cycle frames of 2048 samples. Each frame is kept
 // as a ladder of band-limited copies, an octave apart (512 harmonics, 256,

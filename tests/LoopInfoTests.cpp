@@ -1,6 +1,6 @@
 // An audio clip's file says it is a loop or a note (sync::saysItIsALoopOrANote)
 // as tracktion's LoopInfo read it, which carve-core's song leaves out: read
-// with JUCE alone, so that carve-core needs no te::Engine to build a song.
+// with JUCE alone.
 // What tracktion said of each case is written down here, from its last run
 // beside this (M3 13d): tracktion is gone, and its answers stay the test.
 

@@ -17,7 +17,7 @@ namespace carve::app
 
 // Saving and reloading one plugin's settings.
 //
-// tracktion has no preset framework, so this is the app's own. It leans on the
+// The presets are the app's own. It leans on the
 // two state formats the song already uses: an internal plugin's settings *are*
 // its ValueTree, and an external plugin's are the base64 of
 // getStateInformation. A preset is that same content in a file of its own, so

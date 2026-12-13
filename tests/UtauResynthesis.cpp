@@ -66,7 +66,7 @@ double settle (plugins::UtauSinger& singer)
 }
 
 // A long part -- forty phrases, 480 notes -- edited one note at a time. Every
-// edit makes a pass over the whole part (EditSync cannot know which notes
+// edit makes a pass over the whole part (the sync cannot know which notes
 // the edit reached without asking each of them), so what is measured is
 // what that pass costs on the message thread, and that it still sends only
 // the note that changed.

@@ -29,7 +29,7 @@ namespace carve::app
 //
 // The audio selector is built with no input channels at all, and that is not a
 // simplification: opening an audio input is what this app deliberately does
-// not do (see the note in EngineSetup.h about JUCE 8.0.6 and CoreAudio). MIDI
+// not do (see AudioDevices.cpp and docs/DEVELOPMENT.md about JUCE 8.0.6 and CoreAudio). MIDI
 // input is a different driver and is offered in full.
 //
 // Sized to its content -- put it in a window of preferredWidth x preferredHeight.

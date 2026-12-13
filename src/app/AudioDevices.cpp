@@ -7,7 +7,7 @@ namespace carve::app
 
 namespace
 {
-    // What the app opens: no input, ever (see EngineSetup.h on JUCE 8.0.6,
+    // What the app opens: no input, ever (see docs/DEVELOPMENT.md on JUCE 8.0.6,
     // CoreAudio and a Bluetooth headset), and a stereo output.
     constexpr int inputChannels = 0;
     constexpr int outputChannels = 2;

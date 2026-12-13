@@ -37,7 +37,7 @@
 // │     │                                  Generator for their defaults
 // │     ├─ PLUGIN {desc, state}             desc: PluginDescription XML, state: base64 blob
 // │     ├─ INSTRUMENT                        for the three internal instruments: holds the
-// │     │  └─ PLUGIN {...}                   tracktion plugin's own state tree, as an effect does
+// │     │  └─ PLUGIN {...}                   the plugin's own state tree, as an effect does
 // │     ├─ SOUNDS                           sampler and soundfont types only
 // │     │  └─ SOUND {id, name, file, relPath, rootNote, minNote, maxNote, gainDb, pan, length,
 // │     │             start, span}
@@ -88,7 +88,7 @@
 // │     │  └─ EFFECT {id, type, desc, state, enabled, sidechainSource}
 // │     │        sidechainSource: id of the generator whose audio feeds the
 // │     │        effect's sidechain input (compressor). Absent = none.
-// │     │        type: a tracktion internal plugin's xmlTypeName, or "plugin"
+// │     │        type: one of Carve's plugins' xmlTypeName, or "plugin"
 // │     │        for an external one (then desc/state describe it)
 // │     └─ PATTERNS
 // │        └─ PATTERN {id, name, lengthBeats}
@@ -164,8 +164,8 @@
 // │                                  placement begins, in seconds like its
 // │                                  length. file/relPath work exactly as
 // │                                  SOUND's do -- see FileRef.
-// │                                  id is what lets EditSync match a live
-// │                                  wave clip to its placement.
+// │                                  id names the placement, as every
+// │                                  placement's does.
 // └─ AUTOMATION (M6)
 
 namespace carve::model::ids

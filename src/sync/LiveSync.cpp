@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <string_view>
 
 #include "ClipContent.h"
 #include "InstrumentTypes.h"
@@ -20,6 +21,9 @@
 
 namespace carve::sync
 {
+
+// The model spells the Ducker's type without seeing the plugins.
+static_assert (std::string_view (model::Effect::duckerType) == plugins::DuckerPlugin::xmlTypeName);
 
 namespace
 {
@@ -236,8 +240,7 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
 
         if (findNoteContent (generator.getType()) == NoteContent::breakTriggers)
         {
-            // Repitched to the song's opening tempo, as the plugin's own
-            // sync had it (InstrumentSync's ensureBreakInstrument).
+            // Repitched to the song's opening tempo.
             const auto loopBeats = generator.isBreakRepitched()
                                        ? generator.getBreakBars() * song.getTimeSigAt (0.0).getBeatsPerBar()
                                        : 0.0;

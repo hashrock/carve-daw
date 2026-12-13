@@ -37,7 +37,7 @@ using SoundSet = std::vector<Sound>;
 // it did for Carve: gain less 20 dB at no velocity, a balance pan, the same
 // note again cutting the one before. Written here, none of its code.
 //
-// The sounds come from the song (sync/InstrumentSync), not from the plugin's
+// The sounds come from the song (sync/SongPlugins' samplerSoundsOf), not from the plugin's
 // state: they are read on the message thread and handed over through Shared.
 class Sampler
 {

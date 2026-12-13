@@ -27,10 +27,9 @@ namespace carve::app
 // them, carrying the Edit's master fader, its output meter and its insert
 // chain.
 //
-// Generator edits go through the song model, not straight at the tracktion
-// track, so they are undoable and saved in the .carve file like every other
-// edit; EditSync pushes them on to the track. Only the meters read the engine
-// directly.
+// Generator edits go through the song model, so they are undoable and saved
+// in the .carve file like every other edit; carve-core plays them from the
+// song. Only the meters read the engine directly.
 //
 // The master strip carries two chains: the master's own effects, and under
 // them the mastering chain, which is heard only in mastering mode (see

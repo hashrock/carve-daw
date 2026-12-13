@@ -162,10 +162,9 @@ namespace
     };
 
     // The kick the tree's patch renders to, at the rate prepared for, as the
-    // plugin's own initialise renders it (GabberKickPlugin). The live one is
-    // left as it is if it is at that rate already: the app's plugin renders
-    // at the rate tracktion last initialised it at, which carve-core's
-    // playback never does (any rate plays, resampled, but not as well).
+    // plugin's own renderKick makes it (GabberKickPlugin). The live one is
+    // left as it is if it is at that rate already (any rate plays,
+    // resampled, but not as well).
     template <>
     struct CoreTraits<GabberKickKernel>
     {
@@ -296,8 +295,7 @@ namespace
             return std::make_unique<kernels::Instance<K>>();
         }
 
-        // As the app's plugin's CachedValue<float> holds it (KernelPlugin): the
-        // property, or the default when the tree has none.
+        // The property, or the default when the tree has none.
         void readValue (size_t i)
         {
             const auto* property = state.getPropertyPointer (ids[i]);
@@ -438,7 +436,8 @@ std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const 
 
 std::vector<SidechainWire> guessSidechainWires (int numInputs)
 {
-    // te::Plugin::guessSidechainRouting's, by the plugin's input channels.
+    // As tracktion's Plugin::guessSidechainRouting chose them, so songs from
+    // before carve-core route as they did.
     switch (numInputs)
     {
         case 1:  return { { 0, 0 }, { 1, 0 } };

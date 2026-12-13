@@ -7,7 +7,7 @@ namespace carve::plugins
 {
 
 // The sampler behind the Sampler and Drum Kit generators: kernels::sampler,
-// shown to tracktion through KernelPlugin. Its sounds come from the song, not
+// which carve-core plays as a CorePlugin. Its sounds come from the song, not
 // from its own state; setSamplerSounds reads and hands them over.
 using SamplerPlugin = PluginType<kernels::sampler::Sampler>;
 

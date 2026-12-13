@@ -10,7 +10,7 @@ namespace carve::plugins
 {
 
 // The Modelled Piano as a kernel (kernels/plugin/PluginKernel.h): the model
-// (PianoModel.h), the keys and the pedal. PianoPlugin shows it to tracktion.
+// (PianoModel.h), the keys and the pedal. PianoPlugin is its type.
 //
 // The sustain pedal is down while the Pedal switch (a parameter) is on, or
 // while a CC64 that reaches the plugin says so -- the app's MIDI input

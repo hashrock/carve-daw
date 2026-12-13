@@ -58,7 +58,7 @@ constexpr int renderBlockSize = 512;
 
 void printUsage()
 {
-    std::cout << "carve-render - Carve (tracktion_engine) headless renderer\n"
+    std::cout << "carve-render - Carve headless renderer\n"
                  "\n"
                  "Usage:\n"
                  "  carve-render --demo <out.wav>          render the built-in demo song\n"
@@ -96,7 +96,7 @@ void printUsage()
                  "        it plays, a fader moved, a loop, silence while stopped, a key played live; exits\n"
                  "        with the number of failed checks (see tests/CorePlaybackCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-core-export [song.carve]\n"
-                 "        export the song (or each sample song) with carve-core and with tracktion, as the\n"
+                 "        export the song (or each sample song) with carve-core, against tracktion's kept renders, as the\n"
                  "        Export window and a bounce do: the mix, a range from the middle, every stem; exits\n"
                  "        with the number of failed checks (see tests/CoreExportCheck.cpp; needs carve-core)\n"
                  "  carve-render --check-ducker <folder>   render a Kick Designer loop and a bass through the\n"

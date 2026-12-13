@@ -8,8 +8,8 @@ namespace carve::model
 
 namespace
 {
-    // The PLUGIN child an INSTRUMENT holds: a tracktion plugin's own tree,
-    // named the way tracktion names it (see Generator::getInternalState).
+    // The PLUGIN child an INSTRUMENT holds: the plugin's own tree, named as
+    // tracktion named it in songs from the start (see Generator::getInternalState).
     const juce::Identifier pluginStateType ("PLUGIN");
 
     // How a node is named in a problem: its type and its id, or its name too
@@ -398,8 +398,8 @@ namespace
                     if (! effect.hasType (ids::EFFECT))
                         continue;
 
-                    // Unique across every chain: EditSync matches a live
-                    // plugin to its entry by id, and the mixer finds an
+                    // Unique across every chain: the sync keeps a live
+                    // plugin by its entry's id (plugins::LiveShared), and the mixer finds an
                     // effect's chain by it.
                     requireUniqueId (effectIds, effect, "in the song");
 
@@ -433,7 +433,7 @@ namespace
 
             // What a generator's lanes and modulators drive: its fader, its
             // pan, its instrument, or an effect in its own chain -- which is
-            // the only chain AutomationSync looks a target up in.
+            // the only chain the automation looks a target up in.
             for (const auto& generator : song.getGenerators())
             {
                 const auto name = describe (generator.state);
@@ -506,8 +506,8 @@ namespace
                 if (! PlaylistItem::isPlacement (item))
                     continue;
 
-                // EditSync matches a live clip to its placement by id; one
-                // without would be torn down and rebuilt on every sync.
+                // The sync knows a clip by its placement's id (a sung
+                // part's prepared notes are named by it).
                 requireUniqueId (placementIds, item, "on the playlist");
 
                 const PlaylistItem placement (item);

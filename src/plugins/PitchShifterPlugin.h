@@ -9,15 +9,11 @@ namespace carve::plugins
 // Moves a sound up or down by semitones without changing how long it lasts;
 // its sound is kernels::pitchshifter.
 //
-// tracktion has a Pitch Shifter of its own, and this replaces it. That one is
-// a wrapper round the engine's TimeStretcher, whose only backend that comes
-// with the engine is SoundTouch -- LGPL, which a statically linked App Store
-// binary cannot honour (nobody can relink it). So no tracktion
-// time-stretcher is compiled in at all.
-//
-// It keeps the engine plugin's parameter id and state property, so a song
-// saved with the old one opens with its setting intact: EditSync maps the old
-// type name ("pitchShifter") onto this plugin.
+// It replaced tracktion's Pitch Shifter, whose only time-stretcher was
+// SoundTouch (LGPL, which a statically linked App Store binary cannot honour).
+// It keeps that plugin's parameter id and state property, so a song saved
+// with the old one opens with its setting intact: the effect table maps the
+// old type name ("pitchShifter") onto this plugin (EffectTypes.cpp).
 struct PitchShifterPlugin : PluginType<kernels::pitchshifter::PitchShifter>
 {
 

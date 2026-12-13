@@ -71,10 +71,9 @@ namespace
     //==============================================================================
     // carve-core's instrument host (carve_engine.h): each generator's
     // instrument and each effect the song names, driven as tracktion's
-    // PluginNode would drive it. Carve's own plugins are their kernels
-    // (plugins::CorePlugin), read from their PLUGIN trees; an external
-    // plugin is the HostedInstance hosting it, which the app's HostedPlugin
-    // (tracktion's view of it) shares. No te::Plugin is played here.
+    // PluginNode drove it, so songs sound as they did. Carve's own plugins
+    // are their kernels (plugins::CorePlugin), read from their PLUGIN trees;
+    // an external plugin is the HostedInstance hosting it.
     struct Host
     {
         std::optional<model::Song> song;   // the song loaded next: its automation, its routing
@@ -91,8 +90,7 @@ namespace
         std::shared_ptr<LiveInstances> playbackLive = std::make_shared<LiveInstances>();
 
         // Playback's kernels, by the tree they read: a track a song loaded
-        // again makes anew plays on with the same kernel, as it did with the
-        // same te::Plugin. Message thread.
+        // again makes anew plays on with the same kernel. Message thread.
         struct Kept
         {
             juce::String key;          // the plugin's model id
@@ -152,12 +150,12 @@ namespace
         std::vector<std::optional<float>> fixed;   // a curve too short to follow: its one value
         std::vector<float> values;
         std::vector<const juce::MidiMessage*> midiPointers;
-        double latencySeconds = 0.0;   // as KernelPlugin reports it: samples at the rate prepared for
+        double latencySeconds = 0.0;   // the kernel's latency: samples at the rate prepared for
 
         bool isAutomated() const
         {
-            // te::Plugin::isAutomationNeeded: a curve of even one point
-            // makes tracktion read an external plugin's parameters as it goes.
+            // As tracktion's Plugin::isAutomationNeeded had it: a curve of
+            // even one point has an external plugin's parameters read as it goes.
             if (hosted != nullptr)
                 return std::any_of (automation.begin(), automation.end(), [] (const auto& a) { return a != nullptr; })
                     || std::any_of (fixed.begin(), fixed.end(), [] (const auto& f) { return f.has_value(); });
@@ -178,9 +176,8 @@ namespace
 
     //==============================================================================
     // The model's automation of one of a generator's plugins (`target`: the
-    // effect's id, or the instrument's), as AutomationSync puts it on the
-    // te::Plugin's parameters: each automated parameter's points, in
-    // seconds. Effects of busses and the master have none.
+    // effect's id, or the instrument's): each automated parameter's points,
+    // in seconds. Effects of busses and the master have none.
     void readAutomation (Instance& i, const model::Song& song, const juce::String& generatorId, const juce::String& target)
     {
         auto& plugin = *i.core;
@@ -318,8 +315,8 @@ namespace
         instance->hearsSidechain = spec["sidechain"].toString().isNotEmpty();
 
         // The sidechain's wires: a song's own (from before Carve set them
-        // itself), or as tracktion guesses them when MixerSync sets a source
-        // on a plugin with none. And a compressor's trigger, which hears them.
+        // itself), or the ones tracktion guessed for a plugin given a source
+        // and no wires (guessSidechainWires). And a compressor's trigger, which hears them.
         if (instance->hearsSidechain && (instance->core != nullptr || instance->hosted != nullptr))
         {
             instance->wires = plugins::sidechainWiresOf (found.state);
@@ -529,7 +526,7 @@ namespace
             return chain;
         }
 
-        // A group id naming no group is no group (MixerSync's applyRouting).
+        // A group id naming no group is no group.
         juce::String groupOf (const model::Generator& generator) const
         {
             const auto group = generator.getGroupId();
@@ -572,8 +569,8 @@ namespace
     }
 
     //==============================================================================
-    // A core plugin's (sub-)block, as KernelPlugin::applyToBuffer runs its
-    // kernel under tracktion.
+    // A core plugin's (sub-)block, as tracktion ran the same kernel, so songs
+    // sound as they did.
     void processCore (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
                       bool playing, bool rendering) noexcept
     {
@@ -622,8 +619,8 @@ namespace
         plugin.process (block);
     }
 
-    // An external plugin's (sub-)block, as tracktion's PluginNode ran
-    // HostedPlugin: its automated parameters read at the block's start
+    // An external plugin's (sub-)block, as tracktion's PluginNode ran one:
+    // its automated parameters read at the block's start
     // (applyToBufferWithAutomation), then the plugin.
     void processHosted (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
                         bool playing) noexcept
@@ -710,9 +707,9 @@ namespace
         int inputs = 2;
         for (const auto& wire : i.wires)
             inputs = juce::jmax (inputs, wire.dest + 1);
-        if (i.core != nullptr)   // KernelPlugin: as many out as in, up to the kernel's most
+        if (i.core != nullptr)   // as many out as in, up to the kernel's most
             return juce::jmax (inputs, juce::jmin (inputs, i.core->getInfo().maxOutputChannels));
-        return juce::jmax (inputs, juce::jmax (1, i.hosted->getNumOutputs()));   // HostedPlugin's
+        return juce::jmax (inputs, juce::jmax (1, i.hosted->getNumOutputs()));   // the hosted plugin's
     }
 
     void renderSidechain (void* instance, float* left, float* right, const float* sideLeft, const float* sideRight, uint32_t numSamples)
@@ -838,7 +835,7 @@ namespace
         }
         // Counted, so destroy leaves a plugin playback holds prepared; at
         // this rate and block size even then (prepared again when they
-        // change, and reset, as te::Plugin did). Held by playback (the main
+        // change, and reset, as tracktion's plugins did). Held by playback (the main
         // Edit's, exported while carve-core plays it), it is started over as
         // a new instance besides: preparing again would leave it as it was,
         // and reset alone does not start every plugin over

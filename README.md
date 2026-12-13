@@ -87,7 +87,7 @@ Windows / Linux では ⌘ を Ctrl に読み替える (アプリ内の表記も
 ### macOS
 
 ```sh
-./run.sh            # ビルドして起動 (初回は tracktion + JUCE の取得で ~500MB)
+./run.sh            # ビルドして起動 (初回は JUCE の取得で ~300MB)
 ./run.sh --test     # テスト (モデル層)
 ```
 
@@ -104,7 +104,6 @@ Windows / Linux では ⌘ を Ctrl に読み替える (アプリ内の表記も
 ## ライセンス
 
 ソースと GitHub Releases の配布物は **AGPL-3.0-or-later** ([LICENSE](LICENSE))。
-Mac App Store 向けは別ビルドで、JUCE Starter と Tracktion Engine Personal を使う。
-表示義務 (Powered by Tracktion Engine)、売上の上限、`-DCARVE_APP_STORE=ON` は
+Mac App Store 向けは別ビルドで、JUCE Starter を使う。売上の上限と `-DCARVE_APP_STORE=ON` は
 [LICENSING.md](LICENSING.md)。依存関係の文言は [NOTICE.md](NOTICE.md) と
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。経緯も NOTICE.md にある。

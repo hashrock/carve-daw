@@ -9,8 +9,7 @@ namespace carve::plugins
 
 // A delay with the controls a delay is normally expected to have; its sound
 // is kernels::delay. Built-in like the rest of ours, so its settings are
-// plain properties in the .carve and a song opens without a plugin scan (see
-// EngineSetup.h).
+// plain properties in the .carve and a song opens without a plugin scan.
 using DelayKernel = kernels::Ported<kernels::delay::Delay>;
 using DelayPlugin = PluginType<DelayKernel>;
 

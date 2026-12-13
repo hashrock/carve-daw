@@ -8,12 +8,11 @@ namespace carve::plugins
 {
 
 // The time a plugin spends working on threads of its own -- rendering strokes
-// or notes ahead, re-rendering a sample after an edit, loading -- which
-// te::Plugin::getCpuUsage() cannot see: tracktion times only applyToBuffer on
-// the audio thread. Kept as a running total of wall-clock seconds; whoever
-// wants a load samples it twice and divides by the time in between (the
-// mixer's channel strip does), which comes out in the same units as
-// getCpuUsage(): the share of one core.
+// or notes ahead, re-rendering a sample after an edit, loading -- which a
+// measure of the audio thread cannot see. Kept as a running total of
+// wall-clock seconds; whoever wants a load samples it twice and divides by
+// the time in between, which comes out as the share of one core (the UTAU
+// benchmarks, tests/UtauMemoryBench.cpp).
 class BackgroundTime
 {
 public:
@@ -39,8 +38,7 @@ private:
     std::atomic<juce::int64> ticks { 0 };
 };
 
-// A plugin that does work off the audio thread says how much, so the mixer
-// can add it to the strip's load (see ChannelStrip::updateLoad).
+// A plugin that does work off the audio thread says how much.
 struct BackgroundWorker
 {
     virtual ~BackgroundWorker() = default;

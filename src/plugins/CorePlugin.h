@@ -14,15 +14,13 @@ namespace carve::plugins
 
 // One of Carve's own plugins as carve-core plays it: its kernel
 // (kernels::Instance), with each parameter's value read from the PLUGIN tree
-// -- the state a song keeps, and what the plugin's window turns -- rather
-// than from a te::Plugin. KernelPlugin is the same kernel shown to tracktion;
-// this is the kernel without it (sync/CoreRender.cpp hosts it).
+// -- the state a song keeps, and what the plugin's window turns
+// (sync/CoreRender.cpp hosts it).
 //
 // Where its Shared (K::Shared: the meters a window reads, the non-float state
 // the message thread hands the kernel) lives is the one thing that differs by
-// type and by use. See makeCorePlugin. Nothing here is tracktion's te::Plugin:
-// a plugin is its tree, and the live Shared is found by the plugin's id in
-// the model (LiveShared.h).
+// type and by use. See makeCorePlugin. A plugin is its tree, and the live
+// Shared is found by the plugin's id in the model (LiveShared.h).
 class CorePlugin
 {
 public:
@@ -60,26 +58,25 @@ public:
 
 // Where a sidechained effect's input channels come from: each wire takes a
 // source channel (the track's left and right, then the sidechain's) into one
-// of the plugin's. The tree's SIDECHAINCONNECTIONS, as tracktion's wires keep
-// them (MixerSync has them guessed when a source is set).
+// of the plugin's. The tree's SIDECHAINCONNECTIONS, in the format tracktion's
+// plugins saved them, for songs from before Carve set them itself.
 struct SidechainWire
 {
     int source, dest;
 };
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state);
 
-// The wires tracktion guesses when a sidechain source is set on a plugin with
-// none (MixerSync), by the plugin's input channels.
+// The wires for a plugin given a sidechain source and none of its own, by the
+// plugin's input channels: the ones tracktion guessed, so old songs sound as
+// they did.
 std::vector<SidechainWire> guessSidechainWires (int numInputs);
 
 // Whether a compressor's detector hears its trigger channel: the song gives it
-// a sidechain source (MixerSync sets the same on the app's plugin). False for
-// any other plugin.
+// a sidechain source. False for any other plugin.
 bool setSidechainTrigger (CorePlugin&, bool trigger);
 
 // Whether carve-core plays a plugin of this PLUGIN type itself (a
-// CorePlugin): every one of Carve's. External plugins go through their
-// HostedPlugin still.
+// CorePlugin): every one of Carve's. External plugins are a HostedInstance.
 bool isCorePluginType (const juce::String& xmlTypeName);
 
 // A type's description and its parameters (its kernel's table, in order),
@@ -118,7 +115,7 @@ public:
         float value, curve;
     };
 
-    // `points` in the order AutomationSync adds them to a curve; `range` is
+    // `points` in the order they are in the song's curve; `range` is
     // the parameter's.
     AutomationStream (std::vector<Point> points, juce::Range<float> range);
 

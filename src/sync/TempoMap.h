@@ -9,10 +9,8 @@ namespace carve::sync
 
 // The song's tempo map as the app's views need it: beats to seconds and back,
 // and the tempo at a beat, in plain numbers. Built from the model alone
-// (tempoSequenceOf in SongTempo.h, the same arithmetic carve-core plays by),
-// so the transport, the bar counter and live MIDI need neither an Edit nor
-// tracktion's time types. This header names no tracktion type: what is
-// behind it is SongTempo.cpp's business (and the UI playground's stand-in's).
+// (tempoSequenceOf in SongTempo.h, the same arithmetic carve-core plays by).
+// What is behind it is SongTempo.cpp's business.
 //
 // A value: it reads the song when it is made, and a tempo edit after that
 // needs a new one. Cheap enough to make per use.

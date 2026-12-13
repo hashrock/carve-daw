@@ -22,7 +22,7 @@
 #                                     (ASan+UBSan), thread (TSan) or realtime (RTSan);
 #                                     then --test, --sync-test or --render ...
 #
-# The first configure on a machine downloads tracktion_engine and JUCE (~500MB)
+# The first configure on a machine downloads JUCE (~300MB)
 # and takes a while. It goes to a directory every checkout and build directory
 # shares (CARVE_DEPS_DIR in CMakeLists.txt), so --asan, --test and worktrees
 # do not fetch it again.
@@ -101,8 +101,8 @@ check_specs() {
 }
 
 # One configure and one build for everything that needs the engine or a
-# window, in the app's own directory as --sync-test has it: tracktion is
-# compiled there once for all four.
+# window, in the app's own directory as --sync-test has it: JUCE and
+# carve-core are compiled there once for all four.
 check_engine_build() {
     # Configured every time: CARVE_BUILD_TESTS is sticky in the cache, and a
     # directory configured without it has no carve-sync-tests.
@@ -191,8 +191,9 @@ elif [[ $mode == test ]]; then
     configure_args=(-DCMAKE_BUILD_TYPE=Debug)
 elif [[ $mode == sync-test ]]; then
     # These link the engine, so they live in the app's own build directory:
-    # tracktion is compiled there already and this target reuses it rather
-    # than paying for a second copy the way a Debug test build would.
+    # JUCE and carve-core are compiled there already and this target reuses
+    # them rather than paying for a second copy the way a Debug test build
+    # would.
     build_dir=build
     config=Release
     configure_args=(-DCMAKE_BUILD_TYPE=Release -DCARVE_BUILD_TESTS=ON)

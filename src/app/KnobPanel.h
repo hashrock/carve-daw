@@ -18,7 +18,7 @@ namespace carve::app
 // gets displayed anyway.
 //
 // The parameter is held shared and guarded by an "is the plugin still there?"
-// callback: EditSync can delete the plugin under an open editor window, and
+// callback: the sync can delete the plugin under an open editor window, and
 // the window is only closed afterwards.
 class EngineKnobParameter : public KnobParameter
 {

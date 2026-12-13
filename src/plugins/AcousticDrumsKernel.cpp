@@ -538,7 +538,7 @@ void AcousticDrumsKernel::process (const kernels::ProcessBlock& block) noexcept
             if (pad < 0)
                 continue;
 
-            // Seconds from the start of the block, as tracktion hands every
+            // Seconds from the start of the block, as the host hands every
             // instrument its MIDI.
             const int at = juce::jlimit (0, block.numSamples, juce::roundToInt (m.getTimeStamp() * sampleRate));
 

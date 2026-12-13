@@ -6,7 +6,7 @@
 namespace carve::plugins
 {
 
-// Slate, the synth: kernels::slate, shown to tracktion through KernelPlugin.
+// Slate, the synth: kernels::slate, which carve-core plays as a CorePlugin.
 // It replaced tracktion's 4OSC; model/LegacyInstruments moves a song's 4OSC
 // patch over when the song loads.
 using SlatePlugin = PluginType<kernels::slate::Slate>;

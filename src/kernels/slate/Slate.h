@@ -113,7 +113,7 @@ private:
 
     // Pitches, cutoffs and the LFO move every this many samples, on a grid
     // counted from the start, not from each block's: a host that splits
-    // blocks differently (carve-core and tracktion do) hears the same sound.
+    // blocks differently (as carve-core and tracktion did) hears the same sound.
     static constexpr int chunk = 16;
     int chunkPosition = 0;
     float lfoValue = 0.0f;

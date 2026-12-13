@@ -12,7 +12,7 @@ namespace carve::plugins
 {
 
 // An 808-style drum machine, as an internal instrument: the kernel
-// (kernels/plugin/PluginKernel.h). DrumSynthPlugin shows it to tracktion.
+// (kernels/plugin/PluginKernel.h). DrumSynthPlugin is its type.
 //
 // Deliberately small. Anyone who wants a deep drum synth will reach for a
 // plugin; this is here so a song can have a kick, snare, clap, hats, toms and

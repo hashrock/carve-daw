@@ -70,7 +70,7 @@ protected:
 // One plugins::Parameter as a normalised slider plus its own value string.
 //
 // The parameter is held shared and guarded by an "is the plugin still there?"
-// callback: EditSync can delete the plugin under an open editor window, and the
+// callback: the sync can delete the plugin under an open editor window, and the
 // window is only closed afterwards.
 class ParameterSliderRow : public EditorRow
 {

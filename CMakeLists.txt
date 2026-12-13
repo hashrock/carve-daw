@@ -303,7 +303,7 @@ endif()
 
 # The generators' kernels (src/kernels): their sound, their state's layout
 # and their MIDI handling, with neither the engine nor a GUI. A plugin in
-# src/plugins wraps one as a te::Plugin; the dev hosts (src/devhost) run one
+# carve-core hosts one as a plugins::CorePlugin; the dev hosts (src/devhost) run one
 # on its own. Built as a library of their own, carve-kernels, below.
 set(CARVE_KERNEL_SOURCES
     src/kernels/wavetable/WavetableDsp.h
@@ -1157,7 +1157,7 @@ juce_add_gui_app(carve
     PLIST_TO_MERGE "${CARVE_PLIST_TO_MERGE}"
     DOCUMENT_EXTENSIONS ${CARVE_DOCUMENT_EXTENSIONS}
     # Never: the app opens no audio input on either system (see
-    # EngineSetup.h), and an Info.plist that says why it wants the microphone
+    # src/app/AudioDevices.cpp), and an Info.plist that says why it wants the microphone
     # is a claim that it does -- one App Review holds an app to.
     MICROPHONE_PERMISSION_ENABLED FALSE
     # iOS only. iPad alone, any way up, and the app's Documents folder shows

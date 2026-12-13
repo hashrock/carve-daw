@@ -5,17 +5,16 @@
 #include "model/SongModel.h"
 #include "plugins/SamplerPlugin.h"
 
-// What the sync does to a song's plugins with the song alone: no Edit, no
-// tracktion object.
+// What the sync does to a song's plugins with the song alone.
 namespace carve::sync
 {
 
 // Reads each external plugin's state (its getStateInformation blob) back into
 // the song: the one setting a plugin keeps outside the song, since a plugin's
 // own window changes it without telling anyone. Every setting of Carve's own
-// plugins is in the song already (PluginBinding.h). Call before saving the
-// song, or comparing it with the one saved. No Edit is asked: the instances
-// are the ones the sync keeps for the plugins' model ids (plugins::LiveShared).
+// plugins is in the song already. Call before saving the song, or comparing
+// it with the one saved. The instances are the ones the sync keeps for the
+// plugins' model ids (plugins::LiveShared).
 void storeHostedPluginStates (const model::Song&);
 
 // Every effect of the song: each generator's, each group's and return's, the

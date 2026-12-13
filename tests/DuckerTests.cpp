@@ -1,7 +1,7 @@
 // The Ducker: which generators may trigger it (the song model), and what it
 // does to the sound once triggered (src/kernels/ducker/DuckerDsp.h, the arithmetic
-// the plugin runs). The engine side -- EditSync reading the kick's notes off
-// its clips -- is checked by carve-render --check-ducker.
+// the plugin runs). The engine side -- the sync reading the kick's notes off
+// its clips (LiveSync::syncDuckerTriggers) -- is checked by carve-render --check-ducker.
 
 #include <cmath>
 #include <vector>

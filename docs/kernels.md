@@ -1,13 +1,13 @@
 # カーネル: ジェネレーターをエンジンなしで開発する
 
-ジェネレーターの「音・状態の形・MIDI の受け方」を tracktion からも GUI からも切り離して
-`src/kernels/<名前>/` に置いたもの。プラグインはそれを te::Plugin に包むだけになり、エディタは
+ジェネレーターの「音・状態の形・MIDI の受け方」をエンジンからも GUI からも切り離して
+`src/kernels/<名前>/` に置いたもの。carve-core はそれを `CorePlugin` に包んで鳴らし、エディタは
 エンジンを知らずに済むので、単体ホスト (`src/devhost/`) と UI Playground でエディタごと動かせる。
 いまは **Wavetable** が移っている。
 
 エフェクトとこれから移す楽器は、Carve 自前のプラグインの型 (`src/kernels/plugin/PluginKernel.h`) に載せる。
-カーネルは名前・パラメーターの表・`prepare`・`process` だけを持ち、`te::Plugin` への包みは
-共通の `src/plugins/KernelPlugin.h` が受け持つ (プラグインごとに書かない)。最初に移したのは Bitcrusher
+カーネルは名前・パラメーターの表・`prepare`・`process` だけを持ち、carve-core への包みは
+共通の `src/plugins/CorePlugin.cpp` (`KernelCorePlugin<K>`) が受け持つ (プラグインごとに書かない)。最初に移したのは Bitcrusher
 (`src/kernels/bitcrusher/`)。型の決まりと移し方は [carve-core/docs/README.md](../carve-core/docs/README.md) の
 「Carve 自前のプラグインの型」。
 
@@ -26,11 +26,10 @@ src/kernels/wavetable/          エンジンなし・GUI なし (carve-kernels)
   WavetableEngine.h/.cpp          MIDI → 音 (サステインペダル、ピッチベンド、モジュレーション)、
                                   テーブルのスレッド間受け渡し (TableExchange)
 
-src/plugins/WavetablePlugin       上を te::Plugin に包むだけ (パラメータを AutomatableParameter に、
-                                  選択肢を CachedValue に)
+src/plugins/WavetablePlugin.h     型の名前 (PluginType)。carve-core が CorePlugin として作る
 src/app/WavetableControls.h       エディタが話す相手 (小さな基底)。エンジンを知らない
 src/app/WavetablePluginControls.h  その本番実装: 曲の中のプラグイン
-src/app/WavetableEditor           WavetableControls だけを見る。tracktion を include しない
+src/app/WavetableEditor           WavetableControls だけを見る。エンジンを include しない
 
 src/devhost/StandaloneWavetable   その単体実装: ValueTree の状態 + カーネル。オーディオスレッドへは
                                   SpinLock で渡す
@@ -58,21 +57,20 @@ $PG --story WavetableEditor --variant Busy --snapshot wt.png
 ## 境界の守り方
 
 - **CMake**: `carve-kernels` のインクルードパスは `src/kernels` と JUCE のモジュール
-  (core / audio_basics / audio_formats / data_structures / dsp) だけ。tracktion、上の層のヘッダ、
-  GUI モジュールのどれも、include した時点でコンパイルが通らない。このパスと定義は
+  (core / audio_basics / audio_formats / data_structures / dsp) だけ。上の層のヘッダ、
+  GUI モジュールのどちらも、include した時点でコンパイルが通らない。このパスと定義は
   `carve-kernel-juce` から借りる。これはそのためだけのターゲットで、何もリンクせずビルドもされない。
   JUCE 本体はリンクする側が持つ (アプリは carve-engine、テストは carve-tests-juce、Playground と
   ホストは carve-playground-juce)。
-- **`scripts/check-layers.py`**: `kernels` は `base` 以外を読まない。`devhost` から include を
-  たどって `<tracktion_engine/...>` に届いたらエラー (エディタがエンジンなしで済んでいるかの検査)。
+- **`scripts/check-layers.py`**: `kernels` は `base` 以外を読まない。`devhost` は carve-core を
+  リンクしないので、エディタがエンジンに届けばリンクで落ちる。
 - **音の同一性**: 移したときは `carve-render --audition-presets <dir> Wavetable` を移す前と後の
   ビルドで回し、52 本の WAV がバイト単位で一致することを確かめた。
 
 ## 別のジェネレーターを移す手順
 
 全部を移す必要はない。エディタや DSP を本格的に直すジェネレーターだけ、そのときに移す。
-DSP がもう tracktion なしで書けているもの (`GabberKickDsp`、`PianoModel`、`BassModel`) が移しやすい。
-Slate は tracktion 自身の `FourOscPlugin` なので移せない。
+DSP が別のファイルに分かれているもの (`GabberKickDsp`、`PianoModel`、`BassModel`) が移しやすい。
 
 1. DSP を `src/kernels/<名前>/` へ `git mv` し、名前空間を `carve::kernels::<名前>` にする。
    プラグインのヘッダに `namespace xx = kernels::xx;` を置けば、呼ぶ側の多くは変わらない。

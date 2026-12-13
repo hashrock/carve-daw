@@ -703,8 +703,8 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
         {
             // Just the return, which is all the mixer's own delete button
             // does: the sends into it are left behind on purpose, and
-            // EditSync spells out what happens to one ("dangling send: the
-            // return was deleted") rather than treating it as impossible.
+            // the sync leaves out a send naming no return rather than
+            // treating it as impossible.
             if (auto ret = pick (song.getReturns(), a))
                 song.removeReturn (*ret, &um);
             return;
@@ -744,7 +744,7 @@ void apply (Song& song, juce::UndoManager& um, const Step& step)
 //
 // That is a difference nothing can observe: getEffects() answers the same
 // either way. So the properties are stated against what the getters say, which
-// is what the app, the renderer and EditSync all actually read.
+// is what the app, the renderer and the sync all actually read.
 void describeEffects (juce::String& out, const std::vector<Effect>& effects)
 {
     for (const auto& effect : effects)
@@ -944,9 +944,8 @@ void checkInvariants (const Song& song)
             }
         }
 
-        // Ids are what EditSync matches a live plugin to its model entry by:
-        // two effects sharing one would have the resync pick whichever it
-        // found first.
+        // Ids are what the sync keeps a live plugin by (plugins::LiveShared):
+        // two effects sharing one would share one plugin.
         std::vector<juce::String> effectIds;
 
         for (const auto& effect : generator.getEffectChain().getEffects())
@@ -960,8 +959,7 @@ void checkInvariants (const Song& song)
         // node rather than appending a second -- and the return it names is
         // still there, because removeReturn takes its sends with it.
         //
-        // EditSync still recognises a send naming nothing ("dangling send: the
-        // return was deleted"): that is what a song saved before removeReturn
+        // The sync still leaves out a send naming nothing: that is what a song saved before removeReturn
         // cleaned up can hold, and nothing in the model can produce now.
         std::vector<juce::String> sendTargets;
 
@@ -1036,8 +1034,7 @@ void checkInvariants (const Song& song)
 
     for (const auto& clip : playlist.getAudioClips())
     {
-        // Without an id EditSync tears the wave clip down and rebuilds it on
-        // every resync, re-reading the file and cutting whatever it plays.
+        // Every placement has an id (ModelProblems requires one).
         RC_ASSERT (clip.getId().isNotEmpty());
         RC_ASSERT (song.findGenerator (clip.getGeneratorId()).has_value());
 

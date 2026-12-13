@@ -186,7 +186,7 @@ void HostedInstance::restoreState (const juce::String& base64)
     instance->setStateInformation (block.getData(), (int) block.getSize());
 
     // Not every plugin says its parameters moved, and what mirrors them
-    // (HostedPlugin's AutomatableParameters) must not keep the values from
+    // (the window's knobs, the automation's base values) must not keep the values from
     // before: anything that writes them back would undo the state.
     if (onParametersChanged)
         onParametersChanged();

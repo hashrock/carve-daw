@@ -26,7 +26,7 @@ public:
                                                 .instrument = true, .takesMidi = true };
 
     // The voice's settings live in the generator (voice::VoiceStyle) and
-    // reach the plugin through EditSync: nothing here is automatable.
+    // reach the singer through the sync (compileClips): nothing here is automatable.
     static const std::array<kernels::ParameterInfo, 0> parameters;
 
     // What a trigger plays: one note, synthesised. The audio is written once

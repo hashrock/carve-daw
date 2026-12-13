@@ -35,7 +35,7 @@ namespace carve::app
 //
 // Every control is one of Slate's parameters, the choices (wave shapes, the
 // filter type, LFO 1's target) included: the parameters are the patch, and
-// EditSync copies them into the song on save.
+// they are the song's PLUGIN tree.
 class SlateEditor : public InstrumentEditorBase<plugins::SlateTarget>
 {
 public:

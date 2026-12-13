@@ -848,7 +848,7 @@ std::optional<model::Pattern> PlaylistComponent::patternForRow (const model::Gen
     // happily make one for whichever generator is selected, and a drop selects
     // the audio generator it just filled. Without this the paint tool would
     // then lay clips on the row that sit there playing nothing, because
-    // EditSync only ever looks at its audio placements.
+    // the sync only ever looks at its audio placements.
     if (! generator.playsPatterns())
         return std::nullopt;
 
@@ -950,7 +950,7 @@ bool PlaylistComponent::isSilenced (const model::Generator& generator) const
 
     const bool pictures = generator.isVisualSampler();
 
-    // A group's mute and solo stand for its members' (see EditSync); pictures
+    // A group's mute and solo stand for its members' (see CoreSong.cpp); pictures
     // have no group and only answer to each other's solo (see VisualRenderer).
     auto groupOf = [this] (const model::Generator& g) { return song.findGroup (g.getGroupId()); };
     auto muted = [&] (const model::Generator& g)
@@ -2692,8 +2692,8 @@ juce::ValueTree PlaylistComponent::makeClipboardPayload() const
         auto entry = state.createCopy();
         entry.setProperty (model::ids::start, placement->start - anchor, nullptr);
 
-        // An audio placement's id names *this* placement -- EditSync matches a
-        // live wave clip by it -- so a copy must not carry it. Pasting mints a
+        // An audio placement's id names *this* placement, so a copy must not
+        // carry it. Pasting mints a
         // fresh one.
         entry.removeProperty (model::ids::id, nullptr);
 

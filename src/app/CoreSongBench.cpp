@@ -181,7 +181,7 @@ namespace
     }
 
     //==============================================================================
-    // Stands between the device and tracktion's callback, timing each call.
+    // Stands between the device and the playback's callback, timing each call.
     struct TimedCallback final : juce::AudioIODeviceCallback
     {
         explicit TimedCallback (juce::AudioIODeviceCallback& c) : inner (c) {}

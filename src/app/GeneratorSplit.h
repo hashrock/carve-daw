@@ -12,7 +12,7 @@
 
 // The Generator window's frame, apart from what it frames: the tab row, and
 // the body that shows the instrument, the piano roll, or both at once. Free
-// of tracktion so the playground can show it with stand-ins (stories/
+// of the plugins so the playground can show it with stand-ins (stories/
 // GeneratorSplit.cpp).
 
 namespace carve::app

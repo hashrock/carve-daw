@@ -392,7 +392,7 @@ void WavetableEditor::timerCallback()
 {
     if (! controls->isAlive())
     {
-        // EditSync deleted the plugin under us; the window is about to close.
+        // The sync deleted the plugin under us; the window is about to close.
         setEnabled (false);
         stopTimer();
         return;

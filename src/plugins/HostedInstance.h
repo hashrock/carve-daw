@@ -78,8 +78,7 @@ public:
 
     // One more user, at `format`: the first initialises the plugin, and so
     // does a new rate or block size. True when the rate or block size is not
-    // the last one's: te::Plugin then reset the plugin, which the caller
-    // does (tracktion's own baseClassInitialise does it for HostedPlugin).
+    // the last one's: the caller then resets the plugin, as a new rate needs.
     bool addUser (const Format&);
     // One fewer: the last deinitialises it.
     void removeUser();
@@ -113,7 +112,7 @@ public:
     bool takeStartOverPending()  { return startOverPending.exchange (false); }
 
     // At the next block: all notes off and the sustain pedal up, on every
-    // channel (te::Plugin::midiPanic).
+    // channel.
     void panic()  { panicNeeded = true; }
 
     //==============================================================================
@@ -161,8 +160,8 @@ public:
     std::function<void()> onChanged;
 
     // Who set the callbacks above: the instance is the sync's (LiveShared)
-    // and outlives a tracktion shell, and a shell made in its place sets
-    // them before the old one goes, which must then leave them be.
+    // and outlives whoever set them, and one made in its place sets them
+    // before the old one goes, which must then leave them be.
     const void* callbacksOwner = nullptr;
 
 private:

@@ -26,7 +26,7 @@ namespace carve::model
 // dropStaleInstrumentStates'.
 //
 // The property tests assert it after every step of every sequence and after
-// every load, and a Debug build of the app after every sync (EditSync), where
+// every load, and a Debug build of the app after every sync, where
 // it costs one walk of the tree on top of the sync it rides on.
 std::vector<juce::String> findModelProblems (const Song&);
 

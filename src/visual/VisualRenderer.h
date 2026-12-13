@@ -9,8 +9,7 @@
 
 namespace carve::sync
 {
-// Only the name, for a pointer: sync/EditSync.h brings tracktion with it, and
-// what is here is drawn without the engine -- in the tests, the playground
+// Only the name, for a pointer: sync/ is a layer above, and what is here is drawn without the engine -- in the tests, the playground
 // and an export's own thread.
 struct Audition;
 }

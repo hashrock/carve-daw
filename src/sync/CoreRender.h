@@ -25,7 +25,7 @@ struct CarveEngineAudio;
 // mixes the tracks, and calls this app's plugins -- Carve's kernels, external
 // plugins' instances -- through the host below. The song comes from the
 // model (CoreSong.h), the plugins from what is kept for their model ids
-// (ModelInstances.h): no te::Edit.
+// (ModelInstances.h).
 //
 // Only under CARVE_RUST_WAVETABLE, which links carve-core. What it carries:
 // generators playing patterns, insert effects, sidechains, volume and pan
@@ -204,12 +204,10 @@ private:
     std::shared_ptr<Dry> replaying;   // kept alive while this plays it
 };
 
-// carve-core playing the song on the audio device in tracktion's place: the
-// experiment's second step (CARVE_CORE_PLAYBACK=1). It plays `edit`'s own
-// plugins -- the ones the user hears and edits, so a knob turned is heard at
-// once -- which tracktion must then leave alone: its playback context stays
-// freed while this lives. Everything but the device's callback on the
-// message thread.
+// carve-core playing the song on the audio device. It plays the plugins kept
+// for the song's model ids (LiveSync) -- the ones the user hears and edits,
+// so a knob turned is heard at once. Everything but the device's callback on
+// the message thread.
 class CorePlayback : private juce::AudioIODeviceCallback,
                      private juce::AsyncUpdater,
                      private juce::Timer
@@ -223,8 +221,8 @@ public:
     CorePlayback (const CorePlayback&) = delete;
     CorePlayback& operator= (const CorePlayback&) = delete;
 
-    // The song, listened to as `listening` says, with the plugins `edit`
-    // has for it now (sync it first): what did not change plays on through
+    // The song, listened to as `listening` says, with the plugins kept for
+    // it now (LiveSync: sync it first): what did not change plays on through
     // the swap. False, with `error`, if carve-core refused it; the last song
     // it took plays on.
     bool load (const model::Song& song, juce::String& error, const Listening& listening = {});
@@ -235,9 +233,9 @@ public:
     void stop();
     bool isPlaying() const  { return playing; }
 
-    // Off the device while tracktion renders the same Edit (an export, a
-    // bounce): its plugins are the ones playback calls, and two threads
-    // must not. Stops, and calls nothing until let go; the device hears
+    // Off the device while an export or a bounce renders
+    // (MainComponent::updateCoreSuspension): two threads must not call the
+    // same plugin instance. Stops, and calls nothing until let go; the device hears
     // silence from it meanwhile.
     void setSuspended (bool shouldBeSuspended);
     bool isSuspended() const  { return suspended; }
@@ -256,7 +254,7 @@ public:
     // at 0. Held until released, through stops, seeks and reloads. False
     // when the song has no track for that generator.
     bool playLive (const juce::String& generatorId, int note, int velocity);
-    // A note the piano roll lets be heard, as tracktion's guide notes are
+    // A note the piano roll lets be heard, as tracktion's guide notes were
     // (AudioTrack::playGuideNote, stopping the others first, with
     // autorelease): the ones still sounding are released, this one struck,
     // and released 100 ms after.

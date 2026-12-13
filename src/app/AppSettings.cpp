@@ -15,8 +15,8 @@ namespace
     }
 
     // The name tracktion's PropertyStorage derives its folder from: the
-    // engine's application name (EngineSetup.h's applicationName). Spelled
-    // here so this file does not need the engine.
+    // engine's application name, which was the app's. Spelled here, as the
+    // folder is still read and written there.
     constexpr const char* folderName = "Carve DAW";
 
     std::unique_ptr<juce::PropertiesFile> openIn (const juce::File& folder, const char* name, int millisecondsBeforeSaving)

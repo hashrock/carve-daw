@@ -806,7 +806,7 @@ void TransportBar::setLoopBars (int startBar, int lengthBars)
 void TransportBar::setMasterVolumeFromKnob()
 {
     // The model is the source of truth: the undo manager sees it, the mixer's
-    // master strip reads it back, and EditSync pushes it into the Edit.
+    // master strip reads it back, and carve-core plays it from the song.
     song.getMasterBus().setVolumeDb (masterKnobToDb (masterKnob.getValue()),
                                      &undoManager);
 }

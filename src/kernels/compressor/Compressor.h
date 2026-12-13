@@ -35,7 +35,7 @@ public:
 
     struct Shared
     {
-        // Set by the plugin from the song (MixerSync): a sidechain source is
+        // Set from the song (plugins::setSidechainTrigger): a sidechain source is
         // wired into the trigger channel.
         std::atomic<bool> useSidechain { false };
 

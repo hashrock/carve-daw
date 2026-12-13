@@ -14,13 +14,13 @@ namespace carve::app
 // What the Wavetable editor edits, without saying where it lives: in the
 // song (WavetablePluginControls.h), or in a host of its own
 // with no engine at all (src/devhost). The editor is written against this
-// alone, so it builds and runs without tracktion.
+// alone, so it builds and runs without the plugins.
 class WavetableControls
 {
 public:
     virtual ~WavetableControls() = default;
 
-    // False once what it edits is gone (EditSync deleted the plugin under an
+    // False once what it edits is gone (the sync deleted the plugin under an
     // open editor). Nothing else is called after that.
     virtual bool isAlive() const = 0;
 

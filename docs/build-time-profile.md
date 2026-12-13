@@ -20,12 +20,17 @@
 - `scripts/release.sh`: `--parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"`
 - README / DEVELOPMENT.md / `scripts/package-linux.sh` の手順も数を付けている
 
-## `tracktion_engine.h` のプリコンパイル (PCH)
+## JUCE のモジュールのプリコンパイル (PCH)
 
-`tracktion_engine.h` はエンジンと JUCE の全体で、include する自前ソース 1 本あたり
-約 3 秒のパースだった (carve-core / carve / carve-render のコンパイル時間の 4 割、
-ヘッダを変えたときのコストの大半)。`CARVE_USE_PCH` (Mac では既定 ON) で
-carve-core / carve / carve-render に `target_precompile_headers` を付けている。
+`src/JucePch.h` (JUCE の audio_devices / audio_formats / audio_utils / dsp / gui_extra) を
+`CARVE_USE_PCH` (Mac では既定 ON) で carve-core / carve / carve-render にプリコンパイルしている
+(`target_precompile_headers`)。
+
+もとは `tracktion_engine.h` (エンジンと JUCE の全体) を PCH にしていて、include する
+自前ソース 1 本あたり約 3 秒のパースだった。tracktion を外した後 (M3 13d、2026-12-13) に
+JUCE だけで測り直すと、1 本あたり PCH ありで 1.0〜3.2 秒、なしで 2.0〜4.2 秒
+(`CoreRender.cpp` 1.2 / 2.3、`LiveSync.cpp` 1.0 / 2.0、`MainComponent.cpp` 3.2 / 4.2、
+`SongModel.cpp` 1.6 / 2.2。M2 Pro、Release、2 回の速いほう)。まだ 1 本 0.6〜1 秒縮むので残している。
 
 - ターゲットごとに 1 つ (定義が違うので共有できない)。1 ソースしかない
   carve-sync-tests には付けない
@@ -41,7 +46,7 @@ carve-core / carve / carve-render に `target_precompile_headers` を付けて�
 - Linux / Windows / iOS / Xcode ジェネレータでは既定 OFF (未計測。MSVC はこの大きさの
   PCH で `/Zm` が要ることがある。GCC には `-fpch-instantiate-templates` 相当がない)
 
-**注意**: PCH は全ソースの先頭に入るので、JUCE や tracktion の `#include` を書き忘れた
+**注意**: PCH は全ソースの先頭に入るので、JUCE の `#include` を書き忘れた
 ソースも Mac ではビルドが通ってしまう。PCH のない Linux / Windows の CI で見つかる。
 Mac で確かめるときは `-DCARVE_USE_PCH=OFF`。
 

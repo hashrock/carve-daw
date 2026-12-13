@@ -18,7 +18,7 @@
 #include "voice/SungDynamics.h"
 #include "voice/VoiceStyle.h"
 
-// Typed wrappers around the ValueTree song document (Tracktion-style).
+// Typed wrappers around the ValueTree song document.
 // Wrappers are cheap value types referencing shared tree state; all edits go
 // through the tree so undo, listeners and serialisation come for free.
 
@@ -522,10 +522,10 @@ public:
 };
 
 
-// One insert effect on a generator's track. Either a tracktion internal
-// plugin, named by its xmlTypeName, or an external VST3/AU described the same
-// way the instrument is. The id is what lets EditSync match a model entry to
-// the live plugin it already built, so parameter tweaks survive a resync.
+// One insert effect on a generator's track. Either one of Carve's own
+// plugins, named by its xmlTypeName, or an external VST3/AU described the same
+// way the instrument is. The id is what the sync keeps the live plugin by
+// (plugins::LiveShared), so it plays on through a change to the song.
 class Effect
 {
 public:
@@ -534,7 +534,7 @@ public:
     static constexpr const char* externalType = "plugin";
 
     // The Ducker's xmlTypeName (plugins::DuckerPlugin), spelled here because
-    // the model does not see the plugins. EditSync checks the two agree.
+    // the model does not see the plugins. sync/LiveSync.cpp checks the two agree.
     static constexpr const char* duckerType = "carveDucker";
 
     juce::String getId() const    { return state[ids::id]; }
@@ -547,8 +547,8 @@ public:
 
     // Which generator's audio feeds this effect's sidechain input, for effects
     // that have one (the compressor). Empty means none. Stored as a generator
-    // id rather than anything engine-side, so it survives a reload; EditSync
-    // resolves it to the live track each sync.
+    // id rather than anything engine-side, so it survives a reload; the sync
+    // resolves it to the live track each time (CoreSong).
     //
     // A Ducker keeps its trigger here too -- the Kick Designer whose notes it
     // pumps to -- so that deleting or copying a generator treats both kinds of
@@ -570,7 +570,7 @@ public:
     void setPluginState (const juce::String& base64, juce::UndoManager* um)  { state.setProperty (ids::state, base64, um); }
     juce::String getPluginState() const  { return state[ids::state]; }
 
-    // An internal tracktion plugin *is* its ValueTree, so its parameters are
+    // One of Carve's own plugins *is* its ValueTree, so its parameters are
     // kept by storing that tree here rather than as an opaque blob. Without
     // this every reload would hand the user a compressor back at its defaults.
     juce::ValueTree getInternalState() const;
@@ -605,7 +605,7 @@ public:
     std::vector<Effect> getEffects() const;
     std::optional<Effect> findEffect (const juce::String& effectId) const;
 
-    // `type` is a tracktion xmlTypeName, or Effect::externalType with a
+    // `type` is one of Carve's plugins' xmlTypeName, or Effect::externalType with a
     // description for a VST3/AU.
     Effect addEffect (const juce::String& type, const juce::PluginDescription*, juce::UndoManager*);
 
@@ -645,7 +645,7 @@ public:
 
 // A parameter's automation over the whole song. Positions are beats -- the
 // engine wants seconds, but a curve stored in seconds would detach from the
-// music at the first tempo change; EditSync converts on the way in.
+// music at the first tempo change; the sync converts on the way in (CoreRender).
 class AutomationLane
 {
 public:
@@ -671,7 +671,7 @@ public:
 
 
 // A modulation source on a generator -- an LFO for now, the kind field there
-// for the others tracktion ships (step, envelope follower, random). Its
+// for others (step, envelope follower, random). Its
 // assignments say which parameters it drives, addressed the same way an
 // automation lane is.
 class ModifierAssign
@@ -775,8 +775,8 @@ public:
     // does, it does; isReference() is for what it does differently.
     static constexpr const char* referenceType = "reference";
 
-    // The built-in synth and the built-in drum machine. Both are internal
-    // tracktion plugins, so their settings are kept the way an internal
+    // The built-in synth and the built-in drum machine. Both are Carve's
+    // own plugins, so their settings are kept the way an internal
     // effect's are: the plugin's own tree, under INSTRUMENT (see
     // getInternalState), rather than as an opaque blob.
     static constexpr const char* synthType = "internal-synth";
@@ -1049,7 +1049,7 @@ public:
     // pads hold pictures, which no instrument plays.
     bool canReplaceInstrument() const  { return getFamily() == GeneratorFamily::instrument; }
 
-    // Mixer state, applied to the generator's track by EditSync. Stored as
+    // Mixer state, applied to the generator's track by the sync (CoreSong). Stored as
     // optional properties so older songs (and the demo) load with the defaults
     // a freshly created track used to get.
     static constexpr float defaultVolumeDb = -6.0f;
@@ -1643,7 +1643,7 @@ public:
 };
 
 // The mix bus. It carries the same EFFECT nodes a generator does, so one
-// effect implementation and one EditSync reconciliation cover both -- the only
+// effect implementation and one path through the sync cover both -- the only
 // difference is which plugin list they end up in.
 class MasterBus
 {
@@ -1746,10 +1746,8 @@ public:
     // else, and a wrong same-named file is one Locate... away from right.
     int relinkMissingMedia (const juce::File& folder, juce::UndoManager*) const;
 
-    // EditSync matches a placement to the clip it already built by id, so one
-    // without an id would be torn down and rebuilt on every resync -- an audio
-    // placement re-reading its file, a pattern placement cutting the notes it
-    // is playing. Everything this code writes has an id; a hand-written song
+    // The sync knows a placement by its id (ModelProblems requires one).
+    // Everything this code writes has an id; a hand-written song
     // is the gap, and loading is the moment to close it. Called by fromXml, so
     // every load path gets it.
     void ensureClipIds() const;
@@ -1981,8 +1979,8 @@ public:
     Return addReturn (const juce::String& name, juce::UndoManager*);
 
     // Takes the sends into it with it. A send names its return by id, so one
-    // left behind names nothing: EditSync has to recognise it and drop the
-    // live AuxSend, and the dead node rides along in every save from then on.
+    // left behind names nothing: the sync has to recognise it and drop it,
+    // and the dead node rides along in every save from then on.
     void removeReturn (const Return&, juce::UndoManager*);
 
     // Where the last placement on the playlist ends, counting both pattern and

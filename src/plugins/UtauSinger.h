@@ -27,7 +27,7 @@ namespace carve::plugins
 // out under the next one's head, the glide into its pitch. None of that fits
 // in a MIDI note-on, and a WORLD synthesis takes far longer than a block.
 //
-// So a note is prepared ahead of time, as UTAU itself does: EditSync hands
+// So a note is prepared ahead of time, as UTAU itself does: the sync (compileClips) hands
 // prepare() each note of a vocal part with its neighbours, gets back an id and
 // the preutterance, and puts a trigger -- a SysEx carrying the id -- into the
 // clip that much ahead of the note. The note is synthesised on a worker
@@ -141,7 +141,7 @@ public:
         std::optional<int> pitchBefore, pitchAfter;
 
         // An ARPAsing bank's recordings for the note (voice::arpasing),
-        // in place of the lyrics: EditSync places them over the whole part.
+        // in place of the lyrics: the sync places them over the whole part.
         std::optional<voice::arpasing::NotePhones> phones;
 
         // The pitch drawn by hand (Pattern::Controller::singPitch), in
@@ -184,7 +184,7 @@ public:
         std::vector<Piece> more;
     };
 
-    // One pass of EditSync over this generator's parts: begin, prepare each
+    // One pass of the sync (compileClipsPreparing) over this generator's parts: begin, prepare each
     // note, end. A note prepared in the last pass and not this one is no
     // longer in the song, and its audio is let go a little later.
     void beginPreparing();

@@ -12,8 +12,8 @@
 #include "WavetableDsp.h"
 
 // The Wavetable synth as a host drives it, whichever host that is: MIDI in,
-// a block of audio out. WavetablePlugin (src/plugins) runs one inside
-// tracktion; the stand-alone host (src/devhost) runs one on its own.
+// a block of audio out. carve-core runs one as a plugins::CorePlugin; the
+// stand-alone host (src/devhost) runs one on its own.
 namespace carve::kernels::wt
 {
 

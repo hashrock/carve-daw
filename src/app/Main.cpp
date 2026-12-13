@@ -37,7 +37,7 @@ public:
         // Plugin scans run in a child process, which is this same executable
         // re-launched with a command line PluginHost recognises. This has to
         // come first: a scanner process must not start an engine or open a
-        // window. Paired with PluginHost::scanInChildProcess (EngineSetup.h).
+        // window. Paired with PluginHost::scanInChildProcess (AppSetup.h).
         //
         // A build that hosts no plugins never scans, so it never relaunches
         // itself -- which the App Sandbox would have something to say about.

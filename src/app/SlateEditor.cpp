@@ -128,8 +128,8 @@ SlateEditor::SlateEditor (plugins::PluginRef ref)
     : InstrumentEditorBase (std::move (ref), Presets::bar)
 {
     auto& synth = edited();
-    // The plugin can be deleted under an open window -- EditSync rebuilds the
-    // track when a generator changes, and the window is only closed afterwards.
+    // The plugin can be deleted under an open window -- the sync makes it
+    // anew when a generator changes, and the window is only closed afterwards.
     auto isAlive = [this] { return isPluginAlive(); };
 
     auto param = [&synth] (int index) -> plugins::Parameter& { return synth.getParameter ((size_t) index); };

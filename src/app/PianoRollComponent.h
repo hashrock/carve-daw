@@ -46,7 +46,7 @@ namespace carve::app
 // here, so it drives the roll rather than the model.
 //
 // Selection is pure UI state: it lives here and never reaches the model, so
-// selecting never dirties the document or triggers an EditSync resync.
+// selecting never dirties the document or triggers a resync.
 class PianoRollComponent : public juce::Component,
                            private juce::ValueTree::Listener
 {

@@ -324,7 +324,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
   - carve-core は、クリップの終わりに足したペダルを離すメッセージ (CC 64、66) も、打ち直しの前に送り直す。tracktion のクリップには、これらのメッセージは無い。比べた曲では、音は変わらなかった。
   - コントローラーは、トラック全体から最後の値を送り直す。tracktion は、いま鳴っているクリップの中だけを見る。
 
-## M3 (tracktion を外す) までの段取り (2026-12-12)
+## M3 (tracktion を外す) までの段取り (2026-12-12。2026-12-13 に終わった)
 
 ### いま tracktion に頼っているところ
 
@@ -375,7 +375,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 12. アプリの `te::Engine` と `te::DeviceManager` を `juce::AudioDeviceManager` に替える。MIDI 入力、音声ファイルの波形表示、Sound Library、Slate、ピアノロールにある参照も置き換える。
     - デバイスと MIDI 入力は替えた (下の「段階 3 の 12: オーディオデバイス」)。tracktion はアプリの `AudioDeviceManager` から hosted デバイスとして音を受け取る。
     - 設定ファイル、音声ファイルの形式、デバイスのレートとブロックの大きさも、`te::Engine` から外した (下の「段階 3 の 12 の残り: 設定と音声ファイルの形式」)。`te::Engine` に残るのは、Edit とプラグインに結びついたもの (段階 3 の 13 で外す)。
-13. `te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。
+13. ~~`te::Edit`、EditSync、`patches/tracktion-*`、tracktion のビルドを外す。~~ 済んだ (下の「段階 3 の 13d-2」)。**M3 はこれで終わり。**
 
 **段階 4 (M3 のあと): 内蔵エフェクトの先読みプレビュー** (2026-12-13 に足した)
 
@@ -1204,6 +1204,22 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main とバイト単位で同じ。Ogg はデコードした PCM が同じ。曲 B は比べていない。
 - UI Playground の 578 枚のスナップショット (英語と日本語) は main とバイト単位で同じ。
 - `carve-sync-tests` (Quint のトレース 16 本を含む)、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise` (26 種、4 種は確かめていない)、`--check-rust-ports` が通る。
+
+### 段階 3 の 13d-2: tracktion を消す (2026-12-13)。M3 の終わり
+
+13d-1 で使われなくなったものを消し、tracktion_engine をビルドから外した。carve-daw はもう tracktion のコードを 1 行も含まない。
+
+- **消したもの**: EditSync と、それが動かしていたもの (ClipSync、InstrumentSync、EffectSync、MixerSync、AutomationSync、EffectChains、PluginBinding)、`EngineSetup.h`、殻 (`KernelPlugin` とその `te::Plugin` 派生、`HostedPlugin`、各 `*Plugin.h` の `te::Plugin` の部分)、`patches/tracktion-*` の 5 本、Playground のフェイク tracktion と `FakeTempoMap.cpp`、`spec/editsync.qnt`。src・tests・CMake・scripts・CI で 約 7,100 行を消し、1,300 行を足した。
+- **型の名前だけ残したもの**: `*Plugin.h` は `PluginType<カーネル>` (`xmlTypeName` と、エディターや carve-core が読む静的な道具) になった。プラグインの状態の木のプロパティ名は `plugins/PluginIds.h` (tracktion が保存していた名前のまま。古い曲がそのまま開く)。
+- **テンポ**: `sync::TempoSequence` が tracktion の `tempo::Sequence` と同じ計算を同じ順でする (テンポの曲線は階段、後ろにテンポが続くテンポは float を通した値、掛け算は足し算と別の文で)。乱数で作った 3000 曲 × 200 か所で、tracktion とすべての問い合わせがビット単位で一致するのを確かめてから tracktion を外した。
+- **JUCE**: tracktion が持っていた JUCE と同じ 8.0.17-security を直接取ってくる (`CARVE_DEPS_DIR` の `juce-<tag>-<hash>`、パッチは `patches/juce-*` の 3 本のまま)。中身は tracktion の中にあったものとファイル単位で同じ。リンクするモジュールも同じ (使っていなかった juce_osc だけ外した)。PCH は `src/JucePch.h`。
+- **表示**: About ウィンドウ、Finder の情報、App Store の検査、Web サイトの足から「Powered by Tracktion Engine」とロゴを外した。THIRD_PARTY_NOTICES、NOTICE.md、LICENSING.md から tracktion の節を外した。
+
+**確かめたこと**
+
+- サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main (885118c) とバイト単位で同じ。Ogg はデコードした PCM が同じ。曲 B は比べていない。`--check-reinitialise` の 182 本の描画と `--audition-presets` の 120 本の WAV も同じ。
+- UI Playground の 578 枚のうち 568 枚は main と同じ。違う 10 枚は About (ロゴを外した) と、クリップのパネルの絵 (例に使っていたロゴの PNG を消したのでアイコンに替えた)。
+- `carve-tests`、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-rust-ports`、`--check-dry-replay` が通る。`--check-utau-resynthesis` は 14 (前からと同じ)。
 
 ### 決めること
 

@@ -14,8 +14,7 @@ namespace carve::plugins
 // 段階 2 の 10).
 //
 // One per process, shared: hold a PluginHost::Ptr for as long as it is used.
-// The engine keeps one (EngineSetup.h), so in the app it lives as long as
-// the engine does. Everything here runs on the message thread.
+// The app keeps one (startPluginHost, AppSetup.h) for as long as it runs. Everything here runs on the message thread.
 //
 // A build that hosts no plugins (the App Store one) still has this, with no
 // formats in it: nothing loads, and a list from another build's settings is
@@ -34,9 +33,9 @@ public:
     // Reads the list from Carve's own file in `settingsFolder` (where
     // Carve.settings is), and saves it there whenever it changes from then
     // on. The first time there is no file, the list is tracktion's, which it
-    // kept in the same folder's Settings.xml, read as a file (no te::Engine):
+    // kept in the same folder's Settings.xml, read as a file:
     // a user who scanned with an older build does not scan again. Only the
-    // first call reads; later ones (a second engine) do nothing.
+    // first call reads; later ones do nothing.
     void restore (const juce::File& settingsFolder);
 
     // Writes the list now. The app need not: a change saves it (from the

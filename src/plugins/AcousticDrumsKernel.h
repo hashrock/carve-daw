@@ -48,8 +48,8 @@ namespace carve::plugins
 // moves within a song. The editor writes them, the kernel reads a copy
 // (Shared).
 //
-// The kernel (kernels/plugin/PluginKernel.h); AcousticDrumsPlugin shows it to
-// tracktion and keeps the drums' knobs in its state.
+// The kernel (kernels/plugin/PluginKernel.h); AcousticDrumsPlugin is its type
+// (PluginType) and keeps the drums' knobs in its state.
 class AcousticDrumsKernel
 {
 public:

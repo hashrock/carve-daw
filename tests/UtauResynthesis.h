@@ -6,7 +6,7 @@ namespace carve::test
 {
 
 // How much a UTAU singer re-synthesises for an edit: a two-phrase part is
-// sung through EditSync with a real voicebank, each kind of edit is made in
+// sung through the sync with a real voicebank, each kind of edit is made in
 // turn, and the notes sent to the synthesis are counted against the notes
 // the edit can have changed (a vibrato: that note; a preutterance: that note
 // and the one before, whose sound ends under its head). A lane drag is then

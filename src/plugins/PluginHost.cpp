@@ -251,7 +251,7 @@ void PluginHost::restore (const juce::File& settingsFolder)
     else if (const auto tracktionFile = settingsFolder.getChildFile ("Settings.xml"); tracktionFile.existsAsFile())
     {
         // Taken over from tracktion's PluginManager, which kept the list in
-        // the engine's settings (te::SettingID::knownPluginList64). Read
+        // the engine's settings (its knownPluginList64 key). Read
         // only, and left there, so an older build still finds it.
         juce::PropertiesFile::Options options;
         options.storageFormat = juce::PropertiesFile::storeAsXML;

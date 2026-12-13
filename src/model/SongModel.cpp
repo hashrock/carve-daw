@@ -15,8 +15,8 @@
 namespace carve::model
 {
 
-// tracktion names a plugin's state tree "PLUGIN"; spelled out here so the model
-// layer doesn't have to include the engine just for one identifier.
+// A plugin's state tree is named "PLUGIN", as tracktion named it; spelled out
+// here because the model layer cannot see plugins/PluginIds.h.
 static const juce::Identifier te_pluginStateType ("PLUGIN");
 
 // Our limiter's xmlTypeName. Spelled out rather than included, so the model
@@ -2130,7 +2130,7 @@ void Song::dropDanglingReferences() const
             return send.hasType (ids::SEND) && returnIds.count (send[ids::returnId].toString()) == 0;
         });
 
-        // The same targets AutomationSync resolves: the fader, the pan, the
+        // The same targets the automation resolves (CoreRender): the fader, the pan, the
         // instrument, or an effect in the generator's own chain.
         std::set<juce::String> effects;
 

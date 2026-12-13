@@ -9,8 +9,7 @@ The choice is not really a choice: it follows from what the app is built on.
 
 | Dependency | Version here | Licence |
 | --- | --- | --- |
-| [tracktion_engine](https://github.com/Tracktion/tracktion_engine) | 3.2.0 | GPL-3.0-or-later, or a commercial licence from Tracktion |
-| [JUCE](https://juce.com) (in place of the one tracktion_engine pins) | 8.0.17-security | AGPL-3.0, or a commercial JUCE licence |
+| [JUCE](https://juce.com) | 8.0.17-security | AGPL-3.0, or a commercial JUCE licence |
 | [VST3 SDK](https://steinbergmedia.github.io/vst3_dev_portal/) (inside JUCE, for hosting) | bundled | MIT |
 | [ASIO SDK](https://www.steinberg.net/asiosdk) (Windows build only, for ASIO devices) | 2.3.4 | GPL-3.0, or Steinberg's ASIO licence |
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont) (the SF2 player) | commit 853a0a1 | MIT |
@@ -19,12 +18,10 @@ The choice is not really a choice: it follows from what the app is built on.
 | [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) (Modelled Voice (EN)'s word list) | bundled, `assets/voice/en-dict.txt` | BSD-2-Clause-style |
 | FLAC, Ogg Vorbis, zlib, HarfBuzz, and the rest inside JUCE | bundled | Apache-2.0 / BSD / zlib / MIT |
 
-The source tree and the GitHub Releases disk images use the copyleft arm of
-both. JUCE's is the AGPL, which is the strictest of them, and that combined
-work is distributed under the AGPL. A separate Mac App Store build uses the
-commercial arms instead (JUCE 8 Starter and Tracktion Engine Personal). It is
-not a relicensing of this repository. The caps, the required
-"Powered by Tracktion Engine" line, and the CMake switch are in
+The source tree and the GitHub Releases disk images use JUCE's copyleft arm,
+the AGPL, and that combined work is distributed under the AGPL. A separate
+Mac App Store build uses JUCE's commercial arm instead (JUCE 8 Starter). It
+is not a relicensing of this repository. The cap and the CMake switch are in
 [LICENSING.md](LICENSING.md). The text the app shows is
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 

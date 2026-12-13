@@ -6,7 +6,7 @@
 ## 仕組み
 
 ```
-Kick Designer の MIDI クリップ ──(EditSync: syncDuckers)──> ノートの開始時刻の表
+Kick Designer の音符 ──(LiveSync: syncDuckerTriggers)──> ノートの開始時刻の表
                                                          {秒, その位置の 1 拍の秒数}
                                                                 │
 ベースのトラック ── … ── DuckerPlugin ── … ──> 出力      ◀──────┘
@@ -19,10 +19,9 @@ Kick Designer の MIDI クリップ ──(EditSync: syncDuckers)──> ノー�
 - `src/kernels/ducker/Ducker.{h,cpp}` — Carve 自前のプラグインの型での Ducker。パラメーター
   6 つと、ノート表をオーディオスレッドへ渡す仕組み（`Ducker::Shared`。Kick Designer が
   レンダリング済みのキックを渡すのと同じ、try-lock と retained リスト）。
-- `src/plugins/DuckerPlugin.h` — それを tracktion に見せる殻（`KernelPlugin`）。同期と
-  画面が使う名前 (`setTriggers`、`depth` など) を足している。
-- `src/sync/EditSync.cpp` の `syncDuckers` — 毎回の同期の最後と、テンポだけの
-  同期（`applyTempoOnly`）の後で、各 Ducker にトリガー元キックのノート表を渡す。
+- `src/plugins/DuckerPlugin.h` — 型の名前 (`PluginType`)。carve-core が `CorePlugin` として作る。
+- `src/sync/LiveSync.cpp` の `syncDuckerTriggers` — 曲が変わるたびに、各 Ducker の
+  モデル ID の `Shared` にトリガー元キックのノート表を渡す。
 - `src/model/SongModel` — `Song::setDuckerTrigger` / `findDuckerTrigger` /
   `getDuckerTriggerCandidates`。トリガー元は EFFECT の `sidechainSource` に保存。
 - `src/app/DuckerGraph.h` — エフェクト画面の図。`EffectGraphs.cpp` が Ducker に付ける。

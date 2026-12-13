@@ -64,7 +64,7 @@ namespace carve::app
 // range, a file drop - follows the same lines the ruler numbers.
 //
 // Selection is pure UI state: it lives here and never reaches the model, so
-// selecting never dirties the document or triggers an EditSync resync.
+// selecting never dirties the document or triggers a resync.
 //
 // In Pattern mode the timeline is not what plays, so it is not what is shown:
 // the same rows become a rack (see setRack). Each row's band holds the

@@ -19,7 +19,7 @@ namespace carve::sync
 namespace
 {
     // A tree for a plugin the song keeps no settings for: what a new one of
-    // its type starts as (InstrumentSync makes those from nothing too).
+    // its type starts as.
     juce::ValueTree defaultPluginState (const juce::String& type)
     {
         juce::ValueTree state (model::ids::PLUGIN);
@@ -104,8 +104,7 @@ CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& e
     if ((ref.hosted = LiveShared::findObject<plugins::HostedInstance> (ref.key)) != nullptr)
         return ref;
 
-    // The effect's tree in the song, as EffectSync builds the plugin from
-    // it: one stored before a migration renamed its knobs is read migrated
+    // The effect's tree in the song, as the plugin is built from it: one stored before a migration renamed its knobs is read migrated
     // (the sync writes it back so once it binds the plugin), one not stored
     // yet is the type's defaults.
     if (auto stored = effect->getInternalState(); stored.isValid())

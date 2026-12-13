@@ -52,7 +52,7 @@ float PhonemeBand::xForMs (double noteStartBeat, double ms) const
     return roll.beatToX (noteStartBeat + ms / roll.getMsPerBeat()) - (float) scrollOffset;
 }
 
-// What the singer is told about a note (EditSync builds the same from the
+// What the singer is told about a note (the sync builds the same from the
 // song): the notes it carries on from and into (model::singing::linksOf),
 // and every offset.
 std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Voicebank& bank,
@@ -179,7 +179,7 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
     return shown;
 }
 
-// The modelled singer's sounds, as EditSync hands it the notes (seconds from
+// The modelled singer's sounds, as the sync hands it the notes (seconds from
 // the pattern's start, at the roll's tempo) and as it plans them.
 std::vector<PhonemeBand::Shown> PhonemeBand::layOutModelled (const ModelledVoice& voice) const
 {

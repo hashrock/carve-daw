@@ -11,7 +11,7 @@ namespace carve::plugins
 {
 
 // The Modelled Bass as a kernel (kernels/plugin/PluginKernel.h): the model
-// (BassModel.h) and the keys held. BassModelPlugin shows it to tracktion.
+// (BassModel.h) and the keys held. BassModelPlugin is its type.
 //
 // One note per string, as on the instrument. A note that starts while
 // another is held is played, as the Legato setting says, by plucking it

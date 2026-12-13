@@ -15,12 +15,12 @@
 namespace carve::kernels
 {
 
-// Carve's own plugin type: what a plugin is without tracktion.
+// Carve's own plugin type.
 //
 // A plugin is a kernel class K (the PluginKernel concept below) and nothing
 // else: a description (its name, its parameters) and a DSP object that is
-// prepared once and then processes blocks. plugins/KernelPlugin shows a K to
-// tracktion as a te::Plugin; carve-core can host the same K without it.
+// prepared once and then processes blocks. carve-core hosts a K as a
+// plugins::CorePlugin (plugins/CorePlugin.cpp).
 //
 // The one rule that is easy to get wrong elsewhere is reset(): "start over as
 // a new instance would". Nine of our plugin types fail it today, because each
@@ -36,7 +36,7 @@ struct PluginInfo
     // changes when a plugin moves onto this type.
     const char* xmlTypeName;
 
-    // English; the shell translates them where tracktion did.
+    // English; the app translates them where it shows them.
     const char* name;
     const char* shortName;
 
@@ -122,8 +122,7 @@ struct ProcessBlock
     int numChannels = 0;
     int numSamples = 0;
 
-    // Timestamps are in seconds from the block's start, as tracktion gives
-    // them. Empty unless PluginInfo::takesMidi.
+    // Timestamps are in seconds from the block's start. Empty unless PluginInfo::takesMidi.
     MidiView midi;
 
     // Every sounding note is to stop before the block's MIDI (the transport
@@ -192,7 +191,7 @@ constexpr size_t numParameters = std::tuple_size_v<std::remove_cvref_t<decltype 
 // One plugin's kernel, made new on every prepare and every reset.
 //
 // The audio thread calls process(); prepare() and reset() come from elsewhere
-// (tracktion's initialise, carve-core's host) and may come while a block is
+// (carve-core's host) and may come while a block is
 // being processed. The new kernel is built and prepared outside the lock and
 // only the pointer swap is under it, so the audio thread waits at most for
 // that swap and never sees a half-built kernel.

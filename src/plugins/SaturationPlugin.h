@@ -32,7 +32,7 @@ struct SaturationPlugin : PluginType<SaturationKernel>
     // level (-18dBFS RMS) +9.5dB louder at the default drive the moment it is
     // inserted -- a jump nobody asked for, and one that makes any A/B with the
     // bypass a comparison of loudness. This brings that case back to about
-    // unity. Applied on insertion only (EditSync), not as the property's
+    // unity. Applied on insertion only (EffectTypes.cpp), not as the property's
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -9.5f;
 

@@ -4,7 +4,7 @@
 # a .ust, a MIDI file, a GIF, a UTAU voicebank's text files -- each behind
 # one LLVMFuzzerTestOneInput in targets/. None of them reaches the engine,
 # so, like carve-tests, they link the JUCE modules they need and the model
-# sources they read, and not tracktion.
+# sources they read, and not carve-core.
 #
 # Each target is built twice:
 #

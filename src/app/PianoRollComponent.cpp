@@ -1495,7 +1495,7 @@ void PianoRollComponent::dragSelectionTo (double anchorStart, int anchorPitch)
         const auto pitch = dragOriginPitches[i] + deltaPitch;
 
         // Only write when the result actually moved: every property change
-        // triggers a full EditSync resync, and a drag produces a lot of events.
+        // triggers a full resync, and a drag produces a lot of events.
         if (! juce::exactlyEqual (start, note.getStart()))
             note.setStart (start, &undoManager);
 
@@ -1608,7 +1608,7 @@ void PianoRollComponent::resizeSelectionBy (double deltaBeats, const juce::Modif
         const auto clamped = juce::jlimit (minLength, maxLength, resizeOriginLengths[i] + deltaBeats);
 
         // Only write when the result actually changed: every property change
-        // triggers a full EditSync resync, and a drag produces a lot of events.
+        // triggers a full resync, and a drag produces a lot of events.
         if (! juce::exactlyEqual (clamped, note.getLength()))
             note.setLength (clamped, &undoManager);
     }
@@ -1804,7 +1804,7 @@ void PianoRollComponent::offsetSelectionLaneValue (int delta)
 
     // Every write calls back into patternChanged(), so work from our own copy.
     // setValue writes only what changed: every property change triggers a
-    // full EditSync resync, and a drag produces a lot of events.
+    // full resync, and a drag produces a lot of events.
     const auto notes = velocityOriginNotes;
 
     for (size_t i = 0; i < notes.size(); ++i)

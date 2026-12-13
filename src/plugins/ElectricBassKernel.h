@@ -35,8 +35,8 @@ namespace carve::plugins
 // so trills work. All of this is the prototype's (web-bass app.js) logic,
 // done per sample here rather than with Web Audio gain ramps.
 //
-// The kernel (kernels/plugin/PluginKernel.h); ElectricBassPlugin shows it to
-// tracktion and keeps the switches that are not parameters.
+// The kernel (kernels/plugin/PluginKernel.h); ElectricBassPlugin is its type
+// (PluginType) and keeps the switches that are not parameters.
 class ElectricBassKernel
 {
 public:

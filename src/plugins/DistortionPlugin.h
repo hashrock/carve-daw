@@ -7,7 +7,7 @@
 namespace carve::plugins
 {
 
-// The one effect on the wish list that tracktion doesn't already ship; its
+// The one effect on the wish list that tracktion didn't ship; its
 // sound is kernels::distortion. Being internal, its settings live in the
 // .carve as plain properties and a song opens on a machine that has never
 // scanned a plugin.
@@ -23,7 +23,7 @@ struct DistortionPlugin : PluginType<DistortionKernel>
     // level (-18dBFS RMS) +11.0dB louder at the default drive the moment it is
     // inserted -- a jump nobody asked for, and one that makes any A/B with the
     // bypass a comparison of loudness. This brings that case back to about
-    // unity. Applied on insertion only (EditSync), not as the property's
+    // unity. Applied on insertion only (EffectTypes.cpp), not as the property's
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -11.0f;
 

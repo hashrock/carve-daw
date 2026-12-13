@@ -6,7 +6,7 @@ namespace carve::test
 {
 
 // How much memory a UTAU singer holds for a part: a part of `numPhrases`
-// twelve-note phrases is sung through EditSync with a real voicebank, and the
+// twelve-note phrases is sung through the sync with a real voicebank, and the
 // process's resident size is read before and after, next to what the singer
 // says it holds -- the synthesised notes, and the WORLD analyses kept for
 // re-use. For judging what a phone can afford. `analysisCacheMb` bounds the

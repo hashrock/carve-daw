@@ -31,7 +31,7 @@ namespace carve::app
 //
 // Nothing here knows about the engine: the knob over a plugin's parameter
 // (plugins::Parameter) is in KnobPanel.h, which is this plus that one. Kept apart so the UI
-// playground (src/playground) can show the knobs without tracktion.
+// playground (src/playground) can show the knobs without the plugins.
 
 enum class KnobSize { small, medium, large, xlarge };
 

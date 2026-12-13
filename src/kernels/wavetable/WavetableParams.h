@@ -15,9 +15,8 @@
 // the stand-alone host (src/devhost) loads and saves, so a sound made in one
 // plays the same in the others.
 //
-// Free of the engine and of the GUI: WavetablePlugin (src/plugins) maps it
-// onto te::AutomatableParameters, the editor onto knobs, and nothing here
-// knows about either.
+// Free of the engine and of the GUI: carve-core reads it from the PLUGIN
+// tree, the editor maps it onto knobs, and nothing here knows about either.
 namespace carve::kernels::wt
 {
 

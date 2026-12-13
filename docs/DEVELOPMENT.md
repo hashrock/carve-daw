@@ -6,7 +6,7 @@
 ## ビルドと起動
 
 ```sh
-./run.sh                # ビルドして GUI 起動 (初回は tracktion+JUCE 取得で ~500MB)
+./run.sh                # ビルドして GUI 起動 (初回は JUCE 取得で ~300MB)
 ./run.sh --asan         # AddressSanitizer ビルドで起動
 ./run.sh --render ...   # ヘッドレスレンダラ (引数はそのまま渡る)
 ./run.sh --test         # プロパティテスト (モデル層)
@@ -19,10 +19,10 @@
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
 
-曲を鳴らし、書き出し、解析するのは carve-core (Rust、`carve-core/`) だけなので、ビルドには Rust (cargo、<https://rustup.rs>) が要る。`CARVE_RUST_WAVETABLE` は常に ON で、OFF にすると configure が止まる (M3 段階 3 の 13c で tracktion の再生をやめた。[carve-core/docs/README.md](../carve-core/docs/README.md))。
+曲を鳴らし、書き出し、解析するのは carve-core (Rust、`carve-core/`) だけなので、ビルドには Rust (cargo、<https://rustup.rs>) が要る。`CARVE_RUST_WAVETABLE` は常に ON で、OFF にすると configure が止まる (M3 段階 3 の 13c で tracktion の再生をやめ、13d で tracktion_engine をビルドから外した。[carve-core/docs/README.md](../carve-core/docs/README.md))。
 
-Mac では `tracktion_engine.h` をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
-全ソースの先頭に入るので、JUCE / tracktion の `#include` を書き忘れても Mac では通って
+Mac では JUCE のモジュール (`src/JucePch.h`) をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
+全ソースの先頭に入るので、JUCE の `#include` を書き忘れても Mac では通って
 しまう。確かめるときは `-DCARVE_USE_PCH=OFF` で (Linux / Windows は既定で OFF)。
 
 ccache があれば自動で使い、`base_dir` でチェックアウト (worktree) 間でキャッシュを
@@ -53,7 +53,7 @@ cmake --build build-linux --target carve carve-render --parallel $(nproc)
 ```
 
 `./run.sh` も Linux と macOS の両方で動く。ビルド成果物は `build-linux/carve_artefacts/Release/`
-にでき、`Content/` フォルダ、`THIRD_PARTY_NOTICES.txt`、`powered-by-tracktion-engine.png` も
+にでき、`Content/` フォルダ、`THIRD_PARTY_NOTICES.txt` も
 同じフォルダにコピーされる。動画の書き出しには実行時に ffmpeg が要る (同梱しない)。
 
 Linux 配布物は `tar.gz` として CI (`build-linux.yml`) でビルドされ、GitHub Actions の
@@ -62,7 +62,7 @@ Artifacts からダウンロードできる。`v*` タグの push では、そ�
 - `Carve DAW` (GUI アプリ)
 - `carve-render` (ヘッドレスレンダラ)
 - `Content/` (ファクトリードラムキット)
-- `THIRD_PARTY_NOTICES.txt` / `powered-by-tracktion-engine.png`
+- `THIRD_PARTY_NOTICES.txt`
 
 **Linux での既知の制限:**
 - VST3 プラグインのホスティングは有効だが、Audio Units (AU) は macOS のみ
@@ -76,7 +76,7 @@ macOS では `brew install librsvg`）。その後のビルドで macOS の `.ic
 ## UI Playground
 
 `src/app` のコンポーネントを、エンジンも曲も立ち上げずに 1 つずつダミーデータで表示する
-Storybook 風の開発用アプリ (`carve-playground`)。tracktion をリンクしないので、
+Storybook 風の開発用アプリ (`carve-playground`)。carve-core をリンクしないので、
 コンポーネントを 1 つ直してからの再ビルドは 1〜2 秒。
 
 ```sh
@@ -135,7 +135,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 たびに assert される**。つまり Debug で GUI を触っているだけでこの種のバグを
 探していることになる。
 
-対象は「モデル層の算術」「ドキュメントの編集操作（undo/redo・XML 往復を含む）」「ピアノロールのノート移動ジェスチャ」と、エンジンなしで回せる DSP・合成の単体テスト（Ducker、Wavetable、物理モデルの楽器と歌声、UTAU の合成、Flipbook など）。エンジン（tracktion）と GUI コンポーネントは対象外で、テストバイナリは engine をリンクしない。フェッチを避けたいときは `-DCARVE_BUILD_TESTS=OFF`。
+対象は「モデル層の算術」「ドキュメントの編集操作（undo/redo・XML 往復を含む）」「ピアノロールのノート移動ジェスチャ」と、エンジンなしで回せる DSP・合成の単体テスト（Ducker、Wavetable、物理モデルの楽器と歌声、UTAU の合成、Flipbook など）。エンジン（carve-core）と GUI コンポーネントは対象外で、テストバイナリは engine をリンクしない。フェッチを避けたいときは `-DCARVE_BUILD_TESTS=OFF`。
 
 エンジンを通す検査と計測は `carve-render` の次のコマンド (`carve-render` を引数なしで起動すると一覧が出る)。
 
@@ -177,18 +177,18 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 ./run.sh --sanitize realtime --render --demo out.wav    # RTSan (build-rtsan、Homebrew の LLVM)
 ```
 
-- 種類ごとに専用のビルドディレクトリを作り、tracktion / JUCE まで含めて全部を計装する (一部だけだと ASan のコンテナ検査や TSan の happens-before が誤る)。Debug なので JUCE の推奨フラグで `-O0` になり、遅い。エンジン込みのフルビルドは 1 種類あたり数 GB・数分〜20 分。使い終わったら `rm -rf build-sanitize build-tsan build-rtsan`。
+- 種類ごとに専用のビルドディレクトリを作り、JUCE まで含めて全部を計装する (一部だけだと ASan のコンテナ検査や TSan の happens-before が誤る)。Debug なので JUCE の推奨フラグで `-O0` になり、遅い。エンジン込みのフルビルドは 1 種類あたり数 GB・数分〜20 分。使い終わったら `rm -rf build-sanitize build-tsan build-rtsan`。
 - フラグと実行時オプションは `scripts/sanitizers/sanitize-env.sh` 1 か所にある (CI もこれを `source` する)。`*SAN_OPTIONS` を自分で設定すると、スクリプトの既定のあとに足される (後ろが勝つ)。
-- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、tracktion / JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かない。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: tracktion のヘッダ定義の `juce::Identifier` が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
-- **thread**: `halt_on_error=1`。抑制は `scripts/sanitizers/tsan.supp` (tracktion / JUCE 内部のレースだけ、理由つき。`src/` のフレームを含むものは直す)。
-- **realtime**: RealtimeSanitizer は LLVM 20 以降にしかなく、Apple の clang にはないので Homebrew の LLVM (`brew install llvm`、`CARVE_LLVM_PREFIX` で別の場所も可) でビルドする。SDK を明示し、ar / ranlib は Apple のもの、libc++ のヘッダは SDK のもの (Homebrew のは実行時の system libc++ より新しく、tracktion の MPMCQueue が使う `std::aligned_storage` が消えている)。既定は最初の違反で失敗終了。全部を一覧したいときは `RTSAN_OPTIONS=halt_on_error=0` (違反のスタックをそれぞれ 1 回ずつ出し、終了時に件数を出す)。
+- **address**: `-fsanitize=address,undefined -fno-sanitize-recover=all`。UBSan も 1 件で止まる。致命的な UBSan の検査は実行時に抑制できないので、JUCE 側の指摘はコンパイル時の ignorelist (`scripts/sanitizers/ubsan-ignorelist.txt`) に理由つきで書く。ファイルのハッシュがコンパイル行に載るので、書き換えると次の `./run.sh` で全部が再コンパイルされる (ccache にも `CCACHE_EXTRAFILES` で渡している。`-D` だけだと ccache のプリプロセッサモードはキーに含めず、古い ignorelist のオブジェクトが返ってきた)。LeakSanitizer は macOS では動かない。ASan の init-order 検査 (`check_initialization_order`) は既定どおり切ってある: ヘッダで定義した `juce::Identifier` (モデルの ID など) が起動時に `juce_Time.cpp` の動的初期化される `juce::Atomic` (中身は 0) を読むためで、JUCE 側の順序の問題で無害。
+- **thread**: `halt_on_error=1`。抑制は `scripts/sanitizers/tsan.supp` (JUCE 内部のレースだけ、理由つき。`src/` のフレームを含むものは直す)。
+- **realtime**: RealtimeSanitizer は LLVM 20 以降にしかなく、Apple の clang にはないので Homebrew の LLVM (`brew install llvm`、`CARVE_LLVM_PREFIX` で別の場所も可) でビルドする。SDK を明示し、ar / ranlib は Apple のもの、libc++ のヘッダは SDK のもの (Homebrew のは実行時の system libc++ より新しい。ヘッダはライブラリに合わせる)。既定は最初の違反で失敗終了。全部を一覧したいときは `RTSAN_OPTIONS=halt_on_error=0` (違反のスタックをそれぞれ 1 回ずつ出し、終了時に件数を出す)。
 
 #### オーディオスレッドのリアルタイム安全性 (RTSan)
 
-自前の `te::Plugin::applyToBuffer` は全部、先頭に `CARVE_REALTIME_SCOPE;` (`src/base/RealtimeScope.h`) を置いている。RTSan ビルドではそこからブロックの終わりまで (カーネル・ボイス・そこから呼ぶ tracktion / JUCE も含めて) がリアルタイム文脈になり、malloc・ロック・ブロッキングなシステムコールがスタックつきで報告される。それ以外のビルドではマクロは何もしない。
+オーディオデバイスのコールバック (`CorePlayback::audioDeviceIOCallbackWithContext`) の先頭に `CARVE_REALTIME_SCOPE;` (`src/base/RealtimeScope.h`) を置いている。RTSan ビルドではそこからブロックの終わりまで (carve-core とそこから呼ぶカーネル・ボイス・JUCE も含めて) がリアルタイム文脈になり、malloc・ロック・ブロッキングなシステムコールがスタックつきで報告される。それ以外のビルドではマクロは何もしない。
 
-- `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、tracktion の `applyToBuffer` は属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。オフラインレンダー (呼び出し元スレッドでグラフが回る) でもそのまま効く。
-- プラグインを足したら `applyToBuffer` の先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
+- `[[clang::nonblocking]]` でなくスコープにしたのは、属性が関数の型の一部で、JUCE のコールバックは属性なしで宣言されているため。スコープは属性の計装と同じ `__rtsan_realtime_enter/exit` を呼ぶ。
+- オーディオスレッドで呼ばれる C++ のコールバックを足したら、先頭に `CARVE_REALTIME_SCOPE;` を置く。意図してブロックする呼び出しを残すときは `CARVE_NON_REALTIME_SCOPE;` で囲み、理由を書く。
 - オーディオスレッドから別スレッドを起こすのに `juce::WaitableEvent::signal()` は使わない (mutex を取って condition variable を broadcast する)。これ用にあった `carve::RealtimeWake` は、使っていた Modelled Drums と一緒に消した。要るようになったら git の履歴から戻す。
 - 確かめたもの (2026-12): `--demo`、`--sample 1`〜`4`、`--audition-presets` (全 126 プリセット)、`--check-signal-path`、`--check-note-offs` (ホスト型デバイスでのライブ再生経路)、`--check-ducker`、`--check-utau-resynthesis`、自前エフェクト全部を挿した曲。出たのは 2 件で、どちらも直した: Acoustic Drums の `getPadForNote` の関数内 static (初回の guard が mutex を取る) と、Modelled Drums (いまはない) の `Kit::Renderer::wake()` の `WaitableEvent::signal()`。tracktion / JUCE 内部の違反は、自前のスコープの中では出ていない (`scripts/sanitizers/rtsan.supp` は空)。Reference Player は素材が要るので回していない。SoundFont と Break は、`--check-reinitialise` が素材を渡すようになったので、それで回す (2026-12-12 に 0 件にした)。
 - 直したら音が変わっていないことを確かめる: main のビルドと `--audition-presets` / `--sample` / `--demo` の WAV を `cmp` で比べる。
@@ -328,7 +328,7 @@ Apple の clang には libFuzzer がないので、ファジングは Homebrew �
 
 リーク検出 (LeakSanitizer) は Linux でだけ有効にしている。Mac では Apple の ASan にそもそもなく、Homebrew の方はシステムのデマングラのバッファをリークとして報告するうえ、libFuzzer が「確保が解放より多かった入力」のたびにヒープ全体を走査するので (JUCE の文字列プールが育つだけで該当する) voicebank が毎秒 1 入力まで落ちた。抑制は `fuzz/lsan.supp` にあり、1 行ごとに理由を書く (今あるのは libFuzzer 自身のスレッドだけ)。
 
-JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。パッチを足すと共有の tracktion チェックアウトが新しく作られ、エンジンも全部コンパイルし直しになる。
+JUCE 自体のバグで止まったものは `patches/juce-*.patch` (`CARVE_JUCE_PATCHES`) で直す。XML パーサの無限ループ (`juce-xml-processing-instruction-in-text.patch`) がその例。パッチを足すと共有の JUCE チェックアウトが新しく作られ、JUCE も全部コンパイルし直しになる。
 
 ターゲットを足すとき:
 
@@ -438,18 +438,17 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 | `kernels` | ジェネレーターの音・状態の形・MIDI 処理 (`kernels/<名前>/`)。エンジンも GUI も使わない ([kernels.md](kernels.md)) | `base` |
 | `voice` / `visual` | 歌声の DSP と歌詞、画像・GIF・パラパラ漫画 (葉。juce_core / juce_graphics 程度) | `base` |
 | `model` | 曲のドキュメント (`SongModel` ほか) | `base`, `voice`, `visual` |
-| `plugins` | tracktion のプラグイン | `base`, `voice`, `visual`, `kernels` (モデルは見ない) |
-| `sync` | モデルをエンジンへ写す (`EditSync`) | 上記すべて |
+| `plugins` | プラグインの型 (カーネルを carve-core に見せる `CorePlugin`、外部プラグインの `HostedInstance`) | `base`, `voice`, `visual`, `kernels` (モデルは見ない) |
+| `sync` | モデルを carve-core へ写す (`CoreSong`、`LiveSync`、`CoreRender`) | 上記すべて |
 | `export` | 動画エンコーダ (`VideoEncoder*`, `FfmpegVideoPlan`) | `base`, `visual` |
-| `src/` 直下 | `EngineSetup.h`、`RenderMain.cpp` | 上記すべて |
+| `src/` 直下 | `AppSetup.h`、`RenderMain.cpp` | 上記すべて |
 | `app` | GUI | 下のすべて |
-| `devhost` | カーネルとそのエディタを単体で動かす開発用ツール ([kernels.md](kernels.md)) | `base`, `kernels`, `app` (ただしエンジンに届かないヘッダだけ) |
+| `devhost` | カーネルとそのエディタを単体で動かす開発用ツール ([kernels.md](kernels.md)) | `base`, `kernels`, `app` (ただしエンジンに届かないヘッダだけ。届けばリンクで落ちる) |
 | `playground` | UI Playground | 下のすべて |
 
-`base`・`kernels`・`voice`・`visual`・`model`・`export` は tracktion と juce_gui も `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
+`base`・`kernels`・`voice`・`visual`・`model`・`export` は juce_gui と juce_audio_processors を `#include` しない (`--test` がエンジンなしでリンクできるのはこのため)。
 `kernels` はさらに CMake でも閉じている: `carve-kernels` のインクルードパスには JUCE の一部のモジュールと
-`src/kernels` しかなく、tracktion や上の層のヘッダを読もうとするとコンパイルが通らない。
-`devhost` から `#include` をたどって `<tracktion_engine/...>` に届いたらエラー (エディタがエンジンなしで済んでいるかの検査)。
+`src/kernels` しかなく、GUI や上の層のヘッダを読もうとするとコンパイルが通らない。
 `scripts/check-layers.py` がこれを検査し、CI (`test.yml`) で走る。いま認めている例外はスクリプトの
 `EXCEPTIONS` に理由つきで並べてある (`visual/VisualRenderer.h` が `model/VisualSampler.h` を読む件、
 `RenderMain.cpp` が `tests/` の検査を読む件)。下の層が上の型を 1 つだけ必要とするときは、その型を
@@ -460,24 +459,20 @@ AU / VST3 を読み込むための `disable-library-validation` だけを
 - **プラグインスキャンは子プロセス**で走る。読み込みで落ちるプラグインが
   あってもアプリは巻き添えにならず、ブラックリスト入りして続行する
 - **CLI レンダラーは決定的**: 同一曲のレンダリングはビット一致する
-  (発振位相の乱数シードを固定する自前パッチ `patches/` + 単一スレッド実行
-  + サンプルレートとブロックサイズをデバイスから切り離して固定)。
+  (単一スレッド実行 + サンプルレートとブロックサイズをデバイスから切り離して固定)。
   GUI の再生と書き出しはマルチスレッドのまま
-- **書き出しは手前から始めて頭を捨てる**: tracktion のレンダラは、グラフに
-  遅延 (マスターの Limiter の先読みなど) があると最初のブロックだけ音を
-  さらに遅延分遅らせて出し、次のブロックで正しい位置へ飛ぶ。曲頭で鳴る音が
-  無音 → 遅れた音 → クリックになる (Renderer::Parameters に回避手段は無く、
-  上流の develop も同じ)。そこで CLI もエクスポート画面も、書き出し範囲を
-  0.5 秒以上 (ブロック単位) 手前から一時ファイルへレンダリングし、その分を
-  削って書き出し先へ移す (`src/sync/RenderPreroll.h`)。遅延の無い曲の結果は
-  ビット単位で変わらない
+- **書き出しは手前から始めて頭を捨てる**: 書き出し範囲を 0.5 秒以上
+  (ブロック単位) 手前から一時ファイルへレンダリングし、その分を削って
+  書き出し先へ移す (`src/sync/RenderPreroll.h`)。もとは tracktion のレンダラが
+  遅延のあるグラフで最初のブロックだけ音をずらして出す癖を避けるためだった。
+  carve-core にその癖はないが、書き出しのバイトを変えないために残している
 - オーディオクリップは `start` が拍 (音楽的)、`length`/`offset` が秒 (物理的)。
   テンポ変更で位置は動くが、音は伸び縮みしない
 
 ### オーディオ入力を開かない理由 (MIDI 入力は開く)
 
-MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h` はオーディオ入力を
-開かないままにしてある (`shouldOpenAudioInputByDefault() == false`)。設定画面の
+MIDI 録音はするが、オーディオは録音しない。`src/app/AudioDevices.cpp` はオーディオ入力を
+開かないままにしてある (入力チャンネル 0)。設定画面の
 オーディオ選択も入力チャンネル 0 で作ってあるので、ここからも開かない。MIDI 入力は
 別のドライバなのでこの話とは無関係で、`MidiInputController` が初めて見た物理 MIDI
 入力を 1 度だけ有効にし、以後は設定画面のチェックに従う。
@@ -519,16 +514,18 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 
 楽器のある型 (family が instrument) なら、さらに:
 
-5. `src/sync/EngineIds.h` の `getInstrumentPlugins()`: どのプラグインで鳴らすかの行。
-   内蔵プラグインは `src/EngineSetup.h` で `createBuiltInType` して登録する。
+5. `src/sync/InstrumentTypes.h` の `getInstrumentPlugins()`: どのプラグインで鳴らすかの行。
+   自前の楽器はカーネル (`src/kernels/<名前>/`) と、`src/plugins/<名前>Plugin.h` の
+   `PluginType<カーネル>` を書き、`src/plugins/CorePlugin.cpp` の `coreTypes()` に足す
+   (carve-core はそこから作る)。カーネルが曲から読むもの (サンプル、音色ファイル) があれば
+   同じファイルの `CoreTraits` に書く。
    音符のほかに sysex のトリガーを送る楽器なら、行に `NoteContent` を書く。
    新しい `NoteContent` を足すと、それを扱う switch
-   (`EditSync.cpp` の `contentFor`、`clipsScopeName`、`EngineIds.h` の `isTimedInSeconds`)
+   (`ClipContent.cpp` の `compileClips` と `clipsScopeName`、`ModelInstances.cpp`)
    がすべてコンパイル警告になるので、そこを埋める。
-6. プラグインの作り方: ふつうの内蔵プラグインは `EditSync.cpp` の
-   `ensureInternalInstrument` が表から作るので何もしなくてよい (表の
-   `keepsPluginState` が立っていれば、保存した状態から作り直す)。ファイルを読み込む
-   楽器のように作り方が違うものだけ、`ensureInstrument` に分岐と専用の関数を足す。
+6. プラグインの作り方: carve-core が曲から作る (`coreSongOf`、再生中は `LiveSync`)。
+   表の `keepsPluginState` が立っていれば、保存した状態から作り直す。ファイルを読み込む
+   楽器のように作り方が違うものだけ、`CoreTraits` に `fromState` を書く。
 7. 編集画面: エディタは `src/app/InstrumentEditorBase.h` の `InstrumentEditorBase<プラグイン>`
    から派生する (プラグインの保持・タイマーでの更新・プラグインが消えたときの停止・
    プリセットバー・背景はそこにある)。`src/app/InstrumentEditors.cpp` の表に、プラグインの
@@ -548,8 +545,8 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 `src/plugins/EffectTypes.cpp` の表に 1 行足す。行に書くもの: モデルに保存する型名
 (自前のプラグインはクラスの `xmlTypeName`)、追加メニューの名前とスロットの短い名前、
 エンジンが別の型で作るならその型 (`engineType`)、古い曲の型名 (`legacyType`)、
-サイドチェーン入力の種類、自前のクラスの登録関数、新しく挿したときだけの初期値。
-追加メニュー・スロット名・エンジンへの登録・EditSync での作り方・ミキサーの
+サイドチェーン入力の種類、新しく挿したときだけの初期値。
+追加メニュー・スロット名・carve-core での作り方・ミキサーの
 サイドチェーン選択はこの表から決まる。
 
 プラグインの `reset()` は、楽器と同じく新しいインスタンスと同じ状態に戻す
@@ -557,19 +554,19 @@ MIDI 録音はするが、オーディオは録音しない。`src/EngineSetup.h
 
 新しく書く自前のエフェクトは、Carve 自前のプラグインの型で書く。音は
 `src/kernels/<名前>/` のカーネル (`src/kernels/plugin/PluginKernel.h` の `PluginKernel`) に置き、
-`src/plugins/<名前>Plugin.h` では `using XxxPlugin = KernelPlugin<kernels::xx::Xx>;` とするだけにする
-(例: Bitcrusher)。カーネルは `reset()` を持たず、殻が新しく作り直すので、上の決まりは型が守る。
+`src/plugins/<名前>Plugin.h` では `using XxxPlugin = PluginType<kernels::xx::Xx>;` とするだけにし、
+`CorePlugin.cpp` の `coreTypes()` に足す (例: Bitcrusher)。カーネルは `reset()` を持たず、`CorePlugin` が新しく作り直すので、上の決まりは型が守る。
 型の中身と、ほかのプラグインを移す手順は [carve-core/docs/README.md](../carve-core/docs/README.md) の
 「Carve 自前のプラグインの型」。
 
 表にないままのもの: エフェクト画面のグラフ (`src/app/EffectGraphs.cpp` の
 `createEffectGraph`。型ごとに別の画面を作るので、表にしても名前が変わるだけ) と、
-コンプレッサーのサイドチェーンのトリガーのフラグ (`EditSync.cpp` の `syncSidechains`。
-tracktion のコンプレッサー固有のプロパティ)。
+コンプレッサーのサイドチェーンのトリガーのフラグ (`CoreRender.cpp` が呼ぶ `plugins::setSidechainTrigger`。
+コンプレッサーのカーネル固有)。
 
 ## ライセンス
 
 ソースと GitHub Releases は **AGPL-3.0-or-later** ([LICENSE](../LICENSE))。依存関係と
-経緯は [NOTICE.md](../NOTICE.md)、Mac App Store 向けの別ビルド (JUCE Starter と
-Tracktion Engine Personal、`-DCARVE_APP_STORE=ON`) は [LICENSING.md](../LICENSING.md)、
+経緯は [NOTICE.md](../NOTICE.md)、Mac App Store 向けの別ビルド (JUCE Starter、
+`-DCARVE_APP_STORE=ON`) は [LICENSING.md](../LICENSING.md)、
 アプリが表示する第三者表記は [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)。

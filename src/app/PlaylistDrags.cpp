@@ -524,8 +524,7 @@ void PlaylistComponent::dragAutoPointTo (AutoPointDrag& held, juce::Point<float>
     // Beats land on the fine grid the clips use -- a beat, or half or a
     // quarter of one as the zoom allows -- so a filter sweep can open on the
     // last sixteenth before a drop; Alt frees it entirely. A drag still writes
-    // only when the beat changes, and point writes take EditSync's cheap path
-    // anyway. The value is never snapped; the mapping clamps it to the
+    // only when the beat changes. The value is never snapped; the mapping clamps it to the
     // parameter's range instead.
     const auto beat = nearestFree (xToBeat (position.x), mods);
     const auto value = laneYToValue (position.y, held.info, curveArea);
@@ -1002,7 +1001,7 @@ int PlaylistComponent::gridRowUnder (juce::Point<float> position) const
 void PlaylistComponent::continueDrag (PaintDrag&, const juce::MouseEvent& e)
 {
     // paintClip is a no-op unless the pointer has entered an empty
-    // slot, which is what keeps the model (and EditSync) quiet.
+    // slot, which is what keeps the model (and the sync) quiet.
     const int row = gridRowUnder (e.position);
 
     if (row < 0)

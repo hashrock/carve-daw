@@ -68,10 +68,10 @@ namespace
     }
 
     //==============================================================================
-    // Where tracktion keeps a clip placed over `time`: its start and its
-    // length, and an end made again from the two (te::Clip::getPosition), so
-    // a beat that went through the tempo map comes back with tracktion's
-    // rounding.
+    // Where tracktion kept a clip placed over `time`: its start and its
+    // length, and an end made again from the two (its Clip::getPosition), so
+    // a beat that goes through the tempo map comes back with the rounding
+    // songs have always had.
     TimeRange storedAs (TimeRange time)
     {
         return { time.start, time.start + time.length() };
@@ -142,8 +142,7 @@ namespace
     }
 
     // An audio generator's placements as carve-core plays them: { start
-    // (beats), length and offset (seconds), file }, where EditSync's wave
-    // clips have them (ClipSync's syncAudioClips). A file tracktion would
+    // (beats), length and offset (seconds), file }. A file tracktion would
     // stretch or repitch to the song -- one that says it is a loop, or what
     // note it is -- leaves the track out, with `why` saying so.
     juce::var audioClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
@@ -183,8 +182,8 @@ namespace
     }
 
     //==============================================================================
-    // What tracktion's playback reads out of a clip EditSync filled with
-    // `clip` (rebuildClips): its MidiList, in beats from the clip's start
+    // What tracktion's playback read out of a MIDI clip filled with `clip`,
+    // kept so songs play as they did: its MidiList, in beats from the clip's start
     // (MidiList::createDefaultPlaybackMidiSequence, beatsRaw). The list
     // keeps notes, controllers and SysEx each in the order they were added
     // and sorts each by beat with std::sort -- not a stable sort, so events
@@ -339,8 +338,8 @@ namespace
     // would get from tracktion.
     juce::var midiClipOf (const detail::CompiledClip& clip, const TempoSequence& tempo, double sampleRate)
     {
-        // rebuildClips' insertMIDIClip, then te::Clip's getStartBeat and
-        // getEndBeat: through the tempo map, the clip, and back.
+        // As tracktion placed a MIDI clip and read its start and end beats
+        // back: through the tempo map, the clip, and back.
         const auto time = storedAs ({ tempo.toSeconds (clip.startBeat),
                                       tempo.toSeconds (clip.startBeat + clip.lengthBeats) });
         const auto start = tempo.toBeats (time.start);
@@ -358,7 +357,7 @@ namespace
         for (int i = 0; i < sequence.getNumEvents(); ++i)
         {
             const auto& message = sequence.getEventPointer (i)->message;
-            const auto beat = message.getTimeStamp();   // from the clip start: a clip EditSync made has no offset
+            const auto beat = message.getTimeStamp();   // from the clip start: a compiled clip has no offset
             if (! message.isMetaEvent() && beat >= 0.0 && start + beat < end)
                 events.emplace_back (beat, &message);
         }
@@ -418,7 +417,7 @@ namespace
     // what plays first when two clips have events on the same sample: by
     // start, and of clips starting together the one added last first
     // (CombiningNode::addInput puts a clip ahead of those that start where
-    // it does). EditSync adds them in playlist order.
+    // it does). Added in playlist order.
     juce::Array<juce::var> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
                                         double sampleRate, const Listening& listening, CoreInstances& instances)
     {
@@ -662,7 +661,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
     for (const auto& g : generators)
         anySolo = anySolo || soloed (g);
 
-    // The generator a generator's effect hears (MixerSync's syncSidechains):
+    // The generator a generator's effect hears:
     // one that names no sounding generator hears nothing, and a ducker
     // follows its source's notes rather than its sound.
     auto sidechainOf = [&sounding] (const model::Effect& effect) -> juce::String
@@ -726,7 +725,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             { "name", ret.getName() },
             { "volumeDb", ret.getVolumeDb() },
             { "mute", ret.isMuted() },
-            // EditSync gives a return's fader no pan law: tracktion's default.
+            // A return's fader has no pan law, as under tracktion.
             { "panLaw", "linear" },
             { "effects", effects },
         }));
@@ -777,7 +776,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             { "audioClips", audioClipsOfGenerator[generator.getId()] },
             { "sends", sends },
         });
-        // A group's bus, or the master (MixerSync's applyRouting): a group
+        // A group's bus, or the master: a group
         // id naming no group is no group.
         if (const auto group = generator.getGroupId(); group.isNotEmpty() && song.findGroup (group))
             spec.getDynamicObject()->setProperty ("group", group);

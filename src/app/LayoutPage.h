@@ -21,7 +21,7 @@ class LayoutParameters
 public:
     virtual ~LayoutParameters() = default;
 
-    // False once the plugin is gone (EditSync can delete it under an open
+    // False once the plugin is gone (the sync can delete it under an open
     // window); nothing else is called after that.
     virtual bool isAvailable() const = 0;
 

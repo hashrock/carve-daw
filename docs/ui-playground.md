@@ -1,6 +1,6 @@
 # UI Playground (carve-playground)
 
-アプリ全体（tracktion エンジン・曲・オーディオデバイス）を立ち上げずに、
+アプリ全体（carve-core・曲・オーディオデバイス）を立ち上げずに、
 `src/app` の UI コンポーネントを 1 つずつダミーデータで表示する開発用アプリ。
 Storybook と同じく、左のリストで「ストーリー」（コンポーネント）を選ぶと、右に
 その「バリエーション」（空・データ多め・選択中…）が表示される。
@@ -59,8 +59,8 @@ src/playground/
   `carve-playground-juce` に 1 回だけコンパイル）と、ストーリーが表示するコンポーネントの
   `.cpp`（`PianoRollComponent.cpp`, `PlaylistComponent.cpp`, `TransportBar.cpp` など）、それらが
   読むモデル層の数ファイル（`SongModel.cpp`, `Flipbook.cpp`, `Voicebank.cpp` など。carve-tests が
-  エンジンなしでコンパイルしているのと同じ範囲）。**tracktion も carve-core / carve-engine も
-  リンクしない。** tracktion を名前で使うヘッダは、下の「フェイク tracktion」でコンパイルする。
+  エンジンなしでコンパイルしているのと同じ範囲）。**carve-core も carve-engine も
+  リンクしない。** テンポの換算は本物（`src/sync/SongTempo.cpp`、`TempoSequence.cpp`）をリンクする。
 - **速さのための設定**（Playground ターゲットだけ）:
   - JUCE ヘッダをプリコンパイルヘッダにする（`target_precompile_headers`）。1 TU の
     コンパイル時間の大半は JUCE ヘッダのパースだった。
@@ -91,31 +91,11 @@ src/playground/
   cmake --build build-touch --target carve-playground --parallel 10
   build-touch/carve-playground_artefacts/Release/carve-playground.app/Contents/MacOS/carve-playground --snapshot-all shots-touch/
   ```
-- **フェイク tracktion**（`src/playground/fakes/`）。tracktion の型を名前で使っているアプリの
-  ヘッダを、エンジンなしでコンパイルするための差し替えヘッダ。Playground ターゲットの
-  include パスだけ、`src/playground/fakes` を `src` より前に置いているので、
-  そこにあるファイルが同名の本物より先に見つかる（carve / carve-tests からは見えない）。
-
-  | フェイク | 本物 | 中身 | これで載ったもの |
-  |---|---|---|---|
-  | `tracktion_engine/tracktion_engine.h` | tracktion 全体 | `SafeSelectable`、空の `Plugin` 基底、`namespace te` の別名 | CompressorPanel |
-
-  ヘッダではなく実装を差し替えるものもある。`sync::TempoMap`（`src/sync/TempoMap.h`）の本物は
-  tracktion のテンポ列の上にあるので、Playground は `src/playground/FakeTempoMap.cpp`（曲の
-  最初のテンポで一定）をリンクする。TransportBar の拍と秒の変換はこれを通る。
-
-  メンバ名とシグネチャは tracktion に合わせてあるので、アプリのコードは本物・フェイクの
-  どちらに対しても同じに読める。アプリ側のヘッダが新しい tracktion の API を使うと
-  Playground のビルドだけが壊れる。そのときはフェイクに（何もしない）メンバを足すか、
-  そのストーリーを外す。**フェイクは振る舞いを再現しない**（再生しない、メーターは
-  ストーリーが与えた値を返すだけ）。見た目と配置の確認用。
-
-  なぜ「インターフェイスを切り出す」のではなくフェイクか: ヘッダを tracktion 非依存に
-  分割するとアプリ側の変更が大きい（作った当時は、並行していたエディタのヘッダ → .cpp
-  分割とも衝突した）。フェイクならアプリ側はほぼ無変更（下の 2 点だけ）で、依存している
-  API が小さい（TransportBar は
-  トランスポートの 10 メンバほど）ものから順に載せられる。依存が大きいもの（Mixer、
-  楽器エディタ）は、下の「残り」のとおり分割と組み合わせる。
+- **フェイク tracktion はもうない**。tracktion_engine を使っていたころ（M3 13d、2026-12 まで）は、
+  tracktion の型を名前で使うアプリのヘッダを `src/playground/fakes/` の差し替えヘッダで
+  コンパイルし、テンポは `FakeTempoMap.cpp`（最初のテンポで一定）で代わりにしていた。
+  tracktion がなくなって、どちらも消した。以下の節で「フェイク」と書いてあるのは、その当時の
+  分け方の名残り。
 
 ### アプリ側の変更（最小限）
 
@@ -172,10 +152,9 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
   一時フォルダに oto.ini だけ書いて `Voicebank::load` する（録音ファイルは不要。
   `playground/StoryData.h` の `makeBank`、歌詞付きの旋律 `sakura` も同じファイル）。
 - ウィンドウ（`DocumentWindow`）は作らず、その中身のコンポーネントを返す（`stories/Windows.cpp`）。
-- tracktion の型を受け取るコンポーネントは、フェイクの型をその場で作って渡す。
+- エンジンの状態を表示するコンポーネントには、表示する値をストーリーが渡す。
   メーターには carve-core と同じ形のピーク (`PeakSource`) を渡す (`stories/EngineViews.cpp` の `peaksOf`)。
-  フェイクに無いメンバが要ったら `src/playground/fakes/` に足す。
-- ノブやスライダー行が編集するパラメータ（`plugins::Parameter`）はフェイクではなく本物で、
+- ノブやスライダー行が編集するパラメータ（`plugins::Parameter`）は本物で、
   自分の木だけを持つものを `playground/StandInParameter.h` の `standInParameter` で作る。
 - クリックでしか行けない状態（Song モード、クリップの選択）は、ハーネスの `resized()` で
   一度だけ `clickAt` する（`stories/EngineViews.cpp` の TransportHarness）。
@@ -238,10 +217,12 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 
 ## 分類表（src/app）
 
-「単体」= tracktion も曲も要らない。「軽スタブ」= エンジンは要らないが、モデル
+「単体」= エンジンも曲も要らない。「軽スタブ」= エンジンは要らないが、モデル
 （`SongModel` は `juce::ValueTree` なのでその場で作れる）や小さな入れ物が要る。
-「フェイク」= ヘッダが tracktion を名前で使っているが、`src/playground/fakes` の差し替えで
-コンパイルできる。「残り」= まだ載っていない。
+「フェイク」= ヘッダが tracktion を名前で使っていて、当時は `src/playground/fakes` の差し替えで
+コンパイルしていた（いまはそのままコンパイルできる）。「残り」= まだ載っていない。
+「残り」の表の「依存しているもの」は tracktion があったころの調べで、`te::` の型は
+いまは carve-core（`LiveSync`、`ModelInstances`）や `plugins::Parameter` に置き換わっている。
 
 ### 単体で表示できる — すべて載せた
 
@@ -274,16 +255,16 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 |---|---|
 | `PianoRollWindow.h`（`PianoRollContent` と、その中の `QuantisePanel` / `LyricsPanel` / `LyricsBar` / `PlayModeBar` / `TechniqueBar` / `NoteActionBar`） | なし（設定ファイルの置き場所は `AppSettings`。Playground では一時フォルダー） |
 | `SampleBrowser`（Parts/SampleBrowser） | 試聴を鳴らす `AudioDeviceManager`（ストーリーが作る、デバイスを開かないもの）。設定ファイルの置き場所は `AppSettings`（Playground では一時フォルダー）、読める形式は `model::AudioFormats`。場所とフォルダーはストーリーが一時フォルダーに作る |
-| `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | 再生エンジン（`OtherTransport`、止まったまま）、テンポ（`FakeTempoMap.cpp`）、メーターのピーク |
+| `TransportBar`（`LogoButton`, `NumberDisplay`, `PlayModeSwitch` 込み） | 再生エンジン（`OtherTransport`、止まったまま）、メーターのピーク |
 | `LevelMeterView`, `FaderLookAndFeel` | なし（ピークはストーリーが渡す。テーパーは `FaderTaper.h`） |
-| `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` は tracktion なし） |
+| `KnobPanel.h`（`ParameterKnob`）、`ParameterRows.h`（`ParameterSliderRow`） | なし（`plugins::Parameter` はエンジンなし） |
 | `DrumPadGrid` | なし（パッドの光は `NoteMonitorKernel::Shared` の打鍵数。ストーリーが増やす） |
 | `ClipPropertiesPanel`, `VisualClipPanel`, `VideoView` | なし（`visual/VisualRenderer.h` は `sync::Audition` を自分で前方宣言するので、エンジンなしで読める） |
 | `InstrumentFxPanels.h` の `CompressorPanel<Plugin>` | プラグイン型がテンプレート引数なので、ストーリーのダミー型（パラメータ 6 個と数メソッド）を渡す |
 
 ### 残り（未掲載）と、載せるには
 
-効果の大きい順。どれも Playground の方針（tracktion をリンクしない、再ビルド数秒）のまま
+効果の大きい順。どれも Playground の方針（carve-core をリンクしない、再ビルド数秒）のまま
 載せられる見込みで、必要なアプリ側の変更は機械的な分割にとどまる。
 
 | コンポーネント | 依存しているもの | 載せるには |
@@ -354,7 +335,5 @@ Playlist とピアノロールのグリッドは曲 / パターンの終わり�
 - ストーリーがアプリ側のレイアウト定数に依存している箇所がある（Flipbook のトーン行の
   位置、Playlist の Clip selected でクリックするクリップの位置、TransportBar の
   PlayModeSwitch の位置）。レイアウトが変わったらストーリー側も直す。
-- フェイク tracktion は Playground だけのもの。tracktion の API を使う行をアプリのヘッダに
-  足すと、carve は通っても Playground のビルドが壊れることがある（上の「フェイク tracktion」）。
 - Linux / Windows でも同じ CMake でビルドできる作りだが、確認したのは macOS のみ。
   Linux の `--snapshot` は X ディスプレイ（または Xvfb）が要る。
