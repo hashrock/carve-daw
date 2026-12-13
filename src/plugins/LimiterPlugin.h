@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/limiter/Limiter.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -12,10 +12,8 @@ using LimiterKernel = kernels::Ported<kernels::limiter::Limiter>;
 
 // A brickwall limiter, and the reason every new song has one on its master;
 // its sound is kernels::limiter.
-class LimiterPlugin final : public KernelPlugin<LimiterKernel>
+struct LimiterPlugin : PluginType<LimiterKernel>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 };
 
 } // namespace carve::plugins

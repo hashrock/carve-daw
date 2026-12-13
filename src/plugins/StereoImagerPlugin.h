@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/stereoimager/StereoImager.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -14,10 +14,8 @@ namespace carve::plugins
 // the C++ itself where it does not (kernels/plugin/RustPort.h).
 using StereoImagerKernel = kernels::Ported<kernels::stereoimager::StereoImager>;
 
-class StereoImagerPlugin final : public KernelPlugin<StereoImagerKernel>
+struct StereoImagerPlugin : PluginType<StereoImagerKernel>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 };
 
 } // namespace carve::plugins

@@ -42,7 +42,7 @@
 
 #include "ModelAssertions.h"
 #include "model/SongModel.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/ModelInstances.h"
 #include "sync/SongPlugins.h"
 

@@ -17,7 +17,7 @@
 #include "WavetablePluginControls.h"
 #include "model/SongModel.h"
 #include "plugins/LiveShared.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 
 namespace carve::app
 {

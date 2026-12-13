@@ -9,12 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include "CoreSong.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 struct CarveAnalysis;   // carve_engine.h
 struct CarveDry;
@@ -310,10 +309,5 @@ private:
     // took them.
     std::map<juce::String, std::map<const void*, std::pair<float, float>>> peaksByReader;
 };
-
-// Puts a plugin in front of every generator's instrument that logs the MIDI
-// it is handed to stderr ("MIDI <generator id> <sample> <bytes>"), as
-// renderWithCore's host does under CARVE_LOG_MIDI: the two logs diff.
-void logInstrumentMidi (te::Edit&);
 
 } // namespace carve::sync

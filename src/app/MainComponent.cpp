@@ -9,7 +9,7 @@
 #include "sync/SongPlugins.h"
 #include "sync/TempoMap.h"
 
-#include "EngineSetup.h"
+#include "AppSetup.h"
 #include "SandboxAccess.h"
 #include "AppFiles.h"
 #include "FactoryContent.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/slate/Slate.h"
 
 namespace carve::plugins
@@ -9,6 +9,6 @@ namespace carve::plugins
 // Slate, the synth: kernels::slate, shown to tracktion through KernelPlugin.
 // It replaced tracktion's 4OSC; model/LegacyInstruments moves a song's 4OSC
 // patch over when the song loads.
-using SlatePlugin = KernelPlugin<kernels::slate::Slate>;
+using SlatePlugin = PluginType<kernels::slate::Slate>;
 
 } // namespace carve::plugins

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_data_structures/juce_data_structures.h>
 
 namespace carve::plugins { class ModelBound; }
 
@@ -39,19 +37,12 @@ bool applyFactoryPreset (ModelBound&, int index);
 // The factory preset the plugin's settings are exactly, or -1.
 int findMatchingFactoryPreset (ModelBound&);
 
-// The same for a tracktion shell (the tests, the renderer's benches), on the
-// state it edits; none for an external plugin.
-juce::StringArray getFactoryPresetNames (te::Plugin&);
-bool hasFactoryPresets (te::Plugin&);
-bool applyFactoryPreset (te::Plugin&, int index);
-int findMatchingFactoryPreset (te::Plugin&);
-
 //==============================================================================
 // The shared mechanics.
 
-// What in a plugin's tree says where it sits in the Edit rather than how it
-// sounds -- its id, its window, the bypass switch, the effect id EditSync
-// reconciles by. None of it travels in a preset.
+// What in a plugin's tree says where it sits in the song rather than how it
+// sounds -- its id, its window, the bypass switch, its effect id. None of it
+// travels in a preset.
 bool isStructuralProperty (const juce::Identifier&);
 
 // Automation and modulation belong to the song, not to the sound.

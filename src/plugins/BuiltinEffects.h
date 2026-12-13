@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/effects/Chorus.h"
 #include "kernels/effects/Equaliser.h"
 #include "kernels/effects/Filter.h"
@@ -18,15 +18,15 @@ namespace carve::plugins
 // They read the properties tracktion's stored, so a song keeps its settings;
 // the sound is new.
 using FilterKernel = kernels::Ported<kernels::effects::Filter>;
-using FilterPlugin = KernelPlugin<FilterKernel>;
+using FilterPlugin = PluginType<FilterKernel>;
 using ChorusKernel = kernels::Ported<kernels::effects::Chorus>;
-using ChorusPlugin = KernelPlugin<ChorusKernel>;
+using ChorusPlugin = PluginType<ChorusKernel>;
 using PhaserKernel = kernels::Ported<kernels::effects::Phaser>;
-using PhaserPlugin = KernelPlugin<PhaserKernel>;
+using PhaserPlugin = PluginType<PhaserKernel>;
 using ReverbKernel = kernels::Ported<kernels::effects::Reverb>;
-using ReverbPlugin = KernelPlugin<ReverbKernel>;
+using ReverbPlugin = PluginType<ReverbKernel>;
 using EqualiserKernel = kernels::Ported<kernels::effects::Equaliser>;
-using EqualiserPlugin = KernelPlugin<EqualiserKernel>;
+using EqualiserPlugin = PluginType<EqualiserKernel>;
 
 // A "lowpass" state saved by tracktion's filter, whose mode was the text
 // "lowpass" or "highpass", as FilterPlugin reads it (highPass, 0 or 1).

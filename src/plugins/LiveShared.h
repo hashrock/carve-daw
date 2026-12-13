@@ -27,13 +27,11 @@ namespace carve::plugins
 // The id is the model's (instrumentKey, effectKey): a generator's or an
 // effect's, which an undo puts back as it was and a copy of the song (an
 // analysis, an export) keeps. So carve-core plays a plugin with nothing but
-// the song in hand, from what the windows and the sync see, and needs no
-// te::Plugin to reach it.
+// the song in hand, from what the windows and the sync see.
 //
 // The registry owns what is in it; the sync decides for how long. It makes an
-// entry as it makes a plugin (obtain, under ScopedCreation, so the tracktion
-// shell plays from that same Shared), and drops those its song no longer has
-// (forget). Whatever plays a plugin holds a reference of its own while it
+// entry as it fills a plugin's (obtain), and drops those its song no longer
+// has (forget). Whatever plays a plugin holds a reference of its own while it
 // plays. Lookups from any thread; changes from the message thread.
 class LiveShared
 {
@@ -59,17 +57,6 @@ public:
         auto made = std::make_shared<Shared>();
         replaceLocked (key, made, typeid (Shared), true);
         return made;
-    }
-
-    // Puts `shared` in as `key`'s: a plugin made outside the sync's
-    // ScopedCreation (an Edit restored, a test) that the sync binds later.
-    template <kernels::PluginKernel K>
-    static void add (const juce::String& key, const std::shared_ptr<kernels::SharedType<K>>& shared)
-    {
-        if (key.isEmpty() || shared == nullptr)
-            return;
-        const std::lock_guard<std::mutex> lock (mutex());
-        replaceLocked (key, shared, typeid (kernels::SharedType<K>), true);
     }
 
     // `key`'s Shared, or null: none, or one of another type.
@@ -118,29 +105,6 @@ public:
         const std::lock_guard<std::mutex> lock (mutex());
         return entries().size();
     }
-
-    // While one is alive on this thread, a Carve plugin's tracktion shell
-    // made on it plays from `key`'s Shared (creatingFor): the sync puts one
-    // around each plugin it makes.
-    class ScopedCreation
-    {
-    public:
-        explicit ScopedCreation (juce::String key) : previous (current())  { current() = std::move (key); }
-        ~ScopedCreation()  { current() = previous; }
-
-        static juce::String creatingFor()  { return current(); }
-
-    private:
-        static juce::String& current()
-        {
-            thread_local juce::String key;
-            return key;
-        }
-
-        juce::String previous;
-
-        JUCE_DECLARE_NON_COPYABLE (ScopedCreation)
-    };
 
 private:
     struct Entry

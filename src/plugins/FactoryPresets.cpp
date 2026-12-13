@@ -1,4 +1,5 @@
 #include "FactoryPresets.h"
+#include "model/ModelIds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,7 @@ namespace
 
     juce::String typeOf (const ModelBound& plugin)
     {
-        return plugin.getEditState()[te::IDs::type].toString();
+        return plugin.getEditState()[model::ids::type].toString();
     }
 
     bool isKick (const juce::String& type)  { return type == GabberKickKernel::info.xmlTypeName; }
@@ -77,34 +78,25 @@ namespace
         return false;
     }
 
-    // The engine parameters of a shell cache their value beside its tree,
-    // and a property write does not move the cached one.
-    void refreshShellParameters (te::Plugin& plugin)
-    {
-        for (auto* parameter : plugin.getAutomatableParameters())
-            if (parameter != nullptr)
-                parameter->updateFromAttachedValue();
-    }
-
-    ModelBound* asBound (te::Plugin& plugin)  { return dynamic_cast<ModelBound*> (&plugin); }
 } // namespace
 
 //==============================================================================
-// None of this may travel in a preset: `id` is the EditItemID, the window
-// properties are where the editor was last opened, `enabled` is the bypass
-// switch the user set on this slot, and carveEffectId is what EditSync
-// reconciles the chain by -- copying that onto another plugin would leave two
-// slots claiming the same effect.
+// None of this may travel in a preset: `id` is the id tracktion's Edit gave
+// the plugin (still in older songs), the window properties are where the
+// editor was last opened, `enabled` is the bypass switch the user set on
+// this slot, and carveEffectId is which of the song's effects the state
+// belongs to -- copying that onto another plugin would leave two slots
+// claiming the same effect.
 bool isStructuralProperty (const juce::Identifier& property)
 {
-    return property == te::IDs::type
-            || property == te::IDs::id
-            || property == te::IDs::enabled
-            || property == te::IDs::process
-            || property == te::IDs::windowX
-            || property == te::IDs::windowY
-            || property == te::IDs::windowLocked
-            || property == te::IDs::quickParamName
+    return property == model::ids::type
+            || property == model::ids::id
+            || property == model::ids::enabled
+            || property == model::ids::process
+            || property == model::ids::windowX
+            || property == model::ids::windowY
+            || property == model::ids::windowLocked
+            || property == model::ids::quickParamName
             || property == effectIdProperty;
 }
 
@@ -112,9 +104,9 @@ bool isStructuralProperty (const juce::Identifier& property)
 // leave a curve the user drew exactly where it was.
 bool isStructuralChild (const juce::Identifier& type)
 {
-    return type == te::IDs::AUTOMATIONCURVE
-            || type == te::IDs::MACROPARAMETERS
-            || type == te::IDs::MODIFIERASSIGNMENTS;
+    return type == model::ids::AUTOMATIONCURVE
+            || type == model::ids::MACROPARAMETERS
+            || type == model::ids::MODIFIERASSIGNMENTS;
 }
 
 void stripStructuralParts (juce::ValueTree& state)
@@ -225,7 +217,7 @@ bool applyFactoryPreset (ModelBound& plugin, int index)
     if (bank == nullptr || ! juce::isPositiveAndBelow (index, (int) bank->presets.size()))
         return false;
 
-    juce::ValueTree stored (te::IDs::PLUGIN);
+    juce::ValueTree stored (model::ids::PLUGIN);
 
     for (const auto& setting : bank->presets[(size_t) index].settings)
         stored.setProperty (setting.id, setting.value, nullptr);
@@ -280,37 +272,6 @@ int findMatchingFactoryPreset (ModelBound& plugin)
     }
 
     return -1;
-}
-
-//==============================================================================
-juce::StringArray getFactoryPresetNames (te::Plugin& plugin)
-{
-    auto* bound = asBound (plugin);
-    return bound != nullptr ? getFactoryPresetNames (typeOf (*bound)) : juce::StringArray();
-}
-
-bool hasFactoryPresets (te::Plugin& plugin)
-{
-    return ! getFactoryPresetNames (plugin).isEmpty();
-}
-
-bool applyFactoryPreset (te::Plugin& plugin, int index)
-{
-    auto* bound = asBound (plugin);
-
-    if (bound == nullptr || ! applyFactoryPreset (*bound, index))
-        return false;
-
-    // A shell no song is bound to edits its own tree: its engine parameters
-    // catch up here, as the sync has them do for a bound one.
-    refreshShellParameters (plugin);
-    return true;
-}
-
-int findMatchingFactoryPreset (te::Plugin& plugin)
-{
-    auto* bound = asBound (plugin);
-    return bound != nullptr ? findMatchingFactoryPreset (*bound) : -1;
 }
 
 } // namespace carve::plugins::presets

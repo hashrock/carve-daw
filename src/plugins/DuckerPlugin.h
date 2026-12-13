@@ -1,7 +1,7 @@
 #pragma once
 
 #include "DuckerDsp.h"   // plugins::ducker, as the sync and the window spell it
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/ducker/Ducker.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -18,10 +18,8 @@ using DuckerKernel = kernels::Ported<kernels::ducker::Ducker>;
 // to Kick Designer generators by model::Song::setDuckerTrigger), and the sync
 // hands the Shared kept for the effect's model id the times that kick's notes
 // start (syncDuckerTriggers, LiveSync.h).
-class DuckerPlugin final : public KernelPlugin<DuckerKernel>
+struct DuckerPlugin : PluginType<DuckerKernel>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 };
 
 } // namespace carve::plugins

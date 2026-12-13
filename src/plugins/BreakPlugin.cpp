@@ -112,10 +112,4 @@ juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared& shared, 
     return loadError;
 }
 
-void BreakPlugin::setSource (const juce::File& file, const std::vector<double>& sliceStarts,
-                             double repitchLoopBeats, double songBpm)
-{
-    loadError = setBreakSource (getShared(), file, sliceStarts, repitchLoopBeats, songBpm);
-}
-
 } // namespace carve::plugins

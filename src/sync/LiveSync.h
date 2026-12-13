@@ -7,7 +7,7 @@
 #include "model/SongModel.h"
 
 // What carve-core plays from beside the song's own trees, filled from the
-// song alone: no Edit, no tracktion plugin. Each object is kept in
+// song alone. Each object is kept in
 // plugins::LiveShared under the model id of the plugin it belongs to, where
 // the core's instances (ModelInstances) and the editor windows find it.
 namespace carve::sync

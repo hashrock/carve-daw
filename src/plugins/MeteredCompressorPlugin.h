@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/compressor/Compressor.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -12,23 +12,11 @@ using CompressorKernel = kernels::Ported<kernels::compressor::Compressor>;
 
 // The insert compressor; its sound is kernels::compressor.
 //
-// Songs say "compressor", tracktion's name; EffectTypes builds this for it
-// (a song saved since says carveCompressor, which reads the same). It was
-// once tracktion's compressor with a meter bolted on, hence the name.
-//
-// Beyond the kernel's parameters it has what the mixer's sidechain needs:
-// a third input channel for the trigger (getChannelNames), and the
-// sidechainTrigger property MixerSync sets when a source is wired to it.
-class MeteredCompressorPlugin final : public KernelPlugin<CompressorKernel>
-{
-public:
-    explicit MeteredCompressorPlugin (te::PluginCreationInfo);
-
-    // Whether the trigger channel drives the detector (MixerSync sets it).
-    juce::CachedValue<bool> useSidechainTrigger;
-
-    void getChannelNames (juce::StringArray* ins, juce::StringArray* outs) override;
-    void applyToBuffer (const te::PluginRenderContext&) override;
-};
+// Songs say "compressor", tracktion's name for the one it once was;
+// EffectTypes reads it as this (a song saved since says carveCompressor,
+// which reads the same). It was tracktion's compressor with a meter bolted
+// on, hence the name. Its sidechainTrigger property says whether the
+// mixer's sidechain drives the detector.
+struct MeteredCompressorPlugin : PluginType<CompressorKernel> {};
 
 } // namespace carve::plugins

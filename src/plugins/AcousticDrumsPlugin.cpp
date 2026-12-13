@@ -26,21 +26,6 @@
 namespace carve::plugins
 {
 
-AcousticDrumsPlugin::AcousticDrumsPlugin (te::PluginCreationInfo info) : KernelPlugin (info)
-{
-    compOnValue.referTo (state, "compOn", getUndoManager(), false);
-    readValuesFromState();
-    state.addListener (&watcher);
-}
-
-AcousticDrumsPlugin::~AcousticDrumsPlugin()
-{
-    // Before the members go, as KernelPlugin's own call would be too late
-    // for a listener that looks at this class.
-    notifyListenersOfDeletion();
-    state.removeListener (&watcher);
-}
-
 juce::Identifier AcousticDrumsPlugin::getPropertyId (int pad, Param p)
 {
     // Built once: Identifiers are pooled strings, and the audio thread never
@@ -59,11 +44,6 @@ juce::Identifier AcousticDrumsPlugin::getPropertyId (int pad, Param p)
     return ids[(size_t) (pad * numParams + (int) p)];
 }
 
-void AcousticDrumsPlugin::readValuesFromState()
-{
-    readValues (state, getShared());
-}
-
 void AcousticDrumsPlugin::readValues (const juce::ValueTree& tree, K::Shared& shared)
 {
     for (int pad = 0; pad < numPads; ++pad)
@@ -75,24 +55,6 @@ void AcousticDrumsPlugin::readValues (const juce::ValueTree& tree, K::Shared& sh
         }
 
     shared.compressorOn.store ((bool) tree.getProperty ("compOn", false), std::memory_order_relaxed);
-}
-
-void AcousticDrumsPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
-{
-    for (int pad = 0; pad < numPads; ++pad)
-        for (int p = 0; p < numParams; ++p)
-        {
-            const auto id = getPropertyId (pad, (Param) p);
-
-            if (v.hasProperty (id))
-                state.setProperty (id, v[id], nullptr);
-            else
-                state.removeProperty (id, nullptr);
-        }
-
-    te::copyPropertiesToCachedValues (v, compOnValue);
-    KernelPlugin::restorePluginStateFromValueTree (v);
-    readValuesFromState();
 }
 
 const ctd::Instrument* AcousticDrumsPlugin::getInstrument (int pad)

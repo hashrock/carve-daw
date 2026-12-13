@@ -2,7 +2,7 @@
 
 #include "CoreSong.h"
 #include "SongPlugins.h"
-#include "EngineIds.h"
+#include "InstrumentTypes.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
 #include "plugins/HostedInstance.h"
@@ -22,8 +22,8 @@ namespace
     // its type starts as (InstrumentSync makes those from nothing too).
     juce::ValueTree defaultPluginState (const juce::String& type)
     {
-        juce::ValueTree state (te::IDs::PLUGIN);
-        state.setProperty (te::IDs::type, type, nullptr);
+        juce::ValueTree state (model::ids::PLUGIN);
+        state.setProperty (model::ids::type, type, nullptr);
         return state;
     }
 }
@@ -112,7 +112,7 @@ CorePluginRef ModelInstances::effect (const juce::String&, const juce::String& e
     {
         auto migrated = stored.createCopy();
         plugins::migrateEffectState (effect->getType(), migrated);
-        migrated.setProperty (te::IDs::type, plugins::getEngineEffectType (migrated[te::IDs::type].toString()), nullptr);
+        migrated.setProperty (model::ids::type, plugins::getEngineEffectType (migrated[model::ids::type].toString()), nullptr);
         if (migrated.isEquivalentTo (stored))
             ref.state = stored;
         else
@@ -199,7 +199,7 @@ namespace
             return;
         }
 
-        for (const auto& p : plugins::corePluginParameters (ref.state[te::IDs::type].toString()))
+        for (const auto& p : plugins::corePluginParameters (ref.state[model::ids::type].toString()))
         {
             const auto* stored = ref.state.getPropertyPointer (juce::Identifier (p.property));
             result.push_back ({ target, p.id, TRANS (p.name) + suffix, p.start, p.end,
@@ -211,7 +211,7 @@ namespace
     {
         if (ref.hosted != nullptr)
             return ref.hosted->getDescription().name;
-        if (const auto* info = plugins::corePluginInfo (ref.state[te::IDs::type].toString()))
+        if (const auto* info = plugins::corePluginInfo (ref.state[model::ids::type].toString()))
             return info->shortName;
         return {};
     }
@@ -267,7 +267,7 @@ void setEffectParameter (const model::Song& song, model::Effect effect, const ju
         effect.setInternalState (ref.state, nullptr);
     auto stored = effect.getInternalState();
 
-    for (const auto& p : plugins::corePluginParameters (stored[te::IDs::type].toString()))
+    for (const auto& p : plugins::corePluginParameters (stored[model::ids::type].toString()))
         if (juce::String (p.id) == paramId)
             stored.setProperty (juce::Identifier (p.property), value, nullptr);
 }

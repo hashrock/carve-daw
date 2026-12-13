@@ -4,20 +4,18 @@
 #include <memory>
 #include <optional>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include "Audition.h"
 #include "ModelInstances.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::sync
 {
 
 // How the song is listened to, which the song does not say either: Pattern
 // mode's auditioned patterns in place of the playlist, and whether the
-// mastering chain is heard (EditSync::setAudition, setMasteringActive).
+// mastering chain is heard.
 struct Listening
 {
     std::optional<Audition> audition;
@@ -28,24 +26,23 @@ struct Listening
 };
 
 // Their effect ids in carve-core's song; their Shared is LiveShared's under
-// LiveShared::effectKey of these (MainComponent makes the windows' shells
-// with it), and ModelInstances answers for them.
+// LiveShared::effectKey of these, and ModelInstances answers for them.
 inline constexpr const char* referencePlayerEffectId = "app-reference-player";
 inline constexpr const char* masterAnalyzerEffectId = "app-master-analyzer";
 
 // The song as carve-core reads it (its song.rs), made from the model: each
 // sounding generator a track whose instrument is { "type": "hosted",
 // "generator": <id> } -- or silence, for an audio generator -- whose clips
-// are compiled from its patterns as EditSync compiles them for tracktion
-// (ClipContent.h), and whose MIDI is what tracktion's playback would send.
-// What it leaves out goes in `skipped`.
+// are compiled from its patterns (ClipContent.h), and whose MIDI is what
+// tracktion's playback sent, so that songs made before carve-core played
+// them sound as they did. What it leaves out goes in `skipped`.
 //
 // `instances` only answers for the singers, whose triggers name the notes
 // their instance has prepared; it is asked nothing else. The pass that
-// prepares them is EditSync's own when nothing has changed since
-// (detail::compileClipsPreparing), so a song made again re-plans nothing. An audio
-// clip's file is read for what it says of itself (a loop tracktion would
-// stretch), and one that is not a WAV is decoded for carve-core.
+// prepares them is skipped when nothing has changed since the last
+// (detail::compileClipsPreparing), so a song made again re-plans nothing. An
+// audio clip's file is read for what it says of itself (a loop tracktion
+// stretched), and one that is not a WAV is decoded for carve-core.
 // Whether an audio file says it is a loop or a note, which tracktion's
 // insertClipWithState played to the song's tempo or key: its loop
 // information (a LOOPINFO of tracktion's own, an ACID or AIFF chunk, Core

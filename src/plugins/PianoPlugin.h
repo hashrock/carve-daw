@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "PianoKernel.h"
 
 namespace carve::plugins
@@ -14,12 +14,10 @@ namespace carve::plugins
 //
 // The sound is PianoKernel's; this names its parameters for the editor and
 // reads back what it shows.
-class PianoPlugin final : public KernelPlugin<PianoKernel>
+struct PianoPlugin : PluginType<PianoKernel>
 {
-public:
     using K = PianoKernel;
 
-    explicit PianoPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
 };
 

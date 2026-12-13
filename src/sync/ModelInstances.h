@@ -4,11 +4,9 @@
 #include <memory>
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::plugins
 {
@@ -20,7 +18,7 @@ class VocalModelSinger;
 // The plugins a song plays, found from the song alone: each plugin's tree in
 // the model and what the sync keeps for its model id (plugins::LiveShared).
 // What carve-core (CoreSong.h, CoreRender.h) and the lists of what can be
-// automated read, in place of the te::Plugins of an Edit.
+// automated read.
 namespace carve::sync
 {
 
@@ -78,8 +76,7 @@ void storeMadeUpPluginStates (const model::Song&);
 
 // The instances as the song names them: each plugin's tree in the song, and
 // what the sync keeps for its model id (plugins::LiveShared) -- an external
-// plugin's instance, a Carve plugin's Shared, a singer. No te::Plugin,
-// te::Edit or EditSync is asked.
+// plugin's instance, a Carve plugin's Shared, a singer.
 class ModelInstances : public CoreInstances
 {
 public:
@@ -100,14 +97,14 @@ private:
 
 // What a new instrument of PLUGIN type `type` starts as, for a generator the
 // song keeps no settings for yet: the type's defaults, and for some a sound
-// of their own (a new synth's). What InstrumentSync makes one from, and what
-// carve-core plays until the song keeps one.
+// of their own (a new synth's). What carve-core plays until the song keeps
+// one.
 juce::ValueTree newInstrumentState (const juce::String& type);
 
 // One parameter a generator's automation lane can follow: its instrument's
 // (`target` model::AutomationLane::instrumentTarget) or one of its insert
 // effects' (the effect's id). Read from the tables of Carve's plugins and the
-// instances the sync keeps for external ones (ModelInstances): no te::Plugin.
+// instances the sync keeps for external ones (ModelInstances).
 struct AutomatableParameter
 {
     juce::String target, paramId, name;

@@ -13,12 +13,9 @@
 
 #include "base/RealtimeScope.h"
 #include "carve_engine.h"
-#include "EngineIds.h"
+#include "InstrumentTypes.h"
 #include "CoreSong.h"
-#include "EffectChains.h"
-#include "EffectSync.h"
 #include "plugins/CorePlugin.h"
-#include "plugins/HostedPlugin.h"
 #include "plugins/LiveShared.h"
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
@@ -26,8 +23,6 @@
 #include "plugins/UtauSinger.h"
 #include "SongPlugins.h"
 #include "plugins/VocalModelSinger.h"
-#include "InstrumentSync.h"
-#include "PluginBinding.h"
 #include "RenderPreroll.h"
 #include "SongTempo.h"
 
@@ -39,7 +34,7 @@ namespace
 {
     // One line per MIDI message an instrument is handed, with the absolute
     // sample, the same in both engines' logs so they can be diffed.
-    void logMidi (const juce::String& who, std::int64_t blockStart, double rate, const te::MidiMessageArray& midi)
+    void logMidi (const juce::String& who, std::int64_t blockStart, double rate, const std::vector<juce::MidiMessage>& midi)
     {
         for (auto& m : midi)
         {
@@ -48,45 +43,6 @@ namespace
                           (long long) (blockStart + juce::roundToInt (m.getTimeStamp() * rate)), bytes.toRawUTF8());
         }
     }
-
-    // Sits in front of an instrument in tracktion's graph and logs its MIDI.
-    struct MidiLogger : public te::Plugin
-    {
-        explicit MidiLogger (te::PluginCreationInfo info) : te::Plugin (info) {}
-        static const char* xmlTypeName;
-        juce::String getName() const override                  { return "MIDI Logger"; }
-        juce::String getPluginType() override                  { return xmlTypeName; }
-        juce::String getSelectableDescription() override       { return getName(); }
-        bool takesMidiInput() override                         { return true; }
-        bool takesAudioInput() override                        { return true; }
-        bool producesAudioWhenNoAudioInput() override          { return false; }
-        void initialise (const te::PluginInitialisationInfo& info) override  { rate = info.sampleRate; }
-        void deinitialise() override {}
-        void applyToBuffer (const te::PluginRenderContext& fc) override
-        {
-            if (fc.bufferForMidiMessages != nullptr)
-                logMidi (ownerTrack, std::llround (fc.editTime.getStart().inSeconds() * rate), rate, *fc.bufferForMidiMessages);
-        }
-        double rate = 48000.0;
-        juce::String ownerTrack;
-    };
-    const char* MidiLogger::xmlTypeName = "carveMidiLogger";
-}
-
-void logInstrumentMidi (te::Edit& edit)
-{
-    static bool registered = false;
-    if (! registered)
-    {
-        edit.engine.getPluginManager().createBuiltInType<MidiLogger>();
-        registered = true;
-    }
-    for (auto* track : te::getAudioTracks (edit))
-        if (auto plugin = edit.getPluginCache().createNewPlugin (MidiLogger::xmlTypeName, {}))
-        {
-            static_cast<MidiLogger*> (plugin.get())->ownerTrack = getGeneratorTrackId (*track);
-            track->pluginList.insertPlugin (plugin, 0, nullptr);
-        }
 }
 
 //==============================================================================
@@ -122,7 +78,7 @@ namespace
     struct Host
     {
         std::optional<model::Song> song;   // the song loaded next: its automation, its routing
-        std::shared_ptr<const te::tempo::Sequence> tempo;   // the song's, for a kernel that reads it
+        std::shared_ptr<const TempoSequence> tempo;   // the song's, for a kernel that reads it
         double sampleRate = 48000.0;
         std::int64_t preroll = 0;   // samples of silence each instrument runs before the song
         // Playback (CorePlayback) rather than an export: the plugins are the
@@ -159,12 +115,12 @@ namespace
         juce::String key;            // in `live`
         std::shared_ptr<LiveInstances> live;
         std::optional<model::Song> song;
-        std::shared_ptr<const te::tempo::Sequence> tempo;
-        std::optional<te::tempo::Sequence::Position> tempoPosition;
+        std::shared_ptr<const TempoSequence> tempo;
+        std::optional<TempoSequence::Position> tempoPosition;
 
         double sampleRate = 48000.0;
         int maxBlock = 0;
-        te::MidiMessageArray midi;
+        std::vector<juce::MidiMessage> midi;
         std::int64_t position = 0;   // samples rendered: the edit time of the next block
         bool effect = false;         // processes the block in place, rather than writing it
         bool primed = false;         // run through what an export runs before the song (prime)
@@ -172,7 +128,7 @@ namespace
         bool hearsSidechain = false;          // the song gives it a sidechain source
         std::vector<plugins::SidechainWire> wires;   // a core plugin's, from its tree
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
-        te::MidiMessageArray subMidi;         // a sub-block's share of `midi`
+        std::vector<juce::MidiMessage> subMidi;   // a sub-block's share of `midi`
         int subBlock = 0;                     // samples per automation read; 0 the whole block
         std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
@@ -289,7 +245,7 @@ namespace
     std::shared_ptr<plugins::CorePlugin> corePluginFor (Host& host, const CorePluginRef& ref)
     {
         const auto& state = ref.state;
-        if (! plugins::isCorePluginType (state[te::IDs::type].toString()))
+        if (! plugins::isCorePluginType (state[model::ids::type].toString()))
             return nullptr;
 
         if (! host.playback)
@@ -298,7 +254,7 @@ namespace
         std::erase_if (host.kept, [] (const Host::Kept& k) { return k.plugin.expired(); });
         for (const auto& k : host.kept)
             if (k.key == ref.key
-                && (k.state == state || (ref.madeUp && k.madeUp && k.state[te::IDs::type] == state[te::IDs::type])))
+                && (k.state == state || (ref.madeUp && k.madeUp && k.state[model::ids::type] == state[model::ids::type])))
                 return k.plugin.lock();
 
         std::shared_ptr<plugins::CorePlugin> made = plugins::makeCorePlugin (state, ref.key, false);
@@ -347,7 +303,7 @@ namespace
                 if (! host.playback && ! instance->effect)
                     if (auto generator = host.song->findGenerator (generatorId))
                     {
-                        plugins::setSamplerSounds (*instance->core, detail::samplerSoundsOf (*generator));
+                        plugins::setSamplerSounds (*instance->core, samplerSoundsOf (*generator));
                         plugins::setSoundFontSource (*instance->core, generator->getSoundFontFile(),
                                                      generator->getSoundFontBank(), generator->getSoundFontProgram());
                     }
@@ -447,8 +403,7 @@ namespace
 
         i.midi.clear();
         for (size_t e = 0; e < numEvents; ++e)
-            i.midi.addMidiMessage (juce::MidiMessage (events[e].data, (int) events[e].size, (double) events[e].offset / i.sampleRate),
-                                   te::MPESourceID {});
+            i.midi.emplace_back (events[e].data, (int) events[e].size, (double) events[e].offset / i.sampleRate);
         if (i.logAs.isNotEmpty())
             logMidi (i.logAs, i.position, i.sampleRate, i.midi);
         if (i.monitor)
@@ -619,7 +574,7 @@ namespace
     //==============================================================================
     // A core plugin's (sub-)block, as KernelPlugin::applyToBuffer runs its
     // kernel under tracktion.
-    void processCore (Instance& i, juce::AudioBuffer<float>& part, const te::MidiMessageArray& midi, const te::TimeRange& time,
+    void processCore (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
                       bool playing, bool rendering) noexcept
     {
         auto& plugin = *i.core;
@@ -630,7 +585,7 @@ namespace
         plugin.getValues (i.values);
         for (size_t p = 0; p < i.automation.size(); ++p)
             if (i.automation[p] != nullptr)
-                i.values[p] = i.automation[p]->valueAt (time.getStart().inSeconds());
+                i.values[p] = i.automation[p]->valueAt (time);
             else if (i.fixed[p])
                 i.values[p] = *i.fixed[p];
 
@@ -645,13 +600,13 @@ namespace
         block.numChannels = numChannels;
         block.numSamples = part.getNumSamples();
         block.parameters = i.values;
-        block.time = time.getStart().inSeconds();
+        block.time = time;
         block.playing = playing;
         block.rendering = rendering;
 
         if (info.readsTempo && i.tempoPosition)
         {
-            i.tempoPosition->set (time.getStart());
+            i.tempoPosition->set (time);
             block.bpm = juce::jmax (1.0, i.tempoPosition->getTempo());
         }
 
@@ -670,7 +625,7 @@ namespace
     // An external plugin's (sub-)block, as tracktion's PluginNode ran
     // HostedPlugin: its automated parameters read at the block's start
     // (applyToBufferWithAutomation), then the plugin.
-    void processHosted (Instance& i, juce::AudioBuffer<float>& part, const te::MidiMessageArray& midi, const te::TimeRange& time,
+    void processHosted (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
                         bool playing) noexcept
     {
         if (! i.enabled || ! i.hosted->isLoaded())
@@ -679,7 +634,7 @@ namespace
         const auto& parameters = i.hosted->getParameters();
         for (size_t p = 0; p < i.automation.size() && p < parameters.size(); ++p)
             if (i.automation[p] != nullptr)
-                plugins::HostedInstance::setValue (parameters[p], i.automation[p]->valueAt (time.getStart().inSeconds()));
+                plugins::HostedInstance::setValue (parameters[p], i.automation[p]->valueAt (time));
             else if (i.fixed[p])
                 plugins::HostedInstance::setValue (parameters[p], *i.fixed[p]);
 
@@ -693,18 +648,17 @@ namespace
         block.numSamples = part.getNumSamples();
         block.midi = i.midiPointers.data();
         block.numMidi = i.midiPointers.size();
-        block.allNotesOff = midi.isAllNotesOff;
         block.playing = playing;
-        block.timeSeconds = time.getStart().inSeconds();
+        block.timeSeconds = time;
         i.hosted->process (block);
     }
 
     void process (Instance& i, juce::AudioBuffer<float>& buffer)
     {
         const int n = buffer.getNumSamples();
-        const auto blockStart = te::TimePosition::fromSamples (i.position, i.sampleRate);
-        const auto blockLength = te::TimePosition::fromSamples (i.position + n, i.sampleRate) - blockStart;
-        const auto adjust = te::TimeDuration::fromSamples (-i.shift.value_or (0), i.sampleRate);
+        const auto blockStart = (double) i.position / i.sampleRate;
+        const auto blockLength = (double) (i.position + n) / i.sampleRate - blockStart;
+        const auto adjust = (double) -i.shift.value_or (0) / i.sampleRate;
 
         // PluginNode::process: an automated plugin goes in sub-blocks, each
         // reading its parameters at its own start, with the MIDI split to
@@ -716,25 +670,25 @@ namespace
             const int len = std::min (subBlock, n - done);
             const auto propStart = done / (double) n;
             const auto propEnd = (done + len) / (double) n;
-            const auto subStart = te::toPosition (blockLength) * propStart;
-            const auto subEnd = te::toPosition (blockLength) * propEnd;
+            const auto subStart = blockLength * propStart;
+            const auto subEnd = blockLength * propEnd;
 
             auto* midi = &i.midi;
             if (len < n)
             {
                 i.subMidi.clear();
-                for (; midiIndex < i.midi.size(); ++midiIndex)
+                for (; midiIndex < (int) i.midi.size(); ++midiIndex)
                 {
-                    const auto& m = i.midi[midiIndex];
-                    if (m.getTimeStamp() >= subEnd.inSeconds())
+                    const auto& m = i.midi[(size_t) midiIndex];
+                    if (m.getTimeStamp() >= subEnd)
                         break;
-                    i.subMidi.addMidiMessage (m, m.getTimeStamp() - subStart.inSeconds(), m.mpeSourceID);
+                    i.subMidi.emplace_back (m, m.getTimeStamp() - subStart);
                 }
                 midi = &i.subMidi;
             }
 
             juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), done, len);
-            const te::TimeRange time (blockStart + te::toDuration (subStart) + adjust, blockStart + te::toDuration (subEnd) + adjust);
+            const auto time = blockStart + subStart + adjust;
             const bool playback = i.playback;
             const bool playing = playback ? i.host->playing.load (std::memory_order_relaxed) : true;
             if (i.core != nullptr)
@@ -864,13 +818,13 @@ namespace
         if (auto tempo = i.tempo)
             hosted.setTimeDescriber ([tempo] (double seconds, juce::AudioPlayHead::PositionInfo& info)
             {
-                auto position = te::tempo::Sequence::Position (*tempo);
-                position.set (te::TimePosition::fromSeconds (seconds));
+                auto position = TempoSequence::Position (*tempo);
+                position.set (seconds);
                 const auto signature = position.getTimeSignature();
                 info.setBpm (position.getTempo());
                 info.setTimeSignature (juce::AudioPlayHead::TimeSignature { signature.numerator, signature.denominator });
-                info.setPpqPositionOfLastBarStart (position.getPPQTimeOfBarStart());
-                info.setPpqPosition (std::max (position.getPPQTimeOfBarStart(), position.getPPQTime()));
+                info.setPpqPositionOfLastBarStart (position.getPpqTimeOfBarStart());
+                info.setPpqPosition (std::max (position.getPpqTimeOfBarStart(), position.getPpqTime()));
             }, &i);
 
         if (i.playback)
@@ -994,7 +948,7 @@ namespace
         static bool installed = false;
 
         host.song = song;
-        host.tempo = std::make_shared<const te::tempo::Sequence> (tempoSequenceOf (song));
+        host.tempo = std::make_shared<const TempoSequence> (tempoSequenceOf (song));
         host.sampleRate = sampleRate;
         host.playback = playback;
         // Playback goes on with what the last song left playing; anything
@@ -1171,7 +1125,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
     // song's start, when that is later). Its blocks are on the same grid.
     const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSize);
     const auto preRenderBlocks = (std::int64_t) (rate / 2 / (double) blockSize + 1);
-    const auto start = te::toSamples (te::TimePosition::fromSeconds (params.time.getStart()), rate);
+    const auto start = toSamples (params.time.getStart(), rate);
     const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
     const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
     if (! useHostFor (song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
@@ -1197,7 +1151,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
     // range's start -- before the song, silence.
     const auto latency = (std::int64_t) carve_engine_latency (out->engine);
     const auto seekTo = std::max<std::int64_t> (0, playsFrom);
-    out->total = te::toSamples (te::TimeDuration::fromSeconds (params.time.getLength()) + te::TimeDuration::fromSamples (latency, rate), rate)
+    out->total = toSamples (params.time.getLength() + (double) latency / rate, rate)
                  - latency;
     out->toWrite = out->total;
     out->silentLeft = std::max<std::int64_t> (0, -start);

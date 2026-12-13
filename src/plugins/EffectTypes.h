@@ -4,9 +4,7 @@
 
 #include <vector>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_data_structures/juce_data_structures.h>
 
 namespace carve::plugins
 {
@@ -19,25 +17,24 @@ enum class EffectSidechain
     kickTrigger    // a Kick Designer's note times (the Ducker; see Song::setDuckerTrigger)
 };
 
-// One internal insert effect: what the add menu, the slot row, the sync and
-// the engine setup need to know about it, in one row, so adding an effect is
+// One internal insert effect: what the add menu, the slot row and the sync
+// need to know about it, in one row, so adding an effect is
 // adding a row. External plugins (VST3 / AU) are not in here -- they
 // describe themselves.
 //
-// `type` is what the model stores and the menu adds: tracktion's xmlTypeName
-// for tracktion's effects, our plugin's for our own.
+// `type` is what the model stores and the menu adds: for the effects that
+// were once tracktion's, its xmlTypeName, which every saved song says.
 struct EffectDescriptor
 {
     const char* type;
     const char* menuName;      // the add menu's item
     const char* shortName;     // what fits on a 100px slot row
 
-    // What the engine builds for `type` when it differs. The compressor: the
-    // model keeps tracktion's "compressor" -- what every saved song says --
-    // but the plugin built is our subclass with the gain-reduction reading,
-    // which the registry only accepts under a name of its own. A song saved
-    // since carries the subclass's name in its stored state, which passes
-    // through unchanged.
+    // The type a new insert's PLUGIN tree says when it differs. The
+    // compressor: the model keeps tracktion's "compressor" -- what every
+    // saved song says -- but its state says carveCompressor, the name of the
+    // subclass with the gain-reduction reading that tracktion's registry only
+    // accepted under a name of its own. Both read as one type.
     const char* engineType = nullptr;
 
     // A type older songs store for this effect, built as this one. The pitch
@@ -46,9 +43,6 @@ struct EffectDescriptor
     const char* legacyType = nullptr;
 
     EffectSidechain sidechain = EffectSidechain::none;
-
-    // Registers our own plugin class with the engine; nullptr for tracktion's.
-    void (*registerType) (te::PluginManager&) = nullptr;
 
     // Settings a brand new insert starts from where they differ from the
     // property defaults saved songs depend on, written into its PLUGIN tree;
@@ -73,9 +67,6 @@ const std::vector<EffectDescriptor>& getEffectDescriptors();
 // external plugin or a type nothing here knows.
 const EffectDescriptor* findEffectDescriptor (const juce::String& type);
 
-// The row for a live plugin, by the type the engine built it as.
-const EffectDescriptor* findEffectDescriptor (te::Plugin&);
-
 // The row for an effect whose PLUGIN tree says `builtType` (its engine type).
 const EffectDescriptor* findBuiltEffectDescriptor (const juce::String& builtType);
 
@@ -83,12 +74,9 @@ const EffectDescriptor* findBuiltEffectDescriptor (const juce::String& builtType
 // the current type for a legacy one, else the type unchanged.
 juce::String getEngineEffectType (const juce::String& type);
 
-// Registers every effect class of our own (EngineSetup).
-void registerEffectTypes (te::PluginManager&);
-
 // The PLUGIN tree a new insert of model effect type `type` starts from: the
-// engine's type for it and the row's new-insert settings. What EffectSync
-// builds a new one from, and what carve-core plays until the song keeps one.
+// engine's type for it and the row's new-insert settings. What carve-core
+// plays until the song keeps one.
 juce::ValueTree newEffectState (const juce::String& type);
 
 // Applies the row's state migration, if any, to a stored state of `type`.

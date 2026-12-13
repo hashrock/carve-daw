@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/pitchshifter/PitchShifter.h"
 
 namespace carve::plugins
@@ -18,10 +18,8 @@ namespace carve::plugins
 // It keeps the engine plugin's parameter id and state property, so a song
 // saved with the old one opens with its setting intact: EditSync maps the old
 // type name ("pitchShifter") onto this plugin.
-class PitchShifterPlugin final : public KernelPlugin<kernels::pitchshifter::PitchShifter>
+struct PitchShifterPlugin : PluginType<kernels::pitchshifter::PitchShifter>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 
     static constexpr const char* legacyXmlTypeName = Kernel::legacyXmlTypeName;
     static constexpr float maxSemitones = Kernel::maxSemitones;

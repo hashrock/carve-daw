@@ -8,7 +8,7 @@
 #include <set>
 
 #include "ClipContent.h"
-#include "EngineIds.h"
+#include "InstrumentTypes.h"
 #include "SongTempo.h"
 #include "model/AudioFormats.h"
 #include "plugins/CorePlugin.h"
@@ -23,12 +23,12 @@ namespace carve::sync
 
 namespace
 {
-    namespace tempo = tracktion::tempo;
-    using tracktion::BeatDuration;
-    using tracktion::BeatPosition;
-    using tracktion::TimeDuration;
-    using tracktion::TimePosition;
-    using tracktion::TimeRange;
+    // A stretch of time, in seconds.
+    struct TimeRange
+    {
+        double start = 0.0, end = 0.0;
+        double length() const  { return end - start; }
+    };
 
     juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
     {
@@ -74,8 +74,7 @@ namespace
     // rounding.
     TimeRange storedAs (TimeRange time)
     {
-        const auto start = time.getStart();
-        return { start, start + time.getLength() };
+        return { time.start, time.start + time.length() };
     }
 
     //==============================================================================
@@ -147,7 +146,7 @@ namespace
     // clips have them (ClipSync's syncAudioClips). A file tracktion would
     // stretch or repitch to the song -- one that says it is a loop, or what
     // note it is -- leaves the track out, with `why` saying so.
-    juce::var audioClipsOf (const model::Song& song, const model::Generator& generator, const tempo::Sequence& tempo,
+    juce::var audioClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
                             juce::String& why)
     {
         // In the order a track keeps its clips: by start, the ones starting
@@ -157,7 +156,7 @@ namespace
         for (const auto& clip : song.getPlaylist().getAudioClips())
             if (clip.getGeneratorId() == generator.getId() && clip.getFile().existsAsFile() && clip.getId().isNotEmpty())
                 clips.push_back (clip);
-        auto startOf = [&tempo] (const model::AudioClip& clip) { return tempo.toTime (BeatPosition::fromBeats (clip.getStart())); };
+        auto startOf = [&tempo] (const model::AudioClip& clip) { return tempo.toSeconds (clip.getStart()); };
         std::stable_sort (clips.begin(), clips.end(), [&] (const auto& a, const auto& b) { return startOf (a) < startOf (b); });
 
         const juce::SharedResourcePointer<model::AudioFormats> formats;
@@ -172,11 +171,11 @@ namespace
 
             const auto start = startOf (clip);
             // Once into the clip (toClipPosition), and back out of it.
-            const auto time = storedAs (storedAs ({ start, TimeDuration::fromSeconds (clip.getLengthSeconds()) }));
+            const auto time = storedAs (storedAs ({ start, start + clip.getLengthSeconds() }));
             const auto file = why.isEmpty() ? wavFor (clip.getFile(), formats->readers, why)
                                             : juce::File();
-            out.add (object ({ { "start", tempo.toBeats (time.getStart()).inBeats() },
-                               { "length", time.getLength().inSeconds() },
+            out.add (object ({ { "start", tempo.toBeats (time.start) },
+                               { "length", time.length() },
                                { "offset", clip.getOffsetSeconds() },
                                { "file", file.getFullPathName() } }));
         }
@@ -198,35 +197,35 @@ namespace
         struct Note
         {
             int number, velocity;
-            BeatPosition start;
-            BeatDuration length;
-            BeatPosition getBeatPosition() const  { return start; }
-            BeatPosition getEndBeat() const       { return start + length; }
+            double start;
+            double length;
+            double getBeatPosition() const  { return start; }
+            double getEndBeat() const       { return start + length; }
         };
         struct Controller
         {
-            BeatPosition beat;
+            double beat;
             int type, value;
-            BeatPosition getBeatPosition() const  { return beat; }
+            double getBeatPosition() const  { return beat; }
         };
         struct Sysex
         {
-            BeatPosition beat;
+            double beat;
             juce::MidiMessage message;
-            BeatPosition getBeatPosition() const  { return beat; }
+            double getBeatPosition() const  { return beat; }
         };
 
         // As MidiNote and the rest read them back from the list's tree.
         std::vector<Note> notes;
         for (const auto& n : clip.notes)
-            notes.push_back ({ juce::jlimit (0, 127, n.pitch), juce::jlimit (0, 127, n.velocity), BeatPosition::fromBeats (n.startBeats),
-                               std::max (BeatDuration(), BeatDuration::fromBeats (n.lengthBeats)) });
+            notes.push_back ({ juce::jlimit (0, 127, n.pitch), juce::jlimit (0, 127, n.velocity), n.startBeats,
+                               std::max (0.0, n.lengthBeats) });
         std::vector<Controller> controllers;
         for (const auto& c : clip.controllers)
-            controllers.push_back ({ BeatPosition::fromBeats (c.beat), c.type, c.value });
+            controllers.push_back ({ c.beat, c.type, c.value });
         std::vector<Sysex> sysexes;
         for (const auto& t : clip.triggers)
-            sysexes.push_back ({ BeatPosition::fromBeats (t.startBeats),
+            sysexes.push_back ({ t.startBeats,
                                  juce::MidiMessage::createSysExMessage (t.data.getData(), (int) t.data.getSize()) });
 
         // MidiList::sortMidiEventsByTime, over pointers in the order added.
@@ -245,31 +244,31 @@ namespace
 
         // getFirstBeatNumber and getLastBeatNumber: the first and last of
         // each sorted list (the last note by its start, then its end).
-        auto first = BeatPosition::fromBeats (std::numeric_limits<double>::max());
+        auto first = std::numeric_limits<double>::max();
         if (! sortedNotes.empty())        first = std::min (first, sortedNotes.front()->start);
         if (! sortedControllers.empty())  first = std::min (first, sortedControllers.front()->beat);
         if (! sortedSysexes.empty())      first = std::min (first, sortedSysexes.front()->beat);
-        BeatPosition last;
+        double last = 0.0;
         if (! sortedNotes.empty())        last = std::max (last, sortedNotes.back()->getEndBeat());
         if (! sortedControllers.empty())  last = std::max (last, sortedControllers.back()->beat);
         if (! sortedSysexes.empty())      last = std::max (last, sortedSysexes.back()->beat);
-        const auto overlapAllowance = BeatDuration::fromBeats (0.5);
+        const auto overlapAllowance = 0.5;
         const auto firstNoteBeat = first - overlapAllowance;
         const auto lastNoteBeat = last + overlapAllowance;
 
         juce::MidiMessageSequence sequence;
         auto addController = [&sequence] (const Controller& c)
         {
-            const auto time = c.beat.inBeats();
+            const auto time = c.beat;
             if (juce::isPositiveAndBelow (c.type, 128))
                 sequence.addEvent (juce::MidiMessage::controllerEvent (channel, c.type, c.value >> 7), time);
-            else if (c.type == te::MidiControllerEvent::pitchWheelType)
+            else if (c.type == detail::controllerType::pitchWheel)
                 sequence.addEvent (juce::MidiMessage::pitchWheel (channel, c.value), time);
-            else if (c.type == te::MidiControllerEvent::channelPressureType)
+            else if (c.type == detail::controllerType::channelPressure)
                 sequence.addEvent (juce::MidiMessage::channelPressureChange (channel, c.value >> 7), time);
-            else if (c.type == te::MidiControllerEvent::aftertouchType)
+            else if (c.type == detail::controllerType::aftertouch)
                 sequence.addEvent (juce::MidiMessage::aftertouchChange (channel, 0, c.value >> 7), time);
-            else if (c.type == te::MidiControllerEvent::programChangeType)
+            else if (c.type == detail::controllerType::programChange)
                 sequence.addEvent (juce::MidiMessage::programChange (channel, c.value >> 7), time);
         };
 
@@ -307,14 +306,14 @@ namespace
                 }
             }
 
-            if (end <= firstNoteBeat || note.length <= BeatDuration::fromBeats (0.00001))
+            if (end <= firstNoteBeat || note.length <= 0.00001)
                 continue;
 
-            const auto down = note.start.inBeats();
+            const auto down = note.start;
             const auto velocity = (juce::uint8) note.velocity;
             if (useNoteUp)
             {
-                const auto up = end.inBeats();
+                const auto up = end;
                 if (up > down && up > 0.0)
                 {
                     sequence.addEvent (juce::MidiMessage::noteOn (channel, note.number, velocity), std::max (0.0, down));
@@ -329,7 +328,7 @@ namespace
 
         for (const auto* s : sortedSysexes)
             if (s->beat >= firstNoteBeat && s->beat < lastNoteBeat)
-                sequence.addEvent (s->message, s->beat.inBeats());
+                sequence.addEvent (s->message, s->beat);
 
         return sequence;
     }
@@ -338,21 +337,19 @@ namespace
     // for it sits, and everything in it -- notes, controllers and SysEx
     // triggers alike -- as MIDI bytes, so that every instrument gets what it
     // would get from tracktion.
-    juce::var midiClipOf (const detail::CompiledClip& clip, const tempo::Sequence& tempo, double sampleRate)
+    juce::var midiClipOf (const detail::CompiledClip& clip, const TempoSequence& tempo, double sampleRate)
     {
         // rebuildClips' insertMIDIClip, then te::Clip's getStartBeat and
         // getEndBeat: through the tempo map, the clip, and back.
-        const auto time = storedAs ({ tempo.toTime (BeatPosition::fromBeats (clip.startBeat)),
-                                      tempo.toTime (BeatPosition::fromBeats (clip.startBeat + clip.lengthBeats)) });
-        const auto startBeat = tempo.toBeats (time.getStart());
-        const auto endBeat = tempo.toBeats (time.getEnd());
-        const auto start = startBeat.inBeats();
-        const auto end = endBeat.inBeats();
+        const auto time = storedAs ({ tempo.toSeconds (clip.startBeat),
+                                      tempo.toSeconds (clip.startBeat + clip.lengthBeats) });
+        const auto start = tempo.toBeats (time.start);
+        const auto end = tempo.toBeats (time.end);
 
-        const auto endSample = (std::int64_t) std::llround (tempo.toTime (endBeat).inSeconds() * sampleRate);
-        const auto lastSample = tempo.toBeats (TimePosition::fromSamples (endSample - 1, sampleRate)).inBeats();
-        // One sample before the clip end, in beats, as tracktion measures it.
-        const auto oneSample = end - tempo.toBeats (tempo.toTime (endBeat) - TimeDuration::fromSeconds (1.0 / sampleRate)).inBeats();
+        const auto endSample = (std::int64_t) std::llround (tempo.toSeconds (end) * sampleRate);
+        const auto lastSample = tempo.toBeats ((double) (endSample - 1) / sampleRate);
+        // One sample before the clip end, in beats, as tracktion measured it.
+        const auto oneSample = end - tempo.toBeats (tempo.toSeconds (end) - 1.0 / sampleRate);
 
         // Only what plays inside the clip: tracktion's playback releases
         // whatever is still held at its end.
@@ -422,7 +419,7 @@ namespace
     // start, and of clips starting together the one added last first
     // (CombiningNode::addInput puts a clip ahead of those that start where
     // it does). EditSync adds them in playlist order.
-    juce::Array<juce::var> midiClipsOf (const model::Song& song, const model::Generator& generator, const tempo::Sequence& tempo,
+    juce::Array<juce::var> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
                                         double sampleRate, const Listening& listening, CoreInstances& instances)
     {
         // A singer's triggers name the notes its singer prepares: the pass

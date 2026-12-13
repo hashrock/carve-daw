@@ -8,7 +8,7 @@
 
 #include "plugins/FactoryPresets.h"
 #include "plugins/EffectTargets.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/ModelInstances.h"
 
 namespace carve::test
@@ -550,7 +550,7 @@ int runPresetAudition (RenderSong render, const juce::File& folder, const Auditi
             }
 
             state.removeProperty ("id", nullptr);
-            state.removeProperty (sync::effectIdProperty, nullptr);
+            state.removeProperty (plugins::effectIdProperty, nullptr);
             entries.push_back ({ instrument, number, name, state, {} });
         }
     }

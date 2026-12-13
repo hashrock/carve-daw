@@ -16,7 +16,7 @@ namespace carve::plugins
 {
 
 // One plugin of the song as a window finds it: by its model id and its
-// PLUGIN tree in the song, with nothing of tracktion's.
+// PLUGIN tree in the song.
 //
 //   key          the plugin's model id (LiveShared::instrumentKey, effectKey):
 //                where what it shares at run time is found;
@@ -34,8 +34,7 @@ struct PluginRef
 
 // What a window edits of one of Carve's plugins: its knobs (Parameter) and
 // its other settings (ModelBound::writeSetting) on the song's PLUGIN tree,
-// through the song's UndoManager -- the edits the tracktion shell's bound
-// parameters made, without the shell. A kind of plugin whose window needs
+// through the song's UndoManager. A kind of plugin whose window needs
 // more (a named knob, a pad's values) derives from KernelTarget below.
 class PluginTarget : public ModelBound
 {

@@ -12,7 +12,7 @@
 #include "plugins/EffectTypes.h"
 #include "plugins/LiveShared.h"
 #include "plugins/SoundFontPlugin.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/ModelInstances.h"
 
 namespace carve::test

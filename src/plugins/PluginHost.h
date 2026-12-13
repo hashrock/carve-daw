@@ -2,9 +2,7 @@
 
 #include <memory>
 
-#include <tracktion_engine/tracktion_engine.h>
-
-namespace te = tracktion;
+#include <juce_audio_processors/juce_audio_processors.h>
 
 namespace carve::plugins
 {

@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "VocalModelKernel.h"
 #include "VocalModelSinger.h"
 
@@ -19,11 +19,11 @@ namespace carve::plugins
 // whole phrase around it: the scoops, the accents and the swell are chosen
 // from the shape of the melody (autoExpress), and each mora carries on from
 // the one before. None of that fits in a MIDI note-on. So, as with the voicebank
-// Singer, EditSync hands the plugin a part's notes ahead of time and gets
-// back, per note, an id and how far ahead of the note its first movement
-// is; it puts a trigger -- a SysEx carrying the id -- into the clip that far
-// ahead. The plugin works out the note's movements when it is prepared, on
-// the message thread, and the trigger only copies them into the voice's
+// Singer, the sync hands its VocalModelSinger a part's notes ahead of time
+// and gets back, per note, an id and how far ahead of the note its first
+// movement is; it puts a trigger -- a SysEx carrying the id -- into the clip
+// that far ahead. The singer works out the note's movements when it is
+// prepared, on the message thread, and the trigger only copies them into the voice's
 // fixed-length queue. A part is keyed by its clip and repeat and a note by
 // its place in it, so an edit keeps the ids and replaces what they sing.
 //
@@ -36,48 +36,19 @@ namespace carve::plugins
 // (nothing can be planned ahead), a key held into the next joins them, and
 // letting go fades the voice out. They sing the editor's live lyric, a mora
 // per key, "あ" when there is none.
-class VocalModelPlugin final : public KernelPlugin<VocalModelKernel>
+struct VocalModelPlugin : PluginType<VocalModelKernel>
 {
-public:
     using K = VocalModelKernel;
     using Plan = K::Plan;
-
-    explicit VocalModelPlugin (te::PluginCreationInfo);
-    ~VocalModelPlugin() override;
-
-    void restorePluginStateFromValueTree (const juce::ValueTree&) override;
-
-    // What a live key sings (not automatable: text).
-    juce::CachedValue<juce::String> liveLyric;
-
-    // Modelled Voice (EN): the lyrics are English (words, "+" carrying on the
-    // word before) rather than Japanese. Set by the sync as the plugin is
-    // made, from the generator's type; not an undoable edit.
-    bool isEnglish() const   { return englishValue.get(); }
-    void setEnglish (bool);
+    using Prepared = VocalModelSinger::Prepared;
 
     // A character's knob positions, by property (and parameter) id -- the one
     // list applyCharacter, findCurrentCharacter and the factory presets that
     // start from a character all read.
     static std::vector<std::pair<juce::Identifier, double>> getCharacterSettings (int index);
 
-    //==========================================================================
-    // What it sings is prepared by its VocalModelSinger, the one kept for the
-    // generator's model id when the sync makes this (LiveShared); a shell
-    // made outside the sync has one of its own.
-    VocalModelSinger& getSinger() const noexcept  { return *singer; }
-    using Prepared = VocalModelSinger::Prepared;
-
     static juce::MidiMessage createTrigger (int id, double skipSec)                        { return K::createTrigger (id, skipSec); }
     static bool parseTrigger (const juce::MidiMessage& m, int& id, double& skipSec)        { return K::parseTrigger (m, id, skipSec); }
-
-    void bindModelState (juce::ValueTree modelState, juce::UndoManager* um, const juce::String& modelKey) override;
-
-private:
-    juce::CachedValue<bool> englishValue;
-    std::shared_ptr<VocalModelSinger> singer;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalModelPlugin)
 };
 
 } // namespace carve::plugins

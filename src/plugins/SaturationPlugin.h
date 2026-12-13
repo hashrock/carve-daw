@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/saturation/Saturation.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -24,10 +24,8 @@ namespace carve::plugins
 // the C++ itself where it does not (kernels/plugin/RustPort.h).
 using SaturationKernel = kernels::Ported<kernels::saturation::Saturation>;
 
-class SaturationPlugin final : public KernelPlugin<SaturationKernel>
+struct SaturationPlugin : PluginType<SaturationKernel>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 
     // The output a freshly inserted one starts at. The shaper is normalised so
     // full scale comes out at full scale, which leaves a track at an ordinary
@@ -38,7 +36,6 @@ public:
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -9.5f;
 
-    const ParameterPtr outputDb = getParameterPtr (kernels::saturation::Saturation::outputDb);
 };
 
 } // namespace carve::plugins

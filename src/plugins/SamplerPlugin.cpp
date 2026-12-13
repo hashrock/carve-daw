@@ -72,11 +72,6 @@ namespace
     }
 } // namespace
 
-void setSamplerSounds (SamplerPlugin& sampler, const std::vector<SamplerSoundSpec>& specs)
-{
-    setSamplerSounds (sampler.getShared(), specs);
-}
-
 void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vector<SamplerSoundSpec>& specs)
 {
     const auto description = describe (specs);
@@ -126,9 +121,5 @@ void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vec
     shared.source = description;
 }
 
-const std::vector<kernels::sampler::Sampler::Shared::Summary>& getSamplerSounds (SamplerPlugin& sampler)
-{
-    return sampler.getShared().summary;
-}
 
 } // namespace carve::plugins

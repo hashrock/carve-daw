@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/bitcrusher/Bitcrusher.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -11,6 +11,6 @@ namespace carve::plugins
 // (carve-core's port of it, where the build links carve-core), shown to
 // tracktion through KernelPlugin.
 using BitcrusherKernel = kernels::Ported<kernels::bitcrusher::Bitcrusher>;
-using BitcrusherPlugin = KernelPlugin<BitcrusherKernel>;
+using BitcrusherPlugin = PluginType<BitcrusherKernel>;
 
 } // namespace carve::plugins

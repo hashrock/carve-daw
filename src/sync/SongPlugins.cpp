@@ -1,6 +1,6 @@
 #include "SongPlugins.h"
 
-#include "EngineIds.h"
+#include "InstrumentTypes.h"
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
 #include "plugins/UtauSinger.h"
@@ -96,6 +96,25 @@ bool waitForVoiceRenders (const model::Song& song, int timeoutMs)
     bool allDone = true;
     forEachSinger (song, [&] (plugins::UtauSinger& singer) { allDone = singer.waitForRenders (timeoutMs) && allDone; });
     return allDone;
+}
+
+std::vector<plugins::SamplerSoundSpec> samplerSoundsOf (const model::Generator& generator)
+{
+    std::vector<plugins::SamplerSoundSpec> specs;
+    for (const auto& sound : generator.getSounds())
+    {
+        plugins::SamplerSoundSpec spec;
+        spec.file = sound.getFile();
+        spec.startSeconds = sound.getStartSeconds();
+        spec.playedSeconds = sound.getPlayedSeconds();
+        spec.rootNote = sound.getRootNote();
+        spec.minNote = sound.getMinNote();
+        spec.maxNote = sound.getMaxNote();
+        spec.gainDb = sound.getGainDb();
+        spec.pan = sound.getPan();
+        specs.push_back (spec);
+    }
+    return specs;
 }
 
 } // namespace carve::sync

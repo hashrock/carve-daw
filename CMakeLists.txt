@@ -467,32 +467,18 @@ set(CARVE_CORE_SOURCES
     src/model/DemoSong.cpp
     src/model/SampleSongs.h
     src/model/SampleSongs.cpp
-    src/sync/EditSync.h
-    src/sync/EditSync.cpp
-    src/sync/InstrumentSync.h
-    src/sync/InstrumentSync.cpp
-    src/sync/EffectSync.h
-    src/sync/EffectSync.cpp
-    src/sync/PluginBinding.h
-    src/sync/PluginBinding.cpp
     src/sync/ModelInstances.h
     src/sync/ModelInstances.cpp
     src/sync/SongPlugins.cpp
     src/sync/LiveSync.cpp
-    src/sync/MixerSync.h
-    src/sync/MixerSync.cpp
-    src/sync/AutomationSync.h
-    src/sync/AutomationSync.cpp
-    src/sync/ClipSync.h
-    src/sync/ClipSync.cpp
     src/sync/ClipContent.h
     src/sync/ClipContent.cpp
     src/sync/SongTempo.h
     src/sync/SongTempo.cpp
     src/sync/TempoMap.h
+    src/sync/TempoSequence.h
+    src/sync/TempoSequence.cpp
     src/sync/TriggerContent.cpp
-    src/sync/EffectChains.h
-    src/sync/EffectChains.cpp
     src/sync/RenderPreroll.h
     src/sync/RenderPreroll.cpp
     src/sync/VorbisComments.h
@@ -505,20 +491,16 @@ set(CARVE_CORE_SOURCES
     src/plugins/SamplerPlugin.cpp
     src/plugins/BuiltinEffects.h
     src/plugins/BuiltinEffects.cpp
-    src/plugins/KernelPlugin.h
     src/plugins/CorePlugin.h
     src/plugins/CorePlugin.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginHost.cpp
     src/plugins/HostedInstance.h
     src/plugins/HostedInstance.cpp
-    src/plugins/HostedPlugin.h
-    src/plugins/HostedPlugin.cpp
     src/plugins/DuckerDsp.h
     src/plugins/InstrumentFx.h
     src/plugins/DuckerPlugin.h
     src/plugins/MeteredCompressorPlugin.h
-    src/plugins/MeteredCompressorPlugin.cpp
     src/plugins/DelayPlugin.h
     src/plugins/OvertopPlugin.h
     src/plugins/PitchShifterPlugin.h
@@ -567,7 +549,6 @@ set(CARVE_CORE_SOURCES
     src/plugins/PianoKernel.cpp
     src/plugins/PianoPlugin.h
     src/plugins/WavetablePlugin.h
-    src/plugins/WavetablePlugin.cpp
     src/plugins/BassModel.h
     src/plugins/BassModel.cpp
     src/plugins/BassModelKernel.h
@@ -591,13 +572,11 @@ set(CARVE_CORE_SOURCES
     src/plugins/SoundFontKernel.h
     src/plugins/SoundFontKernel.cpp
     src/plugins/SoundFontPlugin.h
-    src/plugins/SoundFontPlugin.cpp
     src/plugins/BreakPlugin.h
     src/plugins/BreakPlugin.cpp
     src/plugins/BreakAnalysis.h
     src/plugins/BreakAnalysis.cpp
     src/plugins/UtauPlugin.h
-    src/plugins/UtauPlugin.cpp
     src/plugins/UtauSinger.cpp
     src/plugins/UtauKernel.h
     src/plugins/UtauKernel.cpp
@@ -620,7 +599,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/VocalModelSinger.cpp
     src/plugins/NoteMonitorKernel.h
     src/plugins/NoteMonitorKernel.cpp
-    src/plugins/NoteMonitorPlugin.h)
+    src/plugins/PluginType.h)
 
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
@@ -1730,7 +1709,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   cmake --build build --target carve-sync-tests --parallel 8
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
-    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
+    target_sources(carve-sync-tests PRIVATE tests/TempoLegacyCheck.cpp tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
         tests/LoopInfoTests.cpp

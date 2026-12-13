@@ -13,7 +13,7 @@
 #include "sync/SongTempo.h"
 #include "sync/TempoMap.h"
 #include "plugins/EffectTypes.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 
 namespace carve::lab
 {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "BassModelKernel.h"
-#include "KernelPlugin.h"
+#include "PluginType.h"
 
 namespace carve::plugins
 {
@@ -14,13 +14,11 @@ namespace carve::plugins
 //
 // The sound is BassModelKernel's; this names its parameters for the editor
 // and reads back the strings it shows.
-class BassModelPlugin final : public KernelPlugin<BassModelKernel>
+struct BassModelPlugin : PluginType<BassModelKernel>
 {
-public:
     using K = BassModelKernel;
     using StringState = K::StringState;
 
-    explicit BassModelPlugin (te::PluginCreationInfo info) : KernelPlugin (info) {}
 
 };
 

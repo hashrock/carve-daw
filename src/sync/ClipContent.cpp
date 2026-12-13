@@ -9,11 +9,11 @@ namespace
 {
     constexpr double controllerStepBeats = 1.0 / 64.0;
 
-    int controllerType (model::Pattern::Controller controller)
+    int typeOf (model::Pattern::Controller controller)
     {
         switch (controller)
         {
-            case model::Pattern::Controller::pitchBend:     return te::MidiControllerEvent::pitchWheelType;
+            case model::Pattern::Controller::pitchBend:     return controllerType::pitchWheel;
             case model::Pattern::Controller::singDynamics:  return 11;   // Expression
             case model::Pattern::Controller::modWheel:
             case model::Pattern::Controller::singPitch:     return 1;
@@ -90,7 +90,7 @@ std::vector<WantedController> wantedControllersFor (const model::Generator& gene
         if (points.empty())
             continue;
 
-        const auto type = controllerType (controller);
+        const auto type = typeOf (controller);
         const auto rest = controllerValue (controller, model::Pattern::restingValue (controller));
         int last = -1;
 
@@ -144,93 +144,188 @@ std::vector<WantedController> wantedControllersFor (const model::Generator& gene
     return wanted;
 }
 
-bool controllersMatch (const te::MidiClip& clip, const std::vector<WantedController>& wanted)
+// What every clip of a generator holds, compiled from the model: the
+// playlist's placements in order, or Pattern mode's audition.
+std::vector<CompiledClip> compileClips (const model::Song& song, const model::Generator& generator,
+                                        const TempoSequence& tempo,
+                                        plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
+                                        const Audition* audition, double auditionLoopBeats)
 {
-    const auto& live = clip.getSequence().getControllerEvents();
+    std::vector<CompiledClip> compiled;
 
-    if ((size_t) live.size() != wanted.size())
-        return false;
+    using Content = sync::NoteContent;
+    const auto content = sync::findNoteContent (generator.getType());
 
-    std::vector<bool> used (wanted.size(), false);
-
-    for (const auto* event : live)
+    auto contentFor = [&] (CompiledClip& want, const model::Pattern& pattern, double patternLength,
+                           double clipLength, int transpose, double clipStartBeat)
     {
-        bool found = false;
+        switch (content)
+        {
+            case Content::voicebankTriggers:
+                if (singer != nullptr)
+                    want.triggers = wantedTriggersFor (*singer, pattern, patternLength, clipLength, transpose,
+                                                       clipStartBeat, tempo);
+                break;
 
-        for (size_t i = 0; i < wanted.size() && ! found; ++i)
-            if (! used[i] && wanted[i].type == event->getType() && wanted[i].value == event->getControllerValue()
-                 && std::abs (wanted[i].beat - event->getBeatPosition().inBeats()) < 1.0e-6)
-                used[i] = found = true;
+            case Content::modelledTriggers:
+                if (vocalModel != nullptr)
+                    want.triggers = wantedVocalTriggersFor (*vocalModel, pattern, patternLength, clipLength, transpose,
+                                                            clipStartBeat, tempo, want.id);
+                break;
 
-        if (! found)
-            return false;
-    }
+            case Content::breakTriggers:
+                wantedBreakContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
+                                       tempo, want.notes, want.triggers);
+                break;
 
-    return true;
-}
+            case Content::bassTriggers:
+                wantedBassContentFor (pattern, patternLength, clipLength, transpose, clipStartBeat,
+                                      tempo, want.notes, want.triggers);
+                break;
 
-bool triggersMatch (const te::MidiClip& clip, const std::vector<WantedTrigger>& wanted)
-{
-    const auto& live = clip.getSequence().getSysexEvents();
+            case Content::notes:
+                want.notes = wantedNotesFor (pattern, patternLength, clipLength, transpose);
+                break;
+        }
 
-    if ((size_t) live.size() != wanted.size())
-        return false;
-
-    // Both sorted by beat; ties come out of the MidiList in an unspecified
-    // order, so a tie is compared as a set.
-    std::vector<bool> used (wanted.size(), false);
-
-    for (const auto* event : live)
-    {
-        const auto message = event->getMessage();
-        const juce::MemoryBlock data (message.getSysExData(), (size_t) juce::jmax (0, message.getSysExDataSize()));
-        bool found = false;
-
-        for (size_t i = 0; i < wanted.size() && ! found; ++i)
-            if (! used[i] && wanted[i].data == data
-                 && std::abs (wanted[i].startBeats - event->getBeatPosition().inBeats()) < 1.0e-6)
-                used[i] = found = true;
-
-        if (! found)
-            return false;
-    }
-
-    return true;
-}
-
-// Compared as sets: the MidiList keeps its notes sorted by start beat with
-// an unspecified order for ties, and the wanted list is in pattern order,
-// so both sides are put into one canonical order first.
-bool sequenceMatches (const te::MidiClip& clip, std::vector<WantedNote> wanted)
-{
-    const auto& liveNotes = clip.getSequence().getNotes();
-
-    if ((size_t) liveNotes.size() != wanted.size())
-        return false;
-
-    std::vector<WantedNote> live;
-    live.reserve (wanted.size());
-
-    for (const auto* note : liveNotes)
-        live.push_back ({ note->getNoteNumber(), note->getStartBeat().inBeats(),
-                          note->getLengthBeats().inBeats(), note->getVelocity() });
-
-    const auto order = [] (const WantedNote& a, const WantedNote& b)
-    {
-        return std::tie (a.startBeats, a.pitch, a.lengthBeats, a.velocity)
-             < std::tie (b.startBeats, b.pitch, b.lengthBeats, b.velocity);
+        want.controllers = wantedControllersFor (generator, pattern, patternLength, clipLength);
     };
-    std::sort (live.begin(), live.end(), order);
-    std::sort (wanted.begin(), wanted.end(), order);
 
-    for (size_t i = 0; i < wanted.size(); ++i)
-        if (live[i].pitch != wanted[i].pitch
-             || live[i].velocity != wanted[i].velocity
-             || std::abs (live[i].startBeats - wanted[i].startBeats) > 1.0e-6
-             || std::abs (live[i].lengthBeats - wanted[i].lengthBeats) > 1.0e-6)
-            return false;
+    // Pattern mode: this generator's auditioned pattern from beat zero,
+    // repeated out to the shared loop length so it keeps time with the
+    // longest one -- and nothing on the track of a generator without an
+    // entry. The clip id carries the generator as well as the pattern:
+    // ids are matched per track, but a pattern copied to another
+    // generator keeps its id, and two tracks sharing a key would be one
+    // rename away from confusing each other.
+    if (audition != nullptr)
+    {
+        if (const auto* entry = audition->findEntry (generator.getId()))
+            if (auto pattern = generator.findPattern (entry->patternId))
+                if (const auto length = pattern->getLengthBeats(); length > 0.0 && auditionLoopBeats > 0.0)
+                {
+                    CompiledClip want { "audition:" + generator.getId() + ":" + pattern->getId(),
+                                        pattern->getName(), 0.0, auditionLoopBeats, {}, {}, {} };
+                    contentFor (want, *pattern, length, auditionLoopBeats, 0, 0.0);
+                    compiled.push_back (std::move (want));
+                }
+    }
+    else for (const auto& placement : song.getPlaylist().getClips())
+    {
+        if (placement.getGeneratorId() != generator.getId())
+            continue;
 
-    return true;
+        auto pattern = generator.findPattern (placement.getPatternId());
+        if (! pattern)
+            continue;
+
+        const auto patternLength = pattern->getLengthBeats();
+        const auto clipLength = placement.getLength (patternLength);
+
+        if (patternLength <= 0.0 || clipLength <= 0.0)
+            continue;
+
+        // Without an id there is nothing to match a live clip by: see the
+        // same check in syncAudioClips.
+        jassert (placement.getId().isNotEmpty());
+
+        if (placement.getId().isEmpty())
+            continue;
+
+        const auto startBeat = placement.getStart();
+        CompiledClip want { placement.getId(), pattern->getName(), startBeat, clipLength, {}, {}, {} };
+        contentFor (want, *pattern, patternLength, clipLength, placement.getTranspose(), startBeat);
+        compiled.push_back (std::move (want));
+    }
+
+    return compiled;
+}
+
+namespace
+{
+    // What a singer's pass reads, as text: equal text, equal pass. See
+    // compileClipsPreparing.
+    juce::String passInputsOf (const model::Song& song, const model::Generator& generator,
+                               std::uint32_t epoch, const Audition* audition, double auditionLoopBeats)
+    {
+        juce::MemoryOutputStream out;
+        out << (int) epoch << '\n';
+
+        // The song's own properties, its tempo and its metre.
+        for (int i = 0; i < song.state.getNumProperties(); ++i)
+            out << song.state.getPropertyName (i).toString() << '=' << song.state[song.state.getPropertyName (i)].toString() << '\n';
+        for (const auto& type : { model::ids::TEMPOS, model::ids::TIMESIGS })
+            if (const auto child = song.state.getChildWithName (type); child.isValid())
+                out << child.toXmlString() << '\n';
+
+        // The generator, without its mixer and its effects. Its INSTRUMENT
+        // stays: the singer's knobs (the modelled voice plans with some).
+        auto own = generator.state.createCopy();
+        for (const auto& property : { model::ids::volumeDb, model::ids::pan, model::ids::mute, model::ids::solo, model::ids::groupId })
+            own.removeProperty (property, nullptr);
+        for (const auto& type : { model::ids::AUTOMATION, model::ids::MODIFIERS, model::ids::SENDS, model::ids::EFFECTS })
+            own.removeChild (own.getChildWithName (type), nullptr);
+        out << own.toXmlString() << '\n';
+
+        for (const auto& placement : song.getPlaylist().getClips())
+            if (placement.getGeneratorId() == generator.getId())
+                out << placement.state.toXmlString() << '\n';
+
+        if (audition != nullptr)
+        {
+            out << "audition " << auditionLoopBeats << '\n';
+            for (const auto& entry : audition->entries)
+                out << entry.generatorId << ' ' << entry.patternId << '\n';
+        }
+        return out.toString();
+    }
+}
+
+std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const model::Generator& generator,
+                                                 const TempoSequence& tempo,
+                                                 plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
+                                                 const Audition* audition, double auditionLoopBeats)
+{
+    const void* preparer = singer != nullptr ? static_cast<const void*> (singer) : vocalModel;
+    if (preparer == nullptr)
+        return compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+
+    // Each singer's last pass, by the singer. The weak reference tells a
+    // singer since deleted from a new one made at the same address, which
+    // has prepared nothing yet. A singer gone leaves its entry behind until
+    // the map is next cleared; a handful at most. Message thread only.
+    struct Pass
+    {
+        std::weak_ptr<const void> singer;
+        juce::String inputs;
+        std::vector<CompiledClip> clips;
+    };
+    static std::map<const void*, Pass> lastPasses;
+
+    const std::shared_ptr<const void> alive = singer != nullptr ? std::shared_ptr<const void> (singer->weak_from_this().lock())
+                                                                : std::shared_ptr<const void> (vocalModel->weak_from_this().lock());
+    auto inputs = passInputsOf (song, generator, singer != nullptr ? singer->getPreparedEpoch() : 0u,
+                                audition, auditionLoopBeats);
+    if (const auto found = lastPasses.find (preparer);
+        found != lastPasses.end() && alive != nullptr && found->second.singer.lock() == alive && found->second.inputs == inputs)
+        return found->second.clips;
+
+    if (singer != nullptr)
+        singer->beginPreparing();
+    if (vocalModel != nullptr)
+        vocalModel->beginPreparing();
+
+    auto compiled = compileClips (song, generator, tempo, singer, vocalModel, audition, auditionLoopBeats);
+
+    if (singer != nullptr)
+        singer->endPreparing();
+    if (vocalModel != nullptr)
+        vocalModel->endPreparing();
+
+    if (lastPasses.size() > 32)
+        lastPasses.clear();
+    lastPasses[preparer] = { alive, std::move (inputs), compiled };
+    return compiled;
 }
 
 } // namespace carve::sync::detail

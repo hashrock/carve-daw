@@ -5,10 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "plugins/HostedPlugin.h"
+#include "plugins/HostedInstance.h"
 #include "plugins/PluginHost.h"
-
-namespace te = tracktion;
 
 namespace
 {
@@ -82,22 +80,6 @@ TEST_CASE ("The scanned plugins are taken over from tracktion's list, then kept 
     }
 
     folder.deleteRecursively();
-}
-
-TEST_CASE ("A hosted plugin's PLUGIN element names the plugin it was made from", "[plugins]")
-{
-    const auto description = makeDescription ("Keys", true);
-    const auto state = carve::plugins::HostedPlugin::create (description);
-
-    CHECK (state["type"].toString() == carve::plugins::HostedPlugin::xmlTypeName);
-
-    auto xml = juce::parseXML (state["description"].toString());
-    REQUIRE (xml != nullptr);
-
-    juce::PluginDescription read;
-    REQUIRE (read.loadFromXml (*xml));
-    CHECK (read.isDuplicateOf (description));
-    CHECK (read.isInstrument);
 }
 
 // A plugin that is not there (not installed, or a build hosting none) still

@@ -7,7 +7,7 @@ namespace carve::sync::detail
 
 std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const model::Pattern& pattern,
                                               double patternLength, double clipLength, int transpose,
-                                              double clipStartBeat, const tracktion::tempo::Sequence& tempo)
+                                              double clipStartBeat, const TempoSequence& tempo)
 {
     std::vector<WantedTrigger> wanted;
     const auto notes = model::singing::inSingingOrder (pattern.getNotes());
@@ -18,7 +18,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
 
     auto secondsAt = [&] (double clipBeat)
     {
-        return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
+        return tempo.toSeconds (clipStartBeat + clipBeat);
     };
 
     struct Placed
@@ -141,7 +141,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
             {
                 const auto patternBeatAt = [&tempo, clipStartBeat, offset] (double sec)
                 {
-                    return tempo.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() - clipStartBeat - offset;
+                    return tempo.toBeats (sec) - clipStartBeat - offset;
                 };
 
                 context.drawnPitch = [&drawnPitch, patternBeatAt, startSec] (double secFromStart)
@@ -188,7 +188,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
                 if (soundStartSec < clipStartSec)
                     skipSec = clipStartSec - soundStartSec;
                 else
-                    triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
+                    triggerBeat = tempo.toBeats (soundStartSec) - clipStartBeat;
 
                 const auto message = plugins::UtauSinger::createTrigger (id, skipSec);
                 wanted.push_back ({ juce::jmax (0.0, triggerBeat),
@@ -218,7 +218,7 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
 // what the ids sing rather than the clip.
 std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& singer, const model::Pattern& pattern,
                                                    double patternLength, double clipLength, int transpose,
-                                                   double clipStartBeat, const tracktion::tempo::Sequence& tempo,
+                                                   double clipStartBeat, const TempoSequence& tempo,
                                                    const juce::String& clipKey)
 {
     std::vector<WantedTrigger> wanted;
@@ -226,7 +226,7 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& si
 
     auto secondsAt = [&] (double clipBeat)
     {
-        return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
+        return tempo.toSeconds (clipStartBeat + clipBeat);
     };
 
     const auto clipStartSec = secondsAt (0.0);
@@ -273,7 +273,7 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& si
             if (soundStartSec < clipStartSec)
                 skipSec = clipStartSec - soundStartSec;
             else
-                triggerBeat = tempo.toBeats (te::TimePosition::fromSeconds (soundStartSec)).inBeats() - clipStartBeat;
+                triggerBeat = tempo.toBeats (soundStartSec) - clipStartBeat;
 
             const auto message = plugins::VocalModelKernel::createTrigger (prepared[i].id, skipSec);
             wanted.push_back ({ juce::jmax (0.0, triggerBeat),
@@ -299,12 +299,12 @@ std::vector<WantedTrigger> wantedVocalTriggersFor (plugins::VocalModelSinger& si
 // lasts in seconds, which a tape stop and a scratch need from the start
 // and a note-on cannot say (see BreakPlugin::PlayTrigger).
 void wantedBreakContentFor (const model::Pattern& pattern, double patternLength, double clipLength,
-                            int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
+                            int transpose, double clipStartBeat, const TempoSequence& tempo,
                             std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers)
 {
     auto secondsAt = [&] (double clipBeat)
     {
-        return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
+        return tempo.toSeconds (clipStartBeat + clipBeat);
     };
 
     constexpr int maxRepeats = 512;
@@ -399,14 +399,14 @@ void wantedBreakContentFor (const model::Pattern& pattern, double patternLength,
 //     how long it takes in milliseconds at the tempo it starts in
 //     (see ElectricBassPlugin::sysexId).
 void wantedBassContentFor (const model::Pattern& pattern, double patternLength, double clipLength,
-                           int transpose, double clipStartBeat, const tracktion::tempo::Sequence& tempo,
+                           int transpose, double clipStartBeat, const TempoSequence& tempo,
                            std::vector<WantedNote>& notes, std::vector<WantedTrigger>& triggers)
 {
     using Technique = model::Note::Technique;
 
     auto secondsAt = [&] (double clipBeat)
     {
-        return tempo.toTime (te::BeatPosition::fromBeats (clipStartBeat + clipBeat)).inSeconds();
+        return tempo.toSeconds (clipStartBeat + clipBeat);
     };
 
     struct Entry

@@ -301,6 +301,21 @@ CARVE_DECLARE_ID (visualEffect)
 CARVE_DECLARE_ID (opacity)
 CARVE_DECLARE_ID (playMode)
 
+// Inside a plugin's own state tree (PLUGIN {type, ...}). The format is the
+// one tracktion's plugins saved, which every song made before Carve had its
+// own engine stores, so the names stay as they were.
+CARVE_DECLARE_ID (process)
+CARVE_DECLARE_ID (windowX)
+CARVE_DECLARE_ID (windowY)
+CARVE_DECLARE_ID (windowLocked)
+CARVE_DECLARE_ID (quickParamName)
+CARVE_DECLARE_ID (SIDECHAINCONNECTIONS)
+CARVE_DECLARE_ID (srcChan)
+CARVE_DECLARE_ID (dstChan)
+CARVE_DECLARE_ID (AUTOMATIONCURVE)
+CARVE_DECLARE_ID (MACROPARAMETERS)
+CARVE_DECLARE_ID (MODIFIERASSIGNMENTS)
+
 #undef CARVE_DECLARE_ID
 
 } // namespace carve::model::ids

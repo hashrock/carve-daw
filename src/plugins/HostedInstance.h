@@ -15,21 +15,21 @@
 namespace carve::plugins
 {
 
-// A third-party VST3 / AU plugin as Carve hosts it, with nothing of
-// tracktion's in between: the juce::AudioPluginInstance, and everything a
+// The type a hosted plugin's PLUGIN tree says, instrument or insert.
+inline constexpr const char* hostedTypeName = "carveHosted";
+
+// A third-party VST3 / AU plugin as Carve hosts it: the
+// juce::AudioPluginInstance, and everything a
 // host does around it -- preparing it (only when the rate or block size
 // change), starting it over for a render, MIDI in (held notes, panics, the
 // MPE layout) and out, channel counts, the play head, latency, its state and
 // its parameters under the ids tracktion's ExternalPlugin gave them.
 //
-// carve-core plays it directly (sync/CoreRender.cpp). While tracktion still
-// plays songs, HostedPlugin shows the same instance to it as a te::Plugin;
-// the two share it, so a song switched from one engine to the other plays on
-// with the plugin as it was.
+// carve-core plays it directly (sync/CoreRender.cpp).
 //
-// Prepared the way te::Plugin counted it: each user (tracktion's graph,
-// carve-core's playback, an export) adds one, the first prepares it and the
-// last lets it go; a new rate or block size prepares it again for everyone.
+// Each user (carve-core's playback, an export, a render) adds one; the first
+// prepares it and the last lets it go, and a new rate or block size prepares
+// it again for everyone.
 // Message thread, except process and startOver (the render's thread).
 class HostedInstance : private juce::AudioProcessorListener,
                        private juce::AsyncUpdater

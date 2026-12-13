@@ -1,5 +1,8 @@
 #include "EffectTypes.h"
 
+#include "LiveShared.h"
+#include "model/ModelIds.h"
+
 #include "BitcrusherPlugin.h"
 #include "BuiltinEffects.h"
 #include "BusCompressorPlugin.h"
@@ -18,18 +21,12 @@ namespace carve::plugins
 
 namespace
 {
-    template <typename PluginType>
-    void registerBuiltIn (te::PluginManager& manager)
-    {
-        manager.createBuiltInType<PluginType>();
-    }
-
     // The output knob, turned down to where a new insert comes in about at
     // unity.
-    template <typename PluginType, typename Kernel>
+    template <typename Type, typename Kernel>
     void startAtInsertedOutput (juce::ValueTree& state)
     {
-        state.setProperty (Kernel::parameters[Kernel::outputDb].property, PluginType::insertedOutputDb, nullptr);
+        state.setProperty (Kernel::parameters[Kernel::outputDb].property, Type::insertedOutputDb, nullptr);
     }
 
     // A meter's reading, from the Shared kept for the effect's model id.
@@ -48,40 +45,40 @@ namespace
         // tied the two spellings together.
         return {
             { "compressor", "Compressor", "Comp", MeteredCompressorPlugin::xmlTypeName, nullptr,
-              S::audio, &registerBuiltIn<MeteredCompressorPlugin>, nullptr, nullptr,
+              S::audio, nullptr, nullptr,
               &reductionOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb> },
             { BusCompressorPlugin::xmlTypeName, "Bus Compressor (parallel)", "BusComp", nullptr, nullptr,
-              S::none, &registerBuiltIn<BusCompressorPlugin>, nullptr, nullptr,
+              S::none, nullptr, nullptr,
               &reductionOf<BusCompressorKernel, &kernels::SharedType<BusCompressorKernel>::reductionDb> },
             { LimiterPlugin::xmlTypeName, "Limiter", "Limit", nullptr, nullptr,
-              S::none, &registerBuiltIn<LimiterPlugin>, nullptr, nullptr,
+              S::none, nullptr, nullptr,
               &reductionOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb> },
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
-              S::none, &registerBuiltIn<OvertopPlugin> },
+              S::none },
             { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,
-              S::none, &registerBuiltIn<EqualiserPlugin> },
+              S::none },
             { StereoImagerPlugin::xmlTypeName, "Stereo Imager", "Imager", nullptr, nullptr,
-              S::none, &registerBuiltIn<StereoImagerPlugin> },
+              S::none },
             { "lowpass", "Low / High Pass", "Filter", FilterPlugin::xmlTypeName, nullptr,
-              S::none, &registerBuiltIn<FilterPlugin>, nullptr, &migrateFilterState },
+              S::none, nullptr, &migrateFilterState },
             { DistortionPlugin::xmlTypeName, "Distortion", "Dist", nullptr, nullptr,
-              S::none, &registerBuiltIn<DistortionPlugin>, &startAtInsertedOutput<DistortionPlugin, kernels::distortion::Distortion> },
+              S::none, &startAtInsertedOutput<DistortionPlugin, kernels::distortion::Distortion> },
             { SaturationPlugin::xmlTypeName, "Saturation", "Sat", nullptr, nullptr,
-              S::none, &registerBuiltIn<SaturationPlugin>, &startAtInsertedOutput<SaturationPlugin, kernels::saturation::Saturation> },
+              S::none, &startAtInsertedOutput<SaturationPlugin, kernels::saturation::Saturation> },
             { BitcrusherPlugin::xmlTypeName, "Bitcrusher", "Crush", nullptr, nullptr,
-              S::none, &registerBuiltIn<BitcrusherPlugin> },
+              S::none },
             { DuckerPlugin::xmlTypeName, "Ducker (Kick Designer)", "Duck", nullptr, nullptr,
-              S::kickTrigger, &registerBuiltIn<DuckerPlugin> },
+              S::kickTrigger },
             { "reverb", "Reverb", "Reverb", ReverbPlugin::xmlTypeName, nullptr,
-              S::none, &registerBuiltIn<ReverbPlugin> },
+              S::none },
             { DelayPlugin::xmlTypeName, "Delay", "Delay", nullptr, nullptr,
-              S::none, &registerBuiltIn<DelayPlugin> },
+              S::none },
             { "chorus", "Chorus", "Chorus", ChorusPlugin::xmlTypeName, nullptr,
-              S::none, &registerBuiltIn<ChorusPlugin> },
+              S::none },
             { "phaser", "Phaser", "Phaser", PhaserPlugin::xmlTypeName, nullptr,
-              S::none, &registerBuiltIn<PhaserPlugin> },
+              S::none },
             { PitchShifterPlugin::xmlTypeName, "Pitch Shifter", "Pitch", nullptr, PitchShifterPlugin::legacyXmlTypeName,
-              S::none, &registerBuiltIn<PitchShifterPlugin> },
+              S::none },
         };
     }
 } // namespace
@@ -103,11 +100,6 @@ const EffectDescriptor* findEffectDescriptor (const juce::String& type)
     return nullptr;
 }
 
-const EffectDescriptor* findEffectDescriptor (te::Plugin& plugin)
-{
-    return findBuiltEffectDescriptor (plugin.getPluginType());
-}
-
 const EffectDescriptor* findBuiltEffectDescriptor (const juce::String& built)
 {
     for (const auto& descriptor : getEffectDescriptors())
@@ -125,17 +117,10 @@ juce::String getEngineEffectType (const juce::String& type)
     return type;
 }
 
-void registerEffectTypes (te::PluginManager& manager)
-{
-    for (const auto& descriptor : getEffectDescriptors())
-        if (descriptor.registerType != nullptr)
-            descriptor.registerType (manager);
-}
-
 juce::ValueTree newEffectState (const juce::String& type)
 {
-    juce::ValueTree state (te::IDs::PLUGIN);
-    state.setProperty (te::IDs::type, getEngineEffectType (type), nullptr);
+    juce::ValueTree state (model::ids::PLUGIN);
+    state.setProperty (model::ids::type, getEngineEffectType (type), nullptr);
     if (const auto* descriptor = findEffectDescriptor (type);
         descriptor != nullptr && descriptor->writeInsertDefaults != nullptr)
         descriptor->writeInsertDefaults (state);

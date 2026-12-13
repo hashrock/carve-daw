@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "model/SongModel.h"
+#include "plugins/SamplerPlugin.h"
 
 // What the sync does to a song's plugins with the song alone: no Edit, no
 // tracktion object.
@@ -36,5 +37,8 @@ bool waitForVoiceRenders (const model::Song&, int timeoutMs);
 // The notes the song's singers have still to synthesise, so a GUI can say how
 // far they have got.
 int countPendingVoiceNotes (const model::Song&);
+
+// A sampler generator's sounds, as setSamplerSounds takes them.
+std::vector<plugins::SamplerSoundSpec> samplerSoundsOf (const model::Generator&);
 
 } // namespace carve::sync

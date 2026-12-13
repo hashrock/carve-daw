@@ -8,80 +8,68 @@ namespace carve::sync
 
 namespace
 {
-    namespace tempo = tracktion::tempo;
-
-    // tracktion's TempoSetting::set: a tempo written to the first setting
-    // is kept within its range (one inserted is not).
+    // The range tracktion's tempo settings kept the song's first tempo in,
+    // which old songs were played by (a later change was never clamped).
     double clampedBpm (double bpm)
     {
-        return juce::jlimit (tracktion::TempoSetting::minBPM, tracktion::TempoSetting::maxBPM, bpm);
+        return juce::jlimit (20.0, 300.0, bpm);
     }
-
-    // tracktion counts a beat by the time signature's denominator unless
-    // the engine says otherwise (EngineBehaviour), and Carve's does not.
-    constexpr auto lengthOfOneBeat = tempo::LengthOfOneBeat::dependsOnTimeSignature;
 }
 
-tempo::Sequence tempoSequenceOf (const model::Song& song)
+TempoSequence tempoSequenceOf (const model::Song& song)
 {
-    // The Edit's first tempo, which every other is inserted after: its
-    // curve is the 1.0 an Edit starts with, and syncTempoSequence only ever
-    // changes its tempo.
-    std::vector<tempo::TempoChange> tempos { { tracktion::BeatPosition(), clampedBpm (song.getTempo()), 1.0f } };
-    std::vector<tempo::TempoChange> later;
+    // The first tempo, which every other is inserted after.
+    std::vector<TempoSequence::TempoChange> tempos { { 0.0, clampedBpm (song.getTempo()) } };
+    std::vector<TempoSequence::TempoChange> later;
     for (const auto& change : song.getTempoChanges())
     {
         if (change.getStartBeat() <= 0.0)
             tempos.front().bpm = clampedBpm (change.getBpm());
         else
-            later.push_back ({ tracktion::BeatPosition::fromBeats (change.getStartBeat()), change.getBpm(), 1.0f });
+            later.push_back ({ change.getStartBeat(), change.getBpm() });
     }
-    // insertTempo puts each after the last that starts at or before it.
+    // Each goes after the last that starts at or before it.
     std::stable_sort (later.begin(), later.end(), [] (const auto& a, const auto& b) { return a.startBeat < b.startBeat; });
     tempos.insert (tempos.end(), later.begin(), later.end());
 
     const auto first = song.getTimeSigAt (0.0);
-    std::vector<tempo::TimeSigChange> signatures { { tracktion::BeatPosition(), first.numerator, first.denominator, false } };
+    std::vector<TempoSequence::TimeSigChange> signatures { { 0.0, first.numerator, first.denominator } };
     for (const auto& change : song.getTimeSigChanges())
     {
         if (change.getStartBeat() <= 0.0)
             continue;
 
-        // insertTimeSig (BeatPosition): through the time the sequence so
-        // far gives the beat, back to the nearest whole beat.
-        const tempo::Sequence sofar (tempos, signatures, lengthOfOneBeat);
-        const auto beat = tracktion::roundToNearestBeat (
-            sofar.toBeats (sofar.toTime (tracktion::BeatPosition::fromBeats (change.getStartBeat()))));
+        // Through the time the sequence so far gives the beat, back to the
+        // nearest whole beat: where tracktion's Edit put a signature, which
+        // old songs were played by.
+        const TempoSequence sofar (tempos, signatures);
+        const auto beat = (double) juce::roundToInt (sofar.toBeats (sofar.toSeconds (change.getStartBeat())));
 
         // The one in force there; a change on its very beat rewrites it.
         auto at = signatures.size();
         while (at > 1 && signatures[at - 1].startBeat > beat)
             --at;
         const auto signature = change.getSignature();
-        if (signatures[at - 1].startBeat == beat)
+        if (juce::exactlyEqual (signatures[at - 1].startBeat, beat))
         {
             signatures[at - 1].numerator = signature.numerator;
             signatures[at - 1].denominator = signature.denominator;
             continue;
         }
-        auto inserted = signatures[at - 1];
-        inserted.startBeat = beat;
-        inserted.numerator = signature.numerator;
-        inserted.denominator = signature.denominator;
-        signatures.insert (signatures.begin() + (std::ptrdiff_t) at, inserted);
+        signatures.insert (signatures.begin() + (std::ptrdiff_t) at, { beat, signature.numerator, signature.denominator });
     }
 
-    return tempo::Sequence (std::move (tempos), std::move (signatures), lengthOfOneBeat);
+    return TempoSequence (tempos, signatures);
 }
 
 double songLengthSeconds (const model::Song& song)
 {
-    return tempoSequenceOf (song).toTime (tracktion::BeatPosition::fromBeats (song.getLengthBeats())).inSeconds();
+    return tempoSequenceOf (song).toSeconds (song.getLengthBeats());
 }
 
 struct TempoMap::Impl
 {
-    tracktion::tempo::Sequence sequence;
+    TempoSequence sequence;
 };
 
 TempoMap::TempoMap (const model::Song& song) : impl (std::make_unique<Impl> (Impl { tempoSequenceOf (song) })) {}
@@ -89,17 +77,17 @@ TempoMap::~TempoMap() = default;
 
 double TempoMap::secondsAt (double beat) const
 {
-    return impl->sequence.toTime (tracktion::BeatPosition::fromBeats (beat)).inSeconds();
+    return impl->sequence.toSeconds (beat);
 }
 
 double TempoMap::beatAt (double seconds) const
 {
-    return impl->sequence.toBeats (tracktion::TimePosition::fromSeconds (seconds)).inBeats();
+    return impl->sequence.toBeats (seconds);
 }
 
 double TempoMap::bpmAt (double beat) const
 {
-    return impl->sequence.getBpmAt (impl->sequence.toTime (tracktion::BeatPosition::fromBeats (beat)));
+    return impl->sequence.bpmAt (impl->sequence.toSeconds (beat));
 }
 
 } // namespace carve::sync

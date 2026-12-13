@@ -9,7 +9,7 @@
 namespace carve::plugins
 {
 
-// NoteMonitorPlugin's audio side as a kernel (kernels/plugin/PluginKernel.h):
+// A note monitor as a kernel (kernels/plugin/PluginKernel.h), for the pads:
 // counts note-ons and tracks held notes in Shared, which the pads read, and
 // leaves the audio as it came.
 class NoteMonitorKernel

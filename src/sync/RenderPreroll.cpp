@@ -251,13 +251,13 @@ std::optional<GameLoop> getGameLoop (const model::Song& song, double sampleRate)
         return std::nullopt;
 
     const auto tempo = tempoSequenceOf (song);
-    const auto start = tempo.toTime (te::BeatPosition::fromBeats (song.getLoopStart()));
-    const auto end = tempo.toTime (te::BeatPosition::fromBeats (song.getLoopEnd()));
+    const auto start = tempo.toSeconds (song.getLoopStart());
+    const auto end = tempo.toSeconds (song.getLoopEnd());
 
     GameLoop loop;
-    loop.range = { 0.0, end.inSeconds() };
-    loop.loopStart = te::toSamples (start, sampleRate);
-    loop.loopLength = te::toSamples (end, sampleRate) - loop.loopStart;
+    loop.range = { 0.0, end };
+    loop.loopStart = toSamples (start, sampleRate);
+    loop.loopLength = toSamples (end, sampleRate) - loop.loopStart;
 
     if (loop.loopLength <= 0)
         return std::nullopt;

@@ -4,8 +4,7 @@
 #include <map>
 
 #include "ClipContent.h"
-#include "EngineIds.h"
-#include "InstrumentSync.h"
+#include "InstrumentTypes.h"
 #include "ModelInstances.h"
 #include "SongPlugins.h"
 #include "SongTempo.h"
@@ -14,7 +13,6 @@
 #include "plugins/EffectTypes.h"
 #include "plugins/GabberKickPlugin.h"
 #include "plugins/HostedInstance.h"
-#include "plugins/HostedPlugin.h"
 #include "plugins/LiveShared.h"
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
@@ -34,7 +32,7 @@ namespace
     // pumps, with no second copy of the rules that expand a placement into
     // notes.
     std::vector<plugins::ducker::Trigger> kickTriggers (const model::Song& song, const model::Generator& kick,
-                                                         const tracktion::tempo::Sequence& tempo,
+                                                         const TempoSequence& tempo,
                                                          const Audition* audition, double auditionLoopBeats)
     {
         std::vector<plugins::ducker::Trigger> triggers;
@@ -46,8 +44,8 @@ namespace
                 if (note.startBeats < 0.0 || note.startBeats >= clip.lengthBeats)
                     continue;
 
-                const auto time = tempo.toTime (te::BeatPosition::fromBeats (clip.startBeat + note.startBeats));
-                triggers.push_back ({ time.inSeconds(), 1.0 / tempo.getBeatsPerSecondAt (time).v });
+                const auto time = tempo.toSeconds (clip.startBeat + note.startBeats);
+                triggers.push_back ({ time, 1.0 / tempo.beatsPerSecondAt (time) });
             }
         }
 
@@ -128,8 +126,8 @@ namespace
         shared->kicks.publish (plugins::GabberKickPlugin::renderKick (patch, sampleRate, made.revision));
     }
 
-    // As SoundFontPlugin::setSource: the font read once per file, a preset it
-    // lacks falling back to its first, and a file that is not there playing
+    // The font read once per file (Font::load shares it), a preset it lacks
+    // falling back to its first, and a file that is not there playing
     // nothing.
     void fillSoundFont (const juce::String& key, const model::Generator& generator, double sampleRate)
     {
@@ -150,7 +148,7 @@ namespace
         auto font = file == juce::File() || ! file.existsAsFile() ? nullptr : plugins::soundfont::Font::load (file);
         auto bank = wanted.bank, program = wanted.program;
 
-        // What the editor says of it (LoadReport), in SoundFontPlugin::setSource's words.
+        // What the editor says of it (LoadReport).
         const auto report = plugins::LoadReport::obtain (key);
         auto& error = report->error;
         error = file == juce::File()    ? juce::String()
@@ -215,7 +213,7 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
         const auto key = LiveShared::instrumentKey (generator.getId());
         const juce::String type = findInstrumentPluginType (generator.getType());
 
-        if (type == plugins::HostedPlugin::xmlTypeName)
+        if (type == plugins::hostedTypeName)
         {
             if (auto description = generator.getPluginDescription())
             {
@@ -251,7 +249,7 @@ std::set<juce::String> fillLiveShared (const model::Song& song, const Audition* 
         }
         else if (type == plugins::SamplerPlugin::xmlTypeName)
         {
-            plugins::setSamplerSounds (*LiveShared::obtain<kernels::sampler::Sampler> (key), detail::samplerSoundsOf (generator));
+            plugins::setSamplerSounds (*LiveShared::obtain<kernels::sampler::Sampler> (key), samplerSoundsOf (generator));
             keys.insert (key);
         }
         else if (type == plugins::SoundFontPlugin::xmlTypeName && sampleRate > 0.0)

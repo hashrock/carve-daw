@@ -39,18 +39,12 @@ inline void beginEditStep (juce::UndoManager& um, const void* who, const juce::S
 
 // One of a Carve plugin's parameters as the windows, presets and characters
 // edit it: a property of the plugin's PLUGIN tree in the song model, written
-// through the song's UndoManager. This is what replaces te::AutomatableParameter
-// everywhere outside the tracktion shell (KernelPlugin), so a knob is a model
-// edit -- undoable, and seen by isSameDocument at once -- and nothing a window
-// holds is tracktion's.
+// through the song's UndoManager, so a knob is a model edit -- undoable, and
+// seen by isSameDocument at once.
 //
-// Until the sync binds the plugin to its model tree (ModelBound), or where
-// there is no song (the renderer, the tests, the playground), it edits the
-// plugin's own tree without undo: what the shell's parameter did before.
-//
-// The value a window shows while tracktion plays automation is the live one,
-// if the owner hands a reader for it (setLiveValue); what it writes is always
-// the stored base value. Message thread only.
+// Until it is bound to its model tree (ModelBound), or where there is no song
+// (the renderer, the tests, the playground), it edits a tree of its own
+// without undo. Message thread only.
 class Parameter : public std::enable_shared_from_this<Parameter>
 {
 public:
@@ -88,15 +82,6 @@ public:
 
     bool isBound() const  { return bound.isValid(); }
 
-    // The value playing now, where it can differ from the stored one
-    // (tracktion's automation): the shell hands a reader for it.
-    void setLiveValue (std::function<float()> reader)  { live = std::move (reader); }
-
-    // Called after a write to the plugin's own tree (unbound): the shell has
-    // its engine parameter catch up. Once bound, the sync does that when the
-    // song's tree changes.
-    void setOnOwnWrite (std::function<void()> callback)  { onOwnWrite = std::move (callback); }
-
     juce::ValueTree getTarget() const  { return bound.isValid() ? bound : own; }
     juce::UndoManager* getUndoManager() const  { return undoManager; }
 
@@ -112,12 +97,13 @@ public:
         return defaultValue.value_or (valueRange.start);
     }
 
-    // What plays now: the live value while there is a reader for it, else the stored.
-    float getCurrentValue() const  { return live != nullptr ? live() : getCurrentBaseValue(); }
+    // What a knob shows: the stored value (automation is carve-core's, and
+    // moves no knob).
+    float getCurrentValue() const  { return getCurrentBaseValue(); }
 
     float getCurrentNormalisedValue() const  { return valueRange.convertTo0to1 (getCurrentValue()); }
 
-    // As AutomatableParameter::setParameter: clipped to the range. Outside a
+    // Clipped to the range. Outside a
     // gesture a run of writes with no pause between (a wheel, the arrow keys)
     // is one undo step.
     void setParameter (float value, juce::NotificationType = juce::sendNotification)
@@ -172,9 +158,6 @@ private:
             return;
 
         target.setProperty (property, clipped, undoManager);
-
-        if (! bound.isValid() && onOwnWrite != nullptr)
-            onOwnWrite();
     }
 
     const juce::String name;
@@ -184,8 +167,6 @@ private:
 
     juce::ValueTree own, bound;
     juce::UndoManager* undoManager = nullptr;
-    std::function<float()> live;
-    std::function<void()> onOwnWrite;
     int gestures = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Parameter)
@@ -196,9 +177,7 @@ using ParameterPtr = std::shared_ptr<Parameter>;
 
 // A Carve plugin whose state the sync can point at the song model: its
 // parameters (Parameter) and the windows' other edits then write the model's
-// PLUGIN tree, and the sync copies that tree's changes into the plugin.
-// Implemented by the tracktion shell (KernelPlugin); found from a te::Plugin
-// by dynamic_cast, so nothing that edits a plugin needs to know the shell.
+// PLUGIN tree. Implemented by PluginTarget, what the windows edit through.
 class ModelBound
 {
 public:

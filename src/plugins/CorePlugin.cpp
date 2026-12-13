@@ -7,8 +7,6 @@
 #include <functional>
 #include <map>
 
-#include <tracktion_engine/tracktion_engine.h>
-
 #include "AcousticDrumsPlugin.h"
 #include "BassModelPlugin.h"
 #include "BitcrusherPlugin.h"
@@ -36,6 +34,7 @@
 #include "UtauPlugin.h"
 #include "VocalModelPlugin.h"
 #include "LiveShared.h"
+#include "model/ModelIds.h"
 #include "WavetablePlugin.h"
 
 #ifdef CARVE_RUST_WAVETABLE
@@ -430,7 +429,7 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 
 std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared)
 {
-    const auto found = coreTypes().find (state[te::IDs::type].toString());
+    const auto found = coreTypes().find (state[model::ids::type].toString());
     if (found == coreTypes().end())
         return nullptr;
 
@@ -461,8 +460,8 @@ bool setSidechainTrigger (CorePlugin& plugin, bool trigger)
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)
 {
     std::vector<SidechainWire> wires;
-    for (const auto& wire : state.getChildWithName (te::IDs::SIDECHAINCONNECTIONS))
-        wires.push_back ({ (int) wire[te::IDs::srcChan], (int) wire[te::IDs::dstChan] });
+    for (const auto& wire : state.getChildWithName (model::ids::SIDECHAINCONNECTIONS))
+        wires.push_back ({ (int) wire[model::ids::srcChan], (int) wire[model::ids::dstChan] });
     return wires;
 }
 
@@ -506,17 +505,46 @@ bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>& 
 //==============================================================================
 namespace
 {
-    // AutomationCurve's own, on its points (getBezierPoint, getBezierEnds).
+    // tracktion's AutomationCurve::getBezierYFromX, which old songs'
+    // automation was played by: the one control point's curve, solved for x.
+    float bezierYFromX (double x, double x1, float y1, double xb, float yb, double x2, float y2)
+    {
+        if (juce::exactlyEqual (x1, x2) || juce::exactlyEqual (y1, y2))
+            return y1;
+
+        auto a = x1 - 2 * xb + x2;
+        auto b = -2 * x1 + 2 * xb;
+        auto c = x1 - x;
+
+        double t;
+
+        if (juce::exactlyEqual (a, 0.0))
+        {
+            t = -c / b;
+        }
+        else
+        {
+            t = (-b + std::sqrt (b * b - 4 * a * c)) / (2 * a);
+
+            if (t < 0.0f || t > 1.0f)
+                t = (-b - std::sqrt (b * b - 4 * a * c)) / (2 * a);
+        }
+
+        return (float) ((std::pow (1 - t, 2) * y1) + 2 * t * (1 - t) * yb + std::pow (t, 2) * y2);
+    }
+
+    // tracktion's AutomationCurve, on its points (getBezierPoint,
+    // getBezierEnds), in seconds.
     struct CurvePoints
     {
         const std::vector<AutomationStream::Point>& points;
 
-        te::TimePosition time (int i) const  { return te::TimePosition::fromSeconds (points[(size_t) i].seconds); }
+        double time (int i) const            { return points[(size_t) i].seconds; }
         float value (int i) const            { return points[(size_t) i].value; }
         float curve (int i) const            { return points[(size_t) i].curve; }
         int size() const                     { return (int) points.size(); }
 
-        std::pair<te::TimePosition, float> bezierPoint (int index) const
+        std::pair<double, float> bezierPoint (int index) const
         {
             auto x1 = time (index);
             auto y1 = value (index);
@@ -530,22 +558,24 @@ namespace
                 auto rise = y2 - y1;
                 auto xc = x1 + run / 2;
                 auto yc = y1 + rise / 2;
-                return { xc - run / 2 * -c, yc + rise / 2 * -c };
+                const double shift = run / 2 * -c;   // apart from the sum, as tracktion's TimeDuration made it
+                return { xc - shift, yc + rise / 2 * -c };
             }
 
             auto run = x2 - x1;
             auto rise = y1 - y2;
             auto xc = x1 + run / 2;
             auto yc = y2 + rise / 2;
-            return { xc - run / 2 * -c, yc - rise / 2 * -c };
+            const double shift = run / 2 * -c;
+            return { xc - shift, yc - rise / 2 * -c };
         }
 
         void bezierEnds (int index, double& x1out, float& y1out, double& x2out, float& y2out) const
         {
-            auto x1 = time (index).inSeconds();
+            auto x1 = time (index);
             auto y1 = value (index);
             auto c = curve (index);
-            auto x2 = time (index + 1).inSeconds();
+            auto x2 = time (index + 1);
             auto y2 = value (index + 1);
 
             auto minic = (std::abs (c) - 0.5f) * 2.0f;
@@ -587,21 +617,21 @@ AutomationStream::AutomationStream (std::vector<Point> curvePoints, juce::Range<
     // AutomationIterator::interpolate, line for line.
     const CurvePoints curve { curvePoints };
     firstValue = curve.valueAtStart();
-    const auto timeDelta = te::TimeDuration::fromSeconds (1.0 / 100.0);
+    const auto timeDelta = 1.0 / 100.0;
     const double minValueDelta = (range.getLength()) / 256.0;
 
     int curveIndex = 0;
     int lastCurveIndex = -1;
-    te::TimePosition t;
+    double t = 0.0;
     float lastValue = 1.0e10;
-    auto lastTime = curve.time (curve.size() - 1) + te::TimeDuration::fromSeconds (1.0);
-    te::TimePosition t1;
+    auto lastTime = curve.time (curve.size() - 1) + 1.0;
+    double t1 = 0.0;
     auto t2 = curve.time (0);
     float v1 = curve.valueAtStart();
     float v2 = v1;
     float vp = v2;
     float c = 0;
-    std::pair<te::TimePosition, float> bp;
+    std::pair<double, float> bp;
     double x1end = 0;
     double x2end = 0;
     float y1end = 0;
@@ -637,7 +667,7 @@ AutomationStream::AutomationStream (std::vector<Point> curvePoints, juce::Range<
 
         float v = v2;
 
-        if (t2 != t1)
+        if (! juce::exactlyEqual (t2, t1))
         {
             if (c == 0.0f)
             {
@@ -645,25 +675,25 @@ AutomationStream::AutomationStream (std::vector<Point> curvePoints, juce::Range<
             }
             else if (c >= -0.5 && c <= 0.5)
             {
-                v = te::AutomationCurve::getBezierYFromX (t.inSeconds(), t1.inSeconds(), v1, bp.first.inSeconds(), bp.second, t2.inSeconds(), v2);
+                v = bezierYFromX (t, t1, v1, bp.first, bp.second, t2, v2);
             }
             else
             {
-                if (t >= t1 && t <= te::TimePosition::fromSeconds (x1end))
+                if (t >= t1 && t <= x1end)
                     v = v1;
-                else if (t >= te::TimePosition::fromSeconds (x2end) && t <= t2)
+                else if (t >= x2end && t <= t2)
                     v = v2;
                 else
-                    v = te::AutomationCurve::getBezierYFromX (t.inSeconds(), x1end, y1end, bp.first.inSeconds(), bp.second, x2end, y2end);
+                    v = bezierYFromX (t, x1end, y1end, bp.first, bp.second, x2end, y2end);
             }
         }
 
         if (std::abs (v - lastValue) >= minValueDelta || curveIndex != lastCurveIndex)
         {
-            if (points.size() >= 1 && t.inSeconds() - points.back().time > (timeDelta * 10).inSeconds())
-                points.push_back ({ (t - timeDelta).inSeconds(), vp });
+            if (points.size() >= 1 && t - points.back().time > timeDelta * 10)
+                points.push_back ({ t - timeDelta, vp });
 
-            points.push_back ({ t.inSeconds(), v });
+            points.push_back ({ t, v });
             lastValue = v;
             lastCurveIndex = curveIndex;
         }

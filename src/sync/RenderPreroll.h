@@ -7,17 +7,19 @@
 #include <functional>
 #include <optional>
 
-#include <tracktion_engine/tracktion_engine.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include "model/AudioFormats.h"
 #include "model/SongModel.h"
-
-namespace te = tracktion;
 
 namespace carve::sync
 {
 
 // Renders that start early and throw the start away.
+//
+// This began as a workaround for tracktion's renderer, which carve-core's
+// export replaced; exports still start early, so that a file comes out
+// exactly as it did. What follows is why it was needed then.
 //
 // tracktion's renderer gets the first block of a render wrong whenever the
 // graph has latency -- the master limiter's lookahead is enough. It drops the

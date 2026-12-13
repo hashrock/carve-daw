@@ -36,7 +36,7 @@
 #include "model/SongModel.h"
 #include "sync/ClipContent.h"
 #include "sync/CoreSong.h"
-#include "sync/EngineIds.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/ModelInstances.h"
 #include "sync/SongPlugins.h"
 #include "sync/SongTempo.h"
@@ -879,7 +879,6 @@ TEST_CASE ("Every instrument type has its instrument plugin", "[sync][types]")
 
         // Which types a tempo change sends back to a full sync: the singers
         // and the break, as before the table said so.
-        CHECK (sync::isTimedInSeconds (content) == (info.singsLyrics || type == Generator::breakType));
     }
 
     // And each built-in one is what carve-core is handed for its generator.

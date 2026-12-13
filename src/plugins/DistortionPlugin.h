@@ -1,6 +1,6 @@
 #pragma once
 
-#include "KernelPlugin.h"
+#include "PluginType.h"
 #include "kernels/distortion/Distortion.h"
 #include "kernels/plugin/RustPort.h"
 
@@ -15,10 +15,8 @@ namespace carve::plugins
 // the C++ itself where it does not (kernels/plugin/RustPort.h).
 using DistortionKernel = kernels::Ported<kernels::distortion::Distortion>;
 
-class DistortionPlugin final : public KernelPlugin<DistortionKernel>
+struct DistortionPlugin : PluginType<DistortionKernel>
 {
-public:
-    using KernelPlugin::KernelPlugin;
 
     // The output a freshly inserted one starts at. The shaper is normalised so
     // full scale comes out at full scale, which leaves a track at an ordinary
@@ -29,7 +27,6 @@ public:
     // default: a saved song that never moved the knob relies on 0dB.
     static constexpr float insertedOutputDb = -11.0f;
 
-    const ParameterPtr outputDb = getParameterPtr (kernels::distortion::Distortion::outputDb);
 };
 
 } // namespace carve::plugins
