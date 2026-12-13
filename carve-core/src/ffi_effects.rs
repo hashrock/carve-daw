@@ -158,6 +158,23 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
     }
 }
 
+/// A sampler's new set of sounds, before the block that plays it (see
+/// effects::Sound for how long the pointers must live). Audio thread: no
+/// allocation. A type without sounds ignores it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_sounds(fx: *mut CarveFx, sounds: *const effects::Sound, count: usize) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    // SAFETY: the caller passes `count` sounds, live for the call.
+    let sounds = unsafe { slice_or_empty(sounds, count) };
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_sounds(sounds))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.

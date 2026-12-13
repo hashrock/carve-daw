@@ -29,6 +29,7 @@
 #include "plugins/AcousticDrumsKernel.h"
 #include "plugins/ElectricBassKernel.h"
 #include "plugins/PianoKernel.h"
+#include "kernels/sampler/Sampler.h"
 
 using namespace carve;
 
@@ -198,6 +199,10 @@ CARVE_STORY ("Generators", "LayoutPage")
     // The Modelled Bass's table: the panel the app's editor puts over its
     // neck, and the web playground's.
     story.add ("Modelled Bass", editor (plugins::BassModelKernel::editorLayout));
+
+    // The Sampler's table: its level, all the web playground has beside the
+    // sample it plays (the app's sampler view is its own).
+    story.add ("Sampler", editor (kernels::sampler::Sampler::editorLayout));
 }
 
 // The effects with a layout table: what their window shows above its preset

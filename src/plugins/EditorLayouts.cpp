@@ -20,6 +20,7 @@
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
 // Instruments.
+#include "kernels/sampler/Sampler.h"
 #include "kernels/slate/Slate.h"
 #include "AcousticDrumsKernel.h"
 #include "ElectricBassKernel.h"
@@ -58,6 +59,7 @@ namespace
         &AcousticDrumsKernel::editorLayout,
         &PianoKernel::editorLayout,
         &BassModelKernel::editorLayout,
+        &kernels::sampler::Sampler::editorLayout,
     };
 } // namespace
 

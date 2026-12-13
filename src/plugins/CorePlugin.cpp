@@ -388,7 +388,7 @@ namespace
             add (std::type_identity<CompressorKernel>());
             add (std::type_identity<DuckerKernel>());
             add (std::type_identity<SlateKernel>());
-            add (std::type_identity<kernels::sampler::Sampler>());
+            add (std::type_identity<SamplerPortKernel>());
             add (std::type_identity<kernels::breakslicer::BreakSlicer>());
             add (std::type_identity<wt::WavetableKernel>());
             add (std::type_identity<DrumSynthKernel>());
@@ -493,7 +493,7 @@ bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, i
 
 bool setSamplerSounds (CorePlugin& plugin, const std::vector<SamplerSoundSpec>& specs)
 {
-    if (auto* sampler = dynamic_cast<KernelCorePlugin<kernels::sampler::Sampler>*> (&plugin))
+    if (auto* sampler = dynamic_cast<KernelCorePlugin<SamplerPortKernel>*> (&plugin))
     {
         setSamplerSounds (sampler->getShared(), specs);
         return true;

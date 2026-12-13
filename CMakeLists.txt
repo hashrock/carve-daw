@@ -972,6 +972,7 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/limiter/Limiter.cpp
     # Instruments.
     src/kernels/slate/Slate.cpp
+    src/kernels/sampler/Sampler.cpp
     src/plugins/BassDecoder.cpp
     src/plugins/ElectricBassKernel.cpp
     src/plugins/ElectricBassTables.cpp

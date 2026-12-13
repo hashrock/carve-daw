@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, slate};
+use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, sampler, slate};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -72,7 +72,43 @@ pub trait KernelEffect: Send {
     fn meters(&self) -> &[f32] {
         &[]
     }
+
+    /// A sampler's new set of sounds, before the block that plays it (see
+    /// `Sound`). Must not allocate. A type without sounds ignores it.
+    fn set_sounds(&mut self, _sounds: &[Sound]) {}
 }
+
+/// One of a sampler's sounds, as the host hands it over
+/// (include/carve_effects.h's CarveFxSound, carve-daw's
+/// kernels::sampler::SoundView): an excerpt of a file's audio, the keys it
+/// answers and how it sits in the mix.
+///
+/// The audio is the host's: `left` and `right` (the same for a mono file)
+/// point at `frames` samples, and must stay valid until the host hands a set
+/// without this `audio`, the file's identity. The sampler then stops, in that
+/// same call, every voice still reading it. That is the C++ kernel's own
+/// contract with its Shared, which frees a set only after the audio thread
+/// has let it go.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Sound {
+    pub left: *const f32,
+    pub right: *const f32,
+    pub audio: *const std::ffi::c_void,
+    pub sample_rate: f64,
+    pub frames: i32,
+    pub start: i32,
+    pub length: i32,
+    pub root_note: i32,
+    pub min_note: i32,
+    pub max_note: i32,
+    pub gain_db: f32,
+    pub pan: f32,
+}
+
+// SAFETY: a Sound only borrows audio the host keeps alive and never writes
+// to (see above); moving it to the audio thread with its sampler is the point.
+unsafe impl Send for Sound {}
 
 /// A block's surroundings, for `KernelEffect::process_with`: everything the
 /// host hands an effect besides its audio and parameters. What comes back
@@ -302,6 +338,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveBassModel",
         num_params: bass_model::NUM_PARAMS,
         make: || Box::new(bass_model::BassModel::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveSampler",
+        num_params: sampler::NUM_PARAMS,
+        make: || Box::new(sampler::Sampler::default()),
         graphs: &[],
     },
     Port {

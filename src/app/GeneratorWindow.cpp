@@ -1,5 +1,6 @@
 #include "GeneratorWindow.h"
 #include "AppSettings.h"
+#include "HelpLink.h"
 
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
@@ -215,6 +216,12 @@ InstrumentView::InstrumentView (EditorHost& hostToUse, juce::UndoManager& um)
     };
     addChildComponent (recentSamples);
 
+    samplerHelpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
+    samplerHelpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
+    samplerHelpButton.setTooltip (TRANS ("How this works, with the sound to try, in the interactive help (opens the browser)"));
+    samplerHelpButton.onClick = [] { helpPageFor (kernels::sampler::Sampler::info.xmlTypeName).launchInDefaultBrowser(); };
+    addChildComponent (samplerHelpButton);
+
     dropHint.setText (TRANS ("or drop an audio file here"), juce::dontSendNotification);
     dropHint.setJustificationType (juce::Justification::centred);
     dropHint.setColour (juce::Label::textColourId, juce::Colour (0xff5e5e68));
@@ -306,6 +313,7 @@ void InstrumentView::setGenerator (const std::optional<model::Generator>& genera
     recentSamples.setVisible (false);   // refresh() shows it, for an empty sampler
     sampleName.setVisible (kind == Kind::sampler);
     dropHint.setVisible (kind == Kind::sampler);
+    samplerHelpButton.setVisible (kind == Kind::sampler || kind == Kind::drumKit);
     info.setVisible (false);
     repaint();
 
@@ -465,7 +473,9 @@ void InstrumentView::resized()
         kit.removeFromRight (16);
         pads.setBounds (kit.withHeight (DrumPadGrid::getPreferredHeight()));
         panel = panel.reduced (10);
-        padTitle.setBounds (panel.removeFromTop (24));
+        auto titleRow = panel.removeFromTop (24);
+        samplerHelpButton.setBounds (titleRow.removeFromRight (24));
+        padTitle.setBounds (titleRow);
         panel.removeFromTop (8);
         for (int i = 0; i < 3; ++i)
         {
@@ -477,6 +487,8 @@ void InstrumentView::resized()
 
     if (loadSampleButton.isVisible())
     {
+        samplerHelpButton.setBounds (area.reduced (8).removeFromTop (24).removeFromRight (24));
+
         // With the history under it while the sampler is empty, the pair
         // sits higher so both fit.
         const auto recentHeight = recentSamples.isVisible() ? juce::jmin (220, area.getHeight() - 140) : 0;

@@ -12,6 +12,20 @@ const std::array<ParameterInfo, 1> Sampler::parameters {{
       [] (const juce::String& s) { return s.getFloatValue(); } },
 }};
 
+namespace
+{
+    using namespace layout;
+
+    constexpr Item samplerItems[] {
+        section ("OUT", 0, true),
+            knob (Sampler::level, "Level", Size::large),
+    };
+} // namespace
+
+const layout::EditorLayout Sampler::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "sampler", .parameters = parameters, .items = samplerItems
+};
+
 //==============================================================================
 Sampler::Shared::~Shared()
 {
@@ -21,11 +35,37 @@ Sampler::Shared::~Shared()
 
 void Sampler::Shared::publish (std::unique_ptr<SoundSet> set)
 {
+    auto next = std::make_unique<Published>();
+    if (set != nullptr)
+        next->sounds = std::move (*set);
+
+    for (const auto& sound : next->sounds)
+    {
+        SoundView view;
+        if (sound.audio != nullptr)
+        {
+            const auto& buffer = sound.audio->buffer;
+            view.left = buffer.getReadPointer (0);
+            view.right = buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0);
+            view.audio = sound.audio.get();
+            view.sampleRate = sound.audio->sampleRate;
+            view.frames = buffer.getNumSamples();
+        }
+        view.start = sound.start;
+        view.length = sound.length;
+        view.rootNote = sound.rootNote;
+        view.minNote = sound.minNote;
+        view.maxNote = sound.maxNote;
+        view.gainDb = sound.gainDb;
+        view.pan = sound.pan;
+        next->views.push_back (view);
+    }
+
     // What the audio thread let go of since last time.
     delete retired.exchange (nullptr);
 
     // A set published before and never taken was never played: free to go.
-    delete incoming.exchange (set.release());
+    delete incoming.exchange (next.release());
 }
 
 const SoundSet* Sampler::Shared::acquire (bool& changed) noexcept
@@ -42,7 +82,12 @@ const SoundSet* Sampler::Shared::acquire (bool& changed) noexcept
             changed = true;
         }
 
-    return current.get();
+    return current != nullptr ? &current->sounds : nullptr;
+}
+
+std::span<const SoundView> Sampler::Shared::currentViews() const noexcept
+{
+    return current != nullptr ? std::span<const SoundView> (current->views) : std::span<const SoundView>();
 }
 
 //==============================================================================

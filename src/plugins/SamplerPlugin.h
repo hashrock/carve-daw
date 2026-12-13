@@ -1,15 +1,20 @@
 #pragma once
 
 #include "PluginType.h"
+#include "kernels/plugin/RustPort.h"
 #include "kernels/sampler/Sampler.h"
 
 namespace carve::plugins
 {
 
-// The sampler behind the Sampler and Drum Kit generators: kernels::sampler,
-// which carve-core plays as a CorePlugin. Its sounds come from the song, not
-// from its own state; setSamplerSounds reads and hands them over.
-using SamplerPlugin = PluginType<kernels::sampler::Sampler>;
+// The sampler behind the Sampler and Drum Kit generators: kernels::sampler's
+// description, played by its Rust port (carve-core/src/instruments/sampler.rs,
+// through kernels::RustPort), which carve-core plays as a CorePlugin. Its
+// sounds come from the song, not from its own state; setSamplerSounds reads
+// them and hands them over through the kernel's Shared, which the port's
+// bridge passes on.
+using SamplerPortKernel = kernels::Ported<kernels::sampler::Sampler>;
+using SamplerPlugin = PluginType<SamplerPortKernel>;
 
 // One sound as the song names it.
 struct SamplerSoundSpec

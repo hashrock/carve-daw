@@ -179,6 +179,9 @@ private:
     juce::TextButton loadSampleButton { TRANS ("Load Sample...") };
     RecentMediaList recentSamples;
     juce::Label sampleName, dropHint;
+    // The sampler's page in the interactive help (HelpLink.h), for the
+    // Sampler and the Drum Kit, which play through it.
+    juce::TextButton samplerHelpButton { "?" };
     bool sampleDragOver = false;
     BarScrolledViewport viewport;
     // The built-in instrument's editor, whichever it is (see

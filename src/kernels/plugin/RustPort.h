@@ -37,7 +37,8 @@ namespace carve::kernels
 //        allNotesOff;
 //        and, for a kernel whose K::PortBridge says so, values and timed
 //        events from its Shared (the Compressor's sidechain switch, the
-//        Ducker's kick notes)
+//        Ducker's kick notes); for the sampler, its sounds when they
+//        change (K::PortBridge::changedSounds, carve_fx_set_sounds)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared where K would have; and
 //        K::meterValues reads back for --check-rust-ports
@@ -138,6 +139,18 @@ public:
     {
         std::span<const double> events;
         bridge.before (block, inputs, events);
+
+        // A sampler's sounds, when they changed: views into audio the
+        // kernel's Shared keeps alive until a later set replaces them (the
+        // port stops what plays of audio a new set lacks, as K does).
+        if constexpr (requires { bridge.changedSounds(); })
+            if (const auto sounds = bridge.changedSounds())
+            {
+                using View = typename std::remove_cvref_t<decltype (*sounds)>::element_type;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxSound)
+                               && alignof (View) == alignof (CarveFxSound));
+                carve_fx_set_sounds (fx, reinterpret_cast<const CarveFxSound*> (sounds->data()), sounds->size());
+            }
 
         size_t numMidi = 0;
         if constexpr (K::info.takesMidi)

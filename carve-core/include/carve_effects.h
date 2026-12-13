@@ -68,6 +68,29 @@ typedef struct CarveFxBlock
 
 void carve_fx_process_block (CarveFx*, const CarveFxBlock*);
 
+// One of a sampler's sounds (kernels::sampler::SoundView): an excerpt of a
+// file's audio, the keys it answers and how it sits in the mix. `left` and
+// `right` (the same for a mono file) hold `frames` samples at `sample_rate`;
+// `audio` is the file's identity, shared by every sound cut from it.
+typedef struct CarveFxSound
+{
+    const float* left;
+    const float* right;
+    const void* audio;
+    double sample_rate;
+    int frames;
+    int start, length;
+    int root_note, min_note, max_note;
+    float gain_db, pan;
+} CarveFxSound;
+
+// A sampler's new set of sounds, before the block that plays it: the port
+// keeps the pointers, which must stay valid until a later call hands a set
+// without that `audio` (it stops what plays of audio the new set lacks
+// there). Room for 1024 sounds; past that the rest are dropped. Audio
+// thread: no allocation. A type without sounds ignores it.
+void carve_fx_set_sounds (CarveFx*, const CarveFxSound* sounds, size_t count);
+
 // What the effect publishes for its editor after a block (the C++ kernel's
 // Shared meters): copies at most `capacity` values into `out`, returns how
 // many it has (none after a block it had nothing to report from). Audio

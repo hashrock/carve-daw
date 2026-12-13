@@ -1,6 +1,7 @@
 #include "SamplerPlugin.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <mutex>
 #include <map>
@@ -9,6 +10,23 @@
 
 namespace carve::plugins
 {
+
+#ifdef CARVE_RUST_WAVETABLE
+// The port reads a SoundView as carve_effects.h's CarveFxSound.
+static_assert (offsetof (kernels::sampler::SoundView, left) == offsetof (CarveFxSound, left)
+               && offsetof (kernels::sampler::SoundView, right) == offsetof (CarveFxSound, right)
+               && offsetof (kernels::sampler::SoundView, audio) == offsetof (CarveFxSound, audio)
+               && offsetof (kernels::sampler::SoundView, sampleRate) == offsetof (CarveFxSound, sample_rate)
+               && offsetof (kernels::sampler::SoundView, frames) == offsetof (CarveFxSound, frames)
+               && offsetof (kernels::sampler::SoundView, start) == offsetof (CarveFxSound, start)
+               && offsetof (kernels::sampler::SoundView, length) == offsetof (CarveFxSound, length)
+               && offsetof (kernels::sampler::SoundView, rootNote) == offsetof (CarveFxSound, root_note)
+               && offsetof (kernels::sampler::SoundView, minNote) == offsetof (CarveFxSound, min_note)
+               && offsetof (kernels::sampler::SoundView, maxNote) == offsetof (CarveFxSound, max_note)
+               && offsetof (kernels::sampler::SoundView, gainDb) == offsetof (CarveFxSound, gain_db)
+               && offsetof (kernels::sampler::SoundView, pan) == offsetof (CarveFxSound, pan)
+               && sizeof (kernels::sampler::SoundView) == sizeof (CarveFxSound));
+#endif
 
 namespace
 {

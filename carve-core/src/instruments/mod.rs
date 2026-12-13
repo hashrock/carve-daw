@@ -11,6 +11,7 @@ pub mod electric_bass;
 pub mod gabber_kick;
 pub mod hosted;
 pub mod piano;
+pub mod sampler;
 pub mod slate;
 pub mod test_tone;
 pub mod wavetable;

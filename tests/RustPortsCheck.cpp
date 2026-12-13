@@ -21,6 +21,7 @@
 #include "plugins/MeteredCompressorPlugin.h"
 // Instruments.
 #include "plugins/AcousticDrumsPlugin.h"
+#include "plugins/SamplerPlugin.h"
 #include "plugins/BassModelPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
@@ -191,6 +192,53 @@ namespace
         return values;
     }
 
+    // A sampler's sounds at random, the same audio for both sides: a few
+    // files, mono and stereo, at rates around the render's, cut into
+    // excerpts (some empty, some running past the file's end where the
+    // song's seconds round so) on key ranges that overlap and leave gaps,
+    // with gains and pans past both ends.
+    std::unique_ptr<kernels::sampler::SoundSet> randomSounds (juce::Random& random)
+    {
+        using namespace kernels::sampler;
+        std::vector<std::shared_ptr<const AudioData>> files;
+        const auto numFiles = 1 + random.nextInt (4);
+
+        for (int f = 0; f < numFiles; ++f)
+        {
+            auto audio = std::make_shared<AudioData>();
+            const double rates[] { 22050.0, 44100.0, 48000.0, 96000.0, 32000.0 };
+            audio->sampleRate = rates[random.nextInt (5)];
+            const auto length = 1 + random.nextInt (random.nextBool() ? 400 : 60000);
+            audio->buffer.setSize (random.nextBool() ? 2 : 1, length);
+            const auto hz = 50.0 + 2000.0 * random.nextDouble();
+            for (int ch = 0; ch < audio->buffer.getNumChannels(); ++ch)
+                for (int i = 0; i < length; ++i)
+                    audio->buffer.setSample (ch, i, (float) std::sin (i * hz / audio->sampleRate * (ch + 1))
+                                                        * (0.2f + 0.6f * random.nextFloat()));
+            files.push_back (audio);
+        }
+
+        auto set = std::make_unique<SoundSet>();
+        const auto numSounds = random.nextInt (12);
+
+        for (int i = 0; i < numSounds; ++i)
+        {
+            Sound sound;
+            sound.audio = files[(size_t) random.nextInt ((int) files.size())];
+            const auto total = sound.audio->buffer.getNumSamples();
+            sound.start = random.nextInt (4) == 0 ? 0 : random.nextInt (total + 1);
+            sound.length = random.nextInt (6) == 0 ? total - sound.start + random.nextInt (50) : random.nextInt (total - sound.start + 1);
+            sound.rootNote = 30 + random.nextInt (70);
+            sound.minNote = random.nextInt (4) == 0 ? 0 : 25 + random.nextInt (70);
+            sound.maxNote = random.nextInt (4) == 0 ? 127 : sound.minNote + random.nextInt (30);
+            sound.gainDb = -30.0f + 36.0f * random.nextFloat();
+            sound.pan = -1.3f + 2.6f * random.nextFloat();
+            set->push_back (sound);
+        }
+
+        return set;
+    }
+
     // What a kernel's Shared is told before a render, the same for both
     // sides, for the kernels whose sound depends on it.
     template <typename K>
@@ -276,6 +324,11 @@ namespace
 
             plugins::AcousticDrumsPlugin::readValues (tree, shared);
             juce::ignoreUnused (length);
+        }
+        else if constexpr (std::is_same_v<K, kernels::sampler::Sampler>)
+        {
+            shared.publish (randomSounds (random));
+            juce::ignoreUnused (length, preset);
         }
         else
         {
@@ -402,6 +455,23 @@ namespace
             // The kit plays its cheaper real-time quality but in a render.
             if constexpr (std::is_same_v<K, plugins::AcousticDrumsKernel>)
                 block.rendering = random.nextBool();
+
+            // Now and then the sampler is handed a new set while notes play,
+            // the same to both: one, or two before a block (the second
+            // replacing the first, never taken), or none at all.
+            if constexpr (std::is_same_v<K, kernels::sampler::Sampler>)
+                if (random.nextInt (24) == 0)
+                {
+                    const auto setSeed = random.nextInt();
+                    const auto times = 1 + random.nextInt (2);
+                    for (int t = 0; t < times; ++t)
+                    {
+                        juce::Random forOriginal (setSeed + t), forPort (setSeed + t);
+                        const auto none = random.nextInt (8) == 0;
+                        originalShared.publish (none ? nullptr : randomSounds (forOriginal));
+                        portShared.publish (none ? nullptr : randomSounds (forPort));
+                    }
+                }
 
             // An instrument gets notes; the same for both.
             std::vector<juce::MidiMessage> messages;
@@ -547,6 +617,7 @@ int runRustPortChecks()
     failed += check<plugins::PianoPortKernel>() ? 0 : 1;
     failed += check<plugins::BassModelPortKernel>() ? 0 : 1;
     failed += check<plugins::AcousticDrumsPortKernel>() ? 0 : 1;
+    failed += check<plugins::SamplerPortKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;
