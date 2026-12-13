@@ -117,8 +117,7 @@ public:
         // About, in the Apple menu where macOS puts it. Not decoration: the
         // AGPL build has to say who holds the copyright, that there is no
         // warranty, that it may be redistributed under that licence, and where
-        // to read it. The same window carries the "Powered by Tracktion Engine"
-        // line the Personal licence asks for. Notices are the third-party list.
+        // to read it. Notices are the third-party list.
         juce::PopupMenu appleMenu;
         appleMenu.addItem (Menu::aboutItemID, TRANS ("About <name>").replace ("<name>", getApplicationName()));
         appleMenu.addItem (Menu::noticesItemID, TRANS ("Third-Party Notices..."));

@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# The compiler launcher of the targets that precompile tracktion_engine.h
+# The compiler launcher of the targets that precompile src/JucePch.h
 # (carve_precompile_engine in CMakeLists.txt):
 #
 #   ccache-pch-launcher.sh <cmake> <ccache> [key=value ...] <compiler> <args...>

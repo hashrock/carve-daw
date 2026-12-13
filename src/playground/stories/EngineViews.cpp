@@ -1,9 +1,8 @@
-// Components whose headers name tracktion: the piano roll window's content,
+// Components that show the engine's state: the piano roll window's content,
 // the transport bar, the level meter, the parameter knob and the drum pads.
-// They compile here against the playground's fake tracktion
-// (src/playground/fakes): an Edit that remembers a position and a loop, a
-// level measurer that reads back the level a story gives it, a parameter with
-// a value and a range, a note monitor whose hits a story sets.
+// The stories hand each the state to draw -- a position and a loop, a level,
+// a parameter with a value and a range, a note monitor's hits -- with no
+// engine behind it.
 
 #include "app/DrumPadGrid.h"
 #include "app/FaderLookAndFeel.h"

@@ -5,13 +5,13 @@
 # script's, then whatever *SAN_OPTIONS already held, which win. See
 # docs/DEVELOPMENT.md (Sanitizer).
 #
-# Every kind compiles the whole tree with the sanitizer, tracktion and JUCE
+# Every kind compiles the whole tree with the sanitizer, JUCE
 # included -- ASan's container checks and TSan's happens-before both go
 # wrong when only part of a program is instrumented. Debug, for the
 # assertions the suites rely on (and so -O0: JUCE's recommended config
 # flags put that after anything given here).
 #
-# Findings inside tracktion or JUCE are silenced in this directory's files,
+# Findings inside JUCE are silenced in this directory's files,
 # each with the reason; nothing of src/ is.
 
 carve_sanitizer_dir="$(pwd)/scripts/sanitizers"
@@ -35,8 +35,8 @@ case "$1" in
         carve_sanitizer_link="-fsanitize=address,undefined"
         carve_sanitizer_compiler=()
         # LeakSanitizer does not run on macOS. check_initialization_order is
-        # left at its default (off): every TU that includes tracktion builds
-        # its juce::Identifier globals at start-up through juce::StringPool,
+        # left at its default (off): every TU that declares juce::Identifier
+        # globals (the model's ids) builds them at start-up through juce::StringPool,
         # which reads a juce::Atomic in juce_Time.cpp that is dynamically
         # initialised (to the 0 it already holds) -- JUCE's order, harmless,
         # and not suppressible by file in Apple's ASan.
@@ -64,8 +64,7 @@ case "$1" in
         # picks one by itself. Apple's ar and ranlib, which take the flags
         # CMakeLists.txt gives them. And the SDK's libc++ headers rather than
         # Homebrew's: those are newer than the system libc++ the program
-        # runs against, and have dropped std::aligned_storage, which
-        # tracktion's MPMCQueue uses.
+        # runs against, and the headers should match the library.
         carve_sdk=$(xcrun --show-sdk-path)
         carve_sanitizer_flags="-fsanitize=realtime"
         carve_sanitizer_cxx_flags="-nostdinc++ -isystem $carve_sdk/usr/include/c++/v1"

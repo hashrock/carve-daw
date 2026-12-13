@@ -29,9 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
-
       # Apple's clang has no libFuzzer.
       - name: Install LLVM
         run: brew install llvm
@@ -56,8 +53,8 @@ jobs:
           name: fuzz-artifacts
           path: fuzz/artifacts
 
-  # The engine-free suite and the sync suite under ASan + UBSan, tracktion
-  # and JUCE included. A Debug build at -O0, so the properties run fewer
+  # The engine-free suite and the sync suite under ASan + UBSan, JUCE
+  # included. A Debug build at -O0, so the properties run fewer
   # cases than on a PR.
   address:
     runs-on: macos-latest
@@ -67,9 +64,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # carve-core (Rust) is the only engine: every build links it
       # (CARVE_RUST_WAVETABLE is always on).
@@ -100,9 +94,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
-
       # carve-core (Rust) is the only engine: every build links it
       # (CARVE_RUST_WAVETABLE is always on).
       - uses: dtolnay/rust-toolchain@stable
@@ -124,9 +115,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # RealtimeSanitizer is LLVM 20 and later; Apple's clang has none.
       - name: Install LLVM

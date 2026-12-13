@@ -1,9 +1,8 @@
 name: Windows
 
 # The Windows build, as a downloadable artifact. Run by hand from the Actions
-# tab, and on a pushed version tag (and on a PR that changes this file). x64 only: tracktion's bundled crill has no
-# MSVC ARM64 path ("Platform not supported!"), and the x64 binary runs on
-# Windows on ARM under emulation anyway.
+# tab, and on a pushed version tag (and on a PR that changes this file). x64 only: the x64 binary runs
+# on Windows on ARM under emulation.
 on:
   workflow_dispatch:
   push:
@@ -31,8 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Same reasoning as test.yml: tracktion plus its JUCE submodule is the
-      # slow half of a cold run, and the key carries the repository name
+      # Same reasoning as test.yml: the JUCE checkout is the slow half of a
+      # cold run, and the key carries the repository name
       # because FetchContent bakes the checkout path into its cache.
       - name: Cache fetched dependencies
         uses: actions/cache@v4
@@ -40,10 +39,6 @@ jobs:
           path: build/_deps
           key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
-
-      # tracktion's JUCE submodule has an SSH URL; a runner has no key.
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # cl.exe, link.exe and the SDK on PATH, for the Ninja generator.
       - uses: ilammy/msvc-dev-cmd@v1

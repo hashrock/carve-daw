@@ -603,8 +603,7 @@ void TransportBar::showFileMenu()
 
     // On macOS these two are in the application menu, at the top of the
     // screen. Anywhere else this menu is the only one there is, and About is
-    // not optional: it is where the licence terms and the "Powered by
-    // Tracktion Engine" line are shown.
+    // not optional: it is where the licence terms are shown.
    #if ! JUCE_MAC
     menu.addSeparator();
     menu.addItem (aboutId, TRANS ("About <name>").replace ("<name>", "Carve DAW"));

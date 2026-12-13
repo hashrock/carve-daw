@@ -159,8 +159,7 @@ DISPLAY_CALL = re.compile(
 # Literals that are the same in every language: formats, units and names that
 # are written in English on purpose (see the table's policy).
 NOT_TRANSLATED = {"WAV", "Ogg Vorbis", "English", "Cmd+L", "+ FX", "MASTER", "KICK", "OUTPUT", "DRIVE STAGES",
-                  "DRIVE", "EQ", "GR ", "Pitch", "Reduction", "Copyright (C) 2026 hashrock",
-                  "Powered by Tracktion Engine"}
+                  "DRIVE", "EQ", "GR ", "Pitch", "Reduction", "Copyright (C) 2026 hashrock"}
 
 
 # Table lines allowed to break the concept-name rule, by English key, with

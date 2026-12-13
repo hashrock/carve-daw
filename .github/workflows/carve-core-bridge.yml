@@ -2,9 +2,9 @@ name: carve-core bridge
 
 # carve-daw built with carve-core (CARVE_RUST_WAVETABLE, CMakeLists.txt) on
 # Linux and Windows, where no desk builds it: the Rust library linked into
-# carve-render, and the exports of the sample songs held to tracktion's last
-# renders of them (--check-core-export, tests/references; the engines are no
-# longer compared, as tracktion renders nothing). A full build of the app's engine, so not
+# carve-render, and the exports of the sample songs held to the references
+# kept from the engine before carve-core (--check-core-export,
+# tests/references). A full build of the app's engine, so not
 # on every change: by hand, and on a change to what joins the two or to the
 # plugins and kernels carve-core plays. Those build differently with carve-core
 # (CARVE_RUST_WAVETABLE), and GCC and MSVC catch what the Mac build does not:
@@ -42,17 +42,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # As build-linux.yml and windows.yml: tracktion and its JUCE submodule
-      # are the slow half of a cold run.
+      # As build-linux.yml and windows.yml: the JUCE checkout is the slow half
+      # of a cold run.
       - name: Cache fetched dependencies
         uses: actions/cache@v4
         with:
           path: build/_deps
           key: deps-bridge-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-bridge-${{ runner.os }}-${{ github.repository }}-
-
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -111,8 +108,8 @@ jobs:
         shell: bash
         run: ${{ matrix.render }} --check-rust-ports
 
-      # Every sample song exported as the app does, held to tracktion's
-      # renders of it as kept (tests/CoreReferences.h). GCC and MSVC differ
+      # Every sample song exported as the app does, held to the references
+      # kept for it (tests/CoreReferences.h). GCC and MSVC differ
       # from the Mac in the last bits; the loudness compared does not.
       - name: Exports match the references
         shell: bash

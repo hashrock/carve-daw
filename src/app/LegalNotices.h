@@ -12,12 +12,10 @@
 namespace carve::app
 {
 
-// The attribution and the third-party notices, in the Apple menu. The AGPL
-// build has to offer its legal notices somewhere a person will actually look;
-// the Tracktion Engine Personal licence, which the App Store build uses, asks
-// for the words "Powered by Tracktion Engine" in that same kind of place.
-// One window does both, and the notices file rides inside the bundle so a
-// review of the binary can see them without the source tree.
+// The licence and the third-party notices, in the Apple menu. The AGPL build
+// has to offer its legal notices somewhere a person will actually look, and
+// the notices file rides inside the bundle so a review of the binary can see
+// them without the source tree.
 
 inline juce::File shippedResource (const juce::String& name)
 {
@@ -50,20 +48,6 @@ inline juce::File thirdPartyNoticesFile()
     return {};
 }
 
-inline juce::File tracktionLogoFile()
-{
-    if (const auto shipped = shippedResource ("powered-by-tracktion-engine.png");
-        shipped != juce::File())
-        return shipped;
-
-   #ifdef CARVE_SOURCE_TRACKTION_LOGO
-    if (const juce::File inSource (CARVE_SOURCE_TRACKTION_LOGO); inSource.existsAsFile())
-        return inSource;
-   #endif
-
-    return {};
-}
-
 inline juce::String thirdPartyNoticesText()
 {
     if (const auto file = thirdPartyNoticesFile(); file != juce::File())
@@ -75,9 +59,6 @@ inline juce::String thirdPartyNoticesText()
     return "Third-party notices for Carve DAW\n"
            "\n"
            "The notices file was not found beside the application.\n"
-           "\n"
-           "Powered by Tracktion Engine\n"
-           "https://engine.tracktion.com/agreement\n"
            "\n"
            "Built with JUCE, copyright Raw Material Software Limited.\n"
            "https://juce.com/legal/juce-8-licence/\n"
@@ -100,9 +81,7 @@ inline juce::String aboutBody()
            "This " + juce::String (isTouchUi ? "App Store" : "Mac App Store") + " copy is not offered under the GNU Affero General "
            "Public License. You receive it under Apple's App Store terms. It is "
            "built with JUCE under the JUCE 8 Starter licence "
-           "(https://juce.com/legal/juce-8-licence/) and with Tracktion Engine "
-           "under the Tracktion Engine Personal licence "
-           "(https://engine.tracktion.com/agreement).\n"
+           "(https://juce.com/legal/juce-8-licence/).\n"
            "\n"
            "JUCE is copyright Raw Material Software Limited.\n"
            "https://juce.com\n"
@@ -121,13 +100,10 @@ inline juce::String aboutBody()
            "\n"
            "Source: https://github.com/hashrock/carve-daw\n"
            "\n"
-           "Built with tracktion_engine under GPL-3.0-or-later, and with JUCE under "
-           "AGPL-3.0. JUCE is copyright Raw Material Software Limited.\n"
+           "Built with JUCE under AGPL-3.0. JUCE is copyright Raw Material "
+           "Software Limited.\n"
            "https://juce.com\n"
-           "https://juce.com/legal/juce-8-licence/\n"
-           "\n"
-           "The \"Powered by Tracktion Engine\" line above is attribution. This "
-           "build does not use the Tracktion Engine Personal licence.";
+           "https://juce.com/legal/juce-8-licence/";
    #endif
 }
 
@@ -180,20 +156,6 @@ public:
         styleNoticeLabel (copyright, noticeDimText, fonts::normal, juce::Justification::centred);
         copyright.setText ("Copyright (C) 2026 hashrock", juce::dontSendNotification);
 
-        const auto logoFile = tracktionLogoFile();
-        const auto image = logoFile != juce::File() ? juce::ImageFileFormat::loadFrom (logoFile)
-                                                    : juce::Image();
-
-        // The words are a label either way: the Personal licence asks for the
-        // phrase, and the lockup is the picture of it. A missing PNG must not
-        // take the phrase with it.
-        logo.setImage (image, juce::RectanglePlacement::centred);
-        logo.setTitle ("Powered by Tracktion Engine");
-        logo.setDescription ("Powered by Tracktion Engine");
-
-        styleNoticeLabel (powered, noticeText, fonts::normal, juce::Justification::centred);
-        powered.setText ("Powered by Tracktion Engine", juce::dontSendNotification);
-
         styleNoticeEditor (body, noticeBackground);
         body.setText (aboutBody(), false);
 
@@ -206,16 +168,12 @@ public:
                 onShowNotices();
         };
 
-        // The app's own mark heads its About window; the Tracktion lockup
-        // under it is attribution, and smaller (LICENSING.md: the agreement
-        // asks for the words and sets no size for the mark).
+        // The app's own mark heads its About window.
         if (carveLogo != nullptr)
             addAndMakeVisible (*carveLogo);
 
         addAndMakeVisible (title);
         addAndMakeVisible (copyright);
-        addAndMakeVisible (logo);
-        addAndMakeVisible (powered);
         addAndMakeVisible (body);
         addAndMakeVisible (noticesButton);
 
@@ -231,9 +189,6 @@ public:
         };
         addChildComponent (soundCreditsButton);
         soundCreditsButton.setVisible (onShowSoundCredits != nullptr);
-
-        if (! image.isValid())
-            logo.setVisible (false);
 
         setSize (480, 560);
     }
@@ -258,15 +213,6 @@ public:
         copyright.setBounds (area.removeFromTop (22));
         area.removeFromTop (12);
 
-        if (logo.isVisible())
-        {
-            auto row = area.removeFromTop (50);
-            logo.setBounds (row.withSizeKeepingCentre (juce::jmin (row.getWidth(), 200), 46));
-            area.removeFromTop (2);
-        }
-
-        powered.setBounds (area.removeFromTop (24));
-        area.removeFromTop (8);
 
         auto buttons = area.removeFromBottom (30);
 
@@ -307,9 +253,8 @@ public:
 
 private:
     std::function<void()> onShowNotices, onShowSoundCredits;
-    juce::Label title, copyright, powered;
+    juce::Label title, copyright;
     std::unique_ptr<juce::Drawable> carveLogo = createCarveLogo (juce::Colour (0xffe6e6ea));
-    juce::ImageComponent logo;
     juce::TextEditor body;
     juce::TextButton noticesButton, soundCreditsButton;
 };

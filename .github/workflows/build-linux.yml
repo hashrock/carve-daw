@@ -32,17 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Cache the fetched sources (tracktion_engine + JUCE, ~500MB)
+      # Cache the fetched sources (JUCE, ~300MB)
       - name: Cache fetched dependencies
         uses: actions/cache@v4
         with:
           path: build-linux/_deps
           key: deps-linux-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-linux-${{ github.repository }}-
-
-      # tracktion pins JUCE as a submodule with an SSH URL
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # JUCE dependencies for Linux: what the modules the app links include
       # with the switches CMakeLists.txt sets. No JACK, LADSPA, XRender or

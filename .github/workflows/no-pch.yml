@@ -1,9 +1,9 @@
 name: Build without PCH
 
 # On the Mac, carve-core, the app and the renderer are compiled with
-# tracktion_engine.h precompiled and included ahead of every source
-# (CARVE_USE_PCH, CMakeLists.txt). A source that forgets an #include of JUCE
-# or tracktion therefore builds here and fails only on Linux and Windows --
+# the JUCE modules precompiled and included ahead of every source
+# (CARVE_USE_PCH, CMakeLists.txt, src/JucePch.h). A source that forgets an
+# #include of JUCE therefore builds there and fails only on Linux and Windows --
 # whose builds run on a tag or by hand, so the forgotten #include turned up
 # at release time. This builds the same targets with the PCH off, on the PR
 # that forgets it.
@@ -49,8 +49,8 @@ jobs:
 
       # test.yml's cache of the fetched sources, the same path and key (see
       # the comment there), rather than a second ~500MB copy of it. Only its
-      # shared/ directory is used (CARVE_DEPS_DIR below): tracktion and JUCE
-      # are plain clones there, with no FetchContent sub-build to tie them to
+      # shared/ directory is used (CARVE_DEPS_DIR below): JUCE is a plain
+      # clone there, with no FetchContent sub-build to tie them to
       # a build directory, so this job's own build-nopch can read them.
       - name: Cache fetched dependencies
         uses: actions/cache@v4
@@ -58,10 +58,6 @@ jobs:
           path: build-tests/_deps
           key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
-
-      # tracktion's JUCE submodule has an SSH URL; see test.yml.
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # carve-core (Rust) is the only engine: every build links it
       # (CARVE_RUST_WAVETABLE is always on).

@@ -47,7 +47,6 @@ fi
 # Copy resources
 cp -r "$BUILD_DIR/carve_artefacts/$CONFIG/Content" "dist/$DIST_NAME/"
 cp "$BUILD_DIR/carve_artefacts/$CONFIG/THIRD_PARTY_NOTICES.txt" "dist/$DIST_NAME/"
-cp "$BUILD_DIR/carve_artefacts/$CONFIG/powered-by-tracktion-engine.png" "dist/$DIST_NAME/"
 
 # Copy documentation
 cp README.md "dist/$DIST_NAME/"

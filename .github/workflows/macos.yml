@@ -56,10 +56,6 @@ jobs:
           key: deps-${{ runner.os }}-release-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-${{ runner.os }}-release-${{ github.repository }}-
 
-      # tracktion's JUCE submodule has an SSH URL; a runner has no key.
-      - name: Clone GitHub over HTTPS
-        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
-
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1
         with:

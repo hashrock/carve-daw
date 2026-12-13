@@ -73,7 +73,7 @@ namespace
                 items.emplace_back (playlist.addAudioClip (audio, juce::File ("/Volumes/Old Drive/take 3.wav"), 0.0, 4.0, nullptr).state);
 
             if (o.what == What::picture)
-                items.emplace_back (playlist.addVisualClip (pictures, juce::File (CARVE_SOURCE_TRACKTION_LOGO), 0.0, 4.0, nullptr).state);
+                items.emplace_back (playlist.addVisualClip (pictures, juce::File (CARVE_SOURCE_PICTURE), 0.0, 4.0, nullptr).state);
 
             panel.setSong (song);
             panel.setSelection (items);

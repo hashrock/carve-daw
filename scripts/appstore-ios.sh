@@ -146,11 +146,9 @@ check_app()
     plutil -lint "$app/PrivacyInfo.xcprivacy" > /dev/null || die "PrivacyInfo.xcprivacy is missing or does not parse"
     [[ $(plist "$app/PrivacyInfo.xcprivacy" NSPrivacyTracking) == false ]] || die "PrivacyInfo.xcprivacy does not say NSPrivacyTracking = false"
     [[ -s $app/THIRD_PARTY_NOTICES.txt ]] || die "THIRD_PARTY_NOTICES.txt is not in the bundle"
-    [[ -s $app/powered-by-tracktion-engine.png ]] || die "the Tracktion Engine lockup is not in the bundle"
     [[ -s "$app/Content/Drums/Kick.wav" ]] || die "the factory drum kit is not in the bundle"
 
     strings -a "$bin" > "$work/strings.txt"
-    grep -q "Powered by Tracktion Engine" "$work/strings.txt" || die "the binary does not say Powered by Tracktion Engine"
     grep -q "is not offered under the GNU Affero General" "$work/strings.txt" || die "About is not the App Store text"
 
     # The icons the store's checks ask an iPad app for: the iPad Pro's

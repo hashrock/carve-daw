@@ -8,8 +8,8 @@
 #
 # This is not scripts/release.sh. That one makes the AGPL disk image with a
 # Developer ID; this one makes the other distribution described in
-# LICENSING.md (-DCARVE_APP_STORE=ON: the commercial JUCE and Tracktion
-# licences, no plugin hosting, the App Sandbox).
+# LICENSING.md (-DCARVE_APP_STORE=ON: the commercial JUCE licence, no
+# plugin hosting, the App Sandbox).
 #
 # Cloud signing: no distribution certificate has to be on this Mac. With an
 # Apple ID of the team signed in to Xcode (Settings > Accounts),
@@ -175,20 +175,16 @@ check_app()
     ! grep -q "UsageDescription" "$info" || die "Info.plist carries a usage description: $(grep UsageDescription "$info")"
     plutil -lint "$info" > /dev/null || die "Info.plist does not parse"
 
-    # The privacy manifest, the notices About shows, the Tracktion lockup
-    # the Personal licence asks for, and the factory kit.
+    # The privacy manifest, the notices About shows, and the factory kit.
     plutil -lint "$res/PrivacyInfo.xcprivacy" > /dev/null || die "PrivacyInfo.xcprivacy is missing or does not parse"
     [[ $(plist "$res/PrivacyInfo.xcprivacy" NSPrivacyTracking) == false ]] || die "PrivacyInfo.xcprivacy does not say NSPrivacyTracking = false"
     [[ -s $res/THIRD_PARTY_NOTICES.txt ]] || die "THIRD_PARTY_NOTICES.txt is not in the bundle"
-    [[ -s $res/powered-by-tracktion-engine.png ]] || die "the Tracktion Engine lockup is not in the bundle"
     [[ -s "$res/Content/Drums/Kick.wav" ]] || die "the factory drum kit is not in the bundle"
 
-    # The words the Personal licence asks for, and the App Store wording of
-    # About rather than the AGPL offer.
+    # The App Store wording of About rather than the AGPL offer.
     # (Into a file first: grep -q on a pipe stops reading at the first match,
     # strings dies of the closed pipe, and pipefail calls that a failure.)
     strings -a "$bin" > "$work/strings.txt"
-    grep -q "Powered by Tracktion Engine" "$work/strings.txt" || die "the binary does not say Powered by Tracktion Engine"
     grep -q "is not offered under the GNU Affero General" "$work/strings.txt" || die "About is not the App Store text: was this built with -DCARVE_APP_STORE=ON?"
 
     # The icon, up to 1024 x 1024.

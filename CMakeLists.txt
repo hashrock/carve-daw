@@ -43,7 +43,7 @@ else()
 endif()
 
 # The default build is the AGPL binary described in LICENSE. The App Store
-# binary is a different licence (JUCE 8 Starter and Tracktion Engine Personal):
+# binary is a different licence (JUCE 8 Starter):
 # its About text says so, and it hosts no third-party plugins at all: the App
 # Sandbox will not load other vendors' code into the process, so neither a
 # VST3 nor an Audio Unit host would have anything it could load. (The VST3
@@ -54,7 +54,7 @@ endif()
 # JUCE 8.0.6 ignores both and warns if they are defined. JUCE_REPORT_APP_USAGE
 # is not a macro in this JUCE; there is no usage report left to switch off.
 option(CARVE_APP_STORE
-    "Mac App Store build: commercial JUCE/Tracktion notices, no plugin hosting"
+    "Mac App Store build: commercial JUCE notices, no plugin hosting"
     OFF)
 
 # An iOS app reaches its users through the App Store and no other way, so
@@ -80,7 +80,7 @@ endif()
 # this checkout are hashed relative to the build directory, so the same file
 # in two worktrees is the same compile. That holds while build directories
 # sit inside the checkout (build/, build-asan/, ...) and nothing outside it
-# differs between checkouts -- which is why tracktion lives in the shared
+# differs between checkouts -- which is why JUCE lives in the shared
 # directory below, at one absolute path for all of them, and why no compile
 # line carries this checkout's absolute path in a -D (see the CARVE_SOURCE_
 # definitions on Main.cpp).
@@ -103,70 +103,36 @@ endif()
 
 include(FetchContent)
 
-# tracktion_engine bundles JUCE as a git submodule, so no separate JUCE fetch.
-# The submodule URL is git@github.com:juce-framework/JUCE.git, which clones
-# only on a machine with an SSH key. `git submodule update` does not honour a
-# repo-local url.insteadOf, so the rewrite has to be git config in the
-# environment of the fetch. Set it for this configure's child processes and
-# leave the user's global git config alone. The CI workflow sets the same
-# rewrite globally, which is what a runner with no key needs too.
-if(DEFINED ENV{GIT_CONFIG_COUNT} AND NOT "$ENV{GIT_CONFIG_COUNT}" STREQUAL "")
-    set(_carve_git_config_index "$ENV{GIT_CONFIG_COUNT}")
-else()
-    set(_carve_git_config_index 0)
-endif()
-set(ENV{GIT_CONFIG_KEY_${_carve_git_config_index}} "url.https://github.com/.insteadof")
-set(ENV{GIT_CONFIG_VALUE_${_carve_git_config_index}} "git@github.com:")
-math(EXPR _carve_git_config_next "${_carve_git_config_index} + 1")
-set(ENV{GIT_CONFIG_COUNT} "${_carve_git_config_next}")
-unset(_carve_git_config_index)
-unset(_carve_git_config_next)
-
-# tracktion_engine, with this tree's fixes to it. Each patch is explained in
-# its own header:
-#   * pending live MIDI (note previews) survives the graph rebuild that
-#     every MIDI note edit triggers
-#   * SoundTouch (LGPL) is compiled only when its stretcher is asked
-#     for, which here it never is
-#   * an audio clip already at the output rate skips the sinc resampler,
-#     so it plays bit-for-bit rather than band-limited
-#   * a constant-power pan law whose centre is unity
-#   * the JUCE API changes since 8.0.6 it does not build without (below)
-#
-# JUCE is not the one tracktion v3.2.0 pins (8.0.6, February 2025) but a
-# later 8.0 release, checked out in place of it: 8.0.9 moved iOS apps to the
-# UIScene lifecycle, which iPadOS 27 requires, and the releases since carry
-# fixes to it. JUCE 9 would need tracktion's develop branch.
-# CARVE_JUCE_PATCHES, applied inside modules/juce after that checkout, is
-# for fixes to JUCE itself:
+# JUCE, with this tree's fixes to it. Each patch is explained in its own
+# header:
 #   * a processing instruction in an element's text no longer hangs the
 #     XML parser (found by fuzz/, the song target)
 #   * reading a number too long for an int no longer overflows one
 #     (undefined behaviour; found by fuzz/ under UBSan)
 #   * a hex character reference at the very end of the text no longer
 #     reads past the document (found by fuzz/ under ASan)
-set(CARVE_TRACKTION_TAG v3.2.0)
+#
+# The release is the one the app has been built against since before carve-core
+# (8.0.17-security, commit dabd5ad1): 8.0.9
+# moved iOS apps to the UIScene lifecycle, which iPadOS 27 requires, and the
+# releases since carry fixes to it. Moving to another release changes what
+# JUCE does under the app -- its file readers, its resamplers -- so do it as
+# a change of its own, with the renders compared before and after.
 set(CARVE_JUCE_TAG 8.0.17-security)
-set(CARVE_TRACKTION_PATCHES
-    tracktion-live-midi-survives-note-edit-rebuild.patch
-    tracktion-soundtouch-optional.patch
-    tracktion-wave-clip-sinc-only-when-resampling.patch
-    tracktion-pan-law-3db-unity-centre.patch
-    tracktion-juce-8.0.17-api.patch)
 set(CARVE_JUCE_PATCHES
     juce-xml-processing-instruction-in-text.patch
     juce-number-parsing-overflow.patch
     juce-xml-hex-entity-at-end.patch)
 
-# The checkout (~500MB with JUCE) is kept outside any one build directory, in
-# a directory every checkout of this repository shares: a new worktree or
+# The checkout (~300MB) is kept outside any one build directory, in a
+# directory every checkout of this repository shares: a new worktree or
 # build directory finds it there instead of cloning its own, and -- because it
-# is at the same absolute path for all of them -- ccache finds the engine
-# compiled by any of them. Its name carries the tag and a hash of the
-# patches, so a branch that changes a patch gets a checkout of its own and
-# never edits the one the others are using. Old ones are safe to delete.
+# is at the same absolute path for all of them -- ccache finds JUCE compiled
+# by any of them. Its name carries the tag and a hash of the patches, so a
+# branch that changes a patch gets a checkout of its own and never edits the
+# one the others are using. Old ones are safe to delete.
 #
-# -DFETCHCONTENT_SOURCE_DIR_TRACKTION=<dir> still overrides all of this, and
+# -DFETCHCONTENT_SOURCE_DIR_JUCE=<dir> still overrides all of this, and
 # -DCARVE_DEPS_DIR=<dir> moves the shared directory.
 if(APPLE)
     set(_carve_deps_default "$ENV{HOME}/Library/Caches/carve-daw/deps")
@@ -176,135 +142,107 @@ else()
     set(_carve_deps_default "$ENV{HOME}/.cache/carve-daw/deps")
 endif()
 set(CARVE_DEPS_DIR "${_carve_deps_default}" CACHE PATH
-    "Where the tracktion_engine checkout shared by every checkout of this repository is kept")
+    "Where the JUCE checkout shared by every checkout of this repository is kept")
 unset(_carve_deps_default)
 
-# FetchContent leaves the directory it was given in the cache, where it
-# would outlive the patches that chose it: a build directory configured
-# before a patch changed kept compiling the old checkout. One of the shared
-# checkouts is this file's own choice, so it is chosen again; anything else
-# was given with -D and is left alone.
-string(FIND "${FETCHCONTENT_SOURCE_DIR_TRACKTION}" "${CARVE_DEPS_DIR}/tracktion-" _carve_shared_at)
+# A FETCHCONTENT_SOURCE_DIR_JUCE that points into the shared directory is one
+# this file chose before, in a build directory configured earlier; it would
+# outlive the patches that chose it. One of the shared checkouts is never kept
+# from an earlier configure: it is chosen again below.
+string(FIND "${FETCHCONTENT_SOURCE_DIR_JUCE}" "${CARVE_DEPS_DIR}/juce-" _carve_shared_at)
 if(_carve_shared_at EQUAL 0)
-    unset(FETCHCONTENT_SOURCE_DIR_TRACKTION CACHE)
-    unset(FETCHCONTENT_SOURCE_DIR_TRACKTION)
+    unset(FETCHCONTENT_SOURCE_DIR_JUCE CACHE)
+    unset(FETCHCONTENT_SOURCE_DIR_JUCE)
 endif()
 unset(_carve_shared_at)
 
-if(NOT FETCHCONTENT_SOURCE_DIR_TRACKTION)
-    set(_carve_key "${CARVE_TRACKTION_TAG} juce=${CARVE_JUCE_TAG}")
-    foreach(_carve_patch IN LISTS CARVE_TRACKTION_PATCHES CARVE_JUCE_PATCHES)
+if(NOT FETCHCONTENT_SOURCE_DIR_JUCE)
+    set(_carve_key "${CARVE_JUCE_TAG}")
+    foreach(_carve_patch IN LISTS CARVE_JUCE_PATCHES)
         file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/patches/${_carve_patch}" _carve_hash)
         string(APPEND _carve_key " ${_carve_patch}=${_carve_hash}")
     endforeach()
     string(SHA256 _carve_key "${_carve_key}")
     string(SUBSTRING "${_carve_key}" 0 12 _carve_key)
-    set(_carve_tracktion_dir "${CARVE_DEPS_DIR}/tracktion-${CARVE_TRACKTION_TAG}-${_carve_key}")
+    set(_carve_juce_dir "${CARVE_DEPS_DIR}/juce-${CARVE_JUCE_TAG}-${_carve_key}")
 
     # Cloned and patched beside its final name and renamed into place only
     # when complete, so a checkout never sees a half-made one, and two
     # configures racing to make it cannot step on each other: the second
     # rename fails, and that configure uses the first one's.
-    if(NOT EXISTS "${_carve_tracktion_dir}/.carve-complete")
+    if(NOT EXISTS "${_carve_juce_dir}/.carve-complete")
         string(RANDOM LENGTH 8 _carve_suffix)
-        set(_carve_partial "${_carve_tracktion_dir}.partial-${_carve_suffix}")
-        message(STATUS "Fetching tracktion_engine ${CARVE_TRACKTION_TAG} into ${_carve_tracktion_dir}")
+        set(_carve_partial "${_carve_juce_dir}.partial-${_carve_suffix}")
+        message(STATUS "Fetching JUCE ${CARVE_JUCE_TAG} into ${_carve_juce_dir}")
         file(MAKE_DIRECTORY "${CARVE_DEPS_DIR}")
-        # Without its submodule, which is JUCE and nothing else: JUCE is
-        # cloned on its own at CARVE_JUCE_TAG into the same place. (Fetching
-        # the tag into the shallow submodule clone instead failed on CI with
-        # "shallow file has changed since we read it".)
-        execute_process(
-            COMMAND git clone --quiet --depth 1 --branch ${CARVE_TRACKTION_TAG}
-                    https://github.com/Tracktion/tracktion_engine.git "${_carve_partial}"
-            RESULT_VARIABLE _carve_result)
-        if(NOT _carve_result EQUAL 0)
-            file(REMOVE_RECURSE "${_carve_partial}")
-            message(FATAL_ERROR "Cloning tracktion_engine ${CARVE_TRACKTION_TAG} failed")
-        endif()
-        file(REMOVE_RECURSE "${_carve_partial}/modules/juce")
         execute_process(
             COMMAND git clone --quiet --depth 1 --branch ${CARVE_JUCE_TAG}
-                    https://github.com/juce-framework/JUCE.git "${_carve_partial}/modules/juce"
+                    https://github.com/juce-framework/JUCE.git "${_carve_partial}"
             RESULT_VARIABLE _carve_result)
         if(NOT _carve_result EQUAL 0)
             file(REMOVE_RECURSE "${_carve_partial}")
             message(FATAL_ERROR "Cloning JUCE ${CARVE_JUCE_TAG} failed")
         endif()
-        foreach(_carve_patch IN LISTS CARVE_TRACKTION_PATCHES)
+        foreach(_carve_patch IN LISTS CARVE_JUCE_PATCHES)
             execute_process(
                 COMMAND git apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/${_carve_patch}"
                 WORKING_DIRECTORY "${_carve_partial}"
                 RESULT_VARIABLE _carve_result)
             if(NOT _carve_result EQUAL 0)
                 file(REMOVE_RECURSE "${_carve_partial}")
-                message(FATAL_ERROR "patches/${_carve_patch} does not apply to tracktion_engine ${CARVE_TRACKTION_TAG}")
-            endif()
-        endforeach()
-        foreach(_carve_patch IN LISTS CARVE_JUCE_PATCHES)
-            execute_process(
-                COMMAND git apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/${_carve_patch}"
-                WORKING_DIRECTORY "${_carve_partial}/modules/juce"
-                RESULT_VARIABLE _carve_result)
-            if(NOT _carve_result EQUAL 0)
-                file(REMOVE_RECURSE "${_carve_partial}")
-                message(FATAL_ERROR "patches/${_carve_patch} does not apply to the JUCE in tracktion_engine ${CARVE_TRACKTION_TAG}")
+                message(FATAL_ERROR "patches/${_carve_patch} does not apply to JUCE ${CARVE_JUCE_TAG}")
             endif()
         endforeach()
         file(TOUCH "${_carve_partial}/.carve-complete")
-        file(RENAME "${_carve_partial}" "${_carve_tracktion_dir}" RESULT _carve_result)
+        file(RENAME "${_carve_partial}" "${_carve_juce_dir}" RESULT _carve_result)
         if(NOT _carve_result EQUAL 0)
             file(REMOVE_RECURSE "${_carve_partial}")
-            if(NOT EXISTS "${_carve_tracktion_dir}/.carve-complete")
-                message(FATAL_ERROR "Could not put tracktion_engine at ${_carve_tracktion_dir}: ${_carve_result}")
+            if(NOT EXISTS "${_carve_juce_dir}/.carve-complete")
+                message(FATAL_ERROR "Could not put JUCE at ${_carve_juce_dir}: ${_carve_result}")
             endif()
         endif()
     endif()
 
     # A plain variable, not the cache entry: it follows the patches, so a
     # reconfigure after one changes picks the new checkout.
-    set(FETCHCONTENT_SOURCE_DIR_TRACKTION "${_carve_tracktion_dir}")
+    set(FETCHCONTENT_SOURCE_DIR_JUCE "${_carve_juce_dir}")
     unset(_carve_key)
     unset(_carve_hash)
     unset(_carve_patch)
     unset(_carve_suffix)
     unset(_carve_partial)
     unset(_carve_result)
-    unset(_carve_tracktion_dir)
+    unset(_carve_juce_dir)
 endif()
 
-# JUCE configures juceaide in a CMake build of its own under tracktion's build
+# JUCE configures juceaide in a CMake build of its own under its build
 # directory, and that build refuses to run against a source directory other
-# than the one it was made from. So when the tracktion checkout this build
-# directory uses moves -- a patch changed, or a build directory made before
-# the shared one existed -- tracktion's build directory goes, and is made
+# than the one it was made from. So when the checkout this build directory
+# uses moves -- a patch changed -- JUCE's build directory goes, and is made
 # again from the new checkout.
-file(REAL_PATH "${FETCHCONTENT_SOURCE_DIR_TRACKTION}" _carve_tracktion_now)
-if(NOT CARVE_TRACKTION_SOURCE_IN_USE STREQUAL _carve_tracktion_now)
-    file(REMOVE_RECURSE "${FETCHCONTENT_BASE_DIR}/tracktion-build")
-    set(CARVE_TRACKTION_SOURCE_IN_USE "${_carve_tracktion_now}" CACHE INTERNAL
-        "The tracktion checkout this build directory's tracktion-build was made from")
+file(REAL_PATH "${FETCHCONTENT_SOURCE_DIR_JUCE}" _carve_juce_now)
+if(NOT CARVE_JUCE_SOURCE_IN_USE STREQUAL _carve_juce_now)
+    file(REMOVE_RECURSE "${FETCHCONTENT_BASE_DIR}/juce-build")
+    set(CARVE_JUCE_SOURCE_IN_USE "${_carve_juce_now}" CACHE INTERNAL
+        "The JUCE checkout this build directory's juce-build was made from")
 endif()
-unset(_carve_tracktion_now)
+unset(_carve_juce_now)
 
-FetchContent_Declare(tracktion
-    GIT_REPOSITORY https://github.com/Tracktion/tracktion_engine.git
-    GIT_TAG        ${CARVE_TRACKTION_TAG}
-    # Keep tracktion's bundled examples (TestRunner etc.) out of the default
-    # build: they compile with -Werror and fail on newer clang.
+FetchContent_Declare(juce
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        ${CARVE_JUCE_TAG}
+    # JUCE's examples and extras stay out of the default build.
     EXCLUDE_FROM_ALL)
 
 # For iOS, JUCE builds juceaide (a host tool, for macOS) while configuring,
-# and hands it CMAKE_OSX_DEPLOYMENT_TARGET. From the second configure on,
-# that is the 10.13 tracktion's examples leave in the cache, and Xcode 27
-# builds nothing for macOS below 12.0. A macOS value while tracktion and
-# JUCE are added, then the cache's again: what the app is built for is left
-# as it was.
+# and hands it CMAKE_OSX_DEPLOYMENT_TARGET, and Xcode 27 builds nothing for
+# macOS below 12.0. A macOS value while JUCE is added, then the cache's
+# again: what the app is built for is left as it was.
 if(CARVE_IOS)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0")
 endif()
 
-FetchContent_MakeAvailable(tracktion)
+FetchContent_MakeAvailable(juce)
 
 if(CARVE_IOS)
     unset(CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -329,8 +267,7 @@ FetchContent_Declare(world
 FetchContent_MakeAvailable(world)
 
 # Signalsmith Stretch: the phase vocoder behind the Pitch Shifter (MIT, as is
-# the signalsmith-linear it fetches for its FFT). Header-only. It is here
-# instead of the SoundTouch that ships inside tracktion_engine because
+# the signalsmith-linear it fetches for its FFT). Header-only. Not SoundTouch:
 # SoundTouch is LGPL, and a statically linked App Store binary cannot offer
 # the relinking the LGPL asks for.
 #
@@ -631,27 +568,25 @@ juce_add_binary_data(carve-instrument-data
         # writes it (see THIRD_PARTY_NOTICES.txt).
         assets/voice/en-dict.txt)
 
-# tracktion_engine and JUCE, compiled once. JUCE modules (tracktion_engine is
-# one) hand their .cpp files to whatever links them, so the app, carve-render
-# and carve-sync-tests each used to compile the whole engine over again: three
-# times the work for identical objects. This is how JUCE's own plugin targets
+# JUCE, compiled once. JUCE modules hand their .cpp files to whatever links
+# them, so the app, carve-render and carve-sync-tests would each compile them
+# over again: three times the work for identical objects. This is how JUCE's own plugin targets
 # share their code (_SharedCode): the modules are linked PRIVATE, so their
 # sources stay in this library, and the include paths and definitions they
 # need are handed on by name.
 #
 # Nothing of this tree's own is on these compile lines -- no src/, no build
-# directory paths -- so every checkout, sharing the one tracktion directory
-# (CARVE_DEPS_DIR), compiles the engine with the same command, and ccache
-# serves the second from the first.
+# directory paths -- so every checkout, sharing the one JUCE directory
+# (CARVE_DEPS_DIR), compiles it with the same command, and ccache serves the
+# second from the first.
+#
+# The modules are the ones the app's audio engine has always brought in:
+# what was compiled into every binary before carve-core is compiled now, so
+# nothing of JUCE changes under the app.
 add_library(carve-engine STATIC)
 target_compile_definitions(carve-engine PUBLIC
     # What juce_add_gui_app / juce_add_console_app define for an app's code.
     JUCE_STANDALONE_APPLICATION=1
-    # No tracktion time-stretcher is compiled in. Its only user here was
-    # the engine's Pitch Shifter, which src/plugins/PitchShifterPlugin
-    # replaces; SoundTouch (LGPL) stays out of every binary. Spelled out
-    # as 0 so nobody reads its absence as an oversight.
-    TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=0
     JUCE_WEB_BROWSER=0
     # libcurl is for Linux alone (below); JUCE uses the system's own
     # networking everywhere else.
@@ -699,10 +634,14 @@ if(WIN32 AND CARVE_ASIO)
     target_include_directories(carve-engine SYSTEM PRIVATE "${asiosdk_SOURCE_DIR}/common")
 endif()
 target_link_libraries(carve-engine PRIVATE
-    tracktion::tracktion_engine
+    juce::juce_audio_devices
+    juce::juce_audio_formats
+    juce::juce_audio_utils
+    juce::juce_dsp
+    juce::juce_gui_extra
     # SHA-256, to check the sound library's downloads (src/app/SoundLibrary).
     juce::juce_cryptography
-    # Not JUCE's warning flags: this is tracktion's and JUCE's code, not
+    # Not JUCE's warning flags: this is JUCE's code, not
     # ours, and under them it says a couple of hundred things nobody here
     # is going to fix.
     juce::juce_recommended_config_flags)
@@ -732,7 +671,7 @@ target_compile_definitions(carve-engine INTERFACE
 
 # The warnings that are errors in this tree's own code: every target below
 # that compiles a source of src/ or tests/ calls this, and nothing that
-# compiles JUCE, tracktion or another project's code does (those are -w, and
+# compiles JUCE or another project's code does (those are -w, and
 # their headers are SYSTEM includes, so a warning in one never reaches here).
 #
 #   switch         a switch over an enum that misses one of its values and
@@ -785,9 +724,8 @@ endfunction()
 # --- Kernels ---
 #
 # The generators' kernels (CARVE_KERNEL_SOURCES, src/kernels): compiled once,
-# against the JUCE modules they may use and nothing else. Neither tracktion
-# nor a GUI module is on their include path, so a kernel that reaches for
-# either does not compile -- the boundary is the compiler's to keep, not a
+# against the JUCE modules they may use and nothing else. No GUI module is on
+# their include path, so a kernel that reaches for one does not compile -- the boundary is the compiler's to keep, not a
 # reviewer's -- and src/kernels is their only include directory of ours, so
 # one cannot include a header of the layers above it either.
 #
@@ -1057,9 +995,8 @@ target_link_libraries(carve-core
 carve_link_iconv(carve-core)
 carve_strict_warnings(carve-core)
 
-# tracktion_engine.h, precompiled. It is the whole engine and the whole of
-# JUCE, and parsing it was ~3 s of every one of our sources that include it --
-# 40% of the compile time of carve-core, carve and carve-render, and most of
+# The JUCE modules (src/JucePch.h), precompiled. Parsing them was most of the
+# compile time of every one of our sources that include them, and most of
 # what an edit to a header like SongModel.h costs (docs/build-time-profile.md).
 # One PCH per target (their definitions differ, so they cannot share one),
 # and only for the targets with many sources: carve-sync-tests has one, and a
@@ -1072,7 +1009,7 @@ carve_strict_warnings(carve-core)
 # (-ffast-math changes a predefined macro) would not match it.
 #
 # The PCH is included ahead of every source, so a source that forgets an
-# #include of JUCE or tracktion still builds here; the Linux and Windows
+# #include of JUCE still builds here; the Linux and Windows
 # builds, which have no PCH, are what catch it. -DCARVE_USE_PCH=OFF to see
 # it on the Mac.
 if(APPLE AND NOT CARVE_IOS AND NOT CMAKE_GENERATOR STREQUAL "Xcode")
@@ -1080,7 +1017,7 @@ if(APPLE AND NOT CARVE_IOS AND NOT CMAKE_GENERATOR STREQUAL "Xcode")
 else()
     set(_carve_pch_default OFF)
 endif()
-option(CARVE_USE_PCH "Precompile tracktion_engine.h for carve-core and the apps" ${_carve_pch_default})
+option(CARVE_USE_PCH "Precompile the JUCE modules for carve-core and the apps" ${_carve_pch_default})
 unset(_carve_pch_default)
 set_source_files_properties(
     src/voice/VocalModel.cpp src/voice/VocalScore.cpp
@@ -1095,7 +1032,7 @@ function(carve_skip_pch_for_objcxx target)
 endfunction()
 function(carve_precompile_engine target)
     if(CARVE_USE_PCH)
-        target_precompile_headers(${target} PRIVATE <tracktion_engine/tracktion_engine.h>)
+        target_precompile_headers(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/JucePch.h")
         # The templates the header itself uses, instantiated once in the PCH
         # rather than in every source. CMake asks for this on Clang but not on
         # AppleClang; the flag does nothing on a compile that makes no PCH.
@@ -1212,9 +1149,8 @@ juce_add_gui_app(carve
     PRODUCT_NAME "Carve DAW"
     BUNDLE_ID    "com.hashrock.carve"
     COMPANY_NAME "hashrock"
-    # Finder's Get Info, as well as the About window. The Personal licence
-    # wants the phrase somewhere the binary itself carries.
-    COMPANY_COPYRIGHT "Copyright (C) 2026 hashrock. Powered by Tracktion Engine."
+    # Finder's Get Info, as well as the About window.
+    COMPANY_COPYRIGHT "Copyright (C) 2026 hashrock."
     COMPANY_WEBSITE "https://github.com/hashrock/carve-daw"
     ICON_BIG     "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png"
     BUILD_VERSION "${CARVE_BUILD_NUMBER}"
@@ -1456,8 +1392,7 @@ set_property(SOURCE src/app/Main.cpp src/app/SampleBrowser.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS
     CARVE_SOURCE_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content"
     # Where About looks when the bundle copy below has not happened yet.
-    CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
-    CARVE_SOURCE_TRACKTION_LOGO="${CMAKE_CURRENT_SOURCE_DIR}/assets/powered-by-tracktion-engine.png")
+    CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt")
 
 if(CARVE_IOS)
     # An iOS bundle is flat: no Contents/, the executable at the top.
@@ -1474,8 +1409,7 @@ add_custom_command(TARGET carve POST_BUILD
     COMMENT "Copying the factory content into the app")
 
 # Beside the factory content: the notices a review of the binary can open,
-# and the Tracktion lockup the About window draws. Same two places
-# FactoryContent.h searches, plus the source-tree fallback compiled in above.
+# in the same two places FactoryContent.h searches, plus the source-tree fallback compiled in above.
 if(CARVE_IOS)
     set(CARVE_RESOURCE_DIR "$<TARGET_BUNDLE_DIR:carve>")
 elseif(APPLE)
@@ -1488,9 +1422,6 @@ add_custom_command(TARGET carve POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
             "${CARVE_RESOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets/powered-by-tracktion-engine.png"
-            "${CARVE_RESOURCE_DIR}/powered-by-tracktion-engine.png"
     COMMENT "Copying third-party notices into the app")
 
 # The privacy manifest: no tracking, nothing collected, and the reasons for
@@ -1520,7 +1451,8 @@ target_include_directories(carve-render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test
 # --check-reinitialise plays the SoundFont player from TinySoundFont's example font.
 target_compile_definitions(carve-render PRIVATE
     CARVE_TEST_SOUNDFONT="${tinysoundfont_SOURCE_DIR}/examples/florestan-subset.sf2"
-    # Where tracktion's renders of the carve-core checks' scenarios are kept.
+    # Where the references for the carve-core checks' scenarios are kept
+    # (rendered by the engine the app played through before carve-core).
     CARVE_CORE_REFERENCES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/references/core-references.json")
 # For --check-video, which writes a short test video with the app's encoder.
 carve_add_video_encoder(carve-render)
@@ -1534,7 +1466,7 @@ endif()
 # On by default. It was off to begin with, on the grounds that a plain build of
 # the app has no use for Catch2 or RapidCheck -- but a test suite nobody runs
 # without knowing to ask for it is a test suite nobody runs, and the two are a
-# rounding error next to the ~500MB tracktion checkout the build needs
+# rounding error next to the ~300MB JUCE checkout the build needs
 # anyway. Turn it off with -DCARVE_BUILD_TESTS=OFF.
 #
 #   ./run.sh --test                   builds and runs them
@@ -1545,9 +1477,8 @@ endif()
 #   cmake --build build-tests --target carve-tests --parallel 8
 #   ./build-tests/carve-tests_artefacts/Debug/carve-tests
 #
-# Run the binary rather than ctest: enable_testing() here would also pull in
-# the tests tracktion registers for its own bundled examples, which this build
-# excludes, so every one of them would report as not run.
+# Run the binary rather than ctest: the suites are Catch2 programs with
+# options of their own (tags, RC_PARAMS), which ctest would not pass on.
 #
 # The properties run 100 cases each by default. To lean on them harder, or to
 # replay a failure, RapidCheck reads its settings from the environment:
@@ -1584,8 +1515,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
 
     # Deliberately not carve_configure_target: what is under test is model-layer
     # arithmetic, document edits, and the piano roll's gesture maths -- none of
-    # which reaches the engine, and linking tracktion_engine would recompile the
-    # whole of it for this one binary. src/app/NoteGestures.h is header-only and
+    # which reaches the engine, and linking carve-engine would compile the
+    # whole of JUCE's audio modules for this one binary. src/app/NoteGestures.h is header-only and
     # free of JUCE, which is what lets a src/app header be tested here at all.
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
@@ -1703,7 +1634,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
 
     # The same properties, one layer out: what the sync makes of a song. This
     # one does link the engine -- that is the point of it -- which is why it
-    # belongs in the app's own build directory, where tracktion is compiled
+    # belongs in the app's own build directory, where carve-engine is compiled
     # already. `./run.sh --test` builds the model-layer suite in build-tests at
     # Debug; this one comes with the app:
     #
@@ -1742,12 +1673,10 @@ endif()
 # or written to a PNG from the command line (--story X --snapshot out.png).
 # See docs/ui-playground.md.
 #
-# The point is a rebuild in seconds, so it links neither tracktion nor
-# carve-core: only the JUCE modules a component needs (compiled once, in a
-# library of their own, as carve-tests-juce is), the few model sources the
-# stories' components read, and the components themselves. A component whose
-# header includes tracktion cannot be shown here; the doc lists what would
-# have to give for each.
+# The point is a rebuild in seconds, so it does not link carve-core: only the
+# JUCE modules a component needs (compiled once, in a library of their own,
+# as carve-tests-juce is), the few model sources the stories' components
+# read, and the components themselves.
 #
 #   ./run.sh --playground [--story PhonemeBand] [--snapshot out.png]
 #
@@ -1790,7 +1719,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     target_sources(carve-playground PRIVATE
         src/playground/PlaygroundMain.cpp
         src/playground/Story.cpp
-        src/playground/FakeTempoMap.cpp   # sync::TempoMap without tracktion
+        # The transport bar's beats and seconds, as the app turns them.
+        src/sync/SongTempo.cpp
+        src/sync/TempoSequence.cpp
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
@@ -1842,18 +1773,14 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
     else()
         target_sources(carve-playground PRIVATE src/app/SandboxAccess.cpp)
     endif()
-    # The fakes first: <tracktion_engine/tracktion_engine.h> and
-    # "plugins/NoteMonitorPlugin.h" resolve to the playground's stand-ins
-    # there, which is how the headers that name tracktion compile without it
-    # (src/playground/fakes, docs/ui-playground.md).
     target_include_directories(carve-playground PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/playground/fakes
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(carve-playground PRIVATE
         # The About window's notices and logo, read from the source tree as
         # an unbundled carve build reads them.
         CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
-        CARVE_SOURCE_TRACKTION_LOGO="${CMAKE_CURRENT_SOURCE_DIR}/assets/powered-by-tracktion-engine.png"
+        # A picture for the stories that place one on the playlist.
+        CARVE_SOURCE_PICTURE="${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png"
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_VERSION>")
     if(CARVE_FORCE_TOUCH_UI)
@@ -1915,7 +1842,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
 endif()
 
 # carve-core playing a VST3 / AU instrument hosted by JUCE (src/devhost/
-# CoreHostProbe.cpp): an experiment for replacing tracktion with carve-core.
+# CoreHostProbe.cpp): the experiment that led to carve-core playing the app.
 # Its own JUCE with plugin hosting on, whatever CARVE_PLUGIN_HOSTING says.
 #
 #   cmake --build build --target carve-core-host-probe --parallel 8
