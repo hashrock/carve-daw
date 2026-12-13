@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -25,7 +26,7 @@ using PreviewParameters = std::function<std::vector<float>()>;
 
 //==============================================================================
 // A preview's picture with more than one view (the EQ's spectrum or
-// spectrogram): PreviewedGraph's
+// spectrogram, a dynamics effect's graph or its detail): PreviewedGraph's
 // header switches between them, and can keep the choice in the app's
 // settings -- the user's preference, not the song's, so it is not undone and
 // does not count as an edit. A view may be taller than another; the picture
@@ -56,7 +57,15 @@ public:
 // over millisecond steps. A track shown beside it is a thin line of its own;
 // when it is the compressor's sidechain source, it is also what the
 // compressor hears.
+//
+// Its detail view (carve-lab's dynamics panel, brought over): the level
+// before the effect and after it, and the difference -- what the effect did
+// -- under them, each smoothed over a few milliseconds, over what they were
+// before the last knob move (or what the Pin button holds). The wheel zooms
+// it, from a few milliseconds to all that is rendered, and a drag scrolls;
+// a double-click goes back to the half bar at the playhead.
 class DynamicsPreviewGraph : public juce::Component,
+                             public PreviewModes,
                              private juce::Timer,
                              private juce::ChangeListener
 {
@@ -66,15 +75,39 @@ public:
     ~DynamicsPreviewGraph() override;
 
     // The plot, the beats under it, and a row for the legend below those,
-    // where it covers nothing.
+    // where it covers nothing; the detail view's two plots, likewise.
     static constexpr int preferredHeight = 186;
+    static constexpr int detailHeight = 290;
+
+    // PreviewModes: the graph, or the detail.
+    std::vector<Mode> getPreviewModes() const override;
+    juce::String getPreviewModeSetting() const override  { return "dynamicsPreviewMode"; }
+    int getPreviewMode() const override  { return detailed ? 1 : 0; }
+    void setPreviewMode (int) override;
+
+    // What the detail view compares with: these settings, held until
+    // unpinned; or, unpinned, the settings before the last knob move.
+    void pin (bool);
+    // The detail view's stretch, song seconds; it then stays there.
+    void showDetail (double fromSeconds, double toSeconds);
 
     void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
 
 private:
     void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override  { recompute(); }
     void recompute();
+    void recomputeDetail (const std::shared_ptr<const plugins::PreviewSignals>&, int generation,
+                          const juce::String& overlay, const std::vector<float>& values);
+    void noteKnobs (const std::vector<float>& values);
+    void paintDetail (juce::Graphics&);
+    void zoomAround (float x, double factor);
 
     juce::Rectangle<float> plotArea() const;
     float levelToY (float db) const;
@@ -98,6 +131,33 @@ private:
     bool hasWindow = false;
     juce::String shownOverlay;
     double playhead = 0.0;
+
+    // The detail view: per step, levels smoothed over a few milliseconds
+    // (dB), after the effect now and with the settings compared against.
+    struct Detail
+    {
+        double startSeconds = 0.0, stepSeconds = 0.0;
+        std::vector<float> input, output, compared, overlay;
+        double endSeconds() const  { return startSeconds + stepSeconds * (double) input.size(); }
+    };
+    bool detailed = false;
+    Detail detail;
+    std::vector<float> detailWith, comparedWith;
+    int detailGeneration = -1;
+    juce::String detailOverlay;
+
+    // What it compares with, and how the knobs have moved.
+    std::vector<float> compareTo, lastValues;
+    bool pinned = false;
+    std::uint32_t lastMoveMs = 0;
+
+    // The detail view's stretch, when the user has zoomed or scrolled it
+    // (else it is the half bar at the playhead).
+    bool viewHeld = false;
+    double viewFrom = 0.0, viewTo = 0.0;
+    float dragFromX = 0.0f;
+    double dragViewFrom = 0.0;
+    juce::TextButton pinButton;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicsPreviewGraph)
 };

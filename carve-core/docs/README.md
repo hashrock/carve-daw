@@ -1277,6 +1277,13 @@ Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える
   - **描き出す範囲**: 前は再生位置の 6 秒前から 16 秒先 (22 秒) だった。いまは、再生位置の前後と 1 小節に EQ の助走 0.5 秒と楽器の助走 1 秒を足し、1 小節の 6 秒先まで (128 BPM で約 10 秒)。
   - **表示の選択はアプリの設定** (`Carve.settings` の `eqPreviewMode`)。曲には入らないので、元に戻すの対象にならず、「*」(未保存) の比べ方にも関わらない。次に開く EQ の画面も同じ表示で開く。スペクトログラムの表示は絵が高くなるので、切り替えるとウィンドウがその分だけ伸び縮みする (`EffectGraph` の高さが変わると、ウィンドウの中身とスタックが追いかける)。
   - UI Playground の `Effects/Look-ahead preview` に「EQ spectrum on the off-beat's louder note」(同じ曲で再生位置だけ違う。スペクトルが変わる) と「EQ spectrogram, a high-pass at 200 Hz on the bass」。テストは `carve-sync-tests "[preview]"` に、1 小節の窓と、スペクトログラムでトーンが正しいビンとフレームに出ること、EQ をかけた後が EQ の曲線の分だけ下がること。
+- (2026-12-14) Compressor、Limiter、Bus Compressor の絵に「詳細」の表示を足した (carve-lab の DYNAMICS パネルを持ってきたもの)。3 つは同じ `DynamicsPreviewGraph` を使うので、3 つともに付く。切り替えは EQ と同じく絵の上の帯の右 (Graph / Detail)。選んだ表示はアプリの設定 (`Carve.settings` の `dynamicsPreviewMode`) に残り、曲には入らない。carve-lab はそのまま。
+  - **見せるもの**: 上に、エフェクトに入る音 (灰) と出る音 (橙) のレベル。下に、その差 (出る − 入る、dB)、つまりエフェクトがしたこと (メイクアップも含む)。どちらにも、比べる相手の設定で出る音を薄い橙で重ねる。重ねるトラックを選んでいれば、そのレベルも水色の線で出す。
+  - **比べる相手**: ツマミを動かす前の設定。0.7 秒より間を空けて動かし始めたら、その直前の設定を相手にする (carve-lab はスライダーのドラッグの始まりで取っていたが、エフェクトの画面のツマミは別の部品なので、値の変わり方で決める)。右下の「Pin」を押すと、いまの設定を相手に固定し、離すまで動かさない。いくつか試して、同じ基準と比べたいとき用。
+  - **レベルの計算**: carve-lab は 25 ms ごとに 50 ms の平均パワーだったが、ここではプレビューがすでに持っている 1 ms の段を使う。1 ms のピークは波形でぶれるので、1 ms ごとのパワーを前後 10 ms で平均した値にした。入る音と出る音は同じようにぶれるので、差はなめらかになる。そのために `previewDynamics` が、段ごとのピークに加えてパワーも返す。
+  - **ズーム**: ホイール (トラックパッドのピンチも) でマウスの位置を中心に拡大・縮小、ドラッグでスクロール。狭いほうは 20 ms、広いほうは描き出した範囲全部 (楽器と検出器の助走を除いて、再生位置のまわり 4 秒ほど)。ズームやスクロールをすると、その範囲に留まる。ダブルクリックで、再生位置を含む半小節 (グラフと同じ窓) に戻る。1 ピクセルが 1 ms より細かいときは、段の真ん中どうしを線でつなぐ (階段にしない)。
+  - **曲は描き出し直さない**: 使うのは、グラフと同じプレビューの描き出し。詳細の表示では、エフェクトを描き出した範囲全部 (約 4 秒) に 1 ms のブロックでかける。手元の Mac で 4 秒ぶん 1.9 ms (Compressor)。比べる相手の分も、相手か描き出しが変わったときだけもう 1 度。
+  - UI Playground の `Effects/Look-ahead preview` に「Compressor detail, harder than the pinned settings」と「Compressor detail, zoomed in on a kick」。
 
 **C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, err)`、`carve_preview_run (from, to, cancel, err)` (曲のサンプルで [from, to)、両方 0 で曲の全体。`cancel` が 0 でなくなったらブロックの合間で止まる)、`carve_preview_signal (which, &data, &length, &rate, &start)` (0 が入力、1 が重ねるトラック。`start` は最初のサンプルが曲のどこか)、`carve_preview_free`。どれも、呼んだスレッドで動く。
 

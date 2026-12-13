@@ -1,12 +1,15 @@
 // The look-ahead preview's pictures (app/EffectPreviewGraphs.h): a
 // compressor's levels and gain reduction over the half bar at the playhead
-// (128 bpm in 4/4, so a kick on every beat), and the spectra an EQ is drawn
-// over, and its spectrogram. The song is made up -- a bass on every beat and a
+// (128 bpm in 4/4, so a kick on every beat), and its detail view compared
+// with settings pinned before a knob move; the spectra an EQ is drawn over,
+// and its spectrogram. The song is made up -- a bass on every beat and a
 // kick under it -- and so are the effects: a plain peak compressor and a
 // high-pass, standing in for the kernels the app runs (the playground does
 // not link carve-core).
 
 #include <cmath>
+#include <optional>
+#include <utility>
 
 #include "app/EffectPreviewGraphs.h"
 #include "app/Fonts.h"
@@ -157,6 +160,23 @@ namespace
         return previewed;
     }
 
+    // The detail view, compared with `before` (threshold, ratio) pinned and
+    // then turned to `now`; `zoom`, if set, the stretch shown (song seconds).
+    std::unique_ptr<juce::Component> detailed (std::shared_ptr<EffectPreviewFeed> feed, std::vector<float> before,
+                                             std::vector<float> now, std::optional<std::pair<double, double>> zoom = {})
+    {
+        auto values = std::make_shared<std::vector<float>> (std::move (before));
+        auto graph = std::make_unique<DynamicsPreviewGraph> ([values] { return *values; }, feed, std::make_unique<PeakCompressor>());
+        graph->setPreviewMode (1);
+        graph->pin (true);
+        *values = std::move (now);
+        if (zoom)
+            graph->showDetail (zoom->first, zoom->second);
+        auto previewed = std::make_unique<PreviewedGraph> (std::move (graph), feed);
+        previewed->setSize (520, previewed->getPreferredHeight (DynamicsPreviewGraph::detailHeight));
+        return previewed;
+    }
+
     // The EQ's picture without the EQ: its log axis and the spectra under
     // it, or the spectrogram under its plot.
     class SpectrumView : public juce::Component, public PreviewModes, private juce::Timer
@@ -260,4 +280,11 @@ CARVE_STORY ("Effects", "Look-ahead preview")
                { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.7, "kick"), 90.0f); });
     story.add ("EQ spectrogram, a high-pass at 200 Hz on the bass", [song]
                { return spectra (std::make_shared<MadeUpFeed> (song, 2.3, ""), 200.0f, SpectrumPreview::Mode::spectrogram); });
+    story.add ("Compressor detail, harder than the pinned settings", [song]
+               { return detailed (std::make_shared<MadeUpFeed> (song, 2.0, ""), { -12.0f, 2.0f }, { -24.0f, 8.0f }); });
+    story.add ("Compressor detail, zoomed in on a kick", []
+               {
+                   return detailed (std::make_shared<MadeUpFeed> (kickAlone (12.0), 2.0, ""), { -20.0f, 2.0f }, { -20.0f, 6.0f },
+                                  std::pair { 1.86, 2.06 });
+               });
 }

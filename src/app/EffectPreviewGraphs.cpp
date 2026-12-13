@@ -68,6 +68,94 @@ namespace
             power += std::pow (10.0, db[(size_t) b] / 10.0);
         return (float) (10.0 * std::log10 (std::max (power / (end - first + 1), 1.0e-12)));
     }
+    // The detail view's levels: a mean square over this long around each
+    // step. A millisecond's peak wobbles with the waveform; this follows the
+    // envelope, and after and before wobble alike, so their difference is
+    // what the effect did.
+    constexpr double detailSmoothingSeconds = 0.010;
+    // What the detail view's difference covers, from +12 down.
+    constexpr float differenceTopDb = 12.0f, differenceSpanDb = 36.0f;
+    // Below this, a level is silence, and the difference there means nothing.
+    constexpr float detailQuietDb = -70.0f;
+    // Knob moves this far apart are separate moves: the detail view
+    // compares with the settings before the latest.
+    constexpr std::uint32_t knobMoveGapMs = 700;
+    // The detail view's zoom: from this to all that is worked out.
+    constexpr double detailMinSpan = 0.02;
+    // A render's first second, before the instruments have settled
+    // (EffectPreviewSource), which the detail view leaves out.
+    constexpr double renderSettleSeconds = 1.0;
+
+    // Mean squares per step, smoothed over `width` steps, in dB.
+    std::vector<float> smoothedDb (const std::vector<float>& power, int width)
+    {
+        std::vector<float> out (power.size());
+        const auto half = std::max (0, width / 2);
+        double sum = 0.0;
+        int count = 0;
+        // A running sum over [i - half, i + half].
+        for (int i = 0; i < std::min ((int) power.size(), half); ++i, ++count)
+            sum += power[(size_t) i];
+        for (int i = 0; i < (int) power.size(); ++i)
+        {
+            if (const auto in = i + half; in < (int) power.size())
+            {
+                sum += power[(size_t) in];
+                ++count;
+            }
+            if (const auto outIndex = i - half - 1; outIndex >= 0)
+            {
+                sum -= power[(size_t) outIndex];
+                --count;
+            }
+            const auto mean = std::max (0.0, sum / std::max (1, count));
+            out[(size_t) i] = mean > 1.0e-12 ? (float) (10.0 * std::log10 (mean)) : -120.0f;
+        }
+        return out;
+    }
+
+    // The song's beats across [from, to) of `plot`: a line a 16th note when
+    // they are far enough apart, brighter on the beat, the beats named
+    // bar.beat (from 1) in the 14 pixels under `labels` while they fit, and
+    // the 16th's length at the right of that row.
+    void paintBeats (juce::Graphics& g, const EffectPreviewFeed& beatGrid, juce::Rectangle<float> plot,
+                     juce::Rectangle<float> labels, double from, double to, double fromBeat, double toBeat,
+                     const std::function<float (double)>& timeToX)
+    {
+        const auto beats = toBeat - fromBeat;
+        if (beats <= 0.0 || to <= from)
+            return;
+        const auto sixteenthMs = 1000.0 * (to - from) / (4.0 * beats);
+        const auto scaleText = TRANS ("1/16 = <ms> ms").replace ("<ms>", juce::String (juce::roundToInt (sixteenthMs)));
+        const auto scaleWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), scaleText) + 4.0f;
+        const juce::Rectangle<float> scale (labels.getRight() + 12.0f - scaleWidth, labels.getBottom(), scaleWidth, 14.0f);
+        g.setColour (text);
+        g.drawText (scaleText, scale, juce::Justification::centredRight);
+
+        const auto pixelsPerBeat = plot.getWidth() / (float) beats;
+        const auto step = pixelsPerBeat >= 24.0f ? 0.25 : pixelsPerBeat >= 6.0f ? 1.0 : 4.0;
+        auto lastLabel = -1.0e9f;
+        for (auto beat = std::ceil (fromBeat / step - 1.0e-6) * step; beat < toBeat - 1.0e-6; beat += step)
+        {
+            if (beat < 0.0)
+                continue;
+            const auto x = timeToX (beatGrid.secondsAt (beat));
+            const auto onBeat = std::abs (beat - std::round (beat)) < 1.0e-6;
+            g.setColour (onBeat ? grid.brighter (0.25f) : grid);
+            g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+            if (! onBeat || x - lastLabel < 36.0f)
+                continue;
+            const auto bar = beatGrid.barAt (beat);
+            const auto name = juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1);
+            const juce::Rectangle<float> label (x - 20.0f, labels.getBottom(), 40.0f, 14.0f);
+            if (label.getRight() <= scale.getX())
+            {
+                g.setColour (text);
+                g.drawText (name, label, juce::Justification::centred);
+                lastLabel = x;
+            }
+        }
+    }
 } // namespace
 
 //==============================================================================
@@ -75,6 +163,12 @@ DynamicsPreviewGraph::DynamicsPreviewGraph (PreviewParameters values, std::share
                                             std::unique_ptr<plugins::EffectPreviewer> p)
     : parameters (std::move (values)), source (std::move (s)), previewer (std::move (p))
 {
+    pinButton.setButtonText (TRANS ("Pin"));
+    pinButton.setClickingTogglesState (true);
+    pinButton.setTooltip (TRANS ("Hold these settings to compare the next moves with"));
+    pinButton.onClick = [this] { pin (pinButton.getToggleState()); };
+    addChildComponent (pinButton);
+
     if (source != nullptr)
         source->addChangeListener (this);
     startTimerHz (30);
@@ -86,9 +180,58 @@ DynamicsPreviewGraph::~DynamicsPreviewGraph()
         source->removeChangeListener (this);
 }
 
+std::vector<PreviewModes::Mode> DynamicsPreviewGraph::getPreviewModes() const
+{
+    return { { "graph", TRANS ("Graph"), preferredHeight }, { "detail", TRANS ("Detail"), detailHeight } };
+}
+
+void DynamicsPreviewGraph::setPreviewMode (int mode)
+{
+    detailed = mode == 1;
+    pinButton.setVisible (detailed);
+    // Worked out again for the view now shown.
+    shown = {};
+    detail = {};
+    recompute();
+}
+
+void DynamicsPreviewGraph::pin (bool on)
+{
+    pinned = on;
+    if (on)
+    {
+        compareTo = parameters != nullptr ? parameters() : std::vector<float>();
+        lastValues = compareTo;
+    }
+    pinButton.setToggleState (on, juce::dontSendNotification);
+    recompute();
+}
+
+void DynamicsPreviewGraph::showDetail (double fromSeconds, double toSeconds)
+{
+    viewHeld = true;
+    viewFrom = fromSeconds;
+    viewTo = std::max (fromSeconds + detailMinSpan, toSeconds);
+    repaint();
+}
+
 void DynamicsPreviewGraph::timerCallback()
 {
     recompute();
+}
+
+void DynamicsPreviewGraph::noteKnobs (const std::vector<float>& values)
+{
+    if (values == lastValues)
+        return;
+
+    // A move after a pause is a new one: what to compare with is where the
+    // knobs were before it, unless the Pin button holds that.
+    const auto now = juce::Time::getMillisecondCounter();
+    if (! pinned && ! lastValues.empty() && now - lastMoveMs > knobMoveGapMs)
+        compareTo = lastValues;
+    lastValues = values;
+    lastMoveMs = now;
 }
 
 void DynamicsPreviewGraph::recompute()
@@ -98,6 +241,7 @@ void DynamicsPreviewGraph::recompute()
     const auto generation = source != nullptr ? source->getGeneration() : 0;
     const auto overlay = source != nullptr ? source->getOverlay() : juce::String();
     auto values = parameters != nullptr ? parameters() : std::vector<float>();
+    noteKnobs (values);
 
     // The half bar holding the playhead. It stands while the playhead
     // crosses it, so playback redraws only the playhead's line until the
@@ -106,15 +250,26 @@ void DynamicsPreviewGraph::recompute()
     const auto sameWindow = hasWindow && juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
                          && juce::exactlyEqual (next.toSeconds, window.toSeconds);
     hasWindow = source != nullptr;
+    if (! viewHeld)
+    {
+        viewFrom = next.fromSeconds;
+        viewTo = next.toSeconds;
+    }
 
     if (signals == nullptr || previewer == nullptr || signals->input.empty())
     {
         window = next;
-        if (! shown.inputDb.empty())
-        {
-            shown = {};
-            overlayDb.clear();
-        }
+        shown = {};
+        overlayDb.clear();
+        detail = {};
+        repaint();
+        return;
+    }
+
+    if (detailed)
+    {
+        window = next;
+        recomputeDetail (signals, generation, overlay, values);
         repaint();
         return;
     }
@@ -153,12 +308,77 @@ void DynamicsPreviewGraph::recompute()
     repaint();
 }
 
+void DynamicsPreviewGraph::recomputeDetail (const std::shared_ptr<const plugins::PreviewSignals>& signals, int generation,
+                                            const juce::String& overlay, const std::vector<float>& values)
+{
+    const auto heard = generation != detailGeneration || overlay != detailOverlay || detail.input.empty();
+    const auto turned = values != detailWith;
+    const auto compared = compareTo != comparedWith;
+    if (! heard && ! turned && ! compared)
+        return;
+
+    // All that is rendered, past the instruments' settling and the
+    // detector's warm-up (none at the song's start, where nothing came
+    // before): a few seconds either side of the playhead to zoom out over.
+    const auto rate = signals->sampleRate;
+    const auto step = std::max (1, (int) std::lround (plugins::dynamicsStepSeconds * rate));
+    const auto length = (std::int64_t) signals->input.size();
+    const auto warmUp = (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate);
+    const auto from = signals->start > 0 ? std::min (length, (std::int64_t) (renderSettleSeconds * rate) + warmUp) : 0;
+    const auto fedToSidechain = overlay.isNotEmpty() && overlay == source->getSidechainSource();
+    const auto side = fedToSidechain ? std::span<const float> (signals->overlay) : std::span<const float>();
+    const auto width = std::max (1, (int) std::lround (detailSmoothingSeconds / plugins::dynamicsStepSeconds));
+
+    if (heard || turned)
+    {
+        const auto now = plugins::previewDynamics (*previewer, values, rate, signals->input, side, from, length, warmUp, step);
+        detail.startSeconds = now.startSeconds + (double) signals->start / rate;
+        detail.stepSeconds = (double) step / rate;
+        detail.input = smoothedDb (now.inputPower, width);
+        detail.output = smoothedDb (now.outputPower, width);
+    }
+
+    if (heard || compared)
+    {
+        detail.compared.clear();
+        if (! compareTo.empty() && compareTo.size() == values.size())
+            detail.compared = smoothedDb (plugins::previewDynamics (*previewer, compareTo, rate, signals->input, side, from,
+                                                                    length, warmUp, step).outputPower, width);
+    }
+
+    if (heard)
+    {
+        std::vector<float> power;
+        if (! signals->overlay.empty())
+            for (auto at = from; at + step <= std::min (length, (std::int64_t) signals->overlay.size()); at += step)
+            {
+                double sum = 0.0;
+                for (auto i = at; i < at + step; ++i)
+                    sum += (double) signals->overlay[(size_t) i] * signals->overlay[(size_t) i];
+                power.push_back ((float) (sum / step));
+            }
+        detail.overlay = smoothedDb (power, width);
+    }
+
+    detailWith = values;
+    comparedWith = compareTo;
+    detailGeneration = generation;
+    detailOverlay = overlay;
+}
+
 juce::Rectangle<float> DynamicsPreviewGraph::plotArea() const
 {
     // Room on the left for the levels, on the right for the last beat's
     // label, and under it for the beats and the legend.
     return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
         .withTrimmedBottom (14.0f + legendHeight);
+}
+
+void DynamicsPreviewGraph::resized()
+{
+    const auto area = plotArea();
+    pinButton.setBounds (juce::Rectangle<float> (area.getRight() + 12.0f - 64.0f, area.getBottom() + 14.0f, 64.0f, legendHeight)
+                             .toNearestInt());
 }
 
 float DynamicsPreviewGraph::levelToY (float db) const
@@ -177,8 +397,10 @@ float DynamicsPreviewGraph::reductionToY (float db) const
 float DynamicsPreviewGraph::timeToX (double seconds) const
 {
     const auto area = plotArea();
-    const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
-    return area.getX() + area.getWidth() * (float) ((seconds - window.fromSeconds) / span);
+    const auto from = detailed ? viewFrom : window.fromSeconds;
+    const auto to = detailed ? viewTo : window.toSeconds;
+    const auto span = std::max (1.0e-6, to - from);
+    return area.getX() + area.getWidth() * (float) ((seconds - from) / span);
 }
 
 std::optional<float> DynamicsPreviewGraph::peakOver (const std::vector<float>& values, double from, double to) const
@@ -202,6 +424,12 @@ std::optional<float> DynamicsPreviewGraph::peakOver (const std::vector<float>& v
 
 void DynamicsPreviewGraph::paint (juce::Graphics& g)
 {
+    if (detailed)
+    {
+        paintDetail (g);
+        return;
+    }
+
     g.fillAll (background);
     const auto area = plotArea();
     g.setFont (uiFont (fonts::small));
@@ -217,39 +445,8 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     }
 
     if (hasWindow && source != nullptr)
-    {
-        // How long a 16th note is here, at the right end of the beats' row:
-        // the scale to read an attack or a transient against.
-        const auto beats = window.toBeat - window.fromBeat;
-        const auto sixteenthMs = beats > 0.0 ? 1000.0 * (window.toSeconds - window.fromSeconds) / (4.0 * beats) : 0.0;
-        const auto scaleText = TRANS ("1/16 = <ms> ms").replace ("<ms>", juce::String (juce::roundToInt (sixteenthMs)));
-        const auto scaleWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), scaleText) + 4.0f;
-        const juce::Rectangle<float> scale (area.getRight() + 12.0f - scaleWidth, area.getBottom(), scaleWidth, 14.0f);
-        g.setColour (text);
-        g.drawText (scaleText, scale, juce::Justification::centredRight);
-
-        // A line a 16th note, brighter on the beat, and the beats named as
-        // the song counts them: bar.beat, from 1.
-        for (auto beat = std::ceil (window.fromBeat * 4.0 - 1.0e-6) / 4.0; beat < window.toBeat - 1.0e-6; beat += 0.25)
-        {
-            if (beat < 0.0)
-                continue;
-            const auto x = timeToX (source->secondsAt (beat));
-            const auto onBeat = std::abs (beat - std::round (beat)) < 1.0e-6;
-            g.setColour (onBeat ? grid.brighter (0.25f) : grid);
-            g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
-            if (! onBeat)
-                continue;
-            const auto bar = source->barAt (beat);
-            const auto name = juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1);
-            const juce::Rectangle<float> label (x - 20.0f, area.getBottom(), 40.0f, 14.0f);
-            if (label.getRight() <= scale.getX())
-            {
-                g.setColour (text);
-                g.drawText (name, label, juce::Justification::centred);
-            }
-        }
-    }
+        paintBeats (g, *source, area, area, window.fromSeconds, window.toSeconds, window.fromBeat, window.toBeat,
+                    [this] (double seconds) { return timeToX (seconds); });
 
     if (shown.inputDb.empty())
     {
@@ -335,6 +532,246 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     if (! overlayDb.empty())
         drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
 }
+
+void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
+{
+    g.fillAll (background);
+    g.setFont (uiFont (fonts::small));
+
+    // The levels over the difference, the beats and the legend under both.
+    const auto area = plotArea();
+    auto plots = area;
+    auto levels = plots.removeFromTop (std::round (plots.getHeight() * 0.6f));
+    plots.removeFromTop (14.0f);   // the difference's title
+    const auto difference = plots;
+    const auto levelY = [levels] (float db)
+    { return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, levels.getBottom(), levels.getY()); };
+    const auto differenceY = [difference] (float db)
+    {
+        return juce::jmap (juce::jlimit (differenceTopDb - differenceSpanDb, differenceTopDb, db),
+                           differenceTopDb - differenceSpanDb, differenceTopDb, difference.getBottom(), difference.getY());
+    };
+
+    for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
+    {
+        g.setColour (grid);
+        g.drawHorizontalLine ((int) levelY (db), levels.getX(), levels.getRight());
+        g.setColour (text);
+        g.drawText (juce::String ((int) db), juce::Rectangle<float> (levels.getX() - 26.0f, levelY (db) - 7.0f, 24.0f, 14.0f),
+                    juce::Justification::centredRight);
+    }
+    for (float db : { 12.0f, 0.0f, -12.0f })
+    {
+        g.setColour (juce::exactlyEqual (db, 0.0f) ? grid.brighter (0.4f) : grid);
+        g.drawHorizontalLine ((int) differenceY (db), difference.getX(), difference.getRight());
+        g.setColour (text);
+        g.drawText ((db > 0.0f ? "+" : "") + juce::String ((int) db),
+                    juce::Rectangle<float> (difference.getX() - 26.0f, differenceY (db) - 7.0f, 24.0f, 14.0f),
+                    juce::Justification::centredRight);
+    }
+    // How to zoom, where it fits beside the title.
+    const auto title = TRANS ("Output minus input (dB)");
+    g.setColour (text);
+    g.drawText (title, difference.withY (levels.getBottom()).withHeight (14.0f),
+                juce::Justification::centredLeft);
+    const auto hint = TRANS ("wheel: zoom, drag: scroll, double-click: reset");
+    if (juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), title + "    " + hint) < (int) difference.getWidth())
+        g.drawText (hint, difference.withY (levels.getBottom()).withHeight (14.0f), juce::Justification::centredRight);
+
+    if (source != nullptr)
+        paintBeats (g, *source, area, area, viewFrom, viewTo, source->beatAt (viewFrom), source->beatAt (viewTo),
+                    [this] (double seconds) { return timeToX (seconds); });
+
+    if (detail.input.empty())
+    {
+        g.setColour (text);
+        const auto status = source != nullptr ? source->getStatus() : juce::String();
+        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), levels,
+                    juce::Justification::centred);
+        return;
+    }
+
+    // A point a pixel: the loudest of the steps under it for a level (a
+    // transient keeps its height zoomed out), the mean for the difference.
+    const auto size = (std::int64_t) detail.input.size();
+    const auto stepsUnder = [this, size, &area] (float x)
+    {
+        const auto secondsOf = [&] (float px)
+        { return viewFrom + (viewTo - viewFrom) * (double) ((px - area.getX()) / area.getWidth()); };
+        const auto first = (std::int64_t) std::floor ((secondsOf (x) - detail.startSeconds) / detail.stepSeconds);
+        const auto end = std::max (first + 1, (std::int64_t) std::ceil ((secondsOf (x + 1.0f) - detail.startSeconds) / detail.stepSeconds));
+        return std::pair<std::int64_t, std::int64_t> { std::max<std::int64_t> (0, first), std::min (end, size) };
+    };
+    struct Line
+    {
+        juce::Path path;
+        bool started = false;
+        void add (float x, std::optional<float> y)
+        {
+            if (! y)
+            {
+                started = false;
+                return;
+            }
+            if (started)
+                path.lineTo (x, *y);
+            else
+                path.startNewSubPath (x, *y);
+            started = true;
+        }
+    };
+    Line input, output, compared, overlay, change, comparedChange;
+    const auto showCompared = detail.compared.size() == detail.output.size() && compareTo != detailWith;
+    for (auto x = std::floor (area.getX()); x < area.getRight(); x += 1.0f)
+    {
+        const auto [first, end] = stepsUnder (x);
+        const auto mid = x + 0.5f;
+        if (first >= end)
+        {
+            for (auto* line : { &input, &output, &compared, &overlay, &change, &comparedChange })
+                line->add (mid, std::nullopt);
+            continue;
+        }
+        // Zoomed in to less than a step a pixel, between the steps' centres
+        // rather than in stairs.
+        const auto midSeconds = viewFrom + (viewTo - viewFrom) * (double) ((mid - area.getX()) / area.getWidth());
+        const auto most = [&] (const std::vector<float>& v) -> std::optional<float>
+        {
+            if ((std::int64_t) v.size() < end)
+                return std::nullopt;
+            if (end - first == 1)
+            {
+                const auto at = (midSeconds - detail.startSeconds) / detail.stepSeconds - 0.5;
+                const auto i = std::clamp<std::int64_t> ((std::int64_t) std::floor (at), 0, (std::int64_t) v.size() - 1);
+                const auto j = std::min<std::int64_t> (i + 1, (std::int64_t) v.size() - 1);
+                const auto t = (float) std::clamp (at - (double) i, 0.0, 1.0);
+                return v[(size_t) i] + (v[(size_t) j] - v[(size_t) i]) * t;
+            }
+            return *std::max_element (v.begin() + first, v.begin() + end);
+        };
+        // What the effect did where something plays: the mean of the steps.
+        const auto meanChange = [&] (const std::vector<float>& after) -> std::optional<float>
+        {
+            if ((std::int64_t) after.size() < end)
+                return std::nullopt;
+            double sum = 0.0;
+            int count = 0;
+            for (auto i = first; i < end; ++i)
+                if (detail.input[(size_t) i] > detailQuietDb)
+                {
+                    sum += after[(size_t) i] - detail.input[(size_t) i];
+                    ++count;
+                }
+            return count > 0 ? std::optional<float> ((float) (sum / count)) : std::nullopt;
+        };
+        const auto toLevel = [&] (std::optional<float> db) { return db ? std::optional<float> (levelY (*db)) : std::nullopt; };
+        const auto toChange = [&] (std::optional<float> db) { return db ? std::optional<float> (differenceY (*db)) : std::nullopt; };
+        input.add (mid, toLevel (most (detail.input)));
+        output.add (mid, toLevel (most (detail.output)));
+        overlay.add (mid, toLevel (most (detail.overlay)));
+        change.add (mid, toChange (meanChange (detail.output)));
+        if (showCompared)
+        {
+            compared.add (mid, toLevel (most (detail.compared)));
+            comparedChange.add (mid, toChange (meanChange (detail.compared)));
+        }
+    }
+
+    g.saveState();
+    g.reduceClipRegion (levels.toNearestInt());
+    g.setColour (inputColour.brighter (0.6f));
+    g.strokePath (input.path, juce::PathStrokeType (1.2f));
+    g.setColour (overlayColour.withAlpha (0.8f));
+    g.strokePath (overlay.path, juce::PathStrokeType (1.0f));
+    g.setColour (outputColour.withAlpha (0.4f));
+    g.strokePath (compared.path, juce::PathStrokeType (1.0f));
+    g.setColour (outputColour);
+    g.strokePath (output.path, juce::PathStrokeType (1.6f));
+    g.restoreState();
+
+    g.saveState();
+    g.reduceClipRegion (difference.toNearestInt());
+    g.setColour (outputColour.withAlpha (0.4f));
+    g.strokePath (comparedChange.path, juce::PathStrokeType (1.0f));
+    g.setColour (outputColour);
+    g.strokePath (change.path, juce::PathStrokeType (1.4f));
+    g.restoreState();
+
+    // Where the song is now.
+    if (const auto x = timeToX (playhead); x >= area.getX() && x <= area.getRight())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.drawVerticalLine ((int) x, levels.getY(), levels.getBottom());
+        g.drawVerticalLine ((int) x, difference.getY(), difference.getBottom());
+    }
+
+    auto legend = juce::Rectangle<float> (area.getX(), area.getBottom() + 14.0f, area.getWidth() - 70.0f, legendHeight);
+    drawKey (g, legend, inputColour.brighter (0.6f), TRANS ("Input"), true);
+    drawKey (g, legend, outputColour, TRANS ("Output"), true);
+    if (showCompared)
+        drawKey (g, legend, outputColour.withAlpha (0.4f), pinned ? TRANS ("Pinned") : TRANS ("Before the knob move"), true);
+    if (! detail.overlay.empty())
+        drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
+}
+
+void DynamicsPreviewGraph::zoomAround (float x, double factor)
+{
+    if (detail.input.empty())
+        return;
+    const auto area = plotArea();
+    const auto dataFrom = detail.startSeconds, dataTo = detail.endSeconds();
+    const auto at = viewFrom + (viewTo - viewFrom) * (double) ((x - area.getX()) / area.getWidth());
+    const auto span = juce::jlimit (detailMinSpan, std::max (detailMinSpan, dataTo - dataFrom), (viewTo - viewFrom) * factor);
+    const auto ratio = (at - viewFrom) / std::max (1.0e-9, viewTo - viewFrom);
+    viewFrom = juce::jlimit (dataFrom, std::max (dataFrom, dataTo - span), at - span * ratio);
+    viewTo = viewFrom + span;
+    viewHeld = true;
+    repaint();
+}
+
+void DynamicsPreviewGraph::mouseDown (const juce::MouseEvent& e)
+{
+    dragFromX = e.position.x;
+    dragViewFrom = viewFrom;
+}
+
+void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! detailed || detail.input.empty())
+        return;
+    const auto span = viewTo - viewFrom;
+    const auto dataFrom = detail.startSeconds, dataTo = detail.endSeconds();
+    viewFrom = juce::jlimit (dataFrom, std::max (dataFrom, dataTo - span),
+                             dragViewFrom - span * (double) ((e.position.x - dragFromX) / plotArea().getWidth()));
+    viewTo = viewFrom + span;
+    viewHeld = true;
+    repaint();
+}
+
+void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (! detailed)
+        return;
+    viewHeld = false;
+    recompute();
+}
+
+void DynamicsPreviewGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (! detailed)
+    {
+        Component::mouseWheelMove (e, wheel);
+        return;
+    }
+    zoomAround (e.position.x, std::pow (2.0, (double) -wheel.deltaY * 2.0));
+}
+
+void DynamicsPreviewGraph::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    if (detailed && scale > 0.0f)
+        zoomAround (e.position.x, 1.0 / (double) scale);
+}
+
 
 //==============================================================================
 SpectrumPreview::SpectrumPreview (std::shared_ptr<EffectPreviewFeed> s, std::unique_ptr<plugins::EffectPreviewer> p)
