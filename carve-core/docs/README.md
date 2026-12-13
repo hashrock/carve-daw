@@ -1275,6 +1275,21 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **エディター**: `Slate::editorLayout` (レイアウトの表) を足し、`SlateEditor` は `LayoutPage` に載せ替えた。前の手組みのパネルと同じ並び。プリセットの帯の「?」から `help/slate/` を開く。UI Playground の `Generators/LayoutPage` に Slate の 2 つの状態。
 - **Web**: `generators.json` に Slate の表、プリセット、レイアウトが入る。playground では、パッチをアプリの表の順のパラメーターにして (`patch::port_params`)、同じ Rust のカーネルに MIDI で鳴らす (`Voice::Port`)。
 
+### Electric Bass を Rust に移す (2026-12-13)
+
+録音の分析から音を作り直すエレキベース Electric Bass (`src/plugins/ElectricBassKernel.cpp`、`BassDecoder.cpp`、アンプは `src/kernels/fx/InstrumentFx.cpp` の `BassAmp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/electric_bass/`: 本体が `mod.rs`、音を作るのが `decoder.rs`、アンプが `amp.rs`)。アプリは Rust の Electric Bass で鳴らす。Web の playground と、ヘルプの記事 (`help/electric-bass/`) でも同じコードが鳴る。
+
+- **移し方**: Slate と同じ「移したカーネル」(`effects::PORTS` の `carveElectricBass`、アプリ側は `ElectricBassPortKernel` = `kernels::Ported<ElectricBassKernel>`)。分析データ (`assets/instruments/electric-bass.bas`、400KB) は Rust のライブラリに `include_bytes!` で入れ、最初に作るときに 1 度だけ読む。
+  - ピアノロールの奏法の印 (ハンマリング、スライド、スライドアウト) は SysEx でノートの横に来る。`CarveFxMidi` を 16 バイトと長さ (`size`) に広げて、SysEx も渡すようにした (`MidiMessage::sysex_data`)。Slate は先頭の 3 バイトだけ読むので変わらない。
+  - パラメーターでないスイッチ (Left Hand の奏法、Mono、Fretless、Amp のオン・オフ) は `PortBridge` で `Context::inputs` に渡す。エディターの絵が使う「最後に弾いた音」は `meters` で返す。
+  - アンプの 2 倍オーバーサンプリングは、Saturation と同じく `juce::dsp::Oversampling` をやめ、同じ係数 (JUCE の FilterDesign の値をビット列で) のハーフバンドを自前で書いた。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムなノートに加え、奏法の印 (ノートの前後、長さのあるもの・ないもの、古い 5 バイトの形、どのノートにも当たらないもの) とスライドアウトを流し、スイッチもランダムに変える。ファクトリープリセット 8 個も鳴らす。2,976,000 サンプルすべて一致。
+  - clang は同じ角度の sin と cos を 1 回の sincos にまとめるので、Rust も `libm::sin_cos_f64` を使う (アタックの EQ とアンプのシェルフ・ピーキング)。
+  - ボイスはポインターの代わりに番号で指す。並べ替えは、同じキーの順を保つ `sort_by` (C++ の `std::sort` は 4 個以下なら挿入ソートで、順が保たれる)。
+- **出荷版との音の差**: ElectricBassKernel.cpp と BassDecoder.cpp も `-ffp-contract=off` でビルドするようになった。Electric Bass を使うサンプル曲 (Back Room) はバイト一致。ほかのサンプル曲、デモ、曲 A・C〜G (どれも Electric Bass を使わない) もバイト一致。プリセットの試聴 (`--audition-presets "Electric Bass"`) では最大 −136.5 dBFS の差 (アンプを使うプリセット。JUCE の dsp が FMA でコンパイルされていたぶん)。
+- **エディター**: アプリの `ElectricBassEditor` は、弦・倍音・音量の変化・左手の動きの 4 つの絵と、アンプの 2 つの絵を、どれも取っ手をドラッグして使う。レイアウトの表では描けないので、そのまま残した。表 (`ElectricBassKernel::editorLayout`、`src/plugins/ElectricBassTables.cpp`) には、同じパネルの並びで、全部のパラメーターをつまみとして載せた。Web はこの表を描き、アプリは表の `helpPage` からプリセットの帯の「?」を出す。UI Playground の `Generators/LayoutPage` に「Electric Bass」。
+  - 表に載らないもの: スイッチ (奏法、Mono、Fretless、Amp) はパラメーターでないので、表にもパネルにも出ない。Web では、パッチの同じ名前のプロパティから読み (`patch::port_inputs`)、プリセットとヘルプの記事のボタンで変わる。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

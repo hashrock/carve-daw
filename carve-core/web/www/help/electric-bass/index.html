@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Electric Bass のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveElectricBass">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Electric Bass</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Electric Bass</h1>
+
+<p>
+Electric Bass は、指で弾くエレキベースの楽器です。
+本物のベースを録音した音 (4 段階の強さ × 14 の高さ) を細かく分析したデータを持っていて、そこから音を作り直して鳴らします。
+録音をそのまま再生するサンプラーとちがい、間の高さや強さもなめらかにつながり、弾く位置や指の当たり方をつまみで変えられます。
+</p>
+<p>
+つまみは、シンセの言葉ではなく、ベーシストの言葉で並んでいます。
+<b>右手</b> (どこを、どう弾くか)、<b>音色</b>、<b>伸び</b>、<b>左手</b> (音から音へどう移るか)、そして最後に<b>アンプ</b>です。
+</p>
+<p>
+右のパネルは、アプリの Electric Bass と同じつまみです (アプリでは、つまみの代わりに弦や倍音の絵を直接ドラッグします)。
+「音を出す」を押してから「Loop」をオンにすると、フレーズを流しながらつまみを試せます。
+つまみは上下にドラッグすると動き、ダブルクリックで元に戻ります。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>Right Hand: どこを弾くか</h2>
+<p>
+弦は、弾く位置によって音色が変わります。
+ブリッジ (弦の根元) の近くで弾くと硬く細い音に、ネック寄りで弾くと丸く太い音になります。
+弾いた場所にちょうど「節」がくる倍音は鳴らなくなる、というのが理由です。
+</p>
+<dl>
+  <dt>Pluck</dt>
+  <dd>弾く位置。いちばん左は「as recorded」で、録音したときのまま。右に回すほどブリッジから離れた位置 (ブリッジから 12 フレットまでの何 % か) になります。</dd>
+  <dt>Palm Mute</dt>
+  <dd>手のひらをブリッジ側の弦に軽く乗せて弾く奏法。音が短く、こもった「ボン」という音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"pick":0,"mute":0}' data-play="28" data-length="1200">録音のまま</button>
+  <button data-set='{"pick":0.3,"mute":0}' data-play="28" data-length="1200">ネック寄りで弾く</button>
+  <button data-set='{"pick":0,"mute":0.7}' data-play="28" data-length="1200">ミュートして弾く</button>
+</p>
+
+<h2>Attack: 指が弦に当たる音</h2>
+<dl>
+  <dt>Attack</dt>
+  <dd>弾いた瞬間の「ペチッ」という指の音の大きさ。上げるとはっきり前に出る音に、下げると柔らかい音になります。</dd>
+  <dt>Evenness</dt>
+  <dd>録音した音ごとに少しずつちがう指の音の色合いを、となりの高さの音に近づけてそろえる量。上げるほど、どの高さを弾いても立ち上がりの感じがそろいます。</dd>
+</dl>
+<p>
+  <button data-set='{"attack":8}' data-play="loop">アタックを強く</button>
+  <button data-set='{"attack":-15}' data-play="loop">アタックを弱く</button>
+</p>
+
+<h2>Tone: 音色</h2>
+<p>
+アプリでは、音の鳴り始めから 150 ミリ秒あたりの倍音の並びが絵になっていて、3 つの持ち手で動かします。
+</p>
+<dl>
+  <dt>Tone</dt>
+  <dd>音全体を明るく、または暗く傾けます (200Hz あたりを中心に、高いほど大きく変わる)。ベースのトーンつまみにあたります。</dd>
+  <dt>Body</dt>
+  <dd>いちばん低い倍音だけを持ち上げる (下げる) つまみ。胴鳴りのような太さが変わります。</dd>
+  <dt>Fret Buzz</dt>
+  <dd>弦がフレットに触れて出る「ビリッ」としたノイズ。いちばん左は off。上げるとロックっぽい、ざらついた音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"tone":-4,"body":4,"buzz":-61}' data-play="loop">暗く太く</button>
+  <button data-set='{"tone":2,"body":0,"buzz":5}' data-play="loop">明るく、ビリつかせる</button>
+</p>
+
+<h2>Sustain: 音の伸び</h2>
+<p>
+弾いた音がどれくらい長く残るかです。×1.00 が録音のまま。小さくすると早く消え、大きくすると長く伸びます。
+</p>
+<p>
+  <button data-set='{"sustain":0.4}' data-play="28" data-length="2500">短く</button>
+  <button data-set='{"sustain":2.5}' data-play="28" data-length="2500">長く伸ばす</button>
+</p>
+
+<h2>Left Hand: 音から音へ</h2>
+<p>
+前の音を押したまま次の音を押すと (音符が重なると)、弾き直す代わりに、ベーシストの左手がするように音を移します。
+アプリではパネルの <b>Pluck・Hammer・Slide</b> のボタンで、どう移るかを選びます。ピアノロールで音符ごとに指定することもできます。
+</p>
+<dl>
+  <dt>Pluck</dt>
+  <dd>重なっていても、毎回弾き直します。</dd>
+  <dt>Hammer</dt>
+  <dd>上がるときはハンマリング (指で弦を叩いて音を変える)、下がるときはプリング。弦の鳴りを止めずに高さだけが変わります。</dd>
+  <dt>Slide</dt>
+  <dd>指を弦の上で滑らせて、次の音まで移ります。</dd>
+</dl>
+<p>
+このページのボタンでも選べます。「Legato」のフレーズで聞きくらべてください。
+</p>
+<p>
+  <button data-set='{"technique":"pluck"}' data-play="loop">Pluck</button>
+  <button data-set='{"technique":"hammer"}' data-play="loop">Hammer</button>
+  <button data-set='{"technique":"slide"}' data-play="loop">Slide</button>
+</p>
+<dl>
+  <dt>Slide Time</dt>
+  <dd>スライドにかける時間。</dd>
+  <dt>Slide Hold</dt>
+  <dd>スライドの間、音量をどれだけ保つか。指で弦を押さえたまま滑らせると、弦は鳴り続けます。0% だと滑っている間にふつうに減衰し、100% だと減らずに次の音へ着きます。</dd>
+  <dt>Fret Tap</dt>
+  <dd>ハンマリングで指がフレットに当たる音の大きさ。いちばん左は off。</dd>
+  <dt>Out Frets</dt>
+  <dd>ピアノロールで音の終わりに「スライドアウト」をつけたとき、何フレット分滑って消えるか。</dd>
+</dl>
+<p>
+アプリのパネルには、ほかに 2 つのスイッチがあります。
+<b>Mono</b> は、1 本の弦のように、新しい音が前の音を止めるかどうか (ふつうはオン)。
+<b>Fretless</b> は、スライドがフレットを 1 つずつ刻まず、なめらかに滑るフレットレスベースにするかどうかです。
+</p>
+<p>
+  <button data-set='{"technique":"slide","fretless":0,"slideTime":0.25}' data-play="loop">フレットを刻むスライド</button>
+  <button data-set='{"technique":"slide","fretless":1,"slideTime":0.25}' data-play="loop">フレットレスのスライド</button>
+</p>
+
+<h2>Setup</h2>
+<dl>
+  <dt>Tune</dt>
+  <dd>音程の微調整 (セント。100 セントで半音)。</dd>
+  <dt>Level</dt>
+  <dd>ベース全体の音量。</dd>
+</dl>
+
+<h2>Amp: アンプ</h2>
+<p>
+ふだんの Electric Bass は、アンプを通さずに楽器から直接録った音 (DI の音) です。
+アプリのパネルの Amp の見出しの横のスイッチをオンにすると、ベースアンプを通した音になります。
+</p>
+<dl>
+  <dt>Drive</dt>
+  <dd>アンプの歪み。上げるほど、うなるような太い音になります。</dd>
+  <dt>Bass・Mid・Treble</dt>
+  <dd>アンプのトーンつまみ。低音、中音、高音を上げ下げします。Mid Freq は、Mid で動かす中音の高さです。</dd>
+  <dt>Blend</dt>
+  <dd>歪ませた音と、歪ませる前のきれいな音の割合。歪ませても低音の芯が残るように、少しきれいな音を混ぜるのがベースでは定番です。</dd>
+  <dt>Level</dt>
+  <dd>アンプを通した後の音量。</dd>
+</dl>
+<p>
+  <button data-set='{"ampOn":0}' data-play="loop">アンプなし (DI)</button>
+  <button data-set='{"ampOn":1,"ampDrive":0.4,"ampBlend":0.6,"ampBass":6,"ampMid":2,"ampMidFreq":500,"ampTreble":-2,"ampLevel":4}' data-play="loop">太いアンプの音</button>
+  <button data-set='{"ampOn":1,"ampDrive":0.85,"ampBlend":0.8,"ampBass":0,"ampMid":6,"ampMidFreq":1000,"ampTreble":3,"ampLevel":0}' data-play="loop">うなる歪み</button>
+</p>
+
+<h2>音作りのこつ</h2>
+<p class="note">
+まずプリセットを選んでみてください。指で丸く弾いた音 (Round Fingers)、ミュートしたモータウン風 (Muted Motown)、フレットレス (Fretless Smooth) など、よく使う音がそろっています。
+ベースの音は、ほかの楽器と重ねて聞いたときに決まります。単体で太すぎると感じるくらいの Body や Bass でも、曲の中ではちょうどよいことがよくあります。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="100"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Legato": [[0,33,110,3],[2,35,100,2],[4,36,100,4],[8,28,110,3],[10,31,100,2],[12,33,100,4]],
+  "Groove": [[0,28,110,2],[3,28,80,1],[4,40,100,1],[6,28,90,2],[8,31,110,2],[10,33,100,2],[12,35,100,1],[14,36,90,2]],
+  "Held note": [[0,28,100,16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

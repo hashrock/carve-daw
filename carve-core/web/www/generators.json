@@ -7533,6 +7533,665 @@
       }
     },
     {
+      "type": "carveElectricBass",
+      "name": "Electric Bass",
+      "params": [
+        {
+          "property": "pick",
+          "name": "Pluck Position",
+          "min": 0.0,
+          "max": 0.400000005960464,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "as recorded"
+        },
+        {
+          "property": "mute",
+          "name": "Palm Mute",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "off"
+        },
+        {
+          "property": "attack",
+          "name": "Attack",
+          "min": -30.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "attackEq",
+          "name": "Attack Evenness",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.5,
+          "text": "50%"
+        },
+        {
+          "property": "tone",
+          "name": "Tone",
+          "min": -6.0,
+          "max": 6.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB/oct"
+        },
+        {
+          "property": "body",
+          "name": "Body",
+          "min": -12.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "buzz",
+          "name": "Fret Buzz",
+          "min": -61.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "sustain",
+          "name": "Sustain",
+          "min": 0.25,
+          "max": 3.0,
+          "interval": 0.0,
+          "skew": 0.533484399318695,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "slideTime",
+          "name": "Slide Time",
+          "min": 0.029999999329448,
+          "max": 0.600000023841858,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.119999997317791,
+          "text": "120 ms"
+        },
+        {
+          "property": "tap",
+          "name": "Fret Tap",
+          "min": -40.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -14.0,
+          "text": "-14.0 dB"
+        },
+        {
+          "property": "slideHold",
+          "name": "Slide Hold",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.800000011920929,
+          "text": "80% held"
+        },
+        {
+          "property": "outFrets",
+          "name": "Out Frets",
+          "min": 1.0,
+          "max": 12.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 7.0,
+          "text": "7 frets"
+        },
+        {
+          "property": "tune",
+          "name": "Tune",
+          "min": -100.0,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0 ct"
+        },
+        {
+          "property": "level",
+          "name": "Level",
+          "min": -24.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ampDrive",
+          "name": "Amp Drive",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.300000011920929,
+          "text": "30%"
+        },
+        {
+          "property": "ampBlend",
+          "name": "Amp Blend",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.600000023841858,
+          "text": "60% driven"
+        },
+        {
+          "property": "ampBass",
+          "name": "Amp Bass",
+          "min": -15.0,
+          "max": 15.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ampMid",
+          "name": "Amp Mid",
+          "min": -15.0,
+          "max": 15.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ampMidFreq",
+          "name": "Amp Mid Freq",
+          "min": 200.0,
+          "max": 3000.0,
+          "interval": 0.0,
+          "skew": 0.402345389127731,
+          "default": 700.0,
+          "text": "700 Hz"
+        },
+        {
+          "property": "ampTreble",
+          "name": "Amp Treble",
+          "min": -15.0,
+          "max": 15.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ampLevel",
+          "name": "Amp Level",
+          "min": -24.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "pick": 0.0,
+            "mute": 0.0,
+            "attack": 0.0,
+            "attackEq": 0.5,
+            "tone": 0.0,
+            "body": 0.0,
+            "buzz": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "level": 0.0,
+            "ampDrive": 0.300000011920929,
+            "ampBlend": 0.600000023841858,
+            "ampBass": 0.0,
+            "ampMid": 0.0,
+            "ampMidFreq": 700.0,
+            "ampTreble": 0.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Round Fingers",
+          "settings": {
+            "attack": -3.0,
+            "tone": -1.0,
+            "body": 3.0,
+            "level": 5.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "buzz": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "ampDrive": 0.300000011920929,
+            "ampBlend": 0.600000023841858,
+            "ampBass": 0.0,
+            "ampMid": 0.0,
+            "ampMidFreq": 700.0,
+            "ampTreble": 0.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Thick Amp",
+          "settings": {
+            "tone": -0.5,
+            "body": 4.0,
+            "ampDrive": 0.4,
+            "ampBlend": 0.6,
+            "ampBass": 6.0,
+            "ampMid": 2.0,
+            "ampMidFreq": 500.0,
+            "ampTreble": -2.0,
+            "ampLevel": 4.0,
+            "ampOn": 1.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attack": 0.0,
+            "attackEq": 0.5,
+            "buzz": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "level": 0.0
+          }
+        },
+        {
+          "name": "Punchy Pick",
+          "settings": {
+            "tone": 1.5,
+            "ampDrive": 0.3,
+            "ampBass": 4.0,
+            "ampMid": 4.0,
+            "ampMidFreq": 900.0,
+            "ampOn": 1.0,
+            "pick": 0.08,
+            "attack": 4.0,
+            "level": 1.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "body": 0.0,
+            "buzz": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "ampBlend": 0.600000023841858,
+            "ampTreble": 0.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Muted Motown",
+          "settings": {
+            "tone": -3.0,
+            "pick": 0.25,
+            "level": 5.0,
+            "mute": 0.6,
+            "body": 4.0,
+            "sustain": 0.6,
+            "attack": 0.0,
+            "attackEq": 0.5,
+            "buzz": 0.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "ampDrive": 0.300000011920929,
+            "ampBlend": 0.600000023841858,
+            "ampBass": 0.0,
+            "ampMid": 0.0,
+            "ampMidFreq": 700.0,
+            "ampTreble": 0.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Growl Drive",
+          "settings": {
+            "attack": 2.0,
+            "buzz": 4.0,
+            "ampDrive": 0.85,
+            "ampBlend": 0.8,
+            "ampMid": 6.0,
+            "ampMidFreq": 1000.0,
+            "ampTreble": 3.0,
+            "ampLevel": 0.0,
+            "ampOn": 1.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "tone": 0.0,
+            "body": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "level": 0.0,
+            "ampBass": 0.0
+          }
+        },
+        {
+          "name": "Fretless Smooth",
+          "settings": {
+            "attack": -6.0,
+            "tone": -2.0,
+            "sustain": 1.6,
+            "slideTime": 0.2,
+            "level": 5.0,
+            "fretless": 1.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "body": 0.0,
+            "buzz": 0.0,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "ampDrive": 0.300000011920929,
+            "ampBlend": 0.600000023841858,
+            "ampBass": 0.0,
+            "ampMid": 0.0,
+            "ampMidFreq": 700.0,
+            "ampTreble": 0.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Dub Deep",
+          "settings": {
+            "attack": -10.0,
+            "tone": -5.0,
+            "level": 1.5,
+            "body": 6.0,
+            "ampDrive": 0.15,
+            "ampBass": 8.0,
+            "ampTreble": -8.0,
+            "ampOn": 1.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "buzz": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "ampBlend": 0.600000023841858,
+            "ampMid": 0.0,
+            "ampMidFreq": 700.0,
+            "ampLevel": 0.0
+          }
+        },
+        {
+          "name": "Clanky Rock",
+          "settings": {
+            "attack": 6.0,
+            "tone": 1.5,
+            "ampDrive": 0.5,
+            "ampBass": 3.0,
+            "ampTreble": 4.0,
+            "ampOn": 1.0,
+            "buzz": 6.0,
+            "ampMid": 3.0,
+            "ampMidFreq": 1500.0,
+            "pick": 0.0,
+            "mute": 0.0,
+            "attackEq": 0.5,
+            "body": 0.0,
+            "sustain": 1.0,
+            "slideTime": 0.119999997317791,
+            "tap": -14.0,
+            "slideHold": 0.800000011920929,
+            "outFrets": 7.0,
+            "tune": 0.0,
+            "level": 0.0,
+            "ampBlend": 0.600000023841858,
+            "ampLevel": 0.0
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Right Hand",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "pick",
+            "text": "Pluck",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "mute",
+            "text": "Palm Mute",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Attack",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "attack",
+            "text": "Attack",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "attackEq",
+            "text": "Evenness",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Tone",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "tone",
+            "text": "Tone",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "body",
+            "text": "Body",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "buzz",
+            "text": "Fret Buzz",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Sustain",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "sustain",
+            "text": "Sustain",
+            "size": "large"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Left Hand",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "slideTime",
+            "text": "Slide Time",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "slideHold",
+            "text": "Slide Hold",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "tap",
+            "text": "Fret Tap",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "outFrets",
+            "text": "Out Frets",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "Setup",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 12,
+            "property": "tune",
+            "text": "Tune",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 13,
+            "property": "level",
+            "text": "Level",
+            "size": "large"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Amp",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 14,
+            "property": "ampDrive",
+            "text": "Drive",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 16,
+            "property": "ampBass",
+            "text": "Bass",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 17,
+            "property": "ampMid",
+            "text": "Mid",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 18,
+            "property": "ampMidFreq",
+            "text": "Mid Freq",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 19,
+            "property": "ampTreble",
+            "text": "Treble",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 15,
+            "property": "ampBlend",
+            "text": "Blend",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 20,
+            "property": "ampLevel",
+            "text": "Level",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "electric-bass"
+      }
+    },
+    {
       "type": "carveGabberKick",
       "name": "Kick Designer",
       "params": [
