@@ -88,9 +88,9 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
         if (refreshing)
             return;
 
-        if (auto* target = getPlugin())
+        if (auto* vocal = getPlugin())
             if (const int index = characterBox.getSelectedItemIndex(); index >= 0)
-                target->applyCharacter (index);
+                vocal->applyCharacter (index);
     };
     addAndMakeVisible (characterBox);
 
@@ -103,9 +103,9 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
         if (refreshing)
             return;
 
-        if (auto* target = getPlugin())
+        if (auto* vocal = getPlugin())
         {
-            auto& parameter = *target->vowelPreset;
+            auto& parameter = *vocal->vowelPreset;
             parameter.parameterChangeGestureBegin();
             parameter.setParameter ((float) juce::jmax (0, vowelBox.getSelectedItemIndex()), juce::sendNotification);
             parameter.parameterChangeGestureEnd();
@@ -125,8 +125,8 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
     lyricEditor.onReturnKey = [this] { commitLyric(); unfocusAllComponents(); };
     lyricEditor.onEscapeKey = [this]
     {
-        if (auto* target = getPlugin())
-            lyricEditor.setText (target->getLiveLyric(), juce::dontSendNotification);
+        if (auto* vocal = getPlugin())
+            lyricEditor.setText (vocal->getLiveLyric(), juce::dontSendNotification);
 
         unfocusAllComponents();
     };
