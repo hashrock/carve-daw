@@ -206,7 +206,7 @@ impl Font {
 // Reading a file: tsf_load.
 
 fn timecents_to_secs_f(timecents: f32) -> f32 {
-    2.0f32.powf(timecents / 1200.0)
+    (timecents / 1200.0).exp2()
 }
 
 fn decibels_to_gain(db: f32) -> f32 {

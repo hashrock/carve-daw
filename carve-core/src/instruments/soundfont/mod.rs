@@ -10,7 +10,9 @@
 //!
 //! The arithmetic is the C's as carve-daw compiles it, in C++: where tsf.h
 //! calls `log` or `log10` on a float, C++ picks the float overload, so these
-//! are f32 here; `pow` on doubles stays f64.
+//! are f32 here; `pow` on doubles stays f64. A power of two is `exp2`, as
+//! LLVM would make it anyway and as SoundFontKernel.cpp now writes it for
+//! every compiler.
 
 pub mod font;
 
@@ -36,15 +38,15 @@ const SEG_RELEASE: u8 = 6;
 const SEG_DONE: u8 = 7;
 
 fn timecents_to_secs_d(timecents: f64) -> f64 {
-    2.0f64.powf(timecents / 1200.0)
+    (timecents / 1200.0).exp2()
 }
 
 fn timecents_to_secs_f(timecents: f32) -> f32 {
-    2.0f32.powf(timecents / 1200.0)
+    (timecents / 1200.0).exp2()
 }
 
 fn cents_to_hertz(cents: f32) -> f32 {
-    8.176 * 2.0f32.powf(cents / 1200.0)
+    8.176 * (cents / 1200.0).exp2()
 }
 
 fn decibels_to_gain(db: f32) -> f32 {

@@ -1,6 +1,7 @@
 #include "SoundFontKernel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <mutex>
@@ -8,6 +9,37 @@
 #include <utility>
 
 #include <carve_effects.h>
+
+// TinySoundFont's pow calls, with a power of two written out as exp2.
+// clang and rustc (both LLVM) rewrite pow (2, x) into exp2 by themselves,
+// MSVC and GCC call pow, and the two differ in the last bit now and then
+// (Windows' --check-rust-ports caught it); written out, every compiler calls
+// what carve-core's port does. A power of ten stays a pow of a constant 10,
+// which LLVM turns into exp10 exactly where it does for the port.
+namespace
+{
+    double tsfPow (double base, double exponent)
+    {
+        return juce::exactlyEqual (base, 2.0) ? std::exp2 (exponent) : juce::exactlyEqual (base, 10.0) ? std::pow (10.0, exponent) : std::pow (base, exponent);
+    }
+
+    float tsfPowf (float base, float exponent)
+    {
+        return juce::exactlyEqual (base, 2.0f) ? std::exp2 (exponent) : juce::exactlyEqual (base, 10.0f) ? std::pow (10.0f, exponent) : std::pow (base, exponent);
+    }
+} // namespace
+
+// tsf.h takes all of its maths from these when every one is defined, and
+// otherwise from math.h; the rest are what it would pick itself.
+#include <math.h>
+#define TSF_POW   tsfPow
+#define TSF_POWF  tsfPowf
+#define TSF_EXPF  expf
+#define TSF_LOG   log
+#define TSF_TAN   tan
+#define TSF_LOG10 log10
+#define TSF_SQRT  sqrt
+#define TSF_SQRTF sqrtf
 
 // The one translation unit that compiles TinySoundFont's implementation.
 #if defined (__clang__)
