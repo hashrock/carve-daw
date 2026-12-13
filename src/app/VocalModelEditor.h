@@ -6,6 +6,7 @@
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
+#include "LayoutPage.h"
 #include "PresetManager.h"
 #include "model/SongModel.h"
 #include "plugins/InstrumentTargets.h"
@@ -14,10 +15,9 @@ namespace carve::app
 {
 
 // The modelled singer's editor: its knobs, grouped by the part of the body
-// they act on, as on the prototype's "voice design" panel -- the body's size,
-// the folds and the breath, the throat, the nose, the mouth, how it sings,
-// and the microphone and room after it. Above them, the characters (a set of
-// knob positions each), the vowel shapes, and the lyric a live key sings.
+// they act on, built from its layout table (VocalModelKernel::editorLayout,
+// which the web playground draws too). Above them, the characters (a set of
+// knob positions each) and the lyric a live key sings.
 //
 // The words of the song are the notes' lyrics, typed in the piano roll.
 class VocalModelEditor : public InstrumentEditorBase<plugins::VocalModelTarget>
@@ -41,9 +41,9 @@ private:
 
     void refreshFromPlugin (Plugin&) override;
 
-    KnobPage page;
-    juce::Label characterLabel, vowelLabel, lyricLabel, hint, status;
-    juce::ComboBox characterBox, vowelBox;
+    LayoutPage page;
+    juce::Label characterLabel, lyricLabel, hint, status;
+    juce::ComboBox characterBox;
     juce::TextEditor lyricEditor;
     bool refreshing = false;
 

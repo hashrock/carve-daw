@@ -86,6 +86,66 @@ const std::array<kernels::ParameterInfo, 25> VocalModelKernel::parameters {{
     { "speed", "speed", "Speed", 0.5f, 2.0f, 0.0f, 0.6309f, 1.0f, times, plain },   // log 0.5 / log (0.5 / 1.5)
 }};
 
+namespace
+{
+    using namespace kernels::layout;
+    using K = VocalModelKernel;
+
+    // Grouped by the part of the body each acts on, as on the prototype's
+    // "voice design" panel: the body's size, the folds and the breath, the
+    // throat, the nose, the mouth, then how it sings, and the microphone and
+    // room after it. The character menu, the live lyric and what it sings
+    // now are the editor's own (app/VocalModelEditor.h).
+    constexpr Item vocalModelItems[] {
+        section ("Body"),
+            knob (K::tractLength, "Tract", Size::large),
+            knob (K::fold, "Folds", Size::medium),
+            knob (K::resonance, "Resonance", Size::medium),
+
+        section ("Folds & Breath"),
+            knob (K::breath, "Breath", Size::large),
+            knob (K::press, "Press", Size::medium),
+            knob (K::registerMix, "Register", Size::medium),
+            knob (K::jitter, "Jitter", Size::small),
+            knob (K::shimmer, "Shimmer", Size::small),
+
+        section ("Throat"),
+            knob (K::throat, "Width", Size::medium),
+            knob (K::pharynx, "Length", Size::medium),
+            knob (K::twang, "Twang", Size::medium),
+
+        section ("Nose"),
+            knob (K::nasal, "Nasal", Size::medium),
+
+        pageRow(),
+
+        section ("Mouth"),
+            choice (K::vowelPreset, "Original|Standard", "", NEEDS_TRANS ("The vowels' shapes")),
+            knob (K::clarity, "Clarity", Size::medium),
+
+        section ("Singing"),
+            knob (K::strength, "Expression", Size::large),
+            knob (K::speed, "Speed", Size::medium),
+            knob (K::vibrato, "Vibrato", Size::medium),
+            knob (K::vibratoRate, "Vib Rate", Size::small),
+            knob (K::drift, "Drift", Size::small),
+
+        section ("Mic & Room"),
+            knob (K::brightness, "Bright", Size::medium),
+            knob (K::body, "Body", Size::small),
+            knob (K::ring, "Ring", Size::small),
+            knob (K::air, "Air", Size::small),
+            knob (K::reverb, "Room", Size::medium),
+            knob (K::volume, "Volume", Size::large),
+    };
+
+    static_assert (vocal::numVowelPresets == 2, "the Mouth menu names each vowel preset");
+} // namespace
+
+const kernels::layout::EditorLayout VocalModelKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "vocal-model", .parameters = parameters, .items = vocalModelItems
+};
+
 VocalModelKernel::Shared::Shared()
     : table (new std::atomic<const Plan*>[(size_t) maxPlans])
 {

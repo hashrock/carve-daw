@@ -30,6 +30,7 @@
 #include "plugins/ElectricBassKernel.h"
 #include "plugins/PianoKernel.h"
 #include "kernels/sampler/Sampler.h"
+#include "plugins/VocalModelKernel.h"
 
 using namespace carve;
 
@@ -203,6 +204,10 @@ CARVE_STORY ("Generators", "LayoutPage")
     // The Sampler's table: its level, all the web playground has beside the
     // sample it plays (the app's sampler view is its own).
     story.add ("Sampler", editor (kernels::sampler::Sampler::editorLayout));
+
+    // The Modelled Voice's knobs: the panel the app's editor puts under its
+    // character menu and live lyric.
+    story.add ("Modelled Voice", editor (plugins::VocalModelKernel::editorLayout));
 }
 
 // The effects with a layout table: what their window shows above its preset

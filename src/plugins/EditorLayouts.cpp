@@ -28,6 +28,7 @@
 #include "PianoKernel.h"
 #include "BassModelKernel.h"
 #include "SoundFontKernel.h"
+#include "VocalModelKernel.h"
 
 namespace carve::plugins
 {
@@ -64,6 +65,7 @@ namespace
         &kernels::sampler::Sampler::editorLayout,
         &soundfont::SoundFontKernel::editorLayout,
         &kernels::breakslicer::BreakSlicer::editorLayout,
+        &VocalModelKernel::editorLayout,
     };
 } // namespace
 

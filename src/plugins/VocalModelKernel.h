@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "VocalModelEngine.h"
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "voice/VocalModel.h"
 #include "voice/VocalScore.h"
@@ -46,6 +47,10 @@ public:
     };
 
     static const std::array<kernels::ParameterInfo, 25> parameters;
+
+    // The editor's knobs as data (kernels/plugin/EditorLayout.h), for the app
+    // and the web playground.
+    static const kernels::layout::EditorLayout editorLayout;
 
     // A note's movements, relative to the note's start.
     struct Plan

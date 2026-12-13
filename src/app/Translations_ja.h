@@ -1149,6 +1149,9 @@ R"ja(
 "Playing style" = "弾き方"
 "What a note played over a held one does" = "押さえたままの音に重ねて弾いた音をどう鳴らすか"
 
+// VocalModelKernel.cpp (the Modelled Voice's layout table)
+"The vowels' shapes" = "母音の口の形"
+
 // SlateEditor.cpp, SoundFontEditor.cpp, SoundFontEditor.h
 "What LFO 1 moves" = "LFO 1 が動かすもの"
 "Wave" = "波形"

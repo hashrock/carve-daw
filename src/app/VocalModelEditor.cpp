@@ -4,65 +4,13 @@ namespace carve::app
 {
 
 VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
-    : InstrumentEditorBase (std::move (ref), Presets::bar)
+    : InstrumentEditorBase (std::move (ref), Presets::bar),
+      page (plugins::VocalModelKernel::editorLayout,
+            std::make_shared<EngineLayoutParameters> ([this] (int index) -> plugins::Parameter&
+                                                      { return edited().getParameter ((size_t) index); },
+                                                      [this] { return isPluginAlive(); }))
 {
     auto& singer = edited();
-    auto isAlive = [this] { return isPluginAlive(); };
-    using S = KnobSize;
-
-    auto knob = [&isAlive] (plugins::ParameterPtr parameter, const juce::String& name, KnobSize size)
-    {
-        return std::make_unique<ParameterKnob> (*parameter, name, size, isAlive);
-    };
-
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Body"));
-        s.addKnob (knob (singer.tractLength, "Tract", S::large));
-        s.addKnob (knob (singer.fold, "Folds", S::medium));
-        s.addKnob (knob (singer.resonance, "Resonance", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Folds & Breath"));
-        s.addKnob (knob (singer.breath, "Breath", S::large));
-        s.addKnob (knob (singer.press, "Press", S::medium));
-        s.addKnob (knob (singer.registerMix, "Register", S::medium));
-        s.addKnob (knob (singer.jitter, "Jitter", S::small));
-        s.addKnob (knob (singer.shimmer, "Shimmer", S::small));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Throat"));
-        s.addKnob (knob (singer.throat, "Width", S::medium));
-        s.addKnob (knob (singer.pharynx, "Length", S::medium));
-        s.addKnob (knob (singer.twang, "Twang", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Nose"));
-        s.addKnob (knob (singer.nasal, "Nasal", S::medium));
-    }
-
-    page.newRow();
-
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Mouth"));
-        s.addKnob (knob (singer.clarity, "Clarity", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Singing"));
-        s.addKnob (knob (singer.strength, "Expression", S::large));
-        s.addKnob (knob (singer.speed, "Speed", S::medium));
-        s.addKnob (knob (singer.vibrato, "Vibrato", S::medium));
-        s.addKnob (knob (singer.vibratoRate, "Vib Rate", S::small));
-        s.addKnob (knob (singer.drift, "Drift", S::small));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Mic & Room"));
-        s.addKnob (knob (singer.brightness, "Bright", S::medium));
-        s.addKnob (knob (singer.body, "Body", S::small));
-        s.addKnob (knob (singer.ring, "Ring", S::small));
-        s.addKnob (knob (singer.air, "Air", S::small));
-        s.addKnob (knob (singer.reverb, "Room", S::medium));
-        s.addKnob (knob (singer.volume, "Volume", S::large));
-    }
 
     addAndMakeVisible (page);
 
@@ -75,7 +23,6 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
     };
 
     setUpLabel (characterLabel, "Character");
-    setUpLabel (vowelLabel, "Vowels");
     setUpLabel (lyricLabel, "Keys sing");
 
     for (int i = 0; i < voice::vocal::numCharacters; ++i)
@@ -93,25 +40,6 @@ VocalModelEditor::VocalModelEditor (plugins::PluginRef ref)
                 vocal->applyCharacter (index);
     };
     addAndMakeVisible (characterBox);
-
-    for (int i = 0; i < voice::vocal::numVowelPresets; ++i)
-        vowelBox.addItem (voice::vocal::getVowelPreset (i).name, i + 1);
-
-    vowelBox.setWantsKeyboardFocus (false);
-    vowelBox.onChange = [this]
-    {
-        if (refreshing)
-            return;
-
-        if (auto* vocal = getPlugin())
-        {
-            auto& parameter = *vocal->vowelPreset;
-            parameter.parameterChangeGestureBegin();
-            parameter.setParameter ((float) juce::jmax (0, vowelBox.getSelectedItemIndex()), juce::sendNotification);
-            parameter.parameterChangeGestureEnd();
-        }
-    };
-    addAndMakeVisible (vowelBox);
 
     lyricEditor.setFont (uiFont (fonts::small));
     lyricEditor.setTextToShowWhenEmpty (model::Note::getDefaultLyric(), juce::Colour (0xff6e6e78));
@@ -166,8 +94,6 @@ void VocalModelEditor::resized()
 
     place (characterLabel, 64);
     place (characterBox, 120);
-    place (vowelLabel, 50);
-    place (vowelBox, 100);
     place (lyricLabel, 66);
     place (lyricEditor, 140);
     status.setBounds (strip);
@@ -200,11 +126,6 @@ void VocalModelEditor::refreshControls()
         else
             characterBox.setSelectedId (0, juce::dontSendNotification);
     }
-
-    const int vowels = juce::roundToInt (singer->vowelPreset->getCurrentValue());
-
-    if (vowels != vowelBox.getSelectedItemIndex())
-        vowelBox.setSelectedItemIndex (vowels, juce::dontSendNotification);
 
     if (! lyricEditor.hasKeyboardFocus (true) && lyricEditor.getText() != singer->getLiveLyric())
         lyricEditor.setText (singer->getLiveLyric(), juce::dontSendNotification);

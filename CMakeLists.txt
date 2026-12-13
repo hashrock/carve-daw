@@ -1782,6 +1782,9 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/plugins/PianoModel.cpp
         src/plugins/BassModelKernel.cpp
         src/plugins/BassModel.cpp
+        src/plugins/VocalModelKernel.cpp
+        src/plugins/VocalModelEngine.cpp
+        src/voice/VocalModel.cpp
         src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
         # The Wavetable editor's synth: the kernel's, with no engine.
         src/devhost/StandaloneWavetable.cpp
