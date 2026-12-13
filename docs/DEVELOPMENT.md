@@ -13,7 +13,7 @@
 ./run.sh --sync-test    # プロパティテスト (エンジンに同期した結果)
 ./run.sh --playground   # UI Playground (コンポーネント単体の表示、下記)
 ./run.sh --check        # 速い検査一式 (下の「検査」)
-./run.sh --check-full   # PR の前に: --check + エンジンを使う検査とビルド確認
+./run.sh --check-full   # 大きな変更の前後に: --check + エンジンを使う検査とビルド確認
 ./run.sh --sanitize address --test   # テスト / レンダラを Sanitizer 付きで (下記「Sanitizer」)
 ```
 
@@ -23,7 +23,9 @@
 
 Mac では JUCE のモジュール (`src/JucePch.h`) をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
 全ソースの先頭に入るので、JUCE の `#include` を書き忘れても Mac では通って
-しまう。確かめるときは `-DCARVE_USE_PCH=OFF` で (Linux / Windows は既定で OFF)。
+しまう。`./run.sh --check` の `scripts/check-no-pch.py` が、変えたソースを PCH なしで構文だけ
+コンパイルして見つける (下の「検査」)。全部なら `scripts/check-no-pch.py --all` (8 並列で 40 秒ほど)
+か `-DCARVE_USE_PCH=OFF` のビルドで (Linux / Windows は既定で OFF)。
 
 ccache があれば自動で使い、`base_dir` でチェックアウト (worktree) 間でキャッシュを
 共有する (`CARVE_USE_CCACHE`)。ただし PCH だけは共有しない。clang の PCH は作ったときの
@@ -200,8 +202,19 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 
 ```sh
 ./run.sh --check        # 速い: 数分 (ビルド済みなら 1〜2 分)
-./run.sh --check-full   # PR の前に: --check + エンジンを使うもの
+./run.sh --check-full   # --check + エンジンを使うもの
 ```
+
+### main へのマージ
+
+PR は作らず、main に直接マージする。Mac でビルドが通り、`./run.sh --check` が通ったら
+`git fetch && git merge origin/main` (rebase はしない) をして、もう一度確かめてから
+`git push origin HEAD:main`。CI の結果は待たない。CI は push のあとに走る確認で、
+落ちたら気づいた人がすぐ main で直す。
+
+CI の Linux / Windows のビルドでしか落ちなかったものは、`--check` が手元で落とすようにしてある
+(`check-no-pch.py` と `check-shadow.py`)。新しい種類の「CI でだけ落ちる」に出会ったら、
+直したうえで同じように手元の検査を足す (AGENTS.md の「規則と、それを守らせるもの」)。
 
 `--check` の中身:
 
@@ -225,6 +238,19 @@ CI (`.github/workflows/test.yml` ほか) と同じ検査を手元で 1 コマン
 - `scripts/check-tidy.sh`: origin/main から変えた `.cpp` に clang-tidy (`.clang-tidy`) をかける。
   `build/compile_commands.json` を使うので、先に `build` を configure しておく。
   ツリー全体で指摘ゼロの状態にしてあるので、出たら直すか、理由を書いて `NOLINT` にする
+- `scripts/check-no-pch.py`: origin/main から変えたソース (変えたヘッダは隣の `.cpp` で) を、
+  ビルドと同じコマンドから PCH だけ抜いて `-fsyntax-only` でコンパイルする。Mac の PCH が隠す
+  `#include` 漏れを、CI の `no-pch.yml` や Linux / Windows のビルドより先に見つける。
+  `build/compile_commands.json` とビルドが生成するヘッダ (`CarveInstrumentData.h` など) を読むので、
+  `build` を一度ビルドしておく。1 ファイル 1〜3 秒、8 並列。`--all` で全部 (40 秒ほど)
+- `scripts/check-shadow.py`: 同じソースを libclang (Homebrew の llvm、Linux なら `python3-clang`)
+  で読み、メソッドの中のローカル変数・引数が、そのクラス・基底クラス (JUCE のも、private も)・
+  囲むクラスのデータメンバーと同じ名前でないかを見る。GCC の `-Wshadow` と MSVC の C4458 は
+  これをエラーにするが、Mac の clang は自分のクラスのメンバーしか見ない。規則は CI で実際に
+  落ちたものと、今の main が両方で通ることに合わせた: static メソッドは見ない、ラムダは中の
+  メソッドとして見る、囲むクラスのメンバーは MSVC に合わせて見るがコンストラクタの引数は
+  見ない、`#pragma GCC diagnostic ignored "-Wshadow"` で囲った include (`CtdDecoder.h`) は
+  見ない。libclang が無ければ飛ばす。`--all` で全部 (40 秒ほど)
 - `carve-tests` (`build-tests` を Debug でビルド。`--test` と同じ)
 - `scripts/check-specs.sh`: `spec/*.qnt` の Quint モデル。quint が無ければ飛ばす
 
@@ -275,7 +301,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 |---|---|---|---|
 | `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-reinitialise` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
 | `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
-| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れを PR のうちに見つける) | 温まっていれば数分、冷えていると 30 分前後 |
+| `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れの、全ソースでの確認。変えたソースは手元の `check-no-pch.py` が先に見る) | 温まっていれば数分、冷えていると 30 分前後 |
 
 `carve-tests` ジョブのビルドは RelWithDebInfo + `-O1` + `JUCE_FORCE_DEBUG` (jassert が生きていて、
 同期のたびに `sync::findSyncProblems` も assert される)。手元の `--check-full` は Release なので、
