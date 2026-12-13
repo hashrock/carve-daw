@@ -12,11 +12,13 @@ namespace carve::app
 {
 
 // What an effect's preview pictures read (EffectPreviewGraphs.h): the
-// signals of the latest render, where the playhead is, and the track shown
-// beside the effect. EffectPreviewSource renders them from the song; the
-// playground's stories make them up. Broadcasts a change when any of it
+// signals of the latest render, where the playhead is, the song's beats (a
+// dynamics graph shows half a bar, plugins::dynamicsWindowAt), and the track
+// shown beside the effect. EffectPreviewSource renders them from the song;
+// the playground's stories make them up. Broadcasts a change when any of it
 // does, the playhead excepted (the pictures follow that on their own timers).
-class EffectPreviewFeed : public juce::ChangeBroadcaster
+class EffectPreviewFeed : public juce::ChangeBroadcaster,
+                          public plugins::BeatGrid
 {
 public:
     ~EffectPreviewFeed() override = default;

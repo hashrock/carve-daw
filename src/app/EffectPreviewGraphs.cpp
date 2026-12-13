@@ -23,10 +23,6 @@ namespace
     constexpr float floorDb = -60.0f;
     constexpr float maxReductionDb = 24.0f;
 
-    // The detector's history: run this long before what is shown, so its
-    // envelope has settled where the picture starts.
-    constexpr double warmUpSeconds = 2.0;
-
     // The dynamics graph's legend, in a row of its own under the seconds.
     constexpr float legendHeight = 16.0f;
 
@@ -45,9 +41,6 @@ namespace
         const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
         g.drawText (name, row.removeFromLeft (width), juce::Justification::centredLeft);
     }
-
-    // A level per this many samples: a few milliseconds at a preview's rate.
-    constexpr int stepSamples = 256;
 
     // The spectra's own scale, apart from the EQ's gain axis.
     constexpr float spectrumTopDb = -6.0f;
@@ -104,59 +97,65 @@ void DynamicsPreviewGraph::recompute()
     const auto generation = source != nullptr ? source->getGeneration() : 0;
     const auto overlay = source != nullptr ? source->getOverlay() : juce::String();
     auto values = parameters != nullptr ? parameters() : std::vector<float>();
-    const auto from = std::max (0.0, playhead - secondsBefore);
+
+    // The half bar holding the playhead. It stands while the playhead
+    // crosses it, so playback redraws only the playhead's line until the
+    // window jumps to the next half bar: nothing scrolls or flickers.
+    const auto next = source != nullptr ? plugins::dynamicsWindowAt (*source, playhead) : plugins::DynamicsWindow {};
+    const auto sameWindow = hasWindow && juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
+                         && juce::exactlyEqual (next.toSeconds, window.toSeconds);
+    hasWindow = source != nullptr;
 
     if (signals == nullptr || previewer == nullptr || signals->input.empty())
     {
+        window = next;
         if (! shown.inputDb.empty())
         {
             shown = {};
             overlayDb.clear();
-            repaint();
         }
-        return;
-    }
-
-    // Nothing has moved: the picture stands. The window steps a few
-    // milliseconds at a time, so playback redraws it smoothly.
-    const auto rate = signals->sampleRate;
-    const auto steppedFrom = std::floor (from * rate / stepSamples) * stepSamples / rate;
-    if (values == shownWith && generation == shownGeneration && juce::exactlyEqual (steppedFrom, shownFrom)
-        && overlay == shownOverlay && ! shown.inputDb.empty())
-    {
         repaint();
         return;
     }
 
+    if (values == shownWith && generation == shownGeneration && sameWindow && overlay == shownOverlay
+        && ! shown.inputDb.empty())
+    {
+        repaint();
+        return;
+    }
+    window = next;
+
     // In the render's own samples: it covers a stretch around the playhead,
     // from song sample signals->start.
-    const auto start = (std::int64_t) std::llround (steppedFrom * rate) - signals->start;
-    const auto end = start + (std::int64_t) ((secondsBefore + secondsAfter) * rate);
+    const auto rate = signals->sampleRate;
+    const auto step = std::max (1, (int) std::lround (plugins::dynamicsStepSeconds * rate));
+    const auto start = (std::int64_t) std::llround (window.fromSeconds * rate) - signals->start;
+    const auto end = (std::int64_t) std::llround (window.toSeconds * rate) - signals->start;
     // The overlay is what the detector hears when it is the sidechain's source.
-    const auto fedToSidechain = source != nullptr && overlay.isNotEmpty() && overlay == source->getSidechainSource();
+    const auto fedToSidechain = overlay.isNotEmpty() && overlay == source->getSidechainSource();
     const auto side = fedToSidechain ? std::span<const float> (signals->overlay) : std::span<const float>();
 
     shown = plugins::previewDynamics (*previewer, values, rate, signals->input, side, start, end,
-                                      (std::int64_t) (warmUpSeconds * rate), stepSamples);
+                                      (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate), step);
     shown.startSeconds += (double) signals->start / rate;
     overlayDb.clear();
     if (! signals->overlay.empty())
         for (auto at = std::max<std::int64_t> (0, start); at < std::min<std::int64_t> (end, (std::int64_t) signals->overlay.size());
-             at += stepSamples)
+             at += step)
             overlayDb.push_back (peakDb (std::span<const float> (signals->overlay).subspan (
-                (size_t) at, (size_t) std::min<std::int64_t> (stepSamples, (std::int64_t) signals->overlay.size() - at))));
+                (size_t) at, (size_t) std::min<std::int64_t> (step, (std::int64_t) signals->overlay.size() - at))));
 
     shownWith = std::move (values);
     shownGeneration = generation;
-    shownFrom = steppedFrom;
     shownOverlay = overlay;
     repaint();
 }
 
 juce::Rectangle<float> DynamicsPreviewGraph::plotArea() const
 {
-    // Room on the left for the levels, on the right for the last second's
-    // label, and under it for the seconds and the legend.
+    // Room on the left for the levels, on the right for the last beat's
+    // label, and under it for the beats and the legend.
     return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
         .withTrimmedBottom (14.0f + legendHeight);
 }
@@ -172,6 +171,32 @@ float DynamicsPreviewGraph::reductionToY (float db) const
     const auto area = plotArea();
     return juce::jmap (juce::jlimit (0.0f, maxReductionDb, db), 0.0f, maxReductionDb, area.getY(),
                        area.getY() + area.getHeight() * 0.5f);
+}
+
+float DynamicsPreviewGraph::timeToX (double seconds) const
+{
+    const auto area = plotArea();
+    const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
+    return area.getX() + area.getWidth() * (float) ((seconds - window.fromSeconds) / span);
+}
+
+std::optional<float> DynamicsPreviewGraph::peakOver (const std::vector<float>& values, double from, double to) const
+{
+    if (values.empty() || shown.step <= 0 || shown.sampleRate <= 0.0)
+        return std::nullopt;
+
+    const auto stepSeconds = (double) shown.step / shown.sampleRate;
+    const auto first = (std::int64_t) std::floor ((from - shown.startSeconds) / stepSeconds);
+    // At least the step under `from`, for a pixel narrower than a step.
+    const auto end = std::max (first + 1, (std::int64_t) std::ceil ((to - shown.startSeconds) / stepSeconds));
+    const auto size = (std::int64_t) values.size();
+    if (end <= 0 || first >= size)
+        return std::nullopt;
+
+    auto most = values[(size_t) std::max<std::int64_t> (0, first)];
+    for (auto i = std::max<std::int64_t> (0, first); i < std::min (end, size); ++i)
+        most = std::max (most, values[(size_t) i]);
+    return most;
 }
 
 void DynamicsPreviewGraph::paint (juce::Graphics& g)
@@ -190,23 +215,39 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
                     juce::Justification::centredRight);
     }
 
-    const auto total = secondsBefore + secondsAfter;
-    const auto timeToX = [&] (double seconds)
-    { return area.getX() + area.getWidth() * (float) ((seconds - shownFrom) / total); };
-
-    // A line a second, with the seconds ahead of the playhead.
-    for (int s = 0; s <= (int) total; ++s)
+    if (hasWindow && source != nullptr)
     {
-        const auto t = std::ceil (shownFrom) + s;
-        const auto x = timeToX (t);
-        if (x < area.getX() || x > area.getRight())
-            continue;
-        g.setColour (grid);
-        g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
-        const auto ahead = t - playhead;
+        // How long a 16th note is here, at the right end of the beats' row:
+        // the scale to read an attack or a transient against.
+        const auto beats = window.toBeat - window.fromBeat;
+        const auto sixteenthMs = beats > 0.0 ? 1000.0 * (window.toSeconds - window.fromSeconds) / (4.0 * beats) : 0.0;
+        const auto scaleText = TRANS ("1/16 = <ms> ms").replace ("<ms>", juce::String (juce::roundToInt (sixteenthMs)));
+        const auto scaleWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), scaleText) + 4.0f;
+        const juce::Rectangle<float> scale (area.getRight() + 12.0f - scaleWidth, area.getBottom(), scaleWidth, 14.0f);
         g.setColour (text);
-        g.drawText ((ahead >= 0 ? "+" : "") + juce::String (ahead, 0) + "s",
-                    juce::Rectangle<float> (x - 20.0f, area.getBottom(), 40.0f, 14.0f), juce::Justification::centred);
+        g.drawText (scaleText, scale, juce::Justification::centredRight);
+
+        // A line a 16th note, brighter on the beat, and the beats named as
+        // the song counts them: bar.beat, from 1.
+        for (auto beat = std::ceil (window.fromBeat * 4.0 - 1.0e-6) / 4.0; beat < window.toBeat - 1.0e-6; beat += 0.25)
+        {
+            if (beat < 0.0)
+                continue;
+            const auto x = timeToX (source->secondsAt (beat));
+            const auto onBeat = std::abs (beat - std::round (beat)) < 1.0e-6;
+            g.setColour (onBeat ? grid.brighter (0.25f) : grid);
+            g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+            if (! onBeat)
+                continue;
+            const auto bar = source->barAt (beat);
+            const auto name = juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1);
+            const juce::Rectangle<float> label (x - 20.0f, area.getBottom(), 40.0f, 14.0f);
+            if (label.getRight() <= scale.getX())
+            {
+                g.setColour (text);
+                g.drawText (name, label, juce::Justification::centred);
+            }
+        }
     }
 
     if (shown.inputDb.empty())
@@ -218,57 +259,74 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         return;
     }
 
-    const auto stepSeconds = (double) shown.step / shown.sampleRate;
-    const auto xOf = [&] (size_t i) { return timeToX (shown.startSeconds + (double) i * stepSeconds); };
+    // A column a pixel, each the peak of the millisecond steps under it: a
+    // transient's first milliseconds stay as sharp as the screen can draw.
+    const auto span = window.toSeconds - window.fromSeconds;
+    const auto secondsOf = [&] (float x) { return window.fromSeconds + span * (double) ((x - area.getX()) / area.getWidth()); };
+    juce::Path output, overlayLine, reduction;
+    bool outputStarted = false, overlayStarted = false;
+    juce::RectangleList<float> input;
+    for (auto x = std::floor (area.getX()); x < area.getRight(); x += 1.0f)
+    {
+        const auto from = secondsOf (x), to = secondsOf (x + 1.0f);
+        const auto mid = x + 0.5f;
+        if (const auto db = peakOver (shown.inputDb, from, to))
+        {
+            const auto y = levelToY (*db);
+            input.addWithoutMerging ({ x, y, 1.0f, area.getBottom() - y });
+        }
+        // A path's first point starts it (Path::isEmpty stays true until a
+        // line is added, so it cannot tell).
+        const auto addTo = [mid] (juce::Path& path, bool& started, float y)
+        {
+            if (started)
+                path.lineTo (mid, y);
+            else
+                path.startNewSubPath (mid, y);
+            started = true;
+        };
+        if (const auto db = peakOver (shown.outputDb, from, to))
+            addTo (output, outputStarted, levelToY (*db));
+        if (const auto db = peakOver (overlayDb, from, to))
+            addTo (overlayLine, overlayStarted, levelToY (*db));
+        if (const auto db = peakOver (shown.reductionDb, from, to))
+        {
+            if (reduction.isEmpty())
+                reduction.startNewSubPath (mid, area.getY());
+            reduction.lineTo (mid, reductionToY (*db));
+        }
+    }
 
     // The input, filled up from the floor.
-    juce::Path input;
-    input.startNewSubPath (xOf (0), area.getBottom());
-    for (size_t i = 0; i < shown.inputDb.size(); ++i)
-        input.lineTo (xOf (i), levelToY (shown.inputDb[i]));
-    input.lineTo (xOf (shown.inputDb.size() - 1), area.getBottom());
-    input.closeSubPath();
     g.setColour (inputColour);
-    g.fillPath (input);
+    g.fillRectList (input);
 
-    const auto line = [&] (const std::vector<float>& values, auto&& toY, juce::Colour colour, float thickness)
-    {
-        juce::Path path;
-        for (size_t i = 0; i < values.size(); ++i)
-        {
-            const juce::Point<float> p { xOf (i), toY (values[i]) };
-            if (i == 0)
-                path.startNewSubPath (p);
-            else
-                path.lineTo (p);
-        }
-        g.setColour (colour);
-        g.strokePath (path, juce::PathStrokeType (thickness));
-    };
-
-    line (overlayDb, [this] (float db) { return levelToY (db); }, overlayColour.withAlpha (0.8f), 1.0f);
-    line (shown.outputDb, [this] (float db) { return levelToY (db); }, outputColour, 1.4f);
+    g.setColour (overlayColour.withAlpha (0.8f));
+    g.strokePath (overlayLine, juce::PathStrokeType (1.0f));
+    g.setColour (outputColour);
+    g.strokePath (output, juce::PathStrokeType (1.4f));
 
     // The gain reduction, hanging from the top.
-    juce::Path reduction;
-    reduction.startNewSubPath (xOf (0), area.getY());
-    for (size_t i = 0; i < shown.reductionDb.size(); ++i)
-        reduction.lineTo (xOf (i), reductionToY (shown.reductionDb[i]));
-    reduction.lineTo (xOf (shown.reductionDb.size() - 1), area.getY());
-    reduction.closeSubPath();
-    g.setColour (reductionColour.withAlpha (0.45f));
-    g.fillPath (reduction);
+    if (! reduction.isEmpty())
+    {
+        reduction.lineTo (reduction.getCurrentPosition().x, area.getY());
+        reduction.closeSubPath();
+        g.setColour (reductionColour.withAlpha (0.45f));
+        g.fillPath (reduction);
+    }
 
     // Where the song is now.
     const auto x = timeToX (playhead);
-    g.setColour (juce::Colours::white.withAlpha (0.7f));
-    g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+    if (x >= area.getX() && x <= area.getRight())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.7f));
+        g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+    }
 
-    // What each colour is, and the most it pulls ahead of the playhead.
+    // What each colour is, and the most it pulls in the window.
     float most = 0.0f;
-    for (size_t i = 0; i < shown.reductionDb.size(); ++i)
-        if (shown.startSeconds + (double) i * stepSeconds >= playhead)
-            most = std::max (most, shown.reductionDb[i]);
+    for (auto r : shown.reductionDb)
+        most = std::max (most, r);
     auto legend = juce::Rectangle<float> (area.getX(), area.getBottom() + 14.0f, area.getWidth(), legendHeight);
     drawKey (g, legend, inputColour.brighter (0.4f), TRANS ("Input"));
     drawKey (g, legend, outputColour, TRANS ("Output"), true);

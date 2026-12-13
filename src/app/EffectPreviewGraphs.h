@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -23,10 +24,13 @@ namespace carve::app
 using PreviewParameters = std::function<std::vector<float>()>;
 
 //==============================================================================
-// A dynamics effect over the stretch ahead of the playhead: the input's level
-// (filled), the output's (a line), and the gain reduction hanging from the
-// top. A track shown beside it is a thin line of its own; when it is the
-// compressor's sidechain source, it is also what the compressor hears.
+// A dynamics effect over the half bar holding the playhead
+// (plugins::dynamicsWindowAt), close enough to see one kick's transient and
+// the attack biting into it: the input's level (filled), the output's (a
+// line), and the gain reduction hanging from the top, each a pixel's peak
+// over millisecond steps. A track shown beside it is a thin line of its own;
+// when it is the compressor's sidechain source, it is also what the
+// compressor hears.
 class DynamicsPreviewGraph : public juce::Component,
                              private juce::Timer,
                              private juce::ChangeListener
@@ -36,13 +40,9 @@ public:
                           std::unique_ptr<plugins::EffectPreviewer>);
     ~DynamicsPreviewGraph() override;
 
-    // The plot, the seconds under it, and a row for the legend below those,
+    // The plot, the beats under it, and a row for the legend below those,
     // where it covers nothing.
     static constexpr int preferredHeight = 186;
-
-    // Seconds shown before the playhead and after it.
-    static constexpr double secondsBefore = 1.0;
-    static constexpr double secondsAfter = 7.0;
 
     void paint (juce::Graphics&) override;
 
@@ -54,6 +54,11 @@ private:
     juce::Rectangle<float> plotArea() const;
     float levelToY (float db) const;
     float reductionToY (float db) const;
+    float timeToX (double seconds) const;
+
+    // The most of `values` over the steps in song seconds [from, to): a
+    // pixel's peak. Nothing when no step falls there.
+    std::optional<float> peakOver (const std::vector<float>& values, double from, double to) const;
 
     PreviewParameters parameters;
     std::shared_ptr<EffectPreviewFeed> source;
@@ -64,7 +69,8 @@ private:
     std::vector<float> overlayDb;
     std::vector<float> shownWith;
     int shownGeneration = -1;
-    double shownFrom = -1.0;
+    plugins::DynamicsWindow window;
+    bool hasWindow = false;
     juce::String shownOverlay;
     double playhead = 0.0;
 

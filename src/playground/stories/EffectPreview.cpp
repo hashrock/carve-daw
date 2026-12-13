@@ -1,5 +1,6 @@
 // The look-ahead preview's pictures (app/EffectPreviewGraphs.h): a
-// compressor's levels and gain reduction over the seconds ahead, and the
+// compressor's levels and gain reduction over the half bar at the playhead
+// (128 bpm in 4/4, so a kick on every beat), and the
 // spectra an EQ is drawn over. The song is made up -- a bass on every beat
 // and a kick under it -- and so are the effects: a plain peak compressor and
 // a high-pass, standing in for the kernels the app runs (the playground does
@@ -47,6 +48,15 @@ namespace
         return signals;
     }
 
+    // The kick alone, as what the effect hears.
+    std::shared_ptr<const plugins::PreviewSignals> kickAlone (double seconds)
+    {
+        auto signals = std::make_shared<plugins::PreviewSignals> (*madeUpSong (seconds, true));
+        signals->input = std::move (signals->overlay);
+        signals->overlay.clear();
+        return signals;
+    }
+
     class MadeUpFeed : public EffectPreviewFeed
     {
     public:
@@ -65,39 +75,51 @@ namespace
         juce::String getSidechainSource() const override  { return {}; }
         juce::String getStatus() const override  { return status; }
 
+        double beatAt (double seconds) const override  { return seconds * bpm / 60.0; }
+        double secondsAt (double beat) const override  { return beat * 60.0 / bpm; }
+        Bar barAt (double beat) const override
+        {
+            const auto bar = std::floor (beat / 4.0);
+            return { (int) bar, bar * 4.0, 4.0 };
+        }
+
     private:
         std::shared_ptr<const plugins::PreviewSignals> signals;
         double playhead;
         juce::String overlay, status;
     };
 
-    // Parameter 0: the threshold in dB; 1: the ratio.
+    // Parameter 0: the threshold in dB; 1: the ratio. A 3 ms attack, so
+    // the gain reduction has a shape to show at a transient.
     class PeakCompressor final : public plugins::EffectPreviewer
     {
     public:
         void prepare (double sampleRate, int, std::span<const float>) override
         {
+            attack = (float) std::exp (-1.0 / (0.003 * sampleRate));
             release = (float) std::exp (-1.0 / (0.12 * sampleRate));
             envelope = 0.0f;
         }
 
         float process (std::span<const float> p, float* left, float* right, const float*, int n, double) override
         {
-            float gainDb = 0.0f;
+            float most = 0.0f;
             for (int i = 0; i < n; ++i)
             {
-                envelope = std::max (std::abs (left[i]), envelope * release);
+                const auto x = std::abs (left[i]);
+                envelope = x + (x > envelope ? attack : release) * (envelope - x);
                 const auto over = 20.0f * std::log10 (std::max (envelope, 1.0e-6f)) - p[0];
-                gainDb = over > 0.0f ? -over * (1.0f - 1.0f / p[1]) : 0.0f;
+                const auto gainDb = over > 0.0f ? -over * (1.0f - 1.0f / p[1]) : 0.0f;
+                most = std::min (most, gainDb);
                 const auto gain = std::pow (10.0f, gainDb / 20.0f);
                 left[i] *= gain;
                 right[i] *= gain;
             }
-            return gainDb;
+            return most;
         }
 
     private:
-        float release = 0.0f, envelope = 0.0f;
+        float attack = 0.0f, release = 0.0f, envelope = 0.0f;
     };
 
     // Parameter 0: the cutoff in Hz.
@@ -186,6 +208,8 @@ CARVE_STORY ("Effects", "Look-ahead preview")
                { return dynamics (std::make_shared<MadeUpFeed> (song, 2.0, ""), -18.0f, 4.0f); });
     story.add ("Compressor, the kick beside it", [withKick]
                { return dynamics (std::make_shared<MadeUpFeed> (withKick, 2.0, "kick"), -24.0f, 8.0f); });
+    story.add ("Compressor on the kick, the attack letting the click through", []
+               { return dynamics (std::make_shared<MadeUpFeed> (kickAlone (12.0), 2.0, ""), -20.0f, 6.0f); });
     story.add ("Limiter-like, hardly touching", [song]
                { return dynamics (std::make_shared<MadeUpFeed> (song, 2.0, ""), -3.0f, 20.0f); });
     story.add ("Rendering", []

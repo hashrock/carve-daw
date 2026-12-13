@@ -1002,6 +1002,7 @@ R"ja(
 "Hz" = "Hz"
 "No preview: <error>" = "プレビューなし: <error>"
 "Nothing plays into this effect" = "このエフェクトに入る音がありません"
+"1/16 = <ms> ms" = "16分音符 = <ms> ms"
 "Could not analyse the song: <error>" = "曲を解析できませんでした: <error>"
 "Analysed in <seconds> s (prepared in <prepare> s)" = "解析 <seconds> 秒（準備 <prepare> 秒）"
 "Peaks" = "ピーク"

@@ -263,3 +263,99 @@ TEST_CASE ("An SF2 sound changed while a preview renders leaves the preview alon
         CHECK (h == alone);
 }
 #endif
+
+namespace
+{
+    // A song's beats at one tempo and one bar length.
+    struct SteadyGrid final : plugins::BeatGrid
+    {
+        double bpm = 120.0, beatsPerBar = 4.0;
+
+        double beatAt (double seconds) const override  { return seconds * bpm / 60.0; }
+        double secondsAt (double beat) const override  { return beat * 60.0 / bpm; }
+        Bar barAt (double beat) const override
+        {
+            const auto bar = std::floor (beat / beatsPerBar);
+            return { (int) bar, bar * beatsPerBar, beatsPerBar };
+        }
+    };
+
+    bool near (double a, double b)  { return std::abs (a - b) < 1.0e-9; }
+}
+
+TEST_CASE ("A dynamics preview shows the half bar at the playhead, a 32nd early", "[sync][preview]")
+{
+    SteadyGrid grid;   // a beat is half a second
+    const auto lead = 0.125 * 0.5;
+
+    SECTION ("from the downbeat, a kick there just inside the left edge")
+    {
+        const auto w = plugins::dynamicsWindowAt (grid, 2.1);
+        CHECK (near (w.fromSeconds, 2.0 - lead));
+        CHECK (near (w.toSeconds, 3.0 - lead));
+        CHECK (near (w.fromBeat, 4.0 - 0.125));
+        CHECK (near (w.toBeat, 6.0 - 0.125));
+    }
+
+    SECTION ("it stands while the playhead crosses it, then jumps a half bar")
+    {
+        CHECK (near (plugins::dynamicsWindowAt (grid, 2.9).fromSeconds, 2.0 - lead));
+        CHECK (near (plugins::dynamicsWindowAt (grid, 3.0 - lead).fromSeconds, 3.0 - lead));
+        CHECK (near (plugins::dynamicsWindowAt (grid, 3.9).toSeconds, 4.0 - lead));
+    }
+
+    SECTION ("at the song's start it begins a little before it")
+    {
+        const auto w = plugins::dynamicsWindowAt (grid, 0.0);
+        CHECK (near (w.fromSeconds, -lead));
+        CHECK (near (w.toSeconds, 1.0 - lead));
+    }
+
+    SECTION ("a bar of three beats splits on its middle")
+    {
+        grid.beatsPerBar = 3.0;
+        const auto w = plugins::dynamicsWindowAt (grid, 0.8);   // beat 1.6
+        CHECK (near (w.fromBeat, 1.5 - 0.125));
+        CHECK (near (w.toBeat, 3.0 - 0.125));
+    }
+
+    SECTION ("faster, a shorter window")
+    {
+        grid.bpm = 180.0;
+        const auto w = plugins::dynamicsWindowAt (grid, 0.1);
+        CHECK (near (w.toSeconds - w.fromSeconds, 2.0 * 60.0 / 180.0));
+    }
+}
+
+TEST_CASE ("A dynamics preview resolves an attack in milliseconds", "[sync][preview]")
+{
+    // Silence, then a loud tone from 100 ms: the compressor with a 10 ms
+    // attack pulls down over the first several steps, not in one.
+    constexpr double rate = sync::CorePreview::sampleRate;
+    std::vector<float> input ((size_t) (0.3 * rate), 0.0f);
+    const auto onset = (size_t) (0.1 * rate);
+    for (auto i = onset; i < input.size(); ++i)
+        input[i] = 0.9f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * (double) i / rate);
+
+    const auto* row = plugins::findEffectDescriptor ("compressor");
+    REQUIRE (row != nullptr);
+    auto previewer = row->makePreviewer();
+    std::vector<float> values;
+    for (const auto& p : kernels::compressor::Compressor::parameters)
+        values.push_back (p.defaultValue);
+    values[kernels::compressor::Compressor::threshold] = 0.05f;
+    values[kernels::compressor::Compressor::attack] = 10.0f;
+
+    const auto step = (int) std::lround (plugins::dynamicsStepSeconds * rate);
+    const auto dynamics = plugins::previewDynamics (*previewer, values, rate, input, {}, 0, (std::int64_t) input.size(), 0, step);
+    REQUIRE (dynamics.reductionDb.size() == input.size() / (size_t) step);
+
+    const auto first = onset / (size_t) step;
+    CHECK (dynamics.reductionDb[first - 1] < 0.01f);
+    CHECK (dynamics.inputDb[first] > -3.0f);   // the onset, in its own millisecond
+    const auto most = *std::max_element (dynamics.reductionDb.begin(), dynamics.reductionDb.end());
+    REQUIRE (most > 6.0f);
+    // A few milliseconds in, it is on its way but not there yet.
+    CHECK (dynamics.reductionDb[first + 2] > 0.5f);
+    CHECK (dynamics.reductionDb[first + 2] < 0.8f * most);
+}

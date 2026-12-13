@@ -17,13 +17,21 @@ namespace
     // of typing is one edit to the preview, not dozens.
     constexpr std::uint32_t settleMs = 800;
 
-    // What the pictures look at around the playhead (the dynamics graph's
-    // second before it plus its detector's warm-up, and its seven seconds
-    // after), and the wider stretch rendered for it: the instruments start
-    // a few seconds early to settle, and playback runs on a while before
-    // the stretch has to be rendered again.
-    constexpr double neededBefore = 3.5, neededAfter = 8.5;
-    constexpr double renderedBefore = 6.0, renderedAfter = 16.0;
+    // A dynamics graph reads its half bar (plugins::dynamicsWindowAt) and
+    // the detector's warm-up before it. A render starts this much earlier
+    // still, for the instruments to settle (a note struck before the render
+    // starts is not heard), and runs on this far past the window, so
+    // playback crosses a few half bars before it has to render again. It
+    // renders again while the window still has this much rendered ahead,
+    // so the next one is usually ready when the window jumps.
+    constexpr double settleSeconds = 1.0;
+    constexpr double renderedAhead = 3.0;
+    constexpr double neededAhead = 1.0;
+
+    // What the EQ's spectra look at around the playhead (its four seconds
+    // after), and the wider stretch rendered for them.
+    constexpr double spectrumNeededBefore = 3.5, spectrumNeededAfter = 8.5;
+    constexpr double spectrumRenderedBefore = 6.0, spectrumRenderedAfter = 16.0;
 
     // One worker for every effect window's previews, at low priority: a
     // preview is made, rendered and let go of there, so the message thread
@@ -135,14 +143,60 @@ juce::String EffectPreviewSource::getStatus() const
 
 void EffectPreviewSource::changed()
 {
+    tempoMap.reset();
     dirty = true;
     changedAtMs = juce::Time::getMillisecondCounter();
 }
 
+const sync::TempoMap& EffectPreviewSource::tempo() const
+{
+    if (tempoMap == nullptr)
+        tempoMap = std::make_unique<const sync::TempoMap> (model::Song (setup.songState));
+    return *tempoMap;
+}
+
+double EffectPreviewSource::beatAt (double seconds) const
+{
+    return tempo().beatAt (seconds);
+}
+
+double EffectPreviewSource::secondsAt (double beat) const
+{
+    return tempo().secondsAt (beat);
+}
+
+plugins::BeatGrid::Bar EffectPreviewSource::barAt (double beat) const
+{
+    const model::Song song (setup.songState);
+    const auto at = song.toBarsAndBeats (beat);
+    const auto start = beat - at.beat;
+    return { at.bar, start, song.getTimeSigAt (start).getBeatsPerBar() };
+}
+
+EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
+{
+    if (setup.kind == plugins::EffectPreviewKind::dynamics)
+    {
+        const auto window = plugins::dynamicsWindowAt (*this, playhead);
+        return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds), window.toSeconds + neededAhead };
+    }
+    return { std::max (0.0, playhead - spectrumNeededBefore), playhead + spectrumNeededAfter };
+}
+
+EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
+{
+    if (setup.kind == plugins::EffectPreviewKind::dynamics)
+    {
+        const auto window = plugins::dynamicsWindowAt (*this, playhead);
+        return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds - settleSeconds),
+                 window.toSeconds + renderedAhead };
+    }
+    return { std::max (0.0, playhead - spectrumRenderedBefore), playhead + spectrumRenderedAfter };
+}
+
 bool EffectPreviewSource::covers (double playhead) const
 {
-    return signals != nullptr && renderedFrom <= std::max (0.0, playhead - neededBefore)
-        && playhead + neededAfter <= renderedTo;
+    return signals != nullptr && needed (playhead).within ({ renderedFrom, renderedTo });
 }
 
 void EffectPreviewSource::timerCallback()
@@ -150,8 +204,7 @@ void EffectPreviewSource::timerCallback()
     // The playhead has left what was rendered, and what is rendering: render
     // around it again.
     const auto playhead = getPlayheadSeconds();
-    const auto rendering = job != nullptr && job->from <= std::max (0.0, playhead - neededBefore)
-                        && playhead + neededAfter <= job->to;
+    const auto rendering = job != nullptr && needed (playhead).within ({ job->from, job->to });
     if (! dirty && signals != nullptr && ! covers (playhead) && ! rendering)
     {
         dirty = true;
@@ -187,8 +240,9 @@ void EffectPreviewSource::start()
 
     auto next = std::make_shared<Job>();
     next->key = key;
-    next->from = std::max (0.0, playhead - renderedBefore);
-    next->to = playhead + renderedAfter;
+    const auto span = rendered (playhead);
+    next->from = span.from;
+    next->to = span.to;
     next->request = sync::CorePreview::request (model::Song (snapshot), setup.effectId, setup.overlayTrackId);
     previewThreads().addJob ([next] { next->run(); });
     job = std::move (next);

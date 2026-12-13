@@ -101,9 +101,56 @@ private:
     std::unique_ptr<K> kernel;
 };
 
+// The song's beats, as a preview's window lines up with them: beats are
+// quarter notes from the song's start, bars as the song counts them (0-based).
+class BeatGrid
+{
+public:
+    virtual ~BeatGrid() = default;
+
+    virtual double beatAt (double seconds) const = 0;
+    virtual double secondsAt (double beat) const = 0;
+
+    struct Bar
+    {
+        int index = 0;
+        double startBeat = 0.0;
+        double beats = 4.0;
+    };
+    // The bar beat `beat` is in.
+    virtual Bar barAt (double beat) const = 0;
+};
+
+// What a dynamics graph shows: half a bar, so one kick's transient is wide
+// enough to read. It starts on a half bar's boundary (the downbeat, or the
+// bar's middle), a 32nd note early, so a kick on that beat sits just inside
+// the left edge with a sliver of what came before it. The window stays put
+// while the playhead crosses it and jumps to the next half bar when the
+// playhead reaches that one's early start; the windows tile the song.
+struct DynamicsWindow
+{
+    double fromSeconds = 0.0, toSeconds = 0.0;
+    double fromBeat = 0.0, toBeat = 0.0;   // the same, in beats (fromBeat may be below 0)
+};
+
+// How early a window starts before its boundary, in beats (a 32nd note).
+inline constexpr double dynamicsWindowLeadBeats = 0.125;
+
+// The detector's history: a dynamics graph runs the effect this long before
+// what it shows, so its envelope has settled where the picture starts.
+inline constexpr double dynamicsWarmUpSeconds = 2.0;
+
+// The steps a dynamics graph's curves are worked out in: a millisecond, so a
+// transient's first few milliseconds and an attack's shape show.
+inline constexpr double dynamicsStepSeconds = 0.001;
+
+// The window holding the playhead.
+DynamicsWindow dynamicsWindowAt (const BeatGrid&, double playheadSeconds);
+
 // What a dynamics effect does to a stretch of its input: per step of
 // `step` samples, the input's and the output's peak levels and the gain
-// reduction, in dB.
+// reduction, in dB. The effect runs in blocks of at most `step` samples, so
+// the gain reduction (which it reports once a block) is one per step too.
 struct DynamicsPreview
 {
     double sampleRate = 0.0;

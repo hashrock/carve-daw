@@ -11,8 +11,9 @@ namespace carve::plugins
 
 namespace
 {
-    // The effects' block: what they are handed in the song, near enough.
-    constexpr int blockSize = 256;
+    // The effects' block: what they are handed in the song, near enough. At
+    // most; a dynamics preview runs smaller ones (DynamicsPreview).
+    constexpr int maxBlockSize = 256;
 
     float toDb (float gain)
     {
@@ -24,8 +25,9 @@ namespace
     template <typename OnBlock>
     void runOver (EffectPreviewer& previewer, std::span<const float> parameters, double sampleRate,
                   std::span<const float> input, std::span<const float> sidechain, std::int64_t from,
-                  std::int64_t to, std::int64_t warmUp, OnBlock&& onBlock)
+                  std::int64_t to, std::int64_t warmUp, int blockSize, OnBlock&& onBlock)
     {
+        blockSize = std::clamp (blockSize, 1, maxBlockSize);
         const auto length = (std::int64_t) input.size();
         to = std::clamp<std::int64_t> (to, 0, length);
         from = std::clamp<std::int64_t> (from, 0, to);
@@ -33,7 +35,7 @@ namespace
 
         previewer.prepare (sampleRate, blockSize, parameters);
 
-        std::array<float, blockSize> left {}, right {}, side {};
+        std::array<float, maxBlockSize> left {}, right {}, side {};
         for (auto at = start; at < to;)
         {
             // Blocks that end on `from`, so none straddles where it counts.
@@ -67,11 +69,12 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
     preview.step = std::max (1, step);
     preview.startSeconds = (double) std::max<std::int64_t> (0, from) / sampleRate;
 
-    // Peaks over each step; the reduction as the effect last reported it in
-    // the step (it publishes once a block).
+    // Peaks over each step; the reduction the most the effect reported in
+    // the step (it publishes once a block, the block's most, and a block is
+    // never longer than a step).
     float inPeak = 0.0f, outPeak = 0.0f, reduction = 0.0f;
     int filled = 0;
-    runOver (previewer, parameters, sampleRate, input, sidechain, from, to, warmUp,
+    runOver (previewer, parameters, sampleRate, input, sidechain, from, to, warmUp, preview.step,
              [&] (std::int64_t, std::span<const float> in, std::span<const float> left, std::span<const float> right,
                   float blockReduction)
              {
@@ -79,13 +82,13 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
                  {
                      inPeak = std::max (inPeak, std::abs (in[i]));
                      outPeak = std::max ({ outPeak, std::abs (left[i]), std::abs (right[i]) });
-                     reduction = blockReduction;
+                     reduction = std::max (reduction, std::abs (blockReduction));
                      if (++filled == preview.step)
                      {
                          preview.inputDb.push_back (toDb (inPeak));
                          preview.outputDb.push_back (toDb (outPeak));
-                         preview.reductionDb.push_back (std::abs (reduction));
-                         inPeak = outPeak = 0.0f;
+                         preview.reductionDb.push_back (reduction);
+                         inPeak = outPeak = reduction = 0.0f;
                          filled = 0;
                      }
                  }
@@ -98,13 +101,54 @@ std::vector<float> previewOutput (EffectPreviewer& previewer, std::span<const fl
                                   std::int64_t warmUp)
 {
     std::vector<float> output;
-    runOver (previewer, parameters, sampleRate, input, {}, from, to, warmUp,
+    runOver (previewer, parameters, sampleRate, input, {}, from, to, warmUp, maxBlockSize,
              [&output] (std::int64_t, std::span<const float>, std::span<const float> left, std::span<const float> right, float)
              {
                  for (size_t i = 0; i < left.size(); ++i)
                      output.push_back (0.5f * (left[i] + right[i]));
              });
     return output;
+}
+
+DynamicsWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds)
+{
+    // A hair, for a boundary computed by division landing either side of
+    // the beat it means.
+    constexpr double tolerance = 1.0e-9;
+
+    // The next boundary after `beat` (itself one): the bar's middle, or the
+    // next bar's start. A bar of an odd number of beats splits on a half
+    // beat (3/4 into 1.5 and 1.5), still a half bar each.
+    const auto nextBoundary = [&grid] (double beat)
+    {
+        const auto bar = grid.barAt (beat + tolerance);
+        const auto middle = bar.startBeat + 0.5 * bar.beats;
+        return beat < middle - tolerance ? middle : bar.startBeat + bar.beats;
+    };
+    // The 32nd note before `beat`, in seconds at the tempo there.
+    const auto leadSeconds = [&grid] (double beat)
+    { return grid.secondsAt (beat + dynamicsWindowLeadBeats) - grid.secondsAt (beat); };
+    const auto startOf = [&] (double beat) { return grid.secondsAt (beat) - leadSeconds (beat); };
+
+    const auto playhead = std::max (0.0, playheadSeconds);
+    const auto beat = grid.beatAt (playhead);
+    const auto bar = grid.barAt (beat);
+    const auto half = 0.5 * bar.beats;
+    auto boundary = bar.startBeat + std::floor ((beat - bar.startBeat) / half + tolerance) * half;
+    auto next = nextBoundary (boundary);
+    // The playhead is already in the next window's early start.
+    if (playhead >= startOf (next))
+    {
+        boundary = next;
+        next = nextBoundary (boundary);
+    }
+
+    DynamicsWindow window;
+    window.fromSeconds = startOf (boundary);
+    window.toSeconds = startOf (next);
+    window.fromBeat = boundary - dynamicsWindowLeadBeats;
+    window.toBeat = next - dynamicsWindowLeadBeats;
+    return window;
 }
 
 std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_t from, std::int64_t to, int numBins)

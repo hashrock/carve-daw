@@ -13,6 +13,7 @@
 
 #include "EffectPreviewFeed.h"
 #include "sync/CoreRender.h"
+#include "sync/TempoMap.h"
 
 namespace carve::app
 {
@@ -39,6 +40,9 @@ public:
         std::function<double()> playheadSeconds;       // where the picture looks from
         juce::String effectId;
         juce::String overlayTrackId;                   // shown beside it from the start; empty for none
+        // What its window draws (its type's row): how much around the
+        // playhead the pictures read, and so what is rendered.
+        plugins::EffectPreviewKind kind = plugins::EffectPreviewKind::dynamics;
     };
 
     explicit EffectPreviewSource (Setup);
@@ -54,6 +58,11 @@ public:
     double getPlayheadSeconds() const override  { return setup.playheadSeconds != nullptr ? setup.playheadSeconds() : 0.0; }
     juce::String getStatus() const override;
 
+    // plugins::BeatGrid, from the song's tempo map as it is now.
+    double beatAt (double seconds) const override;
+    double secondsAt (double beat) const override;
+    Bar barAt (double beat) const override;
+
 private:
     void timerCallback() override;
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { changed(); }
@@ -61,10 +70,22 @@ private:
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override  { changed(); }
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override  { changed(); }
 
+    // Song seconds, [from, to).
+    struct Span
+    {
+        double from = 0.0, to = 0.0;
+        bool within (Span outer) const  { return outer.from <= from && to <= outer.to; }
+    };
+    // What the pictures read with the playhead here, and the wider stretch
+    // a render covers for them.
+    Span needed (double playhead) const;
+    Span rendered (double playhead) const;
+
     void changed();
     void start();
     void finish();
     bool covers (double playhead) const;
+    const sync::TempoMap& tempo() const;
 
     struct Job;
 
@@ -77,6 +98,7 @@ private:
     int generation = 0;
     bool dirty = true;
     std::uint32_t changedAtMs = 0;
+    mutable std::unique_ptr<const sync::TempoMap> tempoMap;   // made when asked for, dropped on an edit
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectPreviewSource)
 };
