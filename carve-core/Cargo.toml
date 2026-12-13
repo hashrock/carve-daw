@@ -11,7 +11,9 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# raw_value: the Kick Designer reads its stages' numbers as juce::JSON does
+# (gabber_kick::dsp::juce_json_parse).
+serde_json = { version = "1", features = ["raw_value"] }
 # Debug builds abort if the audio path allocates; release builds compile it out.
 assert_no_alloc = "1"
 cpal = { version = "0.18.2", optional = true }

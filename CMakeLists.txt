@@ -947,6 +947,9 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.cpp
     src/kernels/breakslicer/BreakSlicer.cpp
+    src/plugins/DrumSynthKernel.cpp
+    src/plugins/GabberKickKernel.cpp
+    src/plugins/GabberKickDsp.cpp
     src/plugins/BassDecoder.cpp
     src/plugins/ElectricBassKernel.cpp
     src/plugins/ElectricBassTables.cpp

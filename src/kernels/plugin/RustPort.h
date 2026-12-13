@@ -40,12 +40,13 @@ namespace carve::kernels
 //        the SF2 player, its font and preset (changedFont, carve_fx_set_font);
 //        for the break slicer, its loop (changedLoop, carve_fx_set_loop);
 //        for the UTAU singer, the snippets the block's triggers name and the
-//        live-note recording (handSnippets, carve_fx_set_snippets)
+//        live-note recording (handSnippets, carve_fx_set_snippets); for the
+//        Kick Designer, its newest kick (changedKick, carve_fx_set_kick)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared where K would have; and
 //        K::meterValues reads back for --check-rust-ports; for the UTAU
-//        singer, which snippets its voices still read (carve_fx_held,
-//        heldAfter), which the bridge keeps alive
+//        singer and the Kick Designer, which snippets or kicks its voices
+//        still read (carve_fx_held, heldAfter), which the bridge keeps alive
 //
 // K::PortBridge, when there is one, is made from the Shared and has
 //
@@ -190,6 +191,18 @@ public:
                                        reinterpret_cast<const CarveFxSnippet*> (live));
             });
 
+        // The Kick Designer's newest kick, when another was published: a
+        // view into a kick the bridge keeps alive while it is the newest or
+        // the port reports a voice playing it.
+        if constexpr (requires { Bridge::handsKick; })
+            bridge.changedKick ([this] (const auto* kick)
+            {
+                using View = std::remove_cvref_t<decltype (*kick)>;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxKick)
+                               && alignof (View) == alignof (CarveFxKick));
+                carve_fx_set_kick (fx, reinterpret_cast<const CarveFxKick*> (kick));
+            });
+
         size_t numMidi = 0;
         if constexpr (K::info.takesMidi)
         {
@@ -227,7 +240,7 @@ public:
             K::publishMeters (*shared, std::span<const float> (meters.data(), count));
         }
 
-        if constexpr (requires { Bridge::handsSnippets; })
+        if constexpr (requires { Bridge::handsSnippets; } || requires { Bridge::handsKick; })
         {
             std::array<const void*, 64> held {};
             const auto count = std::min (carve_fx_held (fx, held.data(), held.size()), held.size());

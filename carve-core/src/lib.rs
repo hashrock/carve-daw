@@ -12,6 +12,7 @@ pub mod ffi;
 pub mod ffi_analysis;
 pub mod ffi_effects;
 pub mod ffi_engine;
+pub mod ffi_gabber;
 pub mod ffi_preview;
 mod ffi_util;
 pub mod ffi_vocal;

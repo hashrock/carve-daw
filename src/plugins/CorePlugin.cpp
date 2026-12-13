@@ -160,7 +160,7 @@ namespace
     // left as it is if it is at that rate already (any rate plays,
     // resampled, but not as well).
     template <>
-    struct CoreTraits<GabberKickKernel>
+    struct CoreTraits<GabberKickPortKernel>
     {
         static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree&, GabberKickKernel::Shared&, bool) {}
@@ -385,14 +385,14 @@ namespace
             add (std::type_identity<SamplerPortKernel>());
             add (std::type_identity<BreakPortKernel>());
             add (std::type_identity<wt::WavetableKernel>());
-            add (std::type_identity<DrumSynthKernel>());
+            add (std::type_identity<DrumSynthPortKernel>());
             add (std::type_identity<BassModelPortKernel>());
             add (std::type_identity<PianoPortKernel>());
             add (std::type_identity<ElectricBassPortKernel>());
             add (std::type_identity<AcousticDrumsPortKernel>());
             add (std::type_identity<UtauPortKernel>());
             add (std::type_identity<VocalModelKernel>());
-            add (std::type_identity<GabberKickKernel>());
+            add (std::type_identity<GabberKickPortKernel>());
             add (std::type_identity<SoundFontPortKernel>());
             add (std::type_identity<ReferencePlayerKernel>());
             add (std::type_identity<MasterAnalyzerKernel>());

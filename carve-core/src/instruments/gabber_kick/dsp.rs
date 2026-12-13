@@ -10,8 +10,10 @@
 //! the instrument calls it from construction / `prepare`, never `render`.
 //!
 //! Written in the C++'s order of operations so the two give the same samples
-//! (see reference/drums). `cmin`/`cmax` are `std::min`/`std::max`, not
-//! `f64::min`/`max`, which pick differently for NaN and signed zeros.
+//! (`carve-render --check-rust-ports`, against GabberKickDsp.cpp built with
+//! -ffp-contract=off). The app renders its kicks with this (ffi_gabber).
+//! `cmin`/`cmax` are `std::min`/`std::max`, not `f64::min`/`max`, which pick
+//! differently for NaN and signed zeros.
 
 // The C++ spells out 3.14159265358979323846, which rounds to this same double.
 pub const PI: f64 = std::f64::consts::PI;
@@ -271,7 +273,8 @@ pub fn factory_preset(index: usize) -> Patch {
 /// (`stagesToJson` / `stagesFromJson`), and juce::JSON writes doubles with at
 /// most 15 decimal places -- so every curve point it renders from has been
 /// rounded there, whether it came from the preset menu or a saved song. This
-/// is that rounding: `serialiseDouble (d, 15)` then a correctly rounded parse.
+/// is that rounding: `serialiseDouble (d, 15)`, then juce::JSON's reading of
+/// that text (`juce_read_number`).
 pub fn juce_json_round_trip(d: f64) -> f64 {
     if !d.is_finite() {
         return d; // JSON "null": the C++ falls back to the default; never reached by finite patches
@@ -284,7 +287,58 @@ pub fn juce_json_round_trip(d: f64) -> f64 {
     } else {
         format!("{d:.15}")
     };
-    text.parse().unwrap_or(d)
+    juce_read_number(&text)
+}
+
+/// juce::JSON's reading of a number (`parseNumber`): one without a point or
+/// an exponent is an int64, anything else a double, correctly rounded.
+/// (`readDoubleValue` keeps only 18 significant digits, but for what the
+/// tree writes -- 15 decimals, below 1e6 -- the digits it drops are always
+/// far less than half the double's step, so it reads what a full parse
+/// reads.)
+pub fn juce_read_number(text: &str) -> f64 {
+    if text.contains(['.', 'e', 'E']) {
+        text.parse().unwrap_or(0.0)
+    } else {
+        text.parse::<i64>().map_or(0.0, |i| i as f64)
+    }
+}
+
+/// JSON text read into a Value as juce::JSON reads its numbers
+/// (`juce_read_number`). serde_json's own reading is off by a step now and
+/// then for a number of 17 or more digits, which the stages' text has (its
+/// float_roundtrip feature would fix that, but also change how every song
+/// the app hands carve-core is read). For the stages' JSON, so a patch
+/// carve-core reads from the plugin tree's text renders what the C++ renders.
+pub fn juce_json_parse(text: &str) -> Result<serde_json::Value, String> {
+    let raw: &serde_json::value::RawValue = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    value_of(raw)
+}
+
+fn value_of(raw: &serde_json::value::RawValue) -> Result<serde_json::Value, String> {
+    use serde_json::value::RawValue;
+    let text = raw.get();
+    match text.as_bytes().first() {
+        Some(b'[') => {
+            let items: Vec<&RawValue> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            items.into_iter().map(value_of).collect::<Result<_, _>>().map(serde_json::Value::Array)
+        }
+        Some(b'{') => {
+            let members: Vec<(String, &RawValue)> =
+                serde_json::from_str::<std::collections::BTreeMap<String, &RawValue>>(text).map_err(|e| e.to_string())?.into_iter().collect();
+            let mut map = serde_json::Map::new();
+            for (key, value) in members {
+                map.insert(key, value_of(value)?);
+            }
+            Ok(serde_json::Value::Object(map))
+        }
+        // An int stays one (a preset's number), as juce::JSON keeps it.
+        Some(b'-' | b'0'..=b'9') => Ok(match text.parse::<i64>() {
+            Ok(i) => serde_json::Value::from(i),
+            Err(_) => serde_json::Value::from(juce_read_number(text)),
+        }),
+        _ => serde_json::from_str(text).map_err(|e| e.to_string()),
+    }
 }
 
 impl Stage {
@@ -522,11 +576,22 @@ pub struct Render {
     pub limited: bool, // the gain asked for more than -0.1 dBFS, and was turned down
 }
 
+/// How many samples `render` gives for `p` at `output_rate`, without
+/// rendering: the oversampled length, decimated.
+pub fn frames(p: &Patch, output_rate: f64) -> usize {
+    oversampled_frames(p, output_rate).div_ceil(OVERSAMPLING)
+}
+
+fn oversampled_frames(p: &Patch, output_rate: f64) -> usize {
+    let sr = output_rate * OVERSAMPLING as f64;
+    (clamp(p.duration, 0.2, 1.2) * sr).ceil() as usize
+}
+
 pub fn render(p: &Patch, output_rate: f64) -> Render {
     let sr = output_rate * OVERSAMPLING as f64;
     let duration = clamp(p.duration, 0.2, 1.2);
 
-    let mut data = vec![0.0f64; (duration * sr).ceil() as usize];
+    let mut data = vec![0.0f64; oversampled_frames(p, output_rate)];
 
     synthesise_source(p, &mut data, sr, duration);
 

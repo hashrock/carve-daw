@@ -242,9 +242,28 @@ pub extern "C" fn carve_fx_set_snippets(
     }
 }
 
+/// The Kick Designer's newest kick, before the block that may play it: a
+/// null `kick` is none yet. The view stays the caller's: it keeps the kick
+/// alive while carve_fx_held reports its handle, and the newest until it
+/// hands another. Audio thread: no allocation. A type without a kick
+/// ignores it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_kick(fx: *mut CarveFx, kick: *const effects::KickView) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    // SAFETY: the caller passes a kick that is live for the call, or null.
+    let kick = unsafe { kick.as_ref() }.copied();
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_kick(kick))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// After a block: the handles of the views the voices still read (one per
 /// voice), at most `capacity` of them into `out`; how many. None for an
-/// effect that panicked, or a type without snippets. Audio thread.
+/// effect that panicked, or a type without such views. Audio thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_fx_held(fx: *const CarveFx, out: *mut *const std::ffi::c_void, capacity: usize) -> usize {
     let Some(fx) = (unsafe { fx.as_ref() }) else { return 0 };

@@ -1,5 +1,8 @@
-//! An 808-style drum machine: a port of carve-daw's `DrumSynthPlugin`
-//! (src/plugins/DrumSynthPlugin.{h,cpp}), meant to render the same samples.
+//! An 808-style drum machine: a port of carve-daw's `DrumSynthKernel`
+//! (src/plugins/DrumSynthKernel.{h,cpp}), meant to render the same samples.
+//! The app plays it as a ported kernel (`KernelEffect`, through
+//! kernels::Ported<DrumSynthKernel>); carve-core's own song renderer and the
+//! web playground play the same voices as an `Instrument`.
 //!
 //! One voice per drum, the way the original had one circuit per drum, every
 //! voice a one-shot. The hat is six square waves at the 808's own frequencies,
@@ -15,10 +18,12 @@
 //! written in the C++'s order with its types: `f64` voices, `f32` settings
 //! (they are `CachedValue<float>` there), and an `f32` level-to-gain. Rust
 //! never fuses a multiply and an add; the C++ only matches it when built with
-//! `-ffp-contract=off` (see reference/drums).
+//! `-ffp-contract=off` (CMakeLists.txt's CARVE_PORTED_KERNEL_SOURCES).
+//! `carve-render --check-rust-ports` plays both and compares them.
 
 use serde::Deserialize;
 
+use crate::effects::{Context, KernelEffect, round_to_int};
 use crate::event::{Event, TimedEvent};
 use crate::instrument::{Instrument, Update, render_split};
 
@@ -149,7 +154,21 @@ pub const PRESETS: &[(&str, &[(&str, f64)])] = &[
     ]),
 ];
 
+/// The parameters, as the app's table (`DrumSynthKernel::parameters`) and
+/// a ported kernel's block have them: one per knob, in FIELDS order.
+pub const NUM_PARAMS: usize = 19;
+
 impl Params {
+    /// The knobs from a block's parameters, as the C++ reads them: in the
+    /// table's order, as they are (the host keeps them in range).
+    pub fn from_slice(p: &[f32]) -> Params {
+        let mut params = Params::default();
+        for (field, value) in FIELDS.iter().zip(p) {
+            *(field.3)(&mut params) = *value;
+        }
+        params
+    }
+
     /// Sets one knob by its JSON name. The value goes through `f32` the way
     /// the C++ tree's double goes into a `CachedValue<float>`, then is
     /// clipped to the parameter's range.
@@ -450,16 +469,49 @@ impl Noise {
     }
 }
 
+/// What a ported kernel reports after a block (`DrumSynthKernel::
+/// publishMeters` reads them back in this order): each drum's hits in the
+/// block, then whether a voice still rings each drum (1 or 0), in `Drum`'s
+/// order.
+pub const NUM_METERS: usize = 2 * NUM_DRUMS;
+
 pub struct DrumSynth {
     params: Params,
     rate: f64,
     voices: [Voice; NUM_DRUMS],
     noise: Noise,
+    hits: [u32; NUM_DRUMS], // this block's, for the meters
+    meters: [f32; NUM_METERS],
+}
+
+impl Default for DrumSynth {
+    fn default() -> Self {
+        DrumSynth::new(Params::default())
+    }
 }
 
 impl DrumSynth {
     pub fn new(params: Params) -> DrumSynth {
-        DrumSynth { params, rate: 44100.0, voices: Drum::ALL.map(Voice::new), noise: Noise(0x9e3779b9) }
+        DrumSynth {
+            params,
+            rate: 44100.0,
+            voices: Drum::ALL.map(Voice::new),
+            noise: Noise(0x9e3779b9),
+            hits: [0; NUM_DRUMS],
+            meters: [0.0; NUM_METERS],
+        }
+    }
+
+    /// `DrumSynthKernel::publishActivity`, plus the hits the C++ counts into
+    /// its Shared as they happen. The hats share a circuit, so the voice
+    /// says which of the two it rings.
+    fn publish(&mut self) {
+        for (i, drum) in Drum::ALL.into_iter().enumerate() {
+            let slot = if drum == Drum::OpenHat { Drum::ClosedHat } else { drum };
+            let v = &self.voices[slot as usize];
+            self.meters[i] = self.hits[i] as f32;
+            self.meters[NUM_DRUMS + i] = if v.active && v.drum == drum { 1.0 } else { 0.0 };
+        }
     }
 
     fn kill_all(&mut self) {
@@ -476,6 +528,7 @@ impl DrumSynth {
         // Both hats are one circuit: hitting either restarts it, which is how
         // the closed hat chokes the open one.
         let slot = if drum == Drum::OpenHat { Drum::ClosedHat } else { drum };
+        self.hits[drum as usize] = self.hits[drum as usize].wrapping_add(1);
         let v = &mut self.voices[slot as usize];
 
         v.drum = drum;
@@ -710,6 +763,78 @@ fn render_voice_sample(v: &mut Voice, noise: &mut Noise, rate: f64) -> f32 {
     }
 
     (out * v.gain) as f32
+}
+
+/// juce::MidiMessage::isNoteOn: a note-on of velocity 0 is not one.
+fn is_note_on(data: &[u8]) -> bool {
+    data[0] & 0xf0 == 0x90 && data[2] != 0
+}
+
+/// juce::MidiMessage::getFloatVelocity, a float.
+fn float_velocity(data: &[u8]) -> f32 {
+    f32::from(data[2]) * (1.0f32 / 127.0)
+}
+
+/// As the app plays it: `DrumSynthKernel::prepare` and `process`, line for
+/// line. The knobs come in every block; a hit reads them when it lands.
+impl KernelEffect for DrumSynth {
+    fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
+        // The C++ only takes the rate: what rings keeps ringing.
+        self.rate = sample_rate;
+    }
+
+    fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
+        self.process_with(channels, params, &Context::IDLE);
+    }
+
+    fn process_with(&mut self, channels: &mut [&mut [f32]], p: &[f32], ctx: &Context) {
+        if channels.is_empty() || p.len() < NUM_PARAMS {
+            return;
+        }
+        let n = channels[0].len();
+        for c in channels.iter_mut() {
+            c.fill(0.0);
+        }
+        self.params = Params::from_slice(p);
+        self.hits = [0; NUM_DRUMS];
+
+        if ctx.all_notes_off {
+            self.kill_all();
+        }
+
+        // Mono into the first channel, hit by hit: the stretch up to each
+        // note-on, then the trigger, so a hit lands on its own sample.
+        let mut pos = 0;
+        for m in ctx.midi {
+            if !is_note_on(&m.data) {
+                continue;
+            }
+            let at = crate::effects::jlimit(0, n as i32, round_to_int(m.time * self.rate)) as usize;
+            if at > pos {
+                self.render_span(&mut channels[0][pos..at]);
+                pos = at;
+            }
+            if let Some(drum) = Drum::for_note(m.data[1]) {
+                self.trigger(drum, float_velocity(&m.data));
+            }
+        }
+        if pos < n {
+            self.render_span(&mut channels[0][pos..n]);
+        }
+
+        // The same signal on both sides; the track's pan is where stereo
+        // comes in.
+        if channels.len() > 1 {
+            let (first, rest) = channels.split_at_mut(1);
+            rest[0].copy_from_slice(first[0]);
+        }
+
+        self.publish();
+    }
+
+    fn meters(&self) -> &[f32] {
+        &self.meters
+    }
 }
 
 impl Instrument for DrumSynth {

@@ -1,6 +1,13 @@
-//! Gabber Kick: a gabber/hardcore kick designer. A port of carve-daw's
-//! `GabberKickPlugin` (src/plugins/GabberKickPlugin.{h,cpp}): the patch is
-//! rendered offline (see `dsp`) and the finished kick is what a note plays.
+//! Gabber Kick: a gabber/hardcore kick designer. A port of carve-daw's Kick
+//! Designer (src/plugins/GabberKickKernel.{h,cpp}, GabberKickDsp.cpp): the
+//! patch is rendered offline (see `dsp`) and the finished kick is what a note
+//! plays.
+//!
+//! The app plays it as a ported kernel (`GabberKickPort`, through
+//! kernels::Ported<GabberKickKernel>): the app renders the kick with `dsp`
+//! (through ffi_gabber) off the audio thread, as the C++ did, and hands the
+//! port a view of it. carve-core's own song renderer and the web playground
+//! play `GabberKick`, which renders its kick itself.
 //!
 //! Note 36 plays the kick at the pitch it was designed; other notes repitch
 //! it, a sampler's way. One kick at a time: a new hit cuts the last with a few
@@ -18,11 +25,15 @@
 //!
 //! Settings: `{ "preset": <index or name>, ...patch fields, "stages": [...] }`.
 //! Everything absent is preset 0's, the way a new generator starts as it.
+//! The stages' numbers are rounded as the plugin tree's JSON rounds them
+//! (`dsp::juce_json_round_trip`); read JSON text with `dsp::juce_json_parse`
+//! to read its numbers as juce::JSON does.
 
 pub mod dsp;
 
 use serde::Deserialize;
 
+use crate::effects::{Context, KernelEffect, KickView, jlimit, jmax, round_to_int};
 use crate::event::{Event, TimedEvent};
 use crate::instrument::{Instrument, Update, render_split};
 use dsp::{FACTORY_PRESET_NAMES, Patch, Point, Shape, Stage};
@@ -75,6 +86,9 @@ struct Settings {
     stages: Option<Vec<StageJson>>,
 }
 
+/// A stage from the JSON. The numbers the JSON gives are rounded as the
+/// plugin tree's JSON rounds them (`Stage::round_trip`); what it leaves out
+/// is the default, as stagesFromJson leaves it, unrounded.
 fn stage_from_json(j: StageJson) -> Result<Stage, String> {
     let shape = match &j.shape {
         Some(name) => Shape::from_name(name).ok_or_else(|| {
@@ -83,20 +97,22 @@ fn stage_from_json(j: StageJson) -> Result<Stage, String> {
         None => Shape::SoftClip,
     };
     let d = Stage::new(shape);
+    let r = dsp::juce_json_round_trip;
     let points = match j.points {
-        Some(p) if p.len() >= 2 => p.into_iter().map(|[x, y]| Point { x, y }).collect(),
+        Some(p) if p.len() >= 2 => p.into_iter().map(|[x, y]| Point { x: r(x), y: r(y) }).collect(),
         _ => d.points.clone(),
     };
+    let number = |v: Option<f64>, default: f64| v.map_or(default, r);
     Ok(Stage {
         enabled: j.enabled.unwrap_or(d.enabled),
-        start_freq: j.start_freq.unwrap_or(d.start_freq),
-        end_freq: j.end_freq.unwrap_or(d.end_freq),
-        start_gain: j.start_gain.unwrap_or(d.start_gain),
-        end_gain: j.end_gain.unwrap_or(d.end_gain),
-        q: j.q.unwrap_or(d.q),
-        drive: j.drive.unwrap_or(d.drive),
-        mix: j.mix.unwrap_or(d.mix),
-        output: j.output.unwrap_or(d.output),
+        start_freq: number(j.start_freq, d.start_freq),
+        end_freq: number(j.end_freq, d.end_freq),
+        start_gain: number(j.start_gain, d.start_gain),
+        end_gain: number(j.end_gain, d.end_gain),
+        q: number(j.q, d.q),
+        drive: number(j.drive, d.drive),
+        mix: number(j.mix, d.mix),
+        output: number(j.output, d.output),
         shape,
         points,
     })
@@ -116,6 +132,12 @@ pub fn patch_from_json(spec: &serde_json::Value) -> Result<Patch, String> {
         Some(r) => find_preset(r)?,
         None => 0,
     });
+    // Picking a preset in the app writes its stages to the tree's JSON
+    // (patchProperties), so they are read back rounded. A tree with no
+    // stages at all (a new generator) plays preset 0's as they are.
+    if s.preset.is_some() {
+        p.stages = p.stages.iter().map(Stage::round_trip).collect();
+    }
     let set = |field: &mut f64, v: Option<f64>| {
         if let Some(v) = v {
             *field = v;
@@ -135,9 +157,6 @@ pub fn patch_from_json(spec: &serde_json::Value) -> Result<Patch, String> {
     if let Some(stages) = s.stages {
         p.stages = stages.into_iter().map(stage_from_json).collect::<Result<_, _>>()?;
     }
-    // In carve-daw the stages reach the renderer only through the plugin
-    // tree's JSON string, preset or not; see `dsp::juce_json_round_trip`.
-    p.stages = p.stages.iter().map(Stage::round_trip).collect();
     Ok(p)
 }
 
@@ -285,5 +304,187 @@ impl Instrument for GabberKick {
         std::mem::swap(&mut self.kick, &mut new.kick);
         std::mem::swap(&mut self.kick_rate, &mut new.kick_rate);
         true
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The port the app plays: `GabberKickKernel`, line for line.
+
+/// The patch is not automatable: the kernel has no parameters.
+pub const NUM_PARAMS: usize = 0;
+
+#[derive(Clone, Copy)]
+struct PortVoice {
+    kick: Option<KickView>, // None: silent (the C++'s null shared pointer)
+    position: f64,
+    increment: f64,
+    gain: f64,
+    fade: f64,
+    fade_step: f64, // 0: not fading out
+}
+
+impl Default for PortVoice {
+    fn default() -> Self {
+        PortVoice { kick: None, position: 0.0, increment: 1.0, gain: 1.0, fade: 1.0, fade_step: 0.0 }
+    }
+}
+
+/// `GabberKickKernel`: plays the kick the host hands over (`set_kick`).
+pub struct GabberKickPort {
+    rate: f64,
+    live: Option<KickView>,
+    voices: [PortVoice; 2],
+}
+
+impl Default for GabberKickPort {
+    fn default() -> Self {
+        GabberKickPort { rate: 44100.0, live: None, voices: [PortVoice::default(); 2] }
+    }
+}
+
+impl GabberKickPort {
+    fn trigger(&mut self, note: i32, velocity: f32) {
+        let Some(live) = self.live else { return };
+        if live.samples.is_null() || live.frames <= 0 {
+            return;
+        }
+        if self.voices[0].kick.is_some() {
+            self.voices[0].fade_step = 1.0 / jmax(1.0, CUT_FADE_SECONDS * self.rate);
+            self.voices[1] = self.voices[0];
+        }
+        self.voices[0] = PortVoice {
+            kick: Some(live),
+            increment: (live.sample_rate / self.rate) * 2.0f64.powf(f64::from(note - ROOT_NOTE) / 12.0),
+            gain: 0.25 + 0.75 * f64::from(velocity),
+            ..PortVoice::default()
+        };
+    }
+
+    fn render_voices(&mut self, out: &mut [f32]) {
+        for v in &mut self.voices {
+            let Some(kick) = v.kick else { continue };
+            // SAFETY: the host keeps the samples alive while `held` reports
+            // the kick (KickView), and frames > 0 (checked at the trigger).
+            let samples = unsafe { std::slice::from_raw_parts(kick.samples, kick.frames as usize) };
+            let size = kick.frames;
+            let exact_rate = v.increment == 1.0;
+            for o in out.iter_mut() {
+                // `(int) position`: truncation, and position is never negative.
+                let index = v.position as i32;
+                if index >= size || v.fade <= 0.0 {
+                    v.kick = None;
+                    break;
+                }
+                let sample = if exact_rate {
+                    samples[index as usize]
+                } else {
+                    interpolate(samples, index, (v.position - f64::from(index)) as f32)
+                };
+                *o += (f64::from(sample) * v.gain * v.fade) as f32;
+                v.position += v.increment;
+                v.fade -= v.fade_step;
+            }
+        }
+    }
+}
+
+impl KernelEffect for GabberKickPort {
+    fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
+        // The C++ only takes the rate: a hit sounding plays on.
+        self.rate = sample_rate;
+    }
+
+    fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
+        self.process_with(channels, params, &Context::IDLE);
+    }
+
+    fn process_with(&mut self, channels: &mut [&mut [f32]], _params: &[f32], ctx: &Context) {
+        if channels.is_empty() {
+            return;
+        }
+        let n = channels[0].len();
+        for c in channels.iter_mut() {
+            c.fill(0.0);
+        }
+
+        if ctx.all_notes_off {
+            for v in &mut self.voices {
+                v.kick = None;
+            }
+        }
+
+        let mut pos = 0;
+        for m in ctx.midi {
+            // juce::MidiMessage::isNoteOn: velocity 0 is a note-off.
+            if m.data[0] & 0xf0 != 0x90 || m.data[2] == 0 {
+                continue;
+            }
+            let at = jlimit(0, n as i32, round_to_int(m.time * self.rate)) as usize;
+            if at > pos {
+                self.render_voices(&mut channels[0][pos..at]);
+                pos = at;
+            }
+            // getFloatVelocity, a float.
+            self.trigger(i32::from(m.data[1]), f32::from(m.data[2]) * (1.0f32 / 127.0));
+        }
+        if pos < n {
+            self.render_voices(&mut channels[0][pos..n]);
+        }
+
+        if channels.len() > 1 {
+            let (first, rest) = channels.split_at_mut(1);
+            rest[0].copy_from_slice(first[0]);
+        }
+    }
+
+    fn set_kick(&mut self, kick: Option<KickView>) {
+        self.live = kick;
+    }
+
+    fn held(&self, out: &mut [*const std::ffi::c_void]) -> usize {
+        let mut count = 0;
+        for v in &self.voices {
+            if let (Some(kick), Some(slot)) = (v.kick, out.get_mut(count)) {
+                *slot = kick.handle;
+                count += 1;
+            }
+        }
+        count
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+    use crate::effects::MidiMessage;
+
+    fn view(kick: &[f32], rate: f64) -> KickView {
+        KickView { samples: kick.as_ptr(), frames: kick.len() as i32, sample_rate: rate, handle: kick.as_ptr().cast() }
+    }
+
+    #[test]
+    fn the_root_note_plays_the_kick_as_rendered() {
+        let kick = dsp::render(&dsp::factory_preset(0), 48000.0).samples;
+        let mut port = GabberKickPort::default();
+        KernelEffect::prepare(&mut port, 48000.0, 512);
+        port.set_kick(Some(view(&kick, 48000.0)));
+        let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+        let midi = [MidiMessage::short(0.0, [0x90, ROOT_NOTE as u8, 127])];
+        port.process_with(&mut [&mut l, &mut r], &[], &Context { midi: &midi, ..Context::IDLE });
+        assert_eq!(l, kick[..512]);
+        assert_eq!(l, r);
+        let mut held = [std::ptr::null(); 4];
+        assert_eq!(port.held(&mut held), 1);
+        assert_eq!(held[0], kick.as_ptr().cast());
+    }
+
+    #[test]
+    fn without_a_kick_a_note_is_silent() {
+        let mut port = GabberKickPort::default();
+        let (mut l, mut r) = (vec![1.0f32; 64], vec![1.0f32; 64]);
+        let midi = [MidiMessage::short(0.0, [0x90, 36, 100])];
+        port.process_with(&mut [&mut l, &mut r], &[], &Context { midi: &midi, ..Context::IDLE });
+        assert!(l.iter().chain(&r).all(|s| *s == 0.0));
+        assert_eq!(port.held(&mut [std::ptr::null(); 2]), 0);
     }
 }

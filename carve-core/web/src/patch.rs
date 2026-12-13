@@ -358,9 +358,10 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
             }
             // The tree keeps the stages as JSON text (`stagesToJson`).
             match map.get("stages") {
+                // Its numbers read as juce::JSON reads them, as the app does.
                 Some(Value::String(text)) => {
-                    let stages: Value =
-                        serde_json::from_str(text).map_err(|e| format!("stages: {e}"))?;
+                    let stages = carve_core::instruments::gabber_kick::dsp::juce_json_parse(text)
+                        .map_err(|e| format!("stages: {e}"))?;
                     spec.insert("stages".into(), stages);
                 }
                 Some(stages @ Value::Array(_)) => {

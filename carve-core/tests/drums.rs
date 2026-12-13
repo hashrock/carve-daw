@@ -1,5 +1,5 @@
 //! Drum Synth and Gabber Kick: what can be checked without the C++ (that is
-//! reference/drums/compare.sh). Debug builds abort on allocation inside
+//! carve-daw's `carve-render --check-rust-ports`). Debug builds abort on allocation inside
 //! `assert_no_alloc`, so rendering through it proves the audio path is
 //! allocation-free.
 

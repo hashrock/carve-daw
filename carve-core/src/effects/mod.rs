@@ -38,7 +38,10 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{acoustic_drums, bass_model, break_slicer, electric_bass, piano, sampler, slate, soundfont, utau};
+use crate::instruments::{
+    acoustic_drums, bass_model, break_slicer, drum_synth, electric_bass, gabber_kick, piano, sampler, slate, soundfont,
+    utau,
+};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -94,9 +97,15 @@ pub trait KernelEffect: Send {
     /// without snippets ignores them.
     fn set_snippets(&mut self, _snippets: &[SnippetView], _live: Option<SnippetView>) {}
 
+    /// The Kick Designer's newest rendered kick, before the block that may
+    /// play it; None for none yet (see `KickView`). Must not allocate. A
+    /// type without a kick ignores it.
+    fn set_kick(&mut self, _kick: Option<KickView>) {}
+
     /// After a block: the `handle` of every view a voice still reads, one per
     /// voice, into `out`; how many. The host keeps those alive until a later
-    /// block no longer reports them. None for a type without snippets.
+    /// block no longer reports them (the UTAU singer's snippets, the Kick
+    /// Designer's kicks). None for a type without such views.
     fn held(&self, _out: &mut [*const std::ffi::c_void]) -> usize {
         0
     }
@@ -181,6 +190,26 @@ pub struct SnippetView {
 // SAFETY: as Sound: it only borrows what the host keeps alive and never
 // writes to it.
 unsafe impl Send for SnippetView {}
+
+/// The Kick Designer's kick, rendered off the audio thread from its patch
+/// (include/carve_effects.h's CarveFxKick, carve-daw's
+/// GabberKickKernel::KickView): `frames` mono samples at `sample_rate`.
+/// `handle` is the host's identity for it: a voice still playing it is
+/// reported by `KernelEffect::held`, and the host keeps the samples alive
+/// until it no longer is (a hit plays on from the kick it began with when a
+/// new one is handed over, as the C++ voice keeps its shared pointer).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct KickView {
+    pub samples: *const f32,
+    pub frames: i32,
+    pub sample_rate: f64,
+    pub handle: *const std::ffi::c_void,
+}
+
+// SAFETY: as Sound: it only borrows what the host keeps alive and never
+// writes to it.
+unsafe impl Send for KickView {}
 
 // SAFETY: a Sound only borrows audio the host keeps alive and never writes
 // to (see above); moving it to the audio thread with its sampler is the point.
@@ -444,6 +473,18 @@ pub const PORTS: &[Port] = &[
         type_name: "carveUtau",
         num_params: utau::NUM_PARAMS,
         make: || Box::new(utau::Utau::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveDrumSynth",
+        num_params: drum_synth::NUM_PARAMS,
+        make: || Box::new(drum_synth::DrumSynth::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveGabberKick",
+        num_params: gabber_kick::NUM_PARAMS,
+        make: || Box::new(gabber_kick::GabberKickPort::default()),
         graphs: &[],
     },
     Port {

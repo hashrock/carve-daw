@@ -1,9 +1,11 @@
 #include "RustPortsCheck.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -25,6 +27,8 @@
 // Instruments.
 #include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/BreakPlugin.h"
+#include "plugins/DrumSynthPlugin.h"
+#include "plugins/GabberKickPlugin.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/BassModelPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
@@ -37,6 +41,8 @@
 #include "voice/Voicebank.h"
 #include "voice/VoiceSynth.h"
 #include "plugins/presets/FactoryBanks.h"
+
+#include <carve_gabber.h>
 
 namespace carve::test
 {
@@ -700,6 +706,83 @@ namespace
         return differ == 0;
     }
 
+    // A Kick Designer patch at random: a factory preset now and then, else
+    // every number anywhere around its clamps (the ends as often as the
+    // middle), up to four stages of every shape, some switched off, some
+    // with their curves dragged about (out of order, past the edges, fewer
+    // points, one or none).
+    plugins::gabber::Patch randomKickPatch (juce::Random& r)
+    {
+        namespace gabber = plugins::gabber;
+        if (r.nextInt (4) == 0)
+            return gabber::getFactoryPreset (r.nextInt (gabber::numFactoryPresets));
+
+        auto pick = [&r] (double lo, double hi)
+        {
+            const auto k = r.nextInt (8);
+            return k == 0 ? lo : k == 1 ? hi : lo + (hi - lo) * r.nextDouble();
+        };
+
+        gabber::Patch p;
+        p.base = pick (15.0, 130.0);
+        p.sweep = pick (-20.0, 750.0);
+        p.pitchDecay = pick (0.0, 0.12);
+        p.attack = pick (-0.001, 0.012);
+        p.duration = pick (0.1, 1.4);
+        p.click = pick (-0.1, 1.1);
+        p.noise = pick (-0.1, 1.1);
+        p.gain = pick (-30.0, 15.0);
+        p.normalize = r.nextInt (4) != 0;
+        p.stages.clear();
+
+        for (int i = 0, count = r.nextInt (5); i < count; ++i)
+        {
+            auto stage = gabber::makeStage ((gabber::Shape) r.nextInt (gabber::numShapes));
+            stage.enabled = r.nextInt (6) != 0;
+            stage.startFreq = pick (10.0, 20000.0);
+            stage.endFreq = pick (10.0, 20000.0);
+            stage.startGain = pick (-30.0, 30.0);
+            stage.endGain = pick (-30.0, 30.0);
+            stage.q = pick (0.1, 12.0);
+            stage.drive = pick (-15.0, 40.0);
+            stage.mix = pick (-0.1, 1.1);
+            stage.output = pick (-30.0, 15.0);
+
+            if (r.nextBool())
+            {
+                for (auto& point : stage.points)
+                {
+                    point.x += (r.nextDouble() - 0.5) * 0.2;
+                    point.y = pick (-1.3, 1.3);
+                }
+                if (r.nextInt (4) == 0)
+                    stage.points.resize ((size_t) r.nextInt ((int) stage.points.size()));
+            }
+
+            p.stages.push_back (stage);
+        }
+
+        return p;
+    }
+
+    // The kick a random patch renders to, by the C++ (gabber::render), at a
+    // rate the render may or may not play at (a kick at another rate plays
+    // resampled): what the kernels are handed.
+    std::shared_ptr<const plugins::GabberKickKernel::RenderedKick> randomKick (juce::Random& r, std::uint64_t revision)
+    {
+        static constexpr double rates[] { 44100.0, 48000.0, 96000.0, 22050.0 };
+        const auto rate = rates[r.nextInt ((int) std::size (rates))];
+        auto result = plugins::gabber::render (randomKickPatch (r), rate);
+
+        auto kick = std::make_shared<plugins::GabberKickKernel::RenderedKick>();
+        kick->samples = std::move (result.samples);
+        kick->sampleRate = rate;
+        kick->peak = result.peak;
+        kick->limited = result.limited;
+        kick->revision = revision;
+        return kick;
+    }
+
     // What a kernel's Shared is told before a render, the same for both
     // sides, for the kernels whose sound depends on it.
     template <typename K>
@@ -801,6 +884,13 @@ namespace
             shared.program.publish (randomLoop (random));
             juce::ignoreUnused (length, preset);
         }
+        else if constexpr (std::is_same_v<K, plugins::GabberKickKernel>)
+        {
+            // Now and then nothing yet: a note then plays nothing.
+            if (random.nextInt (10) != 0)
+                shared.kicks.publish (randomKick (random, 1));
+            juce::ignoreUnused (length, preset);
+        }
         else
         {
             juce::ignoreUnused (shared, random, length, preset);
@@ -895,6 +985,15 @@ namespace
         // Stopped for a while now and then, from a place in the song.
         double time = random.nextDouble() * 2.0;
         bool playing = random.nextInt (4) != 0;
+
+        // The drum machines are prepared again part way, as playing from
+        // another place in the song does, and start there with every note
+        // stopped and a hit on the first sample.
+        constexpr bool startsAgain = std::is_same_v<K, plugins::DrumSynthKernel> || std::is_same_v<K, plugins::GabberKickKernel>;
+        const auto startAgainAt = startsAgain && random.nextBool() ? length / 4 + random.nextInt (length / 2) : length;
+        bool startedAgain = false;
+        std::uint64_t kickRevision = 1;
+        juce::ignoreUnused (kickRevision);
 
         for (int start = 0; start < length;)
         {
@@ -1010,6 +1109,28 @@ namespace
                     portShared.program.publish (next (portShared, forPort));
                 }
 
+            // Now and then the Kick Designer is handed a new kick while one
+            // plays, the same to both (the hit sounding plays on from its
+            // own), or the same kick again.
+            if constexpr (std::is_same_v<K, plugins::GabberKickKernel>)
+                if (random.nextInt (30) == 0)
+                {
+                    const auto kick = random.nextInt (5) == 0 && originalShared.kicks.get() != nullptr
+                                          ? originalShared.kicks.get()
+                                          : randomKick (random, ++kickRevision);
+                    originalShared.kicks.publish (kick);
+                    portShared.kicks.publish (kick);
+                }
+
+            bool startingAgain = false;
+            if constexpr (startsAgain)
+                if (! startedAgain && start >= startAgainAt)
+                {
+                    startedAgain = startingAgain = true;
+                    original->prepare (spec);
+                    port->prepare (spec);
+                }
+
             // An instrument gets notes; the same for both.
             std::vector<juce::MidiMessage> messages;
             std::vector<const juce::MidiMessage*> pointers;
@@ -1021,10 +1142,37 @@ namespace
                     messages = notesFor (random, n, sampleRate, held,
                                          std::is_same_v<K, plugins::ElectricBassKernel>,
                                          std::is_same_v<K, plugins::soundfont::SoundFontKernel>);
+
+                // Mostly the keys a drum is on (the rest are silent), and
+                // the kick's root note half the time (the rest repitch it).
+                if constexpr (std::is_same_v<K, plugins::DrumSynthKernel>)
+                {
+                    static constexpr int drumNotes[] { 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 56, 57 };
+                    for (auto& m : messages)
+                        if (m.isNoteOnOrOff() && random.nextInt (5) != 0)
+                            m.setNoteNumber (drumNotes[random.nextInt ((int) std::size (drumNotes))]);
+                }
+                else if constexpr (std::is_same_v<K, plugins::GabberKickKernel>)
+                {
+                    for (auto& m : messages)
+                        if (m.isNoteOnOrOff() && random.nextBool())
+                            m.setNoteNumber (plugins::GabberKickKernel::rootNote);
+                }
+
+                block.allNotesOff = random.nextInt (60) == 0;
+
+                if (startingAgain)
+                {
+                    const auto note = std::is_same_v<K, plugins::GabberKickKernel> ? 36 : 36 + random.nextInt (8);
+                    auto hit = juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + random.nextInt (127)));
+                    hit.setTimeStamp (0.0);
+                    messages.insert (messages.begin(), hit);
+                    block.allNotesOff = true;
+                }
+
                 for (const auto& m : messages)
                     pointers.push_back (&m);
                 block.midi = kernels::MidiView (pointers.data(), pointers.size());
-                block.allNotesOff = random.nextInt (60) == 0;
                 if (block.allNotesOff)
                     held.clear();
             }
@@ -1088,7 +1236,7 @@ namespace
         if constexpr (K::info.takesMidi)
             for (const auto& bank : { plugins::presets::banks::slate(), plugins::presets::banks::electricBass(),
                                        plugins::presets::banks::piano(), plugins::presets::banks::bassModel(),
-                                       plugins::presets::banks::acousticDrums() })
+                                       plugins::presets::banks::acousticDrums(), plugins::presets::banks::drumSynth() })
                 if (juce::String (bank.pluginType) == K::info.xmlTypeName)
                     for (const auto& preset : bank.presets)
                         for (const auto rate : { 44100.0, 48000.0 })
@@ -1964,6 +2112,186 @@ namespace
         std::cout << "\n";
         return same;
     }
+
+    // A number as JSON, exactly: 17 significant digits read back to the same
+    // double, and in scientific notation so juce::JSON's reading (which
+    // counts the zeros after a point among the 18 digits it keeps) keeps
+    // them all too.
+    std::string exactJson (double v)
+    {
+        char text[40];
+        std::snprintf (text, sizeof (text), "%.16e", v);
+        return text;
+    }
+
+    // `patch` as carve-core's spec (instruments::gabber_kick::patch_from_json):
+    // the fields exactly, the stages either as the plugin tree keeps them
+    // (stagesToJson's text, whose numbers juce::JSON has rounded) or with
+    // their numbers exact, which carve-core then rounds as that JSON would.
+    std::string kickSpec (const plugins::gabber::Patch& p, bool stagesAsStored)
+    {
+        std::string spec = "{\"type\":\"gabberKick\",\"base\":" + exactJson (p.base) + ",\"sweep\":" + exactJson (p.sweep)
+                         + ",\"pitchDecay\":" + exactJson (p.pitchDecay) + ",\"attack\":" + exactJson (p.attack)
+                         + ",\"duration\":" + exactJson (p.duration) + ",\"click\":" + exactJson (p.click)
+                         + ",\"noise\":" + exactJson (p.noise) + ",\"gain\":" + exactJson (p.gain)
+                         + ",\"normalize\":" + (p.normalize ? "true" : "false") + ",\"stages\":";
+
+        if (stagesAsStored)
+            return spec + plugins::gabber::stagesToJson (p.stages).toStdString() + "}";
+
+        spec += "[";
+        for (size_t i = 0; i < p.stages.size(); ++i)
+        {
+            const auto& st = p.stages[i];
+            spec += std::string (i > 0 ? "," : "") + "{\"enabled\":" + (st.enabled ? "true" : "false")
+                  + ",\"startFreq\":" + exactJson (st.startFreq) + ",\"endFreq\":" + exactJson (st.endFreq)
+                  + ",\"startGain\":" + exactJson (st.startGain) + ",\"endGain\":" + exactJson (st.endGain)
+                  + ",\"q\":" + exactJson (st.q) + ",\"drive\":" + exactJson (st.drive) + ",\"mix\":" + exactJson (st.mix)
+                  + ",\"output\":" + exactJson (st.output) + ",\"shape\":\"" + plugins::gabber::getShapeName (st.shape)
+                  + "\",\"points\":[";
+            for (size_t j = 0; j < st.points.size(); ++j)
+                spec += std::string (j > 0 ? "," : "") + "[" + exactJson (st.points[j].x) + "," + exactJson (st.points[j].y) + "]";
+            spec += "]}";
+        }
+        return spec + "]}";
+    }
+
+    // How two renders of a kick differ, into `total`.
+    void compareKicks (const std::vector<float>& cpp, const std::vector<float>& rust, Result& total)
+    {
+        if (cpp.size() != rust.size())
+        {
+            // Of another length: every sample counts as differing.
+            total.samples += cpp.size();
+            total.differing += juce::jmax (cpp.size(), rust.size());
+            total.largest = 1.0f;
+            return;
+        }
+
+        for (size_t i = 0; i < cpp.size(); ++i)
+        {
+            ++total.samples;
+            total.peak = juce::jmax (total.peak, std::abs (cpp[i]));
+            if (! juce::exactlyEqual (cpp[i], rust[i]))
+            {
+                ++total.differing;
+                total.largest = juce::jmax (total.largest, std::abs (cpp[i] - rust[i]));
+            }
+        }
+    }
+
+    // The Kick Designer's offline render: each factory preset and random
+    // patches (randomKickPatch) at several rates, by gabber::render and by
+    // carve-core as the app renders (GabberKickPlugin::renderWithCore), with
+    // the peak and whether it was limited. Then the stages through the
+    // plugin tree's JSON: the C++ reads stagesToJson's text back
+    // (stagesFromJson) and renders; carve-core reads the same text, and the
+    // stages with their numbers exact, rounding them as that JSON does.
+    bool checkKickRender()
+    {
+        namespace gabber = plugins::gabber;
+        Result total, json;
+        size_t peaksDiffer = 0, unreadable = 0;
+        juce::Random random (7);
+
+        for (const auto rate : { 44100.0, 48000.0, 96000.0, 22050.0, 32000.0 })
+            for (int i = 0; i < gabber::numFactoryPresets + 12; ++i)
+            {
+                auto patch = i < gabber::numFactoryPresets ? gabber::getFactoryPreset (i) : randomKickPatch (random);
+
+                const auto cpp = gabber::render (patch, rate);
+                const auto rust = plugins::GabberKickPlugin::renderWithCore (patch, rate);
+                compareKicks (cpp.samples, rust.samples, total);
+                if (! juce::exactlyEqual (cpp.peak, rust.peak) || cpp.limited != rust.limited)
+                    ++peaksDiffer;
+
+                // Through the JSON: finite numbers only, as a tree holds.
+                auto stored = patch;
+                stored.stages = gabber::stagesFromJson (gabber::stagesToJson (patch.stages));
+                const auto cppStored = gabber::render (stored, rate).samples;
+
+                for (const auto asStored : { true, false })
+                {
+                    const auto spec = kickSpec (patch, asStored);
+                    std::vector<float> fromSpec ((size_t) (1.2 * rate) + 16);
+                    const auto frames = carve_gabber_render_spec (spec.c_str(), rate, fromSpec.data(), fromSpec.size());
+                    if (frames == 0 || frames > fromSpec.size())
+                        ++unreadable;
+                    fromSpec.resize (juce::jmin (frames, fromSpec.size()));
+                    compareKicks (cppStored, fromSpec, json);
+                }
+            }
+
+        // A factory preset picked from the menu: its stages go into the
+        // tree's JSON (patchProperties) and are read back from there, as
+        // carve-core reads a spec that names the preset.
+        for (int i = 0; i < gabber::numFactoryPresets; ++i)
+        {
+            juce::ValueTree tree ("PLUGIN");
+            for (const auto& [id, value] : plugins::GabberKickPlugin::patchProperties (gabber::getFactoryPreset (i)))
+                tree.setProperty (id, value, nullptr);
+            const auto cpp = gabber::render (plugins::GabberKickPlugin::readPatch (tree), 48000.0).samples;
+            const auto spec = "{\"type\":\"gabberKick\",\"preset\":" + std::to_string (i) + "}";
+            std::vector<float> fromSpec ((size_t) (1.2 * 48000.0) + 16);
+            const auto frames = carve_gabber_render_spec (spec.c_str(), 48000.0, fromSpec.data(), fromSpec.size());
+            if (frames == 0 || frames > fromSpec.size())
+                ++unreadable;
+            fromSpec.resize (juce::jmin (frames, fromSpec.size()));
+            compareKicks (cpp, fromSpec, json);
+        }
+
+        // The numbers themselves through the JSON, at every size the stages
+        // hold and past them (both signs, whole numbers, either side of the
+        // switch to scientific notation).
+        size_t numbers = 0, numbersDiffer = 0;
+        for (int i = 0; i < 200000; ++i)
+        {
+            const auto k = random.nextInt (6);
+            auto v = k == 0 ? (double) (random.nextInt (4000) - 2000)
+                            : std::pow (10.0, -7.0 + 14.0 * random.nextDouble());
+            if (random.nextBool())
+                v = -v;
+            ++numbers;
+            // In a list, as the stages are: juce::JSON::parse reads only a
+            // list or an object.
+            const auto viaJuce = (double) juce::JSON::parse (juce::JSON::toString (juce::Array<juce::var> { v }, true))[0];
+            if (! juce::exactlyEqual (viaJuce, carve_gabber_json_round_trip (v)))
+                ++numbersDiffer;
+        }
+
+        // A new generator: a tree with no patch at all plays preset 0 as it
+        // is (nothing has been through the JSON), and so does carve-core
+        // with a spec that names nothing.
+        for (const auto rate : { 44100.0, 48000.0 })
+        {
+            const auto cpp = gabber::render (plugins::GabberKickPlugin::readPatch (juce::ValueTree ("PLUGIN")), rate).samples;
+            std::vector<float> fromSpec ((size_t) (1.2 * rate) + 16);
+            const auto frames = carve_gabber_render_spec ("{\"type\":\"gabberKick\"}", rate, fromSpec.data(), fromSpec.size());
+            if (frames == 0 || frames > fromSpec.size())
+                ++unreadable;
+            fromSpec.resize (juce::jmin (frames, fromSpec.size()));
+            compareKicks (cpp, fromSpec, json);
+        }
+
+        const auto same = total.differing == 0 && json.differing == 0 && peaksDiffer == 0 && unreadable == 0
+                          && numbersDiffer == 0 && total.peak > 0.0f;
+        std::cout << (same ? "  same    " : "  DIFFER  ") << "carveGabberKick's render: " << total.samples
+                  << " samples, " << json.samples << " through the stages' JSON, " << numbers << " numbers";
+        if (numbersDiffer > 0)
+            std::cout << ", " << numbersDiffer << " numbers come back otherwise from the JSON";
+        if (total.differing > 0)
+            std::cout << ", " << total.differing << " differ, by up to "
+                      << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
+        if (json.differing > 0)
+            std::cout << ", " << json.differing << " differ through the JSON, by up to "
+                      << juce::Decibels::gainToDecibels (json.largest, -400.0f) << " dBFS";
+        if (peaksDiffer > 0)
+            std::cout << ", the peak or the limiting differs in " << peaksDiffer << " renders";
+        if (unreadable > 0)
+            std::cout << ", carve-core could not read " << unreadable << " specs";
+        std::cout << "\n";
+        return same;
+    }
 } // namespace
 
 int runRustPortChecks()
@@ -2000,6 +2328,9 @@ int runRustPortChecks()
     failed += check<plugins::SamplerPortKernel>() ? 0 : 1;
     failed += check<plugins::SoundFontPortKernel>() ? 0 : 1;
     failed += check<plugins::BreakPortKernel>() ? 0 : 1;
+    failed += check<plugins::DrumSynthPortKernel>() ? 0 : 1;
+    failed += check<plugins::GabberKickPortKernel>() ? 0 : 1;
+    failed += checkKickRender() ? 0 : 1;
     failed += checkVocalModel() ? 0 : 1;
     failed += checkUtau() ? 0 : 1;
     failed += checkSf2Reader() ? 0 : 1;

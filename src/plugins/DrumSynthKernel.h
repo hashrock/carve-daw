@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <span>
 
 #include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
@@ -109,6 +110,35 @@ public:
     };
 
     explicit DrumSynthKernel (Shared&);
+
+    // For the port (kernels/plugin/RustPort.h), as carve-core/src/
+    // instruments/drum_synth.rs numbers them, after every block: each drum's
+    // hits in the block, then whether a voice still rings it (1 or 0), in
+    // Drum's order. Read back for --check-rust-ports.
+    static constexpr size_t numMeters = 2 * numDrums;
+
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < numMeters)
+            return;
+
+        for (size_t i = 0; i < (size_t) numDrums; ++i)
+        {
+            s.hitCounts[i].fetch_add ((uint32_t) meters[i], std::memory_order_relaxed);
+            s.soundingDrums[i].store (meters[(size_t) numDrums + i] >= 0.5f, std::memory_order_relaxed);
+        }
+    }
+
+    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
+    {
+        std::array<float, numMeters> m {};
+        for (size_t i = 0; i < (size_t) numDrums; ++i)
+        {
+            m[i] = (float) s.hitCounts[i].load (std::memory_order_relaxed);
+            m[(size_t) numDrums + i] = s.soundingDrums[i].load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+        }
+        return m;
+    }
 
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;

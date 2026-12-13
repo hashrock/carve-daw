@@ -160,8 +160,25 @@ typedef struct CarveFxSnippet {
 // ignores them.
 void carve_fx_set_snippets (CarveFx*, const CarveFxSnippet* snippets, size_t count, const CarveFxSnippet* live);
 
-// After a block: the handle of every view a voice still reads, one per
-// voice, at most `capacity` into `out`; returns how many. Audio thread.
+// The Kick Designer's kick (GabberKickKernel::KickView), rendered off the
+// audio thread from its patch: `frames` mono samples at `sample_rate`.
+// `handle` is the host's identity for it, which carve_fx_held reports back.
+typedef struct CarveFxKick {
+    const float* samples;
+    int frames;
+    double sample_rate;
+    const void* handle;
+} CarveFxKick;
+
+// The Kick Designer's newest kick, before the block that may play it: null
+// for none yet (a note plays nothing). A hit plays on from the kick it began
+// with; the caller keeps each kick alive while carve_fx_held reports its
+// handle, and the newest until it hands another. Audio thread: no
+// allocation. A type without a kick ignores it.
+void carve_fx_set_kick (CarveFx*, const CarveFxKick* kick);
+
+// After a block: the handle of every view a voice still reads (a snippet,
+// a kick), one per voice, at most `capacity` into `out`; returns how many. Audio thread.
 size_t carve_fx_held (const CarveFx*, const void** out, size_t capacity);
 
 // What the effect publishes for its editor after a block (the C++ kernel's

@@ -22,8 +22,9 @@ songs/               デモ曲 (all-demo.json は全楽器)
 cargo run --release --bin carve-core-render songs/all-demo.json out.wav
 cargo test
 reference/wavetable/compare.sh       # 66 ケース
-reference/drums/compare.sh           # 85 ケース
 ```
+
+Drum Synth と Kick Designer の C++ との突き合わせは、carve-daw の `carve-render --check-rust-ports` に移った (下の「Drum Synth と Kick Designer を Rust に移す」)。
 
 ### Web で試す
 
@@ -37,7 +38,7 @@ Rust に移したジェネレーター (Wavetable、Drum Synth、Kick Designer�
 | 楽器 | C++ (`-ffp-contract=off`) と | carve-daw の出荷ビルド (FMA あり) と |
 |---|---|---|
 | Wavetable | 66/66 一致 (vDSP FFT 版、JUCE の fallback FFT 版の両方) | 最大 1e-7〜1e-6。FM warp だけ 1.3e-4 (-82 dB) |
-| Drum Synth / Gabber Kick | 84/85 一致。残り 1 件は 5.7e-14 (下記) | 54/85 一致、最大 2.4e-7 |
+| Drum Synth / Gabber Kick | 84/85 一致。残り 1 件は 5.7e-14 (下記。2026-12-13 に直した) | 54/85 一致、最大 2.4e-7 |
 
 - C++ 側は carve-daw のソースを書き換えずにビルドしている。Drum Synth は本物の te::Plugin を Edit の中で作って `applyToBuffer` を呼んでいる。
 - clang は arm64 で積和を FMA にまとめ、Rust はまとめない。出荷ビルドとの差はほぼすべてこれによる。つまり今の C++ の出力自体が、コンパイラの設定で変わる。
@@ -1417,6 +1418,27 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 - **速さ**: Rust の FFT は C++ より少し遅い。Pitch Shifter を 9 つ差した曲の書き出しで、main より約 10% 長くかかった (FFT の内側のループを、境界の確かめが減るように書き直したあと)。
 - **エディター**: これまでの横長のスライダー 1 本から、表 (`PitchShifter::editorLayout`) で組む大きなつまみ 1 つにした。「?」は表の `helpPage` から、プリセットの帯に出る。UI Playground の `LayoutEffects` に「Pitch Shifter」と「Pitch Shifter, up a fifth」。
 - **Web**: `generators.json` の `effects` に入った。値の表示は、0 のとき「Original pitch」、それ以外は小数 2 桁の半音 (`values.js` の `shift`)。Web には遅延補償がないので、Bypass を切り替えると音が約 0.12 秒前後する。
+
+### Drum Synth と Kick Designer を Rust に移す (2026-12-13)
+
+Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っていた) が、アプリは C++ のカーネルのまま鳴らしていた。これを、ほかの移植と同じ「移したカーネル」にした。アプリは Rust の Drum Synth と Kick Designer で鳴らす。ヘルプの記事 (`help/drum-synth/`、`help/kick-designer/`) と Web の playground は、これまでどおり同じ Rust のコードで鳴る。
+
+- **Drum Synth**: `effects::PORTS` の `carveDrumSynth`、アプリ側は `DrumSynthPortKernel` = `kernels::Ported<DrumSynthKernel>`。`drum_synth.rs` の `DrumSynth` に `KernelEffect` を足した。声とノイズの順は `Instrument` (carve-core の曲の書き出しと Web) と共通で、ブロックの頭でつまみを読み、ノートオンごとに区切って鳴らすところだけが `DrumSynthKernel::process` の写し。準備し直しても鳴っている音は止めない (C++ と同じ)。パッドを光らせるもの (ブロックの中で叩かれた回数と、鳴っているか) は `meters` の 20 個で返し、`DrumSynthKernel::publishMeters` が Shared に書く。
+- **Kick Designer**: 2 つに分けて移した。
+  - **キックを作る (オフライン)**: `GabberKickPlugin::renderKick` は、パッチを `carve_gabber.h` の平らな形 (段と曲線の点はそのまま) にして、Rust の `gabber_kick::dsp::render` で作る。これまでどおりメッセージスレッドで、パッチかレートが変わったとき。
+  - **鳴らす**: `GabberKickPortKernel` = `kernels::Ported<GabberKickKernel>` (`gabber_kick::GabberKickPort`)。できたキックは `carve_fx_set_kick` (`CarveFxKick`、C++ は `GabberKickKernel::KickView`) で渡す。C++ では、叩いている音は新しいキックが来ても前のキックを最後まで鳴らす (声が shared_ptr を持つ)。Rust では声が読んでいるキックの目印を `carve_fx_held` で返し、`GabberKickKernel::PortBridge` がそのキックを持っておく (UTAU のスニペットと同じしくみ。`RustPort.h` は `handsKick` の型でも `heldAfter` を呼ぶ)。
+  - C++ の `gabber::render` と `GabberKickKernel` は、`--check-rust-ports` が比べる元として残す。エディターは曲線の絵に `GabberKickDsp.h` の関数をこれまでどおり使う。
+- **Rust が C++ からずれていたところ** (Rust の方を直した): どれもステージの JSON の読み方で、アプリの再生には関係しない (アプリは C++ が読んだパッチをそのまま渡す)。Web と carve-core の曲の書き出しで効く。
+  - 作ったばかりのジェネレーター (ツリーにステージがない) は、C++ では工場出荷のプリセット 0 の段をそのまま使う。Rust はそれも JSON を通したものとして丸めていた。前の比較で 85 件中 1 件だけ合わなかったのはこれ。いまは、JSON から来た数とメニューで選んだプリセット (アプリが JSON に書いて読み直す) だけを丸める。JSON に点がない段の形の点も丸めない。
+  - serde_json は、17 桁以上の数を 1 ステップずれて読むことがある (float_roundtrip を付けないとき)。ステージの JSON は 1000 Hz 以上で 19 桁になる。ステージの文字列は `gabber_kick::dsp::juce_json_parse` (serde_json の raw_value で数の文字列を受け取り、正しく丸めて読む) で読むようにした (Web の `core_spec` も)。float_roundtrip はアプリが carve-core に渡す曲全部の読み方を変えるので使わない。juce::JSON は 18 桁までしか読まないが、15 桁の小数で書いたものなら、捨てた桁が読みを変えることはない (1000〜20000 の数を 200 万通り試して 0)。
+- **ビット単位で同じ**: `--check-rust-ports` に 3 行足した。
+  - 「carveDrumSynth」: ランダムなノート (ほとんどはドラムのある鍵盤、ベロシティもランダム)、つまみの動き (止めたまま、毎ブロック)、オールノートオフ、途中から鳴らす (準備し直し、全部止めてから先頭のサンプルで叩く)、44.1 / 48 / 96 kHz、ファクトリープリセット 8 個。2,976,000 サンプルとパッドのメーターがすべて一致。
+  - 「carveGabberKick」: ランダムなパッチ (プリセットも) から作ったキック (鳴らすのと違うレートのものも、まだないものも) を渡し、ランダムなノート (半分はルートの 36、ほかは音程を変えて)、鳴っている途中の新しいキック、オールノートオフ、途中から鳴らすことを混ぜる。1,440,000 サンプルがすべて一致。
+  - 「carveGabberKick's render」: オフラインのキック作り。ファクトリープリセット 8 個とランダムなパッチ 12 個 (すべての形の段、オフの段、ずらした曲線、点が少ないもの、範囲の外の値) を 22.05 / 32 / 44.1 / 48 / 96 kHz で、`gabber::render` と Rust (アプリと同じ渡し方) で作り、3,176,157 サンプルとピーク、制限したかがすべて一致。ステージの JSON を通したもの (C++ は `stagesToJson` → `stagesFromJson`、Rust は同じ文字列と、丸める前の数の両方)、プリセットを選んだツリー、作ったばかりのツリーも、6,640,180 サンプルすべて一致。数そのものも 20 万個、juce::JSON を通した値と Rust の丸めが一致。
+  - わざと Rust を変えると DIFFER になることも確かめた: Drum Synth はスネアの胴の係数 (音が違う) とクラップの叩いた回数 (メーターだけ違う)、Kick Designer の再生はカットのフェードの長さと音程を変えたときの補間、キック作りは間引きフィルターの窓の係数、JSON は小数 14 桁で書くこととメニューのプリセットを丸めないこと。
+- **出荷版との音の差**: DrumSynthKernel.cpp、GabberKickKernel.cpp、GabberKickDsp.cpp も `-ffp-contract=off` でビルドするようになった。手元の曲のうち、この 2 つを使う 13 曲を書き出して main と比べた。Drum Synth を使う 10 曲は main とバイト単位で同じ。Kick Designer を使う 3 曲は、最大 −110.5 / −130.5 / −135.0 dBFS の差 (main は C++ を FMA ありでビルドしていた)。プリセットの試聴では、Drum Synth の 8 個はバイト単位で同じ、Kick Designer は 8 個中 3 個がバイト単位で同じで、残りは最大 −156.5 dBFS。
+- **`reference/drums` は消した**: tracktion の `te::Plugin` と、もうない `src/plugins/DrumSynthPlugin.cpp` を前提にビルドする仕組みで、動かなくなっていた。`--check-rust-ports` がアプリのビルドの中で本物の C++ のカーネルと比べるので、要らない。比べるケースも、そちらの方が多い (Rust の `Instrument` 版の決まった曲での回帰は `tests/drums.rs` に残る)。`examples/drums_reference.rs` も一緒に消した。
+- **エディター**: そのまま。Drum Synth は表 (`DrumSynthKernel::editorLayout`) から組むパネルで、パッドは Shared の叩いた回数で光る。Kick Designer は手組みの画面 (つまみ、歪みの段、波形) で、波形は Shared に出したキックを描く。「?」はどちらも表の `helpPage` (`drum-synth`、`kick-designer`) から出る。
 
 ### 決めること
 
