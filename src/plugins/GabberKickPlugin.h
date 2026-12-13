@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include <juce_data_structures/juce_data_structures.h>
+
 #include "GabberKickDsp.h"
 #include "GabberKickKernel.h"
 #include "PluginType.h"

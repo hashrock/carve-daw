@@ -7,6 +7,8 @@
 #include <set>
 #include <iostream>
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include "plugins/BreakPlugin.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"

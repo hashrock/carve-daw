@@ -4,6 +4,8 @@
 #include <optional>
 #include <vector>
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include "plugins/DuckerDsp.h"
 
 namespace carve::test

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <juce_data_structures/juce_data_structures.h>
+
 #include "PluginType.h"
 #include "kernels/effects/Chorus.h"
 #include "kernels/effects/Equaliser.h"

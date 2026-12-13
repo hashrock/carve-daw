@@ -1,5 +1,7 @@
 #pragma once
 
+#include <juce_data_structures/juce_data_structures.h>
+
 #include "AcousticDrumsKernel.h"
 #include "PluginType.h"
 

@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include "model/Singing.h"
 #include "plugins/InstrumentData.h"
 #include "voice/LyricText.h"
