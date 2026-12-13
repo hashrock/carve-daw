@@ -113,7 +113,7 @@ namespace
     };
 
     template <>
-    struct CoreTraits<AcousticDrumsKernel>
+    struct CoreTraits<AcousticDrumsPortKernel>
     {
         static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree& state, AcousticDrumsKernel::Shared& shared, bool borrowed)
@@ -395,7 +395,7 @@ namespace
             add (std::type_identity<BassModelPortKernel>());
             add (std::type_identity<PianoPortKernel>());
             add (std::type_identity<ElectricBassPortKernel>());
-            add (std::type_identity<AcousticDrumsKernel>());
+            add (std::type_identity<AcousticDrumsPortKernel>());
             add (std::type_identity<UtauKernel>());
             add (std::type_identity<VocalModelKernel>());
             add (std::type_identity<GabberKickKernel>());

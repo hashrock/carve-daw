@@ -21,6 +21,7 @@
 #include "kernels/limiter/Limiter.h"
 // Instruments.
 #include "kernels/slate/Slate.h"
+#include "AcousticDrumsKernel.h"
 #include "ElectricBassKernel.h"
 #include "PianoKernel.h"
 #include "BassModelKernel.h"
@@ -54,6 +55,7 @@ namespace
         // Instruments.
         &kernels::slate::Slate::editorLayout,
         &ElectricBassKernel::editorLayout,
+        &AcousticDrumsKernel::editorLayout,
         &PianoKernel::editorLayout,
         &BassModelKernel::editorLayout,
     };

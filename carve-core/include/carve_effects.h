@@ -61,6 +61,9 @@ typedef struct CarveFxBlock
     const CarveFxMidi* midi;
     size_t num_midi;
     bool all_notes_off;
+    // A render (an export or a bounce) rather than live playback: an
+    // instrument with a cheaper real-time quality plays its best.
+    bool rendering;
 } CarveFxBlock;
 
 void carve_fx_process_block (CarveFx*, const CarveFxBlock*);

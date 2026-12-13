@@ -4,14 +4,20 @@
 
 #include "AcousticDrumsKernel.h"
 #include "PluginType.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
 
+// The kit as it plays: AcousticDrumsKernel's description, played by its Rust
+// port (carve-core/src/instruments/acoustic_drums, through kernels::RustPort),
+// which carve-core plays as a CorePlugin.
+using AcousticDrumsPortKernel = kernels::Ported<AcousticDrumsKernel>;
+
 // A recorded acoustic kit, as an internal instrument -- without the samples.
 // The sound is AcousticDrumsKernel's; the drums' knobs are plain properties
 // of the plugin's tree, which these read and hand to the kernel.
-struct AcousticDrumsPlugin : PluginType<AcousticDrumsKernel>
+struct AcousticDrumsPlugin : PluginType<AcousticDrumsPortKernel>
 {
     using K = AcousticDrumsKernel;
     using Group = K::Group;

@@ -20,6 +20,7 @@
 #include "plugins/LimiterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
 // Instruments.
+#include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/BassModelPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
@@ -242,6 +243,40 @@ namespace
 
             juce::ignoreUnused (length);
         }
+        else if constexpr (std::is_same_v<K, plugins::AcousticDrumsKernel>)
+        {
+            // The drums' knobs and the compressor's switch: as a preset sets
+            // them (read as a song's state is, clamped), or at random, some at
+            // a default and some at the bottom of their travel, where that
+            // part of the drum switches off.
+            juce::ValueTree tree ("PLUGIN");
+
+            if (preset != nullptr)
+            {
+                for (const auto& setting : preset->settings)
+                    tree.setProperty (setting.id, setting.value, nullptr);
+            }
+            else
+            {
+                using P = plugins::AcousticDrumsKernel::Param;
+
+                for (int pad = 0; pad < plugins::AcousticDrumsKernel::numPads; ++pad)
+                    for (int p = 0; p < plugins::AcousticDrumsKernel::numParams; ++p)
+                    {
+                        const auto& spec = plugins::AcousticDrumsKernel::getParamSpec ((P) p);
+                        const auto r = random.nextInt (8);
+                        const auto v = r < 3   ? spec.defaultValue
+                                       : r < 4 ? spec.minimum
+                                               : spec.minimum + random.nextFloat() * (spec.maximum - spec.minimum);
+                        tree.setProperty (plugins::AcousticDrumsPlugin::getPropertyId (pad, (P) p), v, nullptr);
+                    }
+
+                tree.setProperty ("compOn", random.nextBool(), nullptr);
+            }
+
+            plugins::AcousticDrumsPlugin::readValues (tree, shared);
+            juce::ignoreUnused (length);
+        }
         else
         {
             juce::ignoreUnused (shared, random, length, preset);
@@ -364,6 +399,10 @@ namespace
             block.playing = playing;
             block.time = time;
 
+            // The kit plays its cheaper real-time quality but in a render.
+            if constexpr (std::is_same_v<K, plugins::AcousticDrumsKernel>)
+                block.rendering = random.nextBool();
+
             // An instrument gets notes; the same for both.
             std::vector<juce::MidiMessage> messages;
             std::vector<const juce::MidiMessage*> pointers;
@@ -437,7 +476,8 @@ namespace
         // An instrument plays each of its factory presets too.
         if constexpr (K::info.takesMidi)
             for (const auto& bank : { plugins::presets::banks::slate(), plugins::presets::banks::electricBass(),
-                                       plugins::presets::banks::piano(), plugins::presets::banks::bassModel() })
+                                       plugins::presets::banks::piano(), plugins::presets::banks::bassModel(),
+                                       plugins::presets::banks::acousticDrums() })
                 if (juce::String (bank.pluginType) == K::info.xmlTypeName)
                     for (const auto& preset : bank.presets)
                         for (const auto rate : { 44100.0, 48000.0 })
@@ -506,6 +546,7 @@ int runRustPortChecks()
     failed += check<plugins::ElectricBassPortKernel>() ? 0 : 1;
     failed += check<plugins::PianoPortKernel>() ? 0 : 1;
     failed += check<plugins::BassModelPortKernel>() ? 0 : 1;
+    failed += check<plugins::AcousticDrumsPortKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

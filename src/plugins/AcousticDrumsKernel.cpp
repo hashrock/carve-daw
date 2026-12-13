@@ -275,28 +275,6 @@ const ctd::Kit* AcousticDrumsKernel::getKit()
     return loadKit();
 }
 
-//==============================================================================
-namespace
-{
-    float plain (const juce::String& s)  { return s.getFloatValue(); }
-    juce::String dbText (float v)        { return juce::String (v, 1) + " dB"; }
-    juce::String msText (float v)        { return v < 10.0f ? juce::String (v, 1) + " ms" : juce::String (juce::roundToInt (v)) + " ms"; }
-}
-
-// In the order the plugin added them before it moved onto this type, with
-// the same properties and defaults: songs keep their state.
-const std::array<kernels::ParameterInfo, 6> AcousticDrumsKernel::parameters {{
-    { "compThreshold", "compThreshold", "Comp Threshold", -40.0f, 0.0f, 0.0f, 1.0f, -18.0f, dbText, plain },
-    { "compRatio", "compRatio", "Comp Ratio", 1.0f, 20.0f, 0.0f, kernels::skewForCentre (1.0f, 20.0f, 4.0f), 4.0f,
-      [] (float v) { return juce::String (v, v < 10.0f ? 1 : 0) + ":1"; }, plain },
-    { "compAttack", "compAttack", "Comp Attack", 0.1f, 100.0f, 0.0f, kernels::skewForCentre (0.1f, 100.0f, 10.0f), 10.0f, msText, plain },
-    { "compRelease", "compRelease", "Comp Release", 10.0f, 1000.0f, 0.0f, kernels::skewForCentre (10.0f, 1000.0f, 120.0f), 120.0f, msText, plain },
-    { "compMakeup", "compMakeup", "Comp Makeup", 0.0f, 24.0f, 0.0f, 1.0f, 0.0f, dbText, plain },
-    { "compMix", "compMix", "Comp Mix", 0.0f, 1.0f, 0.0f, 1.0f, 1.0f,
-      [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "% wet"; },
-      [] (const juce::String& s) { return s.getFloatValue() * 0.01f; } },
-}};
-
 AcousticDrumsKernel::AcousticDrumsKernel (Shared& s) : shared (s)
 {
     // Voices are made, and their working memory reserved, here rather than on

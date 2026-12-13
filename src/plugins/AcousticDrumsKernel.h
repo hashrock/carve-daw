@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "InstrumentFx.h"
 
@@ -117,8 +118,76 @@ public:
         fx::LevelHistory compressorHistory;
     };
 
+    // The editor's layout as data (kernels/plugin/EditorLayout.h): the web
+    // playground draws it, and its help page is the preset bar's "?". The
+    // app keeps AcousticDrumsEditor, whose per-drum knobs are not
+    // parameters and whose drawings a table cannot hold.
+    static const kernels::layout::EditorLayout editorLayout;
+
     explicit AcousticDrumsKernel (Shared&);
     ~AcousticDrumsKernel();
+
+    // For the port (kernels/plugin/RustPort.h), as carve-core/src/instruments/
+    // acoustic_drums numbers them. Out, after every block: each pad's hits in
+    // it, whether the compressor ran, and if it did its most reduction (dB)
+    // and the block's input peak (a gain), which go into the Shared as
+    // process() puts them there; read back for --check-rust-ports. In: each
+    // pad's knobs, pad by pad, then the compressor's switch.
+    static constexpr size_t numMeters = numPads + 3;
+
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < numMeters)
+            return;
+
+        for (size_t i = 0; i < (size_t) numPads; ++i)
+            s.hitCounts[i].fetch_add ((std::uint32_t) meters[i], std::memory_order_relaxed);
+
+        if (meters[numPads] > 0.0f)
+        {
+            const auto reduction = meters[numPads + 1];
+            s.reductionDb.store (reduction, std::memory_order_relaxed);
+            s.compressorHistory.push (juce::Decibels::gainToDecibels (meters[numPads + 2], -100.0f), reduction);
+        }
+    }
+
+    static std::array<float, numPads + 4> meterValues (const Shared& s) noexcept
+    {
+        std::array<float, numPads + 4> m {};
+
+        for (size_t i = 0; i < (size_t) numPads; ++i)
+            m[i] = (float) s.hitCounts[i].load (std::memory_order_relaxed);
+
+        const auto newest = s.compressorHistory.get (0);
+        m[numPads] = s.reductionDb.load (std::memory_order_relaxed);
+        m[numPads + 1] = newest.inputDb;
+        m[numPads + 2] = newest.reductionDb;
+        m[numPads + 3] = (float) s.compressorHistory.getWriteIndex();
+        return m;
+    }
+
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = numPads * numParams + 1;
+
+        explicit PortBridge (Shared& s) : shared (s)  {}
+
+        // As AcousticDrumsKernel::prepare.
+        void prepare (const kernels::ProcessSpec&)  { shared.reductionDb.store (0.0f, std::memory_order_relaxed); }
+
+        void before (const kernels::ProcessBlock&, std::span<float> inputs, std::span<const double>&) noexcept
+        {
+            for (size_t pad = 0; pad < (size_t) numPads; ++pad)
+                for (size_t p = 0; p < (size_t) numParams; ++p)
+                    inputs[pad * (size_t) numParams + p] = shared.values[pad][p].load (std::memory_order_relaxed);
+
+            inputs[(size_t) (numPads * numParams)] = shared.compressorOn.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+        }
+
+        void after (const kernels::ProcessBlock&) noexcept {}
+
+        Shared& shared;
+    };
 
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;

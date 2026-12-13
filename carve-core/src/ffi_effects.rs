@@ -99,6 +99,7 @@ pub struct CarveFxBlock {
     midi: *const effects::MidiMessage,
     num_midi: usize,
     all_notes_off: bool,
+    rendering: bool,
 }
 
 /// The most channels a block hands an effect: the audio pair and what the
@@ -149,6 +150,7 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
         events,
         midi,
         all_notes_off: b.all_notes_off,
+        rendering: b.rendering,
     };
     let effect = &mut fx.effect;
     if catch_unwind(AssertUnwindSafe(|| effect.process_with(&mut slices[..used], params, &ctx))).is_err() {

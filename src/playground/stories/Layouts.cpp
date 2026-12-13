@@ -26,6 +26,7 @@
 #include "playground/Story.h"
 #include "plugins/BassModelKernel.h"
 #include "plugins/DrumSynthKernel.h"
+#include "plugins/AcousticDrumsKernel.h"
 #include "plugins/ElectricBassKernel.h"
 #include "plugins/PianoKernel.h"
 
@@ -188,6 +189,7 @@ CARVE_STORY ("Generators", "LayoutPage")
     // The Electric Bass's table, as the web playground draws it (the app
     // draws its own editor, of drawings with handles): at its defaults.
     story.add ("Electric Bass", editor (plugins::ElectricBassKernel::editorLayout));
+    story.add ("Acoustic Drums", editor (plugins::AcousticDrumsKernel::editorLayout));
 
     // The Modelled Piano's table: the panel the app's editor puts over its
     // keyboard, and the web playground's.

@@ -165,6 +165,7 @@ public:
             .inputs = inputs.data(), .num_inputs = inputs.size(),
             .events = events.data(), .num_events = events.size(),
             .midi = midi.data(), .num_midi = numMidi, .all_notes_off = block.allNotesOff,
+            .rendering = block.rendering,
         };
         carve_fx_process_block (fx, &b);
 

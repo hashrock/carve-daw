@@ -32,6 +32,15 @@
 #include <string>
 #include <vector>
 
+// Without fused multiply-adds wherever this is included, not only in
+// AcousticDrumsKernel.cpp (which CMake builds with -ffp-contract=off): these
+// are inline functions, and the linker keeps one copy of each, which must be
+// the same to the bit as carve-core's Rust port.
+#if defined (__clang__)
+ #pragma float_control (push)
+ #pragma clang fp contract (off)
+#endif
+
 namespace ctd {
 
 // ---------------------------------------------------------------- キット
@@ -736,3 +745,7 @@ inline std::vector<float> renderHit(const Kit& kit, const Instrument& inst, cons
 }
 
 }   // namespace ctd
+
+#if defined (__clang__)
+ #pragma float_control (pop)
+#endif

@@ -99,14 +99,14 @@ impl AudioFile {
 
 /// JUCE's LagrangeInterpolator (GenericInterpolator with LagrangeTraits).
 #[derive(Clone)]
-struct Lagrange {
+pub(crate) struct Lagrange {
     last: [f32; 5],
     index: usize,
     pos: f64,
 }
 
 impl Lagrange {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Lagrange { last: [0.0; 5], index: 0, pos: 1.0 }
     }
 
@@ -131,6 +131,25 @@ impl Lagrange {
             index = (index + 1) % 5;
         }
         result
+    }
+
+    // process: `out[i] = value`, pulling input as it goes; how much it used.
+    // Past the end of `input` it reads silence (the C++ reads on into the
+    // buffer, which callers size so that it never needs to).
+    pub(crate) fn process(&mut self, ratio: f64, input: &[f32], out: &mut [f32]) -> usize {
+        let mut used = 0;
+        let mut pos = self.pos;
+        for o in out.iter_mut() {
+            while pos >= 1.0 {
+                self.push(input.get(used).copied().unwrap_or(0.0));
+                used += 1;
+                pos -= 1.0;
+            }
+            *o = self.value_at(pos as f32);
+            pos += ratio;
+        }
+        self.pos = pos;
+        used
     }
 
     // processAdding: `out[i] += gain * value`, pulling input as it goes.

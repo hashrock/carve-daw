@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{bass_model, electric_bass, piano, slate};
+use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, slate};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -96,6 +96,10 @@ pub struct Context<'a> {
     /// Every sounding note is to stop before the block's MIDI (the
     /// transport stopped or jumped): kernels::ProcessBlock::allNotesOff.
     pub all_notes_off: bool,
+    /// The block is part of a render (an export or a bounce), not live
+    /// playback: kernels::ProcessBlock::rendering. An instrument with a
+    /// cheaper real-time quality (Acoustic Drums) plays its best here.
+    pub rendering: bool,
 }
 
 /// One MIDI message as the host has it: when, in seconds from the block's
@@ -153,7 +157,16 @@ impl Context<'_> {
     /// Stopped at 120 bpm, with nothing handed over: what a plain `process`
     /// means.
     pub const IDLE: Context<'static> =
-        Context { playing: false, time: 0.0, bpm: 120.0, inputs: &[], events: &[], midi: &[], all_notes_off: false };
+        Context {
+            playing: false,
+            time: 0.0,
+            bpm: 120.0,
+            inputs: &[],
+            events: &[],
+            midi: &[],
+            all_notes_off: false,
+            rendering: false,
+        };
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -289,6 +302,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveBassModel",
         num_params: bass_model::NUM_PARAMS,
         make: || Box::new(bass_model::BassModel::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveAcousticDrums",
+        num_params: acoustic_drums::NUM_PARAMS,
+        make: || Box::new(acoustic_drums::AcousticDrums::default()),
         graphs: &[],
     },
 ];

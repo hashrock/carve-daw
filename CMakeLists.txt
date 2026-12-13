@@ -472,6 +472,7 @@ set(CARVE_CORE_SOURCES
     src/plugins/CtdDecoder.h
     src/plugins/AcousticDrumsKernel.h
     src/plugins/AcousticDrumsKernel.cpp
+    src/plugins/AcousticDrumsTables.cpp
     src/plugins/AcousticDrumsPlugin.h
     src/plugins/AcousticDrumsPlugin.cpp
     src/plugins/BassDecoder.h
@@ -977,7 +978,8 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/plugins/PianoModel.cpp
     src/plugins/PianoKernel.cpp
     src/plugins/BassModel.cpp
-    src/plugins/BassModelKernel.cpp)
+    src/plugins/BassModelKernel.cpp
+    src/plugins/AcousticDrumsKernel.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 
@@ -1769,6 +1771,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         # The layout tables the layout stories draw.
         src/plugins/DrumSynthKernel.cpp
         src/plugins/ElectricBassTables.cpp
+        src/plugins/AcousticDrumsTables.cpp
         src/plugins/PianoKernel.cpp
         src/plugins/PianoModel.cpp
         src/plugins/BassModelKernel.cpp
