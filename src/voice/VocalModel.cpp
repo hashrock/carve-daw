@@ -8,6 +8,12 @@
 // same order, so the two agree to rounding. This file is compiled with
 // floating-point contraction off (see CMakeLists.txt): a fused multiply-add
 // rounds once where the JavaScript rounds twice.
+//
+// Powers of two are std::exp2, not std::pow (2.0, x): clang and rustc (both
+// LLVM) rewrite the latter into exp2 by themselves, GCC and MSVC call pow,
+// and the two libm functions differ in the last bit now and then. Written
+// out, every compiler calls exp2, as carve-core's port does
+// (carve-render --check-rust-ports on Linux and Windows).
 namespace carve::voice::vocal
 {
 
@@ -123,7 +129,7 @@ namespace
 
     Eq eqFor (double b)
     {
-        return { 3500 * std::pow (2.0, b), 4000 * std::pow (3.25, b), std::max (0.0, 0.4 + 0.25 * b) };
+        return { 3500 * std::exp2 (b), 4000 * std::pow (3.25, b), std::max (0.0, 0.4 + 0.25 * b) };
     }
 
     // The presets' tables, as tools/fit-vowels.mjs wrote them into voice-core.js.
@@ -669,7 +675,7 @@ void Synth::setVowel (Vowel v, double d, double midi)
     vD = std::max (1e-4, ! same (d, 0) && ! std::isnan (d) ? d : 0.06);
 
     const double sc = 0.17 / o.tractLength;
-    const double need = ! same (midi, 0) ? f1Margin * 440 * std::pow (2.0, (midi - 69) / 12) / sc : 0;
+    const double need = ! same (midi, 0) ? f1Margin * 440 * std::exp2 ((midi - 69) / 12) / sc : 0;
     auto& out = vA1;
 
     if (count == 1 || need <= vs[0].f1)
@@ -1025,7 +1031,7 @@ void Synth::control (bool init)
     wander += (wTarget - wander) * tick / 0.25;
 
     const double cents = cur[vib] * o.vibrato * std::sin (vibPh) + o.drift * (10 * wander + flutter * 40 * drift);
-    const double ft = fTarget = 440 * std::pow (2.0, (cur[pitch] + cents / 100 - 69) / 12);
+    const double ft = fTarget = 440 * std::exp2 ((cur[pitch] + cents / 100 - 69) / 12);
 
     // Jitter and shimmer: the folds' tension and the breath's pressure
     // disturbed a little each period (re-drawn as each period is measured),

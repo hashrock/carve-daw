@@ -2296,6 +2296,9 @@ namespace
 
 int runRustPortChecks()
 {
+    // Each line out as it is written: a check that crashes would otherwise
+    // take the lines before it down too, where stdout is a pipe (CI's tee).
+    std::cout << std::unitbuf;
     std::cout << "The C++ kernels and their carve-core ports, through the same input and moves:\n";
 
     int failed = 0;

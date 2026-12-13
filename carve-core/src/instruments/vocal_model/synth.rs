@@ -1150,7 +1150,7 @@ impl Synth {
 
     fn set_brightness(&mut self, b: f64) {
         let b2 = 2.0f64.min((-0.5f64).max(b));
-        let hf1 = 3500.0 * 2.0f64.powf(b2);
+        let hf1 = 3500.0 * b2.exp2();
         let hf2 = 4000.0 * 3.25f64.powf(b2);
         let presence = 0.0f64.max(0.4 + 0.25 * b2);
         let top = 0.45 * self.fs;
@@ -1310,7 +1310,7 @@ impl Synth {
         self.v_d = 1e-4f64.max(if !same(d, 0.0) && !d.is_nan() { d } else { 0.06 });
 
         let sc = 0.17 / self.o.tract_length;
-        let need = if !same(midi, 0.0) { self.f1_margin * 440.0 * 2.0f64.powf((midi - 69.0) / 12.0) / sc } else { 0.0 };
+        let need = if !same(midi, 0.0) { self.f1_margin * 440.0 * ((midi - 69.0) / 12.0).exp2() / sc } else { 0.0 };
         let vs = &self.shapes[vw];
         let out = &mut self.v_a1;
 
@@ -1674,7 +1674,7 @@ impl Synth {
 
         let cents = self.cur[VIB] * self.o.vibrato * self.vib_ph.sin()
             + self.o.drift * (10.0 * self.wander + self.flutter * 40.0 * self.drift);
-        self.f_target = 440.0 * 2.0f64.powf((self.cur[PITCH] + cents / 100.0 - 69.0) / 12.0);
+        self.f_target = 440.0 * ((self.cur[PITCH] + cents / 100.0 - 69.0) / 12.0).exp2();
         let ft = self.f_target;
 
         self.jit_s += (self.jit_t - self.jit_s) * 1.0f64.min(self.tick / 0.0006);
