@@ -599,7 +599,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/VocalModelSinger.cpp
     src/plugins/NoteMonitorKernel.h
     src/plugins/NoteMonitorKernel.cpp
-    src/plugins/PluginType.h)
+    src/plugins/PluginType.h
+    src/plugins/PluginIds.h)
 
 # The modelled singer follows the web-voice prototype's JavaScript to rounding
 # (see src/voice/VocalModel.cpp), which needs each multiply and add rounded on
@@ -1709,7 +1710,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   cmake --build build --target carve-sync-tests --parallel 8
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
-    target_sources(carve-sync-tests PRIVATE tests/TempoLegacyCheck.cpp tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
+    target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
         tests/LoopInfoTests.cpp

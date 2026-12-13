@@ -34,7 +34,7 @@
 #include "UtauPlugin.h"
 #include "VocalModelPlugin.h"
 #include "LiveShared.h"
-#include "model/ModelIds.h"
+#include "PluginIds.h"
 #include "WavetablePlugin.h"
 
 #ifdef CARVE_RUST_WAVETABLE
@@ -429,7 +429,7 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 
 std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared)
 {
-    const auto found = coreTypes().find (state[model::ids::type].toString());
+    const auto found = coreTypes().find (state[plugins::ids::type].toString());
     if (found == coreTypes().end())
         return nullptr;
 
@@ -460,8 +460,8 @@ bool setSidechainTrigger (CorePlugin& plugin, bool trigger)
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)
 {
     std::vector<SidechainWire> wires;
-    for (const auto& wire : state.getChildWithName (model::ids::SIDECHAINCONNECTIONS))
-        wires.push_back ({ (int) wire[model::ids::srcChan], (int) wire[model::ids::dstChan] });
+    for (const auto& wire : state.getChildWithName (plugins::ids::SIDECHAINCONNECTIONS))
+        wires.push_back ({ (int) wire[plugins::ids::srcChan], (int) wire[plugins::ids::dstChan] });
     return wires;
 }
 

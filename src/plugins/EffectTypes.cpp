@@ -1,7 +1,7 @@
 #include "EffectTypes.h"
 
 #include "LiveShared.h"
-#include "model/ModelIds.h"
+#include "PluginIds.h"
 
 #include "BitcrusherPlugin.h"
 #include "BuiltinEffects.h"
@@ -119,8 +119,8 @@ juce::String getEngineEffectType (const juce::String& type)
 
 juce::ValueTree newEffectState (const juce::String& type)
 {
-    juce::ValueTree state (model::ids::PLUGIN);
-    state.setProperty (model::ids::type, getEngineEffectType (type), nullptr);
+    juce::ValueTree state (plugins::ids::PLUGIN);
+    state.setProperty (plugins::ids::type, getEngineEffectType (type), nullptr);
     if (const auto* descriptor = findEffectDescriptor (type);
         descriptor != nullptr && descriptor->writeInsertDefaults != nullptr)
         descriptor->writeInsertDefaults (state);

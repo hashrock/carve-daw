@@ -1,5 +1,5 @@
 #include "FactoryPresets.h"
-#include "model/ModelIds.h"
+#include "PluginIds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +36,7 @@ namespace
 
     juce::String typeOf (const ModelBound& plugin)
     {
-        return plugin.getEditState()[model::ids::type].toString();
+        return plugin.getEditState()[plugins::ids::type].toString();
     }
 
     bool isKick (const juce::String& type)  { return type == GabberKickKernel::info.xmlTypeName; }
@@ -89,14 +89,14 @@ namespace
 // claiming the same effect.
 bool isStructuralProperty (const juce::Identifier& property)
 {
-    return property == model::ids::type
-            || property == model::ids::id
-            || property == model::ids::enabled
-            || property == model::ids::process
-            || property == model::ids::windowX
-            || property == model::ids::windowY
-            || property == model::ids::windowLocked
-            || property == model::ids::quickParamName
+    return property == plugins::ids::type
+            || property == plugins::ids::id
+            || property == plugins::ids::enabled
+            || property == plugins::ids::process
+            || property == plugins::ids::windowX
+            || property == plugins::ids::windowY
+            || property == plugins::ids::windowLocked
+            || property == plugins::ids::quickParamName
             || property == effectIdProperty;
 }
 
@@ -104,9 +104,9 @@ bool isStructuralProperty (const juce::Identifier& property)
 // leave a curve the user drew exactly where it was.
 bool isStructuralChild (const juce::Identifier& type)
 {
-    return type == model::ids::AUTOMATIONCURVE
-            || type == model::ids::MACROPARAMETERS
-            || type == model::ids::MODIFIERASSIGNMENTS;
+    return type == plugins::ids::AUTOMATIONCURVE
+            || type == plugins::ids::MACROPARAMETERS
+            || type == plugins::ids::MODIFIERASSIGNMENTS;
 }
 
 void stripStructuralParts (juce::ValueTree& state)
@@ -217,7 +217,7 @@ bool applyFactoryPreset (ModelBound& plugin, int index)
     if (bank == nullptr || ! juce::isPositiveAndBelow (index, (int) bank->presets.size()))
         return false;
 
-    juce::ValueTree stored (model::ids::PLUGIN);
+    juce::ValueTree stored (plugins::ids::PLUGIN);
 
     for (const auto& setting : bank->presets[(size_t) index].settings)
         stored.setProperty (setting.id, setting.value, nullptr);
