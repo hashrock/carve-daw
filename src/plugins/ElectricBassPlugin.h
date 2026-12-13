@@ -4,15 +4,21 @@
 
 #include "ElectricBassKernel.h"
 #include "PluginType.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
+
+// The Electric Bass as it plays: ElectricBassKernel's description, played by
+// its Rust port (carve-core/src/instruments/electric_bass, through
+// kernels::RustPort), which carve-core plays as a CorePlugin.
+using ElectricBassPortKernel = kernels::Ported<ElectricBassKernel>;
 
 // A fingered electric bass, as an internal instrument, resynthesised from a
 // 400KB analysis of a CC0 recording. The sound is ElectricBassKernel's; the
 // switches that are not parameters (Left Hand, Mono, Fretless, the amp's on)
 // are plain properties of the plugin's state, which readSwitches hands over.
-struct ElectricBassPlugin : PluginType<ElectricBassKernel>
+struct ElectricBassPlugin : PluginType<ElectricBassPortKernel>
 {
     using K = ElectricBassKernel;
     using Technique = K::Technique;

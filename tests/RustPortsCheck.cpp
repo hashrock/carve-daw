@@ -20,6 +20,7 @@
 #include "plugins/LimiterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
 // Instruments.
+#include "plugins/ElectricBassPlugin.h"
 #include "plugins/SlatePlugin.h"
 #include "plugins/presets/FactoryBanks.h"
 
@@ -67,8 +68,13 @@ namespace
     // struck again before let go, some with a note-on of velocity 0), the
     // wheel, the sustain pedal, now and then all notes or all sound off, at
     // times anywhere in the block, both ends included.
+    //
+    // With `bassMarks`, the Electric Bass's SysEx too (ElectricBassKernel::
+    // sysexId): a technique mark beside some note-ons, before or after it,
+    // with and without a slide length, some for no note at all; and now and
+    // then a slide out of a held note.
     std::vector<juce::MidiMessage> notesFor (juce::Random& random, int numSamples, double sampleRate,
-                                             std::vector<int>& held)
+                                             std::vector<int>& held, bool bassMarks = false)
     {
         std::vector<juce::MidiMessage> messages;
         const auto count = random.nextInt (5) == 0 ? random.nextInt (8) : 0;
@@ -101,6 +107,53 @@ namespace
             const auto where = random.nextInt (6);
             const auto sample = where == 0 ? 0 : where == 1 ? numSamples : random.nextInt (numSamples + 1);
             m.setTimeStamp (sample / sampleRate);
+
+            if (bassMarks && (m.isNoteOn() ? random.nextInt (3) != 0 : random.nextInt (12) == 0))
+            {
+                const auto* id = plugins::ElectricBassKernel::sysexId;
+                const auto note = m.isNoteOn() ? m.getNoteNumber() : 30 + random.nextInt (70);
+                const auto ms = random.nextInt (3) == 0 ? 0 : random.nextInt (900);
+                juce::MidiMessage mark;
+
+                if (! m.isNoteOn() && ! held.empty() && random.nextBool())
+                {
+                    // A slide out of a held note: the id, 4, the note, up or
+                    // down, the milliseconds.
+                    const auto from = held[(size_t) random.nextInt ((int) held.size())];
+                    const uint8_t bytes[] = { id[0], id[1], id[2], 4, (uint8_t) from, (uint8_t) random.nextInt (2),
+                                              (uint8_t) ((ms >> 14) & 127), (uint8_t) ((ms >> 7) & 127), (uint8_t) (ms & 127) };
+                    mark = juce::MidiMessage::createSysExMessage (bytes, (int) sizeof (bytes));
+                }
+                else if (random.nextBool())
+                {
+                    const uint8_t bytes[] = { id[0], id[1], id[2], (uint8_t) (1 + random.nextInt (3)), (uint8_t) note,
+                                              (uint8_t) ((ms >> 14) & 127), (uint8_t) ((ms >> 7) & 127), (uint8_t) (ms & 127) };
+                    mark = juce::MidiMessage::createSysExMessage (bytes, (int) sizeof (bytes));
+                }
+                else
+                {
+                    // The older mark, before slides had lengths.
+                    const uint8_t bytes[] = { id[0], id[1], id[2], (uint8_t) (1 + random.nextInt (3)), (uint8_t) note };
+                    mark = juce::MidiMessage::createSysExMessage (bytes, (int) sizeof (bytes));
+                }
+
+                // Mostly beside its note, sometimes a few samples off.
+                const auto off = random.nextInt (4) == 0 ? random.nextInt (600) - 300 : 0;
+                mark.setTimeStamp (juce::jlimit (0, numSamples, sample + off) / sampleRate);
+
+                if (random.nextBool())
+                {
+                    messages.push_back (mark);
+                    messages.push_back (m);
+                }
+                else
+                {
+                    messages.push_back (m);
+                    messages.push_back (mark);
+                }
+                continue;
+            }
+
             messages.push_back (m);
         }
 
@@ -138,7 +191,8 @@ namespace
     // What a kernel's Shared is told before a render, the same for both
     // sides, for the kernels whose sound depends on it.
     template <typename K>
-    void configure (kernels::SharedType<K>& shared, juce::Random& random, double length)
+    void configure (kernels::SharedType<K>& shared, juce::Random& random, double length,
+                    const plugins::presets::banks::Preset* preset)
     {
         if constexpr (std::is_same_v<K, kernels::compressor::Compressor>)
         {
@@ -162,9 +216,33 @@ namespace
 
             shared.setTriggers (std::move (triggers));
         }
+        else if constexpr (std::is_same_v<K, plugins::ElectricBassKernel>)
+        {
+            // The switches: at random, or as a preset sets them (its amp and
+            // fretless; the technique and mono it leaves to the part).
+            shared.technique.store (random.nextInt (3), std::memory_order_relaxed);
+            shared.mono.store (random.nextInt (4) != 0, std::memory_order_relaxed);
+            shared.fretless.store (random.nextBool(), std::memory_order_relaxed);
+            shared.ampOn.store (random.nextBool(), std::memory_order_relaxed);
+
+            if (preset != nullptr)
+            {
+                shared.fretless.store (false, std::memory_order_relaxed);
+                shared.ampOn.store (false, std::memory_order_relaxed);
+                for (const auto& setting : preset->settings)
+                {
+                    if (setting.id == juce::Identifier ("fretless"))
+                        shared.fretless.store ((bool) setting.value, std::memory_order_relaxed);
+                    if (setting.id == juce::Identifier ("ampOn"))
+                        shared.ampOn.store ((bool) setting.value, std::memory_order_relaxed);
+                }
+            }
+
+            juce::ignoreUnused (length);
+        }
         else
         {
-            juce::ignoreUnused (shared, random, length);
+            juce::ignoreUnused (shared, random, length, preset);
         }
     }
 
@@ -220,8 +298,8 @@ namespace
 
         const auto configSeed = random.nextInt();
         juce::Random configA (configSeed), configB (configSeed);
-        configure<K> (originalShared, configA, length / sampleRate);
-        configure<K> (portShared, configB, length / sampleRate);
+        configure<K> (originalShared, configA, length / sampleRate, preset);
+        configure<K> (portShared, configB, length / sampleRate, preset);
 
         if constexpr (kernels::hasShared<K>)
         {
@@ -289,7 +367,8 @@ namespace
             std::vector<const juce::MidiMessage*> pointers;
             if constexpr (K::info.takesMidi)
             {
-                messages = notesFor (random, n, sampleRate, held);
+                messages = notesFor (random, n, sampleRate, held,
+                                     std::is_same_v<K, plugins::ElectricBassKernel>);
                 for (const auto& m : messages)
                     pointers.push_back (&m);
                 block.midi = kernels::MidiView (pointers.data(), pointers.size());
@@ -355,7 +434,7 @@ namespace
 
         // An instrument plays each of its factory presets too.
         if constexpr (K::info.takesMidi)
-            for (const auto& bank : { plugins::presets::banks::slate() })
+            for (const auto& bank : { plugins::presets::banks::slate(), plugins::presets::banks::electricBass() })
                 if (juce::String (bank.pluginType) == K::info.xmlTypeName)
                     for (const auto& preset : bank.presets)
                         for (const auto rate : { 44100.0, 48000.0 })
@@ -421,6 +500,7 @@ int runRustPortChecks()
     failed += check<plugins::DuckerKernel>() ? 0 : 1;
     // Instruments.
     failed += check<plugins::SlateKernel>() ? 0 : 1;
+    failed += check<plugins::ElectricBassPortKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

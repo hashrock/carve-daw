@@ -2,11 +2,13 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "BassDecoder.h"
 #include "InstrumentFx.h"
@@ -47,6 +49,13 @@ public:
                      tune, level, ampDrive, ampBlend, ampBass, ampMid, ampMidFreq, ampTreble, ampLevel };
     static const std::array<kernels::ParameterInfo, 21> parameters;
 
+    // Its knobs as a layout table (kernels/plugin/EditorLayout.h), in the
+    // app editor's panels and order. The web playground draws it; the app
+    // draws its own editor (app/ElectricBassEditor), whose panels are
+    // drawings with handles on them, which a table does not describe, and
+    // takes the help page from here.
+    static const kernels::layout::EditorLayout editorLayout;
+
     enum class Technique { pluck, hammer, slide };
     static constexpr int numTechniques = 3;
 
@@ -86,6 +95,48 @@ public:
 
     explicit ElectricBassKernel (Shared&);
     ~ElectricBassKernel();
+
+    // For the port (kernels/plugin/RustPort.h), as carve-core/src/instruments/
+    // electric_bass numbers them. Out: after a block with notes started, the
+    // last one, its velocity and how many (none reported otherwise, and the
+    // Shared keeps what it had); read back for --check-rust-ports. In: the
+    // switches, as numbers.
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < 3)
+            return;
+
+        s.lastNote.store ((int) meters[0], std::memory_order_relaxed);
+        s.lastVelocity.store (meters[1], std::memory_order_relaxed);
+        s.noteCount.fetch_add ((std::uint32_t) meters[2], std::memory_order_relaxed);
+    }
+
+    static std::array<float, 3> meterValues (const Shared& s) noexcept
+    {
+        return { (float) s.lastNote.load (std::memory_order_relaxed), s.lastVelocity.load (std::memory_order_relaxed),
+                 (float) s.noteCount.load (std::memory_order_relaxed) };
+    }
+
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 4;
+
+        explicit PortBridge (Shared& s) : shared (s)  {}
+
+        void prepare (const kernels::ProcessSpec&) {}
+
+        void before (const kernels::ProcessBlock&, std::span<float> inputs, std::span<const double>&) noexcept
+        {
+            inputs[0] = (float) shared.technique.load (std::memory_order_relaxed);
+            inputs[1] = shared.mono.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+            inputs[2] = shared.fretless.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+            inputs[3] = shared.ampOn.load (std::memory_order_relaxed) ? 1.0f : 0.0f;
+        }
+
+        void after (const kernels::ProcessBlock&) noexcept {}
+
+        Shared& shared;
+    };
 
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;

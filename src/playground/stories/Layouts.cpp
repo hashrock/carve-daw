@@ -25,6 +25,7 @@
 #include "kernels/slate/Slate.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
+#include "plugins/ElectricBassKernel.h"
 
 using namespace carve;
 
@@ -181,6 +182,10 @@ CARVE_STORY ("Generators", "LayoutPage")
         p.setValue (S::lfoSync, 1.0f);
         p.setValue (S::lfoDestination, (float) S::toFilter);
     }));
+
+    // The Electric Bass's table, as the web playground draws it (the app
+    // draws its own editor, of drawings with handles): at its defaults.
+    story.add ("Electric Bass", editor (plugins::ElectricBassKernel::editorLayout));
 }
 
 // The effects with a layout table: what their window shows above its preset

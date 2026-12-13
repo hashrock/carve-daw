@@ -29,13 +29,16 @@ void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
 // and timed events (the Ducker's kick notes, as pairs of a time in seconds
 // and the seconds a beat lasts). What a type's inputs and events are is its
 // port's (src/effects); a type with none of them ignores them.
-// One MIDI message, for a ported instrument (Slate): its time in seconds
-// from the block's first sample, as juce::MidiMessage's timestamp, and its
-// first three bytes (the rest zero).
+// One MIDI message, for a ported instrument (Slate, the Electric Bass): its
+// time in seconds from the block's first sample, as juce::MidiMessage's
+// timestamp, its first bytes (the rest zero) and how many it has. A SysEx
+// longer than `data` keeps its true size, which says its bytes are not all
+// here.
 typedef struct CarveFxMidi
 {
     double time;
-    unsigned char data[3];
+    unsigned char data[16];
+    unsigned int size;
 } CarveFxMidi;
 
 typedef struct CarveFxBlock

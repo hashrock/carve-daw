@@ -37,11 +37,13 @@ enum Voice {
         instrument: Box<dyn Instrument>,
         spec: Value,
     },
-    /// A kernel ported from the app (Slate), the code the app plays: its
-    /// parameters in the app's table order, the notes as MIDI.
+    /// A kernel ported from the app (Slate, the Electric Bass), the code
+    /// the app plays: its parameters in the app's table order, its switches
+    /// beside them, the notes as MIDI.
     Port {
         kernel: Box<dyn KernelEffect>,
         params: Vec<f32>,
+        inputs: Vec<f32>,
     },
 }
 
@@ -54,6 +56,7 @@ pub struct EffectSlot {
 }
 
 pub struct Player {
+    app_type: String,
     kind: Kind,
     voice: Voice,
     sample_rate: f64,
@@ -131,7 +134,7 @@ impl Player {
                 instrument.prepare(sample_rate, MAX_BLOCK);
                 Voice::Core { instrument, spec }
             }
-            Kind::Slate => {
+            Kind::Port => {
                 let port = effects::port(app_type).ok_or_else(|| format!("'{app_type}' is not ported"))?;
                 let params = patch::port_params(app_type, patch)?;
                 if params.len() < port.num_params {
@@ -139,10 +142,12 @@ impl Player {
                 }
                 let mut kernel = (port.make)();
                 kernel.prepare(sample_rate, MAX_BLOCK);
-                Voice::Port { kernel, params }
+                let inputs = patch::port_inputs(app_type, patch)?;
+                Voice::Port { kernel, params, inputs }
             }
         };
         Ok(Player {
+            app_type: app_type.to_string(),
             kind,
             voice,
             sample_rate,
@@ -218,9 +223,9 @@ impl Player {
                 }
                 *spec = new;
             }
-            Voice::Port { params, .. } => {
-                let app_type = patch::TYPES.iter().find(|t| t.1 == self.kind).map(|t| t.0).unwrap_or_default();
-                *params = patch::port_params(app_type, patch)?;
+            Voice::Port { params, inputs, .. } => {
+                *params = patch::port_params(&self.app_type, patch)?;
+                *inputs = patch::port_inputs(&self.app_type, patch)?;
             }
         }
         self.patch = patch.clone();
@@ -284,13 +289,20 @@ impl Player {
                 );
             }
             Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
-            Voice::Port { kernel, params } => {
+            Voice::Port { kernel, params, inputs } => {
                 self.midi.clear();
                 for &(offset, data) in &self.raw {
                     let offset = offset.min(n.saturating_sub(1));
-                    self.midi.push(effects::MidiMessage { time: offset as f64 / self.sample_rate, data });
+                    self.midi.push(effects::MidiMessage::short(offset as f64 / self.sample_rate, data));
                 }
-                let ctx = effects::Context { playing: self.playing, time: self.time, bpm: self.bpm, midi: &self.midi, ..effects::Context::IDLE };
+                let ctx = effects::Context {
+                    playing: self.playing,
+                    time: self.time,
+                    bpm: self.bpm,
+                    midi: &self.midi,
+                    inputs,
+                    ..effects::Context::IDLE
+                };
                 kernel.process_with(&mut [&mut *left, &mut *right], params, &ctx);
             }
         }

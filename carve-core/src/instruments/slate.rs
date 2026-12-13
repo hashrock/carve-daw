@@ -554,7 +554,7 @@ impl Slate {
 
     /// One message, decoded as juce::MidiMessage's predicates decode it.
     fn handle(&mut self, m: &MidiMessage, p: &[f32]) {
-        let [d0, d1, d2] = m.data;
+        let [d0, d1, d2] = [m.data[0], m.data[1], m.data[2]];
         let kind = d0 & 0xf0;
         if kind == 0x90 && d2 != 0 {
             self.note_on(i32::from(d1), f32::from(d2) * (1.0f32 / 127.0), p);
@@ -923,11 +923,11 @@ mod tests {
         let p = defaults();
         let mut slate = Slate::default();
         slate.prepare(48000.0, 4096);
-        let on = MidiMessage { time: 0.0, data: [0x90, 69, 100] };
+        let on = MidiMessage::short(0.0, [0x90, 69, 100]);
         let (l, _) = play(&mut slate, &p, &[on], 4096);
         assert!(l.iter().any(|x| x.abs() > 0.01));
 
-        let off = MidiMessage { time: 0.0, data: [0x80, 69, 0] };
+        let off = MidiMessage::short(0.0, [0x80, 69, 0]);
         play(&mut slate, &p, &[off], 48000);
         let (l, r) = play(&mut slate, &p, &[], 1024);
         assert!(l.iter().chain(&r).all(|x| *x == 0.0));
@@ -936,7 +936,7 @@ mod tests {
     #[test]
     fn the_same_notes_render_the_same() {
         let p = defaults();
-        let notes = [MidiMessage { time: 0.0, data: [0x90, 60, 90] }, MidiMessage { time: 0.001, data: [0x90, 64, 90] }];
+        let notes = [MidiMessage::short(0.0, [0x90, 60, 90]), MidiMessage::short(0.001, [0x90, 64, 90])];
         let mut a = Slate::default();
         let mut b = Slate::default();
         a.prepare(44100.0, 2048);
@@ -949,7 +949,7 @@ mod tests {
         let p = defaults();
         let mut slate = Slate::default();
         slate.prepare(48000.0, 4096);
-        play(&mut slate, &p, &[MidiMessage { time: 0.0, data: [0x90, 60, 127] }], 4096);
+        play(&mut slate, &p, &[MidiMessage::short(0.0, [0x90, 60, 127])], 4096);
         let (mut l, mut r) = (vec![0.0; 4096], vec![0.0; 4096]);
         let ctx = Context { all_notes_off: true, ..Context::IDLE };
         slate.process_with(&mut [&mut l, &mut r], &p, &ctx);

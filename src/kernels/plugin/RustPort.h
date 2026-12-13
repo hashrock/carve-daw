@@ -152,7 +152,8 @@ public:
                 const auto size = m.getRawDataSize();
                 auto& out = midi[numMidi++];
                 out.time = m.getTimeStamp();
-                for (int i = 0; i < 3; ++i)
+                out.size = (unsigned int) size;
+                for (int i = 0; i < (int) std::size (out.data); ++i)
                     out.data[i] = i < size ? raw[i] : (unsigned char) 0;
             }
         }

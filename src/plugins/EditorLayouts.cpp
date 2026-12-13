@@ -21,6 +21,7 @@
 #include "kernels/limiter/Limiter.h"
 // Instruments.
 #include "kernels/slate/Slate.h"
+#include "ElectricBassKernel.h"
 
 namespace carve::plugins
 {
@@ -50,6 +51,7 @@ namespace
         &kernels::ducker::Ducker::editorLayout,
         // Instruments.
         &kernels::slate::Slate::editorLayout,
+        &ElectricBassKernel::editorLayout,
     };
 } // namespace
 

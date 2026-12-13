@@ -19,7 +19,8 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveWavetable", Kind::Wavetable),
     ("carveDrumSynth", Kind::DrumSynth),
     ("carveGabberKick", Kind::GabberKick),
-    ("carveSlate", Kind::Slate),
+    ("carveSlate", Kind::Port),
+    ("carveElectricBass", Kind::Port),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,8 +29,9 @@ pub enum Kind {
     DrumSynth,
     GabberKick,
     /// A ported kernel (carve_core::effects::PORTS) fed MIDI, with the
-    /// app's parameter table as its patch: `port_params`.
-    Slate,
+    /// app's parameter table as its patch (`port_params`) and its switches
+    /// that are not parameters beside it (`port_inputs`).
+    Port,
 }
 
 pub fn kind_of(app_type: &str) -> Result<Kind, String> {
@@ -341,7 +343,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
                 _ => {}
             }
         }
-        Kind::Wavetable | Kind::Slate => {
+        Kind::Wavetable | Kind::Port => {
             return Err("this generator is played from its parameters, not a spec".into());
         }
     }
@@ -350,7 +352,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Slate: a ported kernel takes one value per parameter, in the order of the
+// Ported kernels (Slate, the Electric Bass): one takes one value per parameter, in the order of the
 // app's table, which generators.json lists in that order.
 
 /// A ported generator's parameters from a patch, in the app's table order:
@@ -362,4 +364,45 @@ pub fn port_params(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
         .and_then(|g| g["params"].as_array())
         .ok_or_else(|| format!("no {app_type} in generators.json"))?;
     Ok(known.iter().map(|param| p.value(param["property"].as_str().unwrap_or_default())).collect())
+}
+
+/// What a ported generator takes in `Context::inputs` (its kernel's
+/// PortBridge): the switches the plugin keeps beside its parameters, as the
+/// patch names them, and each one's value when the patch leaves it out
+/// (the plugin's `readSwitches`). A choice is a list of its words, the
+/// input being the index of the patch's word in it.
+enum Input {
+    Flag(&'static str, bool),
+    Word(&'static str, &'static [&'static str], usize),
+}
+
+const PORT_INPUTS: &[(&str, &[Input])] = &[(
+    "carveElectricBass",
+    &[
+        Input::Word("technique", &["pluck", "hammer", "slide"], 1),
+        Input::Flag("mono", true),
+        Input::Flag("fretless", false),
+        Input::Flag("ampOn", false),
+    ],
+)];
+
+/// A ported generator's inputs from a patch (none for a type without).
+pub fn port_inputs(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
+    let map = as_object(props)?;
+    let Some((_, inputs)) = PORT_INPUTS.iter().find(|t| t.0 == app_type) else {
+        return Ok(Vec::new());
+    };
+    Ok(inputs
+        .iter()
+        .map(|input| match *input {
+            Input::Flag(name, default) => {
+                let on = map.get(name).and_then(number).map_or(default, |v| v != 0.0);
+                if on { 1.0 } else { 0.0 }
+            }
+            Input::Word(name, words, default) => {
+                let word = map.get(name).and_then(Value::as_str).unwrap_or_default();
+                words.iter().position(|w| *w == word).unwrap_or(default) as f32
+            }
+        })
+        .collect())
 }

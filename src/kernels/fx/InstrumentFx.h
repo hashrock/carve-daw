@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <memory>
@@ -181,76 +182,11 @@ public:
              + magnitudeDb (highShelf (fs, trebleHz, s.trebleDb), hz, fs);
     }
 
-    void prepare (double sampleRate, int maxBlock)
-    {
-        fs = sampleRate;
-        blockLimit = juce::jmax (32, maxBlock);
-        oversampling = std::make_unique<juce::dsp::Oversampling<float>> (
-            1, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
-        oversampling->initProcessing ((size_t) blockLimit);
-        dry.assign ((size_t) blockLimit, 0.0f);
-
-        for (auto& f : filters)
-            f = {};
-
-        lastSettings = {};
-        lastSettings.midHz = -1.0f;   // forces the first coefficients
-        level.reset (sampleRate, 0.03);
-        driveSmoothed.reset (sampleRate, 0.03);
-        level.setCurrentAndTargetValue (1.0f);
-        driveSmoothed.setCurrentAndTargetValue (0.0f);
-    }
-
-    void process (float* samples, int numSamples, const Settings& s)
-    {
-        if (oversampling == nullptr)
-            return;
-
-        updateFilters (s);
-        level.setTargetValue (juce::Decibels::decibelsToGain (s.levelDb));
-        driveSmoothed.setTargetValue (s.drive);
-
-        for (int done = 0; done < numSamples;)
-        {
-            const int n = juce::jmin (numSamples - done, blockLimit);
-            auto* x = samples + done;
-
-            // Drive, at twice the rate, with the clean signal blended back.
-            if (s.drive > 0.0f || driveSmoothed.isSmoothing())
-            {
-                std::copy (x, x + n, dry.begin());
-
-                float* channels[] { x };
-                juce::dsp::AudioBlock<float> block (channels, 1, (size_t) n);
-                auto up = oversampling->processSamplesUp (block);
-                auto* u = up.getChannelPointer (0);
-                const auto upCount = (int) up.getNumSamples();
-
-                // The drive moves once per pair of oversampled samples.
-                for (int i = 0; i < upCount; i += 2)
-                {
-                    const auto d = driveSmoothed.getNextValue();
-                    u[i] = shape (u[i], d);
-                    if (i + 1 < upCount)
-                        u[i + 1] = shape (u[i + 1], d);
-                }
-
-                oversampling->processSamplesDown (block);
-
-                for (int i = 0; i < n; ++i)
-                    x[i] = dry[(size_t) i] + s.blend * (x[i] - dry[(size_t) i]);
-            }
-
-            // The tone stack, then the level.
-            for (auto& f : filters)
-                f.process (x, n);
-
-            for (int i = 0; i < n; ++i)
-                x[i] *= level.getNextValue();
-
-            done += n;
-        }
-    }
+    // Out of line (InstrumentFx.cpp), compiled without fused multiply-adds:
+    // the Electric Bass's carve-core port (src/instruments/electric_bass)
+    // plays the same amp, to the bit.
+    void prepare (double sampleRate, int maxBlock);
+    void process (float* samples, int numSamples, const Settings& s);
 
 private:
     static Coefficients shelf (double fs, double hz, double db, bool low)
@@ -300,9 +236,30 @@ private:
         lastSettings = s;
     }
 
+    // Twice the rate and back through polyphase IIR halfbands: what
+    // juce::dsp::Oversampling (2x, filterHalfBandPolyphaseIIR, maximum
+    // quality) did here, written out so the port can be the same arithmetic.
+    // The allpass coefficients are the ones JUCE's FilterDesign gives for
+    // those settings (transition 0.05 and -90dB up, 0.06 and -75dB down), as
+    // bits. Like Saturation's HalfBand2x, the state is never snapped to zero
+    // (JUCE did that on Intel only).
+    static constexpr std::array<float, 7> upCoefficients {
+        std::bit_cast<float> (0x3d3b4d70u), std::bit_cast<float> (0x3eaa3d96u), std::bit_cast<float> (0x3f29c79cu),
+        std::bit_cast<float> (0x3f6f112du), std::bit_cast<float> (0x3e2c1f24u), std::bit_cast<float> (0x3f0125fau),
+        std::bit_cast<float> (0x3f4dc495u) };
+    static constexpr std::array<float, 6> downCoefficients {
+        std::bit_cast<float> (0x3d5e1332u), std::bit_cast<float> (0x3ec42406u), std::bit_cast<float> (0x3f3fac2du),
+        std::bit_cast<float> (0x3e498568u), std::bit_cast<float> (0x3f12b911u), std::bit_cast<float> (0x3f6a0f27u) };
+
+    void up (const float* x, int n) noexcept;
+    void down (float* x, int n) noexcept;
+
     double fs = 44100.0;
     int blockLimit = 512;
-    std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
+    std::vector<float> inner;   // 2 * blockLimit at the inner rate
+    std::array<float, upCoefficients.size()> upState {};
+    std::array<float, downCoefficients.size()> downState {};
+    float downDelay = 0.0f;
     std::vector<float> dry;
     std::array<Biquad, 3> filters;
     Settings lastSettings;

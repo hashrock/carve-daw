@@ -236,9 +236,10 @@ pub fn add_into(l: &[f32], r: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
     }
 }
 
-/// JUCE's linear SmoothedValue, as tracktion's fader uses it.
+/// JUCE's linear SmoothedValue, as tracktion's fader uses it (and the
+/// Electric Bass's amp).
 #[derive(Clone, Copy)]
-struct Smoothed {
+pub(crate) struct Smoothed {
     current: f32,
     target: f32,
     step: f32,
@@ -247,17 +248,21 @@ struct Smoothed {
 }
 
 impl Smoothed {
-    fn new(steps: i32) -> Self {
+    pub(crate) fn new(steps: i32) -> Self {
         Smoothed { current: 0.0, target: 0.0, step: 0.0, countdown: 0, steps }
     }
 
-    fn set_current_and_target(&mut self, v: f32) {
+    pub(crate) fn is_smoothing(&self) -> bool {
+        self.countdown > 0
+    }
+
+    pub(crate) fn set_current_and_target(&mut self, v: f32) {
         self.current = v;
         self.target = v;
         self.countdown = 0;
     }
 
-    fn set_target(&mut self, v: f32) {
+    pub(crate) fn set_target(&mut self, v: f32) {
         // juce::approximatelyEqual's default tolerances.
         let diff = (v - self.target).abs();
         if diff <= f32::MIN_POSITIVE || diff <= f32::EPSILON * v.abs().max(self.target.abs()) {
@@ -272,7 +277,7 @@ impl Smoothed {
         self.step = (self.target - self.current) / self.countdown as f32;
     }
 
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         if self.countdown <= 0 {
             return self.target;
         }

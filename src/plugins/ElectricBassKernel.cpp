@@ -40,11 +40,6 @@ namespace
 
         return kit.get();
     }
-
-    juce::String signedText (float v, int decimals, const char* unit)
-    {
-        return (v > 0.0f ? "+" : "") + juce::String (v, decimals) + unit;
-    }
 } // namespace
 
 //==============================================================================
@@ -141,54 +136,6 @@ const bass::Kit* ElectricBassKernel::getKit()
 {
     return loadKit();
 }
-
-namespace
-{
-    juce::String percent (float v)              { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; }
-    float percentValue (const juce::String& s)  { return s.getFloatValue() * 0.01f; }
-    float plain (const juce::String& s)         { return s.getFloatValue(); }
-    juce::String eqDb (float v)                 { return signedText (v, 1, " dB"); }
-}
-
-// In the order the plugin added them before it moved onto this type, with
-// the same properties and defaults: songs keep their state.
-const std::array<kernels::ParameterInfo, 21> ElectricBassKernel::parameters {{
-    { "pick", "pick", "Pluck Position", 0.0f, 0.4f, 0.0f, 1.0f, 0.0f,
-      [] (float v) { return v < 0.03f ? juce::String ("as recorded") : juce::String (juce::roundToInt (v * 100.0f)) + "% from bridge"; },
-      percentValue },
-    { "mute", "mute", "Palm Mute", 0.0f, 1.0f, 0.0f, 1.0f, 0.0f,
-      [] (float v) { return v <= 0.0f ? juce::String ("off") : percent (v); }, percentValue },
-    { "attack", "attack", "Attack", -30.0f, 12.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 1, " dB"); }, plain },
-    { "attackEq", "attackEq", "Attack Evenness", 0.0f, 1.0f, 0.0f, 1.0f, 0.5f, percent, percentValue },
-    { "tone", "tone", "Tone", -6.0f, 6.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 1, " dB/oct"); }, plain },
-    { "body", "body", "Body", -12.0f, 12.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 1, " dB"); }, plain },
-    { "buzz", "buzz", "Fret Buzz", -61.0f, 12.0f, 0.0f, 1.0f, 0.0f,
-      [] (float v) { return v <= -60.0f ? juce::String ("off") : signedText (v, 1, " dB"); }, plain },
-    { "sustain", "sustain", "Sustain", 0.25f, 3.0f, 0.0f, kernels::skewForCentre (0.25f, 3.0f, 1.0f), 1.0f,
-      [] (float v) { return juce::String::charToString (0x00d7) + juce::String (v, 2); }, plain },
-    { "slideTime", "slideTime", "Slide Time", 0.03f, 0.6f, 0.0f, 1.0f, 0.12f,
-      [] (float v) { return juce::String (juce::roundToInt (v * 1000.0f)) + " ms"; },
-      [] (const juce::String& s) { return s.getFloatValue() * 0.001f; } },
-    { "tap", "tap", "Fret Tap", -40.0f, 0.0f, 0.0f, 1.0f, -14.0f,
-      [] (float v) { return v <= -40.0f ? juce::String ("off") : juce::String (v, 1) + " dB"; }, plain },
-    { "slideHold", "slideHold", "Slide Hold", 0.0f, 1.0f, 0.0f, 1.0f, 0.8f,
-      [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "% held"; },
-      [] (const juce::String& s) { return s.getFloatValue() * 0.01f; } },
-    { "outFrets", "outFrets", "Out Frets", 1.0f, 12.0f, 1.0f, 1.0f, 7.0f,
-      [] (float v) { return juce::String (juce::roundToInt (v)) + (juce::roundToInt (v) == 1 ? " fret" : " frets"); }, plain },
-    { "tune", "tune", "Tune", -100.0f, 100.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 0, " ct"); }, plain },
-    { "level", "level", "Level", -24.0f, 12.0f, 0.0f, 1.0f, 0.0f, [] (float v) { return signedText (v, 1, " dB"); }, plain },
-    { "ampDrive", "ampDrive", "Amp Drive", 0.0f, 1.0f, 0.0f, 1.0f, 0.3f, percent, percentValue },
-    { "ampBlend", "ampBlend", "Amp Blend", 0.0f, 1.0f, 0.0f, 1.0f, 0.6f,
-      [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + "% driven"; }, percentValue },
-    { "ampBass", "ampBass", "Amp Bass", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
-    { "ampMid", "ampMid", "Amp Mid", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
-    { "ampMidFreq", "ampMidFreq", "Amp Mid Freq", 200.0f, 3000.0f, 0.0f, kernels::skewForCentre (200.0f, 3000.0f, 700.0f), 700.0f,
-      [] (float v) { return v < 1000.0f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.0f, 2) + " kHz"; },
-      [] (const juce::String& s) { return s.containsIgnoreCase ("k") ? s.getFloatValue() * 1000.0f : s.getFloatValue(); } },
-    { "ampTreble", "ampTreble", "Amp Treble", -15.0f, 15.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
-    { "ampLevel", "ampLevel", "Amp Level", -24.0f, 12.0f, 0.0f, 1.0f, 0.0f, eqDb, plain },
-}};
 
 ElectricBassKernel::ElectricBassKernel (Shared& s) : shared (s)
 {

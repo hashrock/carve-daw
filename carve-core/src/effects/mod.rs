@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::slate;
+use crate::instruments::{electric_bass, slate};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -99,15 +99,54 @@ pub struct Context<'a> {
 }
 
 /// One MIDI message as the host has it: when, in seconds from the block's
-/// first sample (juce::MidiMessage's timestamp), and its first three bytes
-/// (the rest zero). An instrument decodes them as juce::MidiMessage's
-/// predicates do (isNoteOn, isSustainPedalOn...), so a port reads what the
-/// C++ read. Laid out as include/carve_effects.h's CarveFxMidi.
+/// first sample (juce::MidiMessage's timestamp), its first bytes (the rest
+/// zero) and how many it has (a SysEx longer than `data` keeps its true size:
+/// its bytes are not all here). An instrument decodes them as
+/// juce::MidiMessage's predicates do (isNoteOn, isSustainPedalOn,
+/// getSysExData...), so a port reads what the C++ read. Laid out as
+/// include/carve_effects.h's CarveFxMidi.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MidiMessage {
     pub time: f64,
-    pub data: [u8; 3],
+    pub data: [u8; MidiMessage::MAX_BYTES],
+    pub size: u32,
+}
+
+impl MidiMessage {
+    pub const MAX_BYTES: usize = 16;
+
+    /// A channel message of three bytes.
+    pub const fn short(time: f64, bytes: [u8; 3]) -> MidiMessage {
+        let mut data = [0u8; MidiMessage::MAX_BYTES];
+        data[0] = bytes[0];
+        data[1] = bytes[1];
+        data[2] = bytes[2];
+        MidiMessage { time, data, size: 3 }
+    }
+
+    /// Any message from its bytes (a SysEx with its F0 and F7).
+    pub fn from_bytes(time: f64, bytes: &[u8]) -> MidiMessage {
+        let mut data = [0u8; MidiMessage::MAX_BYTES];
+        let n = bytes.len().min(MidiMessage::MAX_BYTES);
+        data[..n].copy_from_slice(&bytes[..n]);
+        MidiMessage { time, data, size: bytes.len() as u32 }
+    }
+
+    /// juce::MidiMessage::isSysEx.
+    pub fn is_sysex(&self) -> bool {
+        self.data[0] == 0xf0
+    }
+
+    /// juce::MidiMessage::getSysExData, between the F0 and the F7: None for
+    /// a message that is not a SysEx, or one whose bytes are not all here.
+    pub fn sysex_data(&self) -> Option<&[u8]> {
+        let size = self.size as usize;
+        if !self.is_sysex() || !(2..=MidiMessage::MAX_BYTES).contains(&size) {
+            return None;
+        }
+        Some(&self.data[1..size - 1])
+    }
 }
 
 impl Context<'_> {
@@ -232,6 +271,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveSlate",
         num_params: slate::NUM_PARAMS,
         make: || Box::new(slate::Slate::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveElectricBass",
+        num_params: electric_bass::NUM_PARAMS,
+        make: || Box::new(electric_bass::ElectricBass::default()),
         graphs: &[],
     },
 ];
