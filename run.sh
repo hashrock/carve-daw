@@ -12,11 +12,13 @@
 #                                     (docs/ui-playground.md: --story, --snapshot)
 #   ./run.sh --web                    carve-core's generators in the browser, rebuilt
 #                                     on change (scripts/web-playground.sh, carve-core/docs/web.md)
-#   ./run.sh --check                  the fast checks: scripts, format, tidy,
-#                                     the property tests and the Quint specs
+#   ./run.sh --check                  the fast checks: scripts, format, tidy, what
+#                                     only Linux/Windows compilers would catch (no-PCH
+#                                     compile, shadowing), the property tests and the
+#                                     Quint specs
 #   ./run.sh --check-full             --check, then what needs the engine (sync
 #                                     tests, render checks, dev builds) and the
-#                                     fuzz corpus replay: before a PR
+#                                     fuzz corpus replay: before a big merge
 #   ./run.sh --sanitize KIND --test   a suite or the renderer under a sanitizer, in
 #                                     a build directory of its own: KIND is address
 #                                     (ASan+UBSan), thread (TSan) or realtime (RTSan);
@@ -31,7 +33,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-usage() { sed -n '3,21p' "$0" | cut -c3-; }
+usage() { sed -n '3,25p' "$0" | cut -c3-; }
 
 # --- --check / --check-full ---
 #
@@ -122,6 +124,12 @@ run_checks() {
     check_step "check-type-branches.py" python3 scripts/check-type-branches.py
     check_format_advisory
     check_optional_script scripts/check-tidy.sh
+    # What a Mac build lets through and CI's Linux and Windows builds do not:
+    # a missing include the PCH hid, and a local named like a base class's
+    # member. Both read build/ as tidy does; main is merged without waiting
+    # for CI, so these are the ones that keep it building there.
+    check_step "check-no-pch.py" python3 scripts/check-no-pch.py
+    check_step "check-shadow.py" python3 scripts/check-shadow.py
     check_step "carve-tests" check_tests
     check_step "check-specs.sh" check_specs
 
