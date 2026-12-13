@@ -96,6 +96,7 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
     // the step (it publishes once a block, the block's most, and a block is
     // never longer than a step).
     float inPeak = 0.0f, outPeak = 0.0f, reduction = 0.0f;
+    double inPower = 0.0, outPower = 0.0;
     int filled = 0;
     runOver (previewer, parameters, sampleRate, input, sidechain, from, to, warmUp, preview.step,
              [&] (std::int64_t, std::span<const float> in, std::span<const float> left, std::span<const float> right,
@@ -106,12 +107,17 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
                      inPeak = std::max (inPeak, std::abs (in[i]));
                      outPeak = std::max ({ outPeak, std::abs (left[i]), std::abs (right[i]) });
                      reduction = std::max (reduction, std::abs (blockReduction));
+                     inPower += (double) in[i] * in[i];
+                     outPower += 0.5 * ((double) left[i] * left[i] + (double) right[i] * right[i]);
                      if (++filled == preview.step)
                      {
                          preview.inputDb.push_back (toDb (inPeak));
                          preview.outputDb.push_back (toDb (outPeak));
                          preview.reductionDb.push_back (reduction);
+                         preview.inputPower.push_back ((float) (inPower / preview.step));
+                         preview.outputPower.push_back ((float) (outPower / preview.step));
                          inPeak = outPeak = reduction = 0.0f;
+                         inPower = outPower = 0.0;
                          filled = 0;
                      }
                  }

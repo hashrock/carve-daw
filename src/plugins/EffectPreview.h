@@ -164,6 +164,10 @@ struct DynamicsPreview
     int step = 0;
     double startSeconds = 0.0;   // where its first step is in the song
     std::vector<float> inputDb, outputDb, reductionDb;
+    // Mean squares per step (linear), for a level smoothed over a few steps
+    // (a peak a millisecond wobbles with the waveform; DynamicsPreviewGraph's
+    // detail view).
+    std::vector<float> inputPower, outputPower;
 };
 
 // The effect over input[from, to) (mono, as many samples as the song), with
