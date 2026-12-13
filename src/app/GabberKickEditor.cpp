@@ -615,12 +615,12 @@ void GabberKickEditor::StageTabs::mouseDrag (const juce::MouseEvent& e)
 
     const auto count = editor.getStageCount();
     const auto step = getTabWidth (count) + tabGap;
-    const auto target = juce::jlimit (0, juce::jmax (0, count - 1), (dragX + step / 2) / step);
+    const auto dropAt = juce::jlimit (0, juce::jmax (0, count - 1), (dragX + step / 2) / step);
 
-    if (target != dragged)
+    if (dropAt != dragged)
     {
-        editor.moveStage (dragged, target);
-        dragged = target;
+        editor.moveStage (dragged, dropAt);
+        dragged = dropAt;
     }
 
     repaint();
