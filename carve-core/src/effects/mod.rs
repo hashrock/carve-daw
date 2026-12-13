@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, sampler, slate, soundfont};
+use crate::instruments::{acoustic_drums, bass_model, break_slicer, electric_bass, piano, sampler, slate, soundfont};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -77,6 +77,11 @@ pub trait KernelEffect: Send {
     /// `Sound`). Must not allocate. A type without sounds ignores it.
     fn set_sounds(&mut self, _sounds: &[Sound]) {}
 
+    /// The break slicer's loop and its cuts, before the block that plays
+    /// them; None for no loop at all (see `LoopView`). Must not allocate. A
+    /// type without a loop ignores it.
+    fn set_loop(&mut self, _source: Option<LoopView>) {}
+
     /// An SF2 player's font and preset, before the block that plays them (see
     /// `soundfont::SoundFont::set_font` for how long the views must live).
     /// Must not allocate. A type without a font ignores it.
@@ -110,6 +115,35 @@ pub struct Sound {
     pub gain_db: f32,
     pub pan: f32,
 }
+
+/// The break slicer's loop, as the host hands it over
+/// (include/carve_effects.h's CarveFxLoop, carve-daw's
+/// kernels::breakslicer::LoopView): the file's audio, where it is cut, and
+/// how fast it plays (1 as recorded; else to last a number of the song's
+/// beats).
+///
+/// The audio and the cuts are the host's: `left` and `right` point at
+/// `frames` samples (two channels always; the left again for a mono file),
+/// `slices` at `num_slices` cuts in the file's own frames, in order. They
+/// must stay valid until the host hands another loop. `audio` is the file's
+/// identity, null when the file did not load: a loop of other audio stops
+/// what was sounding, as the C++ kernel does.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LoopView {
+    pub left: *const f32,
+    pub right: *const f32,
+    pub audio: *const std::ffi::c_void,
+    pub sample_rate: f64,
+    pub frames: i32,
+    pub num_slices: i32,
+    pub slices: *const f64,
+    pub rate: f64,
+}
+
+// SAFETY: as Sound: it only borrows what the host keeps alive and never
+// writes to it.
+unsafe impl Send for LoopView {}
 
 // SAFETY: a Sound only borrows audio the host keeps alive and never writes
 // to (see above); moving it to the audio thread with its sampler is the point.
@@ -355,6 +389,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveAcousticDrums",
         num_params: acoustic_drums::NUM_PARAMS,
         make: || Box::new(acoustic_drums::AcousticDrums::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveBreak",
+        num_params: break_slicer::NUM_PARAMS,
+        make: || Box::new(break_slicer::BreakSlicer::default()),
         graphs: &[],
     },
     Port {

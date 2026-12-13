@@ -1,5 +1,6 @@
 #include "RustPortsCheck.h"
 
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 #include <optional>
@@ -22,6 +23,7 @@
 #include "plugins/MeteredCompressorPlugin.h"
 // Instruments.
 #include "plugins/AcousticDrumsPlugin.h"
+#include "plugins/BreakPlugin.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/BassModelPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
@@ -253,6 +255,129 @@ namespace
         }
 
         return set;
+    }
+
+    // A break slicer's loop at random, the same audio for both sides: two
+    // channels (a mono file reads into both) at a rate around the render's,
+    // cut in order at frames that may repeat or sit at either end, sometimes
+    // no cuts at all or no audio (a file that did not load), played as
+    // recorded or repitched to a tempo.
+    std::shared_ptr<const kernels::breakslicer::Program> randomLoop (juce::Random& random)
+    {
+        using namespace kernels::breakslicer;
+        auto program = std::make_shared<Program>();
+
+        if (random.nextInt (10) != 0)
+        {
+            auto audio = std::make_shared<Audio>();
+            const double rates[] { 22050.0, 44100.0, 48000.0, 96000.0, 32000.0 };
+            audio->sampleRate = rates[random.nextInt (5)];
+            const auto length = 2 + random.nextInt (random.nextBool() ? 600 : 60000);
+            audio->buffer.setSize (2, length);
+            const auto hz = 50.0 + 2000.0 * random.nextDouble();
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < length; ++i)
+                    audio->buffer.setSample (ch, i, (float) std::sin (i * hz / audio->sampleRate * (ch + 1))
+                                                        * (0.2f + 0.6f * random.nextFloat()));
+            program->audio = audio;
+
+            const auto numCuts = random.nextInt (6) == 0 ? 0 : 1 + random.nextInt (24);
+            for (int c = 0; c < numCuts; ++c)
+                program->sliceStartFrames.push_back (random.nextInt (5) == 0 ? (c == 0 ? 0.0 : length)
+                                                                             : random.nextDouble() * length);
+            std::sort (program->sliceStartFrames.begin(), program->sliceStartFrames.end());
+        }
+
+        program->rate = random.nextBool() ? 1.0 : 0.125 + 7.875 * random.nextDouble();
+        return program;
+    }
+
+    // A block's notes for the break slicer: slices struck and let go (some
+    // past the last cut, some with velocity 0), now and then all notes or all
+    // sound off; and its play-mode triggers (BreakSlicer::sysexId) beside
+    // some note-ons, before or after them, a few samples off or for no note
+    // at all: every mode (3, gone since, included), with and without a
+    // length, tuned, a buzz with its pitch and starting rate, and some of the
+    // wrong size.
+    std::vector<juce::MidiMessage> breakNotesFor (juce::Random& random, int numSamples, double sampleRate,
+                                                  std::vector<int>& held)
+    {
+        using Slicer = kernels::breakslicer::BreakSlicer;
+        std::vector<juce::MidiMessage> messages;
+        const auto count = random.nextInt (4) == 0 ? random.nextInt (8) : 0;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto r = random.nextInt (40);
+            juce::MidiMessage m;
+            if (r < 20)
+            {
+                const auto note = Slicer::firstNote - 2 + random.nextInt (30);
+                m = juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + random.nextInt (127)));
+                held.push_back (note);
+            }
+            else if (r < 36 && ! held.empty())
+            {
+                const auto at = (size_t) random.nextInt ((int) held.size());
+                m = random.nextInt (4) == 0 ? juce::MidiMessage::noteOn (1, held[at], (juce::uint8) 0)
+                                            : juce::MidiMessage::noteOff (1, held[at]);
+                held.erase (held.begin() + (long) at);
+            }
+            else if (r < 38)
+                m = juce::MidiMessage::allNotesOff (1);
+            else if (r < 39)
+                m = juce::MidiMessage::allSoundOff (1);
+            else
+                m = juce::MidiMessage::pitchWheel (1, random.nextInt (16384));
+
+            const auto where = random.nextInt (6);
+            const auto sample = where == 0 ? 0 : where == 1 ? numSamples : random.nextInt (numSamples + 1);
+            m.setTimeStamp (sample / sampleRate);
+
+            if (m.isNoteOn() ? random.nextInt (3) != 0 : random.nextInt (16) == 0)
+            {
+                const auto note = m.isNoteOn() ? m.getNoteNumber() : Slicer::firstNote + random.nextInt (24);
+                const auto mode = random.nextInt (7);
+                const auto ms = random.nextInt (4) == 0 ? 0 : random.nextInt (1200);
+                const auto tune = random.nextInt (3) == 0 ? 64 : random.nextInt (128);
+                std::vector<uint8_t> bytes { Slicer::sysexId[0], Slicer::sysexId[1], Slicer::sysexId[2],
+                                             (uint8_t) mode, (uint8_t) note,
+                                             (uint8_t) ((ms >> 14) & 127), (uint8_t) ((ms >> 7) & 127), (uint8_t) (ms & 127),
+                                             (uint8_t) tune };
+                // A buzz's pitch and starting rate (tenths of a hertz), some
+                // with no ramp; now and then a trigger of the wrong size.
+                if (mode == 6 ? random.nextInt (8) != 0 : random.nextInt (16) == 0)
+                {
+                    const auto from = random.nextInt (4) == 0 ? 0 : random.nextInt (30000);
+                    bytes.insert (bytes.end(), { (uint8_t) random.nextInt (128), (uint8_t) ((from >> 14) & 127),
+                                                 (uint8_t) ((from >> 7) & 127), (uint8_t) (from & 127) });
+                }
+                if (random.nextInt (24) == 0)
+                    bytes.pop_back();
+
+                auto trigger = juce::MidiMessage::createSysExMessage (bytes.data(), (int) bytes.size());
+                const auto off = random.nextInt (4) == 0 ? random.nextInt (1600) - 800 : 0;
+                trigger.setTimeStamp (juce::jlimit (0, numSamples, sample + off) / sampleRate);
+
+                if (random.nextBool())
+                {
+                    messages.push_back (trigger);
+                    messages.push_back (m);
+                }
+                else
+                {
+                    messages.push_back (m);
+                    messages.push_back (trigger);
+                }
+                continue;
+            }
+
+            messages.push_back (m);
+        }
+
+        std::stable_sort (messages.begin(), messages.end(),
+                          [] (const auto& a, const auto& b) { return a.getTimeStamp() < b.getTimeStamp(); });
+        return messages;
     }
 
     // An SF2 file's bytes, for fonts made at random: samples as shorts (the
@@ -667,6 +792,11 @@ namespace
             shared.source.publish (soundFontSource (random, 1));
             juce::ignoreUnused (length, preset);
         }
+        else if constexpr (std::is_same_v<K, kernels::breakslicer::BreakSlicer>)
+        {
+            shared.program.publish (randomLoop (random));
+            juce::ignoreUnused (length, preset);
+        }
         else
         {
             juce::ignoreUnused (shared, random, length, preset);
@@ -844,14 +974,49 @@ namespace
                     }
                 }
 
+            // Now and then the break slicer is handed another loop while
+            // slices play, the same to both: new cuts or another speed of
+            // the same audio (voices keep playing), other audio, or none.
+            if constexpr (std::is_same_v<K, kernels::breakslicer::BreakSlicer>)
+                if (random.nextInt (24) == 0)
+                {
+                    const auto setSeed = random.nextInt();
+                    juce::Random forOriginal (setSeed), forPort (setSeed);
+                    const auto choice = random.nextInt (8);
+                    auto next = [&] (kernels::breakslicer::BreakSlicer::Shared& shared, juce::Random& r)
+                    {
+                        if (choice == 0)
+                            return std::shared_ptr<const kernels::breakslicer::Program> {};
+                        const auto current = shared.program.get();
+                        auto made = randomLoop (r);
+                        if (choice < 5 && current != nullptr && current->audio != nullptr)
+                        {
+                            auto same = std::make_shared<kernels::breakslicer::Program> (*made);
+                            same->audio = current->audio;
+                            same->sliceStartFrames.clear();
+                            const auto frames = current->audio->buffer.getNumSamples();
+                            for (int c = 0, cuts = 1 + r.nextInt (16); c < cuts; ++c)
+                                same->sliceStartFrames.push_back (r.nextDouble() * frames);
+                            std::sort (same->sliceStartFrames.begin(), same->sliceStartFrames.end());
+                            return std::shared_ptr<const kernels::breakslicer::Program> (same);
+                        }
+                        return made;
+                    };
+                    originalShared.program.publish (next (originalShared, forOriginal));
+                    portShared.program.publish (next (portShared, forPort));
+                }
+
             // An instrument gets notes; the same for both.
             std::vector<juce::MidiMessage> messages;
             std::vector<const juce::MidiMessage*> pointers;
             if constexpr (K::info.takesMidi)
             {
-                messages = notesFor (random, n, sampleRate, held,
-                                     std::is_same_v<K, plugins::ElectricBassKernel>,
-                                     std::is_same_v<K, plugins::soundfont::SoundFontKernel>);
+                if constexpr (std::is_same_v<K, kernels::breakslicer::BreakSlicer>)
+                    messages = breakNotesFor (random, n, sampleRate, held);
+                else
+                    messages = notesFor (random, n, sampleRate, held,
+                                         std::is_same_v<K, plugins::ElectricBassKernel>,
+                                         std::is_same_v<K, plugins::soundfont::SoundFontKernel>);
                 for (const auto& m : messages)
                     pointers.push_back (&m);
                 block.midi = kernels::MidiView (pointers.data(), pointers.size());
@@ -991,6 +1156,7 @@ int runRustPortChecks()
     failed += check<plugins::AcousticDrumsPortKernel>() ? 0 : 1;
     failed += check<plugins::SamplerPortKernel>() ? 0 : 1;
     failed += check<plugins::SoundFontPortKernel>() ? 0 : 1;
+    failed += check<plugins::BreakPortKernel>() ? 0 : 1;
     failed += checkSf2Reader() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";

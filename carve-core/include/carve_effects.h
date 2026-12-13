@@ -116,6 +116,28 @@ CarveSf2* carve_sf2_parse (const unsigned char* bytes, size_t length);
 CarveFxFont carve_sf2_view (const CarveSf2*);
 void carve_sf2_free (CarveSf2*);
 
+// The break slicer's loop (kernels::breakslicer::LoopView): its audio as
+// two channels of `frames` samples at `sample_rate` (the left again for a
+// mono file), the cuts in the file's own frames, in order, and how fast it
+// plays (1 as recorded). `audio` is the file's identity, null when it did
+// not load.
+typedef struct CarveFxLoop {
+    const float* left;
+    const float* right;
+    const void* audio;
+    double sample_rate;
+    int frames;
+    int num_slices;
+    const double* slices;
+    double rate;
+} CarveFxLoop;
+
+// A break slicer's loop, before the block that plays it: null is none
+// (silence). Another loop's audio stops what was sounding. The port keeps the
+// pointers, which must stay valid until a later call hands another loop.
+// Audio thread: no allocation. A type without a loop ignores it.
+void carve_fx_set_loop (CarveFx*, const CarveFxLoop* source);
+
 // What the effect publishes for its editor after a block (the C++ kernel's
 // Shared meters): copies at most `capacity` values into `out`, returns how
 // many it has (none after a block it had nothing to report from). Audio

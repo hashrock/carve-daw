@@ -88,7 +88,7 @@ namespace
     };
 
     template <>
-    struct CoreTraits<kernels::breakslicer::BreakSlicer>
+    struct CoreTraits<BreakPortKernel>
     {
         static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, kernels::breakslicer::BreakSlicer::Shared&, bool) {}
@@ -389,7 +389,7 @@ namespace
             add (std::type_identity<DuckerKernel>());
             add (std::type_identity<SlateKernel>());
             add (std::type_identity<SamplerPortKernel>());
-            add (std::type_identity<kernels::breakslicer::BreakSlicer>());
+            add (std::type_identity<BreakPortKernel>());
             add (std::type_identity<wt::WavetableKernel>());
             add (std::type_identity<DrumSynthKernel>());
             add (std::type_identity<BassModelPortKernel>());

@@ -6,6 +6,7 @@ use crate::instrument::{Instrument, Silence, Update};
 
 pub mod acoustic_drums;
 pub mod bass_model;
+pub mod break_slicer;
 pub mod drum_synth;
 pub mod electric_bass;
 pub mod gabber_kick;

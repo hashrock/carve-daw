@@ -39,7 +39,8 @@ namespace carve::kernels
 //        events from its Shared (the Compressor's sidechain switch, the
 //        Ducker's kick notes); for the sampler, its sounds when they
 //        change (K::PortBridge::changedSounds, carve_fx_set_sounds); for
-//        the SF2 player, its font and preset (changedFont, carve_fx_set_font)
+//        the SF2 player, its font and preset (changedFont, carve_fx_set_font);
+//        for the break slicer, its loop (changedLoop, carve_fx_set_loop)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared where K would have; and
 //        K::meterValues reads back for --check-rust-ports
@@ -163,6 +164,18 @@ public:
                 static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxFont)
                                && alignof (View) == alignof (CarveFxFont));
                 carve_fx_set_font (fx, reinterpret_cast<const CarveFxFont*> (font), bank, program);
+            });
+
+        // The break slicer's loop, when another was published: a view into
+        // the Program the bridge holds until it hands the next (a loop of
+        // other audio stops what was sounding, as K does).
+        if constexpr (requires { Bridge::handsLoop; })
+            bridge.changedLoop ([this] (const auto* source)
+            {
+                using View = std::remove_cvref_t<decltype (*source)>;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxLoop)
+                               && alignof (View) == alignof (CarveFxLoop));
+                carve_fx_set_loop (fx, reinterpret_cast<const CarveFxLoop*> (source));
             });
 
         size_t numMidi = 0;

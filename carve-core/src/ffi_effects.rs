@@ -194,6 +194,24 @@ pub extern "C" fn carve_fx_set_font(fx: *mut CarveFx, font: *const crate::instru
     }
 }
 
+/// The break slicer's loop and cuts, before the block that plays them: a
+/// null `source` is none (silence). The views stay the caller's and must live
+/// until a later call hands another loop. Audio thread: no allocation. A type
+/// without a loop ignores it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_loop(fx: *mut CarveFx, source: *const effects::LoopView) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    // SAFETY: the caller passes a loop that is live for the call, or null.
+    let source = unsafe { source.as_ref() }.copied();
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_loop(source))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.

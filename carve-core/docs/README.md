@@ -1360,6 +1360,21 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 - **出荷版との音の差**: SoundFontKernel.cpp (TinySoundFont の実装を含む) も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち SF2 Player を使うのは曲 D だけ (3 つ)。main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は最大 −135.0 dBFS。
 - **エディター**: アプリの `SoundFontEditor` (フォントの読み込み、プリセットの一覧と絞り込み) は、つまみの表では書けないので手組みのまま。表 (`SoundFontKernel::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は SF2 Player の画面の右上に出す。Web は空の表の上に、フォントとプリセットの一覧を自前で出す。
 
+### Break を Rust に移す (2026-12-13)
+
+ドラムのループを切り分けて鍵盤で鳴らす Break (`src/kernels/breakslicer/BreakSlicer.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/break_slicer.rs`)。アプリは Rust の Break で鳴らす。Web の playground と、ヘルプの記事 (`help/break/`) でも同じコードが鳴る。
+
+- **移し方**: ほかと同じ「移したカーネル」(`effects::PORTS` の `carveBreak`、アプリ側は `BreakPortKernel` = `kernels::Ported<kernels::breakslicer::BreakSlicer>`)。パラメーターはない。
+  - **ファイルの読み込み、切れ目、テンポ合わせは、これまでどおり C++**。`setBreakSource` が音声 (ファイルごとに共有)、切れ目 (BreakSliceProperties の結果)、再生の速さ (Repitch のときは曲のテンポと小節数から) を `Program` にまとめて Shared に publish する。テンポが変わると、新しい速さの `Program` が来る。カーネルはテンポを読まない。
+  - Rust には `Program` を指すポインターだけを渡す (`CarveFxLoop`、`carve_fx_set_loop`)。左右のチャンネルの先頭、音声の持ち主の目印、レート、長さ、切れ目の配列、速さ。C++ の `BreakSlicer::LoopView` は同じ並びで、`BreakPlugin.cpp` と `RustPort.h` の `static_assert` が大きさとオフセットを確かめる。
+  - `BreakSlicer::PortBridge` は、prepare のあとの最初のブロックと、新しい `Program` が来たブロックの前に、それを渡す。ブリッジが `Program` を持っているあいだ、音声は生きている。Rust は C++ と同じく、音声が同じ (切れ目か速さだけが変わった) なら鳴っている声をそのまま続け、違う音声か空なら声を止める。
+  - 再生モード (Reverse、Tape Stop、Fade In / Out、Buzz、Tune) は、これまでどおりノートの前後に来る SysEx で受け取る。
+  - エディターのメーター (鳴っているスライスと位置) は、`carve_fx_meters` から `BreakSlicer::publishMeters` で Shared に戻す。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムなループ (2 チャンネル、いろいろなレート、長さ、重なる切れ目や端の切れ目、切れ目なし、音声なし)、0.125〜8 倍の速さを作る。ノートが鳴っているあいだに、ときどき同じ音声で切れ目や速さだけ替えたもの (テンポの変化)、違う音声、空のものに替える。ノート (スライスの外も、ベロシティ 0 も、オールノートオフも) に加えて、再生モードの SysEx (7 つのモード、長さのありなし、Tune、Buzz の高さと出だしの速さ、大きさの違うもの、ノートの前後、少しずれたもの、ノートのないもの) を送り、44.1 / 48 / 96 kHz で鳴らす。1,440,000 サンプルとメーターがすべて一致。わざと Rust を 6 か所 (Tape Stop の曲線、Buzz、Fade Out、Reverse、Tune、同じ音声の判定) 変えると、どれも DIFFER になることも確かめた。
+- **出荷版との音の差**: BreakSlicer.cpp も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち Break を使うのは曲 F だけ。main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は最大 −86.9 dBFS で、ほかの移植より大きい。再生位置をサンプルごとに足していくので、FMA の丸めの違いがたまるため。C++ を FMA なしでビルドしたものとは、バイト単位で同じ。
+- **エディター**: アプリの `BreakEditor` (波形と切れ目、等分と Detect、ズーム、Repitch) は、つまみの表では書けないので手組みのまま。表 (`BreakSlicer::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は Break の画面の右上 (Repitch の右) に出す。
+- **Web**: プレイヤーを作ると、Rust の中で作る 1 小節のブレイクビーツ (BPM 170、16 スライス、`break_slicer::built_in_loop`) が入り、ページの BPM に合わせて速さが変わる。ページにファイルをドロップするか選ぶと、等分の切れ目 (4、8、16、32) と小節数、Repitch のありなしを付けて `cw_set_loop` で渡す。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

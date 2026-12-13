@@ -5,6 +5,7 @@
 
 #include "PluginType.h"
 #include "kernels/breakslicer/BreakSlicer.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -30,7 +31,13 @@ namespace carve::plugins
 juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared&, const juce::File&,
                              const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm);
 
-struct BreakPlugin : PluginType<kernels::breakslicer::BreakSlicer>
+// The slicer as carve-core plays it: kernels::breakslicer's description,
+// with the sound from its Rust port (carve-core/src/instruments/
+// break_slicer.rs, through kernels::RustPort), handed the loop through the
+// kernel's Shared by its bridge.
+using BreakPortKernel = kernels::Ported<kernels::breakslicer::BreakSlicer>;
+
+struct BreakPlugin : PluginType<BreakPortKernel>
 {
     using Slicer = kernels::breakslicer::BreakSlicer;
     using Audio = kernels::breakslicer::Audio;

@@ -4,8 +4,10 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/Exchange.h"
 #include "../plugin/PluginKernel.h"
 
@@ -30,6 +32,40 @@ struct Program
     std::shared_ptr<const Audio> audio;
     std::vector<double> sliceStartFrames;   // in the file's own frames
     double rate = 1.0;                      // how fast the loop plays: 1 as recorded
+};
+
+// A Program as its Rust port reads it (carve-core/src/instruments/
+// break_slicer.rs): flat, laid out as carve_effects.h's CarveFxLoop,
+// pointing into the audio and cuts the Program keeps alive. `audio` is the
+// file's identity, null when it did not load.
+struct LoopView
+{
+    const float* left = nullptr;
+    const float* right = nullptr;
+    const void* audio = nullptr;
+    double sampleRate = 44100.0;
+    int frames = 0;
+    int numSlices = 0;
+    const double* slices = nullptr;
+    double rate = 1.0;
+
+    static LoopView of (const Program& program) noexcept
+    {
+        LoopView view;
+        view.rate = program.rate;
+        view.slices = program.sliceStartFrames.data();
+        view.numSlices = (int) program.sliceStartFrames.size();
+        if (program.audio != nullptr)
+        {
+            const auto& buffer = program.audio->buffer;
+            view.left = buffer.getReadPointer (0);
+            view.right = buffer.getReadPointer (1);
+            view.audio = program.audio.get();
+            view.sampleRate = program.audio->sampleRate;
+            view.frames = buffer.getNumSamples();
+        }
+        return view;
+    }
 };
 
 // The break slicer's instrument: one loop, cut into slices, slice i on note
@@ -62,6 +98,11 @@ public:
 
     static const std::array<ParameterInfo, 0> parameters;
 
+    // No knobs: the table only names its help page, for the generator
+    // window's "?" and the web playground. What the app shows (the loop's
+    // waveform, its cuts, the playhead) is its own view.
+    static const layout::EditorLayout editorLayout;
+
     static constexpr int firstNote = 36;   // Generator::breakFirstNote
 
     // The start of every SysEx this plugin reads: the non-commercial
@@ -91,6 +132,81 @@ public:
     };
 
     explicit BreakSlicer (Shared& s) noexcept : shared (s) {}
+
+    // For the port (kernels/plugin/RustPort.h). What it reports after a
+    // block is the editor's playhead: the slice sounding (or -1) and how far
+    // into the loop it is, in seconds; nothing after a block without a loop,
+    // which leaves the playhead where it was, as process() does.
+    static constexpr size_t numMeters = 2;
+
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < numMeters)
+            return;
+        s.playingSlice.store ((int) meters[0], std::memory_order_relaxed);
+        s.playingSeconds.store ((double) meters[1], std::memory_order_relaxed);
+    }
+
+    // The same, read back for --check-rust-ports: the seconds as the port
+    // can carry them, a float.
+    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
+    {
+        return { (float) s.playingSlice.load (std::memory_order_relaxed),
+                 (float) s.playingSeconds.load (std::memory_order_relaxed) };
+    }
+
+    // What the port is handed besides MIDI: the loop, when another Program
+    // is published (or after a prepare), as a view into the Program this
+    // bridge holds until it hands the next. Holding it is what the kernel's
+    // own `program` does: the exchange frees a Program only once nobody else
+    // holds it, so letting go here never frees on the audio thread.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 0;
+        static constexpr bool handsLoop = true;
+
+        explicit PortBridge (Shared& s) noexcept : shared (s) {}
+
+        void prepare (const ProcessSpec&)  { fresh = true; }
+
+        void before (const ProcessBlock&, std::span<float>, std::span<const double>&) noexcept
+        {
+            const auto& latest = shared.program.pickUpShared();
+            if (latest != current)
+            {
+                current = latest;
+                pending = true;
+            }
+            pending = pending || fresh;
+            fresh = false;
+        }
+
+        void after (const ProcessBlock&) noexcept {}
+
+        // Calls hand (const LoopView* or null) before the block, if the loop
+        // changed.
+        template <typename Hand>
+        void changedLoop (Hand&& hand) noexcept
+        {
+            if (! pending)
+                return;
+            pending = false;
+
+            if (current == nullptr)
+            {
+                hand (static_cast<const LoopView*> (nullptr));
+                return;
+            }
+
+            view = LoopView::of (*current);
+            hand (&view);
+        }
+
+        Shared& shared;
+        std::shared_ptr<const Program> current;
+        LoopView view;
+        bool pending = false, fresh = true;
+    };
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

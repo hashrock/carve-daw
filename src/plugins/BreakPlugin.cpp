@@ -1,6 +1,7 @@
 #include "BreakPlugin.h"
 
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <mutex>
 
@@ -9,6 +10,19 @@
 
 namespace carve::plugins
 {
+
+#ifdef CARVE_RUST_WAVETABLE
+// The port reads a LoopView as carve_effects.h's CarveFxLoop.
+static_assert (offsetof (kernels::breakslicer::LoopView, left) == offsetof (CarveFxLoop, left)
+               && offsetof (kernels::breakslicer::LoopView, right) == offsetof (CarveFxLoop, right)
+               && offsetof (kernels::breakslicer::LoopView, audio) == offsetof (CarveFxLoop, audio)
+               && offsetof (kernels::breakslicer::LoopView, sampleRate) == offsetof (CarveFxLoop, sample_rate)
+               && offsetof (kernels::breakslicer::LoopView, frames) == offsetof (CarveFxLoop, frames)
+               && offsetof (kernels::breakslicer::LoopView, numSlices) == offsetof (CarveFxLoop, num_slices)
+               && offsetof (kernels::breakslicer::LoopView, slices) == offsetof (CarveFxLoop, slices)
+               && offsetof (kernels::breakslicer::LoopView, rate) == offsetof (CarveFxLoop, rate)
+               && sizeof (kernels::breakslicer::LoopView) == sizeof (CarveFxLoop));
+#endif
 
 namespace
 {

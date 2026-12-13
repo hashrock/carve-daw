@@ -212,6 +212,8 @@ private:
     bool dragOver = false;
 
     juce::TextButton loadButton { TRANS ("Load Loop...") };
+    // The slicer's page in the interactive help (HelpLink.h).
+    juce::TextButton helpButton { "?" };
     juce::Label fileLabel, barsLabel, bpmLabel, slicesLabel, countLabel, hint, dropHint;
     juce::ComboBox barsBox;
     juce::ToggleButton repitchToggle { "Repitch" };
