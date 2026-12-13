@@ -21,6 +21,7 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveGabberKick", Kind::GabberKick),
     ("carveSlate", Kind::Port),
     ("carveElectricBass", Kind::Port),
+    ("carvePiano", Kind::Port),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,7 +353,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Ported kernels (Slate, the Electric Bass): one takes one value per parameter, in the order of the
+// Ported kernels (Slate, the Electric Bass, the Modelled Piano): one takes one value per parameter, in the order of the
 // app's table, which generators.json lists in that order.
 
 /// A ported generator's parameters from a patch, in the app's table order:

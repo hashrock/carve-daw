@@ -10,6 +10,7 @@
 #include "kernels/slate/Slate.h"
 #include "plugins/DrumSynthKernel.h"
 #include "plugins/ElectricBassKernel.h"
+#include "plugins/PianoKernel.h"
 #include "plugins/EditorLayouts.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTargets.h"
@@ -339,6 +340,8 @@ int dumpWebGenerators (const juce::File& file)
     list.add (generator ("carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
     list.add (generator ("carveSlate", "Slate", params (kernels::slate::Slate::parameters), juce::Array<juce::var>()));
     list.add (generator ("carveElectricBass", "Electric Bass", params (plugins::ElectricBassKernel::parameters),
+                         juce::Array<juce::var>()));
+    list.add (generator ("carvePiano", "Modelled Piano", params (plugins::PianoKernel::parameters),
                          juce::Array<juce::var>()));
 
     // The layouts, for the types that have one (plugins/EditorLayouts.h).

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Modelled Piano のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carvePiano">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Modelled Piano</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Modelled Piano</h1>
+
+<p>
+Modelled Piano は、アコースティックピアノの楽器です。
+録音した音 (サンプル) は 1 つも持っていません。
+ハンマーが弦を叩き、弦が震え、その震えが駒を通って響板に伝わり、部屋に響く――その動きを、1 サンプルごとに計算して音にしています。
+</p>
+<p>
+そのため、同じ鍵盤を同じ強さで弾いても、まったく同じ音にはなりません。
+鳴っている弦をもう一度叩けば、震えている弦をそのまま叩き直します。
+ペダルを踏んでいれば、弾いていない弦まで一緒に鳴りはじめます。
+本物のピアノで起きていることが、そのまま起きるようにできています。
+</p>
+<p>
+つまみは、音が進む順に並んでいます。
+<b>Hammer</b> (叩く)、<b>Strings</b> (弦)、<b>Body</b> (響板と箱)、<b>Room</b> (部屋) です。
+右のパネルは、アプリの Modelled Piano と同じつまみです。
+「音を出す」を押してから「Loop」をオンにすると、フレーズを流しながらつまみを試せます。
+つまみは上下にドラッグすると動き、ダブルクリックで元に戻ります。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>Hammer: 叩く</h2>
+<p>
+ピアノの鍵盤を押すと、フェルトを巻いたハンマーが飛んでいって弦を叩き、すぐに跳ね返ります。
+フェルトは押しつぶされるほど硬くなる素材なので、強く弾くほどハンマーは硬く当たり、明るい音になります。
+ピアノの音色が、強さで大きさだけでなく明るさまで変わるのはこのためです。
+</p>
+<dl>
+  <dt>Hardness</dt>
+  <dd>フェルトの硬さ。まんなか (×1.00) が設計どおりのハンマーです。右に回すと硬いハンマーで、きらびやかでよく通る音に。左に回すと柔らかいハンマーで、丸くこもった音になります。調律師が針でフェルトをほぐして音色を整える作業 (整音) にあたります。</dd>
+  <dt>Knock</dt>
+  <dd>ハンマーが弦を叩いた衝撃が、弦を通らずに響板へ直接伝わる「コツッ」という音の大きさ。上げるとアタックがはっきりし、マイクを近づけて録ったような生々しさが出ます。</dd>
+</dl>
+<p>
+  <button data-set='{"hardness":-1.5,"knock":1}' data-play="60" data-length="1500">柔らかいハンマー</button>
+  <button data-set='{"hardness":0,"knock":1}' data-play="60" data-length="1500">設計どおり</button>
+  <button data-set='{"hardness":1.5,"knock":1}' data-play="60" data-length="1500">硬いハンマー</button>
+  <button data-set='{"hardness":0,"knock":3.5}' data-play="60" data-length="1500">ノックを強く</button>
+</p>
+
+<h2>Strings: 弦</h2>
+<p>
+ピアノの中音から高音は、1 つの鍵盤に 3 本の弦が張ってあり、1 つのハンマーで同時に叩きます (低音は 2 本、いちばん低い音は 1 本)。
+この 3 本は、わざとほんの少しだけずらして調律されています。
+ずれた弦どうしは、互いに打ち消し合ったり強め合ったりして、ゆっくりした「うなり」を生みます。
+また、3 本がそろって揺れている間は駒にエネルギーが逃げて音が速く減り、やがてずれて揺れるようになると、ゆっくり長く残ります。
+ピアノの音が「最初にすっと小さくなり、そのあと長く伸びる」のはこのしくみです。
+</p>
+<dl>
+  <dt>Detune</dt>
+  <dd>同じ鍵盤の弦どうしのずれの大きさ。×1.00 が調律したてのピアノ。0 にすると弦がぴったりそろい、うなりのない澄んだ (少し電子的な) 音に。大きくすると、調律が狂ったホンキートンクピアノの音になります。変えた値は、次に弾いた鍵盤から効きます。</dd>
+</dl>
+<p>
+  <button data-set='{"detune":0}' data-play="67" data-length="2500">ずれなし</button>
+  <button data-set='{"detune":1}' data-play="67" data-length="2500">調律したて</button>
+  <button data-set='{"detune":4.5}' data-play="67" data-length="2500">ホンキートンク</button>
+</p>
+<p>
+弦は、音が鳴り終わってもすぐには止まりません。
+鍵盤を離すとダンパー (フェルトのおさえ) が弦に降りて、震えを止めます。
+ペダルを踏むとダンパーがすべて上がり、離した鍵盤の音も鳴り続け、さらに弾いていない弦までが、鳴っている音に共鳴して震えだします。
+ペダルを踏んだピアノの、ふわっと広がる響きの正体はこの共鳴です。
+</p>
+<dl>
+  <dt>Pedal</dt>
+  <dd>サステインペダル。オンの間、ダンパーが上がったままになります。アプリでは、このスイッチのほか、鍵盤の上の「Pedal」のボタンでも踏めます。MIDI キーボードのペダル (CC64) でも踏めます。</dd>
+  <dt>Resonance</dt>
+  <dd>ペダルを踏んでいる間に、弾いていない弦が共鳴する量。上げるほど、響きが豊かににじみます。ペダルを踏んでいないと効きません。</dd>
+</dl>
+<p>
+  <button data-set='{"pedal":0}' data-play="loop">ペダルなし</button>
+  <button data-set='{"pedal":1,"sympathetic":0}' data-play="loop">ペダルあり、共鳴なし</button>
+  <button data-set='{"pedal":1,"sympathetic":2.5}' data-play="loop">ペダルあり、共鳴たっぷり</button>
+</p>
+
+<h2>Body: 響板と箱</h2>
+<p>
+弦そのものは細すぎて、空気をほとんど動かせません。
+弦の震えは駒を通って、大きな木の板 (響板) に伝わり、響板が空気を揺らして、はじめて大きな音になります。
+響板には、それ自身が響きやすい高さがたくさんあり、それが音に木の温かみを足します。
+</p>
+<dl>
+  <dt>Bright</dt>
+  <dd>高音域 (1.5kHz あたりから上) の持ち上げ。ふたをどれだけ開けているか、マイクをどこに置いたかにあたります。上げるとくっきり明るく、下げると落ち着いた音になります。</dd>
+  <dt>Board</dt>
+  <dd>響板の響きの量。上げると胴の鳴りが増えて厚く温かい音に、下げると弦の音が前に出た、細く素直な音になります。</dd>
+</dl>
+<p>
+  <button data-set='{"brightness":0.15,"board":1.4}' data-play="loop">暗く、胴鳴り多め</button>
+  <button data-set='{"brightness":0.6,"board":1}' data-play="loop">ふつう</button>
+  <button data-set='{"brightness":1.6,"board":0.6}' data-play="loop">明るく、すっきり</button>
+</p>
+
+<h2>Room: 部屋</h2>
+<dl>
+  <dt>Room</dt>
+  <dd>ピアノを置いた部屋の響きの量。0% だと響きのない、すぐそばで聞いた音。上げるほど、広いホールで聞いたような音になります。響きは、最初の反射が 14 ミリ秒遅れて返ってくるところから始まります。曲の中で別にリバーブをかけるなら、ここは控えめにするとまとまります。</dd>
+  <dt>Volume</dt>
+  <dd>ピアノ全体の音量。とても大きな音だけは、割れないように丸めて出します。</dd>
+</dl>
+<p>
+  <button data-set='{"reverb":0}' data-play="loop">響きなし</button>
+  <button data-set='{"reverb":0.18}' data-play="loop">ふつうの部屋</button>
+  <button data-set='{"reverb":0.5}' data-play="loop">ホール</button>
+</p>
+
+<h2>低い音と高い音</h2>
+<p>
+同じピアノでも、低い音と高い音ではつくりがまるでちがいます。
+低い弦は太く長く、硬いので、倍音 (音に含まれる、高さが 2 倍、3 倍…の成分) の高さが少しずつ上にずれて、金属的な響きを帯びます。
+高い弦は短く、ハンマーも小さく硬くなり、ダンパーのない一番上の音域は、鍵盤を離しても鳴りやみません。
+このピアノは、それぞれの鍵盤について、弦の本数、硬さ、ハンマーの重さを本物のピアノの測定値から決めています。
+</p>
+<p>
+  <button data-set='{}' data-play="28" data-length="2500">いちばん下のあたり</button>
+  <button data-set='{}' data-play="60" data-length="2500">まんなかの C</button>
+  <button data-set='{}' data-play="96" data-length="2500">上のほう</button>
+</p>
+
+<h2>音作りのこつ</h2>
+<p class="note">
+まずプリセットを選んでみてください。コンサートグランド (Concert Grand)、フェルトをかぶせたような柔らかい音 (Warm Felt)、ポップス向けの明るい音 (Bright Pop)、ホンキートンク (Honky-Tonk) などがそろっています。
+ピアノの音色は、まず Hardness で決まります。明るさが欲しいとき、Bright より先に Hardness を少し上げてみると、強く弾いたときと弱く弾いたときの表情の差が保たれたまま明るくなります。
+伴奏で和音を長く鳴らすときは Pedal をオンに、細かいフレーズで音がにじむときはオフにして、Room で響きを足すと聞きやすくなります。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="90"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Chords": [[0,48,80,7],[0,55,70,7],[0,60,75,7],[0,64,80,7],[8,45,80,7],[8,52,70,7],[8,57,75,7],[8,60,80,7]],
+  "Melody": [[0,72,90,2],[2,76,80,2],[4,79,95,3],[7,77,70,1],[8,76,85,2],[10,74,75,2],[12,72,90,4],[0,48,70,8],[8,43,70,8]],
+  "Held note": [[0,60,100,16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

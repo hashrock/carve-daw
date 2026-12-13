@@ -503,7 +503,7 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteName = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 2);
 // Where the computer keys start, per type: the synths an octave or so up,
 // the drums at the kick.
-const KEY_BASES = { carveWavetable: 60, carveSlate: 48 };
+const KEY_BASES = { carveWavetable: 60, carveSlate: 48, carvePiano: 60 };
 const base = () => (state.bases[state.type] ??= KEY_BASES[state.type] ?? 36);
 const down = new Set();
 
@@ -617,6 +617,13 @@ const PATTERNS = {
     "Groove": [[0, 28, 110, 2], [3, 28, 80, 1], [4, 40, 100, 1], [6, 28, 90, 2], [8, 31, 110, 2], [10, 33, 100, 2], [12, 35, 100, 1], [14, 36, 90, 2]],
     "Legato": [[0, 33, 110, 3], [2, 35, 100, 2], [4, 36, 100, 4], [8, 28, 110, 3], [10, 31, 100, 2], [12, 33, 100, 4]],
     "Held note": [[0, 28, 100, 16]],
+  },
+  // Struck and let go, as a pianist plays: the pedal is the patch's switch.
+  carvePiano: {
+    "Chords": [[0, 48, 80, 7], [0, 55, 70, 7], [0, 60, 75, 7], [0, 64, 80, 7], [8, 45, 80, 7], [8, 52, 70, 7], [8, 57, 75, 7], [8, 60, 80, 7]],
+    "Melody": [[0, 72, 90, 2], [2, 76, 80, 2], [4, 79, 95, 3], [7, 77, 70, 1], [8, 76, 85, 2], [10, 74, 75, 2], [12, 72, 90, 4], [0, 48, 70, 8], [8, 43, 70, 8]],
+    "Low and high": [[0, 28, 110, 4], [4, 40, 90, 4], [8, 84, 100, 2], [10, 96, 90, 2], [12, 103, 80, 4]],
+    "Held note": [[0, 60, 100, 16]],
   },
   carveGabberKick: {
     "Four on the floor": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],

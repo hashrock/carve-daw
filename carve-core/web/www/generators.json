@@ -8192,6 +8192,294 @@
       }
     },
     {
+      "type": "carvePiano",
+      "name": "Modelled Piano",
+      "params": [
+        {
+          "property": "hardness",
+          "name": "Hammer Hardness",
+          "min": -2.0,
+          "max": 2.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "knock",
+          "name": "Knock",
+          "min": 0.0,
+          "max": 4.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "detune",
+          "name": "Unison Detune",
+          "min": 0.0,
+          "max": 5.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "sympathetic",
+          "name": "String Resonance",
+          "min": 0.0,
+          "max": 3.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "brightness",
+          "name": "Brightness",
+          "min": 0.0,
+          "max": 2.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.600000023841858,
+          "text": "60%"
+        },
+        {
+          "property": "board",
+          "name": "Soundboard",
+          "min": 0.0,
+          "max": 2.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "×1.00"
+        },
+        {
+          "property": "reverb",
+          "name": "Room",
+          "min": 0.0,
+          "max": 0.600000023841858,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.180000007152557,
+          "text": "18%"
+        },
+        {
+          "property": "volume",
+          "name": "Volume",
+          "min": 0.0,
+          "max": 1.5,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.800000011920929,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "pedal",
+          "name": "Sustain Pedal",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "up"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "hardness": 0.0,
+            "knock": 1.0,
+            "detune": 1.0,
+            "sympathetic": 1.0,
+            "brightness": 0.600000023841858,
+            "board": 1.0,
+            "reverb": 0.180000007152557,
+            "volume": 0.800000011920929,
+            "pedal": 0.0
+          }
+        },
+        {
+          "name": "Concert Grand",
+          "settings": {
+            "hardness": 0.2,
+            "brightness": 0.8,
+            "board": 1.2,
+            "reverb": 0.25,
+            "pedal": 0.0,
+            "knock": 1.0,
+            "detune": 1.0,
+            "sympathetic": 1.0,
+            "volume": 0.800000011920929
+          }
+        },
+        {
+          "name": "Warm Felt",
+          "settings": {
+            "hardness": -1.2,
+            "brightness": 0.25,
+            "board": 1.1,
+            "reverb": 0.2,
+            "pedal": 0.0,
+            "knock": 1.6,
+            "detune": 1.0,
+            "sympathetic": 1.0,
+            "volume": 0.800000011920929
+          }
+        },
+        {
+          "name": "Bright Pop",
+          "settings": {
+            "hardness": 1.0,
+            "brightness": 1.4,
+            "board": 1.1,
+            "reverb": 0.12,
+            "pedal": 0.0,
+            "volume": 0.9,
+            "knock": 1.0,
+            "detune": 1.0,
+            "sympathetic": 1.0
+          }
+        },
+        {
+          "name": "Honky-Tonk",
+          "settings": {
+            "hardness": 0.6,
+            "brightness": 1.0,
+            "reverb": 0.1,
+            "pedal": 0.0,
+            "detune": 4.0,
+            "knock": 1.0,
+            "sympathetic": 1.0,
+            "board": 1.0,
+            "volume": 0.800000011920929
+          }
+        },
+        {
+          "name": "Dry Close Mic",
+          "settings": {
+            "brightness": 0.9,
+            "reverb": 0.0,
+            "pedal": 0.0,
+            "knock": 1.5,
+            "board": 0.85,
+            "volume": 0.9,
+            "hardness": 0.0,
+            "detune": 1.0,
+            "sympathetic": 1.0
+          }
+        },
+        {
+          "name": "Ballad Hall",
+          "settings": {
+            "brightness": 0.5,
+            "reverb": 0.5,
+            "pedal": 0.0,
+            "hardness": -0.3,
+            "sympathetic": 2.0,
+            "knock": 1.0,
+            "detune": 1.0,
+            "board": 1.0,
+            "volume": 0.800000011920929
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Hammer",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "hardness",
+            "text": "Hardness",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "knock",
+            "text": "Knock",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Strings",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "toggle",
+            "parameter": 8,
+            "property": "pedal",
+            "text": "Pedal"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "detune",
+            "text": "Detune",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "sympathetic",
+            "text": "Resonance",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Body",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "brightness",
+            "text": "Bright",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "board",
+            "text": "Board",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Room",
+            "columns": 0,
+            "centred": false
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "reverb",
+            "text": "Room",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "volume",
+            "text": "Volume",
+            "size": "large"
+          }
+        ],
+        "helpPage": "piano"
+      }
+    },
+    {
       "type": "carveGabberKick",
       "name": "Kick Designer",
       "params": [
