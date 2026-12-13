@@ -15,9 +15,9 @@ Rust を書き換えれば、開いたままのページに数秒で反映され
 
 ## できること
 
-- **ジェネレーター**: Wavetable、Drum Synth、Kick Designer。
+- **ジェネレーター**: Wavetable、Drum Synth、Kick Designer、Slate。
 - **つまみ**: アプリのパラメーター表 (名前、範囲、スキュー、既定値) から作る。既定から動かしたものは色が付き、ダブルクリックで既定に戻る。値の表示 (Hz、dB、% など) はアプリと同じ。
-- **プリセット**: アプリのファクトリープリセットがそのまま並ぶ。Wavetable は 52 個、Drum Synth は 8 個、Kick Designer は 8 個。
+- **プリセット**: アプリのファクトリープリセットがそのまま並ぶ。Wavetable は 52 個、Drum Synth は 8 個、Kick Designer は 8 個、Slate は 12 個。
 - **パッチの JSON**: いまのパッチを JSON で見られる。書き換えると、打つそばから音に反映される。
 - **アプリとのやり取り**:
   - 「Copy / Download .carvepreset」で、アプリのプリセットファイルの形で書き出す。`~/Library/Carve DAW/Presets/<型>/` に置けば、アプリのプリセットメニューに出る。
@@ -49,6 +49,7 @@ tests/WebGenerators.cpp   --dump-web-generators の中身
 - **鳴らすコード**: アプリと同じ Rust のコードを通す。
   - Wavetable は、アプリが `CARVE_RUST_WAVETABLE` で使う `wavetable::engine::Engine` を、`WavetableParams.cpp` の `makeSettings` と同じ手順で作った設定で鳴らす。
   - Drum Synth と Kick Designer は、carve-core の `instruments::create` に渡す。この 2 つはもともとアプリのプロパティ名を読む。
+  - Slate は、アプリが `kernels::Ported<Slate>` で鳴らすのと同じ Rust のカーネル (`effects::PORTS` の `carveSlate`) に、アプリの表の順のパラメーター (`patch::port_params`) と MIDI のバイトを渡す。
 - **範囲、既定値、選択肢の名前、ファクトリープリセット**: どれもアプリの C++ が持っている。`carve-render --dump-web-generators` で `www/generators.json` に書き出し、ページも Rust (`include_str!`) もそこから読む。手で写した表はない。アプリでパラメーターかプリセットを変えたら、`./run.sh --web --refresh` で作り直してコミットする。
 - **音の出口**: AudioWorklet。ページがコンパイルした `WebAssembly.Module` をワークレットに渡し、ワークレットの中でインスタンスにする。128 フレームずつ `cw_render` を呼ぶ。読み込んだときに、ファクトリーテーブル 64 個を作っておく (約 1 秒)。
 - **道具**: wasm-bindgen も wasm-pack も使わない。Rust は `extern "C"` の cdylib、JS は手書き。要るのは `rustup target add wasm32-unknown-unknown` と python3 だけ。

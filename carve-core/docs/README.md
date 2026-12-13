@@ -27,7 +27,7 @@ reference/drums/compare.sh           # 85 ケース
 
 ### Web で試す
 
-Rust に移したジェネレーター (Wavetable、Drum Synth、Kick Designer) は、ブラウザーで鳴らしていじれる。
+Rust に移したジェネレーター (Wavetable、Drum Synth、Kick Designer、Slate) は、ブラウザーで鳴らしていじれる。
 音色、パッチ、UI を素早く試すためのもの。`./run.sh --web` で開く。詳しくは [web.md](web.md)。
 
 ## 結果
@@ -1256,6 +1256,21 @@ Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える
 - リターンのエフェクトはプレビューしない。Bus Compressor など、ほかのダイナミクスの型は表に行を足せば出る。
 
 **C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, err)`、`carve_preview_run`、`carve_preview_signal (which, &data, &length, &rate)` (0 が入力、1 が重ねるトラック)、`carve_preview_free`。
+
+### Slate を Rust に移す (2026-12-13)
+
+Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/slate.rs`)。アプリは Rust の Slate で鳴らす。Web の playground と、インタラクティブヘルプの記事 (`help/slate/`) でも同じコードが鳴る。
+
+- **移し方**: エフェクトと同じ「移したカーネル」の形にした (`effects::PORTS` の 1 行、アプリ側は `kernels::Ported<Slate>`)。パラメーターの表、プリセット、エディターは C++ の表のまま。違うのは、ノートを受け取ること。
+  - `CarveFxBlock` (`include/carve_effects.h`) に、そのブロックの MIDI (`CarveFxMidi`: ブロックの頭からの秒と、先頭の 3 バイト) と `all_notes_off` を足した。Rust 側では `effects::Context::midi` / `all_notes_off`。
+  - Rust は、そのバイトを `juce::MidiMessage` の判定 (`isNoteOn`、`isSustainPedalOn` など) と同じ順・同じ条件で読む。
+  - `RustPort` は、`PluginInfo::takesMidi` の型だけ、ブロックの MIDI を最初に確保した場所 (1024 個) に写して渡す。音のスレッドで確保しない。
+- **ビット単位で同じ**: `carve-render --check-rust-ports` に Slate を足した。楽器にはランダムなノート (同じ鍵の打ち直し、ベロシティ 0 のノートオン、ベンド、サステインペダル、オールノートオフ) を、エフェクトと同じ 3 つのレートで流す。加えて、ファクトリープリセット 12 個を 2 つのレートで鳴らす。3,744,000 サンプルすべて一致。楽器が無音で一致しているだけ、ということがないよう、ピークも表示して確かめる。
+  - パンの cos と sin は、C++ のコンパイラが 1 回の sincos にまとめるので、Rust も `libm::sin_cos_f32` を使う。
+- **出荷版との音の差**: Slate.cpp も `-ffp-contract=off` でビルドするようになった (移したカーネルと同じ扱い)。前の出荷版 (FMA あり) とは、Slate を使う曲で最大 −101 dBFS の差が出る (サンプル曲 4 つ、デモ、曲 A・C〜F。Slate を使わない曲 G はバイト一致)。耳では聞き分けられない。
+- **速さ**: Slate のプリセットを鳴らす `--audition-presets Slate` で、C++ と同じくらい (0.35 秒前後)。
+- **エディター**: `Slate::editorLayout` (レイアウトの表) を足し、`SlateEditor` は `LayoutPage` に載せ替えた。前の手組みのパネルと同じ並び。プリセットの帯の「?」から `help/slate/` を開く。UI Playground の `Generators/LayoutPage` に Slate の 2 つの状態。
+- **Web**: `generators.json` に Slate の表、プリセット、レイアウトが入る。playground では、パッチをアプリの表の順のパラメーターにして (`patch::port_params`)、同じ Rust のカーネルに MIDI で鳴らす (`Voice::Port`)。
 
 ### 決めること
 

@@ -130,7 +130,9 @@ el("bpm").onchange = () => post({ type: "bpm", bpm: Number(el("bpm").value) || 1
 
 // Buttons in the article that set knobs: <button data-set='{"kickDecay":1.2}'>.
 // A setting the article describes is one click from being heard: data-play
-// is a note to hit, or "loop" to have the loop running (and the effect on).
+// is a note to hit, or "loop" to have the loop running (and the effect on);
+// data-length how long the note is held, in milliseconds (a synth's note
+// needs longer than a drum's hit to be heard).
 for (const button of document.querySelectorAll("[data-set]")) {
   button.onclick = () => {
     const settings = JSON.parse(button.dataset.set);
@@ -148,7 +150,10 @@ for (const button of document.querySelectorAll("[data-set]")) {
           sendLoop();
         }
       });
-    } else if (note) noteOn(Number(note)).then(() => setTimeout(() => noteOff(Number(note)), 150));
+    } else if (note) {
+      const length = Number(button.dataset.length ?? 150);
+      noteOn(Number(note)).then(() => setTimeout(() => noteOff(Number(note)), length));
+    }
   };
 }
 
