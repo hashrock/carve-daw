@@ -1,0 +1,80 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include <juce_events/juce_events.h>
+#include <juce_data_structures/juce_data_structures.h>
+
+#include "EffectPreviewFeed.h"
+#include "sync/CoreRender.h"
+
+namespace carve::app
+{
+
+// The look-ahead preview of one effect, for its window (carve-core/docs/
+// README.md, stage 4 item 14): what the effect hears over the whole song,
+// rendered by carve-core in the background (sync::CorePreview), kept until
+// the song changes in a way the effect would hear. The pictures run the
+// effect over it themselves (plugins::EffectPreviewer), so turning one of
+// its knobs redraws at once and renders nothing.
+//
+// Message thread. It renders a while after the song settles from an edit,
+// and only when what the effect hears has changed (sync::effectPreviewKey).
+class EffectPreviewSource : public EffectPreviewFeed,
+                            private juce::Timer,
+                            private juce::ValueTree::Listener
+{
+public:
+    struct Setup
+    {
+        juce::ValueTree songState;                     // the song, listened to for edits
+        std::function<double()> playheadSeconds;       // where the picture looks from
+        juce::String effectId;
+        juce::String overlayTrackId;                   // shown beside it from the start; empty for none
+    };
+
+    explicit EffectPreviewSource (Setup);
+    ~EffectPreviewSource() override;
+
+    // EffectPreviewFeed
+    std::vector<std::pair<juce::String, juce::String>> getTracks() const override;
+    juce::String getOverlay() const override  { return setup.overlayTrackId; }
+    void setOverlay (const juce::String& generatorId) override;
+    juce::String getSidechainSource() const override;
+    std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return signals; }
+    int getGeneration() const override  { return generation; }
+    double getPlayheadSeconds() const override  { return setup.playheadSeconds != nullptr ? setup.playheadSeconds() : 0.0; }
+    juce::String getStatus() const override;
+
+private:
+    void timerCallback() override;
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override  { changed(); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override  { changed(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override  { changed(); }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override  { changed(); }
+
+    void changed();
+    void start();
+    void finish();
+
+    struct Job;
+
+    Setup setup;
+    std::unique_ptr<Job> job;
+    std::shared_ptr<const plugins::PreviewSignals> signals;
+    std::optional<std::int64_t> renderedKey;
+    juce::String error;
+    int generation = 0;
+    bool dirty = true;
+    std::uint32_t changedAtMs = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectPreviewSource)
+};
+
+} // namespace carve::app

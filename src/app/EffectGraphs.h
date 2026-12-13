@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 
+#include "EffectPreviewGraphs.h"
 #include "ParameterRows.h"
 #include "../plugins/EffectTargets.h"
 
@@ -42,6 +43,10 @@ struct EffectGraphContext
     std::function<bool()> isActive;
     std::function<juce::String()> triggerName;
     std::function<double()> secondsPerBeat;
+
+    // The effect's look-ahead preview, for a type that draws one
+    // (plugins::EffectDescriptor::preview). Null: no preview.
+    std::shared_ptr<EffectPreviewFeed> preview;
 };
 
 // The picture for the effect `ref` names, or none.
@@ -82,6 +87,9 @@ public:
 
     static constexpr int preferredHeight = 168;
 
+    // The spectra it is drawn over, from the effect's look-ahead preview.
+    void setSpectrum (std::unique_ptr<SpectrumPreview>);
+
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -114,6 +122,7 @@ private:
     juce::Rectangle<float> plotArea() const;
 
     HeldTarget<plugins::EqualiserTarget> plugin;
+    std::unique_ptr<SpectrumPreview> spectrum;
 
     int draggedBand = -1;
     int hoveredBand = -1;

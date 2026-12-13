@@ -7,6 +7,7 @@
 #include "DuckerGraph.h"
 #include "InstrumentFxPanels.h"
 #include "../plugins/BuiltinEffects.h"
+#include "../plugins/EffectTypes.h"
 #include "kernels/plugin/RustPort.h"
 
 namespace carve::app
@@ -157,6 +158,10 @@ void EqualiserGraph::paint (juce::Graphics& g)
 
     if (plugin == nullptr)
         return;
+
+    // What it hears and makes in the seconds ahead, under the curve.
+    if (spectrum != nullptr)
+        spectrum->paint (g, area, [this] (float hz) { return frequencyToX (hz); });
 
     // The curve, from the same design the filters that are running use.
     std::array<float, kernels::effects::Equaliser::parameters.size()> values;
@@ -351,8 +356,22 @@ void EqualiserGraph::timerCallback()
         return;
     }
 
+    if (spectrum != nullptr)
+    {
+        std::array<float, kernels::effects::Equaliser::parameters.size()> values;
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = plugin->getParameter (i).getCurrentValue();
+        spectrum->update (values);
+    }
+
     // Cheap: the plugin only rebuilds its curve when something moved.
     repaint();
+}
+
+void EqualiserGraph::setSpectrum (std::unique_ptr<SpectrumPreview> preview)
+{
+    spectrum = std::move (preview);
+    timerCallback();
 }
 
 //==============================================================================
@@ -720,8 +739,14 @@ namespace
         {
             { plugins::StereoImagerTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
               { return EffectGraph { std::make_unique<StereoImagerGraph> (ref), StereoImagerGraph::preferredHeight }; } },
-            { plugins::EqualiserTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
-              { return EffectGraph { std::make_unique<EqualiserGraph> (ref), EqualiserGraph::preferredHeight }; } },
+            { plugins::EqualiserTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext& context)
+              {
+                  auto graph = std::make_unique<EqualiserGraph> (ref);
+                  if (const auto* row = plugins::findBuiltEffectDescriptor (ref.state["type"].toString());
+                      context.preview != nullptr && row != nullptr && row->makePreviewer != nullptr)
+                      graph->setSpectrum (std::make_unique<SpectrumPreview> (context.preview, row->makePreviewer()));
+                  return EffectGraph { std::move (graph), EqualiserGraph::preferredHeight };
+              } },
             { plugins::OvertopTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext& context)
               { return EffectGraph { std::make_unique<OvertopGraph> (ref, context.isActive), OvertopGraph::preferredHeight }; } },
 
@@ -745,11 +770,40 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
 {
     const auto type = ref.state["type"].toString();
 
+    EffectGraph graph;
     for (const auto& row : getGraphTable())
         if (row.pluginType == type)
-            return row.make (ref, context);
+            graph = row.make (ref, context);
 
-    return {};
+    // A type that previews gets its picture of what is ahead (a dynamics
+    // effect, unless its row drew one already), under the strip that picks
+    // the track to show beside it.
+    const auto* effect = plugins::findBuiltEffectDescriptor (type);
+    if (context.preview == nullptr || effect == nullptr || effect->preview == plugins::EffectPreviewKind::none
+        || effect->makePreviewer == nullptr)
+        return graph;
+
+    if (! graph && effect->preview == plugins::EffectPreviewKind::dynamics)
+    {
+        // Read from the effect's tree, in its kernel's order.
+        auto target = std::make_shared<plugins::EffectTarget> (ref);
+        auto values = [target]
+        {
+            std::vector<float> current (target->getNumParameters());
+            for (size_t i = 0; i < current.size(); ++i)
+                current[i] = target->getParameter (i).getCurrentValue();
+            return current;
+        };
+        graph = { std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
+                  DynamicsPreviewGraph::preferredHeight, target };
+    }
+
+    if (! graph)
+        return graph;
+
+    graph.component = std::make_unique<PreviewedGraph> (std::move (graph.component), context.preview);
+    graph.height += PreviewedGraph::headerHeight;
+    return graph;
 }
 
 } // namespace carve::app

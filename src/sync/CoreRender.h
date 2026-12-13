@@ -13,6 +13,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "CoreSong.h"
+#include "plugins/EffectPreview.h"
 #include "model/SongModel.h"
 
 struct CarveAnalysis;   // carve_engine.h
@@ -215,13 +216,7 @@ private:
 class CorePreview
 {
 public:
-    // Mono, from the song's start.
-    struct Signals
-    {
-        double sampleRate = 0.0;
-        std::vector<float> input;     // what the effect hears
-        std::vector<float> overlay;   // the overlay track's, after its fader; empty for none
-    };
+    using Signals = plugins::PreviewSignals;
 
     // The rate previews render at: low enough to be quick, high enough for
     // an EQ's picture to reach 16 kHz.

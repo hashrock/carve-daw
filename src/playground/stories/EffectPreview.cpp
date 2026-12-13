@@ -1,0 +1,195 @@
+// The look-ahead preview's pictures (app/EffectPreviewGraphs.h): a
+// compressor's levels and gain reduction over the seconds ahead, and the
+// spectra an EQ is drawn over. The song is made up -- a bass on every beat
+// and a kick under it -- and so are the effects: a plain peak compressor and
+// a high-pass, standing in for the kernels the app runs (the playground does
+// not link carve-core).
+
+#include <cmath>
+
+#include "app/EffectPreviewGraphs.h"
+#include "app/Fonts.h"
+#include "playground/Story.h"
+
+using namespace carve;
+using namespace carve::app;
+
+namespace
+{
+    constexpr double rate = 32000.0;
+    constexpr double bpm = 128.0;
+
+    std::shared_ptr<const plugins::PreviewSignals> madeUpSong (double seconds, bool withKick)
+    {
+        auto signals = std::make_shared<plugins::PreviewSignals>();
+        signals->sampleRate = rate;
+        const auto length = (size_t) (seconds * rate);
+        signals->input.resize (length);
+        signals->overlay.resize (length);
+        const auto beat = 60.0 / bpm;
+        double bassPhase = 0.0, kickPhase = 0.0;
+        for (size_t i = 0; i < length; ++i)
+        {
+            const auto t = (double) i / rate;
+            const auto inBeat = std::fmod (t, beat);
+            // The bass plays the off-beat eighth louder, so the compressor
+            // has something to even out.
+            const auto offBeat = std::fmod (t, beat * 2.0) >= beat;
+            bassPhase += (offBeat ? 82.4 : 55.0) / rate;
+            const auto saw = 2.0 * (bassPhase - std::floor (bassPhase)) - 1.0;
+            signals->input[i] = (float) (saw * (offBeat ? 0.7 : 0.35) * std::exp (-inBeat * 3.0));
+            kickPhase += (45.0 + 120.0 * std::exp (-inBeat * 30.0)) / rate;
+            signals->overlay[i] = (float) (std::sin (2.0 * juce::MathConstants<double>::pi * kickPhase) * 0.8
+                                           * std::exp (-inBeat * 9.0));
+        }
+        if (! withKick)
+            signals->overlay.clear();
+        return signals;
+    }
+
+    class MadeUpFeed : public EffectPreviewFeed
+    {
+    public:
+        MadeUpFeed (std::shared_ptr<const plugins::PreviewSignals> s, double at, juce::String overlayId, juce::String why = {})
+            : signals (std::move (s)), playhead (at), overlay (std::move (overlayId)), status (std::move (why)) {}
+
+        std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return signals; }
+        int getGeneration() const override  { return 1; }
+        double getPlayheadSeconds() const override  { return playhead; }
+        std::vector<std::pair<juce::String, juce::String>> getTracks() const override
+        {
+            return { { "bass", "Bass" }, { "kick", "Kick" }, { "pad", "Pad" } };
+        }
+        juce::String getOverlay() const override  { return overlay; }
+        void setOverlay (const juce::String& id) override  { overlay = id; sendChangeMessage(); }
+        juce::String getSidechainSource() const override  { return {}; }
+        juce::String getStatus() const override  { return status; }
+
+    private:
+        std::shared_ptr<const plugins::PreviewSignals> signals;
+        double playhead;
+        juce::String overlay, status;
+    };
+
+    // Parameter 0: the threshold in dB; 1: the ratio.
+    class PeakCompressor final : public plugins::EffectPreviewer
+    {
+    public:
+        void prepare (double sampleRate, int, std::span<const float>) override
+        {
+            release = (float) std::exp (-1.0 / (0.12 * sampleRate));
+            envelope = 0.0f;
+        }
+
+        float process (std::span<const float> p, float* left, float* right, const float*, int n, double) override
+        {
+            float gainDb = 0.0f;
+            for (int i = 0; i < n; ++i)
+            {
+                envelope = std::max (std::abs (left[i]), envelope * release);
+                const auto over = 20.0f * std::log10 (std::max (envelope, 1.0e-6f)) - p[0];
+                gainDb = over > 0.0f ? -over * (1.0f - 1.0f / p[1]) : 0.0f;
+                const auto gain = std::pow (10.0f, gainDb / 20.0f);
+                left[i] *= gain;
+                right[i] *= gain;
+            }
+            return gainDb;
+        }
+
+    private:
+        float release = 0.0f, envelope = 0.0f;
+    };
+
+    // Parameter 0: the cutoff in Hz.
+    class HighPass final : public plugins::EffectPreviewer
+    {
+    public:
+        void prepare (double sampleRate, int, std::span<const float>) override  { fs = sampleRate; l = r = lx = rx = 0.0f; }
+
+        float process (std::span<const float> p, float* left, float* right, const float*, int n, double) override
+        {
+            const auto a = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * p[0] / fs);
+            for (int i = 0; i < n; ++i)
+            {
+                l = a * (l + left[i] - lx);
+                lx = left[i];
+                left[i] = l;
+                r = a * (r + right[i] - rx);
+                rx = right[i];
+                right[i] = r;
+            }
+            return 0.0f;
+        }
+
+    private:
+        double fs = 44100.0;
+        float l = 0.0f, r = 0.0f, lx = 0.0f, rx = 0.0f;
+    };
+
+    std::unique_ptr<juce::Component> dynamics (std::shared_ptr<EffectPreviewFeed> feed, float thresholdDb, float ratio)
+    {
+        auto graph = std::make_unique<DynamicsPreviewGraph> ([thresholdDb, ratio] { return std::vector<float> { thresholdDb, ratio }; },
+                                                             feed, std::make_unique<PeakCompressor>());
+        auto previewed = std::make_unique<PreviewedGraph> (std::move (graph), feed);
+        previewed->setSize (520, DynamicsPreviewGraph::preferredHeight + PreviewedGraph::headerHeight);
+        return previewed;
+    }
+
+    // The EQ's picture without the EQ: its log axis and the spectra under it.
+    class SpectrumView : public juce::Component, private juce::Timer
+    {
+    public:
+        SpectrumView (std::shared_ptr<EffectPreviewFeed> feed, float cutoff)
+            : spectrum (std::move (feed), std::make_unique<HighPass>()), values { cutoff }
+        {
+            spectrum.update (values);
+            startTimerHz (10);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colour (0xff1c1c20));
+            const auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
+            const auto hzToX = [area] (float hz)
+            { return area.getX() + area.getWidth() * std::log (juce::jlimit (20.0f, 20000.0f, hz) / 20.0f) / std::log (1000.0f); };
+            g.setColour (juce::Colour (0xff32323a));
+            for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+                g.drawVerticalLine ((int) hzToX (hz), area.getY(), area.getBottom());
+            spectrum.paint (g, area, hzToX);
+        }
+
+    private:
+        void timerCallback() override
+        {
+            if (spectrum.update (values))
+                repaint();
+        }
+
+        SpectrumPreview spectrum;
+        std::vector<float> values;
+    };
+
+    std::unique_ptr<juce::Component> spectra (std::shared_ptr<EffectPreviewFeed> feed, float cutoff)
+    {
+        auto previewed = std::make_unique<PreviewedGraph> (std::make_unique<SpectrumView> (feed, cutoff), feed);
+        previewed->setSize (520, 168 + PreviewedGraph::headerHeight);
+        return previewed;
+    }
+}
+
+CARVE_STORY ("Effects", "Look-ahead preview")
+{
+    const auto song = madeUpSong (12.0, false);
+    const auto withKick = madeUpSong (12.0, true);
+    story.add ("Compressor, evening out the bass", [song]
+               { return dynamics (std::make_shared<MadeUpFeed> (song, 2.0, ""), -18.0f, 4.0f); });
+    story.add ("Compressor, the kick beside it", [withKick]
+               { return dynamics (std::make_shared<MadeUpFeed> (withKick, 2.0, "kick"), -24.0f, 8.0f); });
+    story.add ("Limiter-like, hardly touching", [song]
+               { return dynamics (std::make_shared<MadeUpFeed> (song, 2.0, ""), -3.0f, 20.0f); });
+    story.add ("Rendering", []
+               { return dynamics (std::make_shared<MadeUpFeed> (nullptr, 0.0, "", TRANS ("Rendering the preview...")),
+                                  -18.0f, 4.0f); });
+    story.add ("EQ spectra, the kick under the bass", [withKick]
+               { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.0, "kick"), 90.0f); });
+}

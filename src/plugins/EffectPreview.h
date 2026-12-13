@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -13,6 +14,15 @@
 // is what would be heard; turning a knob runs only this again, not the render.
 namespace carve::plugins
 {
+
+// What a preview render keeps (sync::CorePreview): mono, from the song's
+// start.
+struct PreviewSignals
+{
+    double sampleRate = 0.0;
+    std::vector<float> input;     // what the effect hears
+    std::vector<float> overlay;   // the overlay track's, after its fader; empty for none
+};
 
 // What an effect's window draws from a preview, decided by its type's row
 // (EffectDescriptor::preview).

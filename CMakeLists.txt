@@ -1302,6 +1302,11 @@ target_sources(carve PRIVATE
     src/app/MixCheckView.cpp
     src/app/MixCheckWindow.h
     src/app/MixCheckWindow.cpp
+    src/app/EffectPreviewFeed.h
+    src/app/EffectPreviewSource.h
+    src/app/EffectPreviewSource.cpp
+    src/app/EffectPreviewGraphs.h
+    src/app/EffectPreviewGraphs.cpp
     src/app/AppFiles.h)
 # Security-scoped bookmarks are Foundation, so the real thing is Objective-C++.
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
@@ -1648,6 +1653,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/PluginHostTests.cpp
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
+        tests/EffectPreviewTests.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
@@ -1746,6 +1752,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
         src/app/LayoutPage.cpp
+        src/app/EffectPreviewGraphs.cpp   # the look-ahead preview's pictures
+        src/plugins/EffectPreview.cpp     # what they work out
         # The layout tables the layout stories draw.
         src/plugins/DrumSynthKernel.cpp
         src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
