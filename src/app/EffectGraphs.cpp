@@ -43,7 +43,32 @@ namespace
 EqualiserGraph::EqualiserGraph (plugins::PluginRef ref) : plugin (std::move (ref))
 {
     setWantsKeyboardFocus (false);
-    startTimerHz (15);
+    // As often as a meter: the spectrum follows the playhead.
+    startTimerHz (30);
+}
+
+std::vector<PreviewModes::Mode> EqualiserGraph::getPreviewModes() const
+{
+    return { { "spectrum", TRANS ("Spectrum"), preferredHeight },
+             { "spectrogram", TRANS ("Spectrogram"), preferredHeight + SpectrumPreview::spectrogramHeight } };
+}
+
+juce::String EqualiserGraph::getPreviewModeSetting() const
+{
+    return "eqPreviewMode";
+}
+
+int EqualiserGraph::getPreviewMode() const
+{
+    return spectrum != nullptr && spectrum->getMode() == SpectrumPreview::Mode::spectrogram ? 1 : 0;
+}
+
+void EqualiserGraph::setPreviewMode (int mode)
+{
+    if (spectrum == nullptr)
+        return;
+    spectrum->setMode (mode == 1 ? SpectrumPreview::Mode::spectrogram : SpectrumPreview::Mode::spectrum);
+    timerCallback();
 }
 
 std::array<EqualiserGraph::Band, 4> EqualiserGraph::bands()
@@ -61,8 +86,8 @@ std::array<EqualiserGraph::Band, 4> EqualiserGraph::bands()
 
 juce::Rectangle<float> EqualiserGraph::plotArea() const
 {
-    // Room at the bottom for the frequency labels.
-    return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedBottom (16.0f);
+    // Room at the bottom for the frequency labels; a spectrogram below them.
+    return getLocalBounds().withHeight (preferredHeight).toFloat().reduced (8.0f, 6.0f).withTrimmedBottom (16.0f);
 }
 
 float EqualiserGraph::frequencyToX (float hz) const
@@ -152,14 +177,20 @@ void EqualiserGraph::paint (juce::Graphics& g)
     if (plugin == nullptr)
         return;
 
-    // What it hears and makes in the seconds ahead, under the curve.
+    // What it hears and makes at the playhead, under the curve; or the bar's
+    // spectrogram under the plot.
     if (spectrum != nullptr)
-        spectrum->paint (g, area, [this] (float hz) { return frequencyToX (hz); });
+    {
+        const auto hzToX = [this] (float hz) { return frequencyToX (hz); };
+        if (spectrum->getMode() == SpectrumPreview::Mode::spectrum)
+            spectrum->paint (g, area, hzToX);
+        else
+            spectrum->paintSpectrogram (g, area.withY (area.getBottom() + 16.0f).withHeight ((float) SpectrumPreview::spectrogramHeight),
+                                        hzToX);
+    }
 
     // The curve, from the same design the filters that are running use.
-    std::array<float, kernels::effects::Equaliser::parameters.size()> values;
-    for (size_t i = 0; i < values.size(); ++i)
-        values[i] = plugin->getParameter (i).getCurrentValue();
+    const auto values = currentValues();
 
     const auto sampleRate = juce::jmax (8000.0, AudioDevices::currentSampleRate());
 
@@ -350,15 +381,18 @@ void EqualiserGraph::timerCallback()
     }
 
     if (spectrum != nullptr)
-    {
-        std::array<float, kernels::effects::Equaliser::parameters.size()> values;
-        for (size_t i = 0; i < values.size(); ++i)
-            values[i] = plugin->getParameter (i).getCurrentValue();
-        spectrum->update (values);
-    }
+        spectrum->update (currentValues());
 
     // Cheap: the plugin only rebuilds its curve when something moved.
     repaint();
+}
+
+std::array<float, kernels::effects::Equaliser::parameters.size()> EqualiserGraph::currentValues()
+{
+    std::array<float, kernels::effects::Equaliser::parameters.size()> values;
+    for (size_t i = 0; i < values.size(); ++i)
+        values[i] = plugin->getParameter (i).getCurrentValue();
+    return values;
 }
 
 void EqualiserGraph::setSpectrum (std::unique_ptr<SpectrumPreview> preview)
@@ -758,13 +792,22 @@ namespace
         return table;
     }
 
-    // Pictures one above another, each at its own height.
-    class StackedGraphs : public juce::Component
+    // Pictures one above another, each at its own height. One that changes
+    // its height (a preview switching views) changes the stack's.
+    class StackedGraphs : public juce::Component,
+                          private juce::ComponentListener
     {
     public:
+        ~StackedGraphs() override
+        {
+            for (auto& [graph, height] : parts)
+                graph->removeComponentListener (this);
+        }
+
         void add (std::unique_ptr<juce::Component> graph, int height)
         {
             addAndMakeVisible (*graph);
+            graph->addComponentListener (this);
             parts.push_back ({ std::move (graph), height });
         }
 
@@ -776,6 +819,25 @@ namespace
         }
 
     private:
+        void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
+        {
+            if (! wasResized)
+                return;
+            int total = 0;
+            bool changed = false;
+            for (auto& [graph, height] : parts)
+            {
+                if (graph.get() == &child && child.getHeight() != height)
+                {
+                    height = child.getHeight();
+                    changed = true;
+                }
+                total += height;
+            }
+            if (changed)
+                setSize (getWidth(), total);
+        }
+
         std::vector<std::pair<std::unique_ptr<juce::Component>, int>> parts;
     };
 } // namespace
@@ -808,10 +870,11 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
                 current[i] = target->getParameter (i).getCurrentValue();
             return current;
         };
-        EffectGraph preview { std::make_unique<PreviewedGraph> (
-                                  std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
-                                  context.preview),
-                              DynamicsPreviewGraph::preferredHeight + PreviewedGraph::headerHeight, target };
+        auto previewed = std::make_unique<PreviewedGraph> (
+            std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
+            context.preview, true);
+        const auto previewHeight = previewed->getPreferredHeight (DynamicsPreviewGraph::preferredHeight);
+        EffectGraph preview { std::move (previewed), previewHeight, target };
         if (! graph)
             return preview;
 
@@ -829,8 +892,9 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
     if (! graph)
         return graph;
 
-    graph.component = std::make_unique<PreviewedGraph> (std::move (graph.component), context.preview);
-    graph.height += PreviewedGraph::headerHeight;
+    auto previewed = std::make_unique<PreviewedGraph> (std::move (graph.component), context.preview, true);
+    graph.height = previewed->getPreferredHeight (graph.height);
+    graph.component = std::move (previewed);
     return graph;
 }
 

@@ -314,6 +314,15 @@ private:
         setResizeLimits (width, 60 + PresetBar::height,
                          width, maxHeight + PresetBar::height + content.getExtraRowsHeight());
         centreWithSize (getWidth(), getHeight());
+
+        // The picture switched to a taller or shorter view: the window grows
+        // or shrinks by as much, the parameters below keeping their room.
+        content.onExtraRowsChanged = [this, width] (int delta)
+        {
+            setResizeLimits (width, 60 + PresetBar::height,
+                             width, maxHeight + PresetBar::height + content.getExtraRowsHeight());
+            content.setSize (content.getWidth(), content.getHeight() + delta);
+        };
         setVisible (true);
         toFront (true);
     }
@@ -322,7 +331,8 @@ private:
 
     // The preset strip has to stay put while the parameters scroll, so the
     // viewport is a child here rather than the window's content itself.
-    class Content : public juce::Component
+    class Content : public juce::Component,
+                    private juce::ComponentListener
     {
     public:
         Content (plugins::EffectTarget& target, EffectWindowSource source)
@@ -389,7 +399,10 @@ private:
             graph = createEffectGraph (source.ref, source.context);
 
             if (graph)
+            {
                 addAndMakeVisible (*graph.component);
+                graph.component->addComponentListener (this);
+            }
 
             if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
                 panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph);
@@ -417,6 +430,15 @@ private:
 
         static constexpr int sidechainRowHeight = 28;
 
+        // The picture's height changed by this much (it switched views).
+        std::function<void (int delta)> onExtraRowsChanged;
+
+        ~Content() override
+        {
+            if (graph)
+                graph.component->removeComponentListener (this);
+        }
+
         void resized() override
         {
             auto area = getLocalBounds();
@@ -440,6 +462,17 @@ private:
         }
 
     private:
+        void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
+        {
+            if (! wasResized || ! graph || &child != graph.component.get() || child.getHeight() == graph.height)
+                return;
+            const auto delta = child.getHeight() - graph.height;
+            graph.height = child.getHeight();
+            if (onExtraRowsChanged != nullptr)
+                onExtraRowsChanged (delta);
+            resized();
+        }
+
         PresetBar presetBar;
         std::optional<SidechainPicker> sidechain;
         std::unique_ptr<juce::ComboBox> sidechainBox;

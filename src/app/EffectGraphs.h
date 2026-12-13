@@ -79,7 +79,12 @@ private:
 // flatten that band. The frequency axis is logarithmic because hearing is: an
 // octave takes the same width whether it is the one under 40Hz or the one
 // under 10kHz.
+//
+// With a look-ahead preview it has two views (SpectrumPreview): the spectrum
+// at the playhead under the curve, or the curve alone with the bar's
+// spectrogram under it on the same frequency axis.
 class EqualiserGraph : public juce::Component,
+                       public PreviewModes,
                        private juce::Timer
 {
 public:
@@ -89,6 +94,12 @@ public:
 
     // The spectra it is drawn over, from the effect's look-ahead preview.
     void setSpectrum (std::unique_ptr<SpectrumPreview>);
+
+    // PreviewModes: the spectrum, or the spectrogram.
+    std::vector<Mode> getPreviewModes() const override;
+    juce::String getPreviewModeSetting() const override;
+    int getPreviewMode() const override;
+    void setPreviewMode (int) override;
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -120,6 +131,7 @@ private:
     int bandAt (juce::Point<float>) const;
 
     juce::Rectangle<float> plotArea() const;
+    std::array<float, kernels::effects::Equaliser::parameters.size()> currentValues();
 
     HeldTarget<plugins::EqualiserTarget> plugin;
     std::unique_ptr<SpectrumPreview> spectrum;

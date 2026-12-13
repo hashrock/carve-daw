@@ -359,3 +359,65 @@ TEST_CASE ("A dynamics preview resolves an attack in milliseconds", "[sync][prev
     CHECK (dynamics.reductionDb[first + 2] > 0.5f);
     CHECK (dynamics.reductionDb[first + 2] < 0.8f * most);
 }
+
+TEST_CASE ("An EQ's spectrogram shows the bar at the playhead, a 32nd early", "[sync][preview]")
+{
+    SteadyGrid grid;   // a bar is two seconds
+    const auto lead = 0.125 * 0.5;
+
+    const auto w = plugins::beatWindowAt (grid, 2.1, 1);
+    CHECK (near (w.fromSeconds, 2.0 - lead));
+    CHECK (near (w.toSeconds, 4.0 - lead));
+    // It stands across the bar and jumps at the next one's early start.
+    CHECK (near (plugins::beatWindowAt (grid, 3.95, 1).fromSeconds, 4.0 - lead));
+    CHECK (near (plugins::beatWindowAt (grid, 3.93, 1).fromSeconds, 2.0 - lead));
+    grid.beatsPerBar = 3.0;
+    CHECK (near (plugins::beatWindowAt (grid, 0.8, 1).toBeat, 3.0 - 0.125));
+}
+
+TEST_CASE ("An EQ's spectrogram puts a tone in its bin and its frames, and the EQ over it", "[sync][preview]")
+{
+    // Silence for a second, then a 60 Hz tone and a 2 kHz one.
+    constexpr double rate = sync::CorePreview::sampleRate;
+    constexpr int numBins = 2048;
+    std::vector<float> input ((size_t) (2.0 * rate), 0.0f);
+    for (auto i = (size_t) rate; i < input.size(); ++i)
+    {
+        const auto t = (double) i / rate;
+        input[i] = (float) (0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 60.0 * t)
+                            + 0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 2000.0 * t));
+    }
+
+    const auto binHz = rate / (2.0 * numBins);
+    const auto low = (int) std::lround (60.0 / binHz), high = (int) std::lround (2000.0 / binHz);
+    const auto s = plugins::spectrogram (input, 0, (std::int64_t) input.size(), 16, 4096, numBins);
+    REQUIRE (s.frames == 16);
+    REQUIRE (s.power.size() == (size_t) 16 * numBins);
+    const auto db = [&s] (const plugins::Spectrogram& x, int frame, int bin)
+    { return 10.0 * std::log10 (std::max (1.0e-12f, x.power[(size_t) frame * (size_t) s.numBins + (size_t) bin])); };
+
+    // The first frames are silent, the last hold both tones near their level
+    // (a 0.4 sine is -8 dB), and the loudest bin of a late frame is the tone's.
+    CHECK (db (s, 2, low) < -100.0);
+    CHECK (db (s, 14, low) > -12.0);
+    CHECK (db (s, 14, high) > -12.0);
+    const auto* row = s.power.data() + (size_t) 14 * numBins + 200;
+    CHECK (std::max_element (row, row + numBins - 200) - row + 200 == high);
+
+    // The EQ's low shelf cut 18 dB from 200 Hz down: the spectrogram after it
+    // is about that much quieter at 60 Hz and as loud at 2 kHz.
+    const auto* eq = plugins::findEffectDescriptor ("4bandEq");
+    REQUIRE (eq != nullptr);
+    auto previewer = eq->makePreviewer();
+    std::vector<float> values;
+    for (const auto& p : kernels::effects::Equaliser::parameters)
+        values.push_back (p.defaultValue);
+    values[kernels::effects::Equaliser::lowFreq] = 200.0f;
+    values[kernels::effects::Equaliser::lowGain] = -18.0f;
+    const auto out = plugins::previewOutput (*previewer, values, rate, input, 0, (std::int64_t) input.size(), 0);
+    const auto after = plugins::spectrogram (out, 0, (std::int64_t) out.size(), 16, 4096, numBins);
+    const auto cut = kernels::effects::Equaliser::responseDb (values, rate, 62.5f);
+    REQUIRE (cut < -12.0f);
+    CHECK (std::abs (db (after, 14, low) - db (s, 14, low) - cut) < 1.5);
+    CHECK (std::abs (db (after, 14, high) - db (s, 14, high)) < 1.5);
+}

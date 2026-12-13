@@ -1,9 +1,9 @@
 // The look-ahead preview's pictures (app/EffectPreviewGraphs.h): a
 // compressor's levels and gain reduction over the half bar at the playhead
-// (128 bpm in 4/4, so a kick on every beat), and the
-// spectra an EQ is drawn over. The song is made up -- a bass on every beat
-// and a kick under it -- and so are the effects: a plain peak compressor and
-// a high-pass, standing in for the kernels the app runs (the playground does
+// (128 bpm in 4/4, so a kick on every beat), and the spectra an EQ is drawn
+// over, and its spectrogram. The song is made up -- a bass on every beat and a
+// kick under it -- and so are the effects: a plain peak compressor and a
+// high-pass, standing in for the kernels the app runs (the playground does
 // not link carve-core).
 
 #include <cmath>
@@ -153,31 +153,69 @@ namespace
         auto graph = std::make_unique<DynamicsPreviewGraph> ([thresholdDb, ratio] { return std::vector<float> { thresholdDb, ratio }; },
                                                              feed, std::make_unique<PeakCompressor>());
         auto previewed = std::make_unique<PreviewedGraph> (std::move (graph), feed);
-        previewed->setSize (520, DynamicsPreviewGraph::preferredHeight + PreviewedGraph::headerHeight);
+        previewed->setSize (520, previewed->getPreferredHeight (DynamicsPreviewGraph::preferredHeight));
         return previewed;
     }
 
-    // The EQ's picture without the EQ: its log axis and the spectra under it.
-    class SpectrumView : public juce::Component, private juce::Timer
+    // The EQ's picture without the EQ: its log axis and the spectra under
+    // it, or the spectrogram under its plot.
+    class SpectrumView : public juce::Component, public PreviewModes, private juce::Timer
     {
     public:
-        SpectrumView (std::shared_ptr<EffectPreviewFeed> feed, float cutoff)
+        SpectrumView (std::shared_ptr<EffectPreviewFeed> feed, float cutoff, SpectrumPreview::Mode mode)
             : spectrum (std::move (feed), std::make_unique<HighPass>()), values { cutoff }
         {
+            spectrum.setMode (mode);
             spectrum.update (values);
             startTimerHz (10);
+        }
+
+        static constexpr int plotHeight = 168;
+
+        std::vector<Mode> getPreviewModes() const override
+        {
+            return { { "spectrum", TRANS ("Spectrum"), plotHeight },
+                     { "spectrogram", TRANS ("Spectrogram"), plotHeight + SpectrumPreview::spectrogramHeight } };
+        }
+        juce::String getPreviewModeSetting() const override  { return {}; }
+        int getPreviewMode() const override  { return spectrum.getMode() == SpectrumPreview::Mode::spectrogram ? 1 : 0; }
+        void setPreviewMode (int mode) override
+        {
+            spectrum.setMode (mode == 1 ? SpectrumPreview::Mode::spectrogram : SpectrumPreview::Mode::spectrum);
+            spectrum.update (values);
+            repaint();
         }
 
         void paint (juce::Graphics& g) override
         {
             g.fillAll (juce::Colour (0xff1c1c20));
-            const auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedBottom (16.0f);
+            const auto area = getLocalBounds().withHeight (plotHeight).toFloat().reduced (8.0f, 6.0f).withTrimmedBottom (16.0f);
             const auto hzToX = [area] (float hz)
             { return area.getX() + area.getWidth() * std::log (juce::jlimit (20.0f, 20000.0f, hz) / 20.0f) / std::log (1000.0f); };
             g.setColour (juce::Colour (0xff32323a));
             for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
                 g.drawVerticalLine ((int) hzToX (hz), area.getY(), area.getBottom());
-            spectrum.paint (g, area, hzToX);
+            if (spectrum.getMode() == SpectrumPreview::Mode::spectrum)
+                spectrum.paint (g, area, hzToX);
+            else
+                spectrum.paintSpectrogram (g, area.withY (area.getBottom() + 16.0f).withHeight ((float) SpectrumPreview::spectrogramHeight),
+                                           hzToX);
+            // The EQ's curve, as the high-pass's would be: flat over its cutoff.
+            juce::Path curve;
+            for (auto x = area.getX(); x <= area.getRight(); x += 2.0f)
+            {
+                const auto hz = 20.0f * std::pow (1000.0f, (x - area.getX()) / area.getWidth());
+                const auto db = -10.0f * std::log10 (1.0f + std::pow (values[0] / hz, 2.0f));
+                const auto y = area.getCentreY() - area.getHeight() * 0.5f * juce::jlimit (-1.0f, 1.0f, db / 18.0f);
+                // A path's first point starts it (Path::isEmpty stays true
+                // until a line is added).
+                if (juce::exactlyEqual (x, area.getX()))
+                    curve.startNewSubPath (x, y);
+                else
+                    curve.lineTo (x, y);
+            }
+            g.setColour (juce::Colour (0xffe0a24f));
+            g.strokePath (curve, juce::PathStrokeType (1.6f));
             SpectrumPreview::paintFrequencyLabels (g, area, hzToX);
         }
 
@@ -192,10 +230,11 @@ namespace
         std::vector<float> values;
     };
 
-    std::unique_ptr<juce::Component> spectra (std::shared_ptr<EffectPreviewFeed> feed, float cutoff)
+    std::unique_ptr<juce::Component> spectra (std::shared_ptr<EffectPreviewFeed> feed, float cutoff,
+                                              SpectrumPreview::Mode mode = SpectrumPreview::Mode::spectrum)
     {
-        auto previewed = std::make_unique<PreviewedGraph> (std::make_unique<SpectrumView> (feed, cutoff), feed);
-        previewed->setSize (520, 168 + PreviewedGraph::headerHeight);
+        auto previewed = std::make_unique<PreviewedGraph> (std::make_unique<SpectrumView> (feed, cutoff, mode), feed);
+        previewed->setSize (520, previewed->getPreferredHeight (SpectrumView::plotHeight));
         return previewed;
     }
 }
@@ -217,4 +256,8 @@ CARVE_STORY ("Effects", "Look-ahead preview")
                                   -18.0f, 4.0f); });
     story.add ("EQ spectra, the kick under the bass", [withKick]
                { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.0, "kick"), 90.0f); });
+    story.add ("EQ spectrum on the off-beat's louder note", [withKick]
+               { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.7, "kick"), 90.0f); });
+    story.add ("EQ spectrogram, a high-pass at 200 Hz on the bass", [song]
+               { return spectra (std::make_shared<MadeUpFeed> (song, 2.3, ""), 200.0f, SpectrumPreview::Mode::spectrogram); });
 }

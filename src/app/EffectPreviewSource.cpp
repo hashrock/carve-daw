@@ -6,6 +6,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include "EffectPreviewGraphs.h"
 #include "sync/SongPlugins.h"
 
 namespace carve::app
@@ -28,10 +29,12 @@ namespace
     constexpr double renderedAhead = 3.0;
     constexpr double neededAhead = 1.0;
 
-    // What the EQ's spectra look at around the playhead (its four seconds
-    // after), and the wider stretch rendered for them.
-    constexpr double spectrumNeededBefore = 3.5, spectrumNeededAfter = 8.5;
-    constexpr double spectrumRenderedBefore = 6.0, spectrumRenderedAfter = 16.0;
+    // What the EQ's pictures read: the spectrum a moment either side of the
+    // playhead and the spectrogram's bar (SpectrumPreview), with the EQ's
+    // own warm-up before them. A render runs on this far past the bar, so
+    // playback crosses a few bars before it has to render again, and renders
+    // again while the bar still has neededAhead rendered after it.
+    constexpr double spectrumRenderedAhead = 6.0;
 
     // One worker for every effect window's previews, at low priority: a
     // preview is made, rendered and let go of there, so the message thread
@@ -180,7 +183,9 @@ EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
         const auto window = plugins::dynamicsWindowAt (*this, playhead);
         return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds), window.toSeconds + neededAhead };
     }
-    return { std::max (0.0, playhead - spectrumNeededBefore), playhead + spectrumNeededAfter };
+    const auto bar = plugins::beatWindowAt (*this, playhead, 1);
+    return { std::max (0.0, std::min (playhead - SpectrumPreview::spectrumSeconds, bar.fromSeconds) - SpectrumPreview::warmUpSeconds),
+             std::max (playhead + SpectrumPreview::spectrumSeconds, bar.toSeconds) + neededAhead };
 }
 
 EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
@@ -191,7 +196,8 @@ EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
         return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds - settleSeconds),
                  window.toSeconds + renderedAhead };
     }
-    return { std::max (0.0, playhead - spectrumRenderedBefore), playhead + spectrumRenderedAfter };
+    const auto span = needed (playhead);
+    return { std::max (0.0, span.from - settleSeconds), span.to - neededAhead + spectrumRenderedAhead };
 }
 
 bool EffectPreviewSource::covers (double playhead) const
