@@ -19,6 +19,7 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveWavetable", Kind::Wavetable),
     ("carveDrumSynth", Kind::DrumSynth),
     ("carveGabberKick", Kind::GabberKick),
+    ("carveSlate", Kind::Slate),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,9 @@ pub enum Kind {
     Wavetable,
     DrumSynth,
     GabberKick,
+    /// A ported kernel (carve_core::effects::PORTS) fed MIDI, with the
+    /// app's parameter table as its patch: `port_params`.
+    Slate,
 }
 
 pub fn kind_of(app_type: &str) -> Result<Kind, String> {
@@ -337,10 +341,25 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
                 _ => {}
             }
         }
-        Kind::Wavetable => {
-            return Err("the Wavetable is played from its settings, not a spec".into());
+        Kind::Wavetable | Kind::Slate => {
+            return Err("this generator is played from its parameters, not a spec".into());
         }
     }
 
     Ok(Value::Object(spec))
+}
+
+// ---------------------------------------------------------------------------
+// Slate: a ported kernel takes one value per parameter, in the order of the
+// app's table, which generators.json lists in that order.
+
+/// A ported generator's parameters from a patch, in the app's table order:
+/// what the patch leaves out at its default, as loading a preset does.
+pub fn port_params(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
+    let map = as_object(props)?;
+    let p = Props { app_type, map };
+    let known = generator(app_type)
+        .and_then(|g| g["params"].as_array())
+        .ok_or_else(|| format!("no {app_type} in generators.json"))?;
+    Ok(known.iter().map(|param| p.value(param["property"].as_str().unwrap_or_default())).collect())
 }

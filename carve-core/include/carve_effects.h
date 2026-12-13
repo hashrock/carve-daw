@@ -29,6 +29,15 @@ void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
 // and timed events (the Ducker's kick notes, as pairs of a time in seconds
 // and the seconds a beat lasts). What a type's inputs and events are is its
 // port's (src/effects); a type with none of them ignores them.
+// One MIDI message, for a ported instrument (Slate): its time in seconds
+// from the block's first sample, as juce::MidiMessage's timestamp, and its
+// first three bytes (the rest zero).
+typedef struct CarveFxMidi
+{
+    double time;
+    unsigned char data[3];
+} CarveFxMidi;
+
 typedef struct CarveFxBlock
 {
     const float* params;
@@ -43,6 +52,12 @@ typedef struct CarveFxBlock
     size_t num_inputs;
     const double* events;
     size_t num_events;   // doubles, not pairs
+    // An instrument's notes, in the host's order, and whether every sounding
+    // note stops before them (the transport stopped or jumped). An effect
+    // gets none.
+    const CarveFxMidi* midi;
+    size_t num_midi;
+    bool all_notes_off;
 } CarveFxBlock;
 
 void carve_fx_process_block (CarveFx*, const CarveFxBlock*);

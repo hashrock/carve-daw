@@ -387,7 +387,7 @@ namespace
             add (std::type_identity<BusCompressorKernel>());
             add (std::type_identity<CompressorKernel>());
             add (std::type_identity<DuckerKernel>());
-            add (std::type_identity<kernels::slate::Slate>());
+            add (std::type_identity<SlateKernel>());
             add (std::type_identity<kernels::sampler::Sampler>());
             add (std::type_identity<kernels::breakslicer::BreakSlicer>());
             add (std::type_identity<wt::WavetableKernel>());

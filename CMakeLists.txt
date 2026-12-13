@@ -967,7 +967,9 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/compressor/Compressor.cpp
     src/kernels/ducker/Ducker.cpp
     src/kernels/effects/Equaliser.cpp
-    src/kernels/limiter/Limiter.cpp)
+    src/kernels/limiter/Limiter.cpp
+    # Instruments.
+    src/kernels/slate/Slate.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 

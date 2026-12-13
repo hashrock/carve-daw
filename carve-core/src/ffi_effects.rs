@@ -96,6 +96,9 @@ pub struct CarveFxBlock {
     num_inputs: usize,
     events: *const f64,
     num_events: usize,
+    midi: *const effects::MidiMessage,
+    num_midi: usize,
+    all_notes_off: bool,
 }
 
 /// The most channels a block hands an effect: the audio pair and what the
@@ -127,6 +130,7 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
     let pointers = unsafe { std::slice::from_raw_parts(b.channels, n_ch) };
     let inputs = unsafe { slice_or_empty(b.inputs, b.num_inputs) };
     let events = unsafe { slice_or_empty(b.events, b.num_events) };
+    let midi = unsafe { slice_or_empty(b.midi, b.num_midi) };
 
     let mut slices: [&mut [f32]; MAX_CHANNELS] = Default::default();
     let used = n_ch.min(MAX_CHANNELS);
@@ -137,7 +141,15 @@ pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFx
         *slot = unsafe { std::slice::from_raw_parts_mut(p, n) };
     }
 
-    let ctx = effects::Context { playing: b.playing, time: b.time, bpm: b.bpm, inputs, events };
+    let ctx = effects::Context {
+        playing: b.playing,
+        time: b.time,
+        bpm: b.bpm,
+        inputs,
+        events,
+        midi,
+        all_notes_off: b.all_notes_off,
+    };
     let effect = &mut fx.effect;
     if catch_unwind(AssertUnwindSafe(|| effect.process_with(&mut slices[..used], params, &ctx))).is_err() {
         fx.poisoned = true;
