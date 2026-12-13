@@ -1287,6 +1287,122 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error)
     return report;
 }
 
+//==============================================================================
+std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, const juce::String& effectId,
+                                                   const juce::String& overlayTrackId, juce::String& error)
+{
+    // A copy, with the effect switched on: a bypassed one is not in the song
+    // carve-core reads at all.
+    const model::Song copy (song.state.createCopy());
+    forEachEffect (copy, [&effectId] (model::Effect effect)
+    {
+        if (effect.getId() == effectId)
+            effect.setEnabled (true, nullptr);
+    });
+
+    juce::StringArray skipped;
+    auto coreSong = toCoreSong (copy, sampleRate, { {}, true }, skipped);
+    waitForVoiceRenders (copy, 300000);
+
+    // External plugins stay out: the instance playback plays is the only
+    // one there is (LiveShared), and a render beside it would run it on
+    // another thread at another rate. Their tracks are silent here, their
+    // effects pass the sound through.
+    const auto hosted = [] (const juce::String& key)
+    { return plugins::LiveShared::findObject<plugins::HostedInstance> (key) != nullptr; };
+    std::set<juce::String> externalGenerators, externalEffects;
+    for (const auto& generator : copy.getGenerators())
+        if (hosted (plugins::LiveShared::instrumentKey (generator.getId())))
+            externalGenerators.insert (generator.getId());
+    forEachEffect (copy, [&externalEffects, &hosted] (model::Effect effect)
+    {
+        if (hosted (plugins::LiveShared::effectKey (effect.getId())))
+            externalEffects.insert (effect.getId());
+    });
+    const auto withoutExternal = [&externalEffects] (const juce::var& effects)
+    {
+        juce::Array<juce::var> kept;
+        if (const auto* list = effects.getArray())
+            for (const auto& spec : *list)
+                if (externalEffects.count (spec["effect"].toString()) == 0)
+                    kept.add (spec);
+        return juce::var (kept);
+    };
+    if (auto* object = coreSong.getDynamicObject())
+    {
+        for (const auto* list : { "tracks", "groups", "returns" })
+            if (auto* items = object->getProperty (list).getArray())
+                for (auto& item : *items)
+                    if (auto* o = item.getDynamicObject())
+                    {
+                        o->setProperty ("effects", withoutExternal (o->getProperty ("effects")));
+                        if (juce::String (list) == "tracks"
+                            && externalGenerators.count (o->getProperty ("id").toString()) > 0)
+                            o->setProperty ("instrument", juce::JSON::parse ("{\"type\": \"silence\"}"));
+                    }
+        object->setProperty ("masterEffects", withoutExternal (object->getProperty ("masterEffects")));
+    }
+
+    if (! useHostFor (copy, sampleRate, error))
+        return nullptr;
+
+    std::unique_ptr<CorePreview> preview (new CorePreview());
+    char err[512] {};
+    preview->handle = carve_preview_new (juce::JSON::toString (coreSong, true).toRawUTF8(), effectId.toRawUTF8(),
+                                         overlayTrackId.toRawUTF8(), err, sizeof (err));
+    if (preview->handle == nullptr)
+    {
+        error = err;
+        return nullptr;
+    }
+    return preview;
+}
+
+CorePreview::~CorePreview()
+{
+    carve_preview_free (handle);
+}
+
+std::optional<CorePreview::Signals> CorePreview::run (juce::String& error)
+{
+    char err[512] {};
+    if (carve_preview_run (handle, err, sizeof (err)) != 0)
+    {
+        error = err;
+        return std::nullopt;
+    }
+
+    Signals signals;
+    for (int which = 0; which < 2; ++which)
+    {
+        const float* data = nullptr;
+        size_t length = 0;
+        if (carve_preview_signal (handle, which, &data, &length, &signals.sampleRate) != 0)
+        {
+            error = "the preview kept nothing";
+            return std::nullopt;
+        }
+        (which == 0 ? signals.input : signals.overlay).assign (data, data + length);
+    }
+    return signals;
+}
+
+std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::String& effectId,
+                               const juce::String& overlayTrackId)
+{
+    auto copy = songState.createCopy();
+    forEachEffect (model::Song (copy), [&effectId] (model::Effect effect)
+    {
+        if (effect.getId() != effectId)
+            return;
+        // Its settings and whether it is on: what it does, not what it hears.
+        effect.state.removeAllChildren (nullptr);
+        effect.state.removeProperty (model::ids::enabled, nullptr);
+        effect.state.removeProperty (model::ids::state, nullptr);
+    });
+    return (juce::String (copy.toXmlString()) + "\n" + overlayTrackId).hashCode64();
+}
+
 CoreAnalysis::Dry::~Dry()
 {
     carve_dry_free (handle);

@@ -379,7 +379,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
 
 **段階 4 (M3 のあと): 内蔵エフェクトの先読みプレビュー** (2026-12-13 に足した)
 
-14. Compressor、Limiter、EQ の画面で、聞かなくても効き方が見えるようにする。エンジンが曲を低品質で先読みレンダリングし、その結果を画面に出す。
+14. ~~Compressor、Limiter、EQ の画面で、聞かなくても効き方が見えるようにする。エンジンが曲を低品質で先読みレンダリングし、その結果を画面に出す。~~ 済んだ (下の「段階 4 の 14」)。
     - 先読みレンダリングを頼めるのは、内蔵プラグインだけにする。外部の VST/AU には頼ませない。
     - エフェクトの画面には、そのエフェクトに入る音と出る音を、曲の時間に沿って出す。Compressor と Limiter ならゲインリダクションの時系列、EQ ならスペクトルの前後。パラメーターを動かしたら、すぐに描き直す。
     - 別のトラックを重ねて出せるようにする。たとえば、ベースの EQ にキックのスペクトルを重ねて低域の棲み分けを見る、サイドチェインの元と並べてコンプの掛かり方を見る、など。
@@ -1220,6 +1220,42 @@ carve-core の再生と書き出しは、どのプラグイン (Carve のもの�
 - サンプル曲 4 つ、デモ、曲 A・C〜G の `carve-render` の WAV は、直す前の main (885118c) とバイト単位で同じ。Ogg はデコードした PCM が同じ。曲 B は比べていない。`--check-reinitialise` の 182 本の描画と `--audition-presets` の 120 本の WAV も同じ。
 - UI Playground の 578 枚のうち 568 枚は main と同じ。違う 10 枚は About (ロゴを外した) と、クリップのパネルの絵 (例に使っていたロゴの PNG を消したのでアイコンに替えた)。
 - `carve-tests`、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-rust-ports`、`--check-dry-replay` が通る。`--check-utau-resynthesis` は 14 (前からと同じ)。
+
+### 段階 4 の 14: 内蔵エフェクトの先読みプレビュー (2026-12-13)
+
+Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える絵を出す。
+
+**流れ**
+
+1. **何を描き出すか (Rust、`src/preview.rs`)**: アプリは、いつものとおり carve-core の曲 (JSON) を作り、見たいエフェクトの model id と、重ねるトラックの id を添えて渡す。carve-core はそこから「そのエフェクトに入る音」だけが出る曲を作り直す。
+   - トラックのエフェクトなら: そのトラックのエフェクトを、見たいエフェクトの手前で切る。フェーダーは 0 dB、パンは中央、オートメーションと送りとグループは外す。重ねるトラックと、どちらかのサイドチェインが聞くトラックだけを残し、ほかは消す (楽器を作らないので速い)。リターンもマスターのエフェクトも外す。
+   - グループのエフェクトなら: そのグループのエフェクトを手前で切り、フェーダーを 0 dB に。グループに入っていないトラックは、重ねるものとサイドチェインの元のほかは消す。ミックスから、重ねるトラックの分を引いたものが入力。
+   - マスターのエフェクトなら: マスターのエフェクトを手前で切り、マスターの音量を 0 dB に。ミックスが入力。
+   - リターンのエフェクトは、まだ出さない。
+2. **低品質の中身**: アプリは曲を 32 kHz で作る (EQ の絵が 16 kHz まで描ける最低の線)。結果はモノラルにして持つ。曲の全体を 1 回描き出し、画面はそのうち再生位置の少し前から先の数秒を見る (ダイナミクスは 1 秒前から 7 秒先、EQ は 4 秒先)。
+   - 外部の VST/AU は入れない。外部プラグインのインスタンスは再生が使っている 1 つしかなく (LiveShared)、別のスレッド・別のレートで回すと再生を壊すから。外部の楽器のトラックは無音、外部のエフェクトは素通しになる。
+3. **スレッド**: 楽器を作るのと捨てるのは UI のスレッド (Mix Check の解析と同じ `carve_preview_new` / `carve_preview_free`)。描き出しは低い優先度の別のスレッド (`carve_preview_run`)。再生に使う楽器には触らない (解析と同じく、自分の楽器を作る)。音のスレッドでは何もしない。
+4. **いつ描き直すか**: 曲が変わったら 0.8 秒待ってから、曲の木を比べる鍵を作る。鍵は、曲の木から見ているエフェクト自身のツマミを抜いたものと、重ねるトラックと、レートのハッシュ (`sync::effectPreviewKey`)。前と同じなら描き直さない。見ているエフェクトのツマミを回しても、入力は変わらないので描き直さない。
+5. **エフェクトをかける (アプリ)**: 入力に、いまのツマミの値でエフェクトをかけるのはアプリ。carve-core の同じ Rust のエフェクト (`kernels::Ported<K>`) を、プレビュー専用のインスタンスで回す。どの型が何を描くかは、エフェクトの型の表 (`EffectDescriptor::preview`) に書く。ツマミを回すと、この部分だけが回り直すので、絵はすぐに変わる。
+   - Compressor と Limiter: 入る音と出る音のレベルの時系列と、ゲインリダクションの時系列。
+   - EQ: 入る音のスペクトル、重ねるトラックのスペクトル、出る音のスペクトル (EQ の曲線に重ねる)。
+6. **重ねるトラック**: 絵の上のメニューで選ぶ。Compressor にサイドチェインの元があれば、それを最初から重ねる。
+
+**作ったもの** (2026-12-13)
+
+- `carve-core/src/preview.rs` (曲の書き換えと描き出し、Rust のテスト 7 本: 残すトラック、サイドチェインの元、重ねるトラック、マスター、全体の描き出しとの一致)、`src/ffi_preview.rs`。
+- `sync::CorePreview` と `sync::effectPreviewKey` (`src/sync/CoreRender.*`)。鍵のテストと、デモ曲での描き出しのテストは `tests/EffectPreviewTests.cpp` (`carve-sync-tests "[preview]"`)。
+- `plugins::EffectPreviewer` / `KernelPreviewer<K>` と、レベル・ゲインリダクション・スペクトルの計算 (`src/plugins/EffectPreview.*`)。型の表の `preview` と `makePreviewer` に、Compressor・Limiter・EQ の行を書いた。
+- アプリ: `EffectPreviewSource` (描き出しの管理)、`EffectPreviewGraphs` (Compressor と Limiter の絵、EQ の下のスペクトル、重ねるトラックのメニュー)。ミキサーから開いたエフェクトの画面に出る。UI Playground の `Effects/Look-ahead preview` に、作り物の曲で 5 つの状態。
+- Compressor のサイドチェインの元を重ねると、絵の中のコンプもそれを聞く。
+
+**残り**
+
+- Kick Designer の音と SF2 は、再生のレートで作ったものを 32 kHz のプレビューでそのまま鳴らすので、プレビューの中では音程がずれる。
+- 歌い手のある曲は、合成が終わるまで (最長 5 分) 待ってから描き出す (Mix Check と同じ)。そのあいだ UI のスレッドが止まる。
+- リターンのエフェクトはプレビューしない。Bus Compressor など、ほかのダイナミクスの型は表に行を足せば出る。
+
+**C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, err)`、`carve_preview_run`、`carve_preview_signal (which, &data, &length, &rate)` (0 が入力、1 が重ねるトラック)、`carve_preview_free`。
 
 ### 決めること
 

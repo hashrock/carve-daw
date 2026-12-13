@@ -9,6 +9,7 @@
 
 #include "LevelMeterView.h"
 #include "plugins/EffectTypes.h"
+#include "EffectPreviewSource.h"
 #include "plugins/HostedInstance.h"
 #include "plugins/LiveShared.h"
 
@@ -1372,6 +1373,15 @@ EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId
         const auto seconds = playheadSeconds != nullptr ? playheadSeconds() : 0.0;
         return 60.0 / juce::jmax (1.0, tempo.bpmAt (tempo.beatAt (juce::jmax (0.0, seconds))));
     };
+
+    // What it would do to what is ahead, for a type that draws that. A
+    // compressor on a sidechain starts with its source beside it.
+    if (const auto effect = findEffect (effectId))
+        if (const auto* row = plugins::findEffectDescriptor (effect->getType());
+            row != nullptr && row->preview != plugins::EffectPreviewKind::none)
+            context.preview = std::make_shared<EffectPreviewSource> (EffectPreviewSource::Setup {
+                song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
+                effectId, effect->getSidechainSourceId() });
 
     return context;
 }

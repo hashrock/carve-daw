@@ -148,6 +148,24 @@ int carve_dry_length (const CarveDry*, size_t index, size_t* length);
 int carve_dry_read (const CarveDry*, size_t index, size_t from, float* left, float* right, size_t count);
 size_t carve_dry_bytes (const CarveDry*);
 
+// The look-ahead preview (src/ffi_preview.rs, src/preview.rs): what one
+// effect hears, rendered ahead of time for its editor. carve_preview_new
+// takes the song as carve_analysis_new does, the effect's id (an effect
+// spec's "effect") and a track id to show beside it (NULL for none), and
+// rewrites the song to play only what reaches that effect; it prepares it
+// on the UI thread (the host's create and prepare run in it), as
+// carve_preview_free destroys its instruments. carve_preview_run renders it
+// once, on any thread (0, or -1 with err filled). Then
+// carve_preview_signal hands out signal `which` -- 0 what the effect hears,
+// 1 the track beside it (0 samples long when there is none) -- mono, from
+// the song's start, at the song's rate; valid until the preview is freed.
+typedef struct CarvePreview CarvePreview;
+CarvePreview* carve_preview_new (const char* song_json, const char* effect_id, const char* overlay_track_id,
+                                 char* err, size_t err_len);
+int carve_preview_run (CarvePreview*, char* err, size_t err_len);
+int carve_preview_signal (const CarvePreview*, int which, const float** data, size_t* length, double* sample_rate);
+void carve_preview_free (CarvePreview*);
+
 #ifdef __cplusplus
 }
 #endif
