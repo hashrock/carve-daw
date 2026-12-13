@@ -599,7 +599,7 @@ async function startAudio() {
       else if (m.type === "presets") {
         fontPresets = JSON.parse(m.message);
         if (FONT_TYPES.has(state.type)) buildControls();
-      }
+      } else if (m.type === "loopNotes") lightLoopNotes(m.notes);
     },
   });
   post({ type: "bpm", bpm: state.bpm });
@@ -664,6 +664,21 @@ function noteOff(n) {
   post({ type: "midi", data: [0x80, n, 0] });
   document.querySelector(`.key[data-note="${n}"]`)?.classList.remove("down");
   layoutEditor?.lightPad(n, false);
+}
+
+// The loop's notes light the keys and pads they hit, as playing them by hand
+// does. The worklet schedules them a block or so before they are heard, and
+// the output adds its latency: the lights wait that long, so they come on
+// with the sound.
+function lightLoopNotes(notes) {
+  const light = () =>
+    notes.forEach(([n, on]) => {
+      document.querySelector(`.key[data-note="${n}"]`)?.classList.toggle("down", on);
+      layoutEditor?.lightPad(n, on);
+    });
+  const ahead = audio ? (audio.ctx.baseLatency ?? 0) + (audio.ctx.outputLatency ?? 0) : 0;
+  if (ahead > 0.002) setTimeout(light, ahead * 1000);
+  else light();
 }
 
 document.addEventListener("keydown", (e) => {

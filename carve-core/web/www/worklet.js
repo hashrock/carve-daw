@@ -24,6 +24,9 @@ class CarveProcessor extends AudioWorkletProcessor {
     this.loop = { on: false, steps: 16, events: [] };
     this.loopPos = 0; // samples into the loop
     this.held = new Set(); // the loop's sounding notes, for its note-offs
+    // The loop's note-ons and note-offs ([note, on]) since the page last
+    // heard: it lights the pads they hit, as a hand on them does.
+    this.lit = [];
     this.chain = []; // [{ type, values, bypass }]: the effects after the generator
     this.chainTypes = null; // the types the player's chain was built with
     // The second source: { appType, patch, beside } or null, its player, its
@@ -94,7 +97,19 @@ class CarveProcessor extends AudioWorkletProcessor {
     if (this.w && this.player) this.w.cw_drop(this.player);
     this.player = 0;
     this.chainTypes = null;
+    this.unlightHeld();
+  }
+
+  unlightHeld() {
+    for (const n of this.held) this.lit.push([n, false]);
     this.held.clear();
+  }
+
+  // What the loop played since the last call, to the page.
+  reportLit() {
+    if (!this.lit.length) return;
+    this.port.postMessage({ type: "loopNotes", notes: this.lit });
+    this.lit = [];
   }
 
   makeSecond() {
@@ -298,7 +313,7 @@ class CarveProcessor extends AudioWorkletProcessor {
 
   releaseLoop(offset) {
     for (const n of this.held) this.midi(0x80, n, 0, offset);
-    this.held.clear();
+    this.unlightHeld();
     if (this.player2) for (const n of this.held2) this.w.cw_midi(this.player2, 0x80, n, 0, offset);
     this.held2.clear();
   }
@@ -310,7 +325,11 @@ class CarveProcessor extends AudioWorkletProcessor {
     if (!this.looping()) return;
     const stepLength = (sampleRate * 60) / this.bpm / 4;
     const loopLength = stepLength * loop.steps;
-    const parts = [[loop.events, this.held, (...a) => this.midi(...a)]];
+    const main = (status, note, velocity, offset) => {
+      this.midi(status, note, velocity, offset);
+      this.lit.push([note, status === 0x90]);
+    };
+    const parts = [[loop.events, this.held, main]];
     if (this.player2) parts.push([this.events2, this.held2, (s, d1, d2, o) => this.w.cw_midi(this.player2, s, d1, d2, o)]);
     for (let i = 0; i < frames; i++) {
       const pos = (this.loopPos + i) % loopLength;
@@ -340,6 +359,7 @@ class CarveProcessor extends AudioWorkletProcessor {
     const frames = out[0].length;
     if (!this.player) {
       for (const ch of out) ch.fill(0);
+      this.reportLit();
       return true;
     }
     // Where the loop is, for the effects that follow the song (the Ducker
@@ -347,6 +367,7 @@ class CarveProcessor extends AudioWorkletProcessor {
     const playing = this.looping();
     this.w.cw_set_transport(this.player, playing ? 1 : 0, playing ? this.loopPos / sampleRate : 0);
     this.scheduleLoop(frames);
+    this.reportLit();
     if (this.player2) {
       const m = this.w.cw_render(this.player2, frames), beside = this.second.beside ? 1 : 0;
       const mem2 = this.w.memory.buffer;
