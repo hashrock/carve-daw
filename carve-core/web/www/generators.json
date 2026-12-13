@@ -9570,6 +9570,23 @@
       }
     },
     {
+      "type": "carveSoundFont",
+      "name": "SF2 Player",
+      "params": [],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+          }
+        }
+      ],
+      "layout": {
+        "items": [],
+        "helpPage": "soundfont"
+      }
+    },
+    {
       "type": "carveGabberKick",
       "name": "Kick Designer",
       "params": [

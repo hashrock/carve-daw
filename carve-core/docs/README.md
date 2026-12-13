@@ -1347,6 +1347,19 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **出荷版との音の差**: Sampler.cpp も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち、Sampler (Drum Kit を含む) を使うのは曲 C と曲 D だけ。曲 D はバイト単位で同じ、曲 C は最大 −132.5 dBFS の差 (FMA を許した C++ との差)。
 - **エディター**: アプリの Sampler と Drum Kit の画面 (波形、パッド、ファイルの読み込み) は手組みのまま。表 (`Sampler::editorLayout`) は Level のつまみだけで、Web のパネルと「?」に使う。「?」は Sampler と Drum Kit の画面の右上に出す。UI Playground の `Generators/LayoutPage` に「Sampler」。
 
+### SF2 Player を Rust に移す (2026-12-13)
+
+SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。合成は TinySoundFont) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/soundfont/`)。アプリは Rust の SF2 Player で鳴らす。Web の playground と、ヘルプの記事 (`help/soundfont/`) でも同じコードが鳴る。
+
+- **移し方**: ほかと同じ「移したカーネル」(`effects::PORTS` の `carveSoundFont`、アプリ側は `SoundFontPortKernel` = `kernels::Ported<soundfont::SoundFontKernel>`)。パラメーターはない。
+  - **ファイルを読むのは、アプリではこれまでどおり C++ (TinySoundFont の `tsf_load`)**。同じファイルを使う Generator どうしで 1 回だけ読んで共有するしくみ (`Font::load`) もそのまま。Rust には、TinySoundFont が読んだプリセットとリージョンの配列、float にしたサンプルを指すポインターだけを渡す (`CarveFxFont`、`carve_fx_set_font`)。Rust の `Region` と `Preset` は TinySoundFont の `tsf_region` (168 バイト) と `tsf_preset` と同じ並びで、`SoundFontKernel.cpp` と Rust のテストの両方が大きさとオフセットを確かめる。TinySoundFont はサンプルの数を持っていないので、`Font::load` が TinySoundFont と同じ歩き方でファイルのチャンクをたどり、最初の `smpl` の大きさから数える。
+  - `SoundFontKernel::PortBridge` は、prepare のあとの最初のブロックの前に、そのとき publish されている音源を渡し、そのあとは新しい音源が来るたびに渡す。Rust は C++ と同じく、同じフォント (プリセットの配列が同じ) ならプリセットだけ替え、違うフォントなら声とチャンネルを新しくする。ブリッジが音源を持っているあいだ、フォントは生きている。
+  - **Rust にも SF2 の読み込みを書いた** (`font::parse`、`tsf_load` の SF2 部分の移植。SF3 は読まない)。Web にはファイルを読む C++ がないので、ドロップされた .sf2 を読むのに要る。読み込みはアプリでは使わない。TinySoundFont はファイルの表を信じて範囲の外を読むことがあるが、Rust はすべての添え字を確かめる (壊れたファイルを 3000 通り作って読み、鳴らすテストがある)。正しいファイルなら TinySoundFont とビットまで同じものを作ることを、`--check-rust-ports` が確かめる (下)。
+  - `carve_fx_process_block` は、パラメーターのない型には `params` が null でもよいことにした (それまでは null で何もせずに返っていた)。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。フォントは TinySoundFont の例 (florestan のピアノ) と、テストの中でランダムに作る 6 つ (ループのありなし、鍵盤とベロシティの範囲、エンベロープ、鍵盤で変わる Hold と Decay、フィルター、2 つの LFO、チューニング、パン、排他グループ、プリセットとインストゥルメントのグローバルゾーン)。ランダムなノートに加えて、ピッチベンド、サステイン、CC 7 / 11 / 10 (両方の半分)、RPN とデータ、CC 121、バンクセレクトを送り、鳴っているあいだにプリセットやフォントを替えたり、音源をなくしたりする。44.1 / 48 / 96 kHz で 1,440,000 サンプルがすべて一致 (手元で、回数を 40 倍にしたものと、ブロックごとのノートを大幅に増やしたものも一致)。同じ 7 つのフォントで、Rust の読み込みと TinySoundFont の読み込みが、プリセット、リージョン、サンプルともバイト単位で同じことも確かめる (「SF2 reader」の行)。
+- **出荷版との音の差**: SoundFontKernel.cpp (TinySoundFont の実装を含む) も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち SF2 Player を使うのは曲 D だけ (3 つ)。main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は最大 −135.0 dBFS。
+- **エディター**: アプリの `SoundFontEditor` (フォントの読み込み、プリセットの一覧と絞り込み) は、つまみの表では書けないので手組みのまま。表 (`SoundFontKernel::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は SF2 Player の画面の右上に出す。Web は空の表の上に、フォントとプリセットの一覧を自前で出す。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

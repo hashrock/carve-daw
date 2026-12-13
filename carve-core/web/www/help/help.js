@@ -72,11 +72,31 @@ function loadPreset(i) {
   patchChanged();
 }
 
+// An SF2 player's presets are its font's (the built-in one here), which the
+// player reports once audio is on: the menu then lists those, and a button
+// can pick one with data-font-preset="bank:program".
+const fontPlayer = !effect && type === "carveSoundFont";
+
+function showFontPresets(report) {
+  const menu = el("preset");
+  menu.replaceChildren(...report.presets.map((p) => new Option(p.name, `${p.bank}:${p.program}`)));
+  menu.value = `${report.bank}:${report.program}`;
+  menu.onchange = () => choosePreset(menu.value);
+}
+
+function choosePreset(value) {
+  const [bank, program] = value.split(":").map(Number);
+  post({ type: "preset", bank, program });
+}
+
 async function ensureAudio() {
   if (audio) return audio.ctx.resume();
   // Two sources together peak near +6 dBFS before the listening level:
   // 6 dB further down keeps them from clipping the output.
-  audio = await createAudio({ outDb: second ? -12 : -6 });
+  audio = await createAudio({
+    outDb: second ? -12 : -6,
+    onMessage: (m) => { if (fontPlayer && m.type === "presets") showFontPresets(JSON.parse(m.message)); },
+  });
   post({ type: "bpm", bpm: Number(el("bpm").value) || 120 });
   post({ type: "generator", appType: source.type, patch: effect ? sourcePatch : patch });
   if (second) post({ type: "second", second });
@@ -133,7 +153,8 @@ el("bpm").onchange = () => post({ type: "bpm", bpm: Number(el("bpm").value) || 1
 // is a note to hit, or "loop" to have the loop running (and the effect on);
 // data-length how long the note is held, in milliseconds (a synth's note
 // needs longer than a drum's hit to be heard), and data-velocity how hard it
-// is struck (110 unless it says).
+// is struck (110 unless it says), and data-font-preset which of an SF2
+// player's presets plays it.
 for (const button of document.querySelectorAll("[data-set]")) {
   button.onclick = () => {
     const settings = JSON.parse(button.dataset.set);
@@ -153,12 +174,25 @@ for (const button of document.querySelectorAll("[data-set]")) {
       });
     } else if (note) {
       const length = Number(button.dataset.length ?? 150);
-      noteOn(Number(note), Number(button.dataset.velocity ?? 110)).then(() => setTimeout(() => noteOff(Number(note)), length));
+      // An SF2 player's preset first, once there is a player to take it.
+      const before = button.dataset.fontPreset
+        ? ensureAudio().then(() => { choosePreset(button.dataset.fontPreset); el("preset").value = button.dataset.fontPreset; })
+        : Promise.resolve();
+      before.then(() => noteOn(Number(note), Number(button.dataset.velocity ?? 110)))
+        .then(() => setTimeout(() => noteOff(Number(note)), length));
     }
   };
 }
 
-el("reset").onclick = () => { presets.value = "0"; loadPreset(0); };
+el("reset").onclick = () => {
+  if (fontPlayer && presets.options[0]?.value.includes(":")) {
+    presets.value = presets.options[0].value;
+    choosePreset(presets.value);
+    return;
+  }
+  presets.value = "0";
+  loadPreset(0);
+};
 
 const xmlEscape = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 el("copy").onclick = async () => {

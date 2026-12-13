@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SF2 Player のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveSoundFont">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>SF2 Player</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>SF2 Player</h1>
+
+<p>
+SF2 Player は、<b>SoundFont</b> (拡張子 .sf2) のファイルを楽器として鳴らすしくみです。
+SoundFont は、楽器の録音 (サンプル) と、それをどう鳴らすかの設定をひとまとめにしたファイルで、
+ピアノ、ストリングス、ベース、ドラムなど、数百の楽器が 1 つのファイルに入っているものもあります。
+インターネットで配られている「General MIDI (GM) 音源」の多くが、この形式です。
+</p>
+<p>
+アプリでは、SF2 Player の楽器ウインドウに .sf2 ファイルをドロップするか、「Load SF2...」で選びます。
+ファイルの中の楽器 (<b>プリセット</b>) が一覧になるので、クリックすると切り替わり、その音で試し弾きされます。
+一覧の上の欄に「bass」などと打つと、名前で絞り込めます。
+</p>
+<p>
+このページでは、ブラウザーの中に入っている小さなフォント (サイン波、はじいた音、オルガン、パッドの 4 つ) で試せます。
+「音を出す」を押すと、右の Preset のメニューにこの 4 つが並びます。
+自分の .sf2 で試したいときは、<a href="../../">Playground</a> で SF2 Player を選び、ファイルをドロップしてください。
+</p>
+<p>
+  <button data-set='{}' data-font-preset="0:0" data-play="60" data-length="1200">Sine</button>
+  <button data-set='{}' data-font-preset="0:1" data-play="60" data-length="1500">Pluck</button>
+  <button data-set='{}' data-font-preset="0:2" data-play="60" data-length="1200">Organ</button>
+  <button data-set='{}' data-font-preset="0:3" data-play="60" data-length="2500">Pad</button>
+</p>
+
+<h2>プリセット、バンク、プログラム</h2>
+<p>
+SoundFont の中の楽器は、<b>バンク</b>と<b>プログラム</b>という 2 つの番号で呼び分けます。
+GM 音源なら、バンク 0 のプログラム 0 がピアノ、33 がフィンガーベース、というように番号の意味が決まっていて、
+ドラムセットはバンク 128 に入っているのがふつうです。
+アプリの一覧は、バンク、プログラムの順に並んでいます。
+</p>
+<p class="note">
+アプリの SF2 Player では、どのプリセットを鳴らすかは楽器ウインドウで選んだものだけで決まります。
+MIDI のプログラムチェンジやバンクセレクトは受け取りません。
+キーボードの操作でうっかり楽器が変わり、ウインドウの表示と音が食い違うのを防ぐためです。
+ファイルを差し替えて、選んでいたプリセットが新しいファイルにないときは、ファイルの最初のプリセットが鳴ります。
+</p>
+
+<h2>リージョン: 鍵盤と強さで、鳴るサンプルが変わる</h2>
+<p>
+1 つのプリセットの中には、いくつもの<b>リージョン</b>があります。
+リージョンは「この鍵盤の範囲を、この強さの範囲で弾いたら、このサンプルを鳴らす」という決まりです。
+ピアノなら、低い鍵盤には低い音の録音、高い鍵盤には高い音の録音を割り当て、録音と弾く鍵盤の高さの差が小さくなるようにしています。
+同じ鍵盤に 2 つのリージョンが重なっていれば、2 つの音が同時に鳴ります (レイヤー)。
+</p>
+<p>
+サンプルを録音とは違う高さで鳴らすときは、Sampler と同じく、再生の速さを変えて高さを合わせます。
+1 オクターブ上なら 2 倍の速さです。あいだの値は、となりあう 2 つのサンプルを直線で結んで求めています。
+</p>
+
+<h2>ループ: 短い録音で、いつまでも伸ばす</h2>
+<p>
+オルガンやストリングスのように、押しているあいだ鳴り続ける音は、録音のある区間をくり返して伸ばしています。これを<b>ループ</b>と呼びます。
+リージョンごとに、ループしない、押しているあいだも離してからもループする、押しているあいだだけループして離したら最後まで鳴らす、の 3 通りがあります。
+このページの 4 つの音は、どれも 1 周期の波を何回分か並べた短い録音を、ループで伸ばしています。
+</p>
+<p>
+  <button data-set='{}' data-font-preset="0:2" data-play="48" data-length="300">Organ を短く</button>
+  <button data-set='{}' data-font-preset="0:2" data-play="48" data-length="3000">Organ を長く</button>
+</p>
+
+<h2>エンベロープ: 音の出だしと消え方</h2>
+<p>
+リージョンには、音の大きさの移り変わり (<b>ボリュームエンベロープ</b>) が書いてあります。
+押してから音が出るまでの待ち (Delay)、いちばん大きくなるまで (Attack)、そこにとどまる時間 (Hold)、
+下がっていく時間 (Decay)、押しているあいだの大きさ (Sustain)、離してから消えるまで (Release) の 6 つです。
+Hold と Decay は、高い鍵盤ほど短くする、といった鍵盤ごとの変化もつけられます。
+Decay と Release は、耳に自然に聞こえるよう、一定の割合ずつ (デシベルで見てまっすぐに) 小さくなります。
+</p>
+<p>
+Pluck は、Sustain を無音にして、押したままでも 1 秒ほどで消えるようにした音です。
+Pad は、Attack を 0.6 秒、Release を 1.5 秒にして、ふわっと出て、ゆっくり消えるようにしてあります。
+</p>
+<p>
+  <button data-set='{}' data-font-preset="0:1" data-play="57" data-length="2500">Pluck を押したまま</button>
+  <button data-set='{}' data-font-preset="0:3" data-play="57" data-length="300">Pad を短く</button>
+  <button data-set='{}' data-font-preset="0:3" data-play="57" data-length="3000">Pad を長く</button>
+</p>
+
+<h2>フィルターと揺れ</h2>
+<p>
+リージョンごとに、高い音を削る<b>ローパスフィルター</b>をかけられます。どこから削るか (カットオフ) と、その境目を強調するか (レゾナンス) を決めます。
+カットオフは、もう 1 つのエンベロープ (<b>モジュレーションエンベロープ</b>) で時間とともに動かせます。
+Pluck は、弾いた瞬間は明るく、すぐに丸くなるように、このエンベロープでカットオフを下げています。
+</p>
+<p>
+ゆっくり揺れる波 (<b>LFO</b>) も 2 つあります。
+1 つ (ビブラート用) は高さだけを揺らし、もう 1 つは高さ、カットオフ、大きさをまとめて揺らせます。
+Pad は、鳴りはじめて 0.1 秒後から、1 秒に 5 回、半音の 8 分の 1 ほど高さを揺らしています。
+</p>
+<p>
+  <button data-set='{}' data-font-preset="0:1" data-play="45" data-length="800">Pluck (低め)</button>
+  <button data-set='{}' data-font-preset="0:3" data-play="69" data-length="2500">Pad のビブラート</button>
+</p>
+
+<h2>強さと、鍵盤以外の操作</h2>
+<p>
+弾く強さ (ベロシティ) で大きさが変わります。いちばん強いときがそのままで、半分の強さなら 6 dB (半分の振れ幅) 小さくなります。
+モジュレーションエンベロープの Attack は、強く弾くほど短くなります。
+</p>
+<p>
+  <button data-set='{}' data-font-preset="0:0" data-play="60" data-length="800" data-velocity="127">いちばん強く</button>
+  <button data-set='{}' data-font-preset="0:0" data-play="60" data-length="800" data-velocity="64">半分</button>
+  <button data-set='{}' data-font-preset="0:0" data-play="60" data-length="800" data-velocity="16">ごく弱く</button>
+</p>
+<dl>
+  <dt>ピッチベンド</dt>
+  <dd>上下に 2 半音まで高さを動かします。MIDI の RPN で、動かせる幅や細かい調律も変えられます。</dd>
+  <dt>サステインペダル (CC 64)</dt>
+  <dd>踏んでいるあいだは、鍵盤を離しても音が止まらず、ペダルを離したときにまとめて Release に入ります。</dd>
+  <dt>ボリューム (CC 7)、エクスプレッション (CC 11)、パン (CC 10)</dt>
+  <dd>ボリュームとエクスプレッションを掛け合わせたものの 3 乗が、音の大きさになります。パンは左右の振り分けです。</dd>
+  <dt>オールノートオフ (CC 123)、オールサウンドオフ (CC 120)</dt>
+  <dd>鳴っている音を、Release で、またはすぐに止めます。</dd>
+</dl>
+
+<h2>同時に鳴る音の数</h2>
+<p>
+同時に 128 音まで鳴らせます。リージョンが 2 つ重なったプリセットなら、1 つの鍵盤で 2 音を使います。
+128 音を使い切ったところで次の音が来ると、Release でもっとも消えかけている音を止めて、新しい音に回します。
+Release 中の音が 1 つもなければ、その新しい音は鳴りません。
+ハイハットの「開く」と「閉じる」のように、同時に鳴ってはおかしい音どうしは、フォントの中で同じグループにしておくと、あとの音が前の音を止めます。
+</p>
+
+<h2>アプリでの使い方のこつ</h2>
+<p class="note">
+GM 音源のような大きなフォントでも、同じファイルを使う SF2 Player どうしは、ファイルを 1 回だけ読み込んで共有します。
+ピアノ、ベース、ドラムを、同じファイルから 3 つの Generator に分けて使っても、メモリーは 1 つ分です。
+1 つの SF2 Player が鳴らすのは 1 つのプリセットだけで、MIDI のチャンネルは区別しません。楽器ごとに Generator を分けてください。
+フォントの中の「モジュレーター」(ベロシティでフィルターを開く、などの追加の決まり) は使われません。
+SF3 (サンプルを圧縮した SoundFont) は読めないので、.sf2 に変換してから使ってください。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="96"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Melody": [[0,60,110,2],[2,64,90,2],[4,67,100,2],[6,72,90,2],[8,71,110,3],[11,67,80,1],[12,64,100,4]],
+  "Chords": [[0,48,100,7],[0,55,90,7],[0,60,90,7],[0,64,90,7],[8,45,100,7],[8,52,90,7],[8,57,90,7],[8,60,90,7]],
+  "Bass line": [[0,36,120,2],[3,36,90,1],[4,43,100,2],[8,34,120,2],[11,34,90,1],[12,41,100,2],[14,43,90,2]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

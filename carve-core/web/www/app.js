@@ -153,6 +153,69 @@ el("controls").addEventListener("drop", (e) => {
   if (file) loadSampleFile(file);
 });
 
+// ---------------------------------------------------------------------------
+// An SF2 player's font: likewise, the player starts on a tiny font made in
+// Rust (soundfont::built_in: a sine, a pluck, an organ, a pad), and an .sf2
+// dropped anywhere on the page or chosen replaces it, read by the player
+// itself (carve-core's own SF2 reader). Its presets come back from the
+// worklet once audio is on; the one chosen goes to the player.
+
+const FONT_TYPES = new Set(["carveSoundFont"]);
+let font = null; // { name, bytes }, or null for the built-in one
+let fontPresets = null; // { presets: [{ name, bank, program }], bank, program }, from the worklet
+
+function sendFont() {
+  post({ type: "font", bytes: font ? font.bytes : null });
+}
+
+async function loadFontFile(file) {
+  if (!/\.sf2$/i.test(file.name)) {
+    setStatus(`${file.name}: not an .sf2 file`, true);
+    return;
+  }
+  font = { name: file.name, bytes: await file.arrayBuffer() };
+  fontPresets = null;
+  sendFont();
+  buildControls();
+  setStatus(`${file.name}: ${(font.bytes.byteLength / 1e6).toFixed(1)} MB` + (audio ? "" : " (start the audio to hear it)"));
+}
+
+function fontPanel() {
+  const div = document.createElement("div");
+  div.className = "group font-panel";
+  div.innerHTML = `<h3>SF2 font</h3><div class="row"><span class="font-name"></span>
+    <button class="load">Load SF2…</button><button class="builtin">Built-in</button></div>
+    <select class="presets" size="12"></select>
+    <div class="small">Or drop an .sf2 file anywhere here. Every key plays the chosen preset.</div>`;
+  div.querySelector(".font-name").textContent = font ? font.name : "Built-in font";
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = ".sf2";
+  picker.onchange = () => picker.files[0] && loadFontFile(picker.files[0]);
+  div.querySelector(".load").onclick = () => picker.click();
+  const builtin = div.querySelector(".builtin");
+  builtin.disabled = !font;
+  builtin.onclick = () => { font = null; fontPresets = null; sendFont(); buildControls(); };
+  const select = div.querySelector(".presets");
+  if (!fontPresets) {
+    select.append(new Option(audio ? "Reading the font…" : "Start the audio to list the presets"));
+    select.disabled = true;
+  } else {
+    for (const p of fontPresets.presets) {
+      const option = new Option(`${String(p.bank).padStart(3, "0")}:${String(p.program).padStart(3, "0")}  ${p.name}`, `${p.bank}:${p.program}`);
+      option.selected = p.bank === fontPresets.bank && p.program === fontPresets.program;
+      select.append(option);
+    }
+  }
+  select.onchange = () => {
+    const [bank, program] = select.value.split(":").map(Number);
+    fontPresets.bank = bank;
+    fontPresets.program = program;
+    post({ type: "preset", bank, program });
+  };
+  return div;
+}
+
 function buildControls() {
   const g = gen();
   const root = el("controls");
@@ -171,6 +234,7 @@ function buildControls() {
       padUp: (note) => noteOff(note),
     });
     if (SAMPLE_TYPES.has(g.type)) root.append(samplePanel());
+    if (FONT_TYPES.has(g.type)) root.append(fontPanel());
     root.append(layoutEditor.element);
     refreshControls();
     return;
@@ -509,6 +573,8 @@ document.addEventListener("drop", async (e) => {
   document.body.classList.remove("dragging");
   const file = e.dataTransfer.files[0];
   if (!file) return;
+  // An .sf2 is the SF2 player's font, not a patch.
+  if (FONT_TYPES.has(state.type) && /\.sf2$/i.test(file.name)) return loadFontFile(file);
   try {
     importText(await file.text());
     setStatus(`Imported ${file.name}.`);
@@ -534,11 +600,16 @@ async function startAudio() {
     onMessage: (m) => {
       if (m.type === "error") setStatus(m.message, true);
       else if (m.type === "ok" && status.classList.contains("error")) setStatus("");
+      else if (m.type === "presets") {
+        fontPresets = JSON.parse(m.message);
+        if (FONT_TYPES.has(state.type)) buildControls();
+      }
     },
   });
   post({ type: "bpm", bpm: state.bpm });
   post({ type: "generator", appType: state.type, patch: patch() });
   if (sample) sendSample();
+  if (font) sendFont();
   sendEffects();
   sendLoop(true);
   effectEditor?.refresh(); // the graphs at the context's own rate
@@ -582,7 +653,7 @@ const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteName = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 2);
 // Where the computer keys start, per type: the synths an octave or so up,
 // the drums at the kick.
-const KEY_BASES = { carveWavetable: 60, carveSlate: 48, carvePiano: 60, carveSampler: 60 };
+const KEY_BASES = { carveWavetable: 60, carveSlate: 48, carvePiano: 60, carveSampler: 60, carveSoundFont: 60 };
 const base = () => (state.bases[state.type] ??= KEY_BASES[state.type] ?? 36);
 const down = new Set();
 
@@ -726,6 +797,12 @@ const PATTERNS = {
     "Melody": [[0, 60, 110, 2], [2, 63, 90, 2], [4, 67, 100, 2], [6, 70, 90, 2], [8, 72, 110, 3], [11, 70, 80, 1], [12, 67, 100, 4]],
     "Chords": [[0, 48, 100, 7], [0, 55, 90, 7], [0, 60, 90, 7], [0, 63, 90, 7], [8, 44, 100, 7], [8, 51, 90, 7], [8, 56, 90, 7], [8, 60, 90, 7]],
     "Root, again and again": [0, 2, 4, 6, 8, 10, 12, 14].map((s) => [s, 60, s % 4 ? 90 : 120, 1]),
+  },
+  // The preset chosen: the built-in font's, or a dropped font's.
+  carveSoundFont: {
+    "Melody": [[0, 60, 110, 2], [2, 64, 90, 2], [4, 67, 100, 2], [6, 72, 90, 2], [8, 71, 110, 3], [11, 67, 80, 1], [12, 64, 100, 4]],
+    "Chords": [[0, 48, 100, 7], [0, 55, 90, 7], [0, 60, 90, 7], [0, 64, 90, 7], [8, 45, 100, 7], [8, 52, 90, 7], [8, 57, 90, 7], [8, 60, 90, 7]],
+    "Bass line": [[0, 36, 120, 2], [3, 36, 90, 1], [4, 43, 100, 2], [8, 34, 120, 2], [11, 34, 90, 1], [12, 41, 100, 2], [14, 43, 90, 2]],
   },
   carveGabberKick: {
     "Four on the floor": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],

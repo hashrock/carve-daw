@@ -33,6 +33,11 @@ class CarveProcessor extends AudioWorkletProcessor {
     // null for the player's built-in one. Handed to every player made for
     // a sampler.
     this.sample = null;
+    // The page's own font for an SF2 player (an .sf2's bytes), or null for
+    // the built-in one, and the preset it chose ({ bank, program }, or null
+    // for the font's first). Handed to every player made for one.
+    this.font = null;
+    this.preset = null;
     this.player2 = 0;
     this.events2 = [];
     this.held2 = new Set();
@@ -138,7 +143,41 @@ class CarveProcessor extends AudioWorkletProcessor {
     if (!this.player) return this.report("error", this.error());
     this.setEffects(this.chain);
     this.applySample();
+    this.applyFont();
     this.report("ok", "");
+  }
+
+  // The page's font and preset into an SF2 player (lib.rs cw_set_font,
+  // cw_set_preset), then its presets back to the page.
+  applyFont() {
+    if (!this.player || this.appType !== "carveSoundFont") return;
+    if (this.font) {
+      const bytes = new Uint8Array(this.font);
+      const p = this.w.cw_alloc(bytes.length);
+      new Uint8Array(this.w.memory.buffer, p, bytes.length).set(bytes);
+      const result = this.w.cw_set_font(this.player, p, bytes.length);
+      this.w.cw_dealloc(p, bytes.length);
+      if (result !== 0) {
+        this.font = null;
+        this.report("error", this.error());
+      }
+    }
+    if (this.preset && this.w.cw_set_preset(this.player, this.preset.bank, this.preset.program) !== 0) this.preset = null;
+    this.reportPresets();
+  }
+
+  reportPresets() {
+    const lp = this.w.cw_alloc(4);
+    const p = this.w.cw_font_presets(this.player, lp);
+    const len = new Uint32Array(this.w.memory.buffer, lp, 1)[0];
+    this.w.cw_dealloc(lp, 4);
+    if (!p) return;
+    // No TextDecoder in a worklet (see utf8 below): a character a byte, then
+    // UTF-8 undone, in pieces small enough to spread.
+    const bytes = new Uint8Array(this.w.memory.buffer, p, len);
+    let raw = "";
+    for (let i = 0; i < bytes.length; i += 4096) raw += String.fromCharCode(...bytes.subarray(i, i + 4096));
+    this.report("presets", decodeURIComponent(escape(raw)));
   }
 
   // The page's sample into a sampler's player (lib.rs cw_set_sample). Only
@@ -186,6 +225,19 @@ class CarveProcessor extends AudioWorkletProcessor {
         // Back to the built-in sound: a fresh player has it.
         if (!m.sample) return this.makePlayer();
         return this.applySample();
+      case "font":
+        this.font = m.bytes;
+        this.preset = null;
+        // Back to the built-in font: a fresh player has it.
+        if (!m.bytes) return this.makePlayer();
+        return this.applyFont();
+      case "preset":
+        this.preset = { bank: m.bank, program: m.program };
+        if (this.player && this.appType === "carveSoundFont") {
+          if (this.w.cw_set_preset(this.player, m.bank, m.program) !== 0) this.report("error", this.error());
+          this.reportPresets();
+        }
+        return;
       case "effects": return this.setEffects(m.chain);
       case "bpm":
         this.bpm = m.bpm;

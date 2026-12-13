@@ -15,9 +15,9 @@ Rust を書き換えれば、開いたままのページに数秒で反映され
 
 ## できること
 
-- **ジェネレーター**: Wavetable、Drum Synth、Kick Designer、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler。
+- **ジェネレーター**: Wavetable、Drum Synth、Kick Designer、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler、SF2 Player。
 - **つまみ**: アプリのパラメーター表 (名前、範囲、スキュー、既定値) から作る。既定から動かしたものは色が付き、ダブルクリックで既定に戻る。値の表示 (Hz、dB、% など) はアプリと同じ。
-- **プリセット**: アプリのファクトリープリセットがそのまま並ぶ。Wavetable は 52 個、Drum Synth は 8 個、Kick Designer は 8 個、Slate は 12 個、Electric Bass は 8 個、Modelled Piano は 6 個、Modelled Bass は 12 個、Acoustic Drums は 7 個 (Sampler は Init だけ)。
+- **プリセット**: アプリのファクトリープリセットがそのまま並ぶ。Wavetable は 52 個、Drum Synth は 8 個、Kick Designer は 8 個、Slate は 12 個、Electric Bass は 8 個、Modelled Piano は 6 個、Modelled Bass は 12 個、Acoustic Drums は 7 個 (Sampler と SF2 Player は Init だけ)。
 - **パッチの JSON**: いまのパッチを JSON で見られる。書き換えると、打つそばから音に反映される。
 - **アプリとのやり取り**:
   - 「Copy / Download .carvepreset」で、アプリのプリセットファイルの形で書き出す。`~/Library/Carve DAW/Presets/<型>/` に置けば、アプリのプリセットメニューに出る。
@@ -55,6 +55,7 @@ tests/WebGenerators.cpp   --dump-web-generators の中身
   - Modelled Bass も同じ (`carveBassModel`)。弾き方 (`style`)、Legato (`legato`)、Fretless (`fretless`) もパラメーターなので、パッチから読む。重なったノートは Legato の設定どおり、ハンマリングかスライドでつながる。
   - Acoustic Drums も同じ (`carveAcousticDrums`)。パラメーターはコンプレッサーの 6 つだけ。ドラムごとのつまみ (`kick_attack` など、28 個 × 7) とコンプのスイッチ (`compOn`) は、`PORT_INPUTS` の `Input::DrumKnobs` と `Input::Flag` で `Context::inputs` に渡す。アプリと同じく、範囲の外の値は端に寄せ、ない値は既定値にする。キットの分析データ (1.7MB) は Rust のライブラリに `include_bytes!` で入っているので、wasm も 1.7MB 大きくなった (約 5.2MB)。Web は再生用の品質 (Mid) で鳴る。
   - Sampler も同じ (`carveSampler`)。パラメーターは Level だけ。鳴らす音はパッチではなくページが持つ: プレイヤーを作ると、Rust の中で作る「はじいた弦」の音 (C3、1.5 秒。`Sample::built_in`) が入る。ページにファイルをドロップするか選ぶと、ブラウザーの `decodeAudioData` で音声にし (60 秒まで)、ワークレットが `cw_set_sample` で渡す。Rust はそれを写して持ち、全部の鍵盤でルートから高さを変えて鳴らす。ルートはページで決める (既定は C3)。音声は大きいので localStorage には残さず、読み込み直すと内蔵の音に戻る。どの型が音を取るかは `patch::SAMPLE_PLAYERS`。
+  - SF2 Player も同じ (`carveSoundFont`)。パラメーターはない。鳴らすフォントもページが持つ: プレイヤーを作ると、Rust の中で作る小さなフォント (サイン波、はじいた音、オルガン、パッドの 4 つのプリセット。`soundfont::built_in`) が入る。ページに .sf2 をドロップするか選ぶと、ワークレットがファイルのバイト列を `cw_set_font` で渡し、Rust の SF2 読み込み (`font::parse`) が読む。プリセットの一覧は、ワークレットが `cw_font_presets` の JSON を `presets` のメッセージでページに返し、ページが選んだものを `cw_set_preset` で渡す (一覧が出るのは音を出してから)。フォントは大きいので localStorage には残さない。どの型がフォントを取るかは `patch::FONT_PLAYERS`。ヘルプのボタンは `data-font-preset="bank:program"` でプリセットを選んでから鳴らせる。
 - **範囲、既定値、選択肢の名前、ファクトリープリセット**: どれもアプリの C++ が持っている。`carve-render --dump-web-generators` で `www/generators.json` に書き出し、ページも Rust (`include_str!`) もそこから読む。手で写した表はない。アプリでパラメーターかプリセットを変えたら、`./run.sh --web --refresh` で作り直してコミットする。
 - **音の出口**: AudioWorklet。ページがコンパイルした `WebAssembly.Module` をワークレットに渡し、ワークレットの中でインスタンスにする。128 フレームずつ `cw_render` を呼ぶ。読み込んだときに、ファクトリーテーブル 64 個を作っておく (約 1 秒)。
 - **道具**: wasm-bindgen も wasm-pack も使わない。Rust は `extern "C"` の cdylib、JS は手書き。要るのは `rustup target add wasm32-unknown-unknown` と python3 だけ。
@@ -166,5 +167,5 @@ Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker も移した。この
 - 移したエフェクトは 15 種類 (Bitcrusher、Low / High Pass、Distortion、Saturation、Overtop、Stereo Imager、Delay、Chorus、Phaser、Reverb、Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker)。ほかはまだ C++ のまま (上の手順で移す)。Web のエフェクトは 1 つだけで、同梱のループ素材はない (音源はジェネレーター 2 つまで)。
 - Web では、Compressor のサイドチェインに音を入れられない。Ducker は拍でしかきっかけを作れない。メーター (`KernelEffect::meters`) は Rust から返っているが、ページはまだ表示しない。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
-- 表に載っているのは Drum Synth、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler と、移したエフェクト。Sampler の表は Level だけで、アプリの Sampler と Drum Kit の画面は手組み。Acoustic Drums のアプリのパネルは、選んだパッドのつまみ (パラメーターではない) とコンプのメーターがあるので手組みのまま (表はパッドとコンプのつまみだけで、Web のパネルと「?」に使う)。Electric Bass のアプリのパネルは、取っ手をドラッグする絵でできているので手組みのまま (表は Web のパネルと「?」に使う)。Modelled Piano のアプリのパネルは、つまみが表から、その下の鍵盤が手組み。Modelled Bass も、つまみが表から、その下のネックの絵が手組み。ほかの型はまだ手で組んだパネル。
+- 表に載っているのは Drum Synth、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler、SF2 Player と、移したエフェクト。Sampler の表は Level だけで、アプリの Sampler と Drum Kit の画面は手組み。SF2 Player の表は空 (「?」のための `helpPage` だけ) で、アプリのフォントとプリセットの画面は手組み、Web は一覧を自前で出す。Acoustic Drums のアプリのパネルは、選んだパッドのつまみ (パラメーターではない) とコンプのメーターがあるので手組みのまま (表はパッドとコンプのつまみだけで、Web のパネルと「?」に使う)。Electric Bass のアプリのパネルは、取っ手をドラッグする絵でできているので手組みのまま (表は Web のパネルと「?」に使う)。Modelled Piano のアプリのパネルは、つまみが表から、その下の鍵盤が手組み。Modelled Bass も、つまみが表から、その下のネックの絵が手組み。ほかの型はまだ手で組んだパネル。
 - `CARVE_RUST_WAVETABLE` は、いまは「carve-core を入れるか」の意味になった。名前は Wavetable のままにしてある。

@@ -16,6 +16,7 @@ use carve_core::effects::{self, KernelEffect};
 use carve_core::event::{Event, TimedEvent};
 use carve_core::instrument::{Instrument, render_split};
 use carve_core::instruments;
+use carve_core::instruments::soundfont;
 use carve_core::instruments::wavetable::engine::Engine;
 use carve_core::instruments::wavetable::table;
 use serde_json::Value;
@@ -142,6 +143,10 @@ pub struct Player {
     beside: [Vec<f32>; 2],
     /// A sampler's sound (patch::SAMPLE_PLAYERS), None for the rest.
     sample: Option<Sample>,
+    /// An SF2 player's font (patch::FONT_PLAYERS), kept here for as long as
+    /// the kernel holds views into it, and the bank and program it plays.
+    font: Option<Box<soundfont::Font>>,
+    preset: (i32, i32),
 }
 
 /// Adds a second-source block to the output, leaving the buffers empty.
@@ -223,11 +228,67 @@ impl Player {
             into: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
             beside: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
             sample: None,
+            font: None,
+            preset: (0, 0),
         };
         if patch::SAMPLE_PLAYERS.contains(&app_type) {
             player.replace_sample(Sample::built_in());
         }
+        if patch::FONT_PLAYERS.contains(&app_type) {
+            player.replace_font(soundfont::built_in());
+        }
         Ok(player)
+    }
+
+    /// An SF2 player's new font, on its first preset: the kernel is handed
+    /// it before the old one goes, so no voice reads a freed region.
+    fn replace_font(&mut self, font: soundfont::Font) {
+        if let Voice::Port { kernel, .. } = &mut self.voice {
+            let font = Box::new(font);
+            self.preset = font.presets().first().map_or((0, 0), |p| (i32::from(p.bank), i32::from(p.preset)));
+            kernel.set_font(Some(font.view()), self.preset.0, self.preset.1);
+            let old = self.font.replace(font);
+            drop(old);
+        }
+    }
+
+    /// The page's own font for an SF2 player, from a dropped file's bytes.
+    /// An error for a type that plays none, or bytes that are no SF2.
+    pub fn set_font(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if self.font.is_none() {
+            return Err(format!("{} plays no SF2 font", self.app_type));
+        }
+        let font = soundfont::font::parse(bytes).ok_or("not an SF2 font this player can read (an SF3 is not)")?;
+        if font.presets().is_empty() {
+            return Err("an SF2 font without presets".into());
+        }
+        self.replace_font(font);
+        Ok(())
+    }
+
+    /// An SF2 player's preset: one its font lacks leaves the one playing.
+    pub fn set_preset(&mut self, bank: i32, program: i32) -> Result<(), String> {
+        let (Some(font), Voice::Port { kernel, .. }) = (&self.font, &mut self.voice) else {
+            return Err(format!("{} plays no SF2 font", self.app_type));
+        };
+        if font.view().preset_index(bank, program) < 0 {
+            return Err(format!("the font has no preset {bank}:{program}"));
+        }
+        self.preset = (bank, program);
+        kernel.set_font(Some(font.view()), bank, program);
+        Ok(())
+    }
+
+    /// An SF2 player's presets, as JSON for the page: `{ "presets":
+    /// [{ "name", "bank", "program" }...], "bank", "program" }` (what plays).
+    pub fn font_presets(&self) -> Option<String> {
+        let font = self.font.as_ref()?;
+        let presets: Vec<Value> = font
+            .presets()
+            .iter()
+            .map(|p| serde_json::json!({ "name": p.name(), "bank": p.bank, "program": p.preset }))
+            .collect();
+        Some(serde_json::json!({ "presets": presets, "bank": self.preset.0, "program": self.preset.1 }).to_string())
     }
 
     /// A sampler's new sound: the kernel is handed it before the old one goes,
@@ -544,8 +605,6 @@ pub extern "C" fn cw_set_patch(p: *mut Player, patch_ptr: *const u8, patch_len: 
     }
 }
 
-/// The loop's transport: running or not, and the seconds into it the next
-/// block starts at.
 /// A sampler's sound from the page: `frames` floats at `left` (and `right`,
 /// or null for mono) that the page wrote into memory from `cw_alloc`, copied
 /// here; at `rate`, played from `root`. 0 on success.
@@ -568,6 +627,60 @@ pub extern "C" fn cw_set_sample(p: *mut Player, left: *const f32, right: *const 
     }
 }
 
+/// An SF2 player's font from the page: the file's `len` bytes at `bytes`,
+/// written into memory from `cw_alloc`, read here (and kept). It plays the
+/// font's first preset. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_font(p: *mut Player, bytes: *const u8, len: usize) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else { return -1 };
+    if bytes.is_null() || len == 0 {
+        fail("no font".into());
+        return -1;
+    }
+    // SAFETY: the page passes `len` bytes at `bytes`.
+    match p.set_font(unsafe { std::slice::from_raw_parts(bytes, len) }) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+/// An SF2 player's preset. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_set_preset(p: *mut Player, bank: i32, program: i32) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else { return -1 };
+    match p.set_preset(bank, program) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
+thread_local! {
+    static FONT_PRESETS: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// An SF2 player's presets as JSON (`Player::font_presets`), UTF-8, `*len`
+/// bytes; null for a type that plays no font. Valid until the next call.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_font_presets(p: *const Player, len: *mut usize) -> *const u8 {
+    let Some(json) = (unsafe { p.as_ref() }).and_then(Player::font_presets) else { return std::ptr::null() };
+    FONT_PRESETS.with(|o| {
+        let mut o = o.borrow_mut();
+        *o = json;
+        if let Some(l) = unsafe { len.as_mut() } {
+            *l = o.len();
+        }
+        o.as_ptr()
+    })
+}
+
+/// The loop's transport: running or not, and the seconds into it the next
+/// block starts at.
 #[unsafe(no_mangle)]
 pub extern "C" fn cw_set_transport(p: *mut Player, playing: u32, time: f64) {
     if let Some(p) = unsafe { p.as_mut() } {

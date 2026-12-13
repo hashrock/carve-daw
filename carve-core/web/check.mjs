@@ -1,7 +1,9 @@
 // Headless check of the wasm the page loads (node check.mjs <wasm> [native.f32 type preset rate]):
 // every factory preset of every generator renders sound through
 // cw_render_phrase, the worklet's own calls (cw_new / cw_midi / cw_render)
-// make sound, a sampler plays a sample handed to it (cw_set_sample), and, given a native render of one preset (examples/phrase.rs),
+// make sound, a sampler plays a sample handed to it (cw_set_sample), the SF2
+// player lists and plays its built-in font's presets and reads a font handed
+// to it (cw_set_font, cw_set_preset, cw_font_presets), and, given a native render of one preset (examples/phrase.rs),
 // the wasm's matches it. Not bit for bit: carve-core calls the platform's libm
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
@@ -93,6 +95,102 @@ for (const g of generators) {
   w.cw_drop(other);
   console.log(`carveSampler with the page's sample: peak ${pk.toFixed(3)}, ${hz.toFixed(0)} Hz; a Slate refuses one ${refused !== 0}`);
   if (result !== 0 || !(Math.abs(pk - 0.25) < 0.01) || !(Math.abs(hz - 220) < 10) || refused === 0) failed++;
+}
+
+// The SF2 player: its built-in font's presets, each played; then a font
+// written here (one looped sine at 441 Hz on key 69) handed over, read by the
+// player's own SF2 reader, playing an octave down on key 57; and bytes that
+// are no font, and a Slate, refusing one.
+{
+  const fontPresets = (player) => {
+    const lp = w.cw_alloc(4), p = w.cw_font_presets(player, lp);
+    const len = new Uint32Array(w.memory.buffer, lp, 1)[0];
+    w.cw_dealloc(lp, 4);
+    return p ? JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, p, len))) : null;
+  };
+  const make = (type) => {
+    const [tp, tl] = put(type), [pp, pl] = put("{}");
+    return w.cw_new(tp, tl, pp, pl, 48000, 120);
+  };
+  const play = (player, note) => {
+    w.cw_midi(player, 0x90, note, 110, 0);
+    const left = [];
+    for (let b = 0; b < 60; b++) {
+      const n = w.cw_render(player, 128);
+      left.push(...new Float32Array(w.memory.buffer, w.cw_left(player), n));
+    }
+    w.cw_midi(player, 0x80, note, 0, 0);
+    for (let b = 0; b < 400; b++) w.cw_render(player, 128);
+    let ups = 0;
+    for (let i = 1; i < left.length; i++) if (left[i - 1] < 0 && left[i] >= 0) ups++;
+    return { pk: peak(left), hz: (ups * 48000) / left.length };
+  };
+  const hand = (player, bytes) => {
+    const p = w.cw_alloc(bytes.length);
+    new Uint8Array(w.memory.buffer, p, bytes.length).set(bytes);
+    const result = w.cw_set_font(player, p, bytes.length);
+    w.cw_dealloc(p, bytes.length);
+    return result;
+  };
+
+  const player = make("carveSoundFont");
+  const builtIn = fontPresets(player);
+  const names = builtIn.presets.map((p) => p.name).join(", ");
+  let quiet = 0;
+  for (const p of builtIn.presets) {
+    w.cw_set_preset(player, p.bank, p.program);
+    if (!(play(player, 60).pk > 0.02)) quiet++;
+  }
+  const handed = hand(player, sf2Sine());
+  const mine = fontPresets(player);
+  const { pk, hz } = play(player, 57);
+  const garbage = hand(player, new TextEncoder().encode("RIFF....not a font at all"));
+  const stillMine = fontPresets(player).presets[0]?.name;
+  w.cw_drop(player);
+  const slate = make("carveSlate");
+  const slateRefuses = hand(slate, sf2Sine()) !== 0 && fontPresets(slate) === null;
+  w.cw_drop(slate);
+  console.log(`carveSoundFont: built-in ${names} (${quiet} quiet); a handed font: ${mine?.presets.map((p) => p.name)}, ` +
+              `peak ${pk.toFixed(3)}, ${hz.toFixed(0)} Hz; garbage refused ${garbage !== 0}; a Slate refuses one ${slateRefuses}`);
+  if (builtIn.presets.length !== 4 || quiet > 0 || handed !== 0 || mine?.presets.length !== 1 || mine.presets[0].name !== "JS sine"
+      || mine.bank !== 0 || mine.program !== 5 || !(pk > 0.1) || !(Math.abs(hz - 220.5) < 10) || garbage === 0
+      || stillMine !== "JS sine" || !slateRefuses) failed++;
+}
+
+// A one-preset SF2: a looped 441 Hz sine (100 samples a cycle at 44.1 kHz),
+// root key 69, as bank 0 program 5, "JS sine".
+function sf2Sine() {
+  const out = [];
+  const u8 = (...v) => out.push(...v);
+  const u16 = (v) => u8(v & 255, (v >> 8) & 255);
+  const u32 = (v) => { u16(v & 0xffff); u16((v >>> 16) & 0xffff); };
+  const name = (s) => { for (let i = 0; i < 20; i++) u8(i < s.length ? s.charCodeAt(i) : 0); };
+  const chunk = (id, body) => { for (const c of id) u8(c.charCodeAt(0)); u32(body.length); out.push(...body); };
+  // Each piece is built on its own and then placed.
+  const piece = (f) => { const saved = out.splice(0); f(); const body = out.splice(0); out.push(...saved); return body; };
+  const frames = 800;
+  const smpl = piece(() => {
+    for (let i = 0; i < frames; i++) u16(Math.round(Math.sin((2 * Math.PI * i) / 100) * 20000) & 0xffff);
+    for (let i = 0; i < 46; i++) u16(0);
+  });
+  const pdta = piece(() => {
+    for (const c of "pdta") u8(c.charCodeAt(0));
+    chunk("phdr", piece(() => { name("JS sine"); u16(5); u16(0); u16(0); u32(0); u32(0); u32(0);
+                               name("EOP"); u16(0); u16(0); u16(1); u32(0); u32(0); u32(0); }));
+    chunk("pbag", piece(() => { u16(0); u16(0); u16(1); u16(0); }));
+    chunk("pmod", piece(() => { for (let i = 0; i < 10; i++) u8(0); }));
+    chunk("pgen", piece(() => { u16(41); u16(0); u16(0); u16(0); }));
+    chunk("inst", piece(() => { name("sine"); u16(0); name("EOI"); u16(1); }));
+    chunk("ibag", piece(() => { u16(0); u16(0); u16(2); u16(0); }));
+    chunk("imod", piece(() => { for (let i = 0; i < 10; i++) u8(0); }));
+    chunk("igen", piece(() => { u16(54); u16(1); u16(53); u16(0); u16(0); u16(0); }));
+    chunk("shdr", piece(() => { name("sine"); u32(0); u32(frames); u32(0); u32(frames); u32(44100); u8(69, 0); u16(0); u16(1);
+                               name("EOS"); for (let i = 0; i < 26; i++) u8(0); }));
+  });
+  const sdta = piece(() => { for (const c of "sdta") u8(c.charCodeAt(0)); chunk("smpl", smpl); });
+  const riff = piece(() => { for (const c of "sfbk") u8(c.charCodeAt(0)); chunk("LIST", sdta); chunk("LIST", pdta); });
+  chunk("RIFF", riff);
+  return Uint8Array.from(out);
 }
 
 // An effect after the Drum Synth's kick, as the worklet runs it: the left
