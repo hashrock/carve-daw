@@ -1,10 +1,12 @@
 #pragma once
 
 #include <functional>
-
+#include <memory>
 #include <vector>
 
 #include <juce_data_structures/juce_data_structures.h>
+
+#include "EffectPreview.h"
 
 namespace carve::plugins
 {
@@ -58,6 +60,12 @@ struct EffectDescriptor
     // Shared the sync keeps for its model id (LiveShared::effectKey): what
     // its window's meter shows. nullptr for an effect with no such meter.
     std::function<float()> (*gainReductionOf) (const juce::String& modelKey) = nullptr;
+
+    // What its window draws from a look-ahead preview of its input
+    // (EffectPreview.h), and the previewer that runs it over that input;
+    // none, and nullptr, for an effect without one.
+    EffectPreviewKind preview = EffectPreviewKind::none;
+    std::unique_ptr<EffectPreviewer> (*makePreviewer)() = nullptr;
 };
 
 // Every internal insert, in the add menu's order.

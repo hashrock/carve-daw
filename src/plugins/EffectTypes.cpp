@@ -36,6 +36,12 @@ namespace
         return [shared = LiveShared::obtain<K> (key)] { return (shared.get()->*member).load (std::memory_order_relaxed); };
     }
 
+    template <kernels::PluginKernel K, auto reduction = nullptr>
+    std::unique_ptr<EffectPreviewer> previewerOf()
+    {
+        return std::make_unique<KernelPreviewer<K, reduction>>();
+    }
+
     std::vector<EffectDescriptor> makeDescriptors()
     {
         using S = EffectSidechain;
@@ -46,17 +52,22 @@ namespace
         return {
             { "compressor", "Compressor", "Comp", MeteredCompressorPlugin::xmlTypeName, nullptr,
               S::audio, nullptr, nullptr,
-              &reductionOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb> },
+              &reductionOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb>,
+              EffectPreviewKind::dynamics,
+              &previewerOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb> },
             { BusCompressorPlugin::xmlTypeName, "Bus Compressor (parallel)", "BusComp", nullptr, nullptr,
               S::none, nullptr, nullptr,
               &reductionOf<BusCompressorKernel, &kernels::SharedType<BusCompressorKernel>::reductionDb> },
             { LimiterPlugin::xmlTypeName, "Limiter", "Limit", nullptr, nullptr,
               S::none, nullptr, nullptr,
-              &reductionOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb> },
+              &reductionOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb>,
+              EffectPreviewKind::dynamics,
+              &previewerOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb> },
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
               S::none },
             { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,
-              S::none },
+              S::none, nullptr, nullptr, nullptr,
+              EffectPreviewKind::spectrum, &previewerOf<EqualiserKernel> },
             { StereoImagerPlugin::xmlTypeName, "Stereo Imager", "Imager", nullptr, nullptr,
               S::none },
             { "lowpass", "Low / High Pass", "Filter", FilterPlugin::xmlTypeName, nullptr,

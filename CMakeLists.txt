@@ -494,6 +494,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/EffectId.h
     src/plugins/EffectTypes.h
     src/plugins/EffectTypes.cpp
+    src/plugins/EffectPreview.h
+    src/plugins/EffectPreview.cpp
     src/plugins/FactoryPresets.h
     src/plugins/FactoryPresets.cpp
     src/plugins/presets/AcousticDrumsPresets.cpp

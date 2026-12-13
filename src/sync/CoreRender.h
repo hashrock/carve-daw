@@ -17,6 +17,7 @@
 
 struct CarveAnalysis;   // carve_engine.h
 struct CarveDry;
+struct CarvePreview;
 struct CarveEngine;
 struct CarveEngineAudio;
 
@@ -203,6 +204,52 @@ private:
     juce::StringArray skipped;
     std::shared_ptr<Dry> replaying;   // kept alive while this plays it
 };
+
+// What one effect hears, rendered ahead of time by carve-core (its
+// preview.rs) for the effect's window: the look-ahead preview
+// (carve-core/docs/README.md, stage 4 item 14). The song is rewritten to play
+// only the signal reaching effect `effectId` -- on a track, a group or the
+// master -- and, beside it, track `overlayTrackId`'s (a generator id; empty
+// for none). Its own instruments, as an analysis has: prepared and destroyed
+// on the message thread, `run` on another. Never the audio thread.
+class CorePreview
+{
+public:
+    // Mono, from the song's start.
+    struct Signals
+    {
+        double sampleRate = 0.0;
+        std::vector<float> input;     // what the effect hears
+        std::vector<float> overlay;   // the overlay track's, after its fader; empty for none
+    };
+
+    // The rate previews render at: low enough to be quick, high enough for
+    // an EQ's picture to reach 16 kHz.
+    static constexpr double sampleRate = 32000.0;
+
+    // Nothing (and `error`) on failure. A bypassed effect is previewed as if
+    // it were on, so its window shows what it would do.
+    static std::unique_ptr<CorePreview> prepare (const model::Song& song, const juce::String& effectId,
+                                                 const juce::String& overlayTrackId, juce::String& error);
+    ~CorePreview();
+
+    CorePreview (const CorePreview&) = delete;
+    CorePreview& operator= (const CorePreview&) = delete;
+
+    // Renders, once.
+    std::optional<Signals> run (juce::String& error);
+
+private:
+    CorePreview() = default;
+
+    ::CarvePreview* handle = nullptr;
+};
+
+// What decides whether a preview must render again: the song's tree with the
+// previewed effect's own settings left out (turning its knobs changes what it
+// does, not what it hears), and the overlay. Equal keys, the same preview.
+std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::String& effectId,
+                               const juce::String& overlayTrackId);
 
 // carve-core playing the song on the audio device. It plays the plugins kept
 // for the song's model ids (LiveSync) -- the ones the user hears and edits,
