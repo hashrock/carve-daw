@@ -7,7 +7,7 @@
 #include "model/SampleSongs.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
-#include "sync/RenderPreroll.h"
+#include "sync/RenderFile.h"
 #include "sync/SongPlugins.h"
 #include "sync/SongTempo.h"
 #include "model/AudioFormats.h"
@@ -314,9 +314,9 @@ void stampFixedOriginationTime (const juce::File& file)
         out.write (fixedDateAndTime.toRawUTF8(), (size_t) fixedDateAndTime.length());
 }
 
-// The song as the Export window writes it (sync::CoreExport, then the trim
-// and the format of RenderPreroll.h): for a format other than a float WAV,
-// and for --game-loop.
+// The song as the Export window writes it (sync::CoreExport, then the
+// format of RenderFile.h): for a format other than a float WAV, and for
+// --game-loop.
 int renderSongFile (const juce::File& outputFile, const juce::String& name, const carve::model::Song& song)
 {
     // Render the whole song plus a second of tail.
@@ -376,9 +376,9 @@ int renderSongFile (const juce::File& outputFile, const juce::String& name, cons
 
     outputFile.deleteFile();
 
-    // Started early and trimmed afterwards: tracktion's first block is wrong
-    // whenever the graph has latency. See RenderPreroll.h.
-    const auto preroll = carve::sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
+    // Into a temporary float WAV first, then the destination from it
+    // (RenderFile.h).
+    const auto renderFile = carve::sync::startRenderFile (params.destFile);
 
     juce::String error;
     auto core = carve::sync::CoreExport::prepare (params, song, error);
@@ -387,7 +387,7 @@ int renderSongFile (const juce::File& outputFile, const juce::String& name, cons
             ;
     if (core == nullptr || core->getError().isNotEmpty())
     {
-        carve::sync::discardPreroll (preroll);
+        carve::sync::discardRenderFile (renderFile);
         std::cerr << "Render failed: " << (core != nullptr ? core->getError() : error) << "\n";
         return 1;
     }
@@ -395,7 +395,7 @@ int renderSongFile (const juce::File& outputFile, const juce::String& name, cons
         std::cout << "  left out (not carried yet): " << s << "\n";
     core.reset();
 
-    if (const auto failed = carve::sync::finishPreroll (preroll, output); failed.isNotEmpty())
+    if (const auto failed = carve::sync::finishRenderFile (renderFile, output); failed.isNotEmpty())
     {
         std::cerr << "Render failed: " << failed << "\n";
         return 1;

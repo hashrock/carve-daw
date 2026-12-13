@@ -16,9 +16,9 @@ class RenderThread : public juce::Thread
 {
 public:
     // afterRender runs here, on this thread, once the render has finished
-    // without an error or a cancel: the trim of the early start (see
-    // RenderPreroll.h), which on a long render is too much copying for the
-    // message thread. It is handed a "should I stop" to poll.
+    // without an error or a cancel: writing the destination from the
+    // render file (see RenderFile.h), which on a long render is too much
+    // copying for the message thread. It is handed a "should I stop" to poll.
     // `step` renders a block, true once done; `renderError` is then read.
     RenderThread (std::function<bool()> stepToRun, std::function<juce::String()> renderErrorToRead,
                   std::function<juce::String (std::function<bool()>)> afterRenderToRun)

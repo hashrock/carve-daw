@@ -8,7 +8,7 @@
 #include "RenderJob.h"
 #include "model/AudioFormats.h"
 #include "RenderThread.h"
-#include "sync/RenderPreroll.h"
+#include "sync/RenderFile.h"
 
 namespace carve::app
 {
@@ -19,7 +19,7 @@ namespace carve::app
 // The same render an export's stem is -- the track through its own effects,
 // with the return busses so its sends come back with it, and none of the
 // master's plugins -- run the same way (see ExportComponent for why it is a
-// thread of its own, and RenderPreroll.h for why it starts early). It renders
+// thread of its own, and RenderFile.h for its temporary file). It renders
 // the song it is handed, or `audition` in its place; onRenderingChanged
 // brackets the render, for the owner to hold playback off meanwhile.
 //
@@ -66,7 +66,7 @@ private:
     bool rendering = false;   // onRenderingChanged was told true
     std::unique_ptr<RenderJob> renderJob;
     std::unique_ptr<RenderThread> renderThread;
-    sync::PrerollRender preroll;
+    sync::RenderFile renderFile;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackBouncer)
 };

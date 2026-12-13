@@ -49,7 +49,7 @@ struct CoreRender
 std::optional<CoreRender> renderWithCore (const model::Song& song, double sampleRate, double lengthSeconds,
                                           juce::String& error, bool mastering = true);
 
-// What an export or a bounce renders, after applyPreroll (RenderPreroll.h):
+// What an export or a bounce renders, after startRenderFile (RenderFile.h):
 // the range (seconds), the rate and block size, the file, and which tracks --
 // by the names the song gives them, a generator's id, "group:<id>" or
 // "return:<id>" (a group brings the tracks that play through it, as
@@ -74,11 +74,15 @@ struct CoreExportRequest
 // those, so what comes back is only ever this track's.
 std::set<juce::String> stemTrackIds (const model::Song&, const juce::String& trackId);
 
-// An export or a bounce rendered by carve-core, as tracktion's Renderer
-// rendered it: the request after applyPreroll (RenderPreroll.h), and the
-// same file -- a float WAV of the range, from the early start, with the BWAV
-// start tracktion stamped -- so finishPreroll makes the destination exactly
-// as it did from tracktion's.
+// An export or a bounce rendered by carve-core: the request after
+// startRenderFile (RenderFile.h), written as a float WAV of the range, with
+// the range's start stamped as the BWAV time reference, for finishRenderFile
+// to make the destination from. A range from the song's start is the song
+// from its first sample, the instruments starting there with nothing run
+// before -- the same samples renderWithCore gives. A range from later in the
+// song has carve-core play a little of what leads into it first
+// (CoreExport::leadInSeconds) and throws that away, so what rings into the
+// range from just before it -- a short note, an echo -- is in it.
 //
 // Prepared and destroyed on the message thread, where the instruments are
 // made and let go of; renderNext may run on another. The Edit's plugins are
@@ -87,6 +91,10 @@ std::set<juce::String> stemTrackIds (const model::Song&, const juce::String& tra
 class CoreExport
 {
 public:
+    // How much of the song before a range that starts later carve-core
+    // plays first, and throws away.
+    static constexpr double leadInSeconds = 1.0;
+
     // Nothing, and why, when it cannot be rendered. A track carve-core does
     // not carry yet is left out of the file, said in getSkipped: there is no
     // other engine to render it. `audition`: a pattern played in Pattern
@@ -117,14 +125,12 @@ private:
     std::unique_ptr<juce::AudioFormatWriter> writer;
     juce::AudioBuffer<float> block;
     // carve-core's output not written yet: `pending` samples from the start
-    // of `rendered`. It renders on tracktion's block grid (from the range's
-    // start), so a plugin that works per block gets the same blocks.
+    // of `rendered`, which it renders in blocks of the request's size.
     juce::AudioBuffer<float> rendered;
     int pending = 0;
-    int blockSize = 0;             // tracktion's for the render
-    int nextBlock = 0;             // samples in carve-core's next block: up to the grid's next line
+    int blockSize = 0;             // the request's
     std::int64_t silentLeft = 0;   // the part of the range before the song: written as silence
-    std::int64_t latencyLeft = 0;  // what carve-core renders before the song reaches its output
+    std::int64_t latencyLeft = 0;  // the lead-in and the output's lag: rendered, not written
     std::int64_t toWrite = 0;      // samples of the file still to write
     std::int64_t total = 0;
     juce::String error;

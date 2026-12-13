@@ -846,16 +846,15 @@ bool ExportComponent::startCurrentJob()
     request.checkNodesForAudio = job.requireAudio;
     request.mastering = masteringButton.getToggleState();
 
-    // Started early and trimmed afterwards: the first block is wrong
-    // whenever the graph has latency -- the master limiter's is enough.
-    preroll = sync::applyPreroll (request.destFile, request.time, request.blockSize, request.sampleRate);
+    // Into a temporary float WAV, then the destination from it (RenderFile.h).
+    renderFile = sync::startRenderFile (request.destFile);
 
     juce::String why;
     renderJob = RenderJob::create (request, song, why);
 
     if (renderJob == nullptr)
     {
-        sync::discardPreroll (preroll);
+        sync::discardRenderFile (renderFile);
         setStatus (TRANS ("Could not build a render graph for <name>").replace ("<name>", job.label)
                        + (why.isNotEmpty() ? ": " + why : juce::String()), errorColour);
         stopRender (true);
@@ -866,14 +865,14 @@ bool ExportComponent::startCurrentJob()
     leftOut.removeDuplicates (false);
 
     renderThread = renderJob->makeThread (
-        [render = preroll, output = [this]
+        [render = renderFile, output = [this]
         {
             auto o = getRenderOutput();
             o.report = lastReport = std::make_shared<sync::RenderReport>();
             return o;
         }()] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (render, output, std::move (shouldStop));
+            return sync::finishRenderFile (render, output, std::move (shouldStop));
         });
     renderThread->startThread (juce::Thread::Priority::normal);
 
@@ -902,9 +901,10 @@ void ExportComponent::stopRender (bool deletePartialFile)
     if (deletePartialFile && currentJob < jobs.size())
         jobs[currentJob].destination.deleteFile();
 
-    // The early-started render's own file, whatever state it was left in.
-    // Gone already after a finished trim; this is for a cancel or a failure.
-    sync::discardPreroll (preroll);
+    // The render's own temporary file, whatever state it was left in. Gone
+    // already once the destination is written; this is for a cancel or a
+    // failure.
+    sync::discardRenderFile (renderFile);
 
     // An MP4's sound, when the render stopped before the encode could use it.
     if (deletePartialFile && videoDestination != juce::File())

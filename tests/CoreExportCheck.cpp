@@ -16,7 +16,7 @@
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
 #include "sync/SongTempo.h"
-#include "sync/RenderPreroll.h"
+#include "sync/RenderFile.h"
 
 namespace carve::test
 {
@@ -68,7 +68,7 @@ namespace
         params.checkNodesForAudio = false;
         params.tracks = tracks;
         params.mastering = true;
-        const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
+        const auto renderFile = sync::startRenderFile (params.destFile);
 
         const auto started = juce::Time::getMillisecondCounterHiRes();
         auto job = app::RenderJob::create (params, song, out.error);
@@ -78,9 +78,9 @@ namespace
 
         sync::RenderOutput output;
         output.bitDepth = 32;
-        auto thread = job->makeThread ([preroll, output] (std::function<bool()> shouldStop)
+        auto thread = job->makeThread ([renderFile, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (preroll, output, std::move (shouldStop));
+            return sync::finishRenderFile (renderFile, output, std::move (shouldStop));
         });
         thread->startThread();
         while (! thread->hasFinished())
@@ -202,11 +202,32 @@ namespace
                        + verdict.text + ", peak " + juce::String (toDb (peak), 1) + " dBFS ("
                        + juce::String (byCore.seconds, 2) + " s)",
                    byCore.byCore && byCore.error.isEmpty() && byCore.audio.getNumSamples() > 0 && verdict.ok);
+            return byCore;
         };
 
         const Tracks everything;
         const auto length = std::min (sync::songLengthSeconds (song) + 1.0, 30.0);
-        compare ("the mix", { 0.0, length }, everything, true);
+        const auto mix = compare ("the mix", { 0.0, length }, everything, true);
+
+        // An export from the song's start is the song from its first sample,
+        // nothing run before it: renderWithCore's render, sample for sample.
+        {
+            model::Song copy (song.state.createCopy());
+            sync::LiveSync liveSync (copy);
+            liveSync.setSampleRate (sampleRate);
+            pump (20);
+            juce::String error;
+            const auto direct = sync::renderWithCore (copy, sampleRate, length, error, true);
+            const int n = direct ? std::min (direct->audio.getNumSamples(), mix.audio.getNumSamples()) : 0;
+            float apart = n > 0 ? 0.0f : 1.0f;
+            for (int ch = 0; ch < 2 && n > 0; ++ch)
+                for (int i = 0; i < n; ++i)
+                    apart = std::max (apart, std::abs (direct->audio.getSample (ch, i) - mix.audio.getSample (ch, i)));
+            check ("the mix is the render from the song's start (" + (direct ? juce::String (toDb (apart), 1) + " dBFS apart"
+                                                                             : "no render: " + error)
+                       + ")",
+                   n > 0 && apart <= 0.0f);
+        }
         // From inside notes, which both strike again where the range starts.
         compare ("the mix from the middle", { length / 3.0, length * 2.0 / 3.0 }, everything, true);
 

@@ -212,7 +212,7 @@ impl ChannelStrip {
                 }
             };
             if !a.started {
-                // The song's preroll has long since glided here in tracktion.
+                // Starts where it is set, rather than gliding up from nothing.
                 a.left.set_current_and_target(gl);
                 a.right.set_current_and_target(gr);
                 a.started = true;

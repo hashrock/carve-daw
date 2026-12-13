@@ -24,7 +24,6 @@
 #include "plugins/UtauSinger.h"
 #include "SongPlugins.h"
 #include "plugins/VocalModelSinger.h"
-#include "RenderPreroll.h"
 #include "SongTempo.h"
 
 namespace carve::sync
@@ -80,7 +79,6 @@ namespace
         std::optional<model::Song> song;   // the song loaded next: its automation, its routing
         std::shared_ptr<const TempoSequence> tempo;   // the song's, for a kernel that reads it
         double sampleRate = 48000.0;
-        std::int64_t preroll = 0;   // samples of silence each instrument runs before the song
         // Playback (CorePlayback) rather than an export: the plugins are the
         // ones the user is playing and editing, so they are not reset,
         // primed, switched to non-realtime or deinitialised, and they are
@@ -118,12 +116,10 @@ namespace
         std::optional<TempoSequence::Position> tempoPosition;
 
         double sampleRate = 48000.0;
-        int maxBlock = 0;
         std::vector<juce::MidiMessage> midi;
         std::int64_t position = 0;   // samples rendered: the edit time of the next block
         bool effect = false;         // processes the block in place, rather than writing it
-        bool primed = false;         // run through what an export runs before the song (prime)
-        std::vector<float> primeLeft, primeRight;   // prime's silence, made in prepare
+        bool primed = false;         // started over for the render (prime)
         bool hearsSidechain = false;          // the song gives it a sidechain source
         std::vector<plugins::SidechainWire> wires;   // a core plugin's, from its tree
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
@@ -346,8 +342,7 @@ namespace
                 instance->monitor.emplace (*instance->monitorShared);
                 instance->midiPointers.reserve (1024);
             }
-        instance->position = host.playback ? 0 : -host.preroll;
-        instance->primed = host.playback;   // playback starts where it is, with nothing to throw away
+        instance->primed = host.playback;   // playback starts where it is
         instance->host = &host;
         instance->playback = host.playback;
         return instance;
@@ -370,22 +365,15 @@ namespace
         // real time: reset, and fed silence until it gives silence back
         // (HostedInstance::startOver, which a render of tracktion's has done
         // already if this one follows it at once).
+        // That is not for any file's sake but so that what playback left in
+        // the plugin -- the same instance -- is not in the render. Carve's
+        // own plugins are the render's own, prepared afresh.
         if (i.hosted != nullptr)
         {
             if (i.enabled)
                 i.hosted->startOver();
             else
                 i.hosted->takeStartOverPending();
-        }
-
-        // An export starts early and throws the start away, so an instrument
-        // has run that much silence before the song: a resampler's phase, say,
-        // depends on it. Run the same here.
-        while (i.position < 0)
-        {
-            std::fill (i.primeLeft.begin(), i.primeLeft.end(), 0.0f);
-            std::fill (i.primeRight.begin(), i.primeRight.end(), 0.0f);
-            render (&i, nullptr, 0, i.primeLeft.data(), i.primeRight.data(), (uint32_t) std::min<std::int64_t> (i.maxBlock, -i.position));
         }
     }
 
@@ -429,8 +417,8 @@ namespace
     }
 
     // Where the next block is in the song. An export only ever plays on, so
-    // this is where the count already is -- after prime, which runs the
-    // silence before the song first, as render would have.
+    // this is where the count already is -- after prime, as render would
+    // have started the plugin over first.
     void locate (void* instance, std::int64_t sample)
     {
         auto& i = *static_cast<Instance*> (instance);
@@ -754,7 +742,7 @@ namespace
     }
 
     // The rest of prepare: what both kinds of plugin do the same.
-    void prepareCommon (Instance& i, double sampleRate, uint32_t maxBlock)
+    void prepareCommon (Instance& i, double sampleRate)
     {
         // shouldUseFineGrainAutomation: automation (curves or modifiers)
         // makes tracktion read a plugin's parameters every 128 samples.
@@ -771,13 +759,7 @@ namespace
 
         // The rest is audio, and waits for the first block (prime): this
         // runs on the message thread, which a mix analysis must not hold up
-        // for what can take a few hundred milliseconds of rendering. Its
-        // buffers are made here, as the render must not allocate.
-        if (! i.playback)
-        {
-            i.primeLeft.assign ((size_t) maxBlock, 0.0f);
-            i.primeRight.assign ((size_t) maxBlock, 0.0f);
-        }
+        // for what can take a few hundred milliseconds of rendering.
     }
 
     void prepareCore (Instance& i, double sampleRate, uint32_t maxBlock)
@@ -861,7 +843,6 @@ namespace
     {
         auto& i = *static_cast<Instance*> (instance);
         i.sampleRate = sampleRate;
-        i.maxBlock = (int) maxBlock;
         if (! hasPlugin (i))
             return;
         i.midi.reserve (1024);
@@ -871,7 +852,7 @@ namespace
             prepareCore (i, sampleRate, maxBlock);
         else
             prepareHosted (i, sampleRate, maxBlock);
-        prepareCommon (i, sampleRate, maxBlock);
+        prepareCommon (i, sampleRate);
     }
 
     uint32_t latency (void* instance)
@@ -941,8 +922,6 @@ namespace
         return host;
     }
 
-    // `preroll`: the silence an export's instruments run before the song
-    // (Host::preroll); unset, what a render from the song's start runs.
     // carve-core's one host table, pointing at theHost(). Once, from
     // whichever thread gets here first.
     bool installHost (juce::String& error)
@@ -966,8 +945,7 @@ namespace
     }
 
     // `host` set up for `song`, as a render other than playback has it.
-    void pointHostAt (Host& host, const model::Song& song, double sampleRate, bool playback,
-                      std::optional<std::int64_t> preroll)
+    void pointHostAt (Host& host, const model::Song& song, double sampleRate, bool playback)
     {
         host.song = song;
         host.tempo = std::make_shared<const TempoSequence> (tempoSequenceOf (song));
@@ -976,17 +954,11 @@ namespace
         // Playback goes on with what the last song left playing; anything
         // else starts with nothing.
         host.live = playback ? host.playbackLive : std::make_shared<LiveInstances>();
-        // An export's preroll (RenderPreroll.h), plus the blocks tracktion's
-        // renderer runs before even that (NodeRenderContext's
-        // numPreRenderBlocks): everything an instrument hears before the song.
-        const auto preRenderBlocks = (std::int64_t) (sampleRate / 2 / exportBlock + 1);
-        host.preroll = preroll.value_or (getPrerollSamples ((int) exportBlock, sampleRate) + preRenderBlocks * exportBlock);
     }
 
-    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false,
-                     std::optional<std::int64_t> preroll = {})
+    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false)
     {
-        pointHostAt (theHost(), song, sampleRate, playback, preroll);
+        pointHostAt (theHost(), song, sampleRate, playback);
         return installHost (error);
     }
 }
@@ -1134,17 +1106,9 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
         return nullptr;
     }
 
-    // How tracktion's renderer starts (NodeRenderContext): pre-render
-    // blocks before the range, the first half with the transport stopped,
-    // the second playing the song -- here, carve-core playing from there,
-    // and the instruments run through the first half as silence (with the
-    // song's start, when that is later). Its blocks are on the same grid.
     const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSize);
-    const auto preRenderBlocks = (std::int64_t) (rate / 2 / (double) blockSize + 1);
     const auto start = toSamples (params.time.getStart(), rate);
-    const auto playsFrom = start - preRenderBlocks / 2 * blockSize;
-    const auto stoppedFor = (preRenderBlocks - preRenderBlocks / 2) * blockSize;
-    if (! useHostFor (song, rate, error, false, stoppedFor + std::max<std::int64_t> (0, -playsFrom)))
+    if (! useHostFor (song, rate, error))
         return nullptr;
 
     std::unique_ptr<CoreExport> out (new CoreExport());
@@ -1162,21 +1126,19 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
         return nullptr;
     }
 
-    // The file tracktion would write: the range and as much again as the
-    // output lags, less that lag from the front (NodeRenderContext), from the
-    // range's start -- before the song, silence.
+    // The range, from its start -- before the song, silence. carve-core
+    // plays from the range's start, or a lead-in before it (leadInSeconds)
+    // when the range starts later in the song; that, and as much as its
+    // output lags the song by, is rendered and not written.
     const auto latency = (std::int64_t) carve_engine_latency (out->engine);
-    const auto seekTo = std::max<std::int64_t> (0, playsFrom);
+    const auto playsFrom = std::max<std::int64_t> (0, start - toSamples (leadInSeconds, rate));
     out->total = toSamples (params.time.getLength() + (double) latency / rate, rate)
                  - latency;
     out->toWrite = out->total;
     out->silentLeft = std::max<std::int64_t> (0, -start);
-    // What carve-core plays before the range, then its output's lag.
-    out->latencyLeft = std::max<std::int64_t> (0, start) - seekTo + latency;
+    out->latencyLeft = std::max<std::int64_t> (0, start) - playsFrom + latency;
     out->blockSize = (int) blockSize;
-    const auto offGrid = (int) ((seekTo - playsFrom) % blockSize);
-    out->nextBlock = offGrid > 0 ? (int) blockSize - offGrid : (int) blockSize;
-    carve_engine_seek (out->engine, (double) seekTo / rate);
+    carve_engine_seek (out->engine, (double) playsFrom / rate);
     carve_engine_set_playing (out->engine, 1);
 
     juce::StringPairArray metadata;
@@ -1232,7 +1194,7 @@ bool CoreExport::renderNext()
     {
         if (pending == 0)
         {
-            const int len = std::exchange (nextBlock, blockSize);
+            const int len = blockSize;
             carve_engine_process (audio, rendered.getWritePointer (0), rendered.getWritePointer (1), (uint32_t) len);
             const int drop = (int) std::min<std::int64_t> (latencyLeft, len);
             latencyLeft -= drop;
@@ -1390,7 +1352,7 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::Strin
         return nullptr;
 
     std::unique_ptr<CorePreview> preview (new CorePreview());
-    pointHostAt (preview->own->host, *r.song, sampleRate, false, std::nullopt);
+    pointHostAt (preview->own->host, *r.song, sampleRate, false);
 
     // The instruments carve_preview_new makes on this thread are this
     // preview's host's, whatever the message thread does with theHost().

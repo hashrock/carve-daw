@@ -13,14 +13,14 @@ namespace carve::app
 {
 
 // One file of an export or a bounce, rendered by carve-core
-// (sync::CoreExport) into the early-started float WAV RenderPreroll.h trims;
-// what follows -- the trim, normalising, the format -- is the caller's.
+// (sync::CoreExport) into the temporary float WAV of RenderFile.h; what
+// follows -- normalising, the format -- is the caller's.
 //
 // Made and destroyed on the message thread; the thread it makes runs it.
 class RenderJob
 {
 public:
-    // `request` after applyPreroll. Nothing, and why, when it cannot be
+    // `request` after startRenderFile. Nothing, and why, when it cannot be
     // rendered. `audition`: the pattern a bounce in Pattern mode plays.
     static std::unique_ptr<RenderJob> create (const sync::CoreExportRequest& request, const model::Song& song,
                                               juce::String& error,

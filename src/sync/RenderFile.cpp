@@ -1,4 +1,4 @@
-#include "RenderPreroll.h"
+#include "RenderFile.h"
 #include "SongTempo.h"
 
 #include "plugins/Loudness.h"
@@ -8,18 +8,10 @@
 namespace carve::sync
 {
 
-juce::int64 getPrerollSamples (int blockSize, double sampleRate)
+RenderFile startRenderFile (juce::File& destFile)
 {
-    const auto block = (juce::int64) juce::jmax (1, blockSize);
-    const auto wanted = juce::jmax ((juce::int64) std::ceil (sampleRate * 0.5), 2 * block);
-    return (wanted + block - 1) / block * block;
-}
-
-PrerollRender applyPreroll (juce::File& destFile, juce::Range<double>& time, int blockSize, double sampleRate)
-{
-    PrerollRender render;
+    RenderFile render;
     render.destination = destFile;
-    render.prerollSamples = getPrerollSamples (blockSize, sampleRate);
 
     // In the temporary folder, not beside the destination. It was beside it
     // once, but inside the App Sandbox a destination picked in a save panel
@@ -32,12 +24,11 @@ PrerollRender applyPreroll (juce::File& destFile, juce::Range<double>& time, int
                             .getNonexistentSibling (false);
 
     destFile = render.renderFile;
-    time = time.withStart (time.getStart() - (double) render.prerollSamples / sampleRate);
     return render;
 }
 
-juce::String finishPreroll (const PrerollRender& render, const RenderOutput& output,
-                            std::function<bool()> shouldStop)
+juce::String finishRenderFile (const RenderFile& render, const RenderOutput& output,
+                               std::function<bool()> shouldStop)
 {
     const juce::SharedResourcePointer<model::AudioFormats> formats;
     std::unique_ptr<juce::AudioFormatReader> reader (formats->getWavFormat()->createReaderFor (
@@ -45,17 +36,16 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
 
     if (reader == nullptr)
     {
-        discardPreroll (render);
+        discardRenderFile (render);
         return "could not read the rendered audio back";
     }
 
-    const auto available = juce::jmax ((juce::int64) 0, reader->lengthInSamples - render.prerollSamples);
-    const auto keep = output.exactLength >= 0 ? output.exactLength : available;
+    const auto keep = output.exactLength >= 0 ? output.exactLength : reader->lengthInSamples;
     const auto numChannels = (int) reader->numChannels;
     const auto sampleRate = reader->sampleRate;
 
     // An encoder's input: float WAV, in the temporary folder for the reason
-    // the render file is (see applyPreroll).
+    // the render file is (see startRenderFile).
     const bool encoded = output.encode != nullptr;
     auto* format = output.format != nullptr && ! encoded ? output.format : formats->getWavFormat();
     const auto bitDepth = encoded ? 32 : output.bitDepth;
@@ -69,21 +59,14 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
 
     if (out == nullptr)
     {
-        discardPreroll (render);
+        discardRenderFile (render);
         return "could not write " + written.getFileName();
     }
 
     // What the renderer stamped on its file -- the BWF chunk, with the time
-    // the render starts at -- carried over, so the destination has it as a
-    // direct render would. That start is the preroll's, earlier than the
-    // range by exactly what is being cut, so it moves forward by the same.
-    // Then whatever the caller asked for on top.
+    // the render starts at -- carried over, then whatever the caller asked
+    // for on top.
     auto metadata = reader->metadataValues;
-
-    if (const auto key = juce::String (juce::WavAudioFormat::bwavTimeReference); metadata.containsKey (key))
-        metadata.set (key, juce::String (juce::jmax ((juce::int64) 0,
-                                                     metadata[key].getLargeIntValue() + render.prerollSamples)));
-
     metadata.addArray (output.metadata);
 
     auto options = juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate)
@@ -100,7 +83,7 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
     if (writer == nullptr)
     {
         out.reset();
-        discardPreroll (render);
+        discardRenderFile (render);
         written.deleteFile();
         return "could not write " + format->getFormatName() + " at these settings";
     }
@@ -125,7 +108,7 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
                 break;
 
             const auto n = (int) juce::jmin ((juce::int64) chunk, keep - done);
-            reader->read (&buffer, 0, n, render.prerollSamples + done, true, true);
+            reader->read (&buffer, 0, n, done, true, true);
             loudness.process (buffer.getArrayOfReadPointers(), numChannels, n);
             truePeak.process (buffer.getArrayOfReadPointers(), numChannels, n);
             done += n;
@@ -171,7 +154,7 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
         {
             writer.reset();
             reader.reset();
-            discardPreroll (render);
+            discardRenderFile (render);
             written.deleteFile();
             return "cancelled";
         }
@@ -181,7 +164,7 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
         // Past the end of what was rendered -- only when an exact length asks
         // for a sample or so more than the render rounded to -- reads as
         // silence, which is what the song has there.
-        ok = reader->read (&buffer, 0, n, render.prerollSamples + done, true, true);
+        ok = reader->read (&buffer, 0, n, done, true, true);
 
         if (ok && gain != 1.0)
             buffer.applyGain (0, n, (float) gain);
@@ -239,7 +222,7 @@ juce::String finishPreroll (const PrerollRender& render, const RenderOutput& out
     return {};
 }
 
-void discardPreroll (const PrerollRender& render)
+void discardRenderFile (const RenderFile& render)
 {
     render.renderFile.deleteFile();
 }

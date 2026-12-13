@@ -15,42 +15,23 @@
 namespace carve::sync
 {
 
-// Renders that start early and throw the start away.
-//
-// This began as a workaround for tracktion's renderer, which carve-core's
-// export replaced; exports still start early, so that a file comes out
-// exactly as it did. What follows is why it was needed then.
-//
-// tracktion's renderer gets the first block of a render wrong whenever the
-// graph has latency -- the master limiter's lookahead is enough. It drops the
-// latency's worth of samples off the front of the output, as it should, but
-// the first block's audio arrives a further latency late, and the second
-// block is on time again. A sound at the very start of a render therefore
-// comes out as a stretch of silence, then that sound late, then a jump back
-// into place: a click about 10ms in for a 512-sample block. Nothing in
-// Renderer::Parameters reaches this, and the code is the same upstream.
-//
-// So the render starts some blocks before the range that was asked for, into
-// a temporary file beside the destination, and once it is done everything but
-// the early part is written into the destination. The broken first block is
-// in the part that is thrown away; what is kept is exactly the range asked
-// for, sample for sample what it would have been had the renderer been right.
-//
-// The early part plays whatever the song has there -- nothing before the
-// start of the song, or what leads into a loop range. tracktion already
-// pre-rolls a little before every render to settle the graph, with the
-// transport playing, so a range never started from cold anyway.
+// A render goes to a temporary file first, and the destination is written
+// from it once the render is done.
 //
 // The temporary file is always 32-bit float WAV, whatever the destination
 // is to be. Writing the destination is then the one and only conversion: to
-// the bit depth asked for (exactly what the renderer would have written,
-// since it converts from the same floats with the same writer), or to Ogg
-// Vorbis without first being rounded to integers.
-struct PrerollRender
+// the bit depth asked for, to Ogg Vorbis without first being rounded to
+// integers, or to an encoder's input -- and loudness normalising, which needs
+// the whole file measured before the first sample is written, works from it.
+//
+// (Renders once also started some blocks before the range and threw that
+// away, for tracktion's renderer, which got the first block wrong whenever
+// the graph had latency. carve-core's export has no such fault, and starts
+// where the range does.)
+struct RenderFile
 {
     juce::File destination;   // where the finished file ends up
     juce::File renderFile;    // what the renderer actually writes
-    juce::int64 prerollSamples = 0;
 
     // What params.audioFormat points into: held for as long as the render
     // is. Shared rather than a SharedResourcePointer, which a render that
@@ -63,7 +44,7 @@ struct PrerollRender
 // index into OggVorbisAudioFormat::getQualityOptions(), 192 kbps.
 inline constexpr int defaultOggQualityIndex = 6;
 
-// What a finished render measured, filled in by finishPreroll when asked.
+// What a finished render measured, filled in by finishRenderFile when asked.
 struct RenderReport
 {
     double lufsAsRendered = -INFINITY;   // integrated, BS.1770
@@ -112,27 +93,19 @@ struct RenderOutput
                                 const std::function<bool()>& shouldStop)> encode;
 };
 
-// How many samples early a render starts: whole blocks, at least half a
-// second and at least two blocks, so a graph latency of up to about half a
-// second -- far more than a lookahead limiter, as much as a linear-phase EQ --
-// still leaves the broken block inside what is cut.
-juce::int64 getPrerollSamples (int blockSize, double sampleRate);
+// Points `destFile` at a temporary float WAV file for the render to write:
+// a CoreExportRequest's, before it is prepared.
+RenderFile startRenderFile (juce::File& destFile);
 
-// Moves the start of `time` (seconds) back by the preroll and points
-// `destFile` at a temporary float WAV file: a CoreExportRequest's, before
-// it is prepared.
-PrerollRender applyPreroll (juce::File& destFile, juce::Range<double>& time, int blockSize, double sampleRate);
-
-// Once the render has finished: writes everything after the preroll from the
-// render file into the destination, as `output` says, then deletes the
-// render file. Returns an error, or empty on success. Safe on any thread.
-// shouldStop, if given, is asked between chunks; a stop leaves neither file
-// and returns an error.
-juce::String finishPreroll (const PrerollRender&, const RenderOutput&,
-                            std::function<bool()> shouldStop = {});
+// Once the render has finished: writes the render file into the
+// destination, as `output` says, then deletes the render file. Returns an
+// error, or empty on success. Safe on any thread. shouldStop, if given, is
+// asked between chunks; a stop leaves neither file and returns an error.
+juce::String finishRenderFile (const RenderFile&, const RenderOutput&,
+                               std::function<bool()> shouldStop = {});
 
 // Throws a render away -- cancelled or failed -- leaving neither file.
-void discardPreroll (const PrerollRender&);
+void discardRenderFile (const RenderFile&);
 
 //==============================================================================
 // Game loops: a file that plays the song from its start to the end of its

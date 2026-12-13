@@ -15,7 +15,7 @@
 #include "RenderThread.h"
 #include "export/AudioEncoder.h"
 #include "export/VideoEncoder.h"
-#include "sync/RenderPreroll.h"
+#include "sync/RenderFile.h"
 
 namespace carve::app
 {
@@ -253,10 +253,9 @@ private:
     // with the result.
     juce::StringArray leftOut;
 
-    // The file being rendered starts early and is trimmed into its
-    // destination once done (see RenderPreroll.h); this is that render's
-    // temporary file and how much of it to cut.
-    sync::PrerollRender preroll;
+    // The file being rendered goes to a temporary file, written into its
+    // destination once done (see RenderFile.h); this is that file.
+    sync::RenderFile renderFile;
 
     // The second half of an MP4 export: the encode, on a thread of its own,
     // from the WAV the render left in `videoAudio` to `videoDestination`.

@@ -17,7 +17,7 @@
 #include "plugins/ReferencePlayerKernel.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
-#include "sync/RenderPreroll.h"
+#include "sync/RenderFile.h"
 #include "ManualAudioDevice.h"
 
 namespace carve::test
@@ -67,7 +67,7 @@ namespace
         params.time = { 0.0, length };
         params.checkNodesForAudio = false;
         params.mastering = true;
-        const auto preroll = sync::applyPreroll (params.destFile, params.time, params.blockSize, params.sampleRate);
+        const auto renderFile = sync::startRenderFile (params.destFile);
         juce::String error;
         auto job = app::RenderJob::create (params, song, error);
         juce::AudioBuffer<float> out;
@@ -75,9 +75,9 @@ namespace
             return out;
         sync::RenderOutput output;
         output.bitDepth = 32;
-        auto thread = job->makeThread ([preroll, output] (std::function<bool()> shouldStop)
+        auto thread = job->makeThread ([renderFile, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (preroll, output, std::move (shouldStop));
+            return sync::finishRenderFile (renderFile, output, std::move (shouldStop));
         });
         thread->startThread();
         while (! thread->hasFinished())
@@ -417,9 +417,11 @@ namespace
                 if (most < heardApart)
                     heardApart = most, heardLag = lag;
             }
-        // An export starts its plugins early (RenderPreroll.h): an LFO that
-        // runs on its own is somewhere else in its cycle by the song's start.
-        // Where the samples differ, the loudness of every 0.1 s still agrees.
+        // Both start the instruments at the song's start, with nothing run
+        // before, so most songs agree sample for sample (an LFO that runs on
+        // its own is at the same place in its cycle). Some still differ --
+        // one of the sample songs does -- and there the loudness of every
+        // 0.1 s still agrees.
         double loudnessApart = 0.0;
         for (int from = 0; from + 4800 <= std::min (alone.getNumSamples(), length - heardLag); from += 4800)
             for (int ch = 0; ch < 2; ++ch)

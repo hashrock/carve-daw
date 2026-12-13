@@ -416,8 +416,8 @@ set(CARVE_CORE_SOURCES
     src/sync/TempoSequence.h
     src/sync/TempoSequence.cpp
     src/sync/TriggerContent.cpp
-    src/sync/RenderPreroll.h
-    src/sync/RenderPreroll.cpp
+    src/sync/RenderFile.h
+    src/sync/RenderFile.cpp
     src/sync/VorbisComments.h
     src/sync/VorbisComments.cpp
     src/plugins/DistortionPlugin.h

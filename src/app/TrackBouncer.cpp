@@ -60,7 +60,7 @@ juce::String TrackBouncer::start (const model::Generator& generator, juce::Range
     request.checkNodesForAudio = true;   // a silent bounce is a mistake, not a loop
     request.mastering = mastering;
 
-    preroll = sync::applyPreroll (request.destFile, request.time, request.blockSize, request.sampleRate);
+    renderFile = sync::startRenderFile (request.destFile);
     juce::String why;
     renderJob = RenderJob::create (request, song, why, audition);
 
@@ -74,9 +74,9 @@ juce::String TrackBouncer::start (const model::Generator& generator, juce::Range
     output.bitDepth = 24;
 
     renderThread = renderJob->makeThread (
-        [render = preroll, output] (std::function<bool()> shouldStop)
+        [render = renderFile, output] (std::function<bool()> shouldStop)
         {
-            return sync::finishPreroll (render, output, std::move (shouldStop));
+            return sync::finishRenderFile (render, output, std::move (shouldStop));
         });
     renderThread->startThread (juce::Thread::Priority::normal);
 
@@ -102,7 +102,7 @@ void TrackBouncer::stop (bool deleteFile)
     if (deleteFile)
         destination.deleteFile();
 
-    sync::discardPreroll (preroll);
+    sync::discardRenderFile (renderFile);
 
     if (onRenderingChanged)
         onRenderingChanged (false);
