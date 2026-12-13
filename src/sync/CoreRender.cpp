@@ -1308,13 +1308,15 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, cons
     // one there is (LiveShared), and a render beside it would run it on
     // another thread at another rate. Their tracks are silent here, their
     // effects pass the sound through.
+    const auto hosted = [] (const juce::String& key)
+    { return plugins::LiveShared::findObject<plugins::HostedInstance> (key) != nullptr; };
     std::set<juce::String> externalGenerators, externalEffects;
     for (const auto& generator : copy.getGenerators())
-        if (generator.isPlugin())
+        if (hosted (plugins::LiveShared::instrumentKey (generator.getId())))
             externalGenerators.insert (generator.getId());
-    forEachEffect (copy, [&externalEffects] (model::Effect effect)
+    forEachEffect (copy, [&externalEffects, &hosted] (model::Effect effect)
     {
-        if (effect.isExternal())
+        if (hosted (plugins::LiveShared::effectKey (effect.getId())))
             externalEffects.insert (effect.getId());
     });
     const auto withoutExternal = [&externalEffects] (const juce::var& effects)
