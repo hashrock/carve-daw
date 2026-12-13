@@ -1,6 +1,6 @@
 //! A C interface to the Wavetable synth alone (not the player), for a host
 //! that keeps its own sequencer, parameters and editor and only wants the
-//! sound: carve-daw's WavetablePlugin, behind its CARVE_RUST_WAVETABLE option.
+//! sound: carve-daw's WavetableKernel (src/kernels/wavetable/RustWavetableEngine.h).
 //! Declared in include/carve_wavetable.h; keep the two in step.
 //!
 //! It mirrors carve-daw's `wt::Engine` (src/kernels/wavetable/WavetableEngine.h):

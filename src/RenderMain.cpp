@@ -5,9 +5,7 @@
 #include "plugins/PluginHost.h"
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
-#ifdef CARVE_RUST_WAVETABLE
- #include "sync/CoreRender.h"
-#endif
+#include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
 #include "sync/RenderPreroll.h"
 #include "sync/SongPlugins.h"
@@ -435,7 +433,6 @@ int renderSongToWav (const carve::model::Song& song, const juce::File& outputFil
     // it renders at.
     carve::sync::fillLiveShared (song, nullptr, 0.0);
 
-   #ifdef CARVE_RUST_WAVETABLE
     if (outputFile.hasFileExtension ("json"))
     {
         juce::String error;
@@ -494,7 +491,6 @@ int renderSongToWav (const carve::model::Song& song, const juce::File& outputFil
                   << outputFile.getFullPathName() << "\n";
         return 0;
     }
-   #endif
 
     return renderSongFile (outputFile, song.getName(), song);
 }

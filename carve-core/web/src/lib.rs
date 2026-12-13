@@ -29,7 +29,7 @@ use patch::Kind;
 pub const MAX_BLOCK: usize = 2048;
 
 enum Voice {
-    /// The engine the app's Wavetable runs (CARVE_RUST_WAVETABLE), driven
+    /// The engine the app's Wavetable runs, driven
     /// as the plugin drives it: new settings whenever the patch moves.
     Wavetable {
         engine: Box<Engine>,

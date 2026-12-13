@@ -41,8 +41,6 @@
 namespace carve::test
 {
 
-#ifdef CARVE_RUST_WAVETABLE
-
 namespace
 {
     struct Result
@@ -2009,7 +2007,5 @@ int runRustPortChecks()
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;
 }
-
-#endif
 
 } // namespace carve::test

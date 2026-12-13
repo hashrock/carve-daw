@@ -298,7 +298,6 @@ private:
     // (their own instances of the plugins it plays), and puts it back after.
     void updateCoreSuspension();
 
-   #ifdef CARVE_RUST_WAVETABLE
     // Mix Check (MixCheckWindow.h): carve-core's analysis of the song,
     // redone after each edit while the window is open.
     std::unique_ptr<MixCheckWindow> mixCheckWindow;
@@ -314,7 +313,6 @@ private:
     bool coreMonitors = true;
     bool startCorePlayback();
     void reloadCorePlayback();
-   #endif
     void coreSongChanged();
     void mixCheckSongChanged();
 

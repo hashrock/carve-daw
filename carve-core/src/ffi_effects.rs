@@ -1,5 +1,5 @@
 //! A C interface to carve-core's ported effects (effects/), for carve-daw's
-//! kernels::RustPort under CARVE_RUST_WAVETABLE: the app keeps its plugin
+//! kernels::RustPort: the app keeps its plugin
 //! shell, parameters and editor, and only the sound (and the editor's graphs)
 //! come from here. Declared in include/carve_effects.h; keep the two in step.
 //!

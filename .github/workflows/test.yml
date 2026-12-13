@@ -93,8 +93,7 @@ jobs:
       - name: Check type branches
         run: python3 scripts/check-type-branches.py
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       # 1G is room for all of this job's targets: -O1 with no -g (the flags
@@ -231,8 +230,7 @@ jobs:
           key: deps-fuzz-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-fuzz-${{ runner.os }}-${{ github.repository }}-
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache

@@ -11,21 +11,18 @@
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "app/RenderJob.h"
- #include "plugins/LiveShared.h"
- #include "plugins/MasterAnalyzerKernel.h"
- #include "plugins/ReferencePlayerKernel.h"
- #include "sync/CoreRender.h"
- #include "sync/LiveSync.h"
- #include "sync/RenderPreroll.h"
- #include "ManualAudioDevice.h"
-#endif
+#include "app/RenderJob.h"
+#include "plugins/LiveShared.h"
+#include "plugins/MasterAnalyzerKernel.h"
+#include "plugins/ReferencePlayerKernel.h"
+#include "sync/CoreRender.h"
+#include "sync/LiveSync.h"
+#include "sync/RenderPreroll.h"
+#include "ManualAudioDevice.h"
 
 namespace carve::test
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 namespace
 {
     constexpr double sampleRate = 48000.0;
@@ -691,6 +688,5 @@ int runNoteOffPlaybackChecks()
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
-#endif
 
 } // namespace carve::test

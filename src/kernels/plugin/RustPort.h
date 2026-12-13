@@ -8,9 +8,7 @@
 
 #include "PluginKernel.h"
 
-#ifdef CARVE_RUST_WAVETABLE
- #include <carve_effects.h>
-#endif
+#include <carve_effects.h>
 
 namespace carve::kernels
 {
@@ -104,8 +102,6 @@ struct PortBridgeOfT<K>
 {
     using type = typename K::PortBridge;
 };
-
-#ifdef CARVE_RUST_WAVETABLE
 
 template <typename K>
 class RustPort
@@ -296,7 +292,5 @@ inline bool portGraph (const char* pluginType, const char* graph, std::span<cons
         && carve_fx_graph (pluginType, graph, parameterValues.data(), parameterValues.size(),
                            sampleRate, xs.data(), ys.data(), xs.size());
 }
-
-#endif
 
 } // namespace carve::kernels

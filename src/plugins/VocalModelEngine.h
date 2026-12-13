@@ -6,9 +6,7 @@
 
 #include "voice/VocalModel.h"
 
-#ifdef CARVE_RUST_WAVETABLE
 struct CarveVocal;
-#endif
 
 namespace carve::plugins
 {
@@ -26,10 +24,7 @@ public:
     enum class Backend { rust, cpp };
 
     // What the app plays: the port.
-    static constexpr Backend defaultBackend =
-       #ifdef CARVE_RUST_WAVETABLE
-        Backend::rust;
-       #endif
+    static constexpr Backend defaultBackend = Backend::rust;
 
     VocalModelEngine (double sampleRate, const voice::vocal::Options&, Backend);
     ~VocalModelEngine();
@@ -68,9 +63,7 @@ private:
     Room room;
     std::array<float, 512> mono {};
 
-   #ifdef CARVE_RUST_WAVETABLE
     CarveVocal* port = nullptr;                    // Backend::rust
-   #endif
 };
 
 } // namespace carve::plugins

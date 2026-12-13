@@ -129,7 +129,7 @@ std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc);
 
 // The frames of the osc's imported table as the state keeps them (before
 // Table::build normalises them), or none if it plays a factory table. For a
-// synth that builds its own copy of the table (CARVE_RUST_WAVETABLE).
+// synth that builds its own copy of the table (carve-core's).
 std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc);
 
 // Reads a WAV (or AIFF, FLAC...) into the state as the osc's table: the

@@ -18,15 +18,12 @@
 #include "model/SampleSongs.h"
 #include "model/SongBundle.h"
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "plugins/LiveShared.h"
- #include "sync/CoreRender.h"
-#endif
+#include "plugins/LiveShared.h"
+#include "sync/CoreRender.h"
 
 namespace carve::app
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 namespace
 {
     // The bar's transport over carve-core's playback.
@@ -60,7 +57,6 @@ namespace
         sync::CorePlayback& playback;
     };
 }
-#endif
 
 //==============================================================================
 // The recent songs, in the same properties file. juce::RecentlyOpenedFilesList
@@ -174,9 +170,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onOpenMixer = [this] { openMixer(); };
     transportBar->onOpenVideo = [this] { openVideo(); };
     transportBar->onOpenAnalyzer = [this] { openAnalyzer(); };
-   #ifdef CARVE_RUST_WAVETABLE
     transportBar->onOpenMixCheck = [this] { openMixCheck(); };
-   #endif
     transportBar->onPlayModeChanged = [this] (bool on)
     {
         // Kept in the song, so it opens this way again -- unless this is
@@ -421,14 +415,12 @@ MainComponent::~MainComponent()
 {
     song.state.removeListener (this);
     transportBar->getTransport().stop();
-   #ifdef CARVE_RUST_WAVETABLE
     // Before the song whose plugins it plays, and before the bar stops
     // pointing at it.
     transportBar->getTransport().use (nullptr);
     midiInput->setOtherEngine (nullptr);
     coreTransport.reset();
     corePlayback.reset();
-   #endif
 }
 
 void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
@@ -533,7 +525,6 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 
 void MainComponent::coreSongChanged()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     // Every change in one message-loop tick is one reload: a fader dragged,
     // or an undo replaying several changes, writes the song many times.
     if (corePlayback == nullptr || std::exchange (coreReloadPending, true))
@@ -544,10 +535,8 @@ void MainComponent::coreSongChanged()
         if (safe != nullptr)
             safe->reloadCorePlayback();
     });
-   #endif
 }
 
-#ifdef CARVE_RUST_WAVETABLE
 bool MainComponent::startCorePlayback()
 {
     juce::String error;
@@ -596,7 +585,6 @@ void MainComponent::reloadCorePlayback()
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
 }
-#endif
 
 void MainComponent::checkForMissingMedia()
 {
@@ -1580,7 +1568,6 @@ void MainComponent::openMixer()
 
 void MainComponent::updateCoreSuspension()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (corePlayback == nullptr)
         return;
     const bool rendering = bouncing || exportingSong;
@@ -1589,19 +1576,16 @@ void MainComponent::updateCoreSuspension()
     corePlayback->setSuspended (rendering);
     if (! rendering)
         reloadCorePlayback();
-   #endif
 }
 
 void MainComponent::updatePeakSources()
 {
     PeakSource source;
-   #ifdef CARVE_RUST_WAVETABLE
     if (corePlayback != nullptr)
         source = [this] (const juce::String& id, const void* reader)
         {
             return corePlayback != nullptr ? corePlayback->takePeaks (id, reader) : std::nullopt;
         };
-   #endif
     transportBar->setPeakSource (source);
     if (mixerWindow != nullptr)
         mixerWindow->setPeakSource (source);
@@ -1636,13 +1620,10 @@ void MainComponent::openAnalyzer()
 
 void MainComponent::mixCheckSongChanged()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (mixCheckWindow != nullptr)
         mixCheckWindow->songChanged();
-   #endif
 }
 
-#ifdef CARVE_RUST_WAVETABLE
 void MainComponent::openMixCheck()
 {
     if (mixCheckWindow != nullptr)
@@ -1688,7 +1669,6 @@ void MainComponent::openMixCheck()
     mixCheckWindow = std::make_unique<MixCheckWindow> (std::move (snapshot), std::move (seek),
                                                        std::move (onClose), std::move (keyHandler));
 }
-#endif
 
 // What the reference player plays follows the song: the soloed reference
 // track's clips, at their places (from the first of them in Pattern mode, as

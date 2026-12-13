@@ -358,7 +358,7 @@ carve-daw のブランチ `carve-core-bridge` (ワークツリーは `.claude/wo
     - iPad (`scripts/appstore-ios.sh`): オンにした (2026-12-13)。`aarch64-apple-ios` でビルドし、同じく `_carve_engine_free` を確かめる。手元で `--check-only` (開発用の署名) が通った。実機には入れていない。
     - Windows (`.github/workflows/windows.yml`) と Linux (`.github/workflows/build-linux.yml`、`scripts/package-linux.sh`): オンにした (2026-12-13)。CI で carve-core の `--core --demo` と `--check-rust-ports` を回す。Linux は package-linux.sh が `carve_engine_free` を確かめる。Windows は exe にシンボルが無いので、`--check-rust-ports` が「carve-core が無い」と言わないことで確かめる。
     - `THIRD_PARTY_NOTICES.txt` の Rust の節は、どの配布版にも入る書き方にし、Rust の標準ライブラリも足した。リンクするクレートは、どのターゲットでも同じ (`cargo tree --no-default-features`)。
-    - **C++ の予備の実装**: Rust に移したカーネル (Wavetable、Bitcrusher、Filter、移植中のエフェクト) は、`CARVE_RUST_WAVETABLE` が OFF のビルドのために C++ も残している。配布版がすべてオンになったので、消すには次が要る: (1) オプションをなくして cargo を必須にする (test.yml、no-pch.yml、fuzz、nightly の各ジョブにも Rust を入れる)、(2) `#ifdef CARVE_RUST_WAVETABLE` の分岐 (src と tests で 44 か所) を片付ける、(3) `--check-rust-ports` が比べる相手がなくなるので、比べる元の C++ を `carve-core/reference/` に移すか、検査を Rust 同士の回帰に替える。エフェクトの移植が終わってからまとめてやるのがよい。
+    - **C++ の予備の実装**: (1) オプションはなくなった。carve-core はいつもリンクする (2026-12-13、`CARVE_RUST_WAVETABLE` を消した)。(2) `#ifdef CARVE_RUST_WAVETABLE` の分岐と、carve-core のないビルドのための C++ の道 (`Ported<K> = K`、アプリの C++ の Wavetable とテーブル、検査の「carve-core が要る」の代わり) も消した。(3) 移した C++ のカーネルそのものは、`--check-rust-ports` が比べる元としてまだ残している。消すなら、比べる元を `carve-core/reference/` に移すか、検査を Rust 同士の回帰に替える。
 
 **段階 2: プラグインを tracktion から切り離す**
 

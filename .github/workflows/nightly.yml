@@ -65,8 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
@@ -94,8 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache
@@ -120,8 +118,7 @@ jobs:
       - name: Install LLVM
         run: brew install llvm
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set up ccache

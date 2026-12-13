@@ -772,169 +772,150 @@ target_link_libraries(carve-kernels PRIVATE
     juce::juce_recommended_warning_flags)
 carve_strict_warnings(carve-kernels)
 
-# Experiment: the Wavetable synth's sound from carve-core, a Rust port of
-# src/kernels/wavetable (bit-exact with the C++ built without FMA), linked as
-# a static library. WavetablePlugin then plays wt::rust::Engine
-# (src/kernels/wavetable/RustWavetableEngine.h) in place of wt::Engine; the
-# parameters, state, presets and editor are unchanged. Off by default: it
-# needs cargo; carve-core is in carve-core/. Wired up for macOS (arm64, x86_64
-# and universal), iOS, Linux and Windows (MSVC); built and run on the Apple
-# ones so far, the others only compiled for (cargo --target).
-#
-#   cmake -B build-rust -DCARVE_RUST_WAVETABLE=ON
 # carve-core (the Rust engine in carve-core/) is what plays, exports and
-# analyses every song (M3 stage 3 item 13): the option is kept for the
-# scripts that still pass it, and can no longer be off. Needs cargo.
-option(CARVE_RUST_WAVETABLE "Link carve-core, the engine that plays the song (needs cargo)" ON)
-if(NOT CARVE_RUST_WAVETABLE)
-    message(FATAL_ERROR "CARVE_RUST_WAVETABLE must be ON: carve-core is the only engine. Install Rust (https://rustup.rs).")
+# analyses every song (M3), with the Rust ports of the generators and
+# effects: built with cargo (https://rustup.rs) and linked as a static
+# library, always. Wired up for macOS (arm64, x86_64 and universal), iOS,
+# Linux and Windows (MSVC).
+set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/carve-core" CACHE PATH "carve-core's sources (the Rust engine, in this repository)")
+# release: the sound as shipped. dev: unoptimised, and the library then
+# aborts on any allocation inside its audio-thread entry points
+# (assert_no_alloc), the Rust counterpart of CARVE_REALTIME_SCOPE.
+set(CARVE_RUST_PROFILE "release" CACHE STRING "cargo profile for carve-core (release or dev)")
+find_program(CARVE_CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
+if(NOT EXISTS "${CARVE_CORE_DIR}/Cargo.toml")
+    message(FATAL_ERROR "carve-core: none at CARVE_CORE_DIR (${CARVE_CORE_DIR})")
 endif()
-if(CARVE_RUST_WAVETABLE)
-    set(CARVE_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/carve-core" CACHE PATH "carve-core's sources (the Rust engine, in this repository)")
-    # release: the sound as shipped. dev: unoptimised, and the library then
-    # aborts on any allocation inside its audio-thread entry points
-    # (assert_no_alloc), the Rust counterpart of CARVE_REALTIME_SCOPE.
-    set(CARVE_RUST_PROFILE "release" CACHE STRING "cargo profile for carve-core (release or dev)")
-    find_program(CARVE_CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
-    if(NOT EXISTS "${CARVE_CORE_DIR}/Cargo.toml")
-        message(FATAL_ERROR "CARVE_RUST_WAVETABLE: no carve-core at CARVE_CORE_DIR (${CARVE_CORE_DIR})")
-    endif()
 
-    # One Rust target per architecture built; several are joined with lipo.
-    # In the build directory, so checkouts and carve-core's own builds do not
-    # wait on each other's cargo lock or overwrite each other's library.
-    set(_rust_dir "${CMAKE_BINARY_DIR}/carve-core-target")
-    set(_rust_env)
-    if(CARVE_IOS)
-        if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
-            set(_rust_triples aarch64-apple-ios-sim)
-        else()
-            set(_rust_triples aarch64-apple-ios)
-        endif()
-        list(APPEND _rust_env "IPHONEOS_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
-    elseif(APPLE)
-        set(_rust_archs ${CMAKE_OSX_ARCHITECTURES})
-        if(NOT _rust_archs)
-            set(_rust_archs ${CMAKE_HOST_SYSTEM_PROCESSOR})
-        endif()
-        set(_rust_triples)
-        foreach(_arch IN LISTS _rust_archs)
-            if(_arch STREQUAL "arm64")
-                list(APPEND _rust_triples aarch64-apple-darwin)
-            else()
-                list(APPEND _rust_triples ${_arch}-apple-darwin)
-            endif()
-        endforeach()
-        # Else the linker warns that each Rust object is for a newer macOS.
-        list(APPEND _rust_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
-    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MSVC)
-        string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _rust_arch)
-        if(_rust_arch MATCHES "^(arm64|aarch64)$")
-            set(_rust_arch aarch64)
-        elseif(_rust_arch MATCHES "^(amd64|x86_64|x64)$")
-            set(_rust_arch x86_64)
-        else()
-            message(FATAL_ERROR "CARVE_RUST_WAVETABLE: no Rust target for ${CMAKE_SYSTEM_PROCESSOR}")
-        endif()
-        # MSVC: Rust links the release DLL runtime (msvcrt), CMake's default
-        # (/MD) for a release build; a debug build (/MDd) links, with a
-        # warning that two runtimes are in play.
-        if(MSVC)
-            set(_rust_triples ${_rust_arch}-pc-windows-msvc)
-        else()
-            set(_rust_triples ${_rust_arch}-unknown-linux-gnu)
-        endif()
-        unset(_rust_arch)
+# One Rust target per architecture built; several are joined with lipo.
+# In the build directory, so checkouts and carve-core's own builds do not
+# wait on each other's cargo lock or overwrite each other's library.
+set(_rust_dir "${CMAKE_BINARY_DIR}/carve-core-target")
+set(_rust_env)
+if(CARVE_IOS)
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        set(_rust_triples aarch64-apple-ios-sim)
     else()
-        message(FATAL_ERROR "CARVE_RUST_WAVETABLE is wired up for macOS, iOS, Linux and Windows (MSVC) only")
+        set(_rust_triples aarch64-apple-ios)
     endif()
-    # What cargo names the static library.
-    if(MSVC)
-        set(_rust_lib_name carve_core.lib)
-    else()
-        set(_rust_lib_name libcarve_core.a)
+    list(APPEND _rust_env "IPHONEOS_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+elseif(APPLE)
+    set(_rust_archs ${CMAKE_OSX_ARCHITECTURES})
+    if(NOT _rust_archs)
+        set(_rust_archs ${CMAKE_HOST_SYSTEM_PROCESSOR})
     endif()
-
-    if(CARVE_RUST_PROFILE STREQUAL "dev")
-        set(_rust_profile_dir debug)
-    else()
-        set(_rust_profile_dir ${CARVE_RUST_PROFILE})
-    endif()
-
-    set(_rust_libs)
-    set(_rust_commands)
-    foreach(_triple IN LISTS _rust_triples)
-        list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/${_rust_lib_name}")
-        list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS ${_rust_env}
-            "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE} --no-default-features
-            --manifest-path "${CARVE_CORE_DIR}/Cargo.toml" --target ${_triple} --target-dir "${_rust_dir}")
+    set(_rust_triples)
+    foreach(_arch IN LISTS _rust_archs)
+        if(_arch STREQUAL "arm64")
+            list(APPEND _rust_triples aarch64-apple-darwin)
+        else()
+            list(APPEND _rust_triples ${_arch}-apple-darwin)
+        endif()
     endforeach()
-    list(LENGTH _rust_libs _rust_count)
-    if(_rust_count GREATER 1)
-        set(CARVE_RUST_LIB "${_rust_dir}/universal/libcarve_core.a")
-        list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E make_directory "${_rust_dir}/universal"
-                                   COMMAND lipo -create ${_rust_libs} -output "${CARVE_RUST_LIB}")
+    # Else the linker warns that each Rust object is for a newer macOS.
+    list(APPEND _rust_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MSVC)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _rust_arch)
+    if(_rust_arch MATCHES "^(arm64|aarch64)$")
+        set(_rust_arch aarch64)
+    elseif(_rust_arch MATCHES "^(amd64|x86_64|x64)$")
+        set(_rust_arch x86_64)
     else()
-        set(CARVE_RUST_LIB "${_rust_libs}")
+        message(FATAL_ERROR "carve-core: no Rust target for ${CMAKE_SYSTEM_PROCESSOR}")
     endif()
-
-    # Cargo knows what it depends on, but a custom command has to be told:
-    # every .rs and the manifests, globbed again at each build so a new file
-    # counts too. Cargo itself then decides how much to rebuild.
-    file(GLOB_RECURSE _rust_sources CONFIGURE_DEPENDS
-        "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
-    add_custom_command(OUTPUT "${CARVE_RUST_LIB}"
-        ${_rust_commands}
-        DEPENDS ${_rust_sources}
-        COMMENT "cargo build carve-core (${_rust_triples}, ${CARVE_RUST_PROFILE})"
-        USES_TERMINAL
-        VERBATIM)
-    add_custom_target(carve-core-rust DEPENDS "${CARVE_RUST_LIB}")
-
-    # What rustc says the library needs (cargo rustc --crate-type staticlib
-    # -- --print native-static-libs), less what every program links anyway:
-    # Accelerate on Apple, for vDSP's FFT (elsewhere carve-core ports JUCE's
-    # fallback FFT, as JUCE uses there). Built without carve-core's "device"
-    # feature, so its audio output (cpal) and player are left out: the app
-    # has its own device.
-    if(APPLE)
-        set(_rust_link "-framework Accelerate")
-    elseif(MSVC)
-        # synchronization: std's Mutex and Condvar wait with WaitOnAddress.
-        # rustc links it as a raw-dylib, which a static library does not
-        # carry, so --print native-static-libs leaves it out.
-        set(_rust_link ntdll userenv ws2_32 dbghelp synchronization)
+    # MSVC: Rust links the release DLL runtime (msvcrt), CMake's default
+    # (/MD) for a release build; a debug build (/MDd) links, with a
+    # warning that two runtimes are in play.
+    if(MSVC)
+        set(_rust_triples ${_rust_arch}-pc-windows-msvc)
     else()
-        set(_rust_link pthread dl m rt util gcc_s)
+        set(_rust_triples ${_rust_arch}-unknown-linux-gnu)
     endif()
-    add_library(carve-core-rust-lib STATIC IMPORTED GLOBAL)
-    set_target_properties(carve-core-rust-lib PROPERTIES
-        IMPORTED_LOCATION "${CARVE_RUST_LIB}"
-        INTERFACE_INCLUDE_DIRECTORIES "${CARVE_CORE_DIR}/include"
-        INTERFACE_LINK_LIBRARIES "${_rust_link}")
-    add_dependencies(carve-core-rust-lib carve-core-rust)
-
-    target_sources(carve-kernels PRIVATE
-        src/kernels/wavetable/RustWavetableEngine.h
-        src/kernels/wavetable/RustWavetableEngine.cpp)
-    # PUBLIC: WavetablePlugin.h's members depend on it, so every source that
-    # includes it has to agree. Defined only when on (the sources test it
-    # with #ifdef), so an off build's compile lines -- and ccache's hits --
-    # are those of a tree without the option.
-    target_compile_definitions(carve-kernels PUBLIC CARVE_RUST_WAVETABLE=1)
-    target_link_libraries(carve-kernels PUBLIC carve-core-rust-lib)
-    unset(_rust_dir)
-    unset(_rust_env)
-    unset(_rust_archs)
-    unset(_rust_triples)
-    unset(_rust_profile_dir)
-    unset(_rust_libs)
-    unset(_rust_commands)
-    unset(_rust_count)
-    unset(_rust_sources)
-    unset(_rust_lib_name)
-    unset(_rust_link)
+    unset(_rust_arch)
+else()
+    message(FATAL_ERROR "carve-core is wired up for macOS, iOS, Linux and Windows (MSVC) only")
 endif()
+# What cargo names the static library.
+if(MSVC)
+    set(_rust_lib_name carve_core.lib)
+else()
+    set(_rust_lib_name libcarve_core.a)
+endif()
+
+if(CARVE_RUST_PROFILE STREQUAL "dev")
+    set(_rust_profile_dir debug)
+else()
+    set(_rust_profile_dir ${CARVE_RUST_PROFILE})
+endif()
+
+set(_rust_libs)
+set(_rust_commands)
+foreach(_triple IN LISTS _rust_triples)
+    list(APPEND _rust_libs "${_rust_dir}/${_triple}/${_rust_profile_dir}/${_rust_lib_name}")
+    list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS ${_rust_env}
+        "${CARVE_CARGO}" build --lib --quiet --jobs 8 --profile ${CARVE_RUST_PROFILE} --no-default-features
+        --manifest-path "${CARVE_CORE_DIR}/Cargo.toml" --target ${_triple} --target-dir "${_rust_dir}")
+endforeach()
+list(LENGTH _rust_libs _rust_count)
+if(_rust_count GREATER 1)
+    set(CARVE_RUST_LIB "${_rust_dir}/universal/libcarve_core.a")
+    list(APPEND _rust_commands COMMAND ${CMAKE_COMMAND} -E make_directory "${_rust_dir}/universal"
+                               COMMAND lipo -create ${_rust_libs} -output "${CARVE_RUST_LIB}")
+else()
+    set(CARVE_RUST_LIB "${_rust_libs}")
+endif()
+
+# Cargo knows what it depends on, but a custom command has to be told:
+# every .rs and the manifests, globbed again at each build so a new file
+# counts too. Cargo itself then decides how much to rebuild.
+file(GLOB_RECURSE _rust_sources CONFIGURE_DEPENDS
+    "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
+add_custom_command(OUTPUT "${CARVE_RUST_LIB}"
+    ${_rust_commands}
+    DEPENDS ${_rust_sources}
+    COMMENT "cargo build carve-core (${_rust_triples}, ${CARVE_RUST_PROFILE})"
+    USES_TERMINAL
+    VERBATIM)
+add_custom_target(carve-core-rust DEPENDS "${CARVE_RUST_LIB}")
+
+# What rustc says the library needs (cargo rustc --crate-type staticlib
+# -- --print native-static-libs), less what every program links anyway:
+# Accelerate on Apple, for vDSP's FFT (elsewhere carve-core ports JUCE's
+# fallback FFT, as JUCE uses there). Built without carve-core's "device"
+# feature, so its audio output (cpal) and player are left out: the app
+# has its own device.
+if(APPLE)
+    set(_rust_link "-framework Accelerate")
+elseif(MSVC)
+    # synchronization: std's Mutex and Condvar wait with WaitOnAddress.
+    # rustc links it as a raw-dylib, which a static library does not
+    # carry, so --print native-static-libs leaves it out.
+    set(_rust_link ntdll userenv ws2_32 dbghelp synchronization)
+else()
+    set(_rust_link pthread dl m rt util gcc_s)
+endif()
+add_library(carve-core-rust-lib STATIC IMPORTED GLOBAL)
+set_target_properties(carve-core-rust-lib PROPERTIES
+    IMPORTED_LOCATION "${CARVE_RUST_LIB}"
+    INTERFACE_INCLUDE_DIRECTORIES "${CARVE_CORE_DIR}/include"
+    INTERFACE_LINK_LIBRARIES "${_rust_link}")
+add_dependencies(carve-core-rust-lib carve-core-rust)
+
+target_sources(carve-kernels PRIVATE
+    src/kernels/wavetable/RustWavetableEngine.h
+    src/kernels/wavetable/RustWavetableEngine.cpp)
+target_link_libraries(carve-kernels PUBLIC carve-core-rust-lib)
+unset(_rust_dir)
+unset(_rust_env)
+unset(_rust_archs)
+unset(_rust_triples)
+unset(_rust_profile_dir)
+unset(_rust_libs)
+unset(_rust_commands)
+unset(_rust_count)
+unset(_rust_sources)
+unset(_rust_lib_name)
+unset(_rust_link)
 
 # The kernels ported to carve-core (kernels/plugin/RustPort.h): compiled
 # without fused multiply-adds in every build, so the C++ reference is the same
@@ -983,10 +964,8 @@ set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
 # The model, sync and plugin sources: everything the three engine targets
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
-if(CARVE_RUST_WAVETABLE)
-    # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
-    target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp)
-endif()
+# The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
+target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp)
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.
@@ -1876,7 +1855,7 @@ endif()
 # Its own JUCE with plugin hosting on, whatever CARVE_PLUGIN_HOSTING says.
 #
 #   cmake --build build --target carve-core-host-probe --parallel 8
-if(CARVE_RUST_WAVETABLE AND APPLE AND NOT CARVE_IOS)
+if(APPLE AND NOT CARVE_IOS)
     juce_add_gui_app(carve-core-host-probe
         PRODUCT_NAME "carve-core-host-probe"
         BUNDLE_ID    "com.hashrock.carve.core-host-probe"
@@ -1897,11 +1876,11 @@ endif()
 
 # carve-lab: a playground for seeing what a mix knob does without listening
 # (src/app/lab/LabComponent.h). A song rendered once keeping its tracks' dry
-# signals, then re-rendered from them at every knob turn. Needs carve-core.
+# signals, then re-rendered from them at every knob turn.
 #
 #   cmake --build build --target carve-lab --parallel 8
 #   build/carve-lab_artefacts/Release/carve-lab.app/Contents/MacOS/carve-lab <song.carve>
-if(CARVE_RUST_WAVETABLE AND NOT CARVE_IOS)
+if(NOT CARVE_IOS)
     juce_add_gui_app(carve-lab
         PRODUCT_NAME "carve-lab"
         BUNDLE_ID    "com.hashrock.carve.lab"

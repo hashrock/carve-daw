@@ -37,9 +37,7 @@
 #include "PluginIds.h"
 #include "WavetablePlugin.h"
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "kernels/wavetable/RustWavetableEngine.h"
-#endif
+#include "kernels/wavetable/RustWavetableEngine.h"
 
 namespace carve::plugins
 {
@@ -150,9 +148,7 @@ namespace
             for (int osc = 0; osc < 2; ++osc)
             {
                 auto& exchange = shared.tables[(size_t) osc];
-               #ifdef CARVE_RUST_WAVETABLE
                 auto table = wt::rust::loadTable (state, osc).synth;
-               #endif
                 if (table != exchange.get())
                     exchange.publish (std::move (table));
             }

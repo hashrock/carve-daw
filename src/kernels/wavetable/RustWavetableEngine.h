@@ -12,10 +12,9 @@
 #include "WavetableDsp.h"
 
 // The Wavetable synth from carve-core (Rust, carve-core/), with the
-// interface of wt::Engine, so WavetablePlugin can play either. Built only with
-// CARVE_RUST_WAVETABLE (CMakeLists.txt): an experiment in moving the engine
-// to Rust one generator at a time. carve-core's port is bit-exact with the C++
-// built without FMA contraction (its reference/wavetable/).
+// interface of wt::Engine: what WavetableKernel plays. carve-core's port is
+// bit-exact with the C++ built without FMA contraction (its
+// reference/wavetable/).
 //
 // The parameters, state, presets and editor stay the C++ kernel's; only the
 // sound comes from Rust. The plugin turns the state into wt::Settings as

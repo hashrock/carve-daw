@@ -92,21 +92,25 @@ DSP が別のファイルに分かれているもの (`GabberKickDsp`、`PianoMo
 App Store の制約 (JIT 禁止、バンドル外のコードを読み込まない) には何も触れない。devhost のツールは
 iOS では作られない。
 
-## 実験: Wavetable を Rust (carve-core) で鳴らす
+## Wavetable を Rust (carve-core) で鳴らす
 
-`-DCARVE_RUST_WAVETABLE=ON` (既定は OFF) で、WavetablePlugin の音だけを carve-core
-(このリポジトリの `carve-core/`、`CARVE_CORE_DIR` で変更可) の Rust 版に差し替える。パラメータ・状態・プリセット・
-エディタは C++ のまま。cargo が要る。macOS、iOS、Linux、Windows (MSVC) に配線してある。Linux と Windows は CI でビルドとテストをしている。
+Wavetable の音は carve-core (このリポジトリの `carve-core/`、`CARVE_CORE_DIR` で変更可) の Rust 版で鳴る。
+パラメータ・状態・プリセット・エディタは C++ のまま。carve-core はどのビルドでもリンクする
+(以前は `CARVE_RUST_WAVETABLE` というオプションで選べたが、いまは無い)。cargo が要る。
+macOS、iOS、Linux、Windows (MSVC) に配線してある。C++ のエンジン (`wt::Engine`) は、
+`carve-wavetable-host` (devhost)、テスト、`carve-core/reference/wavetable` が使う。
 
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_RUST_WAVETABLE=ON
+cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target carve-render --parallel 8    # cargo も一緒に走る (.rs を直すと再リンク)
 ```
 
+以下は Wavetable を最初に移したとき (2026-12) の記録。
+
 - `src/kernels/wavetable/RustWavetableEngine.h/.cpp`: wt::Engine と同じ形のアダプタ。C の関数
   (carve-core の `include/carve_wavetable.h`) を呼ぶだけ。テーブルは carve-core 側でも同じ元
-  (取り込んだフレーム、またはファクトリー番号) から作り、`TableExchangeOf` で音声スレッドへ渡す。
-  エディタが描く C++ のテーブルはそのまま残る (テーブルのメモリは 2 倍)。
+  (取り込んだフレーム、またはファクトリー番号) から作り、`Exchange` で音声スレッドへ渡す。
+  エディタは carve-core のテーブルのフレームを覗いて描く (`wt::rust::viewTable`)。
 - `CARVE_RUST_PROFILE=dev` にすると、Rust 側の音声スレッドの入口で確保したら abort する (assert_no_alloc)。
 - 比べ方: C++ を `-ffp-contract=off` でビルドすると、Rust 版とビットまで一致した (2026-12、
   `--audition-presets <dir> Wavetable` の 52 本と、取り込みテーブルを使う `--state`)。出荷ビルド

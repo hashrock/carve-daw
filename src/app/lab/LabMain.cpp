@@ -1,8 +1,6 @@
 // carve-lab: a playground for seeing what a mix knob does (LabComponent.h).
 //
 //   carve-lab <song.carve>
-//
-// Only in a build with carve-core (CARVE_RUST_WAVETABLE).
 
 #include <iostream>
 

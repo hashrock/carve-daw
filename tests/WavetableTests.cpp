@@ -565,8 +565,7 @@ TEST_CASE ("Wavetable: the engine writes its block, mono as the two sides mixed"
     CHECK (worst < 1.0e-6);
 }
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "kernels/wavetable/RustWavetableEngine.h"
+#include "kernels/wavetable/RustWavetableEngine.h"
 
 // With carve-core playing, the editor draws views of its tables instead of
 // tables of its own: they must show what the C++ table would, and keep
@@ -596,4 +595,3 @@ TEST_CASE ("Wavetable: views of carve-core's tables show the C++ tables' frames"
         CHECK (worst < 1.0e-4f);   // -80 dB: nothing a drawing can show
     }
 }
-#endif

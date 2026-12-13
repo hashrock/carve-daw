@@ -2,8 +2,6 @@
 #include "AudioDevices.h"
 #include "AppSettings.h"
 
-#ifdef CARVE_RUST_WAVETABLE
-
 #include <atomic>
 
 #include "TouchUi.h"
@@ -186,5 +184,3 @@ void MixCheckWindow::storeBounds()
 }
 
 } // namespace carve::app
-
-#endif

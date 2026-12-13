@@ -8,9 +8,7 @@
 #include "../plugin/PluginKernel.h"
 #include "WavetableEngine.h"
 #include "WavetableParams.h"
-#ifdef CARVE_RUST_WAVETABLE
- #include "RustWavetableEngine.h"
-#endif
+#include "RustWavetableEngine.h"
 
 namespace carve::kernels::wt
 {
@@ -40,10 +38,8 @@ public:
     // hand, and the web draws a control per parameter and choice.
     static const layout::EditorLayout editorLayout;
 
-   #ifdef CARVE_RUST_WAVETABLE
     using SynthEngine = rust::Engine;
     using SynthTable = rust::RustTable;
-   #endif
 
     struct Shared
     {

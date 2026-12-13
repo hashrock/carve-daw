@@ -11,7 +11,6 @@
 namespace carve::plugins
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 // The port reads a LoopView as carve_effects.h's CarveFxLoop.
 static_assert (offsetof (kernels::breakslicer::LoopView, left) == offsetof (CarveFxLoop, left)
                && offsetof (kernels::breakslicer::LoopView, right) == offsetof (CarveFxLoop, right)
@@ -22,7 +21,6 @@ static_assert (offsetof (kernels::breakslicer::LoopView, left) == offsetof (Carv
                && offsetof (kernels::breakslicer::LoopView, slices) == offsetof (CarveFxLoop, slices)
                && offsetof (kernels::breakslicer::LoopView, rate) == offsetof (CarveFxLoop, rate)
                && sizeof (kernels::breakslicer::LoopView) == sizeof (CarveFxLoop));
-#endif
 
 namespace
 {

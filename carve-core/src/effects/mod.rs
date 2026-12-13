@@ -1,6 +1,6 @@
 //! carve-daw's built-in effects, ported from its C++ kernels (src/kernels/)
 //! one at a time. Each is the same arithmetic as the kernel it replaces, so
-//! the app can play the port (CARVE_RUST_WAVETABLE, through ffi_effects) and
+//! the app plays the port (through ffi_effects) and
 //! the web playground can play the very same code.
 //!
 //! A port takes the kernel's parameters as the kernel does: one f32 per

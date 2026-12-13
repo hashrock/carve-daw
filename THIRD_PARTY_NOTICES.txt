@@ -306,9 +306,8 @@ carve-core's Rust crates
 ------------------------
 
 carve-core, Carve's own engine in Rust (carve-core/ in the source tree, part
-of Carve DAW), is linked into the builds made with the CMake option
-CARVE_RUST_WAVETABLE: every distributed build is one (macOS, the Mac App
-Store, the iPad, Windows and Linux). It links the Rust standard library and
+of Carve DAW), is linked into every build (macOS, the Mac App Store, the
+iPad, Windows and Linux). It links the Rust standard library and
 these crates from crates.io. Each is offered under the MIT licence (some also
 under Apache-2.0 or the Unlicense, at the user's choice; Carve takes the MIT
 licence), except assert_no_alloc, whose licence follows.

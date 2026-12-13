@@ -6,9 +6,7 @@
 
 #include <juce_core/juce_core.h>
 
-#ifdef CARVE_RUST_WAVETABLE
 #include "carve_vocal.h"
-#endif
 
 // Compiled with floating-point contraction off (CMakeLists.txt,
 // CARVE_PORTED_KERNEL_SOURCES): the room's arithmetic is what carve-core's
@@ -19,7 +17,6 @@ namespace carve::plugins
 
 namespace vocal = voice::vocal;
 
-#ifdef CARVE_RUST_WAVETABLE
 // The port takes the app's events as they are.
 static_assert (sizeof (vocal::Event) == sizeof (CarveVocalEvent));
 static_assert (offsetof (vocal::Event, t) == offsetof (CarveVocalEvent, t));
@@ -61,11 +58,9 @@ namespace
         return c;
     }
 }
-#endif
 
 VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& options, Backend backend)
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (backend == Backend::rust)
     {
         const auto c = toPort (options);
@@ -73,7 +68,6 @@ VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& opt
         if (port != nullptr)
             return;
     }
-   #endif
 
     synth = std::make_unique<vocal::Synth> (sampleRate, options);
     room.prepare (sampleRate);
@@ -81,118 +75,96 @@ VocalModelEngine::VocalModelEngine (double sampleRate, const vocal::Options& opt
 
 VocalModelEngine::~VocalModelEngine()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     carve_vocal_free (port);
-   #endif
 }
 
 // Each call goes to the port when there is one, else to the C++ voice.
 
 void VocalModelEngine::setOption (vocal::Synth::Key key, double value)
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_set_option (port, (int) key, value);
         return;
     }
-   #endif
     synth->setOption (key, value);
 }
 
 void VocalModelEngine::setVowelPreset (int index)
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_set_vowel_preset (port, index);
         return;
     }
-   #endif
     synth->setVowelPreset (index);
 }
 
 void VocalModelEngine::schedule (const vocal::Event* events, int count, double offset)
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_schedule (port, reinterpret_cast<const CarveVocalEvent*> (events), count, offset);
         return;
     }
-   #endif
     synth->schedule (events, count, offset);
 }
 
 void VocalModelEngine::clear()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_clear (port);
         return;
     }
-   #endif
     synth->clear();
 }
 
 void VocalModelEngine::silence()
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_silence (port);
         return;
     }
-   #endif
     synth->silence();
 }
 
 double VocalModelEngine::time() const
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
         return carve_vocal_time (port);
-   #endif
     return synth->time();
 }
 
 double VocalModelEngine::getCenter() const
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
         return carve_vocal_center (port);
-   #endif
     return synth->getCenter();
 }
 
 bool VocalModelEngine::isVoiced() const
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
         return carve_vocal_is_voiced (port);
-   #endif
     return synth->isVoiced();
 }
 
 double VocalModelEngine::getMeasuredHz() const
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
         return carve_vocal_measured_hz (port);
-   #endif
     return synth->getMeasuredHz();
 }
 
 void VocalModelEngine::render (float* left, float* right, int numSamples, float wet)
 {
-   #ifdef CARVE_RUST_WAVETABLE
     if (port != nullptr)
     {
         carve_vocal_render (port, left, right, numSamples, wet);
         return;
     }
-   #endif
 
     while (numSamples > 0)
     {

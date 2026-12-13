@@ -30,9 +30,7 @@
  #pragma warning(pop)
 #endif
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "kernels/wavetable/RustWavetableEngine.h"
-#endif
+#include "kernels/wavetable/RustWavetableEngine.h"
 
 // The shells' static helpers (the property a pad is stored as, a kick's
 // patch, a character's settings) are what both a shell and a window read, so
@@ -182,7 +180,6 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
     auto& s = shown[(size_t) (osc & 1)];
     const auto playing = getShared().tables[(size_t) (osc & 1)].get();
 
-   #ifdef CARVE_RUST_WAVETABLE
     // A view of the frames carve-core built for playing: no table built twice.
     if (playing != nullptr)
     {
@@ -190,7 +187,6 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
             s = { playing, {}, {}, kernels::wt::rust::viewTable (getEditState(), osc, playing) };
         return s.view;
     }
-   #endif
 
     // Nothing plays it yet: the tree's own, loaded once per choice.
     const auto tree = getEditState();
@@ -199,9 +195,7 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
 
     if (s.view == nullptr || s.playing != nullptr || s.imported != imported || s.index != index)
     {
-       #ifdef CARVE_RUST_WAVETABLE
         s = { nullptr, imported, index, kernels::wt::rust::loadTable (tree, osc).view };
-       #endif
     }
 
     return s.view;

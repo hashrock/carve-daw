@@ -7,19 +7,16 @@
 #include <iostream>
 #include <optional>
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "model/SongModel.h"
- #include "sync/CoreRender.h"
- #include "sync/LiveSync.h"
- #include "sync/ModelInstances.h"
- #include "sync/SongPlugins.h"
-#endif
+#include "model/SongModel.h"
+#include "sync/CoreRender.h"
+#include "sync/LiveSync.h"
+#include "sync/ModelInstances.h"
+#include "sync/SongPlugins.h"
 
 
 namespace carve::test
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 namespace
 {
     constexpr double sampleRate = 44100.0;
@@ -284,6 +281,5 @@ int runDryReplayCheck (const juce::File& songFile)
            sameAgain == compared);
     return failures;
 }
-#endif
 
 } // namespace carve::test

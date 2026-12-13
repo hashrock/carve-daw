@@ -7,9 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef CARVE_RUST_WAVETABLE
- #include <carve_effects.h>
-#endif
+#include <carve_effects.h>
 
 // The one translation unit that compiles TinySoundFont's implementation.
 #if defined (__clang__)
@@ -130,13 +128,11 @@ namespace
     static_assert (offsetof (tsf_preset, regions) == 24 && offsetof (tsf_preset, regionNum) == 24 + sizeof (void*));
     static_assert (std::is_standard_layout_v<FontView> && offsetof (FontView, samples) == 2 * sizeof (void*)
                    && offsetof (FontView, sampleCount) == 3 * sizeof (void*));
-#ifdef CARVE_RUST_WAVETABLE
     static_assert (offsetof (FontView, presets) == offsetof (CarveFxFont, presets)
                    && offsetof (FontView, presetCount) == offsetof (CarveFxFont, preset_count)
                    && offsetof (FontView, samples) == offsetof (CarveFxFont, samples)
                    && offsetof (FontView, sampleCount) == offsetof (CarveFxFont, sample_count)
                    && sizeof (FontView) == sizeof (CarveFxFont));
-#endif
 
     // How many samples TinySoundFont read, which it does not keep: its own
     // walk over the file's chunks to the first it would take them from (an

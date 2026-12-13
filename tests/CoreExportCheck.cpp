@@ -12,18 +12,15 @@
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 
-#ifdef CARVE_RUST_WAVETABLE
- #include "app/RenderJob.h"
- #include "sync/CoreRender.h"
- #include "sync/LiveSync.h"
- #include "sync/SongTempo.h"
- #include "sync/RenderPreroll.h"
-#endif
+#include "app/RenderJob.h"
+#include "sync/CoreRender.h"
+#include "sync/LiveSync.h"
+#include "sync/SongTempo.h"
+#include "sync/RenderPreroll.h"
 
 namespace carve::test
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 namespace
 {
     constexpr double sampleRate = 48000.0;
@@ -255,6 +252,5 @@ int runCoreExportCheck (const juce::File& songFile)
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
-#endif
 
 } // namespace carve::test

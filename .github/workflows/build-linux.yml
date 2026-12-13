@@ -65,8 +65,7 @@ jobs:
           key: linux
           max-size: 1G
 
-      # carve-core, the Rust engine every release build carries
-      # (CARVE_RUST_WAVETABLE, as macos.yml and scripts/release.sh).
+      # carve-core, the Rust engine every build links (CMakeLists.txt).
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -79,7 +78,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCARVE_DEPS_DIR="$PWD/build-linux/_deps/shared" \
             -DCARVE_BUILD_TESTS=OFF \
-            -DCARVE_RUST_WAVETABLE=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 

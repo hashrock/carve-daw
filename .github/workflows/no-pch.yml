@@ -59,8 +59,7 @@ jobs:
           key: deps-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('CMakeLists.txt', 'patches/*') }}
           restore-keys: deps-${{ runner.os }}-${{ github.repository }}-
 
-      # carve-core (Rust) is the only engine: every build links it
-      # (CARVE_RUST_WAVETABLE is always on).
+      # carve-core (Rust) is the only engine: every build links it.
       - uses: dtolnay/rust-toolchain@stable
 
       # A cache of its own: with no PCH, carve-core's objects are not the ones

@@ -54,8 +54,8 @@ jobs:
       - name: Test
         run: cargo test --release --lib --bins --tests
 
-      # The library as carve-daw links it (CMakeLists.txt,
-      # CARVE_RUST_WAVETABLE): without the device.
+      # The library as carve-daw links it (CMakeLists.txt): without the
+      # device.
       - name: Build without the device
         run: cargo build --release --lib --no-default-features
 

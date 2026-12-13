@@ -19,7 +19,7 @@
 
 素の CMake なら `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 8`。ジョブ数は省かないこと (Makefile では `-j` 無制限になる。[build-time-profile.md](build-time-profile.md))。
 
-曲を鳴らし、書き出し、解析するのは carve-core (Rust、`carve-core/`) だけなので、ビルドには Rust (cargo、<https://rustup.rs>) が要る。`CARVE_RUST_WAVETABLE` は常に ON で、OFF にすると configure が止まる (M3 段階 3 の 13c で tracktion の再生をやめ、13d で tracktion_engine をビルドから外した。[carve-core/docs/README.md](../carve-core/docs/README.md))。
+曲を鳴らし、書き出し、解析するのは carve-core (Rust、`carve-core/`) だけなので、ビルドには Rust (cargo、<https://rustup.rs>) が要る。carve-core はいつもリンクする (M3 段階 3 の 13c で tracktion の再生をやめ、13d で tracktion_engine をビルドから外した。[carve-core/docs/README.md](../carve-core/docs/README.md))。
 
 Mac では JUCE のモジュール (`src/JucePch.h`) をプリコンパイルする (`CARVE_USE_PCH`、既定 ON)。PCH が
 全ソースの先頭に入るので、JUCE の `#include` を書き忘れても Mac では通って

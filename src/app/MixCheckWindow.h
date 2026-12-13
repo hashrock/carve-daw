@@ -5,10 +5,6 @@
 // master) clips, with the notes that set it off, and which tracks fight over
 // the same low band at once. The master's meters only hear the sum; this
 // hears every track on its own (carve-core's analysis.rs).
-//
-// An experiment: only in a build that links carve-core (CARVE_RUST_WAVETABLE).
-
-#ifdef CARVE_RUST_WAVETABLE
 
 #include <functional>
 #include <memory>
@@ -85,5 +81,3 @@ private:
 };
 
 } // namespace carve::app
-
-#endif

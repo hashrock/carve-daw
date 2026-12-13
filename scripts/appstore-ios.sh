@@ -64,7 +64,6 @@ cmake_args=(
     -DCMAKE_SYSTEM_NAME=iOS
     -DCMAKE_OSX_SYSROOT=iphoneos
     -DCMAKE_OSX_ARCHITECTURES=arm64
-    -DCARVE_RUST_WAVETABLE=ON
     -DCARVE_BUILD_NUMBER="$build_number"
     -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM="$team_id"
     -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE=Automatic
@@ -86,7 +85,7 @@ built="$build_dir/carve_artefacts/Release/$product.app"
 # carve-core (the Rust engine) in the app, as on the Mac. On the build, before
 # the export can strip it; no -q, for pipefail (see scripts/appstore.sh).
 nm "$built/$product" | grep " T _carve_engine_free$" > /dev/null \
-    || die "the app has no carve-core in it: was it configured with -DCARVE_RUST_WAVETABLE=ON?"
+    || die "the app has no carve-core in it"
 
 stage="$build_dir/appstore"
 app="$stage/$product.app"

@@ -47,7 +47,7 @@ tests/WebGenerators.cpp   --dump-web-generators の中身
 
 - **パッチの形**: アプリのものと同じ。PLUGIN 要素のプロパティそのもので、`.carvepreset` が持つものと同じ。そのため、ページで作った音はプリセットファイルにすればアプリに戻せる。
 - **鳴らすコード**: アプリと同じ Rust のコードを通す。
-  - Wavetable は、アプリが `CARVE_RUST_WAVETABLE` で使う `wavetable::engine::Engine` を、`WavetableParams.cpp` の `makeSettings` と同じ手順で作った設定で鳴らす。
+  - Wavetable は、アプリが使う `wavetable::engine::Engine` を、`WavetableParams.cpp` の `makeSettings` と同じ手順で作った設定で鳴らす。
   - Drum Synth と Kick Designer は、carve-core の `instruments::create` に渡す。この 2 つはもともとアプリのプロパティ名を読む。
   - Slate は、アプリが `kernels::Ported<Slate>` で鳴らすのと同じ Rust のカーネル (`effects::PORTS` の `carveSlate`) に、アプリの表の順のパラメーター (`patch::port_params`) と MIDI のバイトを渡す。
   - Electric Bass も同じ (`carveElectricBass`)。パラメーターでないスイッチ (奏法 `technique`、`mono`、`fretless`、`ampOn`) は、パッチのプロパティから `patch::port_inputs` が読み、`Context::inputs` で渡す。どの型が何を読むかは `PORT_INPUTS` の表。ピアノロールの奏法の印 (SysEx) は Web にはないので、重なったノートは `technique` の奏法で弾かれる。
@@ -106,7 +106,7 @@ node check.mjs www/carve_web.wasm /tmp/n.f32 carveWavetable "Bass: Reese" 48000
 Bitcrusher (`carveBitcrusher`) と Low / High Pass (`carveFilter`) を carve-core に移した。アプリも Web も、同じ Rust のコードで鳴らす。残りのエフェクトも同じ形で移す。
 
 - **Rust**: `carve-core/src/effects/`。1 型 1 ファイルで、`KernelEffect` (`prepare` と `process`) を実装する。`process` はブロックごとのパラメーターを、アプリの表 (`K::parameters`) と同じ順の `&[f32]` で受け取る。型の一覧は `effects/mod.rs` の `PORTS` (型の名前、パラメーターの数、作り方、グラフ)。
-- **アプリ**: `src/kernels/plugin/RustPort.h` の `RustPort<K>` が、C++ のカーネル `K` と同じ顔 (`info`、`parameters`、`prepare`、`process`) で Rust の型を包む (`carve_effects.h` の `carve_fx_*`)。プラグインは `KernelPlugin<kernels::Ported<K>>` と書く。`CARVE_RUST_WAVETABLE` が ON なら Rust、OFF (App Store など) なら C++ の `K` がそのまま使われる。
+- **アプリ**: `src/kernels/plugin/RustPort.h` の `RustPort<K>` が、C++ のカーネル `K` と同じ顔 (`info`、`parameters`、`prepare`、`process`) で Rust の型を包む (`carve_effects.h` の `carve_fx_*`)。プラグインは `KernelPlugin<kernels::Ported<K>>` と書く。アプリが鳴らすのはいつも Rust で、C++ の `K` は `--check-rust-ports` が比べる元として残っている。
 - **サンプル単位で同じ**: `carve-render --check-rust-ports` が、C++ の `K` と `RustPort<K>` に同じ入力 (掃引するサイン波とノイズ、ランダムなブロック長、44.1 / 48 / 96 kHz、既定値・固定値・ブロックごとに動くパラメーター) を通し、ビット単位で比べる。いまは両方とも 1,440,000 サンプルすべて同じ。
   - そのために、移した型の C++ を `-ffp-contract=off` でコンパイルする (`CMakeLists.txt` の `CARVE_PORTED_KERNEL_SOURCES`)。clang は arm64 で `a*b+c` を FMA にまとめるが、Rust はまとめない。このため Mac (arm64) では、移す前と比べて音が最大 −130 dBFS だけ変わった (`--check-reinitialise` のダンプで確認)。x86 ではもともと FMA を使わないので変わらない。
   - libm の呼び方も合わせる。C++ が `std::pow(float)` なら Rust は `f32::powf`、`std::exp(double)` なら `f64::exp`。
@@ -170,4 +170,3 @@ Compressor、Bus Compressor、Limiter、4-Band EQ、Ducker も移した。この
 - Web では、Compressor のサイドチェインに音を入れられない。Ducker は拍でしかきっかけを作れない。メーター (`KernelEffect::meters`) は Rust から返っているが、ページはまだ表示しない。
 - `generators.json` がアプリと食い違っても、気づく検査はない。アプリ側 (パラメーター、プリセット、配置表) を変えたら `--refresh` すること。
 - 表に載っているのは Drum Synth、Slate、Electric Bass、Modelled Piano、Modelled Bass、Acoustic Drums、Sampler、SF2 Player、Break、Modelled Voice と、移したエフェクト。Modelled Voice のアプリのパネルは、つまみが表から、その上の Character と鍵盤の歌詞が手組み (Web はフレーズのボタンを自前で出す)。Break の表も空 (「?」のための `helpPage` だけ) で、アプリの波形と切れ目の画面は手組み、Web はループのパネルを自前で出す。Sampler の表は Level だけで、アプリの Sampler と Drum Kit の画面は手組み。SF2 Player の表は空 (「?」のための `helpPage` だけ) で、アプリのフォントとプリセットの画面は手組み、Web は一覧を自前で出す。Acoustic Drums のアプリのパネルは、選んだパッドのつまみ (パラメーターではない) とコンプのメーターがあるので手組みのまま (表はパッドとコンプのつまみだけで、Web のパネルと「?」に使う)。Electric Bass のアプリのパネルは、取っ手をドラッグする絵でできているので手組みのまま (表は Web のパネルと「?」に使う)。Modelled Piano のアプリのパネルは、つまみが表から、その下の鍵盤が手組み。Modelled Bass も、つまみが表から、その下のネックの絵が手組み。Wavetable と Kick Designer の表は空 (「?」のための `helpPage` だけ) で、アプリの画面は手組みのまま。この 2 つは表で書けない値 (Wavetable のテーブルや Mod の行き先などのパラメーターでない選択、Kick Designer の歪みの段) を持つので、Web はパラメーターごとのスライダーで出す (`controls.js`。playground とヘルプのページで共通)。`--dump-web-generators` は、項目のない表をつまみのある型には書き出さない (書き出すと、空の表がスライダーの代わりに描かれるため)。ほかの型はまだ手で組んだパネル。
-- `CARVE_RUST_WAVETABLE` は、いまは「carve-core を入れるか」の意味になった。名前は Wavetable のままにしてある。

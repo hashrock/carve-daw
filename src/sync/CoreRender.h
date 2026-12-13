@@ -29,7 +29,7 @@ struct CarveEngineAudio;
 // model (CoreSong.h), the plugins from what is kept for their model ids
 // (ModelInstances.h).
 //
-// Only under CARVE_RUST_WAVETABLE, which links carve-core. What it carries:
+// What it carries:
 // generators playing patterns, insert effects, sidechains, volume and pan
 // automation, audio clips, groups, returns and sends, the master's effects,
 // mute and solo, the pan law and the tempo map. A generator whose sound this

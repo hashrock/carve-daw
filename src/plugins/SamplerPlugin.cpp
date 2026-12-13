@@ -11,7 +11,6 @@
 namespace carve::plugins
 {
 
-#ifdef CARVE_RUST_WAVETABLE
 // The port reads a SoundView as carve_effects.h's CarveFxSound.
 static_assert (offsetof (kernels::sampler::SoundView, left) == offsetof (CarveFxSound, left)
                && offsetof (kernels::sampler::SoundView, right) == offsetof (CarveFxSound, right)
@@ -26,7 +25,6 @@ static_assert (offsetof (kernels::sampler::SoundView, left) == offsetof (CarveFx
                && offsetof (kernels::sampler::SoundView, gainDb) == offsetof (CarveFxSound, gain_db)
                && offsetof (kernels::sampler::SoundView, pan) == offsetof (CarveFxSound, pan)
                && sizeof (kernels::sampler::SoundView) == sizeof (CarveFxSound));
-#endif
 
 namespace
 {

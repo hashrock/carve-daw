@@ -45,7 +45,7 @@ public:
     // A table that only shows frames kept by `owner`, which it holds on to:
     // name, numFrames and raw, and no band-limited copies, so nothing can
     // play it. What the editor draws when the synth's own tables live
-    // elsewhere (carve-core's, under CARVE_RUST_WAVETABLE), so a table is
+    // elsewhere (carve-core's), so a table is
     // not built and kept twice.
     static std::shared_ptr<const Table> view (const juce::String& name, int numFrames, const float* frames,
                                               std::shared_ptr<const void> owner);

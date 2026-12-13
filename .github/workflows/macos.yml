@@ -70,7 +70,6 @@ jobs:
           cargo --version
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCARVE_RUST_WAVETABLE=ON \
             -DCARVE_DEPS_DIR="$PWD/build/_deps/shared" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
