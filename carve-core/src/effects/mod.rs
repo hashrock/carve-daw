@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{acoustic_drums, bass_model, break_slicer, electric_bass, piano, sampler, slate, soundfont};
+use crate::instruments::{acoustic_drums, bass_model, break_slicer, electric_bass, piano, sampler, slate, soundfont, utau};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -86,6 +86,19 @@ pub trait KernelEffect: Send {
     /// `soundfont::SoundFont::set_font` for how long the views must live).
     /// Must not allocate. A type without a font ignores it.
     fn set_font(&mut self, _font: Option<soundfont::FontView>, _bank: i32, _preset: i32) {}
+
+    /// The UTAU singer's snippets that the block's triggers name and that
+    /// are ready, and its live-note recording if the block has a note-on
+    /// (see `SnippetView`), before the block. Must not allocate. A type
+    /// without snippets ignores them.
+    fn set_snippets(&mut self, _snippets: &[SnippetView], _live: Option<SnippetView>) {}
+
+    /// After a block: the `handle` of every view a voice still reads, one per
+    /// voice, into `out`; how many. The host keeps those alive until a later
+    /// block no longer reports them. None for a type without snippets.
+    fn held(&self, _out: &mut [*const std::ffi::c_void]) -> usize {
+        0
+    }
 }
 
 /// One of a sampler's sounds, as the host hands it over
@@ -144,6 +157,29 @@ pub struct LoopView {
 // SAFETY: as Sound: it only borrows what the host keeps alive and never
 // writes to it.
 unsafe impl Send for LoopView {}
+
+/// One of the UTAU singer's snippets -- a note, synthesised -- or its
+/// live-note recording, as the host hands it over (include/carve_effects.h's
+/// CarveFxSnippet, carve-daw's UtauKernel::SnippetView): `frames` mono
+/// samples at `sample_rate`, the snippet's `id` (as its trigger names it;
+/// -1 for the recording) and, for the recording, its pitch `hz` (0 if none
+/// was found). `handle` is the host's identity for it: a voice reading it is
+/// reported by `KernelEffect::held`, and the host keeps the audio alive
+/// until it no longer is.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SnippetView {
+    pub audio: *const f32,
+    pub frames: i32,
+    pub id: i32,
+    pub sample_rate: f64,
+    pub hz: f64,
+    pub handle: *const std::ffi::c_void,
+}
+
+// SAFETY: as Sound: it only borrows what the host keeps alive and never
+// writes to it.
+unsafe impl Send for SnippetView {}
 
 // SAFETY: a Sound only borrows audio the host keeps alive and never writes
 // to (see above); moving it to the audio thread with its sampler is the point.
@@ -395,6 +431,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveBreak",
         num_params: break_slicer::NUM_PARAMS,
         make: || Box::new(break_slicer::BreakSlicer::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveUtau",
+        num_params: utau::NUM_PARAMS,
+        make: || Box::new(utau::Utau::default()),
         graphs: &[],
     },
     Port {

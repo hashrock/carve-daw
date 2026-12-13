@@ -212,6 +212,50 @@ pub extern "C" fn carve_fx_set_loop(fx: *mut CarveFx, source: *const effects::Lo
     }
 }
 
+/// The UTAU singer's snippets for the next block (the ones its triggers name
+/// that are ready, `count` of them) and its live-note recording (null for
+/// none), before the block. The views stay the caller's: it keeps each alive
+/// while carve_fx_held reports its handle. Audio thread: no allocation. A
+/// type without snippets ignores them.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_snippets(
+    fx: *mut CarveFx,
+    snippets: *const effects::SnippetView,
+    count: usize,
+    live: *const effects::SnippetView,
+) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    let snippets = if snippets.is_null() || count == 0 {
+        &[][..]
+    } else {
+        // SAFETY: the caller passes `count` views, live for the call.
+        unsafe { std::slice::from_raw_parts(snippets, count) }
+    };
+    // SAFETY: as above, or null.
+    let live = unsafe { live.as_ref() }.copied();
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_snippets(snippets, live))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
+/// After a block: the handles of the views the voices still read (one per
+/// voice), at most `capacity` of them into `out`; how many. None for an
+/// effect that panicked, or a type without snippets. Audio thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_held(fx: *const CarveFx, out: *mut *const std::ffi::c_void, capacity: usize) -> usize {
+    let Some(fx) = (unsafe { fx.as_ref() }) else { return 0 };
+    if fx.poisoned || out.is_null() || capacity == 0 {
+        return 0;
+    }
+    // SAFETY: the caller passes room for `capacity` pointers.
+    let out = unsafe { std::slice::from_raw_parts_mut(out, capacity) };
+    catch_unwind(AssertUnwindSafe(|| fx.effect.held(out))).unwrap_or(0)
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.

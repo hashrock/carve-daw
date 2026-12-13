@@ -16,6 +16,7 @@ pub mod sampler;
 pub mod slate;
 pub mod soundfont;
 pub mod test_tone;
+pub mod utau;
 pub mod vocal_model;
 pub mod wavetable;
 

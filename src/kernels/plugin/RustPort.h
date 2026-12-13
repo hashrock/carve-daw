@@ -40,10 +40,14 @@ namespace carve::kernels
 //        Ducker's kick notes); for the sampler, its sounds when they
 //        change (K::PortBridge::changedSounds, carve_fx_set_sounds); for
 //        the SF2 player, its font and preset (changedFont, carve_fx_set_font);
-//        for the break slicer, its loop (changedLoop, carve_fx_set_loop)
+//        for the break slicer, its loop (changedLoop, carve_fx_set_loop);
+//        for the UTAU singer, the snippets the block's triggers name and the
+//        live-note recording (handSnippets, carve_fx_set_snippets)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared where K would have; and
-//        K::meterValues reads back for --check-rust-ports
+//        K::meterValues reads back for --check-rust-ports; for the UTAU
+//        singer, which snippets its voices still read (carve_fx_held,
+//        heldAfter), which the bridge keeps alive
 //
 // K::PortBridge, when there is one, is made from the Shared and has
 //
@@ -178,6 +182,18 @@ public:
                 carve_fx_set_loop (fx, reinterpret_cast<const CarveFxLoop*> (source));
             });
 
+        // The UTAU singer's snippets for the block: views into audio the
+        // bridge keeps alive while the port reports a voice reading it.
+        if constexpr (requires { Bridge::handsSnippets; })
+            bridge.handSnippets ([this] (const auto* views, size_t count, const auto* live)
+            {
+                using View = std::remove_cvref_t<decltype (*views)>;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxSnippet)
+                               && alignof (View) == alignof (CarveFxSnippet));
+                carve_fx_set_snippets (fx, reinterpret_cast<const CarveFxSnippet*> (views), count,
+                                       reinterpret_cast<const CarveFxSnippet*> (live));
+            });
+
         size_t numMidi = 0;
         if constexpr (K::info.takesMidi)
         {
@@ -213,6 +229,13 @@ public:
             std::array<float, maxMeters> meters {};
             const auto count = std::min (carve_fx_meters (fx, meters.data(), meters.size()), meters.size());
             K::publishMeters (*shared, std::span<const float> (meters.data(), count));
+        }
+
+        if constexpr (requires { Bridge::handsSnippets; })
+        {
+            std::array<const void*, 64> held {};
+            const auto count = std::min (carve_fx_held (fx, held.data(), held.size()), held.size());
+            bridge.heldAfter (std::span<const void* const> (held.data(), count));
         }
 
         bridge.after (block);

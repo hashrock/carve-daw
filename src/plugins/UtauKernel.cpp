@@ -1,5 +1,11 @@
 #include "UtauKernel.h"
 
+#include <cstddef>
+
+#ifdef CARVE_RUST_WAVETABLE
+ #include <carve_effects.h>
+#endif
+
 #include "voice/SungDynamics.h"
 #include "voice/UtauLayout.h"
 
@@ -7,6 +13,21 @@ namespace carve::plugins
 {
 
 const std::array<kernels::ParameterInfo, 0> UtauKernel::parameters {};
+
+const kernels::layout::EditorLayout UtauKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "utau", .parameters = parameters, .items = {}
+};
+
+#ifdef CARVE_RUST_WAVETABLE
+// The port reads a SnippetView as carve_effects.h's CarveFxSnippet.
+static_assert (offsetof (UtauKernel::SnippetView, audio) == offsetof (CarveFxSnippet, audio)
+               && offsetof (UtauKernel::SnippetView, frames) == offsetof (CarveFxSnippet, frames)
+               && offsetof (UtauKernel::SnippetView, id) == offsetof (CarveFxSnippet, id)
+               && offsetof (UtauKernel::SnippetView, sampleRate) == offsetof (CarveFxSnippet, sample_rate)
+               && offsetof (UtauKernel::SnippetView, hz) == offsetof (CarveFxSnippet, hz)
+               && offsetof (UtauKernel::SnippetView, handle) == offsetof (CarveFxSnippet, handle)
+               && sizeof (UtauKernel::SnippetView) == sizeof (CarveFxSnippet));
+#endif
 
 namespace
 {

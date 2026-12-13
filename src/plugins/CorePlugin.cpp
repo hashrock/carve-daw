@@ -74,7 +74,7 @@ namespace
     };
 
     template <>
-    struct CoreTraits<UtauKernel>
+    struct CoreTraits<UtauPortKernel>
     {
         static constexpr bool needsLiveShared = true;
         static void fromState (const juce::ValueTree&, UtauKernel::Shared&, bool) {}
@@ -396,7 +396,7 @@ namespace
             add (std::type_identity<PianoPortKernel>());
             add (std::type_identity<ElectricBassPortKernel>());
             add (std::type_identity<AcousticDrumsPortKernel>());
-            add (std::type_identity<UtauKernel>());
+            add (std::type_identity<UtauPortKernel>());
             add (std::type_identity<VocalModelKernel>());
             add (std::type_identity<GabberKickKernel>());
             add (std::type_identity<SoundFontPortKernel>());

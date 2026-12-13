@@ -1,10 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/Exchange.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "voice/VoiceSynth.h"
@@ -28,6 +31,11 @@ public:
     // The voice's settings live in the generator (voice::VoiceStyle) and
     // reach the singer through the sync (compileClips): nothing here is automatable.
     static const std::array<kernels::ParameterInfo, 0> parameters;
+
+    // No knobs here: the table only names the help page, for the editor's
+    // "?". The editor itself (UtauEditor: the singer, the voice's knobs,
+    // the pitch preview) is drawn by hand.
+    static const kernels::layout::EditorLayout editorLayout;
 
     // What a trigger plays: one note, synthesised. The audio is written once
     // by its worker and read-only after `ready`.
@@ -65,6 +73,192 @@ public:
         // The Inst tab's Gain, on top of the dynamics.
         std::atomic<float> outputGain { 1.0f };
     };
+
+    // A snippet, or the live-note recording, as the Rust port reads it
+    // (carve-core/src/instruments/utau.rs): flat, laid out as
+    // carve_effects.h's CarveFxSnippet. `handle` is the Snippet or the
+    // RawSample itself, which the port reports back while a voice reads it.
+    struct SnippetView
+    {
+        const float* audio = nullptr;
+        int frames = 0;
+        int id = -1;
+        double sampleRate = 44100.0;
+        double hz = 0.0;
+        const void* handle = nullptr;
+
+        static SnippetView of (const juce::AudioBuffer<float>& audio, int id, double sampleRate, double hz,
+                               const void* handle) noexcept
+        {
+            const auto hasAudio = audio.getNumChannels() > 0;
+            return { hasAudio ? audio.getReadPointer (0) : nullptr, hasAudio ? audio.getNumSamples() : 0,
+                     id, sampleRate, hz, handle };
+        }
+    };
+
+    // What the port is handed besides MIDI (kernels/plugin/RustPort.h): the
+    // Gain knob as its one input; before a block, the snippets the block's
+    // triggers name that are ready, and the live-note recording if the
+    // block has a note-on; and after it, which of them its voices still
+    // read. The bridge marks those as playing and holds the recordings, as
+    // the kernel's own voices do, so the singer frees nothing the port may
+    // read. Looked up at the block's start rather than at the trigger, which
+    // the singer's grace before freeing (UtauSinger's retireGraceMs) covers
+    // as it covers the kernel's lookup.
+    struct PortBridge
+    {
+        static constexpr size_t numInputs = 1;
+        static constexpr bool handsSnippets = true;
+        static constexpr size_t maxOffered = 1024;   // as RustPort's room for a block's MIDI
+
+        explicit PortBridge (Shared& s) noexcept : shared (s) {}
+
+        ~PortBridge()
+        {
+            for (size_t i = 0; i < numHeld; ++i)
+                held[i]->playing.fetch_sub (1);
+            for (size_t i = 0; i < numOffered; ++i)
+                offered[i]->playing.fetch_sub (1);
+        }
+
+        PortBridge (const PortBridge&) = delete;
+        PortBridge& operator= (const PortBridge&) = delete;
+
+        void prepare (const kernels::ProcessSpec&) {}
+
+        void before (const kernels::ProcessBlock& block, std::span<float> inputs, std::span<const double>&) noexcept
+        {
+            inputs[0] = shared.outputGain.load (std::memory_order_relaxed);
+            bool wantsLive = false;
+
+            for (const auto& m : block.midi)
+            {
+                int id = -1;
+                double skip = 0.0;
+
+                if (parseTrigger (m, id, skip))
+                {
+                    if (id < 0 || id >= maxSnippets || numOffered == maxOffered)
+                        continue;
+
+                    auto* snippet = shared.table[(size_t) id].load();
+
+                    if (snippet == nullptr || ! snippet->ready.load (std::memory_order_acquire)
+                        || std::find (offered.begin(), offered.begin() + (long) numOffered, snippet)
+                               != offered.begin() + (long) numOffered)
+                        continue;
+
+                    snippet->playing.fetch_add (1);
+                    offered[numOffered] = snippet;
+                    views[numOffered] = SnippetView::of (snippet->audio, id, snippet->sampleRate, 0.0, snippet);
+                    ++numOffered;
+                }
+                else if (m.isNoteOn())
+                {
+                    wantsLive = true;
+                }
+            }
+
+            // Picked up only for a note-on, as the kernel does: a bank loaded
+            // while nothing plays costs the audio thread nothing until then.
+            if (wantsLive)
+                live = shared.liveSample.pickUpShared();
+        }
+
+        // Calls hand (views, count, live view or null) before the block.
+        template <typename Hand>
+        void handSnippets (Hand&& hand) noexcept
+        {
+            if (live != nullptr)
+            {
+                liveView = SnippetView::of (live->audio, -1, live->sampleRate, live->hz, live.get());
+                hand (views.data(), numOffered, &liveView);
+            }
+            else
+            {
+                hand (views.data(), numOffered, static_cast<const SnippetView*> (nullptr));
+            }
+        }
+
+        // After the block: what the port's voices read now, one handle per
+        // voice. Counted before the old counts are let go, so a snippet
+        // still read never touches 0.
+        void heldAfter (std::span<const void* const> handles) noexcept
+        {
+            std::array<Snippet*, maxHeld> nowHeld {};
+            std::array<std::shared_ptr<const voice::RawSample>, maxHeld> nowRaw {};
+            size_t numNowHeld = 0, numNowRaw = 0;
+
+            for (const auto* handle : handles)
+            {
+                if (auto* snippet = findSnippet (handle); snippet != nullptr && numNowHeld < maxHeld)
+                {
+                    snippet->playing.fetch_add (1);
+                    nowHeld[numNowHeld++] = snippet;
+                }
+                else if (const auto* raw = findRaw (handle); raw != nullptr && numNowRaw < maxHeld
+                         && std::none_of (nowRaw.begin(), nowRaw.begin() + (long) numNowRaw,
+                                          [handle] (const auto& r) { return r.get() == handle; }))
+                {
+                    nowRaw[numNowRaw++] = *raw;
+                }
+            }
+
+            for (size_t i = 0; i < numHeld; ++i)
+                held[i]->playing.fetch_sub (1);
+            for (size_t i = 0; i < numOffered; ++i)
+                offered[i]->playing.fetch_sub (1);
+
+            held = nowHeld;
+            numHeld = numNowHeld;
+            numOffered = 0;
+
+            // Letting a recording go here never frees it: the exchange keeps
+            // every one it replaced until nobody else holds it.
+            for (size_t i = 0; i < maxHeld; ++i)
+                heldRaw[i] = i < numNowRaw ? std::move (nowRaw[i]) : nullptr;
+            live = nullptr;
+        }
+
+        void after (const kernels::ProcessBlock&) noexcept {}
+
+    private:
+        static constexpr size_t maxHeld = 32;   // a handle per voice
+
+        Snippet* findSnippet (const void* handle) const noexcept
+        {
+            for (size_t i = 0; i < numHeld; ++i)
+                if (held[i] == handle)
+                    return held[i];
+            for (size_t i = 0; i < numOffered; ++i)
+                if (offered[i] == handle)
+                    return offered[i];
+            return nullptr;
+        }
+
+        const std::shared_ptr<const voice::RawSample>* findRaw (const void* handle) const noexcept
+        {
+            if (live != nullptr && live.get() == handle)
+                return &live;
+            for (const auto& raw : heldRaw)
+                if (raw != nullptr && raw.get() == handle)
+                    return &raw;
+            return nullptr;
+        }
+
+        Shared& shared;
+        std::array<Snippet*, maxOffered> offered {};
+        std::array<SnippetView, maxOffered> views {};
+        size_t numOffered = 0;
+        std::array<Snippet*, maxHeld> held {};
+        size_t numHeld = 0;
+        std::shared_ptr<const voice::RawSample> live;
+        SnippetView liveView;
+        std::array<std::shared_ptr<const voice::RawSample>, maxHeld> heldRaw {};
+    };
+
+    // For the port: it reports nothing for an editor.
+    static void publishMeters (Shared&, std::span<const float>) noexcept {}
 
     explicit UtauKernel (Shared& s) : shared (s) {}
 

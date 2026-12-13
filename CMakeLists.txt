@@ -985,6 +985,7 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/plugins/BassModelKernel.cpp
     src/plugins/AcousticDrumsKernel.cpp
     src/plugins/SoundFontKernel.cpp
+    src/plugins/UtauKernel.cpp
     src/plugins/VocalModelEngine.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")

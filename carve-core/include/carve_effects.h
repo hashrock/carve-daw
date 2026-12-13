@@ -138,6 +138,32 @@ typedef struct CarveFxLoop {
 // Audio thread: no allocation. A type without a loop ignores it.
 void carve_fx_set_loop (CarveFx*, const CarveFxLoop* source);
 
+// One of the UTAU singer's snippets -- a note, synthesised -- or its
+// live-note recording (UtauKernel::SnippetView): `frames` mono samples at
+// `sample_rate`, the id its trigger names (-1 for the recording) and the
+// recording's pitch `hz` (0 if none was found). `handle` is the host's
+// identity for it, which carve_fx_held reports back.
+typedef struct CarveFxSnippet {
+    const float* audio;
+    int frames;
+    int id;
+    double sample_rate;
+    double hz;
+    const void* handle;
+} CarveFxSnippet;
+
+// The UTAU singer's snippets for the next block -- the ones its triggers name
+// that are ready -- and its live-note recording (null for none), before the
+// block. The port reads a view for as long as carve_fx_held reports its
+// handle, and the caller keeps its audio alive until then. Room for 1024
+// snippets a block. Audio thread: no allocation. A type without snippets
+// ignores them.
+void carve_fx_set_snippets (CarveFx*, const CarveFxSnippet* snippets, size_t count, const CarveFxSnippet* live);
+
+// After a block: the handle of every view a voice still reads, one per
+// voice, at most `capacity` into `out`; returns how many. Audio thread.
+size_t carve_fx_held (const CarveFx*, const void** out, size_t capacity);
+
 // What the effect publishes for its editor after a block (the C++ kernel's
 // Shared meters): copies at most `capacity` values into `out`, returns how
 // many it has (none after a block it had nothing to report from). Audio

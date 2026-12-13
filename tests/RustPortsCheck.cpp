@@ -30,8 +30,11 @@
 #include "plugins/PianoPlugin.h"
 #include "plugins/SlatePlugin.h"
 #include "plugins/SoundFontPlugin.h"
+#include "plugins/UtauPlugin.h"
 #include "plugins/VocalModelPlugin.h"
 #include "voice/VocalScore.h"
+#include "voice/Voicebank.h"
+#include "voice/VoiceSynth.h"
 #include "plugins/presets/FactoryBanks.h"
 
 namespace carve::test
@@ -1357,6 +1360,461 @@ namespace
         std::cout << "\n";
         return same;
     }
+
+    //==========================================================================
+    // The UTAU singer. What it sings is synthesised before it plays (WORLD,
+    // on the singer's workers), and stays the app's: the two sides play the
+    // same snippets, each from a table of its own (so the playing counts the
+    // singer frees by can be compared too), and the same live-note
+    // recording.
+    struct UtauSound
+    {
+        juce::AudioBuffer<float> audio;
+        double sampleRate = 44100.0;
+    };
+
+    // A voice-like note: the harmonics of a pitch near the phrase's, faded
+    // in and out as a synthesised note is, at one of the rates a bank is
+    // recorded at; now and then very short, one sample, or silent.
+    UtauSound syntheticUtauNote (juce::Random& r, double renderRate, double phraseHz)
+    {
+        UtauSound s;
+        const double rates[] { 44100.0, 48000.0, 22050.0, 96000.0, renderRate };
+        s.sampleRate = rates[r.nextInt ((int) std::size (rates))];
+        const auto kind = r.nextInt (16);
+        const auto seconds = kind == 0 ? 0.0 : kind == 1 ? 0.001 + 0.02 * r.nextDouble() : 0.08 + 1.2 * r.nextDouble();
+        const auto length = juce::jmax (1, (int) (seconds * s.sampleRate));
+        s.audio.setSize (1, length);
+        s.audio.clear();
+
+        if (kind == 2)
+            return s;   // silent: nothing to line up with
+
+        const auto hz = r.nextInt (6) == 0 ? 80.0 + 700.0 * r.nextDouble()
+                                           : phraseHz * (1.0 + 0.04 * (r.nextDouble() - 0.5));
+        const auto phase = r.nextDouble() * juce::MathConstants<double>::twoPi;
+        const auto level = 0.1 + 0.5 * r.nextDouble();
+        const auto fade = juce::jmax (1, length / 8);
+
+        for (int i = 0; i < length; ++i)
+        {
+            const auto t = i / s.sampleRate;
+            const auto bend = 1.0 + 0.01 * std::sin (t * 5.5 * juce::MathConstants<double>::twoPi);
+            double v = 0.0;
+            for (int k = 1; k <= 6; ++k)
+                v += std::sin (k * (hz * bend * t * juce::MathConstants<double>::twoPi + phase)) / k;
+            const auto envelope = juce::jmin (1.0, (double) i / fade, (double) (length - 1 - i) / fade);
+            s.audio.setSample (0, i, (float) (v * level * envelope));
+        }
+
+        return s;
+    }
+
+    // Notes synthesised from a real voicebank, when this machine has one:
+    // $CARVE_UTAU_BANK, or the first under ~/utau that sings か. Lyrics,
+    // pitches, glides, drawn pitch and every knob of the voice at random,
+    // each note synthesised as the singer would; and the bank's live-note
+    // recording. Made once for every render.
+    struct RealUtauNotes
+    {
+        std::vector<UtauSound> notes;
+        std::shared_ptr<const voice::RawSample> live;
+    };
+
+    const RealUtauNotes& realUtauNotes()
+    {
+        static const RealUtauNotes made = []
+        {
+            RealUtauNotes real;
+            juce::Array<juce::File> candidates;
+
+            if (const auto env = juce::SystemStats::getEnvironmentVariable ("CARVE_UTAU_BANK", {}); env.isNotEmpty())
+                candidates.add (juce::File (env));
+            else
+            {
+                candidates = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                 .getChildFile ("utau").findChildFiles (juce::File::findDirectories, false);
+                candidates.sort();
+            }
+
+            std::shared_ptr<const voice::Voicebank> bank;
+            for (const auto& folder : candidates)
+            {
+                juce::String error;
+                if (auto loaded = voice::Voicebank::load (folder, error);
+                    loaded != nullptr && loaded->resolve (juce::String (juce::CharPointer_UTF8 ("か")), {}, 60) != nullptr)
+                {
+                    bank = loaded;
+                    break;
+                }
+            }
+
+            if (bank == nullptr)
+                return real;
+
+            juce::Random r (2026);
+            const char* const lyrics[] = { "あ", "か", "さ", "い", "う", "ら", "ん", "て", "の", "きゃ", "ま", "え" };
+            juce::String previous;
+
+            for (int i = 0; i < 16; ++i)
+            {
+                const auto lyric = juce::String (juce::CharPointer_UTF8 (lyrics[r.nextInt ((int) std::size (lyrics))]));
+                const auto midi = 55 + r.nextInt (20);
+                const auto* entry = bank->resolve (lyric, previous, midi);
+                previous = r.nextInt (3) == 0 ? juce::String() : lyric;
+
+                if (entry == nullptr)
+                    continue;
+
+                voice::NoteRender request;
+                request.entry = *entry;
+                request.preutterMs = entry->preutterMs;
+                request.noteLengthMs = 150.0 + 650.0 * r.nextDouble();
+                request.lengthMs = request.preutterMs + request.noteLengthMs;
+                request.targetHz = voice::hzForMidiNote (midi);
+                if (r.nextBool())
+                    request.fromHz = voice::hzForMidiNote (midi + r.nextInt (9) - 4);
+                request.gain = 0.4f + 0.8f * r.nextFloat();
+                request.fadeInMs = entry->overlapMs;
+                request.fadeOutMs = 30.0;
+                request.gender = r.nextInt (3) == 0 ? 0.0 : 120.0 * r.nextDouble() - 60.0;
+                request.breath = 100.0 * r.nextDouble();
+                request.brightness = r.nextInt (3) == 0 ? 0.0 : 200.0 * r.nextDouble() - 100.0;
+                request.modulation = 100.0 * r.nextDouble();
+                request.normalize = r.nextBool() ? 0.0 : 86.0;
+                request.vibrato = r.nextBool() ? 0.0 : 100.0 * r.nextDouble();
+                request.vibratoRate = 3.0 + 5.0 * r.nextDouble();
+                request.portamentoMs = 200.0 * r.nextDouble();
+                request.snap = r.nextInt (4) == 0 ? 100.0 * r.nextDouble() : 0.0;
+                request.overshoot = 100.0 * r.nextDouble();
+                request.scoop = 100.0 * r.nextDouble();
+                if (r.nextInt (4) == 0)
+                    for (double ms = 0.0; ms < request.lengthMs; ms += voice::NoteRender::pitchStepMs)
+                        request.pitchCents.push_back ((float) (80.0 * std::sin (ms * 0.01)));
+
+                juce::String error;
+                if (auto rendered = voice::renderNote (request, error))
+                {
+                    UtauSound sound;
+                    sound.audio = std::move (rendered->audio);
+                    sound.sampleRate = rendered->sampleRate;
+                    real.notes.push_back (std::move (sound));
+                }
+            }
+
+            if (const auto* entry = bank->getPreviewEntry())
+            {
+                juce::String error;
+                if (auto raw = voice::readRawSample (*entry, error))
+                    real.live = std::make_shared<const voice::RawSample> (std::move (*raw));
+            }
+
+            return real;
+        }();
+
+        return made;
+    }
+
+    // A live-note recording: the real bank's, or a made one (whose pitch
+    // may be unknown, hz 0, which plays nothing), or none.
+    std::shared_ptr<const voice::RawSample> utauLiveSample (juce::Random& r, double renderRate)
+    {
+        const auto choice = r.nextInt (8);
+        if (choice == 0)
+            return nullptr;
+
+        const auto& real = realUtauNotes();
+        if (choice < 4 && real.live != nullptr)
+            return real.live;   // shared by both sides, as by two singers of one bank
+
+        auto raw = std::make_shared<voice::RawSample>();
+        auto made = syntheticUtauNote (r, renderRate, 120.0 + 300.0 * r.nextDouble());
+        raw->audio = std::move (made.audio);
+        raw->sampleRate = made.sampleRate;
+        raw->hz = r.nextInt (8) == 0 ? 0.0 : 100.0 + 400.0 * r.nextDouble();
+        return raw;
+    }
+
+    // One render: a phrase of snippets (some not ready until later, some
+    // never in the table, some ids past it) triggered as the sync places
+    // them, overlapping so each joins the one before, some again later with
+    // a skip, as a seek does; live keys on the recording, which the bank
+    // swaps now and then; the dynamics (CC 11), the Gain knob moving, all
+    // notes and all sound off; mono, stereo or three channels.
+    Result compareUtau (double sampleRate, int seed)
+    {
+        using K = plugins::UtauKernel;
+        using Port = kernels::RustPort<K>;
+
+        juce::Random random (seed);
+        const int length = (int) (sampleRate * 6.0);
+        constexpr int maxBlock = 512;
+
+        // Before the kernels: they let go of their voices' snippets when
+        // they go.
+        K::Shared original, port;
+        std::vector<std::unique_ptr<K::Snippet>> owned;
+        std::vector<int> ids, notReady;
+
+        const auto phraseHz = 110.0 + 330.0 * random.nextDouble();
+        const auto& real = realUtauNotes();
+
+        for (int c = 0, count = 4 + random.nextInt (16); c < count; ++c)
+        {
+            int id = 0;
+            do
+                id = random.nextInt (K::maxSnippets);
+            while (std::find (ids.begin(), ids.end(), id) != ids.end());
+
+            const auto sound = ! real.notes.empty() && random.nextBool()
+                                   ? &real.notes[(size_t) random.nextInt ((int) real.notes.size())]
+                                   : nullptr;
+            const auto made = sound == nullptr ? syntheticUtauNote (random, sampleRate, phraseHz) : UtauSound {};
+            const auto ready = random.nextInt (8) != 0;
+
+            const auto& from = sound != nullptr ? sound->audio : made.audio;
+
+            for (auto* shared : { &original, &port })
+            {
+                auto snippet = std::make_unique<K::Snippet>();
+                snippet->audio.setSize (1, from.getNumSamples());
+                snippet->audio.copyFrom (0, 0, from, 0, 0, from.getNumSamples());
+                snippet->sampleRate = sound != nullptr ? sound->sampleRate : made.sampleRate;
+                snippet->ready.store (ready);
+                shared->table[(size_t) id].store (snippet.get());
+                owned.push_back (std::move (snippet));
+            }
+
+            ids.push_back (id);
+            if (! ready)
+                notReady.push_back (id);
+        }
+
+        {
+            const auto liveSeed = random.nextInt();
+            juce::Random forOriginal (liveSeed), forPort (liveSeed);
+            original.liveSample.publish (utauLiveSample (forOriginal, sampleRate));
+            port.liveSample.publish (utauLiveSample (forPort, sampleRate));
+        }
+
+        auto setGain = [&] (float gain)
+        {
+            original.outputGain.store (gain);
+            port.outputGain.store (gain);
+        };
+        setGain (random.nextBool() ? 1.0f : juce::Decibels::decibelsToGain (48.0f * random.nextFloat() - 24.0f));
+
+        struct Trigger
+        {
+            int sample, id;
+            double skip;
+        };
+        std::vector<Trigger> triggers;
+
+        for (double at = 0.02 + 0.2 * random.nextDouble(); at < length / sampleRate - 0.1;
+             at += 0.04 + 0.5 * random.nextDouble())
+        {
+            const auto pick = random.nextInt (12);
+            const auto id = pick == 0   ? random.nextInt (K::maxSnippets)                     // most likely not in the table
+                            : pick == 1 ? K::maxSnippets + random.nextInt ((1 << 21) - K::maxSnippets)   // past it
+                                        : ids[(size_t) random.nextInt ((int) ids.size())];
+            const auto sample = (int) std::lround (at * sampleRate);
+            triggers.push_back ({ sample, id, 0.0 });
+
+            if (random.nextInt (8) == 0)
+                triggers.push_back ({ sample, id, 0.0 });   // twice at once
+
+            // A seek into the note: played again later, its start skipped.
+            if (random.nextInt (5) == 0)
+                triggers.push_back ({ sample + (int) (sampleRate * (0.2 + random.nextDouble())), id,
+                                      random.nextDouble() * 0.5 });
+        }
+
+        std::stable_sort (triggers.begin(), triggers.end(), [] (const Trigger& a, const Trigger& b) { return a.sample < b.sample; });
+
+        std::optional<K> cpp;
+        std::optional<Port> rust;
+        cpp.emplace (original);
+        rust.emplace (port);
+        const kernels::ProcessSpec spec { sampleRate, maxBlock, {} };
+        cpp->prepare (spec);
+        rust->prepare (spec);
+
+        const auto numChannels = random.nextInt (5) == 0 ? 1 : random.nextInt (8) == 0 ? 3 : 2;
+        std::vector<float> outCpp[3], outRust[3];
+        for (int ch = 0; ch < 3; ++ch)
+        {
+            outCpp[ch].assign ((size_t) length, 0.0f);
+            outRust[ch].assign ((size_t) length, 0.0f);
+        }
+
+        Result result;
+        std::vector<int> held;
+        size_t nextTrigger = 0;
+
+        for (int start = 0; start < length;)
+        {
+            const auto n = juce::jmin (length - start, 1 + random.nextInt (maxBlock));
+            std::vector<juce::MidiMessage> messages;
+
+            while (nextTrigger < triggers.size() && triggers[nextTrigger].sample < start + n)
+            {
+                const auto& t = triggers[nextTrigger++];
+                auto m = K::createTrigger (t.id, t.skip);
+                m.setTimeStamp (juce::jmax (0, t.sample - start) / sampleRate);
+                messages.push_back (m);
+            }
+
+            auto at = [&random, n, sampleRate] { return random.nextInt (n + 1) / sampleRate; };
+
+            // Live keys now and then: some let go, some with velocity 0,
+            // some for keys not held.
+            if (random.nextInt (30) == 0)
+            {
+                juce::MidiMessage m;
+                const auto r = random.nextInt (10);
+                if (r < 5 || held.empty())
+                {
+                    m = juce::MidiMessage::noteOn (1, 48 + random.nextInt (30), (juce::uint8) (1 + random.nextInt (127)));
+                    held.push_back (m.getNoteNumber());
+                }
+                else if (r < 8)
+                {
+                    m = r == 7 ? juce::MidiMessage::noteOn (1, held.back(), (juce::uint8) 0) : juce::MidiMessage::noteOff (1, held.back());
+                    held.pop_back();
+                }
+                else
+                    m = juce::MidiMessage::noteOff (1, 30 + random.nextInt (60));
+                m.setTimeStamp (at());
+                messages.push_back (m);
+            }
+
+            // The dynamics.
+            if (random.nextInt (12) == 0)
+            {
+                auto m = juce::MidiMessage::controllerEvent (1, 11, random.nextInt (128));
+                m.setTimeStamp (at());
+                messages.push_back (m);
+            }
+
+            if (random.nextInt (400) == 0)
+            {
+                auto m = random.nextBool() ? juce::MidiMessage::allNotesOff (1) : juce::MidiMessage::allSoundOff (1);
+                m.setTimeStamp (at());
+                messages.push_back (m);
+                held.clear();
+            }
+
+            // A note finishes synthesising.
+            if (! notReady.empty() && random.nextInt (60) == 0)
+            {
+                const auto id = notReady.back();
+                notReady.pop_back();
+                original.table[(size_t) id].load()->ready.store (true);
+                port.table[(size_t) id].load()->ready.store (true);
+            }
+
+            // Another bank's recording, while keys may be held.
+            if (random.nextInt (150) == 0)
+            {
+                const auto liveSeed = random.nextInt();
+                juce::Random forOriginal (liveSeed), forPort (liveSeed);
+                original.liveSample.publish (utauLiveSample (forOriginal, sampleRate));
+                port.liveSample.publish (utauLiveSample (forPort, sampleRate));
+            }
+
+            // The Gain knob turned.
+            if (random.nextInt (100) == 0)
+                setGain (juce::Decibels::decibelsToGain (48.0f * random.nextFloat() - 24.0f));
+
+            std::stable_sort (messages.begin(), messages.end(),
+                              [] (const auto& a, const auto& b) { return a.getTimeStamp() < b.getTimeStamp(); });
+            std::vector<const juce::MidiMessage*> pointers;
+            for (const auto& m : messages)
+                pointers.push_back (&m);
+
+            float* a[3] = { outCpp[0].data() + start, outCpp[1].data() + start, outCpp[2].data() + start };
+            float* b[3] = { outRust[0].data() + start, outRust[1].data() + start, outRust[2].data() + start };
+
+            kernels::ProcessBlock block;
+            block.numChannels = numChannels;
+            block.numSamples = n;
+            block.midi = kernels::MidiView (pointers.data(), pointers.size());
+            block.allNotesOff = random.nextInt (500) == 0;
+
+            block.channels = a;
+            cpp->process (block);
+            block.channels = b;
+            rust->process (block);
+
+            // What the singer frees by: how many voices read each snippet.
+            for (const auto id : ids)
+                if (original.table[(size_t) id].load()->playing.load() != port.table[(size_t) id].load()->playing.load())
+                {
+                    ++result.metersDiffer;
+                    break;
+                }
+
+            start += n;
+        }
+
+        // Gone, every snippet is let go of.
+        cpp.reset();
+        rust.reset();
+        for (const auto id : ids)
+            if (original.table[(size_t) id].load()->playing.load() != 0 || port.table[(size_t) id].load()->playing.load() != 0)
+            {
+                ++result.metersDiffer;
+                break;
+            }
+
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (size_t i = 0; i < (size_t) length; ++i)
+            {
+                ++result.samples;
+                result.peak = juce::jmax (result.peak, std::abs (outCpp[ch][i]));
+                if (! juce::exactlyEqual (outCpp[ch][i], outRust[ch][i]))
+                {
+                    ++result.differing;
+                    result.largest = juce::jmax (result.largest, std::abs (outCpp[ch][i] - outRust[ch][i]));
+                }
+            }
+
+        return result;
+    }
+
+    bool checkUtau()
+    {
+        Result total;
+        int seed = 1;
+
+        for (const auto rate : { 44100.0, 48000.0, 96000.0, 22050.0 })
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto r = compareUtau (rate, seed++);
+                total.samples += r.samples;
+                total.differing += r.differing;
+                total.largest = juce::jmax (total.largest, r.largest);
+                total.metersDiffer += r.metersDiffer;
+                total.peak = juce::jmax (total.peak, r.peak);
+            }
+
+        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.peak > 0.0f;
+        std::cout << (same ? "  same    " : "  DIFFER  ") << plugins::UtauKernel::info.xmlTypeName << ": "
+                  << total.samples << " samples";
+        if (! same)
+            std::cout << ", " << total.differing << " differ, by up to "
+                      << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
+        if (total.metersDiffer > 0)
+            std::cout << ", the snippets' playing counts differ after " << total.metersDiffer << " blocks";
+        std::cout << ", peak " << juce::Decibels::gainToDecibels (total.peak, -400.0f) << " dBFS";
+        if (const auto real = realUtauNotes().notes.size(); real > 0)
+            std::cout << ", " << real << " notes from a real voicebank";
+        else
+            std::cout << ", no real voicebank (CARVE_UTAU_BANK, ~/utau): made-up notes only";
+        std::cout << "\n";
+        return same;
+    }
 } // namespace
 
 int runRustPortChecks()
@@ -1393,6 +1851,7 @@ int runRustPortChecks()
     failed += check<plugins::SoundFontPortKernel>() ? 0 : 1;
     failed += check<plugins::BreakPortKernel>() ? 0 : 1;
     failed += checkVocalModel() ? 0 : 1;
+    failed += checkUtau() ? 0 : 1;
     failed += checkSf2Reader() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
