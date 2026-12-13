@@ -10,27 +10,66 @@ namespace
     // nothing rather than something wrong.
     constexpr int knownSchema = 1;
 
-    // A version's parts, and whether one ended in something other than digits.
+    // A version split as semver does: the numbers before the pre-release,
+    // and the pre-release's dot-separated identifiers ("1.0.0-alpha.1" is
+    // {1, 0, 0} and {"alpha", "1"}). Build metadata after a "+" is dropped,
+    // as semver ignores it. The pre-release starts at the first character
+    // that is neither a digit nor a dot, with or without the dash, so the
+    // "0.33.0beta" of older feeds still reads as a pre-release.
     struct Parts
     {
         juce::Array<int> numbers;
-        bool prerelease = false;
+        juce::StringArray prerelease;
     };
 
     Parts partsOf (const juce::String& version)
     {
+        const auto text = version.trim().trimCharactersAtStart ("vV").upToFirstOccurrenceOf ("+", false, false);
+        const auto core = text.initialSectionContainingOnly ("0123456789.");
+        auto rest = text.substring (core.length());
+
+        if (rest.startsWithChar ('-'))
+            rest = rest.substring (1);
+
         Parts parts;
 
-        for (const auto& token : juce::StringArray::fromTokens (version.trim().trimCharactersAtStart ("vV"), ".", {}))
-        {
-            const auto digits = token.initialSectionContainingOnly ("0123456789");
-            parts.numbers.add (digits.getIntValue());
+        for (const auto& token : juce::StringArray::fromTokens (core, ".", {}))
+            parts.numbers.add (token.getIntValue());
 
-            if (digits.length() != token.length())
-                parts.prerelease = true;
+        // An empty pre-release ("1.0.0-") is still one: it is not the release.
+        if (text.length() > core.length())
+        {
+            parts.prerelease = juce::StringArray::fromTokens (rest, ".", {});
+
+            if (parts.prerelease.isEmpty())
+                parts.prerelease.add ({});
         }
 
         return parts;
+    }
+
+    bool isNumeric (const juce::String& identifier)
+    {
+        return identifier.isNotEmpty() && identifier.containsOnly ("0123456789");
+    }
+
+    // Two pre-release identifiers, by semver's rule: numbers as numbers,
+    // a number before a word, words in ASCII order.
+    int compareIdentifiers (const juce::String& a, const juce::String& b)
+    {
+        const auto numericA = isNumeric (a), numericB = isNumeric (b);
+
+        if (numericA && numericB)
+        {
+            const auto p = a.getLargeIntValue(), q = b.getLargeIntValue();
+            return p == q ? 0 : (p < q ? -1 : 1);
+        }
+
+        if (numericA != numericB)
+            return numericA ? -1 : 1;
+
+        const auto order = a.compare (b);
+        return order == 0 ? 0 : (order < 0 ? -1 : 1);
     }
 } // namespace
 
@@ -81,10 +120,16 @@ int compareVersions (const juce::String& a, const juce::String& b)
             return p < q ? -1 : 1;
     }
 
-    if (x.prerelease != y.prerelease)
-        return x.prerelease ? -1 : 1;
+    // The release itself comes after every pre-release of it.
+    if (x.prerelease.isEmpty() != y.prerelease.isEmpty())
+        return x.prerelease.isEmpty() ? 1 : -1;
 
-    return 0;
+    for (int i = 0; i < juce::jmin (x.prerelease.size(), y.prerelease.size()); ++i)
+        if (const auto order = compareIdentifiers (x.prerelease[i], y.prerelease[i]); order != 0)
+            return order;
+
+    // alpha before alpha.1: the one with more identifiers is later.
+    return x.prerelease.size() == y.prerelease.size() ? 0 : (x.prerelease.size() < y.prerelease.size() ? -1 : 1);
 }
 
 bool shouldOffer (const Release& latest, const juce::String& running, const juce::String& skipped, bool userAsked)

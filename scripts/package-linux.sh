@@ -28,7 +28,9 @@ if ! nm "$BUILD_DIR/carve_artefacts/$CONFIG/Carve DAW" | grep " T carve_engine_f
     exit 1
 fi
 
-VERSION=$(grep 'project(CarveDAW VERSION' CMakeLists.txt | sed 's/.*VERSION \([0-9.]*\).*/\1/')
+# The full version, pre-release and all (1.0.0-alpha.1), as the tag has it.
+VERSION=$(sed -nE 's/^set\(CARVE_VERSION "([^"]+)"\)$/\1/p' CMakeLists.txt)
+[[ -n $VERSION ]] || { echo "Error: no set(CARVE_VERSION \"...\") line in CMakeLists.txt"; exit 1; }
 DIST_NAME="carve-daw-${VERSION}-linux-x86_64"
 
 echo "Packaging Carve DAW $VERSION for Linux..."

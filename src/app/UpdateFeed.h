@@ -40,7 +40,7 @@ inline constexpr const char* skippedVersionKey = "updateSkippedVersion";
 
 struct Release
 {
-    juce::String version;   // "0.33.0", as the tag is without its "v"
+    juce::String version;   // "1.0.0-alpha.1", as the tag is without its "v"
 
     // The release's page: what changed, and the files for every platform.
     // Where Download leads, rather than straight to a file, so the user sees
@@ -58,10 +58,17 @@ std::optional<Release> parseFeed (const juce::String& json);
 // pages or its site.
 bool isAllowedLink (const juce::String& url);
 
-// Versions compared part by part as numbers ("0.10.0" is after "0.9.0"); a
-// missing part counts as 0. Anything after a part's digits ("0.33.0-beta")
-// puts the version before the same one without it. Negative, 0 or positive,
-// as a is before, the same as, or after b.
+// Versions compared as semver orders them: the numbers part by part
+// ("0.10.0" is after "0.9.0"; a missing part counts as 0), then a
+// pre-release before the release it leads to, and pre-releases among
+// themselves identifier by identifier (1.0.0-alpha.1 < 1.0.0-alpha.2 <
+// 1.0.0-beta < 1.0.0). Negative, 0 or positive, as a is before, the same as,
+// or after b.
+//
+// Builds up to 0.34.0 read a version differently: split at every dot, each
+// part's leading digits as a number, so "1.0.0-alpha.1" was {1, 0, 0, 1}.
+// They still see a pre-release as newer than themselves whenever its numbers
+// are higher, which is all the feed needs from them.
 int compareVersions (const juce::String& a, const juce::String& b);
 
 // Whether to tell the user about `latest`: it is newer than what runs, and --

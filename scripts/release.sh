@@ -95,7 +95,9 @@ built="build/carve_artefacts/Release/Carve DAW.app"
 nm "$built/Contents/MacOS/Carve DAW" | grep " T _carve_engine_free$" > /dev/null \
     || die "the app has no carve-core in it"
 
-version=$(plutil -extract CFBundleShortVersionString raw "$built/Contents/Info.plist")
+# The full version, pre-release and all (CARVE_VERSION in CMakeLists.txt):
+# CFBundleShortVersionString holds only its numbers.
+version=$(plutil -extract CarveVersion raw "$built/Contents/Info.plist")
 
 # --- identity ----------------------------------------------------------------
 

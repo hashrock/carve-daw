@@ -1,6 +1,18 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(CarveDAW VERSION 0.34.0 LANGUAGES C CXX)
+# The version people see: the About window, the update check, the release's
+# tag and file names (v1.0.0-alpha.1, CarveDAW-1.0.0-alpha.1.dmg). Semver,
+# with an optional pre-release after a dash. Where only numbers are allowed --
+# CMake's project VERSION, CFBundleShortVersionString, the Windows version
+# resource -- the numbers before the dash stand for it.
+# scripts/package-linux.sh reads this line.
+set(CARVE_VERSION "1.0.0-alpha.1")
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" CARVE_VERSION_NUMBER "${CARVE_VERSION}")
+if(NOT CARVE_VERSION_NUMBER)
+    message(FATAL_ERROR "CARVE_VERSION \"${CARVE_VERSION}\" does not start with major.minor.patch")
+endif()
+
+project(CarveDAW VERSION ${CARVE_VERSION_NUMBER} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -1084,7 +1096,9 @@ function(carve_configure_target target)
         # Per target, which is why only Main.cpp may read them: the libraries
         # above are shared, and have neither.
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:${target},JUCE_PRODUCT_NAME>"
-        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:${target},JUCE_VERSION>")
+        # The full version, pre-release and all, not JUCE_VERSION: that one is
+        # the numbers-only form the bundle and the version resource take.
+        JUCE_APPLICATION_VERSION_STRING="${CARVE_VERSION}")
     target_link_libraries(${target} PRIVATE
         carve-core
         juce::juce_recommended_config_flags
@@ -1109,7 +1123,11 @@ set(CARVE_BUILD_NUMBER "${PROJECT_VERSION}" CACHE STRING "CFBundleVersion of the
 # language the interface is in. The first macOS it runs on is here because a
 # Makefile build of JUCE leaves it out, and the store then assumes the oldest
 # it knows of.
+# CarveVersion is the full version (CARVE_VERSION), which
+# CFBundleShortVersionString cannot hold: scripts/release.sh names the DMG
+# from it.
 set(CARVE_PLIST_TO_MERGE "<plist><dict>
+<key>CarveVersion</key><string>${CARVE_VERSION}</string>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>")

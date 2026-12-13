@@ -37,7 +37,11 @@ def feed_for(release):
     tag = release["tag_name"]
     version = tag[1:] if tag.startswith("v") else tag
 
-    if not re.match(r"^\d+(\.\d+)*$", version):
+    # Numbers, and an optional semver pre-release ("1.0.0-alpha.1"). Builds
+    # up to 0.34.0 split it at every dot and read each part's leading digits
+    # ({1, 0, 0, 1}), so a pre-release whose numbers are higher than theirs
+    # is still newer to them (src/app/UpdateFeed.h, compareVersions).
+    if not re.match(r"^\d+(\.\d+)*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$", version):
         raise ValueError("not a version: " + tag)
 
     downloads = {}

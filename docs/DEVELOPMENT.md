@@ -430,6 +430,30 @@ Pages のワークフロー (`.github/workflows/pages.yml`) が最新の**公開
 配布物が揃う前のバージョンをアプリが知らせることはない。形式を古いアプリが読み違える
 ように変えるときは `schema` を上げる (古いアプリは何も言わなくなる)。
 
+### バージョン
+
+バージョンは `CMakeLists.txt` の冒頭の `set(CARVE_VERSION "1.0.0-alpha.1")` の 1 か所に書く。
+semver で、`-` のあとにプレリリース (`alpha.1`、`beta.2`、`rc.1` など) を付けてよい。
+
+- 人が見るところはすべて、この文字列のまま: About ウィンドウ、アップデート確認、
+  タグ (`v1.0.0-alpha.1`)、配布物の名前 (`CarveDAW-1.0.0-alpha.1.dmg`、
+  `carve-daw-1.0.0-alpha.1-windows-x64.zip`、`carve-daw-1.0.0-alpha.1-linux-x86_64.tar.gz`)、
+  リリースの題、`update.json` の `version`。
+- 数字しか受け付けないところは、`-` の前の数字 (`1.0.0`): CMake の `project(VERSION)`、
+  `CFBundleShortVersionString`、`CFBundleVersion` (`CARVE_BUILD_NUMBER` の既定)、
+  Windows のバージョン情報。Mac の Info.plist には全体を `CarveVersion` として入れ、
+  `release.sh` は DMG の名前をそこから取る。`package-linux.sh` は `set(CARVE_VERSION ...)` の行を読む。
+- 新旧の比べ方は semver の順 (`1.0.0-alpha.1` < `1.0.0-alpha.2` < `1.0.0`)。0.34.0 までのアプリは
+  ドットごとに区切って先頭の数字を読む (`1.0.0-alpha.1` は 1.0.0.1) ので、数字が上がっていれば
+  プレリリースでも新しいと判断する。`1.0.0-alpha.1` から `1.0.0` へのように、数字が同じで
+  プレリリースだけ外れる更新は、0.34.0 までのアプリには新しく見えない (その前に 1.0 系の
+  アプリへ上がっている前提)。
+- GitHub のリリースには「Pre-release」の印を付けない。付けると `releases/latest` から外れ、
+  サイトのダウンロードボタンも `update.json` もそのリリースを指さない
+  (`update-feed.py` は印の付いたリリースを拒む)。
+- `CARVE_BUILD_NUMBER` はキャッシュ変数なので、前のバージョンで構成した `build/` では古い値が
+  残る。バージョンを上げたら `build/` を作り直すか、`-DCARVE_BUILD_NUMBER=<新しい数字>` を渡す。
+
 Hardened Runtime で動かすので、他社の
 AU / VST3 を読み込むための `disable-library-validation` だけを
 `scripts/Carve.entitlements` で許可している。
