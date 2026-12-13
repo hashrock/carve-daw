@@ -8,11 +8,13 @@
 #include <cmath>
 #include <optional>
 #include <thread>
+#include <vector>
 
 #include "kernels/compressor/Compressor.h"
 #include "kernels/effects/Equaliser.h"
 #include "model/DemoSong.h"
 #include "plugins/EffectTypes.h"
+#include "plugins/SoundFontKernel.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
 #include "sync/ModelInstances.h"
@@ -205,3 +207,59 @@ TEST_CASE ("A preview made off the message thread", "[sync][preview]")
     REQUIRE (signals.has_value());
     CHECK (rms (signals->input) > 1.0e-4);
 }
+
+#ifdef CARVE_TEST_SOUNDFONT
+TEST_CASE ("An SF2 sound changed while a preview renders leaves the preview alone", "[sync][preview]")
+{
+    // The preview plays the song as it was asked for, with instruments of
+    // its own; the sync, meanwhile, hands playback's SF2 player new sounds.
+    // None of them may reach the preview's player, nor its playback's.
+    auto [song, effect] = oneNote (model::Generator::soundFontType, [] (model::Generator& g)
+                                   { g.setSoundFontFile (juce::File (CARVE_TEST_SOUNDFONT), nullptr); });
+    auto generator = song.getGenerators().front();
+    const auto font = plugins::soundfont::Font::load (juce::File (CARVE_TEST_SOUNDFONT));
+    REQUIRE (font != nullptr);
+    REQUIRE (font->presets.size() >= 2);
+    generator.setSoundFontPreset (font->presets[0].bank, font->presets[0].program, nullptr);
+    sync::fillLiveShared (song, nullptr, 48000.0);
+
+    const auto request = sync::CorePreview::request (song, effect.getId(), {});
+    const auto render = [&request]
+    {
+        juce::String error;
+        std::optional<sync::CorePreview::Signals> signals;
+        if (auto preview = sync::CorePreview::prepare (request, error))
+            signals = preview->run (error, 0.0, 2.0);
+        INFO (error.toStdString());
+        REQUIRE (signals.has_value());
+        return signals->input;
+    };
+    const auto alone = render();
+    REQUIRE (rms (alone) > 1.0e-4);
+
+    std::atomic<bool> done { false };
+    std::vector<std::vector<float>> heard;
+    auto worker = std::thread ([&]
+    {
+        for (int i = 0; i < 8; ++i)
+        {
+            juce::String error;
+            if (auto preview = sync::CorePreview::prepare (request, error))
+                if (auto signals = preview->run (error, 0.0, 2.0))
+                    heard.push_back (std::move (signals->input));
+        }
+        done = true;
+    });
+    for (int i = 0; ! done; ++i)
+    {
+        const auto& preset = font->presets[(size_t) (i % 2 + 1) % font->presets.size()];
+        generator.setSoundFontPreset (preset.bank, preset.program, nullptr);
+        sync::fillLiveShared (song, nullptr, 48000.0 + (i % 3));
+    }
+    worker.join();
+
+    REQUIRE (heard.size() == 8);
+    for (const auto& h : heard)
+        CHECK (h == alone);
+}
+#endif
