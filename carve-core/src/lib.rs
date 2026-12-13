@@ -34,6 +34,9 @@ pub mod wav;
 
 // Debug builds: any allocation inside `assert_no_alloc` (the audio path in
 // `render`) aborts with a message. Release builds compile the check out.
-#[cfg(debug_assertions)]
+// Not while rustdoc collects the doctests: it compiles this crate with debug
+// assertions even under --release, where assert_no_alloc (built for release)
+// has no AllocDisabler.
+#[cfg(all(debug_assertions, not(doctest)))]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
