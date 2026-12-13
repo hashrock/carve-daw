@@ -1,10 +1,14 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <utility>
 #include <vector>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/Exchange.h"
 #include "kernels/plugin/PluginKernel.h"
 
@@ -20,6 +24,18 @@ struct Preset
     int bank = 0, program = 0;
 };
 
+// What the Rust port plays from (carve-core's instruments/soundfont, through
+// include/carve_effects.h's CarveFxFont, which this is laid out as): views
+// into what TinySoundFont read, its presets with their regions and its
+// samples as floats. One copy of a font in memory, whichever plays it.
+struct FontView
+{
+    const void* presets = nullptr;   // TinySoundFont's tsf_preset array
+    int presetCount = 0;
+    const float* samples = nullptr;
+    std::size_t sampleCount = 0;
+};
+
 // A read file, shared between every player playing it: its samples and
 // presets live in `master`, and each player plays a copy of it that shares
 // them and keeps only its own voices and channel (TinySoundFont's tsf_copy).
@@ -29,6 +45,7 @@ struct Font
     juce::Time stamp;
     tsf* master = nullptr;
     std::vector<Preset> presets;   // bank, then program
+    FontView view;                 // into master, for the Rust port
 
     ~Font();
 
@@ -82,9 +99,79 @@ public:
 
     static const std::array<kernels::ParameterInfo, 0> parameters;
 
+    // Its layout table: nothing in it but the help page. What the player
+    // shows is a font and a list of its presets (app/SoundFontEditor, and the
+    // web playground's picker), which a table of knobs cannot say.
+    static const kernels::layout::EditorLayout editorLayout;
+
     struct Shared
     {
         kernels::Exchange<Source> source;
+    };
+
+    // The port reports nothing back.
+    static void publishMeters (Shared&, std::span<const float>) noexcept {}
+
+    // What kernels::RustPort hands the port besides MIDI: the font and
+    // preset of the source published now, as this kernel takes them. On a
+    // prepare, what is published then, as the kernel's own fresh copy (the
+    // port forgets its font on a prepare); then each newer source, which
+    // the port plays as the kernel does: the same font only changes the
+    // preset, another starts fresh voices. Holding the sources keeps the
+    // views alive for as long as the port can play them.
+    struct PortBridge
+    {
+        static constexpr std::size_t numInputs = 0;
+        static constexpr bool handsFont = true;
+
+        explicit PortBridge (Shared& s) noexcept : shared (s) {}
+
+        void prepare (const kernels::ProcessSpec&)
+        {
+            current = shared.source.get();
+            fresh = true;
+            next = nullptr;
+        }
+
+        void before (const kernels::ProcessBlock&, std::span<float>, std::span<const double>&) noexcept
+        {
+            const auto& latest = shared.source.pickUpShared();
+            const auto& against = next != nullptr ? next : current;
+            if (latest != nullptr && (against == nullptr || latest->serial > against->serial))
+                next = latest;
+        }
+
+        void after (const kernels::ProcessBlock&) noexcept {}
+
+        // Calls hand (const FontView* or null, bank, program) for each step,
+        // before the block.
+        template <typename Hand>
+        void changedFont (Hand&& hand) noexcept
+        {
+            if (fresh)
+            {
+                handOver (current, hand);
+                fresh = false;
+            }
+
+            if (next != nullptr)
+            {
+                handOver (next, hand);
+                current = std::exchange (next, nullptr);
+            }
+        }
+
+    private:
+        template <typename Hand>
+        static void handOver (const std::shared_ptr<const Source>& source, Hand& hand) noexcept
+        {
+            const auto* font = source != nullptr && source->font != nullptr ? &source->font->view : nullptr;
+            hand (font, source != nullptr ? source->bank : 0, source != nullptr ? source->program : 0);
+        }
+
+        Shared& shared;
+        std::shared_ptr<const Source> current, next;
+        bool fresh = true;
     };
 
     explicit SoundFontKernel (Shared& s) noexcept : shared (s) {}

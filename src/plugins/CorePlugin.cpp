@@ -182,7 +182,7 @@ namespace
 
     // The font is not in the tree but the generator's (setSoundFontSource).
     template <>
-    struct CoreTraits<soundfont::SoundFontKernel>
+    struct CoreTraits<SoundFontPortKernel>
     {
         static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree&, soundfont::SoundFontKernel::Shared&, bool) {}
@@ -399,7 +399,7 @@ namespace
             add (std::type_identity<UtauKernel>());
             add (std::type_identity<VocalModelKernel>());
             add (std::type_identity<GabberKickKernel>());
-            add (std::type_identity<soundfont::SoundFontKernel>());
+            add (std::type_identity<SoundFontPortKernel>());
             add (std::type_identity<ReferencePlayerKernel>());
             add (std::type_identity<MasterAnalyzerKernel>());
             return t;
@@ -466,7 +466,7 @@ std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)
 
 bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, int program)
 {
-    auto* player = dynamic_cast<KernelCorePlugin<soundfont::SoundFontKernel>*> (&plugin);
+    auto* player = dynamic_cast<KernelCorePlugin<SoundFontPortKernel>*> (&plugin);
     if (player == nullptr)
         return false;
 

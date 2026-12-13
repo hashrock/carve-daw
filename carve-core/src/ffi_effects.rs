@@ -122,12 +122,13 @@ unsafe fn slice_or_empty<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
 pub extern "C" fn carve_fx_process_block(fx: *mut CarveFx, block: *const CarveFxBlock) {
     let (Some(fx), Some(b)) = (unsafe { fx.as_mut() }, unsafe { block.as_ref() }) else { return };
     let (Ok(n_ch), Ok(n)) = (usize::try_from(b.num_channels), usize::try_from(b.num_samples)) else { return };
-    if fx.poisoned || b.params.is_null() || b.channels.is_null() || b.num_params < fx.num_params || n == 0 {
+    // A type without parameters (the SF2 player) may be handed none at all.
+    if fx.poisoned || (b.params.is_null() && fx.num_params > 0) || b.channels.is_null() || b.num_params < fx.num_params || n == 0 {
         return;
     }
     // SAFETY: the caller passes what the header says, live for the call,
     // with the channels distinct.
-    let params = unsafe { std::slice::from_raw_parts(b.params, b.num_params) };
+    let params = unsafe { slice_or_empty(b.params, b.num_params) };
     let pointers = unsafe { std::slice::from_raw_parts(b.channels, n_ch) };
     let inputs = unsafe { slice_or_empty(b.inputs, b.num_inputs) };
     let events = unsafe { slice_or_empty(b.events, b.num_events) };
@@ -175,6 +176,24 @@ pub extern "C" fn carve_fx_set_sounds(fx: *mut CarveFx, sounds: *const effects::
     }
 }
 
+/// An SF2 player's font and preset, before the block that plays them: a
+/// null `font` is none (silence). The views stay the caller's and must live
+/// until a later call hands another font. Audio thread: no allocation. A
+/// type without a font ignores it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_set_font(fx: *mut CarveFx, font: *const crate::instruments::soundfont::FontView, bank: i32, preset: i32) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if fx.poisoned {
+        return;
+    }
+    // SAFETY: the caller passes a font that is live for the call, or null.
+    let font = unsafe { font.as_ref() }.copied();
+    let effect = &mut fx.effect;
+    if catch_unwind(AssertUnwindSafe(|| effect.set_font(font, bank, preset))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// One of a ported type's editor graphs: `ys[i]` for `xs[i]`, from the
 /// parameters (one per parameter, in the C++ table's order). False for a type
 /// or graph there is none of. Any thread; allocates nothing.
@@ -201,4 +220,41 @@ pub extern "C" fn carve_fx_graph(
         effects::graph(t, g, params, sample_rate, xs, ys)
     })
     .unwrap_or(false)
+}
+
+/// An SF2 file read by carve-core's own reader (instruments::soundfont::font),
+/// for `--check-rust-ports` to hold against TinySoundFont's: null if it is
+/// not one. Free with `carve_sf2_free`.
+pub struct CarveSf2(crate::instruments::soundfont::Font);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_sf2_parse(bytes: *const u8, length: usize) -> *mut CarveSf2 {
+    // SAFETY: the caller passes `length` readable bytes, or null.
+    let data = unsafe { slice_or_empty(bytes, length) };
+    match catch_unwind(|| crate::instruments::soundfont::font::parse(data)) {
+        Ok(Some(font)) => Box::into_raw(Box::new(CarveSf2(font))),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// Views into a read font, living as long as it does; empty for null.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_sf2_view(font: *const CarveSf2) -> crate::instruments::soundfont::FontView {
+    match unsafe { font.as_ref() } {
+        Some(f) => f.0.view(),
+        None => crate::instruments::soundfont::FontView {
+            presets: std::ptr::null(),
+            preset_count: 0,
+            samples: std::ptr::null(),
+            sample_count: 0,
+        },
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_sf2_free(font: *mut CarveSf2) {
+    if !font.is_null() {
+        // SAFETY: made by carve_sf2_parse, freed once.
+        drop(unsafe { Box::from_raw(font) });
+    }
 }

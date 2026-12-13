@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, sampler, slate};
+use crate::instruments::{acoustic_drums, bass_model, electric_bass, piano, sampler, slate, soundfont};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -76,6 +76,11 @@ pub trait KernelEffect: Send {
     /// A sampler's new set of sounds, before the block that plays it (see
     /// `Sound`). Must not allocate. A type without sounds ignores it.
     fn set_sounds(&mut self, _sounds: &[Sound]) {}
+
+    /// An SF2 player's font and preset, before the block that plays them (see
+    /// `soundfont::SoundFont::set_font` for how long the views must live).
+    /// Must not allocate. A type without a font ignores it.
+    fn set_font(&mut self, _font: Option<soundfont::FontView>, _bank: i32, _preset: i32) {}
 }
 
 /// One of a sampler's sounds, as the host hands it over
@@ -350,6 +355,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveAcousticDrums",
         num_params: acoustic_drums::NUM_PARAMS,
         make: || Box::new(acoustic_drums::AcousticDrums::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carveSoundFont",
+        num_params: soundfont::NUM_PARAMS,
+        make: || Box::new(soundfont::SoundFont::default()),
         graphs: &[],
     },
 ];

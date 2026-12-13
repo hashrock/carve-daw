@@ -1,4 +1,5 @@
 #include "SoundFontEditor.h"
+#include "HelpLink.h"
 
 namespace carve::app
 {
@@ -21,6 +22,12 @@ SoundFontEditor::SoundFontEditor (plugins::PluginRef ref)
 
     loadButton.onClick = [this] { if (onLoadSoundFont) onLoadSoundFont(); };
     addAndMakeVisible (loadButton);
+
+    helpButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3d3d46));
+    helpButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8d8dc));
+    helpButton.setTooltip (TRANS ("How this works, with the sound to try, in the interactive help (opens the browser)"));
+    helpButton.onClick = [] { helpPageFor (plugins::SoundFontTarget::xmlTypeName).launchInDefaultBrowser(); };
+    addAndMakeVisible (helpButton);
 
     fileLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8d8de));
     fileLabel.setMinimumHorizontalScale (0.7f);
@@ -75,6 +82,8 @@ void SoundFontEditor::resized()
 
     auto top = area.removeFromTop (26);
     loadButton.setBounds (top.removeFromLeft (110));
+    helpButton.setBounds (top.removeFromRight (26));
+    top.removeFromRight (8);
     top.removeFromLeft (10);
     fileLabel.setBounds (top);
 

@@ -91,6 +91,31 @@ typedef struct CarveFxSound
 // thread: no allocation. A type without sounds ignores it.
 void carve_fx_set_sounds (CarveFx*, const CarveFxSound* sounds, size_t count);
 
+// An SF2 font as the SF2 player plays it: TinySoundFont's tsf_preset array
+// (each with its tsf_region array, the layout carve-core's
+// instruments/soundfont/font.rs mirrors) and its samples as floats.
+typedef struct CarveFxFont {
+    const void* presets;
+    int preset_count;
+    const float* samples;
+    size_t sample_count;
+} CarveFxFont;
+
+// An SF2 player's font and preset, before the block that plays them: null is
+// none (silence). The same font as the last only changes the preset; another
+// starts fresh voices. The port keeps the pointers, which must stay valid
+// until a later call hands another font. Audio thread: no allocation. A type
+// without a font ignores it.
+void carve_fx_set_font (CarveFx*, const CarveFxFont* font, int bank, int preset);
+
+// An SF2 file read by carve-core's own reader (the web page has no
+// TinySoundFont), for --check-rust-ports to hold against TinySoundFont's:
+// null if it is not one. carve_sf2_view's pointers live as long as the font.
+typedef struct CarveSf2 CarveSf2;
+CarveSf2* carve_sf2_parse (const unsigned char* bytes, size_t length);
+CarveFxFont carve_sf2_view (const CarveSf2*);
+void carve_sf2_free (CarveSf2*);
+
 // What the effect publishes for its editor after a block (the C++ kernel's
 // Shared meters): copies at most `capacity` values into `out`, returns how
 // many it has (none after a block it had nothing to report from). Audio

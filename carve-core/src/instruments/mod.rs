@@ -13,6 +13,7 @@ pub mod hosted;
 pub mod piano;
 pub mod sampler;
 pub mod slate;
+pub mod soundfont;
 pub mod test_tone;
 pub mod wavetable;
 

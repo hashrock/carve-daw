@@ -1,9 +1,15 @@
 #include "SoundFontKernel.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <mutex>
+#include <type_traits>
 #include <utility>
+
+#ifdef CARVE_RUST_WAVETABLE
+ #include <carve_effects.h>
+#endif
 
 // The one translation unit that compiles TinySoundFont's implementation.
 #if defined (__clang__)
@@ -116,6 +122,55 @@ namespace
         const std::lock_guard<std::recursive_mutex> lock (fontMutex());
         tsf_close (synth);
     }
+
+    // The Rust port reads TinySoundFont's presets and regions as they lie
+    // (carve-core/src/instruments/soundfont/font.rs, field for field).
+    static_assert (sizeof (tsf_region) == 168 && alignof (tsf_region) == 4);
+    static_assert (offsetof (tsf_region, ampenv) == 56 && offsetof (tsf_region, initialFilterQ) == 120);
+    static_assert (offsetof (tsf_preset, regions) == 24 && offsetof (tsf_preset, regionNum) == 24 + sizeof (void*));
+    static_assert (std::is_standard_layout_v<FontView> && offsetof (FontView, samples) == 2 * sizeof (void*)
+                   && offsetof (FontView, sampleCount) == 3 * sizeof (void*));
+#ifdef CARVE_RUST_WAVETABLE
+    static_assert (offsetof (FontView, presets) == offsetof (CarveFxFont, presets)
+                   && offsetof (FontView, presetCount) == offsetof (CarveFxFont, preset_count)
+                   && offsetof (FontView, samples) == offsetof (CarveFxFont, samples)
+                   && offsetof (FontView, sampleCount) == offsetof (CarveFxFont, sample_count)
+                   && sizeof (FontView) == sizeof (CarveFxFont));
+#endif
+
+    // How many samples TinySoundFont read, which it does not keep: its own
+    // walk over the file's chunks to the first it would take them from (an
+    // sdta list's first smpl chunk of two bytes or more), every other chunk
+    // passed over as its reading leaves the stream.
+    std::size_t sampleCountOf (const juce::File& file)
+    {
+        juce::FileInputStream in (file);
+        if (! in.openedOk())
+            return 0;
+
+        tsf_stream stream { &in, &StreamAdapter::read, &StreamAdapter::skip };
+        tsf_riffchunk head {}, list {}, chunk {};
+        if (! tsf_riffchunk_read (nullptr, &head, &stream))
+            return 0;
+
+        while (tsf_riffchunk_read (&head, &list, &stream))
+        {
+            const bool samples = TSF_FourCCEquals (list.id, "sdta");
+            if (! samples && ! TSF_FourCCEquals (list.id, "pdta"))
+            {
+                stream.skip (stream.data, list.size);
+                continue;
+            }
+
+            while (tsf_riffchunk_read (&list, &chunk, &stream))
+            {
+                if (samples && TSF_FourCCEquals (chunk.id, "smpl") && chunk.size >= sizeof (short))
+                    return chunk.size / sizeof (short);
+                stream.skip (stream.data, chunk.size);
+            }
+        }
+        return 0;
+    }
 }
 
 Font::~Font()
@@ -163,6 +218,7 @@ std::shared_ptr<Font> Font::load (const juce::File& file)
     font->file = file;
     font->stamp = stamp;
     font->master = loaded;
+    font->view = { loaded->presets, loaded->presetNum, loaded->fontSamples, sampleCountOf (file) };
 
     for (int i = 0; i < loaded->presetNum; ++i)
     {
@@ -209,6 +265,10 @@ std::shared_ptr<const Source> makeSource (std::shared_ptr<Font> font, int bank, 
 
 //==============================================================================
 const std::array<kernels::ParameterInfo, 0> SoundFontKernel::parameters {};
+
+const kernels::layout::EditorLayout SoundFontKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "soundfont", .parameters = parameters, .items = {}
+};
 
 SoundFontKernel::~SoundFontKernel()
 {

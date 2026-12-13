@@ -38,7 +38,8 @@ namespace carve::kernels
 //        and, for a kernel whose K::PortBridge says so, values and timed
 //        events from its Shared (the Compressor's sidechain switch, the
 //        Ducker's kick notes); for the sampler, its sounds when they
-//        change (K::PortBridge::changedSounds, carve_fx_set_sounds)
+//        change (K::PortBridge::changedSounds, carve_fx_set_sounds); for
+//        the SF2 player, its font and preset (changedFont, carve_fx_set_font)
 //   out  the meters the port reports after a block (carve_fx_meters), which
 //        K::publishMeters writes into the Shared where K would have; and
 //        K::meterValues reads back for --check-rust-ports
@@ -151,6 +152,18 @@ public:
                                && alignof (View) == alignof (CarveFxSound));
                 carve_fx_set_sounds (fx, reinterpret_cast<const CarveFxSound*> (sounds->data()), sounds->size());
             }
+
+        // An SF2 player's font and preset, when its source changed: views
+        // into a font the kernel's Shared keeps alive while the bridge holds
+        // the source (it plays a new one as K does).
+        if constexpr (requires { Bridge::handsFont; })
+            bridge.changedFont ([this] (const auto* font, int bank, int program)
+            {
+                using View = std::remove_cvref_t<decltype (*font)>;
+                static_assert (std::is_standard_layout_v<View> && sizeof (View) == sizeof (CarveFxFont)
+                               && alignof (View) == alignof (CarveFxFont));
+                carve_fx_set_font (fx, reinterpret_cast<const CarveFxFont*> (font), bank, program);
+            });
 
         size_t numMidi = 0;
         if constexpr (K::info.takesMidi)

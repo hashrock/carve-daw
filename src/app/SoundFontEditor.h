@@ -92,6 +92,8 @@ private:
     bool dragOver = false;
 
     juce::TextButton loadButton { TRANS ("Load SF2...") };
+    // The player's page in the interactive help (HelpLink.h).
+    juce::TextButton helpButton { "?" };
     juce::Label fileLabel, hint;
     juce::TextEditor filter;
     juce::ListBox list;

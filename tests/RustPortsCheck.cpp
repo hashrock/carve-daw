@@ -1,5 +1,6 @@
 #include "RustPortsCheck.h"
 
+#include <cstring>
 #include <iostream>
 #include <optional>
 #include <type_traits>
@@ -26,6 +27,7 @@
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
 #include "plugins/SlatePlugin.h"
+#include "plugins/SoundFontPlugin.h"
 #include "plugins/presets/FactoryBanks.h"
 
 namespace carve::test
@@ -77,8 +79,13 @@ namespace
     // sysexId): a technique mark beside some note-ons, before or after it,
     // with and without a slide length, some for no note at all; and now and
     // then a slide out of a held note.
+    //
+    // With `controllers`, the SF2 player's too, in place of some of the
+    // pedal: volume, expression and pan (both halves), the RPNs for bend
+    // range and tuning with their data, reset all, and the bank selects it
+    // leaves out.
     std::vector<juce::MidiMessage> notesFor (juce::Random& random, int numSamples, double sampleRate,
-                                             std::vector<int>& held, bool bassMarks = false)
+                                             std::vector<int>& held, bool bassMarks = false, bool controllers = false)
     {
         std::vector<juce::MidiMessage> messages;
         const auto count = random.nextInt (5) == 0 ? random.nextInt (8) : 0;
@@ -101,6 +108,15 @@ namespace
             }
             else if (r < 35)
                 m = juce::MidiMessage::pitchWheel (1, random.nextInt (16384));
+            else if (r < 38 && controllers && random.nextBool())
+            {
+                const int ccs[] { 7, 39, 11, 43, 10, 42, 6, 38, 100, 101, 98, 99, 121, 0, 32, 1, 64 };
+                const auto cc = ccs[random.nextInt ((int) std::size (ccs))];
+                // RPN 0 to 2 most of the time, so the data lands somewhere.
+                const auto value = (cc == 100 || cc == 101) && random.nextInt (4) != 0 ? (cc == 101 ? 0 : random.nextInt (3))
+                                                                                        : random.nextInt (128);
+                m = juce::MidiMessage::controllerEvent (1, cc, value);
+            }
             else if (r < 38)
                 m = juce::MidiMessage::controllerEvent (1, 64, random.nextInt (128));
             else if (r < 39)
@@ -239,6 +255,322 @@ namespace
         return set;
     }
 
+    // An SF2 file's bytes, for fonts made at random: samples as shorts (the
+    // format's 46 zeros after them added here), each preset with an
+    // instrument of its own whose zones list their generators in order (the
+    // sample id, 53, last), and a global zone of preset generators.
+    struct Sf2Spec
+    {
+        struct Sample { std::uint32_t start, end, loopStart, loopEnd, rate; std::uint8_t root; std::int8_t correction; };
+        struct Preset
+        {
+            juce::String name;
+            std::uint16_t bank = 0, program = 0;
+            std::vector<std::pair<std::uint16_t, std::int16_t>> global;
+            std::vector<std::vector<std::pair<std::uint16_t, std::int16_t>>> zones;
+        };
+        std::vector<std::int16_t> samples;
+        std::vector<Sample> headers;
+        std::vector<Preset> presets;
+    };
+
+    juce::MemoryBlock writeSf2 (const Sf2Spec& spec)
+    {
+        juce::MemoryOutputStream out;
+        auto u16 = [] (juce::MemoryOutputStream& o, int v) { o.writeShort ((short) v); };
+        auto u32 = [] (juce::MemoryOutputStream& o, std::uint32_t v) { o.writeInt ((int) v); };
+        auto name = [] (juce::MemoryOutputStream& o, const juce::String& n)
+        {
+            char bytes[20] {};
+            n.copyToUTF8 (bytes, 20);
+            bytes[19] = 0;
+            o.write (bytes, 20);
+        };
+        auto chunk = [&] (juce::MemoryOutputStream& o, const char* id, const juce::MemoryBlock& body)
+        {
+            o.write (id, 4);
+            u32 (o, (std::uint32_t) body.getSize());
+            o.write (body.getData(), body.getSize());
+        };
+
+        juce::MemoryOutputStream phdr, pbag, pgen, inst, ibag, igen, shdr, smpl;
+        int pgens = 0, ibags = 0, igens = 0, pbags = 0;
+        for (size_t p = 0; p < spec.presets.size(); ++p)
+        {
+            const auto& preset = spec.presets[p];
+            name (phdr, preset.name);
+            u16 (phdr, preset.program);
+            u16 (phdr, preset.bank);
+            u16 (phdr, pbags);
+            u32 (phdr, 0); u32 (phdr, 0); u32 (phdr, 0);
+
+            if (! preset.global.empty())
+            {
+                u16 (pbag, pgens); u16 (pbag, 0); ++pbags;
+                for (auto [oper, amount] : preset.global) { u16 (pgen, oper); u16 (pgen, amount); ++pgens; }
+            }
+            u16 (pbag, pgens); u16 (pbag, 0); ++pbags;
+            u16 (pgen, 41); u16 (pgen, (int) p); ++pgens;
+
+            name (inst, preset.name);
+            u16 (inst, ibags);
+            for (const auto& zone : preset.zones)
+            {
+                u16 (ibag, igens); u16 (ibag, 0); ++ibags;
+                for (auto [oper, amount] : zone) { u16 (igen, oper); u16 (igen, amount); ++igens; }
+            }
+        }
+        name (phdr, "EOP"); u16 (phdr, 0); u16 (phdr, 0); u16 (phdr, pbags); u32 (phdr, 0); u32 (phdr, 0); u32 (phdr, 0);
+        u16 (pbag, pgens); u16 (pbag, 0);
+        u16 (pgen, 0); u16 (pgen, 0);
+        name (inst, "EOI"); u16 (inst, ibags);
+        u16 (ibag, igens); u16 (ibag, 0);
+        u16 (igen, 0); u16 (igen, 0);
+
+        for (const auto& h : spec.headers)
+        {
+            name (shdr, "s");
+            u32 (shdr, h.start); u32 (shdr, h.end); u32 (shdr, h.loopStart); u32 (shdr, h.loopEnd); u32 (shdr, h.rate);
+            shdr.writeByte ((char) h.root); shdr.writeByte ((char) h.correction);
+            u16 (shdr, 0); u16 (shdr, 1);
+        }
+        name (shdr, "EOS");
+        for (int i = 0; i < 26; ++i) shdr.writeByte (0);
+
+        for (auto v : spec.samples) u16 (smpl, v);
+        for (int i = 0; i < 46; ++i) u16 (smpl, 0);
+
+        auto list = [&] (const char* kind, std::initializer_list<std::pair<const char*, const juce::MemoryOutputStream*>> chunks)
+        {
+            juce::MemoryOutputStream body;
+            body.write (kind, 4);
+            for (auto [id, c] : chunks)
+                chunk (body, id, c->getMemoryBlock());
+            return body.getMemoryBlock();
+        };
+
+        juce::MemoryOutputStream ifil, pmod, imod;
+        u16 (ifil, 2); u16 (ifil, 1);
+        for (int i = 0; i < 10; ++i) { pmod.writeByte (0); imod.writeByte (0); }
+
+        juce::MemoryOutputStream riff;
+        riff.write ("sfbk", 4);
+        chunk (riff, "LIST", list ("INFO", { { "ifil", &ifil } }));
+        chunk (riff, "LIST", list ("sdta", { { "smpl", &smpl } }));
+        chunk (riff, "LIST", list ("pdta", { { "phdr", &phdr }, { "pbag", &pbag }, { "pmod", &pmod }, { "pgen", &pgen },
+                                             { "inst", &inst }, { "ibag", &ibag }, { "imod", &imod }, { "igen", &igen },
+                                             { "shdr", &shdr } }));
+        chunk (out, "RIFF", riff.getMemoryBlock());
+        return out.getMemoryBlock();
+    }
+
+    // A font at random: a few waveforms, looped or not, and presets whose
+    // zones reach every generator TinySoundFont plays -- key and velocity
+    // ranges, envelopes (keyed hold and decay too), the filter and both
+    // LFOs to pitch, filter and volume, tuning, pan, exclusive classes --
+    // inside the ranges a well-made font keeps to (sample offsets that stay
+    // inside the sample: TinySoundFont trusts them).
+    Sf2Spec randomFont (juce::Random& random)
+    {
+        Sf2Spec spec;
+        const auto numSamples = 1 + random.nextInt (3);
+        for (int s = 0; s < numSamples; ++s)
+        {
+            const auto start = (std::uint32_t) spec.samples.size();
+            const auto length = 200 + random.nextInt (random.nextBool() ? 2000 : 30000);
+            const auto period = 20.0 + 200.0 * random.nextDouble();
+            const auto noise = random.nextFloat() * 0.3f;
+            for (int i = 0; i < length; ++i)
+            {
+                const auto v = std::sin (i * juce::MathConstants<double>::twoPi / period) * 0.7
+                               + (random.nextFloat() - 0.5f) * noise;
+                spec.samples.push_back ((std::int16_t) juce::jlimit (-32768.0, 32767.0, v * 32767.0));
+            }
+            for (int i = 0; i < 46; ++i)
+                spec.samples.push_back (0);
+            const auto loopStart = start + (std::uint32_t) random.nextInt (length / 2);
+            const auto loopEnd = loopStart + 8 + (std::uint32_t) random.nextInt (length / 2 - 8);
+            const std::uint32_t rates[] { 22050, 44100, 48000, 32000 };
+            spec.headers.push_back ({ start, start + (std::uint32_t) length, loopStart, loopEnd, rates[random.nextInt (4)],
+                                      (std::uint8_t) (40 + random.nextInt (50)), (std::int8_t) (random.nextInt (21) - 10) });
+        }
+
+        auto amount = [&random] (int lo, int hi) { return (std::int16_t) (lo + random.nextInt (hi - lo + 1)); };
+        auto range = [&random] () { const auto lo = random.nextInt (90); return (std::int16_t) (lo | ((lo + 20 + random.nextInt (60)) << 8)); };
+        auto someGens = [&] (bool forPreset)
+        {
+            std::vector<std::pair<std::uint16_t, std::int16_t>> gens;
+            if (random.nextInt (3) == 0) gens.push_back ({ 43, range() });
+            if (random.nextInt (4) == 0) gens.push_back ({ 44, (std::int16_t) (random.nextInt (60) | ((60 + random.nextInt (68)) << 8)) });
+            const auto count = random.nextInt (forPreset ? 4 : 14);
+            for (int g = 0; g < count; ++g)
+            {
+                switch (random.nextInt (forPreset ? 8 : 22))
+                {
+                    case 0:  gens.push_back ({ 48, amount (0, 300) }); break;
+                    case 1:  gens.push_back ({ 17, amount (-500, 500) }); break;
+                    case 2:  gens.push_back ({ 8, amount (-3000, 3000) }); break;
+                    case 3:  gens.push_back ({ 51, amount (-12, 12) }); break;
+                    case 4:  gens.push_back ({ 52, amount (-50, 50) }); break;
+                    case 5:  gens.push_back ({ (std::uint16_t) (33 + random.nextInt (6)), amount (-3000, 1000) }); break;
+                    case 6:  gens.push_back ({ 5, amount (-200, 200) }); break;
+                    case 7:  gens.push_back ({ 9, amount (0, 200) }); break;
+                    case 8:  gens.push_back ({ 8, amount (1500, 14000) }); break;
+                    case 9:  gens.push_back ({ 9, amount (0, 960) }); break;
+                    case 10: gens.push_back ({ (std::uint16_t) (5 + random.nextInt (3)), amount (-1200, 1200) }); break;
+                    case 11: gens.push_back ({ (std::uint16_t) (10 + random.nextInt (2)), amount (-6000, 6000) }); break;
+                    case 12: gens.push_back ({ 13, amount (-200, 200) }); break;
+                    case 13: gens.push_back ({ (std::uint16_t) (21 + 2 * random.nextInt (2)), amount (-12000, 0) }); break;
+                    case 14: gens.push_back ({ (std::uint16_t) (22 + 2 * random.nextInt (2)), amount (-3000, 1500) }); break;
+                    case 15: gens.push_back ({ (std::uint16_t) (25 + random.nextInt (6)), amount (-12000, 1000) }); break;
+                    case 16: gens.push_back ({ 29, amount (0, 1000) }); break;
+                    case 17: gens.push_back ({ 37, amount (0, 1440) }); break;
+                    case 18: gens.push_back ({ (std::uint16_t) (31 + 8 * random.nextInt (2) + random.nextInt (2)), amount (-100, 100) }); break;
+                    case 19: gens.push_back ({ 56, amount (0, 200) }); break;
+                    case 20: gens.push_back ({ 57, amount (0, 2) }); break;
+                    default: gens.push_back ({ 58, amount (36, 84) }); break;
+                }
+            }
+            return gens;
+        };
+
+        const auto numPresets = 1 + random.nextInt (4);
+        for (int p = 0; p < numPresets; ++p)
+        {
+            Sf2Spec::Preset preset;
+            preset.name = "Preset " + juce::String (p);
+            const std::uint16_t banks[] { 0, 0, 1, 128 };
+            preset.bank = banks[random.nextInt (4)];
+            preset.program = (std::uint16_t) random.nextInt (8);
+            if (random.nextInt (3) == 0)
+                preset.global = someGens (true);
+
+            const auto numZones = 1 + random.nextInt (4);
+            // An instrument global zone now and then: generators, no sample.
+            if (random.nextInt (3) == 0)
+                preset.zones.push_back (someGens (false));
+            for (int z = 0; z < numZones; ++z)
+            {
+                auto zone = someGens (false);
+                const auto sample = random.nextInt (numSamples);
+                const auto length = (int) (spec.headers[(size_t) sample].end - spec.headers[(size_t) sample].start);
+                const int modes[] { 0, 1, 1, 3 };
+                zone.push_back ({ 54, (std::int16_t) modes[random.nextInt (4)] });
+                if (random.nextInt (4) == 0) zone.push_back ({ 0, amount (0, juce::jmin (length / 4, 2000)) });
+                if (random.nextInt (4) == 0) zone.push_back ({ 1, amount (-juce::jmin (length / 4, 2000), 0) });
+                if (random.nextInt (6) == 0) zone.push_back ({ 2, amount (0, 4) });
+                if (random.nextInt (6) == 0) zone.push_back ({ 3, amount (-4, 0) });
+                zone.push_back ({ 53, (std::int16_t) sample });
+                preset.zones.push_back (std::move (zone));
+            }
+            spec.presets.push_back (std::move (preset));
+        }
+        return spec;
+    }
+
+    // The fonts the SF2 player is checked with: TinySoundFont's example
+    // (a real piano, its loops and envelopes as a font maker set them) and
+    // some made at random, as both sides read them (TinySoundFont, here
+    // through the kernel's Font) and the bytes, for carve-core's reader.
+    struct TestFont
+    {
+        std::shared_ptr<plugins::soundfont::Font> font;
+        juce::MemoryBlock bytes;
+        juce::String name;
+    };
+
+    const std::vector<TestFont>& testFonts()
+    {
+        static const auto fonts = []
+        {
+            std::vector<TestFont> made;
+            const juce::File example (CARVE_TEST_SOUNDFONT);
+            juce::MemoryBlock bytes;
+            if (example.loadFileAsData (bytes))
+                if (auto font = plugins::soundfont::Font::load (example))
+                    made.push_back ({ font, bytes, "the example font" });
+
+            juce::Random random (20261213);
+            for (int i = 0; i < 6; ++i)
+            {
+                const auto file = juce::File::createTempFile (".sf2");
+                const auto written = writeSf2 (randomFont (random));
+                if (file.replaceWithData (written.getData(), written.getSize()))
+                    if (auto font = plugins::soundfont::Font::load (file))
+                        made.push_back ({ font, written, "random font " + juce::String (i + 1) });
+                file.deleteFile();
+            }
+            return made;
+        }();
+        return fonts;
+    }
+
+    // A source for the SF2 player: one of the fonts and one of its presets,
+    // now and then a preset it lacks (which the player passes over) or no
+    // font at all.
+    std::shared_ptr<const plugins::soundfont::Source> soundFontSource (juce::Random& random, std::uint64_t serial)
+    {
+        const auto& fonts = testFonts();
+        if (fonts.empty() || random.nextInt (12) == 0)
+            return plugins::soundfont::makeSource (nullptr, 0, 0, 44100.0, serial);
+
+        const auto& font = fonts[(size_t) random.nextInt ((int) fonts.size())].font;
+        const auto& preset = font->presets[(size_t) random.nextInt ((int) font->presets.size())];
+        auto bank = preset.bank, program = preset.program;
+        if (random.nextInt (10) == 0)
+        {
+            bank = random.nextInt (3) == 0 ? 7 : 0;
+            program = random.nextInt (128);
+        }
+        // The rate is the synth's until a kernel sets its own (both do).
+        return plugins::soundfont::makeSource (font, bank, program, 44100.0, serial);
+    }
+
+    // carve-core's SF2 reader against TinySoundFont's, on each test font:
+    // the same presets in the same order, the same regions to the bit, the
+    // same samples.
+    bool checkSf2Reader()
+    {
+        struct PresetHead
+        {
+            char name[20];
+            std::uint16_t preset, bank;
+            const void* regions;
+            int regionNum;
+        };
+        constexpr size_t regionSize = 168;
+
+        int differ = 0;
+        for (const auto& test : testFonts())
+        {
+            auto* read = carve_sf2_parse (static_cast<const unsigned char*> (test.bytes.getData()), test.bytes.getSize());
+            const auto mine = carve_sf2_view (read);
+            const auto& theirs = test.font->view;
+            bool same = read != nullptr && mine.preset_count == theirs.presetCount && mine.sample_count == theirs.sampleCount
+                        && std::memcmp (mine.samples, theirs.samples, theirs.sampleCount * sizeof (float)) == 0;
+
+            for (int p = 0; same && p < theirs.presetCount; ++p)
+            {
+                const auto& a = static_cast<const PresetHead*> (theirs.presets)[p];
+                const auto& b = static_cast<const PresetHead*> (mine.presets)[p];
+                same = std::memcmp (a.name, b.name, sizeof (a.name)) == 0 && a.preset == b.preset && a.bank == b.bank
+                       && a.regionNum == b.regionNum
+                       && std::memcmp (a.regions, b.regions, (size_t) a.regionNum * regionSize) == 0;
+            }
+
+            if (! same)
+            {
+                std::cout << "  DIFFER  SF2 reader: " << test.name << "\n";
+                ++differ;
+            }
+            carve_sf2_free (read);
+        }
+
+        if (differ == 0)
+            std::cout << "  same    SF2 reader: " << testFonts().size() << " fonts\n";
+        return differ == 0;
+    }
+
     // What a kernel's Shared is told before a render, the same for both
     // sides, for the kernels whose sound depends on it.
     template <typename K>
@@ -330,6 +662,11 @@ namespace
             shared.publish (randomSounds (random));
             juce::ignoreUnused (length, preset);
         }
+        else if constexpr (std::is_same_v<K, plugins::soundfont::SoundFontKernel>)
+        {
+            shared.source.publish (soundFontSource (random, 1));
+            juce::ignoreUnused (length, preset);
+        }
         else
         {
             juce::ignoreUnused (shared, random, length, preset);
@@ -379,6 +716,8 @@ namespace
                                                                   : valuesAt<K> (random, moves == Moves::defaults);
         Result result;
         std::vector<int> held;
+        std::uint64_t soundFontSerial = 1;
+        juce::ignoreUnused (soundFontSerial);
 
         // A kernel with a Shared plays into one each, which are compared
         // too: it is what the editor reads.
@@ -473,13 +812,46 @@ namespace
                     }
                 }
 
+            // Now and then the SF2 player is handed a new source while notes
+            // play, the same to both: mostly another preset of the same font
+            // (a program change), sometimes another font or none, sometimes
+            // two before a block.
+            if constexpr (std::is_same_v<K, plugins::soundfont::SoundFontKernel>)
+                if (random.nextInt (20) == 0)
+                {
+                    const auto times = 1 + random.nextInt (2);
+                    for (int t = 0; t < times; ++t)
+                    {
+                        ++soundFontSerial;
+                        const auto current = originalShared.source.get();
+                        const auto sameFont = current != nullptr && current->font != nullptr && random.nextInt (4) != 0;
+                        const auto setSeed = random.nextInt();
+                        juce::Random forOriginal (setSeed), forPort (setSeed);
+                        if (sameFont)
+                        {
+                            const auto& presets = current->font->presets;
+                            const auto& p = presets[(size_t) forOriginal.nextInt ((int) presets.size())];
+                            originalShared.source.publish (
+                                plugins::soundfont::makeSource (current->font, p.bank, p.program, 44100.0, soundFontSerial));
+                            portShared.source.publish (
+                                plugins::soundfont::makeSource (current->font, p.bank, p.program, 44100.0, soundFontSerial));
+                        }
+                        else
+                        {
+                            originalShared.source.publish (soundFontSource (forOriginal, soundFontSerial));
+                            portShared.source.publish (soundFontSource (forPort, soundFontSerial));
+                        }
+                    }
+                }
+
             // An instrument gets notes; the same for both.
             std::vector<juce::MidiMessage> messages;
             std::vector<const juce::MidiMessage*> pointers;
             if constexpr (K::info.takesMidi)
             {
                 messages = notesFor (random, n, sampleRate, held,
-                                     std::is_same_v<K, plugins::ElectricBassKernel>);
+                                     std::is_same_v<K, plugins::ElectricBassKernel>,
+                                     std::is_same_v<K, plugins::soundfont::SoundFontKernel>);
                 for (const auto& m : messages)
                     pointers.push_back (&m);
                 block.midi = kernels::MidiView (pointers.data(), pointers.size());
@@ -618,6 +990,8 @@ int runRustPortChecks()
     failed += check<plugins::BassModelPortKernel>() ? 0 : 1;
     failed += check<plugins::AcousticDrumsPortKernel>() ? 0 : 1;
     failed += check<plugins::SamplerPortKernel>() ? 0 : 1;
+    failed += check<plugins::SoundFontPortKernel>() ? 0 : 1;
+    failed += checkSf2Reader() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;
