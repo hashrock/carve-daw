@@ -19,6 +19,9 @@
 #include "plugins/DuckerPlugin.h"
 #include "plugins/LimiterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
+// Instruments.
+#include "plugins/SlatePlugin.h"
+#include "plugins/presets/FactoryBanks.h"
 
 namespace carve::test
 {
@@ -34,10 +37,77 @@ namespace
         // Blocks after which what the editor reads (K's Shared) differed,
         // and renders whose reported latency did.
         size_t metersDiffer = 0, latencyDiffers = 0;
+        // The C++'s loudest sample: an instrument's renders must not be
+        // silent, or the two would agree on nothing.
+        float peak = 0.0f;
+        size_t silentPresets = 0;
     };
 
-    // What one render is: a rate, and how the parameters behave.
-    enum class Moves { defaults, fixed, everyBlock };
+    // What one render is: a rate, and how the parameters behave (a preset:
+    // one of the type's factory presets, held).
+    enum class Moves { defaults, fixed, everyBlock, preset };
+
+    // A factory preset's values in the order of K's table: what it leaves
+    // out at its default, as loading it does.
+    template <typename K>
+    std::array<float, kernels::numParameters<K>> presetValues (const plugins::presets::banks::Preset& preset)
+    {
+        std::array<float, kernels::numParameters<K>> values {};
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            values[i] = K::parameters[i].defaultValue;
+            for (const auto& setting : preset.settings)
+                if (setting.id == juce::Identifier (K::parameters[i].property))
+                    values[i] = (float) setting.value;
+        }
+        return values;
+    }
+
+    // A block's notes for an instrument: notes struck and let go (some
+    // struck again before let go, some with a note-on of velocity 0), the
+    // wheel, the sustain pedal, now and then all notes or all sound off, at
+    // times anywhere in the block, both ends included.
+    std::vector<juce::MidiMessage> notesFor (juce::Random& random, int numSamples, double sampleRate,
+                                             std::vector<int>& held)
+    {
+        std::vector<juce::MidiMessage> messages;
+        const auto count = random.nextInt (5) == 0 ? random.nextInt (8) : 0;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto r = random.nextInt (40);
+            juce::MidiMessage m;
+            if (r < 18)
+            {
+                const auto note = 30 + random.nextInt (70);
+                m = juce::MidiMessage::noteOn (1, note, (juce::uint8) (1 + random.nextInt (127)));
+                held.push_back (note);
+            }
+            else if (r < 32 && ! held.empty())
+            {
+                const auto at = (size_t) random.nextInt ((int) held.size());
+                m = random.nextInt (4) == 0 ? juce::MidiMessage::noteOn (1, held[at], (juce::uint8) 0)
+                                            : juce::MidiMessage::noteOff (1, held[at]);
+                held.erase (held.begin() + (long) at);
+            }
+            else if (r < 35)
+                m = juce::MidiMessage::pitchWheel (1, random.nextInt (16384));
+            else if (r < 38)
+                m = juce::MidiMessage::controllerEvent (1, 64, random.nextInt (128));
+            else if (r < 39)
+                m = juce::MidiMessage::allNotesOff (1);
+            else
+                m = juce::MidiMessage::allSoundOff (1);
+
+            const auto where = random.nextInt (6);
+            const auto sample = where == 0 ? 0 : where == 1 ? numSamples : random.nextInt (numSamples + 1);
+            m.setTimeStamp (sample / sampleRate);
+            messages.push_back (m);
+        }
+
+        std::stable_sort (messages.begin(), messages.end(),
+                          [] (const auto& a, const auto& b) { return a.getTimeStamp() < b.getTimeStamp(); });
+        return messages;
+    }
 
     template <typename K>
     std::array<float, kernels::numParameters<K>> valuesAt (juce::Random& random, bool atDefaults)
@@ -103,7 +173,8 @@ namespace
     // whose plugin has a sidechain input, gets a third channel with one in
     // (bursts, like a kick), as the app hands it; the rest get the pair.
     template <typename K>
-    Result compare (double sampleRate, Moves moves, int seed)
+    Result compare (double sampleRate, Moves moves, int seed,
+                    const plugins::presets::banks::Preset* preset = nullptr)
     {
         using Port = kernels::RustPort<K>;
 
@@ -136,8 +207,10 @@ namespace
         for (int ch = 0; ch < numChannels; ++ch)
             cpp[ch] = rust[ch] = input[ch];
 
-        auto values = valuesAt<K> (random, moves == Moves::defaults);
+        auto values = moves == Moves::preset && preset != nullptr ? presetValues<K> (*preset)
+                                                                  : valuesAt<K> (random, moves == Moves::defaults);
         Result result;
+        std::vector<int> held;
 
         // A kernel with a Shared plays into one each, which are compared
         // too: it is what the editor reads.
@@ -211,6 +284,20 @@ namespace
             block.playing = playing;
             block.time = time;
 
+            // An instrument gets notes; the same for both.
+            std::vector<juce::MidiMessage> messages;
+            std::vector<const juce::MidiMessage*> pointers;
+            if constexpr (K::info.takesMidi)
+            {
+                messages = notesFor (random, n, sampleRate, held);
+                for (const auto& m : messages)
+                    pointers.push_back (&m);
+                block.midi = kernels::MidiView (pointers.data(), pointers.size());
+                block.allNotesOff = random.nextInt (60) == 0;
+                if (block.allNotesOff)
+                    held.clear();
+            }
+
             block.channels = a;
             original->process (block);
             block.channels = b;
@@ -235,6 +322,7 @@ namespace
             for (size_t i = 0; i < x.size(); ++i)
             {
                 ++result.samples;
+                result.peak = juce::jmax (result.peak, std::abs (x[i]));
                 if (! juce::exactlyEqual (x[i], y[i]))
                 {
                     ++result.differing;
@@ -262,9 +350,26 @@ namespace
                 total.largest = juce::jmax (total.largest, r.largest);
                 total.metersDiffer += r.metersDiffer;
                 total.latencyDiffers += r.latencyDiffers;
+                total.peak = juce::jmax (total.peak, r.peak);
             }
 
-        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.latencyDiffers == 0;
+        // An instrument plays each of its factory presets too.
+        if constexpr (K::info.takesMidi)
+            for (const auto& bank : { plugins::presets::banks::slate() })
+                if (juce::String (bank.pluginType) == K::info.xmlTypeName)
+                    for (const auto& preset : bank.presets)
+                        for (const auto rate : { 44100.0, 48000.0 })
+                        {
+                            const auto r = compare<K> (rate, Moves::preset, seed++, &preset);
+                            total.samples += r.samples;
+                            total.differing += r.differing;
+                            total.largest = juce::jmax (total.largest, r.largest);
+                            if (r.peak <= 0.0f)
+                                ++total.silentPresets;
+                        }
+
+        const auto silent = K::info.takesMidi && (total.peak <= 0.0f || total.silentPresets > 0);
+        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.latencyDiffers == 0 && ! silent;
         std::cout << (same ? "  same    " : "  DIFFER  ") << K::info.xmlTypeName << ": "
                   << total.samples << " samples";
 
@@ -277,6 +382,13 @@ namespace
 
         if (total.latencyDiffers > 0)
             std::cout << ", the latency differs";
+
+        if constexpr (K::info.takesMidi)
+        {
+            std::cout << ", peak " << juce::Decibels::gainToDecibels (total.peak, -400.0f) << " dBFS";
+            if (total.silentPresets > 0)
+                std::cout << ", " << total.silentPresets << " preset renders SILENT";
+        }
 
         std::cout << "\n";
         return same;
@@ -307,6 +419,8 @@ int runRustPortChecks()
     failed += check<plugins::LimiterKernel>() ? 0 : 1;
     failed += check<plugins::EqualiserKernel>() ? 0 : 1;
     failed += check<plugins::DuckerKernel>() ? 0 : 1;
+    // Instruments.
+    failed += check<plugins::SlateKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

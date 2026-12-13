@@ -36,6 +36,9 @@ pub mod ducker;
 pub mod equaliser;
 pub mod limiter;
 
+// Instruments ported the same way (src/instruments).
+use crate::instruments::slate;
+
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
     /// Before the first block, and again on a new rate. May allocate.
@@ -87,12 +90,31 @@ pub struct Context<'a> {
     /// Timed data the host hands over, sorted (the Ducker's kick notes, as
     /// pairs of a time in seconds and the seconds a beat lasts there).
     pub events: &'a [f64],
+    /// The block's MIDI, for a ported instrument (Slate), in the host's
+    /// order. Empty for an effect.
+    pub midi: &'a [MidiMessage],
+    /// Every sounding note is to stop before the block's MIDI (the
+    /// transport stopped or jumped): kernels::ProcessBlock::allNotesOff.
+    pub all_notes_off: bool,
+}
+
+/// One MIDI message as the host has it: when, in seconds from the block's
+/// first sample (juce::MidiMessage's timestamp), and its first three bytes
+/// (the rest zero). An instrument decodes them as juce::MidiMessage's
+/// predicates do (isNoteOn, isSustainPedalOn...), so a port reads what the
+/// C++ read. Laid out as include/carve_effects.h's CarveFxMidi.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MidiMessage {
+    pub time: f64,
+    pub data: [u8; 3],
 }
 
 impl Context<'_> {
     /// Stopped at 120 bpm, with nothing handed over: what a plain `process`
     /// means.
-    pub const IDLE: Context<'static> = Context { playing: false, time: 0.0, bpm: 120.0, inputs: &[], events: &[] };
+    pub const IDLE: Context<'static> =
+        Context { playing: false, time: 0.0, bpm: 120.0, inputs: &[], events: &[], midi: &[], all_notes_off: false };
 }
 
 /// A graph an editor draws from the parameters alone: `ys[i]` for `xs[i]`.
@@ -204,6 +226,13 @@ pub const PORTS: &[Port] = &[
         num_params: ducker::NUM_PARAMS,
         make: || Box::new(ducker::Ducker::default()),
         graphs: &[("shape", ducker::shape)],
+    },
+    // Instruments: the same kind of port, fed notes through Context::midi.
+    Port {
+        type_name: "carveSlate",
+        num_params: slate::NUM_PARAMS,
+        make: || Box::new(slate::Slate::default()),
+        graphs: &[],
     },
 ];
 

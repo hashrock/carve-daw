@@ -7,6 +7,7 @@ use crate::instrument::{Instrument, Silence, Update};
 pub mod drum_synth;
 pub mod gabber_kick;
 pub mod hosted;
+pub mod slate;
 pub mod test_tone;
 pub mod wavetable;
 

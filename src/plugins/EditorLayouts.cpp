@@ -19,6 +19,8 @@
 #include "kernels/ducker/Ducker.h"
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
+// Instruments.
+#include "kernels/slate/Slate.h"
 
 namespace carve::plugins
 {
@@ -46,6 +48,8 @@ namespace
         &kernels::limiter::Limiter::editorLayout,
         &kernels::effects::Equaliser::editorLayout,
         &kernels::ducker::Ducker::editorLayout,
+        // Instruments.
+        &kernels::slate::Slate::editorLayout,
     };
 } // namespace
 

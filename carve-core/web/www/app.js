@@ -501,7 +501,10 @@ async function pollBuild() {
 const KEYS = "awsedftgyhujkolp;";
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteName = (n) => NAMES[n % 12] + (Math.floor(n / 12) - 2);
-const base = () => (state.bases[state.type] ??= state.type === "carveWavetable" ? 60 : 36);
+// Where the computer keys start, per type: the synths an octave or so up,
+// the drums at the kick.
+const KEY_BASES = { carveWavetable: 60, carveSlate: 48 };
+const base = () => (state.bases[state.type] ??= KEY_BASES[state.type] ?? 36);
 const down = new Set();
 
 function noteOn(n, velocity = state.velocity) {
@@ -600,6 +603,13 @@ const PATTERNS = {
       [0, 42, 80, 1], [2, 42, 60, 1], [4, 42, 80, 1], [6, 42, 60, 1], [8, 42, 80, 1], [10, 42, 60, 1], [12, 42, 80, 1], [14, 46, 80, 1]],
     "Clap and toms": [[0, 36, 120, 1], [4, 39, 110, 1], [8, 36, 120, 1], [12, 39, 110, 1], [11, 50, 90, 1], [13, 45, 90, 1], [15, 41, 90, 1], [6, 56, 70, 1], [3, 37, 80, 1]],
     "Kick": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],
+  },
+  carveSlate: {
+    "Bass": [[0, 36, 110, 2], [3, 36, 80, 1], [6, 48, 100, 1], [8, 36, 110, 2], [10, 39, 90, 1], [12, 43, 100, 2], [14, 46, 90, 1]],
+    "Chords": [[0, 48, 90, 7], [0, 55, 90, 7], [0, 58, 90, 7], [0, 63, 90, 7], [8, 44, 90, 7], [8, 51, 90, 7], [8, 55, 90, 7], [8, 60, 90, 7]],
+    "Arp": [[0, 60, 100, 1], [1, 67, 80, 1], [2, 72, 90, 1], [3, 75, 80, 1], [4, 79, 100, 1], [5, 75, 80, 1], [6, 72, 90, 1], [7, 67, 80, 1],
+      [8, 56, 100, 1], [9, 63, 80, 1], [10, 68, 90, 1], [11, 72, 80, 1], [12, 75, 100, 1], [13, 72, 80, 1], [14, 68, 90, 1], [15, 63, 80, 1]],
+    "Held note": [[0, 48, 100, 16]],
   },
   carveGabberKick: {
     "Four on the floor": [[0, 36, 120, 1], [4, 36, 120, 1], [8, 36, 120, 1], [12, 36, 120, 1]],

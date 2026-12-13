@@ -22,6 +22,7 @@
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
 #include "kernels/plugin/RustPort.h"
+#include "kernels/slate/Slate.h"
 #include "playground/Story.h"
 #include "plugins/DrumSynthKernel.h"
 
@@ -158,6 +159,28 @@ CARVE_STORY ("Generators", "LayoutPage")
     }));
 
     story.add ("Header controls and bands", editor (headerLayout));
+
+    // Slate at a new synth's start (sync::writeNewSynthState: a square
+    // through a wide-open low pass), and at a supersaw.
+    using S = kernels::slate::Slate;
+    story.add ("Slate", editor (S::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (S::oscillator (0, S::waveShape), (float) S::waveSquare);
+        p.setValue (S::filterType, (float) S::lowPass);
+        p.setValue (S::filterFreq, S::parameters[S::filterFreq].end);
+    }));
+    story.add ("Slate, supersaw", editor (S::editorLayout, [] (TableParameters& p)
+    {
+        p.setValue (S::oscillator (0, S::waveShape), (float) S::waveSaw);
+        p.setValue (S::oscillator (0, S::unison), 7.0f);
+        p.setValue (S::oscillator (0, S::detune), 0.25f);
+        p.setValue (S::oscillator (0, S::spread), 80.0f);
+        p.setValue (S::filterType, (float) S::lowPass);
+        p.setValue (S::filterSlope, 24.0f);
+        p.setValue (S::filterFreq, 90.0f);
+        p.setValue (S::lfoSync, 1.0f);
+        p.setValue (S::lfoDestination, (float) S::toFilter);
+    }));
 }
 
 // The effects with a layout table: what their window shows above its preset

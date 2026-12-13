@@ -33,6 +33,8 @@ namespace carve::kernels
 //
 //   in   the transport and the tempo, from the ProcessBlock (a kernel whose
 //        PluginInfo has readsTempo follows the tempo; the Ducker the time);
+//        for an instrument (PluginInfo::takesMidi), the block's MIDI and its
+//        allNotesOff;
 //        and, for a kernel whose K::PortBridge says so, values and timed
 //        events from its Shared (the Compressor's sidechain switch, the
 //        Ducker's kick notes)
@@ -137,12 +139,31 @@ public:
         std::span<const double> events;
         bridge.before (block, inputs, events);
 
+        size_t numMidi = 0;
+        if constexpr (K::info.takesMidi)
+        {
+            // Copied into room made once: past it (thousands of messages in
+            // one block) the rest are dropped rather than allocated for.
+            for (const auto& m : block.midi)
+            {
+                if (numMidi == midi.size())
+                    break;
+                const auto* raw = m.getRawData();
+                const auto size = m.getRawDataSize();
+                auto& out = midi[numMidi++];
+                out.time = m.getTimeStamp();
+                for (int i = 0; i < 3; ++i)
+                    out.data[i] = i < size ? raw[i] : (unsigned char) 0;
+            }
+        }
+
         const CarveFxBlock b {
             .params = block.parameters.data(), .num_params = block.parameters.size(),
             .channels = block.channels, .num_channels = block.numChannels, .num_samples = block.numSamples,
             .playing = block.playing, .time = block.time, .bpm = block.bpm,
             .inputs = inputs.data(), .num_inputs = inputs.size(),
             .events = events.data(), .num_events = events.size(),
+            .midi = midi.data(), .num_midi = numMidi, .all_notes_off = block.allNotesOff,
         };
         carve_fx_process_block (fx, &b);
 
@@ -179,6 +200,7 @@ private:
     [[no_unique_address]] std::conditional_t<hasShared<K>, Shared*, NoShared> shared {};
     Bridge bridge;
     std::array<float, Bridge::numInputs> inputs {};
+    std::array<CarveFxMidi, K::info.takesMidi ? 1024 : 0> midi {};
 };
 
 template <typename K>

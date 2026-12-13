@@ -246,6 +246,7 @@ mod tests {
                 bpm: 120.0,
                 inputs: &[],
                 events: &events,
+                ..Context::IDLE
             };
             d.process_with(&mut [samples], &params, &ctx);
         }

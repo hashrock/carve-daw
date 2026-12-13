@@ -37,6 +37,12 @@ enum Voice {
         instrument: Box<dyn Instrument>,
         spec: Value,
     },
+    /// A kernel ported from the app (Slate), the code the app plays: its
+    /// parameters in the app's table order, the notes as MIDI.
+    Port {
+        kernel: Box<dyn KernelEffect>,
+        params: Vec<f32>,
+    },
 }
 
 /// One effect after the generator: a ported kernel and its parameters, in
@@ -54,6 +60,10 @@ pub struct Player {
     bpm: f64,
     patch: Value,
     events: Vec<TimedEvent>,
+    /// The same messages as bytes, for a `Voice::Port` (offsets in samples
+    /// until `render` turns them into seconds).
+    raw: Vec<(usize, [u8; 3])>,
+    midi: Vec<effects::MidiMessage>,
     left: Vec<f32>,
     right: Vec<f32>,
     effects: Vec<EffectSlot>,
@@ -121,6 +131,16 @@ impl Player {
                 instrument.prepare(sample_rate, MAX_BLOCK);
                 Voice::Core { instrument, spec }
             }
+            Kind::Slate => {
+                let port = effects::port(app_type).ok_or_else(|| format!("'{app_type}' is not ported"))?;
+                let params = patch::port_params(app_type, patch)?;
+                if params.len() < port.num_params {
+                    return Err(format!("{app_type}: generators.json has {} parameters, the port takes {}", params.len(), port.num_params));
+                }
+                let mut kernel = (port.make)();
+                kernel.prepare(sample_rate, MAX_BLOCK);
+                Voice::Port { kernel, params }
+            }
         };
         Ok(Player {
             kind,
@@ -129,6 +149,8 @@ impl Player {
             bpm,
             patch: patch.clone(),
             events: Vec::with_capacity(256),
+            raw: Vec::with_capacity(256),
+            midi: Vec::with_capacity(256),
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
             effects: Vec::new(),
@@ -196,6 +218,10 @@ impl Player {
                 }
                 *spec = new;
             }
+            Voice::Port { params, .. } => {
+                let app_type = patch::TYPES.iter().find(|t| t.1 == self.kind).map(|t| t.0).unwrap_or_default();
+                *params = patch::port_params(app_type, patch)?;
+            }
         }
         self.patch = patch.clone();
         Ok(())
@@ -216,6 +242,8 @@ impl Player {
 
     /// One MIDI message, `offset` samples into the next block.
     pub fn midi(&mut self, status: u8, d1: u8, d2: u8, offset: usize) {
+        let at = self.raw.partition_point(|e| e.0 <= offset);
+        self.raw.insert(at, (offset, [status, d1 & 127, d2 & 127]));
         let event = match status & 0xf0 {
             0x90 if d2 > 0 => Event::NoteOn {
                 note: d1 & 127,
@@ -256,6 +284,15 @@ impl Player {
                 );
             }
             Voice::Core { instrument, .. } => instrument.render(&self.events, left, right),
+            Voice::Port { kernel, params } => {
+                self.midi.clear();
+                for &(offset, data) in &self.raw {
+                    let offset = offset.min(n.saturating_sub(1));
+                    self.midi.push(effects::MidiMessage { time: offset as f64 / self.sample_rate, data });
+                }
+                let ctx = effects::Context { playing: self.playing, time: self.time, bpm: self.bpm, midi: &self.midi, ..effects::Context::IDLE };
+                kernel.process_with(&mut [&mut *left, &mut *right], params, &ctx);
+            }
         }
         add_and_clear(left, right, &mut self.into);
 
@@ -279,6 +316,7 @@ impl Player {
                 bpm: self.bpm,
                 inputs: &[],
                 events: &self.beats,
+                ..effects::Context::IDLE
             };
             slot.effect.process_with(&mut [&mut *left, &mut *right], &slot.params, &ctx);
         }
@@ -287,6 +325,7 @@ impl Player {
             self.time += n as f64 / self.sample_rate;
         }
         self.events.clear();
+        self.raw.clear();
         n
     }
 

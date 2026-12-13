@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Slate のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveSlate">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Slate</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Slate</h1>
+
+<p>
+Slate は、Carve のいちばん基本のシンセサイザーです。
+単純な形の波 (のこぎり波や四角い波) を鳴らし、そこから要らない成分を削り、音量の変わり方を決める——という順番で音を作ります。
+この作り方を<b>減算合成</b> (サブトラクティブ) と呼びます。1970 年代のアナログシンセから続く方法で、ベース、リード、パッドなど、電子音楽のおなじみの音の多くがこれで作られています。
+</p>
+<p>
+右のパネルは、アプリの Slate と同じものです。「音を出す」を押してから「Loop」をオンにすると、フレーズを流しながらつまみを試せます。
+つまみは上下にドラッグすると動き、ダブルクリックで元に戻ります。気に入った音は「.carvepreset をコピー」でアプリに持っていけます。
+</p>
+
+<h2>音の通り道</h2>
+<p>
+パネルの上の段は、左から右へ、音が通る順に並んでいます。
+</p>
+<ol>
+  <li><b>OSC 1・OSC 2</b> (オシレーター) が、音の材料になる波を鳴らす。</li>
+  <li><b>FILTER</b> (フィルター) が、その波から高い成分などを削って音色を決める。</li>
+  <li><b>AMP</b> (アンプ) が、鍵盤を押してから離すまでの音量の変わり方を決める。</li>
+  <li><b>OUT</b> が、全体の音量を決める。</li>
+</ol>
+<p>
+下の段の <b>VOICE</b> と <b>LFO</b> は、できあがった音に「演奏のしかた」と「動き」を足すところです。
+迷ったら、上の段を左から順に触っていくと、音がどう作られているかがわかります。
+</p>
+
+<h2>OSC (オシレーター): 音の材料</h2>
+<p>
+オシレーターは、同じ形をくり返す波を鳴らす部品です。波の形によって、音の明るさや性格が決まります。
+見出しの横のメニューで形を選びます。
+</p>
+<dl>
+  <dt>Sine (サイン波)</dt>
+  <dd>いちばん丸く、倍音 (音を明るくする高い成分) をまったく含まない音。口笛やサブベースに。</dd>
+  <dt>Triangle (三角波)</dt>
+  <dd>サインより少しだけ明るい、柔らかい音。笛のような音に。</dd>
+  <dt>Square (四角い波)</dt>
+  <dd>中身が空洞のような、木管やゲーム機を思わせる音。</dd>
+  <dt>Saw (のこぎり波)</dt>
+  <dd>倍音をいちばん多く含む、明るくて太い音。フィルターで削る材料として、いちばんよく使います。</dd>
+  <dt>Noise (ノイズ)</dt>
+  <dd>音程のない「サー」という音。息の音や、打楽器の味付けに。</dd>
+</dl>
+<p>同じ高さで形だけを変えて聞きくらべてみましょう (フィルターは外してあります)。</p>
+<p>
+  <button data-set='{"waveShape1":1,"waveShape2":0,"filterType":0,"voices1":1,"ampAttack":0.005,"ampRelease":0.2,"ampSustain":100}' data-play="60" data-length="700">Sine</button>
+  <button data-set='{"waveShape1":4,"waveShape2":0,"filterType":0,"voices1":1,"ampAttack":0.005,"ampRelease":0.2,"ampSustain":100}' data-play="60" data-length="700">Triangle</button>
+  <button data-set='{"waveShape1":2,"waveShape2":0,"filterType":0,"voices1":1,"pulseWidth1":0.5,"ampAttack":0.005,"ampRelease":0.2,"ampSustain":100}' data-play="60" data-length="700">Square</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"filterType":0,"voices1":1,"ampAttack":0.005,"ampRelease":0.2,"ampSustain":100}' data-play="60" data-length="700">Saw</button>
+  <button data-set='{"waveShape1":5,"waveShape2":0,"filterType":0,"voices1":1,"ampAttack":0.005,"ampRelease":0.2,"ampSustain":100}' data-play="60" data-length="700">Noise</button>
+</p>
+<dl>
+  <dt>Level</dt>
+  <dd>そのオシレーターの音量。2 つのオシレーターの混ぜ具合が、音色そのものになります。</dd>
+  <dt>Tune・Fine</dt>
+  <dd>音の高さを、半音単位 (Tune) と、半音の 100 分の 1 単位 (Fine) でずらします。OSC 2 を 12 (1 オクターブ) や 7 (5 度) ずらすと、音に厚みが出ます。</dd>
+  <dt>Pulse W (パルス幅)</dt>
+  <dd>四角い波の、上と下の長さの割合。0.5 がまんなかで、端に寄せるほど細く鼻にかかった音になります。四角い波のときだけ効きます。</dd>
+  <dt>Pan</dt>
+  <dd>そのオシレーターを左右のどこに置くか。</dd>
+</dl>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":3,"tune2":-12,"level2":-3,"filterType":0,"voices1":1,"voices2":1}' data-play="60" data-length="700">のこぎり波を 2 つ、1 オクターブずらして重ねる</button>
+  <button data-set='{"waveShape1":2,"waveShape2":0,"pulseWidth1":0.12,"filterType":0,"voices1":1}' data-play="60" data-length="700">細いパルス波</button>
+</p>
+
+<h3>Unison・Detune・Spread: 1 つの音を厚く広げる</h3>
+<p>
+<b>Unison</b> を上げると、1 つのオシレーターが、同じ音を何本も (最大 8 本) 重ねて鳴らします。
+<b>Detune</b> で 1 本ずつの高さを少しずつずらすと、何人かで同時に弾いたようなうなりが生まれ、<b>Spread</b> でそれを左右に広げます。
+本数を増やしても音量は大きくならず、幅が広がるだけです。
+トランスやEDMで使われる、きらびやかな「スーパーソウ」はこの音です。
+</p>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"detune1":0,"spread1":0,"filterType":0}' data-play="60" data-length="900">1 本だけ</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":7,"detune1":0.18,"spread1":80,"filterType":0}' data-play="60" data-length="900">7 本を少しずつずらして広げる</button>
+</p>
+
+<h2>FILTER (フィルター): 音色を削る</h2>
+<p>
+フィルターは、波に含まれる成分の一部を削ります。減算合成の「減算」は、ここのことです。
+いちばんよく使うのは、高い成分を削る <b>Low Pass</b> です。削るほど、明るい音が丸く、こもった音になります。
+見出しの横のメニューで種類を選びます。
+</p>
+<dl>
+  <dt>Low Pass・High Pass・Band Pass・Notch</dt>
+  <dd>それぞれ、低い成分を残す・高い成分を残す・ある高さのまわりだけ残す・ある高さのまわりだけ削る。Off にすると、フィルターを通りません。</dd>
+  <dt>12 dB・24 dB</dt>
+  <dd>削り方の鋭さ。24 dB のほうが、境目より上をきっぱり削ります。</dd>
+  <dt>Cutoff</dt>
+  <dd>どの高さから削り始めるか (カットオフ周波数)。フィルターでいちばん大事なつまみです。</dd>
+  <dt>Reso (レゾナンス)</dt>
+  <dd>カットオフのあたりを強調する量。上げると「ミョーン」というくせがつき、Cutoff を動かしたときの変化が目立ちます。</dd>
+</dl>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":100,"filterResonance":0,"filterAmount":0}' data-play="loop">明るいまま (Cutoff 高め)</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":62,"filterResonance":0,"filterAmount":0}' data-play="loop">こもらせる (Cutoff 低め)</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":66,"filterResonance":80,"filterAmount":0}' data-play="loop">レゾナンスを強く</button>
+</p>
+
+<h3>フィルターのエンベロープ: 音色を時間で動かす</h3>
+<p>
+フィルターには、鍵盤を押すたびに Cutoff を動かす専用の<b>エンベロープ</b>があります (Env A・D・S・R。しくみは下の AMP と同じです)。
+<b>Env Amt</b> が、それでどれだけ Cutoff を動かすかの量で、ここを上げないとエンベロープは何もしません。
+鳴り始めだけ明るく、すぐ丸くなる「ピコッ」「ポンッ」という音は、これで作ります。
+</p>
+<dl>
+  <dt>Key Trk (キートラック)</dt>
+  <dd>高い音ほど Cutoff を上げる量。上げると、低い音から高い音まで同じくらいの明るさで鳴ります。</dd>
+  <dt>Velocity</dt>
+  <dd>強く弾いたときほど、エンベロープが大きく効くようにする量。</dd>
+</dl>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":50,"filterResonance":30,"filterAmount":0.6,"filterAttack":0,"filterDecay":0.25,"filterSustain":0,"ampAttack":0.002,"ampDecay":0.5,"ampSustain":0,"ampRelease":0.2}' data-play="loop">はじくような音 (プラック)</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":56,"filterResonance":78,"filterAmount":0.7,"filterAttack":0,"filterDecay":0.22,"filterSustain":10,"ampAttack":0.001,"ampDecay":0.25,"ampSustain":85,"ampRelease":0.05}' data-play="loop">アシッドベース</button>
+</p>
+
+<h2>AMP (アンプ): 音量の変わり方</h2>
+<p>
+鍵盤を押してから離すまでの音量の動きを、4 つの数字で決めます。この 4 つをまとめて <b>ADSR エンベロープ</b>と呼びます。
+</p>
+<dl>
+  <dt>Attack</dt>
+  <dd>押してから、いちばん大きくなるまでの時間。短いと「パッ」と、長いと「フワッ」と鳴り始めます。</dd>
+  <dt>Decay</dt>
+  <dd>いちばん大きくなってから、Sustain の大きさまで下がる時間。</dd>
+  <dt>Sustain</dt>
+  <dd>押しているあいだ保つ大きさ (時間ではなく、大きさです)。0 にすると、押していても Decay のあいだに消えます。</dd>
+  <dt>Release</dt>
+  <dd>離してから消えるまでの時間。長くすると、離したあとも余韻が残ります。</dd>
+  <dt>Velocity</dt>
+  <dd>弾く強さで音量がどれだけ変わるか。0 にすると、いつも同じ大きさで鳴ります。</dd>
+  <dt>Analog</dt>
+  <dd>オンにすると、音量の変わり方がアナログシンセのような自然な曲線になります。オフでは直線的に変わります。</dd>
+</dl>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":3,"detune1":0.1,"spread1":60,"filterType":1,"filterFreq":80,"filterResonance":0,"filterAmount":0,"ampAttack":0.002,"ampDecay":0.15,"ampSustain":30,"ampRelease":0.1}' data-play="60" data-length="900">短く切れる音</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":3,"detune1":0.1,"spread1":60,"filterType":1,"filterFreq":80,"filterResonance":0,"filterAmount":0,"ampAttack":0.9,"ampDecay":0.5,"ampSustain":100,"ampRelease":1.5}' data-play="60" data-length="1500">ゆっくり立ち上がり、長く残るパッド</button>
+</p>
+
+<h2>OUT</h2>
+<p>
+シンセ全体の音量です。和音をたくさん重ねて音が割れるときは、ここを下げます。
+</p>
+
+<h2>VOICE: 演奏のしかた</h2>
+<dl>
+  <dt>Poly</dt>
+  <dd>同時にいくつも音を鳴らせる、ふつうの鍵盤楽器のような弾き方。<b>Poly</b> のつまみは、同時に鳴らせる音の数です。</dd>
+  <dt>Mono</dt>
+  <dd>いつも 1 音だけ。新しく押すと前の音が止まります。ベースやリードに。</dd>
+  <dt>Legato</dt>
+  <dd>Mono と同じく 1 音だけですが、前の音を押したまま次を押すと、鳴り始めからやり直さずに高さだけが変わります。なめらかなフレーズに。</dd>
+  <dt>Glide</dt>
+  <dd>次の音の高さへ、すっと滑っていく時間 (ポルタメント)。Mono・Legato のときに効きます。</dd>
+</dl>
+<p>
+  <button data-set='{"voiceMode":2,"legato":0}' data-play="loop">Poly</button>
+  <button data-set='{"voiceMode":1,"legato":120}' data-play="loop">Legato で滑らせる</button>
+</p>
+
+<h2>LFO: ゆっくりした揺れ</h2>
+<p>
+LFO は、耳に聞こえないほどゆっくりした波で、ほかのつまみを自動で揺らす部品です。
+見出しの横の 2 つ目のメニューで、何を揺らすかを選びます。<b>Off のままだと、ほかのつまみは何もしません。</b>
+</p>
+<dl>
+  <dt>Pitch</dt>
+  <dd>音の高さを揺らします。少しだけ揺らすと、歌や弦楽器のビブラートになります。</dd>
+  <dt>Filter</dt>
+  <dd>Cutoff を揺らします。ダブステップの「ワウワウ」したベースはこれです。</dd>
+  <dt>Width</dt>
+  <dd>四角い波のパルス幅を揺らします。音がうねるように動きます。</dd>
+  <dt>Rate・Sync・Beats</dt>
+  <dd>Rate は揺れる速さ (1 秒に何回)。Sync をオンにすると、曲のテンポに合わせて、Beats 拍に 1 回揺れます。</dd>
+  <dt>Depth</dt>
+  <dd>揺れの大きさ。</dd>
+</dl>
+<p>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"filterType":1,"filterFreq":90,"lfoWaveShape1":1,"lfoDestination1":1,"lfoSync1":0,"lfoRate1":5.5,"lfoDepth1":0.4}' data-play="60" data-length="1500">ビブラート</button>
+  <button data-set='{"waveShape1":3,"waveShape2":3,"tune2":-12,"voices1":1,"filterType":1,"filterSlope":24,"filterFreq":55,"filterResonance":50,"filterAmount":0,"lfoWaveShape1":1,"lfoDestination1":2,"lfoSync1":1,"lfoBeat1":0.5,"lfoDepth1":1,"voiceMode":1}' data-play="loop">テンポに合わせて揺れるベース</button>
+</p>
+
+<h2>音作りのこつ</h2>
+<p class="note">
+まずプリセットを 1 つ選び、それに近い音から始めるのが早道です。
+自分で一から作るときは、(1) のこぎり波を 1 つ鳴らす、(2) Cutoff で明るさを決める、(3) Attack と Release で長さを決める、の 3 つだけで、たいていの音の骨組みができます。
+厚みが欲しくなったら Unison を、動きが欲しくなったらフィルターのエンベロープか LFO を足します。
+</p>
+<p class="note">
+パネルにないオシレーター 3 と 4 も、プリセットからは使われることがあります。音は鳴りますが、つまみはパネルに出ていません。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Bass": [[0,36,110,2],[3,36,80,1],[6,48,100,1],[8,36,110,2],[10,39,90,1],[12,43,100,2],[14,46,90,1]],
+  "Chords": [[0,48,90,7],[0,55,90,7],[0,58,90,7],[0,63,90,7],[8,44,90,7],[8,51,90,7],[8,55,90,7],[8,60,90,7]],
+  "Arp": [[0,60,100,1],[1,67,80,1],[2,72,90,1],[3,75,80,1],[4,79,100,1],[5,75,80,1],[6,72,90,1],[7,67,80,1],[8,56,100,1],[9,63,80,1],[10,68,90,1],[11,72,80,1],[12,75,100,1],[13,72,80,1],[14,68,90,1],[15,63,80,1]],
+  "Held note": [[0,48,100,16]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

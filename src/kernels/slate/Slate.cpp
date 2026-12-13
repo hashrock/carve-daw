@@ -198,6 +198,86 @@ const std::array<ParameterInfo, Slate::numParameters> Slate::parameters {{
 
 #undef SLATE_OSC
 
+namespace
+{
+    using namespace layout;
+    using S = Slate;
+
+    // One oscillator's box. Names inside a titled box do not repeat what the
+    // box says: "Tune", not "Tune 1", inside a section called "OSC 1". Level
+    // first: the mix between the two oscillators is the sound.
+    #define SLATE_OSC_SECTION(i, title) \
+        section (title), \
+            choice (S::oscillator (i, S::waveShape), "Off|Sine|Square|Saw|Triangle|Noise", "", NEEDS_TRANS ("Wave")), \
+            knob (S::oscillator (i, S::level), "Level", Size::large), \
+            knob (S::oscillator (i, S::tune), "Tune", Size::medium), \
+            knob (S::oscillator (i, S::fineTune), "Fine", Size::medium), row(), \
+            knob (S::oscillator (i, S::unison), "Unison", Size::small), \
+            knob (S::oscillator (i, S::detune), "Detune", Size::small), \
+            knob (S::oscillator (i, S::spread), "Spread", Size::small), row(), \
+            knob (S::oscillator (i, S::pulseWidth), "Pulse W", Size::small), \
+            knob (S::oscillator (i, S::pan), "Pan", Size::small)
+
+    // Two bands, by how often they are reached for: the signal path, then
+    // what is done *to* a sound that already works. Oscillators 3 and 4 are
+    // left out on purpose (two are enough for a detuned pair or an octave
+    // stack); a preset may still use them.
+    constexpr Item slateItems[] {
+        SLATE_OSC_SECTION (0, "OSC 1"),
+        SLATE_OSC_SECTION (1, "OSC 2"),
+
+        section ("FILTER"),
+            choice (S::filterType, "Off|Low Pass|High Pass|Band Pass|Notch", "", NEEDS_TRANS ("Filter type")),
+            choice (S::filterSlope, "12 dB|24 dB", "12|24", NEEDS_TRANS ("Filter slope")),
+            knob (S::filterFreq, "Cutoff", Size::large),
+            knob (S::filterResonance, "Reso", Size::medium),
+            knob (S::filterAmount, "Env Amt", Size::medium), row(),
+            knob (S::filterKey, "Key Trk", Size::small),
+            knob (S::filterVelocity, "Velocity", Size::small), row(),
+            // The filter's own envelope, small: it only does anything
+            // through Env Amt, the knob to reach for first.
+            knob (S::filterAttack, "Env A", Size::small),
+            knob (S::filterDecay, "Env D", Size::small),
+            knob (S::filterSustain, "Env S", Size::small),
+            knob (S::filterRelease, "Env R", Size::small),
+
+        section ("AMP"),
+            toggle (S::ampAnalog, "Analog"),
+            knob (S::ampAttack, "Attack", Size::medium),
+            knob (S::ampDecay, "Decay", Size::medium),
+            knob (S::ampSustain, "Sustain", Size::medium),
+            knob (S::ampRelease, "Release", Size::medium), row(),
+            knob (S::ampVelocity, "Velocity", Size::small),
+
+        // The master level, on its own and the biggest knob on the panel.
+        section ("OUT", 0, true),
+            knob (S::masterLevel, "Level", Size::xlarge),
+
+        pageRow(),
+        section ("VOICE"),
+            choice (S::voiceMode, "Mono|Legato|Poly", "", NEEDS_TRANS ("Voice mode")),
+            knob (S::polyVoices, "Poly", Size::small),
+            knob (S::glide, "Glide", Size::small),
+
+        section ("LFO"),
+            choice (S::lfoWaveShape, "Off|Sine|Triangle|Saw Up|Saw Down|Square|Random", "", NEEDS_TRANS ("LFO wave")),
+            // Where it goes, without which none of the rest of this box
+            // does anything at all.
+            choice (S::lfoDestination, "Off|Pitch|Filter|Width", "", NEEDS_TRANS ("What LFO 1 moves")),
+            toggle (S::lfoSync, "Sync"),
+            knob (S::lfoRate, "Rate", Size::medium),
+            knob (S::lfoDepth, "Depth", Size::medium),
+            // Only used while Sync is on, where the rate comes from the tempo.
+            knob (S::lfoBeat, "Beats", Size::small),
+    };
+
+    #undef SLATE_OSC_SECTION
+} // namespace
+
+const layout::EditorLayout Slate::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "slate", .parameters = parameters, .items = slateItems
+};
+
 Slate::Slate()
 {
     // Phases run on from note to note, as a free-running oscillator's do;
