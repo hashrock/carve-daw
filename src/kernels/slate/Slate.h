@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 
+#include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
 namespace carve::kernels::slate
@@ -56,6 +57,9 @@ public:
     enum LfoTarget { toNothing, toPitch, toFilter, toWidth };
 
     static const std::array<ParameterInfo, numParameters> parameters;
+
+    // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
+    static const layout::EditorLayout editorLayout;
 
     Slate();
 

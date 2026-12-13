@@ -7,6 +7,7 @@
 #include "kernels/wavetable/WavetableDsp.h"
 #include "kernels/wavetable/WavetableKernel.h"
 #include "kernels/wavetable/WavetableParams.h"
+#include "kernels/slate/Slate.h"
 #include "plugins/DrumSynthKernel.h"
 #include "plugins/EditorLayouts.h"
 #include "plugins/CorePlugin.h"
@@ -335,6 +336,7 @@ int dumpWebGenerators (const juce::File& file)
     juce::Array<juce::var> list;
     list.add (generator ("carveWavetable", "Wavetable", params (kernels::wt::WavetableKernel::parameters), wavetableChoices()));
     list.add (generator ("carveDrumSynth", "Drum Synth", params (plugins::DrumSynthKernel::parameters), juce::Array<juce::var>()));
+    list.add (generator ("carveSlate", "Slate", params (kernels::slate::Slate::parameters), juce::Array<juce::var>()));
 
     // The layouts, for the types that have one (plugins/EditorLayouts.h).
     for (auto& g : list)
