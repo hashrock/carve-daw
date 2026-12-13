@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Modelled Voice のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveVocalModel">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Modelled Voice</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Modelled Voice</h1>
+
+<p>
+Modelled Voice は、ノートに付けた歌詞 (かなかローマ字) を歌う楽器です。
+人の声の録音は 1 つも使っていません。
+肺が息を押し出し、声帯がふるえ、のど・口・鼻の中を音が通って外に出る、という体の中のできごとを、1 歩ずつ計算して声を作ります。
+</p>
+<p>
+アプリでは、ピアノロールでノートをダブルクリックして、歌詞を打ちます (Tab で次のノートへ)。
+歌詞のないノートは「あ」と歌います。
+MIDI キーボードで弾いたときは、楽器ウインドウの「Keys sing」に書いた歌詞を、1 回押すごとに 1 文字ずつ歌います。
+</p>
+<p>
+このページでは、アプリの歌い方の計算 (どの時刻に口をどう動かすか) を前もって済ませたフレーズを、ボタンで歌わせられます。
+</p>
+<p>
+  <button data-set='{}' data-sing="0">どれみふぁそらしど</button>
+  <button data-set='{}' data-sing="1">あえいおう</button>
+  <button data-set='{}' data-sing="2">あしたもはれる</button>
+  <button data-set='{}' data-sing="3">こんにちは</button>
+</p>
+
+<h2>声ができるまで</h2>
+<p>
+声は、次の順に作られます。それぞれが、右のパネルのつまみの箱に対応しています。
+</p>
+<ol>
+  <li><b>肺</b>が息を押し出す (息の圧力)。</li>
+  <li><b>声帯</b>がその息でふるえて、ブツブツと細かい空気のかたまりを作る。これが声の高さになる。</li>
+  <li>その音が<b>のどと口</b>の管を通る。管の形で、「あ」になったり「い」になったりする。</li>
+  <li>口と並んで、<b>鼻</b>にも抜け道がある。「ん」「な」「ま」はここを通る。</li>
+  <li>口の中でせまくした所を息が抜けると、「さ」「し」「ふ」のようなシューという音が出る。</li>
+  <li>最後に、<b>マイク</b>で拾ったような音色の調整と、小さな<b>部屋</b>の響きを足す。</li>
+</ol>
+
+<h2>声帯: 2 つのおもり (Folds &amp; Breath)</h2>
+<p>
+声帯は、のどの中にある左右 1 組のひだです。
+息の圧力で押し広げられ、ひだの弾力で戻り、息の流れが速くなると吸い寄せられて閉じる、をくり返します。
+1 秒に何百回も開いたり閉じたりするたびに、空気のかたまりが 1 つ出ます。これが声の元の音です。
+</p>
+<p>
+この楽器では、片側のひだを上下 2 つの<b>おもり</b>とばねで表します (2 質量モデル)。
+2 つのおもりが少しずれて動くので、ひだは下から開いて上から閉じる、本物と同じような波打つ動き方をします。
+音の高さは、ひだの張りを変えて決めます。波形を書いて鳴らしているのではなく、ひだが自分でふるえています。
+</p>
+<dl>
+  <dt>Folds (Fold Size)</dt>
+  <dd>声帯の大きさです。小さいほど軽く、高い声が楽に出ます。歌い方の計算は、この大きさから楽に出る高さ (声の真ん中) を決め、そこから離れた音ほど息を強くします。</dd>
+  <dt>Breath (Breathiness)</dt>
+  <dd>ひだが閉じきらずに漏れる息の量です。上げると、ささやきのまじったやわらかい声になります。</dd>
+  <dt>Press</dt>
+  <dd>上下 2 つのおもりをつなぐばねの強さです。上げると、ひだがまとまってふるえ、張りのある声になります。下げると、ゆるくふわっとした声になります。</dd>
+  <dt>Register</dt>
+  <dd>地声と裏声の混ぜ具合です。上げるほど、高い音でひだが薄く軽くふるえる、裏声 (頭声) に近い声になります。低い音は、歌手がするように地声のままです。</dd>
+  <dt>Jitter、Shimmer</dt>
+  <dd>となり合う 1 回ずつのふるえの、長さ (Jitter) と大きさ (Shimmer) の揺らぎです。少し入れると、機械っぽさが消えて、かすれた生っぽい声になります。</dd>
+</dl>
+<p>
+  <button data-set='{"breath":0.3}' data-sing="1">息を少なく</button>
+  <button data-set='{"breath":5}' data-sing="1">息を多く</button>
+  <button data-set='{"press":-0.8}' data-sing="1">ゆるく</button>
+  <button data-set='{"press":1}' data-sing="1">強く押し付ける</button>
+  <button data-set='{"jitter":2,"shimmer":6}' data-sing="1">かすれ</button>
+</p>
+
+<h2>のどと口: 44 個の輪切り (Body、Throat、Mouth)</h2>
+<p>
+声帯から唇までの管 (声道) を、44 個の短い輪切りに分けます。輪切りごとに太さがちがいます。
+声帯で生まれた音の波は、輪切りから輪切りへと進み、太さが変わる所で一部がはね返ります。
+行ったり来たりする波が重なって、管の形ごとに、よく響く高さがいくつかできます (フォルマント)。
+この響く高さの組み合わせが、耳には母音として聞こえます。
+「あ」は口を大きく開けて舌を下げた形、「い」は舌を上あごに近づけた形、というように、母音ごとに管の形が決まっています。
+</p>
+<p>
+母音から母音へは、管の形がなめらかに変わります。だから「あえいおう」は、5 つの音を並べたのではなく、口の動きとしてつながって聞こえます。
+</p>
+<dl>
+  <dt>Tract (Tract Length)</dt>
+  <dd>声帯から唇までの長さです。短いほど響く高さが全部上がって、子どもや小柄な人の声に、長いほど大人の、太い声になります。</dd>
+  <dt>Resonance</dt>
+  <dd>管の中での響きの強さです。上げると、響く高さがくっきりして、よく通る声になります。</dd>
+  <dt>Throat の Width、Length</dt>
+  <dd>のどの奥 (咽頭) の太さと、口に対する長さです。女性や子どもは、男性よりのどが短めです。</dd>
+  <dt>Twang</dt>
+  <dd>声帯の 2 cm ほど上 (喉頭の入り口) をすぼめます。3 kHz あたりの響きが強くなって、きらっと鋭い、よく抜ける声になります。</dd>
+  <dt>Mouth の Clarity と母音の形</dt>
+  <dd>Clarity は、母音の口の形を、力を抜いた口の形からどれだけ離すかです。下げると、あいまいな、口をあまり動かさない歌い方になります。
+  メニューで、母音の形の表を 2 つから選べます (Original と Standard)。</dd>
+</dl>
+<p>
+  <button data-set='{"tractLength":10.5}' data-sing="2">管を短く</button>
+  <button data-set='{"tractLength":15}' data-sing="2">管を長く</button>
+  <button data-set='{"twang":1}' data-sing="2">Twang を強く</button>
+  <button data-set='{"clarity":0.6}' data-sing="1">口をあまり動かさない</button>
+</p>
+
+<h2>鼻: もう 1 本の管 (Nose)</h2>
+<p>
+のどの途中から、鼻へ抜ける 32 個の輪切りの管が分かれています。
+分かれ目には弁 (口蓋帆) があって、ふだんは閉じています。
+「ん」「な」「ま」を歌うときだけ弁が開き、口を閉じたまま (ま)、または舌でふさいだまま (な) 音が鼻から出ます。
+</p>
+<dl>
+  <dt>Nasal (Nasality)</dt>
+  <dd>母音のときも弁を少し開けておく量です。上げると、鼻にかかった甘い声になります。母音によって効き方がちがいます (「あ」「い」にはあまりかかりません)。</dd>
+</dl>
+<p>
+  <button data-set='{"nasal":0}' data-sing="3">鼻にかけない</button>
+  <button data-set='{"nasal":1}' data-sing="3">鼻に強くかける</button>
+</p>
+
+<h2>子音: せまい所を抜ける息</h2>
+<p>
+子音は、口のどこかをせまくしたり、ふさいだりして作ります。
+せまくする場所は、唇、歯の裏、歯ぐき、上あご、のどの奥などです。
+せまい所を息が速く抜けると、乱れた流れ (乱流) になって、シューという音が出ます。
+「さ」「し」「ふ」のちがいは、どこをどれだけせまくするかのちがいです。
+雑音のスイッチを入れているのではなく、息の速さで音が決まるので、強く歌えば子音も強くなります。
+</p>
+<p>
+「か」「た」「ぱ」は、一度ふさいで息をため、ぱっと開いて破裂させます。
+「が」「だ」「ば」は、ふさいでいるあいだも声帯をふるわせます。
+</p>
+
+<h2>歌い方 (Singing)</h2>
+<p>
+歌詞とノートから、いつ口をどう動かすかを決めるのが、歌い方の計算です。
+日本語の歌では、母音が拍のちょうどに来るように、子音は少し前から始めます。
+アプリは、このずれのぶん、ノートより少し早くから声を準備しています。
+</p>
+<dl>
+  <dt>Expression</dt>
+  <dd>表情の強さです。音の入りのしゃくり上げ、行き過ぎてから戻る高さ、アクセント、フレーズの終わりの上げ下げ、強弱を、どれだけ大きく付けるかです。0 にすると、楽譜どおりに平らに歌います。</dd>
+  <dt>Speed</dt>
+  <dd>子音やつなぎの動きの速さです。速い曲では上げると、言葉がもたつきません。</dd>
+  <dt>Vibrato、Vib Rate</dt>
+  <dd>長い音で、高さを周期的に揺らす深さと速さです。</dd>
+  <dt>Drift</dt>
+  <dd>高さのゆっくりした小さなふらつきです。0 にすると、まっすぐな機械的な高さになります。</dd>
+</dl>
+<p>
+  <button data-set='{"vibrato":0}' data-sing="0">ビブラートなし</button>
+  <button data-set='{"vibrato":2.5,"vibratoRate":6.5}' data-sing="0">ビブラートを深く</button>
+</p>
+<p class="note">
+このページのフレーズは、Folds、Expression、Speed が最初の値のときの計算で作ってあります。
+このページでこの 3 つを動かしても、声の響きは変わりますが、歌い方 (口の動かし方の予定) は作り直されません。
+アプリでは、動かすとすぐに作り直されます。
+</p>
+
+<h2>マイクと部屋 (Mic &amp; Room)</h2>
+<p>
+唇から出た音に、マイクで拾ったような音色の調整を足します。
+</p>
+<dl>
+  <dt>Bright</dt>
+  <dd>高い音の量です。</dd>
+  <dt>Body、Ring、Air</dt>
+  <dd>350 Hz より下 (胸の厚み)、3 kHz のあたり (声の芯のきらめき)、9 kHz より上 (息のさわやかさ) の、それぞれの量です。</dd>
+  <dt>Room</dt>
+  <dd>小さな部屋の響きの量です。長さのちがう 8 本の遅れの線 (ディレイ) が、たがいに音を混ぜ合いながら、2.3 秒ほどかけて消えていきます。</dd>
+  <dt>Volume</dt>
+  <dd>全体の大きさです。</dd>
+</dl>
+<p>
+  <button data-set='{"reverb":0}' data-sing="2">響きなし</button>
+  <button data-set='{"reverb":0.6}' data-sing="2">響きを多く</button>
+</p>
+
+<h2>Character (声のキャラクター)</h2>
+<p>
+アプリの楽器ウインドウの「Character」で、つまみの組み合わせを丸ごと選べます (Default、Woman、Standard、Genki など)。
+選んだあとで、つまみを少しずつ動かして好みに寄せていけます。
+右上の Preset には、アプリの工場出荷時のプリセットが並んでいます。
+</p>
+
+<h2>アプリでの使い方のこつ</h2>
+<p class="note">
+1 つの Modelled Voice が歌えるのは、1 度に 1 つの声だけです (和音は歌えません)。
+ハモりがほしいときは、Modelled Voice をもう 1 つ作って、別のパートとして書いてください。
+</p>
+<p class="note">
+このページでは、鍵盤で弾いて歌わせることはできません。アプリでは、MIDI キーボードや、ピアノロールの試し弾きでも歌います。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row" style="display: none">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="120"></label>
+  </div>
+  <div class="row">
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

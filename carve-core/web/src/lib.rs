@@ -18,6 +18,7 @@ use carve_core::instrument::{Instrument, render_split};
 use carve_core::instruments;
 use carve_core::instruments::break_slicer;
 use carve_core::instruments::soundfont;
+use carve_core::instruments::vocal_model::{self, KnobVoice};
 use carve_core::instruments::wavetable::engine::Engine;
 use carve_core::instruments::wavetable::table;
 use serde_json::Value;
@@ -47,6 +48,54 @@ enum Voice {
         params: Vec<f32>,
         inputs: Vec<f32>,
     },
+    /// The Modelled Voice: carve-core's port of its voice and room, the code
+    /// the app plays, singing a phrase the app planned (generators.json's
+    /// `phrases`, written by carve-render --dump-web-generators). The page
+    /// has no planner, so there are no live keys, and the knobs that change
+    /// the plan (Folds' pitch centre, Expression, Speed) take effect only on
+    /// the phrases' next dump.
+    Vocal {
+        voice: Box<KnobVoice>,
+        params: Vec<f32>,
+        phrase: Vec<PlannedNote>,
+        next: usize,
+        /// Seconds since the phrase started.
+        clock: f64,
+    },
+}
+
+/// One note of a phrase as the app's sync hands it on: its trigger's time,
+/// how far ahead of the note that is, and its events relative to the note.
+struct PlannedNote {
+    at: f64,
+    lead: f64,
+    events: Vec<vocal_model::Event>,
+}
+
+/// A phrase's notes from generators.json, in trigger order.
+fn planned_phrase(app_type: &str, index: usize) -> Result<Vec<PlannedNote>, String> {
+    let phrase = patch::generator(app_type)
+        .and_then(|g| g["phrases"].as_array())
+        .and_then(|list| list.get(index))
+        .ok_or_else(|| format!("{app_type} has no phrase {index}"))?;
+    let mut notes = Vec::new();
+    for note in phrase["notes"].as_array().ok_or("a phrase without notes")? {
+        let number = |v: &Value| v.as_f64().ok_or("a phrase's number is not a number");
+        let mut events = Vec::new();
+        for e in note["events"].as_array().ok_or("a note without events")? {
+            let e = e.as_array().filter(|e| e.len() == 5).ok_or("an event is not five numbers")?;
+            events.push(vocal_model::Event {
+                t: number(&e[0])?,
+                kind: number(&e[1])? as u8,
+                target: number(&e[2])? as u8,
+                value: number(&e[3])?,
+                duration: number(&e[4])?,
+            });
+        }
+        notes.push(PlannedNote { at: number(&note["at"])?, lead: number(&note["lead"])?, events });
+    }
+    notes.sort_by(|a, b| a.at.total_cmp(&b.at));
+    Ok(notes)
 }
 
 /// The audio a sampler plays, the page's: kept here for as long as the
@@ -250,6 +299,14 @@ impl Player {
                 let inputs = patch::port_inputs(app_type, patch)?;
                 Voice::Port { kernel, params, inputs }
             }
+            Kind::Vocal => {
+                let params = patch::port_params(app_type, patch)?;
+                if params.len() < vocal_model::param::COUNT {
+                    return Err(format!("{app_type}: generators.json has {} parameters, the voice takes {}", params.len(), vocal_model::param::COUNT));
+                }
+                let voice = Box::new(KnobVoice::new(sample_rate, &params));
+                Voice::Vocal { voice, params, phrase: Vec::new(), next: 0, clock: 0.0 }
+            }
         };
         let mut player = Player {
             app_type: app_type.to_string(),
@@ -450,8 +507,24 @@ impl Player {
                 *params = patch::port_params(&self.app_type, patch)?;
                 *inputs = patch::port_inputs(&self.app_type, patch)?;
             }
+            Voice::Vocal { params, .. } => {
+                *params = patch::port_params(&self.app_type, patch)?;
+            }
         }
         self.patch = patch.clone();
+        Ok(())
+    }
+
+    /// The Modelled Voice sings one of its phrases (generators.json's
+    /// `phrases`) from the start, cutting off what it was singing.
+    pub fn sing(&mut self, index: usize) -> Result<(), String> {
+        let Voice::Vocal { voice, phrase, next, clock, .. } = &mut self.voice else {
+            return Err(format!("{} sings no phrases", self.app_type));
+        };
+        *phrase = planned_phrase(&self.app_type, index)?;
+        *next = 0;
+        *clock = 0.0;
+        voice.voice.synth.silence();
         Ok(())
     }
 
@@ -532,6 +605,33 @@ impl Player {
                     ..effects::Context::IDLE
                 };
                 kernel.process_with(&mut [&mut *left, &mut *right], params, &ctx);
+            }
+            Voice::Vocal { voice, params, phrase, next, clock } => {
+                // All notes off (the page's stop) silences it, as in the app.
+                if self.raw.iter().any(|(_, d)| d[0] & 0xf0 == 0xb0 && (d[1] == 120 || d[1] == 123)) {
+                    phrase.clear();
+                    *next = 0;
+                    voice.voice.synth.silence();
+                }
+                // Each note's events are handed over at its trigger's sample,
+                // as the app's kernel takes them.
+                let rate = self.sample_rate;
+                let samples_to = |note: &PlannedNote, clock: f64| ((note.at - clock) * rate).round();
+                let mut pos = 0;
+                loop {
+                    while let Some(note) = phrase.get(*next).filter(|note| samples_to(note, *clock) <= 0.0) {
+                        let offset = voice.voice.synth.time() + note.lead;
+                        voice.voice.synth.schedule(&note.events, offset);
+                        *next += 1;
+                    }
+                    if pos >= n {
+                        break;
+                    }
+                    let until = phrase.get(*next).map_or(n, |note| (pos + samples_to(note, *clock) as usize).min(n));
+                    voice.render(params, &mut left[pos..until], Some(&mut right[pos..until]));
+                    *clock += (until - pos) as f64 / rate;
+                    pos = until;
+                }
             }
         }
         add_and_clear(left, right, &mut self.into);
@@ -775,6 +875,19 @@ pub extern "C" fn cw_set_preset(p: *mut Player, bank: i32, program: i32) -> i32 
     }
 }
 
+/// The Modelled Voice sings its phrase `index` (`Player::sing`). 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn cw_sing(p: *mut Player, index: u32) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else { return -1 };
+    match p.sing(index as usize) {
+        Ok(()) => 0,
+        Err(e) => {
+            fail(e);
+            -1
+        }
+    }
+}
+
 thread_local! {
     static FONT_PRESETS: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -955,6 +1068,10 @@ const PHRASE_BLOCKS: usize = 400;
 
 pub fn render_phrase(app_type: &str, patch: &Value, sample_rate: f64) -> Result<Vec<f32>, String> {
     let mut player = Player::new(app_type, patch, sample_rate, 120.0)?;
+    // The voice has no live keys on the page: it sings its first phrase.
+    if player.kind == Kind::Vocal {
+        player.sing(0)?;
+    }
     let mut out = Vec::with_capacity(PHRASE_BLOCKS * 128 * 2);
     for block in 0..PHRASE_BLOCKS {
         for &(_, offset, status, note, velocity) in PHRASE.iter().filter(|e| e.0 == block) {

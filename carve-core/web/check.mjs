@@ -4,7 +4,8 @@
 // make sound, a sampler plays a sample handed to it (cw_set_sample), the SF2
 // player lists and plays its built-in font's presets and reads a font handed
 // to it (cw_set_font, cw_set_preset, cw_font_presets), the break slicer
-// plays its built-in loop and one handed to it (cw_set_loop), and, given a native render of one preset (examples/phrase.rs),
+// plays its built-in loop and one handed to it (cw_set_loop), the Modelled
+// Voice sings its phrases (cw_sing), and, given a native render of one preset (examples/phrase.rs),
 // the wasm's matches it. Not bit for bit: carve-core calls the platform's libm
 // (sin, exp...) as the C++ does, and wasm's is not Apple's or glibc's, so
 // the two differ in the last bits (about -120 dBFS); past -100 dBFS fails.
@@ -51,7 +52,9 @@ for (const g of generators) {
   const [tp, tl] = put(g.type), [pp, pl] = put(JSON.stringify(g.presets[0].settings));
   const player = w.cw_new(tp, tl, pp, pl, 48000, 120);
   if (!player) { console.log(`FAIL ${g.type}: ${error()}`); failed++; continue; }
-  w.cw_midi(player, 0x90, g.type === "carveWavetable" ? 60 : 36, 100, 0);
+  // The voice has no live keys on the page: it sings a phrase.
+  if (g.phrases) w.cw_sing(player, 0);
+  else w.cw_midi(player, 0x90, g.type === "carveWavetable" ? 60 : 36, 100, 0);
   let pk = 0;
   for (let b = 0; b < 200; b++) {
     const n = w.cw_render(player, 128);
@@ -205,6 +208,46 @@ for (const g of generators) {
   console.log(`carveBreak: ${16 - silent}/16 built-in slices sound; the page's loop: slice 1 peak ${sine.pk.toFixed(3)} at ${sine.hz.toFixed(0)} Hz, slice 2 peak ${rest.pk.toFixed(4)}, repitched ${up.hz.toFixed(0)} Hz; a Slate refuses one ${refused !== 0}`);
   if (silent || asRecorded !== 0 || faster !== 0 || !(Math.abs(sine.pk - 0.5) < 0.02) || !(Math.abs(sine.hz - 441) < 10) || !(rest.pk < 1e-4)
       || !(Math.abs(up.hz - 882) < 15) || refused === 0) failed++;
+}
+
+// The Modelled Voice sings each of its phrases (cw_sing) through to the end,
+// at the pitches it was given; all notes off silences it; a type that sings
+// no phrases refuses.
+{
+  const g = generators.find((g) => g.type === "carveVocalModel");
+  const make = (type) => {
+    const [tp, tl] = put(type), [pp, pl] = put(JSON.stringify(generators.find((x) => x.type === type).presets[0].settings));
+    return w.cw_new(tp, tl, pp, pl, 48000, 120);
+  };
+  const player = make("carveVocalModel");
+  const results = g.phrases.map((phrase, index) => {
+    if (w.cw_sing(player, index) !== 0) return { name: phrase.name, pk: 0 };
+    const blocks = Math.ceil((phrase.seconds * 48000) / 128);
+    let pk = 0, last = 0;
+    for (let b = 0; b < blocks; b++) {
+      const n = w.cw_render(player, 128);
+      const block = peak(new Float32Array(w.memory.buffer, w.cw_left(player), n));
+      pk = Math.max(pk, block);
+      if (block > 1e-3) last = b;
+    }
+    return { name: phrase.name, pk, until: (last * 128) / 48000, seconds: phrase.seconds };
+  });
+  // Stopped half way through a phrase.
+  w.cw_sing(player, 0);
+  for (let b = 0; b < 300; b++) w.cw_render(player, 128);
+  w.cw_midi(player, 0xb0, 123, 0, 0);
+  let after = 0;
+  // The room rings on for a while (an RT60 of 2.3 s): from 1.6 s after.
+  for (let b = 0; b < 900; b++) {
+    const n = w.cw_render(player, 128);
+    if (b > 600) after = Math.max(after, peak(new Float32Array(w.memory.buffer, w.cw_left(player), n)));
+  }
+  w.cw_drop(player);
+  const other = make("carveSlate");
+  const refused = w.cw_sing(other, 0);
+  w.cw_drop(other);
+  console.log(`carveVocalModel: ${results.map((r) => `${r.name} peak ${r.pk.toFixed(3)} to ${r.until?.toFixed(2)}s`).join(", ")}; after all notes off ${after.toExponential(1)}; a Slate refuses ${refused !== 0}`);
+  if (results.some((r) => !(r.pk > 1e-2) || !(r.pk < 2) || !(r.until > r.seconds - 2.0)) || !(after < 1e-3) || refused === 0) failed++;
 }
 
 // A one-preset SF2: a looped 441 Hz sine (100 samples a cycle at 44.1 kHz),

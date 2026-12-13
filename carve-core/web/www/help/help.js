@@ -154,13 +154,16 @@ el("bpm").onchange = () => post({ type: "bpm", bpm: Number(el("bpm").value) || 1
 // data-length how long the note is held, in milliseconds (a synth's note
 // needs longer than a drum's hit to be heard), and data-velocity how hard it
 // is struck (110 unless it says), and data-font-preset which of an SF2
-// player's presets plays it.
+// player's presets plays it. data-sing is, for the Modelled Voice, which of
+// its phrases (generators.json's `phrases`) to sing instead of a note.
 for (const button of document.querySelectorAll("[data-set]")) {
   button.onclick = () => {
     const settings = JSON.parse(button.dataset.set);
     for (const [k, v] of Object.entries(settings)) setProp(k, v);
     const note = button.dataset.play;
-    if (note === "loop") {
+    if (button.dataset.sing !== undefined) {
+      ensureAudio().then(() => post({ type: "sing", index: Number(button.dataset.sing) }));
+    } else if (note === "loop") {
       if (el("bypass")) {
         el("bypass").checked = false;
         el("editor").classList.remove("bypassed");

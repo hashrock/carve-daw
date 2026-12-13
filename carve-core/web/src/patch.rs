@@ -28,6 +28,7 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveSampler", Kind::Port),
     ("carveSoundFont", Kind::Port),
     ("carveBreak", Kind::Port),
+    ("carveVocalModel", Kind::Vocal),
 ];
 
 /// The ported types that play a sample: the page has no song to take files
@@ -54,6 +55,9 @@ pub enum Kind {
     /// app's parameter table as its patch (`port_params`) and its switches
     /// that are not parameters beside it (`port_inputs`).
     Port,
+    /// The Modelled Voice: carve-core's voice with the app's parameter table
+    /// as its patch, singing phrases the app planned (lib.rs `Voice::Vocal`).
+    Vocal,
 }
 
 pub fn kind_of(app_type: &str) -> Result<Kind, String> {
@@ -365,7 +369,7 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
                 _ => {}
             }
         }
-        Kind::Wavetable | Kind::Port => {
+        Kind::Wavetable | Kind::Port | Kind::Vocal => {
             return Err("this generator is played from its parameters, not a spec".into());
         }
     }

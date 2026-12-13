@@ -1375,6 +1375,20 @@ SoundFont (.sf2) を鳴らす SF2 Player (`src/plugins/SoundFontKernel.cpp`。�
 - **エディター**: アプリの `BreakEditor` (波形と切れ目、等分と Detect、ズーム、Repitch) は、つまみの表では書けないので手組みのまま。表 (`BreakSlicer::editorLayout`) は中身が空で `helpPage` だけを持ち、「?」に使う。「?」は Break の画面の右上 (Repitch の右) に出す。
 - **Web**: プレイヤーを作ると、Rust の中で作る 1 小節のブレイクビーツ (BPM 170、16 スライス、`break_slicer::built_in_loop`) が入り、ページの BPM に合わせて速さが変わる。ページにファイルをドロップするか選ぶと、等分の切れ目 (4、8、16、32) と小節数、Repitch のありなしを付けて `cw_set_loop` で渡す。
 
+### Modelled Voice を Rust に移す (2026-12-13)
+
+歌詞を歌う Modelled Voice の声そのもの (`src/voice/VocalModel.cpp` の声帯、44 区間の声道と鼻、乱流) と、カーネルの部屋の響き (8 本の FDN) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/vocal_model/`)。アプリは Rust の声で歌う。Web の playground と、ヘルプの記事 (`help/vocal-model/`) でも同じコードが鳴る。
+
+- **移し方**: ほかの楽器とちがい、カーネルごとではなく、声だけを移した。
+  - **歌い方の計算 (歌詞からいつ口をどう動かすか、`VocalScore`) は、これまでどおり C++**。曲のノートは `VocalModelSinger` が前もって計算してトリガーの表に入れ、鍵盤で弾いた音はカーネルが音のスレッドでその場で計算する (`planNote`)。どちらも、できた動き (`vocal::Event`) を声に渡すだけ。
+  - カーネルの中に `VocalModelEngine` を置き、声と部屋をそこに閉じこめた。中身は Rust (`carve_vocal.h` の `carve_vocal_*`) か C++ の元のもので、アプリは Rust を使う。C++ の元のものは `--check-rust-ports` が比べるためだけに残す。
+  - `vocal::Event` は Rust の `Event` (`#[repr(C)]`、32 バイト) と同じ並びで、`VocalModelEngine.cpp` の `static_assert` がオフセットを確かめる。動きの列はコピーせずにそのまま渡す。
+  - sin と cos を同じ角度で呼ぶところは、clang が `sincos` にまとめるので、Rust も `libm::sin_cos_f64` で同じものを呼ぶ。
+- **ビット単位で同じ**: `--check-rust-ports` に足した (「carveVocalModel」の行)。ランダムなかなの歌詞 (拗音、促音、長音、ローマ字、空のもの) とランダムな高さ・長さ・強さのフレーズを `planPart` で計算してトリガーで歌わせ、途中から歌うトリガー (シーク)、鍵盤で弾く音、オールノートオフ、つまみの動き、工場出荷時のプリセット 8 つを混ぜて、44.1 / 48 / 96 kHz、モノとステレオで鳴らす。14,256,900 サンプルと、エディターに出す歌っている高さがすべて一致。わざと Rust を 2 か所 (声帯の 1 つの係数、部屋の混ぜ方) 変えると、どちらも DIFFER になることも確かめた。
+- **出荷版との音の差**: 部屋の響きを `VocalModelKernel.cpp` から `VocalModelEngine.cpp` に移し、`-ffp-contract=off` でビルドするようになった (声は前から FMA なし)。サンプル曲 4 つと曲 A〜G (曲 B を除く) のうち Modelled Voice を使うのは曲 F と曲 G だけ。main と同じ鳴らし方 (C++ を FMA ありでビルド) との差は、曲 F が最大 −105.8 dBFS、曲 G が最大 −135.0 dBFS。C++ を FMA なしでビルドしたものとは、どちらもバイト単位で同じ。
+- **エディター**: つまみを表 (`VocalModelKernel::editorLayout`) から組むようにした。母音の形のメニューは、上の帯から Mouth の箱の見出しに移した。Character のメニュー、鍵盤で歌う歌詞、いま歌っている高さは手組みのまま。「?」は表の `helpPage` から、プリセットの帯に出る。
+- **Web**: Web には歌い方の計算がないので、`carve-render --dump-web-generators` がアプリの `planPart` で 4 つのフレーズ (かなの歌詞、自作の節) を計算して `generators.json` の `phrases` に書く。ページのボタンで `cw_sing` を呼ぶと、ノートごとのトリガーの時刻に、その動きを声に渡す (アプリの同期と同じ渡し方)。計算はつまみの最初の値で済ませてあるので、Web で Folds、Expression、Speed を動かしても、声の響きは変わるが、歌い方は作り直されない。鍵盤では歌わない。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

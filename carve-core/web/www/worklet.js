@@ -269,6 +269,9 @@ class CarveProcessor extends AudioWorkletProcessor {
           this.reportPresets();
         }
         return;
+      case "sing":
+        if (this.player && this.w.cw_sing(this.player, m.index) !== 0) this.report("error", this.error());
+        return;
       case "effects": return this.setEffects(m.chain);
       case "bpm":
         this.bpm = m.bpm;

@@ -144,5 +144,7 @@ body.dragging { outline: 3px dashed var(--accent); outline-offset: -3px; }
 
 /* An SF2 player's font and its presets, above its (empty) layout. */
 .font-panel { margin-bottom: 12px; }
+.phrase-panel { margin-bottom: 12px; }
+.phrase-panel .phrases button { margin: 0 6px 6px 0; }
 .font-panel .font-name { font-weight: bold; min-width: 12em; }
 .font-panel .presets { width: 100%; max-width: 32em; margin: 6px 0; font-family: ui-monospace, monospace; background: #1c1c20; color: #d8dae0; border: 1px solid #3a3a40; }

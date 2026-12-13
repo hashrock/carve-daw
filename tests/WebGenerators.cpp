@@ -16,6 +16,8 @@
 #include "plugins/BassModelKernel.h"
 #include "plugins/SoundFontKernel.h"
 #include "kernels/breakslicer/BreakSlicer.h"
+#include "plugins/VocalModelKernel.h"
+#include "voice/VocalScore.h"
 #include "plugins/EditorLayouts.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTargets.h"
@@ -336,6 +338,91 @@ namespace
         d->setProperty ("presets", presetList);
         return o;
     }
+
+    // The Modelled Voice's phrases for the page, planned here by the app's
+    // own planner (VocalScore's planPart) and handed on note by note as the
+    // sync hands them to the kernel (VocalModelSinger::preparePart): each
+    // note's trigger time, how far it runs ahead of the note, and its events
+    // relative to the note. Planned for the knobs' defaults; the page has no
+    // planner, so the knobs that move the plan (Folds, Expression, Speed)
+    // change only how the voice sounds, not what it is told.
+    juce::var vocalPhrases()
+    {
+        using K = plugins::VocalModelKernel;
+        namespace vocal = voice::vocal;
+
+        struct Note
+        {
+            double beat, beats;
+            int midi;
+            const char* lyric;
+        };
+
+        struct Phrase
+        {
+            const char* name;
+            double bpm;
+            std::vector<Note> notes;
+        };
+
+        // Lyrics in kana, one mora (or a word shared out) a note; tunes of our own.
+        const std::vector<Phrase> phrases {
+            { "どれみふぁそらしど", 132, { { 0, 1, 60, "ど" }, { 1, 1, 62, "れ" }, { 2, 1, 64, "み" }, { 3, 1, 65, "ふぁ" },
+                                           { 4, 1, 67, "そ" }, { 5, 1, 69, "ら" }, { 6, 1, 71, "し" }, { 7, 3, 72, "ど" } } },
+            { "あえいおう", 100, { { 0, 1, 64, "あ" }, { 1, 1, 66, "え" }, { 2, 1, 68, "い" }, { 3, 1, 66, "お" },
+                                    { 4, 3, 64, "う" } } },
+            { "あしたもはれる", 120, { { 0, 0.5, 67, "あ" }, { 0.5, 0.5, 67, "し" }, { 1, 1, 69, "た" }, { 2, 1, 67, "も" },
+                                        { 3, 0.5, 64, "は" }, { 3.5, 0.5, 62, "れ" }, { 4, 3, 64, "る" } } },
+            { "こんにちは", 112, { { 0, 1, 62, "こ" }, { 1, 1, 62, "ん" }, { 2, 1, 67, "に" }, { 3, 1, 66, "ち" },
+                                    { 4, 2.5, 64, "は" } } },
+        };
+
+        const auto defaults = [] (int index) { return (double) K::parameters[(size_t) index].defaultValue; };
+        const auto center = vocal::centerFor (defaults (K::fold));
+        juce::Array<juce::var> list;
+
+        for (const auto& phrase : phrases)
+        {
+            // A little room before the first note for its consonant.
+            const auto secondsPerBeat = 60.0 / phrase.bpm;
+            std::vector<vocal::PartNote> notes;
+            for (const auto& n : phrase.notes)
+                notes.push_back ({ .start = 0.4 + n.beat * secondsPerBeat, .length = n.beats * secondsPerBeat,
+                                   .midi = n.midi, .velocity = 100, .lyric = n.lyric });
+
+            const auto planned = vocal::planPart (notes, center, defaults (K::strength), defaults (K::speed));
+            juce::Array<juce::var> noteList;
+            double end = 0.0;
+
+            for (size_t i = 0; i < notes.size(); ++i)
+            {
+                double earliest = 0.0;
+                juce::Array<juce::var> events;
+
+                for (auto e : planned[i])
+                {
+                    e.t -= notes[i].start;
+                    earliest = std::min (earliest, e.t);
+                    events.add (juce::Array<juce::var> { e.t, (int) e.kind, (int) e.target, e.value, e.duration });
+                }
+
+                auto o = object();
+                o.getDynamicObject()->setProperty ("at", notes[i].start + earliest);
+                o.getDynamicObject()->setProperty ("lead", -earliest);
+                o.getDynamicObject()->setProperty ("events", events);
+                noteList.add (o);
+                end = std::max (end, notes[i].start + notes[i].length);
+            }
+
+            auto o = object();
+            o.getDynamicObject()->setProperty ("name", juce::String::fromUTF8 (phrase.name));
+            o.getDynamicObject()->setProperty ("seconds", end + 1.0);
+            o.getDynamicObject()->setProperty ("notes", noteList);
+            list.add (o);
+        }
+
+        return list;
+    }
 } // namespace
 
 int dumpWebGenerators (const juce::File& file)
@@ -358,6 +445,10 @@ int dumpWebGenerators (const juce::File& file)
                          juce::Array<juce::var>()));
     list.add (generator ("carveBreak", "Break Slicer", params (kernels::breakslicer::BreakSlicer::parameters),
                          juce::Array<juce::var>()));
+    list.add (generator ("carveVocalModel", "Modelled Voice", params (plugins::VocalModelKernel::parameters),
+                         juce::Array<juce::var>()));
+    if (auto* d = list.getReference (list.size() - 1).getDynamicObject())
+        d->setProperty ("phrases", vocalPhrases());
 
     // The layouts, for the types that have one (plugins/EditorLayouts.h).
     for (auto& g : list)

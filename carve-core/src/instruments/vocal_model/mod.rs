@@ -129,6 +129,129 @@ impl Voice {
     }
 }
 
+/// The app's knobs (VocalModelKernel::parameters), by their index there.
+pub mod param {
+    pub const TRACT_LENGTH: usize = 0;
+    pub const FOLD: usize = 1;
+    pub const RESONANCE: usize = 2;
+    pub const BREATH: usize = 3;
+    pub const PRESS: usize = 4;
+    pub const REGISTER_MIX: usize = 5;
+    pub const JITTER: usize = 6;
+    pub const SHIMMER: usize = 7;
+    pub const THROAT: usize = 8;
+    pub const PHARYNX: usize = 9;
+    pub const TWANG: usize = 10;
+    pub const NASAL: usize = 11;
+    pub const CLARITY: usize = 12;
+    pub const VOWEL_PRESET: usize = 13;
+    pub const VIBRATO: usize = 14;
+    pub const VIBRATO_RATE: usize = 15;
+    pub const DRIFT: usize = 16;
+    pub const BRIGHTNESS: usize = 17;
+    pub const BODY: usize = 18;
+    pub const RING: usize = 19;
+    pub const AIR: usize = 20;
+    pub const REVERB: usize = 21;
+    pub const VOLUME: usize = 22;
+    pub const STRENGTH: usize = 23;
+    pub const SPEED: usize = 24;
+    pub const COUNT: usize = 25;
+}
+
+/// The voice's settings from the app's knobs, as VocalModelKernel::makeOptions
+/// reads them. `p` holds at least `param::COUNT` values.
+pub fn options_from_params(p: &[f32]) -> Options {
+    use param::*;
+    let v = |i: usize| f64::from(p[i]);
+    Options {
+        tract_length: v(TRACT_LENGTH) / 100.0,
+        fold: v(FOLD),
+        resonance: v(RESONANCE),
+        breath: v(BREATH),
+        press: v(PRESS),
+        register_mix: v(REGISTER_MIX),
+        throat: v(THROAT),
+        pharynx: v(PHARYNX),
+        jitter: v(JITTER),
+        shimmer: v(SHIMMER),
+        twang: v(TWANG),
+        nasal: v(NASAL),
+        clarity: v(CLARITY),
+        vowel_preset: p[VOWEL_PRESET].round() as i32,
+        vibrato: v(VIBRATO),
+        vibrato_rate: v(VIBRATO_RATE),
+        drift: v(DRIFT),
+        brightness: v(BRIGHTNESS),
+        body: v(BODY),
+        ring: v(RING),
+        air: v(AIR),
+        volume: v(VOLUME),
+        ..Options::default()
+    }
+}
+
+/// The settings a knob move changes, each with its key.
+fn option_values(o: &Options) -> [(Key, f64); 21] {
+    [
+        (Key::TractLength, o.tract_length),
+        (Key::Fold, o.fold),
+        (Key::Resonance, o.resonance),
+        (Key::Breath, o.breath),
+        (Key::Press, o.press),
+        (Key::RegisterMix, o.register_mix),
+        (Key::Throat, o.throat),
+        (Key::Twang, o.twang),
+        (Key::Nasal, o.nasal),
+        (Key::Clarity, o.clarity),
+        (Key::Vibrato, o.vibrato),
+        (Key::VibratoRate, o.vibrato_rate),
+        (Key::Drift, o.drift),
+        (Key::Brightness, o.brightness),
+        (Key::Body, o.body),
+        (Key::Ring, o.ring),
+        (Key::Air, o.air),
+        (Key::Volume, o.volume),
+        (Key::Pharynx, o.pharynx),
+        (Key::Jitter, o.jitter),
+        (Key::Shimmer, o.shimmer),
+    ]
+}
+
+/// The voice driven by the app's knobs, as VocalModelKernel drives it: a
+/// setting is handed on only when it changes (setOption restarts what it
+/// touches). What is sung -- the events -- is the caller's.
+pub struct KnobVoice {
+    pub voice: Voice,
+    applied: [(Key, f64); 21],
+    vowel_preset: i32,
+}
+
+impl KnobVoice {
+    pub fn new(sample_rate: f64, params: &[f32]) -> KnobVoice {
+        let o = options_from_params(params);
+        KnobVoice { voice: Voice::new(sample_rate, &o), applied: option_values(&o), vowel_preset: o.vowel_preset }
+    }
+
+    /// The knobs as they are now, then `left.len()` samples with the room's
+    /// share (the Room knob) added.
+    pub fn render(&mut self, params: &[f32], left: &mut [f32], right: Option<&mut [f32]>) {
+        let o = options_from_params(params);
+        for (applied, (key, value)) in self.applied.iter_mut().zip(option_values(&o)) {
+            // As juce::exactlyEqual: 0 and -0 are the same setting.
+            if applied.1 != value {
+                self.voice.synth.set_option(key, value);
+                applied.1 = value;
+            }
+        }
+        if o.vowel_preset != self.vowel_preset {
+            self.voice.synth.set_vowel_preset(o.vowel_preset);
+            self.vowel_preset = o.vowel_preset;
+        }
+        self.voice.render(left, right, params[param::REVERB] * 0.35);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

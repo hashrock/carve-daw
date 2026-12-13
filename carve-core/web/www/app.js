@@ -295,6 +295,32 @@ function fontPanel() {
   return div;
 }
 
+// The Modelled Voice's phrases: lyrics in kana the app's planner turned into
+// what the voice is told, note by note (generators.json's `phrases`, written
+// by carve-render --dump-web-generators). The page has no planner, so a key
+// sings nothing; a button sings its phrase through the voice and its room.
+
+const PHRASE_TYPES = new Set(["carveVocalModel"]);
+
+function phrasePanel(g) {
+  const div = document.createElement("div");
+  div.className = "group phrase-panel";
+  div.innerHTML = `<h3>Phrases</h3><div class="row phrases"></div>
+    <div class="small">Each sings its lyric through the voice and its room. The knobs change the voice;
+    Folds (its pitch centre), Expression and Speed shape the plan, which was made at their defaults.</div>`;
+  const row = div.querySelector(".phrases");
+  (g.phrases ?? []).forEach((phrase, index) => {
+    const button = document.createElement("button");
+    button.textContent = phrase.name;
+    button.onclick = () => {
+      if (!audio) setStatus("Start the audio to hear it", true);
+      post({ type: "sing", index });
+    };
+    row.append(button);
+  });
+  return div;
+}
+
 function buildControls() {
   const g = gen();
   const root = el("controls");
@@ -315,6 +341,7 @@ function buildControls() {
     if (SAMPLE_TYPES.has(g.type)) root.append(samplePanel());
     if (FONT_TYPES.has(g.type)) root.append(fontPanel());
     if (LOOP_TYPES.has(g.type)) root.append(loopPanel());
+    if (PHRASE_TYPES.has(g.type)) root.append(phrasePanel(g));
     root.append(layoutEditor.element);
     refreshControls();
     return;
