@@ -4,6 +4,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "AppSettings.h"
 #include "Fonts.h"
 
 namespace carve::app
@@ -101,7 +102,7 @@ void DynamicsPreviewGraph::recompute()
     // The half bar holding the playhead. It stands while the playhead
     // crosses it, so playback redraws only the playhead's line until the
     // window jumps to the next half bar: nothing scrolls or flickers.
-    const auto next = source != nullptr ? plugins::dynamicsWindowAt (*source, playhead) : plugins::DynamicsWindow {};
+    const auto next = source != nullptr ? plugins::dynamicsWindowAt (*source, playhead) : plugins::BeatWindow {};
     const auto sameWindow = hasWindow && juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
                          && juce::exactlyEqual (next.toSeconds, window.toSeconds);
     hasWindow = source != nullptr;
@@ -341,48 +342,114 @@ SpectrumPreview::SpectrumPreview (std::shared_ptr<EffectPreviewFeed> s, std::uni
 {
 }
 
+void SpectrumPreview::setMode (Mode m)
+{
+    if (m == mode)
+        return;
+    mode = m;
+    clear();
+}
+
+void SpectrumPreview::clear()
+{
+    input.clear();
+    output.clear();
+    overlay.clear();
+    before = {};
+    after = {};
+    shownWith.clear();
+    shownGeneration = -1;
+    shownFrom = -1.0;
+    beforeStale = afterStale = true;
+}
+
 bool SpectrumPreview::update (std::span<const float> parameters)
 {
     const auto signals = source != nullptr ? source->getSignals() : nullptr;
-    const auto generation = source != nullptr ? source->getGeneration() : 0;
     if (signals == nullptr || signals->input.empty() || previewer == nullptr)
     {
-        const auto had = ! input.empty();
-        input.clear();
-        output.clear();
-        overlay.clear();
+        const auto had = ! input.empty() || before.frames > 0;
+        clear();
         return had;
     }
 
-    const auto rate = signals->sampleRate;
-    const auto playhead = source->getPlayheadSeconds();
-    // From the playhead on, or the render's last seconds when it is past
-    // them (the song's, when the render reaches its end); a quarter of a
-    // second at a time, so playback does not redo it per frame.
-    const auto renderFrom = (double) signals->start / rate;
-    const auto renderTo = renderFrom + (double) signals->input.size() / rate;
-    const auto from = std::floor (std::clamp (playhead, renderFrom, std::max (renderFrom, renderTo - seconds)) * 4.0) / 4.0;
     const std::vector<float> values (parameters.begin(), parameters.end());
+    return mode == Mode::spectrum ? updateSpectrum (*signals, values) : updateSpectrogram (*signals, values);
+}
+
+bool SpectrumPreview::updateSpectrum (const plugins::PreviewSignals& signals, const std::vector<float>& values)
+{
+    const auto generation = source->getGeneration();
+    const auto rate = signals.sampleRate;
+    // Around the playhead, or the render's ends when it is past them (the
+    // song's, when the render reaches its end); moved a frame of the
+    // screen's at a time, so playback redoes it as often as it is drawn.
+    const auto renderFrom = (double) signals.start / rate;
+    const auto renderTo = renderFrom + (double) signals.input.size() / rate;
+    const auto centre = std::clamp (source->getPlayheadSeconds(), renderFrom + spectrumSeconds,
+                                    std::max (renderFrom + spectrumSeconds, renderTo - spectrumSeconds));
+    const auto from = std::round ((centre - spectrumSeconds) * 60.0) / 60.0;
 
     const auto moved = generation != shownGeneration || ! juce::exactlyEqual (from, shownFrom);
     if (! moved && values == shownWith && ! input.empty())
         return false;
 
-    const auto start = (std::int64_t) std::llround (from * rate) - signals->start;
-    const auto end = start + (std::int64_t) (seconds * rate);
+    const auto start = (std::int64_t) std::llround (from * rate) - signals.start;
+    const auto end = start + (std::int64_t) (2.0 * spectrumSeconds * rate);
     binHz = rate / (2.0 * numBins);
-    if (moved)
+    if (moved || input.empty())
     {
-        input = plugins::averageSpectrumDb (signals->input, start, end, numBins);
-        overlay = signals->overlay.empty() ? std::vector<float>()
-                                           : plugins::averageSpectrumDb (signals->overlay, start, end, numBins);
+        input = plugins::averageSpectrumDb (signals.input, start, end, numBins);
+        overlay = signals.overlay.empty() ? std::vector<float>()
+                                          : plugins::averageSpectrumDb (signals.overlay, start, end, numBins);
     }
-    const auto out = plugins::previewOutput (*previewer, values, rate, signals->input, start, end, (std::int64_t) (0.5 * rate));
+    // The EQ over the same stretch, from the stored input: turning a knob
+    // runs only this, never the render.
+    const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, start, end,
+                                             (std::int64_t) (warmUpSeconds * rate));
     output = plugins::averageSpectrumDb (out, 0, (std::int64_t) out.size(), numBins);
 
     shownWith = values;
     shownGeneration = generation;
     shownFrom = from;
+    return true;
+}
+
+bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals, const std::vector<float>& values)
+{
+    const auto generation = source->getGeneration();
+    const auto rate = signals.sampleRate;
+    playhead = source->getPlayheadSeconds();
+
+    // The bar holding the playhead: it stands while the playhead crosses
+    // it (only the playhead's line moves) and jumps a bar at a time.
+    const auto next = plugins::beatWindowAt (*source, playhead, 1);
+    const auto moved = generation != shownGeneration || ! juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
+                    || ! juce::exactlyEqual (next.toSeconds, window.toSeconds) || before.frames == 0;
+    if (! moved && values == shownWith)
+        return true;   // the playhead's line moved
+
+    window = next;
+    binHz = rate / (2.0 * numBins);
+    const auto from = (std::int64_t) std::llround (window.fromSeconds * rate) - signals.start;
+    const auto to = (std::int64_t) std::llround (window.toSeconds * rate) - signals.start;
+    if (moved)
+    {
+        before = plugins::spectrogram (signals.input, from, to, spectrogramFrames, spectrogramWindow, numBins);
+        beforeStale = true;
+    }
+
+    // The EQ's output over the bar and the half frame either side its
+    // frames reach into, run from the stored input with its warm-up.
+    const auto margin = (std::int64_t) spectrogramWindow / 2;
+    const auto outFrom = std::max<std::int64_t> (0, from - margin);
+    const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, outFrom, to + margin,
+                                             (std::int64_t) (warmUpSeconds * rate));
+    after = plugins::spectrogram (out, from - outFrom, to - outFrom, spectrogramFrames, spectrogramWindow, numBins);
+
+    shownWith = values;
+    shownGeneration = generation;
+    afterStale = true;
     return true;
 }
 
@@ -466,11 +533,190 @@ void SpectrumPreview::paintFrequencyLabels (juce::Graphics& g, juce::Rectangle<f
                 juce::Justification::centredRight);
 }
 
+
+namespace
+{
+    // The spectrogram's colours, quiet to loud: from the background through
+    // violet and red to a pale yellow, so the eye reads brightness as level
+    // and the steps between are smooth.
+    juce::Colour spectrogramColour (float proportion)
+    {
+        static const auto table = []
+        {
+            juce::ColourGradient gradient (juce::Colour (0xff1c1c20), 0.0f, 0.0f, juce::Colour (0xfffff2c0), 1.0f, 0.0f, false);
+            gradient.addColour (0.25, juce::Colour (0xff3a2470));
+            gradient.addColour (0.5, juce::Colour (0xffa0306e));
+            gradient.addColour (0.75, juce::Colour (0xffeb7a32));
+            std::array<juce::Colour, 256> colours;
+            for (size_t i = 0; i < colours.size(); ++i)
+                colours[i] = gradient.getColourAtPosition ((double) i / 255.0);
+            return colours;
+        }();
+        return table[(size_t) juce::jlimit (0, 255, (int) std::lround (proportion * 255.0f))];
+    }
+
+    // The levels the spectrogram's colours span.
+    constexpr float spectrogramFloorDb = -84.0f, spectrogramTopDb = -12.0f;
+
+    // A spectrogram as an image a column per pixel column of the axis it is
+    // drawn on (frequency through `hzOf`) and a row per frame: a column a
+    // bin's width or more averages its bins' power; a narrower one, in the
+    // low end, reads between the two bins about it, so the low end is
+    // smooth rather than blocks.
+    juce::Image spectrogramImage (const plugins::Spectrogram& s, double binHz, int width,
+                                  const std::function<float (float)>& hzOf)
+    {
+        juce::Image image (juce::Image::RGB, std::max (1, width), std::max (1, s.frames), false);
+        if (s.frames == 0 || s.numBins == 0 || binHz <= 0.0)
+            return image;
+
+        const auto nyquist = binHz * s.numBins;
+        juce::Image::BitmapData pixels (image, juce::Image::BitmapData::writeOnly);
+        for (int x = 0; x < width; ++x)
+        {
+            const auto lo = (double) hzOf ((float) x), hi = (double) hzOf ((float) x + 1.0f);
+            const auto first = lo / binHz, last = hi / binHz;
+            for (int f = 0; f < s.frames; ++f)
+            {
+                const auto* row = s.power.data() + (size_t) f * (size_t) s.numBins;
+                double power = 0.0;
+                if (hi >= nyquist)
+                    power = 0.0;
+                else if (last - first < 1.0)
+                {
+                    const auto at = std::clamp (0.5 * (first + last), 0.0, (double) s.numBins - 1.001);
+                    const auto b = (int) at;
+                    power = row[b] + (row[b + 1] - row[b]) * (at - b);
+                }
+                else
+                {
+                    const auto b0 = (int) std::ceil (first), b1 = std::min (s.numBins - 1, (int) std::floor (last));
+                    for (int b = b0; b <= b1; ++b)
+                        power += row[b];
+                    power /= std::max (1, b1 - b0 + 1);
+                }
+                const auto db = power > 1.0e-12 ? 10.0f * (float) std::log10 (power) : -120.0f;
+                pixels.setPixelColour (x, f, spectrogramColour ((db - spectrogramFloorDb) / (spectrogramTopDb - spectrogramFloorDb)));
+            }
+        }
+        return image;
+    }
+} // namespace
+
+void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float> area,
+                                        const std::function<float (float)>& hzToX) const
+{
+    area = area.withTrimmedTop (6.0f);
+    auto top = area.removeFromTop ((float) spectrogramPanelHeight);
+    area.removeFromTop (4.0f);
+    auto bottom = area.removeFromTop ((float) spectrogramPanelHeight);
+    g.setColour (background);
+    g.fillRect (top);
+    g.fillRect (bottom);
+    if (before.frames == 0 || source == nullptr)
+    {
+        g.setColour (text);
+        g.setFont (uiFont (fonts::small));
+        const auto status = source != nullptr ? source->getStatus() : juce::String();
+        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), top.getUnion (bottom),
+                    juce::Justification::centred);
+        return;
+    }
+
+    // The axis back from pixels to hertz, by inverting hzToX's log scale
+    // from two of its points.
+    const auto x20 = hzToX (20.0f), x20k = hzToX (20000.0f);
+    const auto hzOf = [&] (float column)
+    { return 20.0f * std::pow (1000.0f, (top.getX() + column - x20) / std::max (1.0f, x20k - x20)); };
+    const auto width = (int) std::ceil (top.getWidth());
+    // A knob turned redraws only the after's.
+    if (beforeStale || width != imagesWidth)
+        beforeImage = spectrogramImage (before, binHz, width, hzOf);
+    if (afterStale || width != imagesWidth)
+        afterImage = spectrogramImage (after, binHz, width, hzOf);
+    beforeStale = afterStale = false;
+    imagesWidth = width;
+
+    g.setFont (uiFont (fonts::small));
+    const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
+    for (const auto& [panel, image, name] : { std::tuple { top, &beforeImage, TRANS ("Input") },
+                                              std::tuple { bottom, &afterImage, TRANS ("Output") } })
+    {
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (*image, panel, juce::RectanglePlacement::stretchToFit);
+
+        // The beats across it, down being later, named bar.beat at the right.
+        const auto yOf = [&] (double seconds)
+        { return panel.getY() + panel.getHeight() * (float) ((seconds - window.fromSeconds) / span); };
+        for (auto beat = std::ceil (window.fromBeat - 1.0e-6); beat < window.toBeat - 1.0e-6; beat += 1.0)
+        {
+            if (beat < 0.0)
+                continue;
+            const auto y = yOf (source->secondsAt (beat));
+            const auto bar = source->barAt (beat);
+            const auto downbeat = std::abs (beat - bar.startBeat) < 1.0e-6;
+            g.setColour (juce::Colours::white.withAlpha (downbeat ? 0.3f : 0.12f));
+            g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
+            g.setColour (text);
+            g.drawText (juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1),
+                        juce::Rectangle<float> (panel.getRight() - 34.0f, y, 32.0f, 12.0f), juce::Justification::centredRight);
+        }
+
+        // Where the song is now.
+        if (const auto y = yOf (playhead); y >= panel.getY() && y <= panel.getBottom())
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.8f));
+            g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
+        }
+
+        // What it is, in its top left corner.
+        const auto label = juce::Rectangle<float> (panel.getX() + 2.0f, panel.getY() + 2.0f,
+                                                   (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 8.0f, 13.0f);
+        g.setColour (background.withAlpha (0.75f));
+        g.fillRect (label);
+        g.setColour (text.brighter (0.4f));
+        g.drawText (name, label, juce::Justification::centred);
+    }
+}
+
 //==============================================================================
-PreviewedGraph::PreviewedGraph (std::unique_ptr<juce::Component> g, std::shared_ptr<EffectPreviewFeed> s)
+PreviewedGraph::PreviewedGraph (std::unique_ptr<juce::Component> g, std::shared_ptr<EffectPreviewFeed> s,
+                                bool rememberMode)
     : graph (std::move (g)), source (std::move (s))
 {
     addAndMakeVisible (*graph);
+
+    // A switch between the picture's views, the one kept in the settings
+    // chosen to begin with.
+    modes = dynamic_cast<PreviewModes*> (graph.get());
+    if (modes != nullptr)
+    {
+        if (rememberMode)
+            modeSetting = modes->getPreviewModeSetting();
+        const auto all = modes->getPreviewModes();
+        auto chosen = modes->getPreviewMode();
+        if (modeSetting.isNotEmpty())
+        {
+            const auto kept = AppSettings::get().getValue (modeSetting);
+            for (size_t i = 0; i < all.size(); ++i)
+                if (all[i].id == kept)
+                    chosen = (int) i;
+        }
+        for (size_t i = 0; i < all.size(); ++i)
+        {
+            auto* button = modeButtons.add (std::make_unique<juce::TextButton> (all[i].name));
+            button->setRadioGroupId (1);
+            button->setClickingTogglesState (true);
+            button->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                                       | (i + 1 < all.size() ? juce::Button::ConnectedOnRight : 0));
+            button->onClick = [this, i] { if (modeButtons[(int) i]->getToggleState()) choose ((int) i); };
+            addAndMakeVisible (button);
+        }
+        if (chosen != modes->getPreviewMode())
+            modes->setPreviewMode (chosen);
+        if (auto* button = modeButtons[chosen])
+            button->setToggleState (true, juce::dontSendNotification);
+    }
 
     overlayLabel.setText (TRANS ("Overlay"), juce::dontSendNotification);
     overlayLabel.setFont (uiFont (fonts::small));
@@ -521,12 +767,50 @@ void PreviewedGraph::refresh()
     }
 }
 
+int PreviewedGraph::getPreferredHeight (int graphHeight) const
+{
+    if (modes != nullptr)
+    {
+        const auto all = modes->getPreviewModes();
+        const auto mode = modes->getPreviewMode();
+        if (mode >= 0 && (size_t) mode < all.size())
+            graphHeight = all[(size_t) mode].height;
+    }
+    return headerHeight + graphHeight;
+}
+
+void PreviewedGraph::choose (int mode)
+{
+    if (modes == nullptr || mode == modes->getPreviewMode())
+        return;
+
+    modes->setPreviewMode (mode);
+    const auto all = modes->getPreviewModes();
+    if (modeSetting.isNotEmpty() && mode >= 0 && (size_t) mode < all.size())
+        AppSettings::get().setValue (modeSetting, all[(size_t) mode].id);
+
+    // Taller or shorter: the window holding it follows.
+    setSize (getWidth(), getPreferredHeight (graph->getHeight()));
+    resized();
+}
+
 void PreviewedGraph::resized()
 {
     auto area = getLocalBounds();
     auto header = area.removeFromTop (headerHeight).reduced (8, 3);
+    if (! modeButtons.isEmpty())
+    {
+        // The switch at the right, each button as wide as its name.
+        for (int i = modeButtons.size(); --i >= 0;)
+        {
+            auto* button = modeButtons[i];
+            button->setBounds (header.removeFromRight (
+                juce::GlyphArrangement::getStringWidthInt (uiFont (fonts::small), button->getButtonText()) + 20));
+        }
+        header.removeFromRight (6);
+    }
     overlayLabel.setBounds (header.removeFromLeft (60));
-    overlay.setBounds (header.removeFromLeft (180));
+    overlay.setBounds (header.removeFromLeft (std::min (180, header.getWidth())));
     status.setBounds (header);
     graph->setBounds (area);
 }

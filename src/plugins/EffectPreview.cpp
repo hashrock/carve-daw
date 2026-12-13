@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
+#include <memory>
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -14,6 +16,27 @@ namespace
     // The effects' block: what they are handed in the song, near enough. At
     // most; a dynamics preview runs smaller ones (DynamicsPreview).
     constexpr int maxBlockSize = 256;
+
+    // An FFT and a Hann window per size, made once per thread: making them
+    // costs more than the few frames a spectrum at the playhead takes, and
+    // that is worked out as often as the screen is drawn while playing.
+    const juce::dsp::FFT& fftOf (int order)
+    {
+        thread_local std::map<int, std::unique_ptr<juce::dsp::FFT>> made;
+        auto& fft = made[order];
+        if (fft == nullptr)
+            fft = std::make_unique<juce::dsp::FFT> (order);
+        return *fft;
+    }
+
+    const juce::dsp::WindowingFunction<float>& hannOf (int size)
+    {
+        thread_local std::map<int, std::unique_ptr<juce::dsp::WindowingFunction<float>>> made;
+        auto& window = made[size];
+        if (window == nullptr)
+            window = std::make_unique<juce::dsp::WindowingFunction<float>> ((size_t) size, juce::dsp::WindowingFunction<float>::hann, false);
+        return *window;
+    }
 
     float toDb (float gain)
     {
@@ -110,20 +133,23 @@ std::vector<float> previewOutput (EffectPreviewer& previewer, std::span<const fl
     return output;
 }
 
-DynamicsWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds)
+BeatWindow beatWindowAt (const BeatGrid& grid, double playheadSeconds, int partsPerBar)
 {
+    partsPerBar = std::max (1, partsPerBar);
+
     // A hair, for a boundary computed by division landing either side of
     // the beat it means.
     constexpr double tolerance = 1.0e-9;
 
-    // The next boundary after `beat` (itself one): the bar's middle, or the
-    // next bar's start. A bar of an odd number of beats splits on a half
-    // beat (3/4 into 1.5 and 1.5), still a half bar each.
-    const auto nextBoundary = [&grid] (double beat)
+    // The next boundary after `beat` (itself one): the next part of its bar,
+    // or the next bar's start. A bar of an odd number of beats splits in
+    // halves on a half beat (3/4 into 1.5 and 1.5), still a half bar each.
+    const auto nextBoundary = [&grid, partsPerBar] (double beat)
     {
         const auto bar = grid.barAt (beat + tolerance);
-        const auto middle = bar.startBeat + 0.5 * bar.beats;
-        return beat < middle - tolerance ? middle : bar.startBeat + bar.beats;
+        const auto part = bar.beats / partsPerBar;
+        const auto index = std::floor ((beat - bar.startBeat) / part + tolerance) + 1.0;
+        return index < partsPerBar ? bar.startBeat + index * part : bar.startBeat + bar.beats;
     };
     // The 32nd note before `beat`, in seconds at the tempo there.
     const auto leadSeconds = [&grid] (double beat)
@@ -133,8 +159,8 @@ DynamicsWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds)
     const auto playhead = std::max (0.0, playheadSeconds);
     const auto beat = grid.beatAt (playhead);
     const auto bar = grid.barAt (beat);
-    const auto half = 0.5 * bar.beats;
-    auto boundary = bar.startBeat + std::floor ((beat - bar.startBeat) / half + tolerance) * half;
+    const auto part = bar.beats / partsPerBar;
+    auto boundary = bar.startBeat + std::floor ((beat - bar.startBeat) / part + tolerance) * part;
     auto next = nextBoundary (boundary);
     // The playhead is already in the next window's early start.
     if (playhead >= startOf (next))
@@ -143,7 +169,7 @@ DynamicsWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds)
         next = nextBoundary (boundary);
     }
 
-    DynamicsWindow window;
+    BeatWindow window;
     window.fromSeconds = startOf (boundary);
     window.toSeconds = startOf (next);
     window.fromBeat = boundary - dynamicsWindowLeadBeats;
@@ -160,8 +186,8 @@ std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_
     to = std::clamp<std::int64_t> (to, 0, (std::int64_t) signal.size());
     from = std::clamp<std::int64_t> (from, 0, to);
 
-    juce::dsp::FFT fft (order);
-    juce::dsp::WindowingFunction<float> window ((size_t) size, juce::dsp::WindowingFunction<float>::hann, false);
+    const auto& fft = fftOf (order);
+    const auto& window = hannOf (size);
     std::vector<float> frame ((size_t) size * 2);
     int frames = 0;
     for (auto at = from; at + size <= to; at += size / 2)
@@ -182,6 +208,43 @@ std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_
     for (int b = 0; b < numBins; ++b)
         db[(size_t) b] = 10.0f * std::log10 (std::max (power[(size_t) b] * scale * 4.0f, 1.0e-12f));
     return db;
+}
+
+Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::int64_t to, int frames,
+                         int windowSize, int numBins)
+{
+    Spectrogram out;
+    const auto order = (int) std::round (std::log2 ((double) numBins)) + 1;
+    const auto size = 1 << order;
+    windowSize = std::clamp (windowSize, 2, size);
+    out.frames = std::max (0, frames);
+    out.numBins = numBins;
+    out.power.assign ((size_t) out.frames * (size_t) numBins, 0.0f);
+    if (out.frames == 0 || to <= from)
+        return out;
+
+    const auto& fft = fftOf (order);
+    const auto& window = hannOf (windowSize);
+    std::vector<float> frame ((size_t) size * 2);
+    const auto length = (std::int64_t) signal.size();
+    // As averageSpectrumDb's: a full-scale sine about 0 dB in its bin, for
+    // the window's own length.
+    const auto scale = 16.0f / ((float) windowSize * (float) windowSize);
+    for (int f = 0; f < out.frames; ++f)
+    {
+        const auto centre = from + (std::int64_t) std::llround ((double) (to - from) * (f + 0.5) / out.frames);
+        const auto first = centre - windowSize / 2;
+        std::fill (frame.begin(), frame.end(), 0.0f);
+        for (int i = 0; i < windowSize; ++i)
+            if (const auto at = first + i; at >= 0 && at < length)
+                frame[(size_t) i] = signal[(size_t) at];
+        window.multiplyWithWindowingTable (frame.data(), (size_t) windowSize);
+        fft.performFrequencyOnlyForwardTransform (frame.data(), true);
+        auto* row = out.power.data() + (size_t) f * (size_t) numBins;
+        for (int b = 0; b < numBins; ++b)
+            row[b] = frame[(size_t) b] * frame[(size_t) b] * scale;
+    }
+    return out;
 }
 
 } // namespace carve::plugins

@@ -121,13 +121,14 @@ public:
     virtual Bar barAt (double beat) const = 0;
 };
 
-// What a dynamics graph shows: half a bar, so one kick's transient is wide
-// enough to read. It starts on a half bar's boundary (the downbeat, or the
-// bar's middle), a 32nd note early, so a kick on that beat sits just inside
-// the left edge with a sliver of what came before it. The window stays put
-// while the playhead crosses it and jumps to the next half bar when the
-// playhead reaches that one's early start; the windows tile the song.
-struct DynamicsWindow
+// A stretch of the song lined up with its bars: what a dynamics graph shows
+// (half a bar, so one kick's transient is wide enough to read) and what an
+// EQ's spectrogram shows (a bar). It starts on a boundary (a bar's downbeat,
+// or for half bars also its middle), a 32nd note early, so a kick on that
+// beat sits just inside the start with a sliver of what came before it. The
+// window stays put while the playhead crosses it and jumps to the next one
+// when the playhead reaches that one's early start; the windows tile the song.
+struct BeatWindow
 {
     double fromSeconds = 0.0, toSeconds = 0.0;
     double fromBeat = 0.0, toBeat = 0.0;   // the same, in beats (fromBeat may be below 0)
@@ -144,8 +145,14 @@ inline constexpr double dynamicsWarmUpSeconds = 2.0;
 // transient's first few milliseconds and an attack's shape show.
 inline constexpr double dynamicsStepSeconds = 0.001;
 
-// The window holding the playhead.
-DynamicsWindow dynamicsWindowAt (const BeatGrid&, double playheadSeconds);
+// The window holding the playhead, a bar split in `partsPerBar` (1 or 2).
+BeatWindow beatWindowAt (const BeatGrid&, double playheadSeconds, int partsPerBar);
+
+// A dynamics graph's: the half bar holding the playhead.
+inline BeatWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds)
+{
+    return beatWindowAt (grid, playheadSeconds, 2);
+}
 
 // What a dynamics effect does to a stretch of its input: per step of
 // `step` samples, the input's and the output's peak levels and the gain
@@ -175,5 +182,18 @@ std::vector<float> previewOutput (EffectPreviewer&, std::span<const float> param
 // bins from 0 Hz to half the rate (a 2 * numBins point FFT, Hann
 // windowed, half overlapping). numBins a power of two.
 std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_t from, std::int64_t to, int numBins);
+
+// Short spectra across signal[from, to): `frames` of them, centred evenly
+// across it (the first half a frame's spacing after `from`), each over
+// `windowSize` samples around its centre (Hann, zero padded to a 2 * numBins
+// point FFT; silence past the signal's ends). Power per bin, linear, scaled
+// as averageSpectrumDb's: frame f's bin b is power[f * numBins + b].
+struct Spectrogram
+{
+    int frames = 0, numBins = 0;
+    std::vector<float> power;
+};
+Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::int64_t to, int frames,
+                         int windowSize, int numBins);
 
 } // namespace carve::plugins
