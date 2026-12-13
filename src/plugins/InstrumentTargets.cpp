@@ -201,16 +201,16 @@ std::shared_ptr<const kernels::wt::Table> WavetableTarget::getTable (int osc) co
    #endif
 
     // Nothing plays it yet: the tree's own, loaded once per choice.
-    const auto state = getEditState();
-    const auto imported = state.getChildWithName (kernels::wt::ids::importedTable (osc));
-    const auto index = state.getProperty (kernels::wt::ids::oscTable (osc));
+    const auto tree = getEditState();
+    const auto imported = tree.getChildWithName (kernels::wt::ids::importedTable (osc));
+    const auto index = tree.getProperty (kernels::wt::ids::oscTable (osc));
 
     if (s.view == nullptr || s.playing != nullptr || s.imported != imported || s.index != index)
     {
        #ifdef CARVE_RUST_WAVETABLE
-        s = { nullptr, imported, index, kernels::wt::rust::loadTable (state, osc).view };
+        s = { nullptr, imported, index, kernels::wt::rust::loadTable (tree, osc).view };
        #else
-        s = { nullptr, imported, index, kernels::wt::loadTable (state, osc) };
+        s = { nullptr, imported, index, kernels::wt::loadTable (tree, osc) };
        #endif
     }
 
