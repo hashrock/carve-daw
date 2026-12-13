@@ -4,38 +4,12 @@ namespace carve::app
 {
 
 PianoEditor::PianoEditor (plugins::PluginRef ref)
-    : InstrumentEditorBase (std::move (ref), Presets::bar)
+    : InstrumentEditorBase (std::move (ref), Presets::bar),
+      page (plugins::PianoKernel::editorLayout,
+            std::make_shared<EngineLayoutParameters> ([this] (int index) -> plugins::Parameter&
+                                                      { return edited().getParameter ((size_t) index); },
+                                                      [this] { return isPluginAlive(); }))
 {
-    auto& pianoToEdit = edited();
-    auto isAlive = [this] { return isPluginAlive(); };
-    using S = KnobSize;
-
-    auto knob = [&isAlive] (plugins::ParameterPtr parameter, const juce::String& name, KnobSize size)
-    {
-        return std::make_unique<ParameterKnob> (*parameter, name, size, isAlive);
-    };
-
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Hammer"));
-        s.addKnob (knob (pianoToEdit.hardness, "Hardness", S::large));
-        s.addKnob (knob (pianoToEdit.knock, "Knock", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Strings"));
-        s.addKnob (knob (pianoToEdit.detune, "Detune", S::medium));
-        s.addKnob (knob (pianoToEdit.sympathetic, "Resonance", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Body"));
-        s.addKnob (knob (pianoToEdit.brightness, "Bright", S::medium));
-        s.addKnob (knob (pianoToEdit.board, "Board", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Room"));
-        s.addKnob (knob (pianoToEdit.reverb, "Room", S::medium));
-        s.addKnob (knob (pianoToEdit.volume, "Volume", S::large));
-    }
-
     addAndMakeVisible (page);
 
     keyboard.onKey = [this] (int note, int velocity)

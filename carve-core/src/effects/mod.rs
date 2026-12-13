@@ -37,7 +37,7 @@ pub mod equaliser;
 pub mod limiter;
 
 // Instruments ported the same way (src/instruments).
-use crate::instruments::{electric_bass, slate};
+use crate::instruments::{electric_bass, piano, slate};
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
@@ -277,6 +277,12 @@ pub const PORTS: &[Port] = &[
         type_name: "carveElectricBass",
         num_params: electric_bass::NUM_PARAMS,
         make: || Box::new(electric_bass::ElectricBass::default()),
+        graphs: &[],
+    },
+    Port {
+        type_name: "carvePiano",
+        num_params: piano::NUM_PARAMS,
+        make: || Box::new(piano::Piano::default()),
         graphs: &[],
     },
 ];

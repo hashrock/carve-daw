@@ -7,6 +7,7 @@
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
+#include "LayoutPage.h"
 #include "PresetManager.h"
 #include "plugins/PianoModel.h"
 #include "plugins/InstrumentTargets.h"
@@ -16,9 +17,11 @@ namespace carve::app
 
 // The editor for the modelled piano: its knobs, grouped by where in the
 // instrument they act -- the hammer, the strings, the case and the room --
-// over the keyboard it plays, which lights up the keys held down and plays a
-// key when one is clicked. The pedal switch above it holds the dampers up:
-// MIDI keyboards here send notes only, so this is the piano's pedal.
+// built from its layout table (PianoKernel::editorLayout, which the web
+// playground draws too) -- over the keyboard it plays, which lights up the
+// keys held down and plays a key when one is clicked. The pedal (a switch in
+// the table, and the pill above the keys) holds the dampers up: MIDI
+// keyboards here send notes only, so this is the piano's pedal.
 class PianoEditor : public InstrumentEditorBase<plugins::PianoTarget>
 {
 public:
@@ -75,7 +78,7 @@ private:
 
     void refreshFromPlugin (plugins::PianoTarget&) override;
 
-    KnobPage page;
+    LayoutPage page;
     Keyboard keyboard;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PianoEditor)

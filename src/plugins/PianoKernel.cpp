@@ -42,6 +42,39 @@ const std::array<kernels::ParameterInfo, 9> PianoKernel::parameters {{
       [] (const juce::String& s) { return s.trim().equalsIgnoreCase ("down") || s.getFloatValue() >= 0.5f ? 1.0f : 0.0f; } },
 }};
 
+namespace
+{
+    using namespace kernels::layout;
+    using P = PianoKernel;
+
+    // Where in the instrument each knob acts: the hammer, the strings, the
+    // case, the room. The pedal is a parameter (MIDI keyboards here send
+    // notes only), so it is a switch in the strings' title band; the app's
+    // keyboard has it too.
+    constexpr Item pianoItems[] {
+        section ("Hammer"),
+            knob (P::hardness, "Hardness", Size::large),
+            knob (P::knock, "Knock", Size::medium),
+
+        section ("Strings"),
+            toggle (P::pedal, "Pedal"),
+            knob (P::detune, "Detune", Size::medium),
+            knob (P::sympathetic, "Resonance", Size::medium),
+
+        section ("Body"),
+            knob (P::brightness, "Bright", Size::medium),
+            knob (P::board, "Board", Size::medium),
+
+        section ("Room"),
+            knob (P::reverb, "Room", Size::medium),
+            knob (P::volume, "Volume", Size::large),
+    };
+} // namespace
+
+const kernels::layout::EditorLayout PianoKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "piano", .parameters = parameters, .items = pianoItems
+};
+
 void PianoKernel::prepare (const kernels::ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;

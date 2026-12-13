@@ -393,7 +393,7 @@ namespace
             add (std::type_identity<wt::WavetableKernel>());
             add (std::type_identity<DrumSynthKernel>());
             add (std::type_identity<BassModelKernel>());
-            add (std::type_identity<PianoKernel>());
+            add (std::type_identity<PianoPortKernel>());
             add (std::type_identity<ElectricBassPortKernel>());
             add (std::type_identity<AcousticDrumsKernel>());
             add (std::type_identity<UtauKernel>());

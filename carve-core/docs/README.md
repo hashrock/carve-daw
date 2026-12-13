@@ -1290,6 +1290,19 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **エディター**: アプリの `ElectricBassEditor` は、弦・倍音・音量の変化・左手の動きの 4 つの絵と、アンプの 2 つの絵を、どれも取っ手をドラッグして使う。レイアウトの表では描けないので、そのまま残した。表 (`ElectricBassKernel::editorLayout`、`src/plugins/ElectricBassTables.cpp`) には、同じパネルの並びで、全部のパラメーターをつまみとして載せた。Web はこの表を描き、アプリは表の `helpPage` からプリセットの帯の「?」を出す。UI Playground の `Generators/LayoutPage` に「Electric Bass」。
   - 表に載らないもの: スイッチ (奏法、Mono、Fretless、Amp) はパラメーターでないので、表にもパネルにも出ない。Web では、パッチの同じ名前のプロパティから読み (`patch::port_inputs`)、プリセットとヘルプの記事のボタンで変わる。
 
+### Modelled Piano を Rust に移す (2026-12-13)
+
+物理モデルのピアノ Modelled Piano (`src/plugins/PianoModel.cpp` と `PianoKernel.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/piano.rs`)。アプリは Rust の Modelled Piano で鳴らす。Web の playground と、ヘルプの記事 (`help/piano/`) でも同じコードが鳴る。
+
+- **移し方**: Slate、Electric Bass と同じ「移したカーネル」(`effects::PORTS` の `carvePiano`、アプリ側は `PianoPortKernel` = `kernels::Ported<PianoKernel>`)。サンプルも大きな表もないので、Web にもそのまま入る (wasm に足したのはコードだけ)。
+  - 鍵盤ごとの分散 (オールパスの段数と係数) は、C++ と同じく最初に 1 度だけ計算し、サンプルレートごとに共有する (`dispersion_table`)。`prepare` の中で、オーディオスレッドの外。
+  - エディターが読むもの (鳴っている鍵盤の数、ペダル、押さえている鍵盤) は `meters` で返す。押さえている鍵盤 128 本は、16 ビットずつ 8 つの数にする (float でちょうど表せる)。`PianoKernel::publishMeters` が Shared に書く。
+  - ボイスはポインターの代わりに番号で指す。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムなノート、ペダル (CC64)、全部止める合図に加え、ファクトリープリセット 6 個も鳴らす。2,592,000 サンプルとメーターがすべて一致。
+  - clang は同じ角度の sin と cos を 1 回の sincos にまとめるので、Rust も `libm::sin_cos_f64` を使う (オールパスとローパスの位相、パン、響板のモードのパン)。`pow (2, x)` と `pow (10, x)` は、clang も rustc も同じく `exp2` と `exp10` に置き換えるので、C++ と同じ書き方にしてある。
+- **出荷版との音の差**: PianoModel.cpp と PianoKernel.cpp も `-ffp-contract=off` でビルドするようになった。Modelled Piano を使うのは曲 G だけで、最大 −150.5 dBFS の差。プリセットの試聴 (`--audition-presets Piano`) では最大 −168.6 dBFS。ほかの曲は Modelled Piano を使わない。
+- **エディター**: アプリの `PianoEditor` のつまみは、表 (`PianoKernel::editorLayout`) から LayoutPage で作るようにした (Hammer、Strings、Body、Room の 4 つの箱で、前と同じ並び)。ペダルはパラメーターなので、Strings の見出しのスイッチにした。その下の鍵盤 (押さえている鍵盤が光り、クリックで鳴る。上にペダルのボタンと鳴っている数) は表では描けないので、手組みのまま残した。UI Playground の `Generators/LayoutPage` に「Modelled Piano」。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
