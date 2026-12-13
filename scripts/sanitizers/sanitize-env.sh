@@ -47,6 +47,16 @@ case "$1" in
         build_dir=build-tsan
         carve_sanitizer_flags="-fsanitize=thread"
         carve_sanitizer_link="-fsanitize=thread"
+        # TSan gives every function a landing pad that runs __tsan_func_exit
+        # when an exception passes, and where the function had no personality
+        # routine of its own it uses ___gcc_personality_v0. With C++'s, Objective-C's
+        # and carve-core's rust_eh_personality that makes four, and Apple's
+        # compact unwind encoding holds three, so ld refuses the link. Without
+        # compact unwind info the unwinder reads __eh_frame (DWARF) instead:
+        # slower to throw, which a test build does not mind.
+        if [[ "$(uname)" == "Darwin" ]]; then
+            carve_sanitizer_link+=" -Wl,-no_compact_unwind"
+        fi
         carve_sanitizer_compiler=()
         export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1:suppressions=$carve_sanitizer_dir/tsan.supp${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
         ;;
