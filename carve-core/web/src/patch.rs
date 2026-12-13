@@ -11,6 +11,7 @@ use carve_core::instruments::wavetable::synth::{
     self, EnvSettings, FilterType, LfoSettings, LfoShape, ModSlot, NUM_MOD_SLOTS, OscSettings,
     Settings, Warp,
 };
+use carve_core::instruments::acoustic_drums;
 use carve_core::instruments::wavetable::table;
 use serde_json::{Map, Value};
 
@@ -23,6 +24,7 @@ pub const TYPES: &[(&str, Kind)] = &[
     ("carveElectricBass", Kind::Port),
     ("carvePiano", Kind::Port),
     ("carveBassModel", Kind::Port),
+    ("carveAcousticDrums", Kind::Port),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,7 +356,8 @@ pub fn core_spec(kind: Kind, props: &Value) -> Result<Value, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Ported kernels (Slate, the Electric Bass, the Modelled Piano, the Modelled Bass): one takes one value per parameter, in the order of the
+// Ported kernels (Slate, the Electric Bass, the Modelled Piano, the Modelled
+// Bass, Acoustic Drums): one takes one value per parameter, in the order of the
 // app's table, which generators.json lists in that order.
 
 /// A ported generator's parameters from a patch, in the app's table order:
@@ -376,17 +379,24 @@ pub fn port_params(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
 enum Input {
     Flag(&'static str, bool),
     Word(&'static str, &'static [&'static str], usize),
+    /// Acoustic Drums' knobs, seven a drum (`<pad>_<key>`, as
+    /// AcousticDrumsPlugin::readValues reads them: clamped, the knob's
+    /// default when left out), pad by pad.
+    DrumKnobs,
 }
 
-const PORT_INPUTS: &[(&str, &[Input])] = &[(
-    "carveElectricBass",
-    &[
-        Input::Word("technique", &["pluck", "hammer", "slide"], 1),
-        Input::Flag("mono", true),
-        Input::Flag("fretless", false),
-        Input::Flag("ampOn", false),
-    ],
-)];
+const PORT_INPUTS: &[(&str, &[Input])] = &[
+    (
+        "carveElectricBass",
+        &[
+            Input::Word("technique", &["pluck", "hammer", "slide"], 1),
+            Input::Flag("mono", true),
+            Input::Flag("fretless", false),
+            Input::Flag("ampOn", false),
+        ],
+    ),
+    ("carveAcousticDrums", &[Input::DrumKnobs, Input::Flag("compOn", false)]),
+];
 
 /// A ported generator's inputs from a patch (none for a type without).
 pub fn port_inputs(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
@@ -394,17 +404,27 @@ pub fn port_inputs(app_type: &str, props: &Value) -> Result<Vec<f32>, String> {
     let Some((_, inputs)) = PORT_INPUTS.iter().find(|t| t.0 == app_type) else {
         return Ok(Vec::new());
     };
-    Ok(inputs
-        .iter()
-        .map(|input| match *input {
+    let mut values = Vec::new();
+    for input in inputs.iter() {
+        match *input {
             Input::Flag(name, default) => {
                 let on = map.get(name).and_then(number).map_or(default, |v| v != 0.0);
-                if on { 1.0 } else { 0.0 }
+                values.push(if on { 1.0 } else { 0.0 });
             }
             Input::Word(name, words, default) => {
                 let word = map.get(name).and_then(Value::as_str).unwrap_or_default();
-                words.iter().position(|w| *w == word).unwrap_or(default) as f32
+                values.push(words.iter().position(|w| *w == word).unwrap_or(default) as f32);
             }
-        })
-        .collect())
+            Input::DrumKnobs => {
+                for pad in &acoustic_drums::PADS {
+                    for spec in &acoustic_drums::PARAM_SPECS {
+                        let key = format!("{}_{}", pad.id, spec.key);
+                        let v = map.get(&key).and_then(number).map_or(spec.default_value, |v| v as f32);
+                        values.push(v.clamp(spec.minimum, spec.maximum));
+                    }
+                }
+            }
+        }
+    }
+    Ok(values)
 }

@@ -1317,6 +1317,23 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **出荷版との音の差**: BassModel.cpp と BassModelKernel.cpp も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つとデモ、曲 A〜G (曲 B を除く) のうち、Modelled Bass を使うのは曲 G だけで、最大 −150.5 dBFS の差。ほかはバイト単位で同じ。
 - **エディター**: アプリの `BassModelEditor` のつまみは、表 (`BassModelKernel::editorLayout`) から LayoutPage で作るようにした (Right Hand、Fretting Hand、Strings、Pickups、Amp の 5 つの箱で、前と同じ並び)。弾き方と Legato のメニュー、Fretless のスイッチも、パラメーターなので表に載る。その下のネックの絵 (弦の動き、止めているフレット、ピックアップ。クリックで鳴る) は表では描けないので、手組みのまま残した。UI Playground の `Generators/LayoutPage` に「Modelled Bass」。
 
+### Acoustic Drums を Rust に移す (2026-12-13)
+
+録音したドラムキットの分析から叩くたびに音を作り直す Acoustic Drums (`src/plugins/AcousticDrumsKernel.cpp` と、デコーダーの `CtdDecoder.h`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/acoustic_drums/`: 本体が `mod.rs`、音を作るのが `decoder.rs`)。アプリは Rust の Acoustic Drums で鳴らす。Web の playground と、ヘルプの記事 (`help/acoustic-drums/`) でも同じコードが鳴る。
+
+- **移し方**: Slate、Electric Bass などと同じ「移したカーネル」(`effects::PORTS` の `carveAcousticDrums`、アプリ側は `AcousticDrumsPortKernel` = `kernels::Ported<AcousticDrumsKernel>`)。
+  - キットの分析データ (`assets/instruments/acoustic-drums.ctd`、1.7MB) は、Electric Bass と同じく Rust のライブラリに `include_bytes!` で入れ、最初に作るときに 1 度だけ読む。Web で読むいちばん軽い方法がこれで、wasm は 1.7MB 大きくなる (約 5.2MB)。別のファイルにして取りに行くより、手順が増えない。
+  - ドラムごとのつまみ 196 個とコンプのスイッチはパラメーターではないので、`AcousticDrumsKernel::PortBridge` が Shared から `Context::inputs` に入れて渡す。
+  - エディターが読むもの (パッドごとの叩かれた回数、コンプが動いたか、一番下げた量、入力のピーク) は `meters` で返し、`AcousticDrumsKernel::publishMeters` が Shared に書く (コンプの履歴もここで足す)。
+  - 再生中は軽い品質 (Mid)、書き出しでは省かない品質 (Full) で鳴らす。その切り替えに使う `ProcessBlock::rendering` を、Rust にも渡すようにした (`CarveFxBlock::rendering`、`Context::rendering`)。
+  - 48kHz 以外のときのリサンプル (JUCE の LagrangeInterpolator) は、`audio_clip.rs` の `Lagrange` に、上書きする `process` を足して使う。
+  - 古い曲の Modelled Drums (`drum-model`) が読み込みで Acoustic Drums に変わるのは、型の名前もプロパティも変えていないので、そのまま動く (曲 G で確かめた)。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムなノート、ランダムなつまみ (既定値、いちばん下で切れる値を含む)、コンプのオンとオフ、再生と書き出しの品質をブロックごとに混ぜ、44.1 / 48 / 96 kHz で鳴らす。ファクトリープリセット 7 個も鳴らす。2,784,000 サンプルとメーターがすべて一致。
+  - `CtdDecoder.h` はヘッダーの中の inline 関数なので、`-ffp-contract=off` を付けた AcousticDrumsKernel.cpp のほかに、エディターなどにも同じ関数の写しができる。リンカーがどれを残しても同じになるよう、ヘッダーの中で `#pragma clang fp contract (off)` にした。
+  - clang が sin と cos を 1 回の sincos にまとめる所 (FFT の表、ノイズの位相) は、Rust も `libm::sin_cos_f64` を使う。
+- **出荷版との音の差**: Acoustic Drums を使うのは、サンプル曲の Back Room と曲 G (Modelled Drums からの読み替え) だけ。どちらも main と同じ鳴らし方 (C++ を FMA ありでビルド) の WAV とバイト単位で同じ。
+- **エディター**: アプリの `AcousticDrumsEditor` は、選んだパッドの 7 つのつまみ (パラメーターではない) と、コンプのメーターと履歴の絵があるので、手組みのまま残した。表 (`AcousticDrumsKernel::editorLayout`、`src/plugins/AcousticDrumsTables.cpp`) には、28 個のパッドを 6 つの箱 (Kick & Snare、Hi-Hat、Toms、Cymbals、Percussion、Hand Drums) に、コンプの 6 つのつまみを Compressor の箱に載せた。Web はこの表を描き、アプリは表の `helpPage` からプリセットの帯の「?」を出す。UI Playground の `Generators/LayoutPage` に「Acoustic Drums」。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
