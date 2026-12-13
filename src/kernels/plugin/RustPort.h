@@ -195,7 +195,15 @@ public:
 
 private:
     using Bridge = typename PortBridgeOfT<K>::type;
-    static constexpr size_t maxMeters = 16;
+    // Room for what the port sends back: a K that sends more than a few
+    // meters (the Modelled Bass's strings) says how many as K::numMeters.
+    static constexpr size_t maxMeters = []
+    {
+        if constexpr (requires { K::numMeters; })
+            return std::max<size_t> (16, K::numMeters);
+        else
+            return size_t (16);
+    }();
 
     CarveFx* fx = nullptr;
     [[no_unique_address]] std::conditional_t<hasShared<K>, Shared*, NoShared> shared {};

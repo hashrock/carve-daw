@@ -1145,6 +1145,10 @@ R"ja(
 "Up a folder (Backspace)" = "1 つ上のフォルダーへ (Backspace)"
 "Favourite this folder" = "このフォルダーをお気に入りにする"
 
+// BassModelKernel.cpp (the Modelled Bass's layout table)
+"Playing style" = "弾き方"
+"What a note played over a held one does" = "押さえたままの音に重ねて弾いた音をどう鳴らすか"
+
 // SlateEditor.cpp, SoundFontEditor.cpp, SoundFontEditor.h
 "What LFO 1 moves" = "LFO 1 が動かすもの"
 "Wave" = "波形"

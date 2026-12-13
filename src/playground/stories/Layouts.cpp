@@ -24,6 +24,7 @@
 #include "kernels/plugin/RustPort.h"
 #include "kernels/slate/Slate.h"
 #include "playground/Story.h"
+#include "plugins/BassModelKernel.h"
 #include "plugins/DrumSynthKernel.h"
 #include "plugins/ElectricBassKernel.h"
 #include "plugins/PianoKernel.h"
@@ -191,6 +192,10 @@ CARVE_STORY ("Generators", "LayoutPage")
     // The Modelled Piano's table: the panel the app's editor puts over its
     // keyboard, and the web playground's.
     story.add ("Modelled Piano", editor (plugins::PianoKernel::editorLayout));
+
+    // The Modelled Bass's table: the panel the app's editor puts over its
+    // neck, and the web playground's.
+    story.add ("Modelled Bass", editor (plugins::BassModelKernel::editorLayout));
 }
 
 // The effects with a layout table: what their window shows above its preset

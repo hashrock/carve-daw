@@ -1303,6 +1303,20 @@ Carve の減算シンセ Slate (`src/kernels/slate/Slate.cpp`) を、Rust に 1 
 - **出荷版との音の差**: PianoModel.cpp と PianoKernel.cpp も `-ffp-contract=off` でビルドするようになった。Modelled Piano を使うのは曲 G だけで、最大 −150.5 dBFS の差。プリセットの試聴 (`--audition-presets Piano`) では最大 −168.6 dBFS。ほかの曲は Modelled Piano を使わない。
 - **エディター**: アプリの `PianoEditor` のつまみは、表 (`PianoKernel::editorLayout`) から LayoutPage で作るようにした (Hammer、Strings、Body、Room の 4 つの箱で、前と同じ並び)。ペダルはパラメーターなので、Strings の見出しのスイッチにした。その下の鍵盤 (押さえている鍵盤が光り、クリックで鳴る。上にペダルのボタンと鳴っている数) は表では描けないので、手組みのまま残した。UI Playground の `Generators/LayoutPage` に「Modelled Piano」。
 
+### Modelled Bass を Rust に移す (2026-12-13)
+
+物理モデルのエレキベース Modelled Bass (`src/plugins/BassModel.cpp` と `BassModelKernel.cpp`) を、Rust に 1 行ずつ移した (`carve-core/src/instruments/bass_model.rs`)。アプリは Rust の Modelled Bass で鳴らす。Web の playground と、ヘルプの記事 (`help/bass-model/`) でも同じコードが鳴る。
+
+- **移し方**: Slate、Electric Bass、Modelled Piano と同じ「移したカーネル」(`effects::PORTS` の `carveBassModel`、アプリ側は `BassModelPortKernel` = `kernels::Ported<BassModelKernel>`)。サンプルも大きな表もないので、Web にもそのまま入る。
+  - 弦とフレットごとの分散 (オールパスの段数と係数) は、C++ と同じく `prepare` で 1 度だけ合わせる。オーディオスレッドの外。
+  - 弦は C++ では持ち主 (Bass) を参照で持つが、Rust では設定と分散の表を引数で渡す。
+  - エディターが描くもの (弦ごとの止めているフレット、押さえている音、32 点の形) は `meters` で返す。4 本で 136 個あるので、`kernels::RustPort` のメーターの箱は、`K::numMeters` があればその大きさにした (それまでは 16 で固定)。`BassModelKernel::publishMeters` が Shared に書く。
+  - C++ の `prepare` は、パラメーターから設定を作ってから弦を作る。Rust の `prepare` にはパラメーターが来ないので、既定の設定で弦を作り、最初のブロックで設定を渡す。減衰の設計を作り直すだけなので、出る音は同じ (下のビット比較で確かめた)。
+- **ビット単位で同じ**: `--check-rust-ports` に足した。ランダムなノート (重ねて押さえたまま弾くハンマリング、スライド)、全部止める合図、ランダムな設定に加え、ファクトリープリセット 12 個も鳴らす。3,744,000 サンプルとメーターがすべて一致。
+  - clang が sin と cos を 1 回の sincos にまとめる所 (オールパスとローパスの位相、RBJ のフィルター) は、Rust も `libm::sin_cos_f64` を使う。
+- **出荷版との音の差**: BassModel.cpp と BassModelKernel.cpp も `-ffp-contract=off` でビルドするようになった。サンプル曲 4 つとデモ、曲 A〜G (曲 B を除く) のうち、Modelled Bass を使うのは曲 G だけで、最大 −150.5 dBFS の差。ほかはバイト単位で同じ。
+- **エディター**: アプリの `BassModelEditor` のつまみは、表 (`BassModelKernel::editorLayout`) から LayoutPage で作るようにした (Right Hand、Fretting Hand、Strings、Pickups、Amp の 5 つの箱で、前と同じ並び)。弾き方と Legato のメニュー、Fretless のスイッチも、パラメーターなので表に載る。その下のネックの絵 (弦の動き、止めているフレット、ピックアップ。クリックで鳴る) は表では描けないので、手組みのまま残した。UI Playground の `Generators/LayoutPage` に「Modelled Bass」。
+
 ### 決めること
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。

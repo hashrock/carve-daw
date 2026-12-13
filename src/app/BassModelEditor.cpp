@@ -4,54 +4,12 @@ namespace carve::app
 {
 
 BassModelEditor::BassModelEditor (plugins::PluginRef ref)
-    : InstrumentEditorBase (std::move (ref), Presets::bar)
+    : InstrumentEditorBase (std::move (ref), Presets::bar),
+      page (plugins::BassModelKernel::editorLayout,
+            std::make_shared<EngineLayoutParameters> ([this] (int index) -> plugins::Parameter&
+                                                      { return edited().getParameter ((size_t) index); },
+                                                      [this] { return isPluginAlive(); }))
 {
-    auto& bassToEdit = edited();
-    auto isAlive = [this] { return isPluginAlive(); };
-    // Its tree in the song once bound: a switch is an edit of the song.
-    auto state = bassToEdit.getEditState();
-    auto* undo = bassToEdit.getEditUndoManager();
-    using S = KnobSize;
-
-    auto knob = [&isAlive] (plugins::ParameterPtr parameter, const juce::String& name, KnobSize size)
-    {
-        return std::make_unique<ParameterKnob> (*parameter, name, size, isAlive);
-    };
-
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Right Hand"));
-        s.addHeaderControl (std::make_unique<PropertyChoiceBox> (
-            state, "style", juce::StringArray { "Fingers", "Pick", "Thumb", "Pop", "Slap & Pop" }, isAlive, 0, undo));
-        s.addKnob (knob (bassToEdit.pluck, "Position", S::large));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Fretting Hand"));
-        s.addHeaderControl (std::make_unique<PropertyChoiceBox> (
-            state, "legato", juce::StringArray { "Retrigger", "Hammer-on", "Slide" }, isAlive, 1, undo));
-        s.addHeaderControl (std::make_unique<PropertyToggleButton> (state, "fretless", "Fretless", isAlive, false, undo));
-        s.addKnob (knob (bassToEdit.slide, "Slide", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Strings"));
-        s.addKnob (knob (bassToEdit.action, "Action", S::medium));
-        s.addKnob (knob (bassToEdit.sustain, "Sustain", S::medium));
-        s.addKnob (knob (bassToEdit.bright, "Age", S::medium));
-        s.addKnob (knob (bassToEdit.mute, "Mute", S::medium));
-    }
-    page.newRow();
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Pickups"));
-        s.addKnob (knob (bassToEdit.pickup, "Neck/Bridge", S::large));
-        s.addKnob (knob (bassToEdit.height, "Height", S::medium));
-        s.addKnob (knob (bassToEdit.tone, "Tone", S::medium));
-    }
-    {
-        auto& s = page.add (std::make_unique<KnobSection> ("Amp"));
-        s.addKnob (knob (bassToEdit.amp, "DI/Amp", S::medium));
-        s.addKnob (knob (bassToEdit.drive, "Drive", S::medium));
-        s.addKnob (knob (bassToEdit.volume, "Volume", S::large));
-    }
-
     addAndMakeVisible (page);
 
     neck.onPlay = [this] (int note, int velocity)

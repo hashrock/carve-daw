@@ -975,7 +975,9 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/plugins/ElectricBassKernel.cpp
     src/plugins/ElectricBassTables.cpp
     src/plugins/PianoModel.cpp
-    src/plugins/PianoKernel.cpp)
+    src/plugins/PianoKernel.cpp
+    src/plugins/BassModel.cpp
+    src/plugins/BassModelKernel.cpp)
 set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
     PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 
@@ -1769,6 +1771,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/plugins/ElectricBassTables.cpp
         src/plugins/PianoKernel.cpp
         src/plugins/PianoModel.cpp
+        src/plugins/BassModelKernel.cpp
+        src/plugins/BassModel.cpp
         src/plugins/NoteMonitorKernel.cpp   # the pads' counts (DrumPadGrid)
         # The Wavetable editor's synth: the kernel's, with no engine.
         src/devhost/StandaloneWavetable.cpp

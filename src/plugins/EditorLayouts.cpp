@@ -23,6 +23,7 @@
 #include "kernels/slate/Slate.h"
 #include "ElectricBassKernel.h"
 #include "PianoKernel.h"
+#include "BassModelKernel.h"
 
 namespace carve::plugins
 {
@@ -54,6 +55,7 @@ namespace
         &kernels::slate::Slate::editorLayout,
         &ElectricBassKernel::editorLayout,
         &PianoKernel::editorLayout,
+        &BassModelKernel::editorLayout,
     };
 } // namespace
 

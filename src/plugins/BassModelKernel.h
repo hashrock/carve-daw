@@ -3,7 +3,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <span>
 
+#include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/PluginKernel.h"
 #include "BassModel.h"
 
@@ -42,7 +44,56 @@ public:
         std::array<StringState, bassmodel::numStrings> strings;
     };
 
+    // Its knobs and switches as a layout table (kernels/plugin/EditorLayout.h):
+    // the app's editor builds its panel from it, over the neck it draws
+    // itself (app/BassModelEditor), and the web playground draws the same
+    // table.
+    static const kernels::layout::EditorLayout editorLayout;
+
     explicit BassModelKernel (Shared& s) : shared (s) {}
+
+    // For the port (kernels/plugin/RustPort.h), as carve-core/src/
+    // instruments/bass_model.rs numbers them, after every block: for each
+    // string, its stopped fret, the note held on it (-1 for none) and its
+    // shape at 32 points (ints exact in a float). Read back for
+    // --check-rust-ports.
+    static constexpr size_t metersPerString = 2 + 32;
+    static constexpr size_t numMeters = bassmodel::numStrings * metersPerString;
+
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < numMeters)
+            return;
+
+        for (size_t si = 0; si < (size_t) bassmodel::numStrings; ++si)
+        {
+            const auto* m = meters.data() + si * metersPerString;
+            auto& string = s.strings[si];
+            string.fret.store ((int) m[0], std::memory_order_relaxed);
+            string.held.store ((int) m[1], std::memory_order_relaxed);
+
+            for (size_t k = 0; k < string.shape.size(); ++k)
+                string.shape[k].store (m[2 + k], std::memory_order_relaxed);
+        }
+    }
+
+    static std::array<float, numMeters> meterValues (const Shared& s) noexcept
+    {
+        std::array<float, numMeters> m {};
+
+        for (size_t si = 0; si < (size_t) bassmodel::numStrings; ++si)
+        {
+            const auto& string = s.strings[si];
+            auto* out = m.data() + si * metersPerString;
+            out[0] = (float) string.fret.load (std::memory_order_relaxed);
+            out[1] = (float) string.held.load (std::memory_order_relaxed);
+
+            for (size_t k = 0; k < string.shape.size(); ++k)
+                out[2 + k] = string.shape[k].load (std::memory_order_relaxed);
+        }
+
+        return m;
+    }
 
     void prepare (const kernels::ProcessSpec&);
     void process (const kernels::ProcessBlock&) noexcept;

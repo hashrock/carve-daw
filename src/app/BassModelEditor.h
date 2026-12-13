@@ -7,6 +7,7 @@
 #include "Fonts.h"
 #include "KnobPanel.h"
 #include "InstrumentEditorBase.h"
+#include "LayoutPage.h"
 #include "PresetManager.h"
 #include "plugins/BassModel.h"
 #include "plugins/InstrumentTargets.h"
@@ -16,7 +17,8 @@ namespace carve::app
 
 // The editor for the modelled bass: its knobs, grouped by where in the
 // instrument they act -- the right hand, the fretting hand, the strings, the
-// pickups and the amp -- over a picture of the neck: the four strings as they
+// pickups and the amp -- built from its layout table (BassModelKernel::
+// editorLayout, which the web playground draws too), over a picture of the neck: the four strings as they
 // actually move (magnified, from the stopped fret to the bridge), where each
 // is stopped, and the two pickups. Clicking a string at a fret plays it.
 class BassModelEditor : public InstrumentEditorBase<plugins::BassModelTarget>
@@ -54,7 +56,7 @@ private:
 
     void refreshFromPlugin (plugins::BassModelTarget&) override;
 
-    KnobPage page;
+    LayoutPage page;
     Neck neck;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BassModelEditor)

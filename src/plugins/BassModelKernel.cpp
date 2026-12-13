@@ -67,6 +67,49 @@ const std::array<kernels::ParameterInfo, 15> BassModelKernel::parameters {{
       [] (const juce::String& s) { return 0.8f * juce::Decibels::decibelsToGain (s.getFloatValue()); } },
 }};
 
+namespace
+{
+    using namespace kernels::layout;
+    using K = BassModelKernel;
+
+    // Grouped by where in the instrument each acts, as on the instrument:
+    // the hand that plays, the hand that frets, the strings themselves, then
+    // what turns their motion into sound (the pickups) and what shapes it
+    // after (the amp). The menus are the playing style and what a note
+    // played over a held one does.
+    constexpr Item bassModelItems[] {
+        section ("Right Hand"),
+            choice (K::style, "Fingers|Pick|Thumb|Pop|Slap & Pop", "", NEEDS_TRANS ("Playing style")),
+            knob (K::pluck, "Position", Size::large),
+
+        section ("Fretting Hand"),
+            choice (K::legato, "Retrigger|Hammer-on|Slide", "", NEEDS_TRANS ("What a note played over a held one does")),
+            toggle (K::fretless, "Fretless"),
+            knob (K::slide, "Slide", Size::medium),
+
+        section ("Strings"),
+            knob (K::action, "Action", Size::medium),
+            knob (K::sustain, "Sustain", Size::medium),
+            knob (K::bright, "Age", Size::medium),
+            knob (K::mute, "Mute", Size::medium),
+
+        pageRow(),
+        section ("Pickups"),
+            knob (K::pickup, "Neck/Bridge", Size::large),
+            knob (K::height, "Height", Size::medium),
+            knob (K::tone, "Tone", Size::medium),
+
+        section ("Amp"),
+            knob (K::amp, "DI/Amp", Size::medium),
+            knob (K::drive, "Drive", Size::medium),
+            knob (K::volume, "Volume", Size::large),
+    };
+} // namespace
+
+const kernels::layout::EditorLayout BassModelKernel::editorLayout {
+    .pluginType = info.xmlTypeName, .helpPage = "bass-model", .parameters = parameters, .items = bassModelItems
+};
+
 bassmodel::Options BassModelKernel::optionsFrom (std::span<const float> p)
 {
     bassmodel::Options o;

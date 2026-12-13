@@ -20,6 +20,7 @@
 #include "plugins/LimiterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
 // Instruments.
+#include "plugins/BassModelPlugin.h"
 #include "plugins/ElectricBassPlugin.h"
 #include "plugins/PianoPlugin.h"
 #include "plugins/SlatePlugin.h"
@@ -436,7 +437,7 @@ namespace
         // An instrument plays each of its factory presets too.
         if constexpr (K::info.takesMidi)
             for (const auto& bank : { plugins::presets::banks::slate(), plugins::presets::banks::electricBass(),
-                                       plugins::presets::banks::piano() })
+                                       plugins::presets::banks::piano(), plugins::presets::banks::bassModel() })
                 if (juce::String (bank.pluginType) == K::info.xmlTypeName)
                     for (const auto& preset : bank.presets)
                         for (const auto rate : { 44100.0, 48000.0 })
@@ -504,6 +505,7 @@ int runRustPortChecks()
     failed += check<plugins::SlateKernel>() ? 0 : 1;
     failed += check<plugins::ElectricBassPortKernel>() ? 0 : 1;
     failed += check<plugins::PianoPortKernel>() ? 0 : 1;
+    failed += check<plugins::BassModelPortKernel>() ? 0 : 1;
 
     std::cout << "\n" << failed << " ported type" << (failed == 1 ? "" : "s") << " differ\n";
     return failed;

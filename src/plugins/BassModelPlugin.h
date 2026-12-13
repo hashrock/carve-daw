@@ -2,6 +2,7 @@
 
 #include "BassModelKernel.h"
 #include "PluginType.h"
+#include "kernels/plugin/RustPort.h"
 
 namespace carve::plugins
 {
@@ -12,9 +13,13 @@ namespace carve::plugins
 // (The Electric Bass beside it is the other way round: a recording, analysed
 // and resynthesised.) E1 to E4.
 //
-// The sound is BassModelKernel's; this names its parameters for the editor
-// and reads back the strings it shows.
-struct BassModelPlugin : PluginType<BassModelKernel>
+// The sound is BassModelKernel's, played by its Rust port (carve-core/src/
+// instruments/bass_model.rs, through kernels::RustPort), which carve-core
+// plays as a CorePlugin; this names its parameters for the editor and reads
+// back the strings it shows.
+using BassModelPortKernel = kernels::Ported<BassModelKernel>;
+
+struct BassModelPlugin : PluginType<BassModelPortKernel>
 {
     using K = BassModelKernel;
     using StringState = K::StringState;

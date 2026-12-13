@@ -392,7 +392,7 @@ namespace
             add (std::type_identity<kernels::breakslicer::BreakSlicer>());
             add (std::type_identity<wt::WavetableKernel>());
             add (std::type_identity<DrumSynthKernel>());
-            add (std::type_identity<BassModelKernel>());
+            add (std::type_identity<BassModelPortKernel>());
             add (std::type_identity<PianoPortKernel>());
             add (std::type_identity<ElectricBassPortKernel>());
             add (std::type_identity<AcousticDrumsKernel>());
