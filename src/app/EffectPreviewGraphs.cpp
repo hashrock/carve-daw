@@ -434,11 +434,16 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     const auto area = plotArea();
     g.setFont (uiFont (fonts::small));
 
+    // Every other label where the window has cut the picture short and
+    // they would run into each other.
+    const auto crowded = levelToY (-12.0f) - levelToY (0.0f) < 15.0f;
     for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
     {
         const auto y = levelToY (db);
         g.setColour (grid);
         g.drawHorizontalLine ((int) y, area.getX(), area.getRight());
+        if (crowded && juce::roundToInt (db) % 24 != 0)
+            continue;
         g.setColour (text);
         g.drawText (juce::String ((int) db), juce::Rectangle<float> (area.getX() - 26.0f, y - 7.0f, 24.0f, 14.0f),
                     juce::Justification::centredRight);

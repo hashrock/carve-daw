@@ -813,15 +813,27 @@ namespace
 
         void resized() override
         {
+            // Given less than the pictures want (a window short of room),
+            // each gives up its share, so the lower one is not cut off.
+            int total = 0;
+            for (auto& part : parts)
+                total += part.second;
+            const auto scale = total > getHeight() && total > 0 ? (float) getHeight() / (float) total : 1.0f;
+
+            const juce::ScopedValueSetter<bool> placing (layingOut, true);
             auto area = getLocalBounds();
-            for (auto& [graph, height] : parts)
-                graph->setBounds (area.removeFromTop (height));
+            for (size_t i = 0; i < parts.size(); ++i)
+            {
+                auto& [graph, height] = parts[i];
+                graph->setBounds (i + 1 == parts.size() ? area : area.removeFromTop (juce::roundToInt ((float) height * scale)));
+            }
         }
 
     private:
         void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
         {
-            if (! wasResized)
+            // Only a picture's own change of view, not what resized() gave it.
+            if (! wasResized || layingOut)
                 return;
             int total = 0;
             bool changed = false;
@@ -839,6 +851,7 @@ namespace
         }
 
         std::vector<std::pair<std::unique_ptr<juce::Component>, int>> parts;
+        bool layingOut = false;
     };
 } // namespace
 
