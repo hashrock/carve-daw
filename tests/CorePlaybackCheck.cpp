@@ -828,30 +828,39 @@ namespace
         const double beat = 60.0 / song.getTempo();
         const int blocks = (int) (4.0 * beat * sampleRate / blockSize);
 
-        // The window's readings, a few times a beat: the message loop given
-        // time for the playback's meter timer to fire.
+        // The window's readings, a few times a beat. Blocks are played on
+        // this thread, so while the message loop turns nothing new reaches
+        // the meter ring: the first time the playback's meter timer fires it
+        // drains the ring up to the last block played, and the Shared holds
+        // that block's report from then on. So the loop is turned until the
+        // reading is that block's, however late a slow machine fires the
+        // timer (a fixed wait of a few timer periods missed it on CI); a
+        // meter that reports the wrong time never gets there and fails. The
+        // gain comes in the same report, so the first reading's (the kick
+        // still ducking) is the same on any machine too.
         float lowestGain = 1.0f;
         double latestSince = -1.0;
-        int readings = 0, sensible = 0;
+        int readings = 0, exact = 0;
         const auto metered = play (rig, song, blocks, [&] (int b, sync::CorePlayback&, model::Song&)
         {
             if (b == 0 || b % 12 != 0)
                 return;
-            pump (40);
-            const auto gain = shared->currentGain.load();
-            const auto since = shared->sinceTrigger.load();
-            const auto now = (double) (b * blockSize) / sampleRate;
-            lowestGain = std::min (lowestGain, gain);
-            latestSince = since;
+            // How long before the end of the last block played the kick was.
+            const auto sinceKick = std::fmod ((double) (b * blockSize) / sampleRate, 4.0 * beat);
+            auto isOfLastBlock = [&] { return std::abs (shared->sinceTrigger.load() - sinceKick) < 1.0e-3; };
+            // (Once a reading has failed, the rest are not waited for.)
+            const auto giveUp = juce::Time::getMillisecondCounterHiRes() + (exact == readings ? 2000.0 : 0.0);
+            while (! isOfLastBlock() && juce::Time::getMillisecondCounterHiRes() < giveUp)
+                pump (10);
+            lowestGain = std::min (lowestGain, shared->currentGain.load());
+            latestSince = shared->sinceTrigger.load();
             ++readings;
-            // A reading is of a block at most a few meter periods old.
-            const auto sinceKick = std::fmod (now, 4.0 * beat);
-            sensible += since >= 0.0 && since <= sinceKick + 0.2 && since >= sinceKick - 0.2 ? 1 : 0;
+            exact += isOfLastBlock() ? 1 : 0;
         });
         check ("its window hears of its gain (lowest " + juce::String (lowestGain, 2) + ") and of the kick ("
-                   + juce::String (sensible) + " of " + juce::String (readings) + " readings of the time since it agree, the last "
+                   + juce::String (exact) + " of " + juce::String (readings) + " readings of the time since it are of the last block played, the last "
                    + juce::String (latestSince, 3) + " s)",
-               metered.error.isEmpty() && readings > 4 && lowestGain < 0.9f && sensible >= readings - 1);
+               metered.error.isEmpty() && readings > 4 && lowestGain < 0.9f && exact == readings);
 
         // A kick note added a beat in, at beat 2.
         const int editAt = (int) (beat * sampleRate / blockSize);
