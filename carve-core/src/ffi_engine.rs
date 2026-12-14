@@ -1,7 +1,7 @@
 //! Playback for a host that runs the audio device itself (carve-daw, through
 //! JUCE): no cpal here. The host calls `carve_engine_process` from its audio
-//! callback and everything else from its UI thread, and may register the
-//! instruments it can host (VST3, AU...) with `carve_set_instrument_host`.
+//! callback and everything else from its UI thread, and may give each engine
+//! a table of the instruments it can host (VST3, AU...) in `carve_engine_new`.
 //! Declared in include/carve_engine.h; keep the two in step.
 //!
 //! Two handles, one per thread, so neither side ever holds a reference the
@@ -11,7 +11,7 @@ use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::ffi_util::{guard, read_str};
-use crate::instruments::hosted::{self, CarveInstrumentHost};
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::player::{self, Player, SCRATCH, Session};
 use crate::song::Song;
 
@@ -24,30 +24,22 @@ pub struct CarveEngineAudio {
     player: Player,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn carve_set_instrument_host(host: *const CarveInstrumentHost, err: *mut c_char, err_len: usize) -> c_int {
-    guard(
-        || {
-            // SAFETY: the caller passes a valid table (or null, refused).
-            let host = unsafe { host.as_ref() }.ok_or("null host")?;
-            hosted::set_host(*host)
-        },
-        err,
-        err_len,
-    )
-    .map_or(-1, |_| 0)
-}
-
 /// An engine at `sample_rate`. `*audio` gets its audio half, for the device
-/// callback; free both, the audio half once the device has stopped.
+/// callback; free both, the audio half once the device has stopped. `host`:
+/// the table that makes the songs' hosted instruments and effects, copied
+/// (null for none: such a song is refused); its context must outlive both
+/// halves.
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_engine_new(sample_rate: f64, audio: *mut *mut CarveEngineAudio) -> *mut CarveEngine {
+pub extern "C" fn carve_engine_new(sample_rate: f64, host: *const CarveInstrumentHost, audio: *mut *mut CarveEngineAudio) -> *mut CarveEngine {
     let Some(audio) = (unsafe { audio.as_mut() }) else { return std::ptr::null_mut() };
+    // SAFETY: the caller passes a valid table or null.
+    let host = unsafe { host.as_ref() }.copied();
     guard(
         || {
             let (controller, player) = player::new(SCRATCH);
             *audio = Box::into_raw(Box::new(CarveEngineAudio { player }));
-            Ok(Box::into_raw(Box::new(CarveEngine { session: Session::new(controller, sample_rate, SCRATCH), rate: sample_rate })))
+            let session = Session::with_host(controller, sample_rate, SCRATCH, host);
+            Ok(Box::into_raw(Box::new(CarveEngine { session, rate: sample_rate })))
         },
         std::ptr::null_mut(),
         0,
@@ -163,7 +155,10 @@ pub extern "C" fn carve_engine_position(e: *mut CarveEngine) -> f64 {
 }
 
 /// Renders `num_samples` into both channels (written, not added). The audio
-/// thread; never allocates (except inside hosted plugins).
+/// thread; never allocates (except inside external plugins). Debug builds
+/// (CARVE_RUST_PROFILE=dev) abort on an allocation here, as `render` does,
+/// so Carve's own plugins the host calls back into carve-core for are
+/// checked too.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_process(a: *mut CarveEngineAudio, left: *mut f32, right: *mut f32, num_samples: u32) {
     let Some(a) = (unsafe { a.as_mut() }) else { return };
@@ -173,9 +168,11 @@ pub extern "C" fn carve_engine_process(a: *mut CarveEngineAudio, left: *mut f32,
     // SAFETY: the caller passes two buffers of `num_samples`.
     let (l, r) = unsafe { (std::slice::from_raw_parts_mut(left, num_samples as usize), std::slice::from_raw_parts_mut(right, num_samples as usize)) };
     let result = catch_unwind(AssertUnwindSafe(|| {
-        for (l, r) in l.chunks_mut(SCRATCH).zip(r.chunks_mut(SCRATCH)) {
-            a.player.process(l, r);
-        }
+        assert_no_alloc::assert_no_alloc(|| {
+            for (l, r) in l.chunks_mut(SCRATCH).zip(r.chunks_mut(SCRATCH)) {
+                a.player.process(l, r);
+            }
+        });
     }));
     if result.is_err() {
         l.fill(0.0);

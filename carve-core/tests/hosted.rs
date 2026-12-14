@@ -6,7 +6,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use carve_core::instruments::hosted::{self, CarveHostEvent, CarveInstrumentHost};
+use carve_core::instruments::hosted::{CarveHostEvent, CarveInstrumentHost};
 use carve_core::render;
 use carve_core::song::Song;
 
@@ -123,6 +123,35 @@ unsafe extern "C" fn destroy(i: *mut c_void) {
     drop(unsafe { Box::from_raw(i.cast::<Fake>()) });
 }
 
+/// The fake host's table. No `external`: its instances count as external
+/// plugins, let allocate on the audio thread (the fake's logs do).
+fn host() -> CarveInstrumentHost {
+    CarveInstrumentHost {
+        context: std::ptr::null_mut(),
+        create,
+        prepare,
+        render,
+        destroy,
+        latency,
+        render_sidechain: Some(render_sidechain),
+        locate: Some(locate),
+        external: None,
+    }
+}
+
+/// The contexts `create_noting` was called with, in order.
+static CONTEXTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+unsafe extern "C" fn create_noting(context: *mut c_void, spec: *const c_char, err: *mut c_char, err_len: usize) -> *mut c_void {
+    CONTEXTS.lock().unwrap().push(context as usize);
+    unsafe { create(context, spec, err, err_len) }
+}
+
+/// Carve's own plugins: their audio calls stay under the allocation check.
+unsafe extern "C" fn not_external(_: *mut c_void) -> i32 {
+    0
+}
+
 fn song(plugin: &str) -> Song {
     Song::from_json(
         &serde_json::json!({
@@ -142,16 +171,14 @@ fn song(plugin: &str) -> Song {
 
 #[test]
 fn a_hosted_instrument_plays_its_notes_and_is_freed() {
-    // Before the host exists: a clear error, not a crash.
+    // Without a host: a clear error, not a crash.
     assert!(render::render(&song("fake")).err().unwrap().contains("no instrument host"));
 
-    hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain), locate: Some(locate) }).unwrap();
-    assert!(hosted::set_host(CarveInstrumentHost { context: std::ptr::null_mut(), create, prepare, render, destroy, latency, render_sidechain: Some(render_sidechain), locate: Some(locate) }).is_err());
 
     // The host's own error comes back as the song's.
-    assert!(render::render(&song("missing")).err().unwrap().contains("no such plugin"));
+    assert!(render::render_hosted(&song("missing"), Some(&host())).err().unwrap().contains("no such plugin"));
 
-    let out = render::render(&song("fake")).unwrap();
+    let out = render::render_hosted(&song("fake"), Some(&host())).unwrap();
 
     // Note on at beat 1 = sample 24000, off at beat 2 = 48000 (120 bpm, 48
     // kHz). The SysEx on the note's sample comes after it, as in tracktion;
@@ -180,7 +207,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     let mut with_effects = song("fake");
     with_effects.tracks[0].effects = vec![serde_json::json!({ "type": "hosted", "gain": 0.5 })];
     with_effects.master_effects = vec![serde_json::json!({ "type": "hosted", "gain": 3.0 })];
-    let out = render::render(&with_effects).unwrap();
+    let out = render::render_hosted(&with_effects, Some(&host())).unwrap();
     let level = out.left[30000];
     assert!((level - 0.375).abs() < 1e-3, "{level}");
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
@@ -195,10 +222,10 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     late.tracks[0].effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 100 })];
     late.tracks.push(other);
     late.master_effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 30 })];
-    let out = render::render(&late).unwrap();
+    let out = render::render_hosted(&late, Some(&host())).unwrap();
     assert_eq!(out.left[23999], 0.0);
     assert!((out.left[24000] - 0.375).abs() < 1e-3, "{}", out.left[24000]);
-    assert_eq!(out.left.len(), render::render(&song("fake")).unwrap().left.len());
+    assert_eq!(out.left.len(), render::render_hosted(&song("fake"), Some(&host())).unwrap().left.len());
 
     // A sidechain hears its source after the fader, even with the source
     // muted (as tracktion taps it before its mute): 0.125 less 0.25 * 0.5
@@ -213,7 +240,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     listener.instrument = serde_json::json!({ "type": "hosted", "level": 0.125 });
     listener.effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "sidechain": "Plugin" })];
     keyed.tracks.push(listener);
-    let (mix, stems) = render::render_stems(&keyed).unwrap();
+    let (mix, stems) = render::render_stems_hosted(&keyed, Some(&host())).unwrap();
     assert!(mix.left[30000].abs() < 1e-6, "{}", mix.left[30000]);
     assert_eq!(stems.len(), 1);
     assert_eq!(stems[0].track, 1);
@@ -225,7 +252,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     let mut unheard = keyed.clone();
     unheard.tracks.remove(0);
     let before = SIDECHAINED.load(Ordering::SeqCst);
-    let out = render::render(&unheard).unwrap();
+    let out = render::render_hosted(&unheard, Some(&host())).unwrap();
     assert!(SIDECHAINED.load(Ordering::SeqCst) > before);
     assert!((out.left[30000] - 0.125).abs() < 1e-6, "{}", out.left[30000]);
 
@@ -233,7 +260,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     let mut looped = keyed.clone();
     looped.tracks[0].mute = false;
     looped.tracks[0].effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "sidechain": "listener" })];
-    assert!(render::render(&looped).err().unwrap().contains("loop"));
+    assert!(render::render_hosted(&looped, Some(&host())).err().unwrap().contains("loop"));
 
     re_rendering_only_the_changed_tracks();
     located_as_playback_jumps();
@@ -241,6 +268,7 @@ fn a_hosted_instrument_plays_its_notes_and_is_freed() {
     the_playhead_shows_what_is_heard();
     a_seek_strikes_what_is_held();
     playing_on_after_a_stop_releases_what_it_strikes();
+    each_engine_has_its_own_host();
     assert_eq!(CREATED.load(Ordering::SeqCst), DESTROYED.load(Ordering::SeqCst));
 }
 
@@ -275,7 +303,7 @@ fn a_seek_strikes_what_is_held() {
                  { "beat": 3, "data": [0x80, 62, 0] }] }]))
     .unwrap();
     let (mut controller, mut player) = player::new(512);
-    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    controller.replace(Arrangement::prepare_hosted(&s, 48000.0, 512, Some(&host())).unwrap()).unwrap();
     SEEN.lock().unwrap().clear();
     controller.seek(48_000).unwrap(); // beat 2
     controller.play().unwrap();
@@ -310,7 +338,7 @@ fn playing_on_after_a_stop_releases_what_it_strikes() {
     s.tracks[0].instrument = serde_json::json!({ "type": "hosted", "level": 0.25, "logLocate": true });
     s.master_effects = vec![serde_json::json!({ "type": "hosted", "gain": 1.0, "latency": 1000 })];
     let (mut controller, mut player) = player::new(512);
-    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    controller.replace(Arrangement::prepare_hosted(&s, 48000.0, 512, Some(&host())).unwrap()).unwrap();
     controller.play().unwrap();
     let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
     // The note is beat 1 to 2: samples 24000 to 48000. Stopped at 48640,
@@ -340,7 +368,7 @@ fn located_as_playback_jumps() {
     let mut s = song("fake");
     s.tracks[0].instrument = serde_json::json!({ "type": "hosted", "level": 0.25, "logLocate": true });
     let (mut controller, mut player) = player::new(512);
-    controller.replace(Arrangement::prepare(&s, 48000.0, 512).unwrap()).unwrap();
+    controller.replace(Arrangement::prepare_hosted(&s, 48000.0, 512, Some(&host())).unwrap()).unwrap();
     controller.play().unwrap();
     let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
     let mut block = |player: &mut player::Player| player.process(&mut l, &mut r);
@@ -385,7 +413,7 @@ fn re_rendering_only_the_changed_tracks() {
     base.tracks.push(c);
 
     let keep = Keep { dry: true, wet: true };
-    let (base_mix, base_stems, _, kept) = render_prepared_stems_with(&base, Arrangement::prepare(&base, base.sample_rate, BLOCK_SIZE).unwrap(), keep).unwrap();
+    let (base_mix, base_stems, _, kept) = render_prepared_stems_with(&base, Arrangement::prepare_hosted(&base, base.sample_rate, BLOCK_SIZE, Some(&host())).unwrap(), keep).unwrap();
     let (dry, wet) = (Arc::new(kept.dry), Arc::new(kept.wet));
     let (_, measured) = analysis::analyse_reusing(&base, &base_mix, &base_stems, &Settings::default(), &[]);
     assert_eq!(wet.len(), 3);
@@ -394,10 +422,10 @@ fn re_rendering_only_the_changed_tracks() {
     // as the full render of `song`. Where it does, measuring only the
     // re-rendered stems reports the same as measuring all of the full one.
     let replay = |song: &Song, changed: &[bool]| {
-        let mut a = Arrangement::prepare(song, song.sample_rate, BLOCK_SIZE).unwrap();
+        let mut a = Arrangement::prepare_hosted(song, song.sample_rate, BLOCK_SIZE, Some(&host())).unwrap();
         let redone = a.replay_changed(&dry, Some(&wet), changed).unwrap();
         let (mix, stems, _, _) = render_prepared_stems_with(song, a, Keep::default()).unwrap();
-        let (full, full_stems) = render::render_stems(song).unwrap();
+        let (full, full_stems) = render::render_stems_hosted(song, Some(&host())).unwrap();
         let same = mix.left == full.left && mix.right == full.right && stems.iter().zip(&full_stems).all(|(x, y)| x.left == y.left && x.right == y.right);
         if same {
             let reuse: Vec<_> = (0..stems.len()).map(|i| (!redone.contains(&i)).then(|| &measured[i])).collect();
@@ -464,14 +492,14 @@ fn the_same_song_swapped_in_while_playing_changes_nothing() {
 
     let play = |swap_at: Option<usize>| {
         let (mut controller, mut player) = player::new(512);
-        let (first, mut layout, _) = Arrangement::prepare_against(&s, 48000.0, 512, None).unwrap();
+        let (first, mut layout, _) = Arrangement::prepare_against(&s, 48000.0, 512, None, Some(&host())).unwrap();
         controller.replace(first).unwrap();
         controller.play().unwrap();
         let mut out = Vec::new();
         let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
         for b in 0..200 {
             if Some(b) == swap_at {
-                let (next, next_layout, reuse) = Arrangement::prepare_against(&s, 48000.0, 512, Some(&layout)).unwrap();
+                let (next, next_layout, reuse) = Arrangement::prepare_against(&s, 48000.0, 512, Some(&layout), Some(&host())).unwrap();
                 assert_eq!(reuse.created, 0, "{reuse:?}");
                 layout = next_layout;
                 controller.replace(next).unwrap();
@@ -505,7 +533,7 @@ fn the_playhead_shows_what_is_heard() {
     // It jumps: the fake is told to log its locates, not check them.
     s.tracks[0].instrument["logLocate"] = true.into();
     let (mut controller, mut player) = player::new(512);
-    let (a, _, _) = Arrangement::prepare_against(&s, 48000.0, 512, None).unwrap();
+    let (a, _, _) = Arrangement::prepare_against(&s, 48000.0, 512, None, Some(&host())).unwrap();
     assert_eq!(a.latency(), 1000);
     controller.replace(a).unwrap();
     let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
@@ -553,4 +581,28 @@ fn the_playhead_shows_what_is_heard() {
     drop(player);
     controller.collect_garbage();
     LOCATED.lock().unwrap().clear();
+}
+
+/// Two engines in one process, each with its own host table: each song's
+/// instruments are made by its own engine's host (its context), not by
+/// whichever was set first. An instance the host says is its own (not
+/// external) renders under the caller's allocation check like any of
+/// carve-core's instruments (the fake's render allocates only to log
+/// events, and this song has no notes in the block checked).
+fn each_engine_has_its_own_host() {
+    use carve_core::player::Arrangement;
+
+    let (mut a, mut b) = (0u8, 0u8);
+    let host_a = CarveInstrumentHost { context: (&raw mut a).cast(), create: create_noting, ..host() };
+    let host_b = CarveInstrumentHost { context: (&raw mut b).cast(), create: create_noting, external: Some(not_external), ..host() };
+    CONTEXTS.lock().unwrap().clear();
+    let mut quiet = song("fake");
+    quiet.tracks[0].clips.clear();
+    let first = Arrangement::prepare_hosted(&quiet, 48000.0, 512, Some(&host_a)).unwrap();
+    let second = Arrangement::prepare_hosted(&quiet, 48000.0, 512, Some(&host_b)).unwrap();
+    assert_eq!(*CONTEXTS.lock().unwrap(), vec![(&raw mut a) as usize, (&raw mut b) as usize]);
+    drop((first, second));
+
+    let out = render::render_hosted(&quiet, Some(&host_b)).unwrap();
+    assert!(out.left.iter().all(|&v| (v - 0.25).abs() < 1e-3 || v == 0.0));
 }

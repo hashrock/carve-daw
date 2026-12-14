@@ -3,6 +3,11 @@
 // instruments the host provides (VST3, AU...). See src/ffi_engine.rs and
 // src/instruments/hosted.rs; keep the three in step.
 //
+// Each engine (carve_engine_new, carve_analysis_new, carve_preview_new) is
+// given its own CarveInstrumentHost, copied; its `context` must outlive the
+// engine. Two engines in one process (playback, and an export or analysis
+// made meanwhile) each call their own host's context.
+//
 // Threads: carve_engine_process on the audio thread, everything else on one
 // UI thread. The host's create, prepare and destroy are called on that UI
 // thread, its render on the audio thread.
@@ -52,13 +57,17 @@ typedef struct CarveInstrumentHost
     // NULL: the host counts samples itself then, right only for a render
     // that never jumps (an export).
     void (*locate) (void* instance, int64_t sample);
+    // Once, after create: non-zero when the instance runs someone else's
+    // code (a VST3 or AU), which may allocate on the audio thread. Debug
+    // builds of carve-core abort on an allocation on the audio thread
+    // anywhere else, Carve's own plugins included. May be NULL: every
+    // instance counts as external then.
+    int (*external) (void* instance);
 } CarveInstrumentHost;
 
-// Once per process, before a song with hosted instruments is loaded. 0 on success.
-int carve_set_instrument_host (const CarveInstrumentHost* host, char* err, size_t err_len);
-
-// *audio receives the audio half, for the device callback.
-CarveEngine* carve_engine_new (double sample_rate, CarveEngineAudio** audio);
+// *audio receives the audio half, for the device callback. `host` makes the
+// songs' hosted instruments and effects (NULL: such a song is refused).
+CarveEngine* carve_engine_new (double sample_rate, const CarveInstrumentHost* host, CarveEngineAudio** audio);
 int carve_engine_load (CarveEngine*, const char* song_json, char* err, size_t err_len);
 int carve_engine_set_playing (CarveEngine*, int playing);
 // Playback to `seconds` into the song, releasing what sounds.
@@ -99,9 +108,9 @@ void carve_engine_audio_free (CarveEngineAudio*);
 // create and prepare run in it) and carve_analysis_free destroys its
 // instruments, both on the UI thread; carve_analysis_run, once, renders and
 // measures on any thread and returns the report as JSON, to free with
-// carve_string_free (or NULL with err filled).
+// carve_string_free (or NULL with err filled). `host` as for carve_engine_new.
 typedef struct CarveAnalysis CarveAnalysis;
-CarveAnalysis* carve_analysis_new (const char* song_json, char* err, size_t err_len);
+CarveAnalysis* carve_analysis_new (const char* song_json, const CarveInstrumentHost* host, char* err, size_t err_len);
 char* carve_analysis_run (CarveAnalysis*, char* err, size_t err_len);
 void carve_analysis_free (CarveAnalysis*);
 void carve_string_free (char*);
@@ -160,10 +169,11 @@ size_t carve_dry_bytes (const CarveDry*);
 // the render ends with -1 and err "cancelled". Then carve_preview_signal
 // hands out signal `which` -- 0 what the effect hears, 1 the track beside it
 // (0 samples long when there is none) -- mono from song sample `start`, at
-// the song's rate; valid until the preview is freed.
+// the song's rate; valid until the preview is freed. `host` as for
+// carve_engine_new.
 typedef struct CarvePreview CarvePreview;
 CarvePreview* carve_preview_new (const char* song_json, const char* effect_id, const char* overlay_track_id,
-                                 char* err, size_t err_len);
+                                 const CarveInstrumentHost* host, char* err, size_t err_len);
 int carve_preview_run (CarvePreview*, uint64_t from, uint64_t to, const int32_t* cancel, char* err, size_t err_len);
 int carve_preview_signal (const CarvePreview*, int which, const float** data, size_t* length, double* sample_rate,
                           uint64_t* start);

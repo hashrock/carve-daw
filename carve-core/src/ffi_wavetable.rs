@@ -250,7 +250,7 @@ pub extern "C" fn carve_wt_table_from_frames(frames: *const f32, num_samples: us
 pub extern "C" fn carve_wt_table_release(t: *const CarveWtTable) {
     if !t.is_null() {
         // SAFETY: `t` came from Arc::into_raw and the caller gives up this reference.
-        drop(unsafe { Arc::from_raw(t) });
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Arc::from_raw(t) })));
     }
 }
 

@@ -12,10 +12,12 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::ffi::{CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use crate::analysis::{self, Settings, StemMeasure};
 use crate::ffi_util::{guard, read_str};
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::kept::KeptSignal;
 use crate::player::Arrangement;
 use crate::render::{self, BLOCK_SIZE, Keep, Played, Rendered, Stem};
@@ -48,13 +50,17 @@ pub struct CarveDry {
 }
 
 /// Prepares `song_json` for analysis; null (with `err` filled) on failure.
-/// The host's thread for instruments.
+/// `host`: the table that makes its hosted instruments and effects, copied
+/// (null for none); its context must outlive the analysis. The host's thread
+/// for instruments.
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_analysis_new(song_json: *const c_char, err: *mut c_char, err_len: usize) -> *mut CarveAnalysis {
+pub extern "C" fn carve_analysis_new(song_json: *const c_char, host: *const CarveInstrumentHost, err: *mut c_char, err_len: usize) -> *mut CarveAnalysis {
     guard(
         || {
             let song = Song::from_json(read_str(song_json)?)?;
-            let arrangement = Arrangement::prepare(&song, song.sample_rate, BLOCK_SIZE)?;
+            // SAFETY: the caller passes a valid table or null.
+            let host = unsafe { host.as_ref() };
+            let arrangement = Arrangement::prepare_hosted(&song, song.sample_rate, BLOCK_SIZE, host)?;
             Ok(Box::into_raw(Box::new(CarveAnalysis { song, arrangement: Some(arrangement), played: None, keep: Keep::default(), replaying: None, reuse: None, kept: None, measured: None })))
         },
         err,
@@ -107,7 +113,7 @@ pub extern "C" fn carve_analysis_run(a: *mut CarveAnalysis, err: *mut c_char, er
 pub extern "C" fn carve_analysis_free(a: *mut CarveAnalysis) {
     if !a.is_null() {
         // SAFETY: made by carve_analysis_new and freed once.
-        drop(unsafe { Box::from_raw(a) });
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(a) })));
     }
 }
 
@@ -183,7 +189,7 @@ pub extern "C" fn carve_analysis_replay_changed(a: *mut CarveAnalysis, dry: *con
 pub extern "C" fn carve_dry_free(d: *mut CarveDry) {
     if !d.is_null() {
         // SAFETY: made by carve_analysis_take_dry and freed once.
-        drop(unsafe { Box::from_raw(d) });
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(d) })));
     }
 }
 
@@ -253,6 +259,6 @@ pub extern "C" fn carve_dry_bytes(d: *const CarveDry) -> usize {
 pub extern "C" fn carve_string_free(s: *mut c_char) {
     if !s.is_null() {
         // SAFETY: made by CString::into_raw here and freed once.
-        drop(unsafe { CString::from_raw(s) });
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { CString::from_raw(s) })));
     }
 }

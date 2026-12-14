@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <set>
 
@@ -134,9 +133,8 @@ namespace
         std::shared_ptr<plugins::NoteMonitorKernel::Shared> monitorShared;
         std::optional<plugins::NoteMonitorKernel> monitor;
         const Host* host = nullptr;  // the host it was made by, for whether the song plays
-        // Made for playback, not an export or an analysis. Its own, not the
-        // host's: the host is shared, and an analysis set up while the song
-        // plays (Mix Check) turns the host's off under instances playing.
+        // Made for playback, not an export or an analysis: what its host
+        // was set up for when it was made.
         bool playback = false;
         bool initialised = false;    // counted as a user of the external plugin, undone by destroy
 
@@ -257,14 +255,11 @@ namespace
         return made;
     }
 
-    // A host of a caller's own for the instruments made on this thread now
-    // (CorePreview, on its worker): the process has one host table, and the
-    // message thread may point theHost() at another song meanwhile.
-    thread_local Host* ownHost = nullptr;
-
+    // `context` is the Host of the engine making the instance (CoreHost):
+    // playback, an export, an analysis and a preview each have their own.
     void* create (void* context, const char* specJson, char*, size_t)
     {
-        auto& host = ownHost != nullptr ? *ownHost : *static_cast<Host*> (context);
+        auto& host = *static_cast<Host*> (context);
         const auto spec = juce::JSON::parse (juce::String::fromUTF8 (specJson));
         const juce::String generatorId = spec["generator"];
         const juce::String busId = spec["bus"];
@@ -860,6 +855,15 @@ namespace
         return (uint32_t) static_cast<Instance*> (instance)->latencySamples (false);
     }
 
+    // Only an external plugin is someone else's code, let allocate on the
+    // audio thread. Carve's own (a kernel, often carve-core's DSP again
+    // through carve_fx_*) stays under carve-core's allocation check, and a
+    // missing plugin does nothing that could allocate.
+    int external (void* instance)
+    {
+        return static_cast<Instance*> (instance)->hosted != nullptr ? 1 : 0;
+    }
+
     void destroy (void* instance)
     {
         auto* i = static_cast<Instance*> (instance);
@@ -911,40 +915,29 @@ namespace
         ModelInstances instances (song);
         return coreSongOf (song, sampleRate, listening, instances, skipped);
     }
+}
 
-    // One host for the process, as carve-core allows, pointed at the edit
-    // whose song is loaded next: its create runs only while a song is
-    // loaded (carve_engine_load, carve_analysis_new), on the message thread.
-    // An instance keeps the playback flags it was made with.
-    Host& theHost()
-    {
-        static Host host;
-        return host;
-    }
+// One engine's host: the Host its instruments are made by and the table
+// carve-core is given for it (carve_engine_new, carve_analysis_new,
+// carve_preview_new), whose context points at it. Each engine has its own,
+// so playback's song and transport are not what an export, an analysis or a
+// preview made meanwhile see. Outlives the engine: its instances point here.
+struct CoreHost
+{
+    CoreHost() = default;
+    CoreHost (const CoreHost&) = delete;
+    CoreHost& operator= (const CoreHost&) = delete;
 
-    // carve-core's one host table, pointing at theHost(). Once, from
-    // whichever thread gets here first.
-    bool installHost (juce::String& error)
-    {
-        static std::mutex mutex;
-        static CarveInstrumentHost table {};
-        static bool installed = false;
-        const std::lock_guard<std::mutex> lock (mutex);
-        if (installed)
-            return true;
+    Host host;
+    const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external };
+};
 
-        table = { &theHost(), create, prepare, render, destroy, latency, renderSidechain, locate };
-        char err[512] {};
-        if (carve_set_instrument_host (&table, err, sizeof (err)) != 0)
-        {
-            error = err;
-            return false;
-        }
-        installed = true;
-        return true;
-    }
-
-    // `host` set up for `song`, as a render other than playback has it.
+namespace
+{
+    // `host` set up for `song`, as the engine it belongs to plays it: its
+    // create runs only while a song is loaded or prepared (carve_engine_load,
+    // carve_analysis_new, carve_preview_new). An instance keeps the playback
+    // flags it was made with.
     void pointHostAt (Host& host, const model::Song& song, double sampleRate, bool playback)
     {
         host.song = song;
@@ -954,12 +947,6 @@ namespace
         // Playback goes on with what the last song left playing; anything
         // else starts with nothing.
         host.live = playback ? host.playbackLive : std::make_shared<LiveInstances>();
-    }
-
-    bool useHostFor (const model::Song& song, double sampleRate, juce::String& error, bool playback = false)
-    {
-        pointHostAt (theHost(), song, sampleRate, playback);
-        return installHost (error);
     }
 }
 
@@ -972,11 +959,16 @@ std::optional<CoreRender> renderWithCore (const model::Song& song, double sample
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
 
-    if (! useHostFor (song, sampleRate, error))
-        return std::nullopt;
+    CoreHost host;   // outlives the engine
+    pointHostAt (host.host, song, sampleRate, false);
 
     CarveEngineAudio* audio = nullptr;
-    auto* engine = carve_engine_new (sampleRate, &audio);
+    auto* engine = carve_engine_new (sampleRate, &host.table, &audio);
+    if (engine == nullptr)
+    {
+        error = "carve-core would not start";
+        return std::nullopt;
+    }
     char err[512] {};
     // CARVE_DUMP_SONG=<file>: the song as carve-core is given it, to read.
     if (auto* dump = std::getenv ("CARVE_DUMP_SONG"))
@@ -1108,12 +1100,10 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
 
     const auto blockSize = (std::int64_t) juce::jmax (1, params.blockSize);
     const auto start = toSamples (params.time.getStart(), rate);
-    if (! useHostFor (song, rate, error))
-        return nullptr;
-
     std::unique_ptr<CoreExport> out (new CoreExport());
+    pointHostAt (out->host->host, song, rate, false);
     out->skipped = skipped;
-    out->engine = carve_engine_new (rate, &out->audio);
+    out->engine = carve_engine_new (rate, &out->host->table, &out->audio);
     if (out->engine == nullptr)
     {
         error = "carve-core would not start";
@@ -1165,6 +1155,8 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
     out->rendered.setSize (2, (int) blockSize);
     return out;
 }
+
+CoreExport::CoreExport() : host (std::make_unique<CoreHost>()) {}
 
 CoreExport::~CoreExport()
 {
@@ -1231,16 +1223,15 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, do
                                                      bool mastering)
 {
     std::unique_ptr<CoreAnalysis> analysis (new CoreAnalysis());
+    pointHostAt (analysis->host->host, song, sampleRate, false);
     const auto coreSong = toCoreSong (song, sampleRate, { {}, mastering }, analysis->skipped);
     // The song's singers have just prepared their notes (toCoreSong), and a
     // render started before they are synthesised has holes where they go.
     waitForVoiceRenders (song, 300000);
 
-    if (! useHostFor (song, sampleRate, error))
-        return nullptr;
-
     char err[512] {};
-    analysis->handle = carve_analysis_new (juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err));
+    analysis->handle = carve_analysis_new (juce::JSON::toString (coreSong, true).toRawUTF8(), &analysis->host->table,
+                                           err, sizeof (err));
     if (analysis->handle == nullptr)
     {
         error = err;
@@ -1248,6 +1239,8 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, do
     }
     return analysis;
 }
+
+CoreAnalysis::CoreAnalysis() : host (std::make_unique<CoreHost>()) {}
 
 CoreAnalysis::~CoreAnalysis()
 {
@@ -1269,12 +1262,7 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error)
 }
 
 //==============================================================================
-struct CorePreview::Own
-{
-    Host host;
-};
-
-CorePreview::CorePreview() : own (std::make_unique<Own>()) {}
+CorePreview::CorePreview() : host (std::make_unique<CoreHost>()) {}
 
 CorePreview::Request CorePreview::request (const model::Song& song, const juce::String& effectId,
                                            const juce::String& overlayTrackId)
@@ -1348,19 +1336,16 @@ bool CorePreview::singersReady (const Request& r, int timeoutMs)
 
 std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::String& error)
 {
-    if (r.song == std::nullopt || ! installHost (error))
+    if (r.song == std::nullopt)
         return nullptr;
 
+    // Its own host: the instruments carve_preview_new makes on this worker
+    // are the preview's, whatever the message thread loads meanwhile.
     std::unique_ptr<CorePreview> preview (new CorePreview());
-    pointHostAt (preview->own->host, *r.song, sampleRate, false);
-
-    // The instruments carve_preview_new makes on this thread are this
-    // preview's host's, whatever the message thread does with theHost().
-    ownHost = &preview->own->host;
+    pointHostAt (preview->host->host, *r.song, sampleRate, false);
     char err[512] {};
     preview->handle = carve_preview_new (r.coreSong.toRawUTF8(), r.effectId.toRawUTF8(), r.overlayTrackId.toRawUTF8(),
-                                         err, sizeof (err));
-    ownHost = nullptr;
+                                         &preview->host->table, err, sizeof (err));
     if (preview->handle == nullptr)
     {
         error = err;
@@ -1502,7 +1487,7 @@ bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, 
 
 //==============================================================================
 CorePlayback::CorePlayback (juce::AudioDeviceManager& d)
-    : devices (d)
+    : devices (d), host (std::make_unique<CoreHost>())
 {
 }
 
@@ -1526,14 +1511,15 @@ CorePlayback::~CorePlayback()
     stopTimer();
     cancelPendingUpdate();
     close();
-    theHost().playing = false;
 }
 
 bool CorePlayback::open (double sampleRate, juce::String& error)
 {
     rate = sampleRate;
     deviceRate = sampleRate;
-    engine = carve_engine_new (sampleRate, &audio);
+    // The same host through every engine made again at a new rate: its
+    // kept kernels and live instances carry on.
+    engine = carve_engine_new (sampleRate, &host->table, &audio);
     if (engine == nullptr)
     {
         error = "carve-core would not start";
@@ -1585,8 +1571,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
 
     juce::StringArray left;
     const auto coreSong = toCoreSong (songToPlay, rate, listening, left);
-    if (! useHostFor (songToPlay, rate, error, true))
-        return false;
+    pointHostAt (host->host, songToPlay, rate, true);
 
     char err[512] {};
     if (carve_engine_load (engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
@@ -1601,7 +1586,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
 void CorePlayback::play()
 {
     playing = true;
-    theHost().playing = true;
+    host->host.playing = true;
     plugins::UtauSinger::setTransportPlaying (true);
     carve_engine_set_playing (engine, 1);
 }
@@ -1609,7 +1594,7 @@ void CorePlayback::play()
 void CorePlayback::stop()
 {
     playing = false;
-    theHost().playing = false;
+    host->host.playing = false;
     plugins::UtauSinger::setTransportPlaying (false);
     carve_engine_set_playing (engine, 0);
 }

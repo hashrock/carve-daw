@@ -6,6 +6,7 @@
 //! The same song gives the same samples on every run, so a render is usable
 //! as a regression check (as `carve-render` is in carve-daw).
 
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::kept::KeptSignal;
 use crate::player::{self, Arrangement, Controller, Player};
 use crate::song::Song;
@@ -20,7 +21,12 @@ pub struct Rendered {
 }
 
 pub fn render(song: &Song) -> Result<Rendered, String> {
-    let arrangement = Arrangement::prepare(song, song.sample_rate, BLOCK_SIZE)?;
+    render_hosted(song, None)
+}
+
+/// `render`, with `host` making the song's hosted instruments and effects.
+pub fn render_hosted(song: &Song, host: Option<&CarveInstrumentHost>) -> Result<Rendered, String> {
+    let arrangement = Arrangement::prepare_hosted(song, song.sample_rate, BLOCK_SIZE, host)?;
     let latency = arrangement.latency();
     let total = usize::try_from(arrangement.export_length()).map_err(|_| "song too long".to_string())? + latency;
 
@@ -54,7 +60,12 @@ pub struct Stem {
 /// `render`, keeping every track's stem as well. The mix is the same bits
 /// as `render`'s.
 pub fn render_stems(song: &Song) -> Result<(Rendered, Vec<Stem>), String> {
-    let arrangement = Arrangement::prepare(song, song.sample_rate, BLOCK_SIZE)?;
+    render_stems_hosted(song, None)
+}
+
+/// `render_stems`, with `host` making the song's hosted instruments and effects.
+pub fn render_stems_hosted(song: &Song, host: Option<&CarveInstrumentHost>) -> Result<(Rendered, Vec<Stem>), String> {
+    let arrangement = Arrangement::prepare_hosted(song, song.sample_rate, BLOCK_SIZE, host)?;
     render_prepared_stems(song, arrangement).map(|(mix, stems, _)| (mix, stems))
 }
 

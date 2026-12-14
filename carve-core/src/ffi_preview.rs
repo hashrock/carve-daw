@@ -12,9 +12,11 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::ffi::c_char;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use crate::ffi_util::{guard, read_str};
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::preview::{self, Prepared, Preview};
 use crate::render::Played;
 
@@ -26,16 +28,26 @@ pub struct CarvePreview {
 
 /// Plans and prepares the preview of effect `effect_id` (an effect spec's
 /// "effect") in `song_json`, with track `overlay_track_id` beside it (null
-/// for none); null with `err` filled on failure. The host's thread for
-/// instruments.
+/// for none); null with `err` filled on failure. `host`: the table that
+/// makes its hosted instruments and effects, copied (null for none); its
+/// context must outlive the preview. The host's thread for instruments.
 #[unsafe(no_mangle)]
-pub extern "C" fn carve_preview_new(song_json: *const c_char, effect_id: *const c_char, overlay_track_id: *const c_char, err: *mut c_char, err_len: usize) -> *mut CarvePreview {
+pub extern "C" fn carve_preview_new(
+    song_json: *const c_char,
+    effect_id: *const c_char,
+    overlay_track_id: *const c_char,
+    host: *const CarveInstrumentHost,
+    err: *mut c_char,
+    err_len: usize,
+) -> *mut CarvePreview {
     guard(
         || {
             let song: serde_json::Value = serde_json::from_str(read_str(song_json)?).map_err(|e| e.to_string())?;
             let overlay = if overlay_track_id.is_null() { None } else { Some(read_str(overlay_track_id)?) };
             let plan = preview::plan(&song, read_str(effect_id)?, overlay.filter(|o| !o.is_empty()))?;
-            let prepared = preview::prepare(plan)?;
+            // SAFETY: the caller passes a valid table or null.
+            let host = unsafe { host.as_ref() };
+            let prepared = preview::prepare_hosted(plan, host)?;
             Ok(Box::into_raw(Box::new(CarvePreview { prepared: Some(prepared), preview: None, played: None })))
         },
         err,
@@ -106,6 +118,6 @@ pub extern "C" fn carve_preview_signal(p: *const CarvePreview, which: i32, data:
 pub extern "C" fn carve_preview_free(p: *mut CarvePreview) {
     if !p.is_null() {
         // SAFETY: made by carve_preview_new and freed once.
-        drop(unsafe { Box::from_raw(p) });
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(p) })));
     }
 }

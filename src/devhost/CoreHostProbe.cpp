@@ -293,12 +293,14 @@ public:
 
         const double rate = device->getCurrentSampleRate();
         callback.rate = rate;
-        engine = carve_engine_new (rate, &callback.audio);
-
-        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy, hostLatency, nullptr };
+        // Every instance is an external plugin here: no `external`, so
+        // their allocations on the audio thread are let be.
+        static const CarveInstrumentHost host { nullptr, hostCreate, hostPrepare, hostRender, hostDestroy, hostLatency,
+                                                nullptr, nullptr, nullptr };
+        engine = carve_engine_new (rate, &host, &callback.audio);
+        if (engine == nullptr)
+            return fail ("carve-core would not start");
         char err[512] {};
-        if (carve_set_instrument_host (&host, err, sizeof (err)) != 0)
-            return fail (err);
 
         song = makeSong (args, pluginPath);
         songBpm = song["bpm"];

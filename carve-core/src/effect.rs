@@ -3,7 +3,7 @@
 //! (`{ "type": "hosted", ... }`): carve-daw's effect plugins, called through
 //! the same host as its instruments (see `instruments::hosted`).
 
-use crate::instruments::hosted;
+use crate::instruments::hosted::{self, CarveInstrumentHost};
 
 pub trait Effect: Send {
     /// Before the first block and whenever the rate changes. May allocate;
@@ -38,10 +38,11 @@ pub fn sidechain_source(spec: &serde_json::Value) -> Option<&str> {
     spec.get("sidechain").and_then(|s| s.as_str())
 }
 
-/// An effect from its spec, prepared. Off the audio thread.
-pub fn create(spec: &serde_json::Value, sample_rate: f64, max_block: usize) -> Result<Box<dyn Effect>, String> {
+/// An effect from its spec, prepared, made by `host` (the engine's
+/// instrument host, if it has one). Off the audio thread.
+pub fn create(spec: &serde_json::Value, sample_rate: f64, max_block: usize, host: Option<&CarveInstrumentHost>) -> Result<Box<dyn Effect>, String> {
     let mut effect: Box<dyn Effect> = match spec.get("type").and_then(|t| t.as_str()) {
-        Some("hosted") => hosted::create_effect(spec)?,
+        Some("hosted") => hosted::create_effect(spec, host)?,
         Some(other) => return Err(format!("unknown effect type '{other}'")),
         None => return Err("an effect needs a \"type\"".into()),
     };
@@ -50,6 +51,6 @@ pub fn create(spec: &serde_json::Value, sample_rate: f64, max_block: usize) -> R
 }
 
 /// Every effect of a chain, in order: the first error stops it.
-pub fn create_chain(specs: &[serde_json::Value], sample_rate: f64, max_block: usize) -> Result<Vec<Box<dyn Effect>>, String> {
-    specs.iter().map(|s| create(s, sample_rate, max_block)).collect()
+pub fn create_chain(specs: &[serde_json::Value], sample_rate: f64, max_block: usize, host: Option<&CarveInstrumentHost>) -> Result<Vec<Box<dyn Effect>>, String> {
+    specs.iter().map(|s| create(s, sample_rate, max_block, host)).collect()
 }
