@@ -22,6 +22,16 @@ typedef struct CarveFx CarveFx;
 CarveFx* carve_fx_new (const char* type_name);
 void carve_fx_free (CarveFx*);
 void carve_fx_prepare (CarveFx*, double sample_rate, int max_block);
+// carve_fx_prepare with the parameters' values as they are when it is
+// prepared (`count` of them): a type whose state is made from them (the
+// Modelled Voice's voice) makes it from these; the rest ignore them.
+void carve_fx_prepare_with (CarveFx*, double sample_rate, int max_block, const float* params, size_t count);
+
+// The Modelled Voice played as carve-core plays it natively: where its plans
+// and live lyric are (carve_engine.h's CarvePlanTable, live until it is
+// bound to another or NULL). Not on the audio thread. Other types ignore it.
+struct CarvePlanTable;
+void carve_fx_bind_plans (CarveFx*, const struct CarvePlanTable* table);
 // One block, in place, with what the host knows besides audio and
 // parameters: every channel it has (the ones after the audio pair are its
 // own, such as a sidechain), the transport and the tempo (a kernel whose

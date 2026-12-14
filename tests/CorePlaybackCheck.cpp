@@ -853,6 +853,28 @@ namespace
             for (auto note : pattern.getNotes())
                 note.setLyric (juce::String (juce::CharPointer_UTF8 (lyrics[n++ % 3])), nullptr);
         singer.setVoiceStyleValue (model::ids::voiceGain, -4.5, nullptr);
+
+        // The Modelled Voice's lyrics rewritten while it sings (its notes
+        // planned anew, the plans swapped in the singer's table between two
+        // blocks), its live lyric replaced (the next key starts from its
+        // first mora) and a knob of its voice turned.
+        const char* const kana[] = { "\xe3\x81\xbe", "\xe3\x81\xb2\xe3\x82\x87", "\xe3\x81\x86" };   // ま ひょ う
+        const char* const english[] = { "spring", "+", "child" };
+        for (auto voice : { generatorOf (s, G::vocalModelType), generatorOf (s, G::vocalModelEnType) })
+        {
+            const bool en = voice.isEnglishVocalModel();
+            n = 0;
+            for (const auto& pattern : voice.getPatterns())
+                for (auto note : pattern.getNotes())
+                {
+                    const auto i = n++ % 3;
+                    note.setLyric (juce::String (juce::CharPointer_UTF8 (en ? english[i] : kana[i])), nullptr);
+                }
+        }
+        auto voice = tree (G::vocalModelType);
+        voice.setProperty ("liveLyric", juce::String (juce::CharPointer_UTF8 ("\xe3\x81\xa4\xe3\x82\x93\xe3\x81\xa7")), nullptr);   // つんで
+        voice.setProperty ("breath", 3.5f, nullptr);
+        tree (G::vocalModelEnType).setProperty ("liveLyric", "strength", nullptr);
     }
 
     // The song's `n`th generator of `type`.
@@ -868,8 +890,9 @@ namespace
     // The instruments carve-core plays itself, while it plays: live notes,
     // a stop and a seek with notes sounding, a loop over a tempo change, and
     // knobs and switches turned (and a sampler's sound, a pad's keys, an
-    // SF2 preset, the breaks' loops and the singer's lyrics changed, its
-    // notes synthesised as it plays), all sound as the host's kernels did, to the bit;
+    // SF2 preset, the breaks' loops and the singers' lyrics changed, the
+    // UTAU singer's notes synthesised as it plays, the modelled singers'
+    // planned anew and their live lyric replaced), all sound as the host's kernels did, to the bit;
     // the knobs are heard from their block on; the windows' meters move; and
     // a drum kit's pads light.
     int checkNativeInstruments (ManualAudioDevices& rig)
@@ -949,6 +972,27 @@ namespace
                               key (breakId (0), 41, 0); key (breakId (2), 36, 0); break;
                     default:  break;
                 }
+                // The modelled singers, played live: a key held into the
+                // next (they join), one let go and another struck a moment
+                // later (it carries on), keys across the stop and the seek,
+                // and after the live lyric is replaced (turnKnobs).
+                const auto ja = idOf (G::vocalModelType), en = idOf (G::vocalModelEnType);
+                switch (b)
+                {
+                    case 4:   key (ja, 62, 100); break;
+                    case 6:   key (en, 57, 90); break;
+                    case 24:  key (ja, 64, 100); break;
+                    case 34:  key (ja, 62, 0); break;
+                    case 36:  key (ja, 64, 0); break;
+                    case 44:  key (en, 57, 0); break;
+                    case 52:  key (en, 59, 100); break;
+                    case 96:  key (en, 59, 0); break;
+                    case 142: key (ja, 60, 110); key (en, 52, 80); break;
+                    case 176: key (ja, 60, 0); break;
+                    case 178: key (ja, 67, 100); break;
+                    case 240: key (ja, 67, 0); key (en, 52, 0); break;
+                    default:  break;
+                }
                 if (b == turnAt && knobs)
                     turnKnobs (s);
             };
@@ -987,6 +1031,8 @@ namespace
             const auto acoustic = LiveShared::obtain<plugins::AcousticDrumsKernel> (LiveShared::instrumentKey (idOf (G::acousticDrumsType)));
             const auto wavetable = LiveShared::obtain<kernels::wt::WavetableKernel> (LiveShared::instrumentKey (idOf (G::wavetableType)));
             const auto slicer = LiveShared::obtain<kernels::breakslicer::BreakSlicer> (LiveShared::instrumentKey (breakId (0)));
+            const auto singing = LiveShared::find<plugins::VocalModelKernel> (LiveShared::instrumentKey (idOf (G::vocalModelType)));
+            float sungHz = 0.0f;
             int mostVoices = 0, mostWavetableVoices = 0, sliceSeen = -1;
             double breakSeconds = 0.0;
             float positionSeen = -1.0f;
@@ -1000,6 +1046,8 @@ namespace
                     positionSeen = std::max (positionSeen, wavetable->livePosition[0].load());
                     sliceSeen = std::max (sliceSeen, slicer->playingSlice.load());
                     breakSeconds = std::max (breakSeconds, slicer->playingSeconds.load());
+                    if (singing != nullptr && singing->voiced.load())
+                        sungHz = std::max (sungHz, singing->sungHz.load());
                 }
             });
             pump (40);
@@ -1012,9 +1060,10 @@ namespace
                        + juce::String ((int) drumHits) + " drum synth hits, " + juce::String ((int) acousticHits)
                        + " acoustic drum hits; the wavetable's voices, at most " + juce::String (mostWavetableVoices)
                        + ", reading osc A at " + juce::String (positionSeen, 2) + "; the break's playhead up to slice "
-                       + juce::String (sliceSeen) + ", " + juce::String (breakSeconds, 2) + " s in)",
+                       + juce::String (sliceSeen) + ", " + juce::String (breakSeconds, 2) + " s in; the modelled singer at up to "
+                       + juce::String (sungHz, 1) + " Hz)",
                    metered.error.isEmpty() && mostVoices > 0 && drumHits > 0 && acousticHits > 0 && mostWavetableVoices > 0
-                       && positionSeen >= 0.0f && sliceSeen >= 0 && breakSeconds > 0.0);
+                       && positionSeen >= 0.0f && sliceSeen >= 0 && breakSeconds > 0.0 && sungHz > 0.0f);
         }
 
         // A drum kit's pads light while it plays, native or hosted: the notes

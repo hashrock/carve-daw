@@ -190,6 +190,7 @@ struct NativePlugin
         const std::atomic<float>* inputs = nullptr;
         size_t numInputs = 0;
         const void* snippets = nullptr;
+        const void* plans = nullptr;   // the Modelled Voice's (carve_engine.h's CarvePlanTable)
     };
     FromShared (*fromShared) (const juce::String& modelKey) = nullptr;
 };
@@ -214,8 +215,8 @@ const NativePlugin* nativeEffect (const juce::String& xmlTypeName);
 void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not
-// play natively yet (the Modelled Voice, whose kernel plans live notes in
-// C++) -- or for every type while setNativeInstruments (false), which
+// play natively (an external plugin's) -- or for every type while
+// setNativeInstruments (false), which
 // CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
 // instruments are handed) starts it as.
 const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);

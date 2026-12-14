@@ -98,6 +98,37 @@ namespace
                    && sizeof (std::atomic<const SnippetHead*>) == sizeof (void*)
                    && std::atomic<const SnippetHead*>::is_always_lock_free);
 
+    // The Modelled Voice's plans and live lyric as carve-core reads them for
+    // a native singer: its table (CarvePlanTable), each plan's head
+    // (CarvePlanHead) and the lyric (CarveLiveLyric, its moras byte for
+    // byte).
+    using PlanHead = plugins::VocalModelKernel::PlanHead;
+    using PlanTable = plugins::VocalModelKernel::Shared::NativeTable;
+    using LiveLyric = plugins::VocalModelKernel::LiveLyric;
+    using Mora = voice::vocal::Mora;
+    static_assert (std::is_standard_layout_v<PlanHead> && sizeof (PlanHead) == sizeof (CarvePlanHead)
+                   && offsetof (PlanHead, first) == offsetof (CarvePlanHead, events)
+                   && offsetof (PlanHead, count) == offsetof (CarvePlanHead, count)
+                   && offsetof (PlanHead, leadSec) == offsetof (CarvePlanHead, lead_sec));
+    static_assert (std::is_standard_layout_v<PlanTable> && sizeof (PlanTable) == sizeof (CarvePlanTable)
+                   && offsetof (PlanTable, slots) == offsetof (CarvePlanTable, slots)
+                   && offsetof (PlanTable, count) == offsetof (CarvePlanTable, count)
+                   && offsetof (PlanTable, headOffset) == offsetof (CarvePlanTable, head_offset)
+                   && offsetof (PlanTable, live) == offsetof (CarvePlanTable, live));
+    static_assert (std::is_standard_layout_v<LiveLyric> && sizeof (LiveLyric) == sizeof (CarveLiveLyric)
+                   && offsetof (LiveLyric, serial) == offsetof (CarveLiveLyric, serial)
+                   && offsetof (LiveLyric, count) == offsetof (CarveLiveLyric, count)
+                   && offsetof (LiveLyric, moras) == offsetof (CarveLiveLyric, moras));
+    static_assert (std::is_standard_layout_v<Mora> && sizeof (Mora) == sizeof (CarveMora)
+                   && offsetof (Mora, c) == offsetof (CarveMora, c) && offsetof (Mora, pal) == offsetof (CarveMora, pal)
+                   && offsetof (Mora, v) == offsetof (CarveMora, v) && offsetof (Mora, en) == offsetof (CarveMora, en)
+                   && offsetof (Mora, nPre) == offsetof (CarveMora, n_pre) && offsetof (Mora, nCoda) == offsetof (CarveMora, n_coda)
+                   && offsetof (Mora, pre) == offsetof (CarveMora, pre) && offsetof (Mora, coda) == offsetof (CarveMora, coda)
+                   && offsetof (Mora, v2) == offsetof (CarveMora, v2) && offsetof (Mora, stress) == offsetof (CarveMora, stress)
+                   && offsetof (Mora, cont) == offsetof (CarveMora, cont) && sizeof (bool) == 1);
+    static_assert (sizeof (std::atomic<const PlanHead*>) == sizeof (void*) && std::atomic<const PlanHead*>::is_always_lock_free
+                   && sizeof (std::atomic<const LiveLyric*>) == sizeof (void*) && std::atomic<const LiveLyric*>::is_always_lock_free);
+
     struct Host;
 
     // What one of Carve's effects or instruments carve-core plays itself is
@@ -850,6 +881,7 @@ namespace
                 out->num_inputs = from.numInputs;
             }
             out->snippets = static_cast<const CarveSnippetTable*> (from.snippets);
+            out->plans = static_cast<const CarvePlanTable*> (from.plans);
         }
 
         // A drum kit's pads light from the notes its instrument is handed,

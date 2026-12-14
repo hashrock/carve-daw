@@ -297,7 +297,7 @@ namespace
         model::Generator::gabberKickType, model::Generator::wavetableType, model::Generator::samplerType,
         model::Generator::drumKitType, model::Generator::soundFontType, model::Generator::soundFontType,
         model::Generator::breakType, model::Generator::breakType, model::Generator::breakType,
-        model::Generator::utauType,
+        model::Generator::utauType, model::Generator::vocalModelType, model::Generator::vocalModelEnType,
     };
 
     // Where the stress song's sound files are written: the same place every
@@ -653,6 +653,33 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
                 }
         }
 
+        // The Modelled Voice, in Japanese and in English: a lyric on every
+        // note (contracted sounds, ん, っ, ー, a lyric that reads as nothing;
+        // English clusters, codas, a word carried on with "+"), and a live
+        // lyric for the keys played while it plays.
+        {
+            const char* const japanese[] = { "\xe3\x81\x8d\xe3\x82\x83", "\xe3\x82\x93", "\xe3\x81\x95",
+                                             "\xe3\x81\xa3", "\xe3\x81\x9f", "\xe3\x83\xbc", "...",
+                                             "\xe3\x81\xb0", "\xe3\x82\x89" };   // きゃ ん さ っ た ー ... ば ら
+            const char* const english[] = { "strengths", "twin", "+", "kle", "star", "world", "+", "love", "this" };
+            for (auto& generator : generators)
+                if (generator.isVocalModel())
+                {
+                    const bool en = generator.isEnglishVocalModel();
+                    int n = 0;
+                    for (const auto& pattern : generator.getPatterns())
+                        for (auto note : pattern.getNotes())
+                        {
+                            const auto* lyric = en ? english[n % (int) std::size (english)] : japanese[n % (int) std::size (japanese)];
+                            note.setLyric (juce::String (juce::CharPointer_UTF8 (lyric)), nullptr);
+                            ++n;
+                        }
+                    generator.getInternalState (sync::findInstrumentPluginType (generator.getType()))
+                        .setProperty ("liveLyric", juce::String (juce::CharPointer_UTF8 (en ? "sing a song" : "\xe3\x81\x8b\xe3\x81\x82\xe3\x81\x97")),
+                                      nullptr);   // かあし
+                }
+        }
+
         // Two SF2 players on one font: one on a preset it has, one on a
         // preset it lacks, which falls back to its first.
         bool first = true;
@@ -755,16 +782,21 @@ int runNativeInstrumentsCheck (const juce::File& dumpFolder)
         {
             const auto& silenced = generators[g];
             const bool sings = silenced.getVoicebankFolder() != juce::File();
-            if ((silenced.getSounds().empty() && ! sings) || (silenced.isBreak() && ! silenced.getBreakFile().existsAsFile()))
+            const bool modelled = silenced.isVocalModel();
+            if ((silenced.getSounds().empty() && ! sings && ! modelled) || (silenced.isBreak() && ! silenced.getBreakFile().existsAsFile()))
                 continue;
             // The same song made again (its ids are new), less this one's
-            // sounds (or voicebank).
+            // sounds (or voicebank, or a modelled singer's notes).
             auto without = buildNativeInstrumentsStressSong (true);
             auto generator = without.getGenerators()[g];
             for (const auto& sound : generator.getSounds())
                 generator.removeSound (sound, nullptr);
             if (sings)
                 generator.setVoicebankFolder (juce::File(), nullptr);
+            if (modelled)
+                for (auto pattern : generator.getPatterns())
+                    for (const auto& note : pattern.getNotes())
+                        pattern.removeNote (note, nullptr);
             const auto b = a ? render (without, 44100.0, true, error, Moved::instruments) : std::nullopt;
             const auto c = a && b ? compare (*a, *b) : Compared { SIZE_MAX };
             const bool heard = c.differing != SIZE_MAX && c.differing > c.samples / 20;

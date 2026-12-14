@@ -1,6 +1,12 @@
 #include "RustPortsCheck.h"
 
 #include <algorithm>
+#include <utility>
+#include <span>
+#include <cstdint>
+#include <cstddef>
+#include <bit>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -36,6 +42,7 @@
 #include "plugins/SlatePlugin.h"
 #include "plugins/SoundFontPlugin.h"
 #include "plugins/UtauPlugin.h"
+#include "plugins/InstrumentData.h"
 #include "plugins/VocalModelPlugin.h"
 #include "voice/VocalScore.h"
 #include "voice/Voicebank.h"
@@ -43,6 +50,8 @@
 #include "plugins/presets/FactoryBanks.h"
 
 #include <carve_gabber.h>
+#include <carve_engine.h>
+#include <carve_vocal.h>
 
 namespace carve::test
 {
@@ -1275,14 +1284,18 @@ namespace
         return same;
     }
 
-    // The Modelled Voice. Its kernel plans what is sung either way (a part's
-    // notes ahead, by the sync; live keys on the spot), so the two sides
-    // differ only in what renders the voice and its room (VocalModelEngine).
+    // The Modelled Voice, three ways: the C++ kernel singing with the C++
+    // voice, the C++ kernel with carve-core's voice (what the host's path
+    // plays), and carve-core's own kernel (vocal_model/kernel.rs, what it
+    // plays natively: live keys planned in Rust, the plans and the live
+    // lyric read through Shared::nativeTable as bind hands it over). The
+    // first result holds the second against the first, the other the third.
     // Each render sings a phrase of random kana through triggers placed
     // where the sync puts them (some again later with a skip, as a seek
-    // does), live keys on a live lyric between them, all notes off now and
-    // then, with the knobs held, moved every block, or a factory preset.
-    Result compareVocal (double sampleRate, Moves moves, int seed, const plugins::presets::banks::Preset* preset)
+    // does), live keys on a live lyric between them (Japanese or English,
+    // replaced part way), all notes off now and then, with the knobs held,
+    // moved every block, or a factory preset.
+    std::pair<Result, Result> compareVocal (double sampleRate, Moves moves, int seed, const plugins::presets::banks::Preset* preset)
     {
         using K = plugins::VocalModelKernel;
         namespace vocal = voice::vocal;
@@ -1341,6 +1354,7 @@ namespace
                 earliest = std::min (earliest, e.t);
             }
             plan->leadSec = -earliest;
+            plan->seal();
 
             const auto id = (int) plans.size();
             original.table[(size_t) id].store (plan.get());
@@ -1361,14 +1375,20 @@ namespace
 
         std::stable_sort (triggers.begin(), triggers.end(), [] (const Trigger& a, const Trigger& b) { return a.sample < b.sample; });
 
-        // The live lyric, the same for both.
-        const auto live = vocal::parseLyrics (random.nextBool() ? "さくらさいた" : "きゃっと");
-        for (auto* shared : { &original, &port })
+        // The live lyric, the same for all three, replaced part way.
+        static const char* const lyrics[] = { "さくらさいた", "きゃっと", "", "ふじさんっー", "twinkle little star",
+                                              "strengths of the world", "ah" };
+        auto pickLyric = [&random]
         {
-            shared->numLiveMoras = (int) std::min (live.size(), shared->liveMoras.size());
-            for (int i = 0; i < shared->numLiveMoras; ++i)
-                shared->liveMoras[(size_t) i] = live[(size_t) i];
-        }
+            const auto* text = lyrics[random.nextInt ((int) std::size (lyrics))];
+            return std::string (text).find_first_of ("abcdefghijklmnopqrstuvwxyz") != std::string::npos
+                       ? vocal::parseEnglish (text) : vocal::parseLyrics (text);
+        };
+        const auto live = pickLyric();
+        const auto liveLater = pickLyric();
+        const auto relyricAt = random.nextInt (length);
+        for (auto* shared : { &original, &port })
+            shared->setLiveLyric (live, 0.0);
 
         K cpp (original, plugins::VocalModelEngine::Backend::cpp);
         K rust (port, plugins::VocalModelEngine::Backend::rust);
@@ -1376,14 +1396,24 @@ namespace
         cpp.prepare (spec);
         rust.prepare (spec);
 
-        std::vector<float> outCpp[2], outRust[2];
+        // carve-core's kernel, bound to the port's Shared as native.rs binds it.
+        K::Shared nativeShared;
+        for (size_t i = 0; i < plans.size(); ++i)
+            nativeShared.table[i].store (plans[i].get());
+        nativeShared.setLiveLyric (live, 0.0);
+        auto* native = carve_fx_new (K::info.xmlTypeName);
+        carve_fx_bind_plans (native, reinterpret_cast<const CarvePlanTable*> (&nativeShared.nativeTable));
+        carve_fx_prepare_with (native, sampleRate, maxBlock, values.data(), values.size());
+
+        std::vector<float> outCpp[2], outRust[2], outNative[2];
         for (int ch = 0; ch < 2; ++ch)
         {
             outCpp[ch].assign ((size_t) length, 0.0f);
             outRust[ch].assign ((size_t) length, 0.0f);
+            outNative[ch].assign ((size_t) length, 0.0f);
         }
 
-        Result result;
+        Result result, nativeResult;
         std::vector<int> held;
         size_t nextTrigger = 0;
         const auto numChannels = random.nextInt (5) == 0 ? 1 : 2;
@@ -1394,6 +1424,10 @@ namespace
 
             if (moves == Moves::everyBlock && random.nextInt (8) == 0)
                 values = valuesAt<K> (random, false);
+
+            if (start <= relyricAt && relyricAt < start + n)
+                for (auto* shared : { &original, &port, &nativeShared })
+                    shared->setLiveLyric (liveLater, 0.0);
 
             std::vector<juce::MidiMessage> messages;
             while (nextTrigger < triggers.size() && triggers[nextTrigger].sample < start + n)
@@ -1446,12 +1480,40 @@ namespace
             block.channels = b;
             rust.process (block);
 
+            std::vector<CarveFxMidi> midi;
+            for (const auto& m : messages)
+            {
+                CarveFxMidi out {};
+                out.time = m.getTimeStamp();
+                out.size = (unsigned int) m.getRawDataSize();
+                std::copy_n (m.getRawData(), std::min ((int) std::size (out.data), m.getRawDataSize()), out.data);
+                midi.push_back (out);
+            }
+            float* c[2] = { outNative[0].data() + start, outNative[1].data() + start };
+            const CarveFxBlock nativeBlock {
+                .params = values.data(), .num_params = values.size(),
+                .channels = c, .num_channels = numChannels, .num_samples = n,
+                .playing = false, .time = 0.0, .bpm = 120.0,
+                .inputs = nullptr, .num_inputs = 0, .events = nullptr, .num_events = 0,
+                .midi = midi.data(), .num_midi = midi.size(), .all_notes_off = block.allNotesOff,
+                .rendering = false,
+            };
+            carve_fx_process_block (native, &nativeBlock);
+
             if (! juce::exactlyEqual (original.sungHz.load(), port.sungHz.load())
                 || original.voiced.load() != port.voiced.load())
                 ++result.metersDiffer;
 
+            K::Shared fromNative;
+            std::array<float, K::numMeters> meters {};
+            K::publishMeters (fromNative, std::span<const float> (meters.data(), carve_fx_meters (native, meters.data(), meters.size())));
+            if (! juce::exactlyEqual (original.sungHz.load(), fromNative.sungHz.load())
+                || original.voiced.load() != fromNative.voiced.load())
+                ++nativeResult.metersDiffer;
+
             start += n;
         }
+        carve_fx_free (native);
 
         for (int ch = 0; ch < numChannels; ++ch)
             for (size_t i = 0; i < (size_t) length; ++i)
@@ -1463,9 +1525,16 @@ namespace
                     ++result.differing;
                     result.largest = juce::jmax (result.largest, std::abs (outCpp[ch][i] - outRust[ch][i]));
                 }
+                ++nativeResult.samples;
+                nativeResult.peak = result.peak;
+                if (! juce::exactlyEqual (outCpp[ch][i], outNative[ch][i]))
+                {
+                    ++nativeResult.differing;
+                    nativeResult.largest = juce::jmax (nativeResult.largest, std::abs (outCpp[ch][i] - outNative[ch][i]));
+                }
             }
 
-        return result;
+        return { result, nativeResult };
     }
 
     // How the Pitch Shifter's one knob moves through a render.
@@ -1618,44 +1687,294 @@ namespace
         return same;
     }
 
+    // The live keys' planning, which the native kernel does in Rust
+    // (carve-core/src/instruments/vocal_model/score.rs): planNote,
+    // planRelease (both forms), leadTime and pressureFor against
+    // VocalScore.cpp's, event for event and to the bit, with the state each
+    // leaves. Moras read from kana, from English words (clusters, codas,
+    // diphthongs, weak syllables) and made up field by field; notes alone
+    // and in chains (as live keys and a part's notes are planned), with and
+    // without the notes around them, held or not, at any speed, with an
+    // expression or the live one; states carried over or made up.
+    bool checkVocalPlanners()
+    {
+        namespace vocal = voice::vocal;
+        static_assert (sizeof (vocal::Mora) == sizeof (CarveMora));
+        static_assert (sizeof (vocal::Expression) == sizeof (CarveVocalExpression)
+                       && offsetof (vocal::Expression, end) == offsetof (CarveVocalExpression, end)
+                       && offsetof (vocal::Expression, over) == offsetof (CarveVocalExpression, over));
+        static_assert (sizeof (vocal::SungNote) == sizeof (CarveVocalSungNote)
+                       && offsetof (vocal::SungNote, midi) == offsetof (CarveVocalSungNote, midi)
+                       && offsetof (vocal::SungNote, mora) == offsetof (CarveVocalSungNote, mora)
+                       && offsetof (vocal::SungNote, dyn) == offsetof (CarveVocalSungNote, dyn)
+                       && offsetof (vocal::SungNote, open) == offsetof (CarveVocalSungNote, open)
+                       && offsetof (vocal::SungNote, speed) == offsetof (CarveVocalSungNote, speed)
+                       && offsetof (vocal::SungNote, hasExpression) == offsetof (CarveVocalSungNote, has_expression)
+                       && offsetof (vocal::SungNote, x) == offsetof (CarveVocalSungNote, x));
+        static_assert (sizeof (vocal::PlanState) == sizeof (CarveVocalPlanState)
+                       && offsetof (vocal::PlanState, nasal) == offsetof (CarveVocalPlanState, nasal)
+                       && offsetof (vocal::PlanState, abdOpen) == offsetof (CarveVocalPlanState, abd_open)
+                       && offsetof (vocal::PlanState, hold) == offsetof (CarveVocalPlanState, hold));
+
+        plugins::useEnglishDictionary();
+        juce::Random random (20261214);
+
+        static const char* const kana[] = { "あ", "い", "う", "え", "お", "か", "き", "さ", "し", "た", "ち", "つ", "な", "に",
+                                            "は", "ひ", "ふ", "ま", "や", "ゆ", "ら", "り", "わ", "ん", "きゃ", "しゅ", "ちょ",
+                                            "が", "ざ", "じ", "だ", "ば", "ぱ", "ぴゃ", "っ", "ー", "にゃ", "りょ", "ヴぁ",
+                                            "てぃ", "ka", "shi", "tsu", "n" };
+        static const char* const words[] = { "twinkle", "little", "star", "strengths", "world", "sixths", "spring", "love",
+                                             "this", "the", "measure", "sing", "singing", "found", "hold", "time", "fire",
+                                             "boy", "you", "we", "child", "jump", "ask", "voice", "oh", "rhythm", "bottle",
+                                             "water", "dancing", "+", "+~", "+*" };
+        std::vector<vocal::Mora> pool;
+        for (const auto* k : kana)
+            for (const auto& m : vocal::parseLyrics (k))
+                pool.push_back (m);
+        for (const auto* w : words)
+            for (const auto& m : vocal::parseEnglish (w))
+                pool.push_back (m);
+
+        const char vowels[] = { 'a', 'i', 'u', 'e', 'o', 'N', 'Q', '-', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+        auto anyMora = [&]
+        {
+            if (random.nextInt (3) != 0)
+                return pool[(size_t) random.nextInt ((int) pool.size())];
+            vocal::Mora m;
+            m.c = (vocal::Cons) random.nextInt (32);
+            m.pal = random.nextBool();
+            m.v = vowels[random.nextInt ((int) std::size (vowels))];
+            m.en = random.nextBool();
+            m.nPre = (std::uint8_t) random.nextInt (4);
+            m.nCoda = (std::uint8_t) random.nextInt (5);
+            for (auto& c : m.pre)
+                c = (vocal::Cons) random.nextInt (32);
+            for (auto& c : m.coda)
+                c = (vocal::Cons) random.nextInt (32);
+            m.v2 = random.nextInt (3) == 0 ? (char) (1 + random.nextInt (13)) : (char) 0;
+            m.stress = (std::uint8_t) random.nextInt (3);
+            return m;
+        };
+        auto anyNote = [&] (double t)
+        {
+            vocal::SungNote n;
+            n.t = t;
+            n.dur = random.nextInt (8) == 0 ? 0.01 + random.nextDouble() * 0.1 : 0.05 + random.nextDouble() * 1.8;
+            n.midi = 36 + random.nextInt (48);
+            n.mora = anyMora();
+            n.dyn = 0.3 + random.nextDouble() * 1.2;
+            n.open = random.nextInt (3) == 0;
+            n.speed = random.nextBool() ? 1.0 : random.nextInt (10) == 0 ? -0.5 * random.nextDouble() : 0.4 + random.nextDouble() * 2.1;
+            n.hasExpression = random.nextBool();
+            if (n.hasExpression)
+            {
+                auto& x = n.x;
+                x.scoop = random.nextBool() ? 0.0 : random.nextDouble() * 1.5;
+                x.accent = random.nextDouble();
+                x.end = (vocal::Expression::End) random.nextInt (3);
+                x.endDepth = random.nextDouble() * 1.5;
+                x.vib = random.nextInt (4) == 0 ? 0.0 : random.nextDouble() * 1.2;
+                x.g = 0.5 + random.nextDouble() * 0.8;
+                x.bounce = random.nextDouble() * 1.5;
+                x.over = random.nextBool() ? 0.0 : random.nextDouble();
+            }
+            return n;
+        };
+        auto anyState = [&]
+        {
+            vocal::PlanState st;
+            st.vowel = random.nextInt (4) == 0 ? -1 : (int) (unsigned char) vowels[random.nextInt ((int) std::size (vowels))];
+            st.nasal = random.nextBool() ? -1 : random.nextInt (10);
+            st.abdOpen = random.nextBool();
+            for (auto& h : st.hold)
+                h = (std::int8_t) (random.nextBool() ? -1 : random.nextInt (10));
+            return st;
+        };
+
+        size_t calls = 0, events = 0, differing = 0;
+        auto sameEvents = [] (const vocal::EventList& a, const CarveVocalEvent* b, int nb)
+        {
+            if (a.size != nb)
+                return false;
+            for (int i = 0; i < nb; ++i)
+            {
+                const auto& x = a.events[i];
+                const auto& y = b[i];
+                if (std::bit_cast<std::uint64_t> (x.t) != std::bit_cast<std::uint64_t> (y.t) || (int) x.kind != (int) y.kind
+                    || x.target != y.target || std::bit_cast<std::uint64_t> (x.value) != std::bit_cast<std::uint64_t> (y.value)
+                    || std::bit_cast<std::uint64_t> (x.duration) != std::bit_cast<std::uint64_t> (y.duration))
+                    return false;
+            }
+            return true;
+        };
+        auto sameState = [] (const vocal::PlanState& a, const CarveVocalPlanState& b)
+        {
+            return a.vowel == b.vowel && a.nasal == b.nasal && a.abdOpen == (b.abd_open != 0)
+                   && std::equal (a.hold.begin(), a.hold.end(), b.hold);
+        };
+        auto asCarve = [] (const vocal::SungNote* n) { return reinterpret_cast<const CarveVocalSungNote*> (n); };
+
+        // One planNote both ways, from the same state; the C++'s state carried on.
+        std::array<CarveVocalEvent, vocal::EventList::capacity> out {};
+        auto planBoth = [&] (const vocal::SungNote& n, const vocal::SungNote* prev, const vocal::SungNote* next,
+                             vocal::PlanState& st, double center)
+        {
+            CarveVocalPlanState rustState;
+            std::memcpy (&rustState, &st, sizeof (rustState));
+            vocal::EventList list;
+            vocal::planNote (n, prev, next, st, center, list);
+            const auto count = carve_vocal_plan_note (asCarve (&n), asCarve (prev), asCarve (next), &rustState, center, out.data());
+            ++calls;
+            events += (size_t) list.size;
+            if (! sameEvents (list, out.data(), count) || ! sameState (st, rustState))
+                ++differing;
+        };
+
+        // Notes alone, with made-up neighbours and states.
+        for (int i = 0; i < 40000; ++i)
+        {
+            const auto n = anyNote (2.0 + random.nextDouble() * 6.0);
+            auto prev = anyNote (0.0);
+            prev.t = n.t - prev.dur - (random.nextInt (3) == 0 ? random.nextDouble() * 1.2 : random.nextDouble() * 0.15 - 0.03);
+            auto next = anyNote (n.t + n.dur + (random.nextInt (3) == 0 ? random.nextDouble() * 1.2 : random.nextDouble() * 0.15));
+            auto st = anyState();
+            planBoth (n, random.nextInt (4) == 0 ? nullptr : &prev, random.nextInt (4) == 0 ? nullptr : &next, st,
+                      45.0 + random.nextDouble() * 25.0);
+        }
+
+        // Chains, the state carried along: live keys (held, joined to the
+        // one before as the kernel joins them, released) and a part's notes
+        // (each with the next, and an expression).
+        for (int chain = 0; chain < 4000; ++chain)
+        {
+            vocal::PlanState st;
+            const auto center = 45.0 + random.nextDouble() * 25.0;
+            const bool live = random.nextBool();
+            double t = random.nextDouble();
+            std::vector<vocal::SungNote> notes;
+            for (int k = 0, count = 2 + random.nextInt (12); k < count; ++k)
+            {
+                auto n = anyNote (t);
+                if (live)
+                {
+                    n.open = true;
+                    n.dur = 1.0;
+                    n.hasExpression = false;
+                }
+                notes.push_back (n);
+                t += (live ? 0.05 + random.nextDouble() * 0.6 : n.dur) + (random.nextInt (3) == 0 ? random.nextDouble() * 0.9 : 0.0);
+            }
+            for (size_t k = 0; k < notes.size(); ++k)
+            {
+                const auto* prev = k > 0 ? &notes[k - 1] : nullptr;
+                const auto* next = ! live && k + 1 < notes.size() ? &notes[k + 1] : nullptr;
+                planBoth (notes[k], prev, next, st, center);
+
+                // A live key let go: the short release, from where the state is.
+                if (live && random.nextBool())
+                {
+                    CarveVocalPlanState rustState;
+                    std::memcpy (&rustState, &st, sizeof (rustState));
+                    vocal::EventList list;
+                    const auto te = notes[k].t + 0.15 + random.nextDouble() * 0.5;
+                    vocal::planRelease (te, 0.6, 9, st, list);
+                    const auto count = carve_vocal_plan_release (te, 0.6, 9, &rustState, -1, 0, out.data());
+                    ++calls;
+                    events += (size_t) list.size;
+                    if (! sameEvents (list, out.data(), count) || ! sameState (st, rustState))
+                        ++differing;
+                }
+            }
+        }
+
+        // planRelease in full, leadTime and pressureFor.
+        for (int i = 0; i < 20000; ++i)
+        {
+            auto st = anyState();
+            CarveVocalPlanState rustState;
+            std::memcpy (&rustState, &st, sizeof (rustState));
+            const auto te = random.nextDouble() * 8.0, dur = random.nextDouble() * 2.5;
+            const auto gap = random.nextInt (5) == 0 ? 9.0 : random.nextDouble() * 1.5;
+            const bool narrow = random.nextBool(), quick = random.nextBool();
+            vocal::EventList list;
+            vocal::planRelease (te, dur, gap, st, narrow, quick, list);
+            const auto count = carve_vocal_plan_release (te, dur, gap, &rustState, narrow ? 1 : 0, quick ? 1 : 0, out.data());
+            ++calls;
+            events += (size_t) list.size;
+            if (! sameEvents (list, out.data(), count) || ! sameState (st, rustState))
+                ++differing;
+
+            const auto mora = anyMora();
+            ++calls;
+            if (std::bit_cast<std::uint64_t> (vocal::leadTime (mora))
+                != std::bit_cast<std::uint64_t> (carve_vocal_lead_time (reinterpret_cast<const CarveMora*> (&mora))))
+                ++differing;
+
+            const auto midi = 30 + random.nextInt (60);
+            const auto center = 40.0 + random.nextDouble() * 30.0, dyn = random.nextDouble() * 1.5;
+            const auto vowel = vowels[random.nextInt ((int) std::size (vowels))];
+            ++calls;
+            if (std::bit_cast<std::uint64_t> (vocal::pressureFor (midi, vowel, center, dyn))
+                != std::bit_cast<std::uint64_t> (carve_vocal_pressure_for (midi, (std::uint8_t) vowel, center, dyn)))
+                ++differing;
+        }
+
+        const auto same = differing == 0 && events > 0;
+        std::cout << (same ? "  same    " : "  DIFFER  ") << "vocal planners: " << calls << " calls, " << events << " events";
+        if (differing > 0)
+            std::cout << ", " << differing << " calls differ";
+        std::cout << "\n";
+        return same;
+    }
+
     bool checkVocalModel()
     {
-        Result total;
+        Result total, totalNative;
         int seed = 1;
-        auto add = [&total] (const Result& r)
+        auto add = [] (Result& to, const Result& r)
         {
-            total.samples += r.samples;
-            total.differing += r.differing;
-            total.largest = juce::jmax (total.largest, r.largest);
-            total.metersDiffer += r.metersDiffer;
-            total.peak = juce::jmax (total.peak, r.peak);
+            to.samples += r.samples;
+            to.differing += r.differing;
+            to.largest = juce::jmax (to.largest, r.largest);
+            to.metersDiffer += r.metersDiffer;
+            to.peak = juce::jmax (to.peak, r.peak);
         };
 
         for (const auto rate : { 44100.0, 48000.0, 96000.0 })
             for (const auto moves : { Moves::defaults, Moves::fixed, Moves::fixed, Moves::everyBlock })
-                add (compareVocal (rate, moves, seed++, nullptr));
+            {
+                const auto [r, n] = compareVocal (rate, moves, seed++, nullptr);
+                add (total, r);
+                add (totalNative, n);
+            }
 
         for (const auto& preset : plugins::presets::banks::vocalModel().presets)
         {
-            const auto r = compareVocal (48000.0, Moves::preset, seed++, &preset);
-            add (r);
+            const auto [r, n] = compareVocal (48000.0, Moves::preset, seed++, &preset);
+            add (total, r);
+            add (totalNative, n);
             if (r.peak <= 0.0f)
                 ++total.silentPresets;
         }
 
-        const auto same = total.differing == 0 && total.metersDiffer == 0 && total.peak > 0.0f && total.silentPresets == 0;
-        std::cout << (same ? "  same    " : "  DIFFER  ") << plugins::VocalModelKernel::info.xmlTypeName << ": "
-                  << total.samples << " samples";
-        if (! same)
-            std::cout << ", " << total.differing << " differ, by up to "
-                      << juce::Decibels::gainToDecibels (total.largest, -400.0f) << " dBFS";
-        if (total.metersDiffer > 0)
-            std::cout << ", the editor's pitch differs after " << total.metersDiffer << " blocks";
-        std::cout << ", peak " << juce::Decibels::gainToDecibels (total.peak, -400.0f) << " dBFS";
-        if (total.silentPresets > 0)
-            std::cout << ", " << total.silentPresets << " preset renders SILENT";
-        std::cout << "\n";
-        return same;
+        auto report = [] (const char* what, const Result& t)
+        {
+            const auto same = t.differing == 0 && t.metersDiffer == 0 && t.peak > 0.0f && t.silentPresets == 0;
+            std::cout << (same ? "  same    " : "  DIFFER  ") << what << ": " << t.samples << " samples";
+            if (! same)
+                std::cout << ", " << t.differing << " differ, by up to " << juce::Decibels::gainToDecibels (t.largest, -400.0f) << " dBFS";
+            if (t.metersDiffer > 0)
+                std::cout << ", the editor's pitch differs after " << t.metersDiffer << " blocks";
+            std::cout << ", peak " << juce::Decibels::gainToDecibels (t.peak, -400.0f) << " dBFS";
+            if (t.silentPresets > 0)
+                std::cout << ", " << t.silentPresets << " preset renders SILENT";
+            std::cout << "\n";
+            return same;
+        };
+
+        const auto voiceSame = report (plugins::VocalModelKernel::info.xmlTypeName, total);
+        const auto kernelSame = report ("carveVocalModel (native kernel)", totalNative);
+        return voiceSame && kernelSame;
     }
 
     //==========================================================================
@@ -2334,6 +2653,7 @@ int runRustPortChecks()
     failed += check<plugins::DrumSynthPortKernel>() ? 0 : 1;
     failed += check<plugins::GabberKickPortKernel>() ? 0 : 1;
     failed += checkKickRender() ? 0 : 1;
+    failed += checkVocalPlanners() ? 0 : 1;
     failed += checkVocalModel() ? 0 : 1;
     failed += checkUtau() ? 0 : 1;
     failed += checkSf2Reader() ? 0 : 1;

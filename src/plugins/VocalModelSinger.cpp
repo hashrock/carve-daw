@@ -106,6 +106,7 @@ std::vector<VocalModelSinger::Prepared> VocalModelSinger::preparePart (const juc
         }
 
         plan->leadSec = -earliest;
+        plan->seal();
 
         const auto key = partKey + ":" + juce::String ((int) i);
         int id = -1;
@@ -196,6 +197,7 @@ void VocalModelSinger::replanAll()
 
             for (auto& e : plan->events)
                 e.t -= part.notes[i].start;
+            plan->seal();
 
             retire (it->second.plan);
             it->second.plan = plan;
@@ -249,6 +251,8 @@ void VocalModelSinger::timerCallback()
     {
         return now - r.second > retireGraceMs;
     }), retired.end());
+
+    getShared().collectLiveLyrics (now);
 }
 
 //==============================================================================
@@ -270,6 +274,11 @@ void VocalModelSinger::setState (juce::ValueTree pluginState)
 {
     JUCE_ASSERT_MESSAGE_THREAD
     state = std::move (pluginState);
+
+    // The live lyric as the song has it now, rather than at the timer's next
+    // look: the keys after a song is handed over sing it.
+    if (const auto lyric = state["liveLyric"].toString(); lyric != parsedLiveLyric)
+        setLiveLyric (lyric);
 }
 
 float VocalModelSinger::knob (size_t index) const
@@ -283,11 +292,7 @@ void VocalModelSinger::setLiveLyric (const juce::String& lyric)
     parsedLiveLyric = lyric;
     auto moras = english ? vocal::parseEnglish (lyricText (lyric)) : vocal::parseLyrics (lyricText (lyric));
 
-    auto& live = getShared();
-    const juce::SpinLock::ScopedLockType sl (live.liveLock);
-    live.numLiveMoras = (int) std::min (moras.size(), live.liveMoras.size());
-    std::copy_n (moras.begin(), live.numLiveMoras, live.liveMoras.begin());
-    live.liveIndex = 0;
+    getShared().setLiveLyric (moras, nowMs());
 }
 
 } // namespace carve::plugins

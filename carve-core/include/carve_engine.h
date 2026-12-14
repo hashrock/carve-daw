@@ -16,6 +16,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "carve_vocal.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -90,6 +92,42 @@ typedef struct CarveSnippetTable
     const CarveSnippetHead* const* live;
 } CarveSnippetTable;
 
+// A plan the Modelled Voice's singer made ahead for one note: `count`
+// events relative to the note, and how far ahead of the note its trigger
+// is. Written whole before the host puts it in its table; never changed
+// after.
+typedef struct CarvePlanHead
+{
+    const CarveVocalEvent* events;
+    int32_t count;
+    double lead_sec;
+} CarvePlanHead;
+
+// The live lyric live keys sing a mora at a time: `count` moras, and a
+// number made new each time the host replaces it, so the next key starts
+// from its first mora.
+typedef struct CarveLiveLyric
+{
+    uint32_t serial;
+    int32_t count;
+    CarveMora moras[64];
+} CarveLiveLyric;
+
+// Where a native Modelled Voice finds its plans, each trigger: `count`
+// atomic pointers (by the id a trigger names, NULL for none), each
+// `head_offset` bytes before its CarvePlanHead; and an atomic pointer to
+// the live lyric (NULL for none). The host replaces a plan or the lyric
+// whole while the song plays, and frees the old one only seconds later:
+// the instrument copies a plan into its voice in the block that triggers
+// it, and reads a lyric's mora when a key is pressed.
+typedef struct CarvePlanTable
+{
+    void* const* slots;
+    size_t count;
+    size_t head_offset;
+    const CarveLiveLyric* const* live;
+} CarvePlanTable;
+
 // What the host hands a native effect or instrument when it is made
 // (`bind`). Every pointer stays valid until `unbind`.
 typedef struct CarveNativeBinding
@@ -117,6 +155,9 @@ typedef struct CarveNativeBinding
     // An instrument that plays snippets the host prepares as it goes (the
     // UTAU singer): where it finds them. NULL for the rest.
     const CarveSnippetTable* snippets;
+    // An instrument that sings plans the host makes ahead (the Modelled
+    // Voice): where it finds them, and its live lyric. NULL for the rest.
+    const CarvePlanTable* plans;
 } CarveNativeBinding;
 
 // A file's audio as the host decoded it, lent to a native instrument
