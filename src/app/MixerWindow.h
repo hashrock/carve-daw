@@ -78,6 +78,7 @@ public:
     void setMasteringMode (bool on)  { mixer.setMasteringMode (on); }
     void setPeakSource (PeakSource source)  { mixer.setPeakSource (std::move (source)); }
     void setPlayheadSource (std::function<double()> source)  { mixer.setPlayheadSource (std::move (source)); }
+    void setLoopSource (std::function<juce::Range<double>()> source)  { mixer.setLoopSource (std::move (source)); }
 
     void setMasteringModeHandler (std::function<void (bool)> handler)
     {

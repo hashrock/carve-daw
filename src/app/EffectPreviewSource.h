@@ -43,6 +43,10 @@ public:
         // What its window draws (its type's row): how much around the
         // playhead the pictures read, and so what is rendered.
         plugins::EffectPreviewKind kind = plugins::EffectPreviewKind::dynamics;
+        // The transport's loop in song seconds while it loops, empty while
+        // it does not: the playhead jumps back at its end, so a render holds
+        // the whole loop (plugins::previewSpanLooping). Empty function: no loop.
+        std::function<juce::Range<double>()> loopSeconds;
     };
 
     explicit EffectPreviewSource (Setup);
@@ -70,16 +74,14 @@ private:
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override  { changed(); }
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override  { changed(); }
 
-    // Song seconds, [from, to).
-    struct Span
-    {
-        double from = 0.0, to = 0.0;
-        bool within (Span outer) const  { return outer.from <= from && to <= outer.to; }
-    };
+    using Span = plugins::PreviewSpan;
     // What the pictures read with the playhead here, and the wider stretch
-    // a render covers for them.
+    // a render covers for them; while looping, for every playhead in the loop.
     Span needed (double playhead) const;
     Span rendered (double playhead) const;
+    Span neededHere (double playhead) const;
+    Span renderedHere (double playhead) const;
+    Span loop() const;
 
     void changed();
     void start();
