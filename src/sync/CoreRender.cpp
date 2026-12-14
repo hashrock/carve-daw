@@ -6,9 +6,11 @@
 #include <utility>
 #include <map>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <mutex>
 #include <set>
 
 #include "base/RealtimeScope.h"
@@ -48,23 +50,33 @@ namespace
 namespace
 {
     //==============================================================================
-    // A song's place for the plugins that play it, by carve-core's names: a
-    // generator's instrument "i:<generator id>", an effect "e:<owner>:<effect
-    // id>" (its owner as the song names it: a generator's id, "group:<id>",
-    // "return:<id>", or empty for the master's chain).
-    juce::String instrumentKey (const juce::String& generatorId)  { return "i:" + generatorId; }
-    juce::String effectKey (const juce::String& ownerId, const juce::String& effectId)  { return "e:" + ownerId + ":" + effectId; }
-
-    struct Instance;
-
-    // The instances a song is played with now, by their keys: what an
-    // instance's latency compensation is worked out from (shiftOf). Playback
-    // keeps one for as long as it plays, as a song loaded again takes over
-    // what did not change; an export or an analysis has one of its own.
-    // Message thread.
-    struct LiveInstances
+    // A native effect's meter ring (CarveMeterRing, carve_engine.h) as this
+    // side reads it: the same layout, every member atomic, as carve-core
+    // writes it (carve-core/src/native.rs).
+    struct MeterRing
     {
-        std::map<juce::String, Instance*> byKey;
+        std::atomic<std::uint64_t> written { 0 };
+        std::array<std::atomic<std::uint32_t>, CARVE_METER_RECORDS> counts {};
+        std::array<std::array<std::atomic<float>, CARVE_METER_VALUES>, CARVE_METER_RECORDS> values {};
+    };
+    static_assert (sizeof (MeterRing) == sizeof (CarveMeterRing) && alignof (MeterRing) == alignof (CarveMeterRing));
+    static_assert (offsetof (MeterRing, counts) == offsetof (CarveMeterRing, counts)
+                   && offsetof (MeterRing, values) == offsetof (CarveMeterRing, values));
+    static_assert (std::atomic<std::uint64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
+
+    struct Host;
+
+    // What one of Carve's effects carve-core plays itself is bound to (bind):
+    // its knobs, read live from its tree, and in playback, where its window
+    // reads them, its meters.
+    struct NativeBinding
+    {
+        Host* host = nullptr;
+        std::unique_ptr<plugins::LiveParameters> parameters;
+        const plugins::NativeEffect* type = nullptr;
+        juce::String modelKey;               // the plugin's model id, for its Shared (LiveShared)
+        std::unique_ptr<MeterRing> meters;   // playback only
+        std::uint64_t read = 0;              // meter reports taken so far
     };
 
     //==============================================================================
@@ -84,8 +96,13 @@ namespace
         // told whether the transport runs rather than that they render.
         bool playback = false;
         std::atomic<bool> playing { false };
-        std::shared_ptr<LiveInstances> live;   // the next song's (playbackLive, or one of its own)
-        std::shared_ptr<LiveInstances> playbackLive = std::make_shared<LiveInstances>();
+
+        // Playback's native effects, whose meters CorePlayback hands their
+        // windows (publishNativeMeters). Bound and let go of on the message
+        // thread, as songs are loaded and the ones they replace freed; the
+        // lock is for a host whose engine is used from another thread.
+        std::mutex bindingsLock;
+        std::vector<NativeBinding*> bindings;
 
         // Playback's kernels, by the tree they read: a track a song loaded
         // again makes anew plays on with the same kernel. Message thread.
@@ -108,9 +125,6 @@ namespace
         std::shared_ptr<plugins::HostedInstance> hosted;
         bool enabled = true;         // an external plugin switched on (its tree's "enabled")
 
-        juce::String key;            // in `live`
-        std::shared_ptr<LiveInstances> live;
-        std::optional<model::Song> song;
         std::shared_ptr<const TempoSequence> tempo;
         std::optional<TempoSequence::Position> tempoPosition;
 
@@ -124,7 +138,10 @@ namespace
         juce::AudioBuffer<float> sidechain;   // the channels a sidechained effect processes
         std::vector<juce::MidiMessage> subMidi;   // a sub-block's share of `midi`
         int subBlock = 0;                     // samples per automation read; 0 the whole block
-        std::optional<std::int64_t> shift;    // samples the plugin's edit time trails the song by
+        // Samples the plugin's edit time trails the song by: an
+        // instrument's own latency, an effect's what carve-core says
+        // (setDelay), which works it out as tracktion's graph did.
+        std::int64_t shift = 0;
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
 
         // A drum kit's instrument, in playback: what counts the notes it is
@@ -323,10 +340,6 @@ namespace
         }
         if (instance->core != nullptr)
             plugins::setSidechainTrigger (*instance->core, instance->hearsSidechain);
-        instance->key = instance->effect ? effectKey (owner, effectId) : instrumentKey (generatorId);
-        instance->live = host.live;
-        instance->live->byKey[instance->key] = instance;
-        instance->song = host.song;
         instance->tempo = host.tempo;
         if (! instance->effect && std::getenv ("CARVE_LOG_MIDI") != nullptr)
             instance->logAs = generatorId;
@@ -423,141 +436,6 @@ namespace
     }
 
     //==============================================================================
-    // How late a plugin's input is, in samples: the latency of what comes
-    // before it, as tracktion's graph lines its tracks up. PluginNode reads
-    // a plugin's automation (and tells it the edit time) that much earlier
-    // (automationAdjustmentTime), so both move with the sound it acts on.
-    //
-    // Worked out from the song, as tracktion works it out from the Edit's
-    // plugin lists: a generator's track holds its instrument, its effects,
-    // its fader and then its sends (post-fader); a group's track the tracks
-    // routed into it; a return's the sends to it. What plays nothing here --
-    // a muted track's effects, which tracktion still counts, carve-core
-    // makes too (and never runs) so they count here.
-    class Latencies
-    {
-    public:
-        Latencies (const model::Song& s, const LiveInstances& l) : song (s), live (l) {}
-
-        std::int64_t before (const juce::String& key) const
-        {
-            if (key.startsWith ("i:"))
-                return latencyOf (key);   // nothing reaches a generator's track before its instrument
-
-            const auto rest = key.fromFirstOccurrenceOf ("e:", false, false);
-            const auto effectId = rest.fromLastOccurrenceOf (":", false, false);
-            const auto owner = rest.upToLastOccurrenceOf (":", false, false);
-
-            if (owner.isEmpty())
-            {
-                std::int64_t slowest = 0;
-                for (const auto& generator : song.getSoundingGenerators())
-                    if (groupOf (generator).isEmpty())
-                        slowest = std::max (slowest, outputOfGenerator (generator));
-                for (const auto& group : song.getGroups())
-                    slowest = std::max (slowest, outputOfBus ("group:" + group.getId()));
-                for (const auto& ret : song.getReturns())
-                    slowest = std::max (slowest, outputOfBus ("return:" + ret.getId()));
-                return slowest + upTo (masterChain(), {}, effectId);
-            }
-
-            if (owner.startsWith ("group:") || owner.startsWith ("return:"))
-                return inputOfBus (owner) + upTo (busChain (owner), owner, effectId);
-
-            return upTo (chainOf (owner), owner, effectId, instrumentKey (owner));
-        }
-
-    private:
-        std::int64_t latencyOf (const juce::String& key) const
-        {
-            const auto found = live.byKey.find (key);
-            return found != live.byKey.end() ? found->second->latencySamples() : 0;
-        }
-
-        // The chain's plugins up to and including `effectId` (all of them
-        // when empty), after `first` (an instrument).
-        std::int64_t upTo (const std::vector<model::Effect>& chain, const juce::String& owner, const juce::String& effectId,
-                           const juce::String& first = {}) const
-        {
-            std::int64_t total = first.isNotEmpty() ? latencyOf (first) : 0;
-            for (const auto& effect : chain)
-            {
-                total += latencyOf (effectKey (owner, effect.getId()));
-                if (effect.getId() == effectId)
-                    break;
-            }
-            return total;
-        }
-
-        std::vector<model::Effect> chainOf (const juce::String& generatorId) const
-        {
-            auto generator = song.findGenerator (generatorId);
-            return generator ? generator->getEffectChain().getEffects() : std::vector<model::Effect>();
-        }
-
-        std::vector<model::Effect> busChain (const juce::String& busId) const
-        {
-            const auto id = busId.fromFirstOccurrenceOf (":", false, false);
-            if (busId.startsWith ("group:"))
-                if (auto group = song.findGroup (id))
-                    return group->getEffectChain().getEffects();
-            for (const auto& ret : song.getReturns())
-                if (busId == "return:" + ret.getId())
-                    return ret.getEffectChain().getEffects();
-            return {};
-        }
-
-        std::vector<model::Effect> masterChain() const
-        {
-            auto chain = song.getMasterBus().getEffectChain().getEffects();
-            for (const auto& effect : song.getMasteringChain().getEffectChain().getEffects())
-                chain.push_back (effect);
-            return chain;
-        }
-
-        // A group id naming no group is no group.
-        juce::String groupOf (const model::Generator& generator) const
-        {
-            const auto group = generator.getGroupId();
-            return group.isNotEmpty() && song.findGroup (group) ? group : juce::String();
-        }
-
-        std::int64_t outputOfGenerator (const model::Generator& generator) const
-        {
-            return upTo (generator.getEffectChain().getEffects(), generator.getId(), {}, instrumentKey (generator.getId()));
-        }
-
-        std::int64_t inputOfBus (const juce::String& busId) const
-        {
-            std::int64_t slowest = 0;
-            for (const auto& generator : song.getSoundingGenerators())
-            {
-                if (busId == "group:" + groupOf (generator))
-                    slowest = std::max (slowest, outputOfGenerator (generator));
-                for (const auto& send : generator.getSends())
-                    if (busId == "return:" + send.getReturnId())
-                        slowest = std::max (slowest, outputOfGenerator (generator));
-            }
-            return slowest;
-        }
-
-        std::int64_t outputOfBus (const juce::String& busId) const
-        {
-            return inputOfBus (busId) + upTo (busChain (busId), busId, {});
-        }
-
-        const model::Song& song;
-        const LiveInstances& live;
-    };
-
-    std::int64_t shiftOf (const Instance& i)
-    {
-        if (! i.song)
-            return 0;
-        return Latencies (*i.song, *i.live).before (i.key);
-    }
-
-    //==============================================================================
     // A core plugin's (sub-)block, as tracktion ran the same kernel, so songs
     // sound as they did.
     void processCore (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
@@ -644,7 +522,7 @@ namespace
         const int n = buffer.getNumSamples();
         const auto blockStart = (double) i.position / i.sampleRate;
         const auto blockLength = (double) (i.position + n) / i.sampleRate - blockStart;
-        const auto adjust = (double) -i.shift.value_or (0) / i.sampleRate;
+        const auto adjust = (double) -i.shift / i.sampleRate;
 
         // PluginNode::process: an automated plugin goes in sub-blocks, each
         // reading its parameters at its own start, with the MIDI split to
@@ -747,10 +625,10 @@ namespace
             i.subMidi.reserve (1024);
         }
 
-        // Prepared after what comes before it in the song (carve-core makes
-        // the tracks first, then the busses, then the master's chain), so
-        // all it waits for is here.
-        i.shift = shiftOf (i);
+        // Nothing reaches a generator's track before its instrument; an
+        // effect is told how late its input is (setDelay).
+        if (! i.effect)
+            i.shift = i.latencySamples();
 
         // The rest is audio, and waits for the first block (prime): this
         // runs on the message thread, which a mix analysis must not hold up
@@ -864,11 +742,100 @@ namespace
         return static_cast<Instance*> (instance)->hosted != nullptr ? 1 : 0;
     }
 
+    // How late the effect's input is, from carve-core, which works it out
+    // from the song it plays (carve-core/src/player.rs): stored for the
+    // blocks to come. On the audio thread when a new song takes a playing
+    // effect over.
+    void setDelay (void* instance, std::int64_t samples)
+    {
+        static_cast<Instance*> (instance)->shift = samples;
+    }
+
+    // One of Carve's effects that carve-core plays itself
+    // ({ "type": "native", ... }): its knobs as its tree holds them, kept
+    // in step with the tree, and in playback a ring for its meters. Null
+    // when the song has no such effect (carve-core passes the sound
+    // through). Where carve-core makes its effects: off the audio thread.
+    void* bind (void* context, const char* specJson, CarveNativeBinding* out)
+    {
+        auto& host = *static_cast<Host*> (context);
+        if (! host.song)
+            return nullptr;
+        const auto spec = juce::JSON::parse (juce::String::fromUTF8 (specJson));
+        const juce::String generatorId = spec["generator"];
+        const juce::String busId = spec["bus"];
+        const juce::String effectId = spec["effect"];
+        ModelInstances instances (*host.song);
+        const auto found = instances.effect (busId.isNotEmpty() ? busId : generatorId, effectId);
+        const auto type = found.state[model::ids::type].toString();
+        // The type carve-core was told, whatever this side would say now.
+        const auto* native = found.state.isValid() && type == spec["plugin"].toString() ? plugins::nativeEffect (type) : nullptr;
+        if (native == nullptr || found.hosted != nullptr)
+            return nullptr;
+
+        auto binding = std::make_unique<NativeBinding>();
+        binding->host = &host;
+        binding->parameters = std::make_unique<plugins::LiveParameters> (found.state, plugins::corePluginParameters (type));
+        binding->type = native;
+        binding->modelKey = found.key;
+        if (host.playback && native->hasMeters)
+            binding->meters = std::make_unique<MeterRing>();
+
+        // carve-core reads the atomics as the bits of floats.
+        out->values = reinterpret_cast<const float*> (binding->parameters->data());
+        out->num_values = binding->parameters->size();
+        out->playing = host.playback ? &host.playing : nullptr;
+        out->rendering = host.playback ? 0 : 1;
+        out->meters = reinterpret_cast<CarveMeterRing*> (binding->meters.get());
+        if (binding->meters != nullptr)
+        {
+            const std::scoped_lock lock (host.bindingsLock);
+            host.bindings.push_back (binding.get());
+        }
+        return binding.release();
+    }
+
+    void unbind (void* handle)
+    {
+        std::unique_ptr<NativeBinding> binding (static_cast<NativeBinding*> (handle));
+        if (binding == nullptr)
+            return;
+        if (binding->meters != nullptr)
+        {
+            const std::scoped_lock lock (binding->host->bindingsLock);
+            std::erase (binding->host->bindings, binding.get());
+        }
+    }
+
+    // What playback's native effects reported since the last call, oldest
+    // first, into their windows' Shareds (NativeEffect::publish), as their
+    // kernels published it themselves after each block when this app ran
+    // them. A reader that fell more than half the ring behind skips to the
+    // newer half. Message thread.
+    void publishNativeMeters (Host& host)
+    {
+        const std::scoped_lock lock (host.bindingsLock);
+        std::array<float, CARVE_METER_VALUES> values {};
+        for (auto* binding : host.bindings)
+        {
+            auto& ring = *binding->meters;
+            const auto written = ring.written.load (std::memory_order_acquire);
+            const auto from = std::max (binding->read, written - std::min<std::uint64_t> (written, CARVE_METER_RECORDS / 2));
+            for (auto n = from; n < written; ++n)
+            {
+                const auto slot = (size_t) (n % CARVE_METER_RECORDS);
+                const auto count = std::min<size_t> (ring.counts[slot].load (std::memory_order_relaxed), CARVE_METER_VALUES);
+                for (size_t v = 0; v < count; ++v)
+                    values[v] = ring.values[slot][v].load (std::memory_order_relaxed);
+                binding->type->publish (binding->modelKey, std::span<const float> (values.data(), count));
+            }
+            binding->read = written;
+        }
+    }
+
     void destroy (void* instance)
     {
         auto* i = static_cast<Instance*> (instance);
-        if (const auto found = i->live->byKey.find (i->key); found != i->live->byKey.end() && found->second == i)
-            i->live->byKey.erase (found);
 
         // Playback leaves the plugin as it found it: the app still has it,
         // and a newer instance (the song loaded again) may be playing it.
@@ -929,7 +896,8 @@ struct CoreHost
     CoreHost& operator= (const CoreHost&) = delete;
 
     Host host;
-    const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external };
+    const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external,
+                                      bind, unbind, setDelay };
 };
 
 namespace
@@ -944,9 +912,6 @@ namespace
         host.tempo = std::make_shared<const TempoSequence> (tempoSequenceOf (song));
         host.sampleRate = sampleRate;
         host.playback = playback;
-        // Playback goes on with what the last song left playing; anything
-        // else starts with nothing.
-        host.live = playback ? host.playbackLive : std::make_shared<LiveInstances>();
     }
 }
 
@@ -1487,8 +1452,9 @@ bool CoreAnalysis::stem (size_t index, const float*& left, const float*& right, 
 
 //==============================================================================
 CorePlayback::CorePlayback (juce::AudioDeviceManager& d)
-    : devices (d), host (std::make_unique<CoreHost>())
+    : devices (d), host (std::make_unique<CoreHost>()), nativeMeters ([this] { publishNativeMeters (host->host); })
 {
+    nativeMeters.startTimerHz (30);
 }
 
 std::unique_ptr<CorePlayback> CorePlayback::start (juce::AudioDeviceManager& devices, juce::String& error)
@@ -1508,6 +1474,7 @@ std::unique_ptr<CorePlayback> CorePlayback::start (juce::AudioDeviceManager& dev
 
 CorePlayback::~CorePlayback()
 {
+    nativeMeters.stopTimer();
     stopTimer();
     cancelPendingUpdate();
     close();
@@ -1590,7 +1557,6 @@ void CorePlayback::startOver()
     // of this document has the same ids, and would play on with this one's
     // kernels, voices and all.
     host->host.kept.clear();
-    host->host.playbackLive = std::make_shared<LiveInstances>();
     if (engine != nullptr)
         carve_engine_start_over (engine);
 }

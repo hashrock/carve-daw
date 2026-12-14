@@ -34,6 +34,14 @@ pub trait Instrument: Send {
     /// instrument that reads something by song time (a host's plugin, its
     /// automation); carve-core's own need nothing but their events.
     fn locate(&mut self, _sample: i64) {}
+
+    /// Samples it delays its output by, once prepared: a host's plugin may.
+    /// The mix does not line tracks up for it (Carve's own have none), but
+    /// the effects after it read their automation that much later
+    /// (`Effect::set_shift`), as tracktion's graph had them.
+    fn latency(&self) -> usize {
+        0
+    }
 }
 
 /// Splits a block at each event's offset: render up to it, then handle it.

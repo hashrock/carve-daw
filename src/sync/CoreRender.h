@@ -390,6 +390,9 @@ private:
     // Per id, per reader: the peaks carve-core gave since that reader last
     // took them.
     std::map<juce::String, std::map<const void*, std::pair<float, float>>> peaksByReader;
+    // Hands the windows what the effects carve-core plays itself reported
+    // (their meters), 30 times a second.
+    juce::TimedCallback nativeMeters;
 };
 
 } // namespace carve::sync

@@ -1,0 +1,722 @@
+//! A built-in effect played here, in carve-core: `{ "type": "native", ... }`.
+//!
+//! Carve's own effects (src/effects) used to reach the player as hosted
+//! effects: every block went out to the C++ host, which read the parameters
+//! and their automation and called the same Rust DSP back through
+//! carve_fx_*. Now the player runs them itself. What the host did for them
+//! per block is here:
+//!
+//! - **Parameters.** One value per parameter, in the order of the C++ table
+//!   (`effects::KernelEffect`). Their live values are the host's: a table of
+//!   atomic floats it writes as the song's tree changes (a knob turned while
+//!   the song plays is heard at the next block), handed over once when the
+//!   effect is made (`CarveInstrumentHost::bind`). Without a host, the
+//!   spec's `"params"`.
+//! - **Automation.** A curve per automated parameter, in the spec's
+//!   `"settings"`, read as tracktion read it (`automation`, rounding as the
+//!   C++ did): at the start of every 128 samples (scaled for the rate) of
+//!   a block, the curve's value replacing the live one, clipped to the
+//!   parameter's range. A curve sampled into a single step holds its value.
+//! - **Time.** The song time each (sub-)block starts at, less the latency
+//!   before the effect and its own (`Effect::set_shift`, worked out by the
+//!   player), so its automation moves with the sound it works on; and for a
+//!   type that follows the tempo, the tempo there (the spec's `"tempo"`).
+//! - **The sidechain.** The spec's `"wires"` lay the effect's channels out
+//!   from the track's two and the source's two, as tracktion's graph did;
+//!   its `"inputs"` are the values a type reads beside its audio (whether a
+//!   compressor's trigger is wired).
+//! - **Meters.** What the effect reports after each block (a compressor's
+//!   gain reduction) goes into a ring the host reads on its own thread and
+//!   hands its windows (`CarveMeterRing`). Nothing calls the host per block.
+//!
+//! A spec, as carve-daw's sync writes it:
+//!
+//! ```json
+//! { "type": "native", "plugin": "carveEq", "effect": "<model id>", "generator": "<owner>",
+//!   "sidechain": "<track>", "wires": [[0, 0], [1, 1], [2, 2], [3, 2]], "inputs": [1],
+//!   "settings": { "automation": [ { "param": 3, "range": [20, 20000],
+//!                                   "points": [ { "s": "1.5", "v": 440, "c": 0 } ] } ],
+//!                 "tempo": [ ["0", "128"] ] } }
+//! ```
+//!
+//! Everything but `"settings"` says which effect it is: a new version of the
+//! song with the same chain but other settings (an automation point moved)
+//! keeps the effect, tails and all, and hands it the new settings
+//! (`Effect::adopt`). Seconds and tempos in the settings are strings with
+//! every digit, so they arrive as the doubles the host had.
+
+use std::ffi::{CString, c_void};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use serde::Deserialize;
+
+use crate::automation::{AutoPoint, Automation, Rounding};
+use crate::effect::Effect;
+use crate::effects::{self, Context, KernelEffect, jlimit, jmax, round_to_int};
+use crate::instruments::hosted::CarveInstrumentHost;
+
+/// What the host hands a native effect when it is made (carve_engine.h's
+/// CarveNativeBinding). Every pointer stays valid until the binding is
+/// let go of (`CarveInstrumentHost::unbind`).
+#[repr(C)]
+pub struct CarveNativeBinding {
+    /// The parameters' live values, `num_values` atomic floats (as bits) in
+    /// the order of the C++ table, written by the host whenever they change.
+    pub values: *const AtomicU32,
+    pub num_values: usize,
+    /// Whether the transport runs, for playback (the host's own flag, read
+    /// every block); null for a render, which always plays.
+    pub playing: *const AtomicBool,
+    /// Non-zero for a render (an export, an analysis, a preview), where an
+    /// effect may spend more on quality than it would live.
+    pub rendering: i32,
+    /// Where the meters go; null when nobody reads them (anything but
+    /// playback).
+    pub meters: *const CarveMeterRing,
+}
+
+/// Records in a meter ring: more blocks than pass between two reads of it.
+pub const METER_RECORDS: usize = 256;
+/// The most values one record holds.
+pub const METER_VALUES: usize = 16;
+
+/// The meters a native effect reports after each block, in order, for the
+/// host to read on another thread (carve_engine.h's CarveMeterRing): record
+/// `n % METER_RECORDS` holds the `n`th report, `counts` how many of its
+/// values there are. One writer (the audio thread), one reader. A reader
+/// that falls more than the ring behind loses the oldest; one reading a
+/// record as it is overwritten reads a mix of two reports (meters only).
+#[repr(C)]
+pub struct CarveMeterRing {
+    /// Reports written so far. Stored after the record it completes.
+    pub written: AtomicU64,
+    pub counts: [AtomicU32; METER_RECORDS],
+    pub values: [[AtomicU32; METER_VALUES]; METER_RECORDS],
+}
+
+/// A native effect's settings: what may change from one version of the song
+/// to the next while the effect plays on (see the module's header). Made off
+/// the audio thread; swapped in by `Effect::adopt`.
+pub struct Settings {
+    /// Per parameter, in the table's order.
+    params: Vec<Param>,
+    /// (seconds, bpm) where each tempo starts, in order: for a type that
+    /// follows the tempo. Empty for the rest (which are told 120).
+    tempo: Vec<(f64, f64)>,
+    /// Whether any parameter follows a curve: the block is then read in
+    /// sub-blocks.
+    automated: bool,
+}
+
+enum Param {
+    /// The live value (or the spec's).
+    Live,
+    /// A curve too short to follow: its first value, clipped.
+    Fixed(f32),
+    /// A curve, and the parameter's range its values are clipped to.
+    Curve(Automation, f32, f32),
+}
+
+// The spec's settings, as JSON.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SettingsSpec {
+    #[serde(default)]
+    automation: Vec<CurveSpec>,
+    #[serde(default)]
+    tempo: Vec<(Exact, Exact)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurveSpec {
+    param: usize,
+    range: (Exact, Exact),
+    points: Vec<PointSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PointSpec {
+    /// Seconds into the song.
+    s: Exact,
+    v: Exact,
+    #[serde(default)]
+    c: Exact,
+}
+
+/// A double given as a string with all its digits (or as a plain number).
+#[derive(Deserialize, Clone, Copy, Default)]
+#[serde(try_from = "serde_json::Value")]
+struct Exact(f64);
+
+impl TryFrom<serde_json::Value> for Exact {
+    type Error = String;
+    fn try_from(v: serde_json::Value) -> Result<Exact, String> {
+        match &v {
+            serde_json::Value::String(s) => s.parse().map(Exact).map_err(|e| format!("'{s}': {e}")),
+            serde_json::Value::Number(n) => n.as_f64().map(Exact).ok_or_else(|| format!("{n}")),
+            other => Err(format!("a number, not {other}")),
+        }
+    }
+}
+
+impl Settings {
+    /// From a native spec's `"settings"`, for a type of `num_params`
+    /// parameters. Off the audio thread.
+    pub fn from_spec(spec: &serde_json::Value, num_params: usize) -> Result<Settings, String> {
+        let s: SettingsSpec = match spec.get("settings") {
+            Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("native effect settings: {e}"))?,
+            None => SettingsSpec::default(),
+        };
+        let mut params: Vec<Param> = (0..num_params).map(|_| Param::Live).collect();
+        for curve in s.automation {
+            let Some(slot) = params.get_mut(curve.param) else {
+                return Err(format!("automation of parameter {} of {num_params}", curve.param));
+            };
+            // Floats the host widened to doubles: narrowed back exactly.
+            let (lo, hi) = (curve.range.0.0 as f32, curve.range.1.0 as f32);
+            let mut points: Vec<AutoPoint> =
+                curve.points.iter().map(|p| AutoPoint { beat: p.s.0, value: p.v.0 as f32, curve: p.c.0 as f32 }).collect();
+            // In time order, those at one time as given (AutomationCurve::addPoint).
+            points.sort_by(|a, b| a.beat.partial_cmp(&b.beat).unwrap_or(std::cmp::Ordering::Equal));
+            let Some(first) = points.first().map(|p| p.value) else { continue };
+            // The range's length as juce::Range<float> has it.
+            let Some(stream) = Automation::with_rounding(&points, hi - lo, |s| s, Rounding::Fused) else { continue };
+            *slot = if stream.is_constant() { Param::Fixed(jlimit(lo, hi, first)) } else { Param::Curve(stream, lo, hi) };
+        }
+        let automated = params.iter().any(|p| matches!(p, Param::Curve(..)));
+        Ok(Settings { params, tempo: s.tempo.iter().map(|(t, b)| (t.0, b.0)).collect(), automated })
+    }
+
+    // The tempo at `time`: the last section starting at or before it, or
+    // the first (TempoSequence::Position::getTempo).
+    fn bpm_at(&self, time: f64) -> f64 {
+        let i = self.tempo.partition_point(|s| s.0 <= time).saturating_sub(1);
+        self.tempo[i].1
+    }
+}
+
+/// Where a native effect's parameter values come from.
+enum Values {
+    /// The host's table, bound for as long as the effect lives.
+    Live { table: *const AtomicU32, len: usize, binding: *mut c_void, unbind: unsafe extern "C" fn(*mut c_void) },
+    /// The spec's, fixed.
+    Given(Vec<f32>),
+}
+
+pub struct Native {
+    kernel: Box<dyn KernelEffect>,
+    values: Values,
+    playing: *const AtomicBool,
+    rendering: bool,
+    meters: *const CarveMeterRing,
+    reports: u64,
+    settings: Box<Settings>,
+    /// This block's parameter values. Sized once.
+    block: Vec<f32>,
+    inputs: Vec<f32>,
+    /// Sidechain wires: (source channel, the effect's channel), the sources
+    /// being the track's left and right, then the sidechain's.
+    wires: Vec<(usize, usize)>,
+    /// The channels a sidechained block is laid out in. `max_block` each.
+    side: Vec<Vec<f32>>,
+    rate: f64,
+    sub_block: usize,
+    position: i64,
+    shift: i64,
+    latency: usize,
+}
+
+// SAFETY: the pointers are the host's, valid until unbind (see
+// CarveNativeBinding) and only read through atomics; the effect moves to the
+// audio thread whole and is touched on one thread at a time.
+unsafe impl Send for Native {}
+
+/// The most channels an effect is handed (the track's pair and what a
+/// sidechain adds), as ffi_effects allows.
+const MAX_CHANNELS: usize = 8;
+
+#[derive(Deserialize)]
+struct Wire(usize, usize);
+
+/// A native effect from its spec: bound to the host's live values when there
+/// is a host that binds (an effect it has none of passes its input
+/// through), else playing the spec's `"params"`. Off the audio thread; not
+/// yet prepared.
+pub fn create(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>) -> Result<Box<dyn Effect>, String> {
+    let name = spec.get("plugin").and_then(|p| p.as_str()).ok_or("a native effect needs a \"plugin\"")?;
+    let port = effects::port(name).ok_or_else(|| format!("no built-in effect '{name}'"))?;
+    let settings = Box::new(Settings::from_spec(spec, port.num_params)?);
+    let wires: Vec<(usize, usize)> = match spec.get("wires") {
+        Some(w) => serde_json::from_value::<Vec<Wire>>(w.clone()).map_err(|e| format!("wires: {e}"))?.into_iter().map(|w| (w.0, w.1)).collect(),
+        None => Vec::new(),
+    };
+    if wires.iter().any(|&(from, to)| from >= 4 || to >= MAX_CHANNELS) {
+        return Err("a sidechain wire out of range".into());
+    }
+    let inputs: Vec<f32> = match spec.get("inputs") {
+        Some(i) => serde_json::from_value::<Vec<Exact>>(i.clone()).map_err(|e| format!("inputs: {e}"))?.iter().map(|v| v.0 as f32).collect(),
+        None => Vec::new(),
+    };
+
+    let mut binding = CarveNativeBinding { values: std::ptr::null(), num_values: 0, playing: std::ptr::null(), rendering: 1, meters: std::ptr::null() };
+    let values = match host.and_then(|h| h.bind.map(|bind| (h, bind))) {
+        Some((h, bind)) => {
+            let json = CString::new(spec.to_string()).map_err(|e| e.to_string())?;
+            // SAFETY: the host's bind, with a NUL-terminated spec and a binding to fill.
+            let handle = unsafe { bind(h.context, json.as_ptr(), &mut binding) };
+            let unbind = h.unbind.ok_or("a host that binds and cannot unbind")?;
+            if handle.is_null() {
+                return Ok(Box::new(PassThrough));
+            }
+            if binding.values.is_null() || binding.num_values < port.num_params {
+                // SAFETY: the handle just bound.
+                unsafe { unbind(handle) };
+                return Err(format!("the host bound {} values for '{name}', which has {}", binding.num_values, port.num_params));
+            }
+            Values::Live { table: binding.values, len: binding.num_values, binding: handle, unbind }
+        }
+        None => {
+            let given: Vec<f32> = match spec.get("params") {
+                Some(p) => serde_json::from_value(p.clone()).map_err(|e| format!("params: {e}"))?,
+                None => return Err(format!("native effect '{name}': no host to bind and no \"params\"")),
+            };
+            if given.len() < port.num_params {
+                return Err(format!("native effect '{name}': {} params of {}", given.len(), port.num_params));
+            }
+            Values::Given(given)
+        }
+    };
+    Ok(Box::new(Native {
+        kernel: (port.make)(),
+        values,
+        playing: binding.playing,
+        rendering: binding.rendering != 0,
+        meters: binding.meters,
+        reports: 0,
+        settings,
+        block: vec![0.0; port.num_params],
+        inputs,
+        wires,
+        side: Vec::new(),
+        rate: 44100.0,
+        sub_block: 128,
+        position: 0,
+        shift: 0,
+        latency: 0,
+    }))
+}
+
+/// The spec without its settings: what says which effect it is (see the
+/// module's header). Any other spec as it is.
+pub fn identity(spec: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Value> {
+    match spec.as_object() {
+        Some(o) if o.contains_key("settings") && spec.get("type").and_then(|t| t.as_str()) == Some("native") => {
+            let mut o = o.clone();
+            o.remove("settings");
+            std::borrow::Cow::Owned(serde_json::Value::Object(o))
+        }
+        _ => std::borrow::Cow::Borrowed(spec),
+    }
+}
+
+/// The settings to hand a native effect a new version of the song keeps:
+/// None when the spec is not a native one, or `old`'s settings are the same.
+pub fn new_settings(old: &serde_json::Value, new: &serde_json::Value) -> Result<Option<Box<Settings>>, String> {
+    if new.get("type").and_then(|t| t.as_str()) != Some("native") || old.get("settings") == new.get("settings") {
+        return Ok(None);
+    }
+    let name = new.get("plugin").and_then(|p| p.as_str()).unwrap_or("");
+    let port = effects::port(name).ok_or_else(|| format!("no built-in effect '{name}'"))?;
+    Settings::from_spec(new, port.num_params).map(|s| Some(Box::new(s)))
+}
+
+impl Native {
+    // One block of `channels` (all as long), in sub-blocks when automated,
+    // as carve-daw's host ran its kernels (tracktion's PluginNode): each
+    // sub-block's parameters and time read at its own start, the time a
+    // share of the block's span in seconds.
+    fn run(&mut self, channels: &mut [&mut [f32]]) {
+        let n = channels.first().map_or(0, |c| c.len());
+        if n == 0 {
+            return;
+        }
+        let block_start = self.position as f64 / self.rate;
+        let block_length = (self.position + n as i64) as f64 / self.rate - block_start;
+        let adjust = -(self.shift as f64) / self.rate;
+        let sub = if self.settings.automated { self.sub_block } else { n };
+        let playing = if self.playing.is_null() {
+            true
+        } else {
+            // SAFETY: the host's flag, live until unbind (CarveNativeBinding).
+            unsafe { &*self.playing }.load(Ordering::Relaxed)
+        };
+        let mut done = 0;
+        while done < n {
+            let len = sub.min(n - done);
+            let sub_start = block_length * (done as f64 / n as f64);
+            let time = block_start + sub_start + adjust;
+            self.read_values(time);
+            let bpm = if self.settings.tempo.is_empty() { 120.0 } else { jmax(1.0, self.settings.bpm_at(time)) };
+            let ctx = Context { playing, time, bpm, inputs: &self.inputs, events: &[], midi: &[], all_notes_off: false, rendering: self.rendering };
+            let mut part: [&mut [f32]; MAX_CHANNELS] = Default::default();
+            let used = channels.len().min(MAX_CHANNELS);
+            for (slot, c) in part.iter_mut().zip(channels.iter_mut()) {
+                *slot = &mut c[done..done + len];
+            }
+            self.kernel.process_with(&mut part[..used], &self.block, &ctx);
+            self.report();
+            done += len;
+        }
+        self.position += n as i64;
+    }
+
+    // The values for a (sub-)block at `time`: the live ones, a curve's where
+    // a parameter follows one.
+    fn read_values(&mut self, time: f64) {
+        match &self.values {
+            Values::Live { table, len, .. } => {
+                // SAFETY: `len` atomics the host keeps until unbind.
+                let table = unsafe { std::slice::from_raw_parts(*table, *len) };
+                for (v, t) in self.block.iter_mut().zip(table) {
+                    *v = f32::from_bits(t.load(Ordering::Relaxed));
+                }
+            }
+            Values::Given(given) => {
+                let n = self.block.len();
+                self.block.copy_from_slice(&given[..n]);
+            }
+        }
+        for (v, p) in self.block.iter_mut().zip(self.settings.params.iter_mut()) {
+            match p {
+                Param::Live => {}
+                Param::Fixed(f) => *v = *f,
+                // AutomatableParameter::setParameterValue clips to the range.
+                Param::Curve(stream, lo, hi) => *v = jlimit(*lo, *hi, stream.value_at(time)),
+            }
+        }
+    }
+
+    // What the kernel reports after a block, into the host's ring.
+    fn report(&mut self) {
+        // SAFETY: the host's ring, live until unbind.
+        let Some(ring) = (unsafe { self.meters.as_ref() }) else { return };
+        let meters = self.kernel.meters();
+        if meters.is_empty() {
+            return;
+        }
+        let slot = (self.reports % METER_RECORDS as u64) as usize;
+        let count = meters.len().min(METER_VALUES);
+        for (to, &v) in ring.values[slot].iter().zip(&meters[..count]) {
+            to.store(v.to_bits(), Ordering::Relaxed);
+        }
+        ring.counts[slot].store(count as u32, Ordering::Relaxed);
+        self.reports += 1;
+        ring.written.store(self.reports, Ordering::Release);
+    }
+}
+
+impl Effect for Native {
+    fn prepare(&mut self, sample_rate: f64, max_block: usize) {
+        self.rate = sample_rate;
+        // tracktion's fine-grain automation: every 128 samples, scaled for
+        // rates far from 44.1k.
+        self.sub_block = 128usize.max(128 * round_to_int(sample_rate / 44100.0).max(0) as usize);
+        self.kernel.prepare(sample_rate, max_block);
+        // The latency in whole samples as the host's PluginNode had it: the
+        // kernel's (a fraction, for an oversampler) in seconds and back.
+        self.latency = round_to_int(self.kernel.latency_samples() / sample_rate * sample_rate).max(0) as usize;
+        let channels = self.wires.iter().map(|w| w.1 + 1).max().map_or(0, |c| c.max(2));
+        self.side = (0..channels).map(|_| vec![0.0; max_block]).collect();
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let mut channels = [left, right];
+        self.run(&mut channels);
+    }
+
+    fn process_sidechain(&mut self, left: &mut [f32], right: &mut [f32], side_left: &[f32], side_right: &[f32]) {
+        if self.side.is_empty() {
+            return self.process(left, right);
+        }
+        let n = left.len();
+        // The track's channels and the source's, added into the effect's
+        // along the wires (in their order: a sum's order is its rounding).
+        let mut side = std::mem::take(&mut self.side);
+        for c in side.iter_mut() {
+            c[..n].fill(0.0);
+        }
+        let sources: [&[f32]; 4] = [left, right, side_left, side_right];
+        for &(from, to) in &self.wires {
+            for (d, s) in side[to][..n].iter_mut().zip(sources[from]) {
+                *d += s;
+            }
+        }
+        {
+            let mut part: [&mut [f32]; MAX_CHANNELS] = Default::default();
+            let used = side.len().min(MAX_CHANNELS);
+            for (slot, c) in part.iter_mut().zip(side.iter_mut()) {
+                *slot = &mut c[..n];
+            }
+            self.run(&mut part[..used]);
+        }
+        left.copy_from_slice(&side[0][..n]);
+        right.copy_from_slice(&side[1][..n]);
+        self.side = side;
+    }
+
+    fn locate(&mut self, sample: i64) {
+        self.position = sample;
+    }
+
+    fn latency(&self) -> usize {
+        self.latency
+    }
+
+    fn set_shift(&mut self, samples: i64) {
+        self.shift = samples;
+    }
+
+    fn adopt(&mut self, settings: &mut Option<Box<Settings>>) {
+        if let Some(s) = settings.as_mut() {
+            std::mem::swap(&mut self.settings, s);
+        }
+    }
+}
+
+impl Drop for Native {
+    fn drop(&mut self) {
+        if let Values::Live { binding, unbind, .. } = self.values {
+            // SAFETY: bound once in create, let go of once here, where
+            // arrangements are dropped (never the audio thread).
+            unsafe { unbind(binding) };
+        }
+    }
+}
+
+/// An effect the host has none of: the sound goes through as it is (as a
+/// hosted effect without a plugin does).
+struct PassThrough;
+
+impl Effect for PassThrough {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
+}
+
+/// Takes what a meter ring has reported since `read` (the reports read so
+/// far), oldest first, into `f`, and returns the new count. For a host
+/// written in Rust, and the tests; carve-daw reads the same layout in C++.
+pub fn read_meters(ring: &CarveMeterRing, read: u64, mut f: impl FnMut(&[f32])) -> u64 {
+    let written = ring.written.load(Ordering::Acquire);
+    let from = read.max(written.saturating_sub(METER_RECORDS as u64 / 2));
+    let mut values = [0.0f32; METER_VALUES];
+    for n in from..written {
+        let slot = (n % METER_RECORDS as u64) as usize;
+        let count = (ring.counts[slot].load(Ordering::Relaxed) as usize).min(METER_VALUES);
+        for (v, a) in values.iter_mut().zip(&ring.values[slot][..count]) {
+            *v = f32::from_bits(a.load(Ordering::Relaxed));
+        }
+        f(&values[..count]);
+    }
+    written
+}
+
+/// A meter ring with nothing in it (for a Rust host and the tests).
+pub fn new_meter_ring() -> Box<CarveMeterRing> {
+    Box::new(CarveMeterRing {
+        written: AtomicU64::new(0),
+        counts: std::array::from_fn(|_| AtomicU32::new(0)),
+        values: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU32::new(0))),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::c_char;
+    use std::sync::atomic::AtomicUsize;
+
+    // What a fake host hands its native effects: a table of live values, a
+    // transport flag and a meter ring, and how often it was let go of.
+    struct FakeHost {
+        values: [AtomicU32; 8],
+        playing: AtomicBool,
+        ring: Box<CarveMeterRing>,
+        unbound: AtomicUsize,
+    }
+
+    unsafe extern "C" fn no_create(_: *mut c_void, _: *const c_char, _: *mut c_char, _: usize) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    unsafe extern "C" fn prepare(_: *mut c_void, _: f64, _: u32) {}
+    unsafe extern "C" fn render(_: *mut c_void, _: *const crate::instruments::hosted::CarveHostEvent, _: usize, _: *mut f32, _: *mut f32, _: u32) {}
+    unsafe extern "C" fn destroy(_: *mut c_void) {}
+    unsafe extern "C" fn latency(_: *mut c_void) -> u32 {
+        0
+    }
+    unsafe extern "C" fn bind(context: *mut c_void, _: *const c_char, out: *mut CarveNativeBinding) -> *mut c_void {
+        let host = unsafe { &*context.cast::<FakeHost>() };
+        let out = unsafe { &mut *out };
+        out.values = host.values.as_ptr();
+        out.num_values = host.values.len();
+        out.playing = &host.playing;
+        out.rendering = 0;
+        out.meters = &*host.ring;
+        context
+    }
+    unsafe extern "C" fn unbind(binding: *mut c_void) {
+        unsafe { &*binding.cast::<FakeHost>() }.unbound.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn fake(values: &[f32]) -> Box<FakeHost> {
+        let host = Box::new(FakeHost {
+            values: std::array::from_fn(|_| AtomicU32::new(0)),
+            playing: AtomicBool::new(true),
+            ring: new_meter_ring(),
+            unbound: AtomicUsize::new(0),
+        });
+        for (a, v) in host.values.iter().zip(values) {
+            a.store(v.to_bits(), Ordering::Relaxed);
+        }
+        host
+    }
+
+    fn table(host: &FakeHost) -> CarveInstrumentHost {
+        CarveInstrumentHost {
+            context: (host as *const FakeHost).cast_mut().cast(),
+            create: no_create,
+            prepare,
+            render,
+            destroy,
+            latency,
+            render_sidechain: None,
+            locate: None,
+            external: None,
+            bind: Some(bind),
+            unbind: Some(unbind),
+            set_delay: None,
+        }
+    }
+
+    fn signal(n: usize, phase: usize) -> Vec<f32> {
+        (0..n).map(|i| (((i + phase) as f32) * 0.05).sin() * 0.8).collect()
+    }
+
+    // The kernel itself, given `params` for a block of `channels`.
+    fn reference(kernel: &mut dyn KernelEffect, left: &mut [f32], right: &mut [f32], params: &[f32], time: f64) {
+        let ctx = Context { playing: true, time, bpm: 120.0, inputs: &[], events: &[], midi: &[], all_notes_off: false, rendering: false };
+        kernel.process_with(&mut [left, right], params, &ctx);
+    }
+
+    #[test]
+    fn a_knob_turned_while_playing_is_heard_from_the_next_block() {
+        let (rate, block) = (44100.0, 256);
+        let first = [4.0f32, 8000.0, 1.0, 0.0];
+        let host = fake(&first);
+        let spec = serde_json::json!({ "type": "native", "plugin": "carveBitcrusher", "effect": "fx" });
+        let mut native = create(&spec, Some(&table(&host))).unwrap();
+        native.prepare(rate, block);
+        let mut kernel = effects::create("carveBitcrusher").unwrap();
+        kernel.prepare(rate, block);
+
+        let second = [12.0f32, 3000.0, 0.5, -3.0];
+        for b in 0..6 {
+            if b == 3 {
+                for (a, v) in host.values.iter().zip(second) {
+                    a.store(v.to_bits(), Ordering::Relaxed);
+                }
+            }
+            let params = if b < 3 { &first } else { &second };
+            let (mut l, mut r) = (signal(block, b * block), signal(block, b * block + 7));
+            let (mut l2, mut r2) = (l.clone(), r.clone());
+            native.process(&mut l, &mut r);
+            reference(kernel.as_mut(), &mut l2, &mut r2, params, (b * block) as f64 / rate);
+            assert!(l == l2 && r == r2, "block {b} is the kernel's with the values of then");
+        }
+        drop(native);
+        assert_eq!(host.unbound.load(Ordering::SeqCst), 1, "let go of once, when the effect goes");
+    }
+
+    #[test]
+    fn automation_is_read_every_sub_block_at_the_shifted_time_and_clipped() {
+        let (rate, block) = (44100.0, 512);
+        let given = [4.0f32, 8000.0, 1.0, 0.0];
+        let points = [("0", "2", "0"), ("0.01", "20", "0.3"), ("0.02", "1", "-0.8"), ("0.03", "6", "0")];
+        let spec = serde_json::json!({
+            "type": "native", "plugin": "carveBitcrusher", "effect": "fx", "params": given,
+            "settings": { "automation": [ { "param": 0, "range": ["1", "16"],
+                "points": points.iter().map(|(s, v, c)| serde_json::json!({ "s": s, "v": v, "c": c })).collect::<Vec<_>>() } ] }
+        });
+        let mut native = create(&spec, None).unwrap();
+        native.prepare(rate, block);
+        native.set_shift(100);
+        let mut kernel = effects::create("carveBitcrusher").unwrap();
+        kernel.prepare(rate, block);
+        let auto_points: Vec<AutoPoint> = points
+            .iter()
+            .map(|(s, v, c)| AutoPoint { beat: s.parse().unwrap(), value: v.parse().unwrap(), curve: c.parse().unwrap() })
+            .collect();
+        let mut curve = Automation::with_rounding(&auto_points, 15.0, |s| s, Rounding::Fused).unwrap();
+
+        for b in 0..4 {
+            let (mut l, mut r) = (signal(block, b * block), signal(block, b * block + 3));
+            let (mut l2, mut r2) = (l.clone(), r.clone());
+            native.process(&mut l, &mut r);
+            let start = (b * block) as f64 / rate;
+            let length = ((b + 1) * block) as f64 / rate - start;
+            for s in (0..block).step_by(128) {
+                let time = start + length * (s as f64 / block as f64) - 100.0 / rate;
+                let mut params = given;
+                params[0] = jlimit(1.0, 16.0, curve.value_at(time));
+                reference(kernel.as_mut(), &mut l2[s..s + 128], &mut r2[s..s + 128], &params, time);
+            }
+            assert!(l == l2 && r == r2, "block {b}");
+        }
+    }
+
+    #[test]
+    fn new_settings_are_adopted_and_the_same_ones_are_not_made_again() {
+        let spec = serde_json::json!({ "type": "native", "plugin": "carveBitcrusher", "effect": "fx", "params": [4, 8000, 1, 0] });
+        let mut moved = spec.clone();
+        moved["settings"] = serde_json::json!({ "automation": [ { "param": 2, "range": ["0", "1"], "points": [ { "s": "0", "v": "0.25" } ] } ] });
+        assert_eq!(identity(&spec), identity(&moved), "settings aside, the same effect");
+        assert!(new_settings(&spec, &spec).unwrap().is_none());
+        let mut settings = new_settings(&spec, &moved).unwrap();
+        assert!(settings.is_some());
+
+        let mut native = create(&spec, None).unwrap();
+        native.prepare(44100.0, 64);
+        native.adopt(&mut settings);
+        let mut kernel = effects::create("carveBitcrusher").unwrap();
+        kernel.prepare(44100.0, 64);
+        let (mut l, mut r) = (signal(64, 0), signal(64, 1));
+        let (mut l2, mut r2) = (l.clone(), r.clone());
+        native.process(&mut l, &mut r);
+        reference(kernel.as_mut(), &mut l2, &mut r2, &[4.0, 8000.0, 0.25, 0.0], 0.0);
+        assert!(l == l2 && r == r2, "the point alone holds its value");
+    }
+
+    #[test]
+    fn meters_reach_the_host_s_ring_in_order() {
+        let host = fake(&[0.1, 0.5, 5.0, 50.0, 0.0, 0.0]);
+        let spec = serde_json::json!({ "type": "native", "plugin": "carveCompressor", "effect": "fx" });
+        let mut native = create(&spec, Some(&table(&host))).unwrap();
+        native.prepare(44100.0, 128);
+        let mut kernel = effects::create("carveCompressor").unwrap();
+        kernel.prepare(44100.0, 128);
+        let mut expected = Vec::new();
+        for b in 0..5 {
+            let (mut l, mut r) = (signal(128, b * 128), signal(128, b * 128));
+            let (mut l2, mut r2) = (l.clone(), r.clone());
+            native.process(&mut l, &mut r);
+            reference(kernel.as_mut(), &mut l2, &mut r2, &[0.1, 0.5, 5.0, 50.0, 0.0, 0.0], 0.0);
+            expected.push(kernel.meters().to_vec());
+        }
+        let mut seen = Vec::new();
+        let read = read_meters(&host.ring, 0, |m| seen.push(m.to_vec()));
+        assert_eq!(read, 5);
+        assert_eq!(seen, expected);
+        assert_eq!(read_meters(&host.ring, read, |_| panic!("nothing new")), 5);
+    }
+}

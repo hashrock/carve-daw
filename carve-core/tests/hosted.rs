@@ -136,6 +136,9 @@ fn host() -> CarveInstrumentHost {
         render_sidechain: Some(render_sidechain),
         locate: Some(locate),
         external: None,
+        bind: None,
+        unbind: None,
+        set_delay: None,
     }
 }
 

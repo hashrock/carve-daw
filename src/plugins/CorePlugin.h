@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <span>
 #include <vector>
@@ -98,6 +99,73 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 // keep moving, and what the sync hands the plugin reaches the kernel. Null when the type is not a
 // core one, or it needs the live Shared and there is none.
 std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared);
+
+//==============================================================================
+// Carve's built-in effects that carve-core plays itself, in Rust
+// (carve-core/src/native.rs, `{ "type": "native", ... }` in the song): no
+// kernel here and no call into this app per block. What this side still does
+// for one is read its knobs from its PLUGIN tree (LiveParameters, a table the
+// Rust reads every block) and take back its meters for the window (publish).
+// The rest -- automation, the song's time and tempo, the sidechain -- is in
+// the song carve-core is given (sync/CoreSong.cpp).
+struct NativeEffect
+{
+    // The input channels a sidechain's wires can reach (getNumInputChannels).
+    int inputChannels = 2;
+
+    // Wants the song's tempo where each block starts (PluginInfo::readsTempo).
+    bool readsTempo = false;
+
+    // Reports meters after a block, for its window.
+    bool hasMeters = false;
+
+    // The values it reads beside its audio and parameters, for a song that
+    // does or does not give it a sidechain source (a compressor's trigger
+    // switch); none for most.
+    std::vector<float> (*inputs) (bool sidechain) = nullptr;
+
+    // What it reported after a block, into the window's Shared kept for the
+    // plugin's model id (LiveShared), if there is one. Message thread.
+    void (*publish) (const juce::String& modelKey, std::span<const float> meters) = nullptr;
+};
+
+// The type's, or null for a type carve-core does not play natively (an
+// instrument, an effect not moved yet, an external plugin) -- or for every
+// type while setNativeEffects (false).
+const NativeEffect* nativeEffect (const juce::String& xmlTypeName);
+
+// On by default; off (or CARVE_HOSTED_EFFECTS=1 in the environment) plays
+// every built-in effect through the host as before, its kernel called per
+// block: what --check-native-effects compares against. Before a song is
+// made for carve-core.
+void setNativeEffects (bool on);
+
+// A plugin's knobs as its tree holds them, in the order of its table: each
+// the property, or the parameter's default when the tree has none (not
+// clipped, as tracktion's CachedValue was not). Kept in step with the tree on
+// the message thread; read anywhere (std::atomic<float>, which carve-core
+// reads as the bits of a float).
+class LiveParameters final : private juce::ValueTree::Listener
+{
+public:
+    LiveParameters (const juce::ValueTree& state, std::span<const kernels::ParameterInfo>);
+    ~LiveParameters() override;
+
+    LiveParameters (const LiveParameters&) = delete;
+    LiveParameters& operator= (const LiveParameters&) = delete;
+
+    const std::atomic<float>* data() const noexcept  { return values.get(); }
+    size_t size() const noexcept  { return parameters.size(); }
+
+private:
+    void read (size_t index);
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
+
+    juce::ValueTree state;
+    std::span<const kernels::ParameterInfo> parameters;
+    std::vector<juce::Identifier> ids;
+    std::unique_ptr<std::atomic<float>[]> values;
+};
 
 //==============================================================================
 // One automated parameter's curve, read as tracktion's AutomatableParameter

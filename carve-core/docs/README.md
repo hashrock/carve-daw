@@ -1486,3 +1486,34 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 - **tracktion の組み込み 8 種の扱い** → 書き直す (2026-12-12 に決めた)。M3 の目的はエンジンを自分の手で持つことで、tracktion のコードを持ってきても、そこは自分のものにならない (いまの tracktion_engine は商用ライセンスの無料枠で使っていて、持ってきたコードはその条件に縛られたまま残る)。書き直すと音が変わるが、それは受け入れる。4OSC (Slate) は書き直す予定だったので、それに合わせる。
 - **楽器を Rust に移すかどうか**: 再生を速くするための作業で、M3 には要らない。M3 のあとに、重い楽器から順にやる。
+
+### 内蔵エフェクトを carve-core が自分で鳴らす (2026-12-14)
+
+エンジンの固め直しの 2 段目。Carve の内蔵エフェクト (`carve-core/src/effects`) は、これまで曲の中では `hosted` として渡し、ブロックごとに Rust → C++ (CoreRender の `process`、`processCore`、`KernelCorePlugin`、`RustPort`) → Rust (`carve_fx_process_block`) と往復していた。DSP は Rust なのに、つまみの値、オートメーション、時刻とテンポ、サイドチェインの並べ方、メーターを C++ が受け持っていたため。これを Rust だけで回すようにした。
+
+- **曲での書き方**: `{ "type": "native", "plugin": "carveEq", "effect": id, "generator" | "bus": 持ち主, "sidechain"?, "wires"?, "inputs"?, "settings"? }`。`sync/CoreSong.cpp` の `effectsOf` が、`plugins::nativeEffect (型)` が返す型 (Rust に移したエフェクトで、アプリだけが埋められる Shared を要らないもの) をこう書く。外部プラグインと、まだ移していないもの (Ducker、楽器) は `hosted` のまま。
+  - `"settings"`: generator のエフェクトのオートメーション (パラメーターの番号、範囲、点の秒・値・曲がり) と、テンポを読む型 (Delay) にはテンポの段。秒とテンポは `"%.17g"` の文字列で渡す (juce::JSON は小数 15 桁までしか書かないので、8 未満の double は桁が落ちる)。
+  - `"wires"`: サイドチェインの配線。ツリーの `SIDECHAINCONNECTIONS`、なければ tracktion が推した配線 (`guessSidechainWires`)。`"inputs"`: Compressor のトリガーのスイッチ (`CoreTraits::nativeInputs`)。
+  - つまみの値は書かない。書くと、つまみを回すたびにチェーンが別物になり、作り直しでリバーブの尾が切れる。
+- **つまみ (生きた値)**: 作るときに一度だけ `CarveInstrumentHost::bind` を呼ぶ。C++ (`CoreRender.cpp` の `bind`) は、エフェクトのツリーを聞く `plugins::LiveParameters` (パラメーターごとの `std::atomic<float>`。読み方は `KernelCorePlugin` と同じで、プロパティか既定値、範囲で切らない) と、再生なら transport の旗とメーターの輪 (`CarveMeterRing`) を渡す。Rust はブロックごとに atomic を読むだけで、C++ は呼ばない。エフェクトが消えるとき (アレンジメントを捨てるスレッド) に `unbind`。
+- **オートメーション** (`native.rs`): tracktion と同じく、曲線があるときは 128 サンプル (×rate/44100) ごとの頭で読み、範囲で切る。点が 1 つしか残らないレーンは値で止める。補間は `automation.rs` の `Rounding::Fused`: アプリの `AutomationStream` は clang が arm64 で積和を 1 回の丸め (fmadd) にしていたので、同じ所を `mul_add` にした (逆アセンブルで 13 か所を照らし合わせた)。音量とパンは今までどおり `Separate`。
+- **時刻のずれと遅延** (段取りの (c) も一緒にした): エフェクトに渡す時刻 (オートメーションとテンポを読む位置) は、その前の遅延と自分の遅延の分だけ前にずらす。これを C++ の `Latencies` (曲のツリーと生きているインスタンスの表から求めていた) から、carve-core の `player.rs` に移した。楽器の遅延 (`Instrument::latency`、Carve の楽器は 0) + チェーンのそこまで、バスは入ってくるものの最も遅いもの + バスのチェーン、マスターは全部の最も遅いもの + マスターのチェーン。`Effect::set_shift` で渡し、hosted のエフェクト (外部プラグインと Ducker) には新しい `set_delay` で C++ に伝える。`LiveInstances`、`Latencies`、`shiftOf` は消した。楽器のずれは自分の遅延 (C++ で求める)。ミックスの位置合わせは前から Rust だけで、変えていない。
+  - 前の C++ は、作ったインスタンスだけを数えていた (作られないミュートの楽器、外したトラック、トラックのないグループは 0)。Rust も作ったものだけを数えるので、同じ量になる。
+  - 再生で曲を読み直して引き継いだチェーンは、前はずれを準備のときのまま持っていた。いまは引き継ぐたびに (`take_over`) 新しい値になる。
+- **引き継ぎ**: チェーンを引き継ぐかは、`"settings"` を除いた spec で比べる (`native::identity`)。設定だけ違えば、エフェクトを作り直さず、新しい `Settings` を作っておいて引き継ぐときに渡す (`Effect::adopt`、オーディオスレッドでは入れ替えるだけ)。オートメーションの点を動かしても尾が切れない。前は、hosted のチェーンを引き継ぐと新しいオートメーションが届かなかった。
+- **メーター**: Rust はブロック (オートメーションの区切りごと) のあとのメーターを輪に書く。`CorePlayback` が 1 秒に 30 回それを読み、型の表の `publish` (`K::publishMeters`) で窓の Shared (`LiveShared`) に順に入れる。BusCompressor の履歴も 1 ブロックずつ入る。
+- **型ごとの違い**: `CorePlugin.cpp` の型の表 (`CoreType::native`、`NativeEffect`: 入力の数、テンポを読むか、メーターがあるか、`inputs`、`publish`) に持つ。型の名前で分ける所は増やしていない。
+- **切り替え**: `plugins::setNativeEffects (false)` か `CARVE_HOSTED_EFFECTS=1` で、前の通り道 (hosted) に戻る。C++ の参照カーネルと `--check-rust-ports` は残した。
+
+#### 確かめたこと
+
+- `carve-render --check-native-effects` (新しい): デモ、サンプルの 4 曲、内蔵エフェクト 15 種を全部入れた曲 (トラック、グループ、リターン、マスター。各トラックのエフェクトの 2〜3 個のパラメーターに、直線とゆるい・きついカーブ、範囲の外の値、同じ拍の 2 点、1 点だけのレーン。別のトラックで鍵をかける Compressor。遅延のあるエフェクトのあとにオートメーションのあるものと Ducker。テンポの変化 2 回) を 44.1 と 96 kHz で、native と hosted で書き出し、サンプル単位で全部同じ。わざと `Rounding::Separate` にすると、その曲だけ 99.9% のサンプルが違う (最大 −22 dBFS) ので、確かめになっている。
+- main (6613b53) のビルドと `cmp`: デモ、サンプル 4 曲、上の曲 (`.carve` にして古い carve-render で書き出し)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
+- carve-core の単体テスト (`native.rs`): 再生中につまみを回すと次のブロックから効く、オートメーションをずらした時刻で区切りごとに読んで範囲で切る、設定の引き継ぎ、メーターの輪。
+- `--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (上の曲)、`carve-sync-tests`、`cargo test`、`./run.sh --check`。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、上の曲を書き出して、オーディオスレッドで Rust が確保しないこと。
+
+#### 残り
+
+- Ducker: トリガーの時刻 (`LiveSync::syncDuckerTriggers` が Shared に入れる) を `"settings"` の `"events"` で渡し、`secondsSinceTrigger` をメーターの 2 つ目にすれば native にできる。
+- 外部プラグインの遅延: 止めた (enabled でない) 外部プラグインは、前の C++ はずれに数えず、Rust はミックスの位置合わせと同じく数える。止めた外部プラグインのあとにオートメーションのあるエフェクトがあるときだけ違う。
+- 楽器 (generator) の native 化は、まだ。楽器は MIDI、Shared の中身 (サンプラーの音、SF2、ループ、UTAU の断片) を C++ が渡しているので、エフェクトより手間がかかる。

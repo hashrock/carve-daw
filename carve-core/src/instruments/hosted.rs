@@ -66,6 +66,20 @@ pub struct CarveInstrumentHost {
     /// Carve's (a VST3 or AU), which may allocate on the audio thread. None:
     /// every instance is taken to be external.
     pub external: Option<unsafe extern "C" fn(instance: *mut c_void) -> i32>,
+    /// For a native effect (`{ "type": "native", ... }`, see `native`): the
+    /// host's live values of its parameters, and where its meters go, for
+    /// the effect the spec names. Called where the effect is made; the
+    /// binding lives until `unbind`. Null: the host has no such effect (it
+    /// then passes its input through). None: native effects play the
+    /// values their spec gives.
+    pub bind: Option<unsafe extern "C" fn(context: *mut c_void, spec_json: *const c_char, out: *mut crate::native::CarveNativeBinding) -> *mut c_void>,
+    pub unbind: Option<unsafe extern "C" fn(binding: *mut c_void)>,
+    /// How late an effect's input is in the song, in samples (the latency
+    /// of what comes before it, and its own): what its automation and the
+    /// song time it is told trail the song by. Once prepared, and again when
+    /// a new version of the song takes the effect over (on the audio thread
+    /// then: it must only store the number). May be None.
+    pub set_delay: Option<unsafe extern "C" fn(instance: *mut c_void, samples: i64)>,
 }
 
 // SAFETY: the host promises its functions may be called from any thread the
@@ -167,6 +181,11 @@ impl Instrument for Hosted {
         });
     }
 
+    fn latency(&self) -> usize {
+        // SAFETY: a prepared instance the host created.
+        unsafe { (self.host.latency)(self.instance) as usize }
+    }
+
     fn locate(&mut self, sample: i64) {
         if let Some(locate) = self.host.locate {
             let instance = self.instance;
@@ -206,6 +225,13 @@ impl Effect for Hosted {
     fn latency(&self) -> usize {
         // SAFETY: a prepared instance the host created.
         unsafe { (self.host.latency)(self.instance) as usize }
+    }
+
+    fn set_shift(&mut self, samples: i64) {
+        if let Some(set_delay) = self.host.set_delay {
+            // SAFETY: an instance the host created; the host only stores the number.
+            unsafe { set_delay(self.instance, samples) };
+        }
     }
 }
 
