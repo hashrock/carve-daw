@@ -1,7 +1,8 @@
 //! Slate, carve-daw's subtractive synth (src/kernels/slate/Slate.cpp), ported
 //! line for line: four polyBLEP oscillators with unison, Zavalishin's
 //! state-variable filter with its own envelope, an amp envelope, one LFO,
-//! and mono / legato / poly voicing.
+//! and mono / legato / poly voicing. What sets a patch's level follows
+//! tracktion's 4OSC, which Slate took over from (see Slate.h).
 //!
 //! It is played as a ported kernel (effects::PORTS, through ffi_effects and
 //! carve-daw's kernels::RustPort), not through `instruments::create`: the
@@ -11,7 +12,6 @@
 //! to the bit (the C++ is compiled without fused multiply-add).
 
 use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
-use crate::libm::sin_cos_f32;
 
 pub const NUM_OSCILLATORS: usize = 4;
 pub const MAX_UNISON: usize = 8;
@@ -92,29 +92,22 @@ const TO_WIDTH: i32 = 3;
 
 const TWO_PI: f32 = std::f32::consts::TAU;
 const PI: f32 = std::f32::consts::PI;
-const SQRT2: f32 = std::f32::consts::SQRT_2;
 
 // Slate.cpp's constants; why each is what it is is said there.
-const OUTPUT_TRIM: f32 = 0.6;
-const ENVELOPE_SEMITONES: f32 = 72.0;
+const ENVELOPE_SEMITONES: f32 = 137.0;
 const LFO_PITCH_SEMITONES: f32 = 0.5;
 const LFO_FILTER_SEMITONES: f32 = 33.77;
 const LFO_WIDTH: f32 = 0.343;
 const BEND_RANGE: f32 = 2.0;
-const OVERSHOOT: f32 = 1.3;
+const NOISE_LEVEL: f32 = 0.173_205_08;
+const ANALOG_ATTACK_OVERSHOOT: f32 = 0.606_530_66;
+const ANALOG_FALL_OVERSHOOT: f32 = 0.006_737_947;
+const PLAIN_OVERSHOOT: f32 = 1.584_893_2e-5;
+const BUTTERWORTH_Q: f32 = 0.707_106_78;
 
 /// Pitches, cutoffs and the LFO move every this many samples, on a grid
 /// counted from the start, as in the C++.
 const CHUNK: usize = 16;
-
-fn unison_position(index: usize, count: usize) -> f32 {
-    if count <= 1 { 0.0 } else { 2.0 * index as f32 / (count - 1) as f32 - 1.0 }
-}
-
-fn start_phase(oscillator: usize, index: usize) -> f64 {
-    let x = index as f64 * 0.618_033_988_749_894_9 + oscillator as f64 * 0.1376;
-    x - x.floor()
-}
 
 fn note_to_hz(note: f32) -> f32 {
     440.0 * ((note - 69.0) * (1.0 / 12.0)).exp2()
@@ -123,6 +116,24 @@ fn note_to_hz(note: f32) -> f32 {
 /// kernels::dbToGain, below -99.5 dB silence.
 fn db_to_level(db: f32) -> f32 {
     if db <= -99.5 { 0.0 } else { 10.0f32.powf(db * (1.0 / 20.0)) }
+}
+
+/// A note-on's velocity as 4OSC read it (juce::MPEValue::from7BitInt, then
+/// asUnsignedFloat).
+fn velocity_from(midi_velocity: i32) -> f32 {
+    let as_14_bit = if midi_velocity <= 64 {
+        midi_velocity << 7
+    } else {
+        ((midi_velocity - 64) as f32 * 8191.0 / 63.0) as i32 + 8192
+    };
+    as_14_bit as f32 / 16383.0
+}
+
+/// 4OSC's velocity curve, blended towards full level as far as the
+/// sensitivity is below 1.
+fn velocity_to_gain(velocity: f32, sensitivity: f32) -> f32 {
+    let v = velocity * sensitivity + 1.0 - sensitivity;
+    jlimit(0.0f32, 1.0, v * 25.0f32.powf(v) * 0.04)
 }
 
 /// The correction a polyBLEP adds around a step of 2 at phase 0.
@@ -138,11 +149,15 @@ fn blep(mut t: f32, dt: f32) -> f32 {
     0.0
 }
 
-fn next_noise(state: &mut u32) -> f32 {
+fn next_bits(state: &mut u32) -> u32 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
     *state ^= *state << 5;
-    *state as f32 * (2.0f32 / 4_294_967_295.0) - 1.0
+    *state
+}
+
+fn next_noise(state: &mut u32) -> f32 {
+    next_bits(state) as f32 * (2.0f32 / 4_294_967_295.0) - 1.0
 }
 
 fn oscillate(wave: i32, phase: f32, dt: f32, width: f32, noise: &mut u32) -> f32 {
@@ -157,7 +172,7 @@ fn oscillate(wave: i32, phase: f32, dt: f32, width: f32, noise: &mut u32) -> f32
         }
         WAVE_SAW => 2.0 * phase - 1.0 - blep(phase, dt),
         WAVE_TRIANGLE => 1.0 - 4.0 * (phase - 0.5).abs(),
-        WAVE_NOISE => next_noise(noise),
+        WAVE_NOISE => next_noise(noise) * NOISE_LEVEL,
         _ => 0.0,
     }
 }
@@ -180,38 +195,33 @@ enum Stage {
 struct Envelope {
     stage: Stage,
     level: f32,
-    /// The level a linear release falls from.
-    release_from: f32,
 }
 
 impl Envelope {
-    fn start(&mut self) {
-        self.stage = Stage::Attack;
-    }
-
-    fn stop(&mut self) {
-        if self.stage != Stage::Idle {
-            self.stage = Stage::Release;
-            self.release_from = self.level;
-        }
-    }
-
     fn is_on(&self) -> bool {
         self.stage != Stage::Idle
     }
 }
 
-/// One time's worth of envelope arithmetic, worked out once a chunk.
+/// The amp envelope's arithmetic for one set of times: one-pole curves.
 #[derive(Clone, Copy)]
-struct EnvelopeRates {
+struct AmpRates {
     attack_coeff: f32,
-    attack_step: f32,
+    attack_offset: f32,
     decay_coeff: f32,
-    decay_step: f32,
+    decay_offset: f32,
     release_coeff: f32,
-    release_step: f32,
+    release_offset: f32,
     sustain: f32,
-    analog: bool,
+}
+
+/// The filter envelope's: straight lines, each segment's step a sample.
+#[derive(Clone, Copy)]
+struct FilterRates {
+    attack: f32,
+    decay: f32,
+    release: f32,
+    sustain: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -234,6 +244,8 @@ struct Voice {
 
     pitch: f32,
     target_pitch: f32,
+    /// Semitones a sample, while gliding.
+    glide_step: f32,
 
     phase: [[f64; MAX_UNISON]; NUM_OSCILLATORS],
     noise: u32,
@@ -245,10 +257,11 @@ struct Voice {
     increment: [[f32; MAX_UNISON]; NUM_OSCILLATORS],
     gain_left: [[f32; MAX_UNISON]; NUM_OSCILLATORS],
     gain_right: [[f32; MAX_UNISON]; NUM_OSCILLATORS],
-    a1: f32,
-    a2: f32,
-    a3: f32,
-    k: f32,
+    /// Per filter stage.
+    a1: [f32; 2],
+    a2: [f32; 2],
+    a3: [f32; 2],
+    k: [f32; 2],
     stale: bool,
 }
 
@@ -264,6 +277,7 @@ impl Default for Voice {
             cut: false,
             pitch: 60.0,
             target_pitch: 60.0,
+            glide_step: 0.0,
             phase: [[0.0; MAX_UNISON]; NUM_OSCILLATORS],
             noise: 1,
             amp: Envelope::default(),
@@ -272,10 +286,10 @@ impl Default for Voice {
             increment: [[0.0; MAX_UNISON]; NUM_OSCILLATORS],
             gain_left: [[0.0; MAX_UNISON]; NUM_OSCILLATORS],
             gain_right: [[0.0; MAX_UNISON]; NUM_OSCILLATORS],
-            a1: 0.0,
-            a2: 0.0,
-            a3: 0.0,
-            k: 2.0,
+            a1: [0.0; 2],
+            a2: [0.0; 2],
+            a3: [0.0; 2],
+            k: [2.0; 2],
             stale: true,
         }
     }
@@ -300,6 +314,8 @@ pub struct Slate {
     /// The random wave's current step.
     lfo_held: f32,
     lfo_noise: u32,
+    /// Where each note's oscillators start.
+    phase_noise: u32,
 
     /// Smoothed towards masterLevel; negative until the first block.
     master_gain: f32,
@@ -307,16 +323,10 @@ pub struct Slate {
 
 impl Default for Slate {
     fn default() -> Self {
-        // Phases run on from note to note; where they start is fixed, so a
-        // render is the same every time.
+        // Each voice's noise starts somewhere of its own, the same every time.
         let mut voices = Box::new([Voice::default(); MAX_VOICES]);
         let mut seed: u32 = 0x9e37_79b9;
         for voice in voices.iter_mut() {
-            for (o, phases) in voice.phase.iter_mut().enumerate() {
-                for (u, p) in phases.iter_mut().enumerate() {
-                    *p = start_phase(o, u);
-                }
-            }
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             voice.noise = seed | 1;
         }
@@ -333,6 +343,7 @@ impl Default for Slate {
             lfo_phase: 0.0,
             lfo_held: 0.0,
             lfo_noise: 0x2545_f491,
+            phase_noise: 0x6c8e_9cf5,
             master_gain: -1.0,
         }
     }
@@ -343,50 +354,59 @@ impl Slate {
         round_f32(p[VOICE_MODE]) != POLY
     }
 
-    fn rates_for(&self, attack_seconds: f32, decay_seconds: f32, sustain_level: f32, release_seconds: f32, analog: bool) -> EnvelopeRates {
+    fn amp_rates_for(&self, attack_seconds: f32, decay_seconds: f32, sustain_level: f32, release_seconds: f32, analog: bool) -> AmpRates {
         let sr = self.sample_rate as f32;
         let samples = |s: f32| jmax(1.0f32, s * sr);
-        let attack_rate = (OVERSHOOT / (OVERSHOOT - 1.0)).ln() / samples(attack_seconds);
-        EnvelopeRates {
-            analog,
+        let attack_overshoot = if analog { ANALOG_ATTACK_OVERSHOOT } else { PLAIN_OVERSHOOT };
+        let fall_overshoot = if analog { ANALOG_FALL_OVERSHOOT } else { PLAIN_OVERSHOOT };
+        let coefficient = |overshoot: f32, seconds: f32| (-((1.0 + overshoot) / overshoot).ln() / samples(seconds)).exp();
+
+        let attack_coeff = coefficient(attack_overshoot, attack_seconds);
+        let decay_coeff = coefficient(fall_overshoot, decay_seconds);
+        let release_coeff = coefficient(fall_overshoot, release_seconds);
+        AmpRates {
             sustain: sustain_level,
-            attack_coeff: (-attack_rate).exp(),
-            decay_coeff: (-6.9 / samples(decay_seconds)).exp(),
-            release_coeff: (-6.9 / samples(release_seconds)).exp(),
-            attack_step: 1.0 / samples(attack_seconds),
-            decay_step: (1.0 - sustain_level) / samples(decay_seconds),
-            release_step: 1.0 / samples(release_seconds),
+            attack_coeff,
+            attack_offset: (1.0 + attack_overshoot) * (1.0 - attack_coeff),
+            decay_coeff,
+            decay_offset: (sustain_level - fall_overshoot) * (1.0 - decay_coeff),
+            release_coeff,
+            release_offset: -fall_overshoot * (1.0 - release_coeff),
         }
     }
 
-    fn step(e: &mut Envelope, r: &EnvelopeRates) -> f32 {
+    fn filter_rates_for(&self, p: &[f32]) -> FilterRates {
+        let sr = self.sample_rate;
+        let per_sample = |seconds: f32| if seconds > 0.0 { (1.0 / (f64::from(seconds) * sr)) as f32 } else { 0.0 };
+        FilterRates {
+            attack: per_sample(p[FILTER_ATTACK]),
+            decay: per_sample(p[FILTER_DECAY]),
+            release: per_sample(p[FILTER_RELEASE]),
+            sustain: p[FILTER_SUSTAIN] * 0.01,
+        }
+    }
+
+    fn step_amp(e: &mut Envelope, r: &AmpRates) -> f32 {
         match e.stage {
             Stage::Idle => return 0.0,
             Stage::Attack => {
-                e.level = if r.analog { OVERSHOOT + (e.level - OVERSHOOT) * r.attack_coeff } else { e.level + r.attack_step };
+                e.level = r.attack_offset + e.level * r.attack_coeff;
                 if e.level >= 1.0 {
                     e.level = 1.0;
                     e.stage = Stage::Decay;
                 }
             }
             Stage::Decay => {
-                if r.analog {
-                    e.level = r.sustain + (e.level - r.sustain) * r.decay_coeff;
-                    if e.level - r.sustain < 1.0e-4 {
-                        e.stage = Stage::Sustain;
-                    }
-                } else {
-                    e.level -= r.decay_step;
-                    if e.level <= r.sustain {
-                        e.level = r.sustain;
-                        e.stage = Stage::Sustain;
-                    }
+                e.level = r.decay_offset + e.level * r.decay_coeff;
+                if e.level <= r.sustain {
+                    e.level = r.sustain;
+                    e.stage = Stage::Sustain;
                 }
             }
             Stage::Sustain => e.level = r.sustain,
             Stage::Release => {
-                e.level = if r.analog { e.level * r.release_coeff } else { e.level - r.release_step * e.release_from };
-                if e.level <= 1.0e-4 {
+                e.level = r.release_offset + e.level * r.release_coeff;
+                if e.level <= 0.0 {
                     e.level = 0.0;
                     e.stage = Stage::Idle;
                 }
@@ -395,7 +415,77 @@ impl Slate {
         e.level
     }
 
+    fn step_filter(e: &mut Envelope, r: &FilterRates) -> f32 {
+        match e.stage {
+            Stage::Idle => return 0.0,
+            Stage::Attack => {
+                e.level += r.attack;
+                if e.level >= 1.0 {
+                    e.level = 1.0;
+                    e.stage = if r.decay > 0.0 { Stage::Decay } else { Stage::Sustain };
+                }
+            }
+            Stage::Decay => {
+                e.level -= r.decay;
+                if e.level <= r.sustain {
+                    e.level = r.sustain;
+                    e.stage = Stage::Sustain;
+                }
+            }
+            Stage::Sustain => e.level = r.sustain,
+            Stage::Release => {
+                e.level -= r.release;
+                if e.level <= 0.0 {
+                    e.level = 0.0;
+                    e.stage = Stage::Idle;
+                }
+            }
+        }
+        e.level
+    }
+
+    /// A segment of no time is skipped, from wherever the envelope is.
+    fn start_filter(e: &mut Envelope, r: &FilterRates) {
+        if r.attack > 0.0 {
+            e.stage = Stage::Attack;
+        } else if r.decay > 0.0 {
+            e.stage = Stage::Decay;
+            e.level = 1.0;
+        } else if r.sustain > 0.0 {
+            e.stage = Stage::Sustain;
+            e.level = r.sustain;
+        } else if r.release > 0.0 {
+            e.stage = Stage::Release;
+        } else {
+            *e = Envelope::default();
+        }
+    }
+
+    fn stop_voice(voice: &mut Voice, filter_rates: &FilterRates) {
+        // A silent amp envelope has nothing to release.
+        voice.amp.stage = if voice.amp.level > 0.0 { Stage::Release } else { Stage::Idle };
+        if filter_rates.release > 0.0 {
+            voice.filter_env.stage = Stage::Release;
+        } else {
+            voice.filter_env = Envelope::default();
+        }
+    }
+
+    /// Glide as 4OSC's: a straight line in pitch, in the Glide time.
+    fn glide_to(voice: &mut Voice, note: i32, slide: bool, p: &[f32], sample_rate: f64) {
+        voice.target_pitch = note as f32;
+        let glide_ms = p[GLIDE];
+        if slide && glide_ms > 0.0 {
+            voice.glide_step = (voice.target_pitch - voice.pitch) / jmax(1.0f32, glide_ms * 0.001 * sample_rate as f32);
+        } else {
+            voice.pitch = voice.target_pitch;
+            voice.glide_step = 0.0;
+        }
+    }
+
     fn start_voice(&mut self, index: usize, note: i32, velocity: f32, glide_from_current: bool, p: &[f32]) {
+        let filter_rates = self.filter_rates_for(p);
+        let sample_rate = self.sample_rate;
         let age = self.next_age;
         self.next_age = self.next_age.wrapping_add(1);
         let voice = &mut self.voices[index];
@@ -407,16 +497,19 @@ impl Slate {
         voice.held = true;
         voice.sustained = false;
         voice.cut = false;
-        voice.target_pitch = note as f32;
+        Self::glide_to(voice, note, glide_from_current && was_sounding, p, sample_rate);
 
-        if !(glide_from_current && was_sounding && p[GLIDE] > 0.0) {
-            voice.pitch = note as f32;
+        // A note from silence starts its oscillators at random phases, as 4OSC's did.
+        if !was_sounding {
+            for phase in voice.phase.iter_mut().flatten() {
+                *phase = f64::from(next_bits(&mut self.phase_noise)) / 4_294_967_296.0;
+            }
         }
 
         // From wherever the envelopes are: a stolen or retriggered voice
         // picks up where it was.
-        voice.amp.start();
-        voice.filter_env.start();
+        voice.amp.stage = Stage::Attack;
+        Self::start_filter(&mut voice.filter_env, &filter_rates);
         voice.active = true;
         voice.stale = true;
     }
@@ -430,19 +523,8 @@ impl Slate {
             self.held_notes[self.num_held] = note;
             self.num_held += 1;
 
-            let voice = &mut self.voices[0];
-            let overlapping = voice.active && voice.held;
-
-            if overlapping && round_f32(p[VOICE_MODE]) == LEGATO {
-                voice.note = note;
-                voice.target_pitch = note as f32;
-                if p[GLIDE] <= 0.0 {
-                    voice.pitch = note as f32;
-                }
-                voice.stale = true;
-                return;
-            }
-
+            // A new key: glide, and the envelopes again from where they are,
+            // at the new velocity, as 4OSC's legato did.
             self.start_voice(0, note, velocity, true, p);
             return;
         }
@@ -493,12 +575,10 @@ impl Slate {
                 // Back to the key still held, as a monosynth does.
                 let previous = self.held_notes[self.num_held - 1];
                 if round_f32(p[VOICE_MODE]) == LEGATO {
+                    let sample_rate = self.sample_rate;
                     let voice = &mut self.voices[0];
                     voice.note = previous;
-                    voice.target_pitch = previous as f32;
-                    if p[GLIDE] <= 0.0 {
-                        voice.pitch = previous as f32;
-                    }
+                    Self::glide_to(voice, previous, true, p, sample_rate);
                     voice.stale = true;
                 } else {
                     let velocity = self.voices[0].velocity;
@@ -508,13 +588,13 @@ impl Slate {
             }
 
             let pedal = self.pedal_down;
+            let filter_rates = self.filter_rates_for(p);
             let voice = &mut self.voices[0];
             voice.held = false;
             if pedal {
                 voice.sustained = true;
             } else {
-                voice.amp.stop();
-                voice.filter_env.stop();
+                Self::stop_voice(voice, &filter_rates);
             }
             return;
         }
@@ -529,26 +609,26 @@ impl Slate {
 
         if let Some(i) = oldest {
             let pedal = self.pedal_down;
+            let filter_rates = self.filter_rates_for(p);
             let voice = &mut self.voices[i];
             voice.held = false;
             if pedal {
                 voice.sustained = true;
             } else {
-                voice.amp.stop();
-                voice.filter_env.stop();
+                Self::stop_voice(voice, &filter_rates);
             }
         }
     }
 
-    fn release_all(&mut self, quickly: bool) {
+    fn release_all(&mut self, quickly: bool, p: &[f32]) {
         self.num_held = 0;
         self.pedal_down = false;
+        let filter_rates = self.filter_rates_for(p);
         for voice in self.voices.iter_mut().filter(|v| v.active) {
             voice.cut = voice.cut || quickly;
             voice.held = false;
             voice.sustained = false;
-            voice.amp.stop();
-            voice.filter_env.stop();
+            Self::stop_voice(voice, &filter_rates);
         }
     }
 
@@ -557,7 +637,7 @@ impl Slate {
         let [d0, d1, d2] = [m.data[0], m.data[1], m.data[2]];
         let kind = d0 & 0xf0;
         if kind == 0x90 && d2 != 0 {
-            self.note_on(i32::from(d1), f32::from(d2) * (1.0f32 / 127.0), p);
+            self.note_on(i32::from(d1), velocity_from(i32::from(d2)), p);
         } else if kind == 0x80 || (kind == 0x90 && d2 == 0) {
             self.note_off(i32::from(d1), p);
         } else if kind == 0xe0 {
@@ -570,13 +650,13 @@ impl Slate {
             self.pedal_down = true;
         } else if kind == 0xb0 && d1 == 0x40 {
             self.pedal_down = false;
+            let filter_rates = self.filter_rates_for(p);
             for voice in self.voices.iter_mut().filter(|v| v.active && v.sustained) {
                 voice.sustained = false;
-                voice.amp.stop();
-                voice.filter_env.stop();
+                Self::stop_voice(voice, &filter_rates);
             }
         } else if kind == 0xb0 && (d1 == 123 || d1 == 120) {
-            self.release_all(d1 == 120);
+            self.release_all(d1 == 120, p);
         }
     }
 
@@ -625,6 +705,11 @@ impl Slate {
             // The stack shares the oscillator's level: wider, not louder.
             let gain = db_to_level(p[oscillator(o, LEVEL)]) / count as f32;
 
+            // 4OSC's unison: Detune semitones from lowest to highest, the
+            // voices by turns right and left of the centre by Spread.
+            let lowest = base - detune_semis * 0.5;
+            let step_semis = if count > 1 { detune_semis / (count - 1) as f32 } else { 0.0 };
+
             for u in 0..MAX_UNISON {
                 if u >= count {
                     voice.increment[o][u] = 0.0;
@@ -633,16 +718,14 @@ impl Slate {
                     continue;
                 }
 
-                let position = unison_position(u, count);
-                voice.increment[o][u] = jmin(0.45f32, note_to_hz(base + detune_semis * position) / sr);
+                let note = if count > 1 { lowest + step_semis * u as f32 } else { base };
+                voice.increment[o][u] = jmin(0.45f32, note_to_hz(note) / sr);
 
-                // Equal power. The C++ compiler turns the cos and sin of
-                // one angle into one sincos call: so does this.
-                let panned = jlimit(-1.0f32, 1.0, centre + spread_amount * position);
-                let angle = (panned + 1.0) * 0.25 * PI;
-                let (sin, cos) = sin_cos_f32(angle);
-                voice.gain_left[o][u] = gain * cos * SQRT2;
-                voice.gain_right[o][u] = gain * sin * SQRT2;
+                // 4OSC's pan law: straight lines, unity in the middle.
+                let side = if count > 1 { jlimit(-1.0f32, 1.0, if u % 2 == 0 { spread_amount } else { -spread_amount }) } else { 0.0 };
+                let panned = jlimit(-1.0f32, 1.0, centre + side);
+                voice.gain_left[o][u] = gain * (1.0 - panned);
+                voice.gain_right[o][u] = gain * (1.0 + panned);
             }
         }
 
@@ -654,37 +737,31 @@ impl Slate {
             + envelope_depth * voice.filter_env.level
             + p[FILTER_KEY] * 0.01 * (voice.pitch - 60.0)
             + if target == TO_FILTER { lfo * LFO_FILTER_SEMITONES } else { 0.0 };
-        let hz = jlimit(16.0f32, sr * 0.45, note_to_hz(cutoff_note));
+        let hz = jlimit(8.0f32, sr * 0.45, note_to_hz(cutoff_note));
 
-        // Zavalishin's state-variable filter.
+        // Zavalishin's state-variable filter, k = 1 / Q with 4OSC's Q.
         let g = (PI * hz / sr).tan();
-        voice.k = 2.0 - 1.96 * jlimit(0.0f32, 1.0, p[FILTER_RESONANCE] * 0.01);
-        voice.a1 = 1.0 / (1.0 + g * (g + voice.k));
-        voice.a2 = g * voice.a1;
-        voice.a3 = g * voice.a2;
+        voice.k[0] = (1.0 - jlimit(0.0f32, 1.0, p[FILTER_RESONANCE] * 0.01) * 0.99) / BUTTERWORTH_Q;
+        voice.k[1] = 1.0 / BUTTERWORTH_Q;
+        for st in 0..2 {
+            voice.a1[st] = 1.0 / (1.0 + g * (g + voice.k[st]));
+            voice.a2[st] = g * voice.a1[st];
+            voice.a3[st] = g * voice.a2[st];
+        }
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32], p: &[f32], bpm: f64) {
         let num_samples = left.len();
         let analog = p[AMP_ANALOG] >= 0.5;
-        let amp_rates = self.rates_for(p[AMP_ATTACK], p[AMP_DECAY], p[AMP_SUSTAIN] * 0.01, p[AMP_RELEASE], analog);
-        let cut_rates = self.rates_for(p[AMP_ATTACK], p[AMP_DECAY], p[AMP_SUSTAIN] * 0.01, 0.005, analog);
-        let filter_rates = self.rates_for(
-            jmax(0.001f32, p[FILTER_ATTACK]),
-            jmax(0.001f32, p[FILTER_DECAY]),
-            p[FILTER_SUSTAIN] * 0.01,
-            jmax(0.001f32, p[FILTER_RELEASE]),
-            true,
-        );
+        let amp_rates = self.amp_rates_for(p[AMP_ATTACK], p[AMP_DECAY], p[AMP_SUSTAIN] * 0.01, p[AMP_RELEASE], analog);
+        let cut_rates = self.amp_rates_for(p[AMP_ATTACK], p[AMP_DECAY], p[AMP_SUSTAIN] * 0.01, 0.005, analog);
+        let filter_rates = self.filter_rates_for(p);
 
         let kind = round_f32(p[FILTER_TYPE]);
         let stages = if round_f32(p[FILTER_SLOPE]) >= 24 { 2 } else { 1 };
         let velocity_share = p[AMP_VELOCITY] * 0.01;
         let target = round_f32(p[LFO_DESTINATION]);
 
-        // Glide: a one-pole slide whose time constant is the Glide setting.
-        let glide_ms = p[GLIDE];
-        let glide_coeff = if glide_ms > 0.0 { (-1.0 / (glide_ms * 0.001 * self.sample_rate as f32)).exp() } else { 0.0 };
 
         let mut waves = [0i32; NUM_OSCILLATORS];
         let mut widths = [0.0f32; NUM_OSCILLATORS];
@@ -717,7 +794,13 @@ impl Slate {
                 }
 
                 if chunk_starts {
-                    voice.pitch = voice.target_pitch + (voice.pitch - voice.target_pitch) * glide_coeff.powf(CHUNK as f32);
+                    if voice.glide_step != 0.0 {
+                        voice.pitch += voice.glide_step * CHUNK as f32;
+                        if if voice.glide_step > 0.0 { voice.pitch >= voice.target_pitch } else { voice.pitch <= voice.target_pitch } {
+                            voice.pitch = voice.target_pitch;
+                            voice.glide_step = 0.0;
+                        }
+                    }
                     voice.stale = true;
                 }
 
@@ -726,7 +809,7 @@ impl Slate {
                     voice.stale = false;
                 }
 
-                let velocity_gain = 1.0 - velocity_share + velocity_share * voice.velocity;
+                let velocity_gain = velocity_to_gain(voice.velocity, velocity_share);
 
                 for s in 0..n {
                     let mut l = 0.0f32;
@@ -755,32 +838,41 @@ impl Slate {
                         }
                     }
 
+                    // Velocity before the filter, as in 4OSC.
+                    l *= velocity_gain;
+                    r *= velocity_gain;
+
                     if kind != FILTER_OFF {
                         let mut io = [l, r];
                         for (c, sample) in io.iter_mut().enumerate() {
                             for st in 0..stages {
+                                // Between the two of a 24 dB pair, 4OSC clipped at full scale.
+                                if st > 0 {
+                                    *sample = jlimit(-1.0f32, 1.0, *sample);
+                                }
+
                                 let ic1 = voice.filter.ic1[st][c];
                                 let ic2 = voice.filter.ic2[st][c];
                                 let x = *sample;
                                 let v3 = x - ic2;
-                                let v1 = voice.a1 * ic1 + voice.a2 * v3;
-                                let v2 = ic2 + voice.a2 * ic1 + voice.a3 * v3;
+                                let v1 = voice.a1[st] * ic1 + voice.a2[st] * v3;
+                                let v2 = ic2 + voice.a2[st] * ic1 + voice.a3[st] * v3;
                                 voice.filter.ic1[st][c] = 2.0 * v1 - ic1;
                                 voice.filter.ic2[st][c] = 2.0 * v2 - ic2;
 
                                 *sample = match kind {
                                     LOW_PASS => v2,
-                                    HIGH_PASS => x - voice.k * v1 - v2,
-                                    BAND_PASS => v1,
-                                    _ => x - voice.k * v1,
+                                    HIGH_PASS => x - voice.k[st] * v1 - v2,
+                                    BAND_PASS => voice.k[st] * v1,
+                                    _ => x - voice.k[st] * v1,
                                 };
                             }
                         }
                         [l, r] = io;
                     }
 
-                    Self::step(&mut voice.filter_env, &filter_rates);
-                    let gain = Self::step(&mut voice.amp, if voice.cut { &cut_rates } else { &amp_rates }) * velocity_gain;
+                    Self::step_filter(&mut voice.filter_env, &filter_rates);
+                    let gain = Self::step_amp(&mut voice.amp, if voice.cut { &cut_rates } else { &amp_rates });
 
                     left[done + s] += l * gain;
                     right[done + s] += r * gain;
@@ -846,7 +938,7 @@ impl KernelEffect for Slate {
         }
 
         if ctx.all_notes_off {
-            self.release_all(true);
+            self.release_all(true, p);
         }
 
         // Up to each event, then the event.
@@ -860,7 +952,7 @@ impl KernelEffect for Slate {
         self.render_span(channels, done, num_samples, p, ctx.bpm);
 
         // Master level, slid across the block so a moving knob does not step.
-        let target_gain = db_to_level(p[MASTER_LEVEL]) * OUTPUT_TRIM;
+        let target_gain = db_to_level(p[MASTER_LEVEL]);
         let start_gain = if self.master_gain < 0.0 { target_gain } else { self.master_gain };
         let slope = (target_gain - start_gain) / jmax(1, num_samples as i32) as f32;
         for c in channels.iter_mut().take(2) {

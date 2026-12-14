@@ -22,8 +22,11 @@ namespace carve::kernels::slate
 //
 // Written here from the textbook pieces, none of 4OSC's code: polyBLEP
 // oscillators, Zavalishin's topology-preserving state-variable filter (two in
-// series for 24 dB), and envelopes that are one-pole curves ("analog") or
-// straight lines.
+// series for 24 dB), an amp envelope of one-pole curves and a straight-line
+// filter envelope. What sets how loud a patch is follows 4OSC's laws, so a
+// song from before the switch plays at the level it had: the velocity curve,
+// the pan and unison law, the filter's Q, the envelopes' shapes, the filter
+// envelope's range and the noise level (each where it is used, in Slate.cpp).
 class Slate
 {
 public:
@@ -72,18 +75,22 @@ private:
         enum Stage { idle, attack, decay, sustain, release };
         Stage stage = idle;
         float level = 0.0f;
-        float releaseFrom = 0.0f;   // the level a linear release falls from
 
-        void start()    { stage = attack; }
-        void stop()     { if (stage != idle) { stage = release; releaseFrom = level; } }
         bool isOn() const  { return stage != idle; }
     };
 
-    // One time's worth of envelope arithmetic, worked out once a chunk.
-    struct EnvelopeRates
+    // The amp envelope's arithmetic for one set of times, worked out once a
+    // render: each segment is a one-pole curve aimed past where it ends.
+    struct AmpRates
     {
-        float attackCoeff, attackStep, decayCoeff, decayStep, releaseCoeff, releaseStep, sustain;
-        bool analog;
+        float attackCoeff, attackOffset, decayCoeff, decayOffset, releaseCoeff, releaseOffset, sustain;
+    };
+
+    // The filter envelope's: straight lines, each segment's step a sample
+    // (full scale over its time) and the level it holds.
+    struct FilterRates
+    {
+        float attack, decay, release, sustain;
     };
 
     struct Filter
@@ -101,6 +108,7 @@ private:
         bool cut = false;   // let go by an all-notes-off: a quick release, whatever the knob says
 
         float pitch = 60.0f, targetPitch = 60.0f;   // glides from one to the other
+        float glideStep = 0.0f;                      // semitones a sample, while gliding
 
         std::array<std::array<double, maxUnison>, numOscillators> phase {};
         std::uint32_t noise = 1;
@@ -111,7 +119,8 @@ private:
         // Each oscillator's unison voices' increments and pans, refreshed a chunk at a time.
         std::array<std::array<float, maxUnison>, numOscillators> increment {};
         std::array<std::array<float, maxUnison>, numOscillators> gainLeft {}, gainRight {};
-        float a1 = 0.0f, a2 = 0.0f, a3 = 0.0f, k = 2.0f;
+        // Per filter stage: the second of a 24 dB pair has no resonance.
+        float a1[2] {}, a2[2] {}, a3[2] {}, k[2] { 2.0f, 2.0f };
         bool stale = true;   // to be refreshed before its next sample
     };
 
@@ -125,14 +134,19 @@ private:
     void handle (const juce::MidiMessage&, const ProcessBlock&) noexcept;
     void noteOn (int note, float velocity, const ProcessBlock&) noexcept;
     void noteOff (int note, const ProcessBlock&) noexcept;
-    void releaseAll (bool quickly) noexcept;
+    void releaseAll (bool quickly, const ProcessBlock&) noexcept;
     void startVoice (Voice&, int note, float velocity, bool glideFromCurrent, const ProcessBlock&) noexcept;
+    void glideTo (Voice&, int note, bool slide, const ProcessBlock&) const noexcept;
     void render (float* left, float* right, int numSamples, const ProcessBlock&) noexcept;
     void refresh (Voice&, const ProcessBlock&, float lfo) noexcept;
     float advanceLfo (const ProcessBlock&, int numSamples) noexcept;
-    EnvelopeRates ratesFor (float attackSeconds, float decaySeconds, float sustainLevel,
-                            float releaseSeconds, bool analog) const noexcept;
-    static float step (Envelope&, const EnvelopeRates&) noexcept;
+    AmpRates ampRatesFor (float attackSeconds, float decaySeconds, float sustainLevel,
+                          float releaseSeconds, bool analog) const noexcept;
+    FilterRates filterRatesFor (const ProcessBlock&) const noexcept;
+    static float step (Envelope&, const AmpRates&) noexcept;
+    static float step (Envelope&, const FilterRates&) noexcept;
+    static void start (Envelope&, const FilterRates&) noexcept;
+    void stopVoice (Voice&, const ProcessBlock&) const noexcept;
     bool isMonophonic (const ProcessBlock&) const noexcept;
 
     double sampleRate = 44100.0;
@@ -149,6 +163,7 @@ private:
     double lfoPhase = 0.0;
     float lfoHeld = 0.0f;   // the random wave's current step
     std::uint32_t lfoNoise = 0x2545f491u;
+    std::uint32_t phaseNoise = 0x6c8e9cf5u;   // where each note's oscillators start
 
     float masterGain = -1.0f;   // smoothed towards masterLevel; negative until the first block
 };

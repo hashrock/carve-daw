@@ -143,6 +143,7 @@ run_checks() {
             check_step "carve-render --check-note-offs" "$render" --check-note-offs
             check_step "carve-render --check-core-export" "$render" --check-core-export
             check_step "carve-render --check-reinitialise" "$render" --check-reinitialise
+            check_step "carve-render --check-slate-level" "$render" --check-slate-level
         fi
 
         # Its own build (build-fuzz-replay: the model sources and a cut-down

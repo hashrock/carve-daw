@@ -148,7 +148,7 @@ Slate は、Carve のいちばん基本のシンセサイザーです。
   <dt>Velocity</dt>
   <dd>弾く強さで音量がどれだけ変わるか。0 にすると、いつも同じ大きさで鳴ります。</dd>
   <dt>Analog</dt>
-  <dd>オンにすると、音量の変わり方がアナログシンセのような自然な曲線になります。オフでは直線的に変わります。</dd>
+  <dd>オンにすると、音量の変わり方がアナログシンセのような丸い曲線になります。オフでは、変わり始めが速く、終わりに近づくほどゆっくりになる鋭い曲線になります。</dd>
 </dl>
 <p>
   <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":3,"detune1":0.1,"spread1":60,"filterType":1,"filterFreq":80,"filterResonance":0,"filterAmount":0,"ampAttack":0.002,"ampDecay":0.15,"ampSustain":30,"ampRelease":0.1}' data-play="60" data-length="900">短く切れる音</button>
@@ -167,7 +167,7 @@ Slate は、Carve のいちばん基本のシンセサイザーです。
   <dt>Mono</dt>
   <dd>いつも 1 音だけ。新しく押すと前の音が止まります。ベースやリードに。</dd>
   <dt>Legato</dt>
-  <dd>Mono と同じく 1 音だけですが、前の音を押したまま次を押すと、鳴り始めからやり直さずに高さだけが変わります。なめらかなフレーズに。</dd>
+  <dd>Mono と同じく 1 音だけで、次を押すとエンベロープを今の大きさからかけ直します。違うのは離したとき: 押さえたままの前の音へ、鳴らし直さずに高さだけ戻ります。なめらかなフレーズに。</dd>
   <dt>Glide</dt>
   <dd>次の音の高さへ、すっと滑っていく時間 (ポルタメント)。Mono・Legato のときに効きます。</dd>
 </dl>

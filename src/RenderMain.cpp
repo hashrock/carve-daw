@@ -83,6 +83,9 @@ void printUsage()
                  "        initialised; exits with the number of types\n"
                  "        that sound different (see tests/ReinitialiseCheck.cpp). With CARVE_REINITIALISE_DUMP=<dir>\n"
                  "        it also writes each type's renders there, to compare two builds with cmp\n"
+                 "  carve-render --check-slate-level       play Slate's default, its factory presets and old 4OSC\n"
+                 "        patches as --audition-presets does and compare their levels with what v0.34's 4OSC\n"
+                 "        played them at; exits with the number more than 0.5 dB off (see tests/PresetAudition.cpp)\n"
                  "  carve-render --check-rust-ports        play each kernel ported to carve-core through its\n"
                  "        C++ original and its Rust port and compare them sample for sample; exits with\n"
                  "        the number of types that differ (see tests/RustPortsCheck.cpp)\n"
@@ -650,6 +653,7 @@ int main (int argc, char* argv[])
                               || args[0] == "--list-device-types"
                               || args[0] == "--check-signal-path"
                               || args[0] == "--check-reinitialise"
+                              || args[0] == "--check-slate-level"
                               || args[0] == "--check-rust-ports"                    ? 1
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
@@ -793,6 +797,19 @@ int main (int argc, char* argv[])
             audition.filter = args[2];
             return audition;
         }());
+    }
+
+    if (args[0] == "--check-slate-level")
+    {
+        // The instrument as it is, as --audition-presets hears it.
+        renderMastering = false;
+
+        return carve::test::runSlateLevelCheck ([] (const carve::model::Song& song, const juce::File& file,
+                                                           double sampleRate)
+        {
+            const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
+            return renderSongToWav (song, file) == 0;
+        });
     }
 
     if (args[0] == "--sing-english")

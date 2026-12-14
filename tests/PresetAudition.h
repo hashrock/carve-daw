@@ -43,4 +43,12 @@ struct AuditionOptions
 
 int runPresetAudition (RenderSong render, const juce::File& folder, const AuditionOptions&);
 
+// Slate's level against tracktion's 4OSC, which it took over from in 0.35:
+// the default patch, every factory preset and old songs' 4OSC patches, each
+// played as --audition-presets plays it, must come out within 0.5 dB of what
+// v0.34 played them at (kept in PresetAudition.cpp, with how they were
+// measured). Returns the number of cases that do not.
+// Run by carve-render --check-slate-level.
+int runSlateLevelCheck (RenderSong render);
+
 }

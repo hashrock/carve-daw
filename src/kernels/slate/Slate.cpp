@@ -10,35 +10,30 @@ namespace
 {
     constexpr float twoPi = 6.283185307179586f;
 
-    // Under full scale for one oscillator at full level, so a chord does not
-    // run into the mixer's ceiling. Set so the factory presets come out about
-    // as loud as they did on 4OSC (carve-core/docs/README.md, "段階 2 の 9").
-    constexpr float outputTrim = 0.6f;
-
-    // How far the filter envelope at full Env Amt moves the cutoff, and what
-    // LFO 1 at full depth moves for each target: 4OSC's ranges, read off its
-    // parameters (Slate's panel used the same depths when it wrote 4OSC's
-    // matrix).
-    constexpr float envelopeSemitones = 72.0f;
+    // How far the filter envelope at full Env Amt moves the cutoff: 4OSC's
+    // range (its filterAmount times 137 semitones). And what LFO 1 at full
+    // depth moves for each target: 4OSC's ranges, read off its parameters
+    // (Slate's panel used the same depths when it wrote 4OSC's matrix).
+    constexpr float envelopeSemitones = 137.0f;
     constexpr float lfoPitchSemitones = 0.5f;
     constexpr float lfoFilterSemitones = 33.77f;
     constexpr float lfoWidth = 0.343f;
 
     constexpr float bendRange = 2.0f;
 
-    // Each unison voice's place in the stack, -1 to 1, and where its phase
-    // starts: spread evenly by the golden ratio, the same every time, so a
-    // supersaw is wide from the first note and a render is repeatable.
-    float unisonPosition (int index, int count) noexcept
-    {
-        return count <= 1 ? 0.0f : 2.0f * (float) index / (float) (count - 1) - 1.0f;
-    }
+    // Noise at 4OSC's level: its noise was Gaussian with a standard deviation
+    // of 0.1, this is uniform over +-1 (an RMS of 1 / sqrt 3), scaled to the
+    // same RMS.
+    constexpr float noiseLevel = 0.17320508f;
 
-    double startPhase (int oscillator, int index) noexcept
-    {
-        const auto x = (double) index * 0.6180339887498949 + (double) oscillator * 0.1376;
-        return x - std::floor (x);
-    }
+    // The amp envelope's curves, as 4OSC's (tracktion's ExpEnvelope): how far
+    // past its end each segment aims, as a share of full scale. "Analog"
+    // attacks aim well over the top (a capacitor charging towards a higher
+    // rail) and decays and releases just under; otherwise every segment aims
+    // 96 dB past its end, which is close to a straight line in dB.
+    constexpr float analogAttackOvershoot = 0.60653066f;   // exp (-0.5)
+    constexpr float analogFallOvershoot = 0.006737947f;    // exp (-5)
+    constexpr float plainOvershoot = 1.5848932e-5f;        // -96 dB
 
     float noteToHz (float note) noexcept
     {
@@ -48,6 +43,25 @@ namespace
     float dbToLevel (float db) noexcept
     {
         return db <= -99.5f ? 0.0f : dbToGain (db);
+    }
+
+    // A note-on's velocity, 0 to 1, as 4OSC read it: through
+    // juce::MPEValue::from7BitInt and asUnsignedFloat, which put 64 at the
+    // middle of a 14-bit range and 127 at its top.
+    float velocityFrom (int midiVelocity) noexcept
+    {
+        const auto as14Bit = midiVelocity <= 64 ? midiVelocity << 7
+                                                : (int) ((float) (midiVelocity - 64) * 8191.0f / 63.0f) + 8192;
+        return (float) as14Bit / 16383.0f;
+    }
+
+    // 4OSC's velocity curve: steep, so a soft note is much softer than its
+    // velocity says (-8 dB at 100, -12 dB at 88). Sensitivity blends it
+    // towards full level.
+    float velocityToGain (float velocity, float sensitivity) noexcept
+    {
+        const auto v = velocity * sensitivity + 1.0f - sensitivity;
+        return juce::jlimit (0.0f, 1.0f, v * std::pow (25.0f, v) * 0.04f);
     }
 
     // The correction a polyBLEP adds around a step of 2 at phase 0.
@@ -66,12 +80,17 @@ namespace
         return 0.0f;
     }
 
-    float nextNoise (std::uint32_t& state) noexcept
+    std::uint32_t nextBits (std::uint32_t& state) noexcept
     {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
-        return (float) state * (2.0f / 4294967295.0f) - 1.0f;
+        return state;
+    }
+
+    float nextNoise (std::uint32_t& state) noexcept
+    {
+        return (float) nextBits (state) * (2.0f / 4294967295.0f) - 1.0f;
     }
 
     float oscillate (int wave, float phase, float dt, float width, std::uint32_t& noise) noexcept
@@ -93,7 +112,7 @@ namespace
             case Slate::waveTriangle:
                 return 1.0f - 4.0f * std::abs (phase - 0.5f);
             case Slate::waveNoise:
-                return nextNoise (noise);
+                return nextNoise (noise) * noiseLevel;
             default:
                 return 0.0f;
         }
@@ -280,15 +299,10 @@ const layout::EditorLayout Slate::editorLayout {
 
 Slate::Slate()
 {
-    // Phases run on from note to note, as a free-running oscillator's do;
-    // where they start is fixed, so a render is the same every time.
+    // Each voice's noise starts somewhere of its own, the same every time.
     std::uint32_t seed = 0x9e3779b9u;
     for (auto& voice : voices)
     {
-        for (int o = 0; o < numOscillators; ++o)
-            for (int u = 0; u < maxUnison; ++u)
-                voice.phase[(size_t) o][(size_t) u] = startPhase (o, u);
-
         seed = seed * 1664525u + 1013904223u;
         voice.noise = seed | 1u;
     }
@@ -304,41 +318,51 @@ bool Slate::isMonophonic (const ProcessBlock& block) const noexcept
     return juce::roundToInt (block.parameters[voiceMode]) != poly;
 }
 
-Slate::EnvelopeRates Slate::ratesFor (float attackSeconds, float decaySeconds, float sustainLevel,
-                                      float releaseSeconds, bool analog) const noexcept
+Slate::AmpRates Slate::ampRatesFor (float attackSeconds, float decaySeconds, float sustainLevel,
+                                   float releaseSeconds, bool analog) const noexcept
 {
     const auto samples = [this] (float s) { return juce::jmax (1.0f, s * (float) sampleRate); };
+    const auto attackOvershoot = analog ? analogAttackOvershoot : plainOvershoot;
+    const auto fallOvershoot = analog ? analogFallOvershoot : plainOvershoot;
 
-    // An "analog" segment is a one-pole curve: the attack aims past the top
-    // (as a capacitor charging towards a higher rail) and arrives at full
-    // level in the attack time; decay and release fall to within -60 dB of
-    // where they are going in theirs.
-    constexpr float overshoot = 1.3f;
-    const auto attackRate = std::log (overshoot / (overshoot - 1.0f)) / samples (attackSeconds);
+    // Each segment covers full scale, plus its overshoot, in its time.
+    const auto coefficient = [&samples] (float overshoot, float seconds)
+    {
+        return std::exp (-std::log ((1.0f + overshoot) / overshoot) / samples (seconds));
+    };
 
-    EnvelopeRates r;
-    r.analog = analog;
+    AmpRates r;
     r.sustain = sustainLevel;
-    r.attackCoeff = std::exp (-attackRate);
-    r.decayCoeff = std::exp (-6.9f / samples (decaySeconds));
-    r.releaseCoeff = std::exp (-6.9f / samples (releaseSeconds));
-    r.attackStep = 1.0f / samples (attackSeconds);
-    r.decayStep = (1.0f - sustainLevel) / samples (decaySeconds);
-    r.releaseStep = 1.0f / samples (releaseSeconds);
+    r.attackCoeff = coefficient (attackOvershoot, attackSeconds);
+    r.attackOffset = (1.0f + attackOvershoot) * (1.0f - r.attackCoeff);
+    r.decayCoeff = coefficient (fallOvershoot, decaySeconds);
+    r.decayOffset = (sustainLevel - fallOvershoot) * (1.0f - r.decayCoeff);
+    r.releaseCoeff = coefficient (fallOvershoot, releaseSeconds);
+    r.releaseOffset = -fallOvershoot * (1.0f - r.releaseCoeff);
     return r;
 }
 
-float Slate::step (Envelope& e, const EnvelopeRates& r) noexcept
+Slate::FilterRates Slate::filterRatesFor (const ProcessBlock& block) const noexcept
 {
-    constexpr float overshoot = 1.3f;
+    const auto& p = block.parameters;
+    const auto perSample = [this] (float seconds)
+    {
+        return seconds > 0.0f ? (float) (1.0 / ((double) seconds * sampleRate)) : 0.0f;
+    };
 
+    return { perSample (p[filterAttack]), perSample (p[filterDecay]), perSample (p[filterRelease]),
+             p[filterSustain] * 0.01f };
+}
+
+float Slate::step (Envelope& e, const AmpRates& r) noexcept
+{
     switch (e.stage)
     {
         case Envelope::idle:
             return 0.0f;
 
         case Envelope::attack:
-            e.level = r.analog ? overshoot + (e.level - overshoot) * r.attackCoeff : e.level + r.attackStep;
+            e.level = r.attackOffset + e.level * r.attackCoeff;
             if (e.level >= 1.0f)
             {
                 e.level = 1.0f;
@@ -347,20 +371,11 @@ float Slate::step (Envelope& e, const EnvelopeRates& r) noexcept
             break;
 
         case Envelope::decay:
-            if (r.analog)
+            e.level = r.decayOffset + e.level * r.decayCoeff;
+            if (e.level <= r.sustain)
             {
-                e.level = r.sustain + (e.level - r.sustain) * r.decayCoeff;
-                if (e.level - r.sustain < 1.0e-4f)
-                    e.stage = Envelope::sustain;
-            }
-            else
-            {
-                e.level -= r.decayStep;
-                if (e.level <= r.sustain)
-                {
-                    e.level = r.sustain;
-                    e.stage = Envelope::sustain;
-                }
+                e.level = r.sustain;
+                e.stage = Envelope::sustain;
             }
             break;
 
@@ -369,8 +384,8 @@ float Slate::step (Envelope& e, const EnvelopeRates& r) noexcept
             break;
 
         case Envelope::release:
-            e.level = r.analog ? e.level * r.releaseCoeff : e.level - r.releaseStep * e.releaseFrom;
-            if (e.level <= 1.0e-4f)
+            e.level = r.releaseOffset + e.level * r.releaseCoeff;
+            if (e.level <= 0.0f)
             {
                 e.level = 0.0f;
                 e.stage = Envelope::idle;
@@ -379,6 +394,83 @@ float Slate::step (Envelope& e, const EnvelopeRates& r) noexcept
     }
 
     return e.level;
+}
+
+float Slate::step (Envelope& e, const FilterRates& r) noexcept
+{
+    switch (e.stage)
+    {
+        case Envelope::idle:
+            return 0.0f;
+
+        case Envelope::attack:
+            e.level += r.attack;
+            if (e.level >= 1.0f)
+            {
+                e.level = 1.0f;
+                e.stage = r.decay > 0.0f ? Envelope::decay : Envelope::sustain;
+            }
+            break;
+
+        case Envelope::decay:
+            e.level -= r.decay;
+            if (e.level <= r.sustain)
+            {
+                e.level = r.sustain;
+                e.stage = Envelope::sustain;
+            }
+            break;
+
+        case Envelope::sustain:
+            e.level = r.sustain;
+            break;
+
+        case Envelope::release:
+            e.level -= r.release;
+            if (e.level <= 0.0f)
+            {
+                e.level = 0.0f;
+                e.stage = Envelope::idle;
+            }
+            break;
+    }
+
+    return e.level;
+}
+
+// A segment of no time is skipped, from wherever the envelope is.
+void Slate::start (Envelope& e, const FilterRates& r) noexcept
+{
+    if (r.attack > 0.0f)
+        e.stage = Envelope::attack;
+    else if (r.decay > 0.0f)
+    {
+        e.stage = Envelope::decay;
+        e.level = 1.0f;
+    }
+    else if (r.sustain > 0.0f)
+    {
+        e.stage = Envelope::sustain;
+        e.level = r.sustain;
+    }
+    else if (r.release > 0.0f)
+        e.stage = Envelope::release;
+    else
+    {
+        e.stage = Envelope::idle;
+        e.level = 0.0f;
+    }
+}
+
+void Slate::stopVoice (Voice& voice, const ProcessBlock& block) const noexcept
+{
+    // A silent amp envelope has nothing to release.
+    voice.amp.stage = voice.amp.level > 0.0f ? Envelope::release : Envelope::idle;
+
+    if (filterRatesFor (block).release > 0.0f)
+        voice.filterEnv.stage = Envelope::release;
+    else
+        voice.filterEnv = {};
 }
 
 void Slate::startVoice (Voice& voice, int note, float velocity, bool glideFromCurrent, const ProcessBlock& block) noexcept
@@ -391,17 +483,41 @@ void Slate::startVoice (Voice& voice, int note, float velocity, bool glideFromCu
     voice.held = true;
     voice.sustained = false;
     voice.cut = false;
-    voice.targetPitch = (float) note;
+    glideTo (voice, note, glideFromCurrent && wasSounding, block);
 
-    if (! (glideFromCurrent && wasSounding && block.parameters[glide] > 0.0f))
-        voice.pitch = (float) note;
+    // A note from silence starts every oscillator at a random phase, as
+    // 4OSC's did: a unison stack is then as loud as its voices' powers add
+    // up to, on average, rather than whatever one fixed set of phases makes
+    // of it. A voice still sounding runs on, without a click.
+    if (! wasSounding)
+        for (auto& phases : voice.phase)
+            for (auto& phase : phases)
+                phase = (double) nextBits (phaseNoise) / 4294967296.0;
 
     // From wherever the envelopes are: a stolen or retriggered voice picks
     // up where it was rather than clicking down to silence first.
-    voice.amp.start();
-    voice.filterEnv.start();
+    voice.amp.stage = Envelope::attack;
+    start (voice.filterEnv, filterRatesFor (block));
     voice.active = true;
     voice.stale = true;
+}
+
+// Glide as 4OSC's: a straight line in pitch, from where the voice is to the
+// new note, in the Glide time.
+void Slate::glideTo (Voice& voice, int note, bool slide, const ProcessBlock& block) const noexcept
+{
+    voice.targetPitch = (float) note;
+    const auto glideMs = block.parameters[glide];
+
+    if (slide && glideMs > 0.0f)
+    {
+        voice.glideStep = (voice.targetPitch - voice.pitch) / juce::jmax (1.0f, glideMs * 0.001f * (float) sampleRate);
+    }
+    else
+    {
+        voice.pitch = voice.targetPitch;
+        voice.glideStep = 0.0f;
+    }
 }
 
 void Slate::noteOn (int note, float velocity, const ProcessBlock& block) noexcept
@@ -417,21 +533,10 @@ void Slate::noteOn (int note, float velocity, const ProcessBlock& block) noexcep
         }
         heldNotes[(size_t) numHeld++] = note;
 
-        auto& voice = voices[0];
-        const bool overlapping = voice.active && voice.held;
-
-        if (overlapping && juce::roundToInt (block.parameters[voiceMode]) == legato)
-        {
-            // Legato: the same note goes on, to the new pitch.
-            voice.note = note;
-            voice.targetPitch = (float) note;
-            if (block.parameters[glide] <= 0.0f)
-                voice.pitch = (float) note;
-            voice.stale = true;
-            return;
-        }
-
-        startVoice (voice, note, velocity, true, block);
+        // A new key, held over the last or not: the pitch glides from where
+        // it is (as far as Glide says), and the envelopes start again from
+        // where they are at the new velocity, as 4OSC's legato did.
+        startVoice (voices[0], note, velocity, true, block);
         return;
     }
 
@@ -488,9 +593,7 @@ void Slate::noteOff (int note, const ProcessBlock& block) noexcept
             if (juce::roundToInt (block.parameters[voiceMode]) == legato)
             {
                 voice.note = previous;
-                voice.targetPitch = (float) previous;
-                if (block.parameters[glide] <= 0.0f)
-                    voice.pitch = (float) previous;
+                glideTo (voice, previous, true, block);
                 voice.stale = true;
             }
             else
@@ -504,10 +607,7 @@ void Slate::noteOff (int note, const ProcessBlock& block) noexcept
         if (pedalDown)
             voice.sustained = true;
         else
-        {
-            voice.amp.stop();
-            voice.filterEnv.stop();
-        }
+            stopVoice (voice, block);
         return;
     }
 
@@ -526,14 +626,11 @@ void Slate::noteOff (int note, const ProcessBlock& block) noexcept
         if (pedalDown)
             oldest->sustained = true;
         else
-        {
-            oldest->amp.stop();
-            oldest->filterEnv.stop();
-        }
+            stopVoice (*oldest, block);
     }
 }
 
-void Slate::releaseAll (bool quickly) noexcept
+void Slate::releaseAll (bool quickly, const ProcessBlock& block) noexcept
 {
     numHeld = 0;
     pedalDown = false;
@@ -543,15 +640,14 @@ void Slate::releaseAll (bool quickly) noexcept
         {
             voice.cut = voice.cut || quickly;
             voice.held = voice.sustained = false;
-            voice.amp.stop();
-            voice.filterEnv.stop();
+            stopVoice (voice, block);
         }
 }
 
 void Slate::handle (const juce::MidiMessage& m, const ProcessBlock& block) noexcept
 {
     if (m.isNoteOn())
-        noteOn (m.getNoteNumber(), m.getFloatVelocity(), block);
+        noteOn (m.getNoteNumber(), velocityFrom (m.getVelocity()), block);
     else if (m.isNoteOff())
         noteOff (m.getNoteNumber(), block);
     else if (m.isPitchWheel())
@@ -569,12 +665,11 @@ void Slate::handle (const juce::MidiMessage& m, const ProcessBlock& block) noexc
             if (voice.active && voice.sustained)
             {
                 voice.sustained = false;
-                voice.amp.stop();
-                voice.filterEnv.stop();
+                stopVoice (voice, block);
             }
     }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
-        releaseAll (m.isAllSoundOff());
+        releaseAll (m.isAllSoundOff(), block);
 }
 
 float Slate::advanceLfo (const ProcessBlock& block, int numSamples) noexcept
@@ -626,6 +721,11 @@ void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcep
         // make it wider, not louder.
         const auto gain = dbToLevel (p[(size_t) oscillator (o, level)]) / (float) count;
 
+        // 4OSC's unison: the stack spans Detune semitones, lowest first, and
+        // its voices sit by turns right and left of the centre by Spread.
+        const auto lowest = base - detuneSemis * 0.5f;
+        const auto stepSemis = count > 1 ? detuneSemis / (float) (count - 1) : 0.0f;
+
         for (int u = 0; u < maxUnison; ++u)
         {
             if (u >= count)
@@ -635,15 +735,16 @@ void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcep
                 continue;
             }
 
-            const auto position = unisonPosition (u, count);
-            voice.increment[(size_t) o][(size_t) u]
-                = juce::jmin (0.45f, noteToHz (base + detuneSemis * position) / (float) sampleRate);
+            const auto note = count > 1 ? lowest + stepSemis * (float) u : base;
+            voice.increment[(size_t) o][(size_t) u] = juce::jmin (0.45f, noteToHz (note) / (float) sampleRate);
 
-            // Equal power, so a voice panned out is as loud as one in the middle.
-            const auto panned = juce::jlimit (-1.0f, 1.0f, centre + spreadAmount * position);
-            const auto angle = (panned + 1.0f) * 0.25f * juce::MathConstants<float>::pi;
-            voice.gainLeft[(size_t) o][(size_t) u] = gain * std::cos (angle) * juce::MathConstants<float>::sqrt2;
-            voice.gainRight[(size_t) o][(size_t) u] = gain * std::sin (angle) * juce::MathConstants<float>::sqrt2;
+            // 4OSC's pan law: each side's gain moves in a straight line, unity
+            // in the middle and twice that at the edge, so spreading a stack
+            // makes it louder as well as wider.
+            const auto side = count > 1 ? juce::jlimit (-1.0f, 1.0f, u % 2 == 0 ? spreadAmount : -spreadAmount) : 0.0f;
+            const auto panned = juce::jlimit (-1.0f, 1.0f, centre + side);
+            voice.gainLeft[(size_t) o][(size_t) u] = gain * (1.0f - panned);
+            voice.gainRight[(size_t) o][(size_t) u] = gain * (1.0f + panned);
         }
     }
 
@@ -654,15 +755,23 @@ void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcep
     const auto cutoffNote = p[filterFreq] + envelopeDepth * voice.filterEnv.level
                             + p[filterKey] * 0.01f * ((float) voice.pitch - 60.0f)
                             + (target == toFilter ? lfo * lfoFilterSemitones : 0.0f);
-    const auto hz = juce::jlimit (16.0f, (float) sampleRate * 0.45f, noteToHz (cutoffNote));
+    const auto hz = juce::jlimit (8.0f, (float) sampleRate * 0.45f, noteToHz (cutoffNote));
 
     // Zavalishin's state-variable filter: g from the prewarped cutoff, k the
-    // damping, which resonance takes from 2 (none) towards 0 (ringing).
+    // damping, 1 / Q. With 4OSC's Q, it answers as 4OSC's biquads did:
+    // resonance takes Q from 0.707 (no peak) to 70.7, and the second filter
+    // of a 24 dB pair stays at 0.707.
+    constexpr float butterworthQ = 0.70710678f;
     const auto g = std::tan (juce::MathConstants<float>::pi * hz / (float) sampleRate);
-    voice.k = 2.0f - 1.96f * juce::jlimit (0.0f, 1.0f, p[filterResonance] * 0.01f);
-    voice.a1 = 1.0f / (1.0f + g * (g + voice.k));
-    voice.a2 = g * voice.a1;
-    voice.a3 = g * voice.a2;
+    voice.k[0] = (1.0f - juce::jlimit (0.0f, 1.0f, p[filterResonance] * 0.01f) * 0.99f) / butterworthQ;
+    voice.k[1] = 1.0f / butterworthQ;
+
+    for (int st = 0; st < 2; ++st)
+    {
+        voice.a1[st] = 1.0f / (1.0f + g * (g + voice.k[st]));
+        voice.a2[st] = g * voice.a1[st];
+        voice.a3[st] = g * voice.a2[st];
+    }
 }
 
 void Slate::render (float* left, float* right, int numSamples, const ProcessBlock& block) noexcept
@@ -670,19 +779,14 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
     const auto& p = block.parameters;
 
     const bool analog = p[ampAnalog] >= 0.5f;
-    const auto ampRates = ratesFor (p[ampAttack], p[ampDecay], p[ampSustain] * 0.01f, p[ampRelease], analog);
-    const auto cutRates = ratesFor (p[ampAttack], p[ampDecay], p[ampSustain] * 0.01f, 0.005f, analog);
-    const auto filterRates = ratesFor (juce::jmax (0.001f, p[filterAttack]), juce::jmax (0.001f, p[filterDecay]),
-                                       p[filterSustain] * 0.01f, juce::jmax (0.001f, p[filterRelease]), true);
+    const auto ampRates = ampRatesFor (p[ampAttack], p[ampDecay], p[ampSustain] * 0.01f, p[ampRelease], analog);
+    const auto cutRates = ampRatesFor (p[ampAttack], p[ampDecay], p[ampSustain] * 0.01f, 0.005f, analog);
+    const auto filterRates = filterRatesFor (block);
 
     const auto kind = juce::roundToInt (p[filterType]);
     const auto stages = juce::roundToInt (p[filterSlope]) >= 24 ? 2 : 1;
     const auto velocityShare = p[ampVelocity] * 0.01f;
     const auto target = juce::roundToInt (p[lfoDestination]);
-
-    // Glide: a one-pole slide whose time constant is the Glide setting.
-    const auto glideMs = p[glide];
-    const auto glideCoeff = glideMs > 0.0f ? std::exp (-1.0f / (glideMs * 0.001f * (float) sampleRate)) : 0.0f;
 
     int waves[numOscillators];
     float widths[numOscillators];
@@ -709,7 +813,15 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
 
             if (chunkStarts)
             {
-                voice.pitch = voice.targetPitch + (voice.pitch - voice.targetPitch) * std::pow (glideCoeff, (float) chunk);
+                if (voice.glideStep != 0.0f)
+                {
+                    voice.pitch += voice.glideStep * (float) chunk;
+                    if (voice.glideStep > 0.0f ? voice.pitch >= voice.targetPitch : voice.pitch <= voice.targetPitch)
+                    {
+                        voice.pitch = voice.targetPitch;
+                        voice.glideStep = 0.0f;
+                    }
+                }
                 voice.stale = true;
             }
 
@@ -719,7 +831,7 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
                 voice.stale = false;
             }
 
-            const auto velocityGain = 1.0f - velocityShare + velocityShare * voice.velocity;
+            const auto velocityGain = velocityToGain (voice.velocity, velocityShare);
 
             for (int s = 0; s < n; ++s)
             {
@@ -747,33 +859,43 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
                     }
                 }
 
+                // Velocity before the filter, as in 4OSC: it decides how hard
+                // a 24 dB filter's clip is driven.
+                l *= velocityGain;
+                r *= velocityGain;
+
                 if (kind != filterOff)
                 {
                     float* io[2] { &l, &r };
                     for (int c = 0; c < 2; ++c)
                         for (int st = 0; st < stages; ++st)
                         {
+                            // Between the two of a 24 dB pair, 4OSC clipped at full scale.
+                            if (st > 0)
+                                *io[c] = juce::jlimit (-1.0f, 1.0f, *io[c]);
+
                             auto& ic1 = voice.filter.ic1[st][c];
                             auto& ic2 = voice.filter.ic2[st][c];
                             const auto x = *io[c];
                             const auto v3 = x - ic2;
-                            const auto v1 = voice.a1 * ic1 + voice.a2 * v3;
-                            const auto v2 = ic2 + voice.a2 * ic1 + voice.a3 * v3;
+                            const auto v1 = voice.a1[st] * ic1 + voice.a2[st] * v3;
+                            const auto v2 = ic2 + voice.a2[st] * ic1 + voice.a3[st] * v3;
                             ic1 = 2.0f * v1 - ic1;
                             ic2 = 2.0f * v2 - ic2;
 
                             switch (kind)
                             {
                                 case lowPass:   *io[c] = v2; break;
-                                case highPass:  *io[c] = x - voice.k * v1 - v2; break;
-                                case bandPass:  *io[c] = v1; break;
-                                default:        *io[c] = x - voice.k * v1; break;
+                                case highPass:  *io[c] = x - voice.k[st] * v1 - v2; break;
+                                // Unity at its peak, as an RBJ band pass is.
+                                case bandPass:  *io[c] = voice.k[st] * v1; break;
+                                default:        *io[c] = x - voice.k[st] * v1; break;
                             }
                         }
                 }
 
                 step (voice.filterEnv, filterRates);
-                const auto gain = step (voice.amp, voice.cut ? cutRates : ampRates) * velocityGain;
+                const auto gain = step (voice.amp, voice.cut ? cutRates : ampRates);
 
                 left[done + s] += l * gain;
                 right[done + s] += r * gain;
@@ -804,7 +926,7 @@ void Slate::process (const ProcessBlock& block) noexcept
     float* right = block.numChannels > 1 ? block.channels[1] : nullptr;
 
     if (block.allNotesOff)
-        releaseAll (true);
+        releaseAll (true, block);
 
     // Up to each event, then the event.
     int done = 0;
@@ -852,7 +974,8 @@ void Slate::process (const ProcessBlock& block) noexcept
     }
 
     // Master level, slid across the block so a moving knob does not step.
-    const auto targetGain = dbToLevel (block.parameters[masterLevel]) * outputTrim;
+    // Nothing else: 4OSC's output was its voices' sum at the master level.
+    const auto targetGain = dbToLevel (block.parameters[masterLevel]);
     const auto startGain = masterGain < 0.0f ? targetGain : masterGain;
     const auto slope = (targetGain - startGain) / (float) juce::jmax (1, block.numSamples);
     for (int c = 0; c < juce::jmin (2, block.numChannels); ++c)

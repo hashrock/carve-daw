@@ -8,6 +8,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include "model/LegacyInstruments.h"
 #include "plugins/FactoryPresets.h"
 #include "plugins/EffectTargets.h"
 #include "sync/InstrumentTypes.h"
@@ -59,9 +60,11 @@ namespace
     }
 
     // Two bars at 110 bpm, and a downbeat after them so a tail is heard.
-    void writePhrase (model::Generator& generator, model::Playlist playlist, Phrase phrase)
+    constexpr double phraseTempo = 110.0, phraseBeats = 9.0;
+
+    model::Pattern writePhrase (model::Generator& generator, Phrase phrase)
     {
-        auto pattern = generator.addPattern ("Audition", 9.0, nullptr);
+        auto pattern = generator.addPattern ("Audition", phraseBeats, nullptr);
 
         auto note = [&pattern] (double start, double length, int pitch, int velocity)
         {
@@ -155,7 +158,7 @@ namespace
             }
         }
 
-        playlist.addClip (generator, pattern, 0.0, nullptr);
+        return pattern;
     }
 
     struct Measured
@@ -258,7 +261,7 @@ namespace
 
     // A state file as --state takes it: a preset file (<CARVEPRESET> around
     // the plugin's tree) or the <PLUGIN> element itself. Invalid if neither.
-    juce::ValueTree readState (const juce::File& file, juce::String& name)
+    juce::ValueTree readStateAsSaved (const juce::File& file, juce::String& name)
     {
         auto xml = juce::parseXML (file);
 
@@ -278,6 +281,12 @@ namespace
         }
 
         return xml->hasTagName (juce::String ("PLUGIN")) ? juce::ValueTree::fromXml (*xml) : juce::ValueTree();
+    }
+
+    // An instrument since replaced (4OSC) comes as what a song load makes of it.
+    juce::ValueTree readState (const juce::File& file, juce::String& name)
+    {
+        return model::upgradeLegacyInstrumentState (readStateAsSaved (file, name));
     }
 
     // One preset to play: a factory one, or a state from a file.
@@ -568,10 +577,10 @@ int runPresetAudition (RenderSong render, const juce::File& folder, const Auditi
         const auto& instrument = *entry.instrument;
 
         auto song = model::Song::create (juce::String (instrument.label) + " - " + entry.name);
-        song.setTempo (110.0, nullptr);
+        song.setTempo (phraseTempo, nullptr);
         auto generator = song.addGenerator (instrument.label, instrument.generatorType, nullptr);
         generator.setInternalState (entry.state, nullptr);
-        writePhrase (generator, song.getPlaylist(), phraseFor (instrument, entry.name));
+        song.getPlaylist().addClip (generator, writePhrase (generator, phraseFor (instrument, entry.name)), 0.0, nullptr);
 
         const auto file = folder.getChildFile (juce::File::createLegalFileName (juce::String (instrument.label) + " "
                                                                                  + juce::String (entry.number).paddedLeft ('0', 2)
@@ -666,6 +675,176 @@ int runPresetAudition (RenderSong render, const juce::File& folder, const Auditi
 
     std::printf ("\n%d problem(s). Report: %s\n", problems, folder.getChildFile ("index.html").getFullPathName().toRawUTF8());
     return problems;
+}
+
+//==============================================================================
+namespace
+{
+    // What tracktion's 4OSC played each case at in v0.34.1: the mean power of
+    // the mono sum over the audition's render (the phrase and a second of
+    // tail), averaged over 32 renders, in dBFS. 4OSC started every note's
+    // oscillators at random phases, so a unison stack or notes sharing a
+    // partial came out a little louder or softer each render (up to 4 dB
+    // apart for Reese Bass): one render is no reference. Rendered by the
+    // v0.34.1 carve-render with --audition-presets and the case, as a
+    // <PLUGIN type="4osc"> state (a factory preset: the bank's values, which
+    // have not changed since), given as --state 32 times.
+    struct LevelCase
+    {
+        enum Source { fresh, factory, oldSong };
+
+        const char* name;
+        Source source;
+        double v034Db;
+        const char* oldState = nullptr;   // oldSong: the 4OSC state, loaded as a song load does
+    };
+
+    const LevelCase levelCases[]
+    {
+        // What the app gives a new Slate generator (sync::newInstrumentState),
+        // as 0.34 gave a new 4OSC.
+        { "New Slate",      LevelCase::fresh,   -15.61 },
+        // The synth's own defaults, from an old song: <PLUGIN type="4osc"/>.
+        { "Default",        LevelCase::oldSong, -18.70, R"(<PLUGIN type="4osc"/>)" },
+        { "Fat Saw Bass",   LevelCase::factory, -22.25 },
+        { "Sub Bass",       LevelCase::factory, -20.43 },
+        { "Reese Bass",     LevelCase::factory, -21.56 },
+        { "Acid Squelch",   LevelCase::factory, -26.81 },
+        { "Supersaw Lead",  LevelCase::factory, -27.71 },
+        { "Square Lead",    LevelCase::factory, -19.75 },
+        { "Chip Lead",      LevelCase::factory, -19.32 },
+        { "Soft Pluck",     LevelCase::factory, -30.44 },
+        { "Brass Stab",     LevelCase::factory, -22.41 },
+        { "Warm Pad",       LevelCase::factory, -24.06 },
+        { "Organ",          LevelCase::factory, -20.65 },
+        { "Glass Keys",     LevelCase::factory, -25.02 },
+        // A factory sound as a 0.34 song saved it, with what 4OSC had and
+        // Slate does not (its effects, a modulation matrix).
+        { "Acid Squelch",   LevelCase::oldSong, -26.81,
+          R"(<PLUGIN type="4osc" waveShape1="3" filterType="1" filterSlope="24" filterFreq="56" filterResonance="78" )"
+          R"(filterAmount="0.7" filterVelocity="40" filterAttack="0" filterDecay="0.22" filterSustain="10" filterRelease="0.1" )"
+          R"(ampAttack="0.001" ampDecay="0.25" ampSustain="85" ampRelease="0.05" voiceMode="1" legato="60" masterLevel="0" )"
+          R"(distortionOn="0" reverbOn="0" delayOn="0" chorusOn="0"><MODMATRIX/></PLUGIN>)" },
+    };
+
+    // The master fader's default went from -3 dB to unity after v0.34
+    // (MasterBus::defaultVolumeDb): every instrument renders 3 dB louder than
+    // it did then, through no change of its own.
+    constexpr double masterSince034Db = 3.0;
+
+    // Renders of one case, one after another in one song, so that each is a
+    // fresh set of the synth's random phases as 4OSC's 32 renders were.
+    constexpr int repeats = 32;
+    constexpr double repeatEveryBeats = 12.0;
+
+    constexpr double toleranceDb = 0.5;
+} // namespace
+
+int runSlateLevelCheck (RenderSong render)
+{
+    const auto& slate = instruments[0];
+    jassert (juce::String (slate.pluginType) == plugins::SlatePlugin::xmlTypeName);
+
+    const auto names = plugins::presets::getFactoryPresetNames (juce::String (slate.pluginType));
+    const auto secondsPerBeat = 60.0 / phraseTempo;
+    const auto folder = juce::File::createTempFile ("slate-level");
+    folder.createDirectory();
+    int failures = 0;
+
+    std::printf ("%-22s %-9s %9s %9s %7s\n", "case", "loaded as", "0.34 dB", "now dB", "diff");
+
+    for (const auto& c : levelCases)
+    {
+        juce::ValueTree state;
+
+        if (c.source == LevelCase::fresh)
+        {
+            state = sync::newInstrumentState (slate.pluginType);
+        }
+        else if (c.source == LevelCase::oldSong)
+        {
+            if (auto xml = juce::parseXML (juce::String (c.oldState)))
+                state = model::upgradeLegacyInstrumentState (juce::ValueTree::fromXml (*xml));
+        }
+        else if (const auto index = names.indexOf (c.name); index >= 0)
+        {
+            state = capturePreset (slate.pluginType, index);
+        }
+
+        if (! state.isValid())
+        {
+            std::printf ("%-22s no such preset\n", c.name);
+            ++failures;
+            continue;
+        }
+
+        auto song = model::Song::create (juce::String ("Slate level - ") + c.name);
+        song.setTempo (phraseTempo, nullptr);
+        auto generator = song.addGenerator (slate.label, slate.generatorType, nullptr);
+        generator.setInternalState (state, nullptr);
+        const auto pattern = writePhrase (generator, phraseFor (slate, c.name));
+
+        for (int i = 0; i < repeats; ++i)
+            song.getPlaylist().addClip (generator, pattern, i * repeatEveryBeats, nullptr);
+
+        const auto file = folder.getChildFile ("level.wav");
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader;
+
+        if (render (song, file, 44100.0))
+            reader.reset (formats.createReaderFor (file));
+
+        if (reader == nullptr)
+        {
+            std::printf ("%-22s render failed\n", c.name);
+            ++failures;
+            continue;
+        }
+
+        const auto length = (int) reader->lengthInSamples;
+        const auto channels = (int) reader->numChannels;
+        juce::AudioBuffer<float> buffer (channels, length);
+        reader->read (&buffer, 0, length, 0, true, true);
+
+        // Each repeat over what the audition renders: the phrase and a second.
+        const auto rate = reader->sampleRate;
+        const auto window = juce::roundToInt ((phraseBeats * secondsPerBeat + 1.0) * rate);
+        double power = 0.0;
+
+        for (int i = 0; i < repeats; ++i)
+        {
+            const auto start = juce::roundToInt (i * repeatEveryBeats * secondsPerBeat * rate);
+
+            for (int s = start; s < start + window && s < length; ++s)
+            {
+                double sum = 0.0;
+
+                for (int ch = 0; ch < channels; ++ch)
+                    sum += (double) buffer.getSample (ch, s);
+
+                const auto mono = sum / channels;
+                power += mono * mono;
+            }
+        }
+
+        const auto nowDb = 10.0 * std::log10 (std::max (1.0e-20, power / ((double) window * repeats)));
+        const auto thenDb = c.v034Db + masterSince034Db;
+        const auto diff = nowDb - thenDb;
+        const bool ok = std::abs (diff) <= toleranceDb;
+
+        if (! ok)
+            ++failures;
+
+        const char* const sources[] { "new", "factory", "old song" };
+        std::printf ("%-22s %-9s %9.2f %9.2f %+7.2f %s\n", c.name, sources[c.source],
+                     thenDb, nowDb, diff, ok ? "" : "  more than 0.5 dB from 0.34");
+        std::fflush (stdout);
+    }
+
+    folder.deleteRecursively();
+    std::printf ("\n%d case(s) more than %.1f dB from v0.34's level\n", failures, toleranceDb);
+    return failures;
 }
 
 }
