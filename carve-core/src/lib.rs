@@ -25,6 +25,7 @@ pub mod analysis;
 pub mod audio_clip;
 pub mod automation;
 pub mod mixer;
+pub mod native;
 pub mod player;
 pub mod preview;
 pub mod render;

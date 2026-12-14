@@ -7,6 +7,14 @@
 //! (`setPositionInterpolated`). A parameter takes its value once per block,
 //! at the block's start. This module is those steps, in the same precision,
 //! so an automated parameter has the values here that it has there.
+//!
+//! Two roundings of the same steps (`Rounding`). A track's volume and pan
+//! round every product on its own, as they always have here. A built-in
+//! effect's parameters (`native`) round as carve-daw's C++ AutomationStream
+//! did when it read them, compiled by clang for arm64, which fuses some
+//! multiply-adds into one rounding: the fused ones are `mul_add` here, the
+//! very instruction there, so an effect's automation plays the values it did
+//! when the C++ read it (on every platform: `mul_add` is exact everywhere).
 
 use serde::Deserialize;
 
@@ -30,9 +38,39 @@ struct Point {
     curve: f32,
 }
 
+/// How the curve's arithmetic rounds (see the module's header).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    /// Every product rounded on its own.
+    Separate,
+    /// The multiply-adds clang fuses in carve-daw's AutomationStream on
+    /// arm64 (CorePlugin.cpp) fused here too.
+    Fused,
+}
+
+impl Rounding {
+    // `a * b + c`, fused or not.
+    #[inline]
+    fn mul_add32(self, a: f32, b: f32, c: f32) -> f32 {
+        match self {
+            Rounding::Separate => a * b + c,
+            Rounding::Fused => a.mul_add(b, c),
+        }
+    }
+
+    #[inline]
+    fn mul_add64(self, a: f64, b: f64, c: f64) -> f64 {
+        match self {
+            Rounding::Separate => a * b + c,
+            Rounding::Fused => a.mul_add(b, c),
+        }
+    }
+}
+
 /// A curve in seconds: tracktion's AutomationCurve.
 struct Curve {
     points: Vec<Point>,
+    rounding: Rounding,
 }
 
 impl Curve {
@@ -60,7 +98,7 @@ impl Curve {
         }
         let (bx, by) = self.bezier_point(index - 1);
         if (-0.5..=0.5).contains(&p1.curve) {
-            return bezier_y_from_x(time, p1.time, p1.value, bx, by, p2.time, p2.value);
+            return bezier_y_from_x(self.rounding, time, p1.time, p1.value, bx, by, p2.time, p2.value);
         }
         let (x1, y1, x2, y2) = self.bezier_ends(index - 1);
         if time >= p1.time && time <= x1 {
@@ -69,7 +107,7 @@ impl Curve {
         if time >= x2 && time <= p2.time {
             return p2.value;
         }
-        bezier_y_from_x(time, x1, y1, bx, by, x2, y2)
+        bezier_y_from_x(self.rounding, time, x1, y1, bx, by, x2, y2)
     }
 
     // getBezierPoint.
@@ -80,14 +118,17 @@ impl Curve {
         let run = x2 - x1;
         let xc = x1 + run / 2.0;
         let x = xc - run / 2.0 * f64::from(-c);
+        // `yc - rise / 2 * -c` is `yc + rise / 2 * c` to the bit (a negation
+        // is exact), which is how clang fuses it.
+        let r = self.rounding;
         if y2 > y1 {
             let rise = y2 - y1;
             let yc = y1 + rise / 2.0;
-            (x, yc + rise / 2.0 * -c)
+            (x, r.mul_add32(rise / 2.0, -c, yc))
         } else {
             let rise = y1 - y2;
             let yc = y2 + rise / 2.0;
-            (x, yc - rise / 2.0 * -c)
+            (x, r.mul_add32(rise / 2.0, c, yc))
         }
     }
 
@@ -107,32 +148,37 @@ impl Curve {
     }
 }
 
-// AutomationCurve::getBezierYFromX.
-fn bezier_y_from_x(x: f64, x1: f64, y1: f32, xb: f64, yb: f32, x2: f64, y2: f32) -> f32 {
+// AutomationCurve::getBezierYFromX. Fused as clang fuses it: each sum takes
+// its first product into the add, and `b * b - 4 * a * c` is
+// `b * b + (a * -4) * c`.
+#[allow(clippy::too_many_arguments)]
+fn bezier_y_from_x(r: Rounding, x: f64, x1: f64, y1: f32, xb: f64, yb: f32, x2: f64, y2: f32) -> f32 {
     if x1 == x2 || y1 == y2 {
         return y1;
     }
-    let a = x1 - 2.0 * xb + x2;
-    let b = -2.0 * x1 + 2.0 * xb;
+    let a = r.mul_add64(-2.0, xb, x1) + x2;
+    let b = r.mul_add64(-2.0, x1, 2.0 * xb);
     let c = x1 - x;
     let t = if a == 0.0 {
         -c / b
     } else {
-        let t = (-b + (b * b - 4.0 * a * c).sqrt()) / (2.0 * a);
-        if !(0.0..=1.0).contains(&t) { (-b - (b * b - 4.0 * a * c).sqrt()) / (2.0 * a) } else { t }
+        let root = r.mul_add64(b, b, (a * -4.0) * c).sqrt();
+        let t = (-b + root) / (2.0 * a);
+        if !(0.0..=1.0).contains(&t) { (-b - root) / (2.0 * a) } else { t }
     };
-    ((1.0 - t).powi(2) * f64::from(y1) + 2.0 * t * (1.0 - t) * f64::from(yb) + t.powi(2) * f64::from(y2)) as f32
+    let u = 1.0 - t;
+    r.mul_add64(t * t, f64::from(y2), r.mul_add64(u * u, f64::from(y1), 2.0 * t * u * f64::from(yb))) as f32
 }
 
 // libc++'s std::lerp for floats, which tracktion's playback uses.
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+fn lerp(r: Rounding, a: f32, b: f32, t: f32) -> f32 {
     if (a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0) {
-        return t * b + (1.0 - t) * a;
+        return r.mul_add32(t, b, (1.0 - t) * a);
     }
     if t == 1.0 {
         return b;
     }
-    let x = a + t * (b - a);
+    let x = r.mul_add32(t, b - a, a);
     if (t > 1.0) == (b > a) { b.max(x) } else { x.min(b) }
 }
 
@@ -142,6 +188,7 @@ pub struct Automation {
     index: Option<usize>,
     value: f32,
     last_time: Option<f64>,
+    rounding: Rounding,
 }
 
 impl Automation {
@@ -149,11 +196,23 @@ impl Automation {
     /// span `range`, with `seconds` the song's time of a beat. None when it
     /// has no points: tracktion leaves such a parameter alone.
     pub fn new(points: &[AutoPoint], range: f32, seconds: impl Fn(f64) -> f64) -> Option<Automation> {
+        Self::with_rounding(points, range, seconds, Rounding::Separate)
+    }
+
+    /// `new`, rounding as `rounding` says.
+    pub fn with_rounding(points: &[AutoPoint], range: f32, seconds: impl Fn(f64) -> f64, rounding: Rounding) -> Option<Automation> {
         if points.is_empty() {
             return None;
         }
-        let curve = Curve { points: points.iter().map(|p| Point { time: seconds(p.beat), value: p.value, curve: p.curve }).collect() };
-        Some(Automation { points: interpolate(&curve, range), index: None, value: 0.0, last_time: None })
+        let curve = Curve { points: points.iter().map(|p| Point { time: seconds(p.beat), value: p.value, curve: p.curve }).collect(), rounding };
+        Some(Automation { points: interpolate(&curve, range), index: None, value: 0.0, last_time: None, rounding })
+    }
+
+    /// Whether the steps it was sampled into are too few to follow (one):
+    /// tracktion then leaves the parameter at the curve's first value
+    /// (AutomationIterator::isEmpty, updateToFollowCurve).
+    pub fn is_constant(&self) -> bool {
+        self.points.len() <= 1
     }
 
     /// The value at `time` seconds: AutomationCurveSource::setPosition, which
@@ -170,7 +229,7 @@ impl Automation {
         if time >= self.points[0].0 && new_index < self.points.len() - 1 {
             let (t1, v1) = self.points[new_index];
             let (t2, v2) = self.points[new_index + 1];
-            self.value = lerp(v1, v2, ((time - t1) / (t2 - t1)) as f32);
+            self.value = lerp(self.rounding, v1, v2, ((time - t1) / (t2 - t1)) as f32);
         }
         self.value
     }
@@ -240,9 +299,9 @@ fn interpolate(curve: &Curve, range: f32) -> Vec<(f64, f32)> {
         let mut v = v2;
         if t2 != t1 {
             if c == 0.0 {
-                v = v1 + (v2 - v1) * ((t - t1) / (t2 - t1)) as f32;
+                v = curve.rounding.mul_add32(v2 - v1, ((t - t1) / (t2 - t1)) as f32, v1);
             } else if (-0.5..=0.5).contains(&c) {
-                v = bezier_y_from_x(t, t1, v1, bp.0, bp.1, t2, v2);
+                v = bezier_y_from_x(curve.rounding, t, t1, v1, bp.0, bp.1, t2, v2);
             } else {
                 let (x1, y1, x2, y2) = ends;
                 v = if t >= t1 && t <= x1 {
@@ -250,7 +309,7 @@ fn interpolate(curve: &Curve, range: f32) -> Vec<(f64, f32)> {
                 } else if t >= x2 && t <= t2 {
                     v2
                 } else {
-                    bezier_y_from_x(t, x1, y1, bp.0, bp.1, x2, y2)
+                    bezier_y_from_x(curve.rounding, t, x1, y1, bp.0, bp.1, x2, y2)
                 };
             }
         }

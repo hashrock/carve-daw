@@ -18,6 +18,7 @@
 #include "CoreExportCheck.h"
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
+#include "NativeEffectsCheck.h"
 #include "RustPortsCheck.h"
 #include "WavetableAnalysis.h"
 #include "WebGenerators.h"
@@ -84,6 +85,11 @@ void printUsage()
                  "  carve-render --check-rust-ports        play each kernel ported to carve-core through its\n"
                  "        C++ original and its Rust port and compare them sample for sample; exits with\n"
                  "        the number of types that differ (see tests/RustPortsCheck.cpp)\n"
+                 "  carve-render --check-native-effects [folder]\n"
+                 "        render the demo, the sample songs and a song automating every built-in effect\n"
+                 "        with carve-core playing the effects itself and through the host as before,\n"
+                 "        and compare them sample for sample; exits with the number that differ. The\n"
+                 "        folder gets that song as native-effects.carve (see tests/NativeEffectsCheck.cpp)\n"
                  "  carve-render --check-dry-replay <song.carve>\n"
                  "        analyse the song in full and again from its tracks' dry signals (before the\n"
                  "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
@@ -648,6 +654,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-dry-replay"                        ? 2
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
+                           : args[0] == "--check-native-effects"                    ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -710,6 +717,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-rust-ports")
         return carve::test::runRustPortChecks();
+
+    if (args[0] == "--check-native-effects")
+        return carve::test::runNativeEffectsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-dry-replay")
         return carve::test::runDryReplayCheck (resolveFile (args[1]));

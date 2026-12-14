@@ -124,6 +124,15 @@ double TempoSequence::bpmAt (double seconds) const
     return 120.0;
 }
 
+std::vector<std::pair<double, double>> TempoSequence::tempoSteps() const
+{
+    std::vector<std::pair<double, double>> steps;
+    steps.reserve (sections.size());
+    for (const auto& it : sections)
+        steps.emplace_back (it.startTime, it.bpm);
+    return steps;
+}
+
 double TempoSequence::beatsPerSecondAt (double seconds) const
 {
     for (auto i = sections.size(); i-- > 0;)

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace carve::sync
@@ -45,6 +46,12 @@ public:
     double toBeats (double seconds) const;
     double bpmAt (double seconds) const;
     double beatsPerSecondAt (double seconds) const;
+
+    // Each section's start in seconds and its tempo, in order: what
+    // Position::getTempo reads at a time (the last section starting at or
+    // before it, or the first). For carve-core, which looks the tempo up
+    // the same way (carve-core/src/native.rs).
+    std::vector<std::pair<double, double>> tempoSteps() const;
 
     // Walks the sections from where it last was, for a caller that moves
     // through time block by block. Holds a reference to its sequence.

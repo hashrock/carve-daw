@@ -28,6 +28,7 @@ use crate::instruments::hosted::CarveInstrumentHost;
 use crate::audio_clip::{AudioFile, ClipPlayer};
 use crate::automation::Automation;
 use crate::mixer::{BlockTime, ChannelStrip, add_into, fader_gain};
+use crate::native::{self, Settings};
 use crate::song::{Bus, Song, Track};
 
 //==============================================================================
@@ -86,6 +87,8 @@ pub struct Arrangement {
     master_effects: Vec<Box<dyn Effect>>,
     master_effects_taken: bool,
     master_sides: Vec<Option<Side>>,
+    master_shifts: Vec<i64>,
+    master_adopt: Vec<Option<Box<Settings>>>,
     /// Samples the output lags the song by: the slowest way to the master
     /// plus the master's effects.
     latency: usize,
@@ -193,6 +196,9 @@ struct BusState {
     /// Its input's latency plus its effects': its fader's curves are read
     /// that much earlier.
     latency: usize,
+    /// See `TrackState::shifts` and `TrackState::adopt`.
+    shifts: Vec<i64>,
+    adopt: Vec<Option<Box<Settings>>>,
 }
 
 /// How a track gets its instrument when the arrangement goes live.
@@ -253,6 +259,14 @@ struct TrackState {
     /// Samples its effects delay it by: its strip's curves are read that
     /// much earlier in the song, as tracktion reads a plugin's.
     latency: usize,
+    /// Per effect, how late its input is (`Effect::set_shift`): set when the
+    /// chain is made, and again when a chain carried on from the playing
+    /// version takes over (what comes before it may have changed).
+    shifts: Vec<i64>,
+    /// Per effect of a chain carried on from the playing version, its new
+    /// settings if they changed (`Effect::adopt`); empty for a chain of
+    /// its own.
+    adopt: Vec<Option<Box<Settings>>>,
     strip: ChannelStrip,
     events: Vec<(u64, Event)>,
     /// Every note as (on, off, key, note-on), by `on`, and the longest: what
@@ -291,6 +305,8 @@ struct TrackKey {
     effects: Vec<serde_json::Value>,
     /// What each of those effects delays the track by.
     latencies: Vec<usize>,
+    /// What its instrument delays it by (`Instrument::latency`).
+    instrument_latency: usize,
     /// Its audio clips as played: file, then start, end and offset in seconds.
     audio: Vec<ClipKey>,
 }
@@ -524,6 +540,7 @@ impl Arrangement {
         let mut old_files: Vec<(String, Option<std::time::SystemTime>, Arc<AudioFile>)> =
             playing.map_or_else(Vec::new, |l| l.files.clone());
         let mut latencies = Vec::new();
+        let mut instrument_latencies = Vec::new();
         // A group no track names makes no bus, as in tracktion (a track with
         // nothing to play has no node).
         let groups: Vec<&Bus> = song.groups.iter().filter(|g| song.tracks.iter().any(|t| t.group.as_deref() == Some(g.id.as_str()))).collect();
@@ -580,11 +597,22 @@ impl Arrangement {
             };
             // A chain the playing version has on this track carries on as it
             // is (tails and all); any change to it builds the chain anew.
-            let effects_from = from.filter(|&i| playing.unwrap().tracks[i].effects == t.effects);
-            let (effects, effect_latencies) = match effects_from {
-                Some(i) => (Vec::new(), playing.unwrap().tracks[i].latencies.clone()),
-                None => build_chain(&t.effects, sample_rate, max_block, host).map_err(|e| format!("track '{}': {e}", t.name))?,
+            let effects_from = from.filter(|&i| same_chain(&playing.unwrap().tracks[i].effects, &t.effects));
+            let (effects, effect_latencies, adopt) = match effects_from {
+                Some(i) => {
+                    let old = &playing.unwrap().tracks[i];
+                    (Vec::new(), old.latencies.clone(), adoptions(&old.effects, &t.effects).map_err(|e| format!("track '{}': {e}", t.name))?)
+                }
+                None => {
+                    let (chain, lats) = build_chain(&t.effects, sample_rate, max_block, host).map_err(|e| format!("track '{}': {e}", t.name))?;
+                    (chain, lats, Vec::new())
+                }
             };
+            let instrument_latency = match &source {
+                Source::Own => instrument.as_ref().map_or(0, |i| i.latency()),
+                Source::TakeOver { from, .. } => playing.unwrap().tracks[*from].instrument_latency,
+            };
+            instrument_latencies.push(instrument_latency);
             latencies.push(effect_latencies.iter().sum::<usize>());
             chains.push(effect_latencies.clone());
             let Scheduled { events, spans, controls, last, raw } = schedule(t, &tempo);
@@ -656,6 +684,8 @@ impl Arrangement {
                     sends: Vec::new(),
                     audio,
                     latency: latencies[latencies.len() - 1],
+                    shifts: Vec::new(),
+                    adopt,
                     strip: glide(ChannelStrip::automated(
                         t.volume_db,
                         t.pan,
@@ -678,7 +708,14 @@ impl Arrangement {
                 },
                 sends,
             ));
-            layout.tracks.push(TrackKey { id: t.id().to_string(), spec: t.instrument.clone(), effects: t.effects.clone(), latencies: effect_latencies, audio: clip_keys });
+            layout.tracks.push(TrackKey {
+                id: t.id().to_string(),
+                spec: t.instrument.clone(),
+                effects: t.effects.clone(),
+                latencies: effect_latencies,
+                instrument_latency,
+                audio: clip_keys,
+            });
         }
 
         // A muted track no sidechain hears plays nothing, but tracktion's
@@ -700,10 +737,16 @@ impl Arrangement {
         let mut busses = Vec::new();
         let mut bus_chains = Vec::new();
         for (key, b) in &bus_specs {
-            let effects_from = playing.and_then(|l| l.busses.iter().position(|k| k.id == *key && k.effects == b.effects));
-            let (effects, effect_latencies) = match effects_from {
-                Some(i) => (Vec::new(), playing.unwrap().busses[i].latencies.clone()),
-                None => build_chain(&b.effects, sample_rate, max_block, host).map_err(|e| format!("{key}: {e}"))?,
+            let effects_from = playing.and_then(|l| l.busses.iter().position(|k| k.id == *key && same_chain(&k.effects, &b.effects)));
+            let (effects, effect_latencies, adopt) = match effects_from {
+                Some(i) => {
+                    let old = &playing.unwrap().busses[i];
+                    (Vec::new(), old.latencies.clone(), adoptions(&old.effects, &b.effects).map_err(|e| format!("{key}: {e}"))?)
+                }
+                None => {
+                    let (chain, lats) = build_chain(&b.effects, sample_rate, max_block, host).map_err(|e| format!("{key}: {e}"))?;
+                    (chain, lats, Vec::new())
+                }
             };
             layout.busses.push(BusKey { id: key.clone(), effects: b.effects.clone(), latencies: effect_latencies.clone() });
             bus_chains.push(effect_latencies);
@@ -719,14 +762,18 @@ impl Arrangement {
                 members: Vec::new(),
                 sends: Vec::new(),
                 latency: 0,
+                shifts: Vec::new(),
+                adopt,
             });
         }
 
-        let master_effects_taken = playing.is_some_and(|l| l.master_effects == song.master_effects);
-        let (master_effects, master_latencies) = if master_effects_taken {
-            (Vec::new(), playing.unwrap().master_latencies.clone())
+        let master_effects_taken = playing.is_some_and(|l| same_chain(&l.master_effects, &song.master_effects));
+        let (mut master_effects, master_latencies, master_adopt) = if master_effects_taken {
+            let old = playing.unwrap();
+            (Vec::new(), old.master_latencies.clone(), adoptions(&old.master_effects, &song.master_effects).map_err(|e| format!("master: {e}"))?)
         } else {
-            build_chain(&song.master_effects, sample_rate, max_block, host).map_err(|e| format!("master: {e}"))?
+            let (chain, lats) = build_chain(&song.master_effects, sample_rate, max_block, host).map_err(|e| format!("master: {e}"))?;
+            (chain, lats, Vec::new())
         };
         let master_latency = master_latencies.iter().sum();
 
@@ -749,18 +796,19 @@ impl Arrangement {
         // Every way into a summing point waits for the slowest, as
         // tracktion's graph lines them up: the members of a group, the
         // senders of a return, and everything reaching the master.
-        let into_bus = |b: usize, busses: &[BusState]| -> usize {
+        // `lats`: each track's latency on its way out.
+        let into_bus = |b: usize, busses: &[BusState], lats: &[usize]| -> usize {
             let unheard = muted
                 .iter()
                 .filter(|m| if b < groups.len() { m.0 == Some(b) } else { m.1.contains(&(b - groups.len())) })
                 .map(|m| m.2);
             if b < groups.len() {
-                (0..group_of.len()).filter(|&i| group_of[i] == Some(b)).map(|i| latencies[i]).chain(unheard).max().unwrap_or(0)
+                (0..group_of.len()).filter(|&i| group_of[i] == Some(b)).map(|i| lats[i]).chain(unheard).max().unwrap_or(0)
             } else {
-                busses[b].sends.iter().map(|&(i, _)| latencies[i]).chain(unheard).max().unwrap_or(0)
+                busses[b].sends.iter().map(|&(i, _)| lats[i]).chain(unheard).max().unwrap_or(0)
             }
         };
-        let bus_inputs: Vec<usize> = (0..busses.len()).map(|b| into_bus(b, &busses)).collect();
+        let bus_inputs: Vec<usize> = (0..busses.len()).map(|b| into_bus(b, &busses, &latencies)).collect();
         for (b, bus) in busses.iter_mut().enumerate() {
             bus.latency = bus_inputs[b] + bus_chains[b].iter().sum::<usize>();
         }
@@ -798,6 +846,28 @@ impl Arrangement {
         }
         let master_sides = sides_for(&song.master_effects, &master_latencies, slowest);
 
+        // How late each effect's input is (`Effect::set_shift`): what comes
+        // before it on the way from the instruments, and itself. Worked out
+        // as above, but with the instruments' latency too: the mix does not
+        // wait for an instrument (Carve's have none), yet the effects after
+        // one read their automation that much later, as tracktion's graph
+        // had them read it.
+        let heard_latencies: Vec<usize> = latencies.iter().zip(&instrument_latencies).map(|(l, i)| l + i).collect();
+        let heard_inputs: Vec<usize> = (0..busses.len()).map(|b| into_bus(b, &busses, &heard_latencies)).collect();
+        let heard_slowest = (0..group_of.len())
+            .filter(|&i| group_of[i].is_none())
+            .map(|i| heard_latencies[i])
+            .chain(muted.iter().filter(|m| m.0.is_none()).map(|m| m.2))
+            .chain((0..busses.len()).map(|b| heard_inputs[b] + bus_chains[b].iter().sum::<usize>()))
+            .max()
+            .unwrap_or(0);
+        for (b, bus) in busses.iter_mut().enumerate() {
+            bus.shifts = running_latency(heard_inputs[b], &bus_chains[b]);
+            set_shifts(&mut bus.effects, &bus.shifts);
+        }
+        let master_shifts = running_latency(heard_slowest, &master_latencies);
+        set_shifts(&mut master_effects, &master_shifts);
+
         let mut states = Vec::with_capacity(tracks.len());
         for (i, (mut t, sends)) in tracks.into_iter().enumerate() {
             let into = match t.group {
@@ -806,6 +876,8 @@ impl Arrangement {
             };
             t.delay = Delay::new(into - latencies[i]);
             t.sides = sides_for(&kept[i].effects, &chains[i], 0);
+            t.shifts = running_latency(instrument_latencies[i], &chains[i]);
+            set_shifts(&mut t.effects, &t.shifts);
             t.sends = sends
                 .iter()
                 .map(|s| {
@@ -869,6 +941,8 @@ impl Arrangement {
             master_effects,
             master_effects_taken,
             master_sides,
+            master_shifts,
+            master_adopt,
             latency: layout.latency,
             master_latency,
             busses,
@@ -1009,6 +1083,7 @@ impl Arrangement {
         for t in &mut self.tracks {
             if let Some(o) = t.effects_from.and_then(|i| old.tracks.get_mut(i)) {
                 t.effects = std::mem::take(&mut o.effects);
+                carry_on(&mut t.effects, &t.shifts, &mut t.adopt);
                 carry_sides(&mut t.sides, &mut o.sides);
                 // What the delay holds is sound on its way out: keep it when
                 // it is still the length wanted (the old one is freed with
@@ -1021,6 +1096,7 @@ impl Arrangement {
         for b in &mut self.busses {
             if let Some(o) = b.effects_from.and_then(|i| old.busses.get_mut(i)) {
                 b.effects = std::mem::take(&mut o.effects);
+                carry_on(&mut b.effects, &b.shifts, &mut b.adopt);
                 carry_sides(&mut b.sides, &mut o.sides);
                 if o.delay.len() == b.delay.len() {
                     std::mem::swap(&mut b.delay, &mut o.delay);
@@ -1029,6 +1105,7 @@ impl Arrangement {
         }
         if self.master_effects_taken {
             self.master_effects = std::mem::take(&mut old.master_effects);
+            carry_on(&mut self.master_effects, &self.master_shifts, &mut self.master_adopt);
             carry_sides(&mut self.master_sides, &mut old.master_sides);
         }
         for t in &mut self.tracks {
@@ -1094,6 +1171,46 @@ impl Arrangement {
         }
         missing
     }
+}
+
+// A chain carried on into a new version: how late each effect's input is
+// now, and the settings that changed. Neither allocates nor frees (the old
+// settings stay in `adopt`, freed with the new arrangement's leftovers).
+fn carry_on(effects: &mut [Box<dyn Effect>], shifts: &[i64], adopt: &mut [Option<Box<Settings>>]) {
+    set_shifts(effects, shifts);
+    for (e, a) in effects.iter_mut().zip(adopt.iter_mut()) {
+        e.adopt(a);
+    }
+}
+
+fn set_shifts(effects: &mut [Box<dyn Effect>], shifts: &[i64]) {
+    for (e, &s) in effects.iter_mut().zip(shifts) {
+        e.set_shift(s);
+    }
+}
+
+// Each effect's shift in a chain whose input is `input` samples late: the
+// latency before it and its own.
+fn running_latency(input: usize, chain: &[usize]) -> Vec<i64> {
+    let mut late = input;
+    chain
+        .iter()
+        .map(|l| {
+            late += l;
+            late as i64
+        })
+        .collect()
+}
+
+// Whether a chain of the playing version is the same effects as `new`,
+// settings aside (`native::identity`).
+fn same_chain(old: &[serde_json::Value], new: &[serde_json::Value]) -> bool {
+    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| native::identity(a) == native::identity(b))
+}
+
+// Per effect of a chain carried on, its new settings if they changed.
+fn adoptions(old: &[serde_json::Value], new: &[serde_json::Value]) -> Result<Vec<Option<Box<Settings>>>, String> {
+    old.iter().zip(new).map(|(a, b)| native::new_settings(a, b)).collect()
 }
 
 // A chain carried on into a new version: what each sidechain's delay holds

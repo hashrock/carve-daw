@@ -32,6 +32,39 @@ typedef struct CarveHostEvent
     const uint8_t* data;
 } CarveHostEvent;
 
+// A native effect's meters ({ "type": "native", ... }, src/native.rs): what
+// it reports after each block, `counts[n % CARVE_METER_RECORDS]` values in
+// `values[n % CARVE_METER_RECORDS]` for the nth report, `written` stored
+// (release) after the record it completes. One writer, the audio thread;
+// the host reads it on its own (every member as an atomic, relaxed but for
+// `written`, acquire), and loses the oldest when it falls the ring behind.
+#define CARVE_METER_RECORDS 256
+#define CARVE_METER_VALUES 16
+typedef struct CarveMeterRing
+{
+    uint64_t written;
+    uint32_t counts[CARVE_METER_RECORDS];
+    float values[CARVE_METER_RECORDS][CARVE_METER_VALUES];
+} CarveMeterRing;
+
+// What the host hands a native effect when it is made (`bind`). Every
+// pointer stays valid until `unbind`.
+typedef struct CarveNativeBinding
+{
+    // The parameters' live values, in the order of the effect's table: atomic
+    // floats the host writes whenever they change, the effect reads every
+    // block.
+    const float* values;
+    size_t num_values;
+    // Playback's transport flag (an atomic bool), read every block; NULL for
+    // a render, which always plays.
+    const void* playing;
+    // Non-zero for a render (an export, an analysis, a preview).
+    int32_t rendering;
+    // Where its meters go; NULL when nobody reads them.
+    CarveMeterRing* meters;
+} CarveNativeBinding;
+
 // What a track with { "type": "hosted", ... } plays: the host's own
 // instruments. `create` gets the instrument's whole spec as JSON.
 typedef struct CarveInstrumentHost
@@ -63,6 +96,20 @@ typedef struct CarveInstrumentHost
     // anywhere else, Carve's own plugins included. May be NULL: every
     // instance counts as external then.
     int (*external) (void* instance);
+    // A native effect ({ "type": "native", ... }): the live values of the
+    // parameters of the effect its spec names, and where its meters go,
+    // filled into `out`, kept until unbind (where the effect is made and
+    // freed). NULL when the host has no such effect: it passes its input
+    // through. bind may be NULL: native effects then play their spec's
+    // "params".
+    void* (*bind) (void* context, const char* spec_json, CarveNativeBinding* out);
+    void (*unbind) (void* binding);
+    // How late an effect's input is in the song, in samples (the latency of
+    // what comes before it and its own): what its automation and the time it
+    // is told trail the song by. Once prepared, and again on the audio thread
+    // when a new version of the song takes the effect over: it only stores
+    // the number. May be NULL.
+    void (*set_delay) (void* instance, int64_t samples);
 } CarveInstrumentHost;
 
 // *audio receives the audio half, for the device callback. `host` makes the

@@ -4,8 +4,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <map>
+#include <optional>
 
 #include "AcousticDrumsPlugin.h"
 #include "BassModelPlugin.h"
@@ -122,13 +124,15 @@ namespace
     };
 
     // A third input, for the trigger. Whether the trigger drives it is the
-    // song's to say, not the tree's: setSidechainTrigger.
+    // song's to say, not the tree's: setSidechainTrigger, and played
+    // natively, its input 0 (carve-core/src/effects/compressor.rs).
     template <>
     struct CoreTraits<CompressorKernel>
     {
         static constexpr bool needsLiveShared = false;
         static constexpr int inputChannels = 3;
         static void fromState (const juce::ValueTree&, kernels::compressor::Compressor::Shared&, bool) {}
+        static std::vector<float> nativeInputs (bool sidechain)  { return { sidechain ? 1.0f : 0.0f }; }
     };
 
     // The choices and the tables, as WavetablePlugin hands them over. Only
@@ -199,6 +203,49 @@ namespace
         else
             return 2;
     }
+
+    //==========================================================================
+    // Whether carve-core plays K natively: an effect ported to carve-core
+    // (kernels::RustPort) whose Shared holds nothing only the app's plugin can
+    // fill (needsLiveShared: the ducker's triggers, for now).
+    template <typename K>
+    constexpr bool isNativeEffect()
+    {
+        if constexpr (requires { typename K::Original; })
+            return ! K::info.instrument && ! CoreTraits<K>::needsLiveShared;
+        else
+            return false;
+    }
+
+    template <typename K>
+    std::vector<float> nativeInputsOf (bool sidechain)
+    {
+        if constexpr (requires { CoreTraits<K>::nativeInputs (sidechain); })
+            return CoreTraits<K>::nativeInputs (sidechain);
+        else
+            return {};
+    }
+
+    template <typename K>
+    void publishNativeMeters (const juce::String& modelKey, std::span<const float> meters)
+    {
+        if constexpr (kernels::hasShared<K>)
+            if (auto shared = LiveShared::find<K> (modelKey))
+                kernels::DescriptionOf<K>::publishMeters (*shared, meters);
+    }
+
+    template <typename K>
+    std::optional<NativeEffect> nativeEffectOf()
+    {
+        if constexpr (isNativeEffect<K>())
+            return NativeEffect { .inputChannels = inputChannelsOf<K>(), .readsTempo = K::info.readsTempo,
+                                  .hasMeters = kernels::hasShared<K>, .inputs = &nativeInputsOf<K>,
+                                  .publish = &publishNativeMeters<K> };
+        else
+            return std::nullopt;
+    }
+
+    std::atomic<bool> nativeEffectsOn { std::getenv ("CARVE_HOSTED_EFFECTS") == nullptr };
 
     //==========================================================================
     template <kernels::PluginKernel K>
@@ -338,6 +385,7 @@ namespace
         std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, const juce::String& key, bool live)> make;
         const kernels::PluginInfo* info = nullptr;
         std::span<const kernels::ParameterInfo> parameters;
+        std::optional<NativeEffect> native;   // when carve-core plays it natively
     };
 
     template <typename K>
@@ -354,7 +402,8 @@ namespace
                      return std::make_unique<KernelCorePlugin<K>> (state, std::move (shared));
                  },
                  &K::info,
-                 std::span<const kernels::ParameterInfo> (K::parameters.data(), kernels::numParameters<K>) };
+                 std::span<const kernels::ParameterInfo> (K::parameters.data(), kernels::numParameters<K>),
+                 nativeEffectOf<K>() };
     }
 
     // Every type carve-core plays itself, by the PLUGIN type its tree says.
@@ -417,6 +466,52 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 {
     const auto found = coreTypes().find (xmlTypeName);
     return found != coreTypes().end() ? found->second.parameters : std::span<const kernels::ParameterInfo>();
+}
+
+const NativeEffect* nativeEffect (const juce::String& xmlTypeName)
+{
+    if (! nativeEffectsOn.load (std::memory_order_relaxed))
+        return nullptr;
+    const auto found = coreTypes().find (xmlTypeName);
+    return found != coreTypes().end() && found->second.native ? &*found->second.native : nullptr;
+}
+
+void setNativeEffects (bool on)
+{
+    nativeEffectsOn.store (on, std::memory_order_relaxed);
+}
+
+LiveParameters::LiveParameters (const juce::ValueTree& tree, std::span<const kernels::ParameterInfo> table)
+    : state (tree), parameters (table), values (std::make_unique<std::atomic<float>[]> (table.size()))
+{
+    static_assert (sizeof (std::atomic<float>) == sizeof (float) && std::atomic<float>::is_always_lock_free);
+    for (const auto& p : parameters)
+        ids.emplace_back (p.property);
+    for (size_t i = 0; i < parameters.size(); ++i)
+        read (i);
+    state.addListener (this);
+}
+
+LiveParameters::~LiveParameters()
+{
+    state.removeListener (this);
+}
+
+void LiveParameters::read (size_t i)
+{
+    // As KernelCorePlugin reads them: the property, or the default.
+    const auto* property = state.getPropertyPointer (ids[i]);
+    values[i].store (property != nullptr ? static_cast<float> (*property) : parameters[i].defaultValue,
+                     std::memory_order_relaxed);
+}
+
+void LiveParameters::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
+{
+    if (tree != state)
+        return;
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (ids[i] == property)
+            read (i);
 }
 
 std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared)
