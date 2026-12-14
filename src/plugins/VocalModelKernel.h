@@ -173,6 +173,8 @@ private:
     void liveNoteOn (int note, double speedNow);
     void liveNoteOff (int note);
     void stopAll();
+    // A stop or a seek (kernels::isHalt): the song's singing ends, a live key sings on.
+    void halt();
 
     double sampleRate = 44100.0;
     VocalModelEngine::Backend backend = VocalModelEngine::defaultBackend;

@@ -11,6 +11,11 @@ namespace carve::test
 // automation when not `automated`).
 model::Song buildNativeInstrumentsStressSong (bool automated = true);
 
+// A UTAU voicebank made up for the checks (the repository keeps none): a
+// few Japanese CV recordings (か あ さ い ら う) and their oto.ini, the same
+// bits every run.
+juce::File writeTestVoicebank();
+
 // Carve's built-in effects as carve-core plays them itself
 // (carve-core/src/native.rs: their knobs, curves, the song's time and tempo
 // and the sidechain all read in Rust) against the way they were played

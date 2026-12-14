@@ -21,6 +21,7 @@
 use std::ffi::{CString, c_char, c_void};
 
 use crate::effect::Effect;
+use crate::effects::HALT;
 use crate::event::{Event, TimedEvent};
 use crate::instrument::Instrument;
 
@@ -230,7 +231,7 @@ fn on_audio_thread<R>(external: bool, f: impl FnOnce() -> R) -> R {
 /// A decoded event as MIDI bytes; None for `Raw`, which is bytes already.
 pub(crate) fn midi(event: &Event) -> Option<([u8; 3], u8)> {
     Some(match *event {
-        Event::Raw(_) => return None,
+        Event::Raw(_) | Event::Halt => return None,
         Event::NoteOn { note, velocity } => ([0x90, note, ((velocity * 127.0).round() as u8).clamp(1, 127)], 3),
         Event::NoteOff { note } => ([0x80, note, 0], 3),
         Event::Controller { number, value } => ([0xb0, number, value], 3),
@@ -254,6 +255,12 @@ impl Instrument for Hosted {
             let offset = e.offset as u32;
             if let Event::Raw(raw) = e.event {
                 self.events.push(CarveHostEvent { offset, size: raw.len() as u32, data: raw.as_ptr() });
+            } else if matches!(e.event, Event::Halt) {
+                // Carve's own kernels, hosted, hear it as they do natively;
+                // a plugin from elsewhere is not sent bytes it does not know.
+                if !self.external {
+                    self.events.push(CarveHostEvent { offset, size: HALT.len() as u32, data: HALT.as_ptr() });
+                }
             } else if let Some((bytes, size)) = midi(&e.event) {
                 self.short[i] = bytes;
                 self.events.push(CarveHostEvent { offset, size: u32::from(size), data: self.short[i].as_ptr() });

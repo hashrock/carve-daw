@@ -221,6 +221,19 @@ impl VocalModelPort {
         self.live_index = 0;
     }
 
+    // A stop or a seek (`effects::HALT`): the plans' queued events go and
+    // the voice falls silent, as stop_all; a key held live sings on, from
+    // where the voice is, to its note-off.
+    fn halt(&mut self) {
+        if self.live.active && self.live.held {
+            if let Some(voice) = self.voice.as_deref_mut() {
+                voice.voice.synth.clear();
+            }
+        } else {
+            self.stop_all();
+        }
+    }
+
     fn trigger(&mut self, id: i32, skip: f64) {
         let Some(plan) = self.plan(id) else { return };
         let (events, count, lead) = (plan.events, plan.count, plan.lead_sec);
@@ -313,6 +326,8 @@ impl KernelEffect for VocalModelPort {
             let [status, d1, d2] = [m.data[0] & 0xf0, m.data[1], m.data[2]];
             if let Some((id, skip)) = parse_trigger(m) {
                 self.trigger(id, skip);
+            } else if m.is_halt() {
+                self.halt();
             } else if status == 0x90 && d2 != 0 {
                 self.live_note_on(i32::from(d1), f64::from(params[param::SPEED]));
             } else if status == 0x80 || status == 0x90 {
@@ -448,5 +463,44 @@ mod tests {
         // Stopping starts it over too.
         k.stop_all();
         assert_eq!(k.next_live_mora().v, b'o');
+    }
+
+    #[test]
+    fn a_halt_ends_what_a_trigger_sings_and_a_held_key_sings_on() {
+        let events = [
+            Event { t: -0.05, kind: super::super::synth::KIND_RAMP, target: super::super::synth::PITCH as u8, value: 57.0, duration: 0.0 },
+            Event { t: -0.05, kind: super::super::synth::KIND_VOWEL, target: 0, value: 57.0, duration: 0.05 },
+            Event { t: -0.05, kind: super::super::synth::KIND_RAMP, target: super::super::synth::ABD as u8, value: 0.05e-4, duration: 0.05 },
+            Event { t: -0.05, kind: super::super::synth::KIND_RAMP, target: super::super::synth::PS as u8, value: 1000.0, duration: 0.05 },
+        ];
+        let plan = Box::new(HostPlan { before: [0; 3], head: PlanHead { events: events.as_ptr(), count: events.len() as i32, lead_sec: 0.05 } });
+        let slots: Vec<AtomicPtr<u8>> = (0..8).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
+        slots[5].store((&*plan as *const HostPlan).cast_mut().cast(), Ordering::SeqCst);
+        let table = PlanTable { slots: slots.as_ptr(), count: slots.len(), head_offset: std::mem::offset_of!(HostPlan, head), live: std::ptr::null() };
+        let halt = MidiMessage::from_bytes(0.0, &crate::effects::HALT);
+        let peak = |s: &[f32]| s.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+        let singer = || {
+            let mut k = VocalModelPort::default();
+            k.bind_plans(&table);
+            k.prepare_with(44100.0, 512, &knobs());
+            k
+        };
+
+        // Sung from a plan: it sings on without a halt, falls quiet with one
+        // (the room's tail aside).
+        let (mut on, mut halted) = (singer(), singer());
+        play(&mut on, &[trigger(0.0, 5, 0.0)], 22050);
+        play(&mut halted, &[trigger(0.0, 5, 0.0)], 22050);
+        let left_on = play(&mut on, &[], 22050);
+        let stopped = play(&mut halted, &[halt], 22050);
+        assert!(peak(&left_on[11025..22050]) > 0.01);
+        assert!(peak(&stopped[11025..22050]) < peak(&left_on[11025..22050]) * 0.05, "it sings on");
+
+        // A key held live: as if there were none.
+        let (mut on, mut halted) = (singer(), singer());
+        let key = [MidiMessage::short(0.0, [0x90, 60, 100])];
+        play(&mut on, &key, 22050);
+        play(&mut halted, &key, 22050);
+        assert_eq!(play(&mut on, &[], 22050), play(&mut halted, &[halt], 22050), "the key is cut");
     }
 }

@@ -300,6 +300,16 @@ void VocalModelKernel::liveNoteOff (int note)
     s.schedule (scratchEvents.events, scratchEvents.size);
 }
 
+void VocalModelKernel::halt()
+{
+    // The plans' queued events go and the voice falls silent, as stopAll; a
+    // key held live sings on, from where the voice is, to its note-off.
+    if (live.active && live.held)
+        synth->clear();
+    else
+        stopAll();
+}
+
 void VocalModelKernel::stopAll()
 {
     synth->silence();
@@ -403,6 +413,10 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block) noexcept
             if (id >= 0 && id < maxPlans)
                 if (const auto* plan = shared.table[(size_t) id].load())
                     synth->schedule (plan->first, (int) plan->count, synth->time() + plan->leadSec - skip);
+        }
+        else if (kernels::isHalt (m))
+        {
+            halt();
         }
         else if (m.isNoteOn())
         {

@@ -154,6 +154,18 @@ void UtauKernel::stopAll (int fadeSamples) noexcept
         }
 }
 
+void UtauKernel::halt (int fadeSamples) noexcept
+{
+    // The sung notes fade out as stopAll's do, those still waiting to start
+    // too; live notes carry on to their note-off.
+    for (auto& voice : voices)
+        if (voice.active && voice.snippet != nullptr && voice.releaseLeft < 0)
+        {
+            voice.releaseLength = juce::jmax (1, fadeSamples);
+            voice.releaseLeft = voice.releaseLength;
+        }
+}
+
 void UtauKernel::startSnippet (int id, double skipSec) noexcept
 {
     if (id < 0 || id >= maxSnippets)
@@ -421,6 +433,8 @@ void UtauKernel::process (const kernels::ProcessBlock& block) noexcept
 
         if (parseTrigger (m, id, skip))
             startSnippet (id, skip);
+        else if (kernels::isHalt (m))
+            halt ((int) (0.005 * sampleRate));
         else if (m.isNoteOn())
             startLiveNote (m.getNoteNumber(), m.getFloatVelocity());
         else if (m.isNoteOff())

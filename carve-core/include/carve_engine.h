@@ -27,6 +27,9 @@ typedef struct CarveEngineAudio CarveEngineAudio;
 
 // One whole MIDI message of `size` bytes (a note, a controller, a SysEx
 // F0 ... F7) at a sample offset. `data` is valid for the render call only.
+// An instrument that is not external is also sent F0 7D 43 48 F7 after a
+// stop's or a seek's releases: the song's sounds that no release ends (a
+// singer's sung notes) end there (src/event.rs's Event::Halt).
 typedef struct CarveHostEvent
 {
     uint32_t offset;

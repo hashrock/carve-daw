@@ -466,6 +466,11 @@ namespace
     }
 }
 
+juce::File writeTestVoicebank()
+{
+    return writeVoicebank();
+}
+
 model::Song buildNativeInstrumentsStressSong (bool automated)
 {
     auto song = model::Song::create ("native instruments");

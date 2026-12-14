@@ -310,6 +310,18 @@ impl Utau {
         }
     }
 
+    // A stop or a seek (`effects::HALT`): the sung notes fade out as
+    // stop_all's do, those still waiting to start too; live notes carry on
+    // to their note-off.
+    fn halt(&mut self, fade_samples: i32) {
+        for voice in self.voices.iter_mut() {
+            if voice.active && voice.snippet.is_some() && voice.release_left < 0 {
+                voice.release_length = jmax(1, fade_samples);
+                voice.release_left = voice.release_length;
+            }
+        }
+    }
+
     fn start_snippet(&mut self, id: i32, skip_sec: f64) {
         if !(0..MAX_SNIPPETS).contains(&id) {
             return;
@@ -599,6 +611,10 @@ impl Utau {
             self.start_snippet(id, skip);
             return;
         }
+        if m.is_halt() {
+            self.halt((0.005 * self.sample_rate) as i32);
+            return;
+        }
         let kind = m.data[0] & 0xf0;
         let (d1, d2) = (m.data[1], m.data[2]);
         if kind == 0x90 && d2 != 0 {
@@ -766,6 +782,34 @@ mod tests {
         play(&mut u, &[MidiMessage::short(0.0, [0x80, 57, 0])], 2000);
         let mut held = [std::ptr::null(); 4];
         assert_eq!(u.held(&mut held), 0);
+    }
+
+    #[test]
+    fn a_halt_fades_the_sung_notes_and_leaves_a_live_one() {
+        let sung: Vec<f32> = (0..44100).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let ah: Vec<f32> = (0..44100).map(|i| (i as f32 * 0.01).sin()).collect();
+        let halt = MidiMessage::from_bytes(0.0, &crate::effects::HALT);
+        assert!(halt.is_halt() && !create_trigger(0.0, 0, 0.0).is_halt());
+
+        // A sung note, stopped: silent once its 5 ms fade is over.
+        let mut u = Utau::default();
+        u.prepare(44100.0, 512);
+        u.set_snippets(&[view(&sung, 7, 44100.0, 0.0)], None);
+        play(&mut u, &[create_trigger(0.0, 7, 0.0)], 512);
+        let out = play(&mut u, &[halt], 512);
+        assert!(out[..100].iter().any(|v| v.abs() > 0.01));
+        assert!(out[300..].iter().all(|&v| v == 0.0), "the sung note plays on");
+
+        // A key held live sings through it.
+        let mut u = Utau::default();
+        u.prepare(44100.0, 512);
+        u.set_snippets(&[], Some(view(&ah, -1, 44100.0, 220.0)));
+        let key = play(&mut u, &[MidiMessage::short(0.0, [0x90, 57, 127])], 512);
+        let mut v = Utau::default();
+        v.prepare(44100.0, 512);
+        v.set_snippets(&[], Some(view(&ah, -1, 44100.0, 220.0)));
+        assert_eq!(key, play(&mut v, &[MidiMessage::short(0.0, [0x90, 57, 127])], 512));
+        assert_eq!(play(&mut u, &[halt], 512), play(&mut v, &[], 512), "the key is cut");
     }
 
     // A snippet as a host keeps it: something before its head (as

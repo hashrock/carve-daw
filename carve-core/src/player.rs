@@ -280,8 +280,8 @@ struct TrackState {
     /// Releases owed before anything else plays (after a stop, seek or loop
     /// jump that fell on a block boundary).
     flush_pending: bool,
-    /// This block's events. Capacity for every event plus a release per key,
-    /// reserved up front so filling it never allocates.
+    /// This block's events. Capacity for every event plus a release per key
+    /// and a halt (`Arrangement::halt`), reserved up front so filling it never allocates.
     block_events: Vec<TimedEvent>,
     dry: Dry,
     /// Written with its signal after its fader as it renders, when kept:
@@ -548,7 +548,7 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
     // share it with), then notes, then SysEx -- the order tracktion's MIDI
     // sequences have, which carve-daw's instruments were written against.
     let rank = |e: &Event| match e {
-        Event::NoteOff { .. } | Event::AllNotesOff => 0,
+        Event::NoteOff { .. } | Event::AllNotesOff | Event::Halt => 0,
         Event::Raw(r) => r.rank(),
         Event::PitchBend(_) | Event::Controller { .. } => 1,
         Event::NoteOn { .. } => 2,
@@ -736,7 +736,7 @@ impl Arrangement {
                     Some(j)
                 })
                 .collect();
-            let capacity = sched.events.len() + 128 + LIVE_CAPACITY;
+            let capacity = sched.events.len() + 128 + 1 + LIVE_CAPACITY;
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             // A send to a return that is not there goes nowhere, as in
             // carve-daw. A muted track's sends are silent, unless it is run
@@ -1134,6 +1134,16 @@ impl Arrangement {
                 continue;
             }
             push_releases(t, offset);
+        }
+    }
+
+    /// After a stop's or a seek's releases (`Event::Halt`): what the song set
+    /// sounding without a key ends too, as tracktion's all-notes-off on a
+    /// jump ended it (PluginNode), keys played live aside. Not at a loop's
+    /// wrap, where tracktion sent none either.
+    fn halt(&mut self) {
+        for t in &mut self.tracks {
+            push_event(t, TimedEvent { offset: 0, event: Event::Halt });
         }
     }
 
@@ -1627,6 +1637,7 @@ impl Player {
                     self.playing = false;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
+                        a.halt();
                         // The events past the heard position were sent: from
                         // there again, or playing on would strike a note
                         // whose release has gone by (and miss what it skips).
@@ -1640,6 +1651,7 @@ impl Player {
                     self.jumped = true;
                     if let Some(a) = self.arrangement.as_mut() {
                         a.release_all(0, block_len);
+                        a.halt();
                         a.locate(s);
                     }
                 }
@@ -2205,6 +2217,54 @@ impl Session {
     /// The loaded song's output latency, in samples (0 before a load).
     pub fn latency(&self) -> usize {
         self.layout.as_ref().map_or(0, |l| l.latency())
+    }
+}
+
+#[cfg(test)]
+mod halt_tests {
+    //! A stop and a seek tell every instrument after their releases that the
+    //! song's own sounds end (`Event::Halt`); a loop's wrap does not.
+
+    use super::*;
+
+    fn tone() -> Box<Arrangement> {
+        let song = Song::from_json(
+            r#"{ "bpm": 120, "tail": 0, "tracks": [ { "instrument": { "type": "testTone" },
+                 "clips": [ { "start": 0, "length": 8, "notes": [ { "beat": 0, "length": 8, "note": 69 } ] } ] } ] }"#,
+        )
+        .unwrap();
+        Box::new(Arrangement::prepare(&song, 44100.0, 512).unwrap())
+    }
+
+    // The events the track was sent in one block.
+    fn block(p: &mut Player) -> Vec<Event> {
+        let (mut l, mut r) = ([0.0f32; 512], [0.0f32; 512]);
+        p.process(&mut l, &mut r);
+        p.arrangement.as_ref().unwrap().tracks[0].block_events.iter().map(|e| e.event).collect()
+    }
+
+    #[test]
+    fn a_stop_and_a_seek_halt_after_their_releases_and_a_loop_does_not() {
+        let (mut c, mut p) = new(512);
+        c.replace(*tone()).unwrap();
+        c.play().unwrap();
+        assert!(matches!(block(&mut p)[..], [Event::NoteOn { note: 69, .. }]));
+        c.stop().unwrap();
+        assert_eq!(block(&mut p), [Event::NoteOff { note: 69 }, Event::Halt]);
+        assert_eq!(block(&mut p), []);
+
+        c.play().unwrap();
+        block(&mut p);
+        c.seek(44100).unwrap();
+        assert!(matches!(block(&mut p)[..], [Event::NoteOff { note: 69 }, Event::Halt, Event::NoteOn { note: 69, .. }]));
+
+        // A loop of a block and a half: its wraps release, nothing more.
+        c.set_loop(Some((0, 768))).unwrap();
+        c.seek(0).unwrap();
+        block(&mut p);
+        for _ in 0..4 {
+            assert!(!block(&mut p).contains(&Event::Halt));
+        }
     }
 }
 

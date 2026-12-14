@@ -83,7 +83,7 @@ impl Engine {
             }
             // All notes off (123) and all sound off (120).
             Event::Controller { number: 120 | 123, .. } | Event::AllNotesOff => self.all_notes_off(),
-            Event::Controller { .. } | Event::Raw(_) => {}
+            Event::Controller { .. } | Event::Raw(_) | Event::Halt => {}
         }
     }
 

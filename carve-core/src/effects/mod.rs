@@ -312,8 +312,18 @@ pub struct MidiMessage {
     pub size: u32,
 }
 
+/// `Event::Halt` as the kernels hear it (carve-daw's kernels::isHalt), and
+/// as a hosted instrument of Carve's own is sent it: a SysEx of the
+/// non-commercial id, then "CH".
+pub const HALT: [u8; 5] = [0xf0, 0x7d, 0x43, 0x48, 0xf7];
+
 impl MidiMessage {
     pub const MAX_BYTES: usize = 16;
+
+    /// Whether this is `HALT`.
+    pub fn is_halt(&self) -> bool {
+        self.sysex_data() == Some(&HALT[1..HALT.len() - 1])
+    }
 
     /// A channel message of three bytes.
     pub const fn short(time: f64, bytes: [u8; 3]) -> MidiMessage {

@@ -114,6 +114,17 @@ private:
     size_t n = 0;
 };
 
+// What carve-core sends a track's Carve instrument after a stop's or a
+// seek's releases (carve-core's Event::Halt, its effects::HALT): what the
+// song set sounding that no release ends -- a singer's sung notes, started
+// by triggers, not keys -- ends now; keys played live carry on. A SysEx of
+// the non-commercial id, then "CH".
+inline bool isHalt (const juce::MidiMessage& m) noexcept
+{
+    return m.isSysEx() && m.getSysExDataSize() == 3 && m.getSysExData()[0] == 0x7d && m.getSysExData()[1] == 0x43
+        && m.getSysExData()[2] == 0x48;
+}
+
 // One block to process, in place.
 struct ProcessBlock
 {

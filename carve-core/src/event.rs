@@ -11,6 +11,13 @@ pub enum Event {
     /// Raw controller number and value (0..127). CC 64 is the sustain pedal.
     Controller { number: u8, value: u8 },
     AllNotesOff,
+    /// The transport stopped or jumped (a stop, a seek), after the releases
+    /// it sent: what the song set sounding that no release ends -- a
+    /// singer's sung notes, which triggers start, not keys -- ends now.
+    /// Keys played live carry on, as they do through a stop. Carve's own
+    /// instruments hear it as `effects::HALT`; a plugin from elsewhere
+    /// never does.
+    Halt,
     /// MIDI the song carries as bytes (controllers, SysEx...), for
     /// instruments that take MIDI as it is: the host's (`hosted`). The others
     /// ignore it.

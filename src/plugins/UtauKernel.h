@@ -364,6 +364,8 @@ private:
     void startLiveNote (int note, float velocity) noexcept;
     void releaseLiveNote (int note) noexcept;
     void stopAll (int fadeSamples) noexcept;
+    // A stop or a seek (kernels::isHalt): the sung notes fade, live ones play on.
+    void halt (int fadeSamples) noexcept;
     void renderVoices (float* left, float* right, int numSamples) noexcept;
     void finish (Voice&) noexcept;
 

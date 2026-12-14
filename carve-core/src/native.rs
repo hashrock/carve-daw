@@ -777,6 +777,7 @@ impl Instrument for Native {
             let time = e.offset as u32 as f64 / self.rate;
             let message = match e.event {
                 Event::Raw(raw) => MidiMessage::from_bytes(time, raw.bytes()),
+                Event::Halt => MidiMessage::from_bytes(time, &effects::HALT),
                 ref other => match hosted::midi(other) {
                     Some((bytes, _)) => MidiMessage::short(time, bytes),
                     None => continue,

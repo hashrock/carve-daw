@@ -682,6 +682,108 @@ namespace
         }
         return failures;
     }
+
+    // The singers stopped while they sing must fall silent. What they sing
+    // is started by triggers, not keys (sync/TriggerContent.cpp): a UTAU
+    // snippet or a Modelled Voice plan plays on to its own end whatever
+    // release comes, so the stop has to end it, as tracktion's all-notes-off
+    // on a stop did in 0.34. A phrase of three notes, the last long, stopped
+    // (or sought away from) at points through it; heard half a second after,
+    // for half a second, where the voice still sings when it is left on (the
+    // control). Stopped, it is 25 dB below that there: the Modelled Voice's
+    // room rings on (60 dB in 2.3 s), a voice singing on is within a few dB.
+    int checkSingersStopped (ManualAudioDevices& rig)
+    {
+        int failures = 0;
+        std::cout << "Singers stopped while they sing\n";
+
+        using G = model::Generator;
+        const auto bank = writeTestVoicebank();
+        struct Singer
+        {
+            const char* type;
+            const char* lyrics[3];   // UTF-8
+        };
+        const Singer singers[] = {
+            { G::utauType, { "\xe3\x81\x8b", "\xe3\x81\x82", "\xe3\x81\x95" } },   // か あ さ
+            { G::vocalModelType, { "\xe3\x81\x8b", "\xe3\x81\x82", "\xe3\x81\x95" } },
+            { G::vocalModelEnType, { "sing", "a", "song" } },
+        };
+
+        // Where it happens, in beats from the song's start (the clip starts
+        // at beat 1: notes at 1-2.5, 2.5-3.5 and 5-9).
+        struct Scenario
+        {
+            const char* title;
+            double beat;
+            double seekTo = -1.0;   // a seek there instead of a stop
+            bool stops = true;      // false: the control, left to sing on
+            bool keyHeld = false;   // a key played live a moment before, held: it sings on
+        };
+        const Scenario scenarios[] = {
+            { "control: left on, the long note is heard in the window", 7.0, -1.0, false },
+            { "stopped just after the first note starts", 1.05 },
+            { "stopped mid-phrase, in the first note", 2.0 },
+            { "stopped where one note joins the next", 2.5 },
+            { "stopped in the lead-in of the long note", 4.95 },
+            { "stopped mid-way through the long note", 7.0 },
+            { "sought past the clip mid-way through the long note", 7.0, 12.0 },
+            { "stopped mid-way through the long note with a key held live: the key sings on", 7.0, -1.0, true, true },
+        };
+
+        for (const auto& singer : singers)
+        {
+            auto song = model::Song::create ("singers-stopped");
+            auto generator = song.addGenerator ("Voice", singer.type, nullptr);
+            if (generator.isUtau())
+                generator.setVoicebankFolder (bank, nullptr);
+            auto pattern = generator.addPattern ("P", 8.0, nullptr);
+            const double notes[3][3] = { { 0.0, 1.5, 60 }, { 1.5, 1.0, 62 }, { 4.0, 4.0, 64 } };
+            for (int i = 0; i < 3; ++i)
+                pattern.addNote (notes[i][0], notes[i][1], (int) notes[i][2], 100, nullptr)
+                    .setLyric (juce::String (juce::CharPointer_UTF8 (singer.lyrics[i])), nullptr);
+            song.getPlaylist().addClip (generator, pattern, 1.0, nullptr);
+
+            const double beat = 60.0 / song.getTempo();
+            float leftOn = 0.0f;   // the control's
+            for (const auto& scenario : scenarios)
+            {
+                const int at = (int) (scenario.beat * beat * sampleRate / blockSize);
+                const int heardFrom = at * blockSize + (int) (0.5 * sampleRate);
+                const int heardTo = heardFrom + (int) (0.5 * sampleRate);
+                const int blocks = heardTo / blockSize + 2;
+                const auto pass = play (rig, song, blocks, [&] (int b, sync::CorePlayback& p, model::Song&)
+                {
+                    if (b == at - 4 && scenario.keyHeld)
+                        p.playLive (generator.getId(), 57, 100);
+                    if (b != at || ! scenario.stops)
+                        return;
+                    if (scenario.seekTo >= 0.0)
+                        p.setPosition (scenario.seekTo * beat);
+                    else
+                        p.stop();
+                }, true, false, true);
+                const auto title = juce::String (singer.type) + ": " + scenario.title;
+                if (pass.error.isNotEmpty() || pass.audio.getNumSamples() < heardTo)
+                {
+                    std::cout << "  FAILED " << title << " (" << pass.error << ")\n";
+                    ++failures;
+                    continue;
+                }
+                const auto sounding = pass.audio.getMagnitude (at * blockSize - (int) (0.25 * sampleRate), (int) (0.25 * sampleRate));
+                const auto left = pass.audio.getMagnitude (heardFrom, heardTo - heardFrom);
+                if (! scenario.stops)
+                    leftOn = left;
+                const bool quiet = scenario.stops && ! scenario.keyHeld;
+                const bool ok = sounding > 1.0e-3f && (quiet ? left < leftOn * 0.056f : left > 1.0e-2f);
+                std::cout << "  " << (ok ? "ok    " : "FAILED") << " " << title << " (sounding "
+                          << juce::String (toDb (sounding), 1) << " dBFS before, "
+                          << juce::String (toDb (left), 1) << " dBFS from 0.5 s after)\n";
+                failures += ok ? 0 : 1;
+            }
+        }
+        return failures;
+    }
 }
 
 namespace
@@ -1133,7 +1235,7 @@ int runCorePlaybackCheck (const juce::File& songFile)
 int runNoteOffPlaybackChecks()
 {
     ManualAudioDevices rig (sampleRate, blockSize);
-    const int failures = checkNoteOffs (rig);
+    const int failures = checkNoteOffs (rig) + checkSingersStopped (rig);
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;
 }
