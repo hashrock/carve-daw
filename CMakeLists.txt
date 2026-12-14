@@ -1690,6 +1690,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
         tests/EffectPreviewTests.cpp
+        # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
+        tests/PianoRollRefreshTests.cpp
+        src/app/PianoRollComponent.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
