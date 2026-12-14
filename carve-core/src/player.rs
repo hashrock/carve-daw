@@ -1277,6 +1277,12 @@ pub struct Controller {
     commands: rtrb::Producer<Command>,
     garbage: rtrb::Consumer<Box<Arrangement>>,
     status: Arc<Status>,
+    /// Commands the queue had no room for, oldest first, sent on as it drains
+    /// (`flush`, from every command and `collect_garbage`). The audio thread
+    /// stops taking commands while it is off the device (an export, a
+    /// bounce) and the UI goes on sending them; dropping one would lose a
+    /// stop or a key's release, leaving the song playing or a key stuck.
+    backlog: std::collections::VecDeque<Command>,
 }
 
 /// `max_block`: the most samples one `process` call may be asked for. Larger
@@ -1301,13 +1307,60 @@ pub fn new(max_block: usize) -> (Controller, Player) {
         mark_count: 0,
         jumped: false,
     };
-    (Controller { commands: cp, garbage: gc, status }, player)
+    (Controller { commands: cp, garbage: gc, status, backlog: std::collections::VecDeque::new() }, player)
 }
 
 impl Controller {
+    /// Never refuses: what the queue has no room for waits in the backlog,
+    /// in order, behind anything already waiting there.
     fn send(&mut self, c: Command) -> Result<(), String> {
         self.collect_garbage();
-        self.commands.push(c).map_err(|_| "player is not keeping up with commands".to_string())
+        if self.backlog.is_empty() {
+            match self.commands.push(c) {
+                Ok(()) => return Ok(()),
+                Err(rtrb::PushError::Full(c)) => self.wait(c),
+            }
+        } else {
+            self.wait(c);
+        }
+        Ok(())
+    }
+
+    /// Puts `c` at the back of the backlog. Only the latest of a run of
+    /// seeks or loop changes matters, and only the latest song: the backlog
+    /// stays as long as the commands that still change anything.
+    fn wait(&mut self, c: Command) {
+        match (&c, self.backlog.back()) {
+            (Command::Seek(_), Some(Command::Seek(_))) | (Command::SetLoop(_), Some(Command::SetLoop(_))) => {
+                self.backlog.pop_back();
+            }
+            (Command::Replace(_), _) => {
+                // In the older one's place, so it still comes before what
+                // was sent after it; the older song is freed here, off the
+                // audio thread.
+                if let Some(slot) = self.backlog.iter_mut().find(|w| matches!(w, Command::Replace(_))) {
+                    *slot = c;
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.backlog.push_back(c);
+    }
+
+    /// Sends on what waits in the backlog, as far as the queue has room.
+    fn flush(&mut self) {
+        while let Some(c) = self.backlog.pop_front() {
+            if let Err(rtrb::PushError::Full(c)) = self.commands.push(c) {
+                self.backlog.push_front(c);
+                break;
+            }
+        }
+    }
+
+    /// Commands waiting for room in the queue.
+    pub fn waiting(&self) -> usize {
+        self.backlog.len()
     }
 
     pub fn play(&mut self) -> Result<(), String> {
@@ -1344,12 +1397,14 @@ impl Controller {
         self.send(Command::Replace(Box::new(arrangement)))
     }
 
-    /// Frees the arrangements the player has let go of. Called by every
-    /// command; call it from a UI timer too.
+    /// Frees the arrangements the player has let go of, and sends on what
+    /// waits in the backlog. Called by every command; call it from a UI
+    /// timer too (`carve_engine_position` does).
     pub fn collect_garbage(&mut self) {
         while let Ok(old) = self.garbage.pop() {
             drop(old);
         }
+        self.flush();
     }
 
     pub fn status(&self) -> &Arc<Status> {
