@@ -1382,7 +1382,8 @@ EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId
             context.preview = std::make_shared<EffectPreviewSource> (EffectPreviewSource::Setup {
                 song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
                 effectId, effect->getSidechainSourceId(), row->preview,
-                [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); } });
+                [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); },
+                [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; } });
 
     return context;
 }

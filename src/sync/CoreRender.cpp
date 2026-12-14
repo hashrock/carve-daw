@@ -1230,7 +1230,7 @@ std::optional<juce::String> CoreAnalysis::run (juce::String& error)
 CorePreview::CorePreview() : host (std::make_unique<CoreHost>()) {}
 
 CorePreview::Request CorePreview::request (const model::Song& song, const juce::String& effectId,
-                                           const juce::String& overlayTrackId)
+                                           const juce::String& overlayTrackId, const std::optional<Audition>& audition)
 {
     // A copy, with the effect switched on: a bypassed one is not in the song
     // carve-core reads at all.
@@ -1242,7 +1242,7 @@ CorePreview::Request CorePreview::request (const model::Song& song, const juce::
     });
 
     juce::StringArray skipped;
-    auto coreSong = toCoreSong (copy, sampleRate, { {}, true }, skipped);
+    auto coreSong = toCoreSong (copy, sampleRate, { audition, true }, skipped);
 
     // External plugins stay out: the instance playback plays is the only
     // one there is (LiveShared), and a render beside it would run it on
@@ -1320,9 +1320,10 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::Strin
 }
 
 std::unique_ptr<CorePreview> CorePreview::prepare (const model::Song& song, const juce::String& effectId,
-                                                   const juce::String& overlayTrackId, juce::String& error)
+                                                   const juce::String& overlayTrackId,
+                                                   const std::optional<Audition>& audition, juce::String& error)
 {
-    const auto r = request (song, effectId, overlayTrackId);
+    const auto r = request (song, effectId, overlayTrackId, audition);
     singersReady (r, 300000);
     return prepare (r, error);
 }
@@ -1365,7 +1366,7 @@ std::optional<CorePreview::Signals> CorePreview::run (juce::String& error, doubl
 }
 
 std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::String& effectId,
-                               const juce::String& overlayTrackId)
+                               const juce::String& overlayTrackId, const std::optional<Audition>& audition)
 {
     auto copy = songState.createCopy();
     forEachEffect (model::Song (copy), [&effectId] (model::Effect effect)
@@ -1377,7 +1378,14 @@ std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::Str
         effect.state.removeProperty (model::ids::enabled, nullptr);
         effect.state.removeProperty (model::ids::state, nullptr);
     });
-    return (juce::String (copy.toXmlString()) + "\n" + overlayTrackId).hashCode64();
+    juce::String listened = "song";
+    if (audition)
+    {
+        listened = "audition";
+        for (const auto& entry : audition->entries)
+            listened << "\n" << entry.generatorId << " " << entry.patternId;
+    }
+    return (juce::String (copy.toXmlString()) + "\n" + overlayTrackId + "\n" + listened).hashCode64();
 }
 
 CoreAnalysis::Dry::~Dry()

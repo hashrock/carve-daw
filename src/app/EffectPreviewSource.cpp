@@ -208,6 +208,11 @@ EffectPreviewSource::Span EffectPreviewSource::loop() const
     return { range.getStart(), range.getEnd() };
 }
 
+std::optional<sync::Audition> EffectPreviewSource::audition() const
+{
+    return setup.audition != nullptr ? setup.audition() : std::nullopt;
+}
+
 EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
 {
     return plugins::previewSpanLooping ([this] (double at) { return neededHere (at); }, playhead, loop());
@@ -225,6 +230,15 @@ bool EffectPreviewSource::covers (double playhead) const
 
 void EffectPreviewSource::timerCallback()
 {
+    // Pattern mode switched, or another pattern picked: what is heard has
+    // changed though the song has not. At once, as a click is one edit.
+    if (auto now = audition(); now != listenedTo)
+    {
+        listenedTo = std::move (now);
+        dirty = true;
+        changedAtMs = 0;
+    }
+
     // The playhead has left what was rendered, and what is rendering: render
     // around it again.
     const auto playhead = getPlayheadSeconds();
@@ -257,7 +271,7 @@ void EffectPreviewSource::start()
     // Decided by comparing: an edit undone, or one the effect does not hear,
     // leaves the key as it was and the render stands.
     const auto snapshot = setup.songState.createCopy();
-    const auto key = sync::effectPreviewKey (snapshot, setup.effectId, setup.overlayTrackId);
+    const auto key = sync::effectPreviewKey (snapshot, setup.effectId, setup.overlayTrackId, listenedTo);
     const auto playhead = getPlayheadSeconds();
     if (renderedKey == key && (covers (playhead) || signals == nullptr))
         return;
@@ -267,7 +281,7 @@ void EffectPreviewSource::start()
     const auto span = rendered (playhead);
     next->from = span.from;
     next->to = span.to;
-    next->request = sync::CorePreview::request (model::Song (snapshot), setup.effectId, setup.overlayTrackId);
+    next->request = sync::CorePreview::request (model::Song (snapshot), setup.effectId, setup.overlayTrackId, listenedTo);
     previewThreads().addJob ([next] { next->run(); });
     job = std::move (next);
     sendChangeMessage();

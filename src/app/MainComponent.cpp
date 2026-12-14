@@ -1554,6 +1554,12 @@ void MainComponent::openMixer()
             return juce::Range<double>();
         return safe->transportBar->getTransport().getLoopRange();
     });
+    // The one playback is playing (coreSongChanged loads it), so the preview
+    // and what is heard never disagree about Pattern mode.
+    mixerWindow->setAuditionSource ([safe = juce::Component::SafePointer (this)]
+    {
+        return safe != nullptr && safe->liveSync != nullptr ? safe->liveSync->getAudition() : std::nullopt;
+    });
 
     // The same door the playlist's row label is, so the mixer needs no way of
     // its own to get at a generator's editor.

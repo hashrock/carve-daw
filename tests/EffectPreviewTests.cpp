@@ -46,7 +46,7 @@ TEST_CASE ("A preview renders again only when what the effect hears changes", "[
 {
     Fixture f;
     const auto key = [&f] (const juce::String& overlay = {})
-    { return sync::effectPreviewKey (f.song.state, f.eq.getId(), overlay); };
+    { return sync::effectPreviewKey (f.song.state, f.eq.getId(), overlay, std::nullopt); };
     const auto before = key();
 
     SECTION ("its own knobs and its bypass do not")
@@ -75,7 +75,7 @@ TEST_CASE ("A preview hears what plays into the effect", "[sync][preview]")
     Fixture f;
     const auto overlay = f.song.getGenerators().back().getId();
     juce::String error;
-    auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), overlay, error);
+    auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), overlay, std::nullopt, error);
     REQUIRE (preview != nullptr);
     const auto signals = preview->run (error);
     INFO (error.toStdString());
@@ -98,6 +98,42 @@ TEST_CASE ("A preview hears what plays into the effect", "[sync][preview]")
                                                     0, length, 0, 256);
     REQUIRE (! dynamics.reductionDb.empty());
     CHECK (*std::max_element (dynamics.reductionDb.begin(), dynamics.reductionDb.end()) > 3.0f);
+}
+
+TEST_CASE ("In Pattern mode a preview hears the auditioned pattern, as playback does", "[sync][preview]")
+{
+    // A pattern being worked on that is nowhere on the playlist: Pattern mode
+    // plays it, so the compressor's window must show it, not the empty song.
+    auto song = model::Song::create ("Pattern");
+    auto generator = song.addGenerator ("Kick", model::Generator::gabberKickType, nullptr);
+    auto pattern = generator.createPattern (nullptr, 4.0);
+    pattern.addNote (0.0, 1.0, 48, 127, nullptr);
+    pattern.addNote (2.0, 1.0, 48, 127, nullptr);
+    auto compressor = generator.getEffectChain().addEffect ("compressor", nullptr, nullptr);
+    sync::storeMadeUpPluginStates (song);
+    const sync::Audition audition { { { generator.getId(), pattern.getId() } } };
+
+    const auto heard = [&] (const std::optional<sync::Audition>& listening)
+    {
+        juce::String error;
+        auto preview = sync::CorePreview::prepare (song, compressor.getId(), {}, listening, error);
+        REQUIRE (preview != nullptr);
+        const auto signals = preview->run (error, 0.0, 2.0);
+        INFO (error.toStdString());
+        REQUIRE (signals.has_value());
+        return rms (signals->input);
+    };
+
+    CHECK (heard (std::nullopt) < 1.0e-6);   // the playlist: nothing on it
+    CHECK (heard (audition) > 1.0e-3);
+
+    // Picking another pattern changes what it hears though the song stays.
+    const auto key = [&] (const std::optional<sync::Audition>& listening)
+    { return sync::effectPreviewKey (song.state, compressor.getId(), {}, listening); };
+    const auto other = generator.createPattern (nullptr, 4.0);
+    CHECK (key (audition) != key (std::nullopt));
+    CHECK (key (audition) != key (sync::Audition { { { generator.getId(), other.getId() } } }));
+    CHECK (key (audition) == key (audition));
 }
 
 
@@ -135,7 +171,7 @@ namespace
     {
         sync::fillLiveShared (song, nullptr, 48000.0);
         juce::String error;
-        auto preview = sync::CorePreview::prepare (song, effect.getId(), {}, error);
+        auto preview = sync::CorePreview::prepare (song, effect.getId(), {}, std::nullopt, error);
         REQUIRE (preview != nullptr);
         const auto signals = preview->run (error);
         INFO (error.toStdString());
@@ -174,7 +210,7 @@ TEST_CASE ("A preview renders a window, and stops when told", "[sync][preview]")
     Fixture f;
     juce::String error;
     {
-        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, error);
+        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, std::nullopt, error);
         REQUIRE (preview != nullptr);
         const auto signals = preview->run (error, 2.0, 5.0);
         INFO (error.toStdString());
@@ -183,7 +219,7 @@ TEST_CASE ("A preview renders a window, and stops when told", "[sync][preview]")
         CHECK (signals->input.size() == (size_t) (3.0 * sync::CorePreview::sampleRate));
     }
     {
-        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, error);
+        auto preview = sync::CorePreview::prepare (f.song, f.compressor.getId(), {}, std::nullopt, error);
         REQUIRE (preview != nullptr);
         std::atomic<std::int32_t> cancel { 1 };
         CHECK (! preview->run (error, 0.0, 0.0, &cancel).has_value());
@@ -194,7 +230,7 @@ TEST_CASE ("A preview renders a window, and stops when told", "[sync][preview]")
 TEST_CASE ("A preview made off the message thread", "[sync][preview]")
 {
     Fixture f;
-    const auto request = sync::CorePreview::request (f.song, f.eq.getId(), {});
+    const auto request = sync::CorePreview::request (f.song, f.eq.getId(), {}, std::nullopt);
     std::optional<sync::CorePreview::Signals> signals;
     juce::String error;
     auto worker = std::thread ([&]
@@ -223,7 +259,7 @@ TEST_CASE ("An SF2 sound changed while a preview renders leaves the preview alon
     generator.setSoundFontPreset (font->presets[0].bank, font->presets[0].program, nullptr);
     sync::fillLiveShared (song, nullptr, 48000.0);
 
-    const auto request = sync::CorePreview::request (song, effect.getId(), {});
+    const auto request = sync::CorePreview::request (song, effect.getId(), {}, std::nullopt);
     const auto render = [&request]
     {
         juce::String error;
