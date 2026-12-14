@@ -80,14 +80,18 @@ public:
     // window; negative when there was none or the transport was stopped.
     static double secondsSinceTrigger (const Shared::TriggerList* triggers, const ProcessBlock&, double sampleRate) noexcept;
 
-    // For the port (kernels/plugin/RustPort.h): the gain it reports, as
-    // carve-core/src/effects/ducker.rs numbers it, into the window's dot;
-    // and read back, with the time since the last kick, for
-    // --check-rust-ports.
+    // What carve-core reports, as carve-core/src/effects/ducker.rs numbers
+    // it: the gain, into the window's dot, and the time since the last kick,
+    // for its playhead on the curve -- the window's only way to hear of
+    // either when carve-core plays the Ducker natively. (Through the port,
+    // PortBridge::after stores the time again afterwards, as a double.) Read
+    // back for --check-rust-ports.
     static void publishMeters (Shared& s, std::span<const float> meters) noexcept
     {
         if (! meters.empty())
             s.currentGain.store (meters[0], std::memory_order_relaxed);
+        if (meters.size() > 1)
+            s.sinceTrigger.store (meters[1], std::memory_order_relaxed);
     }
 
     static std::array<double, 2> meterValues (const Shared& s) noexcept

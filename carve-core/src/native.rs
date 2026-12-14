@@ -21,6 +21,11 @@
 //!   before the effect and its own (`Effect::set_shift`, worked out by the
 //!   player), so its automation moves with the sound it works on; and for a
 //!   type that follows the tempo, the tempo there (the spec's `"tempo"`).
+//! - **Events.** Timed data a type reads beside its audio, sorted (the
+//!   Ducker's kick notes: pairs of a time in seconds and the seconds a beat
+//!   lasts there), in the spec's `"events"`. They are settings, so a note
+//!   added to the kick while the song plays reaches the Ducker without it
+//!   being made again.
 //! - **The sidechain.** The spec's `"wires"` lay the effect's channels out
 //!   from the track's two and the source's two, as tracktion's graph did;
 //!   its `"inputs"` are the values a type reads beside its audio (whether a
@@ -36,7 +41,7 @@
 //!   "sidechain": "<track>", "wires": [[0, 0], [1, 1], [2, 2], [3, 2]], "inputs": [1],
 //!   "settings": { "automation": [ { "param": 3, "range": [20, 20000],
 //!                                   "points": [ { "s": "1.5", "v": 440, "c": 0 } ] } ],
-//!                 "tempo": [ ["0", "128"] ] } }
+//!                 "tempo": [ ["0", "128"] ], "events": ["0.5", "0.46875"] } }
 //! ```
 //!
 //! Everything but `"settings"` says which effect it is: a new version of the
@@ -103,6 +108,8 @@ pub struct Settings {
     /// (seconds, bpm) where each tempo starts, in order: for a type that
     /// follows the tempo. Empty for the rest (which are told 120).
     tempo: Vec<(f64, f64)>,
+    /// The type's events (`Context::events`), as the host had them.
+    events: Vec<f64>,
     /// Whether any parameter follows a curve: the block is then read in
     /// sub-blocks.
     automated: bool,
@@ -125,6 +132,8 @@ struct SettingsSpec {
     automation: Vec<CurveSpec>,
     #[serde(default)]
     tempo: Vec<(Exact, Exact)>,
+    #[serde(default)]
+    events: Vec<Exact>,
 }
 
 #[derive(Deserialize)]
@@ -186,7 +195,12 @@ impl Settings {
             *slot = if stream.is_constant() { Param::Fixed(jlimit(lo, hi, first)) } else { Param::Curve(stream, lo, hi) };
         }
         let automated = params.iter().any(|p| matches!(p, Param::Curve(..)));
-        Ok(Settings { params, tempo: s.tempo.iter().map(|(t, b)| (t.0, b.0)).collect(), automated })
+        Ok(Settings {
+            params,
+            tempo: s.tempo.iter().map(|(t, b)| (t.0, b.0)).collect(),
+            events: s.events.iter().map(|e| e.0).collect(),
+            automated,
+        })
     }
 
     // The tempo at `time`: the last section starting at or before it, or
@@ -359,7 +373,16 @@ impl Native {
             let time = block_start + sub_start + adjust;
             self.read_values(time);
             let bpm = if self.settings.tempo.is_empty() { 120.0 } else { jmax(1.0, self.settings.bpm_at(time)) };
-            let ctx = Context { playing, time, bpm, inputs: &self.inputs, events: &[], midi: &[], all_notes_off: false, rendering: self.rendering };
+            let ctx = Context {
+                playing,
+                time,
+                bpm,
+                inputs: &self.inputs,
+                events: &self.settings.events,
+                midi: &[],
+                all_notes_off: false,
+                rendering: self.rendering,
+            };
             let mut part: [&mut [f32]; MAX_CHANNELS] = Default::default();
             let used = channels.len().min(MAX_CHANNELS);
             for (slot, c) in part.iter_mut().zip(channels.iter_mut()) {
@@ -695,6 +718,37 @@ mod tests {
         native.process(&mut l, &mut r);
         reference(kernel.as_mut(), &mut l2, &mut r2, &[4.0, 8000.0, 0.25, 0.0], 0.0);
         assert!(l == l2 && r == r2, "the point alone holds its value");
+    }
+
+    #[test]
+    fn a_ducker_follows_the_kick_notes_in_its_settings_and_new_ones_without_being_made_again() {
+        let (rate, block) = (48000.0, 480);
+        let params = [80.0f32, 3.0, 0.0, 200.0, 0.0, 0.0];
+        let notes = |times: &[f64]| times.iter().flat_map(|t| [t.to_string(), "0.5".to_string()]).collect::<Vec<_>>();
+        let first = [0.02, 0.21];
+        let spec = serde_json::json!({ "type": "native", "plugin": "carveDucker", "effect": "fx", "params": params,
+                                       "settings": { "events": notes(&first) } });
+        let mut moved = spec.clone();
+        let second = [0.05, 0.31];
+        moved["settings"]["events"] = serde_json::json!(notes(&second));
+        assert_eq!(identity(&spec), identity(&moved), "a note moved is the same effect");
+
+        let mut native = create(&spec, None).unwrap();
+        native.prepare(rate, block);
+        let mut kernel = effects::create("carveDucker").unwrap();
+        kernel.prepare(rate, block);
+        for b in 0..80 {
+            if b == 40 {
+                native.adopt(&mut new_settings(&spec, &moved).unwrap());
+            }
+            let events: Vec<f64> = (if b < 40 { &first } else { &second }).iter().flat_map(|&t| [t, 0.5]).collect();
+            let (mut l, mut r) = (signal(block, b * block), signal(block, b * block + 5));
+            let (mut l2, mut r2) = (l.clone(), r.clone());
+            native.process(&mut l, &mut r);
+            let ctx = Context { playing: true, time: (b * block) as f64 / rate, bpm: 120.0, inputs: &[], events: &events, midi: &[], all_notes_off: false, rendering: true };
+            kernel.process_with(&mut [&mut l2, &mut r2], &params, &ctx);
+            assert!(l == l2 && r == r2, "block {b} is the kernel's with the notes of then");
+        }
     }
 
     #[test]

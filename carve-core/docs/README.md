@@ -1489,31 +1489,35 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 ### 内蔵エフェクトを carve-core が自分で鳴らす (2026-12-14)
 
-エンジンの固め直しの 2 段目。Carve の内蔵エフェクト (`carve-core/src/effects`) は、これまで曲の中では `hosted` として渡し、ブロックごとに Rust → C++ (CoreRender の `process`、`processCore`、`KernelCorePlugin`、`RustPort`) → Rust (`carve_fx_process_block`) と往復していた。DSP は Rust なのに、つまみの値、オートメーション、時刻とテンポ、サイドチェインの並べ方、メーターを C++ が受け持っていたため。これを Rust だけで回すようにした。
+エンジンの固め直しの 2 段目。Carve の内蔵エフェクト (`carve-core/src/effects`、Ducker を含む 16 種) は、これまで曲の中では `hosted` として渡し、ブロックごとに Rust → C++ (CoreRender の `process`、`processCore`、`KernelCorePlugin`、`RustPort`) → Rust (`carve_fx_process_block`) と往復していた。DSP は Rust なのに、つまみの値、オートメーション、時刻とテンポ、サイドチェインの並べ方、メーターを C++ が受け持っていたため。これを Rust だけで回すようにした。
 
-- **曲での書き方**: `{ "type": "native", "plugin": "carveEq", "effect": id, "generator" | "bus": 持ち主, "sidechain"?, "wires"?, "inputs"?, "settings"? }`。`sync/CoreSong.cpp` の `effectsOf` が、`plugins::nativeEffect (型)` が返す型 (Rust に移したエフェクトで、アプリだけが埋められる Shared を要らないもの) をこう書く。外部プラグインと、まだ移していないもの (Ducker、楽器) は `hosted` のまま。
-  - `"settings"`: generator のエフェクトのオートメーション (パラメーターの番号、範囲、点の秒・値・曲がり) と、テンポを読む型 (Delay) にはテンポの段。秒とテンポは `"%.17g"` の文字列で渡す (juce::JSON は小数 15 桁までしか書かないので、8 未満の double は桁が落ちる)。
+- **曲での書き方**: `{ "type": "native", "plugin": "carveEq", "effect": id, "generator" | "bus": 持ち主, "sidechain"?, "wires"?, "inputs"?, "settings"? }`。`sync/CoreSong.cpp` の `effectsOf` が、`plugins::nativeEffect (型)` が返す型 (Rust に移したエフェクト) をこう書く。外部プラグインと、まだ移していないもの (楽器) は `hosted` のまま。
+  - `"settings"`: generator のエフェクトのオートメーション (パラメーターの番号、範囲、点の秒・値・曲がり) と、テンポを読む型 (Delay) にはテンポの段、Ducker にはキックのノートの頭 (`"events"`: 秒と、そこでの 1 拍の秒を交互に。下の「Ducker」)。秒とテンポは `"%.17g"` の文字列で渡す (juce::JSON は小数 15 桁までしか書かないので、8 未満の double は桁が落ちる)。
   - `"wires"`: サイドチェインの配線。ツリーの `SIDECHAINCONNECTIONS`、なければ tracktion が推した配線 (`guessSidechainWires`)。`"inputs"`: Compressor のトリガーのスイッチ (`CoreTraits::nativeInputs`)。
   - つまみの値は書かない。書くと、つまみを回すたびにチェーンが別物になり、作り直しでリバーブの尾が切れる。
 - **つまみ (生きた値)**: 作るときに一度だけ `CarveInstrumentHost::bind` を呼ぶ。C++ (`CoreRender.cpp` の `bind`) は、エフェクトのツリーを聞く `plugins::LiveParameters` (パラメーターごとの `std::atomic<float>`。読み方は `KernelCorePlugin` と同じで、プロパティか既定値、範囲で切らない) と、再生なら transport の旗とメーターの輪 (`CarveMeterRing`) を渡す。Rust はブロックごとに atomic を読むだけで、C++ は呼ばない。エフェクトが消えるとき (アレンジメントを捨てるスレッド) に `unbind`。
 - **オートメーション** (`native.rs`): tracktion と同じく、曲線があるときは 128 サンプル (×rate/44100) ごとの頭で読み、範囲で切る。点が 1 つしか残らないレーンは値で止める。補間は `automation.rs` の `Rounding::Fused`: アプリの `AutomationStream` は clang が arm64 で積和を 1 回の丸め (fmadd) にしていたので、同じ所を `mul_add` にした (逆アセンブルで 13 か所を照らし合わせた)。音量とパンは今までどおり `Separate`。
-- **時刻のずれと遅延** (段取りの (c) も一緒にした): エフェクトに渡す時刻 (オートメーションとテンポを読む位置) は、その前の遅延と自分の遅延の分だけ前にずらす。これを C++ の `Latencies` (曲のツリーと生きているインスタンスの表から求めていた) から、carve-core の `player.rs` に移した。楽器の遅延 (`Instrument::latency`、Carve の楽器は 0) + チェーンのそこまで、バスは入ってくるものの最も遅いもの + バスのチェーン、マスターは全部の最も遅いもの + マスターのチェーン。`Effect::set_shift` で渡し、hosted のエフェクト (外部プラグインと Ducker) には新しい `set_delay` で C++ に伝える。`LiveInstances`、`Latencies`、`shiftOf` は消した。楽器のずれは自分の遅延 (C++ で求める)。ミックスの位置合わせは前から Rust だけで、変えていない。
+- **時刻のずれと遅延** (段取りの (c) も一緒にした): エフェクトに渡す時刻 (オートメーションとテンポを読む位置) は、その前の遅延と自分の遅延の分だけ前にずらす。これを C++ の `Latencies` (曲のツリーと生きているインスタンスの表から求めていた) から、carve-core の `player.rs` に移した。楽器の遅延 (`Instrument::latency`、Carve の楽器は 0) + チェーンのそこまで、バスは入ってくるものの最も遅いもの + バスのチェーン、マスターは全部の最も遅いもの + マスターのチェーン。`Effect::set_shift` で渡し、hosted のエフェクト (外部プラグイン。`CARVE_HOSTED_EFFECTS=1` のときは内蔵エフェクトも) には新しい `set_delay` で C++ に伝える。`LiveInstances`、`Latencies`、`shiftOf` は消した。楽器のずれは自分の遅延 (C++ で求める)。ミックスの位置合わせは前から Rust だけで、変えていない。
   - 前の C++ は、作ったインスタンスだけを数えていた (作られないミュートの楽器、外したトラック、トラックのないグループは 0)。Rust も作ったものだけを数えるので、同じ量になる。
   - 再生で曲を読み直して引き継いだチェーンは、前はずれを準備のときのまま持っていた。いまは引き継ぐたびに (`take_over`) 新しい値になる。
 - **引き継ぎ**: チェーンを引き継ぐかは、`"settings"` を除いた spec で比べる (`native::identity`)。設定だけ違えば、エフェクトを作り直さず、新しい `Settings` を作っておいて引き継ぐときに渡す (`Effect::adopt`、オーディオスレッドでは入れ替えるだけ)。オートメーションの点を動かしても尾が切れない。前は、hosted のチェーンを引き継ぐと新しいオートメーションが届かなかった。
 - **メーター**: Rust はブロック (オートメーションの区切りごと) のあとのメーターを輪に書く。`CorePlayback` が 1 秒に 30 回それを読み、型の表の `publish` (`K::publishMeters`) で窓の Shared (`LiveShared`) に順に入れる。BusCompressor の履歴も 1 ブロックずつ入る。
+- **Ducker** (2026-12-14 に native にした): 前は、キックのノートの頭を `LiveSync::syncDuckerTriggers` が Ducker の Shared (`LiveShared`) に入れ、hosted の Ducker がそれを読んでいた。いまは `CoreSong.cpp` が同じ関数 (`sync::duckerTriggersOf`、LiveSync.cpp。キックのクリップを再生と同じく組み立てる。Pattern mode では `Listening::audition` の繰り返し) で求め、`"settings"` の `"events"` に書く。設定なので、再生中にキックのノートを足したり動かしたりしても、Ducker は作り直されず (尾もなめらかさも切れない)、次の曲の読み直しで新しいノートを `adopt` で受け取る。トリガーのない Ducker は `"events"` を書かず、音を素通しする (hosted で Shared が空のときと同じ)。
+  - 窓が見るもの (いまのゲインの点と、カーブの上の「最後のキックからの秒」) は、Rust の Ducker がメーターの 1 つ目と 2 つ目に書き (`effects/ducker.rs` の `METER_SINCE_TRIGGER`)、`Ducker::publishMeters` が Shared の `currentGain` と `sinceTrigger` に入れる。hosted の通り道 (`RustPort`) では、そのあとで `PortBridge::after` が前と同じ double の値を入れ直すので、`--check-rust-ports` は変わらない。
+  - `syncDuckerTriggers` は残した: `CARVE_HOSTED_EFFECTS=1` で hosted に戻したときに使い、Shared (窓のメーターの行き先) もそこで作る。
+  - これで、上の「Mix Check の `fillLiveShared` は audition なしで Ducker のトリガーを書く」問題は再生では起きなくなった。再生のトリガーは再生の曲 (その audition) から作るので、Shared に誰が何を書いても音は変わらない。
 - **型ごとの違い**: `CorePlugin.cpp` の型の表 (`CoreType::native`、`NativeEffect`: 入力の数、テンポを読むか、メーターがあるか、`inputs`、`publish`) に持つ。型の名前で分ける所は増やしていない。
 - **切り替え**: `plugins::setNativeEffects (false)` か `CARVE_HOSTED_EFFECTS=1` で、前の通り道 (hosted) に戻る。C++ の参照カーネルと `--check-rust-ports` は残した。
 
 #### 確かめたこと
 
-- `carve-render --check-native-effects` (新しい): デモ、サンプルの 4 曲、内蔵エフェクト 15 種を全部入れた曲 (トラック、グループ、リターン、マスター。各トラックのエフェクトの 2〜3 個のパラメーターに、直線とゆるい・きついカーブ、範囲の外の値、同じ拍の 2 点、1 点だけのレーン。別のトラックで鍵をかける Compressor。遅延のあるエフェクトのあとにオートメーションのあるものと Ducker。テンポの変化 2 回) を 44.1 と 96 kHz で、native と hosted で書き出し、サンプル単位で全部同じ。わざと `Rounding::Separate` にすると、その曲だけ 99.9% のサンプルが違う (最大 −22 dBFS) ので、確かめになっている。
+- `carve-render --check-native-effects` (新しい): デモ、サンプルの 4 曲、内蔵エフェクト 16 種を全部入れた曲 (トラック、グループ、リターン、マスター。各トラックのエフェクトの 2〜3 個のパラメーターに、直線とゆるい・きついカーブ、範囲の外の値、同じ拍の 2 点、1 点だけのレーン。別のトラックで鍵をかける Compressor。遅延のあるエフェクトのあとにオートメーションのあるもの。Kick Designer に従う Ducker をトラック (遅延のあるエフェクトのあと、release・sync・curve にオートメーション)、グループ (sync あり)、リターンに。キックは 3 拍のパターンを長いクリップで繰り返し、ノートが繰り返しの継ぎ目とその少し前、テンポの変化の拍とその少し前に来る。和音 1 つ。テンポの変化 2 回) を 44.1 と 96 kHz で、native と hosted で書き出し、サンプル単位で全部同じ。キックを外した同じ曲とは音が違う (Ducker が本当に効いている) ことも確かめる。わざと `Rounding::Separate` にすると、その曲だけ 99.9% のサンプルが違う (最大 −22 dBFS) ので、確かめになっている。
 - main (6613b53) のビルドと `cmp`: デモ、サンプル 4 曲、上の曲 (`.carve` にして古い carve-render で書き出し)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
-- carve-core の単体テスト (`native.rs`): 再生中につまみを回すと次のブロックから効く、オートメーションをずらした時刻で区切りごとに読んで範囲で切る、設定の引き継ぎ、メーターの輪。
+- carve-core の単体テスト (`native.rs`): 再生中につまみを回すと次のブロックから効く、オートメーションをずらした時刻で区切りごとに読んで範囲で切る、設定の引き継ぎ、メーターの輪、Ducker が設定のノートに従い、新しいノートを作り直さずに受け取る。
+- Ducker: `carve-sync-tests "[ducker]"` (キックのノートを動かすと、ducker の spec は `"settings"` の `"events"` だけが変わる)。`--check-core-playback` の最後 (再生中に窓の Shared にゲインと「最後のキックからの秒」が届き、その秒が再生位置と合う。再生中にキックのノートを足すと、読み直しから先だけ音が下がる)。main (4c11a60、Ducker は hosted) のビルドと `cmp`: デモ、サンプル 4 曲、上の曲、`--audition-presets` の 120 個、すべてバイト単位で同じ。
 - `--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (上の曲)、`carve-sync-tests`、`cargo test`、`./run.sh --check`。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、上の曲を書き出して、オーディオスレッドで Rust が確保しないこと。
 
 #### 残り
 
-- Ducker: トリガーの時刻 (`LiveSync::syncDuckerTriggers` が Shared に入れる) を `"settings"` の `"events"` で渡し、`secondsSinceTrigger` をメーターの 2 つ目にすれば native にできる。
 - 外部プラグインの遅延: 止めた (enabled でない) 外部プラグインは、前の C++ はずれに数えず、Rust はミックスの位置合わせと同じく数える。止めた外部プラグインのあとにオートメーションのあるエフェクトがあるときだけ違う。
 - 楽器 (generator) の native 化は、まだ。楽器は MIDI、Shared の中身 (サンプラーの音、SF2、ループ、UTAU の断片) を C++ が渡しているので、エフェクトより手間がかかる。

@@ -1,10 +1,14 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <set>
+#include <vector>
 
 #include "Audition.h"
+#include "TempoSequence.h"
 #include "model/SongModel.h"
+#include "plugins/DuckerDsp.h"
 
 // What carve-core plays from beside the song's own trees, filled from the
 // song alone. Each object is kept in
@@ -30,6 +34,14 @@ std::set<juce::String> fillLiveShared (const model::Song&, const Audition* audit
 // Only the ducker's trigger times, for a change that moves the clips but no
 // plugin: a tempo change, an audition.
 void syncDuckerTriggers (const model::Song&, const Audition* audition);
+
+// When the notes of the Kick Designer `effect` follows start, as it plays
+// them (the playlist, or Pattern mode's `audition`), sorted: what the sync
+// hands a ducker's Shared, and what the core song hands carve-core when it
+// plays the ducker itself (CoreSong.cpp). Empty when it follows none;
+// nullopt when `effect` is not one that follows a kick.
+std::optional<std::vector<plugins::ducker::Trigger>> duckerTriggersOf (const model::Song&, const model::Effect& effect,
+                                                                       const TempoSequence&, const Audition* audition);
 
 // Keeps the song's playing objects in step with it: fills them now, and
 // again on every change to the song, coalesced to one per message-loop tick.

@@ -55,7 +55,7 @@ namespace
         // Only the live Shared (LiveShared) has what it plays: what it
         // holds is made by the plugin's own machinery (the singers' prepared
         // notes) or handed to it by the sync (the break slicer's audio, the
-        // ducker's trigger times).
+        // ducker's trigger times -- which, played natively, it does not need).
         static constexpr bool needsLiveShared = false;
 
         // The input channels a sidechain's wires can reach (tracktion's
@@ -206,13 +206,14 @@ namespace
 
     //==========================================================================
     // Whether carve-core plays K natively: an effect ported to carve-core
-    // (kernels::RustPort) whose Shared holds nothing only the app's plugin can
-    // fill (needsLiveShared: the ducker's triggers, for now).
+    // (kernels::RustPort). Natively, an effect's Shared is only where its
+    // meters go: what the live one holds for the hosted path (the ducker's
+    // triggers) reaches carve-core in the song (CoreSong.cpp's settings).
     template <typename K>
     constexpr bool isNativeEffect()
     {
         if constexpr (requires { typename K::Original; })
-            return ! K::info.instrument && ! CoreTraits<K>::needsLiveShared;
+            return ! K::info.instrument;
         else
             return false;
     }
