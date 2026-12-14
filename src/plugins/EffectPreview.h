@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -153,6 +154,28 @@ inline BeatWindow dynamicsWindowAt (const BeatGrid& grid, double playheadSeconds
 {
     return beatWindowAt (grid, playheadSeconds, 2);
 }
+
+// Song seconds, [from, to): what a preview's pictures read, or what a
+// render covers.
+struct PreviewSpan
+{
+    double from = 0.0, to = 0.0;
+    bool within (PreviewSpan outer) const  { return outer.from <= from && to <= outer.to; }
+};
+
+// The longest loop a preview holds whole (previewSpanLooping).
+inline constexpr double previewLoopSecondsMax = 40.0;
+
+// `spanAt` the playhead, or, while the transport loops over `loop` (empty
+// when it does not) with the playhead in it, every playhead the loop takes
+// it to. At the loop's end the playhead jumps back to its start, which a
+// span around the end alone does not hold: the pictures went blank there
+// until a render around the start finished, and again at the end, every
+// pass. `spanAt` grows with the playhead, so the loop's two ends bound it.
+// A loop longer than previewLoopSecondsMax keeps to the playhead's own span:
+// rendering it whole would cost more than a render a pass.
+PreviewSpan previewSpanLooping (const std::function<PreviewSpan (double playhead)>& spanAt, double playhead,
+                                PreviewSpan loop);
 
 // What a dynamics effect does to a stretch of its input: per step of
 // `step` samples, the input's and the output's peak levels and the gain

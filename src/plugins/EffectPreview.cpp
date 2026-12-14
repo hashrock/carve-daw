@@ -183,6 +183,18 @@ BeatWindow beatWindowAt (const BeatGrid& grid, double playheadSeconds, int parts
     return window;
 }
 
+PreviewSpan previewSpanLooping (const std::function<PreviewSpan (double)>& spanAt, double playhead, PreviewSpan loop)
+{
+    const auto length = loop.to - loop.from;
+    if (length <= 0.0 || length > previewLoopSecondsMax || playhead < loop.from || playhead > loop.to)
+        return spanAt (playhead);
+
+    // The loop's end itself, not just before it: the playhead can read
+    // there for a moment before the wrap, and a window starts a 32nd before
+    // its boundary, so the last moments of the loop read the next one.
+    return { spanAt (loop.from).from, spanAt (loop.to).to };
+}
+
 std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_t from, std::int64_t to, int numBins)
 {
     const auto order = (int) std::round (std::log2 ((double) numBins)) + 1;

@@ -327,6 +327,56 @@ TEST_CASE ("A dynamics preview shows the half bar at the playhead, a 32nd early"
     }
 }
 
+TEST_CASE ("A looping preview holds the loop's start when the playhead nears its end", "[sync][preview]")
+{
+    // As the app's source has it for a dynamics graph: the half bar with
+    // its warm-up, and a render reaching a little either side of that.
+    SteadyGrid grid;   // a half bar is a second
+    const auto neededAt = [&grid] (double playhead)
+    {
+        const auto w = plugins::dynamicsWindowAt (grid, playhead);
+        return plugins::PreviewSpan { std::max (0.0, w.fromSeconds - plugins::dynamicsWarmUpSeconds), w.toSeconds + 1.0 };
+    };
+    const auto renderedAt = [&grid] (double playhead)
+    {
+        const auto w = plugins::dynamicsWindowAt (grid, playhead);
+        return plugins::PreviewSpan { std::max (0.0, w.fromSeconds - plugins::dynamicsWarmUpSeconds - 1.0), w.toSeconds + 3.0 };
+    };
+
+    const plugins::PreviewSpan loop { 8.0, 16.0 };   // bars 5 to 8
+
+    SECTION ("a render made at any point of the loop holds every point the playhead reaches in it, the wrap included")
+    {
+        for (double at = loop.from; at <= loop.to; at += 0.01)
+        {
+            const auto render = plugins::previewSpanLooping (renderedAt, at, loop);
+            for (const auto next : { loop.from, loop.from + 0.01, loop.to - 0.07, loop.to - 0.01, loop.to })
+                CHECK (plugins::previewSpanLooping (neededAt, next, loop).within (render));
+            CHECK (neededAt (at).within (render));
+        }
+    }
+
+    SECTION ("without the loop, a render near the end does not reach back to the start")
+    {
+        const auto render = plugins::previewSpanLooping (renderedAt, 15.9, {});
+        CHECK_FALSE (neededAt (loop.from).within (render));
+    }
+
+    SECTION ("a loop too long to render whole keeps to the playhead's own span")
+    {
+        const plugins::PreviewSpan longLoop { 0.0, plugins::previewLoopSecondsMax + 1.0 };
+        const auto render = plugins::previewSpanLooping (renderedAt, 20.0, longLoop);
+        CHECK (near (render.from, renderedAt (20.0).from));
+        CHECK (near (render.to, renderedAt (20.0).to));
+    }
+
+    SECTION ("a playhead outside the loop keeps to its own span")
+    {
+        const auto render = plugins::previewSpanLooping (renderedAt, 2.0, loop);
+        CHECK (near (render.to, renderedAt (2.0).to));
+    }
+}
+
 TEST_CASE ("A dynamics preview resolves an attack in milliseconds", "[sync][preview]")
 {
     // Silence, then a loud tone from 100 ms: the compressor with a 10 ms

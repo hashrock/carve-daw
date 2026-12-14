@@ -1542,6 +1542,12 @@ void MainComponent::openMixer()
     {
         return safe != nullptr && safe->transportBar != nullptr ? safe->transportBar->getTransport().getPosition() : 0.0;
     });
+    mixerWindow->setLoopSource ([safe = juce::Component::SafePointer (this)]
+    {
+        if (safe == nullptr || safe->transportBar == nullptr || ! safe->transportBar->getTransport().isLooping())
+            return juce::Range<double>();
+        return safe->transportBar->getTransport().getLoopRange();
+    });
 
     // The same door the playlist's row label is, so the mixer needs no way of
     // its own to get at a generator's editor.
