@@ -92,6 +92,11 @@ pub struct CarveInstrumentHost {
     pub lend_audio: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut CarveLentAudio) -> *mut c_void>,
     pub lend_font: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut crate::instruments::soundfont::FontView) -> *mut c_void>,
     pub release: Option<unsafe extern "C" fn(handle: *mut c_void)>,
+    /// A break slicer's loop, lent as `lend_audio` lends a sound, but read
+    /// the way the host's slicer reads loops (two channels, nothing past a
+    /// loop's length), and shared with the slicer's window. None: a native
+    /// slicer plays nothing.
+    pub lend_loop: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut CarveLentAudio) -> *mut c_void>,
 }
 
 /// A file's audio as the host lends it (carve_engine.h's CarveLentAudio):
@@ -130,8 +135,22 @@ impl Drop for Lent {
 /// `path`'s audio, lent by `host`: None with no host that lends, or nothing
 /// to lend (no such file).
 pub fn lend_audio(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent, CarveLentAudio)> {
+    lend_with(host, path, host.and_then(|h| h.lend_audio))
+}
+
+/// `path`'s loop, lent by `host` (`CarveInstrumentHost::lend_loop`), as
+/// `lend_audio`.
+pub fn lend_loop(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent, CarveLentAudio)> {
+    lend_with(host, path, host.and_then(|h| h.lend_loop))
+}
+
+fn lend_with(
+    host: Option<&CarveInstrumentHost>,
+    path: &str,
+    lend: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut CarveLentAudio) -> *mut c_void>,
+) -> Option<(Lent, CarveLentAudio)> {
     let host = host?;
-    let (lend, release) = (host.lend_audio?, host.release?);
+    let (lend, release) = (lend?, host.release?);
     let path = CString::new(path).ok()?;
     let mut out = CarveLentAudio { left: std::ptr::null(), right: std::ptr::null(), audio: std::ptr::null(), sample_rate: 0.0, frames: 0 };
     // SAFETY: the host's lend, a NUL-terminated path and a view to fill.
@@ -345,5 +364,6 @@ pub(crate) fn lending_host(
         lend_audio,
         lend_font,
         release: Some(release),
+        lend_loop: None,
     }
 }

@@ -910,6 +910,7 @@ mod tests {
             lend_audio: None,
             lend_font: None,
             release: None,
+            lend_loop: None,
         }
     }
 

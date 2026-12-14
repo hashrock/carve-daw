@@ -125,6 +125,12 @@ struct InstrumentSources
     std::vector<SamplerSoundSpec> sounds;
     juce::File soundFont;
     int bank = 0, program = 0;
+    // A break slicer's loop, its cuts (seconds) and, when it is repitched,
+    // how many of the song's beats it lasts at the song's opening tempo (as
+    // LiveSync hands setBreakSource them; 0 when it is not).
+    juce::File breakFile;
+    std::vector<double> breakSlices;
+    double breakBeats = 0.0, breakBpm = 0.0;
 };
 
 // Carve's built-in effects and instruments that carve-core plays itself, in
@@ -164,8 +170,9 @@ struct NativePlugin
     // switches that carve-core builds what it plays from, off the audio
     // thread (native.rs's "patch": the Kick Designer's patch, which it
     // renders into a kick; the Wavetable's choices and tables; a sampler's
-    // sounds and an SF2 player's font and preset, whose files this app
-    // decodes and lends, CoreRender.cpp's lendAudio and lendFont). In the
+    // sounds, an SF2 player's font and preset and a break slicer's loop,
+    // whose files this app decodes and lends, CoreRender.cpp's lendAudio,
+    // lendFont and lendLoop). In the
     // song's settings, so a new patch reaches the instrument as it plays on,
     // when the song is read again. Numbers as exactNumber writes them. Null
     // for a type without one.
@@ -193,7 +200,7 @@ void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not
 // play natively yet (one whose kernel needs what only this app can hand it:
-// a loop, a singer's notes) -- or for every type while setNativeInstruments (false), which
+// a singer's notes) -- or for every type while setNativeInstruments (false), which
 // CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
 // instruments are handed) starts it as.
 const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);

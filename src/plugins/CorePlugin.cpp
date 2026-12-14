@@ -91,11 +91,11 @@ namespace
     };
 
     // Kernels whose Shared holds what only this app can fill stay hosted
-    // (native = false): the singer's prepared notes, the break slicer's loop.
-    // carve-core plays the rest of the ported instruments itself
-    // (nativeInstrument); what a type builds from its tree or its generator
-    // before it plays (a kick, a wavetable, a sampler's sounds, an SF2 font)
-    // goes in the song as its patch (nativePatch).
+    // (native = false): the singer's prepared notes. carve-core plays the
+    // rest of the ported instruments itself (nativeInstrument); what a type
+    // builds from its tree or its generator before it plays (a kick, a
+    // wavetable, a sampler's sounds, an SF2 font, a break's loop) goes in
+    // the song as its patch (nativePatch).
     template <>
     struct CoreTraits<UtauPortKernel>
     {
@@ -111,12 +111,33 @@ namespace
         static void fromState (const juce::ValueTree&, VocalModelKernel::Shared&, bool) {}
     };
 
+    // The loop is not in the tree but the generator's (setBreakSource).
+    //
+    // Played natively, its patch names the file (with its time, so a file
+    // rewritten makes a new patch), the cuts in seconds and, repitched, how
+    // many beats the loop lasts at what tempo; the loop is read here and
+    // lent (CoreRender.cpp's lendLoop, readBreakFile: the one the window's
+    // Shared holds), and carve-core cuts it and works out its rate as
+    // setBreakSource does (carve-core/src/instruments/break_slicer.rs,
+    // build).
     template <>
     struct CoreTraits<BreakPortKernel>
     {
         static constexpr bool needsLiveShared = true;
-        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, kernels::breakslicer::BreakSlicer::Shared&, bool) {}
+
+        static juce::var nativePatch (const juce::ValueTree&, const InstrumentSources& sources)
+        {
+            const auto& file = sources.breakFile;
+            juce::Array<juce::var> slices;
+            for (const auto start : sources.breakSlices)
+                slices.add (exactNumber (start));
+            return object ({ { "path", file == juce::File() ? juce::String() : file.getFullPathName() },
+                             { "modified", exactNumber ((double) file.getLastModificationTime().toMilliseconds()) },
+                             { "slices", slices },
+                             { "beats", exactNumber (sources.breakBeats) },
+                             { "bpm", exactNumber (sources.breakBpm) } });
+        }
     };
 
     template <>

@@ -28,6 +28,13 @@ namespace carve::plugins
 // repitched -- played faster or slower so that it lasts that many of the
 // song's beats at songBpm, pitch and all -- or 0 to play every slice as
 // recorded. Returns why the file did not load, or empty. Message thread only.
+// The loop in `file` as setBreakSource reads it (two channels; shared with
+// whoever read it already, the same file rewritten since read afresh), or
+// null for a file that is not there, that no codec here reads or that is
+// too long for a loop. What carve-core is lent for a native slicer
+// (CoreRender.cpp's lendLoop). Any thread.
+std::shared_ptr<const kernels::breakslicer::Audio> readBreakFile (const juce::File& file);
+
 juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared&, const juce::File&,
                              const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm);
 

@@ -12,6 +12,7 @@
 #include "model/SongModel.h"
 
 #include "app/RenderJob.h"
+#include "kernels/breakslicer/BreakSlicer.h"
 #include "kernels/slate/Slate.h"
 #include "kernels/wavetable/WavetableKernel.h"
 #include "plugins/GabberKickPlugin.h"
@@ -820,12 +821,35 @@ namespace
         for (auto& generator : s.getGenerators())
             if (generator.getType() == juce::StringRef (G::soundFontType))
                 generator.setSoundFontPreset (0, generator.getSoundFontProgram() == 40 ? 50 : 12, nullptr);
+
+        // The breaks' loops edited while they play: the first's cuts moved
+        // (the slice sounding plays on), the second repitched (a new rate,
+        // the slice sounding plays on at it), the third, whose file was
+        // missing, pointed at the first's loop.
+        std::vector<model::Generator> breaks;
+        for (const auto& generator : s.getGenerators())
+            if (generator.isBreak())
+                breaks.push_back (generator);
+        breaks[0].setBreakSlices ({ 0.0, 0.12, 0.33, 0.6, 0.8, 1.1, 1.5 }, 1.7, nullptr);
+        breaks[1].setBreakBars (2, nullptr);
+        breaks[1].setBreakRepitched (true, nullptr);
+        breaks[2].setBreakFile (breaks[0].getBreakFile(), 1.7, 4.0, nullptr);
+    }
+
+    // The song's `n`th generator of `type`.
+    model::Generator nthOf (const model::Song& song, const char* type, int n)
+    {
+        for (const auto& g : song.getGenerators())
+            if (g.getType() == type && n-- == 0)
+                return g;
+        jassertfalse;
+        return song.getGenerators().front();
     }
 
     // The instruments carve-core plays itself, while it plays: live notes,
     // a stop and a seek with notes sounding, a loop over a tempo change, and
-    // knobs and switches turned (and a sampler's sound, a pad's keys and an
-    // SF2 preset changed), all sound as the host's kernels did, to the bit;
+    // knobs and switches turned (and a sampler's sound, a pad's keys, an
+    // SF2 preset and the breaks' loops changed), all sound as the host's kernels did, to the bit;
     // the knobs are heard from their block on; the windows' meters move; and
     // a drum kit's pads light.
     int checkNativeInstruments (ManualAudioDevices& rig)
@@ -843,6 +867,7 @@ namespace
         const int blocks = (int) std::ceil (6.0 * sampleRate / blockSize);
         const int turnAt = 140;
         const auto idOf = [&song] (const char* type) { return generatorOf (song, type).getId(); };
+        const auto breakId = [&song] (int n) { return nthOf (song, G::breakType, n).getId(); };
         auto driven = [&] (bool knobs) -> During
         {
             return [&, knobs] (int b, sync::CorePlayback& p, model::Song& s)
@@ -884,6 +909,22 @@ namespace
                     case 250: p.setLoop (false, 0.0, 0.0); break;
                     default: break;
                 }
+                // The breaks' slices, played live: held across the edits of
+                // their loops (turnKnobs), one with nothing to play until its
+                // file is there.
+                switch (b)
+                {
+                    case 3:   key (breakId (0), 39, 120); key (breakId (1), 37, 100); break;
+                    case 28:  key (breakId (0), 39, 0); key (breakId (1), 37, 0); break;
+                    case 132: for (int n = 0; n < 3; ++n)
+                                  key (breakId (n), 38, 110);
+                              break;
+                    case 152: key (breakId (0), 38, 0); key (breakId (0), 41, 100); key (breakId (2), 36, 90); break;
+                    case 210: for (int n = 0; n < 3; ++n)
+                                  key (breakId (n), 38, 0);
+                              key (breakId (0), 41, 0); key (breakId (2), 36, 0); break;
+                    default:  break;
+                }
                 if (b == turnAt && knobs)
                     turnKnobs (s);
             };
@@ -921,7 +962,9 @@ namespace
             const auto drums = LiveShared::obtain<plugins::DrumSynthKernel> (LiveShared::instrumentKey (idOf (G::drumSynthType)));
             const auto acoustic = LiveShared::obtain<plugins::AcousticDrumsKernel> (LiveShared::instrumentKey (idOf (G::acousticDrumsType)));
             const auto wavetable = LiveShared::obtain<kernels::wt::WavetableKernel> (LiveShared::instrumentKey (idOf (G::wavetableType)));
-            int mostVoices = 0, mostWavetableVoices = 0;
+            const auto slicer = LiveShared::obtain<kernels::breakslicer::BreakSlicer> (LiveShared::instrumentKey (breakId (0)));
+            int mostVoices = 0, mostWavetableVoices = 0, sliceSeen = -1;
+            double breakSeconds = 0.0;
             float positionSeen = -1.0f;
             const auto metered = play (rig, song, 120, [&] (int b, sync::CorePlayback&, model::Song&)
             {
@@ -931,6 +974,8 @@ namespace
                     mostVoices = std::max (mostVoices, piano->voiceCount.load());
                     mostWavetableVoices = std::max (mostWavetableVoices, wavetable->voiceCount.load());
                     positionSeen = std::max (positionSeen, wavetable->livePosition[0].load());
+                    sliceSeen = std::max (sliceSeen, slicer->playingSlice.load());
+                    breakSeconds = std::max (breakSeconds, slicer->playingSeconds.load());
                 }
             });
             pump (40);
@@ -942,9 +987,10 @@ namespace
             check ("their windows' meters move (the piano's keys, at most " + juce::String (mostVoices) + " sounding; "
                        + juce::String ((int) drumHits) + " drum synth hits, " + juce::String ((int) acousticHits)
                        + " acoustic drum hits; the wavetable's voices, at most " + juce::String (mostWavetableVoices)
-                       + ", reading osc A at " + juce::String (positionSeen, 2) + ")",
+                       + ", reading osc A at " + juce::String (positionSeen, 2) + "; the break's playhead up to slice "
+                       + juce::String (sliceSeen) + ", " + juce::String (breakSeconds, 2) + " s in)",
                    metered.error.isEmpty() && mostVoices > 0 && drumHits > 0 && acousticHits > 0 && mostWavetableVoices > 0
-                       && positionSeen >= 0.0f);
+                       && positionSeen >= 0.0f && sliceSeen >= 0 && breakSeconds > 0.0);
         }
 
         // A drum kit's pads light while it plays, native or hosted: the notes

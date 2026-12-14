@@ -552,6 +552,16 @@ namespace
                 sources.soundFont = generator->getSoundFontFile();
                 sources.bank = generator->getSoundFontBank();
                 sources.program = generator->getSoundFontProgram();
+                // As LiveSync hands them to setBreakSource: repitched to the
+                // song's opening tempo. (Only a break slicer's patch reads
+                // them.)
+                sources.breakFile = generator->getBreakFile();
+                sources.breakSlices = generator->getBreakSlices();
+                if (generator->isBreakRepitched())
+                {
+                    sources.breakBeats = generator->getBreakBars() * song.getTimeSigAt (0.0).getBeatsPerBar();
+                    sources.breakBpm = song.getTempo();
+                }
             }
             if (auto patch = native.patch (state, sources); ! patch.isVoid())
                 settings->setProperty ("patch", patch);
