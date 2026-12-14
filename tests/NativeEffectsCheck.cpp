@@ -292,8 +292,61 @@ namespace
     constexpr const char* nativeInstrumentGenerators[] = {
         model::Generator::synthType, model::Generator::drumSynthType, model::Generator::bassModelType,
         model::Generator::pianoType, model::Generator::electricBassType, model::Generator::acousticDrumsType,
-        model::Generator::gabberKickType, model::Generator::wavetableType,
+        model::Generator::gabberKickType, model::Generator::wavetableType, model::Generator::samplerType,
+        model::Generator::drumKitType, model::Generator::soundFontType, model::Generator::soundFontType,
     };
+
+    // Where the stress song's sound files are written: the same place every
+    // run, so an older carve-render can play the saved song too.
+    juce::File soundFolder()
+    {
+        return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("carve-native-instruments");
+    }
+
+    // A sound file made up here for the samplers to play (the repository
+    // keeps none): `seconds` of a decaying tone on `pitch` Hz, with a
+    // little noise, at `rate`, in `format`, mono or stereo. The same bits
+    // every run.
+    juce::File writeSoundFile (const juce::String& name, juce::AudioFormat& format, double rate, bool stereo,
+                               double seconds, double pitch)
+    {
+        const int channels = stereo ? 2 : 1;
+        const auto length = (int) (seconds * rate);
+        juce::AudioBuffer<float> audio (channels, length);
+        std::uint32_t noise = 12345u + (std::uint32_t) pitch;
+        for (int i = 0; i < length; ++i)
+        {
+            noise = noise * 1664525u + 1013904223u;
+            const auto t = i / rate;
+            const auto tone = std::sin (juce::MathConstants<double>::twoPi * pitch * t) * std::exp (-3.0 * t);
+            const auto hiss = ((double) (noise >> 8) / (double) (1u << 24) - 0.5) * 0.05;
+            for (int ch = 0; ch < channels; ++ch)
+                audio.setSample (ch, i, (float) (0.7 * tone * (ch == 0 ? 1.0 : 0.8) + hiss));
+        }
+        soundFolder().createDirectory();
+        const auto file = soundFolder().getChildFile (name);
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        if (auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (rate)
+                                                                                         .withNumChannels (channels)
+                                                                                         .withBitsPerSample (16)))
+            writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        return file;
+    }
+
+    // A sampler's sound: a file over a key range from a root, with a gain,
+    // a pan and, if `start` or `length`, an excerpt of it.
+    void addSound (model::Generator& generator, const juce::File& file, int root, int lowest, int highest, float gainDb,
+                   float pan, double start = 0.0, double length = 0.0)
+    {
+        auto sound = generator.addSound (file, nullptr);
+        sound.setRootNote (root, nullptr);
+        sound.setKeyRange (lowest, highest, nullptr);
+        sound.setGainDb (gainDb, nullptr);
+        sound.setPan (pan, nullptr);
+        if (start > 0.0 || length > 0.0)
+            sound.setRegion (start, length, nullptr);
+    }
 
     // A table of four frames, morphing from a sine towards brighter ones,
     // written as a WAV to import as the stress song's Wavetable plays one.
@@ -420,6 +473,51 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
         }
     }
 
+    // The samplers' sounds, from files in three formats at three rates: the
+    // Sampler's over overlapping key ranges, one an excerpt (and played
+    // shorter than it), one of a file that is not there; the drum kit's on
+    // its pads, two cut from the same file.
+    {
+        juce::WavAudioFormat wav;
+        juce::AiffAudioFormat aiff;
+        juce::FlacAudioFormat flac;
+        const auto low = writeSoundFile ("low.wav", wav, 44100.0, false, 1.5, 110.0);
+        const auto mid = writeSoundFile ("mid.aiff", aiff, 48000.0, true, 1.2, 330.0);
+        const auto high = writeSoundFile ("high.flac", flac, 32000.0, false, 0.9, 660.0);
+        const auto missing = soundFolder().getChildFile ("not-there.wav");
+        missing.deleteFile();
+        for (auto& generator : generators)
+        {
+            if (generator.getType() == juce::StringRef (model::Generator::samplerType))
+            {
+                addSound (generator, low, 55, 0, 60, -3.0f, -0.4f);
+                addSound (generator, mid, 62, 58, 66, 0.0f, 0.5f, 0.05, 0.3);
+                generator.getSounds().back().setLengthSeconds (0.2, nullptr);
+                addSound (generator, missing, 60, 0, 127, 0.0f, 0.0f);
+                addSound (generator, high, 69, 65, 127, 2.5f, 0.0f, 0.1);
+            }
+            if (generator.getType() == juce::StringRef (model::Generator::drumKitType))
+            {
+                addSound (generator, low, 36, 36, 36, 0.0f, 0.0f);
+                addSound (generator, mid, 38, 38, 38, -2.0f, 0.3f, 0.02, 0.25);
+                addSound (generator, low, 39, 39, 39, 1.0f, -0.6f, 0.4, 0.3);
+                addSound (generator, missing, 41, 41, 41, 0.0f, 0.0f);
+                addSound (generator, high, 48, 48, 48, -6.0f, 0.0f);
+            }
+        }
+
+        // Two SF2 players on one font: one on a preset it has, one on a
+        // preset it lacks, which falls back to its first.
+        bool first = true;
+        for (auto& generator : generators)
+            if (generator.getType() == juce::StringRef (model::Generator::soundFontType))
+            {
+                generator.setSoundFontFile (juce::File (CARVE_TEST_SOUNDFONT), nullptr);
+                generator.setSoundFontPreset (0, first ? 40 : 3, nullptr);
+                first = false;
+            }
+    }
+
     song.addTempoChange (4.0, 140.0, nullptr);
     song.addTempoChange (10.0, 90.0, nullptr);
     return song;
@@ -497,6 +595,35 @@ int runNativeInstrumentsCheck (const juce::File& dumpFolder)
                              : error)
                   << "\n";
         failures += heard ? 0 : 1;
+    }
+
+    // That the samplers and the SF2 players are heard, each: without its
+    // sounds (or font) the stress song must sound otherwise.
+    {
+        juce::String error;
+        const auto all = buildNativeInstrumentsStressSong (true);
+        const auto a = render (all, 44100.0, true, error, Moved::instruments);
+        const auto generators = all.getGenerators();
+        for (size_t g = 0; g < generators.size(); ++g)
+        {
+            const auto& silenced = generators[g];
+            if (silenced.getSounds().empty())
+                continue;
+            // The same song made again (its ids are new), less this one's sounds.
+            auto without = buildNativeInstrumentsStressSong (true);
+            auto generator = without.getGenerators()[g];
+            for (const auto& sound : generator.getSounds())
+                generator.removeSound (sound, nullptr);
+            const auto b = a ? render (without, 44100.0, true, error, Moved::instruments) : std::nullopt;
+            const auto c = a && b ? compare (*a, *b) : Compared { SIZE_MAX };
+            const bool heard = c.differing != SIZE_MAX && c.differing > c.samples / 20;
+            std::cout << (heard ? "ok   " : "FAIL ") << "the stress song's " << silenced.getName() << " is heard: "
+                      << (a && b ? juce::String ((juce::int64) c.differing) + " of " + juce::String ((juce::int64) c.samples)
+                                       + " samples differ from the song without its sounds"
+                                 : error)
+                      << "\n";
+            failures += heard ? 0 : 1;
+        }
     }
     return failures;
 }

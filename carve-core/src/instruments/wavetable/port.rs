@@ -249,7 +249,12 @@ fn build_table(source: &TableSource) -> Result<Option<Arc<Table>>, String> {
 
 /// The port's `effects::Port::build`: the choices, and the tables whose
 /// source is new. The rate is not needed.
-pub fn build(patch: &serde_json::Value, old: Option<&serde_json::Value>, _sample_rate: f64) -> Result<Option<Built>, String> {
+pub fn build(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    _sample_rate: f64,
+    _host: Option<&crate::instruments::hosted::CarveInstrumentHost>,
+) -> Result<Option<Built>, String> {
     if old == Some(patch) {
         return Ok(None);
     }
@@ -267,7 +272,7 @@ pub fn build(patch: &serde_json::Value, old: Option<&serde_json::Value>, _sample
 /// Which oscillators' tables `build` builds anew (tests).
 #[cfg(test)]
 pub(crate) fn tables_built(patch: &serde_json::Value, old: Option<&serde_json::Value>) -> [bool; 2] {
-    let built = build(patch, old, 48000.0).unwrap().unwrap();
+    let built = build(patch, old, 48000.0, None).unwrap().unwrap();
     let b = built.downcast_ref::<BuiltSynth>().unwrap();
     [b.tables[0].is_some(), b.tables[1].is_some()]
 }

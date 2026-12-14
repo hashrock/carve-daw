@@ -12,8 +12,10 @@
 #include <optional>
 #include <mutex>
 #include <set>
+#include <type_traits>
 
 #include "base/RealtimeScope.h"
+#include "carve_effects.h"
 #include "carve_engine.h"
 #include "InstrumentTypes.h"
 #include "CoreSong.h"
@@ -65,6 +67,15 @@ namespace
     static_assert (std::atomic<std::uint64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
     static_assert (CARVE_METER_VALUES == plugins::maxNativeMeters);
 
+    // A drum kit's pads (NoteMonitorKernel::Shared) as carve-core writes
+    // them for a native instrument: CarveNoteMonitor, every member atomic.
+    using NoteMonitor = plugins::NoteMonitorKernel::Shared;
+    static_assert (std::is_standard_layout_v<NoteMonitor> && sizeof (NoteMonitor) == sizeof (CarveNoteMonitor)
+                   && offsetof (NoteMonitor, hitCounts) == offsetof (CarveNoteMonitor, hits)
+                   && offsetof (NoteMonitor, held) == offsetof (CarveNoteMonitor, held));
+    static_assert (sizeof (std::atomic<std::uint32_t>) == 4 && sizeof (std::atomic<bool>) == 1
+                   && std::atomic<bool>::is_always_lock_free && std::atomic<std::uint32_t>::is_always_lock_free);
+
     struct Host;
 
     // What one of Carve's effects or instruments carve-core plays itself is
@@ -80,6 +91,7 @@ namespace
         juce::String modelKey;               // the plugin's model id, for its Shared (LiveShared)
         std::unique_ptr<MeterRing> meters;   // playback only
         std::uint64_t read = 0;              // meter reports taken so far
+        std::shared_ptr<NoteMonitor> notes;  // playback's pads, for a drum kit
     };
 
     //==============================================================================
@@ -147,9 +159,11 @@ namespace
         std::int64_t shift = 0;
         juce::String logAs;          // CARVE_LOG_MIDI: the generator id its MIDI is logged under
 
-        // A drum kit's instrument, in playback: what counts the notes it is
-        // handed for the kit's pads to light (NoteMonitorKernel), in the
-        // Shared kept for the generator (LiveShared::monitorKey).
+        // A drum kit's instrument played here (hosted: CARVE_HOSTED_INSTRUMENTS),
+        // in playback: what counts the notes it is handed for the kit's pads
+        // to light (NoteMonitorKernel), in the Shared kept for the generator
+        // (LiveShared::monitorKey). A native one's are counted by carve-core
+        // (bind).
         std::shared_ptr<plugins::NoteMonitorKernel::Shared> monitorShared;
         std::optional<plugins::NoteMonitorKernel> monitor;
         const Host* host = nullptr;  // the host it was made by, for whether the song plays
@@ -313,7 +327,8 @@ namespace
                 readAutomation (*instance, *host.song, generatorId, instance->effect ? effectId : juce::String (model::AutomationLane::instrumentTarget));
 
                 // A sampler's sounds and an SF2 player's font are the
-                // generator's, not its tree's.
+                // generator's, not its tree's. (Played natively, they reach
+                // carve-core in the song, as the instrument's patch.)
                 if (! host.playback && ! instance->effect)
                     if (auto generator = host.song->findGenerator (generatorId))
                     {
@@ -799,12 +814,61 @@ namespace
         out->meters = reinterpret_cast<CarveMeterRing*> (binding->meters.get());
         out->inputs = binding->inputs != nullptr ? reinterpret_cast<const float*> (binding->inputs->data()) : nullptr;
         out->num_inputs = binding->inputs != nullptr ? binding->inputs->size() : 0;
+
+        // A drum kit's pads light from the notes its instrument is handed,
+        // in playback: counted by carve-core into the Shared kept for the
+        // generator, which its window reads. A new instrument starts with
+        // nothing held (as NoteMonitorKernel did).
+        if (instrument && host.playback)
+            if (const auto generator = host.song->findGenerator (generatorId); generator && generator->hasPads())
+            {
+                binding->notes = plugins::LiveShared::obtain<plugins::NoteMonitorKernel> (plugins::LiveShared::monitorKey (generatorId));
+                binding->notes->releaseAll();
+                out->notes = reinterpret_cast<CarveNoteMonitor*> (binding->notes.get());
+            }
         if (binding->meters != nullptr)
         {
             const std::scoped_lock lock (host.bindingsLock);
             host.bindings.push_back (binding.get());
         }
         return binding.release();
+    }
+
+    // What a native instrument's patch names, lent to carve-core (carve-
+    // core/src/instruments/hosted.rs, lend_audio and lend_font): a sound
+    // file's audio as readSamplerFile decoded it, an SF2 font as Font::load
+    // read it -- each shared with whatever else holds it (the window's
+    // Shared, another track playing the same file) -- kept alive by the
+    // handle until carve-core gives it back (release). Off the audio thread.
+    using Lent = std::shared_ptr<const void>;
+
+    void* lendAudio (void*, const char* path, CarveLentAudio* out)
+    {
+        auto audio = plugins::readSamplerFile (juce::File (juce::String::fromUTF8 (path)));
+        if (audio == nullptr)
+            return nullptr;
+        const auto& buffer = audio->buffer;
+        out->left = buffer.getReadPointer (0);
+        out->right = buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0);
+        out->audio = audio.get();
+        out->sample_rate = audio->sampleRate;
+        out->frames = buffer.getNumSamples();
+        return new Lent (std::move (audio));
+    }
+
+    void* lendFont (void*, const char* path, CarveFxFont* out)
+    {
+        const juce::File file (juce::String::fromUTF8 (path));
+        auto font = file.existsAsFile() ? plugins::soundfont::Font::load (file) : nullptr;
+        if (font == nullptr)
+            return nullptr;
+        std::memcpy (out, &font->view, sizeof (CarveFxFont));
+        return new Lent (std::move (font));
+    }
+
+    void release (void* handle)
+    {
+        delete static_cast<Lent*> (handle);
     }
 
     void unbind (void* handle)
@@ -909,7 +973,7 @@ struct CoreHost
 
     Host host;
     const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external,
-                                      bind, unbind, setDelay };
+                                      bind, unbind, setDelay, lendAudio, lendFont, release };
 };
 
 namespace

@@ -30,8 +30,9 @@ type Factory = fn(&serde_json::Value, Option<&CarveInstrumentHost>) -> Result<Bo
 /// (`Instrument::apply_update`), at the given sample rate; None when the
 /// change needs a new instrument after all. Off the audio thread: may
 /// allocate and take its time. A type without one is rebuilt whenever its
-/// spec changes, cutting what it was playing.
-type UpdateFactory = fn(&serde_json::Value, &serde_json::Value, f64) -> Option<Result<Update, String>>;
+/// spec changes, cutting what it was playing. The engine's instrument host,
+/// for a native instrument's patch (what it may lend: native.rs).
+type UpdateFactory = fn(&serde_json::Value, &serde_json::Value, f64, Option<&CarveInstrumentHost>) -> Option<Result<Update, String>>;
 
 struct Type {
     name: &'static str,
@@ -40,10 +41,10 @@ struct Type {
 }
 
 const TYPES: &[Type] = &[
-    Type { name: "testTone", create: |s, _| test_tone::from_json(s), update: Some(|_, s, r| Some(test_tone::prepare_update(s, r))) },
-    Type { name: "wavetable", create: |s, _| wavetable::from_json(s), update: Some(|_, s, r| Some(wavetable::prepare_update(s, r))) },
-    Type { name: "drumSynth", create: |s, _| drum_synth::from_json(s), update: Some(|_, s, r| Some(drum_synth::prepare_update(s, r))) },
-    Type { name: "gabberKick", create: |s, _| gabber_kick::from_json(s), update: Some(|_, s, r| Some(gabber_kick::prepare_update(s, r))) },
+    Type { name: "testTone", create: |s, _| test_tone::from_json(s), update: Some(|_, s, r, _| Some(test_tone::prepare_update(s, r))) },
+    Type { name: "wavetable", create: |s, _| wavetable::from_json(s), update: Some(|_, s, r, _| Some(wavetable::prepare_update(s, r))) },
+    Type { name: "drumSynth", create: |s, _| drum_synth::from_json(s), update: Some(|_, s, r, _| Some(drum_synth::prepare_update(s, r))) },
+    Type { name: "gabberKick", create: |s, _| gabber_kick::from_json(s), update: Some(|_, s, r, _| Some(gabber_kick::prepare_update(s, r))) },
     // One of carve-daw's instruments played here (native.rs): its knobs the
     // host's, live. New settings (automation, the tempo, a patch built here)
     // are handed to it as it plays; any other change makes it anew.
@@ -62,14 +63,19 @@ fn type_name(spec: &serde_json::Value) -> Option<&str> {
 
 /// New settings for a playing instrument whose spec changed from `old` to
 /// `new`, or `None` when it has to be rebuilt: another type, or a type that
-/// cannot take updates.
-pub fn prepare_update(old: &serde_json::Value, new: &serde_json::Value, sample_rate: f64) -> Option<Result<Update, String>> {
+/// cannot take updates. `host`: the engine's instrument host.
+pub fn prepare_update(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    sample_rate: f64,
+    host: Option<&CarveInstrumentHost>,
+) -> Option<Result<Update, String>> {
     let name = type_name(new)?;
     if type_name(old) != Some(name) {
         return None;
     }
     let f = TYPES.iter().find(|t| t.name == name)?.update?;
-    f(old, new, sample_rate)
+    f(old, new, sample_rate, host)
 }
 
 /// `spec` is `{ "type": "...", ...settings }`. An unknown type is an error

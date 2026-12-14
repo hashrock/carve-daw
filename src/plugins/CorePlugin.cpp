@@ -91,11 +91,11 @@ namespace
     };
 
     // Kernels whose Shared holds what only this app can fill stay hosted
-    // (native = false): the singer's prepared notes, the break slicer's loop,
-    // the sampler's sounds, the SF2 font. carve-core plays the rest of the
-    // ported instruments itself (nativeInstrument); what a type builds from
-    // its tree before it plays (a kick, a wavetable) goes in the song as its
-    // patch (nativePatch).
+    // (native = false): the singer's prepared notes, the break slicer's loop.
+    // carve-core plays the rest of the ported instruments itself
+    // (nativeInstrument); what a type builds from its tree or its generator
+    // before it plays (a kick, a wavetable, a sampler's sounds, an SF2 font)
+    // goes in the song as its patch (nativePatch).
     template <>
     struct CoreTraits<UtauPortKernel>
     {
@@ -175,7 +175,7 @@ namespace
         static constexpr bool needsLiveShared = false;
         static constexpr bool native = true;
 
-        static juce::var nativePatch (const juce::ValueTree& state)
+        static juce::var nativePatch (const juce::ValueTree& state, const InstrumentSources&)
         {
             const auto c = wt::readChoices (state);
             auto ints = [] (const auto& values)
@@ -249,7 +249,7 @@ namespace
         static constexpr bool needsLiveShared = false;
         static void fromState (const juce::ValueTree&, GabberKickKernel::Shared&, bool) {}
 
-        static juce::var nativePatch (const juce::ValueTree& state)
+        static juce::var nativePatch (const juce::ValueTree& state, const InstrumentSources&)
         {
             const auto patch = GabberKickPlugin::readPatch (state);
             juce::Array<juce::var> stages;
@@ -282,21 +282,53 @@ namespace
     };
 
     // The sounds are not in the tree but the generator's (setSamplerSounds).
+    //
+    // Played natively, its patch lists them as setSamplerSounds reads them
+    // (seconds and gains with every digit, and each file's time, so a file
+    // rewritten makes a new patch); carve-core cuts each from the file's
+    // audio as decoded here and lent to it (CoreRender.cpp's lendAudio,
+    // readSamplerFile: the same audio the window's Shared holds), in
+    // carve-core/src/instruments/sampler.rs's build.
     template <>
     struct CoreTraits<SamplerPortKernel>
     {
         static constexpr bool needsLiveShared = false;
-        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, kernels::sampler::Sampler::Shared&, bool) {}
+
+        static juce::var nativePatch (const juce::ValueTree&, const InstrumentSources& sources)
+        {
+            juce::Array<juce::var> sounds;
+            for (const auto& s : sources.sounds)
+                sounds.add (object ({ { "path", s.file.getFullPathName() },
+                                      { "modified", exactNumber ((double) s.file.getLastModificationTime().toMilliseconds()) },
+                                      { "start", exactNumber (s.startSeconds) }, { "played", exactNumber (s.playedSeconds) },
+                                      { "root", s.rootNote }, { "min", s.minNote }, { "max", s.maxNote },
+                                      { "gain", exactNumber (s.gainDb) }, { "pan", exactNumber (s.pan) } }));
+            return object ({ { "sounds", sounds } });
+        }
     };
 
     // The font is not in the tree but the generator's (setSoundFontSource).
+    //
+    // Played natively, its patch names the file (with its time, so a file
+    // rewritten makes a new patch) and the preset; the font is loaded here
+    // and lent (CoreRender.cpp's lendFont, Font::load: one copy, whichever
+    // track or window plays it), and carve-core falls back to its first
+    // preset as setSoundFontSource does (carve-core/src/instruments/
+    // soundfont, build).
     template <>
     struct CoreTraits<SoundFontPortKernel>
     {
         static constexpr bool needsLiveShared = false;
-        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, soundfont::SoundFontKernel::Shared&, bool) {}
+
+        static juce::var nativePatch (const juce::ValueTree&, const InstrumentSources& sources)
+        {
+            const auto& file = sources.soundFont;
+            return object ({ { "path", file == juce::File() ? juce::String() : file.getFullPathName() },
+                             { "modified", exactNumber ((double) file.getLastModificationTime().toMilliseconds()) },
+                             { "bank", sources.bank }, { "program", sources.program } });
+        }
     };
 
     // Of its own, it has nothing to play and passes the mix through (A), as
@@ -334,9 +366,9 @@ namespace
     }
 
     template <typename K>
-    constexpr auto nativePatchOf() -> juce::var (*) (const juce::ValueTree&)
+    constexpr auto nativePatchOf() -> juce::var (*) (const juce::ValueTree&, const InstrumentSources&)
     {
-        if constexpr (requires (const juce::ValueTree& state) { CoreTraits<K>::nativePatch (state); })
+        if constexpr (requires (const juce::ValueTree& state, const InstrumentSources& sources) { CoreTraits<K>::nativePatch (state, sources); })
             return &CoreTraits<K>::nativePatch;
         else
             return nullptr;

@@ -491,7 +491,7 @@ impl Player {
             }
             Voice::Core { instrument, spec } => {
                 let new = patch::core_spec(self.kind, patch)?;
-                let updated = match instruments::prepare_update(spec, &new, self.sample_rate) {
+                let updated = match instruments::prepare_update(spec, &new, self.sample_rate, None) {
                     Some(Ok(mut update)) => instrument.apply_update(&mut update),
                     Some(Err(e)) => return Err(e),
                     None => false,

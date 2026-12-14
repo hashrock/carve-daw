@@ -806,13 +806,28 @@ namespace
         wavetable.setProperty (kernels::wt::ids::oscVoices (0), 5, nullptr);
         kernels::wt::selectFactoryTable (wavetable, 0, 7, nullptr);
         wavetable.setProperty (kernels::wt::getParamDef (kernels::wt::cutoff).id, 900.0f, nullptr);
+
+        // What the generators hold besides their trees: a Sampler sound
+        // swapped for another file (its voices stop, the others play on), a
+        // drum kit pad's key range moved, and the SF2 players' presets
+        // changed on the same font (the notes sounding play on): one to a
+        // preset the font lacks (it falls back to the first, where a channel
+        // left alone would keep the last), the other from such a preset to
+        // one it has.
+        auto sampler = generatorOf (s, G::samplerType).getSounds();
+        sampler[1].setFile (sampler[3].getFile(), nullptr);
+        generatorOf (s, G::drumKitType).getSounds()[2].setKeyRange (36, 36, nullptr);
+        for (auto& generator : s.getGenerators())
+            if (generator.getType() == juce::StringRef (G::soundFontType))
+                generator.setSoundFontPreset (0, generator.getSoundFontProgram() == 40 ? 50 : 12, nullptr);
     }
 
     // The instruments carve-core plays itself, while it plays: live notes,
     // a stop and a seek with notes sounding, a loop over a tempo change, and
-    // knobs and switches turned, all sound as the host's kernels did, to the
-    // bit; the knobs are heard from their block on; the windows' meters
-    // move; and a drum kit's pads light (its sampler is the host's still).
+    // knobs and switches turned (and a sampler's sound, a pad's keys and an
+    // SF2 preset changed), all sound as the host's kernels did, to the bit;
+    // the knobs are heard from their block on; the windows' meters move; and
+    // a drum kit's pads light.
     int checkNativeInstruments (ManualAudioDevices& rig)
     {
         int failures = 0;
@@ -835,7 +850,17 @@ namespace
                 auto key = [&p] (const juce::String& id, int note, int velocity) { p.playLive (id, note, velocity); };
                 switch (b)
                 {
-                    case 2:   key (idOf (G::synthType), 64, 110); key (idOf (G::wavetableType), 60, 100); break;
+                    case 2:   key (idOf (G::synthType), 64, 110); key (idOf (G::wavetableType), 60, 100);
+                              key (idOf (G::samplerType), 59, 120); key (idOf (G::soundFontType), 64, 100); break;
+                    case 136: for (const auto note : { 59, 62, 70 })
+                                  key (idOf (G::samplerType), note, 110);
+                              key (idOf (G::soundFontType), 67, 110); key (idOf (G::drumKitType), 36, 127); break;
+                    case 150: key (idOf (G::drumKitType), 36, 0); key (idOf (G::drumKitType), 36, 100);
+                              key (idOf (G::soundFontType), 60, 90); key (idOf (G::samplerType), 64, 100); break;
+                    case 200: for (const auto note : { 59, 62, 70 })
+                                  key (idOf (G::samplerType), note, 0);
+                              key (idOf (G::soundFontType), 67, 0); key (idOf (G::drumKitType), 36, 0);
+                              key (idOf (G::soundFontType), 60, 0); key (idOf (G::samplerType), 64, 0); break;
                     case 20:  key (idOf (G::wavetableType), 60, 0); break;
                     case 134: key (idOf (G::gabberKickType), 36, 127);
                               for (const auto note : { 55, 59, 62 })
@@ -846,7 +871,8 @@ namespace
                                   key (idOf (G::wavetableType), note, 0);
                               break;
                     case 12:  key (idOf (G::electricBassType), 45, 90); break;
-                    case 30:  key (idOf (G::synthType), 64, 0); break;
+                    case 30:  key (idOf (G::synthType), 64, 0); key (idOf (G::samplerType), 59, 0);
+                              key (idOf (G::soundFontType), 64, 0); break;
                     case 50:  key (idOf (G::electricBassType), 45, 0); break;
                     case 60:  p.stop(); break;
                     case 66:  p.play(); break;
@@ -921,9 +947,12 @@ namespace
                        && positionSeen >= 0.0f);
         }
 
-        // A drum kit's pads light while it plays: the notes it is handed are
-        // counted for the window (NoteMonitorKernel).
+        // A drum kit's pads light while it plays, native or hosted: the notes
+        // it is handed are counted for the window (NoteMonitorKernel's Shared,
+        // which carve-core writes for a native one).
+        for (const bool played : { true, false })
         {
+            plugins::setNativeInstruments (played);
             auto kitSong = model::Song::create ("pads");
             auto kit = kitSong.addGenerator ("Kit", G::drumKitType, nullptr);
             auto pattern = kit.addPattern ("Beat", 4.0, nullptr);
@@ -934,10 +963,13 @@ namespace
             const auto monitor = plugins::LiveShared::obtain<plugins::NoteMonitorKernel> (plugins::LiveShared::monitorKey (kit.getId()));
             const auto kicksBefore = monitor->hitCounts[36].load(), snaresBefore = monitor->hitCounts[38].load();
             const auto padded = play (rig, kitSong, (int) (2.2 * sampleRate / blockSize), {});
+            plugins::setNativeInstruments (true);
             const auto kicks = monitor->hitCounts[36].load() - kicksBefore, snares = monitor->hitCounts[38].load() - snaresBefore;
-            check ("a drum kit's pads light while it plays (" + juce::String ((int) kicks) + " kicks, " + juce::String ((int) snares)
-                       + " snares counted)",
-                   padded.error.isEmpty() && kicks >= 4 && snares >= 1);
+            const auto held = std::any_of (monitor->held.begin(), monitor->held.end(), [] (const auto& h) { return h.load(); });
+            check (juce::String (played ? "natively, " : "hosted, ") + "a drum kit's pads light while it plays ("
+                       + juce::String ((int) kicks) + " kicks, " + juce::String ((int) snares) + " snares counted; "
+                       + (held ? "a key still held" : "none held") + " at the end)",
+                   padded.error.isEmpty() && kicks == 4 && snares == 1 && ! held);
         }
         return failures;
     }

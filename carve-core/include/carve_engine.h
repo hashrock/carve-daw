@@ -48,6 +48,16 @@ typedef struct CarveMeterRing
     float values[CARVE_METER_RECORDS][CARVE_METER_VALUES];
 } CarveMeterRing;
 
+// The notes a native instrument is handed, for its window's pads to light
+// (carve-daw's NoteMonitorKernel::Shared): per key, how often it was struck
+// and whether it is held. Written by the audio thread (atomics, relaxed), read
+// by the host on its own.
+typedef struct CarveNoteMonitor
+{
+    uint32_t hits[128];
+    uint8_t held[128];   // atomic bools
+} CarveNoteMonitor;
+
 // What the host hands a native effect or instrument when it is made
 // (`bind`). Every pointer stays valid until `unbind`.
 typedef struct CarveNativeBinding
@@ -69,7 +79,25 @@ typedef struct CarveNativeBinding
     // they change, read every block. NULL: the spec's "inputs", if any.
     const float* inputs;
     size_t num_inputs;
+    // An instrument whose window shows pads (a drum kit's): where the notes
+    // it is handed are counted. NULL for the rest.
+    CarveNoteMonitor* notes;
 } CarveNativeBinding;
+
+// A file's audio as the host decoded it, lent to a native instrument
+// (`lend_audio`): `frames` samples at `left` and `right` (the left again for
+// a mono file), at the file's rate. `audio` is its identity: the same
+// decoded audio lent twice has the same one.
+typedef struct CarveLentAudio
+{
+    const float* left;
+    const float* right;
+    const void* audio;
+    double sample_rate;
+    int32_t frames;
+} CarveLentAudio;
+
+struct CarveFxFont;
 
 // What a track with { "type": "hosted", ... } plays: the host's own
 // instruments. `create` gets the instrument's whole spec as JSON.
@@ -117,6 +145,17 @@ typedef struct CarveInstrumentHost
     // when a new version of the song takes the effect over: it only stores
     // the number. May be NULL.
     void (*set_delay) (void* instance, int64_t samples);
+    // What a native instrument builds from its patch may be the host's to
+    // lend (src/native.rs): a file's audio as it decoded it, an SF2 font as
+    // it loaded it (`out` as carve_effects.h's CarveFxFont). Lent, not
+    // copied: one copy in memory, shared with whatever else uses it. Called
+    // off the audio thread, where patches are built; `out` stays valid until
+    // the handle returned is given back with `release`, also off the audio
+    // thread. NULL: nothing to lend (no such file, one it cannot read). Any
+    // of the three may be NULL: native instruments then play without.
+    void* (*lend_audio) (void* context, const char* path, CarveLentAudio* out);
+    void* (*lend_font) (void* context, const char* path, struct CarveFxFont* out);
+    void (*release) (void* handle);
 } CarveInstrumentHost;
 
 // *audio receives the audio half, for the device callback. `host` makes the

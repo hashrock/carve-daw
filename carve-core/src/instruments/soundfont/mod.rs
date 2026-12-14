@@ -8,6 +8,11 @@
 //! font (font.rs, a view into what the app read with TinySoundFont, or what
 //! `font::parse` read here) and a preset. It has no parameters.
 //!
+//! Played natively (native.rs), the song's patch names the file and the
+//! preset (`build`), and the host lends the font as it loaded it (hosted.rs's
+//! `lend_font`: one copy in memory, whichever track or window uses it),
+//! handed over with `take_built`.
+//!
 //! The arithmetic is the C's as carve-daw compiles it, in C++: where tsf.h
 //! calls `log` or `log10` on a float, C++ picks the float overload, so these
 //! are f32 here; `pow` on doubles stays f64. A power of two is `exp2`, as
@@ -16,7 +21,11 @@
 
 pub mod font;
 
-use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
+use serde::Deserialize;
+
+use crate::effects::{Built, Context, KernelEffect, MidiMessage, jlimit, round_to_int};
+use crate::instruments::hosted::{self, CarveInstrumentHost, Lent};
+use crate::native::Exact;
 pub use font::{Font, FontView, Preset, Region};
 use font::{Envelope, LOOP_NONE, LOOP_SUSTAIN};
 
@@ -381,6 +390,9 @@ impl Channel {
 /// and its channel 0.
 pub struct SoundFont {
     font: Option<FontView>,
+    /// Played natively, what `font` came from: it keeps the font lent, and
+    /// is handed again after a prepare.
+    held: Option<Box<FontChoice>>,
     voices: Vec<Voice>,
     voice_play_index: u32,
     out_rate: f32,
@@ -400,6 +412,7 @@ impl Default for SoundFont {
     fn default() -> SoundFont {
         SoundFont {
             font: None,
+            held: None,
             voices: vec![Voice::default(); MAX_VOICES],
             voice_play_index: 0,
             out_rate: 44100.0,
@@ -1005,6 +1018,71 @@ impl SoundFont {
     }
 }
 
+/// A native player's font and preset, from its patch: the font lent by the
+/// host (none: silence), the preset already fallen back to the font's first
+/// if it lacks the one asked for.
+pub struct FontChoice {
+    font: Option<(Lent, FontView)>,
+    bank: i32,
+    program: i32,
+}
+
+/// What `build` makes, for `SoundFont::take_built`: the new choice, and in
+/// its place afterwards the one it replaced, which leaves the audio thread
+/// here.
+struct BuiltFont {
+    choice: Option<Box<FontChoice>>,
+}
+
+// The patch: the generator's file and preset (carve-daw's
+// Generator::getSoundFontFile). `modified` is the file's time, so a file
+// rewritten makes another patch, and the host lends what it loads afresh.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchSpec {
+    path: String,
+    // Only to tell a rewritten file's patch from the last.
+    #[serde(default, rename = "modified")]
+    _modified: Exact,
+    bank: i32,
+    program: i32,
+}
+
+/// The port's `effects::Port::build`: the font the patch names, lent by the
+/// host, and its preset -- or, as carve-daw's setSoundFontSource has it, the
+/// font's first (by bank, then program) when it has no such preset. No font
+/// (no file, or one the host cannot read) plays silence. Nothing when the
+/// patch is the one built already.
+pub fn build(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    _sample_rate: f64,
+    host: Option<&CarveInstrumentHost>,
+) -> Result<Option<Built>, String> {
+    if old == Some(patch) {
+        return Ok(None);
+    }
+    let spec: PatchSpec = serde_json::from_value(patch.clone()).map_err(|e| format!("SF2 patch: {e}"))?;
+    let font = if spec.path.is_empty() { None } else { hosted::lend_font(host, &spec.path) };
+    let (mut bank, mut program) = (spec.bank, spec.program);
+    if let Some((_, view)) = &font {
+        let presets = view.presets();
+        let key = |p: &Preset| (i32::from(p.bank), i32::from(p.preset));
+        if !presets.iter().any(|p| key(p) == (bank, program))
+            && let Some(first) = presets.iter().map(key).min()
+        {
+            (bank, program) = first;
+        }
+    }
+    Ok(Some(Box::new(BuiltFont { choice: Some(Box::new(FontChoice { font, bank, program })) })))
+}
+
+impl FontChoice {
+    fn view(&self) -> Option<FontView> {
+        self.font.as_ref().map(|(_, v)| *v)
+    }
+}
+
 impl KernelEffect for SoundFont {
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
         self.sample_rate = sample_rate;
@@ -1016,6 +1094,21 @@ impl KernelEffect for SoundFont {
         for v in self.voices.iter_mut() {
             *v = Voice::default();
         }
+        // Played natively, the font held is handed again, as the kernel's
+        // bridge hands its source after a prepare.
+        if let Some(held) = self.held.take() {
+            self.set_font(held.view(), held.bank, held.program);
+            self.held = Some(held);
+        }
+    }
+
+    fn take_built(&mut self, built: &mut Built) {
+        let Some(b) = built.downcast_mut::<BuiltFont>() else { return };
+        let Some(new) = b.choice.as_deref() else { return };
+        // The same font changes only the preset; the voices of another stop
+        // here, before the old font goes back to the host with `built`.
+        self.set_font(new.view(), new.bank, new.program);
+        std::mem::swap(&mut self.held, &mut b.choice);
     }
 
     /// A font and preset, as the kernel takes a new Source. The same font
@@ -1289,6 +1382,62 @@ mod tests {
         let ctx = Context { midi, ..Context::IDLE };
         s.process_with(&mut [&mut l, &mut r], &[], &ctx);
         (l, r)
+    }
+
+    // A font of two presets whose first in the file is not the first by
+    // bank and program, as a fake host lends it.
+    fn two_preset_font() -> Font {
+        let samples: Vec<i16> = (0..4410).map(|i| ((i as f32 * 2.0 * std::f32::consts::PI / 100.0).sin() * 20000.0) as i16).collect();
+        let zone = || vec![vec![(54, 1), (53, 0)]];
+        let bytes = write_sf2(&[("High", 1, 5, zone()), ("Low", 0, 7, zone())], &samples, &[(0, 4400, 100, 4300, 44100, 69, 0)]);
+        font::parse(&bytes).expect("parses")
+    }
+
+    unsafe extern "C" fn lend(context: *mut std::ffi::c_void, path: *const std::ffi::c_char, out: *mut FontView) -> *mut std::ffi::c_void {
+        let path = unsafe { std::ffi::CStr::from_ptr(path) }.to_str().unwrap();
+        if path != "/font.sf2" {
+            return std::ptr::null_mut();
+        }
+        unsafe { *out = (*context.cast::<Font>()).view() };
+        context
+    }
+
+    unsafe extern "C" fn release(_: *mut std::ffi::c_void) {}
+
+    #[test]
+    fn a_native_patch_plays_the_lent_font_and_falls_back_to_its_first_preset() {
+        let font = two_preset_font();
+        let host = hosted::lending_host((&font as *const Font).cast_mut().cast(), None, Some(lend), release);
+        let patch = |path: &str, bank: i32, program: i32| serde_json::json!({ "path": path, "modified": "7", "bank": bank, "program": program });
+        let choice = |p: &serde_json::Value| {
+            let built = build(p, None, 44100.0, Some(&host)).unwrap().unwrap();
+            let c = built.downcast_ref::<BuiltFont>().unwrap().choice.as_ref().unwrap();
+            (c.font.is_some(), c.bank, c.program)
+        };
+        assert_eq!(choice(&patch("/font.sf2", 1, 5)), (true, 1, 5), "a preset it has");
+        assert_eq!(choice(&patch("/font.sf2", 0, 99)), (true, 0, 7), "the first by bank, then program");
+        assert_eq!(choice(&patch("/gone.sf2", 0, 99)), (false, 0, 99), "no font: silence");
+        assert_eq!(choice(&patch("", 2, 3)), (false, 2, 3));
+        let p = patch("/font.sf2", 0, 99);
+        assert!(build(&p, Some(&p), 44100.0, Some(&host)).unwrap().is_none(), "nothing new");
+
+        // Played: as the kernel handed the fallen-back preset, and again so
+        // after a prepare (the font held is handed again).
+        let mut native = SoundFont::default();
+        native.prepare(44100.0, 512);
+        let mut built = build(&p, None, 44100.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        let mut reference = SoundFont::default();
+        reference.prepare(44100.0, 512);
+        reference.set_font(Some(font.view()), 0, 7);
+        let note = [MidiMessage::short(0.0, [0x90, 69, 100])];
+        let played = play(&mut native, &note, 2048);
+        assert!(played.0.iter().any(|x| x.abs() > 0.1));
+        assert_eq!(played, play(&mut reference, &note, 2048));
+        native.prepare(44100.0, 512);
+        reference.prepare(44100.0, 512);
+        reference.set_font(Some(font.view()), 0, 7);
+        assert_eq!(play(&mut native, &note, 2048), play(&mut reference, &note, 2048));
     }
 
     #[test]

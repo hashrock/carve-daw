@@ -32,57 +32,6 @@ namespace
     using kernels::sampler::Sound;
     using kernels::sampler::SoundSet;
 
-    // Files read, by path, kept while some sampler still plays them: a resync
-    // that points a sound at the file it had, or a second kit with the same
-    // samples, reads nothing again. A file changed on disk is read afresh.
-    struct CachedFile
-    {
-        std::weak_ptr<const AudioData> audio;
-        juce::Time modified;
-        juce::int64 size = 0;
-    };
-
-    std::shared_ptr<const AudioData> readFile (const juce::File& file)
-    {
-        // A preview's instruments read their sounds on its worker
-        // (sync::CorePreview) while the sync reads on the message thread.
-        // The mutex before the cache, so it is destroyed after it at exit.
-        static std::mutex mutex;
-        const std::lock_guard<std::mutex> lock (mutex);
-        static std::map<juce::String, CachedFile> cache;
-
-        const auto path = file.getFullPathName();
-        const auto modified = file.getLastModificationTime();
-        const auto size = file.getSize();
-
-        if (auto found = cache.find (path); found != cache.end())
-            if (auto audio = found->second.audio.lock(); audio != nullptr
-                 && found->second.modified == modified && found->second.size == size)
-                return audio;
-
-        static juce::AudioFormatManager formats;
-        if (formats.getNumKnownFormats() == 0)
-            formats.registerBasicFormats();
-
-        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
-            return nullptr;
-
-        auto audio = std::make_shared<AudioData>();
-        const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
-        const auto channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
-        audio->buffer.setSize (channels, length);
-        reader->read (&audio->buffer, 0, length, 0, true, channels > 1);
-        audio->sampleRate = reader->sampleRate;
-
-        // Entries whose audio nobody holds any more go as new ones come.
-        for (auto it = cache.begin(); it != cache.end();)
-            it = it->second.audio.expired() ? cache.erase (it) : std::next (it);
-
-        cache[path] = { audio, modified, size };
-        return audio;
-    }
-
     // What a spec list was last handed over as, so an unchanged one is not
     // read and published again on every resync.
     juce::String describe (const std::vector<SamplerSoundSpec>& specs)
@@ -94,7 +43,61 @@ namespace
                  << s.maxNote << '|' << s.gainDb << '|' << s.pan << '\n';
         return text;
     }
+
+    // Files read, by path, kept while some sampler still plays them: a resync
+    // that points a sound at the file it had, or a second kit with the same
+    // samples, reads nothing again. A file changed on disk is read afresh.
+    struct CachedFile
+    {
+        std::weak_ptr<const AudioData> audio;
+        juce::Time modified;
+        juce::int64 size = 0;
+    };
 } // namespace
+
+std::shared_ptr<const kernels::sampler::AudioData> readSamplerFile (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return nullptr;
+
+    // A preview's instruments read their sounds on its worker
+    // (sync::CorePreview) while the sync reads on the message thread.
+    // The mutex before the cache, so it is destroyed after it at exit.
+    static std::mutex mutex;
+    const std::lock_guard<std::mutex> lock (mutex);
+    static std::map<juce::String, CachedFile> cache;
+
+    const auto path = file.getFullPathName();
+    const auto modified = file.getLastModificationTime();
+    const auto size = file.getSize();
+
+    if (auto found = cache.find (path); found != cache.end())
+        if (auto audio = found->second.audio.lock(); audio != nullptr
+             && found->second.modified == modified && found->second.size == size)
+            return audio;
+
+    static juce::AudioFormatManager formats;
+    if (formats.getNumKnownFormats() == 0)
+        formats.registerBasicFormats();
+
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
+        return nullptr;
+
+    auto audio = std::make_shared<AudioData>();
+    const auto length = (int) std::min<juce::int64> (reader->lengthInSamples, std::numeric_limits<int>::max() / 2);
+    const auto channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    audio->buffer.setSize (channels, length);
+    reader->read (&audio->buffer, 0, length, 0, true, channels > 1);
+    audio->sampleRate = reader->sampleRate;
+
+    // Entries whose audio nobody holds any more go as new ones come.
+    for (auto it = cache.begin(); it != cache.end();)
+        it = it->second.audio.expired() ? cache.erase (it) : std::next (it);
+
+    cache[path] = { audio, modified, size };
+    return audio;
+}
 
 void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vector<SamplerSoundSpec>& specs)
 {
@@ -114,7 +117,7 @@ void setSamplerSounds (kernels::sampler::Sampler::Shared& shared, const std::vec
         row.minNote = spec.minNote;
         row.maxNote = spec.maxNote;
 
-        if (auto audio = spec.file.existsAsFile() ? readFile (spec.file) : nullptr)
+        if (auto audio = readSamplerFile (spec.file))
         {
             const auto total = audio->buffer.getNumSamples();
             const auto start = juce::jlimit (0, total, juce::roundToInt (spec.startSeconds * audio->sampleRate));

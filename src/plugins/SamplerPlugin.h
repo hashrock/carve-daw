@@ -26,6 +26,13 @@ struct SamplerSoundSpec
     float gainDb = 0.0f, pan = 0.0f;
 };
 
+// A sound file's audio, decoded once and shared while anyone holds it (a
+// second kit with the same samples, a resync that keeps a sound's file, what
+// carve-core is lent for a native sampler: CoreRender.cpp's lendAudio). A
+// file rewritten since is read afresh. Null for a file that is not there or
+// that no codec here reads. Any thread.
+std::shared_ptr<const kernels::sampler::AudioData> readSamplerFile (const juce::File&);
+
 // Hands the sounds to a sampler's Shared, loading what changed: the one kept
 // for its model id (LiveShared), or a carve-core instance's (CorePlugin;
 // false if `plugin` is not a sampler).
