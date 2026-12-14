@@ -69,6 +69,9 @@ public:
     // window draws in (the Ducker's beat) is the song's there. Empty: the
     // song's start.
     void setPlayheadSource (std::function<double()> source)  { playheadSeconds = std::move (source); }
+    // The transport's loop in seconds while it loops, empty while it does
+    // not: an effect's look-ahead preview holds the whole loop. Empty: no loop.
+    void setLoopSource (std::function<juce::Range<double>()> source)  { loopSeconds = std::move (source); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -76,6 +79,7 @@ public:
 private:
     PeakSource peakSource;
     std::function<double()> playheadSeconds;
+    std::function<juce::Range<double>()> loopSeconds;
 
     // What every strip shares -- the insert chain, the fader and its readout
     // -- and the four kinds built on it.

@@ -176,7 +176,7 @@ plugins::BeatGrid::Bar EffectPreviewSource::barAt (double beat) const
     return { at.bar, start, song.getTimeSigAt (start).getBeatsPerBar() };
 }
 
-EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
+EffectPreviewSource::Span EffectPreviewSource::neededHere (double playhead) const
 {
     if (setup.kind == plugins::EffectPreviewKind::dynamics)
     {
@@ -188,7 +188,7 @@ EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
              std::max (playhead + SpectrumPreview::spectrumSeconds, bar.toSeconds) + neededAhead };
 }
 
-EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
+EffectPreviewSource::Span EffectPreviewSource::renderedHere (double playhead) const
 {
     if (setup.kind == plugins::EffectPreviewKind::dynamics)
     {
@@ -196,8 +196,26 @@ EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
         return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds - settleSeconds),
                  window.toSeconds + renderedAhead };
     }
-    const auto span = needed (playhead);
+    const auto span = neededHere (playhead);
     return { std::max (0.0, span.from - settleSeconds), span.to - neededAhead + spectrumRenderedAhead };
+}
+
+EffectPreviewSource::Span EffectPreviewSource::loop() const
+{
+    if (setup.loopSeconds == nullptr)
+        return {};
+    const auto range = setup.loopSeconds();
+    return { range.getStart(), range.getEnd() };
+}
+
+EffectPreviewSource::Span EffectPreviewSource::needed (double playhead) const
+{
+    return plugins::previewSpanLooping ([this] (double at) { return neededHere (at); }, playhead, loop());
+}
+
+EffectPreviewSource::Span EffectPreviewSource::rendered (double playhead) const
+{
+    return plugins::previewSpanLooping ([this] (double at) { return renderedHere (at); }, playhead, loop());
 }
 
 bool EffectPreviewSource::covers (double playhead) const
