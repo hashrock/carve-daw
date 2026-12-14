@@ -13,6 +13,7 @@
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
 #include "plugins/CorePlugin.h"
+#include "plugins/EffectTypes.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
 #include "sync/SongTempo.h"
@@ -27,6 +28,7 @@ namespace
         "carveEq", "carveSaturation", "carveDelay", "carveCompressor", "carvePitchShifter",
         "carveFilter", "carveChorus", "carvePhaser", "carveBitcrusher", "carveDistortion",
         "carveStereoImager", "carveReverb", "carveLimiter", "carveOvertop", "carveBusCompressor",
+        "carveDucker",
     };
 
     // Two of the effect's parameters automated, one curve each: straight
@@ -62,7 +64,9 @@ namespace
     }
 
     // The demo with every native type in it, as described in the header.
-    model::Song buildStressSong()
+    // `follow`: the duckers follow the kick (else they have no trigger, and
+    // pass the sound through).
+    model::Song buildStressSong (bool follow = true)
     {
         auto song = model::buildDemoSong();
         auto generators = song.getGenerators();
@@ -89,11 +93,41 @@ namespace
                     effect.setSidechainSourceId (generators[1].getId(), nullptr);
             }
 
-        // A ducker, which this app still plays (its triggers are the
-        // sync's), after a latent native effect: it is told the time less
-        // the latency before it as the native ones are (setDelay).
+        // A Kick Designer for the duckers to follow: a three-beat pattern
+        // looped over a longer placement, so its notes fall on the loop's
+        // seam (one a hair before it), on the tempo changes (beats 4 and
+        // 10) and a hair before them; and a chord, which is one hit.
+        auto kick = song.addGenerator ("Kick", model::Generator::gabberKickType, nullptr);
+        {
+            auto pattern = kick.addPattern ("Four", 3.0, nullptr);
+            for (const auto beat : { 0.0, 0.999, 1.0, 2.0, 2.999 })
+                pattern.addNote (beat, 0.25, 36, 120, nullptr);
+            pattern.addNote (2.0, 0.25, 43, 100, nullptr);
+            model::ClipPlacement looped;
+            looped.length = 13.5;
+            song.getPlaylist().addClip (kick, pattern, 0.0, looped, nullptr);
+        }
+
+        // Duckers following it: one after a latent native effect, its
+        // release, sync (the tempo at each note) and curve automated; one
+        // synced on the group and one on the return.
         auto ducker = generators[1].getEffectChain().addEffect ("carveDucker", nullptr, nullptr);
-        song.setDuckerTrigger (ducker, generators[0].getId(), nullptr);
+        const auto trigger = follow ? kick.getId() : juce::String();
+        const auto followed = song.setDuckerTrigger (ducker, trigger, nullptr);
+        automate (generators[1], ducker, 3);
+        auto withKnob = [] (model::Effect effect, const char* property, float value)
+        {
+            auto state = plugins::newEffectState (effect.getType());
+            state.setProperty (property, value, nullptr);
+            effect.setInternalState (state, nullptr);
+            return effect;
+        };
+        auto onGroup = withKnob (group.getEffectChain().addEffect ("carveDucker", nullptr, nullptr), "sync", 3.0f);
+        auto onReturn = withKnob (ret.getEffectChain().addEffect ("carveDucker", nullptr, nullptr), "hold", 40.0f);
+        const auto followedOnBusses = song.setDuckerTrigger (onGroup, trigger, nullptr)
+                                   && song.setDuckerTrigger (onReturn, trigger, nullptr);
+        jassert (followed && followedOnBusses);
+        juce::ignoreUnused (followed, followedOnBusses);
 
         generators[2].setGroupId (group.getId(), nullptr);
         for (const auto* type : { "carveOvertop", "carveBusCompressor", "carveLimiter" })
@@ -175,7 +209,7 @@ int runNativeEffectsCheck (const juce::File& dumpFolder)
     const auto names = model::sampleSongNames();
     for (int i = 0; i < names.size(); ++i)
         songs.push_back ({ names[i], [i] { return model::buildSampleSong (i); }, { 44100.0 } });
-    songs.push_back ({ "native effects stress", buildStressSong, { 44100.0, 96000.0 } });
+    songs.push_back ({ "native effects stress", [] { return buildStressSong(); }, { 44100.0, 96000.0 } });
 
     for (const auto& entry : songs)
     {
@@ -208,6 +242,26 @@ int runNativeEffectsCheck (const juce::File& dumpFolder)
                       << "\n";
             failures += same ? 0 : 1;
         }
+    }
+
+    // That the duckers above duck at all: without their kick, the stress
+    // song must sound otherwise (else the comparison proved nothing of
+    // their triggers).
+    {
+        juce::String error;
+        const auto ducked = buildStressSong (true), left = buildStressSong (false);
+        sync::fillLiveShared (ducked, nullptr, 44100.0);
+        const auto a = render (ducked, 44100.0, true, error);
+        sync::fillLiveShared (left, nullptr, 44100.0);
+        const auto b = a ? render (left, 44100.0, true, error) : std::nullopt;
+        const auto c = a && b ? compare (*a, *b) : Compared { SIZE_MAX };
+        const bool ducks = c.differing != SIZE_MAX && c.differing > c.samples / 10;
+        std::cout << (ducks ? "ok   " : "FAIL ") << "the stress song's duckers follow the kick: "
+                  << (a && b ? juce::String ((juce::int64) c.differing) + " of " + juce::String ((juce::int64) c.samples)
+                                   + " samples differ from the song without it"
+                             : error)
+                  << "\n";
+        failures += ducks ? 0 : 1;
     }
     return failures;
 }

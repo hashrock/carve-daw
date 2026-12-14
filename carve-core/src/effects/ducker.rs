@@ -18,8 +18,11 @@ const RELEASE: usize = 3;
 const SYNC: usize = 4;
 const CURVE: usize = 5;
 
-/// Meters: the gain the block ended on (1 = untouched).
+/// Meters: the gain the block ended on (1 = untouched), and how long before
+/// the block's end the last note was (negative when there was none or the
+/// transport was stopped): the window's dot and its playhead on the curve.
 pub const METER_GAIN: usize = 0;
+pub const METER_SINCE_TRIGGER: usize = 1;
 
 /// The synced release lengths, in beats. Index 0 is off: the release is the
 /// millisecond value.
@@ -153,12 +156,12 @@ fn gain_at(s: &Settings, triggers: &[Trigger], t: f64, index: isize) -> f64 {
 pub struct Ducker {
     sample_rate: f64,
     current: f64,
-    meters: [f32; 1],
+    meters: [f32; 2],
 }
 
 impl Default for Ducker {
     fn default() -> Self {
-        Ducker { sample_rate: 44100.0, current: 1.0, meters: [1.0] }
+        Ducker { sample_rate: 44100.0, current: 1.0, meters: [1.0, -1.0] }
     }
 }
 
@@ -208,6 +211,20 @@ impl KernelEffect for Ducker {
         }
 
         self.meters[METER_GAIN] = self.current as f32;
+        self.meters[METER_SINCE_TRIGGER] = seconds_since_trigger(triggers, ctx, num_samples, self.sample_rate) as f32;
+    }
+}
+
+/// How long before the block's end the last note was, or -1 when there was
+/// none or the transport was stopped (kernels::ducker::Ducker::secondsSinceTrigger).
+fn seconds_since_trigger(triggers: &[Trigger], ctx: &Context, num_samples: usize, sample_rate: f64) -> f64 {
+    if !ctx.playing {
+        return -1.0;
+    }
+    let block_end = ctx.time + num_samples as f64 / sample_rate;
+    match last_trigger_at_or_before(triggers, block_end) {
+        index if index >= 0 => block_end - triggers[index as usize].time,
+        _ => -1.0,
     }
 }
 
@@ -254,5 +271,6 @@ mod tests {
         assert!(at(0.05) > 0.99, "before the note");
         assert!(at(0.11) < 0.25, "at the bottom: {}", at(0.11));
         assert!(at(0.35) > 0.99, "back after the release");
+        assert!((d.meters()[METER_SINCE_TRIGGER] - 0.3).abs() < 1.0e-6, "the last block ended 0.3 s after the note");
     }
 }

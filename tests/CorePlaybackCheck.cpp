@@ -12,6 +12,7 @@
 #include "model/SongModel.h"
 
 #include "app/RenderJob.h"
+#include "plugins/DuckerPlugin.h"
 #include "plugins/LiveShared.h"
 #include "plugins/MasterAnalyzerKernel.h"
 #include "plugins/ReferencePlayerKernel.h"
@@ -657,6 +658,94 @@ namespace
     }
 }
 
+namespace
+{
+    // The Ducker, which carve-core plays itself: what its window shows (the
+    // gain and how long ago the kick was) reaches its Shared through the
+    // meter ring, and a kick note added while it plays ducks from the reload
+    // on (the notes are the effect's settings, handed to it as it plays).
+    int checkDucker (ManualAudioDevices& rig)
+    {
+        int failures = 0;
+        auto check = [&] (const juce::String& what, bool ok)
+        {
+            std::cout << "  " << (ok ? "ok    " : "FAILED") << " " << what << "\n";
+            failures += ok ? 0 : 1;
+        };
+        std::cout << "The Ducker while it plays\n";
+
+        auto song = model::Song::create ("ducker");
+        auto kick = song.addGenerator ("Kick", model::Generator::gabberKickType, nullptr);
+        auto bass = song.addGenerator ("Bass", model::Generator::synthType, nullptr);
+        auto kickPattern = kick.addPattern ("K", 4.0, nullptr);
+        kickPattern.addNote (0.0, 0.25, 36, 120, nullptr);
+        auto bassPattern = bass.addPattern ("B", 4.0, nullptr);
+        bassPattern.addNote (0.0, 4.0, 45, 110, nullptr);
+        for (const auto beat : { 0.0, 4.0 })
+        {
+            song.getPlaylist().addClip (kick, kickPattern, beat, nullptr);
+            song.getPlaylist().addClip (bass, bassPattern, beat, nullptr);
+        }
+        // The kick itself silent, so that what is heard is the bass.
+        kick.setVolumeDb (-100.0f, nullptr);
+        auto ducker = bass.getEffectChain().addEffect (model::Effect::duckerType, nullptr, nullptr);
+        if (! song.setDuckerTrigger (ducker, kick.getId(), nullptr))
+        {
+            check ("the bass's ducker follows the kick", false);
+            return failures;
+        }
+
+        using plugins::LiveShared;
+        const auto shared = LiveShared::obtain<plugins::DuckerKernel> (LiveShared::effectKey (ducker.getId()));
+        const double beat = 60.0 / song.getTempo();
+        const int blocks = (int) (4.0 * beat * sampleRate / blockSize);
+
+        // The window's readings, a few times a beat: the message loop given
+        // time for the playback's meter timer to fire.
+        float lowestGain = 1.0f;
+        double latestSince = -1.0;
+        int readings = 0, sensible = 0;
+        const auto metered = play (rig, song, blocks, [&] (int b, sync::CorePlayback&, model::Song&)
+        {
+            if (b == 0 || b % 12 != 0)
+                return;
+            pump (40);
+            const auto gain = shared->currentGain.load();
+            const auto since = shared->sinceTrigger.load();
+            const auto now = (double) (b * blockSize) / sampleRate;
+            lowestGain = std::min (lowestGain, gain);
+            latestSince = since;
+            ++readings;
+            // A reading is of a block at most a few meter periods old.
+            const auto sinceKick = std::fmod (now, 4.0 * beat);
+            sensible += since >= 0.0 && since <= sinceKick + 0.2 && since >= sinceKick - 0.2 ? 1 : 0;
+        });
+        check ("its window hears of its gain (lowest " + juce::String (lowestGain, 2) + ") and of the kick ("
+                   + juce::String (sensible) + " of " + juce::String (readings) + " readings of the time since it agree, the last "
+                   + juce::String (latestSince, 3) + " s)",
+               metered.error.isEmpty() && readings > 4 && lowestGain < 0.9f && sensible >= readings - 1);
+
+        // A kick note added a beat in, at beat 2.
+        const int editAt = (int) (beat * sampleRate / blockSize);
+        const auto plain = play (rig, song, blocks, {});
+        const auto edited = play (rig, song, blocks, [&] (int b, sync::CorePlayback&, model::Song& s)
+        {
+            if (b == editAt)
+                s.getGenerators()[0].getPatterns()[0].addNote (2.0, 0.25, 36, 120, nullptr);
+        });
+        const int at = (int) (2.02 * beat * sampleRate), to = (int) (2.08 * beat * sampleRate);
+        const auto before = largestDifference (edited.audio, plain.audio, 0, editAt * blockSize);
+        const auto plainLevel = plain.audio.getMagnitude (0, at, to - at);
+        const auto editedLevel = edited.audio.getMagnitude (0, at, to - at);
+        check ("a kick note added while it plays ducks from there on (" + juce::String (toDb (editedLevel), 1) + " against "
+                   + juce::String (toDb (plainLevel), 1) + " dBFS just after it), and nothing changed before ("
+                   + juce::String (toDb (before), 1) + " dBFS apart)",
+               plain.error.isEmpty() && edited.error.isEmpty() && edited.reloads > 0 && before == 0.0f
+                   && plainLevel > 1.0e-3f && editedLevel < plainLevel * 0.5f);
+        return failures;
+    }
+}
+
 int runCorePlaybackCheck (const juce::File& songFile)
 {
     ManualAudioDevices rig (sampleRate, blockSize);
@@ -679,6 +768,7 @@ int runCorePlaybackCheck (const juce::File& songFile)
         for (int i = 0; i < names.size(); ++i)
             failures += checkSong (rig, model::buildSampleSong (i), names[i]);
         references::save();
+        failures += checkDucker (rig);
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;

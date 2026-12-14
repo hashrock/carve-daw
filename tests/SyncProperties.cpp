@@ -25,6 +25,7 @@
 // The properties run 100 cases each by default; RC_PARAMS tunes that, as in
 // the other files.
 
+#include <cmath>
 #include <map>
 #include <optional>
 #include <vector>
@@ -846,6 +847,73 @@ TEST_CASE ("A visual sampler gets no track", "[sync][visual]")
 
     song.removeGenerator (visual, &um);
     CHECK (coreSongProblems (song, false).empty());
+}
+
+// A ducker is played by carve-core itself, handed its kick's notes in its
+// settings: a note moved changes only them, so a playing ducker is handed the
+// new notes (native.rs, adopt) rather than made again.
+TEST_CASE ("A ducker follows its kick's notes in its settings", "[sync][ducker]")
+{
+    auto song = Song::create ("Pump");
+    juce::UndoManager um;
+    auto kick = song.addGenerator ("Kick", Generator::gabberKickType, &um);
+    auto bass = song.addGenerator ("Bass", Generator::synthType, &um);
+    auto kickPattern = kick.addPattern ("Kick", 4.0, &um);
+    auto moved = kickPattern.addNote (1.0, 0.25, 36, 120, &um);
+    kickPattern.addNote (0.0, 0.25, 36, 120, &um);
+    song.getPlaylist().addClip (kick, kickPattern, 0.0, &um);
+    song.getPlaylist().addClip (bass, bass.addPattern ("Bass", 4.0, &um), 0.0, &um);
+    auto ducker = bass.getEffectChain().addEffect (Effect::duckerType, nullptr, &um);
+    REQUIRE (song.setDuckerTrigger (ducker, kick.getId(), &um));
+
+    auto duckerSpec = [&]
+    {
+        const auto core = coreSong (song, false);
+        for (const auto& track : *core["tracks"].getArray())
+            if (track["id"].toString() == bass.getId())
+                return track["effects"][0];
+        return juce::var();
+    };
+    auto events = [] (const juce::var& spec)
+    {
+        std::vector<double> out;
+        if (const auto* list = spec["settings"]["events"].getArray())
+            for (const auto& v : *list)
+                out.push_back (v.toString().getDoubleValue());
+        return out;
+    };
+    auto near = [] (const std::vector<double>& a, const std::vector<double>& b)
+    {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::abs (a[i] - b[i]) > 1.0e-12)
+                return false;
+        return true;
+    };
+    auto identity = [] (juce::var spec)
+    {
+        auto copy = juce::JSON::parse (juce::JSON::toString (spec));
+        copy.getDynamicObject()->removeProperty ("settings");
+        return juce::JSON::toString (copy);
+    };
+
+    const auto before = duckerSpec();
+    CHECK (before["type"].toString() == "native");
+    CHECK (before["plugin"].toString() == "carveDucker");
+    CHECK (! before.hasProperty ("sidechain"));
+    const auto beat = 1.0 / song.getTempo() * 60.0;
+    CHECK (near (events (before), { 0.0, beat, beat, beat }));
+
+    moved.setStart (2.0, &um);
+    const auto after = duckerSpec();
+    CHECK (identity (after) == identity (before));
+    CHECK (near (events (after), { 0.0, beat, 2.0 * beat, beat }));
+
+    // No kick: nothing to follow, and it passes the sound through.
+    REQUIRE (song.setDuckerTrigger (ducker, {}, &um));
+    CHECK (events (duckerSpec()).empty());
+    CHECK (identity (duckerSpec()) == identity (before));
 }
 
 // The engine's table of instrument plugins and the model's type table agree:

@@ -12,7 +12,8 @@ namespace carve::test
 // same song again while it plays changes no sample; that a fader moved
 // while it plays is heard from the reload on and not before; that a loop
 // keeps the playhead inside it. `song`: a .carve file, or none for the
-// sample songs. Returns the number of failed checks. Run by carve-render
+// sample songs and a song with a Ducker (its window's readings arrive, and a
+// kick note added while it plays is followed). Returns the number of failed checks. Run by carve-render
 // --check-core-playback.
 int runCorePlaybackCheck (const juce::File& song);
 

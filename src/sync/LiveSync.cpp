@@ -179,6 +179,17 @@ namespace
     }
 } // namespace
 
+std::optional<std::vector<plugins::ducker::Trigger>> duckerTriggersOf (const model::Song& song, const model::Effect& effect,
+                                                                       const TempoSequence& tempo, const Audition* audition)
+{
+    if (! followsKick (effect))
+        return std::nullopt;
+    const auto kick = song.findDuckerTrigger (effect);
+    if (! kick)
+        return std::vector<plugins::ducker::Trigger>();
+    return kickTriggers (song, *kick, tempo, audition, audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
+}
+
 void syncDuckerTriggers (const model::Song& song, const Audition* audition)
 {
     const auto tempo = tempoSequenceOf (song);

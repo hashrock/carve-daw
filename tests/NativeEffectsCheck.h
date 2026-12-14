@@ -13,9 +13,11 @@ namespace carve::test
 // Played: the demo, the sample songs, and a song made here to stress what
 // moved (every native type, on tracks, a group, a return and the master;
 // automated parameters with straight and curved segments, a point alone, a
-// value past the range; a compressor keyed by another track; latency before
-// automated effects and before a ducker, which stays hosted; tempo changes),
-// at 44.1 and 96 kHz. Prints a line per
+// value past the range; a compressor keyed by another track; duckers on a
+// track, a group and a return following a Kick Designer whose notes fall on
+// its loop's seam and on the tempo changes, one after a latent effect with
+// its knobs automated; tempo changes), at 44.1 and 96 kHz -- and checks the
+// duckers duck there. Prints a line per
 // song; returns the number that differ. With `dumpFolder` set, the stress
 // song is also saved there (native-effects.carve), for an older
 // carve-render to play.

@@ -10,6 +10,7 @@
 
 #include "ClipContent.h"
 #include "InstrumentTypes.h"
+#include "LiveSync.h"
 #include "SongTempo.h"
 #include "model/AudioFormats.h"
 #include "plugins/CorePlugin.h"
@@ -461,13 +462,17 @@ namespace
     // (carve-core/src/native.rs): its type, the sidechain's wires, what it
     // reads beside its audio, and in "settings" its parameters' curves (a
     // generator's effects only: the lanes are the generator's) and the
-    // song's tempo for a type that follows it. The knobs themselves are not
+    // song's tempo for a type that follows it, and for a ducker the times
+    // its kick's notes start (as events). The knobs themselves are not
     // here: carve-core reads them live from the effect's tree
-    // (CoreRender.cpp, bind), so turning one changes nothing here.
+    // (CoreRender.cpp, bind), so turning one changes nothing here. The
+    // settings are handed to an effect that plays on (native.rs, adopt), so
+    // a kick note moved while the song plays moves the ducking with it.
     void describeNative (juce::DynamicObject& spec, const plugins::NativeEffect& native, const juce::ValueTree& state,
-                         const model::Song& song, const TempoSequence& tempo, const juce::String& generatorId,
-                         const juce::String& effectId, const juce::String& sidechain)
+                         const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                         const juce::String& generatorId, const model::Effect& effect, const juce::String& sidechain)
     {
+        const auto effectId = effect.getId();
         const auto type = state[model::ids::type].toString();
         spec.setProperty ("type", "native");
         spec.setProperty ("plugin", type);
@@ -524,6 +529,18 @@ namespace
                 steps.add (juce::Array<juce::var> { exact (start), exact (bpm) });
             settings->setProperty ("tempo", steps);
         }
+        if (const auto triggers = duckerTriggersOf (song, effect, tempo, audition); triggers && ! triggers->empty())
+        {
+            // As the hosted path's port hands them over (Ducker::PortBridge):
+            // a time and the seconds a beat lasts, in turn.
+            juce::Array<juce::var> events;
+            for (const auto& trigger : *triggers)
+            {
+                events.add (exact (trigger.time));
+                events.add (exact (trigger.secondsPerBeat));
+            }
+            settings->setProperty ("events", events);
+        }
         if (settings->getProperties().size() > 0)
             spec.setProperty ("settings", keep);
     }
@@ -535,7 +552,8 @@ namespace
     // (describeNative); the rest -- external plugins, and types not moved
     // to carve-core yet -- "hosted", played through this app's host.
     template <typename SidechainOf>
-    juce::Array<juce::var> effectsOf (const model::Song& song, const TempoSequence& tempo, CoreInstances& instances,
+    juce::Array<juce::var> effectsOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                                      CoreInstances& instances,
                                       const std::vector<model::Effect>& chain, bool heard, const char* ownerKind,
                                       const juce::String& ownerId, SidechainOf&& sidechainOf)
     {
@@ -554,9 +572,9 @@ namespace
                 spec.getDynamicObject()->setProperty ("sidechain", source);
             if (const auto ref = instances.effect (ownerId, effect.getId()); ref.hosted == nullptr && ref.state.isValid())
                 if (const auto* native = plugins::nativeEffect (ref.state[model::ids::type].toString()))
-                    describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo,
+                    describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo, audition,
                                     ownerKind != nullptr && juce::String (ownerKind) == "generator" ? ownerId : juce::String(),
-                                    effect.getId(), source);
+                                    effect, source);
             effects.add (spec);
         }
         return effects;
@@ -734,6 +752,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
 {
     const auto generators = song.getGenerators();
     const auto tempo = tempoSequenceOf (song);
+    const auto* audition = listening.audition ? &*listening.audition : nullptr;
 
     // A generator that plays nothing (a visual one) has no track, in
     // tracktion or here.
@@ -771,7 +790,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
         if (sounding.count (generator.getId()) > 0)
         {
             auto why = notCarried (generator);
-            effectsOfGenerator[generator.getId()] = effectsOf (song, tempo, instances, generator.getEffectChain().getEffects(), true, "generator",
+            effectsOfGenerator[generator.getId()] = effectsOf (song, tempo, audition, instances, generator.getEffectChain().getEffects(), true, "generator",
                                                                generator.getId(), sidechainOf);
             audioClipsOfGenerator[generator.getId()] = generator.isAudio() ? audioClipsOf (song, generator, tempo, why)
                                                                            : juce::var (juce::Array<juce::var>());
@@ -794,7 +813,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
     std::map<juce::String, juce::String> busWhy;
     for (const auto& group : song.getGroups())
     {
-        const auto effects = effectsOf (song, tempo, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
+        const auto effects = effectsOf (song, tempo, audition, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[group.getId()] = "a group with a sidechain from a track left out";
         groups.add (object ({
@@ -808,7 +827,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
     }
     for (const auto& ret : song.getReturns())
     {
-        const auto effects = effectsOf (song, tempo, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
+        const auto effects = effectsOf (song, tempo, audition, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[ret.getId()] = "a return with a sidechain from a track left out";
         returns.add (object ({
@@ -876,8 +895,8 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
 
     // One chain in tracktion, two here: the master's effects, then the
     // mastering chain's, heard only in mastering mode.
-    auto masterEffects = effectsOf (song, tempo, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
-    masterEffects.addArray (effectsOf (song, tempo, instances, song.getMasteringChain().getEffectChain().getEffects(), listening.mastering,
+    auto masterEffects = effectsOf (song, tempo, audition, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
+    masterEffects.addArray (effectsOf (song, tempo, audition, instances, song.getMasteringChain().getEffectChain().getEffects(), listening.mastering,
                                        nullptr, {}, noSidechain));
     if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
