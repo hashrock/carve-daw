@@ -3,11 +3,14 @@
 //! patch is rendered offline (see `dsp`) and the finished kick is what a note
 //! plays.
 //!
-//! The app plays it as a ported kernel (`GabberKickPort`, through
-//! kernels::Ported<GabberKickKernel>): the app renders the kick with `dsp`
-//! (through ffi_gabber) off the audio thread, as the C++ did, and hands the
-//! port a view of it. carve-core's own song renderer and the web playground
-//! play `GabberKick`, which renders its kick itself.
+//! The app plays it as a ported kernel (`GabberKickPort`). Natively
+//! (native.rs), the song carries the patch and `build_kick` renders it at
+//! the rate played at, off the audio thread; the port owns the kick, keeping
+//! an old one while a hit still plays it (`take_built`). Hosted (through
+//! kernels::Ported<GabberKickKernel>), the app renders the kick with `dsp`
+//! (through ffi_gabber) and hands the port a view of it. carve-core's own
+//! song renderer and the web playground play `GabberKick`, which renders its
+//! kick itself.
 //!
 //! Note 36 plays the kick at the pitch it was designed; other notes repitch
 //! it, a sampler's way. One kick at a time: a new hit cuts the last with a few
@@ -33,9 +36,10 @@ pub mod dsp;
 
 use serde::Deserialize;
 
-use crate::effects::{Context, KernelEffect, KickView, jlimit, jmax, round_to_int};
+use crate::effects::{Built, Context, KernelEffect, KickView, jlimit, jmax, round_to_int};
 use crate::event::{Event, TimedEvent};
 use crate::instrument::{Instrument, Update, render_split};
+use crate::native::Exact;
 use dsp::{FACTORY_PRESET_NAMES, Patch, Point, Shape, Stage};
 
 pub const ROOT_NOTE: i32 = 36;
@@ -177,6 +181,116 @@ pub fn prepare_update(spec: &serde_json::Value, sample_rate: f64) -> Result<Upda
     let patch = patch_from_json(spec)?;
     let kick = dsp::render(&patch, sample_rate).samples;
     Ok(Box::new(KickUpdate { patch, kick, kick_rate: sample_rate }))
+}
+
+// ---------------------------------------------------------------------------
+// The patch as carve-daw hands it to a native Kick Designer (native.rs): the
+// numbers its GabberKickPlugin::readPatch read from the tree, each a string
+// with every digit, so the kick is rendered from the very doubles the C++
+// renders from. Nothing is rounded or defaulted here.
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExactStage {
+    enabled: bool,
+    start_freq: Exact,
+    end_freq: Exact,
+    start_gain: Exact,
+    end_gain: Exact,
+    q: Exact,
+    drive: Exact,
+    mix: Exact,
+    output: Exact,
+    /// `gabber::Shape` as a number, as carve_gabber.h passes it.
+    shape: i64,
+    points: Vec<(Exact, Exact)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExactPatch {
+    base: Exact,
+    sweep: Exact,
+    pitch_decay: Exact,
+    attack: Exact,
+    duration: Exact,
+    click: Exact,
+    noise: Exact,
+    gain: Exact,
+    normalize: bool,
+    stages: Vec<ExactStage>,
+}
+
+/// The patch a native spec carries (see above), as ffi_gabber's `patch_of`
+/// reads the same patch from C.
+pub fn patch_from_exact(patch: &serde_json::Value) -> Result<Patch, String> {
+    let p: ExactPatch = serde_json::from_value(patch.clone()).map_err(|e| format!("gabberKick patch: {e}"))?;
+    Ok(Patch {
+        base: p.base.0,
+        sweep: p.sweep.0,
+        pitch_decay: p.pitch_decay.0,
+        attack: p.attack.0,
+        duration: p.duration.0,
+        click: p.click.0,
+        noise: p.noise.0,
+        stages: p
+            .stages
+            .into_iter()
+            .map(|s| Stage {
+                enabled: s.enabled,
+                start_freq: s.start_freq.0,
+                end_freq: s.end_freq.0,
+                start_gain: s.start_gain.0,
+                end_gain: s.end_gain.0,
+                q: s.q.0,
+                drive: s.drive.0,
+                mix: s.mix.0,
+                output: s.output.0,
+                shape: usize::try_from(s.shape).ok().and_then(|i| Shape::ALL.get(i).copied()).unwrap_or(Shape::SoftClip),
+                points: s.points.into_iter().map(|(x, y)| Point { x: x.0, y: y.0 }).collect(),
+            })
+            .collect(),
+        gain: p.gain.0,
+        normalize: p.normalize,
+    })
+}
+
+/// A kick rendered for a native Kick Designer, which owns it: `KickView`s
+/// of it stay valid while it lives, wherever its box moves.
+struct OwnedKick {
+    samples: Vec<f32>,
+    rate: f64,
+}
+
+impl OwnedKick {
+    fn view(&self) -> KickView {
+        KickView { samples: self.samples.as_ptr(), frames: self.samples.len() as i32, sample_rate: self.rate, handle: (self as *const OwnedKick).cast() }
+    }
+}
+
+/// What `build_kick` makes, for `GabberKickPort::take_built`: the new kick,
+/// and room for the ones it replaces, which leave the audio thread in here.
+struct BuiltKick {
+    kick: Option<Box<OwnedKick>>,
+    retired: [Option<Box<OwnedKick>>; 3],
+}
+
+/// The port's `effects::Port::build`: the kick `patch` renders to at
+/// `sample_rate`, as GabberKickPlugin::renderKick renders it -- unless the
+/// port has it already (GabberKickPlugin's atRate: the kick playing is kept
+/// when it is at that rate).
+pub fn build_kick(patch: &serde_json::Value, old: Option<&serde_json::Value>, sample_rate: f64) -> Result<Option<crate::effects::Built>, String> {
+    if old == Some(patch) {
+        return Ok(None);
+    }
+    let samples = dsp::render(&patch_from_exact(patch)?, sample_rate).samples;
+    Ok(Some(Box::new(BuiltKick { kick: Some(Box::new(OwnedKick { samples, rate: sample_rate })), retired: [None, None, None] })))
+}
+
+/// How many kicks a `build_kick` result carries out once taken (tests).
+#[cfg(test)]
+pub(crate) fn retired_kicks(built: &crate::effects::Built) -> usize {
+    built.downcast_ref::<BuiltKick>().map_or(0, |b| b.retired.iter().filter(|k| k.is_some()).count())
 }
 
 // ---------------------------------------------------------------------------
@@ -329,20 +443,32 @@ impl Default for PortVoice {
     }
 }
 
-/// `GabberKickKernel`: plays the kick the host hands over (`set_kick`).
+/// `GabberKickKernel`: plays the kick the host hands over (`set_kick`), or,
+/// played natively, the kicks it is handed to own (`take_built`).
 pub struct GabberKickPort {
     rate: f64,
     live: Option<KickView>,
     voices: [PortVoice; 2],
+    /// Played natively: the newest kick (what `live` views), and older ones
+    /// a voice still played when a newer came (the C++ voices' shared
+    /// pointers), until the next kick takes them away.
+    owned: Option<Box<OwnedKick>>,
+    owned_held: [Option<Box<OwnedKick>>; 2],
 }
 
 impl Default for GabberKickPort {
     fn default() -> Self {
-        GabberKickPort { rate: 44100.0, live: None, voices: [PortVoice::default(); 2] }
+        GabberKickPort { rate: 44100.0, live: None, voices: [PortVoice::default(); 2], owned: None, owned_held: [None, None] }
     }
 }
 
 impl GabberKickPort {
+    // Whether a voice plays `kick`.
+    fn plays(&self, kick: &OwnedKick) -> bool {
+        let handle = (kick as *const OwnedKick).cast::<std::ffi::c_void>();
+        self.voices.iter().any(|v| v.kick.is_some_and(|k| k.handle == handle))
+    }
+
     fn trigger(&mut self, note: i32, velocity: f32) {
         let Some(live) = self.live else { return };
         if live.samples.is_null() || live.frames <= 0 {
@@ -439,6 +565,42 @@ impl KernelEffect for GabberKickPort {
 
     fn set_kick(&mut self, kick: Option<KickView>) {
         self.live = kick;
+    }
+
+    fn take_built(&mut self, built: &mut Built) {
+        let Some(b) = built.downcast_mut::<BuiltKick>() else { return };
+        let Some(new) = b.kick.take() else { return };
+        // Out: the older kicks no voice plays any more, and the newest
+        // unless one does. Two voices: if one plays the newest, at most one
+        // older is still played, so it always finds a slot.
+        let mut out = b.retired.iter_mut();
+        for slot in 0..self.owned_held.len() {
+            if self.owned_held[slot].as_deref().is_some_and(|k| !self.plays(k))
+                && let Some(to) = out.next()
+            {
+                *to = self.owned_held[slot].take();
+            }
+        }
+        if let Some(current) = self.owned.take() {
+            let played = self.plays(&current);
+            match self.owned_held.iter_mut().find(|s| s.is_none()) {
+                Some(free) if played => *free = Some(current),
+                _ => {
+                    // Never with a voice still on it (see above).
+                    let handle = (&*current as *const OwnedKick).cast::<std::ffi::c_void>();
+                    for v in &mut self.voices {
+                        if v.kick.is_some_and(|k| k.handle == handle) {
+                            v.kick = None;
+                        }
+                    }
+                    if let Some(to) = out.next() {
+                        *to = Some(current);
+                    }
+                }
+            }
+        }
+        self.live = Some(new.view());
+        self.owned = Some(new);
     }
 
     fn held(&self, out: &mut [*const std::ffi::c_void]) -> usize {

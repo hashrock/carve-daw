@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <limits>
 #include <map>
 #include <set>
@@ -449,13 +448,10 @@ namespace
     }
 
     //==============================================================================
-    // A double as text with every digit, which carve-core reads back as the
-    // same double (juce::JSON writes numbers with 15 decimals at most).
+    // A double carve-core reads back as the same double (CorePlugin.h).
     juce::var exact (double value)
     {
-        char text[40];
-        std::snprintf (text, sizeof (text), "%.17g", value);
-        return juce::String (text);
+        return plugins::exactNumber (value);
     }
 
     // What carve-core needs to play one of Carve's effects or instruments
@@ -464,10 +460,10 @@ namespace
     // curves (a generator's plugins only: the lanes are the generator's, and
     // `target` says whose they are: the effect's id, or
     // AutomationLane::instrumentTarget) and the song's tempo for a type that
-    // follows it, and for a ducker (`effect`) the times its kick's notes
-    // start (as events). The knobs themselves are not here: carve-core reads
-    // them live from the plugin's tree (CoreRender.cpp, bind), so turning one
-    // changes nothing here. The settings are handed to a plugin that plays
+    // follows it, for a ducker (`effect`) the times its kick's notes start
+    // (as events), and the type's patch (NativePlugin::patch). The knobs
+    // themselves are not here: carve-core reads them live from the plugin's
+    // tree (CoreRender.cpp, bind), so turning one changes nothing here. The settings are handed to a plugin that plays
     // on (native.rs, adopt), so a kick note moved while the song plays moves
     // the ducking with it.
     void describeNative (juce::DynamicObject& spec, const plugins::NativePlugin& native, const juce::ValueTree& state,
@@ -544,6 +540,9 @@ namespace
             }
             settings->setProperty ("events", events);
         }
+        if (native.patch != nullptr)
+            if (auto patch = native.patch (state); ! patch.isVoid())
+                settings->setProperty ("patch", patch);
         if (settings->getProperties().size() > 0)
             spec.setProperty ("settings", keep);
     }

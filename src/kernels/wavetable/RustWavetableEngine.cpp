@@ -67,14 +67,14 @@ namespace
     static_assert (numModSlots == CARVE_WT_NUM_MOD_SLOTS);
 }
 
+int factoryIndexOf (const juce::ValueTree& state, int osc)
+{
+    return juce::jlimit (0, carve_wt_num_factory_tables() - 1,
+                         (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB));
+}
+
 namespace
 {
-    int factoryIndexOf (const juce::ValueTree& state, int osc)
-    {
-        return juce::jlimit (0, carve_wt_num_factory_tables() - 1,
-                             (int) state.getProperty (ids::oscTable (osc), osc == 0 ? defaultTableA : defaultTableB));
-    }
-
     std::shared_ptr<const Table> makeView (const juce::String& name, std::shared_ptr<const RustTable> synth)
     {
         size_t numFrames = 0;

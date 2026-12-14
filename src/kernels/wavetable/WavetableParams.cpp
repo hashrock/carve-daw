@@ -95,7 +95,7 @@ namespace
         return compressed.getMemoryBlock().toBase64Encoding();
     }
 
-    std::vector<float> decodeFrames (const juce::String& text)
+    std::vector<std::int16_t> decodeSamples (const juce::String& text)
     {
         juce::MemoryBlock block;
 
@@ -108,11 +108,22 @@ namespace
         raw.writeFromInputStream (unzip, (juce::int64) maxFrames * frameSize * 2);
 
         const auto count = raw.getDataSize() / 2;
-        std::vector<float> frames (count);
+        std::vector<std::int16_t> out (count);
         juce::MemoryInputStream samples (raw.getData(), raw.getDataSize(), false);
 
-        for (auto& x : frames)
-            x = (float) samples.readShort() / 32767.0f;
+        for (auto& x : out)
+            x = samples.readShort();
+
+        return out;
+    }
+
+    std::vector<float> decodeFrames (const juce::String& text)
+    {
+        const auto samples = decodeSamples (text);
+        std::vector<float> frames (samples.size());
+
+        for (size_t i = 0; i < samples.size(); ++i)
+            frames[i] = (float) samples[i] / 32767.0f;
 
         return frames;
     }
@@ -333,6 +344,16 @@ std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc)
     if (auto child = state.getChildWithName (ids::importedTable (osc)); child.isValid())
         if (auto frames = decodeFrames (child["data"].toString()); frames.size() >= (size_t) frameSize)
             return frames;
+
+    return {};
+}
+
+std::vector<std::int16_t> loadImportedSamples (const juce::ValueTree& state, int osc)
+{
+    // The same test as loadImportedFrames: a frame at least.
+    if (auto child = state.getChildWithName (ids::importedTable (osc)); child.isValid())
+        if (auto samples = decodeSamples (child["data"].toString()); samples.size() >= (size_t) frameSize)
+            return samples;
 
     return {};
 }

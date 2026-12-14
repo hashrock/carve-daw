@@ -26,10 +26,13 @@ int runNoteOffPlaybackChecks();
 
 // The instruments carve-core plays itself (plugins::nativeInstrument),
 // playing as in the app: with keys played live, a stop and a seek while
-// notes sound, a loop over a tempo change and knobs and switches turned
-// while it plays, the same to the bit as through the host's kernels
-// (plugins::setNativeInstruments (false)); the knobs heard from their block
-// on; the windows' meters moving; and a drum kit's pads lighting. Part of
+// notes sound, a loop over a tempo change and knobs, switches and patches
+// changed while it plays (the Kick Designer's, rendered anew while a hit of
+// the old kick still sounds; the Wavetable's choices and a table), the same
+// to the bit as through the host's kernels (plugins::setNativeInstruments
+// (false)); the knobs heard from their block on; the windows' meters moving
+// (the Wavetable's voices and table position too); and a drum kit's pads
+// lighting. Part of
 // --check-core-playback, and run by carve-render --check-native-instruments
 // after its renders. Returns the number of failed checks.
 int runNativeInstrumentsPlaybackCheck();

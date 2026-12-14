@@ -45,9 +45,9 @@ const TYPES: &[Type] = &[
     Type { name: "drumSynth", create: |s, _| drum_synth::from_json(s), update: Some(|_, s, r| Some(drum_synth::prepare_update(s, r))) },
     Type { name: "gabberKick", create: |s, _| gabber_kick::from_json(s), update: Some(|_, s, r| Some(gabber_kick::prepare_update(s, r))) },
     // One of carve-daw's instruments played here (native.rs): its knobs the
-    // host's, live. New settings (automation, the tempo) are handed to it as
-    // it plays; any other change makes it anew.
-    Type { name: "native", create: crate::native::create_instrument, update: Some(|old, new, _| crate::native::instrument_update(old, new)) },
+    // host's, live. New settings (automation, the tempo, a patch built here)
+    // are handed to it as it plays; any other change makes it anew.
+    Type { name: "native", create: crate::native::create_instrument, update: Some(crate::native::instrument_update) },
     // A plugin the host loads (hosted.rs). A changed spec rebuilds it.
     Type { name: "hosted", create: hosted::create, update: None },
 ];

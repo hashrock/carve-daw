@@ -7,11 +7,13 @@
 //! - synth.rs: voices and everything they play
 //! - engine.rs: MIDI to the synth
 //! - settings.rs: a song's JSON to the synth's settings
+//! - port.rs: carve-daw's WavetableKernel, played natively (native.rs)
 //!
 //! Matches the C++ sample for sample: see reference/wavetable/.
 
 pub mod engine;
 pub mod fft;
+pub mod port;
 pub mod settings;
 pub mod synth;
 pub mod table;

@@ -122,8 +122,8 @@ public:
 // table the Rust reads every block), for an instrument the switches its tree
 // holds besides (liveInputs), and take back its meters for the window
 // (publish). The rest -- automation, the song's time and tempo, the sidechain,
-// an instrument's notes -- is in the song carve-core is given
-// (sync/CoreSong.cpp).
+// an instrument's notes, the patch it builds what it plays from (patch) -- is
+// in the song carve-core is given (sync/CoreSong.cpp).
 struct NativePlugin
 {
     // The input channels a sidechain's wires can reach (getNumInputChannels).
@@ -147,7 +147,19 @@ struct NativePlugin
     // What it reported after a block, into the window's Shared kept for the
     // plugin's model id (LiveShared), if there is one. Message thread.
     void (*publish) (const juce::String& modelKey, std::span<const float> meters) = nullptr;
+
+    // What its tree holds besides knobs and switches that carve-core builds
+    // what it plays from, off the audio thread (native.rs's "patch": the
+    // Kick Designer's patch, which it renders into a kick; the Wavetable's
+    // choices and tables). In the song's settings, so a new patch reaches
+    // the instrument as it plays on, when the song is read again. Numbers as
+    // exactNumber writes them. Null for a type without one.
+    juce::var (*patch) (const juce::ValueTree& state) = nullptr;
 };
+
+// A double as text with every digit, which carve-core reads back as the
+// same double (juce::JSON writes numbers with 15 decimals at most).
+juce::var exactNumber (double value);
 
 // The most values one meter report of a native plugin holds (the Modelled
 // Bass's are the most): carve_engine.h's CARVE_METER_VALUES.
@@ -166,8 +178,7 @@ void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not
 // play natively yet (one whose kernel needs what only this app can hand it:
-// a sampler's sounds, an SF2 font, a loop, a singer's notes, a rendered
-// kick) -- or for every type while setNativeInstruments (false), which
+// a sampler's sounds, an SF2 font, a loop, a singer's notes) -- or for every type while setNativeInstruments (false), which
 // CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
 // instruments are handed) starts it as.
 const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);

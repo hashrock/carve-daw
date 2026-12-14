@@ -40,6 +40,10 @@ struct LoadedTable
 
 LoadedTable loadTable (const juce::ValueTree& state, int osc);
 
+// The factory table the state names for the osc (when it imports none),
+// clamped to the ones carve-core has.
+int factoryIndexOf (const juce::ValueTree& state, int osc);
+
 // A view of `synth`'s frames, named as the state names the osc's table: for
 // an editor showing a table something else loaded (the one playing).
 std::shared_ptr<const Table> viewTable (const juce::ValueTree& state, int osc, std::shared_ptr<const RustTable> synth);
