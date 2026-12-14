@@ -12,6 +12,9 @@
 #include <utility>
 
 #include "app/EffectPreviewGraphs.h"
+#include "app/EffectWindowLayout.h"
+#include "app/LayoutPage.h"
+#include "kernels/compressor/Compressor.h"
 #include "app/Fonts.h"
 #include "playground/Story.h"
 
@@ -92,13 +95,15 @@ namespace
         juce::String overlay, status;
     };
 
-    // Parameter 0: the threshold in dB; 1: the ratio. A 3 ms attack, so
-    // the gain reduction has a shape to show at a transient.
+    // Parameter 0: the threshold in dB; 1: the ratio; 2 and 3, if given,
+    // the attack and the release in ms. Else a 3 ms attack, so the gain
+    // reduction has a shape to show at a transient.
     class PeakCompressor final : public plugins::EffectPreviewer
     {
     public:
         void prepare (double sampleRate, int, std::span<const float>) override
         {
+            rate = sampleRate;
             attack = (float) std::exp (-1.0 / (0.003 * sampleRate));
             release = (float) std::exp (-1.0 / (0.12 * sampleRate));
             envelope = 0.0f;
@@ -106,6 +111,11 @@ namespace
 
         float process (std::span<const float> p, float* left, float* right, const float*, int n, double) override
         {
+            if (p.size() >= 4)
+            {
+                attack = (float) std::exp (-1.0 / (std::max (0.01f, p[2]) * 0.001 * rate));
+                release = (float) std::exp (-1.0 / (std::max (0.01f, p[3]) * 0.001 * rate));
+            }
             float most = 0.0f;
             for (int i = 0; i < n; ++i)
             {
@@ -122,6 +132,7 @@ namespace
         }
 
     private:
+        double rate = 44100.0;
         float attack = 0.0f, release = 0.0f, envelope = 0.0f;
     };
 
@@ -257,6 +268,159 @@ namespace
         previewed->setSize (520, previewed->getPreferredHeight (SpectrumView::plotHeight));
         return previewed;
     }
+}
+
+namespace
+{
+    namespace C = kernels::compressor;
+
+    // The compressor's settings, kept here in its own table's units: the
+    // knobs, the handles and the preview all read and write these.
+    class CompressorValues : public LayoutParameters
+    {
+    public:
+        CompressorValues()
+        {
+            for (const auto& p : C::Compressor::parameters)
+                values.push_back (p.defaultValue);
+        }
+
+        bool isAvailable() const override  { return true; }
+        std::shared_ptr<KnobParameter> getKnob (int index) override  { return std::make_shared<Knob> (*this, (size_t) index); }
+        float getValue (int index) const override  { return values[(size_t) index]; }
+        void setValue (int index, float value) override  { values[(size_t) index] = value; }
+
+        // What PeakCompressor reads: threshold and ratio, attack, release.
+        std::vector<float> forPreview() const
+        {
+            const auto inverse = values[C::Compressor::ratio];
+            return { juce::Decibels::gainToDecibels (values[C::Compressor::threshold]),
+                     inverse > 0.001f ? 1.0f / inverse : 100.0f, values[C::Compressor::attack], values[C::Compressor::release] };
+        }
+
+        // As createEffectGraph builds them on the effect's parameters.
+        PreviewHandle handle (int index, bool asGain)
+        {
+            const auto& info = C::Compressor::parameters[(size_t) index];
+            const auto toShown = [asGain] (float v) { return asGain ? juce::Decibels::gainToDecibels (v) : v; };
+            PreviewHandle h;
+            h.minimum = toShown (info.start);
+            h.maximum = toShown (info.end);
+            h.value = [this, index, toShown] { return toShown (values[(size_t) index]); };
+            h.setValue = [this, index, asGain, &info] (float v)
+            { values[(size_t) index] = juce::jlimit (info.start, info.end, asGain ? juce::Decibels::decibelsToGain (v) : v); };
+            h.defaultValue = [&info, toShown]() -> std::optional<float> { return toShown (info.defaultValue); };
+            h.valueText = [this, index, &info] { return info.toText (values[(size_t) index]); };
+            return h;
+        }
+
+        std::vector<float> values;
+
+    private:
+        class Knob : public KnobParameter
+        {
+        public:
+            Knob (CompressorValues& o, size_t i) : owner (o), index (i) {}
+            float getNormalisedValue() const override  { return range().convertTo0to1 (owner.values[index]); }
+            void setNormalisedValue (float v) override  { owner.values[index] = range().convertFrom0to1 (v); }
+            std::optional<float> getNormalisedDefault() const override  { return range().convertTo0to1 (info().defaultValue); }
+            bool isBipolar() const override  { return info().start < 0.0f && info().end > 0.0f; }
+            juce::String getValueText() const override  { return info().toText (owner.values[index]); }
+
+        private:
+            const kernels::ParameterInfo& info() const  { return C::Compressor::parameters[index]; }
+            juce::NormalisableRange<float> range() const  { return { info().start, info().end, info().interval, info().skew }; }
+            CompressorValues& owner;
+            size_t index;
+        };
+    };
+
+    // The compressor's window below its title bar, as EffectParameterWindow
+    // lays it out: the preset strip and the sidechain picker (stand-ins),
+    // the preview with its handles, the reduction row, the knobs. `height`
+    // less than it wants is a window the iPad's screen cut short.
+    class CompressorWindowBody : public juce::Component
+    {
+    public:
+        CompressorWindowBody (std::shared_ptr<EffectPreviewFeed> feed, float thresholdDb, int height,
+                              DynamicsPreviewGraph::Grab held)
+            : values (std::make_shared<CompressorValues>()),
+              page (C::Compressor::editorLayout, values)
+        {
+            values->values[C::Compressor::threshold] = juce::Decibels::decibelsToGain (thresholdDb);
+            values->values[C::Compressor::ratio] = 0.25f;
+            values->values[C::Compressor::attack] = 10.0f;
+
+            auto graph = std::make_unique<DynamicsPreviewGraph> ([v = values] { return v->forPreview(); }, feed,
+                                                                 std::make_unique<PeakCompressor>());
+            DynamicsHandles handles;
+            handles.threshold = values->handle (C::Compressor::threshold, true);
+            handles.attack = values->handle (C::Compressor::attack, false);
+            handles.release = values->handle (C::Compressor::release, false);
+            graph->setHandles (std::move (handles));
+            graph->showHover (held);
+            preview = std::make_unique<PreviewedGraph> (std::move (graph), feed);
+            graphHeight = preview->getPreferredHeight (DynamicsPreviewGraph::preferredHeight);
+
+            addAndMakeVisible (*preview);
+            addAndMakeVisible (page);
+            sidechain.addItem ("Sidechain: none", 1);
+            sidechain.setSelectedId (1);
+            addAndMakeVisible (sidechain);
+
+            // Without the transfer curve, as the window has it (the preview
+            // is its picture): the page's first band comes out empty.
+            const auto width = std::max (320, page.getPreferredWidth());
+            setSize (width, height > 0 ? height : wantedHeight());
+        }
+
+        int wantedHeight() const  { return presetHeight + sidechainHeight + graphHeight + meterHeight + page.getPreferredHeight(); }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colour (0xff232327));
+            g.setColour (juce::Colour (0xff2c2c32));
+            g.fillRect (getLocalBounds().removeFromTop (presetHeight));
+            g.setColour (juce::Colour (0xffd8d8dc));
+            g.setFont (uiFont (fonts::small));
+            g.drawText ("Reduction", meterRow.reduced (6, 0), juce::Justification::centredLeft);
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds();
+            area.removeFromTop (presetHeight);
+            sidechain.setBounds (area.removeFromTop (sidechainHeight).reduced (6, 3));
+            const auto room = area.getHeight() - meterHeight - page.getPreferredHeight();
+            preview->setBounds (area.removeFromTop (fittedGraphHeight (graphHeight, room, 120)));
+            meterRow = area.removeFromTop (meterHeight);
+            page.setBounds (area.withHeight (page.getPreferredHeight()));
+        }
+
+    private:
+        static constexpr int presetHeight = 24, sidechainHeight = 28, meterHeight = 26;
+
+        std::shared_ptr<CompressorValues> values;
+        // Without graphs: getGraph says no, so the transfer curve's box is left out.
+        LayoutPage page;
+        std::unique_ptr<PreviewedGraph> preview;
+        juce::ComboBox sidechain;
+        juce::Rectangle<int> meterRow;
+        int graphHeight = 0;
+    };
+}
+
+CARVE_STORY ("Effects", "Compressor window")
+{
+    using G = DynamicsPreviewGraph::Grab;
+    const auto withKick = madeUpSong (12.0, true);
+    const auto feed = [withKick] { return std::make_shared<MadeUpFeed> (withKick, 2.0, "kick"); };
+    story.add ("As tall as it wants", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::none); });
+    story.add ("Threshold held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::threshold); });
+    story.add ("Attack held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::attack); });
+    story.add ("Release held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::release); });
+    // A window the iPad's screen cut 120 px short: the preview gives way.
+    story.add ("Cut short, the knobs whole", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 330, G::none); });
 }
 
 CARVE_STORY ("Effects", "Look-ahead preview")

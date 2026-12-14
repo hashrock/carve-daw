@@ -19,6 +19,18 @@ enum class EffectSidechain
     kickTrigger    // a Kick Designer's note times (the Ducker; see Song::setDuckerTrigger)
 };
 
+// Which of a dynamics effect's parameters its preview's handles edit: the
+// threshold as a line on the level axis, the attack and release as spans
+// along the time axis. The threshold is in dB, or a linear gain where the
+// effect keeps it as one (the compressor, which reads tracktion's songs).
+struct PreviewHandleIndices
+{
+    int threshold = -1;
+    bool thresholdIsGain = false;
+    int attack = -1;
+    int release = -1;
+};
+
 // One internal insert effect: what the add menu, the slot row and the sync
 // need to know about it, in one row, so adding an effect is
 // adding a row. External plugins (VST3 / AU) are not in here -- they
@@ -66,6 +78,10 @@ struct EffectDescriptor
     // none, and nullptr, for an effect without one.
     EffectPreviewKind preview = EffectPreviewKind::none;
     std::unique_ptr<EffectPreviewer> (*makePreviewer)() = nullptr;
+
+    // The settings a dynamics preview lets the user drag on the picture, by
+    // their index in the kernel's table; all -1 for none.
+    PreviewHandleIndices previewHandles {};
 };
 
 // Every internal insert, in the add menu's order.
