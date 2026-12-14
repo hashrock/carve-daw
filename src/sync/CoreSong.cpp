@@ -10,6 +10,7 @@
 #include "ClipContent.h"
 #include "InstrumentTypes.h"
 #include "LiveSync.h"
+#include "SongPlugins.h"
 #include "SongTempo.h"
 #include "model/AudioFormats.h"
 #include "plugins/CorePlugin.h"
@@ -541,8 +542,20 @@ namespace
             settings->setProperty ("events", events);
         }
         if (native.patch != nullptr)
-            if (auto patch = native.patch (state); ! patch.isVoid())
+        {
+            // What an instrument plays from that its generator holds, not
+            // its tree (a sampler's sounds, an SF2 player's font).
+            plugins::InstrumentSources sources;
+            if (const auto generator = generatorId.isNotEmpty() && effect == nullptr ? song.findGenerator (generatorId) : std::nullopt)
+            {
+                sources.sounds = samplerSoundsOf (*generator);
+                sources.soundFont = generator->getSoundFontFile();
+                sources.bank = generator->getSoundFontBank();
+                sources.program = generator->getSoundFontProgram();
+            }
+            if (auto patch = native.patch (state, sources); ! patch.isVoid())
                 settings->setProperty ("patch", patch);
+        }
         if (settings->getProperties().size() > 0)
             spec.setProperty ("settings", keep);
     }

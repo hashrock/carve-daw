@@ -1580,8 +1580,35 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 #### 残り (次の増分)
 
-- **Sampler / ドラムキット**: 音はファイルの音声の抜き出し (`setSamplerSounds`、C++ の `SoundView` が C++ の読んだ音声を指す)。音声ファイルの形式 (WAV 以外に AIFF、FLAC、MP3 など) は JUCE が読むので、Rust で読むより C++ が読んだものを貸すほうがよい。パッチにはどのファイルのどこを鳴らすか (パス、更新時刻、抜き出し、鍵の範囲、ゲイン、パン) を書き、`build` からホストの新しい関数 (読んだ音声を貸す / 返す、参照を数える) を呼んで集め、`take_built` で音の組を入れ替える。Sampler は、外した音声を読んでいる声を `set_sounds` の中で止めるので、古い組はキックと違って入れ替えたらすぐ外に出せる。
-- **ドラムキットのパッド**: `NoteMonitorKernel` を C++ の `render` から外す。`bind` で `NoteMonitorKernel::Shared` の atomic (鍵ごとの打数と押さえている鍵) をそのまま渡し、native の楽器がノートを受け取るところで書く (パッドのある楽器は spec に印を付ける)。輪はいらない。
-- **SF2**: Rust は SF2 を読める (`carve_sf2_parse`)。パッチにファイルのパス、更新時刻、バンクとプログラムを書き、`build` がファイルを読む (パスと時刻で弱く共有して、同じフォントを何度も読まない)。プリセットがなければ最初のもの (`setSoundFontSource` と同じ)。窓のエラー表示 (`LoadReport`) はこれまでどおり LiveSync。
+- Sampler / ドラムキット (パッドを含む) と SF2 は次の節 (その 3) で native にした。
 - **Break、UTAU / Vocal Model**: ループと切れ目、歌い手の用意した断片。C++ が時間をかけて用意するので、Sampler と同じく、ホストが貸すしくみができてから。
 
+### 内蔵楽器を carve-core が自分で鳴らす: その 3 (2026-12-14)
+
+上の節の続き。Sampler (ドラムキットも同じ型 `carveSampler`)、ドラムキットのパッド、SF2 Player を native にした。どれも鳴らすもの (音声ファイル、SF2 のフォント) が楽器のツリーでなく generator にあり、C++ が読む。
+
+- **ホストが貸す** (新しいしくみ): `CarveInstrumentHost` に `lend_audio`、`lend_font`、`release` を足した (`carve_engine.h`、`hosted.rs`)。パッチを作るとき (`build`、音声スレッドの外) に、Rust がパスを渡すと、C++ が読んだもの (ファイルの音声 `CarveLentAudio`、SF2 のフォント `CarveFxFont`) を指すビューと手形 (handle) を返す。手形が生きているあいだ、中身は生きている (C++ の `shared_ptr` をヒープに置いたもの)。Rust では手形を `Lent` で持ち、`Drop` で `release` を呼ぶ。`Lent` は `build` が作るもの (`Built`) の中にあり、カーネルが入れ替えたあとは、引き継ぎの残りと一緒に音声スレッドの外で捨てられる。
+  - コピーでなく貸すので、メモリには 1 つ: 窓の Shared (LiveSync が作る) や、同じファイルを使うほかのトラックと同じものを指す。C++ の読み込みのキャッシュ (`readSamplerFile`、`Font::load`) がそのまま共有する。
+  - `effects::Port::build` と `instruments` の型の表の `update` は、ホスト (`Option<&CarveInstrumentHost>`) も受け取るようにした。`Native` は作ったときのホストを覚えておき、`prepare` の `build` に渡す。
+- **Sampler**: パッチは generator の音の一覧 (`samplerSoundsOf` と同じもの。パス、ファイルの更新時刻、抜き出しの頭と長さ、ルート、鍵の範囲、ゲイン、パン。秒とゲインは `"%.17g"`)。`sampler::build` が音ごとに `lend_audio` で音声を借り、`setSamplerSounds` と同じ式 (`roundToInt`、`jlimit`) で抜き出しを求めて `Sound` の組を作る。借りられない音 (ファイルがない、読めない) は飛ばす (前と同じ)。`take_built` は `set_sounds` で組を入れ替え (外した音声を読んでいる声はその場で止まる)、古い組 (と、その借りた音声) を `Built` に入れて外に出す。同じファイルなら C++ のキャッシュが同じ音声を貸すので、鍵の範囲だけ変えても鳴っている声は続く (hosted と同じ)。
+  - 更新時刻をパッチに入れたので、ファイルを書き直すとパッチが変わり、C++ が読み直したものを借りる。
+  - 窓の一覧 (`Shared::summary`) はこれまでどおり LiveSync が作る (同じキャッシュから読むので、読み込みは 1 回)。
+- **ドラムキットのパッド**: `CarveNativeBinding` に `notes` (`CarveNoteMonitor`: 鍵ごとの打数と押さえているか。`NoteMonitorKernel::Shared` と同じ並びで、`CoreRender.cpp` の `static_assert` が確かめる) を足した。再生で、generator がパッドを持つ (`hasPads`) とき、`bind` が `LiveShared` の `NoteMonitorKernel::Shared` を渡す (押さえている鍵は消してから)。Rust は楽器に渡す MIDI (`render` で作る、hosted のときと同じメッセージ) を、`NoteMonitorKernel` と同じ読み方 (juce の `isNoteOn` / `isNoteOff` / `isAllNotesOff` / `isAllSoundOff`) で数える。spec に印は付けなかった: パッドがあるかは `bind` が曲から分かる。C++ の `render` の `NoteMonitorKernel` は、hosted の楽器 (`CARVE_HOSTED_INSTRUMENTS=1`) のためだけに残る。
+- **SF2**: パッチはファイルのパス、更新時刻、バンクとプログラム。`soundfont::build` が `lend_font` でフォントを借り、プリセットがなければ最初のもの (バンク、プログラムの順で最小。`setSoundFontSource` と同じ) にする。フォントがない (ファイルがない、読めない、パスが空) ときは無音 (前と同じ)。`take_built` は `set_font` で渡す (同じフォントならプリセットだけ替え、鳴っている音は続く)。`prepare` でフォントを忘れるので、持っているもの (`held`) を `prepare` の中で渡し直す (C++ の `PortBridge::prepare` と同じ)。
+  - 前の節の「残り」では、Rust の SF2 の読み込み (`font::parse`) を使う段取りだったが、C++ のフォントを借りることにした。SF2 は数百 MB になることがあり、窓 (LiveSync の `Font::load`) と別に Rust でもう 1 つ読むとメモリが 2 倍になる。C++ と同じ読み込み (TinySoundFont の `tsf_load`) なので、壊れたファイルや Rust が読まない形式でも hosted と同じになる。同じフォントの 2 つのトラックは、`Font::load` のキャッシュで 1 つを共有する。窓のエラー表示 (`LoadReport`) はこれまでどおり LiveSync。
+- **型ごとの違い**: `CorePlugin.cpp` の型の表。`CoreTraits<SamplerPortKernel>` と `CoreTraits<SoundFontPortKernel>` から `native = false` を外し、`nativePatch` を足した。`NativePlugin::patch` は、ツリーに加えて generator が持つもの (`InstrumentSources`: 音の一覧、SF2 のファイルとプリセット。`CoreSong.cpp` の `describeNative` が曲から読む) も受け取るようにした。型の名前で分ける所は増やしていない。
+- **切り替え**: これまでどおり `CARVE_HOSTED_INSTRUMENTS=1` (または `setNativeInstruments (false)`) で hosted に戻る。型ごとには `CoreTraits<K>::native`。
+
+#### 確かめたこと
+
+- `--check-native-instruments` の曲に Sampler、ドラムキット、SF2 Player 2 つを足した。音のファイルは検査が書く (WAV 44.1 kHz モノ、AIFF 48 kHz ステレオ、FLAC 32 kHz モノ。テンポラリの `carve-native-instruments/`、毎回同じビット)。Sampler は重なる鍵の範囲、抜き出し (長さを短くしたもの、頭だけのもの)、ないファイル。ドラムキットはパッドごとの音で、2 つは同じファイルの別の所、1 つはないファイル。SF2 は TinySoundFont の例のフォント (`florestan-subset.sf2`) を 2 つのトラックで使い、1 つはフォントにないプリセット (最初のものになる)。ほかの楽器と同じ 3 拍のパターン (和音、継ぎ目、テンポの変化)、Sampler の Level のオートメーション。44.1 と 96 kHz で native と hosted がサンプル単位で同じ。それぞれの音を外した曲とは音が違う (どれも本当に鳴っている)。
+  - 再生の検査: Sampler、ドラムキット、SF2 にライブのノート (和音、同じキーの叩き直し) を足し、鳴っている途中で、Sampler の音のファイルを替え、ドラムキットのパッドの鍵を動かし、SF2 のプリセットを替える (1 つはフォントにないプリセットへ、もう 1 つはそこからあるプリセットへ)。native と hosted でサンプル単位で同じ。ドラムキットのパッドが、native でも hosted でも光る (打数が合い、最後に押さえている鍵が残らない)。
+  - 検査が効いていること: Sampler の抜き出しの頭を 1 サンプルずらすと曲が 86% のサンプルで違い (最大 −18.7 dBFS)、再生も違う。SF2 の最初のプリセットへの戻りをやめると、再生が違う (−1.9 dBFS)。この曲では最初のプリセットがファイルの先頭でもあり、新しいチャンネルは何もしなくても先頭を鳴らすので、書き出しでは違いが出ない。再生でプリセットを替えるときに、前のプリセットのままになるので違いが出る。どちらも検査が落ちる。
+- main (e714e2f) のビルドと `cmp`: デモ、サンプル 4 曲、この曲と内蔵エフェクトの曲 (`.carve` にして古い carve-render で書き出し、古い方は Sampler と SF2 が hosted)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
+- carve-core の単体テスト: Sampler のパッチが借りた音声を C++ と同じに切って鳴らし、ないファイルを飛ばし、同じパッチでは作らず、入れ替えた古い組の音声を音声スレッドの外で返す (`sampler.rs`)。SF2 のパッチがプリセットのないとき最初のもの (バンク、プログラムの順) に戻り、フォントがなければ無音、`prepare` のあとも同じフォントを鳴らす (`soundfont/mod.rs`)。パッドのある楽器がノートを数え、ベロシティ 0 のノートオンとオールノートオフで離す (`native.rs`)。
+- `--check-native-effects`、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (この曲)、`--check-core-playback`、`carve-sync-tests`、`cargo test`、`./run.sh --check-full` (`fuzz.sh --replay` を含む)。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、この曲、`--check-native-instruments`、`--check-native-effects` を回して、オーディオスレッドで Rust が確保しないこと。
+
+#### 残り (次の増分)
+
+- **Break**: `setBreakSource` が作る `Program` (音声、切れ目、速さ) をパッチと貸し出しで作る。パッチはファイルのパスと更新時刻、切れ目 (generator の BreakSliceProperties の結果を秒で、`"%.17g"`)、速さ (Repitch のときは曲の頭のテンポと小節数から C++ が求めた値をそのまま)。音声は `lend_audio` で借りる (Break の読み込みを `readSamplerFile` にそろえれば、Sampler と同じキャッシュになる)。`take_built` で `set_loop` に渡す (同じ音声なら声が続く、は Rust にもうある)。メーター (鳴っているスライスと位置) は輪で `BreakSlicer::publishMeters` に。再生モードの SysEx は今のまま MIDI で届く。Sampler とほぼ同じ大きさ。
+- **UTAU / Vocal Model**: 歌い手の断片は、曲を読んだあとに C++ のワーカーが合成して増えていく (再生中にも)。パッチの時に一度借りるしくみでは足りない。`bind` で、ホストが書き換える断片の表 (トリガーの id ごとのビュー。合成が終わるたびに新しい表を atomic に差し替える) と、ライブのノートの録音を渡し、Rust はブロックごとに今の表を読む。声がまだ読んでいる断片は、今の `held()` の約束 (報告された手形はホストが生かしておく) を輪でホストに返す。今回の `Lent` (手形と `release`) はそのまま使える。Vocal Model は Rust に移した `RustPort` でない (C++ のカーネル) ので、先に移すか、hosted のままにする。

@@ -9,8 +9,16 @@
 //! alive, the way the C++ kernel takes them from its Shared. Sample for sample
 //! the same as the C++ (`carve-render --check-rust-ports`), whose source is
 //! built without fused multiply-adds.
+//!
+//! Played natively (native.rs), the song's patch lists the sounds (`build`)
+//! and the host lends each file's audio as it decoded it (hosted.rs's
+//! `lend_audio`): the set built from them is handed over with `take_built`.
 
-use crate::effects::{Context, KernelEffect, MidiMessage, Sound, db_to_gain, jlimit, jmax, round_to_int};
+use serde::Deserialize;
+
+use crate::effects::{Built, Context, KernelEffect, MidiMessage, Sound, db_to_gain, jlimit, jmax, round_to_int};
+use crate::instruments::hosted::{self, CarveInstrumentHost, Lent};
+use crate::native::Exact;
 
 /// The parameters, in the order of the C++ table.
 pub const LEVEL: usize = 0;
@@ -63,6 +71,9 @@ impl Voice {
 
 pub struct Sampler {
     sounds: Vec<Sound>,
+    /// Played natively, the set `sounds` came from: it keeps their audio
+    /// lent while they play.
+    held: Option<Box<SoundSet>>,
     voices: [Voice; MAX_VOICES],
     sample_rate: f64,
     fade_samples: i32,
@@ -79,6 +90,7 @@ impl Default for Sampler {
     fn default() -> Self {
         Sampler {
             sounds: Vec::with_capacity(MAX_SOUNDS),
+            held: None,
             voices: [Voice::FREE; MAX_VOICES],
             sample_rate: 44100.0,
             fade_samples: 128,
@@ -86,6 +98,87 @@ impl Default for Sampler {
             level_gain: -1.0,
         }
     }
+}
+
+/// A set of sounds built from a native sampler's patch, and the audio they
+/// point into, lent by the host for as long as the set lives.
+pub struct SoundSet {
+    sounds: Vec<Sound>,
+    _lent: Vec<Lent>,
+}
+
+// SAFETY: the sounds' pointers are into the lent audio, which nothing writes.
+unsafe impl Send for SoundSet {}
+
+/// What `build` makes, for `Sampler::take_built`: the new set, and in its
+/// place afterwards the one it replaced, which leaves the audio thread here.
+struct BuiltSounds {
+    set: Option<Box<SoundSet>>,
+}
+
+// The patch: the sounds as carve-daw's samplerSoundsOf lists them (seconds
+// and gains with every digit). `modified` is the file's time, so a file
+// rewritten makes another patch, and the host lends what it reads afresh.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchSpec {
+    sounds: Vec<SoundSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoundSpec {
+    path: String,
+    // Only to tell a rewritten file's patch from the last.
+    #[serde(default, rename = "modified")]
+    _modified: Exact,
+    start: Exact,
+    played: Exact,
+    root: i32,
+    min: i32,
+    max: i32,
+    gain: Exact,
+    pan: Exact,
+}
+
+/// The port's `effects::Port::build`: the set the patch lists, each sound
+/// cut from its file's audio as carve-daw's setSamplerSounds cuts it. A file
+/// the host has nothing to lend for (missing, unreadable) is left out, as
+/// there. Nothing when the patch is the one built already.
+pub fn build(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    _sample_rate: f64,
+    host: Option<&CarveInstrumentHost>,
+) -> Result<Option<Built>, String> {
+    if old == Some(patch) {
+        return Ok(None);
+    }
+    let spec: PatchSpec = serde_json::from_value(patch.clone()).map_err(|e| format!("sampler patch: {e}"))?;
+    let mut set = SoundSet { sounds: Vec::new(), _lent: Vec::new() };
+    for s in &spec.sounds {
+        let Some((lent, audio)) = hosted::lend_audio(host, &s.path) else { continue };
+        let total = audio.frames;
+        let start = jlimit(0, total, round_to_int(s.start.0 * audio.sample_rate));
+        let length = if s.played.0 > 0.0 { jlimit(0, total - start, round_to_int(s.played.0 * audio.sample_rate)) } else { total - start };
+        set.sounds.push(Sound {
+            left: audio.left,
+            right: audio.right,
+            audio: audio.audio,
+            sample_rate: audio.sample_rate,
+            frames: total,
+            start,
+            length,
+            root_note: s.root,
+            min_note: s.min,
+            max_note: s.max,
+            // Floats the host widened to doubles: narrowed back exactly.
+            gain_db: s.gain.0 as f32,
+            pan: s.pan.0 as f32,
+        });
+        set._lent.push(lent);
+    }
+    Ok(Some(Box::new(BuiltSounds { set: Some(Box::new(set)) })))
 }
 
 impl Sampler {
@@ -267,6 +360,15 @@ impl KernelEffect for Sampler {
         }
     }
 
+    fn take_built(&mut self, built: &mut Built) {
+        let Some(b) = built.downcast_mut::<BuiltSounds>() else { return };
+        let Some(new) = b.set.as_deref() else { return };
+        // Voices of audio the new set does not hold stop here, before the
+        // old set (and the audio it keeps lent) leaves with `built`.
+        self.set_sounds(&new.sounds);
+        std::mem::swap(&mut self.held, &mut b.set);
+    }
+
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
         self.process_with(channels, params, &Context::IDLE);
     }
@@ -380,6 +482,94 @@ mod tests {
         s.set_sounds(&[sound(&other, 60, 0, 127)]);
         let (l, _) = play(&mut s, &[], 512);
         assert!(l.iter().all(|&x| x == 0.0));
+    }
+
+    // Files a fake host lends: mono audio at a rate, by path; how many
+    // lends were given back.
+    struct Library {
+        files: Vec<(&'static str, Vec<f32>, f64)>,
+        released: std::sync::atomic::AtomicUsize,
+    }
+
+    unsafe extern "C" fn lend(context: *mut std::ffi::c_void, path: *const std::ffi::c_char, out: *mut hosted::CarveLentAudio) -> *mut std::ffi::c_void {
+        let library = unsafe { &*context.cast::<Library>() };
+        let path = unsafe { std::ffi::CStr::from_ptr(path) }.to_str().unwrap();
+        let Some((_, audio, rate)) = library.files.iter().find(|f| f.0 == path) else { return std::ptr::null_mut() };
+        unsafe {
+            *out = hosted::CarveLentAudio { left: audio.as_ptr(), right: audio.as_ptr(), audio: audio.as_ptr().cast(), sample_rate: *rate, frames: audio.len() as i32 };
+        }
+        (&library.released as *const std::sync::atomic::AtomicUsize).cast_mut().cast()
+    }
+
+    unsafe extern "C" fn release(handle: *mut std::ffi::c_void) {
+        unsafe { &*handle.cast::<std::sync::atomic::AtomicUsize>() }.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_native_patch_plays_the_lent_audio_cut_as_the_host_cut_it_and_gives_it_back() {
+        use std::sync::atomic::Ordering;
+        let library = Library {
+            files: vec![
+                ("/a.wav", (0..30000).map(|i| ((i as f32) * 0.01).sin() * 0.5).collect(), 44100.0),
+                ("/b.aiff", (0..20000).map(|i| ((i as f32) * 0.003).cos() * 0.4).collect(), 32000.0),
+            ],
+            released: Default::default(),
+        };
+        let host = hosted::lending_host((&library as *const Library).cast_mut().cast(), Some(lend), None, release);
+        let x = |v: f64| serde_json::json!(format!("{v:?}"));
+        let sound = |path: &str, start: f64, played: f64, root: i32, min: i32, max: i32, gain: f32, pan: f32| {
+            serde_json::json!({ "path": path, "modified": "1", "start": x(start), "played": x(played), "root": root,
+                                "min": min, "max": max, "gain": x(f64::from(gain)), "pan": x(f64::from(pan)) })
+        };
+        let patch = serde_json::json!({ "sounds": [
+            sound("/a.wav", 0.0123, 0.0, 60, 0, 64, -3.5, 0.25),
+            sound("/missing.wav", 0.0, 0.0, 60, 0, 127, 0.0, 0.0),
+            sound("/b.aiff", 0.05, 0.2, 67, 62, 127, 1.5, -0.7),
+        ] });
+        assert!(build(&patch, Some(&patch), 48000.0, Some(&host)).unwrap().is_none(), "nothing new");
+
+        // As setSamplerSounds cuts them, the missing file left out.
+        let (a, b) = (&library.files[0].1, &library.files[1].1);
+        let start_a = round_to_int(0.0123 * 44100.0);
+        let start_b = round_to_int(0.05 * 32000.0);
+        let mut expected = [sound_of(a, 44100.0, 60, 0, 64), sound_of(b, 32000.0, 67, 62, 127)];
+        expected[0].start = start_a;
+        expected[0].length = a.len() as i32 - start_a;
+        (expected[0].gain_db, expected[0].pan) = (-3.5, 0.25);
+        expected[1].start = start_b;
+        expected[1].length = round_to_int(0.2 * 32000.0);
+        (expected[1].gain_db, expected[1].pan) = (1.5, -0.7);
+
+        let mut native = Sampler::default();
+        native.prepare(48000.0, 4096);
+        let mut built = build(&patch, None, 48000.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        drop(built);
+        assert_eq!(library.released.load(Ordering::SeqCst), 0, "the set taken keeps both lent");
+        let mut reference = Sampler::default();
+        reference.prepare(48000.0, 4096);
+        reference.set_sounds(&expected);
+        let notes = [MidiMessage::short(0.0, [0x90, 60, 100]), MidiMessage::short(0.01, [0x90, 63, 80]), MidiMessage::short(0.02, [0x90, 70, 127])];
+        let played = play(&mut native, &notes, 4096);
+        assert!(played.0.iter().any(|v| v.abs() > 0.05), "it sounds");
+        assert_eq!(played, play(&mut reference, &notes, 4096));
+
+        // A new set without `a`: its voice stops at once, and the old set
+        // (both lends) goes back with what is left of the build.
+        let fewer = serde_json::json!({ "sounds": [ sound("/b.aiff", 0.05, 0.2, 67, 62, 127, 1.5, -0.7) ] });
+        let mut built = build(&fewer, Some(&patch), 48000.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        reference.set_sounds(&expected[1..]);
+        assert_eq!(library.released.load(Ordering::SeqCst), 0, "not on the audio thread");
+        drop(built);
+        assert_eq!(library.released.load(Ordering::SeqCst), 2);
+        assert_eq!(play(&mut native, &[], 4096), play(&mut reference, &[], 4096));
+        drop(native);
+        assert_eq!(library.released.load(Ordering::SeqCst), 3, "and the last with the sampler");
+    }
+
+    fn sound_of(audio: &[f32], rate: f64, root: i32, min: i32, max: i32) -> Sound {
+        Sound { sample_rate: rate, ..sound(audio, root, min, max) }
     }
 
     #[test]

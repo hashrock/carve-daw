@@ -8,6 +8,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 #include "kernels/plugin/PluginKernel.h"
+#include "SamplerPlugin.h"
 
 
 namespace carve::plugins
@@ -115,6 +116,17 @@ public:
     virtual size_t size() const noexcept = 0;
 };
 
+// What a generator holds for its instrument outside the instrument's tree,
+// which the sync reads from the song (sync/SongPlugins' samplerSoundsOf,
+// Generator::getSoundFontFile): a sampler's sounds, an SF2 player's file
+// and preset. Empty for anything else.
+struct InstrumentSources
+{
+    std::vector<SamplerSoundSpec> sounds;
+    juce::File soundFont;
+    int bank = 0, program = 0;
+};
+
 // Carve's built-in effects and instruments that carve-core plays itself, in
 // Rust (carve-core/src/native.rs, `{ "type": "native", ... }` in the song):
 // no kernel here and no call into this app per block. What this side still
@@ -148,13 +160,16 @@ struct NativePlugin
     // plugin's model id (LiveShared), if there is one. Message thread.
     void (*publish) (const juce::String& modelKey, std::span<const float> meters) = nullptr;
 
-    // What its tree holds besides knobs and switches that carve-core builds
-    // what it plays from, off the audio thread (native.rs's "patch": the
-    // Kick Designer's patch, which it renders into a kick; the Wavetable's
-    // choices and tables). In the song's settings, so a new patch reaches
-    // the instrument as it plays on, when the song is read again. Numbers as
-    // exactNumber writes them. Null for a type without one.
-    juce::var (*patch) (const juce::ValueTree& state) = nullptr;
+    // What its tree (or its generator: `sources`) holds besides knobs and
+    // switches that carve-core builds what it plays from, off the audio
+    // thread (native.rs's "patch": the Kick Designer's patch, which it
+    // renders into a kick; the Wavetable's choices and tables; a sampler's
+    // sounds and an SF2 player's font and preset, whose files this app
+    // decodes and lends, CoreRender.cpp's lendAudio and lendFont). In the
+    // song's settings, so a new patch reaches the instrument as it plays on,
+    // when the song is read again. Numbers as exactNumber writes them. Null
+    // for a type without one.
+    juce::var (*patch) (const juce::ValueTree& state, const InstrumentSources& sources) = nullptr;
 };
 
 // A double as text with every digit, which carve-core reads back as the
@@ -178,7 +193,7 @@ void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not
 // play natively yet (one whose kernel needs what only this app can hand it:
-// a sampler's sounds, an SF2 font, a loop, a singer's notes) -- or for every type while setNativeInstruments (false), which
+// a loop, a singer's notes) -- or for every type while setNativeInstruments (false), which
 // CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
 // instruments are handed) starts it as.
 const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);

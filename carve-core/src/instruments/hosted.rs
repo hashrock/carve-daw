@@ -80,6 +80,74 @@ pub struct CarveInstrumentHost {
     /// a new version of the song takes the effect over (on the audio thread
     /// then: it must only store the number). May be None.
     pub set_delay: Option<unsafe extern "C" fn(instance: *mut c_void, samples: i64)>,
+    /// What a native instrument builds from may be the host's (native.rs's
+    /// patch): a file's audio as the host decoded it (`lend_audio`: every
+    /// format its codecs read), an SF2 font as it loaded it (`lend_font`).
+    /// Lent, not copied: one copy in memory, shared with whatever else of
+    /// the host's uses it (its windows, another track). Off the audio thread,
+    /// where patches are built; the view stays valid until the handle is
+    /// given back with `release`, also off the audio thread. Null: nothing
+    /// to lend (no such file, one it cannot read). None: native instruments
+    /// play without (a sampler is silent).
+    pub lend_audio: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut CarveLentAudio) -> *mut c_void>,
+    pub lend_font: Option<unsafe extern "C" fn(context: *mut c_void, path: *const c_char, out: *mut crate::instruments::soundfont::FontView) -> *mut c_void>,
+    pub release: Option<unsafe extern "C" fn(handle: *mut c_void)>,
+}
+
+/// A file's audio as the host lends it (carve_engine.h's CarveLentAudio):
+/// `frames` samples at `left` and `right` (the left again for a mono file),
+/// at the file's own rate. `audio` is its identity: the same decoded audio
+/// lent twice has the same one.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CarveLentAudio {
+    pub left: *const f32,
+    pub right: *const f32,
+    pub audio: *const c_void,
+    pub sample_rate: f64,
+    pub frames: i32,
+}
+
+/// Something the host lent (`lend_audio`, `lend_font`), given back when this
+/// goes. Built and dropped off the audio thread: what a build makes holds
+/// these, and leaves the audio thread with what a kernel replaces.
+pub struct Lent {
+    handle: *mut c_void,
+    release: unsafe extern "C" fn(handle: *mut c_void),
+}
+
+// SAFETY: the handle is the host's to release from any thread but the audio
+// thread (see `CarveInstrumentHost::release`); nothing here reads it.
+unsafe impl Send for Lent {}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        // SAFETY: lent once, released once.
+        unsafe { (self.release)(self.handle) }
+    }
+}
+
+/// `path`'s audio, lent by `host`: None with no host that lends, or nothing
+/// to lend (no such file).
+pub fn lend_audio(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent, CarveLentAudio)> {
+    let host = host?;
+    let (lend, release) = (host.lend_audio?, host.release?);
+    let path = CString::new(path).ok()?;
+    let mut out = CarveLentAudio { left: std::ptr::null(), right: std::ptr::null(), audio: std::ptr::null(), sample_rate: 0.0, frames: 0 };
+    // SAFETY: the host's lend, a NUL-terminated path and a view to fill.
+    let handle = unsafe { lend(host.context, path.as_ptr(), &mut out) };
+    (!handle.is_null()).then(|| (Lent { handle, release }, out))
+}
+
+/// The SF2 font at `path`, lent by `host`, as `lend_audio`.
+pub fn lend_font(host: Option<&CarveInstrumentHost>, path: &str) -> Option<(Lent, crate::instruments::soundfont::FontView)> {
+    let host = host?;
+    let (lend, release) = (host.lend_font?, host.release?);
+    let path = CString::new(path).ok()?;
+    let mut out = crate::instruments::soundfont::FontView { presets: std::ptr::null(), preset_count: 0, samples: std::ptr::null(), sample_count: 0 };
+    // SAFETY: as lend_audio.
+    let handle = unsafe { lend(host.context, path.as_ptr(), &mut out) };
+    (!handle.is_null()).then(|| (Lent { handle, release }, out))
 }
 
 // SAFETY: the host promises its functions may be called from any thread the
@@ -240,5 +308,42 @@ impl Drop for Hosted {
         // SAFETY: created by this host, destroyed once; arrangements are
         // dropped off the audio thread.
         unsafe { (self.host.destroy)(self.instance) };
+    }
+}
+
+/// A host that only lends (for the tests of what native instruments build):
+/// `context` and the three lending functions, the rest doing nothing.
+#[cfg(test)]
+pub(crate) fn lending_host(
+    context: *mut c_void,
+    lend_audio: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut CarveLentAudio) -> *mut c_void>,
+    lend_font: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *mut crate::instruments::soundfont::FontView) -> *mut c_void>,
+    release: unsafe extern "C" fn(*mut c_void),
+) -> CarveInstrumentHost {
+    unsafe extern "C" fn create(_: *mut c_void, _: *const c_char, _: *mut c_char, _: usize) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    unsafe extern "C" fn prepare(_: *mut c_void, _: f64, _: u32) {}
+    unsafe extern "C" fn render(_: *mut c_void, _: *const CarveHostEvent, _: usize, _: *mut f32, _: *mut f32, _: u32) {}
+    unsafe extern "C" fn destroy(_: *mut c_void) {}
+    unsafe extern "C" fn latency(_: *mut c_void) -> u32 {
+        0
+    }
+    CarveInstrumentHost {
+        context,
+        create,
+        prepare,
+        render,
+        destroy,
+        latency,
+        render_sidechain: None,
+        locate: None,
+        external: None,
+        bind: None,
+        unbind: None,
+        set_delay: None,
+        lend_audio,
+        lend_font,
+        release: Some(release),
     }
 }

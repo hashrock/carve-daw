@@ -279,7 +279,12 @@ struct BuiltKick {
 /// `sample_rate`, as GabberKickPlugin::renderKick renders it -- unless the
 /// port has it already (GabberKickPlugin's atRate: the kick playing is kept
 /// when it is at that rate).
-pub fn build_kick(patch: &serde_json::Value, old: Option<&serde_json::Value>, sample_rate: f64) -> Result<Option<crate::effects::Built>, String> {
+pub fn build_kick(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    sample_rate: f64,
+    _host: Option<&crate::instruments::hosted::CarveInstrumentHost>,
+) -> Result<Option<crate::effects::Built>, String> {
     if old == Some(patch) {
         return Ok(None);
     }

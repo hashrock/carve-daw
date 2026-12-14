@@ -102,6 +102,41 @@ pub struct CarveNativeBinding {
     /// every (sub-)block. Null: the spec's `"inputs"`, if any.
     pub inputs: *const AtomicU32,
     pub num_inputs: usize,
+    /// For an instrument whose window shows pads (a drum kit's): where the
+    /// notes it is handed are counted for them to light. Null for the rest.
+    pub notes: *const CarveNoteMonitor,
+}
+
+/// The notes an instrument is handed, as its window's pads read them
+/// (carve_engine.h's CarveNoteMonitor, carve-daw's NoteMonitorKernel::Shared):
+/// per key, how many times it was struck (a count, as a hit is over between
+/// two looks) and whether it is held. Written by the audio thread, read by
+/// the host's on its own.
+#[repr(C)]
+pub struct CarveNoteMonitor {
+    pub hits: [AtomicU32; 128],
+    pub held: [AtomicBool; 128],
+}
+
+impl CarveNoteMonitor {
+    /// The messages an instrument was handed, read as carve-daw's
+    /// NoteMonitorKernel read them (juce::MidiMessage's predicates).
+    fn note(&self, messages: &[MidiMessage]) {
+        for m in messages {
+            let [status, key, value] = [m.data[0] & 0xf0, m.data[1], m.data[2]];
+            let key = usize::from(key & 0x7f);
+            if status == 0x90 && value != 0 {
+                self.hits[key].fetch_add(1, Ordering::Relaxed);
+                self.held[key].store(true, Ordering::Relaxed);
+            } else if status == 0x80 || status == 0x90 {
+                self.held[key].store(false, Ordering::Relaxed);
+            } else if status == 0xb0 && (m.data[1] == 123 || m.data[1] == 120) {
+                for h in &self.held {
+                    h.store(false, Ordering::Relaxed);
+                }
+            }
+        }
+    }
 }
 
 /// Records in a meter ring: more blocks than pass between two reads of it.
@@ -289,6 +324,11 @@ pub struct Native {
     /// has was built at from `settings.patch` (0: nothing built yet).
     build: Option<BuildFn>,
     built_rate: f64,
+    /// The engine's instrument host, for what a patch's build borrows from
+    /// it (hosted.rs's `lend_audio`).
+    host: Option<CarveInstrumentHost>,
+    /// The host's pads, if it has any for this instrument.
+    notes: *const CarveNoteMonitor,
 }
 
 // SAFETY: the pointers are the host's, valid until unbind (see
@@ -358,6 +398,7 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         meters: std::ptr::null(),
         inputs: std::ptr::null(),
         num_inputs: 0,
+        notes: std::ptr::null(),
     };
     let values = match host.and_then(|h| h.bind.map(|bind| (h, bind))) {
         Some((h, bind)) => {
@@ -414,6 +455,8 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         latency: 0,
         build: port.build,
         built_rate: 0.0,
+        host: host.copied(),
+        notes: if instrument { binding.notes } else { std::ptr::null() },
     })))
 }
 
@@ -445,8 +488,13 @@ pub fn new_settings(old: &serde_json::Value, new: &serde_json::Value) -> Result<
 /// (`instruments::prepare_update`), playing at `sample_rate`: None when it
 /// is to be made again (not the same instrument, settings aside). A new
 /// patch is built here, off the audio thread (a kick rendered, a table
-/// built), from what changed since `old`'s.
-pub fn instrument_update(old: &serde_json::Value, new: &serde_json::Value, sample_rate: f64) -> Option<Result<Update, String>> {
+/// built, a sampler's audio lent by `host`), from what changed since `old`'s.
+pub fn instrument_update(
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+    sample_rate: f64,
+    host: Option<&CarveInstrumentHost>,
+) -> Option<Result<Update, String>> {
     if identity(old) != identity(new) {
         return None;
     }
@@ -456,7 +504,7 @@ pub fn instrument_update(old: &serde_json::Value, new: &serde_json::Value, sampl
         let mut settings = Settings::from_spec(new, port.num_params)?;
         if let (Some(build), Some(patch)) = (port.build, settings.patch.as_ref()) {
             let was = old.get("settings").and_then(|s| s.get("patch"));
-            settings.built = build(patch, was, sample_rate)?;
+            settings.built = build(patch, was, sample_rate, host)?;
             settings.built_at = sample_rate;
         }
         Ok(Box::new(settings) as Update)
@@ -583,7 +631,7 @@ impl Native {
         // it already (prepared again, the kick playing is kept).
         if let (Some(build), Some(patch)) = (self.build, self.settings.patch.as_ref()) {
             let was = (self.built_rate == sample_rate).then_some(patch);
-            match build(patch, was, sample_rate) {
+            match build(patch, was, sample_rate, self.host.as_ref()) {
                 Ok(Some(mut built)) => {
                     // Off the audio thread: what it replaces is freed here.
                     self.kernel.take_built(&mut built);
@@ -695,6 +743,10 @@ impl Instrument for Native {
             };
             self.midi.push(message);
         }
+        // SAFETY: the host's pads, live until unbind.
+        if let Some(pads) = unsafe { self.notes.as_ref() } {
+            pads.note(&self.midi);
+        }
         // The kernel adds to what it is given.
         left.fill(0.0);
         right.fill(0.0);
@@ -789,6 +841,9 @@ mod tests {
         playing: AtomicBool,
         ring: Box<CarveMeterRing>,
         unbound: AtomicUsize,
+        /// Pads, handed over when `with_pads`.
+        pads: Box<CarveNoteMonitor>,
+        with_pads: bool,
     }
 
     unsafe extern "C" fn no_create(_: *mut c_void, _: *const c_char, _: *mut c_char, _: usize) -> *mut c_void {
@@ -812,6 +867,9 @@ mod tests {
             out.inputs = host.inputs.as_ptr();
             out.num_inputs = host.num_inputs;
         }
+        if host.with_pads {
+            out.notes = &*host.pads;
+        }
         context
     }
     unsafe extern "C" fn unbind(binding: *mut c_void) {
@@ -826,6 +884,8 @@ mod tests {
             playing: AtomicBool::new(true),
             ring: new_meter_ring(),
             unbound: AtomicUsize::new(0),
+            pads: Box::new(CarveNoteMonitor { hits: std::array::from_fn(|_| AtomicU32::new(0)), held: std::array::from_fn(|_| AtomicBool::new(false)) }),
+            with_pads: false,
         });
         for (a, v) in host.values.iter().zip(values) {
             a.store(v.to_bits(), Ordering::Relaxed);
@@ -847,6 +907,9 @@ mod tests {
             bind: Some(bind),
             unbind: Some(unbind),
             set_delay: None,
+            lend_audio: None,
+            lend_font: None,
+            release: None,
         }
     }
 
@@ -1092,6 +1155,34 @@ mod tests {
         assert_eq!(host.unbound.load(Ordering::SeqCst), 1);
     }
 
+    #[test]
+    fn an_instrument_with_pads_counts_the_notes_it_is_handed_for_them() {
+        let mut host = fake(&[0.0]);
+        host.with_pads = true;
+        let spec = serde_json::json!({ "type": "native", "plugin": "carveSampler", "generator": "kit" });
+        let mut native = create_instrument(&spec, Some(&table(&host))).unwrap();
+        native.prepare(48000.0, 256);
+        let hits = |k: usize| host.pads.hits[k].load(Ordering::Relaxed);
+        let held = |k: usize| host.pads.held[k].load(Ordering::Relaxed);
+        let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+        native.render(&[note_on(0, 36, 1.0), note_on(10, 38, 0.5), note_on(20, 36, 0.8), note_off(30, 38)], &mut l, &mut r);
+        assert_eq!((hits(36), held(36), hits(38), held(38)), (2, true, 1, false));
+        // A raw note-on of no velocity is a note-off, as juce::MidiMessage reads it.
+        let bytes = [0x99u8, 36, 0];
+        let raw = crate::event::RawMidi::new(&bytes);
+        native.render(&[TimedEvent { offset: 0, event: Event::Raw(raw) }, note_on(5, 42, 1.0)], &mut l, &mut r);
+        assert_eq!((hits(36), held(36), hits(42), held(42)), (2, false, 1, true));
+        native.render(&[TimedEvent { offset: 3, event: Event::AllNotesOff }], &mut l, &mut r);
+        assert!(!held(42) && hits(42) == 1, "all notes off lets every pad go");
+
+        // Without pads (any instrument but a kit's), nothing is counted.
+        let other = fake(&[0.0]);
+        let mut native = create_instrument(&spec, Some(&table(&other))).unwrap();
+        native.prepare(48000.0, 256);
+        native.render(&[note_on(0, 36, 1.0)], &mut l, &mut r);
+        assert_eq!(other.pads.hits[36].load(Ordering::Relaxed), 0);
+    }
+
     // Slate's knobs, as its tests set them up.
     fn slate_params() -> Vec<f32> {
         use crate::instruments::slate::*;
@@ -1184,11 +1275,11 @@ mod tests {
             "range": ["0", "135"], "points": [ { "s": "0", "v": "30" } ] } ] });
         let mut other = spec.clone();
         other["plugin"] = serde_json::json!("carvePiano");
-        assert!(instrument_update(&spec, &other, 48000.0).is_none(), "another type is made anew");
+        assert!(instrument_update(&spec, &other, 48000.0, None).is_none(), "another type is made anew");
         let mut regenerated = moved.clone();
         regenerated["generator"] = serde_json::json!("h");
-        assert!(instrument_update(&spec, &regenerated, 48000.0).is_none(), "another generator's is made anew");
-        let mut update = instrument_update(&spec, &moved, 48000.0).unwrap().unwrap();
+        assert!(instrument_update(&spec, &regenerated, 48000.0, None).is_none(), "another generator's is made anew");
+        let mut update = instrument_update(&spec, &moved, 48000.0, None).unwrap().unwrap();
 
         let rate = 48000.0;
         let mut native = create_instrument(&spec, None).unwrap();
@@ -1256,8 +1347,8 @@ mod tests {
 
         // A new patch: the hit sounding plays on from the old kick; the next
         // hit plays the new one, the old fading out under it.
-        let mut update = instrument_update(&spec(&first), &spec(&second), rate).unwrap().unwrap();
-        assert!(instrument_update(&spec(&first), &spec(&first), rate).unwrap().unwrap().downcast_ref::<Settings>().unwrap().built.is_none(),
+        let mut update = instrument_update(&spec(&first), &spec(&second), rate, None).unwrap().unwrap();
+        assert!(instrument_update(&spec(&first), &spec(&first), rate, None).unwrap().unwrap().downcast_ref::<Settings>().unwrap().built.is_none(),
                 "the same patch is not rendered again");
         assert!(native.apply_update(&mut update));
         let leftover = update.downcast_mut::<Settings>().unwrap();
@@ -1273,7 +1364,7 @@ mod tests {
         for _ in 0..8 {
             native.render(&[], &mut l, &mut r);
         }
-        let mut again = instrument_update(&spec(&second), &spec(&first), rate).unwrap().unwrap();
+        let mut again = instrument_update(&spec(&second), &spec(&first), rate, None).unwrap().unwrap();
         assert!(native.apply_update(&mut again));
         let built = again.downcast_ref::<Settings>().unwrap().built.as_ref().unwrap();
         assert_eq!(crate::instruments::gabber_kick::retired_kicks(built), 1,
@@ -1291,8 +1382,8 @@ mod tests {
         let bytes: Vec<u8> = (0..4096).flat_map(|i| (((i as f32 / 2048.0 * std::f32::consts::TAU).sin() * 20000.0) as i16).to_le_bytes()).collect();
         let frames = base64(&bytes);
         let patch = serde_json::json!({ "choices": choices, "tables": [ { "factory": 3 }, { "frames": frames } ] });
-        assert!(port::build(&patch, Some(&patch), 48000.0).unwrap().is_none(), "nothing new");
-        assert!(port::build(&patch, None, 48000.0).unwrap().is_some());
+        assert!(port::build(&patch, Some(&patch), 48000.0, None).unwrap().is_none(), "nothing new");
+        assert!(port::build(&patch, None, 48000.0, None).unwrap().is_some());
         let mut moved = patch.clone();
         moved["choices"]["filterType"] = serde_json::json!(2);
         assert_eq!(port::tables_built(&moved, Some(&patch)), [false, false], "a choice alone builds no table");

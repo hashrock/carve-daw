@@ -579,7 +579,7 @@ impl Arrangement {
                     reuse.kept += 1;
                     (None, Source::TakeOver { from: i, update: None })
                 }
-                Some((i, old)) => match instruments::prepare_update(old, &t.instrument, sample_rate) {
+                Some((i, old)) => match instruments::prepare_update(old, &t.instrument, sample_rate, host) {
                     Some(update) => {
                         let update = update.map_err(|e| format!("track '{}': {e}", t.name))?;
                         reuse.updated += 1;

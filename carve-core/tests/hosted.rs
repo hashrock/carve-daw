@@ -139,6 +139,9 @@ fn host() -> CarveInstrumentHost {
         bind: None,
         unbind: None,
         set_delay: None,
+        lend_audio: None,
+        lend_font: None,
+        release: None,
     }
 }
 

@@ -331,8 +331,15 @@ pub type Built = Box<dyn std::any::Any + Send>;
 /// Builds from a patch (a native spec's `"settings"."patch"`, see native.rs)
 /// at a sample rate. `old`: the patch the kernel already has what it built
 /// from, at that rate, if any; then only what changed need be built, and
-/// None means nothing did. May allocate and take its time.
-pub type BuildFn = fn(patch: &serde_json::Value, old: Option<&serde_json::Value>, sample_rate: f64) -> Result<Option<Built>, String>;
+/// None means nothing did. `host`: the engine's instrument host, which may
+/// lend what the patch names (a sampler's audio, an SF2 font: hosted.rs's
+/// `lend_audio`). May allocate and take its time.
+pub type BuildFn = fn(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    sample_rate: f64,
+    host: Option<&crate::instruments::hosted::CarveInstrumentHost>,
+) -> Result<Option<Built>, String>;
 
 /// One ported type: its name as the app's PLUGIN element has it, how to make
 /// one, its parameter count, the graphs its editor can draw, and, for a type
@@ -496,7 +503,7 @@ pub const PORTS: &[Port] = &[
         num_params: sampler::NUM_PARAMS,
         make: || Box::new(sampler::Sampler::default()),
         graphs: &[],
-        build: None,
+        build: Some(sampler::build),
     },
     Port {
         type_name: "carveAcousticDrums",
@@ -538,7 +545,7 @@ pub const PORTS: &[Port] = &[
         num_params: soundfont::NUM_PARAMS,
         make: || Box::new(soundfont::SoundFont::default()),
         graphs: &[],
-        build: None,
+        build: Some(soundfont::build),
     },
     Port {
         type_name: "carveWavetable",
