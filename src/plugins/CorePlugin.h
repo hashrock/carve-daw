@@ -101,14 +101,30 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
 std::unique_ptr<CorePlugin> makeCorePlugin (const juce::ValueTree& state, const juce::String& modelKey, bool ownShared);
 
 //==============================================================================
-// Carve's built-in effects that carve-core plays itself, in Rust
-// (carve-core/src/native.rs, `{ "type": "native", ... }` in the song): no
-// kernel here and no call into this app per block. What this side still does
-// for one is read its knobs from its PLUGIN tree (LiveParameters, a table the
-// Rust reads every block) and take back its meters for the window (publish).
-// The rest -- automation, the song's time and tempo, the sidechain -- is in
-// the song carve-core is given (sync/CoreSong.cpp).
-struct NativeEffect
+// Values a native plugin's kernel reads beside its audio and parameters that
+// its tree holds (an instrument's switches: the Electric Bass's technique,
+// the Acoustic Drums' per-pad knobs), as the kernel's PortBridge hands them
+// over, in its order. Kept in step with the tree on the message thread; read
+// anywhere (std::atomic<float>, which carve-core reads as the bits of a
+// float).
+class LiveInputs
+{
+public:
+    virtual ~LiveInputs() = default;
+    virtual const std::atomic<float>* data() const noexcept = 0;
+    virtual size_t size() const noexcept = 0;
+};
+
+// Carve's built-in effects and instruments that carve-core plays itself, in
+// Rust (carve-core/src/native.rs, `{ "type": "native", ... }` in the song):
+// no kernel here and no call into this app per block. What this side still
+// does for one is read its knobs from its PLUGIN tree (LiveParameters, a
+// table the Rust reads every block), for an instrument the switches its tree
+// holds besides (liveInputs), and take back its meters for the window
+// (publish). The rest -- automation, the song's time and tempo, the sidechain,
+// an instrument's notes -- is in the song carve-core is given
+// (sync/CoreSong.cpp).
+struct NativePlugin
 {
     // The input channels a sidechain's wires can reach (getNumInputChannels).
     int inputChannels = 2;
@@ -124,21 +140,38 @@ struct NativeEffect
     // switch); none for most.
     std::vector<float> (*inputs) (bool sidechain) = nullptr;
 
+    // The values it reads beside its audio and parameters that its tree
+    // holds, live; null for a type with none.
+    std::unique_ptr<LiveInputs> (*liveInputs) (const juce::ValueTree& state) = nullptr;
+
     // What it reported after a block, into the window's Shared kept for the
     // plugin's model id (LiveShared), if there is one. Message thread.
     void (*publish) (const juce::String& modelKey, std::span<const float> meters) = nullptr;
 };
 
+// The most values one meter report of a native plugin holds (the Modelled
+// Bass's are the most): carve_engine.h's CARVE_METER_VALUES.
+constexpr size_t maxNativeMeters = 160;
+
 // The type's, or null for a type carve-core does not play natively (an
 // instrument, an effect not moved yet, an external plugin) -- or for every
 // type while setNativeEffects (false).
-const NativeEffect* nativeEffect (const juce::String& xmlTypeName);
+const NativePlugin* nativeEffect (const juce::String& xmlTypeName);
 
 // On by default; off (or CARVE_HOSTED_EFFECTS=1 in the environment) plays
 // every built-in effect through the host as before, its kernel called per
 // block: what --check-native-effects compares against. Before a song is
 // made for carve-core.
 void setNativeEffects (bool on);
+
+// The same for instruments: the type's, or null for one carve-core does not
+// play natively yet (one whose kernel needs what only this app can hand it:
+// a sampler's sounds, an SF2 font, a loop, a singer's notes, a rendered
+// kick) -- or for every type while setNativeInstruments (false), which
+// CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
+// instruments are handed) starts it as.
+const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);
+void setNativeInstruments (bool on);
 
 // A plugin's knobs as its tree holds them, in the order of its table: each
 // the property, or the parameter's default when the tree has none (not

@@ -12,10 +12,13 @@
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
+#include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
 #include "sync/CoreRender.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/LiveSync.h"
+#include "sync/ModelInstances.h"
 #include "sync/SongTempo.h"
 
 namespace carve::test
@@ -31,18 +34,19 @@ namespace
         "carveDucker",
     };
 
-    // Two of the effect's parameters automated, one curve each: straight
+    // Two of the plugin's parameters automated, one curve each: straight
     // and curved segments both ways (the gentle and the steep kind), a
     // value past the range's end, and two points at one beat. A third
-    // parameter gets a point alone, which holds its value.
-    void automate (model::Generator& generator, const model::Effect& effect, int salt)
+    // parameter gets a point alone, which holds its value. `target`: the
+    // effect's id, or the instrument's (AutomationLane::instrumentTarget).
+    void automate (model::Generator& generator, const juce::String& target, const juce::String& type, int salt)
     {
-        const auto parameters = plugins::corePluginParameters (effect.getType());
+        const auto parameters = plugins::corePluginParameters (type);
         for (size_t p = 0; p < parameters.size() && p < 3; ++p)
         {
             const auto& info = parameters[(p + (size_t) salt) % parameters.size()];
             const auto range = info.end - info.start;
-            auto lane = generator.addAutomationLane (effect.getId(), info.id, nullptr);
+            auto lane = generator.addAutomationLane (target, info.id, nullptr);
             auto at = [&] (double beat, float share, float curve)
             {
                 lane.addPoint (beat, info.start + share * range, nullptr).setCurve (curve, nullptr);
@@ -61,6 +65,11 @@ namespace
             at (11.0 + shift, 0.35f, -0.2f);
             at (14.0, 0.6f, 0.0f);
         }
+    }
+
+    void automate (model::Generator& generator, const model::Effect& effect, int salt)
+    {
+        automate (generator, effect.getId(), effect.getType(), salt);
     }
 
     // The demo with every native type in it, as described in the header.
@@ -150,11 +159,19 @@ namespace
         float largest = 0.0f, peak = 0.0f;
     };
 
-    std::optional<juce::AudioBuffer<float>> render (const model::Song& song, double rate, bool native, juce::String& error)
+    // What a render plays natively: the effects, or the instruments.
+    enum class Moved { effects, instruments };
+
+    std::optional<juce::AudioBuffer<float>> render (const model::Song& song, double rate, bool native, juce::String& error,
+                                                    Moved moved = Moved::effects)
     {
-        plugins::setNativeEffects (native);
+        if (moved == Moved::effects)
+            plugins::setNativeEffects (native);
+        else
+            plugins::setNativeInstruments (native);
         auto out = sync::renderWithCore (song, rate, sync::songLengthSeconds (song) + 1.0, error);
         plugins::setNativeEffects (true);
+        plugins::setNativeInstruments (true);
         if (! out)
             return std::nullopt;
         return std::move (out->audio);
@@ -262,6 +279,168 @@ int runNativeEffectsCheck (const juce::File& dumpFolder)
                              : error)
                   << "\n";
         failures += ducks ? 0 : 1;
+    }
+    return failures;
+}
+
+
+namespace
+{
+    // Every instrument carve-core plays natively, by its generator type.
+    constexpr const char* nativeInstrumentGenerators[] = {
+        model::Generator::synthType, model::Generator::drumSynthType, model::Generator::bassModelType,
+        model::Generator::pianoType, model::Generator::electricBassType, model::Generator::acousticDrumsType,
+    };
+}
+
+model::Song buildNativeInstrumentsStressSong (bool automated)
+{
+    auto song = model::Song::create ("native instruments");
+    std::vector<model::Generator> generators;
+    for (const auto* type : nativeInstrumentGenerators)
+        generators.push_back (song.addGenerator (type, type, nullptr));
+    // Their trees in the song, as the app's sync keeps them, to turn knobs on.
+    sync::storeMadeUpPluginStates (song);
+
+    int salt = 0;
+    for (size_t g = 0; g < generators.size(); ++g)
+    {
+        auto& generator = generators[g];
+        const juce::String type = sync::findInstrumentPluginType (generator.getType());
+        const bool drums = generator.getTypeInfo().typingHomeNote < 48;
+        const int root = drums ? 36 : (g % 2 == 0 ? 57 : 40);
+
+        // A three-beat pattern looped over a longer placement: a chord at
+        // its start; notes on a beat that falls on the tempo changes (4
+        // and 10) and a hair before them; one held across the loop's seam
+        // and one a hair before it.
+        auto pattern = generator.addPattern ("Loop", 3.0, nullptr);
+        for (const auto offset : { 0, 4, 7 })
+            pattern.addNote (0.0, drums ? 0.25 : 0.75, root + (drums ? offset / 2 : offset), 100 - offset * 3, nullptr);
+        pattern.addNote (0.999, 0.25, root + 2, 70, nullptr);
+        auto onChange = pattern.addNote (1.0, 0.5, root + 5, 120, nullptr);
+        pattern.addNote (2.5, 1.0, root + 3, 90, nullptr);
+        pattern.addNote (2.999, 0.25, root + 12, 60, nullptr);
+        if (generator.readsTechniques())
+            onChange.setTechnique (model::Note::Technique::slide, nullptr);
+        if (generator.getTypeInfo().readsPitchBend)
+            pattern.replaceControllerPoints (model::Pattern::Controller::pitchBend, 0.0, 3.0,
+                                             { { 0.5, 0.0f }, { 1.5, 0.8f }, { 2.5, -0.5f } }, nullptr);
+        model::ClipPlacement looped;
+        looped.length = 13.5;
+        song.getPlaylist().addClip (generator, pattern, 0.0, looped, nullptr);
+
+        if (automated)
+            automate (generator, model::AutomationLane::instrumentTarget, type, salt++);
+
+        // After every other instrument, a latent effect, then an automated
+        // one: their time trails the instrument's by the latency.
+        if (g % 2 == 1)
+        {
+            generator.getEffectChain().addEffect (g % 4 == 1 ? "carvePitchShifter" : "carveLimiter", nullptr, nullptr);
+            auto filter = generator.getEffectChain().addEffect ("carveFilter", nullptr, nullptr);
+            automate (generator, filter, salt++);
+        }
+    }
+
+    // Switches the trees hold beside the knobs: the Electric Bass's, and the
+    // Acoustic Drums' compressor and two pads' knobs.
+    for (auto& generator : generators)
+    {
+        const juce::String type = sync::findInstrumentPluginType (generator.getType());
+        auto state = generator.getInternalState (type);
+        if (generator.getType() == juce::StringRef (model::Generator::electricBassType))
+        {
+            state.setProperty ("technique", "pluck", nullptr);
+            state.setProperty ("mono", false, nullptr);
+            state.setProperty ("ampOn", true, nullptr);
+        }
+        if (generator.getType() == juce::StringRef (model::Generator::acousticDrumsType))
+        {
+            using Param = plugins::AcousticDrumsPlugin::Param;
+            state.setProperty ("compOn", true, nullptr);
+            state.setProperty (plugins::AcousticDrumsPlugin::getPropertyId (0, Param::tune), 3.0f, nullptr);
+            state.setProperty (plugins::AcousticDrumsPlugin::getPropertyId (1, Param::decay), 0.4f, nullptr);
+        }
+    }
+
+    song.addTempoChange (4.0, 140.0, nullptr);
+    song.addTempoChange (10.0, 90.0, nullptr);
+    return song;
+}
+
+int runNativeInstrumentsCheck (const juce::File& dumpFolder)
+{
+    int failures = 0;
+    {
+        const auto song = buildNativeInstrumentsStressSong (true);
+        for (const auto& generator : song.getGenerators())
+            if (plugins::nativeInstrument (sync::findInstrumentPluginType (generator.getType())) == nullptr)
+            {
+                std::cout << "FAIL " << generator.getType() << ": not played natively\n";
+                ++failures;
+            }
+    }
+
+    struct Song
+    {
+        juce::String name;
+        std::function<model::Song()> build;
+        std::vector<double> rates;
+    };
+    std::vector<Song> songs { { "demo", [] { return model::buildDemoSong(); }, { 44100.0 } } };
+    const auto names = model::sampleSongNames();
+    for (int i = 0; i < names.size(); ++i)
+        songs.push_back ({ names[i], [i] { return model::buildSampleSong (i); }, { 44100.0 } });
+    songs.push_back ({ "native instruments stress", [] { return buildNativeInstrumentsStressSong (true); }, { 44100.0, 96000.0 } });
+
+    for (const auto& entry : songs)
+    {
+        const auto song = entry.build();
+        if (dumpFolder != juce::File() && entry.name == "native instruments stress")
+        {
+            dumpFolder.createDirectory();
+            song.saveToFile (dumpFolder.getChildFile ("native-instruments.carve"));
+        }
+        for (const auto rate : entry.rates)
+        {
+            sync::fillLiveShared (song, nullptr, rate);
+            juce::String error;
+            const auto native = render (song, rate, true, error, Moved::instruments);
+            const auto hosted = native ? render (song, rate, false, error, Moved::instruments) : std::nullopt;
+            const auto label = entry.name + " at " + juce::String (rate / 1000.0, 1) + " kHz";
+            if (! native || ! hosted)
+            {
+                std::cout << "FAIL " << label << ": " << error << "\n";
+                ++failures;
+                continue;
+            }
+            const auto c = compare (*native, *hosted);
+            const bool same = c.differing == 0 && c.peak > 0.0f;
+            std::cout << (same ? "ok   " : "FAIL ") << label << ": "
+                      << (c.differing == SIZE_MAX ? juce::String ("lengths differ")
+                                                  : juce::String ((juce::int64) c.differing) + " of " + juce::String ((juce::int64) c.samples)
+                                                        + " samples differ, by up to " + decibels (c.largest) + "; peak "
+                                                        + decibels (c.peak))
+                      << "\n";
+            failures += same ? 0 : 1;
+        }
+    }
+
+    // That the instruments' automation is heard: without it the stress song
+    // must sound otherwise (else the comparison proved nothing of it).
+    {
+        juce::String error;
+        const auto a = render (buildNativeInstrumentsStressSong (true), 44100.0, true, error, Moved::instruments);
+        const auto b = a ? render (buildNativeInstrumentsStressSong (false), 44100.0, true, error, Moved::instruments) : std::nullopt;
+        const auto c = a && b ? compare (*a, *b) : Compared { SIZE_MAX };
+        const bool heard = c.differing != SIZE_MAX && c.differing > c.samples / 10;
+        std::cout << (heard ? "ok   " : "FAIL ") << "the stress song's instrument automation is heard: "
+                  << (a && b ? juce::String ((juce::int64) c.differing) + " of " + juce::String ((juce::int64) c.samples)
+                                   + " samples differ from the song without it"
+                             : error)
+                  << "\n";
+        failures += heard ? 0 : 1;
     }
     return failures;
 }

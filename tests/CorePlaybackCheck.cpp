@@ -12,14 +12,22 @@
 #include "model/SongModel.h"
 
 #include "app/RenderJob.h"
+#include "kernels/slate/Slate.h"
+#include "plugins/AcousticDrumsKernel.h"
+#include "plugins/CorePlugin.h"
+#include "plugins/DrumSynthKernel.h"
 #include "plugins/DuckerPlugin.h"
 #include "plugins/LiveShared.h"
+#include "plugins/NoteMonitorKernel.h"
+#include "plugins/PianoKernel.h"
 #include "plugins/MasterAnalyzerKernel.h"
 #include "plugins/ReferencePlayerKernel.h"
 #include "sync/CoreRender.h"
 #include "sync/LiveSync.h"
+#include "sync/InstrumentTypes.h"
 #include "sync/RenderFile.h"
 #include "ManualAudioDevice.h"
+#include "NativeEffectsCheck.h"
 
 namespace carve::test
 {
@@ -746,6 +754,163 @@ namespace
     }
 }
 
+namespace
+{
+    // The first of the song's generators of `type`.
+    model::Generator generatorOf (const model::Song& song, const char* type)
+    {
+        for (const auto& g : song.getGenerators())
+            if (g.getType() == type)
+                return g;
+        jassertfalse;
+        return song.getGenerators().front();
+    }
+
+    // Knobs and switches of the stress song's native instruments turned, as
+    // their windows turn them: through the trees.
+    void turnKnobs (model::Song& s)
+    {
+        using G = model::Generator;
+        auto tree = [&s] (const char* type)
+        {
+            const auto g = generatorOf (s, type);
+            return g.getInternalState (sync::findInstrumentPluginType (g.getType()));
+        };
+        const auto slate = plugins::corePluginParameters (sync::findInstrumentPluginType (G::synthType));
+        tree (G::synthType).setProperty (slate[(size_t) kernels::slate::Slate::filterFreq].property, 40.0f, nullptr);
+        const auto piano = plugins::corePluginParameters (sync::findInstrumentPluginType (G::pianoType));
+        tree (G::pianoType).setProperty (piano.front().property, piano.front().start, nullptr);
+        tree (G::electricBassType).setProperty ("technique", "slide", nullptr);
+        tree (G::acousticDrumsType).setProperty ("compOn", false, nullptr);
+    }
+
+    // The instruments carve-core plays itself, while it plays: live notes,
+    // a stop and a seek with notes sounding, a loop over a tempo change, and
+    // knobs and switches turned, all sound as the host's kernels did, to the
+    // bit; the knobs are heard from their block on; the windows' meters
+    // move; and a drum kit's pads light (its sampler is the host's still).
+    int checkNativeInstruments (ManualAudioDevices& rig)
+    {
+        int failures = 0;
+        auto check = [&] (const juce::String& what, bool ok)
+        {
+            std::cout << "  " << (ok ? "ok    " : "FAILED") << " " << what << "\n";
+            failures += ok ? 0 : 1;
+        };
+        std::cout << "The native instruments while they play\n";
+
+        using G = model::Generator;
+        const auto song = buildNativeInstrumentsStressSong();
+        const int blocks = (int) std::ceil (6.0 * sampleRate / blockSize);
+        const int turnAt = 140;
+        const auto idOf = [&song] (const char* type) { return generatorOf (song, type).getId(); };
+        auto driven = [&] (bool knobs) -> During
+        {
+            return [&, knobs] (int b, sync::CorePlayback& p, model::Song& s)
+            {
+                auto key = [&p] (const juce::String& id, int note, int velocity) { p.playLive (id, note, velocity); };
+                switch (b)
+                {
+                    case 2:   key (idOf (G::synthType), 64, 110); break;
+                    case 12:  key (idOf (G::electricBassType), 45, 90); break;
+                    case 30:  key (idOf (G::synthType), 64, 0); break;
+                    case 50:  key (idOf (G::electricBassType), 45, 0); break;
+                    case 60:  p.stop(); break;
+                    case 66:  p.play(); break;
+                    case 80:  p.setPosition (2.1); break;
+                    case 100: p.setLoop (true, 1.6, 2.9); p.setPosition (1.6); break;
+                    case 170: key (idOf (G::acousticDrumsType), 38, 127); key (idOf (G::pianoType), 72, 80); break;
+                    case 172: key (idOf (G::acousticDrumsType), 38, 0); break;
+                    case 220: key (idOf (G::pianoType), 72, 0); break;
+                    case 250: p.setLoop (false, 0.0, 0.0); break;
+                    default: break;
+                }
+                if (b == turnAt && knobs)
+                    turnKnobs (s);
+            };
+        };
+
+        auto pass = [&] (bool native, bool knobs)
+        {
+            plugins::setNativeInstruments (native);
+            auto out = play (rig, song, blocks, driven (knobs));
+            plugins::setNativeInstruments (true);
+            return out;
+        };
+        const auto native = pass (true, true);
+        const auto hosted = pass (false, true);
+        const auto untouched = pass (true, false);
+        const int length = blocks * blockSize;
+        const auto apart = largestDifference (native.audio, hosted.audio, 0, length);
+        const auto peak = native.audio.getMagnitude (0, length);
+        check ("played natively, they sound as the host's kernels (" + juce::String (toDb (apart), 1) + " dBFS apart; peak "
+                   + juce::String (toDb (peak), 1) + " dBFS, " + juce::String (native.reloads) + " reloads)",
+               native.error.isEmpty() && hosted.error.isEmpty() && apart == 0.0f && peak > 1.0e-3f);
+        const auto before = largestDifference (native.audio, untouched.audio, 0, turnAt * blockSize);
+        const auto after = largestDifference (native.audio, untouched.audio, turnAt * blockSize, length);
+        check ("knobs and switches turned while they play are heard from there on (" + juce::String (toDb (after), 1)
+                   + " dBFS apart after, " + juce::String (toDb (before), 1) + " before)",
+               untouched.error.isEmpty() && before == 0.0f && after > 1.0e-3f);
+
+        // The windows' meters, through the meter ring: the piano's keys, the
+        // drums' hits. (Made only now: a window's Shared kept for the
+        // Electric Bass or the drums would leave the host's kernels reading
+        // their switches from it rather than the tree.)
+        {
+            using plugins::LiveShared;
+            const auto piano = LiveShared::obtain<plugins::PianoKernel> (LiveShared::instrumentKey (idOf (G::pianoType)));
+            const auto drums = LiveShared::obtain<plugins::DrumSynthKernel> (LiveShared::instrumentKey (idOf (G::drumSynthType)));
+            const auto acoustic = LiveShared::obtain<plugins::AcousticDrumsKernel> (LiveShared::instrumentKey (idOf (G::acousticDrumsType)));
+            int mostVoices = 0;
+            const auto metered = play (rig, song, 120, [&] (int b, sync::CorePlayback&, model::Song&)
+            {
+                if (b % 10 == 0)
+                {
+                    pump (40);
+                    mostVoices = std::max (mostVoices, piano->voiceCount.load());
+                }
+            });
+            pump (40);
+            std::uint32_t drumHits = 0, acousticHits = 0;
+            for (const auto& h : drums->hitCounts)
+                drumHits += h.load();
+            for (const auto& h : acoustic->hitCounts)
+                acousticHits += h.load();
+            check ("their windows' meters move (the piano's keys, at most " + juce::String (mostVoices) + " sounding; "
+                       + juce::String ((int) drumHits) + " drum synth hits, " + juce::String ((int) acousticHits) + " acoustic drum hits)",
+                   metered.error.isEmpty() && mostVoices > 0 && drumHits > 0 && acousticHits > 0);
+        }
+
+        // A drum kit's pads light while it plays: the notes it is handed are
+        // counted for the window (NoteMonitorKernel).
+        {
+            auto kitSong = model::Song::create ("pads");
+            auto kit = kitSong.addGenerator ("Kit", G::drumKitType, nullptr);
+            auto pattern = kit.addPattern ("Beat", 4.0, nullptr);
+            for (const auto beat : { 0.0, 1.0, 2.0, 3.0 })
+                pattern.addNote (beat, 0.25, 36, 110, nullptr);
+            pattern.addNote (1.0, 0.25, 38, 90, nullptr);
+            kitSong.getPlaylist().addClip (kit, pattern, 0.0, nullptr);
+            const auto monitor = plugins::LiveShared::obtain<plugins::NoteMonitorKernel> (plugins::LiveShared::monitorKey (kit.getId()));
+            const auto kicksBefore = monitor->hitCounts[36].load(), snaresBefore = monitor->hitCounts[38].load();
+            const auto padded = play (rig, kitSong, (int) (2.2 * sampleRate / blockSize), {});
+            const auto kicks = monitor->hitCounts[36].load() - kicksBefore, snares = monitor->hitCounts[38].load() - snaresBefore;
+            check ("a drum kit's pads light while it plays (" + juce::String ((int) kicks) + " kicks, " + juce::String ((int) snares)
+                       + " snares counted)",
+                   padded.error.isEmpty() && kicks >= 4 && snares >= 1);
+        }
+        return failures;
+    }
+}
+
+int runNativeInstrumentsPlaybackCheck()
+{
+    ManualAudioDevices rig (sampleRate, blockSize);
+    const int failures = checkNativeInstruments (rig);
+    std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
+    return failures;
+}
+
 int runCorePlaybackCheck (const juce::File& songFile)
 {
     ManualAudioDevices rig (sampleRate, blockSize);
@@ -769,6 +934,7 @@ int runCorePlaybackCheck (const juce::File& songFile)
             failures += checkSong (rig, model::buildSampleSong (i), names[i]);
         references::save();
         failures += checkDucker (rig);
+        failures += checkNativeInstruments (rig);
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;

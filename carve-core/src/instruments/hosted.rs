@@ -88,7 +88,7 @@ unsafe impl Send for CarveInstrumentHost {}
 unsafe impl Sync for CarveInstrumentHost {}
 
 /// The most events one render passes on; more in one block are dropped.
-const MAX_EVENTS: usize = 512;
+pub(crate) const MAX_EVENTS: usize = 512;
 
 pub struct Hosted {
     host: CarveInstrumentHost,
@@ -141,7 +141,7 @@ fn on_audio_thread<R>(external: bool, f: impl FnOnce() -> R) -> R {
 }
 
 /// A decoded event as MIDI bytes; None for `Raw`, which is bytes already.
-fn midi(event: &Event) -> Option<([u8; 3], u8)> {
+pub(crate) fn midi(event: &Event) -> Option<([u8; 3], u8)> {
     Some(match *event {
         Event::Raw(_) => return None,
         Event::NoteOn { note, velocity } => ([0x90, note, ((velocity * 127.0).round() as u8).clamp(1, 127)], 3),

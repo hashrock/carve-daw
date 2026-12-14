@@ -1520,4 +1520,37 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 #### 残り
 
 - 外部プラグインの遅延: 止めた (enabled でない) 外部プラグインは、前の C++ はずれに数えず、Rust はミックスの位置合わせと同じく数える。止めた外部プラグインのあとにオートメーションのあるエフェクトがあるときだけ違う。
-- 楽器 (generator) の native 化は、まだ。楽器は MIDI、Shared の中身 (サンプラーの音、SF2、ループ、UTAU の断片) を C++ が渡しているので、エフェクトより手間がかかる。
+- 楽器 (generator) の native 化は、次の節から始めた。
+
+### 内蔵楽器を carve-core が自分で鳴らす: その 1 (2026-12-14)
+
+上の節の続き。楽器も、パラメーターとツリーの値だけで鳴るものから native にした。Slate、Drum Synth、Modelled Bass (BassModel)、Piano、Electric Bass、Acoustic Drums の 6 種。これらは曲の中で、Rust のプレイヤー → C++ の CoreRender (`render`、`processCore`、`KernelCorePlugin`、`RustPort`) → Rust (`carve_fx_process_block`) と往復していた。DSP は前から Rust (`src/instruments`、`KernelEffect` として作ってある) なので、往復をやめて `native.rs` がエフェクトと同じ仕組みで直接呼ぶ。
+
+- **曲での書き方**: `{ "type": "native", "plugin": "carveSlate", "generator": id, "settings"? }`。`"effect"` がないのが楽器。`CoreSong.cpp` の `instrumentOf` が、`plugins::nativeInstrument (型)` が返す型をこう書き、ほかは今までどおり `hosted`。`"settings"` はエフェクトと同じ (楽器のオートメーションは `AutomationLane::instrumentTarget` のレーン、Slate はテンポを読むので `"tempo"`)。carve-core では楽器の型の表 (`instruments::TYPES`) に `"native"` を足した (`native::create_instrument`)。
+- **ノート**: carve-core がブロックのイベントを、hosted のときに C++ へ渡していたのと同じ MIDI のバイトにする (`hosted::midi`、生の MIDI はそのまま、1 ブロック 512 個まで)。タイムスタンプは C++ と同じくブロックの頭からの秒 (オフセット ÷ レート)。オートメーションで 128 サンプルずつ区切るときは、C++ (`process`) と同じく、区切りの終わりより前のものをその区切りに入れて、区切りの頭からの秒にし直す。ライブのノート (`carve_engine_live_note`)、止めたときや飛んだときのノートオフはプレイヤーが前からイベントにしているので、そのまま届く。C++ の `ProcessBlock::allNotesOff` は、もともと立てていなかった (止めたことは CC やノートオフで届く)。
+- **つまみ**: エフェクトと同じく `bind` で `LiveParameters` を渡す。楽器のときは `instances.instrument` でツリーを探す。
+- **スイッチ (生きた入力)**: Electric Bass の奏法・モノ・フレットレス・アンプ、Acoustic Drums のパッドごとのつまみとコンプのスイッチは、ツリーのプロパティで、カーネルにはパラメーターでなく入力 (`Context::inputs`) として渡る。これを `CarveNativeBinding` の新しい `inputs` (atomic float の表) にした。C++ の `KernelLiveInputs<K>` が、ツリーを自前の Shared に読み (`CoreTraits::fromState`)、ポートの橋 (`PortBridge::before`) で数にして atomic に書く。ツリーが変わるたびに書き直すので、再生中にスイッチを変えても楽器は作り直されない。Rust は (サブ) ブロックごとに読む (C++ の `RustPort` が `before` を毎回呼んでいたのと同じ)。設定 (`"settings"`) にしなかったのは、つまみと同じく読み直しを待たずに効かせるため。
+  - 前の hosted の再生は、窓が開いていて Shared がある (`LiveShared`) と、それを借りて、スイッチをツリーから読まなかった (窓の Shared には誰も書かない)。native はいつもツリーから読む。書き出しは前から自前の Shared でツリーから読んでいたので、音は同じ。
+- **メーター**: エフェクトと同じ輪 (`CarveMeterRing`) で、窓の Shared (`LiveShared::instrumentKey`) に `publishMeters` で入れる。Modelled Bass は 1 回に 136 個 (弦 4 本 × 34) 書くので、`CARVE_METER_VALUES` を 16 から 160 にした (`plugins::maxNativeMeters`、型ごとに `static_assert`)。前の hosted の再生は、窓が開く前に作られたカーネルだと自前の Shared にメーターを書き、窓に届かなかった。
+- **引き継ぎ**: 楽器の spec が `"settings"` だけ違えば、作り直さず新しい `Settings` を `Instrument::apply_update` で渡す (`native::instrument_update`、`identity` で比べる)。鳴っている声はそのまま。そのため、型の表の `update` は古い spec も受け取るようにした (`Option` を返し、`None` なら作り直す)。
+- **遅延**: 楽器の時刻は自分の遅延の分だけずらす (`set_shift` 相当を `prepare` で。Carve の楽器は 0)。前は C++ が `latencySamples` で求めていた。楽器のあとのエフェクトのずれは前から `player.rs`。
+- **パッドのモニター**: パッドがあるのはドラムキット (`drum-sampler`、Sampler) だけで、Drum Synth と Acoustic Drums にはない。Sampler はまだ hosted なので、`NoteMonitorKernel` は C++ の `render` に残した。Sampler を移すときに一緒に移す (下の「残り」)。
+- **型ごとの違い**: `CorePlugin.cpp` の型の表。`NativeEffect` を `NativePlugin` にして、`liveInputs` (ツリーから読む入力があれば) を足した。楽器かどうかはカーネルの `PluginInfo::instrument`。Shared の中身をこのアプリしか用意できない型は `CoreTraits<K>::native = false` で hosted に残す (Sampler、SF2、Break、UTAU、Kick Designer)。Wavetable と Vocal Model は `RustPort` でないので、もともと対象外。
+- **切り替え**: `plugins::setNativeInstruments (false)` か `CARVE_HOSTED_INSTRUMENTS=1` で、楽器だけ前の通り道に戻る。`CARVE_LOG_MIDI` (C++ が楽器に渡した MIDI を出す) を付けたときも hosted になる。
+
+#### 確かめたこと
+
+- `carve-render --check-native-instruments [folder]` (新しい): デモ、サンプルの 4 曲 (Slate、Drum Synth、Acoustic Drums、Electric Bass が入っている)、6 種を全部入れた曲 (それぞれ 3 拍のパターンを長いクリップで繰り返し、和音、繰り返しの継ぎ目をまたぐノートとその少し前のノート、テンポの変化の拍とその少し前のノート。楽器のつまみ 2〜3 個に、エフェクトの検査と同じオートメーション。Electric Bass のスライド、Slate のピッチベンド。Electric Bass と Acoustic Drums のスイッチ。楽器の半分のあとに遅延のあるエフェクトとオートメーションのある Filter。テンポの変化 2 回) を 44.1 と 96 kHz で、native と hosted で書き出し、サンプル単位で全部同じ。オートメーションを外した同じ曲とは音が違う。続けて再生 (検査用のオーディオデバイス): ライブのノート、ノートが鳴っている途中での停止とシーク、テンポの変化をまたぐループ、再生中のつまみとスイッチ (Slate、Piano、Electric Bass の奏法、Acoustic Drums のコンプ) が、native と hosted でサンプル単位で同じ。つまみはその後から聞こえ、その前は 1 サンプルも変わらない。窓のメーター (Piano の鍵、Drum Synth と Acoustic Drums の打数) が輪を通って届く。ドラムキットのパッドが光る (hosted のまま)。
+  - わざと区切りのノートのタイムスタンプを区切りの頭からにし直さないと、その曲は 98% のサンプルが違い (44.1 kHz)、再生も違う。生きた入力を読まないと、Back Room とその曲が違う。どちらも検査が落ちる。
+- `--check-core-playback` に上の再生の検査を足した。
+- main (11d3b32) のビルドと `cmp`: デモ、サンプル 4 曲、上の曲と前節の曲 (`.carve` にして古い carve-render で書き出し)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
+- carve-core の単体テスト (`native.rs`): 楽器がノートを C++ に渡していたとおりに受け取り、再生中のつまみとスイッチが次のブロックから効き、メーターが輪に届く。オートメーションの区切りにノートが分かれる。設定を作り直さずに受け取り、ほかが違えば作り直す。
+- `--check-native-effects`、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (上の曲)、`carve-sync-tests`、`cargo test`、`./run.sh --check`。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、上の曲、`--check-native-instruments` を回して、オーディオスレッドで Rust が確保しないこと。
+
+#### 残り (次の増分)
+
+- **Kick Designer** (`gabberKick`): 鳴らすキックは、パッチから C++ (`GabberKickPlugin::renderKick`、中身は Rust の `carve_gabber_render`) がレートごとに作り、Shared (`kicks`) で渡している (`set_kick`、鳴っている声が古いキックを持つ間は `held` で生かす)。native では、パッチを `"settings"` に書き (`readPatch` の値)、`instrument_update` がメッセージスレッドでキックを作って `apply_update` で渡す。古いキックは声が離すまで楽器が持ち、離したら引き継ぎの残りとして音声スレッドの外で捨てる。`revision` の扱いと、C++ の `atRate` (再生中のキックが同じレートならそのまま) を合わせる。
+- **Wavetable**: `RustPort` でなく C++ の `WavetableKernel` が Rust のエンジン (`carve_wt_engine_*`) を呼んでいる。Shared にはツリーから作る選択 (`wt::readChoices`) と 2 つのテーブル (`wt::rust::loadTable`、メッセージスレッドで作る) がある。native では、C++ の `WavetableKernel::process` (パラメーターの渡し方、MIDI、`allNotesOff`) を Rust に移し (carve-core の `instruments::wavetable` に近いものがある)、選択とテーブルの出どころを `"settings"` に書いて `instrument_update` で作る。まず `--check-rust-ports` 相当で C++ のカーネルと Rust の移植を比べる。
+- **Sampler / ドラムキット**: 音 (`setSamplerSounds`、ファイルの音声) を Rust で読むか、C++ が読んだものを渡す。ドラムキットのパッドのモニターは、`bind` で `NoteMonitorKernel::Shared` の atomic (打数と押さえている鍵) を直接渡せば、輪もいらない。
+- **SF2、Break、UTAU / Vocal Model**: SF2 のフォント、Break のループと切れ目、歌い手の用意した断片。どれも C++ が用意して Shared で渡しているので、渡し方 (ファイルを Rust で読むか、C++ のものを貸すか) を決めてから。
+
