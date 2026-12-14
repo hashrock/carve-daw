@@ -19,8 +19,17 @@
 //! Shared. How fast the loop plays (to fit the song's tempo) comes with it.
 //! Sample for sample the same as the C++ (`carve-render --check-rust-ports`),
 //! whose source is built without fused multiply-adds.
+//!
+//! Played natively (native.rs), the song's patch names the file, its cuts in
+//! seconds and how many of the song's beats the loop is to last (`build`);
+//! the host lends the loop as its slicer read it (hosted.rs's `lend_loop`),
+//! and the loop built from it is handed over with `take_built`.
 
-use crate::effects::{Context, KernelEffect, LoopView, MidiMessage, jlimit, jmax, jmin, round_to_int};
+use serde::Deserialize;
+
+use crate::effects::{Built, Context, KernelEffect, LoopView, MidiMessage, jlimit, jmax, jmin, round_to_int};
+use crate::instruments::hosted::{self, CarveInstrumentHost, Lent};
+use crate::native::Exact;
 
 /// It has no parameters: what it plays is the song's, handed over whole.
 pub const NUM_PARAMS: usize = 0;
@@ -171,6 +180,9 @@ fn fade_gain_for(mode: Mode, progress: f64) -> f32 {
 pub struct BreakSlicer {
     /// The loop and its cuts, as last handed over; None before any.
     source: Option<LoopView>,
+    /// Played natively, the loop `source` points into: it keeps the audio
+    /// lent and the cuts alive while they play.
+    held: Option<Box<Loop>>,
     sample_rate: f64,
     attack_step: f32,
     release_step: f32,
@@ -191,6 +203,7 @@ impl Default for BreakSlicer {
     fn default() -> Self {
         BreakSlicer {
             source: None,
+            held: None,
             sample_rate: 44100.0,
             attack_step: 1.0,
             release_step: 1.0,
@@ -201,6 +214,123 @@ impl Default for BreakSlicer {
             meter_count: 0,
         }
     }
+}
+
+/// A loop built from a native slicer's patch: the view handed to the
+/// slicer, the cuts it points at, and the audio, lent by the host for as
+/// long as this lives (none when the file did not load).
+pub struct Loop {
+    view: LoopView,
+    _slices: Vec<f64>,
+    _lent: Option<Lent>,
+}
+
+// SAFETY: the view points into the lent audio and the cuts here, which
+// nothing writes.
+unsafe impl Send for Loop {}
+
+/// What `build` makes, for `BreakSlicer::take_built`: the new loop, and in
+/// its place afterwards the one it replaced, which leaves the audio thread
+/// here.
+struct BuiltLoop {
+    held: Option<Box<Loop>>,
+}
+
+// The patch, as carve-daw's BreakPlugin nativePatch writes it from the
+// generator: the file (with its time, so a file rewritten makes another
+// patch), the cuts in seconds, and, when the loop is repitched, how many
+// beats it lasts at what tempo (0 for neither). Numbers with every digit.
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct PatchSpec {
+    path: String,
+    // Only to tell a rewritten file's patch from the last.
+    #[serde(default)]
+    modified: String,
+    slices: Vec<ExactEq>,
+    beats: ExactEq,
+    bpm: ExactEq,
+}
+
+// An exact number, compared by its bits.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(transparent)]
+struct ExactEq(Exact);
+
+impl PartialEq for ExactEq {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.0.to_bits() == other.0.0.to_bits()
+    }
+}
+
+/// How fast a loop of `frames` at `sample_rate` plays to last `beats` of the
+/// song's beats at `bpm`, as carve-daw's setBreakSource works it out: 1 as
+/// recorded when it is not repitched.
+fn rate_for(frames: i32, sample_rate: f64, beats: f64, bpm: f64) -> f64 {
+    if beats > 0.0 && bpm > 0.0 {
+        jlimit(0.125, 8.0, (f64::from(frames) / sample_rate) / (beats * 60.0 / bpm))
+    } else {
+        1.0
+    }
+}
+
+/// The port's `effects::Port::build`: the loop the patch names, lent by the
+/// host, cut where it says, at the rate that fits the song, as carve-daw's
+/// setBreakSource makes its Program. A file the host lends nothing for
+/// (missing, unreadable, too long) makes a loop without audio, which stops
+/// what sounds and plays nothing, as there. Nothing when the patch is the
+/// one built already, or differs from it only by a rate within 1e-12 of the
+/// old one (setBreakSource hands nothing over then).
+pub fn build(
+    patch: &serde_json::Value,
+    old: Option<&serde_json::Value>,
+    _sample_rate: f64,
+    host: Option<&CarveInstrumentHost>,
+) -> Result<Option<Built>, String> {
+    if old == Some(patch) {
+        return Ok(None);
+    }
+    let read = |p: &serde_json::Value| serde_json::from_value::<PatchSpec>(p.clone()).map_err(|e| format!("break patch: {e}"));
+    let spec = read(patch)?;
+    let lent = if spec.path.is_empty() { None } else { hosted::lend_loop(host, &spec.path) };
+
+    if let (Some(old), Some((_, audio))) = (old.map(read).transpose()?, lent.as_ref()) {
+        if old.path == spec.path && old.modified == spec.modified && old.slices == spec.slices {
+            let was = rate_for(audio.frames, audio.sample_rate, old.beats.0.0, old.bpm.0.0);
+            let now = rate_for(audio.frames, audio.sample_rate, spec.beats.0.0, spec.bpm.0.0);
+            if (was - now).abs() < 1.0e-12 {
+                return Ok(None);
+            }
+        }
+    }
+
+    let mut view = LoopView {
+        left: std::ptr::null(),
+        right: std::ptr::null(),
+        audio: std::ptr::null(),
+        sample_rate: 44100.0,
+        frames: 0,
+        num_slices: 0,
+        slices: std::ptr::null(),
+        rate: 1.0,
+    };
+    let mut slices = Vec::new();
+    if let Some((_, audio)) = lent.as_ref() {
+        let length = f64::from(audio.frames);
+        slices = spec.slices.iter().map(|s| jlimit(0.0, length, s.0.0 * audio.sample_rate)).collect();
+        view = LoopView {
+            left: audio.left,
+            right: audio.right,
+            audio: audio.audio,
+            sample_rate: audio.sample_rate,
+            frames: audio.frames,
+            num_slices: slices.len() as i32,
+            slices: slices.as_ptr(),
+            rate: rate_for(audio.frames, audio.sample_rate, spec.beats.0.0, spec.bpm.0.0),
+        };
+    }
+    let held = Box::new(Loop { view, _slices: slices, _lent: lent.map(|(l, _)| l) });
+    Ok(Some(Box::new(BuiltLoop { held: Some(held) })))
 }
 
 impl BreakSlicer {
@@ -529,6 +659,15 @@ impl KernelEffect for BreakSlicer {
         self.source = source;
     }
 
+    fn take_built(&mut self, built: &mut Built) {
+        let Some(b) = built.downcast_mut::<BuiltLoop>() else { return };
+        let Some(new) = b.held.as_deref() else { return };
+        // Voices of other audio stop here, before the old loop (and the
+        // audio it keeps lent) leaves with `built`.
+        self.set_loop(Some(new.view));
+        std::mem::swap(&mut self.held, &mut b.held);
+    }
+
     fn process(&mut self, channels: &mut [&mut [f32]], params: &[f32]) {
         self.process_with(channels, params, &Context::IDLE);
     }
@@ -752,6 +891,102 @@ mod tests {
         assert!(l.iter().all(|&x| x == 0.0));
         let (l, _) = play(&mut s, &[MidiMessage::short(0.0, [0x90, 37, 127])], 512);
         assert!(l.iter().all(|&x| x == 0.0));
+    }
+
+    // A loop a fake host lends, by path; how many lends were given back.
+    struct Library {
+        path: &'static str,
+        left: Vec<f32>,
+        right: Vec<f32>,
+        released: std::sync::atomic::AtomicUsize,
+    }
+
+    unsafe extern "C" fn lend(context: *mut std::ffi::c_void, path: *const std::ffi::c_char, out: *mut hosted::CarveLentAudio) -> *mut std::ffi::c_void {
+        let library = unsafe { &*context.cast::<Library>() };
+        if unsafe { std::ffi::CStr::from_ptr(path) }.to_str().unwrap() != library.path {
+            return std::ptr::null_mut();
+        }
+        unsafe {
+            *out = hosted::CarveLentAudio {
+                left: library.left.as_ptr(),
+                right: library.right.as_ptr(),
+                audio: library.left.as_ptr().cast(),
+                sample_rate: 32000.0,
+                frames: library.left.len() as i32,
+            };
+        }
+        (&library.released as *const std::sync::atomic::AtomicUsize).cast_mut().cast()
+    }
+
+    unsafe extern "C" fn release(handle: *mut std::ffi::c_void) {
+        unsafe { &*handle.cast::<std::sync::atomic::AtomicUsize>() }.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_native_patch_plays_the_lent_loop_cut_and_repitched_as_the_host_did_and_gives_it_back() {
+        use std::sync::atomic::Ordering;
+        let library = Library {
+            path: "/amen.wav",
+            left: (0..40000).map(|i| ((i as f32) * 0.013).sin() * 0.6).collect(),
+            right: (0..40000).map(|i| ((i as f32) * 0.007).cos() * 0.5).collect(),
+            released: Default::default(),
+        };
+        let mut host = hosted::lending_host((&library as *const Library).cast_mut().cast(), None, None, release);
+        host.lend_loop = Some(lend);
+        let x = |v: f64| serde_json::json!(format!("{v:?}"));
+        let patch = |path: &str, slices: &[f64], beats: f64, bpm: f64| {
+            serde_json::json!({ "path": path, "modified": "7", "slices": slices.iter().map(|&s| x(s)).collect::<Vec<_>>(),
+                                "beats": x(beats), "bpm": x(bpm) })
+        };
+        let first = patch("/amen.wav", &[0.0, 0.25, 0.5, 2.0], 4.0, 140.0);
+        assert!(build(&first, Some(&first), 48000.0, Some(&host)).unwrap().is_none(), "nothing new");
+
+        // As setBreakSource makes its Program: cuts in the file's frames,
+        // clipped to its length; the rate to last four beats at 140 bpm.
+        let length = 40000.0f64;
+        let cuts = [0.0, 0.25 * 32000.0, 0.5 * 32000.0, length];
+        let rate = jlimit(0.125, 8.0, (length / 32000.0) / (4.0 * 60.0 / 140.0));
+        let mut reference = BreakSlicer::default();
+        reference.prepare(48000.0, 4096);
+        reference.set_loop(Some(view(&library.left, &library.right, 32000.0, &cuts, rate)));
+        let mut native = BreakSlicer::default();
+        native.prepare(48000.0, 4096);
+        let mut built = build(&first, None, 48000.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        drop(built);
+        assert_eq!(library.released.load(Ordering::SeqCst), 0, "the loop taken keeps it lent");
+        let notes = [MidiMessage::short(0.0, [0x90, 37, 120])];
+        let played = play(&mut native, &notes, 2048);
+        assert!(played.0.iter().any(|v| v.abs() > 0.1), "it sounds");
+        assert_eq!(played, play(&mut reference, &notes, 2048));
+        assert_eq!(native.meters(), reference.meters());
+
+        // A rate within 1e-12 of the last: nothing handed over.
+        let nudged = patch("/amen.wav", &[0.0, 0.25, 0.5, 2.0], 4.0, 140.0 * (1.0 + 1.0e-15));
+        assert!(build(&nudged, Some(&first), 48000.0, Some(&host)).unwrap().is_none());
+        assert_eq!(library.released.load(Ordering::SeqCst), 1, "what it looked at, given back");
+
+        // Other cuts of the same audio: the slice sounding plays on, and
+        // the old loop goes back off the audio thread.
+        let moved = patch("/amen.wav", &[0.0, 0.3], 0.0, 0.0);
+        let mut built = build(&moved, Some(&first), 48000.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        reference.set_loop(Some(view(&library.left, &library.right, 32000.0, &[0.0, 0.3 * 32000.0], 1.0)));
+        assert_eq!(library.released.load(Ordering::SeqCst), 1, "not on the audio thread");
+        drop(built);
+        assert_eq!(library.released.load(Ordering::SeqCst), 2);
+        let played = play(&mut native, &[], 2048);
+        assert!(played.0.iter().any(|v| v.abs() > 0.1), "it plays on");
+        assert_eq!(played, play(&mut reference, &[], 2048));
+
+        // A file there is nothing to lend for: what sounds stops.
+        let gone = patch("/missing.wav", &[0.0], 0.0, 0.0);
+        let mut built = build(&gone, Some(&moved), 48000.0, Some(&host)).unwrap().unwrap();
+        native.take_built(&mut built);
+        drop(built);
+        assert_eq!(library.released.load(Ordering::SeqCst), 3);
+        let played = play(&mut native, &[MidiMessage::short(0.0, [0x90, 36, 120])], 512);
+        assert!(played.0.iter().all(|&v| v == 0.0));
     }
 
     #[test]

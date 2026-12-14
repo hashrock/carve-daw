@@ -156,6 +156,11 @@ typedef struct CarveInstrumentHost
     void* (*lend_audio) (void* context, const char* path, CarveLentAudio* out);
     void* (*lend_font) (void* context, const char* path, struct CarveFxFont* out);
     void (*release) (void* handle);
+    // A break slicer's loop, lent as `lend_audio` lends a sound: the file as
+    // the host's slicer reads loops (always two channels, the left again for
+    // a mono file; nothing for one longer than a loop can be), shared with
+    // the slicer's window. May be NULL.
+    void* (*lend_loop) (void* context, const char* path, CarveLentAudio* out);
 } CarveInstrumentHost;
 
 // *audio receives the audio half, for the device callback. `host` makes the

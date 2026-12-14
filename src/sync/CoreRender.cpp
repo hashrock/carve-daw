@@ -19,6 +19,7 @@
 #include "carve_engine.h"
 #include "InstrumentTypes.h"
 #include "CoreSong.h"
+#include "plugins/BreakPlugin.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/LiveShared.h"
 #include "plugins/NoteMonitorKernel.h"
@@ -866,6 +867,22 @@ namespace
         return new Lent (std::move (font));
     }
 
+    // A break slicer's loop, as readBreakFile read it for the slicer's
+    // window (LiveSync's setBreakSource): two channels, shared.
+    void* lendLoop (void*, const char* path, CarveLentAudio* out)
+    {
+        auto audio = plugins::readBreakFile (juce::File (juce::String::fromUTF8 (path)));
+        if (audio == nullptr)
+            return nullptr;
+        const auto& buffer = audio->buffer;
+        out->left = buffer.getReadPointer (0);
+        out->right = buffer.getReadPointer (1);
+        out->audio = audio.get();
+        out->sample_rate = audio->sampleRate;
+        out->frames = buffer.getNumSamples();
+        return new Lent (std::move (audio));
+    }
+
     void release (void* handle)
     {
         delete static_cast<Lent*> (handle);
@@ -973,7 +990,7 @@ struct CoreHost
 
     Host host;
     const CarveInstrumentHost table { &host, create, prepare, render, destroy, latency, renderSidechain, locate, external,
-                                      bind, unbind, setDelay, lendAudio, lendFont, release };
+                                      bind, unbind, setDelay, lendAudio, lendFont, release, lendLoop };
 };
 
 namespace

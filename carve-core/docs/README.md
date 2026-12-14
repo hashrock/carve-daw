@@ -1612,3 +1612,24 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 - **Break**: `setBreakSource` が作る `Program` (音声、切れ目、速さ) をパッチと貸し出しで作る。パッチはファイルのパスと更新時刻、切れ目 (generator の BreakSliceProperties の結果を秒で、`"%.17g"`)、速さ (Repitch のときは曲の頭のテンポと小節数から C++ が求めた値をそのまま)。音声は `lend_audio` で借りる (Break の読み込みを `readSamplerFile` にそろえれば、Sampler と同じキャッシュになる)。`take_built` で `set_loop` に渡す (同じ音声なら声が続く、は Rust にもうある)。メーター (鳴っているスライスと位置) は輪で `BreakSlicer::publishMeters` に。再生モードの SysEx は今のまま MIDI で届く。Sampler とほぼ同じ大きさ。
 - **UTAU / Vocal Model**: 歌い手の断片は、曲を読んだあとに C++ のワーカーが合成して増えていく (再生中にも)。パッチの時に一度借りるしくみでは足りない。`bind` で、ホストが書き換える断片の表 (トリガーの id ごとのビュー。合成が終わるたびに新しい表を atomic に差し替える) と、ライブのノートの録音を渡し、Rust はブロックごとに今の表を読む。声がまだ読んでいる断片は、今の `held()` の約束 (報告された手形はホストが生かしておく) を輪でホストに返す。今回の `Lent` (手形と `release`) はそのまま使える。Vocal Model は Rust に移した `RustPort` でない (C++ のカーネル) ので、先に移すか、hosted のままにする。
+
+### 内蔵楽器を carve-core が自分で鳴らす: その 4 (2026-12-14)
+
+上の節の続き。Break を native にした。
+
+- **Break**: パッチは generator のループのファイルのパス、更新時刻、切れ目 (秒、`"%.17g"`)、Repitch のときはループが曲の何拍分か (`拍子 × 小節数`) と曲の頭のテンポ (`"beats"`、`"bpm"`。Repitch でなければ 0)。LiveSync が `setBreakSource` に渡すのと同じ値を、`CoreSong.cpp` の `describeNative` が `InstrumentSources` に入れる。
+  - 音声は新しい `lend_loop` で借りる (`carve_engine.h`、`hosted.rs`)。`lend_audio` (Sampler の `readSamplerFile`) と別にしたのは、Break の読み込み (`BreakPlugin.cpp` の `loadAudio`、新しい入口は `readBreakFile`) が、いつも 2 チャンネル (モノは左を右に写す)、10 分より長いものは読まない、と違うため。Break の窓 (BreakEditor の波形、Detect、ゼロ交差への吸い付き) は 2 チャンネルの `Audio` を読むので、Sampler のキャッシュにそろえると窓の動きが変わる。`lend_loop` は窓の Shared と同じキャッシュから貸すので、メモリには 1 つ。
+  - `break_slicer::build` が `setBreakSource` と同じに `Program` を作る: 切れ目はファイルのフレームで `jlimit (0, 長さ, 秒 × レート)`、速さは `jlimit (0.125, 8, ループの秒 ÷ (拍 × 60 ÷ BPM))`、Repitch でなければ 1。借りられない (ファイルがない、読めない、長すぎる、パスが空) ときは音声のないループ (鳴っている声は止まり、何も鳴らない。前と同じ)。前のパッチと、同じファイルで同じ切れ目、速さの差が 1e-12 未満なら何も作らない (`setBreakSource` が渡さないのと同じ)。
+  - `take_built` は `set_loop` で渡す。同じ音声 (切れ目か速さだけ変えた、同じファイルを指し直した) なら鳴っている声は続き、違う音声なら止まる。これは前からの Rust の `set_loop` のまま。古いループ (と借りた音声) は `Built` に入れて音声スレッドの外で返す。
+  - メーター (鳴っているスライスと位置) は輪で `BreakSlicer::publishMeters` に届く。ループのないブロックは何も書かない (窓の再生位置はそのまま。前と同じ)。
+  - 再生モード (Reverse、Tape Stop など) の SysEx は、これまでどおりノートの前後に MIDI で届く。
+  - hosted (`CARVE_HOSTED_INSTRUMENTS=1`) のときは、これまでどおり LiveSync の `setBreakSource` が Shared に入れたものを `PortBridge` が渡す。窓の波形とエラー表示 (`LoadReport`) は、native でも LiveSync が作る。
+- **型ごとの違い**: `CoreTraits<BreakPortKernel>` から `native = false` を外し、`nativePatch` を足した。`InstrumentSources` に Break のものを足した。型の名前で分ける所は増やしていない。
+
+#### 確かめたこと
+
+- `--check-native-instruments` の曲に Break を 3 つ足した: ステレオの WAV (44.1 kHz) を Repitch (1 小節) で、自前の切れ目 (近すぎて落ちるもの、ループの終わりの近く) で。モノの AIFF (48 kHz) を 8 等分で、録音のままの速さで。ないファイル。ほかの楽器と同じ 3 拍のパターンに、Tape Stop か Reverse、Buzz、Fade Out、Fade In と Tune (−5)、最後の切れ目より上のノート。44.1 と 96 kHz で native と hosted がサンプル単位で同じ。ファイルのある 2 つは、外すと曲の音が違う。
+  - 再生の検査: Break にライブのノートを足し、鳴っている途中でループを変える (1 つ目は切れ目を動かす、2 つ目は Repitch にする、3 つ目はないファイルから 1 つ目のファイルへ)。native と hosted でサンプル単位で同じ。窓の再生位置 (スライスと秒) が輪を通って届く。
+  - 検査が効いていること: 速さを 1e-9 だけずらすと、曲が 31% (44.1 kHz) のサンプルで違い (最大 −100 dBFS)、再生も違う。ループを渡すたびに鳴っている声を止めると、再生が違う (−30.8 dBFS)。どちらも検査が落ちる。
+- main (4d5b226) のビルドと `cmp`: デモ、サンプル 4 曲、この曲と内蔵エフェクトの曲 (`.carve` にして古い carve-render で書き出し、古い方は Break が hosted)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
+- carve-core の単体テスト (`break_slicer.rs`): パッチが借りたループを C++ と同じに切って速さを合わせて鳴らし、速さの差が 1e-12 未満なら作らず、同じ音声の切れ目の変更で鳴っている声が続き、古いループの音声を音声スレッドの外で返し、ないファイルで止まる。

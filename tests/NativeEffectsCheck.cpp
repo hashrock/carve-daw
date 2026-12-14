@@ -294,6 +294,7 @@ namespace
         model::Generator::pianoType, model::Generator::electricBassType, model::Generator::acousticDrumsType,
         model::Generator::gabberKickType, model::Generator::wavetableType, model::Generator::samplerType,
         model::Generator::drumKitType, model::Generator::soundFontType, model::Generator::soundFontType,
+        model::Generator::breakType, model::Generator::breakType, model::Generator::breakType,
     };
 
     // Where the stress song's sound files are written: the same place every
@@ -404,6 +405,18 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
         pattern.addNote (2.999, 0.25, root + 12, 60, nullptr);
         if (generator.readsTechniques())
             onChange.setTechnique (model::Note::Technique::slide, nullptr);
+        // A break's play modes, a tune, and a note past its last slice.
+        if (generator.readsPlayModes())
+        {
+            using Mode = model::Note::PlayMode;
+            onChange.setPlayMode (g % 2 == 0 ? Mode::tapeStop : Mode::reverse, nullptr);
+            pattern.addNote (0.25, 0.5, root + 1, 100, nullptr).setPlayMode (Mode::buzz, nullptr);
+            pattern.addNote (1.5, 0.5, root + 6, 90, nullptr).setPlayMode (Mode::fadeOut, nullptr);
+            auto tuned = pattern.addNote (2.0, 0.25, root + 4, 110, nullptr);
+            tuned.setPlayMode (Mode::fadeIn, nullptr);
+            tuned.setTune (-5, nullptr);
+            pattern.addNote (2.25, 0.25, root + 40, 100, nullptr);
+        }
         if (generator.getTypeInfo().readsPitchBend)
             pattern.replaceControllerPoints (model::Pattern::Controller::pitchBend, 0.0, 3.0,
                                              { { 0.5, 0.0f }, { 1.5, 0.8f }, { 2.5, -0.5f } }, nullptr);
@@ -504,6 +517,32 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
                 addSound (generator, missing, 41, 41, 41, 0.0f, 0.0f);
                 addSound (generator, high, 48, 48, 48, -6.0f, 0.0f);
             }
+        }
+
+        // Three breaks: a stereo WAV loop repitched to the song's opening
+        // tempo over cuts of its own (two closer than a note, one past the
+        // loop's end); a mono AIFF at 48 kHz in even slices as recorded;
+        // and a file that is not there.
+        {
+            const auto loopA = writeSoundFile ("break-a.wav", wav, 44100.0, true, 1.7, 180.0);
+            const auto loopB = writeSoundFile ("break-b.aiff", aiff, 48000.0, false, 1.1, 260.0);
+            int made = 0;
+            for (auto& generator : generators)
+                if (generator.isBreak())
+                {
+                    const int which = made++;
+                    const auto file = which == 0 ? loopA : which == 1 ? loopB : missing;
+                    const auto seconds = which == 0 ? 1.7 : 1.1;
+                    generator.setBreakFile (file, seconds, 4.0, nullptr);
+                    if (which == 0)
+                    {
+                        generator.setBreakSlices ({ 0.0, 0.1, 0.1003, 0.31, 0.5, 0.77, 0.9, 1.2, 1.45, 1.69 }, seconds, nullptr);
+                        generator.setBreakBars (1, nullptr);
+                        generator.setBreakRepitched (true, nullptr);
+                    }
+                    else if (which == 1)
+                        generator.divideBreakEvenly (8, seconds, nullptr);
+                }
         }
 
         // Two SF2 players on one font: one on a preset it has, one on a
@@ -607,7 +646,7 @@ int runNativeInstrumentsCheck (const juce::File& dumpFolder)
         for (size_t g = 0; g < generators.size(); ++g)
         {
             const auto& silenced = generators[g];
-            if (silenced.getSounds().empty())
+            if (silenced.getSounds().empty() || (silenced.isBreak() && ! silenced.getBreakFile().existsAsFile()))
                 continue;
             // The same song made again (its ids are new), less this one's sounds.
             auto without = buildNativeInstrumentsStressSong (true);

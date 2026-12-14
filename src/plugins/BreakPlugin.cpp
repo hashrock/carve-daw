@@ -77,6 +77,14 @@ namespace
     }
 }
 
+std::shared_ptr<const kernels::breakslicer::Audio> readBreakFile (const juce::File& file)
+{
+    if (file == juce::File() || ! file.existsAsFile())
+        return nullptr;
+    juce::String error;
+    return loadAudio (file, error);
+}
+
 juce::String setBreakSource (kernels::breakslicer::BreakSlicer::Shared& shared, const juce::File& file,
                              const std::vector<double>& sliceStarts, double repitchLoopBeats, double songBpm)
 {

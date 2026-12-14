@@ -517,7 +517,7 @@ pub const PORTS: &[Port] = &[
         num_params: break_slicer::NUM_PARAMS,
         make: || Box::new(break_slicer::BreakSlicer::default()),
         graphs: &[],
-        build: None,
+        build: Some(break_slicer::build),
     },
     Port {
         type_name: "carveUtau",
