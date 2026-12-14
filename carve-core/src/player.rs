@@ -24,6 +24,7 @@ use crate::effect::{self, Effect};
 use crate::event::{Event, RawMidi, TimedEvent};
 use crate::instrument::{Instrument, Update};
 use crate::instruments;
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::audio_clip::{AudioFile, ClipPlayer};
 use crate::automation::Automation;
 use crate::mixer::{BlockTime, ChannelStrip, add_into, fader_gain};
@@ -489,8 +490,15 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
 impl Arrangement {
     /// Allocates freely: call it anywhere but the audio thread. `sample_rate`
     /// is the device's for playback, the song's for an export.
+    /// No instrument host: a song with hosted instruments or effects fails.
     pub fn prepare(song: &Song, sample_rate: f64, max_block: usize) -> Result<Arrangement, String> {
-        Ok(Self::prepare_against(song, sample_rate, max_block, None)?.0)
+        Self::prepare_hosted(song, sample_rate, max_block, None)
+    }
+
+    /// `prepare`, with `host` making the song's hosted instruments and
+    /// effects: the instrument host of the engine this arrangement is for.
+    pub fn prepare_hosted(song: &Song, sample_rate: f64, max_block: usize, host: Option<&CarveInstrumentHost>) -> Result<Arrangement, String> {
+        Ok(Self::prepare_against(song, sample_rate, max_block, None, host)?.0)
     }
 
     /// As `prepare`, but a track whose id was in `playing` (the arrangement
@@ -498,7 +506,13 @@ impl Arrangement {
     /// the spec is unchanged, with new settings when only they changed. What
     /// it is playing carries on, so an edit made during playback is heard
     /// without a cut. Returns the layout to pass next time.
-    pub fn prepare_against(song: &Song, sample_rate: f64, max_block: usize, playing: Option<&Layout>) -> Result<(Arrangement, Layout, Reuse), String> {
+    pub fn prepare_against(
+        song: &Song,
+        sample_rate: f64,
+        max_block: usize,
+        playing: Option<&Layout>,
+        host: Option<&CarveInstrumentHost>,
+    ) -> Result<(Arrangement, Layout, Reuse), String> {
         let tempo = TempoMap::new(song, sample_rate);
         let mut tracks = Vec::new();
         let mut layout = Layout::default();
@@ -556,12 +570,12 @@ impl Arrangement {
                     }
                     None => {
                         reuse.created += 1;
-                        (Some(create(t, sample_rate, max_block)?), Source::Own)
+                        (Some(create(t, sample_rate, max_block, host)?), Source::Own)
                     }
                 },
                 None => {
                     reuse.created += 1;
-                    (Some(create(t, sample_rate, max_block)?), Source::Own)
+                    (Some(create(t, sample_rate, max_block, host)?), Source::Own)
                 }
             };
             // A chain the playing version has on this track carries on as it
@@ -569,7 +583,7 @@ impl Arrangement {
             let effects_from = from.filter(|&i| playing.unwrap().tracks[i].effects == t.effects);
             let (effects, effect_latencies) = match effects_from {
                 Some(i) => (Vec::new(), playing.unwrap().tracks[i].latencies.clone()),
-                None => build_chain(&t.effects, sample_rate, max_block).map_err(|e| format!("track '{}': {e}", t.name))?,
+                None => build_chain(&t.effects, sample_rate, max_block, host).map_err(|e| format!("track '{}': {e}", t.name))?,
             };
             latencies.push(effect_latencies.iter().sum::<usize>());
             chains.push(effect_latencies.clone());
@@ -675,7 +689,7 @@ impl Arrangement {
         let mut muted_chains = Vec::new();
         let mut muted: Vec<(Option<usize>, Vec<usize>, usize)> = Vec::new();
         for t in song.tracks.iter().filter(|t| t.mute && !heard.contains(&t.id())) {
-            let (chain, lats) = build_chain(&t.effects, sample_rate, max_block).map_err(|e| format!("track '{}': {e}", t.name))?;
+            let (chain, lats) = build_chain(&t.effects, sample_rate, max_block, host).map_err(|e| format!("track '{}': {e}", t.name))?;
             muted_chains.push(chain);
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             let to = t.sends.iter().filter_map(|s| song.returns.iter().position(|r| r.id == s.to)).collect();
@@ -689,7 +703,7 @@ impl Arrangement {
             let effects_from = playing.and_then(|l| l.busses.iter().position(|k| k.id == *key && k.effects == b.effects));
             let (effects, effect_latencies) = match effects_from {
                 Some(i) => (Vec::new(), playing.unwrap().busses[i].latencies.clone()),
-                None => build_chain(&b.effects, sample_rate, max_block).map_err(|e| format!("{key}: {e}"))?,
+                None => build_chain(&b.effects, sample_rate, max_block, host).map_err(|e| format!("{key}: {e}"))?,
             };
             layout.busses.push(BusKey { id: key.clone(), effects: b.effects.clone(), latencies: effect_latencies.clone() });
             bus_chains.push(effect_latencies);
@@ -712,7 +726,7 @@ impl Arrangement {
         let (master_effects, master_latencies) = if master_effects_taken {
             (Vec::new(), playing.unwrap().master_latencies.clone())
         } else {
-            build_chain(&song.master_effects, sample_rate, max_block).map_err(|e| format!("master: {e}"))?
+            build_chain(&song.master_effects, sample_rate, max_block, host).map_err(|e| format!("master: {e}"))?
         };
         let master_latency = master_latencies.iter().sum();
 
@@ -1106,14 +1120,14 @@ fn summing_order<T>(inputs: Vec<T>, delay: impl Fn(&T) -> usize) -> Vec<T> {
 // A chain of effects and what each delays the sound by.
 type Chain = (Vec<Box<dyn Effect>>, Vec<usize>);
 
-fn build_chain(specs: &[serde_json::Value], rate: f64, max_block: usize) -> Result<Chain, String> {
-    let chain = effect::create_chain(specs, rate, max_block)?;
+fn build_chain(specs: &[serde_json::Value], rate: f64, max_block: usize, host: Option<&CarveInstrumentHost>) -> Result<Chain, String> {
+    let chain = effect::create_chain(specs, rate, max_block, host)?;
     let latencies = chain.iter().map(|e| e.latency()).collect();
     Ok((chain, latencies))
 }
 
-fn create(t: &Track, rate: f64, max_block: usize) -> Result<Box<dyn Instrument>, String> {
-    let mut instrument = instruments::create(&t.instrument).map_err(|e| format!("track '{}': {e}", t.name))?;
+fn create(t: &Track, rate: f64, max_block: usize, host: Option<&CarveInstrumentHost>) -> Result<Box<dyn Instrument>, String> {
+    let mut instrument = instruments::create_with_host(&t.instrument, host).map_err(|e| format!("track '{}': {e}", t.name))?;
     instrument.prepare(rate, max_block);
     Ok(instrument)
 }
@@ -1877,17 +1891,25 @@ pub struct Session {
     layout: Option<Layout>,
     sample_rate: f64,
     max_block: usize,
+    /// What makes the songs' hosted instruments and effects: the engine's
+    /// own host's table, if it was given one.
+    host: Option<CarveInstrumentHost>,
 }
 
 impl Session {
     pub fn new(controller: Controller, sample_rate: f64, max_block: usize) -> Session {
-        Session { controller, layout: None, sample_rate, max_block }
+        Session { controller, layout: None, sample_rate, max_block, host: None }
+    }
+
+    /// `new`, for an engine whose songs' hosted instruments `host` makes.
+    pub fn with_host(controller: Controller, sample_rate: f64, max_block: usize, host: Option<CarveInstrumentHost>) -> Session {
+        Session { host, ..Session::new(controller, sample_rate, max_block) }
     }
 
     /// Prepares `song` (off the audio thread: this may take a while) and
     /// sends it to the player. Nothing changes if it fails.
     pub fn load(&mut self, song: &Song) -> Result<Reuse, String> {
-        let (arrangement, layout, reuse) = Arrangement::prepare_against(song, self.sample_rate, self.max_block, self.layout.as_ref())?;
+        let (arrangement, layout, reuse) = Arrangement::prepare_against(song, self.sample_rate, self.max_block, self.layout.as_ref(), self.host.as_ref())?;
         self.controller.replace(arrangement)?;
         self.layout = Some(layout);
         Ok(reuse)

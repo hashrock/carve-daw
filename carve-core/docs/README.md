@@ -1235,7 +1235,7 @@ Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える
    - リターンのエフェクトなら: そのリターンへ送っているトラックを残し、送りはそのリターンへのものだけにし、グループから外す (マスターへ直接出る)。リターンのエフェクトを手前で切り、フェーダーを 0 dB に。ミックスから、残したトラックそれぞれの音 (ステム) を引いたものが、リターンから返ってくる音、つまり入力。
 2. **低品質の中身**: アプリは曲を 32 kHz で作る (EQ の絵が 16 kHz まで描ける最低の線)。結果はモノラルにして持つ。描き出すのは曲の全体ではなく、再生位置のまわりだけ (`render_window`、C の口では `carve_preview_run` の from と to)。ダイナミクスは、絵に出す半小節の 3 秒前 (検出器を落ち着かせる 2 秒と、楽器を落ち着かせる 1 秒) から、半小節の 3 秒先まで。EQ は再生位置の 6 秒前から 16 秒先までで、そのうち 4 秒先までを見る。描き出しの頭は、楽器とエフェクトを落ち着かせる助走になる。再生位置が描き出した範囲から外れそうになったら (再生が進んだ、位置を動かした)、その位置のまわりを描き直す。
    - 外部の VST/AU は入れない。外部プラグインのインスタンスは再生が使っている 1 つしかなく (LiveShared)、別のスレッド・別のレートで回すと再生を壊すから。外部の楽器のトラックは無音、外部のエフェクトは素通しになる。
-3. **スレッド**: UI のスレッドがするのは、モデルから carve-core の曲 (JSON) を作るところまで (`CorePreview::request`、数 ms)。歌い手の合成を待つこと、楽器を作ること (`carve_preview_new`)、描き出し (`carve_preview_run`)、楽器を捨てること (`carve_preview_free`) は、すべて低い優先度の作業スレッド 1 本 (プレビューすべてで共有) でする。楽器はプレビュー自身のホスト (`Host`) が作る。carve-core のホストの表はプロセスに 1 つなので、作業スレッドで作る間は、そのスレッドだけプレビューのホストを指す (`ownHost`、thread_local)。再生に使う楽器には触らない (解析と同じく、自分の楽器を作る)。音のスレッドでは何もしない。
+3. **スレッド**: UI のスレッドがするのは、モデルから carve-core の曲 (JSON) を作るところまで (`CorePreview::request`、数 ms)。歌い手の合成を待つこと、楽器を作ること (`carve_preview_new`)、描き出し (`carve_preview_run`)、楽器を捨てること (`carve_preview_free`) は、すべて低い優先度の作業スレッド 1 本 (プレビューすべてで共有) でする。楽器はプレビュー自身のホスト (`CoreHost`) が作る。ホストの表はエンジンごとに `carve_preview_new` へ渡すので (再生・書き出し・解析も、それぞれ自分のホストを持つ)、メッセージスレッドが同時に別の曲を読み込んでも混ざらない。再生に使う楽器には触らない (解析と同じく、自分の楽器を作る)。音のスレッドでは何もしない。
    - UI は描き出しを待たない。画面を閉じたときや、曲が変わって新しい描き出しが要るときは、走っている描き出しに止まれと言って (`cancel`。carve-core がブロックの合間に読む) 手放すだけ。作業スレッドは止まり次第それを捨てる。
    - 歌い手のある曲は、合成が終わるのを作業スレッドで待つ。そのあいだ画面には「歌のノートの合成を待っています...」と出る。
 4. **いつ描き直すか**: 曲が変わったら 0.8 秒待ってから、曲の木を比べる鍵を作る。鍵は、曲の木から見ているエフェクト自身のツマミを抜いたものと、重ねるトラックと、レートのハッシュ (`sync::effectPreviewKey`)。前と同じなら描き直さない。見ているエフェクトのツマミを回しても、入力は変わらないので描き直さない。
@@ -1285,7 +1285,7 @@ Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える
   - **曲は描き出し直さない**: 使うのは、グラフと同じプレビューの描き出し。詳細の表示では、エフェクトを描き出した範囲全部 (約 4 秒) に 1 ms のブロックでかける。手元の Mac で 4 秒ぶん 1.9 ms (Compressor)。比べる相手の分も、相手か描き出しが変わったときだけもう 1 度。
   - UI Playground の `Effects/Look-ahead preview` に「Compressor detail, harder than the pinned settings」と「Compressor detail, zoomed in on a kick」。
 
-**C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, err)`、`carve_preview_run (from, to, cancel, err)` (曲のサンプルで [from, to)、両方 0 で曲の全体。`cancel` が 0 でなくなったらブロックの合間で止まる)、`carve_preview_signal (which, &data, &length, &rate, &start)` (0 が入力、1 が重ねるトラック。`start` は最初のサンプルが曲のどこか)、`carve_preview_free`。どれも、呼んだスレッドで動く。
+**C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, host, err)`、`carve_preview_run (from, to, cancel, err)` (曲のサンプルで [from, to)、両方 0 で曲の全体。`cancel` が 0 でなくなったらブロックの合間で止まる)、`carve_preview_signal (which, &data, &length, &rate, &start)` (0 が入力、1 が重ねるトラック。`start` は最初のサンプルが曲のどこか)、`carve_preview_free`。どれも、呼んだスレッドで動く。
 
 ### Slate を Rust に移す (2026-12-13)
 

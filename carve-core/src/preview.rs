@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{Value, json};
 
 use crate::effect;
+use crate::instruments::hosted::CarveInstrumentHost;
 use crate::player::{self, Arrangement};
 use crate::render::{BLOCK_SIZE, Played};
 use crate::song::Song;
@@ -261,7 +262,13 @@ pub struct Prepared {
 }
 
 pub fn prepare(plan: Plan) -> Result<Prepared, String> {
-    let arrangement = Arrangement::prepare(&plan.song, plan.song.sample_rate, BLOCK_SIZE)?;
+    prepare_hosted(plan, None)
+}
+
+/// `prepare`, with `host` (the preview's own instrument host) making the
+/// song's hosted instruments and effects.
+pub fn prepare_hosted(plan: Plan, host: Option<&CarveInstrumentHost>) -> Result<Prepared, String> {
+    let arrangement = Arrangement::prepare_hosted(&plan.song, plan.song.sample_rate, BLOCK_SIZE, host)?;
     Ok(Prepared { plan, arrangement })
 }
 
@@ -328,7 +335,8 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
         let n = BLOCK_SIZE.min(total - at);
         let (bl, br) = (&mut l[..n], &mut r[..n]);
         let (stl, str_) = (&mut sl[..n * stems], &mut sr[..n * stems]);
-        player.process_with_stems(bl, br, stl, str_);
+        // The audio path proper, checked as `render`'s is (debug builds).
+        assert_no_alloc::assert_no_alloc(|| player.process_with_stems(bl, br, stl, str_));
         mono(&mut mix[at..at + n], bl, br);
         if let Some(s) = tap_stem {
             mono(&mut tapped[at..at + n], &stl[s * n..(s + 1) * n], &str_[s * n..(s + 1) * n]);

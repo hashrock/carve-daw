@@ -1,19 +1,24 @@
 //! An instrument the host provides: `{ "type": "hosted", ... }`, the rest of
 //! the spec the host's to read. What lets a C++ host (carve-daw, with JUCE)
 //! put a VST3 or AU plugin on a carve-core track without carve-core knowing
-//! anything about plugin formats: the host registers a table of functions
-//! (carve_set_instrument_host), and this calls them.
+//! anything about plugin formats: the host hands a table of functions to
+//! each engine it makes (carve_engine_new, carve_analysis_new,
+//! carve_preview_new), and this calls them. A table per engine, not one per
+//! process: an export, an analysis or a preview made while the song plays
+//! has a host context of its own (its song, its transport), not playback's.
 //!
 //! Threads, as for every instrument: `create`, `prepare` and `destroy` run
 //! where arrangements are prepared and freed (the UI thread), `render` on the
 //! audio thread. Events reach the host as MIDI bytes at sample offsets.
 //!
-//! A plugin is someone else's code: it may allocate, lock or take its time on
-//! the audio thread, and nothing here can stop it. Debug builds' allocation
-//! check is lifted around the call, so the check still covers carve-core.
+//! An external plugin is someone else's code: it may allocate, lock or take
+//! its time on the audio thread, and nothing here can stop it. Debug builds'
+//! allocation check is lifted around its calls only. Carve's own plugins are
+//! hosted too (carve-daw's kernels, many of them carve-core's DSP again
+//! through carve_fx_*), and stay under the check: the host says which is
+//! which (`external`).
 
 use std::ffi::{CString, c_char, c_void};
-use std::sync::OnceLock;
 
 use crate::effect::Effect;
 use crate::event::{Event, TimedEvent};
@@ -57,6 +62,10 @@ pub struct CarveInstrumentHost {
     /// (`Instrument::locate`). None: the host counts samples itself, which
     /// is right only for a render that never jumps (an export).
     pub locate: Option<unsafe extern "C" fn(instance: *mut c_void, sample: i64)>,
+    /// Once, after `create`: non-zero when the instance runs code that is not
+    /// Carve's (a VST3 or AU), which may allocate on the audio thread. None:
+    /// every instance is taken to be external.
+    pub external: Option<unsafe extern "C" fn(instance: *mut c_void) -> i32>,
 }
 
 // SAFETY: the host promises its functions may be called from any thread the
@@ -64,19 +73,15 @@ pub struct CarveInstrumentHost {
 unsafe impl Send for CarveInstrumentHost {}
 unsafe impl Sync for CarveInstrumentHost {}
 
-static HOST: OnceLock<CarveInstrumentHost> = OnceLock::new();
-
-/// Once per process, before any song with a hosted instrument is prepared.
-pub fn set_host(host: CarveInstrumentHost) -> Result<(), String> {
-    HOST.set(host).map_err(|_| "an instrument host is already set".to_string())
-}
-
 /// The most events one render passes on; more in one block are dropped.
 const MAX_EVENTS: usize = 512;
 
 pub struct Hosted {
     host: CarveInstrumentHost,
     instance: *mut c_void,
+    /// Someone else's code (`CarveInstrumentHost::external`): its audio
+    /// calls are let allocate.
+    external: bool,
     events: Vec<CarveHostEvent>,
     /// Where the short messages (notes, controllers) are written out as bytes.
     short: Box<[[u8; 3]; MAX_EVENTS]>,
@@ -86,19 +91,21 @@ pub struct Hosted {
 // a time, as the host's threading rules allow.
 unsafe impl Send for Hosted {}
 
-pub fn create(spec: &serde_json::Value) -> Result<Box<dyn Instrument>, String> {
-    Ok(Box::new(create_hosted(spec)?))
+/// `host`: the table of the engine the instrument is made for; none, and a
+/// hosted instrument is an error.
+pub fn create(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>) -> Result<Box<dyn Instrument>, String> {
+    Ok(Box::new(create_hosted(spec, host)?))
 }
 
 /// An effect the host provides. The same table as an instrument: `render`
 /// gets no events and the block's audio in place, and the spec tells the
 /// host which it is.
-pub fn create_effect(spec: &serde_json::Value) -> Result<Box<dyn Effect>, String> {
-    Ok(Box::new(create_hosted(spec)?))
+pub fn create_effect(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>) -> Result<Box<dyn Effect>, String> {
+    Ok(Box::new(create_hosted(spec, host)?))
 }
 
-fn create_hosted(spec: &serde_json::Value) -> Result<Hosted, String> {
-    let host = *HOST.get().ok_or("no instrument host: this program cannot play hosted instruments")?;
+fn create_hosted(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>) -> Result<Hosted, String> {
+    let host = *host.ok_or("no instrument host: this program cannot play hosted instruments")?;
     let json = CString::new(spec.to_string()).map_err(|e| e.to_string())?;
     let mut err = [0 as c_char; 512];
     // SAFETY: the host's create, with a NUL-terminated spec and an error buffer of the size given.
@@ -108,7 +115,15 @@ fn create_hosted(spec: &serde_json::Value) -> Result<Hosted, String> {
         let msg = unsafe { std::ffi::CStr::from_ptr(err.as_ptr()) }.to_string_lossy().into_owned();
         return Err(if msg.is_empty() { "the host could not create the instrument".into() } else { msg });
     }
-    Ok(Hosted { host, instance, events: Vec::with_capacity(MAX_EVENTS), short: Box::new([[0; 3]; MAX_EVENTS]) })
+    // SAFETY: an instance the host just created.
+    let external = host.external.is_none_or(|f| unsafe { f(instance) } != 0);
+    Ok(Hosted { host, instance, external, events: Vec::with_capacity(MAX_EVENTS), short: Box::new([[0; 3]; MAX_EVENTS]) })
+}
+
+/// An audio-thread call into the host: under the caller's allocation check
+/// for Carve's own plugins, outside it for an external one's.
+fn on_audio_thread<R>(external: bool, f: impl FnOnce() -> R) -> R {
+    if external { assert_no_alloc::permit_alloc(f) } else { f() }
 }
 
 /// A decoded event as MIDI bytes; None for `Raw`, which is bytes already.
@@ -145,8 +160,7 @@ impl Instrument for Hosted {
         }
         let n = left.len().min(right.len());
         let (host, instance, ev) = (self.host, self.instance, &self.events);
-        // The plugin's code, not ours: its allocations are its own business.
-        assert_no_alloc::permit_alloc(|| {
+        on_audio_thread(self.external, || {
             // SAFETY: the instance, events that outlive the call, and two
             // buffers of `n` samples.
             unsafe { (host.render)(instance, ev.as_ptr(), ev.len(), left.as_mut_ptr(), right.as_mut_ptr(), n as u32) }
@@ -156,7 +170,7 @@ impl Instrument for Hosted {
     fn locate(&mut self, sample: i64) {
         if let Some(locate) = self.host.locate {
             let instance = self.instance;
-            assert_no_alloc::permit_alloc(|| {
+            on_audio_thread(self.external, || {
                 // SAFETY: an instance the host created, on the audio thread.
                 unsafe { locate(instance, sample) }
             });
@@ -179,7 +193,7 @@ impl Effect for Hosted {
         };
         let n = left.len().min(right.len()).min(side_left.len()).min(side_right.len());
         let instance = self.instance;
-        assert_no_alloc::permit_alloc(|| {
+        on_audio_thread(self.external, || {
             // SAFETY: the instance and four buffers of at least `n` samples.
             unsafe { render(instance, left.as_mut_ptr(), right.as_mut_ptr(), side_left.as_ptr(), side_right.as_ptr(), n as u32) }
         });

@@ -38,6 +38,10 @@ struct CarveEngineAudio;
 namespace carve::sync
 {
 
+// One engine's instrument host (CoreRender.cpp): what carve-core calls this
+// app's plugins through. Each engine below has its own.
+struct CoreHost;
+
 struct CoreRender
 {
     juce::AudioBuffer<float> audio;
@@ -118,8 +122,9 @@ public:
     float getProgress() const  { return progress.load(); }
 
 private:
-    CoreExport() = default;
+    CoreExport();
 
+    std::unique_ptr<CoreHost> host;   // outlives the engine (freed in the destructor)
     ::CarveEngine* engine = nullptr;
     ::CarveEngineAudio* audio = nullptr;
     std::unique_ptr<juce::AudioFormatWriter> writer;
@@ -205,8 +210,9 @@ public:
     bool stem (size_t index, const float*& left, const float*& right, size_t& length) const;
 
 private:
-    CoreAnalysis() = default;
+    CoreAnalysis();
 
+    std::unique_ptr<CoreHost> host;   // outlives the analysis (freed in the destructor)
     ::CarveAnalysis* handle = nullptr;
     juce::StringArray skipped;
     std::shared_ptr<Dry> replaying;   // kept alive while this plays it
@@ -265,8 +271,7 @@ public:
 private:
     CorePreview();
 
-    struct Own;
-    std::unique_ptr<Own> own;
+    std::unique_ptr<CoreHost> host;   // outlives the preview (freed in the destructor)
     ::CarvePreview* handle = nullptr;
 };
 
@@ -361,6 +366,8 @@ private:
     void timerCallback() override;
 
     juce::AudioDeviceManager& devices;
+    // Playback's host, kept through every engine made again at a new rate.
+    std::unique_ptr<CoreHost> host;
     ::CarveEngine* engine = nullptr;
     ::CarveEngineAudio* audio = nullptr;   // the device's; freed only once it is off the device
     double rate = 0.0;
