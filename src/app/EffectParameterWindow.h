@@ -9,6 +9,7 @@
 #include "AudioDevices.h"
 #include "Fonts.h"
 #include "EffectGraphs.h"
+#include "EffectWindowLayout.h"
 #include "KnobPanel.h"
 #include "LayoutPage.h"
 #include "ParameterRows.h"
@@ -303,31 +304,50 @@ private:
           target (std::move (made)),
           content (*target, std::move (source))
     {
-        const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
-
-        const auto width = content.getPanelWidth();
-        content.setSize (width, panelHeight + PresetBar::height + content.getExtraRowsHeight());
-
-        setContentNonOwned (&content, true);
+        // The title bar and the border before the content: the window is
+        // sized to hold the content inside them. On the iPad they are drawn
+        // here, taller than JUCE's defaults, and set after the content they
+        // took their room out of it -- the knobs ended up a scroll short,
+        // under a finger that had to scroll before it could turn one.
         useSystemTitleBar (*this);
         setResizable (true, false);
-        setResizeLimits (width, 60 + PresetBar::height,
-                         width, maxHeight + PresetBar::height + content.getExtraRowsHeight());
+
+        const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
+        content.setSize (content.getPanelWidth(), panelHeight + PresetBar::height + content.getExtraRowsHeight());
+
+        setContentNonOwned (&content, true);
+        updateResizeLimits();
         centreWithSize (getWidth(), getHeight());
 
         // The picture switched to a taller or shorter view: the window grows
         // or shrinks by as much, the parameters below keeping their room.
-        content.onExtraRowsChanged = [this, width] (int delta)
+        content.onExtraRowsChanged = [this] (int delta)
         {
-            setResizeLimits (width, 60 + PresetBar::height,
-                             width, maxHeight + PresetBar::height + content.getExtraRowsHeight());
+            updateResizeLimits();
             content.setSize (content.getWidth(), content.getHeight() + delta);
+
+            // Grown past the bottom of the iPad's screen, the window is
+            // pulled back on to it, shorter; the picture gives up the height
+            // (Content::resized), not the knobs.
+            if (isTouchUi)
+                if (const auto area = usableScreenArea(); ! area.isEmpty())
+                    setBounds (getBounds().constrainedWithin (area));
         };
         setVisible (true);
         toFront (true);
     }
 
     static constexpr int maxHeight = 620;
+
+    // In the window's own size, which counts its title bar and border: the
+    // content's fixed width, and up to its parameters' full height.
+    void updateResizeLimits()
+    {
+        const auto border = getContentComponentBorder();
+        const auto width = content.getPanelWidth() + border.getLeftAndRight();
+        const auto chrome = PresetBar::height + border.getTopAndBottom();
+        setResizeLimits (width, 60 + chrome, width, maxHeight + chrome + content.getExtraRowsHeight());
+    }
 
     // The preset strip has to stay put while the parameters scroll, so the
     // viewport is a child here rather than the window's content itself.
@@ -448,7 +468,16 @@ private:
                 sidechainBox->setBounds (area.removeFromTop (sidechainRowHeight).reduced (6, 3));
 
             if (graph)
-                graph.component->setBounds (area.removeFromTop (graph.height));
+            {
+                // Short of room (a window the iPad's screen cut down, or one
+                // dragged shorter), the picture gives up height before the
+                // knobs do.
+                const auto meterHeight = meter != nullptr ? GainReductionMeter::height : 0;
+                const auto room = area.getHeight() - meterHeight - juce::jmin (panelHeight, maxHeight);
+                const auto shown = fittedGraphHeight (graph.height, room, minGraphHeight);
+                const juce::ScopedValueSetter<bool> placing (layingOut, true);
+                graph.component->setBounds (area.removeFromTop (shown));
+            }
 
             if (meter != nullptr)
                 meter->setBounds (area.removeFromTop (GainReductionMeter::height));
@@ -464,7 +493,9 @@ private:
     private:
         void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
         {
-            if (! wasResized || ! graph || &child != graph.component.get() || child.getHeight() == graph.height)
+            // Only the picture's own changes of view: not the height
+            // resized() gives it.
+            if (layingOut || ! wasResized || ! graph || &child != graph.component.get() || child.getHeight() == graph.height)
                 return;
             const auto delta = child.getHeight() - graph.height;
             graph.height = child.getHeight();
@@ -480,6 +511,10 @@ private:
         EffectGraph graph;
         juce::Viewport viewport;
         int panelHeight = 0, panelWidth = EffectParameterPanel::width;
+        bool layingOut = false;
+
+        // The least a picture is cut down to: its plot still a plot.
+        static constexpr int minGraphHeight = 120;
     };
 
     std::function<void()> onClose;

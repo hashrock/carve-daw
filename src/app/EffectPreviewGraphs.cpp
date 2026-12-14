@@ -27,6 +27,23 @@ namespace
     // The dynamics graph's legend, in a row of its own under the seconds.
     constexpr float legendHeight = 16.0f;
 
+    // The graph view's handles (DynamicsPreviewGraph::setHandles): the
+    // threshold's line, the attack's and release's spans and the round
+    // handles at their ends. What can be grabbed is a finger's width on a
+    // touch screen, as the EQ's handles are not: they sit apart, these on a
+    // busy plot.
+    const juce::Colour thresholdColour { 0xffd8d8dc };
+    const juce::Colour attackColour { 0xff9ccc65 };
+    const juce::Colour releaseColour { 0xffb39ddb };
+    constexpr float handleRadius = 8.5f;
+    constexpr float handleGrabRadius = isTouchUi ? 24.0f : 13.0f;
+    constexpr float lineGrabDistance = isTouchUi ? 16.0f : 6.0f;
+    constexpr float timeRowY = 14.0f, timeRowGap = 24.0f;
+    constexpr float timeDragPixelsPerDoubling = isTouchUi ? 60.0f : 40.0f;
+    // Less gain reduction swinging in than this in the window, and the
+    // times have nothing in the picture to be measured from.
+    constexpr float minimumSwingDb = 0.5f;
+
     // A key's coloured square and its name, left to right along `row`.
     // `line`: drawn as a short line, for what the picture draws as one.
     void drawKey (juce::Graphics& g, juce::Rectangle<float>& row, juce::Colour colour, const juce::String& name, bool line = false)
@@ -434,11 +451,16 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     const auto area = plotArea();
     g.setFont (uiFont (fonts::small));
 
+    // Every other label where the window has cut the picture short and
+    // they would run into each other.
+    const auto crowded = levelToY (-12.0f) - levelToY (0.0f) < 15.0f;
     for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
     {
         const auto y = levelToY (db);
         g.setColour (grid);
         g.drawHorizontalLine ((int) y, area.getX(), area.getRight());
+        if (crowded && juce::roundToInt (db) % 24 != 0)
+            continue;
         g.setColour (text);
         g.drawText (juce::String ((int) db), juce::Rectangle<float> (area.getX() - 26.0f, y - 7.0f, 24.0f, 14.0f),
                     juce::Justification::centredRight);
@@ -454,6 +476,8 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         const auto status = source != nullptr ? source->getStatus() : juce::String();
         g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), area,
                     juce::Justification::centred);
+        // The settings can still be set with nothing to show them against.
+        paintHandles (g);
         return;
     }
 
@@ -531,6 +555,8 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     drawKey (g, legend, reductionColour, TRANS ("Gain reduction") + " " + juce::String (-most, 1) + " dB");
     if (! overlayDb.empty())
         drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
+
+    paintHandles (g);
 }
 
 void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
@@ -714,6 +740,199 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
         drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
 }
 
+void DynamicsPreviewGraph::setHandles (DynamicsHandles h)
+{
+    handles = std::move (h);
+    repaint();
+}
+
+bool DynamicsPreviewGraph::handlesUsable() const
+{
+    return ! detailed && (handles.isAvailable == nullptr || handles.isAvailable());
+}
+
+PreviewHandle* DynamicsPreviewGraph::handleFor (Grab grab)
+{
+    auto* handle = grab == Grab::threshold ? &handles.threshold
+                 : grab == Grab::attack    ? &handles.attack
+                 : grab == Grab::release   ? &handles.release
+                                           : nullptr;
+    return handle != nullptr && *handle ? handle : nullptr;
+}
+
+float DynamicsPreviewGraph::thresholdY() const
+{
+    return handles.threshold ? levelToY (handles.threshold.value()) : plotArea().getY();
+}
+
+std::pair<double, double> DynamicsPreviewGraph::timeAnchors() const
+{
+    const auto from = window.fromSeconds, to = window.toSeconds;
+    // With no reduction to measure from: the window's first beat, and
+    // halfway on.
+    std::pair<double, double> anchors { from, from + (to - from) * 0.5 };
+    if (shown.reductionDb.empty() || shown.step <= 0 || shown.sampleRate <= 0.0)
+        return anchors;
+
+    // From the gain reduction drawn above: the span it takes to swing in
+    // to its deepest in the window is the attack's work, and the recovery
+    // after that the release's. So the attack is measured from where that
+    // swing starts and the release from its deepest point, and each span
+    // lies over the part of the picture it shapes.
+    const auto stepSeconds = (double) shown.step / shown.sampleRate;
+    const auto size = (int) shown.reductionDb.size();
+    const auto indexOf = [&] (double seconds) { return juce::jlimit (0, size, (int) std::ceil ((seconds - shown.startSeconds) / stepSeconds)); };
+    const auto first = indexOf (from), end = indexOf (to);
+    if (end - first < 2)
+        return anchors;
+
+    auto deepest = first;
+    for (auto i = first; i < end; ++i)
+        if (shown.reductionDb[(size_t) i] > shown.reductionDb[(size_t) deepest])
+            deepest = i;
+    auto least = shown.reductionDb[(size_t) first];
+    for (auto i = first; i <= deepest; ++i)
+        least = std::min (least, shown.reductionDb[(size_t) i]);
+    const auto swing = shown.reductionDb[(size_t) deepest] - least;
+    if (swing < minimumSwingDb)
+        return anchors;
+
+    // The swing starts where it last stood near its foot.
+    auto onset = deepest;
+    while (onset > first && shown.reductionDb[(size_t) onset - 1] > least + swing * 0.1f)
+        --onset;
+    if (onset > first)
+        --onset;
+
+    const auto timeOf = [&] (int i) { return shown.startSeconds + stepSeconds * (double) i; };
+    return { timeOf (onset), timeOf (deepest) };
+}
+
+std::optional<juce::Point<float>> DynamicsPreviewGraph::timeHandlePosition (Grab grab) const
+{
+    const auto& handle = grab == Grab::attack ? handles.attack : handles.release;
+    if ((grab != Grab::attack && grab != Grab::release) || ! handle || ! hasWindow)
+        return std::nullopt;
+
+    const auto area = plotArea();
+    const auto anchors = timeAnchors();
+    const auto from = grab == Grab::attack ? anchors.first : anchors.second;
+    const auto x = juce::jlimit (area.getX(), area.getRight(), timeToX (from + handle.value() * 0.001));
+    // The attack's row above the release's, both clear of the top edge.
+    const auto y = area.getY() + (grab == Grab::attack ? timeRowY : timeRowY + timeRowGap);
+    return juce::Point<float> { x, y };
+}
+
+DynamicsPreviewGraph::Grab DynamicsPreviewGraph::grabAt (juce::Point<float> position) const
+{
+    if (! handlesUsable())
+        return Grab::none;
+
+    // The round handles first: they sit on the plot, and a line across all
+    // of it would otherwise take every press near one.
+    auto closest = Grab::none;
+    auto closestDistance = handleGrabRadius;
+    for (const auto grab : { Grab::attack, Grab::release })
+        if (const auto at = timeHandlePosition (grab))
+            if (const auto distance = at->getDistanceFrom (position); distance < closestDistance)
+            {
+                closest = grab;
+                closestDistance = distance;
+            }
+    if (closest != Grab::none)
+        return closest;
+
+    const auto area = plotArea();
+    if (handles.threshold && position.x >= area.getX() - 4.0f && position.x <= area.getRight() + 8.0f
+        && std::abs (position.y - thresholdY()) <= lineGrabDistance)
+        return Grab::threshold;
+    return Grab::none;
+}
+
+void DynamicsPreviewGraph::paintHandles (juce::Graphics& g)
+{
+    if (! handlesUsable())
+        return;
+
+    const auto area = plotArea();
+    const auto active = [this] (Grab grab) { return grab == dragged || (dragged == Grab::none && grab == hovered); };
+
+    if (handles.threshold)
+    {
+        const auto y = thresholdY();
+        const auto on = active (Grab::threshold);
+        g.setColour (thresholdColour.withAlpha (on ? 1.0f : 0.8f));
+        if (on)
+            g.fillRect (juce::Rectangle<float> (area.getX(), y - 1.0f, area.getWidth(), 2.0f));
+        else
+        {
+            const float dashes[] { 6.0f, 4.0f };
+            g.drawDashedLine ({ area.getX(), y, area.getRight(), y }, dashes, 2, 1.0f);
+        }
+        // A grip at the right, so the line looks like the thing it is to drag.
+        g.fillRoundedRectangle (juce::Rectangle<float> (14.0f, on ? 8.0f : 6.0f).withCentre ({ area.getRight() + 2.0f, y }), 2.0f);
+        // Its value over it at the right, on a backing so the levels under
+        // it do not scramble it.
+        g.setFont (uiFont (fonts::small, juce::Font::bold));
+        const auto value = handles.threshold.valueText != nullptr ? handles.threshold.valueText() : juce::String();
+        const auto valueWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), value) + 8.0f;
+        const auto label = juce::Rectangle<float> (area.getRight() - 8.0f - valueWidth, y - 17.0f, valueWidth, 15.0f);
+        g.setColour (background.withAlpha (0.75f));
+        g.fillRoundedRectangle (label, 2.0f);
+        g.setColour (thresholdColour);
+        g.drawText (value, label, juce::Justification::centred);
+    }
+
+    const auto anchors = timeAnchors();
+    for (const auto grab : { Grab::attack, Grab::release })
+    {
+        const auto at = timeHandlePosition (grab);
+        if (! at)
+            continue;
+        const auto colour = grab == Grab::attack ? attackColour : releaseColour;
+        const auto startX = juce::jlimit (area.getX(), area.getRight(),
+                                          timeToX (grab == Grab::attack ? anchors.first : anchors.second));
+        const auto on = active (grab);
+
+        // The span: from where it is measured to the handle, with a tick at
+        // its start.
+        g.setColour (colour.withAlpha (on ? 1.0f : 0.85f));
+        g.fillRect (juce::Rectangle<float> (startX, at->y - 1.0f, std::max (1.0f, at->x - startX), 2.0f));
+        g.fillRect (juce::Rectangle<float> (startX - 1.0f, at->y - 6.0f, 2.0f, 12.0f));
+
+        g.setColour (colour.withAlpha (on ? 0.35f : 0.2f));
+        g.fillEllipse (juce::Rectangle<float> (handleRadius * 3.0f, handleRadius * 3.0f).withCentre (*at));
+        g.setColour (colour);
+        g.fillEllipse (juce::Rectangle<float> (handleRadius * 2.0f, handleRadius * 2.0f).withCentre (*at));
+        g.setColour (background);
+        g.setFont (uiFont (fonts::small, juce::Font::bold));
+        g.drawText (grab == Grab::attack ? "A" : "R", juce::Rectangle<float> (handleRadius * 2.0f, handleRadius * 2.0f).withCentre (*at),
+                    juce::Justification::centred);
+    }
+
+    // What the pointer has, spelled out, as the EQ says its band's: at the
+    // plot's bottom left, away from the top where the handles are and a
+    // finger on one would cover it.
+    const auto shownGrab = dragged != Grab::none ? dragged : hovered;
+    if (auto* handle = handleFor (shownGrab))
+    {
+        // The knobs' names, which stay English as every parameter name does.
+        const juce::String name = shownGrab == Grab::threshold ? "Threshold"
+                                : shownGrab == Grab::attack    ? "Attack"
+                                                               : "Release";
+        const auto description = name + "  " + (handle->valueText != nullptr ? handle->valueText() : juce::String());
+        g.setFont (uiFont (fonts::normal, juce::Font::bold));
+        const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), description) + 14.0f;
+        const auto box = juce::Rectangle<float> (area.getX() + 4.0f, area.getBottom() - 24.0f, width, 20.0f);
+        g.setColour (background.withAlpha (0.85f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (shownGrab == Grab::threshold ? thresholdColour
+                   : shownGrab == Grab::attack    ? attackColour
+                                                  : releaseColour);
+        g.drawText (description, box, juce::Justification::centred);
+    }
+}
+
 void DynamicsPreviewGraph::zoomAround (float x, double factor)
 {
     if (detail.input.empty())
@@ -733,10 +952,43 @@ void DynamicsPreviewGraph::mouseDown (const juce::MouseEvent& e)
 {
     dragFromX = e.position.x;
     dragViewFrom = viewFrom;
+
+    dragged = grabAt (e.position);
+    if (auto* handle = handleFor (dragged))
+    {
+        dragStartValue = handle->value();
+        dragGrabOffset = dragged == Grab::threshold ? thresholdY() - e.position.y : 0.0f;
+        if (handle->beginGesture != nullptr)
+            handle->beginGesture();
+        repaint();
+    }
 }
 
 void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
 {
+    if (auto* handle = handleFor (dragged); handle != nullptr && handlesUsable())
+    {
+        float value = 0.0f;
+        if (dragged == Grab::threshold)
+        {
+            // Where the pointer is, less where on the line it took hold, so
+            // a grab a few pixels off the line does not jump it there.
+            const auto area = plotArea();
+            value = juce::jmap (e.position.y + dragGrabOffset, area.getBottom(), area.getY(), floorDb, 0.0f);
+        }
+        else
+        {
+            // Times by ratio, not by the axis: the half bar is about a
+            // second across, so a pixel there is a few milliseconds, coarser
+            // than an attack is set in. Sideways by this much doubles or
+            // halves it, as fine at 1 ms as at 100.
+            value = dragStartValue * std::exp2 ((e.position.x - dragFromX) / timeDragPixelsPerDoubling);
+        }
+        handle->setValue (juce::jlimit (handle->minimum, handle->maximum, value));
+        repaint();
+        return;
+    }
+
     if (! detailed || detail.input.empty())
         return;
     const auto span = viewTo - viewFrom;
@@ -748,8 +1000,55 @@ void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
     repaint();
 }
 
-void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent&)
+void DynamicsPreviewGraph::mouseUp (const juce::MouseEvent& e)
 {
+    if (auto* handle = handleFor (dragged); handle != nullptr && handle->endGesture != nullptr && handlesUsable())
+        handle->endGesture();
+    dragged = Grab::none;
+    hovered = grabAt (e.position);
+    repaint();
+}
+
+void DynamicsPreviewGraph::mouseMove (const juce::MouseEvent& e)
+{
+    if (const auto now = grabAt (e.position); now != hovered)
+    {
+        hovered = now;
+        setMouseCursor (now == Grab::threshold ? juce::MouseCursor::UpDownResizeCursor
+                        : now != Grab::none    ? juce::MouseCursor::LeftRightResizeCursor
+                                               : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void DynamicsPreviewGraph::mouseExit (const juce::MouseEvent&)
+{
+    if (hovered != Grab::none)
+    {
+        hovered = Grab::none;
+        repaint();
+    }
+}
+
+void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    // On a handle: its default, as a knob's double-click gives. Inside the
+    // gesture the press that made this a double-click began, so it is one
+    // undo step with it.
+    if (auto* handle = handleFor (grabAt (e.position)); handle != nullptr && handlesUsable())
+    {
+        if (const auto value = handle->defaultValue != nullptr ? handle->defaultValue() : std::nullopt)
+        {
+            if (handle->beginGesture != nullptr)
+                handle->beginGesture();
+            handle->setValue (juce::jlimit (handle->minimum, handle->maximum, *value));
+            if (handle->endGesture != nullptr)
+                handle->endGesture();
+            repaint();
+        }
+        return;
+    }
+
     if (! detailed)
         return;
     viewHeld = false;

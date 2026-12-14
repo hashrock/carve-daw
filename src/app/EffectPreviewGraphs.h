@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -50,6 +51,33 @@ public:
 };
 
 //==============================================================================
+// One of a dynamics effect's settings, as its preview lets the user drag it:
+// read and written in the picture's own unit (dB for a threshold,
+// milliseconds for a time), through the same gestures a knob makes, so a drag
+// undoes, automates and marks the song edited as a knob's turn does. Built
+// by the window's owner from the effect's parameters (createEffectGraph); an
+// empty `value` means the effect has no such setting.
+struct PreviewHandle
+{
+    std::function<float()> value;
+    std::function<void (float)> setValue;   // within [minimum, maximum]
+    std::function<void()> beginGesture, endGesture;
+    std::function<std::optional<float>()> defaultValue;
+    std::function<juce::String()> valueText;   // the parameter's own, with its unit
+    float minimum = 0.0f, maximum = 1.0f;
+
+    explicit operator bool() const  { return value != nullptr && setValue != nullptr; }
+};
+
+struct DynamicsHandles
+{
+    PreviewHandle threshold, attack, release;
+
+    // False once the effect has left the song: nothing above is called then.
+    std::function<bool()> isAvailable;
+};
+
+//==============================================================================
 // A dynamics effect over the half bar holding the playhead
 // (plugins::dynamicsWindowAt), close enough to see one kick's transient and
 // the attack biting into it: the input's level (filled), the output's (a
@@ -64,6 +92,13 @@ public:
 // before the last knob move (or what the Pin button holds). The wheel zooms
 // it, from a few milliseconds to all that is rendered, and a drag scrolls;
 // a double-click goes back to the half bar at the playhead.
+//
+// With handles (setHandles), the graph view is also where the threshold and
+// the times are set: the threshold a line across the level axis, dragged up
+// and down; the attack a span from where the deepest gain reduction in the
+// window starts to swing in, and the release one from where it is deepest,
+// each with a handle at its end dragged sideways. A double-click on one puts
+// it back to its default.
 class DynamicsPreviewGraph : public juce::Component,
                              public PreviewModes,
                              private juce::Timer,
@@ -91,10 +126,21 @@ public:
     // The detail view's stretch, song seconds; it then stays there.
     void showDetail (double fromSeconds, double toSeconds);
 
+    // The settings the graph view lets the user drag.
+    void setHandles (DynamicsHandles);
+
+    // Which handle is under the pointer: for the playground's pictures of
+    // one held.
+    enum class Grab { none, threshold, attack, release };
+    void showHover (Grab g)  { hovered = g; repaint(); }
+
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMagnify (const juce::MouseEvent&, float scale) override;
@@ -117,6 +163,19 @@ private:
     // The most of `values` over the steps in song seconds [from, to): a
     // pixel's peak. Nothing when no step falls there.
     std::optional<float> peakOver (const std::vector<float>& values, double from, double to) const;
+
+    // The handles: whether there are any to use now, the one a handle is,
+    // where each is drawn, and which is at a point.
+    bool handlesUsable() const;
+    PreviewHandle* handleFor (Grab);
+    float thresholdY() const;
+    // Song seconds the attack and the release are measured from: where the
+    // window's deepest gain reduction starts to swing in, and where it is
+    // deepest.
+    std::pair<double, double> timeAnchors() const;
+    std::optional<juce::Point<float>> timeHandlePosition (Grab) const;
+    Grab grabAt (juce::Point<float>) const;
+    void paintHandles (juce::Graphics&);
 
     PreviewParameters parameters;
     std::shared_ptr<EffectPreviewFeed> source;
@@ -158,6 +217,10 @@ private:
     float dragFromX = 0.0f;
     double dragViewFrom = 0.0;
     juce::TextButton pinButton;
+
+    DynamicsHandles handles;
+    Grab hovered = Grab::none, dragged = Grab::none;
+    float dragStartValue = 0.0f, dragGrabOffset = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicsPreviewGraph)
 };

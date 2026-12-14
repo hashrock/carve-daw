@@ -1,5 +1,7 @@
 #include "EffectGraphs.h"
 
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "AudioDevices.h"
@@ -760,6 +762,54 @@ namespace
         return { std::make_unique<DuckerGraph> (std::move (source)), DuckerGraph::preferredHeight };
     }
 
+    // The handles a dynamics preview draws, on the parameters its type's
+    // row names (plugins::PreviewHandleIndices), through the same calls a
+    // knob makes (EngineKnobParameter): a gesture, then the value.
+    DynamicsHandles dynamicsHandles (const std::shared_ptr<plugins::EffectTarget>& target,
+                                     const plugins::PreviewHandleIndices& indices)
+    {
+        DynamicsHandles made;
+        made.isAvailable = [target] { return target->isInSong(); };
+
+        const auto handleOn = [&target] (int index, bool asGain)
+        {
+            PreviewHandle handle;
+            if (index < 0 || (size_t) index >= target->getNumParameters())
+                return handle;
+
+            // The picture's unit from the parameter's, and back.
+            const auto toShown = [asGain] (float v) { return asGain ? juce::Decibels::gainToDecibels (v) : v; };
+            const auto fromShown = [asGain] (float v) { return asGain ? juce::Decibels::decibelsToGain (v) : v; };
+            const auto parameter = [target, index]() -> plugins::Parameter& { return target->getParameter ((size_t) index); };
+
+            const auto range = parameter().getValueRange();
+            handle.minimum = toShown (range.getStart());
+            handle.maximum = toShown (range.getEnd());
+            handle.value = [parameter, toShown] { return toShown (parameter().getCurrentValue()); };
+            handle.setValue = [parameter, fromShown] (float v)
+            {
+                auto& p = parameter();
+                const auto r = p.getValueRange();
+                p.setParameter (juce::jlimit (r.getStart(), r.getEnd(), fromShown (v)), juce::sendNotification);
+            };
+            handle.beginGesture = [parameter] { parameter().parameterChangeGestureBegin(); };
+            handle.endGesture = [parameter] { parameter().parameterChangeGestureEnd(); };
+            handle.defaultValue = [parameter, toShown]() -> std::optional<float>
+            {
+                if (const auto d = parameter().getDefaultValue())
+                    return toShown (*d);
+                return std::nullopt;
+            };
+            handle.valueText = [parameter] { return parameter().getCurrentValueAsStringWithLabel(); };
+            return handle;
+        };
+
+        made.threshold = handleOn (indices.threshold, indices.thresholdIsGain);
+        made.attack = handleOn (indices.attack, false);
+        made.release = handleOn (indices.release, false);
+        return made;
+    }
+
     const std::vector<GraphRow>& getGraphTable()
     {
         static const std::vector<GraphRow> table
@@ -813,15 +863,27 @@ namespace
 
         void resized() override
         {
+            // Given less than the pictures want (a window short of room),
+            // each gives up its share, so the lower one is not cut off.
+            int total = 0;
+            for (auto& part : parts)
+                total += part.second;
+            const auto scale = total > getHeight() && total > 0 ? (float) getHeight() / (float) total : 1.0f;
+
+            const juce::ScopedValueSetter<bool> placing (layingOut, true);
             auto area = getLocalBounds();
-            for (auto& [graph, height] : parts)
-                graph->setBounds (area.removeFromTop (height));
+            for (size_t i = 0; i < parts.size(); ++i)
+            {
+                auto& [graph, height] = parts[i];
+                graph->setBounds (i + 1 == parts.size() ? area : area.removeFromTop (juce::roundToInt ((float) height * scale)));
+            }
         }
 
     private:
         void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
         {
-            if (! wasResized)
+            // Only a picture's own change of view, not what resized() gave it.
+            if (! wasResized || layingOut)
                 return;
             int total = 0;
             bool changed = false;
@@ -839,6 +901,7 @@ namespace
         }
 
         std::vector<std::pair<std::unique_ptr<juce::Component>, int>> parts;
+        bool layingOut = false;
     };
 } // namespace
 
@@ -870,9 +933,9 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
                 current[i] = target->getParameter (i).getCurrentValue();
             return current;
         };
-        auto previewed = std::make_unique<PreviewedGraph> (
-            std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer()),
-            context.preview, true);
+        auto dynamics = std::make_unique<DynamicsPreviewGraph> (std::move (values), context.preview, effect->makePreviewer());
+        dynamics->setHandles (dynamicsHandles (target, effect->previewHandles));
+        auto previewed = std::make_unique<PreviewedGraph> (std::move (dynamics), context.preview, true);
         const auto previewHeight = previewed->getPreferredHeight (DynamicsPreviewGraph::preferredHeight);
         EffectGraph preview { std::move (previewed), previewHeight, target };
         if (! graph)
