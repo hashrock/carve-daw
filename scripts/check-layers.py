@@ -67,7 +67,7 @@ EXCEPTIONS = {
        for name in ["SignalPathChecks.h", "DuckerCheck.h", "ReinitialiseCheck.h", "DryReplayCheck.h", "WavetableAnalysis.h",
                     "VideoExportCheck.h", "PresetAudition.h", "UtauResynthesis.h", "UtauMemoryBench.h",
                     "EnglishSinging.h", "CorePlaybackCheck.h", "CoreExportCheck.h", "WebGenerators.h", "RustPortsCheck.h",
-                    "NativeEffectsCheck.h"]},
+                    "NativeEffectsCheck.h", "ReloadBench.h"]},
 }
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^">]+)[">]')

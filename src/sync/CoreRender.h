@@ -241,7 +241,7 @@ public:
     // as if it were on, so its window shows what it would do.
     struct Request
     {
-        juce::String coreSong;   // JSON
+        std::shared_ptr<const CoreSong> coreSong;
         juce::String effectId, overlayTrackId;
         std::optional<model::Song> song;   // a copy of its own, for the host
         bool hasSingers = false;   // with notes still to synthesise
@@ -314,6 +314,15 @@ public:
     void startOver();
     // What the last load left out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }
+    // Where the last load's time went, in ms: the song made from the model
+    // for carve-core, handing it over (makeCarveSong), carve-core preparing
+    // the arrangement and handing that to the device (carve-render
+    // --bench-reload, and the app's CARVE_PERF lines).
+    struct LoadTimes
+    {
+        double convert = 0.0, handOver = 0.0, prepare = 0.0, replace = 0.0;
+    };
+    const LoadTimes& getLoadTimes() const  { return loadTimes; }
 
     void play();
     void stop();
@@ -385,6 +394,7 @@ private:
     std::optional<model::Song> song;
     Listening listening;
     juce::StringArray skipped;
+    LoadTimes loadTimes;
     bool playing = false;
     bool looping = false;
     double loopStart = 0.0, loopEnd = 0.0;

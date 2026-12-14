@@ -15,6 +15,7 @@ use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
+use crate::ffi_song::CarveSong;
 use crate::ffi_util::{guard, read_str};
 use crate::instruments::hosted::CarveInstrumentHost;
 use crate::preview::{self, Prepared, Preview};
@@ -45,6 +46,34 @@ pub extern "C" fn carve_preview_new(
             let song: serde_json::Value = serde_json::from_str(read_str(song_json)?).map_err(|e| e.to_string())?;
             let overlay = if overlay_track_id.is_null() { None } else { Some(read_str(overlay_track_id)?) };
             let plan = preview::plan(&song, read_str(effect_id)?, overlay.filter(|o| !o.is_empty()))?;
+            // SAFETY: the caller passes a valid table or null.
+            let host = unsafe { host.as_ref() };
+            let prepared = preview::prepare_hosted(plan, host)?;
+            Ok(Box::into_raw(Box::new(CarvePreview { prepared: Some(prepared), preview: None, played: None })))
+        },
+        err,
+        err_len,
+    )
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// `carve_preview_new` for a song handed over as structs (ffi_song.rs):
+/// what the app previews. The song stays the caller's.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_preview_new_song(
+    song: *const CarveSong,
+    effect_id: *const c_char,
+    overlay_track_id: *const c_char,
+    host: *const CarveInstrumentHost,
+    err: *mut c_char,
+    err_len: usize,
+) -> *mut CarvePreview {
+    guard(
+        || {
+            // SAFETY: the caller passes a live song or null.
+            let song = unsafe { song.as_ref() }.ok_or("null song")?;
+            let overlay = if overlay_track_id.is_null() { None } else { Some(read_str(overlay_track_id)?) };
+            let plan = preview::plan_song(&song.song, read_str(effect_id)?, overlay.filter(|o| !o.is_empty()))?;
             // SAFETY: the caller passes a valid table or null.
             let host = unsafe { host.as_ref() };
             let prepared = preview::prepare_hosted(plan, host)?;

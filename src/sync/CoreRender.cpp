@@ -17,6 +17,7 @@
 #include "base/RealtimeScope.h"
 #include "carve_effects.h"
 #include "carve_engine.h"
+#include "carve_song.h"
 #include "InstrumentTypes.h"
 #include "CoreSong.h"
 #include "plugins/BreakPlugin.h"
@@ -1037,11 +1038,19 @@ namespace
 
     // The song carve-core plays, from the model and the instances kept for
     // its plugins' model ids (ModelInstances).
-    juce::var toCoreSong (const model::Song& song, double sampleRate, const Listening& listening,
-                          juce::StringArray& skipped)
+    CoreSong toCoreSong (const model::Song& song, double sampleRate, const Listening& listening,
+                         juce::StringArray& skipped)
     {
         ModelInstances instances (song);
         return coreSongOf (song, sampleRate, listening, instances, skipped);
+    }
+
+    // The song as carve-core holds it (makeCarveSong), freed when it goes.
+    using CarveSongPtr = std::unique_ptr<CarveSong, decltype (&carve_song_free)>;
+
+    CarveSongPtr handOver (const CoreSong& song, juce::String& error)
+    {
+        return { makeCarveSong (song, error), &carve_song_free };
     }
 }
 
@@ -1096,12 +1105,15 @@ std::optional<CoreRender> renderWithCore (const model::Song& song, double sample
         return std::nullopt;
     }
     char err[512] {};
-    // CARVE_DUMP_SONG=<file>: the song as carve-core is given it, to read.
+    // CARVE_DUMP_SONG=<file>: the song as carve-core is given it, to read
+    // (written as a JSON song, carve-core/src/song.rs).
     if (auto* dump = std::getenv ("CARVE_DUMP_SONG"))
-        juce::File (juce::String::fromUTF8 (dump)).replaceWithText (juce::JSON::toString (coreSong));
-    if (carve_engine_load (engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
+        juce::File (juce::String::fromUTF8 (dump)).replaceWithText (juce::JSON::toString (coreSongJson (coreSong)));
+    const auto handed = handOver (coreSong, error);
+    if (handed == nullptr || carve_engine_load_song (engine, handed.get(), err, sizeof (err)) != 0)
     {
-        error = err;
+        if (handed != nullptr)
+            error = err;
         carve_engine_audio_free (audio);
         carve_engine_free (engine);
         return std::nullopt;
@@ -1139,60 +1151,55 @@ namespace
     // busses in it. A send to a return left out goes; a sidechain on a track
     // left out hears nothing, as in tracktion. Without the master's
     // plugins, no master effects and the master fader at 0 dB.
-    void keepOnly (juce::var& coreSong, const std::set<juce::String>& included, bool masterPlugins)
+    void keepOnly (CoreSong& coreSong, const std::set<juce::String>& included, bool masterPlugins)
     {
-        auto* root = coreSong.getDynamicObject();
         auto in = [&] (const juce::String& id) { return included.count (id) > 0; };
 
         juce::StringArray groups, returns;
-        juce::Array<juce::var> keptGroups, keptReturns, keptTracks;
-        for (const auto& group : *coreSong["groups"].getArray())
-            if (in ("group:" + group["id"].toString()))
+        std::vector<CoreBus> keptGroups, keptReturns;
+        std::vector<CoreTrack> keptTracks;
+        for (auto& group : coreSong.groups)
+            if (in ("group:" + group.id))
             {
-                groups.add (group["id"].toString());
-                keptGroups.add (group);
+                groups.add (group.id);
+                keptGroups.push_back (std::move (group));
             }
-        for (const auto& ret : *coreSong["returns"].getArray())
-            if (in ("return:" + ret["id"].toString()))
+        for (auto& ret : coreSong.returns)
+            if (in ("return:" + ret.id))
             {
-                returns.add (ret["id"].toString());
-                keptReturns.add (ret);
+                returns.add (ret.id);
+                keptReturns.push_back (std::move (ret));
             }
-        for (const auto& track : *coreSong["tracks"].getArray())
+        for (auto& track : coreSong.tracks)
         {
-            const auto group = track["group"].toString();
-            const bool kept = group.isNotEmpty() ? groups.contains (group) : in (track["id"].toString());
+            const bool kept = track.group.isNotEmpty() ? groups.contains (track.group) : in (track.id);
             if (! kept)
                 continue;
-            juce::Array<juce::var> sends;
-            for (const auto& send : *track["sends"].getArray())
-                if (returns.contains (send["to"].toString()))
-                    sends.add (send);
-            track.getDynamicObject()->setProperty ("sends", sends);
-            keptTracks.add (track);
+            std::erase_if (track.sends, [&returns] (const CoreSend& send) { return ! returns.contains (send.to); });
+            keptTracks.push_back (std::move (track));
         }
-        root->setProperty ("tracks", keptTracks);
-        root->setProperty ("groups", keptGroups);
-        root->setProperty ("returns", keptReturns);
+        coreSong.tracks = std::move (keptTracks);
+        coreSong.groups = std::move (keptGroups);
+        coreSong.returns = std::move (keptReturns);
         if (! masterPlugins)
         {
-            root->setProperty ("masterEffects", juce::Array<juce::var>());
-            root->setProperty ("masterVolumeDb", 0.0);
+            coreSong.masterEffects.clear();
+            coreSong.masterVolumeDb = 0.0;
         }
     }
 
     // tracktion's tracksToDo by the names the song gives them: a
     // generator's id, "group:<id>" or "return:<id>".
     // Every track of `coreSong` by those names: an export of them all.
-    std::set<juce::String> allTrackIdsOf (const juce::var& coreSong)
+    std::set<juce::String> allTrackIdsOf (const CoreSong& coreSong)
     {
         std::set<juce::String> ids;
-        for (const auto& group : *coreSong["groups"].getArray())
-            ids.insert ("group:" + group["id"].toString());
-        for (const auto& ret : *coreSong["returns"].getArray())
-            ids.insert ("return:" + ret["id"].toString());
-        for (const auto& track : *coreSong["tracks"].getArray())
-            ids.insert (track["id"].toString());
+        for (const auto& group : coreSong.groups)
+            ids.insert ("group:" + group.id);
+        for (const auto& ret : coreSong.returns)
+            ids.insert ("return:" + ret.id);
+        for (const auto& track : coreSong.tracks)
+            ids.insert (track.id);
         return ids;
     }
 }
@@ -1218,7 +1225,7 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
         juce::Logger::writeToLog ("Exported without what carve-core does not carry: " + skipped.joinIntoString ("; "));
 
     keepOnly (coreSong, params.tracks ? *params.tracks : allTrackIdsOf (coreSong), params.useMasterPlugins);
-    if (params.checkNodesForAudio && coreSong["tracks"].getArray()->isEmpty())
+    if (params.checkNodesForAudio && coreSong.tracks.empty())
     {
         error = TRANS ("Didn't find any audio to render");
         return nullptr;
@@ -1236,7 +1243,10 @@ std::unique_ptr<CoreExport> CoreExport::prepare (const CoreExportRequest& params
         return nullptr;
     }
     char err[512] {};
-    if (carve_engine_load (out->engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
+    const auto handed = handOver (coreSong, error);
+    if (handed == nullptr)
+        return nullptr;
+    if (carve_engine_load_song (out->engine, handed.get(), err, sizeof (err)) != 0)
     {
         error = err;
         return nullptr;
@@ -1356,8 +1366,10 @@ std::unique_ptr<CoreAnalysis> CoreAnalysis::prepare (const model::Song& song, do
     waitForVoiceRenders (song, 300000);
 
     char err[512] {};
-    analysis->handle = carve_analysis_new (juce::JSON::toString (coreSong, true).toRawUTF8(), &analysis->host->table,
-                                           err, sizeof (err));
+    const auto handed = handOver (coreSong, error);
+    if (handed == nullptr)
+        return nullptr;
+    analysis->handle = carve_analysis_new_song (handed.get(), &analysis->host->table, err, sizeof (err));
     if (analysis->handle == nullptr)
     {
         error = err;
@@ -1420,32 +1432,23 @@ CorePreview::Request CorePreview::request (const model::Song& song, const juce::
         if (hosted (plugins::LiveShared::effectKey (effect.getId())))
             externalEffects.insert (effect.getId());
     });
-    const auto withoutExternal = [&externalEffects] (const juce::var& effects)
+    const auto withoutExternal = [&externalEffects] (std::vector<CorePluginSpec>& effects)
     {
-        juce::Array<juce::var> kept;
-        if (const auto* list = effects.getArray())
-            for (const auto& spec : *list)
-                if (externalEffects.count (spec["effect"].toString()) == 0)
-                    kept.add (spec);
-        return juce::var (kept);
+        std::erase_if (effects, [&externalEffects] (const CorePluginSpec& spec) { return externalEffects.count (spec.effect) > 0; });
     };
-    if (auto* object = coreSong.getDynamicObject())
+    for (auto& track : coreSong.tracks)
     {
-        for (const auto* list : { "tracks", "groups", "returns" })
-            if (auto* items = object->getProperty (list).getArray())
-                for (auto& item : *items)
-                    if (auto* o = item.getDynamicObject())
-                    {
-                        o->setProperty ("effects", withoutExternal (o->getProperty ("effects")));
-                        if (juce::String (list) == "tracks"
-                            && externalGenerators.count (o->getProperty ("id").toString()) > 0)
-                            o->setProperty ("instrument", juce::JSON::parse ("{\"type\": \"silence\"}"));
-                    }
-        object->setProperty ("masterEffects", withoutExternal (object->getProperty ("masterEffects")));
+        withoutExternal (track.effects);
+        if (externalGenerators.count (track.id) > 0)
+            track.instrument = CorePluginSpec { CARVE_PLUGIN_SILENCE };
     }
+    for (auto* busses : { &coreSong.groups, &coreSong.returns })
+        for (auto& bus : *busses)
+            withoutExternal (bus.effects);
+    withoutExternal (coreSong.masterEffects);
 
     Request r;
-    r.coreSong = juce::JSON::toString (coreSong, true);
+    r.coreSong = std::make_shared<const CoreSong> (std::move (coreSong));
     r.effectId = effectId;
     r.overlayTrackId = overlayTrackId;
     r.song = copy;
@@ -1470,8 +1473,11 @@ std::unique_ptr<CorePreview> CorePreview::prepare (const Request& r, juce::Strin
     std::unique_ptr<CorePreview> preview (new CorePreview());
     pointHostAt (preview->host->host, *r.song, sampleRate, false);
     char err[512] {};
-    preview->handle = carve_preview_new (r.coreSong.toRawUTF8(), r.effectId.toRawUTF8(), r.overlayTrackId.toRawUTF8(),
-                                         &preview->host->table, err, sizeof (err));
+    const auto handed = r.coreSong != nullptr ? handOver (*r.coreSong, error) : CarveSongPtr (nullptr, &carve_song_free);
+    if (handed == nullptr)
+        return nullptr;
+    preview->handle = carve_preview_new_song (handed.get(), r.effectId.toRawUTF8(), r.overlayTrackId.toRawUTF8(),
+                                              &preview->host->table, err, sizeof (err));
     if (preview->handle == nullptr)
     {
         error = err;
@@ -1706,15 +1712,29 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     }
 
     juce::StringArray left;
+    auto started = juce::Time::getMillisecondCounterHiRes();
+    auto lap = [&started]
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        return now - std::exchange (started, now);
+    };
+    LoadTimes times;
     const auto coreSong = toCoreSong (songToPlay, rate, listening, left);
     pointHostAt (host->host, songToPlay, rate, true);
+    times.convert = lap();
+    const auto handed = handOver (coreSong, error);
+    if (handed == nullptr)
+        return false;
+    times.handOver = lap();
 
     char err[512] {};
-    if (carve_engine_load (engine, juce::JSON::toString (coreSong, true).toRawUTF8(), err, sizeof (err)) != 0)
+    if (carve_engine_load_song (engine, handed.get(), err, sizeof (err)) != 0)
     {
         error = err;
         return false;
     }
+    carve_engine_load_times (engine, nullptr, &times.prepare, &times.replace);
+    loadTimes = times;
     skipped = left;
     return true;
 }

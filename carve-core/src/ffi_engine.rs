@@ -10,6 +10,7 @@
 use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::ffi_song::CarveSong;
 use crate::ffi_util::{guard, read_str};
 use crate::instruments::hosted::CarveInstrumentHost;
 use crate::player::{self, Player, SCRATCH, Session};
@@ -18,6 +19,9 @@ use crate::song::Song;
 pub struct CarveEngine {
     session: Session,
     rate: f64,
+    /// How long the last load took, in ms: reading the song, preparing the
+    /// arrangement, handing it over (`carve_engine_load_times`).
+    times: [f64; 3],
 }
 
 pub struct CarveEngineAudio {
@@ -39,7 +43,7 @@ pub extern "C" fn carve_engine_new(sample_rate: f64, host: *const CarveInstrumen
             let (controller, player) = player::new(SCRATCH);
             *audio = Box::into_raw(Box::new(CarveEngineAudio { player }));
             let session = Session::with_host(controller, sample_rate, SCRATCH, host);
-            Ok(Box::into_raw(Box::new(CarveEngine { session, rate: sample_rate })))
+            Ok(Box::into_raw(Box::new(CarveEngine { session, rate: sample_rate, times: [0.0; 3] })))
         },
         std::ptr::null_mut(),
         0,
@@ -52,7 +56,52 @@ pub extern "C" fn carve_engine_new(sample_rate: f64, host: *const CarveInstrumen
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_load(e: *mut CarveEngine, song_json: *const c_char, err: *mut c_char, err_len: usize) -> c_int {
     let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
-    guard(|| e.session.load(&Song::from_json(read_str(song_json)?)?).map(|_| ()), err, err_len).map_or(-1, |_| 0)
+    guard(
+        || {
+            let started = std::time::Instant::now();
+            let song = Song::from_json(read_str(song_json)?)?;
+            let read = started.elapsed().as_secs_f64() * 1000.0;
+            let (prepare, replace) = e.session.load_timed(&song)?;
+            e.times = [read, prepare, replace];
+            Ok(())
+        },
+        err,
+        err_len,
+    )
+    .map_or(-1, |_| 0)
+}
+
+/// `carve_engine_load` for a song handed over as structs (ffi_song.rs):
+/// what the app loads. The song stays the caller's. UI thread. 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_load_song(e: *mut CarveEngine, song: *const CarveSong, err: *mut c_char, err_len: usize) -> c_int {
+    let Some(e) = (unsafe { e.as_mut() }) else { return -1 };
+    guard(
+        || {
+            // SAFETY: the caller passes a live song or null.
+            let song = unsafe { song.as_ref() }.ok_or("null song")?;
+            let (prepare, replace) = e.session.load_timed(&song.song)?;
+            e.times = [0.0, prepare, replace];
+            Ok(())
+        },
+        err,
+        err_len,
+    )
+    .map_or(-1, |_| 0)
+}
+
+/// How long the last successful load took, in ms, into the three (any may
+/// be null): reading the song, preparing its arrangement, handing it to the
+/// audio half. For timing an edit (carve-render --bench-reload). UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_load_times(e: *mut CarveEngine, read: *mut f64, prepare: *mut f64, replace: *mut f64) {
+    let Some(e) = (unsafe { e.as_mut() }) else { return };
+    for (out, t) in [read, prepare, replace].into_iter().zip(e.times) {
+        // SAFETY: the caller passes doubles or nulls.
+        if let Some(out) = unsafe { out.as_mut() } {
+            *out = t;
+        }
+    }
 }
 
 /// The next load takes over nothing from the song playing now

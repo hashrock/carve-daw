@@ -590,6 +590,14 @@ void MainComponent::reloadCorePlayback()
         juce::Logger::writeToLog ("carve-core playback: " + error);
 
     perf::record ("core.reload", juce::Time::getMillisecondCounterHiRes() - started);
+    if (perf::enabled())
+    {
+        const auto& times = corePlayback->getLoadTimes();
+        perf::record ("core.reload.convert", times.convert);
+        perf::record ("core.reload.handover", times.handOver);
+        perf::record ("core.reload.prepare", times.prepare);
+        perf::record ("core.reload.replace", times.replace);
+    }
 }
 
 void MainComponent::checkForMissingMedia()

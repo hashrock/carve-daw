@@ -90,6 +90,11 @@ fn with_sidechain_sources(tracks: &[Value], start: Vec<usize>) -> Vec<usize> {
     kept
 }
 
+/// `plan` for a song handed over as structs (ffi_song.rs).
+pub fn plan_song(song: &Song, effect: &str, overlay: Option<&str>) -> Result<Plan, String> {
+    plan(&serde_json::to_value(song).map_err(|e| e.to_string())?, effect, overlay)
+}
+
 /// The song (as JSON) rewritten so that `tap` is what effect `effect` hears.
 /// `overlay`: a track id to keep and hand back beside it.
 pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, String> {
@@ -247,7 +252,11 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
         return Err(format!("no effect '{effect}' plays in the song"));
     }
 
-    let song = Song::from_json(&v.to_string())?;
+    // From the rewritten value as it stands, not written out and read
+    // again: a number serde_json writes shortest and reads back without
+    // float_roundtrip may come back an ulp off.
+    let song: Song = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    song.validate()?;
     // As the arrangement orders them: the tracks that play, then the muted
     // ones a sidechain hears. A muted overlay has no stem to show.
     let overlay = overlay.and_then(|o| song.tracks.iter().position(|t| t.id() == o && !t.mute));

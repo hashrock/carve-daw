@@ -19,6 +19,7 @@
 #include "CorePlaybackCheck.h"
 #include "ReinitialiseCheck.h"
 #include "NativeEffectsCheck.h"
+#include "ReloadBench.h"
 #include "RustPortsCheck.h"
 #include "WavetableAnalysis.h"
 #include "WebGenerators.h"
@@ -94,6 +95,8 @@ void printUsage()
                  "        the same for the instruments carve-core plays itself, with a song of each of them\n"
                  "        automated, then playback with live notes, stops, seeks, a loop and knobs turned;\n"
                  "        the folder gets that song as native-instruments.carve\n"
+                 "  carve-render --bench-reload [song.carve]\n"
+                 "        how long a reload after an edit takes, step by step (tests/ReloadBench.cpp)\n"
                  "  carve-render --check-dry-replay <song.carve>\n"
                  "        analyse the song in full and again from its tracks' dry signals (before the\n"
                  "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
@@ -660,6 +663,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-native-effects"                    ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-native-instruments"                ? juce::jlimit (1, 2, args.size())
+                           : args[0] == "--bench-reload"                            ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -729,6 +733,9 @@ int main (int argc, char* argv[])
     if (args[0] == "--check-native-instruments")
         return carve::test::runNativeInstrumentsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File())
              + carve::test::runNativeInstrumentsPlaybackCheck();
+
+    if (args[0] == "--bench-reload")
+        return carve::test::runReloadBench (args.size() > 1 ? resolveFile (args[1]) : juce::File());
 
     if (args[0] == "--check-dry-replay")
         return carve::test::runDryReplayCheck (resolveFile (args[1]));

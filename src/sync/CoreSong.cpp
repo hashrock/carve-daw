@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
+#include <string>
+#include <tuple>
 #include <limits>
 #include <map>
 #include <set>
@@ -53,7 +56,7 @@ namespace
 
     // The points of a generator's volume or pan curve, as carve-core's track
     // takes them: { beat, value, curve }, in time order.
-    juce::var automationOf (const model::Generator& generator, const char* target)
+    std::vector<CarveCurvePoint> automationOf (const model::Generator& generator, const char* target)
     {
         std::vector<model::AutomationPoint> points;
         for (const auto& lane : generator.getAutomationLanes())
@@ -63,9 +66,9 @@ namespace
         std::stable_sort (points.begin(), points.end(),
                           [] (const auto& a, const auto& b) { return a.getBeat() < b.getBeat(); });
 
-        juce::Array<juce::var> out;
+        std::vector<CarveCurvePoint> out;
         for (const auto& point : points)
-            out.add (object ({ { "beat", point.getBeat() }, { "value", point.getValue() }, { "curve", point.getCurve() } }));
+            out.push_back ({ point.getBeat(), (double) point.getValue(), (double) point.getCurve() });
         return out;
     }
 
@@ -147,8 +150,8 @@ namespace
     // (beats), length and offset (seconds), file }. A file tracktion would
     // stretch or repitch to the song -- one that says it is a loop, or what
     // note it is -- leaves the track out, with `why` saying so.
-    juce::var audioClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
-                            juce::String& why)
+    std::vector<CoreAudioClip> audioClipsOf (const model::Song& song, const model::Generator& generator,
+                                             const TempoSequence& tempo, juce::String& why)
     {
         // In the order a track keeps its clips: by start, the ones starting
         // together as they were added (ClipOwner's sortClips), which is the
@@ -161,7 +164,7 @@ namespace
         std::stable_sort (clips.begin(), clips.end(), [&] (const auto& a, const auto& b) { return startOf (a) < startOf (b); });
 
         const juce::SharedResourcePointer<model::AudioFormats> formats;
-        juce::Array<juce::var> out;
+        std::vector<CoreAudioClip> out;
         for (const auto& clip : clips)
         {
 
@@ -175,10 +178,7 @@ namespace
             const auto time = storedAs (storedAs ({ start, start + clip.getLengthSeconds() }));
             const auto file = why.isEmpty() ? wavFor (clip.getFile(), formats->readers, why)
                                             : juce::File();
-            out.add (object ({ { "start", tempo.toBeats (time.start) },
-                               { "length", time.length() },
-                               { "offset", clip.getOffsetSeconds() },
-                               { "file", file.getFullPathName() } }));
+            out.push_back ({ tempo.toBeats (time.start), time.length(), clip.getOffsetSeconds(), file.getFullPathName() });
         }
         return out;
     }
@@ -338,7 +338,7 @@ namespace
     // for it sits, and everything in it -- notes, controllers and SysEx
     // triggers alike -- as MIDI bytes, so that every instrument gets what it
     // would get from tracktion.
-    juce::var midiClipOf (const detail::CompiledClip& clip, const TempoSequence& tempo, double sampleRate)
+    CoreClip midiClipOf (const detail::CompiledClip& clip, const TempoSequence& tempo, double sampleRate)
     {
         // As tracktion placed a MIDI clip and read its start and end beats
         // back: through the tempo map, the clip, and back.
@@ -368,13 +368,16 @@ namespace
         // pairing note-ons with releases into notes would lose that order,
         // which instruments can hear -- and tracktion leaves out the
         // release of a note overlapped by another on its key.
-        juce::Array<juce::var> midi;
-        auto raw = [&] (double beat, const juce::MidiMessage& message)
+        CoreClip out;
+        out.start = start;
+        out.length = end - start;
+        out.midi.reserve ((size_t) events.size());
+        out.bytes.reserve ((size_t) events.size() * 3);
+        auto raw = [&out] (double beat, const juce::MidiMessage& message)
         {
-            juce::Array<juce::var> bytes;
-            for (int b = 0; b < message.getRawDataSize(); ++b)
-                bytes.add ((int) message.getRawData()[b]);
-            midi.add (object ({ { "beat", beat }, { "data", bytes } }));
+            const auto size = (std::uint32_t) message.getRawDataSize();
+            out.midi.push_back ({ beat, (std::uint32_t) out.bytes.size(), size });
+            out.bytes.insert (out.bytes.end(), message.getRawData(), message.getRawData() + size);
         };
 
         // What is held when the clip ends, as tracktion's ActiveNoteList
@@ -412,7 +415,7 @@ namespace
                 raw (lastSample - start, juce::MidiMessage::controllerEvent (ch, 64, 0));
             }
 
-        return object ({ { "start", start }, { "length", end - start }, { "notes", juce::Array<juce::var>() }, { "midi", midi } });
+        return out;
     }
 
     // A generator's clips, in the order tracktion merges them, which decides
@@ -420,8 +423,8 @@ namespace
     // start, and of clips starting together the one added last first
     // (CombiningNode::addInput puts a clip ahead of those that start where
     // it does). Added in playlist order.
-    juce::Array<juce::var> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
-                                        double sampleRate, const Listening& listening, CoreInstances& instances)
+    std::vector<CoreClip> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
+                                       double sampleRate, const Listening& listening, CoreInstances& instances)
     {
         // A singer's triggers name the notes its singer prepares: the pass
         // made last, unless something it reads has changed since
@@ -432,7 +435,7 @@ namespace
         const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer.utau, singer.vocalModel, audition,
                                                              audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
 
-        std::vector<juce::var> clips;
+        std::vector<CoreClip> clips;
         for (const auto& clip : compiled)
             clips.push_back (midiClipOf (clip, tempo, sampleRate));
 
@@ -440,21 +443,16 @@ namespace
         for (int c = (int) clips.size(); --c >= 0;)
             ordered.push_back (c);
         std::stable_sort (ordered.begin(), ordered.end(), [&] (int a, int b)
-                          { return (double) clips[(size_t) a]["start"] < (double) clips[(size_t) b]["start"]; });
+                          { return clips[(size_t) a].start < clips[(size_t) b].start; });
 
-        juce::Array<juce::var> out;
+        std::vector<CoreClip> out;
+        out.reserve (clips.size());
         for (auto index : ordered)
-            out.add (clips[(size_t) index]);
+            out.push_back (std::move (clips[(size_t) index]));
         return out;
     }
 
     //==============================================================================
-    // A double carve-core reads back as the same double (CorePlugin.h).
-    juce::var exact (double value)
-    {
-        return plugins::exactNumber (value);
-    }
-
     // What carve-core needs to play one of Carve's effects or instruments
     // itself (carve-core/src/native.rs): its type, the sidechain's wires,
     // what it reads beside its audio, and in "settings" its parameters'
@@ -467,14 +465,14 @@ namespace
     // tree (CoreRender.cpp, bind), so turning one changes nothing here. The settings are handed to a plugin that plays
     // on (native.rs, adopt), so a kick note moved while the song plays moves
     // the ducking with it.
-    void describeNative (juce::DynamicObject& spec, const plugins::NativePlugin& native, const juce::ValueTree& state,
+    void describeNative (CorePluginSpec& spec, const plugins::NativePlugin& native, const juce::ValueTree& state,
                          const model::Song& song, const TempoSequence& tempo, const Audition* audition,
                          const juce::String& generatorId, const juce::String& target, const model::Effect* effect,
                          const juce::String& sidechain)
     {
         const auto type = state[model::ids::type].toString();
-        spec.setProperty ("type", "native");
-        spec.setProperty ("plugin", type);
+        spec.kind = CARVE_PLUGIN_NATIVE;
+        spec.plugin = type;
 
         if (sidechain.isNotEmpty())
         {
@@ -483,64 +481,47 @@ namespace
             auto wires = plugins::sidechainWiresOf (state);
             if (wires.empty())
                 wires = plugins::guessSidechainWires (native.inputChannels);
-            juce::Array<juce::var> out;
+            spec.wires.emplace();
             for (const auto& w : wires)
-                out.add (juce::Array<juce::var> { w.source, w.dest });
-            spec.setProperty ("wires", out);
+                spec.wires->emplace_back (w.source, w.dest);
         }
         if (native.inputs != nullptr)
-            if (const auto inputs = native.inputs (sidechain.isNotEmpty()); ! inputs.empty())
-            {
-                juce::Array<juce::var> out;
-                for (auto v : inputs)
-                    out.add (exact (v));
-                spec.setProperty ("inputs", out);
-            }
+            for (const auto v : native.inputs (sidechain.isNotEmpty()))
+                spec.inputs.push_back ((double) v);
 
-        auto* settings = new juce::DynamicObject();
-        juce::var keep (settings);
-        juce::Array<juce::var> curves;
         if (const auto generator = generatorId.isNotEmpty() ? song.findGenerator (generatorId) : std::nullopt)
         {
             const auto parameters = plugins::corePluginParameters (type);
             for (size_t p = 0; p < parameters.size(); ++p)
             {
-                juce::Array<juce::var> points;
+                CorePluginSpec::Curve curve;
                 for (const auto& lane : generator->getAutomationLanes())
                     if (lane.getTarget() == target && lane.getParam() == parameters[p].id)
                         for (const auto& point : lane.getPoints())
-                            points.add (object ({ { "s", exact (song.secondsFromBeats (point.getBeat())) },
-                                                  { "v", exact (point.getValue()) },
-                                                  { "c", exact (point.getCurve()) } }));
-                if (points.isEmpty())
+                            curve.points.push_back ({ song.secondsFromBeats (point.getBeat()), (double) point.getValue(),
+                                                      (double) point.getCurve() });
+                if (curve.points.empty())
                     continue;
-                curves.add (object ({ { "param", (int) p },
-                                      { "range", juce::Array<juce::var> { exact (parameters[p].start), exact (parameters[p].end) } },
-                                      { "points", points } }));
+                curve.param = (int) p;
+                curve.start = parameters[p].start;
+                curve.end = parameters[p].end;
+                spec.automation.push_back (std::move (curve));
             }
         }
-        if (! curves.isEmpty())
-            settings->setProperty ("automation", curves);
         if (native.readsTempo)
         {
-            juce::Array<juce::var> steps;
+            spec.tempo.emplace();
             for (const auto& [start, bpm] : tempo.tempoSteps())
-                steps.add (juce::Array<juce::var> { exact (start), exact (bpm) });
-            settings->setProperty ("tempo", steps);
+                spec.tempo->emplace_back (start, bpm);
         }
-        if (const auto triggers = effect != nullptr ? duckerTriggersOf (song, *effect, tempo, audition) : std::nullopt;
-            triggers && ! triggers->empty())
-        {
-            // As the hosted path's port hands them over (Ducker::PortBridge):
-            // a time and the seconds a beat lasts, in turn.
-            juce::Array<juce::var> events;
+        // As the hosted path's port hands them over (Ducker::PortBridge): a
+        // time and the seconds a beat lasts, in turn.
+        if (const auto triggers = effect != nullptr ? duckerTriggersOf (song, *effect, tempo, audition) : std::nullopt)
             for (const auto& trigger : *triggers)
             {
-                events.add (exact (trigger.time));
-                events.add (exact (trigger.secondsPerBeat));
+                spec.events.push_back (trigger.time);
+                spec.events.push_back (trigger.secondsPerBeat);
             }
-            settings->setProperty ("events", events);
-        }
         if (native.patch != nullptr)
         {
             // What an instrument plays from that its generator holds, not
@@ -563,11 +544,8 @@ namespace
                     sources.breakBpm = song.getTempo();
                 }
             }
-            if (auto patch = native.patch (state, sources); ! patch.isVoid())
-                settings->setProperty ("patch", patch);
+            spec.patch = native.patch (state, sources);
         }
-        if (settings->getProperties().size() > 0)
-            spec.setProperty ("settings", keep);
     }
 
     // A chain's effects as carve-core specs, in the chain's order; bypassed
@@ -577,30 +555,31 @@ namespace
     // (describeNative); the rest -- external plugins, and types not moved
     // to carve-core yet -- "hosted", played through this app's host.
     template <typename SidechainOf>
-    juce::Array<juce::var> effectsOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
-                                      CoreInstances& instances,
-                                      const std::vector<model::Effect>& chain, bool heard, const char* ownerKind,
-                                      const juce::String& ownerId, SidechainOf&& sidechainOf)
+    std::vector<CorePluginSpec> effectsOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                                           CoreInstances& instances,
+                                           const std::vector<model::Effect>& chain, bool heard, const char* ownerKind,
+                                           const juce::String& ownerId, SidechainOf&& sidechainOf)
     {
-        juce::Array<juce::var> effects;
+        std::vector<CorePluginSpec> effects;
         if (! heard)
             return effects;
+        const bool ofGenerator = ownerKind != nullptr && juce::String (ownerKind) == "generator";
         for (const auto& effect : chain)
         {
             if (! effect.isEnabled() || effect.getId().isEmpty())
                 continue;
-            auto spec = object ({ { "type", "hosted" }, { "effect", effect.getId() } });
-            if (ownerKind != nullptr)
-                spec.getDynamicObject()->setProperty (ownerKind, ownerId);
-            const auto source = sidechainOf (effect);
-            if (source.isNotEmpty())
-                spec.getDynamicObject()->setProperty ("sidechain", source);
+            CorePluginSpec spec;
+            spec.effect = effect.getId();
+            if (ofGenerator)
+                spec.generator = ownerId;
+            else if (ownerKind != nullptr)
+                spec.bus = ownerId;
+            spec.sidechain = sidechainOf (effect);
             if (const auto ref = instances.effect (ownerId, effect.getId()); ref.hosted == nullptr && ref.state.isValid())
                 if (const auto* native = plugins::nativeEffect (ref.state[model::ids::type].toString()))
-                    describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo, audition,
-                                    ownerKind != nullptr && juce::String (ownerKind) == "generator" ? ownerId : juce::String(),
-                                    effect.getId(), &effect, source);
-            effects.add (spec);
+                    describeNative (spec, *native, ref.state, song, tempo, audition, ofGenerator ? ownerId : juce::String(),
+                                    effect.getId(), &effect, spec.sidechain);
+            effects.push_back (std::move (spec));
         }
         return effects;
     }
@@ -609,24 +588,25 @@ namespace
     // carve-core plays itself is "native" (describeNative), the rest --
     // external plugins, and types not moved to carve-core yet -- "hosted",
     // played through this app's host.
-    juce::var instrumentOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
-                            CoreInstances& instances, const model::Generator& generator)
+    CorePluginSpec instrumentOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                                 CoreInstances& instances, const model::Generator& generator)
     {
-        auto spec = object ({ { "type", "hosted" }, { "generator", generator.getId() } });
+        CorePluginSpec spec;
+        spec.generator = generator.getId();
         if (const auto ref = instances.instrument (generator.getId()); ref.hosted == nullptr && ref.state.isValid())
             if (const auto* native = plugins::nativeInstrument (ref.state[model::ids::type].toString()))
-                describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo, audition, generator.getId(),
+                describeNative (spec, *native, ref.state, song, tempo, audition, generator.getId(),
                                 model::AutomationLane::instrumentTarget, nullptr, {});
         return spec;
     }
 
     // The generator the first of `effects` that hears a track left out
     // hears, or empty.
-    juce::String hearsLeftOut (const juce::Array<juce::var>& effects, std::map<juce::String, juce::String>& whyOf)
+    juce::String hearsLeftOut (const std::vector<CorePluginSpec>& effects, std::map<juce::String, juce::String>& whyOf)
     {
         for (const auto& effect : effects)
-            if (const auto source = effect["sidechain"].toString(); source.isNotEmpty() && whyOf[source].isNotEmpty())
-                return source;
+            if (effect.sidechain.isNotEmpty() && whyOf[effect.sidechain].isNotEmpty())
+                return effect.sidechain;
         return {};
     }
 }
@@ -787,8 +767,8 @@ bool saysItIsALoopOrANote (const juce::File& file, juce::AudioFormatManager& rea
     return ! (rem < 0.0f || (rem > 0.1f && rem < 3.9f) || rem > 4.0f) && guessedBeats > 0.0;
 }
 
-juce::var coreSongOf (const model::Song& song, double sampleRate, const Listening& listening, CoreInstances& instances,
-                      juce::StringArray& skipped)
+CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening& listening, CoreInstances& instances,
+                     juce::StringArray& skipped)
 {
     const auto generators = song.getGenerators();
     const auto tempo = tempoSequenceOf (song);
@@ -824,8 +804,8 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
     // A sound this does not carry yet leaves the track out, said so, rather
     // than played wrong -- and so does a sidechain that hears such a track.
     std::map<juce::String, juce::String> whyOf;
-    std::map<juce::String, juce::Array<juce::var>> effectsOfGenerator;
-    std::map<juce::String, juce::var> audioClipsOfGenerator;
+    std::map<juce::String, std::vector<CorePluginSpec>> effectsOfGenerator;
+    std::map<juce::String, std::vector<CoreAudioClip>> audioClipsOfGenerator;
     for (const auto& generator : generators)
         if (sounding.count (generator.getId()) > 0)
         {
@@ -833,7 +813,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             effectsOfGenerator[generator.getId()] = effectsOf (song, tempo, audition, instances, generator.getEffectChain().getEffects(), true, "generator",
                                                                generator.getId(), sidechainOf);
             audioClipsOfGenerator[generator.getId()] = generator.isAudio() ? audioClipsOf (song, generator, tempo, why)
-                                                                           : juce::var (juce::Array<juce::var>());
+                                                                           : std::vector<CoreAudioClip>();
             whyOf[generator.getId()] = why;
         }
     for (bool changed = true; changed;)
@@ -849,36 +829,23 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
 
     // The busses, as carve-core takes them. One whose effects hear a track
     // left out is left out with what plays through it.
-    juce::Array<juce::var> groups, returns;
+    CoreSong out;
     std::map<juce::String, juce::String> busWhy;
     for (const auto& group : song.getGroups())
     {
         const auto effects = effectsOf (song, tempo, audition, instances, group.getEffectChain().getEffects(), true, "bus", "group:" + group.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[group.getId()] = "a group with a sidechain from a track left out";
-        groups.add (object ({
-            { "id", group.getId() },
-            { "name", group.getName() },
-            { "volumeDb", group.getVolumeDb() },
-            { "pan", group.getPan() },
-            { "mute", group.isMuted() },
-            { "effects", effects },
-        }));
+        out.groups.push_back ({ false, group.getId(), group.getName(), (double) group.getVolumeDb(), (double) group.getPan(),
+                                group.isMuted(), effects });
     }
     for (const auto& ret : song.getReturns())
     {
         const auto effects = effectsOf (song, tempo, audition, instances, ret.getEffectChain().getEffects(), true, "bus", "return:" + ret.getId(), noSidechain);
         if (hearsLeftOut (effects, whyOf).isNotEmpty())
             busWhy[ret.getId()] = "a return with a sidechain from a track left out";
-        returns.add (object ({
-            { "id", ret.getId() },
-            { "name", ret.getName() },
-            { "volumeDb", ret.getVolumeDb() },
-            { "mute", ret.isMuted() },
-            // A return's fader has no pan law, as under tracktion.
-            { "panLaw", "linear" },
-            { "effects", effects },
-        }));
+        // A return's fader has no pan law (linear), as under tracktion.
+        out.returns.push_back ({ true, ret.getId(), ret.getName(), (double) ret.getVolumeDb(), 0.0, ret.isMuted(), effects });
     }
     for (const auto& generator : generators)
     {
@@ -890,7 +857,6 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
                 why = busWhy[send.getReturnId()];
     }
 
-    juce::Array<juce::var> tracks;
     for (const auto& generator : generators)
     {
         if (sounding.count (generator.getId()) == 0)
@@ -905,39 +871,38 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             mute = true;
         }
 
-        juce::Array<juce::var> sends;
+        CoreTrack track;
+        track.id = generator.getId();
+        track.name = generator.getName();
+        // An audio generator only plays its clips, over silence.
+        if (generator.isAudio())
+            track.instrument.kind = CARVE_PLUGIN_SILENCE;
+        else
+            track.instrument = instrumentOf (song, tempo, audition, instances, generator);
+        track.volumeDb = (double) generator.getVolumeDb();
+        track.pan = (double) generator.getPan();
+        track.volumeAutomation = automationOf (generator, model::AutomationLane::volumeTarget);
+        track.panAutomation = automationOf (generator, model::AutomationLane::panTarget);
+        track.mute = mute;
+        if (! generator.isAudio())
+            track.clips = midiClipsOf (song, generator, tempo, sampleRate, listening, instances);
+        track.effects = effects;
+        track.audioClips = std::move (audioClipsOfGenerator[generator.getId()]);
         for (const auto& send : generator.getSends())
-            sends.add (object ({ { "to", send.getReturnId() }, { "gainDb", send.getGainDb() } }));
-
-        auto spec = object ({
-            { "id", generator.getId() },
-            { "name", generator.getName() },
-            // An audio generator only plays its clips, over silence.
-            { "instrument", ! generator.isAudio() ? instrumentOf (song, tempo, audition, instances, generator)
-                                                  : object ({ { "type", "silence" } }) },
-            { "volumeDb", generator.getVolumeDb() },
-            { "pan", generator.getPan() },
-            { "volumeAutomation", automationOf (generator, model::AutomationLane::volumeTarget) },
-            { "panAutomation", automationOf (generator, model::AutomationLane::panTarget) },
-            { "mute", mute },
-            { "clips", generator.isAudio() ? juce::Array<juce::var>()
-                                           : midiClipsOf (song, generator, tempo, sampleRate, listening, instances) },
-            { "effects", effects },
-            { "audioClips", audioClipsOfGenerator[generator.getId()] },
-            { "sends", sends },
-        });
+            track.sends.push_back ({ send.getReturnId(), (double) send.getGainDb() });
         // A group's bus, or the master: a group
         // id naming no group is no group.
         if (const auto group = generator.getGroupId(); group.isNotEmpty() && song.findGroup (group))
-            spec.getDynamicObject()->setProperty ("group", group);
-        tracks.add (spec);
+            track.group = group;
+        out.tracks.push_back (std::move (track));
     }
 
     // One chain in tracktion, two here: the master's effects, then the
     // mastering chain's, heard only in mastering mode.
     auto masterEffects = effectsOf (song, tempo, audition, instances, song.getMasterBus().getEffectChain().getEffects(), true, nullptr, {}, noSidechain);
-    masterEffects.addArray (effectsOf (song, tempo, audition, instances, song.getMasteringChain().getEffectChain().getEffects(), listening.mastering,
-                                       nullptr, {}, noSidechain));
+    for (auto& effect : effectsOf (song, tempo, audition, instances, song.getMasteringChain().getEffectChain().getEffects(),
+                                   listening.mastering, nullptr, {}, noSidechain))
+        masterEffects.push_back (std::move (effect));
     if (const auto source = hearsLeftOut (masterEffects, whyOf); source.isNotEmpty())
     {
         skipped.add ("master effects: a sidechain from a track left out");
@@ -945,24 +910,361 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
     }
     if (listening.monitors)
         for (const auto* id : { referencePlayerEffectId, masterAnalyzerEffectId })
-            masterEffects.add (object ({ { "type", "hosted" }, { "effect", juce::String (id) } }));
+        {
+            CorePluginSpec monitor;
+            monitor.effect = id;
+            masterEffects.push_back (std::move (monitor));
+        }
 
-    juce::Array<juce::var> tempoChanges;
     for (const auto& change : song.getTempoChanges())
-        tempoChanges.add (object ({ { "beat", change.getStartBeat() }, { "bpm", change.getBpm() } }));
+        out.tempoChanges.emplace_back (change.getStartBeat(), change.getBpm());
+
+    out.bpm = song.getTempo();
+    out.sampleRate = sampleRate;
+    out.tail = 1.0;
+    out.masterVolumeDb = (double) song.getMasterBus().getVolumeDb();
+    out.equalPower = song.getPanLaw() == model::Song::PanLaw::equalPower;
+    out.masterEffects = std::move (masterEffects);
+    return out;
+}
+
+//==============================================================================
+namespace
+{
+    juce::var exact (double value)
+    {
+        return plugins::exactNumber (value);
+    }
+
+    juce::var specJson (const CorePluginSpec& spec)
+    {
+        auto* o = new juce::DynamicObject();
+        juce::var keep (o);
+        o->setProperty ("type", spec.kind == CARVE_PLUGIN_SILENCE ? "silence" : spec.kind == CARVE_PLUGIN_NATIVE ? "native" : "hosted");
+        for (const auto& [key, value] : { std::pair<const char*, const juce::String*> { "plugin", &spec.plugin },
+                                          { "generator", &spec.generator },
+                                          { "effect", &spec.effect },
+                                          { "bus", &spec.bus },
+                                          { "sidechain", &spec.sidechain } })
+            if (value->isNotEmpty())
+                o->setProperty (key, *value);
+        if (spec.wires)
+        {
+            juce::Array<juce::var> wires;
+            for (const auto& [source, dest] : *spec.wires)
+                wires.add (juce::Array<juce::var> { source, dest });
+            o->setProperty ("wires", wires);
+        }
+        if (! spec.inputs.empty())
+        {
+            juce::Array<juce::var> inputs;
+            for (auto v : spec.inputs)
+                inputs.add (exact (v));
+            o->setProperty ("inputs", inputs);
+        }
+
+        auto* settings = new juce::DynamicObject();
+        juce::var keepSettings (settings);
+        if (! spec.automation.empty())
+        {
+            juce::Array<juce::var> curves;
+            for (const auto& curve : spec.automation)
+            {
+                juce::Array<juce::var> points;
+                for (const auto& p : curve.points)
+                    points.add (object ({ { "s", exact (p.seconds) }, { "v", exact (p.value) }, { "c", exact (p.curve) } }));
+                curves.add (object ({ { "param", curve.param },
+                                      { "range", juce::Array<juce::var> { exact (curve.start), exact (curve.end) } },
+                                      { "points", points } }));
+            }
+            settings->setProperty ("automation", curves);
+        }
+        if (spec.tempo)
+        {
+            juce::Array<juce::var> steps;
+            for (const auto& [start, bpm] : *spec.tempo)
+                steps.add (juce::Array<juce::var> { exact (start), exact (bpm) });
+            settings->setProperty ("tempo", steps);
+        }
+        if (! spec.events.empty())
+        {
+            juce::Array<juce::var> events;
+            for (auto v : spec.events)
+                events.add (exact (v));
+            settings->setProperty ("events", events);
+        }
+        if (! spec.patch.isVoid())
+            settings->setProperty ("patch", spec.patch);
+        if (settings->getProperties().size() > 0)
+            o->setProperty ("settings", keepSettings);
+        return keep;
+    }
+
+    juce::Array<juce::var> specsJson (const std::vector<CorePluginSpec>& specs)
+    {
+        juce::Array<juce::var> out;
+        for (const auto& spec : specs)
+            out.add (specJson (spec));
+        return out;
+    }
+
+    juce::Array<juce::var> curveJson (const std::vector<CarveCurvePoint>& points)
+    {
+        juce::Array<juce::var> out;
+        for (const auto& p : points)
+            out.add (object ({ { "beat", p.beat }, { "value", p.value }, { "curve", p.curve } }));
+        return out;
+    }
+}
+
+juce::var coreSongJson (const CoreSong& song)
+{
+    juce::Array<juce::var> tracks, groups, returns, tempoChanges;
+    for (const auto& t : song.tracks)
+    {
+        juce::Array<juce::var> clips, audioClips, sends;
+        for (const auto& clip : t.clips)
+        {
+            juce::Array<juce::var> midi;
+            for (const auto& m : clip.midi)
+            {
+                juce::Array<juce::var> bytes;
+                for (std::uint32_t b = 0; b < m.size; ++b)
+                    bytes.add ((int) clip.bytes[m.offset + b]);
+                midi.add (object ({ { "beat", m.beat }, { "data", bytes } }));
+            }
+            clips.add (object ({ { "start", clip.start }, { "length", clip.length }, { "notes", juce::Array<juce::var>() }, { "midi", midi } }));
+        }
+        for (const auto& c : t.audioClips)
+            audioClips.add (object ({ { "start", c.start }, { "length", c.length }, { "offset", c.offset }, { "file", c.file } }));
+        for (const auto& send : t.sends)
+            sends.add (object ({ { "to", send.to }, { "gainDb", send.gainDb } }));
+        auto spec = object ({
+            { "id", t.id },
+            { "name", t.name },
+            { "instrument", specJson (t.instrument) },
+            { "volumeDb", t.volumeDb },
+            { "pan", t.pan },
+            { "volumeAutomation", curveJson (t.volumeAutomation) },
+            { "panAutomation", curveJson (t.panAutomation) },
+            { "mute", t.mute },
+            { "clips", clips },
+            { "effects", specsJson (t.effects) },
+            { "audioClips", audioClips },
+            { "sends", sends },
+        });
+        if (t.group.isNotEmpty())
+            spec.getDynamicObject()->setProperty ("group", t.group);
+        tracks.add (spec);
+    }
+    for (const auto& g : song.groups)
+        groups.add (object ({ { "id", g.id }, { "name", g.name }, { "volumeDb", g.volumeDb }, { "pan", g.pan },
+                              { "mute", g.mute }, { "effects", specsJson (g.effects) } }));
+    for (const auto& r : song.returns)
+        returns.add (object ({ { "id", r.id }, { "name", r.name }, { "volumeDb", r.volumeDb }, { "mute", r.mute },
+                               { "panLaw", "linear" }, { "effects", specsJson (r.effects) } }));
+    for (const auto& [beat, bpm] : song.tempoChanges)
+        tempoChanges.add (object ({ { "beat", beat }, { "bpm", bpm } }));
 
     return object ({
-        { "bpm", song.getTempo() },
-        { "sampleRate", sampleRate },
-        { "tail", 1.0 },
-        { "masterVolumeDb", song.getMasterBus().getVolumeDb() },
-        { "panLaw", song.getPanLaw() == model::Song::PanLaw::equalPower ? "equalPower" : "linear" },
+        { "bpm", song.bpm },
+        { "sampleRate", song.sampleRate },
+        { "tail", song.tail },
+        { "masterVolumeDb", song.masterVolumeDb },
+        { "panLaw", song.equalPower ? "equalPower" : "linear" },
         { "tempoChanges", tempoChanges },
         { "tracks", tracks },
         { "groups", groups },
         { "returns", returns },
-        { "masterEffects", masterEffects },
+        { "masterEffects", specsJson (song.masterEffects) },
     });
+}
+
+//==============================================================================
+namespace
+{
+    // carve_song.h's description of a CoreSong, pointing into it (and into
+    // the arrays kept here): valid while both live.
+    class SongDesc
+    {
+    public:
+        explicit SongDesc (const CoreSong& song)
+        {
+            // Sized first, so that nothing pointed into moves.
+            size_t numSpecs = song.masterEffects.size(), numClips = 0;
+            for (const auto& t : song.tracks)
+            {
+                numSpecs += 1 + t.effects.size();
+                numClips += t.clips.size();
+            }
+            for (const auto* busses : { &song.groups, &song.returns })
+                for (const auto& b : *busses)
+                    numSpecs += b.effects.size();
+            specs.reserve (numSpecs);
+            clips.reserve (numClips);
+
+            for (const auto& t : song.tracks)
+            {
+                CarveTrackDesc d {};
+                d.id = t.id.toRawUTF8();
+                d.name = t.name.toRawUTF8();
+                d.instrument = spec (t.instrument);
+                d.volume_db = t.volumeDb;
+                d.pan = t.pan;
+                d.mute = t.mute ? 1 : 0;
+                d.clips = clips.data() + clips.size();
+                d.num_clips = t.clips.size();
+                for (const auto& c : t.clips)
+                {
+                    CarveClip clip {};
+                    clip.start = c.start;
+                    clip.length = c.length;
+                    clip.midi = c.midi.data();
+                    clip.num_midi = c.midi.size();
+                    clip.midi_bytes = c.bytes.data();
+                    clip.num_midi_bytes = c.bytes.size();
+                    clips.push_back (clip);
+                }
+                std::tie (d.effects, d.num_effects) = chain (t.effects);
+                d.volume_automation = t.volumeAutomation.data();
+                d.num_volume_points = t.volumeAutomation.size();
+                d.pan_automation = t.panAutomation.data();
+                d.num_pan_points = t.panAutomation.size();
+                auto& audio = audioClips.emplace_back();
+                for (const auto& c : t.audioClips)
+                    audio.push_back ({ c.start, c.length, c.offset, c.file.toRawUTF8() });
+                d.audio_clips = audio.data();
+                d.num_audio_clips = audio.size();
+                d.group = optional (t.group);
+                auto& out = sends.emplace_back();
+                for (const auto& s : t.sends)
+                    out.push_back ({ s.to.toRawUTF8(), s.gainDb });
+                d.sends = out.data();
+                d.num_sends = out.size();
+                tracks.push_back (d);
+            }
+            for (const auto* busses : { &song.groups, &song.returns })
+            {
+                auto& out = busses == &song.groups ? groups : returns;
+                for (const auto& b : *busses)
+                {
+                    CarveBusDesc d {};
+                    d.id = b.id.toRawUTF8();
+                    d.name = b.name.toRawUTF8();
+                    d.volume_db = b.volumeDb;
+                    d.pan = b.pan;
+                    d.mute = b.mute ? 1 : 0;
+                    d.pan_law = b.isReturn ? CARVE_PAN_LAW_LINEAR : CARVE_PAN_LAW_SONG;
+                    std::tie (d.effects, d.num_effects) = chain (b.effects);
+                    out.push_back (d);
+                }
+            }
+            for (const auto& [beat, bpm] : song.tempoChanges)
+            {
+                tempoChanges.push_back (beat);
+                tempoChanges.push_back (bpm);
+            }
+
+            desc.bpm = song.bpm;
+            desc.sample_rate = song.sampleRate;
+            desc.tail = song.tail;
+            desc.master_volume_db = song.masterVolumeDb;
+            desc.pan_law = song.equalPower ? CARVE_PAN_LAW_EQUAL_POWER : CARVE_PAN_LAW_LINEAR;
+            desc.tempo_changes = tempoChanges.data();
+            desc.num_tempo_changes = song.tempoChanges.size();
+            desc.tracks = tracks.data();
+            desc.num_tracks = tracks.size();
+            desc.groups = groups.data();
+            desc.num_groups = groups.size();
+            desc.returns = returns.data();
+            desc.num_returns = returns.size();
+            std::tie (desc.master_effects, desc.num_master_effects) = chain (song.masterEffects);
+        }
+
+        const CarveSongDesc* get() const  { return &desc; }
+
+    private:
+        static const char* optional (const juce::String& s)  { return s.isNotEmpty() ? s.toRawUTF8() : nullptr; }
+
+        CarvePluginSpec spec (const CorePluginSpec& s)
+        {
+            CarvePluginSpec d {};
+            d.kind = s.kind;
+            d.plugin = optional (s.plugin);
+            d.generator = optional (s.generator);
+            d.effect = optional (s.effect);
+            d.bus = optional (s.bus);
+            d.sidechain = optional (s.sidechain);
+            if (s.wires)
+            {
+                auto& wires = numbers.emplace_back();
+                for (const auto& [source, dest] : *s.wires)
+                {
+                    wires.push_back (source);
+                    wires.push_back (dest);
+                }
+                d.has_wires = 1;
+                d.wires = wires.data();
+                d.num_wires = s.wires->size();
+            }
+            d.inputs = s.inputs.data();
+            d.num_inputs = s.inputs.size();
+            auto& curves = automation.emplace_back();
+            for (const auto& c : s.automation)
+                curves.push_back ({ (std::uint32_t) c.param, c.start, c.end, c.points.data(), c.points.size() });
+            d.automation = curves.data();
+            d.num_curves = curves.size();
+            if (s.tempo)
+            {
+                auto& steps = pairs.emplace_back();
+                for (const auto& [start, bpm] : *s.tempo)
+                {
+                    steps.push_back (start);
+                    steps.push_back (bpm);
+                }
+                d.has_tempo = 1;
+                d.tempo = steps.data();
+                d.num_tempo = s.tempo->size();
+            }
+            d.events = s.events.data();
+            d.num_events = s.events.size();
+            if (! s.patch.isVoid())
+                d.patch_json = patches.emplace_back (juce::JSON::toString (s.patch, true).toStdString()).c_str();
+            return d;
+        }
+
+        std::pair<const CarvePluginSpec*, size_t> chain (const std::vector<CorePluginSpec>& effects)
+        {
+            const auto* first = specs.data() + specs.size();
+            for (const auto& e : effects)
+                specs.push_back (spec (e));
+            return { first, effects.size() };
+        }
+
+        CarveSongDesc desc {};
+        std::vector<CarveTrackDesc> tracks;
+        std::vector<CarveBusDesc> groups, returns;
+        std::vector<CarveClip> clips;
+        std::vector<CarvePluginSpec> specs;
+        std::vector<double> tempoChanges;
+        // Lists of their own, so that growing one moves nothing pointed into.
+        std::deque<std::vector<CarveAudioClip>> audioClips;
+        std::deque<std::vector<CarveSend>> sends;
+        std::deque<std::vector<std::int32_t>> numbers;
+        std::deque<std::vector<double>> pairs;
+        std::deque<std::vector<CarveAutomationCurve>> automation;
+        std::deque<std::string> patches;
+    };
+}
+
+CarveSong* makeCarveSong (const CoreSong& song, juce::String& error)
+{
+    const SongDesc desc (song);
+    char err[512] {};
+    auto* made = carve_song_new (desc.get(), err, sizeof (err));
+    if (made == nullptr)
+        error = err;
+    return made;
 }
 
 } // namespace carve::sync

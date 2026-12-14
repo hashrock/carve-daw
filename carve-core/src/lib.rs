@@ -14,6 +14,7 @@ pub mod ffi_effects;
 pub mod ffi_engine;
 pub mod ffi_gabber;
 pub mod ffi_preview;
+pub mod ffi_song;
 mod ffi_util;
 pub mod ffi_vocal;
 pub mod ffi_wavetable;
