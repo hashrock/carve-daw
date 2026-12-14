@@ -17,7 +17,9 @@
 // tracktion's renderer (4ed7386); nothing can write tracktion's renders
 // again. A scenario changed on purpose is written again from carve-core's
 // own render with CARVE_WRITE_CORE_REFERENCES=core: from then on it guards
-// against change, not against tracktion.
+// against change, not against tracktion. The sample songs have entries from
+// both checks (their exports, and "playback / <song>"), so a change to how
+// they sound is written again by running both.
 namespace carve::test::references
 {
 

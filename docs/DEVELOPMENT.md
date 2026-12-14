@@ -186,7 +186,7 @@ RC_PARAMS="max_success=20000 max_size=200 seed=1" ./run.sh --test
 - `carve-render --sing-english <out.wav> "<歌詞>"`（`tests/EnglishSinging.cpp`）。英語の歌詞を歌詞欄と同じ規則で 1 音節 1 ノートに切り、簡単な旋律に載せて Modelled Voice (EN) で書き出す。各ノートの音素がノート頭から何 ms に置かれるか (`voice::vocal::describePart`、音素帯が描くもの) を表にし、同じ曲を WAV の隣に `.carve` で残す (開くと音素帯が見られる)。終了コードは無音か読めないノートがあれば 1。英語の音素処理 (`src/voice/EnglishLyric.*`・`VocalScore.cpp` の英語部分) を触ったら聴いて確かめる。
 - `carve-render --check-signal-path`（`tests/SignalPathChecks.cpp`）。テスト信号 (インパルス・サイン・ピンクノイズ・ノイズバースト) をオーディオクリップで流し、書き出しと同じレンダーを通して元の信号と比べる。見ているのはフェーダー / マスター / グループ / センドのゲイン (±0.02dB)、2 系統の加算、両パン則、サンプルレート変換 (歪み -100dB 以下・15kHz で ±0.1dB・遅延 0)、ピッチシフターの遅延補償、挿入直後の Saturation / Distortion の音量、Compressor と EQ が効くこと、新規 Slate の音色と立ち上がり。どれもかつて壊れていた箇所で、各ケースのコメントに経緯がある。終了コードは失敗した項目数。音声経路を触ったら回す。
 - `carve-render --check-reinitialise`（`tests/ReinitialiseCheck.cpp`）。Carve の楽器と内蔵エフェクトを 1 種類ずつ、carve-core が書き出しや Mix Check の解析で作るのと同じ形 (`makeCorePlugin`、Shared は自分のもの) で作り、同じ入力で 3 通りに鳴らしてサンプル単位で比べる: 新しいインスタンス、それを prepare し直したもの、2 つ目の新しいインスタンス。解析は同じ曲を何度も書き出すので、カーネルに残る状態 (鳴り残ったボイス、ノイズの乱数の位置) やインスタンス同士で共有する状態があると、同じ曲を測るたびに結果が変わる。終了コードは違った種類の数。歌い手 2 種と Ducker は sync が渡す Shared からしか鳴らないので、外部プラグインと一緒に「確かめていない」と出す。tracktion の殻でやっていた 4 通り目 (initialise したまま `reset()` だけ) は、殻がなくなったのでやめた (carve-core は prepare のたびにカーネルを作り直す)。
-- `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。終了コードは失敗した検査の数。
+- `carve-render --check-core-export [song.carve]`（`tests/CoreExportCheck.cpp`）。書き出しウインドウとバウンスと同じ経路 (`app::RenderJob`) で、曲全体・途中からの範囲・ジェネレーターごとのステムを書き出す。曲を渡さなければサンプル曲と検査用の曲 (ミュートしたトラックのリミッター、SoundFont) を回し、tracktion が最後に書き出した音と比べる (`tests/references/core-references.json`。0.1 秒ごとの音量が 0.1 dB 以内で、長さが同じ)。この参照は tracktion がまだ書き出せたビルド (4ed7386) で `CARVE_WRITE_CORE_REFERENCES=1` を付けて作ったもので、もう作り直せない。意図して音を変えたシナリオは `CARVE_WRITE_CORE_REFERENCES=core` で carve-core の音から書き直す (以後は tracktion とではなく、変わっていないことの検査になる)。同じファイルに `--check-core-playback` の再生の参照 (`playback / <曲>`) もあるので、サンプル曲の音を変えたら両方の検査をこの変数付きで回す。終了コードは失敗した検査の数。
 - `carve-render --check-core-playback [song.carve]`（`tests/CorePlaybackCheck.cpp`）。carve-core の再生を検査用のオーディオデバイスでブロック単位に回し、tracktion が最後に鳴らした音 (同じ参照ファイル) と、その曲の書き出し (レイテンシ分ずらしてサンプル単位、プラグインが先に走って LFO がずれる曲は 0.1 秒ごとの音量で 0.5 dB 以内) と比べる。再生中に同じ曲を渡し直しても、解析を走らせても 1 サンプルも変わらないこと、書き出しのための一時停止、フェーダー、ループ、停止中の無音、鍵盤もここで確かめる。終了コードは失敗した検査の数。
 - `carve-render --check-dry-replay <song.carve>`（`tests/DryReplayCheck.cpp`）。曲を全部書き出して解析し、そのときに各トラックのエフェクトの手前の音 (楽器とオーディオクリップの音) をとっておく。次に、とっておいた音を楽器の代わりに流して、もう一度解析する。続けてエフェクトのつまみを 1 つ回し、両方のやり方で解析し直す。外部プラグインのように 2 回の書き出しで同じにならない信号を除き、どちらのやり方でもサンプル単位で同じになることを確かめる。最後に、つまみのあるトラックだけを書き出し直し、ほかのトラックはとっておいたフェーダー後の音をそのまま使って、これも同じになることを確かめる (つまみはトラックのエフェクトから先に選ぶ)。かかった時間と、とっておく音のメモリ量も出す。終了コードは失敗した検査の数。
 - `carve-lab <song.carve>`（`src/app/lab/`、`cmake --build build --target carve-lab --parallel 8`）。ミックスのつまみで何が変わるかを、聞かずに目で確かめるための試作アプリ。本体には入らない。曲を一度全部書き出してエフェクトの手前の音をとっておき、つまみを回すたびにそこから書き出し直す (数十 ms)。書き出し直すのはつまみを回したトラックと、そのトラックをサイドチェーンで聞くトラックだけで、ほかは前回のフェーダー後の音を写す。低域の時系列 (LOW を付けた 2〜3 トラックを重ね、どの瞬間にどれが帯域を取っているか、3 dB 以内で取り合っているかと、帯域ごとの割合)、トラックのダイナミクス (エフェクトの前と後、その差)、切り替えで出すピアノロール (音高に揃えたスペクトルとノートごとの音量の帯) を、つまみを回す前 (ドラッグの始まりか Pin で固定) と重ねて描く。サイドバーからトラックにエフェクトを足せる。`--snapshot out.png [--track N] [--low A,B] [--roll] [--add <type>] [--knob K,P] [--view 開始秒,終了秒]` でウインドウを出さずに画像を書いて終わる。
@@ -293,7 +293,8 @@ CI の Linux / Windows のビルドでしか落ちなかったものは、`--che
 `--check-full` はさらに、`build` (Release、`--sync-test` と同じディレクトリ) で
 `carve-sync-tests`・`carve-render`・`carve-playground`・`carve-wavetable-host` を 1 回でビルドし、
 `carve-sync-tests`、`carve-render --check-signal-path`、`carve-render --check-note-offs`、
-`carve-render --check-core-export`、`carve-render --check-reinitialise` を回す。
+`carve-render --check-core-export`、`carve-render --check-core-playback`、`carve-render --check-reinitialise`、
+`carve-render --check-slate-level` を回す。
 エンジンをビルドするので、初回は時間がかかる。最後に `scripts/fuzz.sh --replay` (「ファジング」) で
 fuzz のコーパスを ASan / UBSan 付きで 1 回ずつ流す。
 
@@ -335,7 +336,7 @@ CI の quint も同じ行からバージョンを読む。clang-format / clang-t
 
 | ワークフロー / ジョブ | いつ | 中身 | 目安 |
 |---|---|---|---|
-| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-reinitialise` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
+| `test.yml` / `carve-tests` (macOS) | docs・website・`*.md` 以外を変える PR と main への push | 訳・レイヤ・孤立ファイルの検査、`carve-tests`、エンジンを使う 4 ターゲットのビルド、`carve-sync-tests`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`、`--check-reinitialise`、`--check-slate-level` | ccache が温まっていれば 10 分前後。冷えていると 30〜40 分 (tracktion と carve-core のコンパイル) |
 | `test.yml` / `specs` (Ubuntu) | 同上 | `scripts/check-specs.sh` | 1〜2 分 |
 | `no-pch.yml` (macOS) | `src/`・`tests/`・`CMakeLists.txt`・`patches/` を変える PR と main への push | `-DCARVE_USE_PCH=OFF` で `carve` と `carve-render` をビルドするだけ (Mac の PCH が隠す `#include` 漏れの、全ソースでの確認。変えたソースは手元の `check-no-pch.py` が先に見る) | 温まっていれば数分、冷えていると 30 分前後 |
 

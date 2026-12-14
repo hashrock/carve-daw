@@ -202,6 +202,13 @@ jobs:
         if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
         run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-export
 
+      # The sample songs played block by block on a hosted device, held to
+      # the same references (their "playback / <song>" entries): a sound
+      # changed on purpose has both its export and its playback written again.
+      - name: Check playback against the references
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: ./build-tests/carve-render_artefacts/RelWithDebInfo/carve-render --check-core-playback
+
       # Every instrument and internal effect rendered again after a reset,
       # and by a second instance: the same samples, or Mix Check's kept Edit
       # measures the same song differently. The exit status is the number of
