@@ -108,6 +108,10 @@ pub struct CarveNativeBinding {
     /// For an instrument that plays snippets the host prepares as it goes
     /// (the UTAU singer): where it looks them up. Null for the rest.
     pub snippets: *const effects::SnippetTable,
+    /// For an instrument that sings plans the host makes ahead and a live
+    /// lyric it replaces as it goes (the Modelled Voice): where it finds
+    /// them. Null for the rest.
+    pub plans: *const crate::instruments::vocal_model::kernel::PlanTable,
 }
 
 /// The notes an instrument is handed, as its window's pads read them
@@ -403,6 +407,7 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         num_inputs: 0,
         notes: std::ptr::null(),
         snippets: std::ptr::null(),
+        plans: std::ptr::null(),
     };
     let values = match host.and_then(|h| h.bind.map(|bind| (h, bind))) {
         Some((h, bind)) => {
@@ -439,6 +444,9 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
     let mut kernel = (port.make)();
     if instrument && !binding.snippets.is_null() {
         kernel.bind_snippets(binding.snippets);
+    }
+    if instrument && !binding.plans.is_null() {
+        kernel.bind_plans(binding.plans);
     }
     Ok(Made::Native(Box::new(Native {
         kernel,
@@ -583,23 +591,30 @@ impl Native {
         self.position += n as i64;
     }
 
-    // The values for a (sub-)block at `time`: the live ones, a curve's where
-    // a parameter follows one.
-    fn read_values(&mut self, time: f64) {
+    // The values the host has for the parameters now, or those given.
+    fn read_live_values(&self, out: &mut [f32]) {
         match &self.values {
             Values::Live { len: 0, .. } => {}
             Values::Live { table, len, .. } => {
                 // SAFETY: `len` atomics the host keeps until unbind.
                 let table = unsafe { std::slice::from_raw_parts(*table, *len) };
-                for (v, t) in self.block.iter_mut().zip(table) {
+                for (v, t) in out.iter_mut().zip(table) {
                     *v = f32::from_bits(t.load(Ordering::Relaxed));
                 }
             }
             Values::Given(given) => {
-                let n = self.block.len();
-                self.block.copy_from_slice(&given[..n]);
+                let n = out.len().min(given.len());
+                out[..n].copy_from_slice(&given[..n]);
             }
         }
+    }
+
+    // The values for a (sub-)block at `time`: the live ones, a curve's where
+    // a parameter follows one.
+    fn read_values(&mut self, time: f64) {
+        let mut block = std::mem::take(&mut self.block);
+        self.read_live_values(&mut block);
+        self.block = block;
         for (v, p) in self.block.iter_mut().zip(self.settings.params.iter_mut()) {
             match p {
                 Param::Live => {}
@@ -624,7 +639,12 @@ impl Native {
         // tracktion's fine-grain automation: every 128 samples, scaled for
         // rates far from 44.1k.
         self.sub_block = 128usize.max(128 * round_to_int(sample_rate / 44100.0).max(0) as usize);
-        self.kernel.prepare(sample_rate, max_block);
+        // With the values as the host's kernels were prepared with them: the
+        // live ones, curves aside (KernelCorePlugin::prepare).
+        let mut values = std::mem::take(&mut self.block);
+        self.read_live_values(&mut values);
+        self.kernel.prepare_with(sample_rate, max_block, &values);
+        self.block = values;
         // The latency in whole samples as the host's PluginNode had it: the
         // kernel's (a fraction, for an oversampler) in seconds and back.
         self.latency = round_to_int(self.kernel.latency_samples() / sample_rate * sample_rate).max(0) as usize;
@@ -792,6 +812,7 @@ impl Drop for Native {
         // What the kernel counts itself on in the host's tables, given back
         // while the binding (which may keep them) still holds.
         self.kernel.bind_snippets(std::ptr::null());
+        self.kernel.bind_plans(std::ptr::null());
         if let Values::Live { binding, unbind, .. } = self.values {
             // SAFETY: bound once in create, let go of once here, where
             // arrangements are dropped (never the audio thread).

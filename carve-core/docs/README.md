@@ -1615,7 +1615,7 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 ### 内蔵楽器を carve-core が自分で鳴らす: その 4 (2026-12-14)
 
-上の節の続き。Break と UTAU を native にした。Modelled Voice (Vocal Model) は hosted のまま (下の「残り」)。
+上の節の続き。Break と UTAU を native にした。Modelled Voice (Vocal Model) は「その 5」で。
 
 - **Break**: パッチは generator のループのファイルのパス、更新時刻、切れ目 (秒、`"%.17g"`)、Repitch のときはループが曲の何拍分か (`拍子 × 小節数`) と曲の頭のテンポ (`"beats"`、`"bpm"`。Repitch でなければ 0)。LiveSync が `setBreakSource` に渡すのと同じ値を、`CoreSong.cpp` の `describeNative` が `InstrumentSources` に入れる。
   - 音声は新しい `lend_loop` で借りる (`carve_engine.h`、`hosted.rs`)。`lend_audio` (Sampler の `readSamplerFile`) と別にしたのは、Break の読み込み (`BreakPlugin.cpp` の `loadAudio`、新しい入口は `readBreakFile`) が、いつも 2 チャンネル (モノは左を右に写す)、10 分より長いものは読まない、と違うため。Break の窓 (BreakEditor の波形、Detect、ゼロ交差への吸い付き) は 2 チャンネルの `Audio` を読むので、Sampler のキャッシュにそろえると窓の動きが変わる。`lend_loop` は窓の Shared と同じキャッシュから貸すので、メモリには 1 つ。
@@ -1654,9 +1654,41 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 #### 残り (次の増分)
 
-- **Modelled Voice (Vocal Model)**: 声 (`VocalModel.cpp` の声帯、声道、鼻、乱流) と部屋 (FDN) は前から Rust (`instruments/vocal_model/`、`carve_vocal_*`) だが、それを呼ぶカーネル (`VocalModelKernel`) は C++ のまま。カーネルは、トリガーで計画の表 (`Shared::table`、id ごとの `Plan`: `vocal::Event` の列と先行の秒) を引いて声に渡すことと、鍵盤で弾いた音をその場で計画すること (`VocalScore.cpp` の `planNote`、`planRelease`、`leadTime` と、その下の `consGesture`、`consInfo`、`liveExpr` など、数百行) をする。曲の中では hosted (Rust → C++ のカーネル → Rust の声)。native にするには:
-  1. カーネルとライブの計画を Rust に移し、`--check-rust-ports` で C++ と比べる (`planNote` が作る `Event` の列をビット単位で、声はもう一致している)。
-  2. 計画の表は、UTAU と同じく `bind` で渡す (`Plan` に標準レイアウトの土台: 列の先頭、数、先行の秒)。計画はトリガーの時刻に声へコピーされ、`VocalModelSinger` は外してから 5 秒待って捨てるので、数える必要はない。
-  3. 鍵盤で歌う歌詞 (`liveMoras`、今は `SpinLock` を音声スレッドが try するだけ) は、作り直すたびに新しい表を atomic に差し替え、古いものは時間をおいて捨てる (ロックなし)。`liveIndex` は音声スレッドが持つ。
-  4. つまみ 25 個は今の `LiveParameters` でよい。窓のメーター (`voiced`、`sungHz`) は輪で。
-- これが済むまで、hosted の楽器の通り道 (`render`、`KernelCorePlugin`、`RustPort` と各 `PortBridge`) は、Modelled Voice と外部プラグイン、`CARVE_HOSTED_INSTRUMENTS=1` のために要る。
+- **Modelled Voice (Vocal Model)**: 下の「その 5」で native にした。
+
+### 内蔵楽器を carve-core が自分で鳴らす: その 5 (2026-12-14)
+
+Modelled Voice (Vocal Model) を native にした。これで内蔵の楽器はすべて carve-core が自分で鳴らす。
+
+- **何が鳴っていたか**: 声 (声帯、声道、鼻、乱流) と部屋 (FDN) は前から Rust (`instruments/vocal_model/`)。それを呼ぶカーネル (`VocalModelKernel`) と、鍵盤で弾いた音をその場で計画するもの (`VocalScore.cpp` の `planNote`、`planRelease`、`leadTime`) は C++ で、曲の中では hosted (Rust → C++ のカーネル → Rust の声) だった。歌詞の計画 (`VocalModelSinger` の `preparePart`、`replanAll`) は、これまでどおり C++ がメッセージスレッドで作る。
+- **ライブの計画を Rust に移した** (`vocal_model/score.rs`): `planNote` (区間の記録なし)、`planCoda`、`planRelease`、`leadTime`、`pressureFor` と、その下の `consInfo` の表、`consGesture`、`liveExpr`、`hold` など。`VocalScore.cpp` は `-ffp-contract=off` で、`std::min`/`std::max` の NaN の扱いと `roundToInt` も写したので、`Event` の列はビット単位で同じ。`Mora` は 16 バイトのまま (`#[repr(C)]`)。
+- **カーネルを Rust に移した** (`vocal_model/kernel.rs` の `VocalModelPort`): `VocalModelKernel::process` と同じ順に、ブロックの頭でつまみを声に渡し、MIDI の間を鳴らし、トリガーの SysEx (`7D 43 56` と id) で表の計画を声に予約し (先行の秒と、ブロックの中の時刻)、ノートオンでライブの計画、ノートオフでリリース、All Notes Off / CC 123 / CC 120 で止める。メーターは `voiced` と `sungHz` (輪で `VocalModelKernel::publishMeters` に)。
+- **計画の表は bind で渡す** (UTAU と同じ形): `CarveNativeBinding` の新しい `plans` (`CarvePlanTable`) が、`VocalModelKernel::Shared` の `table` (id ごとの `std::atomic<Plan*>`) をそのまま指す。`Plan` は新しい標準レイアウトの土台 `PlanHead` (列の先頭、数、先行の秒) を継ぎ、歌い手が計画を作り終えたら `seal` で埋める。表のポインターから土台までのずれは `Shared` を作るときに実物で測る。計画はトリガーの時刻に声へコピーされ、歌い手は表から外して 5 秒待ってから捨てるので、数えない (前の hosted と同じ約束)。
+- **鍵盤で歌う歌詞はロックなし**: 前は `liveMoras` を `SpinLock` で守り、音声スレッドが try していた。今は作り直すたびに新しい `LiveLyric` (通し番号、数、モーラ 64 個) を `Shared::liveLyric` に atomic に差し替え、古いものは 5 秒たってから歌い手のタイマーで捨てる (`collectLiveLyrics`)。どこまで歌ったか (`liveIndex`) はカーネルが持ち、通し番号が変わったら頭に戻る。C++ のカーネルも同じにした (`--check-rust-ports` と hosted のため)。
+  - 使う人に見える違い: 歌詞の位置はカーネルが持つので、楽器が作り直されると (曲の読み込み、再生の準備のやり直し) 頭に戻る。前は `Shared` にあったので作り直しをまたいで続いていた。歌詞を変えたとき、止めたときに頭に戻るのは前と同じ。
+- **型ごとの違い**: `CoreTraits<VocalModelKernel>` を `native = true` にし、`nativeFromShared` を足した。carve-core では `KernelEffect::bind_plans` (Modelled Voice だけが使う) と、つまみの今の値で準備する `prepare_with` (hosted の `KernelCorePlugin::prepare` がツリーの値で声を作るのに合わせた)。型の名前で分ける所は増やしていない。
+- hosted に戻したとき (`CARVE_HOSTED_INSTRUMENTS=1`) は、これまでどおり C++ の `VocalModelKernel` が鳴らす。
+
+#### 確かめたこと
+
+- `--check-rust-ports`: 新しい「vocal planners」で、`planNote` 40000 回 (ひとつずつ)、つながった 4000 列 (ライブのリリースを含む)、`planRelease` 20000 回と `leadTime`、`pressureFor` を、C++ と Rust で `Event` と状態をビット単位で比べる (137464 回、1653660 個、すべて同じ)。カーネルは、C++ のカーネル + Rust の声と、Rust のカーネル (`carve_fx` から) を、日本語と英語の歌詞、途中で差し替えるライブの歌詞、メーターまで比べる (13248900 サンプル、同じ)。
+  - 検査が効いていること: 子音の数値を 1 つ 0.45 → 0.46 にすると計画が違う (3974 回)。`liveExpr` の 0.13 → 0.131 で計画もカーネルも違う。通し番号が変わっても歌詞を頭に戻さないとカーネルが違う。どれも落ちる。
+- `--check-native-instruments` の曲に、日本語 (きゃ、ん、っ、ー を含む) と英語の歌い手を足した。ほかの楽器と同じ 3 拍のパターン (テンポの変化、ループ、つなぎ目をまたぐノート) に歌詞を付けて、44.1 と 96 kHz で native と hosted がサンプル単位で同じ。歌い手を外すと曲の音が違う。
+  - 再生の検査: 両方の歌い手にライブのノート、鳴っている途中で歌詞とライブの歌詞を書き換え、息のつまみを回す。native と hosted でサンプル単位で同じ。窓のメーター (歌っている高さ) が輪を通って届く。
+  - 検査が効いていること: ライブの歌詞を読まない (いつも「あ」) と再生が違う (−7.7 dBFS)。トリガーの先行のずれを半分にすると曲も再生も違う (最大 −5.0 dBFS)。歌詞を差し替えたときに頭に戻さないと再生が違う (−9.8 dBFS)。どれも落ちる。
+- `--check-native-effects`、`--check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (この曲)、`--check-core-playback`、`carve-sync-tests`、`cargo test`、`./run.sh --check`。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、この曲、`--check-native-instruments`、`--check-native-effects`、`--check-core-playback`、`--check-rust-ports` を回して、オーディオスレッドで Rust が確保しないこと (dev の `--check-rust-ports` では、Chorus、Modelled Bass、Kick Designer が −138 dBFS 以下で C++ と違う。最適化の違いで、この変更とは関係がない。release ではすべて同じ)。
+- main (9dccd1c) のビルドと `cmp`: デモ、サンプル 4 曲、この曲と内蔵エフェクトの曲 (`.carve` にして古い carve-render で書き出し、古い方は Modelled Voice が hosted)、`--audition-presets` の 120 個 (Modelled Voice の 7 個を含む)、すべてバイト単位で同じ。
+
+#### hosted の通り道の棚卸し (消していない)
+
+内蔵の楽器がすべて native になったので、次のものは、外部プラグインと、`CARVE_HOSTED_INSTRUMENTS=1` / `CARVE_HOSTED_EFFECTS=1` (と `CARVE_LOG_MIDI`) のときのためだけにある。消すかどうかは別に決める。
+
+- **外部プラグインのため (残る)**: `CoreRender.cpp` の `create`、`render`、`process`、`processHosted`、`prepareHosted`、`renderSidechain`、`latency`、`setDelay` と `HostedInstance`。外部プラグインの通り道なので、これは残る。
+- **内蔵のエフェクトで、まだ hosted のもの**: Reference Player (`ReferencePlayerKernel`) と Master Analyzer (`MasterAnalyzerKernel`) は Rust の移植がなく、いつも `KernelCorePlugin` で鳴る。`CoreRender.cpp` の `processCore`、`prepareCore` はこの 2 つのためにも要る。
+- **戻すときだけ (内蔵の楽器とエフェクト)**:
+  - `KernelCorePlugin<K>` の `process` と `prepare` (内蔵の楽器とエフェクトを C++ のカーネルとしてブロックごとに呼ぶ所)。
+  - `kernels/plugin/RustPort.h` と、各型の `PortBridge` (`UtauKernel`、`BreakSlicer`、`Sampler`、`SoundFontKernel`、`AcousticDrumsKernel`、`ElectricBassKernel`、`GabberKickKernel`、`Ducker`、`Compressor`、`Limiter`)。Rust → C++ → Rust と往復していた所。`RustPortsCheck` も `RustPort` を使う。
+  - `CoreRender.cpp` の `Instance::monitor` (`NoteMonitorKernel`: hosted のドラムキットのパッドを光らせる)。native では carve-core が数える。
+  - 歌い手と Break の、hosted のカーネルだけが読む Shared の中身: `UtauKernel::Shared` の `Exchange` (ライブの録音の shared_ptr。native は `liveRecording` を読む)、`BreakSlicer` の `setBreakSource` が Shared に入れるループ。
+  - Ducker のトリガーの時刻を live の Shared に入れる所 (native では曲の設定で渡る)。
+- **比べる元として残すもの**: C++ の参照カーネル (`VocalModelKernel`、`VocalScore.cpp` の計画、`UtauKernel` ほか) は `--check-rust-ports` の物差し。Rust の移植が落ち着いたら消すことを提案する。`--check-native-instruments` と `--check-native-effects` は hosted の通り道と比べるので、それを消すなら、これらの検査を参照カーネルとの比べ方に替える必要がある。

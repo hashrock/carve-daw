@@ -60,6 +60,59 @@ double carve_vocal_center (const CarveVocal*);
 bool carve_vocal_is_voiced (const CarveVocal*);
 double carve_vocal_measured_hz (const CarveVocal*);
 
+// The live keys' planning (carve-core/src/instruments/vocal_model/score.rs,
+// VocalScore.cpp's planNote, planRelease, leadTime and pressureFor), for
+// `carve-render --check-rust-ports` to hold against the app's own. Plain
+// functions of their arguments: no allocation.
+
+// One mora of a lyric, as carve-daw's voice::vocal::Mora (VocalScore.h)
+// lays it out: sixteen bytes, the bools 0 or 1.
+typedef struct CarveMora
+{
+    uint8_t c, pal, v, en, n_pre, n_coda;
+    uint8_t pre[3];
+    uint8_t coda[4];
+    uint8_t v2, stress, cont;
+} CarveMora;
+
+// VocalScore.h's Expression, SungNote and PlanState, the same layouts.
+typedef struct CarveVocalExpression
+{
+    double scoop, accent;
+    uint8_t end;
+    double end_depth, vib, g, bounce, over;
+} CarveVocalExpression;
+
+typedef struct CarveVocalSungNote
+{
+    double t, dur;
+    int32_t midi;
+    CarveMora mora;
+    double dyn;
+    uint8_t open;
+    double speed;
+    uint8_t has_expression;
+    CarveVocalExpression x;
+} CarveVocalSungNote;
+
+typedef struct CarveVocalPlanState
+{
+    int32_t vowel, nasal;
+    uint8_t abd_open;
+    int8_t hold[4];
+} CarveVocalPlanState;
+
+// planNote into `out` (room for 128, VocalScore.h's EventList::capacity):
+// how many it wrote. `prev` and `next` may be NULL.
+int carve_vocal_plan_note (const CarveVocalSungNote* note, const CarveVocalSungNote* prev, const CarveVocalSungNote* next,
+                           CarveVocalPlanState* state, double center, CarveVocalEvent* out);
+// planRelease into `out` (room for 128): `narrow` -1 for the short form
+// (narrow from the last vowel, not quick), else 0 or 1 with `quick`.
+int carve_vocal_plan_release (double te, double dur, double gap_after, CarveVocalPlanState* state, int narrow, int quick,
+                              CarveVocalEvent* out);
+double carve_vocal_lead_time (const CarveMora* mora);
+double carve_vocal_pressure_for (int midi, uint8_t vowel, double center, double dyn);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,13 +1,16 @@
-//! The Modelled Voice's sound: the physically modelled singing voice
-//! (synth.rs) and the small room it sings in, as carve-daw's
-//! VocalModelKernel renders them. What it sings stays the host's: the app
-//! plans a part's notes and the live keys (src/voice/VocalScore.cpp) into
-//! events and hands them to `Voice::schedule`; the web playground plays
-//! phrases the app planned ahead (www/generators.json).
+//! The Modelled Voice: the physically modelled singing voice (synth.rs) and
+//! the small room it sings in, as carve-daw's VocalModelKernel renders them,
+//! and the kernel itself (kernel.rs), which plays natively: a part's notes
+//! from plans the app made ahead (src/voice/VocalScore.cpp's planPart, on
+//! its message thread), live keys planned here as they are pressed
+//! (score.rs, VocalScore.cpp's planNote and planRelease). The web
+//! playground plays phrases the app planned ahead (www/generators.json).
 //!
 //! The arithmetic follows the C++ line by line, so the two agree sample for
 //! sample (`carve-render --check-rust-ports`).
 
+pub mod kernel;
+pub mod score;
 pub mod synth;
 
 pub use synth::{Event, Key, Options, Synth};
@@ -236,6 +239,12 @@ impl KnobVoice {
     /// The knobs as they are now, then `left.len()` samples with the room's
     /// share (the Room knob) added.
     pub fn render(&mut self, params: &[f32], left: &mut [f32], right: Option<&mut [f32]>) {
+        self.apply(params);
+        self.voice.render(left, right, params[param::REVERB] * 0.35);
+    }
+
+    /// The knobs as they are now (VocalModelKernel::updateSynthOptions).
+    pub fn apply(&mut self, params: &[f32]) {
         let o = options_from_params(params);
         for (applied, (key, value)) in self.applied.iter_mut().zip(option_values(&o)) {
             // As juce::exactlyEqual: 0 and -0 are the same setting.
@@ -248,7 +257,6 @@ impl KnobVoice {
             self.voice.synth.set_vowel_preset(o.vowel_preset);
             self.vowel_preset = o.vowel_preset;
         }
-        self.voice.render(left, right, params[param::REVERB] * 0.35);
     }
 }
 

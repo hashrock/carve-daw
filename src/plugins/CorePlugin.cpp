@@ -93,8 +93,7 @@ namespace
     // carve-core plays the ported instruments itself (nativeInstrument);
     // what a type builds from its tree or its generator before it plays (a
     // kick, a wavetable, a sampler's sounds, an SF2 font, a break's loop)
-    // goes in the song as its patch (nativePatch). The Modelled Voice is no
-    // port (its kernel plans live notes here) and stays hosted.
+    // goes in the song as its patch (nativePatch).
     //
     // The UTAU singer's snippets are synthesised as the song plays, so
     // they are no patch: carve-core is handed the singer's table at bind
@@ -121,11 +120,29 @@ namespace
         }
     };
 
+    // The Modelled Voice's notes are planned ahead by its singer, into the
+    // Shared's table, and its live lyric is the Shared's too: played
+    // natively, carve-core is handed that table at bind (nativeFromShared)
+    // and copies a plan into its voice when a trigger names it, planning
+    // live keys itself (carve-core/src/instruments/vocal_model/kernel.rs,
+    // VocalModelKernel line for line). It is no RustPort, so it says so.
     template <>
     struct CoreTraits<VocalModelKernel>
     {
         static constexpr bool needsLiveShared = true;
+        static constexpr bool native = true;
         static void fromState (const juce::ValueTree&, VocalModelKernel::Shared&, bool) {}
+
+        static NativePlugin::FromShared nativeFromShared (const juce::String& modelKey)
+        {
+            auto shared = LiveShared::find<VocalModelKernel> (modelKey);
+            if (shared == nullptr)
+                return {};
+            NativePlugin::FromShared out;
+            out.plans = &shared->nativeTable;
+            out.keepAlive = std::move (shared);
+            return out;
+        }
     };
 
     // The loop is not in the tree but the generator's (setBreakSource).

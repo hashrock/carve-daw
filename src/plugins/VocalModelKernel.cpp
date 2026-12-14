@@ -151,6 +151,35 @@ VocalModelKernel::Shared::Shared()
 {
     for (int i = 0; i < maxPlans; ++i)
         table[(size_t) i].store (nullptr, std::memory_order_relaxed);
+
+    // A Plan is no standard-layout type (its head is a base beside the
+    // vector), so where the head sits is measured on one.
+    const Plan probe;
+    const auto headOffset = (size_t) (reinterpret_cast<const char*> (static_cast<const PlanHead*> (&probe))
+                                      - reinterpret_cast<const char*> (&probe));
+    nativeTable = { table.get(), (size_t) maxPlans, headOffset, &liveLyric };
+}
+
+// A replaced lyric is freed only after this long: the audio thread reads one
+// for as long as a key takes to look a mora up.
+static constexpr double liveLyricGraceMs = 5000.0;
+
+void VocalModelKernel::Shared::setLiveLyric (const std::vector<vocal::Mora>& moras, double nowMs)
+{
+    auto lyric = std::make_shared<LiveLyric>();
+    lyric->serial = ++lyricSerial;
+    lyric->count = (std::int32_t) std::min (moras.size(), lyric->moras.size());
+    std::copy_n (moras.begin(), lyric->count, lyric->moras.begin());
+
+    liveLyric.store (lyric.get(), std::memory_order_release);
+    if (currentLyric != nullptr)
+        retiredLyrics.emplace_back (std::move (currentLyric), nowMs);
+    currentLyric = std::move (lyric);
+}
+
+void VocalModelKernel::Shared::collectLiveLyrics (double nowMs)
+{
+    std::erase_if (retiredLyrics, [nowMs] (const auto& r) { return nowMs - r.second > liveLyricGraceMs; });
 }
 
 //==============================================================================
@@ -183,19 +212,34 @@ bool VocalModelKernel::parseTrigger (const juce::MidiMessage& m, int& id, double
 //==============================================================================
 // Live keys
 
+// The live lyric's next mora, あ when it has none. A new lyric starts from
+// its first.
+vocal::Mora VocalModelKernel::nextLiveMora()
+{
+    const auto* lyric = shared.liveLyric.load (std::memory_order_acquire);
+
+    if (lyric == nullptr)
+        return {};
+
+    if (lyric->serial != liveSerial)
+    {
+        liveSerial = lyric->serial;
+        liveIndex = 0;
+    }
+
+    const int count = juce::jlimit (0, (int) lyric->moras.size(), (int) lyric->count);
+
+    if (count == 0)
+        return {};
+
+    const auto mora = lyric->moras[(size_t) (liveIndex % count)];
+    liveIndex = (liveIndex + 1) % count;
+    return mora;
+}
+
 void VocalModelKernel::liveNoteOn (int note, double speedNow)
 {
-    vocal::Mora mora;   // あ
-
-    {
-        const juce::SpinLock::ScopedTryLockType sl (shared.liveLock);
-
-        if (sl.isLocked() && shared.numLiveMoras > 0)
-        {
-            mora = shared.liveMoras[(size_t) (shared.liveIndex % shared.numLiveMoras)];
-            shared.liveIndex = (shared.liveIndex + 1) % shared.numLiveMoras;
-        }
-    }
+    const auto mora = nextLiveMora();
 
     // As the prototype's worklet: a key pressed while the last is held (or
     // just let go) joins it; otherwise it starts afresh, and the consonant
@@ -261,11 +305,7 @@ void VocalModelKernel::stopAll()
     synth->silence();
     live = {};
     liveState = {};
-
-    const juce::SpinLock::ScopedTryLockType sl (shared.liveLock);
-
-    if (sl.isLocked())
-        shared.liveIndex = 0;
+    liveIndex = 0;
 }
 
 //==============================================================================
@@ -362,7 +402,7 @@ void VocalModelKernel::process (const kernels::ProcessBlock& block) noexcept
         {
             if (id >= 0 && id < maxPlans)
                 if (const auto* plan = shared.table[(size_t) id].load())
-                    synth->schedule (plan->events.data(), (int) plan->events.size(), synth->time() + plan->leadSec - skip);
+                    synth->schedule (plan->first, (int) plan->count, synth->time() + plan->leadSec - skip);
         }
         else if (m.isNoteOn())
         {

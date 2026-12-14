@@ -12,6 +12,7 @@
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::instruments::vocal_model::score::{self, EventList, Mora, PlanState, SungNote};
 use crate::instruments::vocal_model::{Event, Key, Options, Voice};
 
 /// The synth's settings, as include/carve_vocal.h lays them out.
@@ -198,4 +199,75 @@ pub extern "C" fn carve_vocal_is_voiced(voice: *const CarveVocal) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_vocal_measured_hz(voice: *const CarveVocal) -> f64 {
     read(voice, |v| v.synth.measured_hz())
+}
+
+// The live keys' planning (instruments/vocal_model/score.rs), for
+// `carve-render --check-rust-ports` to hold against the app's.
+
+/// planNote into `out` (room for 128 events): how many it wrote.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_plan_note(
+    note: *const SungNote,
+    prev: *const SungNote,
+    next: *const SungNote,
+    state: *mut PlanState,
+    center: f64,
+    out: *mut Event,
+) -> c_int {
+    // SAFETY: the caller passes a note and a state, and `prev`/`next` live
+    // or null, laid out as include/carve_vocal.h has them.
+    let (Some(note), Some(state)) = (unsafe { note.as_ref() }, unsafe { state.as_mut() }) else { return 0 };
+    let (prev, next) = unsafe { (prev.as_ref(), next.as_ref()) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut list = EventList::default();
+        score::plan_note(note, prev, next, state, center, &mut list);
+        copy_out(&list, out)
+    }))
+    .unwrap_or(0)
+}
+
+/// planRelease into `out` (room for 128): `narrow` -1 for the short form.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_plan_release(
+    te: f64,
+    dur: f64,
+    gap_after: f64,
+    state: *mut PlanState,
+    narrow: c_int,
+    quick: c_int,
+    out: *mut Event,
+) -> c_int {
+    // SAFETY: the caller passes a state laid out as include/carve_vocal.h has it.
+    let Some(state) = (unsafe { state.as_mut() }) else { return 0 };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut list = EventList::default();
+        if narrow < 0 {
+            score::plan_release(te, dur, gap_after, state, &mut list);
+        } else {
+            score::plan_release_with(te, dur, gap_after, state, narrow != 0, quick != 0, &mut list);
+        }
+        copy_out(&list, out)
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_lead_time(mora: *const Mora) -> f64 {
+    // SAFETY: the caller passes a mora, or null.
+    unsafe { mora.as_ref() }.map_or(0.0, score::lead_time)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_vocal_pressure_for(midi: c_int, vowel: u8, center: f64, dyn_: f64) -> f64 {
+    score::pressure_for(midi, vowel, center, dyn_)
+}
+
+fn copy_out(list: &EventList, out: *mut Event) -> c_int {
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller has room for EventList::CAPACITY events.
+    let out = unsafe { std::slice::from_raw_parts_mut(out, EventList::CAPACITY) };
+    out[..list.size].copy_from_slice(list.as_slice());
+    list.size as c_int
 }

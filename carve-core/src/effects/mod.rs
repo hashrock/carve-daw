@@ -40,13 +40,21 @@ pub mod limiter;
 // Instruments ported the same way (src/instruments).
 use crate::instruments::{
     acoustic_drums, bass_model, break_slicer, drum_synth, electric_bass, gabber_kick, piano, sampler, slate, soundfont,
-    utau, wavetable,
+    utau, vocal_model, wavetable,
 };
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
 pub trait KernelEffect: Send {
     /// Before the first block, and again on a new rate. May allocate.
     fn prepare(&mut self, sample_rate: f64, max_block: usize);
+
+    /// `prepare`, with the parameters' values as they are when it is
+    /// prepared (the host's kernels::ProcessSpec::parameters): a type whose
+    /// state is made from them (the Modelled Voice's voice) makes it from
+    /// these. The rest ignore them.
+    fn prepare_with(&mut self, sample_rate: f64, max_block: usize, _params: &[f32]) {
+        self.prepare(sample_rate, max_block);
+    }
 
     /// One block in place. `channels` are equally long (at most the
     /// `max_block` prepared for); `params` one value per parameter in the C++
@@ -103,6 +111,12 @@ pub trait KernelEffect: Send {
     /// Null: let go of every snippet it counts itself on (before the host
     /// unbinds). Off the audio thread. A type without snippets ignores it.
     fn bind_snippets(&mut self, _table: *const SnippetTable) {}
+
+    /// Played natively, where the Modelled Voice's plans and live lyric are,
+    /// which the host replaces while the song plays (see
+    /// `vocal_model::kernel::PlanTable`); null to forget them. Off the audio
+    /// thread. A type without plans ignores it.
+    fn bind_plans(&mut self, _table: *const vocal_model::kernel::PlanTable) {}
 
     /// The Kick Designer's newest rendered kick, before the block that may
     /// play it; None for none yet (see `KickView`). Must not allocate. A
@@ -587,6 +601,13 @@ pub const PORTS: &[Port] = &[
         make: || Box::new(wavetable::port::WavetablePort::default()),
         graphs: &[],
         build: Some(wavetable::port::build),
+    },
+    Port {
+        type_name: "carveVocalModel",
+        num_params: vocal_model::kernel::NUM_PARAMS,
+        make: || Box::new(vocal_model::kernel::VocalModelPort::default()),
+        graphs: &[],
+        build: None,
     },
 ];
 

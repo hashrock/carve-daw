@@ -52,6 +52,34 @@ pub extern "C" fn carve_fx_prepare(fx: *mut CarveFx, sample_rate: f64, max_block
     }
 }
 
+/// `carve_fx_prepare` with the parameters' values as they are when it is
+/// prepared (`count` of them). Not on the audio thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_prepare_with(fx: *mut CarveFx, sample_rate: f64, max_block: c_int, params: *const f32, count: usize) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    let params = if params.is_null() || count == 0 {
+        &[][..]
+    } else {
+        // SAFETY: the caller passes `count` floats.
+        unsafe { std::slice::from_raw_parts(params, count) }
+    };
+    let max_block = usize::try_from(max_block).unwrap_or(0);
+    if catch_unwind(AssertUnwindSafe(|| fx.effect.prepare_with(sample_rate, max_block, params))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
+/// Where the Modelled Voice's plans and live lyric are, as carve-core binds
+/// them natively; live until bound to another or null. Not on the audio
+/// thread. Other types ignore it.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_fx_bind_plans(fx: *mut CarveFx, table: *const crate::instruments::vocal_model::kernel::PlanTable) {
+    let Some(fx) = (unsafe { fx.as_mut() }) else { return };
+    if catch_unwind(AssertUnwindSafe(|| fx.effect.bind_plans(table))).is_err() {
+        fx.poisoned = true;
+    }
+}
+
 /// The delay the effect adds, in samples, after `carve_fx_prepare`. Any
 /// thread the effect is not processing on.
 #[unsafe(no_mangle)]
