@@ -1476,6 +1476,9 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
         tests/LiveInputNoteOffs.cpp
+        # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
+        tests/PianoRollRefreshTests.cpp
+        src/app/PianoRollComponent.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp

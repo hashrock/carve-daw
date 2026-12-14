@@ -48,7 +48,8 @@ namespace carve::app
 // Selection is pure UI state: it lives here and never reaches the model, so
 // selecting never dirties the document or triggers an EditSync resync.
 class PianoRollComponent : public juce::Component,
-                           private juce::ValueTree::Listener
+                           private juce::ValueTree::Listener,
+                           private juce::AsyncUpdater
 {
 public:
     enum class Tool
@@ -258,6 +259,12 @@ public:
     // Fired when the notes themselves changed, so the velocity lane can
     // redraw: it is a sibling rather than a child, so our own repaint() misses
     // it, and a velocity edit changes nothing the two callbacks above report.
+    //
+    // Once per turn of the message loop, however many changes that turn
+    // made: what listens to it reads the whole pattern (the lyrics bar spells
+    // out every note's lyric), and a UST import makes a change for every
+    // point of its pitch -- tens of thousands, each of which paid for the
+    // whole pattern, and the import held the iPad for minutes.
     std::function<void()> onNotesChanged;
 
     // View settings, driven by the toolbar above the roll. The grid unit and
@@ -512,6 +519,7 @@ private:
     void valueTreeParentChanged (juce::ValueTree&) override                             {}
 
     void patternChanged();
+    void handleAsyncUpdate() override  { notifyNotesChanged(); }
     void gridTimeSigChanged();
     void updateSize();
     int yToPitch (float y) const;

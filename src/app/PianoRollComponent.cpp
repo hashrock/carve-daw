@@ -1122,6 +1122,7 @@ void PianoRollComponent::setPattern (std::optional<model::Pattern> newPattern)
 
     updateSize();
     notifyShortcutContext();
+    cancelPendingUpdate();
     notifyNotesChanged();
     repaint();
 }
@@ -1163,7 +1164,7 @@ void PianoRollComponent::patternChanged()
     // this cheap enough to run for note edits too.
     pruneSelection();
     updateSize();
-    notifyNotesChanged();
+    triggerAsyncUpdate();   // notifyNotesChanged, coalesced (see onNotesChanged)
     repaint();
 }
 
