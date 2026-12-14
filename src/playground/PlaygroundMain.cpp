@@ -17,10 +17,12 @@
 //                 --snapshot-all writes each variant in both, as Name.en.png
 //                 and Name.ja.png
 
+#include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "app/AppSettings.h"
 #include "app/Fonts.h"
+#include "app/LiveTweaksWatcher.h"
 #include "app/Localisation.h"
 #include "playground/Story.h"
 
@@ -439,10 +441,16 @@ public:
 
         window = std::make_unique<Window> (getApplicationName());
         window->playground.showStory (storyIndex, variantIndex);
+
+        // Edit a LIVE() value in a component's source, save, and the story
+        // redraws with it (src/base/LiveTweaks.h). Not for snapshots: those
+        // are drawn once from what was built.
+        liveTweaks.emplace (juce::File (CARVE_SOURCE_ROOT));
     }
 
     void shutdown() override
     {
+        liveTweaks.reset();
         window = nullptr;
         pending = nullptr;
         juce::Desktop::getInstance().setDefaultLookAndFeel (nullptr);
@@ -589,6 +597,7 @@ private:
 
     app::CarveLookAndFeel lookAndFeel;
     std::unique_ptr<Window> window;
+    std::optional<app::LiveTweaksWatcher> liveTweaks;
     juce::String language;
     float scale = 2.0f;
     std::vector<Job> jobs;

@@ -84,7 +84,11 @@ notarize_file()
 
 # --- build -------------------------------------------------------------------
 
-[[ -d build ]] || cmake -B build -DCMAKE_BUILD_TYPE=Release
+# Configured every time, for CARVE_LIVE_TWEAKS: on by default in a local
+# build/, and the app shipped must have LIVE(x) as plain (x)
+# (src/base/LiveTweaks.h). The development build in build/ stays off
+# afterwards; -DCARVE_LIVE_TWEAKS=ON brings it back.
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_LIVE_TWEAKS=OFF > /dev/null
 # A job count: bare --parallel is an unlimited make -j (see run.sh).
 cmake --build build --target carve --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"
 
