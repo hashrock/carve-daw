@@ -37,6 +37,56 @@ UtauKernel::Shared::Shared() : table (new std::atomic<Snippet*>[(size_t) maxSnip
 {
     for (int i = 0; i < maxSnippets; ++i)
         table[(size_t) i].store (nullptr, std::memory_order_relaxed);
+
+    // carve-core reads the table's pointers as plain ones and finds each
+    // Snippet's head this far into it.
+    static_assert (sizeof (std::atomic<Snippet*>) == sizeof (Snippet*) && std::atomic<Snippet*>::is_always_lock_free);
+    const Snippet probe;
+    nativeTable = { table.get(), (size_t) maxSnippets,
+                    (size_t) (reinterpret_cast<const char*> (static_cast<const SnippetHead*> (&probe))
+                              - reinterpret_cast<const char*> (&probe)),
+                    &liveRecording };
+}
+
+namespace
+{
+    // As long as UtauSinger waits before it frees a snippet nobody plays:
+    // the audio thread may have read the pointer and not yet counted itself.
+    constexpr double liveRecordingGraceMs = 5000.0;
+}
+
+void UtauKernel::Shared::publishLiveRecording (std::shared_ptr<const voice::RawSample> sample)
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    for (auto& r : liveRecordings)
+        if (juce::exactlyEqual (r->retiredMs, 0.0))
+            r->retiredMs = now;
+
+    if (sample == nullptr)
+    {
+        liveRecording.store (nullptr);
+        return;
+    }
+
+    auto recording = std::make_unique<LiveRecording>();
+    const auto hasAudio = sample->audio.getNumChannels() > 0;
+    recording->data = hasAudio ? sample->audio.getReadPointer (0) : nullptr;
+    recording->frames = hasAudio ? sample->audio.getNumSamples() : 0;
+    recording->rate = sample->sampleRate;
+    recording->hz = sample->hz;
+    recording->ready.store (true);
+    recording->sample = std::move (sample);
+    liveRecording.store (recording.get());
+    liveRecordings.push_back (std::move (recording));
+}
+
+void UtauKernel::Shared::collectLiveRecordings()
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    liveRecordings.erase (std::remove_if (liveRecordings.begin(), liveRecordings.end(), [now] (const auto& r)
+    {
+        return r->retiredMs > 0.0 && now - r->retiredMs > liveRecordingGraceMs && r->playing.load() == 0;
+    }), liveRecordings.end());
 }
 
 UtauKernel::~UtauKernel()

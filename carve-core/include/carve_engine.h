@@ -58,6 +58,38 @@ typedef struct CarveNoteMonitor
     uint8_t held[128];   // atomic bools
 } CarveNoteMonitor;
 
+// A snippet of audio the host prepares as a song plays (carve-daw's UTAU
+// singer synthesises each note on a worker; its live-note recording), as a
+// native instrument reads it: `ready` (an atomic bool) is set, with release,
+// once `audio` is written, and nothing in it changes after. `playing` (an
+// atomic int) counts the voices reading it: the instrument adds itself
+// before it reads and takes itself off when it no longer does, and the host
+// frees nothing whose count is above 0 (nor anything it unpublished less
+// than a few seconds ago, which the instrument may have looked up but not
+// yet counted itself on).
+typedef struct CarveSnippetHead
+{
+    uint8_t ready;
+    int32_t playing;
+    const float* audio;   // mono, `frames` long; NULL when empty
+    int32_t frames;
+    double sample_rate;
+    double hz;            // the live-note recording's pitch, 0 if unknown; 0 for a note
+} CarveSnippetHead;
+
+// Where a native instrument looks its snippets up, each block: `count`
+// atomic pointers (by the id a trigger names, NULL for none), each `head_offset`
+// bytes before its CarveSnippetHead; and an atomic pointer to the live-note
+// recording's head (NULL for none). The host publishes into it as its
+// workers finish, while the instrument plays.
+typedef struct CarveSnippetTable
+{
+    void* const* slots;
+    size_t count;
+    size_t head_offset;
+    const CarveSnippetHead* const* live;
+} CarveSnippetTable;
+
 // What the host hands a native effect or instrument when it is made
 // (`bind`). Every pointer stays valid until `unbind`.
 typedef struct CarveNativeBinding
@@ -82,6 +114,9 @@ typedef struct CarveNativeBinding
     // An instrument whose window shows pads (a drum kit's): where the notes
     // it is handed are counted. NULL for the rest.
     CarveNoteMonitor* notes;
+    // An instrument that plays snippets the host prepares as it goes (the
+    // UTAU singer): where it finds them. NULL for the rest.
+    const CarveSnippetTable* snippets;
 } CarveNativeBinding;
 
 // A file's audio as the host decoded it, lent to a native instrument

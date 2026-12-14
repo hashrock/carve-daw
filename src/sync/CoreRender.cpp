@@ -77,6 +77,27 @@ namespace
     static_assert (sizeof (std::atomic<std::uint32_t>) == 4 && sizeof (std::atomic<bool>) == 1
                    && std::atomic<bool>::is_always_lock_free && std::atomic<std::uint32_t>::is_always_lock_free);
 
+    // The UTAU singer's snippets as carve-core reads them for a native
+    // singer: its table (CarveSnippetTable) and each snippet's head
+    // (CarveSnippetHead), every flag and count atomic.
+    using SnippetHead = plugins::UtauKernel::SnippetHead;
+    using SnippetTable = plugins::UtauKernel::Shared::NativeTable;
+    static_assert (std::is_standard_layout_v<SnippetHead> && sizeof (SnippetHead) == sizeof (CarveSnippetHead)
+                   && offsetof (SnippetHead, ready) == offsetof (CarveSnippetHead, ready)
+                   && offsetof (SnippetHead, playing) == offsetof (CarveSnippetHead, playing)
+                   && offsetof (SnippetHead, data) == offsetof (CarveSnippetHead, audio)
+                   && offsetof (SnippetHead, frames) == offsetof (CarveSnippetHead, frames)
+                   && offsetof (SnippetHead, rate) == offsetof (CarveSnippetHead, sample_rate)
+                   && offsetof (SnippetHead, hz) == offsetof (CarveSnippetHead, hz));
+    static_assert (std::is_standard_layout_v<SnippetTable> && sizeof (SnippetTable) == sizeof (CarveSnippetTable)
+                   && offsetof (SnippetTable, slots) == offsetof (CarveSnippetTable, slots)
+                   && offsetof (SnippetTable, count) == offsetof (CarveSnippetTable, count)
+                   && offsetof (SnippetTable, headOffset) == offsetof (CarveSnippetTable, head_offset)
+                   && offsetof (SnippetTable, live) == offsetof (CarveSnippetTable, live));
+    static_assert (sizeof (std::atomic<int>) == 4 && std::atomic<int>::is_always_lock_free
+                   && sizeof (std::atomic<const SnippetHead*>) == sizeof (void*)
+                   && std::atomic<const SnippetHead*>::is_always_lock_free);
+
     struct Host;
 
     // What one of Carve's effects or instruments carve-core plays itself is
@@ -93,6 +114,7 @@ namespace
         std::unique_ptr<MeterRing> meters;   // playback only
         std::uint64_t read = 0;              // meter reports taken so far
         std::shared_ptr<NoteMonitor> notes;  // playback's pads, for a drum kit
+        std::shared_ptr<const void> shared;  // the Shared it reads from (NativePlugin::fromShared)
     };
 
     //==============================================================================
@@ -815,6 +837,20 @@ namespace
         out->meters = reinterpret_cast<CarveMeterRing*> (binding->meters.get());
         out->inputs = binding->inputs != nullptr ? reinterpret_cast<const float*> (binding->inputs->data()) : nullptr;
         out->num_inputs = binding->inputs != nullptr ? binding->inputs->size() : 0;
+
+        // What its Shared holds that is set outside its tree (the UTAU
+        // singer's Gain and snippets), kept alive with the binding.
+        if (native->fromShared != nullptr)
+        {
+            auto from = native->fromShared (found.key);
+            binding->shared = std::move (from.keepAlive);
+            if (from.inputs != nullptr)
+            {
+                out->inputs = reinterpret_cast<const float*> (from.inputs);
+                out->num_inputs = from.numInputs;
+            }
+            out->snippets = static_cast<const CarveSnippetTable*> (from.snippets);
+        }
 
         // A drum kit's pads light from the notes its instrument is handed,
         // in playback: counted by carve-core into the Shared kept for the

@@ -33,7 +33,7 @@ int runNativeEffectsCheck (const juce::File& dumpFolder);
 // The same for the instruments carve-core plays itself
 // (plugins::nativeInstrument: Slate, Drum Synth, Modelled Bass, Piano,
 // Electric Bass, Acoustic Drums, Kick Designer, Wavetable, Sampler and drum
-// kit, SF2 Player, Break) against the
+// kit, SF2 Player, Break, UTAU) against the
 // host's kernels (plugins::setNativeInstruments (false)): the demo, the
 // sample songs, and a song of every such instrument (a three-beat pattern
 // looped over a longer placement, so notes fall on its seam, across it and
@@ -46,7 +46,8 @@ int runNativeEffectsCheck (const juce::File& dumpFolder);
 // here, over overlapping key ranges, excerpts, one file missing; two SF2
 // players on one font, one on a preset it lacks; three breaks, one
 // repitched over cuts of its own, one in even slices, one of a missing
-// file, playing with play modes, a tune and a note past the cuts; latent
+// file, playing with play modes, a tune and a note past the cuts; the
+// UTAU singer on a voicebank written here, a lyric on every note; latent
 // effects after some, automated effects after those), at 44.1 and 96 kHz,
 // and that the automation is heard. What
 // playback adds (live notes, stops, seeks, loops, a knob turned while it

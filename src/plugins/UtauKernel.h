@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "kernels/plugin/EditorLayout.h"
 #include "kernels/plugin/Exchange.h"
@@ -37,14 +38,39 @@ public:
     // the pitch preview) is drawn by hand.
     static const kernels::layout::EditorLayout editorLayout;
 
+    // What carve-core reads of a snippet, or of the live-note recording,
+    // when it plays the singer natively (carve-core/src/instruments/utau.rs;
+    // laid out as carve_engine.h's CarveSnippetHead): whether its audio is
+    // written, how many voices read it, and its audio, flat. carve-core
+    // counts its own voices in `playing`, as the kernel and the port's
+    // bridge do, so the singer frees nothing it reads.
+    struct SnippetHead
+    {
+        std::atomic<bool> ready { false };
+        std::atomic<int> playing { 0 };     // voices reading it right now
+        const float* data = nullptr;        // mono, `frames` long; null if empty
+        int frames = 0;
+        double rate = 44100.0;
+        double hz = 0.0;                    // the live-note recording's pitch; 0 for a note
+    };
+
     // What a trigger plays: one note, synthesised. The audio is written once
     // by its worker and read-only after `ready`.
-    struct Snippet
+    struct Snippet : SnippetHead
     {
         juce::AudioBuffer<float> audio;
         double sampleRate = 44100.0;
-        std::atomic<bool> ready { false };
-        std::atomic<int> playing { 0 };     // voices reading it right now
+
+        // `audio` and `sampleRate` written: their flat view filled in, then
+        // marked ready (release), for whichever plays it.
+        void publish() noexcept
+        {
+            const auto hasAudio = audio.getNumChannels() > 0;
+            data = hasAudio ? audio.getReadPointer (0) : nullptr;
+            frames = hasAudio ? audio.getNumSamples() : 0;
+            rate = sampleRate;
+            ready.store (true, std::memory_order_release);
+        }
 
         // Whether the song still has this note. A synthesis that has not
         // started by the time it is no longer wanted -- a knob moved, a
@@ -72,6 +98,34 @@ public:
 
         // The Inst tab's Gain, on top of the dynamics.
         std::atomic<float> outputGain { 1.0f };
+
+        // The live-note recording as carve-core reads it when it plays the
+        // singer natively: the newest, or null. The ones it replaced are
+        // kept until no voice reads them (collectLiveRecordings). Message
+        // thread, but for the audio thread's reads.
+        std::atomic<const SnippetHead*> liveRecording { nullptr };
+        void publishLiveRecording (std::shared_ptr<const voice::RawSample>);
+        void collectLiveRecordings();
+
+        // Where carve-core finds the snippets and the live-note recording
+        // (carve_engine.h's CarveSnippetTable, handed at bind): the table,
+        // how far a Snippet's head is from the Snippet, and the recording.
+        struct NativeTable
+        {
+            const std::atomic<Snippet*>* slots = nullptr;
+            size_t count = 0;
+            size_t headOffset = 0;
+            const std::atomic<const SnippetHead*>* live = nullptr;
+        };
+        NativeTable nativeTable;
+
+    private:
+        struct LiveRecording : SnippetHead
+        {
+            std::shared_ptr<const voice::RawSample> sample;
+            double retiredMs = 0.0;   // when another replaced it; 0 while it is the newest
+        };
+        std::vector<std::unique_ptr<LiveRecording>> liveRecordings;   // the newest last
     };
 
     // A snippet, or the live-note recording, as the Rust port reads it

@@ -27,10 +27,24 @@
 //! the C++ kernel's `playing` counts do. Sample for sample the same as the
 //! C++ (`carve-render --check-rust-ports`), whose source is built without
 //! fused multiply-adds.
+//!
+//! Played natively (native.rs), nobody hands the snippets over: the host
+//! binds its singer's table once (`KernelEffect::bind_snippets`, a
+//! `SnippetTable` its workers publish into as they finish, while the song
+//! plays), and `Lending` does here what the port's bridge did in carve-daw
+//! (UtauKernel::PortBridge): before a block, the snippets its triggers name
+//! that are ready, and the live-note recording if it has a note-on, each
+//! counted in its `playing` for the block; after it, those its voices still
+//! read, counted until a later block no longer reads them. The host frees
+//! none that is counted, so no voice reads a freed snippet and nothing is
+//! freed (or allocated) here.
 
 use std::ffi::c_void;
+use std::sync::atomic::Ordering;
 
-use crate::effects::{Context, KernelEffect, MidiMessage, SnippetView, decibels_to_gain, jlimit, jmax, jmin, round_to_int};
+use crate::effects::{
+    Context, KernelEffect, MidiMessage, SnippetHead, SnippetTable, SnippetView, decibels_to_gain, jlimit, jmax, jmin, round_to_int,
+};
 
 /// No automatable parameters: the voice's settings shape the synthesis,
 /// which is the host's.
@@ -167,6 +181,74 @@ fn at(view: &SnippetView, i: i32) -> f32 {
     unsafe { *view.audio.add(i as usize) }
 }
 
+/// Played natively, the host's table and what this counts itself on in it
+/// (see the module's header): this block's lookups, and what the voices
+/// read after the last block.
+struct Lending {
+    table: *const SnippetTable,
+    lent: [*const SnippetHead; MAX_OFFERED + 1],
+    num_lent: usize,
+    held: [*const SnippetHead; NUM_VOICES],
+    num_held: usize,
+}
+
+impl Lending {
+    fn count(head: *const SnippetHead) {
+        // SAFETY: a head the host keeps while it is counted, or was just
+        // read from its table (and is kept for seconds after it goes).
+        unsafe { &*head }.playing.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn uncount(head: *const SnippetHead) {
+        // SAFETY: counted, so still the host's.
+        unsafe { &*head }.playing.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    // The ready snippet the table has for `id`, if any.
+    fn snippet(&self, id: i32) -> Option<*const SnippetHead> {
+        // SAFETY: the host's table, valid until unbind.
+        let table = unsafe { &*self.table };
+        let id = usize::try_from(id).ok().filter(|&i| i < table.count)?;
+        // SAFETY: `count` atomic pointers.
+        let p = unsafe { &*table.slots.add(id) }.load(Ordering::SeqCst);
+        if p.is_null() {
+            return None;
+        }
+        let head = p.wrapping_add(table.head_offset).cast::<SnippetHead>().cast_const();
+        // SAFETY: published by the host, alive for seconds after it is not.
+        unsafe { &*head }.ready.load(Ordering::Acquire).then_some(head)
+    }
+
+    // The live-note recording, if the host has one.
+    fn live(&self) -> Option<*const SnippetHead> {
+        // SAFETY: the host's table, valid until unbind.
+        let live = unsafe { &*self.table }.live;
+        if live.is_null() {
+            return None;
+        }
+        // SAFETY: an atomic pointer the host keeps with the table.
+        let head = unsafe { &*live }.load(Ordering::Acquire).cast_const();
+        (!head.is_null()).then_some(head)
+    }
+
+    fn view(head: *const SnippetHead, id: i32) -> SnippetView {
+        // SAFETY: ready (or the recording): written once, before.
+        let h = unsafe { &*head };
+        SnippetView { audio: h.audio, frames: h.frames, id, sample_rate: h.sample_rate, hz: h.hz, handle: head.cast() }
+    }
+
+    fn release_all(&mut self) {
+        for &h in &self.held[..self.num_held] {
+            Self::uncount(h);
+        }
+        for &h in &self.lent[..self.num_lent] {
+            Self::uncount(h);
+        }
+        self.num_held = 0;
+        self.num_lent = 0;
+    }
+}
+
 pub struct Utau {
     sample_rate: f64,
     expression_target: f32,
@@ -183,6 +265,20 @@ pub struct Utau {
     // alignment_delay's scratch: the C++ keeps them on the stack.
     score: Box<[f64; 4096]>,
     head: Box<[f32; 2048]>,
+
+    // Played natively, the host's table (bind_snippets).
+    lending: Option<Box<Lending>>,
+}
+
+// SAFETY: the table's pointers are the host's, valid until unbind, and only
+// read (and counted on, atomically); the singer moves to the audio thread
+// whole and is touched on one thread at a time.
+unsafe impl Send for Utau {}
+
+impl Drop for Utau {
+    fn drop(&mut self) {
+        self.bind_snippets(std::ptr::null());
+    }
 }
 
 impl Default for Utau {
@@ -199,6 +295,7 @@ impl Default for Utau {
             live: None,
             score: Box::new([0.0; 4096]),
             head: Box::new([0.0; 2048]),
+            lending: None,
         }
     }
 }
@@ -439,6 +536,64 @@ impl Utau {
         self.apply_expression(channels, from, to);
     }
 
+    // Natively, before a block: what UtauKernel::PortBridge::before and
+    // handSnippets did. The snippets the block's triggers name that are
+    // ready (each once, in the order named, as many as the room for a
+    // block's MIDI), and the live-note recording if the block has a
+    // note-on, each counted for the block.
+    fn lend(&mut self, midi: &[MidiMessage]) {
+        let Some(lending) = self.lending.as_deref_mut() else { return };
+        let mut wants_live = false;
+        let mut n = 0;
+        for m in midi {
+            if let Some((id, _)) = parse_trigger(m) {
+                if !(0..MAX_SNIPPETS).contains(&id) || n == MAX_OFFERED {
+                    continue;
+                }
+                let Some(head) = lending.snippet(id) else { continue };
+                if lending.lent[..lending.num_lent].contains(&head) {
+                    continue;
+                }
+                Lending::count(head);
+                lending.lent[lending.num_lent] = head;
+                lending.num_lent += 1;
+                self.offered[n] = Lending::view(head, id);
+                n += 1;
+            } else if m.data[0] & 0xf0 == 0x90 && m.data[2] != 0 {
+                wants_live = true;
+            }
+        }
+        self.num_offered = n;
+        self.live = None;
+        // Looked at only for a note-on, as the bridge did.
+        if wants_live && let Some(head) = lending.live() {
+            Lending::count(head);
+            lending.lent[lending.num_lent] = head;
+            lending.num_lent += 1;
+            self.live = Some(Lending::view(head, -1));
+        }
+    }
+
+    // Natively, after a block: UtauKernel::PortBridge::heldAfter. What the
+    // voices read now is counted before the last block's counts go, so a
+    // snippet still read never touches 0.
+    fn keep_held(&mut self) {
+        let Some(lending) = self.lending.as_deref_mut() else { return };
+        let mut now = [std::ptr::null::<SnippetHead>(); NUM_VOICES];
+        let mut n = 0;
+        for voice in self.voices.iter().filter(|v| v.active) {
+            if let Some(source) = voice.source() {
+                let head = source.handle.cast::<SnippetHead>();
+                Lending::count(head);
+                now[n] = head;
+                n += 1;
+            }
+        }
+        lending.release_all();
+        lending.held = now;
+        lending.num_held = n;
+    }
+
     fn handle(&mut self, m: &MidiMessage) {
         if let Some((id, skip)) = parse_trigger(m) {
             self.start_snippet(id, skip);
@@ -476,6 +631,7 @@ impl KernelEffect for Utau {
         }
 
         self.output_gain = ctx.inputs.get(INPUT_OUTPUT_GAIN).copied().unwrap_or(1.0);
+        self.lend(ctx.midi);
 
         if ctx.all_notes_off {
             self.stop_all((0.005 * self.sample_rate) as i32);
@@ -500,6 +656,7 @@ impl KernelEffect for Utau {
         if num_samples > pos {
             self.render_span(channels, pos, num_samples);
         }
+        self.keep_held();
 
         // What was handed over for this block is not looked up again.
         self.num_offered = 0;
@@ -511,6 +668,21 @@ impl KernelEffect for Utau {
         self.offered[..n].copy_from_slice(&snippets[..n]);
         self.num_offered = n;
         self.live = live;
+    }
+
+    fn bind_snippets(&mut self, table: *const SnippetTable) {
+        if let Some(lending) = self.lending.as_deref_mut() {
+            lending.release_all();
+        }
+        self.lending = (!table.is_null()).then(|| {
+            Box::new(Lending {
+                table,
+                lent: [std::ptr::null(); MAX_OFFERED + 1],
+                num_lent: 0,
+                held: [std::ptr::null(); NUM_VOICES],
+                num_held: 0,
+            })
+        });
     }
 
     fn held(&self, out: &mut [*const c_void]) -> usize {
@@ -594,6 +766,94 @@ mod tests {
         play(&mut u, &[MidiMessage::short(0.0, [0x80, 57, 0])], 2000);
         let mut held = [std::ptr::null(); 4];
         assert_eq!(u.held(&mut held), 0);
+    }
+
+    // A snippet as a host keeps it: something before its head (as
+    // carve-daw's Snippet has its head first, or not), then the head.
+    #[repr(C)]
+    struct HostSnippet {
+        before: u64,
+        head: SnippetHead,
+    }
+
+    fn host_snippet(audio: &[f32], rate: f64, hz: f64, ready: bool) -> Box<HostSnippet> {
+        Box::new(HostSnippet {
+            before: 0,
+            head: SnippetHead {
+                ready: std::sync::atomic::AtomicBool::new(ready),
+                playing: std::sync::atomic::AtomicI32::new(0),
+                audio: audio.as_ptr(),
+                frames: audio.len() as i32,
+                sample_rate: rate,
+                hz,
+            },
+        })
+    }
+
+    #[test]
+    fn natively_it_looks_up_what_the_host_publishes_as_it_plays_and_counts_what_it_reads() {
+        use std::sync::atomic::AtomicPtr;
+        let note: Vec<f32> = (0..3000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+        let later: Vec<f32> = (0..800).map(|i| (i as f32 * 0.07).cos() * 0.4).collect();
+        let ah: Vec<f32> = (0..44100).map(|i| (i as f32 * 0.01).sin()).collect();
+        let (a, b, live) = (host_snippet(&note, 32000.0, 0.0, true), host_snippet(&later, 44100.0, 0.0, false), host_snippet(&ah, 44100.0, 220.0, true));
+        let slots: Vec<AtomicPtr<u8>> = (0..16).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
+        let offset = std::mem::offset_of!(HostSnippet, head);
+        slots[3].store((&*a as *const HostSnippet).cast_mut().cast(), Ordering::SeqCst);
+        slots[9].store((&*b as *const HostSnippet).cast_mut().cast(), Ordering::SeqCst);
+        let live_slot = AtomicPtr::new(std::ptr::null_mut::<SnippetHead>());
+        let table = SnippetTable { slots: slots.as_ptr(), count: slots.len(), head_offset: offset, live: &live_slot };
+        let playing = |s: &HostSnippet| s.head.playing.load(Ordering::SeqCst);
+
+        // The same, handed over by hand as the port's bridge did.
+        let mut native = Utau::default();
+        native.prepare(44100.0, 512);
+        native.bind_snippets(&table);
+        let mut reference = Utau::default();
+        reference.prepare(44100.0, 512);
+        let as_handed = |s: &HostSnippet, id: i32| SnippetView {
+            audio: s.head.audio,
+            frames: s.head.frames,
+            id,
+            sample_rate: s.head.sample_rate,
+            hz: s.head.hz,
+            handle: (&s.head as *const SnippetHead).cast(),
+        };
+
+        // Two triggers, the second not synthesised yet: it is silent.
+        let midi = [create_trigger(0.0, 3, 0.0), create_trigger(0.001, 9, 0.0)];
+        reference.set_snippets(&[as_handed(&a, 3)], None);
+        assert_eq!(play(&mut native, &midi, 512), play(&mut reference, &midi, 512));
+        assert_eq!((playing(&a), playing(&b)), (1, 0), "counted while a voice reads it");
+
+        // Synthesised as it plays: the next trigger of it sounds.
+        b.head.ready.store(true, Ordering::Release);
+        let midi = [create_trigger(0.002, 9, 0.0)];
+        reference.set_snippets(&[as_handed(&b, 9)], None);
+        assert_eq!(play(&mut native, &midi, 512), play(&mut reference, &midi, 512));
+        assert_eq!((playing(&a), playing(&b)), (1, 1));
+
+        // A key: the live-note recording, only once there is one.
+        let key = [MidiMessage::short(0.0, [0x90, 57, 127])];
+        reference.set_snippets(&[], None);
+        assert_eq!(play(&mut native, &key, 256), play(&mut reference, &key, 256));
+        live_slot.store((&live.head as *const SnippetHead).cast_mut(), Ordering::Release);
+        let key = [MidiMessage::short(0.0, [0x90, 60, 100])];
+        reference.set_snippets(&[], Some(as_handed(&live, -1)));
+        let out = play(&mut native, &key, 256);
+        assert!(out.iter().any(|v| v.abs() > 0.05), "it sounds");
+        assert_eq!(out, play(&mut reference, &key, 256));
+        assert_eq!(playing(&live), 1);
+
+        // Let go of as the voices finish, and all of it at unbind.
+        for _ in 0..10 {
+            reference.set_snippets(&[], None);
+            assert_eq!(play(&mut native, &[], 512), play(&mut reference, &[], 512));
+        }
+        assert_eq!((playing(&a), playing(&b)), (0, 0), "both played out");
+        assert_eq!(playing(&live), 1, "the key is still held");
+        drop(native);
+        assert_eq!(playing(&live), 0);
     }
 
     #[test]

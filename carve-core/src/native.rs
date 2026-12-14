@@ -105,6 +105,9 @@ pub struct CarveNativeBinding {
     /// For an instrument whose window shows pads (a drum kit's): where the
     /// notes it is handed are counted for them to light. Null for the rest.
     pub notes: *const CarveNoteMonitor,
+    /// For an instrument that plays snippets the host prepares as it goes
+    /// (the UTAU singer): where it looks them up. Null for the rest.
+    pub snippets: *const effects::SnippetTable,
 }
 
 /// The notes an instrument is handed, as its window's pads read them
@@ -399,6 +402,7 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         inputs: std::ptr::null(),
         num_inputs: 0,
         notes: std::ptr::null(),
+        snippets: std::ptr::null(),
     };
     let values = match host.and_then(|h| h.bind.map(|bind| (h, bind))) {
         Some((h, bind)) => {
@@ -432,8 +436,12 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         inputs = vec![0.0; binding.num_inputs];
     }
     let midi_room = if instrument { MAX_MIDI } else { 0 };
+    let mut kernel = (port.make)();
+    if instrument && !binding.snippets.is_null() {
+        kernel.bind_snippets(binding.snippets);
+    }
     Ok(Made::Native(Box::new(Native {
-        kernel: (port.make)(),
+        kernel,
         values,
         playing: binding.playing,
         rendering: binding.rendering != 0,
@@ -781,6 +789,9 @@ impl Instrument for Native {
 
 impl Drop for Native {
     fn drop(&mut self) {
+        // What the kernel counts itself on in the host's tables, given back
+        // while the binding (which may keep them) still holds.
+        self.kernel.bind_snippets(std::ptr::null());
         if let Values::Live { binding, unbind, .. } = self.values {
             // SAFETY: bound once in create, let go of once here, where
             // arrangements are dropped (never the audio thread).

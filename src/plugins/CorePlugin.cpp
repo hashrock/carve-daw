@@ -90,18 +90,35 @@ namespace
         // message thread.
     };
 
-    // Kernels whose Shared holds what only this app can fill stay hosted
-    // (native = false): the singer's prepared notes. carve-core plays the
-    // rest of the ported instruments itself (nativeInstrument); what a type
-    // builds from its tree or its generator before it plays (a kick, a
-    // wavetable, a sampler's sounds, an SF2 font, a break's loop) goes in
-    // the song as its patch (nativePatch).
+    // carve-core plays the ported instruments itself (nativeInstrument);
+    // what a type builds from its tree or its generator before it plays (a
+    // kick, a wavetable, a sampler's sounds, an SF2 font, a break's loop)
+    // goes in the song as its patch (nativePatch). The Modelled Voice is no
+    // port (its kernel plans live notes here) and stays hosted.
+    //
+    // The UTAU singer's snippets are synthesised as the song plays, so
+    // they are no patch: carve-core is handed the singer's table at bind
+    // (nativeFromShared) and looks each block's triggers up in it, counting
+    // the voices that read a snippet as the port's bridge did
+    // (carve-core/src/instruments/utau.rs). Its Gain is the Shared's too.
     template <>
     struct CoreTraits<UtauPortKernel>
     {
         static constexpr bool needsLiveShared = true;
-        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, UtauKernel::Shared&, bool) {}
+
+        static NativePlugin::FromShared nativeFromShared (const juce::String& modelKey)
+        {
+            auto shared = LiveShared::find<UtauPortKernel> (modelKey);
+            if (shared == nullptr)
+                return {};
+            NativePlugin::FromShared out;
+            out.inputs = &shared->outputGain;
+            out.numInputs = 1;
+            out.snippets = &shared->nativeTable;
+            out.keepAlive = std::move (shared);
+            return out;
+        }
     };
 
     template <>
@@ -396,6 +413,15 @@ namespace
     }
 
     template <typename K>
+    constexpr auto nativeFromSharedOf() -> NativePlugin::FromShared (*) (const juce::String&)
+    {
+        if constexpr (requires (const juce::String& key) { CoreTraits<K>::nativeFromShared (key); })
+            return &CoreTraits<K>::nativeFromShared;
+        else
+            return nullptr;
+    }
+
+    template <typename K>
     std::vector<float> nativeInputsOf (bool sidechain)
     {
         if constexpr (requires { CoreTraits<K>::nativeInputs (sidechain); })
@@ -467,11 +493,14 @@ namespace
     }
 
     // An instrument whose port's bridge hands over inputs: those come from
-    // its tree. (An effect's are the song's: nativeInputs.)
+    // its tree. (An effect's are the song's: nativeInputs. A type whose
+    // inputs its Shared holds has them from there: nativeFromShared.)
     template <typename K>
     constexpr auto liveInputsOf() -> std::unique_ptr<LiveInputs> (*) (const juce::ValueTree&)
     {
-        if constexpr (K::info.instrument && requires { kernels::DescriptionOf<K>::PortBridge::numInputs; })
+        if constexpr (nativeFromSharedOf<K>() != nullptr)
+            return nullptr;
+        else if constexpr (K::info.instrument && requires { kernels::DescriptionOf<K>::PortBridge::numInputs; })
         {
             if constexpr (kernels::DescriptionOf<K>::PortBridge::numInputs > 0)
                 return &makeLiveInputs<K>;
@@ -500,7 +529,7 @@ namespace
             return NativePlugin { .inputChannels = inputChannelsOf<K>(), .readsTempo = K::info.readsTempo,
                                   .hasMeters = kernels::hasShared<K>, .inputs = &nativeInputsOf<K>,
                                   .liveInputs = liveInputsOf<K>(), .publish = &publishNativeMeters<K>,
-                                  .patch = nativePatchOf<K>() };
+                                  .patch = nativePatchOf<K>(), .fromShared = nativeFromSharedOf<K>() };
         }
         else
             return std::nullopt;

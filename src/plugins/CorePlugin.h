@@ -177,6 +177,21 @@ struct NativePlugin
     // when the song is read again. Numbers as exactNumber writes them. Null
     // for a type without one.
     juce::var (*patch) (const juce::ValueTree& state, const InstrumentSources& sources) = nullptr;
+
+    // What the Shared kept for its model id (LiveShared) hands a native
+    // instance for as long as it lives, read every block: values it reads
+    // beside its audio that are set outside its tree (the UTAU singer's
+    // Gain), and the snippets its singer prepares while it plays (laid out
+    // as carve_engine.h's CarveSnippetTable). Null for a type with none;
+    // empty when there is no such Shared.
+    struct FromShared
+    {
+        std::shared_ptr<const void> keepAlive;
+        const std::atomic<float>* inputs = nullptr;
+        size_t numInputs = 0;
+        const void* snippets = nullptr;
+    };
+    FromShared (*fromShared) (const juce::String& modelKey) = nullptr;
 };
 
 // A double as text with every digit, which carve-core reads back as the
@@ -199,8 +214,8 @@ const NativePlugin* nativeEffect (const juce::String& xmlTypeName);
 void setNativeEffects (bool on);
 
 // The same for instruments: the type's, or null for one carve-core does not
-// play natively yet (one whose kernel needs what only this app can hand it:
-// a singer's notes) -- or for every type while setNativeInstruments (false), which
+// play natively yet (the Modelled Voice, whose kernel plans live notes in
+// C++) -- or for every type while setNativeInstruments (false), which
 // CARVE_HOSTED_INSTRUMENTS=1 (or CARVE_LOG_MIDI, which logs what the host's
 // instruments are handed) starts it as.
 const NativePlugin* nativeInstrument (const juce::String& xmlTypeName);
