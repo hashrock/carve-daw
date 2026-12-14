@@ -223,7 +223,8 @@ private:
 // (carve-core/docs/README.md, stage 4 item 14). The song is rewritten to play
 // only the signal reaching effect `effectId` -- on a track, a group, a return
 // or the master -- and, beside it, track `overlayTrackId`'s (a generator id;
-// empty for none). Its own instruments, made by a host of its own, so all of
+// empty for none). It plays what playback plays: in Pattern mode, `audition`
+// (LiveSync::getAudition) in place of the playlist. Its own instruments, made by a host of its own, so all of
 // it -- `prepare`, `run` and the destructor -- runs on a worker thread and
 // never holds up the message thread. Never the audio thread.
 class CorePreview
@@ -245,7 +246,8 @@ public:
         std::optional<model::Song> song;   // a copy of its own, for the host
         bool hasSingers = false;   // with notes still to synthesise
     };
-    static Request request (const model::Song& song, const juce::String& effectId, const juce::String& overlayTrackId);
+    static Request request (const model::Song& song, const juce::String& effectId, const juce::String& overlayTrackId,
+                            const std::optional<Audition>& audition);
 
     // Whether the song's singers have their notes ready, waiting at most
     // `timeoutMs`; a preview renders only once they have.
@@ -256,7 +258,8 @@ public:
 
     // The message thread, in one step: request, wait for the singers, prepare.
     static std::unique_ptr<CorePreview> prepare (const model::Song& song, const juce::String& effectId,
-                                                 const juce::String& overlayTrackId, juce::String& error);
+                                                 const juce::String& overlayTrackId,
+                                                 const std::optional<Audition>& audition, juce::String& error);
     ~CorePreview();
 
     CorePreview (const CorePreview&) = delete;
@@ -277,9 +280,10 @@ private:
 
 // What decides whether a preview must render again: the song's tree with the
 // previewed effect's own settings left out (turning its knobs changes what it
-// does, not what it hears), and the overlay. Equal keys, the same preview.
+// does, not what it hears), the overlay, and the audition (which the tree does
+// not hold: picking another pattern in Pattern mode). Equal keys, the same preview.
 std::int64_t effectPreviewKey (const juce::ValueTree& songState, const juce::String& effectId,
-                               const juce::String& overlayTrackId);
+                               const juce::String& overlayTrackId, const std::optional<Audition>& audition);
 
 // carve-core playing the song on the audio device. It plays the plugins kept
 // for the song's model ids (LiveSync) -- the ones the user hears and edits,
