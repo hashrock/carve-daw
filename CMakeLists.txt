@@ -1002,7 +1002,8 @@ set_source_files_properties(${CARVE_PORTED_KERNEL_SOURCES}
 # share above the engine, also compiled once.
 add_library(carve-core STATIC ${CARVE_CORE_SOURCES})
 # The Rust engine rendering a song with this app's plugins (sync/CoreRender.h).
-target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp)
+target_sources(carve-core PRIVATE src/sync/CoreRender.h src/sync/CoreRender.cpp src/sync/CoreSong.h src/sync/CoreSong.cpp
+    src/sync/ClipCache.h src/sync/ClipCache.cpp)
 target_include_directories(carve-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # SYSTEM, and by path rather than by linking the interface targets, so
 # the headers' own warnings stay out of a build with JUCE's flags on.
@@ -1683,6 +1684,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     #   ./build/carve-sync-tests_artefacts/Release/carve-sync-tests
     juce_add_console_app(carve-sync-tests PRODUCT_NAME "carve-sync-tests")
     target_sources(carve-sync-tests PRIVATE tests/SyncProperties.cpp tests/QuintTraceReplay.cpp
+        tests/ReloadProperties.cpp
         tests/LiveInputNoteOffs.cpp
         tests/PluginHostTests.cpp
         tests/LoopInfoTests.cpp

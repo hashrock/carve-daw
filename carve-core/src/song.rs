@@ -151,9 +151,10 @@ pub struct Clip {
     /// Other MIDI, as bytes, repeating and cut off as the notes are. Only
     /// hosted instruments hear it.
     #[serde(default)]
-    pub midi: Vec<Midi>,
+    pub midi: MidiList,
 }
 
+/// One MIDI message of a clip, as a JSON song spells it.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Midi {
@@ -161,6 +162,79 @@ pub struct Midi {
     pub beat: f64,
     /// One whole message: a controller, a pitch bend, a SysEx (F0 ... F7).
     pub data: Vec<u8>,
+}
+
+/// A clip's MIDI messages, in order, with all their bytes in one buffer: a
+/// clip of thousands of messages is two allocations, not one per message,
+/// to make, copy and compare. Written and read as a list of `Midi`.
+#[derive(Clone, Default)]
+pub struct MidiList {
+    /// (beat, where its bytes start, how many).
+    events: Vec<(f64, u32, u32)>,
+    bytes: Vec<u8>,
+}
+
+impl MidiList {
+    /// Messages laid out as `events` say over `bytes`: (beat, offset into
+    /// `bytes`, size). Err if one reaches past the bytes.
+    pub fn from_parts(events: Vec<(f64, u32, u32)>, bytes: Vec<u8>) -> Result<MidiList, String> {
+        if events.iter().any(|&(_, offset, size)| offset as usize + size as usize > bytes.len()) {
+            return Err("a MIDI message past its clip's bytes".into());
+        }
+        Ok(MidiList { events, bytes })
+    }
+
+    pub fn push(&mut self, beat: f64, data: &[u8]) {
+        self.events.push((beat, self.bytes.len() as u32, data.len() as u32));
+        self.bytes.extend_from_slice(data);
+    }
+
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Each message: (beat, its bytes).
+    pub fn iter(&self) -> impl Iterator<Item = (f64, &[u8])> + '_ {
+        self.events.iter().map(|&(beat, offset, size)| (beat, &self.bytes[offset as usize..offset as usize + size as usize]))
+    }
+
+    /// The same messages, beat for beat (to the bit) and byte for byte.
+    pub fn same_as(&self, other: &MidiList) -> bool {
+        self.events.len() == other.events.len()
+            && self.iter().zip(other.iter()).all(|((a, x), (b, y))| a.to_bits() == b.to_bits() && x == y)
+    }
+}
+
+// As the messages, not their layout: two lists of the same messages print alike.
+impl std::fmt::Debug for MidiList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter().map(|(beat, data)| Midi { beat, data: data.to_vec() })).finish()
+    }
+}
+
+impl Serialize for MidiList {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.len()))?;
+        for (beat, data) in self.iter() {
+            seq.serialize_element(&Midi { beat, data: data.to_vec() })?;
+        }
+        seq.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for MidiList {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<MidiList, D::Error> {
+        let mut list = MidiList::default();
+        for m in Vec::<Midi>::deserialize(deserializer)? {
+            list.push(m.beat, &m.data);
+        }
+        Ok(list)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
@@ -282,10 +356,10 @@ impl Song {
         let mut out = Vec::new();
         for r in 0..repeats {
             let offset = if r == 0 { 0.0 } else { r as f64 * step };
-            for m in clip.midi.iter().filter(|m| m.beat < step) {
-                let b = m.beat + offset;
+            for (beat, data) in clip.midi.iter().filter(|m| m.0 < step) {
+                let b = beat + offset;
                 if b >= 0.0 && b < clip.length {
-                    out.push((clip.start + b, m.data.as_slice()));
+                    out.push((clip.start + b, data));
                 }
             }
         }

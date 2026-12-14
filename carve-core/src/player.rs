@@ -26,10 +26,10 @@ use crate::instrument::{Instrument, Update};
 use crate::instruments;
 use crate::instruments::hosted::CarveInstrumentHost;
 use crate::audio_clip::{AudioFile, ClipPlayer};
-use crate::automation::Automation;
+use crate::automation::{AutoPoint, Automation};
 use crate::mixer::{BlockTime, ChannelStrip, add_into, fader_gain};
 use crate::native::{self, Settings};
-use crate::song::{Bus, Song, Track};
+use crate::song::{Bus, Clip, Song, Track};
 
 //==============================================================================
 /// Beats to samples and back, through the song's tempo changes.
@@ -268,16 +268,10 @@ struct TrackState {
     /// its own.
     adopt: Vec<Option<Box<Settings>>>,
     strip: ChannelStrip,
-    events: Vec<(u64, Event)>,
-    /// Every note as (on, off, key, note-on), by `on`, and the longest: what
-    /// a take-over checks the notes it inherits against, and what a start or
-    /// a seek strikes again.
-    spans: Vec<Span>,
-    longest: u64,
-    /// MIDI sent as bytes that sets a channel up (pitch bend, controllers,
-    /// program): one lane per channel and kind, in the order a start sends
-    /// them again (`resend_controllers`).
-    controls: Vec<ControlLane>,
+    /// Its clips' events, shared with the layout so that the next version
+    /// of a track whose clips did not change takes them as they are. Never
+    /// changed after scheduling.
+    sched: Arc<Scheduled>,
     /// Index of the next event to play.
     next: usize,
     /// Notes struck and not yet released, per key. A count, not a flag: the
@@ -293,8 +287,6 @@ struct TrackState {
     /// Written with its signal after its fader as it renders, when kept:
     /// what a later render may play it back from (`Dry::Frozen`).
     wet: Option<DryTrack>,
-    /// What this track's `Event::Raw`s point into. Never touched again.
-    _raw: Vec<u8>,
 }
 
 /// What a track was, for deciding what the next version of the song can keep.
@@ -309,6 +301,65 @@ struct TrackKey {
     instrument_latency: usize,
     /// Its audio clips as played: file, then start, end and offset in seconds.
     audio: Vec<ClipKey>,
+    /// Its clips and what they were scheduled into (under `Layout::tempo`):
+    /// a next version whose clips are the same, to the bit, under the same
+    /// tempo takes the schedule as it is.
+    clips: Arc<Vec<Clip>>,
+    sched: Arc<Scheduled>,
+    /// Its fader's and pan's points and what they were sampled into (under
+    /// `Layout::tempo`), unplayed: reused the same way.
+    curves: Arc<StripCurves>,
+}
+
+/// A track's fader and pan curves, as given and as sampled.
+struct StripCurves {
+    volume_points: Vec<AutoPoint>,
+    pan_points: Vec<AutoPoint>,
+    volume: Option<Automation>,
+    pan: Option<Automation>,
+}
+
+impl StripCurves {
+    fn new(t: &Track, tempo: &TempoMap) -> StripCurves {
+        StripCurves {
+            volume_points: t.volume_automation.clone(),
+            pan_points: t.pan_automation.clone(),
+            volume: Automation::new(&t.volume_automation, 1.0, |b| tempo.beat_to_seconds(b)),
+            pan: Automation::new(&t.pan_automation, 2.0, |b| tempo.beat_to_seconds(b)),
+        }
+    }
+
+    fn made_from(&self, t: &Track) -> bool {
+        same_points(&self.volume_points, &t.volume_automation) && same_points(&self.pan_points, &t.pan_automation)
+    }
+}
+
+fn same_points(a: &[AutoPoint], b: &[AutoPoint]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| x.beat.to_bits() == y.beat.to_bits() && x.value.to_bits() == y.value.to_bits() && x.curve.to_bits() == y.curve.to_bits())
+}
+
+/// The same clips, to the bit: what scheduling them reads.
+fn same_clips(a: &[Clip], b: &[Clip]) -> bool {
+    let bits = |x: Option<f64>| x.map(f64::to_bits);
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.start.to_bits() == y.start.to_bits()
+                && x.length.to_bits() == y.length.to_bits()
+                && bits(x.r#loop) == bits(y.r#loop)
+                && x.notes.len() == y.notes.len()
+                && x.notes.iter().zip(&y.notes).all(|(m, n)| {
+                    m.beat.to_bits() == n.beat.to_bits() && m.length.to_bits() == n.length.to_bits() && m.note == n.note && m.velocity == n.velocity
+                })
+                && x.midi.same_as(&y.midi)
+        })
+}
+
+/// The same tempo map, to the bit.
+fn same_tempo(a: &TempoMap, b: &TempoMap) -> bool {
+    a.rate.to_bits() == b.rate.to_bits()
+        && a.segments.len() == b.segments.len()
+        && a.segments.iter().zip(&b.segments).all(|(x, y)| x.0.to_bits() == y.0.to_bits() && x.1.to_bits() == y.1.to_bits() && x.2.to_bits() == y.2.to_bits())
 }
 
 type ClipKey = (String, f64, f64, f64);
@@ -337,6 +388,8 @@ pub struct Layout {
     files: Vec<(String, Option<std::time::SystemTime>, Arc<AudioFile>)>,
     /// The arrangement's meters.
     peaks: Arc<Peaks>,
+    /// The tempo its tracks' schedules and curves were made under.
+    tempo: Option<TempoMap>,
 }
 
 impl Layout {
@@ -407,13 +460,20 @@ struct ControlLane {
 /// A track's notes and MIDI turned into sample-accurate events.
 struct Scheduled {
     events: Vec<(u64, Event)>,
-    /// One per note, by `on`.
+    /// Every note as (on, off, key, note-on), by `on`, and the longest: what
+    /// a take-over checks the notes it inherits against, and what a start or
+    /// a seek strikes again.
     spans: Vec<Span>,
+    longest: u64,
+    /// MIDI sent as bytes that sets a channel up (pitch bend, controllers,
+    /// program): one lane per channel and kind, in the order a start sends
+    /// them again (`resend_controllers`).
     controls: Vec<ControlLane>,
     /// The last event's sample.
     last: u64,
     /// What the `Event::Raw`s point into: must live as long as the events.
-    raw: Vec<u8>,
+    /// Never touched again (a Vec's buffer stays put when the Vec moves).
+    _raw: Vec<u8>,
 }
 
 fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
@@ -500,7 +560,8 @@ fn schedule(track: &Track, tempo: &TempoMap) -> Scheduled {
     spans.extend(ended.into_iter().map(|(_, span)| span));
     spans.sort_by_key(|s| s.0);
     controls.sort_by_key(|l| l.order);
-    Scheduled { events, spans, controls, last, raw }
+    let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
+    Scheduled { events, spans, longest, controls, last, _raw: raw }
 }
 
 impl Arrangement {
@@ -530,8 +591,9 @@ impl Arrangement {
         host: Option<&CarveInstrumentHost>,
     ) -> Result<(Arrangement, Layout, Reuse), String> {
         let tempo = TempoMap::new(song, sample_rate);
+        let same_tempo_as_playing = playing.and_then(|l| l.tempo.as_ref()).is_some_and(|t| same_tempo(t, &tempo));
         let mut tracks = Vec::new();
-        let mut layout = Layout::default();
+        let mut layout = Layout { tempo: Some(tempo.clone()), ..Layout::default() };
         let mut reuse = Reuse::default();
         let mut end = 0u64;
         // Each file read once, however many clips play it, and not again
@@ -615,7 +677,19 @@ impl Arrangement {
             instrument_latencies.push(instrument_latency);
             latencies.push(effect_latencies.iter().sum::<usize>());
             chains.push(effect_latencies.clone());
-            let Scheduled { events, spans, controls, last, raw } = schedule(t, &tempo);
+            // The playing version's schedule and curves for this track, when
+            // made from the same clips and points under the same tempo:
+            // scheduling and sampling them again would give the same.
+            let old = from.map(|i| &playing.unwrap().tracks[i]).filter(|_| same_tempo_as_playing);
+            let (clips, sched) = match old.filter(|k| same_clips(&k.clips, &t.clips)) {
+                Some(k) => (Arc::clone(&k.clips), Arc::clone(&k.sched)),
+                None => (Arc::new(t.clips.clone()), Arc::new(schedule(t, &tempo))),
+            };
+            let curves = match old.filter(|k| k.curves.made_from(t)) {
+                Some(k) => Arc::clone(&k.curves),
+                None => Arc::new(StripCurves::new(t, &tempo)),
+            };
+            let last = sched.last;
             let audio = t
                 .audio_clips
                 .iter()
@@ -662,8 +736,7 @@ impl Arrangement {
                     Some(j)
                 })
                 .collect();
-            let capacity = events.len() + 128 + LIVE_CAPACITY;
-            let longest = spans.iter().map(|s| s.1 - s.0).max().unwrap_or(0);
+            let capacity = sched.events.len() + 128 + LIVE_CAPACITY;
             let group = t.group.as_deref().and_then(|g| groups.iter().position(|b| b.id == g));
             // A send to a return that is not there goes nowhere, as in
             // carve-daw. A muted track's sends are silent, unless it is run
@@ -686,25 +759,14 @@ impl Arrangement {
                     latency: latencies[latencies.len() - 1],
                     shifts: Vec::new(),
                     adopt,
-                    strip: glide(ChannelStrip::automated(
-                        t.volume_db,
-                        t.pan,
-                        song.pan_law,
-                        Automation::new(&t.volume_automation, 1.0, |b| tempo.beat_to_seconds(b)),
-                        Automation::new(&t.pan_automation, 2.0, |b| tempo.beat_to_seconds(b)),
-                        sample_rate,
-                    )),
-                    events,
-                    spans,
-                    longest,
-                    controls,
+                    strip: glide(ChannelStrip::automated(t.volume_db, t.pan, song.pan_law, curves.volume.clone(), curves.pan.clone(), sample_rate)),
+                    sched: Arc::clone(&sched),
                     next: 0,
                     active: [0; 128],
                     flush_pending: false,
                     block_events: Vec::with_capacity(capacity),
                     dry: Dry::Off,
                     wet: None,
-                    _raw: raw,
                 },
                 sends,
             ));
@@ -715,6 +777,9 @@ impl Arrangement {
                 latencies: effect_latencies,
                 instrument_latency,
                 audio: clip_keys,
+                clips,
+                sched,
+                curves,
             });
         }
 
@@ -1055,7 +1120,7 @@ impl Arrangement {
     /// Notes already under way at `sample` are not started, as in most DAWs.
     fn locate(&mut self, sample: u64) {
         for t in &mut self.tracks {
-            t.next = t.events.partition_point(|(at, _)| *at < sample);
+            t.next = t.sched.events.partition_point(|(at, _)| *at < sample);
         }
     }
 
@@ -1143,9 +1208,9 @@ impl Arrangement {
 
             // Which of the inherited notes are still in the song here.
             let mut alive = [0u8; 128];
-            let before = t.spans.partition_point(|s| s.0 < position);
-            let earliest = position.saturating_sub(t.longest);
-            for &(on, off, key, _) in t.spans[..before].iter().rev() {
+            let before = t.sched.spans.partition_point(|s| s.0 < position);
+            let earliest = position.saturating_sub(t.sched.longest);
+            for &(on, off, key, _) in t.sched.spans[..before].iter().rev() {
                 if on < earliest {
                     break;
                 }
@@ -1266,11 +1331,11 @@ fn push_releases(t: &mut TrackState, offset: usize) {
 /// first (`resend_controllers`).
 fn strike_held(t: &mut TrackState, position: u64, margin: f64, offset: usize) {
     resend_controllers(t, position, offset);
-    let before = t.spans.partition_point(|s| s.0 < position);
-    let earliest = position.saturating_sub(t.longest);
-    let first = t.spans[..before].partition_point(|s| s.0 < earliest);
+    let before = t.sched.spans.partition_point(|s| s.0 < position);
+    let earliest = position.saturating_sub(t.sched.longest);
+    let first = t.sched.spans[..before].partition_point(|s| s.0 < earliest);
     for i in first..before {
-        let (_, off, key, event) = t.spans[i];
+        let (_, off, key, event) = t.sched.spans[i];
         if (off as f64) > position as f64 + margin {
             t.active[key as usize] = t.active[key as usize].saturating_add(1);
             push_event(t, TimedEvent { offset, event });
@@ -1285,8 +1350,8 @@ fn strike_held(t: &mut TrackState, position: u64, margin: f64, offset: usize) {
 /// care for (N)RPN and bank select is left out: they are sent as any other
 /// controller's last value.
 fn resend_controllers(t: &mut TrackState, position: u64, offset: usize) {
-    for l in 0..t.controls.len() {
-        let lane = &t.controls[l];
+    for l in 0..t.sched.controls.len() {
+        let lane = &t.sched.controls[l];
         let before = lane.events.partition_point(|(at, _)| *at <= position);
         if before > 0 {
             let r = lane.events[before - 1].1;
@@ -1701,8 +1766,8 @@ impl Player {
                 for t in &mut a.tracks {
                     let mut strike = strike;
                     loop {
-                        let due = t.next < t.events.len() && t.events[t.next].0 < span_end;
-                        let at_offset = due.then(|| offset + (t.events[t.next].0 - self.position) as usize);
+                        let due = t.next < t.sched.events.len() && t.sched.events[t.next].0 < span_end;
+                        let at_offset = due.then(|| offset + (t.sched.events[t.next].0 - self.position) as usize);
                         if let Some(o) = strike
                             && at_offset.is_none_or(|e| e >= o)
                         {
@@ -1712,7 +1777,7 @@ impl Player {
                         if !due {
                             break;
                         }
-                        let (_, event) = t.events[t.next];
+                        let (_, event) = t.sched.events[t.next];
                         t.next += 1;
                         let offset = at_offset.unwrap_or(offset);
                         let note = match event {
@@ -2140,5 +2205,213 @@ impl Session {
     /// The loaded song's output latency, in samples (0 before a load).
     pub fn latency(&self) -> usize {
         self.layout.as_ref().map_or(0, |l| l.latency())
+    }
+}
+
+#[cfg(test)]
+mod reuse_tests {
+    //! A track of the next version takes the playing version's schedule and
+    //! fader curves only when it would schedule and sample the very same:
+    //! after random edits, what every track of each new layout plays is what
+    //! scheduling and sampling it afresh gives.
+
+    use super::*;
+    use crate::automation::AutoPoint;
+    use crate::song::{Clip, MidiList, Note, TempoChange};
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            // xorshift64*
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+        fn coin(&mut self) -> bool {
+            self.below(2) == 0
+        }
+    }
+
+    fn clip(r: &mut Rng) -> Clip {
+        let mut midi = MidiList::default();
+        for _ in 0..r.below(6) {
+            let beat = r.below(32) as f64 * 0.25;
+            let key = 36 + r.below(48) as u8;
+            match r.below(4) {
+                0 => midi.push(beat, &[0xb0, 1 + r.below(8) as u8, r.below(128) as u8]),
+                1 => midi.push(beat, &[0xe0, r.below(128) as u8, r.below(128) as u8]),
+                2 => midi.push(beat, &[0x90, key, 1 + r.below(127) as u8]),
+                _ => midi.push(beat, &[0x80, key, 0]),
+            }
+        }
+        Clip {
+            start: r.below(32) as f64 * 0.5,
+            length: 1.0 + r.below(8) as f64,
+            r#loop: r.coin().then(|| 0.5 + r.below(4) as f64 * 0.5),
+            notes: (0..r.below(6))
+                .map(|_| Note { beat: r.below(32) as f64 * 0.25, length: 0.25 * (1 + r.below(8)) as f64, note: 36 + r.below(48) as u8, velocity: 1 + r.below(127) as u8 })
+                .collect(),
+            midi,
+        }
+    }
+
+    fn points(r: &mut Rng) -> Vec<AutoPoint> {
+        let mut beat = 0.0;
+        (0..r.below(4))
+            .map(|_| {
+                beat += r.below(8) as f64;
+                AutoPoint { beat, value: r.below(100) as f32 / 100.0, curve: if r.coin() { 0.0 } else { 0.3 } }
+            })
+            .collect()
+    }
+
+    fn track(r: &mut Rng, id: usize) -> Track {
+        Track {
+            id: Some(format!("t{id}")),
+            name: String::new(),
+            instrument: serde_json::json!({ "type": "testTone" }),
+            volume_db: 0.0,
+            pan: 0.0,
+            mute: false,
+            clips: (0..r.below(4)).map(|_| clip(r)).collect(),
+            effects: Vec::new(),
+            volume_automation: points(r),
+            pan_automation: points(r),
+            audio_clips: Vec::new(),
+            group: None,
+            sends: Vec::new(),
+        }
+    }
+
+    // A change that may or may not leave a track's schedule as it was:
+    // most touch one track; a few the tempo, which every track reads.
+    fn edit(r: &mut Rng, song: &mut Song, rate: &mut f64, next_id: &mut usize) {
+        let n = song.tracks.len();
+        let t = r.below(n.max(1) as u64) as usize;
+        let tiny = |x: f64| f64::from_bits(x.to_bits() + 1);
+        match r.below(12) {
+            0 if n > 0 => {
+                if let Some(c) = song.tracks[t].clips.first_mut()
+                    && let Some(note) = c.notes.first_mut()
+                {
+                    note.beat = tiny(note.beat);
+                }
+            }
+            1 if n > 0 => {
+                if let Some(note) = song.tracks[t].clips.last_mut().and_then(|c| c.notes.last_mut()) {
+                    note.velocity = 1 + (note.velocity % 126);
+                }
+            }
+            2 if n > 0 => song.tracks[t].clips.push(clip(r)),
+            3 if n > 0 => {
+                song.tracks[t].clips.pop();
+            }
+            4 if n > 0 => {
+                if let Some(c) = song.tracks[t].clips.first_mut() {
+                    let mut midi = MidiList::default();
+                    for (beat, data) in c.midi.iter() {
+                        let mut data = data.to_vec();
+                        if let Some(last) = data.last_mut() {
+                            *last = (*last + 1) & 127;
+                        }
+                        midi.push(beat, &data);
+                    }
+                    c.midi = midi;
+                }
+            }
+            5 if n > 0 => {
+                if let Some(p) = song.tracks[t].volume_automation.first_mut() {
+                    p.value = f32::from_bits(p.value.to_bits() ^ 1);
+                } else {
+                    song.tracks[t].volume_automation = points(r);
+                }
+            }
+            6 if n > 0 => song.tracks[t].pan_automation = points(r),
+            7 => song.bpm = 60.0 + r.below(120) as f64,
+            8 => {
+                song.tempo_changes = if r.coin() { vec![TempoChange { beat: 4.0 + r.below(8) as f64, bpm: 90.0 + r.below(60) as f64 }] } else { Vec::new() };
+            }
+            9 => *rate = if *rate > 46000.0 { 44100.0 } else { 48000.0 },
+            10 => {
+                *next_id += 1;
+                let new = track(r, *next_id);
+                song.tracks.insert(r.below(n as u64 + 1) as usize, new);
+            }
+            11 if n > 1 => {
+                song.tracks.remove(t);
+            }
+            // The muted ones are not in the layout; nothing else to change.
+            _ if n > 0 => song.tracks[t].mute = !song.tracks[t].mute,
+            _ => {}
+        }
+    }
+
+    fn event(e: &Event) -> String {
+        match e {
+            Event::Raw(raw) => format!("raw {:?}", raw.bytes()),
+            other => format!("{other:?}"),
+        }
+    }
+
+    fn view(s: &Scheduled) -> String {
+        let events: Vec<_> = s.events.iter().map(|(at, e)| (*at, event(e))).collect();
+        let spans: Vec<_> = s.spans.iter().map(|(on, off, key, e)| (*on, *off, *key, event(e))).collect();
+        let controls: Vec<_> = s.controls.iter().map(|l| (l.order, l.events.iter().map(|(at, m)| (*at, m.bytes().to_vec())).collect::<Vec<_>>())).collect();
+        format!("{events:?}\n{spans:?}\n{controls:?}\n{} {}", s.longest, s.last)
+    }
+
+    fn sampled(a: &Option<Automation>) -> Option<Vec<(u64, u32)>> {
+        a.as_ref().map(|a| a.steps().iter().map(|(t, v)| (t.to_bits(), v.to_bits())).collect())
+    }
+
+    #[test]
+    fn a_track_takes_the_playing_schedule_only_when_it_is_the_same() {
+        let mut reused = 0;
+        for seed in 1..=400u64 {
+            let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+            let mut next_id = 0;
+            let mut song = Song {
+                bpm: 120.0,
+                sample_rate: 44100.0,
+                tail: 0.0,
+                master_volume_db: 0.0,
+                pan_law: crate::mixer::PanLaw::EqualPower,
+                tempo_changes: Vec::new(),
+                tracks: (0..1 + r.below(4) as usize)
+                    .map(|i| {
+                        next_id = i;
+                        track(&mut r, i)
+                    })
+                    .collect(),
+                master_effects: Vec::new(),
+                groups: Vec::new(),
+                returns: Vec::new(),
+            };
+            let mut rate = 44100.0;
+            let (_, mut layout, _) = Arrangement::prepare_against(&song, rate, 512, None, None).unwrap();
+            for _ in 0..24 {
+                edit(&mut r, &mut song, &mut rate, &mut next_id);
+                let (_, next, _) = Arrangement::prepare_against(&song, rate, 512, Some(&layout), None).unwrap();
+                let tempo = TempoMap::new(&song, rate);
+                for k in &next.tracks {
+                    let t = song.tracks.iter().find(|t| t.id() == k.id).unwrap();
+                    if layout.tracks.iter().any(|old| Arc::ptr_eq(&old.sched, &k.sched)) {
+                        reused += 1;
+                    }
+                    assert_eq!(view(&k.sched), view(&schedule(t, &tempo)), "seed {seed}: track {}'s schedule", k.id);
+                    let fresh = StripCurves::new(t, &tempo);
+                    assert_eq!(sampled(&k.curves.volume), sampled(&fresh.volume), "seed {seed}: track {}'s fader", k.id);
+                    assert_eq!(sampled(&k.curves.pan), sampled(&fresh.pan), "seed {seed}: track {}'s pan", k.id);
+                }
+                layout = next;
+            }
+        }
+        // And the reuse happened, or this checked nothing.
+        assert!(reused > 1000, "only {reused} schedules reused");
     }
 }

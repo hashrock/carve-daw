@@ -1039,10 +1039,10 @@ namespace
     // The song carve-core plays, from the model and the instances kept for
     // its plugins' model ids (ModelInstances).
     CoreSong toCoreSong (const model::Song& song, double sampleRate, const Listening& listening,
-                         juce::StringArray& skipped)
+                         juce::StringArray& skipped, ClipCache* clipCache = nullptr)
     {
         ModelInstances instances (song);
-        return coreSongOf (song, sampleRate, listening, instances, skipped);
+        return coreSongOf (song, sampleRate, listening, instances, skipped, clipCache);
     }
 
     // The song as carve-core holds it (makeCarveSong), freed when it goes.
@@ -1719,7 +1719,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
         return now - std::exchange (started, now);
     };
     LoadTimes times;
-    const auto coreSong = toCoreSong (songToPlay, rate, listening, left);
+    const auto coreSong = toCoreSong (songToPlay, rate, listening, left, &clipCache);
     pointHostAt (host->host, songToPlay, rate, true);
     times.convert = lap();
     const auto handed = handOver (coreSong, error);
@@ -1746,6 +1746,7 @@ void CorePlayback::startOver()
     // of this document has the same ids, and would play on with this one's
     // kernels, voices and all.
     host->host.kept.clear();
+    clipCache.clear();
     if (engine != nullptr)
         carve_engine_start_over (engine);
 }

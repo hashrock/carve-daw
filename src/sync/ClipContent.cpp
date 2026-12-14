@@ -243,14 +243,9 @@ std::vector<CompiledClip> compileClips (const model::Song& song, const model::Ge
 
 namespace
 {
-    // What a singer's pass reads, as text: equal text, equal pass. See
-    // compileClipsPreparing.
-    juce::String passInputsOf (const model::Song& song, const model::Generator& generator,
-                               std::uint32_t epoch, const Audition* audition, double auditionLoopBeats)
+    // The song's and the generator's part of a singer's pass inputs.
+    void writeTreeInputs (juce::MemoryOutputStream& out, const model::Song& song, const model::Generator& generator)
     {
-        juce::MemoryOutputStream out;
-        out << (int) epoch << '\n';
-
         // The song's own properties, its tempo and its metre.
         for (int i = 0; i < song.state.getNumProperties(); ++i)
             out << song.state.getPropertyName (i).toString() << '=' << song.state[song.state.getPropertyName (i)].toString() << '\n';
@@ -270,6 +265,22 @@ namespace
         for (const auto& placement : song.getPlaylist().getClips())
             if (placement.getGeneratorId() == generator.getId())
                 out << placement.state.toXmlString() << '\n';
+    }
+
+    // What a singer's pass reads, as text: equal text, equal pass. See
+    // compileClipsPreparing. `treeKey`, when given, stands for the song's and
+    // the generator's part of it (ClipCache::passKey), which is then not
+    // written out.
+    juce::String passInputsOf (const model::Song& song, const model::Generator& generator,
+                               std::uint32_t epoch, const Audition* audition, double auditionLoopBeats,
+                               const juce::String* treeKey)
+    {
+        juce::MemoryOutputStream out;
+        out << (int) epoch << '\n';
+        if (treeKey != nullptr)
+            out << *treeKey << '\n';
+        else
+            writeTreeInputs (out, song, generator);
 
         if (audition != nullptr)
         {
@@ -284,7 +295,8 @@ namespace
 std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const model::Generator& generator,
                                                  const TempoSequence& tempo,
                                                  plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                                 const Audition* audition, double auditionLoopBeats)
+                                                 const Audition* audition, double auditionLoopBeats,
+                                                 const juce::String* treeKey)
 {
     const void* preparer = singer != nullptr ? static_cast<const void*> (singer) : vocalModel;
     if (preparer == nullptr)
@@ -305,7 +317,7 @@ std::vector<CompiledClip> compileClipsPreparing (const model::Song& song, const 
     const std::shared_ptr<const void> alive = singer != nullptr ? std::shared_ptr<const void> (singer->weak_from_this().lock())
                                                                 : std::shared_ptr<const void> (vocalModel->weak_from_this().lock());
     auto inputs = passInputsOf (song, generator, singer != nullptr ? singer->getPreparedEpoch() : 0u,
-                                audition, auditionLoopBeats);
+                                audition, auditionLoopBeats, treeKey);
     if (const auto found = lastPasses.find (preparer);
         found != lastPasses.end() && alive != nullptr && found->second.singer.lock() == alive && found->second.inputs == inputs)
         return found->second.clips;

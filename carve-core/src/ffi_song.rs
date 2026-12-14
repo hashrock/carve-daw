@@ -20,7 +20,7 @@ use serde_json::{Map, Number, Value};
 use crate::automation::AutoPoint;
 use crate::ffi_util::{guard, read_str};
 use crate::mixer::PanLaw;
-use crate::song::{Bus, Clip, Midi, Note, Send, Song, TempoChange, Track};
+use crate::song::{Bus, Clip, MidiList, Note, Send, Song, TempoChange, Track};
 
 /// A song made by `carve_song_new`, for `carve_engine_load_song`,
 /// `carve_analysis_new_song` and `carve_preview_new_song`.
@@ -365,15 +365,11 @@ fn curve(p: *const CarveCurvePoint, n: usize) -> Vec<AutoPoint> {
 }
 
 fn clip(c: &CarveClip) -> Result<Clip, String> {
-    let bytes = slice(c.midi_bytes, c.num_midi_bytes);
-    let midi = slice(c.midi, c.num_midi)
-        .iter()
-        .map(|m| {
-            let (from, to) = (m.offset as usize, m.offset as usize + m.size as usize);
-            let data = bytes.get(from..to).ok_or("a MIDI message past its clip's bytes")?;
-            Ok(Midi { beat: through_json(m.beat), data: data.to_vec() })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    // The clip's bytes as they are, in one copy, with the host's offsets.
+    let midi = MidiList::from_parts(
+        slice(c.midi, c.num_midi).iter().map(|m| (through_json(m.beat), m.offset, m.size)).collect(),
+        slice(c.midi_bytes, c.num_midi_bytes).to_vec(),
+    )?;
     Ok(Clip {
         start: through_json(c.start),
         length: through_json(c.length),

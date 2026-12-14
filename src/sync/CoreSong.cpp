@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "ClipCache.h"
 #include "ClipContent.h"
 #include "InstrumentTypes.h"
 #include "LiveSync.h"
@@ -424,7 +425,8 @@ namespace
     // (CombiningNode::addInput puts a clip ahead of those that start where
     // it does). Added in playlist order.
     std::vector<CoreClip> midiClipsOf (const model::Song& song, const model::Generator& generator, const TempoSequence& tempo,
-                                       double sampleRate, const Listening& listening, CoreInstances& instances)
+                                       double sampleRate, const Listening& listening, CoreInstances& instances,
+                                       ClipCache* clipCache, double auditionLoopBeats)
     {
         // A singer's triggers name the notes its singer prepares: the pass
         // made last, unless something it reads has changed since
@@ -432,8 +434,32 @@ namespace
         const auto singer = instances.singer (generator.getId());
 
         const auto* audition = listening.audition ? &*listening.audition : nullptr;
+
+        // Every other generator's clips are its patterns and placements and
+        // the song's tempo alone, which the cache watches. A singer's depend
+        // on its instance as well (which may come later than its tree): not
+        // kept.
+        const auto content = findNoteContent (generator.getType());
+        const bool keepable = clipCache != nullptr && singer.utau == nullptr && singer.vocalModel == nullptr
+                              && content != NoteContent::voicebankTriggers && content != NoteContent::modelledTriggers;
+        ClipCache::Listening heard;
+        if (keepable)
+        {
+            heard.sampleRate = sampleRate;
+            heard.audition = audition != nullptr;
+            if (audition != nullptr)
+            {
+                if (const auto* entry = audition->findEntry (generator.getId()))
+                    heard.auditionedPattern = entry->patternId;
+                heard.auditionLoopBeats = auditionLoopBeats;
+            }
+            if (const auto* kept = clipCache->find (song, generator, heard))
+                return *kept;
+        }
+
+        const auto treeKey = clipCache != nullptr ? clipCache->passKey (song, generator) : std::nullopt;
         const auto compiled = detail::compileClipsPreparing (song, generator, tempo, singer.utau, singer.vocalModel, audition,
-                                                             audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0);
+                                                             auditionLoopBeats, treeKey ? &*treeKey : nullptr);
 
         std::vector<CoreClip> clips;
         for (const auto& clip : compiled)
@@ -449,6 +475,8 @@ namespace
         out.reserve (clips.size());
         for (auto index : ordered)
             out.push_back (std::move (clips[(size_t) index]));
+        if (keepable)
+            clipCache->keep (song, generator, heard, out);
         return out;
     }
 
@@ -768,11 +796,14 @@ bool saysItIsALoopOrANote (const juce::File& file, juce::AudioFormatManager& rea
 }
 
 CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening& listening, CoreInstances& instances,
-                     juce::StringArray& skipped)
+                     juce::StringArray& skipped, ClipCache* clipCache)
 {
     const auto generators = song.getGenerators();
     const auto tempo = tempoSequenceOf (song);
     const auto* audition = listening.audition ? &*listening.audition : nullptr;
+    const auto auditionLoopBeats = audition != nullptr ? auditionLengthBeats (song, *audition) : 0.0;
+    if (clipCache != nullptr)
+        clipCache->watch (song);
 
     // A generator that plays nothing (a visual one) has no track, in
     // tracktion or here.
@@ -885,7 +916,7 @@ CoreSong coreSongOf (const model::Song& song, double sampleRate, const Listening
         track.panAutomation = automationOf (generator, model::AutomationLane::panTarget);
         track.mute = mute;
         if (! generator.isAudio())
-            track.clips = midiClipsOf (song, generator, tempo, sampleRate, listening, instances);
+            track.clips = midiClipsOf (song, generator, tempo, sampleRate, listening, instances, clipCache, auditionLoopBeats);
         track.effects = effects;
         track.audioClips = std::move (audioClipsOfGenerator[generator.getId()]);
         for (const auto& send : generator.getSends())

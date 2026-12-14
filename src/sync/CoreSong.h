@@ -135,8 +135,13 @@ struct CoreSong
     std::vector<CorePluginSpec> masterEffects;
 };
 
+class ClipCache;
+
+// `clipCache`, when given, keeps each generator's MIDI clips between calls and
+// hands back the ones nothing has changed for since (ClipCache.h): the song is
+// the same as without it, made faster.
 CoreSong coreSongOf (const model::Song&, double sampleRate, const Listening&, CoreInstances& instances,
-                     juce::StringArray& skipped);
+                     juce::StringArray& skipped, ClipCache* clipCache = nullptr);
 
 // The song handed to carve-core (carve_song_new): free it with
 // carve_song_free. Null, with `error`, if carve-core refused it.

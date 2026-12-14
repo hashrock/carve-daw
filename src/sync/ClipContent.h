@@ -116,10 +116,14 @@ std::vector<CompiledClip> compileClips (const model::Song&, const model::Generat
 // without asking the singer again: the same pass finds every note prepared
 // and gives the same, but a Modelled Voice plans each note again on the
 // way. So a song built again after a fader move re-plans nothing. Plain compileClips for the
-// rest.
+// rest. `treeKey`, when given, stands for what the pass reads of the song and
+// the generator (ClipCache::passKey): equal keys, nothing read changed. Without
+// it that is written out as XML and compared, which costs more than a pass
+// that finds every note prepared.
 std::vector<CompiledClip> compileClipsPreparing (const model::Song&, const model::Generator&,
                                                  const TempoSequence& tempo,
                                                  plugins::UtauSinger* singer, plugins::VocalModelSinger* vocalModel,
-                                                 const Audition* audition, double auditionLoopBeats);
+                                                 const Audition* audition, double auditionLoopBeats,
+                                                 const juce::String* treeKey = nullptr);
 
 } // namespace carve::sync::detail

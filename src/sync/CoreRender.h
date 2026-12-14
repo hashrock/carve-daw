@@ -12,6 +12,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include "ClipCache.h"
 #include "CoreSong.h"
 #include "plugins/EffectPreview.h"
 #include "model/SongModel.h"
@@ -395,6 +396,8 @@ private:
     Listening listening;
     juce::StringArray skipped;
     LoadTimes loadTimes;
+    // Each generator's MIDI clips from the last load, for the next to reuse.
+    ClipCache clipCache;
     bool playing = false;
     bool looping = false;
     double loopStart = 0.0, loopEnd = 0.0;

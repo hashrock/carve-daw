@@ -183,6 +183,7 @@ fn lerp(r: Rounding, a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// A parameter's automation as it plays: tracktion's AutomationIterator.
+#[derive(Clone)]
 pub struct Automation {
     points: Vec<(f64, f32)>,
     index: Option<usize>,
@@ -206,6 +207,12 @@ impl Automation {
         }
         let curve = Curve { points: points.iter().map(|p| Point { time: seconds(p.beat), value: p.value, curve: p.curve }).collect(), rounding };
         Some(Automation { points: interpolate(&curve, range), index: None, value: 0.0, last_time: None, rounding })
+    }
+
+    /// The steps it was sampled into: (seconds, value).
+    #[cfg(test)]
+    pub(crate) fn steps(&self) -> &[(f64, f32)] {
+        &self.points
     }
 
     /// Whether the steps it was sampled into are too few to follow (one):
