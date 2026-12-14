@@ -22,7 +22,7 @@ juce::StringArray arguments (const juce::String& source)
 struct WatchedFile
 {
     juce::TemporaryFile temp { ".cpp" };
-    Registry registry;
+    Registry registry; // not the global one: each test watches its own file
     juce::StringArray logged;
 
     explicit WatchedFile (const juce::String& source)
@@ -210,14 +210,14 @@ TEST_CASE ("LIVE: a relative __FILE__ is found under the source root", "[live]")
     REQUIRE (source.create().wasOk());
     REQUIRE (source.replaceWithText ("int a = LIVE (1);\n"));
 
-    Registry registry;
-    registry.log = nullptr;
-    registry.setSourceRoot (root);
-    Slot a (registry, "../src/app/Thing.cpp", 1, 1);
+    Registry tweaks;
+    tweaks.log = nullptr;
+    tweaks.setSourceRoot (root);
+    Slot a (tweaks, "../src/app/Thing.cpp", 1, 1);
 
     REQUIRE (source.replaceWithText ("int a = LIVE (2);\n"));
     source.setLastModificationTime (source.getLastModificationTime() + juce::RelativeTime::seconds (10));
-    CHECK (registry.poll());
+    CHECK (tweaks.poll());
     CHECK (a.get<int>() == 2);
 
     root.deleteRecursively();
