@@ -9,9 +9,9 @@
 //!                  "notes": [ { "beat": 0, "length": 0.25, "note": 36, "velocity": 110 } ] } ] } ] }
 //! ```
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Song {
     pub bpm: f64,
@@ -43,7 +43,7 @@ pub struct Song {
 }
 
 /// A group or a return: effects, then a fader, then the master.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Bus {
     pub id: String,
@@ -64,7 +64,7 @@ pub struct Bus {
 }
 
 /// A copy of a track's sound, after its fader, into a return.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Send {
     /// The return's id.
@@ -77,7 +77,7 @@ fn default_send_db() -> f64 {
     -12.0
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TempoChange {
     pub beat: f64,
@@ -91,7 +91,7 @@ fn default_tail() -> f64 {
     2.0
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Track {
     /// What identifies the track across edits, so a reloaded song keeps its
@@ -136,7 +136,7 @@ pub struct Track {
     pub sends: Vec<Send>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Clip {
     /// Beats from the song start.
@@ -154,7 +154,7 @@ pub struct Clip {
     pub midi: Vec<Midi>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Midi {
     /// Beats from the clip (or loop) start.
@@ -163,7 +163,7 @@ pub struct Midi {
     pub data: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Note {
     /// Beats from the clip (or loop) start.
@@ -191,7 +191,21 @@ impl Song {
         Ok(song)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    /// Every instrument's and effect's spec in the song.
+    pub(crate) fn plugin_specs_mut(&mut self) -> Vec<&mut serde_json::Value> {
+        let mut specs: Vec<&mut serde_json::Value> = Vec::new();
+        for t in &mut self.tracks {
+            specs.push(&mut t.instrument);
+            specs.extend(t.effects.iter_mut());
+        }
+        for b in self.groups.iter_mut().chain(self.returns.iter_mut()) {
+            specs.extend(b.effects.iter_mut());
+        }
+        specs.extend(self.master_effects.iter_mut());
+        specs
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if !(self.bpm.is_finite() && self.bpm > 0.0 && self.bpm <= 999.0) {
             return Err(format!("bpm out of range: {}", self.bpm));
         }

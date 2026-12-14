@@ -6,12 +6,12 @@
 //! the same steps in single precision, so a track sits at the same level here
 //! as it does there.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::automation::Automation;
 
 /// How pan splits a track between the sides. carve-daw stores one per song.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PanLaw {
     /// Constant power, unity in the centre: each side `sqrt2 * sin`, so a

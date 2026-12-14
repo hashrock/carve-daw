@@ -489,6 +489,19 @@ pub fn identity(spec: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Va
     }
 }
 
+/// Whether `a` and `b` are the same effect or instrument, settings aside:
+/// `identity (a) == identity (b)`, without copying either.
+pub fn same_identity(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    fn entries(v: &serde_json::Value) -> Option<impl Iterator<Item = (&String, &serde_json::Value)>> {
+        let native = v.get("type").and_then(|t| t.as_str()) == Some("native");
+        v.as_object().map(move |o| o.iter().filter(move |(k, _)| !(native && k.as_str() == "settings")))
+    }
+    match (entries(a), entries(b)) {
+        (Some(x), Some(y)) => x.eq(y),
+        _ => a == b,
+    }
+}
+
 /// The settings to hand a native effect a new version of the song keeps:
 /// None when the spec is not a native one, or `old`'s settings are the same.
 pub fn new_settings(old: &serde_json::Value, new: &serde_json::Value) -> Result<Option<Box<Settings>>, String> {
@@ -511,7 +524,7 @@ pub fn instrument_update(
     sample_rate: f64,
     host: Option<&CarveInstrumentHost>,
 ) -> Option<Result<Update, String>> {
-    if identity(old) != identity(new) {
+    if !same_identity(old, new) {
         return None;
     }
     let name = new.get("plugin").and_then(|p| p.as_str()).unwrap_or("");
@@ -1028,6 +1041,15 @@ mod tests {
         let mut moved = spec.clone();
         moved["settings"] = serde_json::json!({ "automation": [ { "param": 2, "range": ["0", "1"], "points": [ { "s": "0", "v": "0.25" } ] } ] });
         assert_eq!(identity(&spec), identity(&moved), "settings aside, the same effect");
+        // same_identity answers as identity does, either way round, and
+        // tells another effect (or a hosted spec with settings) apart.
+        let mut other = moved.clone();
+        other["effect"] = serde_json::json!("fx2");
+        let mut hosted = moved.clone();
+        hosted["type"] = serde_json::json!("hosted");
+        for (a, b) in [(&spec, &moved), (&moved, &spec), (&spec, &other), (&moved, &hosted), (&hosted, &spec), (&hosted, &hosted)] {
+            assert_eq!(same_identity(a, b), identity(a) == identity(b), "{a} {b}");
+        }
         assert!(new_settings(&spec, &spec).unwrap().is_none());
         let mut settings = new_settings(&spec, &moved).unwrap();
         assert!(settings.is_some());

@@ -16,6 +16,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use crate::analysis::{self, Settings, StemMeasure};
+use crate::ffi_song::CarveSong;
 use crate::ffi_util::{guard, read_str};
 use crate::instruments::hosted::CarveInstrumentHost;
 use crate::kept::KeptSignal;
@@ -58,6 +59,25 @@ pub extern "C" fn carve_analysis_new(song_json: *const c_char, host: *const Carv
     guard(
         || {
             let song = Song::from_json(read_str(song_json)?)?;
+            // SAFETY: the caller passes a valid table or null.
+            let host = unsafe { host.as_ref() };
+            let arrangement = Arrangement::prepare_hosted(&song, song.sample_rate, BLOCK_SIZE, host)?;
+            Ok(Box::into_raw(Box::new(CarveAnalysis { song, arrangement: Some(arrangement), played: None, keep: Keep::default(), replaying: None, reuse: None, kept: None, measured: None })))
+        },
+        err,
+        err_len,
+    )
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// `carve_analysis_new` for a song handed over as structs (ffi_song.rs):
+/// what the app analyses. The song stays the caller's.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_analysis_new_song(song: *const CarveSong, host: *const CarveInstrumentHost, err: *mut c_char, err_len: usize) -> *mut CarveAnalysis {
+    guard(
+        || {
+            // SAFETY: the caller passes a live song or null.
+            let song = unsafe { song.as_ref() }.ok_or("null song")?.song.clone();
             // SAFETY: the caller passes a valid table or null.
             let host = unsafe { host.as_ref() };
             let arrangement = Arrangement::prepare_hosted(&song, song.sample_rate, BLOCK_SIZE, host)?;

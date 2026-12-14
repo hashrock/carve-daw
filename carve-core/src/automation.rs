@@ -16,10 +16,10 @@
 //! very instruction there, so an effect's automation plays the values it did
 //! when the C++ read it (on every platform: `mul_add` is exact everywhere).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One point of a curve, as a carve-daw song stores it.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct AutoPoint {
     /// Song beats.
     pub beat: f64,

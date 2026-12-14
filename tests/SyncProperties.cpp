@@ -25,7 +25,9 @@
 // The properties run 100 cases each by default; RC_PARAMS tunes that, as in
 // the other files.
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <vector>
@@ -425,7 +427,7 @@ juce::var coreSong (const Song& song, bool mastering)
 {
     sync::ModelInstances instances (song);
     juce::StringArray skipped;
-    return sync::coreSongOf (song, 48000.0, { std::nullopt, mastering, false }, instances, skipped);
+    return sync::coreSongJson (sync::coreSongOf (song, 48000.0, { std::nullopt, mastering, false }, instances, skipped));
 }
 
 // Where the song carve-core would play disagrees with the model: a sounding
@@ -1260,6 +1262,110 @@ TEST_CASE ("What an unsaved-changes check costs", "[.][bench]")
                      (int) song.toXmlString().getNumBytesAsUTF8(),
                      (juce::Time::getMillisecondCounterHiRes() - start) / runs);
     }
+}
+
+//==============================================================================
+// The song is handed to carve-core as structs (sync::makeCarveSong,
+// carve_song.h), not as JSON. What carve-core makes of them must be the very
+// song the JSON did, number for number: the same Arrangement, the same sound.
+namespace
+{
+    // Where the two hand-offs disagree, or empty.
+    juce::String handOffMismatch (const sync::CoreSong& core)
+    {
+        juce::String error;
+        auto* typed = sync::makeCarveSong (core, error);
+        if (typed == nullptr)
+            return "refused as structs: " + error;
+        char err[4096] {};
+        const auto json = juce::JSON::toString (sync::coreSongJson (core), true);
+        const auto matched = carve_song_matches_json (typed, json.toRawUTF8(), err, sizeof (err));
+        carve_song_free (typed);
+        return matched == 1 ? juce::String() : juce::String (err);
+    }
+
+    juce::String handOffMismatch (const Song& song, const sync::Listening& listening)
+    {
+        sync::ModelInstances instances (song);
+        juce::StringArray skipped;
+        return handOffMismatch (sync::coreSongOf (song, 48000.0, listening, instances, skipped));
+    }
+
+    // carve_song_through_json against juce::JSON writing `x` and carve-core
+    // reading it back.
+    bool readsAsJsonDid (double x)
+    {
+        const auto written = juce::JSON::toString (juce::var (x), true);
+        const auto read = carve_song_read_json_number (written.toRawUTF8());
+        const auto through = carve_song_through_json (x);
+        // Bit for bit: a NaN, and -0 against 0, count too.
+        return std::bit_cast<std::uint64_t> (read) == std::bit_cast<std::uint64_t> (through);
+    }
+}
+
+TEST_CASE ("A number handed over as a double is the one JSON gave carve-core", "[sync][handoff]")
+{
+    // Every corner the shortcut has: whole numbers, fractions over powers of
+    // two either side of 15 decimals, the ties at the 16th, the switch to
+    // exponents at 1e6 and 1e-5, floats widened, signs, zeros.
+    for (int m = 0; m < 40; ++m)
+        for (const std::int64_t k : { 1LL, 3LL, 5LL, 255LL, 1023LL, 65535LL, 999999LL, 8388607LL, 123456789012LL })
+            for (const double sign : { 1.0, -1.0 })
+            {
+                const auto x = sign * (double) k / std::ldexp (1.0, m);
+                INFO (juce::String (x, 20));
+                CHECK (readsAsJsonDid (x));
+            }
+    for (const double x : { 0.0, -0.0, 1.0e6, 999999.9999999999, 1.0e-5, 1.00000001e-5, 9.99999e-6, 2.5e-7, 3.0e12,
+                            (double) 0.7f, (double) -3.1f, 1.0 / 3.0, 2.999, 0.999, 1000.1, 7.9999999999999991 })
+    {
+        INFO (juce::String (x, 20));
+        CHECK (readsAsJsonDid (x));
+    }
+
+    REQUIRE (rc::check ("any double", [] (double x) { RC_PRE (std::isfinite (x)); RC_ASSERT (readsAsJsonDid (x)); }));
+    REQUIRE (rc::check ("a beat, a dB, a float", [] {
+        const auto beats = *rc::gen::inRange (0, 1 << 20) / 4096.0 * 60.0 / *rc::gen::inRange (40, 300);
+        const auto db = (double) ((float) *rc::gen::inRange (-100000, 12000) / 1000.0f);
+        RC_ASSERT (readsAsJsonDid (beats));
+        RC_ASSERT (readsAsJsonDid (-beats));
+        RC_ASSERT (readsAsJsonDid (db));
+    }));
+}
+
+TEST_CASE ("The song handed over as structs is the one JSON handed over", "[sync][handoff]")
+{
+    for (const auto& listening : { sync::Listening {}, sync::Listening { std::nullopt, false, true } })
+    {
+        auto demo = buildDemoSong();
+        sync::storeMadeUpPluginStates (demo);
+        const auto mismatch = handOffMismatch (demo, listening);
+        INFO (mismatch);
+        CHECK (mismatch.isEmpty());
+        for (int i = 0; i < (int) sampleSongNames().size(); ++i)
+        {
+            auto sample = buildSampleSong (i);
+            sync::storeMadeUpPluginStates (sample);
+            const auto sampleMismatch = handOffMismatch (sample, listening);
+            INFO (sampleSongNames()[i] << ": " << sampleMismatch);
+            CHECK (sampleMismatch.isEmpty());
+        }
+    }
+
+    REQUIRE (rc::check ("whatever the song's shape", [] {
+        auto song = Song::create ("Hand-off");
+        juce::UndoManager um (1000 * 1000 * 1000, 1);
+        bool mastering = false;
+        for (const auto& step : *genSteps())
+        {
+            apply (song, um, mastering, step);
+            sync::storeMadeUpPluginStates (song);
+            const auto mismatch = handOffMismatch (song, { std::nullopt, mastering, false });
+            if (mismatch.isNotEmpty())
+                RC_LOG() << mismatch.toStdString();
+            RC_ASSERT (mismatch.isEmpty());
+        }
+    }));
 }
 
 // JUCE's own state is owned here rather than by a static, and the difference

@@ -1205,7 +1205,7 @@ fn running_latency(input: usize, chain: &[usize]) -> Vec<i64> {
 // Whether a chain of the playing version is the same effects as `new`,
 // settings aside (`native::identity`).
 fn same_chain(old: &[serde_json::Value], new: &[serde_json::Value]) -> bool {
-    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| native::identity(a) == native::identity(b))
+    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| native::same_identity(a, b))
 }
 
 // Per effect of a chain carried on, its new settings if they changed.
@@ -2085,6 +2085,16 @@ impl Session {
         self.controller.replace(arrangement)?;
         self.layout = Some(layout);
         Ok(reuse)
+    }
+
+    /// `load`, returning how long preparing and handing over took, in ms.
+    pub fn load_timed(&mut self, song: &Song) -> Result<(f64, f64), String> {
+        let started = std::time::Instant::now();
+        let (arrangement, layout, _) = Arrangement::prepare_against(song, self.sample_rate, self.max_block, self.layout.as_ref(), self.host.as_ref())?;
+        let prepared = started.elapsed().as_secs_f64() * 1000.0;
+        self.controller.replace(arrangement)?;
+        self.layout = Some(layout);
+        Ok((prepared, started.elapsed().as_secs_f64() * 1000.0 - prepared))
     }
 
     pub fn controller(&mut self) -> &mut Controller {

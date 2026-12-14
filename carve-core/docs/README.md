@@ -1692,3 +1692,49 @@ Modelled Voice (Vocal Model) を native にした。これで内蔵の楽器は�
   - 歌い手と Break の、hosted のカーネルだけが読む Shared の中身: `UtauKernel::Shared` の `Exchange` (ライブの録音の shared_ptr。native は `liveRecording` を読む)、`BreakSlicer` の `setBreakSource` が Shared に入れるループ。
   - Ducker のトリガーの時刻を live の Shared に入れる所 (native では曲の設定で渡る)。
 - **比べる元として残すもの**: C++ の参照カーネル (`VocalModelKernel`、`VocalScore.cpp` の計画、`UtauKernel` ほか) は `--check-rust-ports` の物差し。Rust の移植が落ち着いたら消すことを提案する。`--check-native-instruments` と `--check-native-effects` は hosted の通り道と比べるので、それを消すなら、これらの検査を参照カーネルとの比べ方に替える必要がある。
+
+### エンジンの足固め その 3: 曲を JSON でなく構造体で渡す (2026-12-14)
+
+アプリは、曲を編集するたびに carve-core へ曲全体を渡し直す (`MainComponent::reloadCorePlayback` → `CorePlayback::load`)。これまでは `model::Song` から `juce::var` の木を作り、`juce::JSON::toString` で文字列にし、Rust が `Song::from_json` で読み直していた。これを、C の構造体 (`include/carve_song.h`) で渡すようにした。
+
+#### 測ったもの
+
+`carve-render --bench-reload [曲.carve]` を足した (`tests/ReloadBench.cpp`)。曲を省くと、検査用の大きな曲を作る: 内蔵の楽器ぜんぶ + オートメーションした内蔵エフェクト 3 つずつ、グループ、リターン、マスターのエフェクト、音量とパンのオートメーション、64 音のパターンを 16 回置いたものを 4 倍にして、ジェネレーター 72、パターンのノート 5160、クリップ 1224 (JSON にすると 7.73 MB。うちクリップが 6.84 MB、プラグインの指定が 0.81 MB)。4 つの編集 (ノートを 1 つ動かす、トラックの Volume、オートメーションの点を動かす、トラックを足す) のあと、UI スレッドが `CorePlayback::load` で待つ時間の中央値 (10 回、Apple Silicon、release、ms)。
+
+| | 合計 | flush | 曲を作る | 渡す | Rust が読む | prepare | 差し替え |
+|---|---|---|---|---|---|---|---|
+| 前 (JSON) | 約 245 | 0.98 | 70.4 | 130 (`JSON::toString`) | 18.4 | 13.5 | 0.85 |
+| 後 (構造体) | 約 50 | 0.96 | 26.5 | 8.8 (読むのを含む) | — | 11.0 | 0.58 |
+
+- 4 つの編集で差はない。どの編集でも曲全体を作り直すため。最初の読み込みは 866 ms → 679 ms。
+- 前の 245 ms のうち 200 ms は、`juce::var` の木 (MIDI のイベント 1 つごとに `DynamicObject` と `Identifier`) と、その文字列化だった。
+- `CARVE_PERF` を付けると、`core.reload` のほかに `core.reload.convert` / `.handover` / `.prepare` / `.replace` も記録する (`CorePlayback::getLoadTimes`)。
+
+#### 形
+
+- **C++ の側** (`src/sync/CoreSong.h`): `coreSongOf` は `juce::var` でなく `CoreSong` (トラック、バス、クリップ、MIDI のバイト列、プラグインの指定を普通の構造体と `std::vector` で) を返す。`makeCarveSong` が、それを指す `CarveSongDesc` (ポインターと数だけの C の構造体) を組み、`carve_song_new` に渡す。Rust はその場で `Song` に写し (`src/ffi_song.rs`)、C++ の側の構造体はすぐ捨ててよい。できた `CarveSong*` を `carve_engine_load_song`、`carve_preview_new_song`、`carve_analysis_new_song` に渡す。再生、書き出し、解析、プレビューのすべてがこの道を通る。
+- **プラグインの指定はこれまでの形のまま**: Rust の `Song` の中のプラグインの指定は `serde_json::Value` のまま (`native.rs`、`player.rs` の比べ方や、型ごとのパッチの読み方はそのまま)。構造体からは、`describeNative` が作っていたのと同じキーの `Value` を組む。型ごとのパッチ (`settings.patch`) は型が持つ小さなかたまりなので、これまでどおり JSON の文字列で渡す (プラグイン 1 つに 1 回で、軽い)。
+- **数は JSON を通したときと同じにする**: juce::JSON は double を小数 15 桁で書き、serde_json (`float_roundtrip` なし) はそれを少しずれて読むことがある。音をビット単位で前と同じにするため、構造体で渡す double は Rust が `through_json` で「juce::JSON が書いて serde_json が読んだ値」にしてから使う。ふつうの数 (1e-5〜1e6、小数あり) は、書いた 15 桁の小数を整数で求めて serde_json と同じ割り算をする (文字列にしない)。それ以外は Rust で juce と同じ書き方をして serde_json で読む。`"%.17g"` の文字列で渡していた数 (秒、テンポ、イベント) は丸めずにそのまま。
+  - これは前の渡し方に音を合わせるための丸めで、いつか外してよい (外すと、小数 15 桁より細かい値を持つ曲の音が 1 ulp 単位で変わる)。
+- **JSON の読み込みは残す**: `Song::from_json` と `carve_engine_load` は、`carve-core` の CLI、テスト、Web のために残した。`CARVE_DUMP_SONG` は、構造体から前と同じ JSON (`coreSongJson`) を書く。
+- **ついでに軽くしたもの**: `prepare_against` がエフェクトの鎖を前の版と比べるとき、指定から `settings` を外した写しを作っていた (`native::identity`)。写さずに比べる `native::same_identity` にした (prepare が 13.5 → 11.0 ms)。
+
+#### プレビューの丸めがひとつ減った
+
+プレビュー (`preview::plan`) は、曲を `Value` にして作り替えたあと、`to_string` して `from_json` で読み直していた。ここで数がもう一度 (Rust の書き方 → serde_json の読み方で) 丸まることがあった。いまは `serde_json::from_value` で読むので、プレビューの曲の数は再生する曲と同じになる。プレビューの音が前と 1 ulp 単位で違うことがありうる (再生と同じ音になる方へ)。
+
+#### 確かめたこと
+
+- `carve-sync-tests "[handoff]"`: (1) `through_json` が `juce::JSON::toString` → serde_json と同じ値を返すこと (境目の数と、ランダムな double・拍・dB・float。手元では `RC_PARAMS="max_success=100000"` で回した)。(2) デモ、サンプル 4 曲 (2 通りの Listening)、ランダムな編集の列で作った曲で、構造体から作った `Song` が JSON から読んだ `Song` と同じこと (`carve_song_matches_json`)。`through_json` をわざと恒等にすると両方落ちる。
+- origin/main (31ebdfa) のビルドと `cmp`: デモ、サンプル 4 曲、内蔵エフェクトの曲と内蔵楽器の曲 (`.carve`)、上の大きな曲、`--audition-presets` の 120 個、計 128 個の WAV がすべてバイト単位で同じ。
+
+#### 残り: 差分だけ渡す
+
+この 50 ms はまだ曲全体の作り直し。編集の種類ごとに軽くできる所と、その順番の見立て:
+
+1. **C++ のクリップの作り直し (26 ms の大半)**: `detail::compileClips` が、すべてのジェネレーターのパターンから MIDI (ノート、コントローラー) を毎回作る。ジェネレーターごとに「入力」(パターン、置き場所、テンポ、楽器の種類) が同じなら前の結果を使う。歌い手の `compileClipsPreparing` は、すでに入力を文字列にして比べている (`passInputsOf`) が、XML にするのが重いので、ジェネレーター単位の版数 (ValueTree の変更で上げる) で見る方がよい。
+2. **Rust の prepare (11 ms)**: オートメーションの補間 (`automation::interpolate`) とクリップの予定 (`schedule`) をトラックごとに作り直している。前の版のトラックと中身が同じなら、`prepare_against` がそのトラックの予定を引き継ぐ (いまもエフェクトや楽器は引き継いでいる)。
+3. **渡す (8.8 ms)**: MIDI のイベント 1 つごとの `Vec<u8>` をやめて、クリップごとに 1 本のバイト列にすれば半分ほどになる見込み。
+4. **フェーダーだけの変更**: Volume / Pan / Mute を、曲を渡し直さずに再生中の版へ値として送る (オートメーションのないトラックだけ。音声スレッドでは確保しない)。いまは 1〜3 が済めば、それほど要らない。
+- 形の変わる編集 (トラックやエフェクトを足す、消す、並べ替える) は、これまでどおり全部作り直す。
+- 差分の道を足すときは、「差分で更新したもの」と「全部作り直したもの」を書き出して `cmp` する性質テストを一緒に足す。
