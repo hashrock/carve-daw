@@ -13,7 +13,8 @@
 |---|---|
 | どれでも | `./run.sh --check` (層・翻訳・孤立ファイル・ジョブ数・型の分岐・clang-tidy・PCH なしのコンパイル・shadow・`carve-tests`・Quint)。format は参考表示。PCH なしのコンパイルと shadow は `build/` の生成物を読むので、先に一度 `build` をビルドしておく |
 | `src/model` | 上に加えて、該当するプロパティテストを多めに: `RC_PARAMS="max_success=2000" ./run.sh --test "<名前>"` |
-| `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py` でトレースを作り直す |
+| `src/sync`、undo / 保存まわり | `./run.sh --sync-test`。挙動を変えたら `spec/` の該当モデルも直して `scripts/check-specs.sh`。`spec/document.qnt` を変えたら `python3 scripts/quint-traces.py --spec document` でトレースを作り直す |
+| carve-core の再生の制御 (`player.rs` の `Controller`・`Session`・コマンドの適用・差し替え・ループ・停止) | `cd carve-core && cargo test --release` (`trace_tests` が `spec/transport.qnt` のトレースを本物のプレイヤーで再生する)。挙動を変えたら `spec/transport.qnt` も直して `scripts/check-specs.sh spec/transport.qnt`、`python3 scripts/quint-traces.py --spec transport` |
 | 音声経路 (`src/plugins`、`src/voice`、`src/kernels`、ミキサー、`src/sync/Core*`) | `./run.sh --render --check-signal-path`、`--check-note-offs`、`--check-core-export`、`--check-core-playback`。音を変えないはずの変更は、main のビルドと WAV を `cmp` で比べる (DEVELOPMENT.md の「Sanitizer」の末尾) |
 | オーディオスレッドで呼ばれる C++ のコールバックを足す・触る | 先頭に `CARVE_REALTIME_SCOPE;`。`./run.sh --sanitize realtime --render --demo out.wav` |
 | ファイルの読み込み (`.carve`、`.ust`、MIDI、GIF、UTAU) | `scripts/fuzz.sh --replay`。直したら再現入力を `fuzz/corpus/` に置き、`scripts/fuzz.sh --seconds 600 <対象>` も回す (DEVELOPMENT.md「ファジング」) |

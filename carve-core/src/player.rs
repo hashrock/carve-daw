@@ -1480,10 +1480,16 @@ pub struct Controller {
 /// `max_block`: the most samples one `process` call may be asked for. Larger
 /// device buffers are split by the caller (see `audio.rs`).
 pub fn new(max_block: usize) -> (Controller, Player) {
-    let (cp, cc) = rtrb::RingBuffer::new(COMMAND_CAPACITY);
+    with_capacity(max_block, COMMAND_CAPACITY)
+}
+
+/// `new` with room for `capacity` commands: a small queue fills quickly,
+/// which the trace replay of spec/transport.qnt needs.
+pub(crate) fn with_capacity(max_block: usize, capacity: usize) -> (Controller, Player) {
+    let (cp, cc) = rtrb::RingBuffer::new(capacity);
     // Room for every replaced arrangement the command queue could carry, so a
     // full garbage queue means the UI stopped collecting, not a burst.
-    let (gp, gc) = rtrb::RingBuffer::new(COMMAND_CAPACITY + 1);
+    let (gp, gc) = rtrb::RingBuffer::new(capacity + 1);
     let status = Arc::new(Status::default());
     let player = Player {
         arrangement: None,
@@ -2150,7 +2156,14 @@ impl Session {
     /// Prepares `song` (off the audio thread: this may take a while) and
     /// sends it to the player. Nothing changes if it fails.
     pub fn load(&mut self, song: &Song) -> Result<Reuse, String> {
+        self.load_seen(song, |_| ())
+    }
+
+    /// `load`, showing the arrangement to `see` before it is sent (the trace
+    /// replay learns which instruments it made).
+    fn load_seen(&mut self, song: &Song, see: impl FnOnce(&Arrangement)) -> Result<Reuse, String> {
         let (arrangement, layout, reuse) = Arrangement::prepare_against(song, self.sample_rate, self.max_block, self.layout.as_ref(), self.host.as_ref())?;
+        see(&arrangement);
         self.controller.replace(arrangement)?;
         self.layout = Some(layout);
         Ok(reuse)
@@ -2211,6 +2224,9 @@ impl Session {
         self.layout.as_ref().map_or(0, |l| l.latency())
     }
 }
+
+#[cfg(test)]
+mod trace_tests;
 
 #[cfg(test)]
 mod halt_tests {
