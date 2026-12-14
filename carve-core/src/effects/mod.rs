@@ -97,6 +97,13 @@ pub trait KernelEffect: Send {
     /// without snippets ignores them.
     fn set_snippets(&mut self, _snippets: &[SnippetView], _live: Option<SnippetView>) {}
 
+    /// Played natively, where the UTAU singer's snippets are, which the host
+    /// fills as its workers finish (see `SnippetTable`): from here on the
+    /// type looks each block's up itself rather than being handed them.
+    /// Null: let go of every snippet it counts itself on (before the host
+    /// unbinds). Off the audio thread. A type without snippets ignores it.
+    fn bind_snippets(&mut self, _table: *const SnippetTable) {}
+
     /// The Kick Designer's newest rendered kick, before the block that may
     /// play it; None for none yet (see `KickView`). Must not allocate. A
     /// type without a kick ignores it.
@@ -196,6 +203,33 @@ pub struct SnippetView {
 // SAFETY: as Sound: it only borrows what the host keeps alive and never
 // writes to it.
 unsafe impl Send for SnippetView {}
+
+/// A snippet the host prepares while the song plays (include/carve_engine.h's
+/// CarveSnippetHead, carve-daw's UtauKernel::SnippetHead): `ready` is set,
+/// with release, once the rest is written, and nothing changes after.
+/// `playing` counts the voices reading it; the host frees none whose count
+/// is above 0 (nor one it unpublished only seconds ago).
+#[repr(C)]
+pub struct SnippetHead {
+    pub ready: std::sync::atomic::AtomicBool,
+    pub playing: std::sync::atomic::AtomicI32,
+    pub audio: *const f32,
+    pub frames: i32,
+    pub sample_rate: f64,
+    pub hz: f64,
+}
+
+/// Where a native instrument looks its snippets up each block
+/// (include/carve_engine.h's CarveSnippetTable): `count` atomic pointers by
+/// id, each `head_offset` bytes before its `SnippetHead`, and an atomic
+/// pointer to the live-note recording's head. The host's until unbind.
+#[repr(C)]
+pub struct SnippetTable {
+    pub slots: *const std::sync::atomic::AtomicPtr<u8>,
+    pub count: usize,
+    pub head_offset: usize,
+    pub live: *const std::sync::atomic::AtomicPtr<SnippetHead>,
+}
 
 /// The Kick Designer's kick, rendered off the audio thread from its patch
 /// (include/carve_effects.h's CarveFxKick, carve-daw's

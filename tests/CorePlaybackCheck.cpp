@@ -29,6 +29,7 @@
 #include "sync/LiveSync.h"
 #include "sync/InstrumentTypes.h"
 #include "sync/RenderFile.h"
+#include "sync/SongPlugins.h"
 #include "ManualAudioDevice.h"
 #include "NativeEffectsCheck.h"
 
@@ -135,9 +136,12 @@ namespace
     // edit is handed over before the next block rather than when the
     // message loop next turns, so what takes it from the tree at once (a
     // hosted Wavetable's choices) and what takes it from the song (a native
-    // one's) hear it from the same block.
+    // one's) hear it from the same block. `waitForSingers`: after the song
+    // is handed over (first and after each edit), the singers' notes are
+    // waited for before the next block, so they arrive at the same block in
+    // every pass rather than whenever their workers finish.
     Pass play (ManualAudioDevices& rig, const model::Song& original, int blocks, const During& during, bool rolling = true,
-               bool reloadAtOnce = false)
+               bool reloadAtOnce = false, bool waitForSingers = false)
     {
         Pass pass;
         model::Song song (original.state.createCopy());
@@ -161,12 +165,16 @@ namespace
             liveSync.flush();
             if (! playback->load (song, error))
                 pass.error = error;
+            if (waitForSingers && ! sync::waitForVoiceRenders (song, 120000))
+                pass.error = "the singers' notes were not synthesised in time";
             pass.slowestReloadMs = std::max (pass.slowestReloadMs, juce::Time::getMillisecondCounterHiRes() - started);
         };
         const auto loading = juce::Time::getMillisecondCounterHiRes();
         if (! playback->load (song, pass.error))
             return pass;
         pass.firstLoadMs = juce::Time::getMillisecondCounterHiRes() - loading;
+        if (waitForSingers && ! sync::waitForVoiceRenders (song, 120000))
+            pass.error = "the singers' notes were not synthesised in time";
 
         if (rolling)
             playback->play();
@@ -834,6 +842,17 @@ namespace
         breaks[1].setBreakBars (2, nullptr);
         breaks[1].setBreakRepitched (true, nullptr);
         breaks[2].setBreakFile (breaks[0].getBreakFile(), 1.7, 4.0, nullptr);
+
+        // The UTAU singer's lyrics rewritten while it sings (every note sung
+        // anew: new snippets, synthesised while the song plays and handed
+        // over between two blocks) and its Gain turned.
+        auto singer = generatorOf (s, G::utauType);
+        const char* const lyrics[] = { "\xe3\x82\x89", "\xe3\x81\x86", "\xe3\x81\x8b" };   // ら う か
+        int n = 0;
+        for (const auto& pattern : singer.getPatterns())
+            for (auto note : pattern.getNotes())
+                note.setLyric (juce::String (juce::CharPointer_UTF8 (lyrics[n++ % 3])), nullptr);
+        singer.setVoiceStyleValue (model::ids::voiceGain, -4.5, nullptr);
     }
 
     // The song's `n`th generator of `type`.
@@ -849,7 +868,8 @@ namespace
     // The instruments carve-core plays itself, while it plays: live notes,
     // a stop and a seek with notes sounding, a loop over a tempo change, and
     // knobs and switches turned (and a sampler's sound, a pad's keys, an
-    // SF2 preset and the breaks' loops changed), all sound as the host's kernels did, to the bit;
+    // SF2 preset, the breaks' loops and the singer's lyrics changed, its
+    // notes synthesised as it plays), all sound as the host's kernels did, to the bit;
     // the knobs are heard from their block on; the windows' meters move; and
     // a drum kit's pads light.
     int checkNativeInstruments (ManualAudioDevices& rig)
@@ -914,7 +934,11 @@ namespace
                 // file is there.
                 switch (b)
                 {
-                    case 3:   key (breakId (0), 39, 120); key (breakId (1), 37, 100); break;
+                    case 3:   key (breakId (0), 39, 120); key (breakId (1), 37, 100); key (idOf (G::utauType), 60, 100); break;
+                    case 40:  key (idOf (G::utauType), 60, 0); break;
+                    case 138: key (idOf (G::utauType), 64, 110); break;
+                    case 160: key (idOf (G::utauType), 64, 0); key (idOf (G::utauType), 55, 90); break;
+                    case 230: key (idOf (G::utauType), 55, 0); break;
                     case 28:  key (breakId (0), 39, 0); key (breakId (1), 37, 0); break;
                     case 132: for (int n = 0; n < 3; ++n)
                                   key (breakId (n), 38, 110);
@@ -933,7 +957,7 @@ namespace
         auto pass = [&] (bool native, bool knobs)
         {
             plugins::setNativeInstruments (native);
-            auto out = play (rig, song, blocks, driven (knobs), true, true);
+            auto out = play (rig, song, blocks, driven (knobs), true, true, true);
             plugins::setNativeInstruments (true);
             return out;
         };

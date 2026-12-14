@@ -1,12 +1,14 @@
 #include "NativeEffectsCheck.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <iostream>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "model/DemoSong.h"
@@ -295,6 +297,7 @@ namespace
         model::Generator::gabberKickType, model::Generator::wavetableType, model::Generator::samplerType,
         model::Generator::drumKitType, model::Generator::soundFontType, model::Generator::soundFontType,
         model::Generator::breakType, model::Generator::breakType, model::Generator::breakType,
+        model::Generator::utauType,
     };
 
     // Where the stress song's sound files are written: the same place every
@@ -347,6 +350,94 @@ namespace
         sound.setPan (pan, nullptr);
         if (start > 0.0 || length > 0.0)
             sound.setRegion (start, length, nullptr);
+    }
+
+    // A voicebank made up here for the UTAU singer (the repository keeps
+    // none, and the check must not need anyone's): a few Japanese CV
+    // recordings, each a voice-like tone -- a glottal pulse's harmonics
+    // on a slow vibrato, shaped by the vowel's formants -- after a noise
+    // burst for a consonant, with an oto.ini. The same bits every run.
+    juce::File writeVoicebank()
+    {
+        struct Recording
+        {
+            const char* file;
+            const char* alias;       // UTF-8
+            double f1, f2, f3;       // the vowel's formants
+            double consonantSec;     // noise before the vowel; 0 for none
+            double noiseHz;          // where the consonant's noise sits
+        };
+        const Recording recordings[] = {
+            { "a.wav", "\xe3\x81\x82", 800.0, 1200.0, 2500.0, 0.0, 0.0 },       // あ
+            { "i.wav", "\xe3\x81\x84", 300.0, 2300.0, 3000.0, 0.0, 0.0 },       // い
+            { "u.wav", "\xe3\x81\x86", 350.0, 1300.0, 2400.0, 0.0, 0.0 },       // う
+            { "ka.wav", "\xe3\x81\x8b", 800.0, 1200.0, 2500.0, 0.05, 2500.0 },  // か
+            { "sa.wav", "\xe3\x81\x95", 800.0, 1200.0, 2500.0, 0.12, 6000.0 },  // さ
+            { "ra.wav", "\xe3\x82\x89", 800.0, 1200.0, 2500.0, 0.02, 1500.0 },  // ら
+        };
+        const auto folder = soundFolder().getChildFile ("bank");
+        folder.createDirectory();
+        constexpr double rate = 44100.0, lead = 0.1, vowelSec = 1.1;
+        juce::String oto;
+        juce::WavAudioFormat wav;
+        std::uint32_t noise = 777u;
+        for (const auto& r : recordings)
+        {
+            const auto vowelStart = lead + r.consonantSec;
+            const auto length = (int) ((vowelStart + vowelSec) * rate);
+            juce::AudioBuffer<float> audio (1, length);
+            audio.clear();
+            std::array<double, 40> phases {};
+            double lowpassed = 0.0;
+            for (int i = 0; i < length; ++i)
+            {
+                const auto t = i / rate;
+                double y = 0.0;
+                if (t >= vowelStart)
+                {
+                    const auto v = t - vowelStart;
+                    const auto f0 = 220.0 * (1.0 + 0.004 * std::sin (juce::MathConstants<double>::twoPi * 5.0 * v));
+                    const auto envelope = juce::jmin (1.0, v / 0.03, (vowelStart + vowelSec - t) / 0.05);
+                    for (size_t k = 0; k < phases.size(); ++k)
+                    {
+                        const auto hz = f0 * (double) (k + 1);
+                        phases[k] += juce::MathConstants<double>::twoPi * hz / rate;
+                        auto gain = 0.0;
+                        for (const auto [formant, width] : { std::pair { r.f1, 90.0 }, { r.f2, 120.0 }, { r.f3, 160.0 } })
+                            gain += 1.0 / (1.0 + std::pow ((hz - formant) / width, 2.0));
+                        y += std::sin (phases[k]) * gain / (double) (k + 1) * envelope;
+                    }
+                    y *= 0.35;
+                }
+                else if (t >= lead)
+                {
+                    noise = noise * 1664525u + 1013904223u;
+                    const auto white = (double) (noise >> 8) / (double) (1u << 24) - 0.5;
+                    // A one-pole low pass whose corner is the consonant's.
+                    const auto a = std::exp (-juce::MathConstants<double>::twoPi * r.noiseHz / rate);
+                    lowpassed = (1.0 - a) * white + a * lowpassed;
+                    y = (white - lowpassed) * 0.3;
+                }
+                audio.setSample (0, i, (float) y);
+            }
+            const auto file = folder.getChildFile (r.file);
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+            if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (rate)
+                                                                                           .withNumChannels (1)
+                                                                                           .withBitsPerSample (16)))
+                writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+            // offset, the fixed consonant, the cutoff (negative: a length),
+            // the preutterance and the overlap, in ms.
+            const auto offsetMs = lead * 1000.0 - 20.0;
+            const auto preutterMs = r.consonantSec * 1000.0 + 20.0;
+            oto << r.file << "=" << juce::String (juce::CharPointer_UTF8 (r.alias)) << ","
+                << juce::String (offsetMs) << "," << juce::String (preutterMs + 60.0) << ","
+                << juce::String (-(r.consonantSec + vowelSec) * 1000.0 + 40.0) << "," << juce::String (preutterMs) << ","
+                << juce::String (juce::jmin (15.0, preutterMs * 0.5)) << "\n";
+        }
+        folder.getChildFile ("oto.ini").replaceWithText (oto, false, false, "\n");
+        return folder;
     }
 
     // A table of four frames, morphing from a sine towards brighter ones,
@@ -545,6 +636,23 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
                 }
         }
 
+        // The UTAU singer on the voicebank made up above, singing a lyric
+        // on every note.
+        {
+            const auto bank = writeVoicebank();
+            const char* const lyrics[] = { "\xe3\x81\x8b", "\xe3\x81\x82", "\xe3\x81\x95", "\xe3\x81\x84",
+                                           "\xe3\x82\x89", "\xe3\x81\x86" };   // か あ さ い ら う
+            for (auto& generator : generators)
+                if (generator.isUtau())
+                {
+                    generator.setVoicebankFolder (bank, nullptr);
+                    int n = 0;
+                    for (const auto& pattern : generator.getPatterns())
+                        for (auto note : pattern.getNotes())
+                            note.setLyric (juce::String (juce::CharPointer_UTF8 (lyrics[n++ % (int) std::size (lyrics)])), nullptr);
+                }
+        }
+
         // Two SF2 players on one font: one on a preset it has, one on a
         // preset it lacks, which falls back to its first.
         bool first = true;
@@ -646,13 +754,17 @@ int runNativeInstrumentsCheck (const juce::File& dumpFolder)
         for (size_t g = 0; g < generators.size(); ++g)
         {
             const auto& silenced = generators[g];
-            if (silenced.getSounds().empty() || (silenced.isBreak() && ! silenced.getBreakFile().existsAsFile()))
+            const bool sings = silenced.getVoicebankFolder() != juce::File();
+            if ((silenced.getSounds().empty() && ! sings) || (silenced.isBreak() && ! silenced.getBreakFile().existsAsFile()))
                 continue;
-            // The same song made again (its ids are new), less this one's sounds.
+            // The same song made again (its ids are new), less this one's
+            // sounds (or voicebank).
             auto without = buildNativeInstrumentsStressSong (true);
             auto generator = without.getGenerators()[g];
             for (const auto& sound : generator.getSounds())
                 generator.removeSound (sound, nullptr);
+            if (sings)
+                generator.setVoicebankFolder (juce::File(), nullptr);
             const auto b = a ? render (without, 44100.0, true, error, Moved::instruments) : std::nullopt;
             const auto c = a && b ? compare (*a, *b) : Compared { SIZE_MAX };
             const bool heard = c.differing != SIZE_MAX && c.differing > c.samples / 20;

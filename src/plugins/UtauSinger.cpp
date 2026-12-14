@@ -142,6 +142,7 @@ void UtauSinger::setVoicebank (const juce::File& folder)
                 sample = std::make_shared<const voice::RawSample> (std::move (*raw));
         }
 
+    getShared().publishLiveRecording (sample);
     getShared().liveSample.publish (std::move (sample));
 }
 
@@ -624,7 +625,7 @@ void UtauSinger::addJob (std::shared_ptr<Snippet> snippet, const voice::NoteRend
         {
             snippet->audio = std::move (rendered->audio);
             snippet->sampleRate = rendered->sampleRate;
-            snippet->ready.store (true, std::memory_order_release);
+            snippet->publish();
         }
         else
         {
@@ -700,6 +701,8 @@ void UtauSinger::timerCallback()
     {
         return now - r.sinceMs > retireGraceMs && r.snippet->playing.load() == 0;
     }), retired.end());
+
+    getShared().collectLiveRecordings();
 }
 
 } // namespace carve::plugins

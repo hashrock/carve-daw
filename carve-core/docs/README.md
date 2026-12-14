@@ -1615,7 +1615,7 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 ### 内蔵楽器を carve-core が自分で鳴らす: その 4 (2026-12-14)
 
-上の節の続き。Break を native にした。
+上の節の続き。Break と UTAU を native にした。Modelled Voice (Vocal Model) は hosted のまま (下の「残り」)。
 
 - **Break**: パッチは generator のループのファイルのパス、更新時刻、切れ目 (秒、`"%.17g"`)、Repitch のときはループが曲の何拍分か (`拍子 × 小節数`) と曲の頭のテンポ (`"beats"`、`"bpm"`。Repitch でなければ 0)。LiveSync が `setBreakSource` に渡すのと同じ値を、`CoreSong.cpp` の `describeNative` が `InstrumentSources` に入れる。
   - 音声は新しい `lend_loop` で借りる (`carve_engine.h`、`hosted.rs`)。`lend_audio` (Sampler の `readSamplerFile`) と別にしたのは、Break の読み込み (`BreakPlugin.cpp` の `loadAudio`、新しい入口は `readBreakFile`) が、いつも 2 チャンネル (モノは左を右に写す)、10 分より長いものは読まない、と違うため。Break の窓 (BreakEditor の波形、Detect、ゼロ交差への吸い付き) は 2 チャンネルの `Audio` を読むので、Sampler のキャッシュにそろえると窓の動きが変わる。`lend_loop` は窓の Shared と同じキャッシュから貸すので、メモリには 1 つ。
@@ -1633,3 +1633,30 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
   - 検査が効いていること: 速さを 1e-9 だけずらすと、曲が 31% (44.1 kHz) のサンプルで違い (最大 −100 dBFS)、再生も違う。ループを渡すたびに鳴っている声を止めると、再生が違う (−30.8 dBFS)。どちらも検査が落ちる。
 - main (4d5b226) のビルドと `cmp`: デモ、サンプル 4 曲、この曲と内蔵エフェクトの曲 (`.carve` にして古い carve-render で書き出し、古い方は Break が hosted)、`--audition-presets` の 120 個、すべてバイト単位で同じ。
 - carve-core の単体テスト (`break_slicer.rs`): パッチが借りたループを C++ と同じに切って速さを合わせて鳴らし、速さの差が 1e-12 未満なら作らず、同じ音声の切れ目の変更で鳴っている声が続き、古いループの音声を音声スレッドの外で返し、ないファイルで止まる。
+
+### UTAU (その 4 の続き)
+
+- **何が鳴っていたか**: UTAU の再生 (トリガーで断片を鳴らす、位相をそろえる遅らせ、ライブのノートの「あ」、CC 11、Gain) は前から Rust (`instruments/utau.rs`) で、C++ の `UtauKernel` は `--check-rust-ports` の比べる元。曲の中では hosted で、ブロックごとに Rust → C++ (`RustPort` と `UtauKernel::PortBridge`) → Rust と往復していた。断片の合成 (WORLD) とボイスバンクの読み込みは、これまでどおり C++ の `UtauSinger` が裏のスレッドで。
+- **断片はパッチにしない**: 断片は曲を読んだあとに、再生中にも、ワーカーが合成し終えたものから増えていく。パッチを作るときに一度借りるしくみでは足りないので、`bind` で歌い手の表そのものを渡す (`CarveNativeBinding` の新しい `snippets`、`CarveSnippetTable`)。
+  - 表は `UtauKernel::Shared` の `table` (id ごとの `std::atomic<Snippet*>`) をそのまま指す。`Snippet` は新しい標準レイアウトの土台 `SnippetHead` (`ready`、`playing`、音声の先頭、長さ、レート、高さ。`CarveSnippetHead` と同じ並びで、`CoreRender.cpp` の `static_assert` が確かめる) を継ぐ。`Snippet` は標準レイアウトでないので、表のポインターから土台までのずれ (`head_offset`) を `Shared` を作るときに実物で測って渡す。ワーカーは音声を書いたあと `Snippet::publish` で土台を埋め、`ready` を release で立てる。
+  - ライブのノートの「あ」の録音は、これまでの `Exchange` (shared_ptr。Rust は触れない) に加えて、`Shared::liveRecording` (土台への atomic なポインター) にも出す。入れ替えた古いものは `Shared` が持ち、5 秒たって誰も読んでいなければ歌い手のタイマーで捨てる (`collectLiveRecordings`)。`Shared` は `bind` が unbind まで持つので、楽器より先に消えない。
+  - Rust (`utau.rs` の `Lending`) は、`UtauKernel::PortBridge` がしていたことを自分でする: ブロックの前に、トリガーが指す断片のうち `ready` のもの (同じものは 1 度、名指しの順、1024 まで) と、ノートオンがあれば録音を引き、それぞれの `playing` を 1 つ増やす。ブロックのあとは、声がまだ読んでいるものを数え直してから、前の数を戻す (読んでいる断片が 0 になる瞬間はない)。カーネルが消えるとき (unbind の前、音声スレッドの外) にすべて戻す。音声スレッドでは確保も解放もロックもしない。歌い手は `playing` が 0 で、表から外して 5 秒たったものしか捨てないので、引いてから数えるまでのすき間も、声が読んでいる断片も、解放されない (前の hosted と同じ約束)。
+  - Gain (`Shared::outputGain`) も `bind` で入力として渡す (`NativePlugin::fromShared`、`CoreTraits<UtauPortKernel>::nativeFromShared`)。ツリーにない値なので、ツリーから読む入力 (`liveInputs`) にはしない。
+  - hosted に戻したとき (`CARVE_HOSTED_INSTRUMENTS=1`) は、これまでどおり `PortBridge`。
+- **型ごとの違い**: `CoreTraits<UtauPortKernel>` から `native = false` を外し、`nativeFromShared` を足した。carve-core では `KernelEffect::bind_snippets` (UTAU だけが使う)。型の名前で分ける所は増やしていない。
+
+#### 確かめたこと
+
+- `--check-native-instruments` の曲に UTAU を足した。ボイスバンクは検査が書く (`carve-native-instruments/bank`: あ、い、う、か、さ、ら の 6 つの録音。声帯のパルスの倍音を母音のフォルマントで形づけたものと、子音のノイズ。oto.ini も。毎回同じビット)。手元のボイスバンクがなくても回る。ほかの楽器と同じ 3 拍のパターンに歌詞を付けて、44.1 と 96 kHz で native と hosted がサンプル単位で同じ。ボイスバンクを外すと曲の音が違う。
+  - 再生の検査: ライブのノート (「あ」の録音)、鳴っている途中で歌詞を全部書き換え (断片がすべて作り直され、再生中にワーカーが合成したものを、次のブロックの前に受け取る)、Gain を変える。native と hosted でサンプル単位で同じ。合成の終わる時刻はワーカーしだいなので、この検査の再生は、曲を渡したあと (最初と書き換えのあと) に合成を待ってから次のブロックを鳴らす (`play` の `waitForSingers`)。合成の済んでいない断片のトリガーが鳴らないこと、済んだら次のトリガーから鳴ることは、単体テストで確かめる。
+  - 検査が効いていること: native で録音を引かないと再生が違う (−23.3 dBFS)。Gain を読まないと違う (−16.0 dBFS)。再生の途中から新しく出た断片を引かないと、再生が違う (−11.2 dBFS)。どれも検査が落ちる。
+- carve-core の単体テスト (`utau.rs`): 表から、ずれのある土台の断片を引き、合成の済んでいない断片は鳴らず、済んだら次のトリガーから鳴り、録音はできてから鳴る。どれも手で渡したときと同じ音。声が読んでいるあいだ `playing` が 1 で、鳴り終われば 0、押さえた鍵の録音はカーネルを消すと 0。
+
+#### 残り (次の増分)
+
+- **Modelled Voice (Vocal Model)**: 声 (`VocalModel.cpp` の声帯、声道、鼻、乱流) と部屋 (FDN) は前から Rust (`instruments/vocal_model/`、`carve_vocal_*`) だが、それを呼ぶカーネル (`VocalModelKernel`) は C++ のまま。カーネルは、トリガーで計画の表 (`Shared::table`、id ごとの `Plan`: `vocal::Event` の列と先行の秒) を引いて声に渡すことと、鍵盤で弾いた音をその場で計画すること (`VocalScore.cpp` の `planNote`、`planRelease`、`leadTime` と、その下の `consGesture`、`consInfo`、`liveExpr` など、数百行) をする。曲の中では hosted (Rust → C++ のカーネル → Rust の声)。native にするには:
+  1. カーネルとライブの計画を Rust に移し、`--check-rust-ports` で C++ と比べる (`planNote` が作る `Event` の列をビット単位で、声はもう一致している)。
+  2. 計画の表は、UTAU と同じく `bind` で渡す (`Plan` に標準レイアウトの土台: 列の先頭、数、先行の秒)。計画はトリガーの時刻に声へコピーされ、`VocalModelSinger` は外してから 5 秒待って捨てるので、数える必要はない。
+  3. 鍵盤で歌う歌詞 (`liveMoras`、今は `SpinLock` を音声スレッドが try するだけ) は、作り直すたびに新しい表を atomic に差し替え、古いものは時間をおいて捨てる (ロックなし)。`liveIndex` は音声スレッドが持つ。
+  4. つまみ 25 個は今の `LiveParameters` でよい。窓のメーター (`voiced`、`sungHz`) は輪で。
+- これが済むまで、hosted の楽器の通り道 (`render`、`KernelCorePlugin`、`RustPort` と各 `PortBridge`) は、Modelled Voice と外部プラグイン、`CARVE_HOSTED_INSTRUMENTS=1` のために要る。
