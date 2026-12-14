@@ -10,6 +10,7 @@
 #include "FactoryContent.h"
 #include "Fonts.h"
 #include "LegalNotices.h"
+#include "LiveTweaksWatcher.h"
 #include "Localisation.h"
 #include "LongPress.h"
 #include "MainComponentActions.h"
@@ -86,6 +87,12 @@ public:
         devices = std::make_unique<carve::app::AudioDevices>();
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), *devices);
 
+        // LIVE() constants re-read from the source as it is saved; a no-op
+        // unless CARVE_LIVE_TWEAKS (src/base/LiveTweaks.h).
+       #ifdef CARVE_SOURCE_ROOT
+        liveTweaks.emplace (juce::File (CARVE_SOURCE_ROOT));
+       #endif
+
         // For the logo menu, which is where About lives when there is no
         // application menu (see TransportBar::showFileMenu).
         if (auto* main = getMainComponent())
@@ -150,6 +157,7 @@ public:
         // Before the windows that hold them. A deferred close posted by
         // either window must not touch this object once shutdown has begun.
         *appAlive = false;
+        liveTweaks.reset();
         aboutWindow.reset();
         noticesWindow.reset();
 
@@ -574,6 +582,7 @@ private:
     std::shared_ptr<bool> appAlive = std::make_shared<bool> (true);
     std::unique_ptr<AboutWindow> aboutWindow;
     std::unique_ptr<NoticesWindow> noticesWindow;
+    std::optional<LiveTweaksWatcher> liveTweaks;
 };
 
 } // namespace carve::app

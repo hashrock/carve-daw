@@ -75,6 +75,28 @@ if(CARVE_IOS)
     set(CARVE_APP_STORE ON CACHE BOOL "" FORCE)
 endif()
 
+# LIVE(x) (src/base/LiveTweaks.h): UI constants a running build re-reads from
+# its source when the file is saved. Local builds are Release too, so this is
+# not tied to CMAKE_BUILD_TYPE: on by default, off where artefacts for users
+# are made -- on CI (GitHub Actions sets CI), for the App Store and the iPad
+# (no source tree on the device), and scripts/release.sh turns it off. Off,
+# LIVE(x) is just (x).
+if(CARVE_IOS OR CARVE_APP_STORE OR DEFINED ENV{CI})
+    set(_carve_live_default OFF)
+else()
+    set(_carve_live_default ON)
+endif()
+option(CARVE_LIVE_TWEAKS "LIVE(x) constants re-read from the source while the app runs" ${_carve_live_default})
+if(CARVE_IOS OR CARVE_APP_STORE)
+    set(CARVE_LIVE_TWEAKS OFF CACHE BOOL "" FORCE)
+endif()
+unset(_carve_live_default)
+# The same on every target (and the same string in every checkout, so ccache
+# still shares compiles between worktrees).
+if(CARVE_LIVE_TWEAKS)
+    add_compile_definitions(CARVE_LIVE_TWEAKS=1)
+endif()
+
 if(CARVE_APP_STORE)
     set(CARVE_PLUGIN_HOSTING 0)
 else()
@@ -1408,7 +1430,9 @@ set_property(SOURCE src/app/Main.cpp src/app/SampleBrowser.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS
     CARVE_SOURCE_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content"
     # Where About looks when the bundle copy below has not happened yet.
-    CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt")
+    CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+    # Where LIVE() finds the sources it watches (src/app/LiveTweaksWatcher.h).
+    CARVE_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(CARVE_IOS)
     # An iOS bundle is flat: no Contents/, the executable at the top.
@@ -1572,6 +1596,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/app/SoundLibraryPack.cpp
         src/app/UpdateFeed.cpp
         tests/FfmpegVideoPlanTests.cpp
+        tests/LiveTweaksTests.cpp
         tests/BreakSliceProperties.cpp
         tests/GabberKickTests.cpp
         tests/SlateSamplerTests.cpp
@@ -1811,6 +1836,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         CARVE_SOURCE_NOTICES_FILE="${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
         # A picture for the stories that place one on the playlist.
         CARVE_SOURCE_PICTURE="${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png"
+        # Where LIVE() finds the sources it watches.
+        CARVE_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:carve-playground,JUCE_VERSION>")
     if(CARVE_FORCE_TOUCH_UI)

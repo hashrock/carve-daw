@@ -32,6 +32,7 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 - **PCH**: Mac では JUCE のモジュール (`src/JucePch.h`) を PCH にしている。そのため `#include` の書き忘れが Mac のビルドでは見えない。`--check` の `scripts/check-no-pch.py` が、変えたソースを PCH なしで構文だけコンパイルして見つける。全部を確かめるなら `scripts/check-no-pch.py --all` か `-DCARVE_USE_PCH=OFF` のビルド ([docs/build-time-profile.md](docs/build-time-profile.md))。
 - **警告はエラー**: 自前のターゲットでは switch・return-type・uninitialized・shadow がエラーになる。JUCE の基底クラスのメンバーと同じ名前のローカル変数 (`text`、`cursor` など) も、GCC と MSVC では shadow になる (private なメンバーも数える)。MSVC は、入れ子のクラスを囲むクラスのメンバーと同じ名前のローカル変数も shadow にする。Mac の clang は自分のクラスのメンバーしか見ないので、`--check` の `scripts/check-shadow.py` が残りを見る。
 - **コードのコメントは英語**: 既存のコメントと同じく、なぜそうしたかを書く。ドキュメント (`docs/`) は日本語。
+- **`LIVE()` は UI の数値を詰める間だけ**: 動いているアプリがソースの保存を拾う定数 (DEVELOPMENT.md「動いているアプリで UI の数値を詰める」)。メッセージスレッドでだけ読む。詰め終わったら素の数値に戻してコミットする。
 
 ## 規則と、それを守らせるもの
 
@@ -50,6 +51,8 @@ RapidCheck が落ちたら、ログの `RC_PARAMS="reproduce=..."` をそのま�
 | 未保存の判定は比べて決める | 「*」の判定は `carve-sync-tests "[quint]"` が実物の `isSameDocument` で確かめる。フラグを足しても落ちるものは**なし** |
 | オーディオスレッドのコールバックの先頭に `CARVE_REALTIME_SCOPE` | 今あるのは `CorePlayback::audioDeviceIOCallbackWithContext` だけで、そこには書いてある。新しいコールバックには**なし** (RTSan は nightly だけ) |
 | コードのコメントは英語 | **なし** |
+| `LIVE()` はメッセージスレッドでだけ読む | Debug ビルドの jassert (アプリと Playground のウィンドウで監視が動いているときだけ) |
+| 詰め終わった `LIVE()` は素の数値に戻す | **なし** (残っても `CARVE_LIVE_TWEAKS` が OFF の配布物ではただの定数) |
 
 直されたら、その間違いを直したうえで、この表に行を足す。すでに行があって「なし」なら、二度目なので、同じ変更でいちばん上の段 (設計 → 型 → 直し方をエラーで示す検査 → テスト) で防ぐ。間違いが起こり得なくなった行は消す。
 

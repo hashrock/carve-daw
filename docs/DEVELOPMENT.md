@@ -100,6 +100,41 @@ GUI の変更を確かめるときは、アプリを起動して画面を操作�
 Playground は CI (`test.yml`) と `./run.sh --check-full` でビルドだけ確かめている。
 コンポーネントの API を変えたら、手元でも `cmake --build build --target carve-playground` を通しておくと早い。
 
+### 動いているアプリで UI の数値を詰める (`LIVE()`)
+
+余白・角の丸み・色などの定数を `LIVE()` で包むと、起動中のアプリ (または Playground のウィンドウ) が
+ソースの保存を拾って、再ビルドなしで描き直す。エージェントが `LIVE (12)` を `LIVE (16)` に書き換えて
+保存すれば、0.3 秒ほどで画面に出る。
+
+```cpp
+#include "base/LiveTweaks.h"
+
+auto padding = LIVE (12);
+auto radius  = LIVE (6.0f);
+auto colour  = juce::Colour (LIVE (0xff333333));
+```
+
+- **効くとき**: CMake のオプション `CARVE_LIVE_TWEAKS` が ON のビルドだけ。手元のビルドは既定で ON
+  (Release でも)。CI (環境変数 `CI` がある)・App Store・iPad では OFF で、`scripts/release.sh` も OFF にして
+  ビルドする (そのあと手元の `build/` に戻すには `cmake -B build -DCARVE_LIVE_TWEAKS=ON`)。
+  OFF のとき `LIVE(x)` はただの `(x)` で、コストはない。つまり**ソースに書いてある数値がそのまま出荷される値**。
+- **使い方**: 数値を書き換えて保存するだけ。保存されるたびにアプリのログ (標準エラー) に
+  `LIVE: Knobs.h:145 = 0.4` のように出る。書けるのは数値リテラル: 整数・負の数・`6.0f`・`1e3`・`0xff333333`
+  (型は書いたリテラルのもの)。
+- **ビルドし直すとき**: `LIVE()` を足したり消したりしたら。そのファイルは「形が変わった」とログに 1 回出て、
+  ビルドし直すまで値は変わらない (どの `LIVE()` がどれか取り違えないため)。ほかの行を足したり消したりするのは
+  構わない (ファイルの中で何番目の `LIVE(` かで対応づけている)。1 行に `LIVE()` は 1 つまで (2 つあると見分けられず、
+  その行は追わない)。
+- **メッセージスレッドだけ**: UI のコード (`resized()`・`paint()` など) で使う。オーディオスレッドでは使わない。
+  値は同期なしで書き換わる (Debug ビルドでは別のスレッドから読むと jassert)。
+- **詰め終わったら**: `LIVE (16)` を `16` に戻してコミットする。値はもうソースに入っているので、外すだけでよい。
+  残しても OFF のビルドでは害はないが、main の UI コードには残さない。
+- **仕組み**: 呼び出し箇所ごとの static がファイル名と行で登録され、そのファイルの `LIVE(` を順に数える
+  (コメント・文字列・`#` の行は飛ばす)。監視は `src/app/LiveTweaksWatcher.h` のタイマーが 300 ms ごとに
+  ファイルの更新時刻を見て、変わっていれば読み直し、全ウィンドウに `resized()` と `repaint()` をかける。
+  アプリと Playground のウィンドウで動く (Playground の `--snapshot` と devhost では動かない)。
+  本体は `src/base/LiveTweaks.h`、テストは `tests/LiveTweaksTests.cpp`。
+
 ## ジェネレーターを単体で開発する (カーネル)
 
 ジェネレーターの音・状態・MIDI 処理を `src/kernels/<名前>/` に切り出したものは、エンジンなしで
