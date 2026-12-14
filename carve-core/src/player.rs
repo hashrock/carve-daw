@@ -1519,23 +1519,15 @@ impl Controller {
     }
 
     /// Puts `c` at the back of the backlog. Only the latest of a run of
-    /// seeks or loop changes matters, and only the latest song: the backlog
-    /// stays as long as the commands that still change anything.
+    /// seeks or loop changes matters: the backlog stays as long as the
+    /// commands that still change anything. Every song waits, in order:
+    /// each was prepared against the one before it (`Session::load`), whose
+    /// track indices its take-over follows, and the keys played live after
+    /// it were sent with its indices. Dropping one for a later song would
+    /// have that later one take over from the wrong tracks.
     fn wait(&mut self, c: Command) {
-        match (&c, self.backlog.back()) {
-            (Command::Seek(_), Some(Command::Seek(_))) | (Command::SetLoop(_), Some(Command::SetLoop(_))) => {
-                self.backlog.pop_back();
-            }
-            (Command::Replace(_), _) => {
-                // In the older one's place, so it still comes before what
-                // was sent after it; the older song is freed here, off the
-                // audio thread.
-                if let Some(slot) = self.backlog.iter_mut().find(|w| matches!(w, Command::Replace(_))) {
-                    *slot = c;
-                    return;
-                }
-            }
-            _ => {}
+        if let (Command::Seek(_), Some(Command::Seek(_))) | (Command::SetLoop(_), Some(Command::SetLoop(_))) = (&c, self.backlog.back()) {
+            self.backlog.pop_back();
         }
         self.backlog.push_back(c);
     }

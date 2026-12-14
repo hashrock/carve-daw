@@ -103,16 +103,19 @@ fn the_backlog_keeps_only_what_still_changes_anything() {
     let (mut c, mut p) = player::new(BLOCK);
     c.replace(Arrangement::prepare(&tone_song(), RATE, BLOCK).unwrap()).unwrap();
     fill_with_seeks(&mut c);
-    // A long drag of the playhead during the stall, and many edits: one
-    // seek and one song wait, not thousands.
+    // A long drag of the playhead during the stall: one seek waits, not
+    // thousands.
     for i in 0..10_000 {
         c.seek(i).unwrap();
     }
+    assert_eq!(c.waiting(), 1);
+    // Many edits, a seek after each: every song waits (the next was
+    // prepared against it), each with its seek.
     for _ in 0..50 {
         c.replace(Arrangement::prepare(&tone_song(), RATE, BLOCK).unwrap()).unwrap();
         c.seek(44100).unwrap();
     }
-    assert!(c.waiting() <= 3, "{} commands waiting", c.waiting());
+    assert_eq!(c.waiting(), 101);
 
     // The device comes back and the UI timer runs: everything goes through,
     // in order, and the last seek wins.
@@ -120,4 +123,42 @@ fn the_backlog_keeps_only_what_still_changes_anything() {
     assert_eq!(c.waiting(), 0);
     assert_eq!(c.status().position(), 44100);
     assert_eq!(c.status().leaked(), 0);
+}
+
+/// A song of testTone tracks with these ids, each with a long note.
+fn tracks_song(ids: &[&str]) -> Song {
+    let tracks: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            format!(
+                r#"{{ "id": "{id}", "instrument": {{ "type": "testTone", "release": 0.001 }},
+                     "clips": [ {{ "start": 0, "length": 64, "notes": [ {{ "beat": 0, "length": 128, "note": 69 }} ] }} ] }}"#
+            )
+        })
+        .collect();
+    Song::from_json(&format!(r#"{{ "bpm": 120, "tail": 0, "tracks": [ {} ] }}"#, tracks.join(","))).unwrap()
+}
+
+#[test]
+fn an_edit_waiting_behind_another_takes_over_from_the_song_before_it() {
+    // Each load is prepared against the one before it: the second edit's
+    // new track takes over the instrument the first edit made for it. Both
+    // wait while the device is stalled; neither may be lost in between.
+    let (c, mut p) = player::new(BLOCK);
+    let mut s = player::Session::new(c, RATE, BLOCK);
+    s.load(&tracks_song(&["a"])).unwrap();
+    s.controller().play().unwrap();
+    run(&mut p, 4096);
+
+    fill_with_seeks(s.controller());
+    s.load(&tracks_song(&["a", "b"])).unwrap();
+    s.load(&tracks_song(&["b", "a"])).unwrap();
+
+    let mut out = Vec::new();
+    for _ in 0..8 {
+        out.extend(run(&mut p, BLOCK));
+        s.controller().collect_garbage();
+    }
+    assert_eq!(s.controller().waiting(), 0);
+    assert_eq!(s.controller().status().missing_instruments(), 0, "a track found no instrument to take over");
 }
