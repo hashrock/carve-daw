@@ -303,6 +303,11 @@ public:
     // the swap. False, with `error`, if carve-core refused it; the last song
     // it took plays on.
     bool load (const model::Song& song, juce::String& error, const Listening& listening = {});
+    // The next load plays on with nothing of the song playing now: its
+    // instruments and effects, and what they still sound, go with it. For
+    // another document (MainComponent::loadSong), whose plugins may share
+    // ids with this one's without being the same.
+    void startOver();
     // What the last load left out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }
 

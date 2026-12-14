@@ -1583,6 +1583,18 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     return true;
 }
 
+void CorePlayback::startOver()
+{
+    timerCallback();   // guide notes let go into the song they were played in
+    // Kernels kept for a song loaded again are matched by model id: a copy
+    // of this document has the same ids, and would play on with this one's
+    // kernels, voices and all.
+    host->host.kept.clear();
+    host->host.playbackLive = std::make_shared<LiveInstances>();
+    if (engine != nullptr)
+        carve_engine_start_over (engine);
+}
+
 void CorePlayback::play()
 {
     playing = true;

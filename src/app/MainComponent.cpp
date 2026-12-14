@@ -427,6 +427,12 @@ void MainComponent::loadSong (model::Song newSong, juce::File sourceFile)
 {
     transportBar->getTransport().stop();
 
+    // Nothing of the old song plays on into this one, not even an instrument
+    // whose ids match (the same file opened again, or a copy of it): a note
+    // stuck in the old one would sound on in the new.
+    if (corePlayback != nullptr)
+        corePlayback->startOver();
+
     // The transport outlives the song: without this the
     // new song opens wherever the last one was stopped, often past its end.
     transportBar->getTransport().setPosition (0.0);

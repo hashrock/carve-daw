@@ -69,6 +69,10 @@ typedef struct CarveInstrumentHost
 // songs' hosted instruments and effects (NULL: such a song is refused).
 CarveEngine* carve_engine_new (double sample_rate, const CarveInstrumentHost* host, CarveEngineAudio** audio);
 int carve_engine_load (CarveEngine*, const char* song_json, char* err, size_t err_len);
+// The next load takes over nothing from the song playing now: every
+// instrument and effect is made anew. For another document, whose tracks may
+// share ids with this one's (the same file opened again, or a copy).
+void carve_engine_start_over (CarveEngine*);
 int carve_engine_set_playing (CarveEngine*, int playing);
 // Playback to `seconds` into the song, releasing what sounds.
 int carve_engine_seek (CarveEngine*, double seconds);

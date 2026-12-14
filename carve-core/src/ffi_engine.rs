@@ -55,6 +55,14 @@ pub extern "C" fn carve_engine_load(e: *mut CarveEngine, song_json: *const c_cha
     guard(|| e.session.load(&Song::from_json(read_str(song_json)?)?).map(|_| ()), err, err_len).map_or(-1, |_| 0)
 }
 
+/// The next load takes over nothing from the song playing now
+/// (`Session::start_over`). UI thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn carve_engine_start_over(e: *mut CarveEngine) {
+    let Some(e) = (unsafe { e.as_mut() }) else { return };
+    let _ = catch_unwind(AssertUnwindSafe(|| e.session.start_over()));
+}
+
 /// 1 plays, 0 stops. UI thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_engine_set_playing(e: *mut CarveEngine, playing: c_int) -> c_int {

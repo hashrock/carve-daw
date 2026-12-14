@@ -1974,6 +1974,15 @@ impl Session {
         &mut self.controller
     }
 
+    /// The next load takes over nothing: every instrument and effect is made
+    /// anew, and the ones playing now (with whatever they still sound, a key
+    /// whose release never came included) go with the old song. For another
+    /// document: its tracks may have the same ids (the same file opened
+    /// again, or a copy of it) without being the same tracks.
+    pub fn start_over(&mut self) {
+        self.layout = None;
+    }
+
     /// `Controller::live` into the loaded song's track with this id. False
     /// when it has none (nothing loaded, or a track left out).
     pub fn live(&mut self, track_id: &str, note: u8, velocity: Option<f32>) -> Result<bool, String> {
