@@ -90,6 +90,10 @@ void printUsage()
                  "        with carve-core playing the effects itself and through the host as before,\n"
                  "        and compare them sample for sample; exits with the number that differ. The\n"
                  "        folder gets that song as native-effects.carve (see tests/NativeEffectsCheck.cpp)\n"
+                 "  carve-render --check-native-instruments [folder]\n"
+                 "        the same for the instruments carve-core plays itself, with a song of each of them\n"
+                 "        automated, then playback with live notes, stops, seeks, a loop and knobs turned;\n"
+                 "        the folder gets that song as native-instruments.carve\n"
                  "  carve-render --check-dry-replay <song.carve>\n"
                  "        analyse the song in full and again from its tracks' dry signals (before the\n"
                  "        effects), turn an effect's knob and do both again; prints the times, exits with\n"
@@ -655,6 +659,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--check-core-playback"                     ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-core-export"                       ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--check-native-effects"                    ? juce::jlimit (1, 2, args.size())
+                           : args[0] == "--check-native-instruments"                ? juce::jlimit (1, 2, args.size())
                            : args[0] == "--bench-utau-memory"                       ? juce::jlimit (2, 5, args.size())
                            : args[0] == "--audition-presets"                        ? juce::jlimit (2, 3, args.size())
                                                                                     : 2;
@@ -720,6 +725,10 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-native-effects")
         return carve::test::runNativeEffectsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File());
+
+    if (args[0] == "--check-native-instruments")
+        return carve::test::runNativeInstrumentsCheck (args.size() > 1 ? resolveFile (args[1]) : juce::File())
+             + carve::test::runNativeInstrumentsPlaybackCheck();
 
     if (args[0] == "--check-dry-replay")
         return carve::test::runDryReplayCheck (resolveFile (args[1]));

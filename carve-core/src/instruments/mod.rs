@@ -22,14 +22,16 @@ pub mod vocal_model;
 pub mod wavetable;
 
 /// The spec, and the instrument host of the engine it is made for (only
-/// "hosted" reads it).
+/// "hosted" and "native" read it).
 type Factory = fn(&serde_json::Value, Option<&CarveInstrumentHost>) -> Result<Box<dyn Instrument>, String>;
 
-/// Turns a changed spec into new settings for an instrument of the same type
-/// that is already playing (`Instrument::apply_update`), at the given sample
-/// rate. Off the audio thread: may allocate and take its time. A type without
-/// one is rebuilt whenever its spec changes, cutting what it was playing.
-type UpdateFactory = fn(&serde_json::Value, f64) -> Result<Update, String>;
+/// Turns a changed spec (the old one, then the new) into new settings for an
+/// instrument of the same type that is already playing
+/// (`Instrument::apply_update`), at the given sample rate; None when the
+/// change needs a new instrument after all. Off the audio thread: may
+/// allocate and take its time. A type without one is rebuilt whenever its
+/// spec changes, cutting what it was playing.
+type UpdateFactory = fn(&serde_json::Value, &serde_json::Value, f64) -> Option<Result<Update, String>>;
 
 struct Type {
     name: &'static str,
@@ -38,10 +40,14 @@ struct Type {
 }
 
 const TYPES: &[Type] = &[
-    Type { name: "testTone", create: |s, _| test_tone::from_json(s), update: Some(test_tone::prepare_update) },
-    Type { name: "wavetable", create: |s, _| wavetable::from_json(s), update: Some(wavetable::prepare_update) },
-    Type { name: "drumSynth", create: |s, _| drum_synth::from_json(s), update: Some(drum_synth::prepare_update) },
-    Type { name: "gabberKick", create: |s, _| gabber_kick::from_json(s), update: Some(gabber_kick::prepare_update) },
+    Type { name: "testTone", create: |s, _| test_tone::from_json(s), update: Some(|_, s, r| Some(test_tone::prepare_update(s, r))) },
+    Type { name: "wavetable", create: |s, _| wavetable::from_json(s), update: Some(|_, s, r| Some(wavetable::prepare_update(s, r))) },
+    Type { name: "drumSynth", create: |s, _| drum_synth::from_json(s), update: Some(|_, s, r| Some(drum_synth::prepare_update(s, r))) },
+    Type { name: "gabberKick", create: |s, _| gabber_kick::from_json(s), update: Some(|_, s, r| Some(gabber_kick::prepare_update(s, r))) },
+    // One of carve-daw's instruments played here (native.rs): its knobs the
+    // host's, live. New settings (automation, the tempo) are handed to it as
+    // it plays; any other change makes it anew.
+    Type { name: "native", create: crate::native::create_instrument, update: Some(|old, new, _| crate::native::instrument_update(old, new)) },
     // A plugin the host loads (hosted.rs). A changed spec rebuilds it.
     Type { name: "hosted", create: hosted::create, update: None },
 ];
@@ -63,7 +69,7 @@ pub fn prepare_update(old: &serde_json::Value, new: &serde_json::Value, sample_r
         return None;
     }
     let f = TYPES.iter().find(|t| t.name == name)?.update?;
-    Some(f(new, sample_rate))
+    f(old, new, sample_rate)
 }
 
 /// `spec` is `{ "type": "...", ...settings }`. An unknown type is an error

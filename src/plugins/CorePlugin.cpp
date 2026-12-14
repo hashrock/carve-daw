@@ -73,10 +73,15 @@ namespace
         // message thread.
     };
 
+    // Kernels whose Shared holds what only this app can fill stay hosted
+    // (native = false): the singer's prepared notes, the break slicer's loop,
+    // the sampler's sounds, the SF2 font, the rendered kick. carve-core
+    // plays the rest of the ported instruments itself (nativeInstrument).
     template <>
     struct CoreTraits<UtauPortKernel>
     {
         static constexpr bool needsLiveShared = true;
+        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, UtauKernel::Shared&, bool) {}
     };
 
@@ -91,6 +96,7 @@ namespace
     struct CoreTraits<BreakPortKernel>
     {
         static constexpr bool needsLiveShared = true;
+        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, kernels::breakslicer::BreakSlicer::Shared&, bool) {}
     };
 
@@ -167,6 +173,7 @@ namespace
     struct CoreTraits<GabberKickPortKernel>
     {
         static constexpr bool needsLiveShared = false;
+        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, GabberKickKernel::Shared&, bool) {}
         static void atRate (const juce::ValueTree& state, GabberKickKernel::Shared& shared, double sampleRate, bool borrowed)
         {
@@ -178,11 +185,21 @@ namespace
         }
     };
 
+    // The sounds are not in the tree but the generator's (setSamplerSounds).
+    template <>
+    struct CoreTraits<SamplerPortKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static constexpr bool native = false;
+        static void fromState (const juce::ValueTree&, kernels::sampler::Sampler::Shared&, bool) {}
+    };
+
     // The font is not in the tree but the generator's (setSoundFontSource).
     template <>
     struct CoreTraits<SoundFontPortKernel>
     {
         static constexpr bool needsLiveShared = false;
+        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, soundfont::SoundFontKernel::Shared&, bool) {}
     };
 
@@ -205,15 +222,21 @@ namespace
     }
 
     //==========================================================================
-    // Whether carve-core plays K natively: an effect ported to carve-core
-    // (kernels::RustPort). Natively, an effect's Shared is only where its
-    // meters go: what the live one holds for the hosted path (the ducker's
-    // triggers) reaches carve-core in the song (CoreSong.cpp's settings).
+    // Whether carve-core plays K natively: an effect or instrument ported to
+    // carve-core (kernels::RustPort) whose traits do not keep it hosted.
+    // Natively, a plugin's Shared is only where its meters go: what the live
+    // one holds for the hosted path (the ducker's triggers) reaches
+    // carve-core in the song (CoreSong.cpp's settings).
     template <typename K>
-    constexpr bool isNativeEffect()
+    constexpr bool isNative()
     {
         if constexpr (requires { typename K::Original; })
-            return ! K::info.instrument;
+        {
+            if constexpr (requires { CoreTraits<K>::native; })
+                return CoreTraits<K>::native;
+            else
+                return true;
+        }
         else
             return false;
     }
@@ -227,6 +250,84 @@ namespace
             return {};
     }
 
+    // An instrument's inputs from its tree, as the hosted path's port read
+    // them from a Shared of its own: the tree into the Shared (fromState),
+    // then the port's bridge from the Shared into numbers (before).
+    template <typename K>
+    class KernelLiveInputs final : public LiveInputs,
+                                   private juce::ValueTree::Listener
+    {
+    public:
+        using Bridge = typename kernels::DescriptionOf<K>::PortBridge;
+
+        explicit KernelLiveInputs (const juce::ValueTree& tree) : state (tree)
+        {
+            read();
+            state.addListener (this);
+        }
+
+        ~KernelLiveInputs() override  { state.removeListener (this); }
+
+        const std::atomic<float>* data() const noexcept override  { return values.data(); }
+        size_t size() const noexcept override  { return values.size(); }
+
+    private:
+        void read()
+        {
+            CoreTraits<K>::fromState (state, shared, false);
+            Bridge bridge (shared);
+            std::array<float, Bridge::numInputs> now {};
+            std::span<const double> events;
+            bridge.before (kernels::ProcessBlock {}, now, events);
+            for (size_t i = 0; i < now.size(); ++i)
+                values[i].store (now[i], std::memory_order_relaxed);
+        }
+
+        void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&) override
+        {
+            if (tree == state)
+                read();
+        }
+
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override
+        {
+            if (parent == state)
+                read();
+        }
+
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override
+        {
+            if (parent == state)
+                read();
+        }
+
+        juce::ValueTree state;
+        kernels::SharedType<K> shared;
+        std::array<std::atomic<float>, Bridge::numInputs> values {};
+    };
+
+    template <typename K>
+    std::unique_ptr<LiveInputs> makeLiveInputs (const juce::ValueTree& state)
+    {
+        return std::make_unique<KernelLiveInputs<K>> (state);
+    }
+
+    // An instrument whose port's bridge hands over inputs: those come from
+    // its tree. (An effect's are the song's: nativeInputs.)
+    template <typename K>
+    constexpr auto liveInputsOf() -> std::unique_ptr<LiveInputs> (*) (const juce::ValueTree&)
+    {
+        if constexpr (K::info.instrument && requires { kernels::DescriptionOf<K>::PortBridge::numInputs; })
+        {
+            if constexpr (kernels::DescriptionOf<K>::PortBridge::numInputs > 0)
+                return &makeLiveInputs<K>;
+            else
+                return nullptr;
+        }
+        else
+            return nullptr;
+    }
+
     template <typename K>
     void publishNativeMeters (const juce::String& modelKey, std::span<const float> meters)
     {
@@ -236,17 +337,23 @@ namespace
     }
 
     template <typename K>
-    std::optional<NativeEffect> nativeEffectOf()
+    std::optional<NativePlugin> nativeOf()
     {
-        if constexpr (isNativeEffect<K>())
-            return NativeEffect { .inputChannels = inputChannelsOf<K>(), .readsTempo = K::info.readsTempo,
+        if constexpr (isNative<K>())
+        {
+            if constexpr (requires { kernels::DescriptionOf<K>::numMeters; })
+                static_assert (kernels::DescriptionOf<K>::numMeters <= maxNativeMeters, "a report the meter ring cannot hold");
+            return NativePlugin { .inputChannels = inputChannelsOf<K>(), .readsTempo = K::info.readsTempo,
                                   .hasMeters = kernels::hasShared<K>, .inputs = &nativeInputsOf<K>,
-                                  .publish = &publishNativeMeters<K> };
+                                  .liveInputs = liveInputsOf<K>(), .publish = &publishNativeMeters<K> };
+        }
         else
             return std::nullopt;
     }
 
     std::atomic<bool> nativeEffectsOn { std::getenv ("CARVE_HOSTED_EFFECTS") == nullptr };
+    std::atomic<bool> nativeInstrumentsOn { std::getenv ("CARVE_HOSTED_INSTRUMENTS") == nullptr
+                                            && std::getenv ("CARVE_LOG_MIDI") == nullptr };
 
     //==========================================================================
     template <kernels::PluginKernel K>
@@ -386,7 +493,7 @@ namespace
         std::function<std::unique_ptr<CorePlugin> (const juce::ValueTree&, const juce::String& key, bool live)> make;
         const kernels::PluginInfo* info = nullptr;
         std::span<const kernels::ParameterInfo> parameters;
-        std::optional<NativeEffect> native;   // when carve-core plays it natively
+        std::optional<NativePlugin> native;   // when carve-core plays it natively
     };
 
     template <typename K>
@@ -404,7 +511,7 @@ namespace
                  },
                  &K::info,
                  std::span<const kernels::ParameterInfo> (K::parameters.data(), kernels::numParameters<K>),
-                 nativeEffectOf<K>() };
+                 nativeOf<K>() };
     }
 
     // Every type carve-core plays itself, by the PLUGIN type its tree says.
@@ -469,17 +576,34 @@ std::span<const kernels::ParameterInfo> corePluginParameters (const juce::String
     return found != coreTypes().end() ? found->second.parameters : std::span<const kernels::ParameterInfo>();
 }
 
-const NativeEffect* nativeEffect (const juce::String& xmlTypeName)
+namespace
 {
-    if (! nativeEffectsOn.load (std::memory_order_relaxed))
-        return nullptr;
-    const auto found = coreTypes().find (xmlTypeName);
-    return found != coreTypes().end() && found->second.native ? &*found->second.native : nullptr;
+    const NativePlugin* nativePlugin (const juce::String& xmlTypeName, bool instrument)
+    {
+        const auto found = coreTypes().find (xmlTypeName);
+        return found != coreTypes().end() && found->second.native && found->second.info->instrument == instrument
+                   ? &*found->second.native : nullptr;
+    }
+}
+
+const NativePlugin* nativeEffect (const juce::String& xmlTypeName)
+{
+    return nativeEffectsOn.load (std::memory_order_relaxed) ? nativePlugin (xmlTypeName, false) : nullptr;
 }
 
 void setNativeEffects (bool on)
 {
     nativeEffectsOn.store (on, std::memory_order_relaxed);
+}
+
+const NativePlugin* nativeInstrument (const juce::String& xmlTypeName)
+{
+    return nativeInstrumentsOn.load (std::memory_order_relaxed) ? nativePlugin (xmlTypeName, true) : nullptr;
+}
+
+void setNativeInstruments (bool on)
+{
+    nativeInstrumentsOn.store (on, std::memory_order_relaxed);
 }
 
 LiveParameters::LiveParameters (const juce::ValueTree& tree, std::span<const kernels::ParameterInfo> table)

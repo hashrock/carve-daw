@@ -63,17 +63,20 @@ namespace
     static_assert (offsetof (MeterRing, counts) == offsetof (CarveMeterRing, counts)
                    && offsetof (MeterRing, values) == offsetof (CarveMeterRing, values));
     static_assert (std::atomic<std::uint64_t>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
+    static_assert (CARVE_METER_VALUES == plugins::maxNativeMeters);
 
     struct Host;
 
-    // What one of Carve's effects carve-core plays itself is bound to (bind):
-    // its knobs, read live from its tree, and in playback, where its window
-    // reads them, its meters.
+    // What one of Carve's effects or instruments carve-core plays itself is
+    // bound to (bind): its knobs, read live from its tree (and an
+    // instrument's switches), and in playback, where its window reads them,
+    // its meters.
     struct NativeBinding
     {
         Host* host = nullptr;
         std::unique_ptr<plugins::LiveParameters> parameters;
-        const plugins::NativeEffect* type = nullptr;
+        std::unique_ptr<plugins::LiveInputs> inputs;
+        const plugins::NativePlugin* type = nullptr;
         juce::String modelKey;               // the plugin's model id, for its Shared (LiveShared)
         std::unique_ptr<MeterRing> meters;   // playback only
         std::uint64_t read = 0;              // meter reports taken so far
@@ -751,11 +754,13 @@ namespace
         static_cast<Instance*> (instance)->shift = samples;
     }
 
-    // One of Carve's effects that carve-core plays itself
-    // ({ "type": "native", ... }): its knobs as its tree holds them, kept
-    // in step with the tree, and in playback a ring for its meters. Null
-    // when the song has no such effect (carve-core passes the sound
-    // through). Where carve-core makes its effects: off the audio thread.
+    // One of Carve's effects or instruments that carve-core plays itself
+    // ({ "type": "native", ... }; an instrument's names no effect): its
+    // knobs as its tree holds them, kept in step with the tree, an
+    // instrument's switches likewise, and in playback a ring for its meters.
+    // Null when the song has no such plugin (carve-core passes the sound
+    // through, or for an instrument plays silence). Where carve-core makes
+    // its plugins: off the audio thread.
     void* bind (void* context, const char* specJson, CarveNativeBinding* out)
     {
         auto& host = *static_cast<Host*> (context);
@@ -765,17 +770,22 @@ namespace
         const juce::String generatorId = spec["generator"];
         const juce::String busId = spec["bus"];
         const juce::String effectId = spec["effect"];
+        const bool instrument = effectId.isEmpty();
         ModelInstances instances (*host.song);
-        const auto found = instances.effect (busId.isNotEmpty() ? busId : generatorId, effectId);
+        const auto found = instrument ? instances.instrument (generatorId)
+                                      : instances.effect (busId.isNotEmpty() ? busId : generatorId, effectId);
         const auto type = found.state[model::ids::type].toString();
         // The type carve-core was told, whatever this side would say now.
-        const auto* native = found.state.isValid() && type == spec["plugin"].toString() ? plugins::nativeEffect (type) : nullptr;
+        const auto* native = ! found.state.isValid() || type != spec["plugin"].toString() ? nullptr
+                           : instrument ? plugins::nativeInstrument (type) : plugins::nativeEffect (type);
         if (native == nullptr || found.hosted != nullptr)
             return nullptr;
 
         auto binding = std::make_unique<NativeBinding>();
         binding->host = &host;
         binding->parameters = std::make_unique<plugins::LiveParameters> (found.state, plugins::corePluginParameters (type));
+        if (native->liveInputs != nullptr)
+            binding->inputs = native->liveInputs (found.state);
         binding->type = native;
         binding->modelKey = found.key;
         if (host.playback && native->hasMeters)
@@ -787,6 +797,8 @@ namespace
         out->playing = host.playback ? &host.playing : nullptr;
         out->rendering = host.playback ? 0 : 1;
         out->meters = reinterpret_cast<CarveMeterRing*> (binding->meters.get());
+        out->inputs = binding->inputs != nullptr ? reinterpret_cast<const float*> (binding->inputs->data()) : nullptr;
+        out->num_inputs = binding->inputs != nullptr ? binding->inputs->size() : 0;
         if (binding->meters != nullptr)
         {
             const std::scoped_lock lock (host.bindingsLock);
@@ -807,8 +819,8 @@ namespace
         }
     }
 
-    // What playback's native effects reported since the last call, oldest
-    // first, into their windows' Shareds (NativeEffect::publish), as their
+    // What playback's native plugins reported since the last call, oldest
+    // first, into their windows' Shareds (NativePlugin::publish), as their
     // kernels published it themselves after each block when this app ran
     // them. A reader that fell more than half the ring behind skips to the
     // newer half. Message thread.

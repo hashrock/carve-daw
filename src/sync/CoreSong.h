@@ -31,14 +31,17 @@ inline constexpr const char* referencePlayerEffectId = "app-reference-player";
 inline constexpr const char* masterAnalyzerEffectId = "app-master-analyzer";
 
 // The song as carve-core reads it (its song.rs), made from the model: each
-// sounding generator a track whose instrument is { "type": "hosted",
-// "generator": <id> } -- or silence, for an audio generator -- whose clips
+// sounding generator a track whose instrument is { "type": "native", ... }
+// for one of Carve's that carve-core plays itself (carve-core/src/native.rs),
+// else { "type": "hosted", "generator": <id> } -- or silence, for an audio
+// generator -- whose clips
 // are compiled from its patterns (ClipContent.h), and whose MIDI is what
 // tracktion's playback sent, so that songs made before carve-core played
 // them sound as they did. What it leaves out goes in `skipped`.
 //
-// `instances` only answers for the singers, whose triggers name the notes
-// their instance has prepared; it is asked nothing else. The pass that
+// `instances` answers for the singers, whose triggers name the notes their
+// instance has prepared, and for each plugin's tree (which of them carve-core
+// plays itself, and their settings). The pass that
 // prepares them is skipped when nothing has changed since the last
 // (detail::compileClipsPreparing), so a song made again re-plans nothing. An
 // audio clip's file is read for what it says of itself (a loop tracktion

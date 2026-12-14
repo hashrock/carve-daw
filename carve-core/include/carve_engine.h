@@ -32,14 +32,15 @@ typedef struct CarveHostEvent
     const uint8_t* data;
 } CarveHostEvent;
 
-// A native effect's meters ({ "type": "native", ... }, src/native.rs): what
+// A native effect's or instrument's meters ({ "type": "native", ... },
+// src/native.rs): what
 // it reports after each block, `counts[n % CARVE_METER_RECORDS]` values in
 // `values[n % CARVE_METER_RECORDS]` for the nth report, `written` stored
 // (release) after the record it completes. One writer, the audio thread;
 // the host reads it on its own (every member as an atomic, relaxed but for
 // `written`, acquire), and loses the oldest when it falls the ring behind.
 #define CARVE_METER_RECORDS 256
-#define CARVE_METER_VALUES 16
+#define CARVE_METER_VALUES 160
 typedef struct CarveMeterRing
 {
     uint64_t written;
@@ -47,8 +48,8 @@ typedef struct CarveMeterRing
     float values[CARVE_METER_RECORDS][CARVE_METER_VALUES];
 } CarveMeterRing;
 
-// What the host hands a native effect when it is made (`bind`). Every
-// pointer stays valid until `unbind`.
+// What the host hands a native effect or instrument when it is made
+// (`bind`). Every pointer stays valid until `unbind`.
 typedef struct CarveNativeBinding
 {
     // The parameters' live values, in the order of the effect's table: atomic
@@ -63,6 +64,11 @@ typedef struct CarveNativeBinding
     int32_t rendering;
     // Where its meters go; NULL when nobody reads them.
     CarveMeterRing* meters;
+    // Values it reads beside its audio that are not parameters (an
+    // instrument's switches), live: atomic floats the host writes whenever
+    // they change, read every block. NULL: the spec's "inputs", if any.
+    const float* inputs;
+    size_t num_inputs;
 } CarveNativeBinding;
 
 // What a track with { "type": "hosted", ... } plays: the host's own
@@ -96,12 +102,13 @@ typedef struct CarveInstrumentHost
     // anywhere else, Carve's own plugins included. May be NULL: every
     // instance counts as external then.
     int (*external) (void* instance);
-    // A native effect ({ "type": "native", ... }): the live values of the
-    // parameters of the effect its spec names, and where its meters go,
-    // filled into `out`, kept until unbind (where the effect is made and
-    // freed). NULL when the host has no such effect: it passes its input
-    // through. bind may be NULL: native effects then play their spec's
-    // "params".
+    // A native effect or instrument ({ "type": "native", ... }; an
+    // instrument's spec has no "effect"): the live values of the parameters
+    // of the plugin its spec names, and where its meters go, filled into
+    // `out`, kept until unbind (where it is made and freed). NULL when the
+    // host has no such plugin: an effect passes its input through, an
+    // instrument is silent. bind may be NULL: native plugins then play their
+    // spec's "params".
     void* (*bind) (void* context, const char* spec_json, CarveNativeBinding* out);
     void (*unbind) (void* binding);
     // How late an effect's input is in the song, in samples (the latency of

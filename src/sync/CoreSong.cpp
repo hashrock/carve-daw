@@ -458,21 +458,23 @@ namespace
         return juce::String (text);
     }
 
-    // What carve-core needs to play one of Carve's effects itself
-    // (carve-core/src/native.rs): its type, the sidechain's wires, what it
-    // reads beside its audio, and in "settings" its parameters' curves (a
-    // generator's effects only: the lanes are the generator's) and the
-    // song's tempo for a type that follows it, and for a ducker the times
-    // its kick's notes start (as events). The knobs themselves are not
-    // here: carve-core reads them live from the effect's tree
-    // (CoreRender.cpp, bind), so turning one changes nothing here. The
-    // settings are handed to an effect that plays on (native.rs, adopt), so
-    // a kick note moved while the song plays moves the ducking with it.
-    void describeNative (juce::DynamicObject& spec, const plugins::NativeEffect& native, const juce::ValueTree& state,
+    // What carve-core needs to play one of Carve's effects or instruments
+    // itself (carve-core/src/native.rs): its type, the sidechain's wires,
+    // what it reads beside its audio, and in "settings" its parameters'
+    // curves (a generator's plugins only: the lanes are the generator's, and
+    // `target` says whose they are: the effect's id, or
+    // AutomationLane::instrumentTarget) and the song's tempo for a type that
+    // follows it, and for a ducker (`effect`) the times its kick's notes
+    // start (as events). The knobs themselves are not here: carve-core reads
+    // them live from the plugin's tree (CoreRender.cpp, bind), so turning one
+    // changes nothing here. The settings are handed to a plugin that plays
+    // on (native.rs, adopt), so a kick note moved while the song plays moves
+    // the ducking with it.
+    void describeNative (juce::DynamicObject& spec, const plugins::NativePlugin& native, const juce::ValueTree& state,
                          const model::Song& song, const TempoSequence& tempo, const Audition* audition,
-                         const juce::String& generatorId, const model::Effect& effect, const juce::String& sidechain)
+                         const juce::String& generatorId, const juce::String& target, const model::Effect* effect,
+                         const juce::String& sidechain)
     {
-        const auto effectId = effect.getId();
         const auto type = state[model::ids::type].toString();
         spec.setProperty ("type", "native");
         spec.setProperty ("plugin", type);
@@ -508,7 +510,7 @@ namespace
             {
                 juce::Array<juce::var> points;
                 for (const auto& lane : generator->getAutomationLanes())
-                    if (lane.getTarget() == effectId && lane.getParam() == parameters[p].id)
+                    if (lane.getTarget() == target && lane.getParam() == parameters[p].id)
                         for (const auto& point : lane.getPoints())
                             points.add (object ({ { "s", exact (song.secondsFromBeats (point.getBeat())) },
                                                   { "v", exact (point.getValue()) },
@@ -529,7 +531,8 @@ namespace
                 steps.add (juce::Array<juce::var> { exact (start), exact (bpm) });
             settings->setProperty ("tempo", steps);
         }
-        if (const auto triggers = duckerTriggersOf (song, effect, tempo, audition); triggers && ! triggers->empty())
+        if (const auto triggers = effect != nullptr ? duckerTriggersOf (song, *effect, tempo, audition) : std::nullopt;
+            triggers && ! triggers->empty())
         {
             // As the hosted path's port hands them over (Ducker::PortBridge):
             // a time and the seconds a beat lasts, in turn.
@@ -574,10 +577,25 @@ namespace
                 if (const auto* native = plugins::nativeEffect (ref.state[model::ids::type].toString()))
                     describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo, audition,
                                     ownerKind != nullptr && juce::String (ownerKind) == "generator" ? ownerId : juce::String(),
-                                    effect, source);
+                                    effect.getId(), &effect, source);
             effects.add (spec);
         }
         return effects;
+    }
+
+    // A generator's instrument as carve-core plays it: one of Carve's that
+    // carve-core plays itself is "native" (describeNative), the rest --
+    // external plugins, and types not moved to carve-core yet -- "hosted",
+    // played through this app's host.
+    juce::var instrumentOf (const model::Song& song, const TempoSequence& tempo, const Audition* audition,
+                            CoreInstances& instances, const model::Generator& generator)
+    {
+        auto spec = object ({ { "type", "hosted" }, { "generator", generator.getId() } });
+        if (const auto ref = instances.instrument (generator.getId()); ref.hosted == nullptr && ref.state.isValid())
+            if (const auto* native = plugins::nativeInstrument (ref.state[model::ids::type].toString()))
+                describeNative (*spec.getDynamicObject(), *native, ref.state, song, tempo, audition, generator.getId(),
+                                model::AutomationLane::instrumentTarget, nullptr, {});
+        return spec;
     }
 
     // The generator the first of `effects` that hears a track left out
@@ -873,7 +891,7 @@ juce::var coreSongOf (const model::Song& song, double sampleRate, const Listenin
             { "id", generator.getId() },
             { "name", generator.getName() },
             // An audio generator only plays its clips, over silence.
-            { "instrument", ! generator.isAudio() ? object ({ { "type", "hosted" }, { "generator", generator.getId() } })
+            { "instrument", ! generator.isAudio() ? instrumentOf (song, tempo, audition, instances, generator)
                                                   : object ({ { "type", "silence" } }) },
             { "volumeDb", generator.getVolumeDb() },
             { "pan", generator.getPan() },
