@@ -1535,7 +1535,7 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 - **引き継ぎ**: 楽器の spec が `"settings"` だけ違えば、作り直さず新しい `Settings` を `Instrument::apply_update` で渡す (`native::instrument_update`、`identity` で比べる)。鳴っている声はそのまま。そのため、型の表の `update` は古い spec も受け取るようにした (`Option` を返し、`None` なら作り直す)。
 - **遅延**: 楽器の時刻は自分の遅延の分だけずらす (`set_shift` 相当を `prepare` で。Carve の楽器は 0)。前は C++ が `latencySamples` で求めていた。楽器のあとのエフェクトのずれは前から `player.rs`。
 - **パッドのモニター**: パッドがあるのはドラムキット (`drum-sampler`、Sampler) だけで、Drum Synth と Acoustic Drums にはない。Sampler はまだ hosted なので、`NoteMonitorKernel` は C++ の `render` に残した。Sampler を移すときに一緒に移す (下の「残り」)。
-- **型ごとの違い**: `CorePlugin.cpp` の型の表。`NativeEffect` を `NativePlugin` にして、`liveInputs` (ツリーから読む入力があれば) を足した。楽器かどうかはカーネルの `PluginInfo::instrument`。Shared の中身をこのアプリしか用意できない型は `CoreTraits<K>::native = false` で hosted に残す (Sampler、SF2、Break、UTAU、Kick Designer)。Wavetable と Vocal Model は `RustPort` でないので、もともと対象外。
+- **型ごとの違い**: `CorePlugin.cpp` の型の表。`NativeEffect` を `NativePlugin` にして、`liveInputs` (ツリーから読む入力があれば) を足した。楽器かどうかはカーネルの `PluginInfo::instrument`。Shared の中身をこのアプリしか用意できない型は `CoreTraits<K>::native = false` で hosted に残す (Sampler、SF2、Break、UTAU、Kick Designer)。Wavetable と Vocal Model は `RustPort` でないので、もともと対象外。(Kick Designer と Wavetable は次の節で native にした。)
 - **切り替え**: `plugins::setNativeInstruments (false)` か `CARVE_HOSTED_INSTRUMENTS=1` で、楽器だけ前の通り道に戻る。`CARVE_LOG_MIDI` (C++ が楽器に渡した MIDI を出す) を付けたときも hosted になる。
 
 #### 確かめたこと
@@ -1549,8 +1549,39 @@ Rust 版はいちばん初めに書いてあり (Web の playground でも鳴っ
 
 #### 残り (次の増分)
 
-- **Kick Designer** (`gabberKick`): 鳴らすキックは、パッチから C++ (`GabberKickPlugin::renderKick`、中身は Rust の `carve_gabber_render`) がレートごとに作り、Shared (`kicks`) で渡している (`set_kick`、鳴っている声が古いキックを持つ間は `held` で生かす)。native では、パッチを `"settings"` に書き (`readPatch` の値)、`instrument_update` がメッセージスレッドでキックを作って `apply_update` で渡す。古いキックは声が離すまで楽器が持ち、離したら引き継ぎの残りとして音声スレッドの外で捨てる。`revision` の扱いと、C++ の `atRate` (再生中のキックが同じレートならそのまま) を合わせる。
-- **Wavetable**: `RustPort` でなく C++ の `WavetableKernel` が Rust のエンジン (`carve_wt_engine_*`) を呼んでいる。Shared にはツリーから作る選択 (`wt::readChoices`) と 2 つのテーブル (`wt::rust::loadTable`、メッセージスレッドで作る) がある。native では、C++ の `WavetableKernel::process` (パラメーターの渡し方、MIDI、`allNotesOff`) を Rust に移し (carve-core の `instruments::wavetable` に近いものがある)、選択とテーブルの出どころを `"settings"` に書いて `instrument_update` で作る。まず `--check-rust-ports` 相当で C++ のカーネルと Rust の移植を比べる。
-- **Sampler / ドラムキット**: 音 (`setSamplerSounds`、ファイルの音声) を Rust で読むか、C++ が読んだものを渡す。ドラムキットのパッドのモニターは、`bind` で `NoteMonitorKernel::Shared` の atomic (打数と押さえている鍵) を直接渡せば、輪もいらない。
-- **SF2、Break、UTAU / Vocal Model**: SF2 のフォント、Break のループと切れ目、歌い手の用意した断片。どれも C++ が用意して Shared で渡しているので、渡し方 (ファイルを Rust で読むか、C++ のものを貸すか) を決めてから。
+- Kick Designer と Wavetable は次の節 (その 2) で native にした。残りの Sampler / ドラムキット、SF2、Break、UTAU / Vocal Model は、その節の「残り」に。
+
+### 内蔵楽器を carve-core が自分で鳴らす: その 2 (2026-12-14)
+
+上の節の続き。Kick Designer と Wavetable も native にした。どちらも、ツリーの値から鳴らす前に作るもの (キック、テーブル) があるので、パラメーターとスイッチだけでは足りなかった。
+
+- **パッチ** (`"settings"` の `"patch"`): 型が鳴らす前に音声スレッドの外で作るもの (Kick Designer はキック、Wavetable は選択とテーブル) の元。C++ の型の表 (`NativePlugin::patch`、`CoreTraits<K>::nativePatch`) がツリーから書き、`CoreSong.cpp` の `describeNative` が設定に入れる。設定なので、再生中にパッチを変えても楽器は作り直されず、曲の読み直しで受け取る。
+  - carve-core では、型の表 (`effects::Port`) に `build` を足した: パッチとレートから作る (`BuildFn`)。前のパッチを渡すと、変わったところだけ作り、何も変わらなければ作らない。`native.rs` は、`prepare` (作ったとき、レートが変わったとき) と `instrument_update` (読み直し、メッセージスレッド側) で `build` を呼び、できたもの (`Built`) を `KernelEffect::take_built` でカーネルに渡す。`take_built` は入れ替えるだけで、入れ替えたもの (古いキック、古いテーブル) は `Built` に残して、引き継ぎの残り (古い `Settings`) と一緒に音声スレッドの外で捨てる。型の名前で分ける所はない。
+  - 引き継ぎで比べるのは前と同じく `"settings"` を除いた spec なので、パッチが変わっても楽器は同じもの。
+- **Kick Designer**: パッチは `GabberKickPlugin::readPatch` が読んだ値そのもの (数は `"%.17g"` の文字列、段の形は番号、曲線の点も)。Rust の `gabber_kick::build_kick` が、ffi_gabber (`carve_gabber_render`、hosted のときの `renderKick`) と同じ `dsp::render` で、鳴らすレートで作る。同じパッチで同じレートなら作り直さない (C++ の `atRate`: 同じレートのキックはそのまま)。
+  - 鳴っている音は、新しいキックが来ても前のキックを最後まで鳴らす (C++ の声の shared_ptr)。native では `GabberKickPort` がキックを持つ: 新しいもの 1 つと、声がまだ読んでいる古いもの 2 つまで (声は 2 つなので足りる)。次のキックが来たとき、もう誰も読んでいない古いものを `Built` に入れて外に出す。音声スレッドでは確保も解放もしない。
+  - `revision` は hosted の通り道 (`atRate`、`LiveSync::fillKick`) と窓だけのもので、native には要らない。窓の波形はこれまでどおり LiveSync が LiveShared に作るキックを描く (パッチを変えると、窓のためと再生のために 2 回作ることになる。1 回 数 ms)。
+  - パラメーターが 0 個なので、`bind` の値の表が空でもよいようにした。
+- **Wavetable**: C++ の `WavetableKernel::process` を Rust に移した (`instruments/wavetable/port.rs` の `WavetablePort`、`effects::PORTS` の `carveWavetable`)。55 個のパラメーターから `wt::makeSettings` と同じに設定を作り (テンポを読むのは LFO を拍に合わせているときだけ)、`carve_wt_engine_set_settings` と同じ変換 (`CarveWtSettings` → `Settings`) を通す。MIDI はサンプル位置 (`roundToInt (time × rate)`) で区切り、`carve_wt_engine_handle_midi` と同じ読み方。all-notes-off。C++ のカーネルは `juce::ScopedNoDenormals` の中で鳴っていたので、Rust も `effects::NoDenormals` (arm64 は FPCR の FZ、x86 は MXCSR の FTZ/DAZ) の中で鳴らす。
+  - パッチは `wt::readChoices` の選択と、オシレーターごとのテーブルの出どころ: 工場のテーブルの番号か、読み込んだテーブルのフレーム (ツリーが持つ 16 ビットのまま。gzip を解いて、標準の base64 にする。`wt::loadImportedSamples`)。Rust は `carve_wt_table_from_frames` と同じ `Table::build` で作る。出どころが変わったオシレーターのテーブルだけ作り直す (選択だけ変えても、読み込んだテーブルの FFT はやり直さない)。
+  - 窓: ボイス数と、テーブルを読んでいる位置は、メーター (3 つ) として輪で `WavetableKernel::publishMeters` に届く。テーブルの絵は、再生中のテーブルが LiveShared にないときの通り道 (ツリーから読む) で描く。
+  - `CoreTraits<wt::WavetableKernel>::native = true`。`isNative` は、型の表に `native` があればそれに従うようにした (`RustPort` でない Wavetable も native にできる)。
+- **切り替え**: これまでどおり `CARVE_HOSTED_INSTRUMENTS=1` (または `setNativeInstruments (false)`) で両方とも hosted に戻る。型ごとには `CoreTraits<K>::native`。C++ の `WavetableKernel`、`GabberKickKernel`、`renderKick` は hosted の通り道と比べる元として残した。
+
+#### 確かめたこと
+
+- `--check-native-instruments` の曲に Kick Designer と Wavetable を足した: キックは工場のプリセット 3 (段はツリーの JSON を通したもの) で、つまみを 1 つ動かしたもの。Wavetable はユニゾン、ワープ、フィルター、拍に合わせた LFO をカットオフへ、オシレーター B に WAV から読み込んだテーブル。ほかの楽器と同じく 3 拍のパターン (和音、継ぎ目、テンポの変化)、つまみ 3 つのオートメーション。44.1 と 96 kHz で native と hosted がサンプル単位で同じ。
+  - 再生の検査: Kick Designer と Wavetable にライブのノート (和音) を足し、キックが鳴っている途中でパッチを変え (新しいキックができても、鳴っている音は前のキックのまま)、続けて新しいキックを叩く。Wavetable は同じときに選択 (フィルターの種類、ユニゾン)、オシレーター A のテーブル、つまみを変える。native と hosted でサンプル単位で同じ。窓のメーター (Wavetable のボイス数とテーブルの位置) が届く。
+  - hosted の Wavetable は選択とテーブルをツリーからすぐ受け取り、native は曲の読み直しで受け取るので、この検査の再生は、変えたらすぐ (次のブロックの前に) 読み直す (`play` の `reloadAtOnce`)。アプリでは読み直しはメッセージループが次に回るときなので、選択を変えてから聞こえるまでが数 ms 遅れることがある (つまみとスイッチは前と同じくすぐ)。
+  - 検査が効いていること: Wavetable がいつも 120 BPM を使うようにすると曲が 73% のサンプルで違う。読み込んだテーブルを ÷32768 で読むと 15% 違う。キックが再生中のパッチを受け取らないと再生が違う (-3 dBFS)。新しいキックが来たときに鳴っている音を切ると再生が違い、キックのパッチの基音を 1e-9 Hz ずらすと曲も違う。どれも検査が落ちる。
+- main (3eb0228) のビルドと `cmp`: デモ、サンプル 4 曲、この曲と前節の曲 (`.carve` にして古い carve-render で書き出し、古い方は hosted)、`--audition-presets` の 120 個 (Kick Designer と Wavetable のプリセットを含む)、すべてバイト単位で同じ。
+- carve-core の単体テスト (`native.rs`): Kick Designer がパッチのキックを鳴らし、新しいパッチで鳴っている音は前のキックのまま、次の音は新しいキックで、誰も読まなくなった古いキックは引き継ぎの残りで外に出る。同じパッチでは作り直さない。Wavetable は選択だけ変えてもテーブルを作らず、出どころが変わったオシレーターのだけ作る。
+- `--check-native-effects`、`--check-signal-path`、`--check-note-offs`、`--check-rust-ports`、`--check-core-export`、`--check-reinitialise`、`--check-dry-replay` (この曲)、`--check-core-playback`、`carve-sync-tests`、`cargo test`、`./run.sh --check`。`CARVE_RUST_PROFILE=dev` のビルドで、デモ、サンプル、この曲、`--check-native-instruments`、`--check-native-effects` を回して、オーディオスレッドで Rust が確保しないこと。
+
+#### 残り (次の増分)
+
+- **Sampler / ドラムキット**: 音はファイルの音声の抜き出し (`setSamplerSounds`、C++ の `SoundView` が C++ の読んだ音声を指す)。音声ファイルの形式 (WAV 以外に AIFF、FLAC、MP3 など) は JUCE が読むので、Rust で読むより C++ が読んだものを貸すほうがよい。パッチにはどのファイルのどこを鳴らすか (パス、更新時刻、抜き出し、鍵の範囲、ゲイン、パン) を書き、`build` からホストの新しい関数 (読んだ音声を貸す / 返す、参照を数える) を呼んで集め、`take_built` で音の組を入れ替える。Sampler は、外した音声を読んでいる声を `set_sounds` の中で止めるので、古い組はキックと違って入れ替えたらすぐ外に出せる。
+- **ドラムキットのパッド**: `NoteMonitorKernel` を C++ の `render` から外す。`bind` で `NoteMonitorKernel::Shared` の atomic (鍵ごとの打数と押さえている鍵) をそのまま渡し、native の楽器がノートを受け取るところで書く (パッドのある楽器は spec に印を付ける)。輪はいらない。
+- **SF2**: Rust は SF2 を読める (`carve_sf2_parse`)。パッチにファイルのパス、更新時刻、バンクとプログラムを書き、`build` がファイルを読む (パスと時刻で弱く共有して、同じフォントを何度も読まない)。プリセットがなければ最初のもの (`setSoundFontSource` と同じ)。窓のエラー表示 (`LoadReport`) はこれまでどおり LiveSync。
+- **Break、UTAU / Vocal Model**: ループと切れ目、歌い手の用意した断片。C++ が時間をかけて用意するので、Sampler と同じく、ホストが貸すしくみができてから。
 

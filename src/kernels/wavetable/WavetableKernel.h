@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <span>
 
 #include "../plugin/EditorLayout.h"
 #include "../plugin/Exchange.h"
@@ -15,7 +16,9 @@ namespace carve::kernels::wt
 
 // The Wavetable synth on Carve's plugin type: carve-core's port of the
 // engine (the C++ wt::Engine stays for carve-wavetable-host and the tests),
-// playing what the message
+// played through it (hosted: CARVE_HOSTED_INSTRUMENTS=1) or, by default,
+// natively by carve-core, whose port of this kernel is
+// carve-core/src/instruments/wavetable/port.rs; playing what the message
 // thread hands it through Shared -- the two oscillators' tables and the
 // choices (warp modes, filter type, matrix routings...) -- with the
 // automatable parameters as the type gives them.
@@ -53,6 +56,20 @@ public:
     };
 
     explicit WavetableKernel (Shared& s) : shared (s) {}
+
+    // Played natively, what carve-core's port (carve-core/src/instruments/
+    // wavetable/port.rs) reports after each block, into the window's Shared
+    // as process stores it: the voices sounding, then where each osc reads
+    // its table.
+    static constexpr size_t numMeters = 3;
+    static void publishMeters (Shared& s, std::span<const float> meters) noexcept
+    {
+        if (meters.size() < numMeters)
+            return;
+        s.voiceCount.store ((int) meters[0], std::memory_order_relaxed);
+        for (size_t o = 0; o < 2; ++o)
+            s.livePosition[o].store (meters[1 + o], std::memory_order_relaxed);
+    }
 
     void prepare (const ProcessSpec&);
     void process (const ProcessBlock&) noexcept;

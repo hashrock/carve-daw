@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -131,6 +132,11 @@ std::shared_ptr<const Table> loadTable (const juce::ValueTree& state, int osc);
 // Table::build normalises them), or none if it plays a factory table. For a
 // synth that builds its own copy of the table (carve-core's).
 std::vector<float> loadImportedFrames (const juce::ValueTree& state, int osc);
+
+// The same frames as the 16-bit samples the state keeps them as (each frame
+// sample is one of these / 32767.0f), or none: for carve-core to be handed
+// them exactly and in half the room.
+std::vector<std::int16_t> loadImportedSamples (const juce::ValueTree& state, int osc);
 
 // Reads a WAV (or AIFF, FLAC...) into the state as the osc's table: the
 // error, translated, or empty. Through `undo` if there is one.

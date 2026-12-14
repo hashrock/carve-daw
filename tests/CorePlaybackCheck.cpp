@@ -13,6 +13,8 @@
 
 #include "app/RenderJob.h"
 #include "kernels/slate/Slate.h"
+#include "kernels/wavetable/WavetableKernel.h"
+#include "plugins/GabberKickPlugin.h"
 #include "plugins/AcousticDrumsKernel.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/DrumSynthKernel.h"
@@ -128,8 +130,13 @@ namespace
     // One playback of `original` from its start, as the app plays it:
     // LiveSync keeping what carve-core plays from beside the song, carve-core
     // playing it and handed the song again after each edit. Or, not
-    // `rolling`, the same with the transport stopped.
-    Pass play (ManualAudioDevices& rig, const model::Song& original, int blocks, const During& during, bool rolling = true)
+    // `rolling`, the same with the transport stopped. `reloadAtOnce`: an
+    // edit is handed over before the next block rather than when the
+    // message loop next turns, so what takes it from the tree at once (a
+    // hosted Wavetable's choices) and what takes it from the song (a native
+    // one's) hear it from the same block.
+    Pass play (ManualAudioDevices& rig, const model::Song& original, int blocks, const During& during, bool rolling = true,
+               bool reloadAtOnce = false)
     {
         Pass pass;
         model::Song song (original.state.createCopy());
@@ -168,6 +175,8 @@ namespace
         {
             if (during)
                 during (b, *playback, song);
+            if (reloadAtOnce)
+                reloadIfChanged();
             audio.clear();
             rig.process (audio);
             for (int ch = 0; ch < 2; ++ch)
@@ -782,6 +791,21 @@ namespace
         tree (G::pianoType).setProperty (piano.front().property, piano.front().start, nullptr);
         tree (G::electricBassType).setProperty ("technique", "slide", nullptr);
         tree (G::acousticDrumsType).setProperty ("compOn", false, nullptr);
+
+        // The patches carve-core builds from: the Kick Designer's (a kick
+        // rendered anew while the last one still sounds), the Wavetable's
+        // choices and osc A's table, with one of its knobs.
+        auto kick = tree (G::gabberKickType);
+        auto patch = plugins::GabberKickPlugin::readPatch (kick);
+        patch.base = 61.5;
+        patch.pitchDecay *= 0.5;
+        for (const auto& [id, value] : plugins::GabberKickPlugin::patchProperties (patch))
+            kick.setProperty (id, value, nullptr);
+        auto wavetable = tree (G::wavetableType);
+        wavetable.setProperty (kernels::wt::ids::filterType, 3, nullptr);
+        wavetable.setProperty (kernels::wt::ids::oscVoices (0), 5, nullptr);
+        kernels::wt::selectFactoryTable (wavetable, 0, 7, nullptr);
+        wavetable.setProperty (kernels::wt::getParamDef (kernels::wt::cutoff).id, 900.0f, nullptr);
     }
 
     // The instruments carve-core plays itself, while it plays: live notes,
@@ -811,7 +835,16 @@ namespace
                 auto key = [&p] (const juce::String& id, int note, int velocity) { p.playLive (id, note, velocity); };
                 switch (b)
                 {
-                    case 2:   key (idOf (G::synthType), 64, 110); break;
+                    case 2:   key (idOf (G::synthType), 64, 110); key (idOf (G::wavetableType), 60, 100); break;
+                    case 20:  key (idOf (G::wavetableType), 60, 0); break;
+                    case 134: key (idOf (G::gabberKickType), 36, 127);
+                              for (const auto note : { 55, 59, 62 })
+                                  key (idOf (G::wavetableType), note, 90);
+                              break;
+                    case 146: key (idOf (G::gabberKickType), 38, 100); break;
+                    case 190: for (const auto note : { 55, 59, 62 })
+                                  key (idOf (G::wavetableType), note, 0);
+                              break;
                     case 12:  key (idOf (G::electricBassType), 45, 90); break;
                     case 30:  key (idOf (G::synthType), 64, 0); break;
                     case 50:  key (idOf (G::electricBassType), 45, 0); break;
@@ -833,7 +866,7 @@ namespace
         auto pass = [&] (bool native, bool knobs)
         {
             plugins::setNativeInstruments (native);
-            auto out = play (rig, song, blocks, driven (knobs));
+            auto out = play (rig, song, blocks, driven (knobs), true, true);
             plugins::setNativeInstruments (true);
             return out;
         };
@@ -861,13 +894,17 @@ namespace
             const auto piano = LiveShared::obtain<plugins::PianoKernel> (LiveShared::instrumentKey (idOf (G::pianoType)));
             const auto drums = LiveShared::obtain<plugins::DrumSynthKernel> (LiveShared::instrumentKey (idOf (G::drumSynthType)));
             const auto acoustic = LiveShared::obtain<plugins::AcousticDrumsKernel> (LiveShared::instrumentKey (idOf (G::acousticDrumsType)));
-            int mostVoices = 0;
+            const auto wavetable = LiveShared::obtain<kernels::wt::WavetableKernel> (LiveShared::instrumentKey (idOf (G::wavetableType)));
+            int mostVoices = 0, mostWavetableVoices = 0;
+            float positionSeen = -1.0f;
             const auto metered = play (rig, song, 120, [&] (int b, sync::CorePlayback&, model::Song&)
             {
                 if (b % 10 == 0)
                 {
                     pump (40);
                     mostVoices = std::max (mostVoices, piano->voiceCount.load());
+                    mostWavetableVoices = std::max (mostWavetableVoices, wavetable->voiceCount.load());
+                    positionSeen = std::max (positionSeen, wavetable->livePosition[0].load());
                 }
             });
             pump (40);
@@ -877,8 +914,11 @@ namespace
             for (const auto& h : acoustic->hitCounts)
                 acousticHits += h.load();
             check ("their windows' meters move (the piano's keys, at most " + juce::String (mostVoices) + " sounding; "
-                       + juce::String ((int) drumHits) + " drum synth hits, " + juce::String ((int) acousticHits) + " acoustic drum hits)",
-                   metered.error.isEmpty() && mostVoices > 0 && drumHits > 0 && acousticHits > 0);
+                       + juce::String ((int) drumHits) + " drum synth hits, " + juce::String ((int) acousticHits)
+                       + " acoustic drum hits; the wavetable's voices, at most " + juce::String (mostWavetableVoices)
+                       + ", reading osc A at " + juce::String (positionSeen, 2) + ")",
+                   metered.error.isEmpty() && mostVoices > 0 && drumHits > 0 && acousticHits > 0 && mostWavetableVoices > 0
+                       && positionSeen >= 0.0f);
         }
 
         // A drum kit's pads light while it plays: the notes it is handed are

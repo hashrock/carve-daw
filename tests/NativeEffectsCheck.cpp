@@ -12,7 +12,9 @@
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
+#include "kernels/wavetable/WavetableParams.h"
 #include "plugins/AcousticDrumsPlugin.h"
+#include "plugins/GabberKickPlugin.h"
 #include "plugins/CorePlugin.h"
 #include "plugins/EffectTypes.h"
 #include "sync/CoreRender.h"
@@ -290,7 +292,33 @@ namespace
     constexpr const char* nativeInstrumentGenerators[] = {
         model::Generator::synthType, model::Generator::drumSynthType, model::Generator::bassModelType,
         model::Generator::pianoType, model::Generator::electricBassType, model::Generator::acousticDrumsType,
+        model::Generator::gabberKickType, model::Generator::wavetableType,
     };
+
+    // A table of four frames, morphing from a sine towards brighter ones,
+    // written as a WAV to import as the stress song's Wavetable plays one.
+    juce::File writeWavetableFile()
+    {
+        constexpr int frames = 4, size = kernels::wt::frameSize;
+        juce::AudioBuffer<float> audio (1, frames * size);
+        for (int f = 0; f < frames; ++f)
+            for (int i = 0; i < size; ++i)
+            {
+                const auto phase = juce::MathConstants<double>::twoPi * i / size;
+                audio.setSample (0, f * size + i,
+                                 (float) (0.6 * std::sin (phase) + 0.1 * f * std::sin (3.0 * phase) + 0.05 * f * std::sin (7.0 * phase)));
+            }
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("carve-native-wavetable.wav");
+        file.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (48000.0)
+                                                                                       .withNumChannels (1)
+                                                                                       .withBitsPerSample (16)))
+            writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        return file;
+    }
 }
 
 model::Song buildNativeInstrumentsStressSong (bool automated)
@@ -361,6 +389,34 @@ model::Song buildNativeInstrumentsStressSong (bool automated)
             state.setProperty ("compOn", true, nullptr);
             state.setProperty (plugins::AcousticDrumsPlugin::getPropertyId (0, Param::tune), 3.0f, nullptr);
             state.setProperty (plugins::AcousticDrumsPlugin::getPropertyId (1, Param::decay), 0.4f, nullptr);
+        }
+        // The Kick Designer's patch, another factory preset's (its stages
+        // through the tree's JSON) with a knob of its own moved.
+        if (generator.getType() == juce::StringRef (model::Generator::gabberKickType))
+        {
+            auto patch = plugins::gabber::getFactoryPreset (3);
+            patch.base = 47.25;
+            for (const auto& [id, value] : plugins::GabberKickPlugin::patchProperties (patch))
+                state.setProperty (id, value, nullptr);
+        }
+        // The Wavetable's choices: unison, a warp, a filter, LFO 1 synced to
+        // the tempo and routed to the cutoff, and osc B on, playing a table
+        // imported from a file.
+        if (generator.getType() == juce::StringRef (model::Generator::wavetableType))
+        {
+            namespace ids = kernels::wt::ids;
+            state.setProperty (ids::oscVoices (0), 3, nullptr);
+            state.setProperty (ids::oscWarp (0), 2, nullptr);
+            state.setProperty (ids::filterType, 2, nullptr);
+            state.setProperty (ids::lfoSync (0), 6, nullptr);
+            state.setProperty (ids::modSource (0), 3, nullptr);
+            state.setProperty (ids::modDest (0), 13, nullptr);
+            state.setProperty (kernels::wt::getParamDef (kernels::wt::mod1Amount).id, 0.6f, nullptr);
+            state.setProperty (ids::oscOn (1), true, nullptr);
+            const auto file = writeWavetableFile();
+            const auto error = kernels::wt::importTable (state, 1, file, nullptr);
+            jassert (error.isEmpty());
+            file.deleteFile();
         }
     }
 

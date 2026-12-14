@@ -74,7 +74,7 @@ use serde::Deserialize;
 
 use crate::automation::{AutoPoint, Automation, Rounding};
 use crate::effect::Effect;
-use crate::effects::{self, Context, KernelEffect, MidiMessage, jlimit, jmax, round_to_int};
+use crate::effects::{self, BuildFn, Built, Context, KernelEffect, MidiMessage, jlimit, jmax, round_to_int};
 use crate::event::{Event, TimedEvent};
 use crate::instrument::{Instrument, Silence, Update};
 use crate::instruments::hosted::{self, CarveInstrumentHost};
@@ -138,6 +138,13 @@ pub struct Settings {
     /// Whether any parameter follows a curve: the block is then read in
     /// sub-blocks.
     automated: bool,
+    /// The type's patch, for its port's `build` (see the module's header).
+    patch: Option<serde_json::Value>,
+    /// What the port built from `patch` for a playing instrument, made with
+    /// the settings (`instrument_update`); afterwards, what it replaced.
+    built: Option<Built>,
+    /// The rate `built` was built at.
+    built_at: f64,
 }
 
 enum Param {
@@ -159,6 +166,8 @@ struct SettingsSpec {
     tempo: Vec<(Exact, Exact)>,
     #[serde(default)]
     events: Vec<Exact>,
+    #[serde(default)]
+    patch: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -182,7 +191,7 @@ struct PointSpec {
 /// A double given as a string with all its digits (or as a plain number).
 #[derive(Deserialize, Clone, Copy, Default)]
 #[serde(try_from = "serde_json::Value")]
-struct Exact(f64);
+pub(crate) struct Exact(pub(crate) f64);
 
 impl TryFrom<serde_json::Value> for Exact {
     type Error = String;
@@ -225,6 +234,9 @@ impl Settings {
             tempo: s.tempo.iter().map(|(t, b)| (t.0, b.0)).collect(),
             events: s.events.iter().map(|e| e.0).collect(),
             automated,
+            patch: s.patch,
+            built: None,
+            built_at: 0.0,
         })
     }
 
@@ -273,6 +285,10 @@ pub struct Native {
     position: i64,
     shift: i64,
     latency: usize,
+    /// The port's, for a type with a patch, and the rate what the kernel
+    /// has was built at from `settings.patch` (0: nothing built yet).
+    build: Option<BuildFn>,
+    built_rate: f64,
 }
 
 // SAFETY: the pointers are the host's, valid until unbind (see
@@ -352,7 +368,8 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
             if handle.is_null() {
                 return Ok(Made::Missing);
             }
-            if binding.values.is_null() || binding.num_values < port.num_params {
+            // A type of no parameters (the Kick Designer) may get no table.
+            if (binding.values.is_null() && port.num_params > 0) || binding.num_values < port.num_params {
                 // SAFETY: the handle just bound.
                 unsafe { unbind(handle) };
                 return Err(format!("the host bound {} values for '{name}', which has {}", binding.num_values, port.num_params));
@@ -395,6 +412,8 @@ fn make(spec: &serde_json::Value, host: Option<&CarveInstrumentHost>, instrument
         position: 0,
         shift: 0,
         latency: 0,
+        build: port.build,
+        built_rate: 0.0,
     })))
 }
 
@@ -423,15 +442,25 @@ pub fn new_settings(old: &serde_json::Value, new: &serde_json::Value) -> Result<
 }
 
 /// New settings for a native instrument a new version of the song keeps
-/// (`instruments::prepare_update`): None when it is to be made again (not
-/// the same instrument, settings aside).
-pub fn instrument_update(old: &serde_json::Value, new: &serde_json::Value) -> Option<Result<Update, String>> {
+/// (`instruments::prepare_update`), playing at `sample_rate`: None when it
+/// is to be made again (not the same instrument, settings aside). A new
+/// patch is built here, off the audio thread (a kick rendered, a table
+/// built), from what changed since `old`'s.
+pub fn instrument_update(old: &serde_json::Value, new: &serde_json::Value, sample_rate: f64) -> Option<Result<Update, String>> {
     if identity(old) != identity(new) {
         return None;
     }
     let name = new.get("plugin").and_then(|p| p.as_str()).unwrap_or("");
     let Some(port) = effects::port(name) else { return Some(Err(format!("no built-in plugin '{name}'"))) };
-    Some(Settings::from_spec(new, port.num_params).map(|s| Box::new(s) as Update))
+    Some((|| {
+        let mut settings = Settings::from_spec(new, port.num_params)?;
+        if let (Some(build), Some(patch)) = (port.build, settings.patch.as_ref()) {
+            let was = old.get("settings").and_then(|s| s.get("patch"));
+            settings.built = build(patch, was, sample_rate)?;
+            settings.built_at = sample_rate;
+        }
+        Ok(Box::new(settings) as Update)
+    })())
 }
 
 impl Native {
@@ -502,6 +531,7 @@ impl Native {
     // a parameter follows one.
     fn read_values(&mut self, time: f64) {
         match &self.values {
+            Values::Live { len: 0, .. } => {}
             Values::Live { table, len, .. } => {
                 // SAFETY: `len` atomics the host keeps until unbind.
                 let table = unsafe { std::slice::from_raw_parts(*table, *len) };
@@ -548,6 +578,22 @@ impl Native {
         // its own latency alone (an effect's is set by the player).
         if self.instrument {
             self.shift = self.latency as i64;
+        }
+        // What the patch builds, at this rate: anew unless it was built at
+        // it already (prepared again, the kick playing is kept).
+        if let (Some(build), Some(patch)) = (self.build, self.settings.patch.as_ref()) {
+            let was = (self.built_rate == sample_rate).then_some(patch);
+            match build(patch, was, sample_rate) {
+                Ok(Some(mut built)) => {
+                    // Off the audio thread: what it replaces is freed here.
+                    self.kernel.take_built(&mut built);
+                    self.built_rate = sample_rate;
+                }
+                Ok(None) => {}
+                // A patch the type cannot read: it plays what it had (none
+                // at first), as a hosted one with a failed render did.
+                Err(e) => eprintln!("carve-core: {e}"),
+            }
         }
     }
 
@@ -658,13 +704,18 @@ impl Instrument for Native {
     }
 
     fn apply_update(&mut self, update: &mut Update) -> bool {
-        match update.downcast_mut::<Settings>() {
-            Some(s) => {
-                std::mem::swap(&mut *self.settings, s);
-                true
-            }
-            None => false,
+        let Some(s) = update.downcast_mut::<Settings>() else { return false };
+        // What was built for the new patch goes to the kernel; what it
+        // replaces stays in the update, freed off the audio thread with the
+        // old settings.
+        let mut built = s.built.take();
+        std::mem::swap(&mut *self.settings, s);
+        if let Some(b) = built.as_mut() {
+            self.kernel.take_built(b);
+            self.built_rate = self.settings.built_at;
         }
+        s.built = built;
+        true
     }
 
     fn locate(&mut self, sample: i64) {
@@ -1133,11 +1184,11 @@ mod tests {
             "range": ["0", "135"], "points": [ { "s": "0", "v": "30" } ] } ] });
         let mut other = spec.clone();
         other["plugin"] = serde_json::json!("carvePiano");
-        assert!(instrument_update(&spec, &other).is_none(), "another type is made anew");
+        assert!(instrument_update(&spec, &other, 48000.0).is_none(), "another type is made anew");
         let mut regenerated = moved.clone();
         regenerated["generator"] = serde_json::json!("h");
-        assert!(instrument_update(&spec, &regenerated).is_none(), "another generator's is made anew");
-        let mut update = instrument_update(&spec, &moved).unwrap().unwrap();
+        assert!(instrument_update(&spec, &regenerated, 48000.0).is_none(), "another generator's is made anew");
+        let mut update = instrument_update(&spec, &moved, 48000.0).unwrap().unwrap();
 
         let rate = 48000.0;
         let mut native = create_instrument(&spec, None).unwrap();
@@ -1160,5 +1211,107 @@ mod tests {
             kernel.process_with(&mut [&mut l2, &mut r2], if b < 2 { &given } else { &fixed }, &ctx);
             assert!(l == l2 && r == r2, "block {b}: the note plays on into the new settings");
         }
+    }
+
+    // A Kick Designer patch as carve-daw writes it (CorePlugin.cpp's
+    // nativePatch): every number a string with all its digits.
+    fn kick_patch(p: &crate::instruments::gabber_kick::dsp::Patch) -> serde_json::Value {
+        let x = |v: f64| serde_json::json!(format!("{v:?}"));
+        serde_json::json!({
+            "base": x(p.base), "sweep": x(p.sweep), "pitchDecay": x(p.pitch_decay), "attack": x(p.attack),
+            "duration": x(p.duration), "click": x(p.click), "noise": x(p.noise), "gain": x(p.gain),
+            "normalize": p.normalize,
+            "stages": p.stages.iter().map(|s| serde_json::json!({
+                "enabled": s.enabled, "startFreq": x(s.start_freq), "endFreq": x(s.end_freq),
+                "startGain": x(s.start_gain), "endGain": x(s.end_gain), "q": x(s.q), "drive": x(s.drive),
+                "mix": x(s.mix), "output": x(s.output),
+                "shape": crate::instruments::gabber_kick::dsp::Shape::ALL.iter().position(|&k| k == s.shape).unwrap(),
+                "points": s.points.iter().map(|q| serde_json::json!([x(q.x), x(q.y)])).collect::<Vec<_>>() })).collect::<Vec<_>>()
+        })
+    }
+
+    #[test]
+    fn a_kick_designer_plays_its_patch_and_a_new_one_while_the_last_hit_plays_on() {
+        use crate::instruments::gabber_kick::dsp;
+        let rate = 48000.0;
+        let first = dsp::factory_preset(0);
+        let mut second = dsp::factory_preset(2);
+        second.base = 51.0;
+        let spec = |p: &dsp::Patch| serde_json::json!({ "type": "native", "plugin": "carveGabberKick", "generator": "k",
+                                                        "params": [], "settings": { "patch": kick_patch(p) } });
+        let (a, b) = (dsp::render(&first, rate).samples, dsp::render(&second, rate).samples);
+        let mut native = create_instrument(&spec(&first), None).unwrap();
+        native.prepare(rate, 256);
+
+        // The root note at full velocity plays the kick as rendered.
+        let mut played = Vec::new();
+        for block in 0..4 {
+            let events = if block == 0 { vec![note_on(0, 36, 1.0)] } else { vec![] };
+            let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+            native.render(&events, &mut l, &mut r);
+            assert_eq!(l, r);
+            played.extend(l);
+        }
+        assert_eq!(played[..], a[..1024], "the first patch's kick");
+
+        // A new patch: the hit sounding plays on from the old kick; the next
+        // hit plays the new one, the old fading out under it.
+        let mut update = instrument_update(&spec(&first), &spec(&second), rate).unwrap().unwrap();
+        assert!(instrument_update(&spec(&first), &spec(&first), rate).unwrap().unwrap().downcast_ref::<Settings>().unwrap().built.is_none(),
+                "the same patch is not rendered again");
+        assert!(native.apply_update(&mut update));
+        let leftover = update.downcast_mut::<Settings>().unwrap();
+        assert!(leftover.built.is_some(), "the old kick is still played: kept, not handed back");
+        let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+        native.render(&[], &mut l, &mut r);
+        assert_eq!(l[..], a[1024..1280], "the sounding hit plays on");
+        native.render(&[note_on(0, 36, 1.0)], &mut l, &mut r);
+        assert_eq!(l[0], b[0] + a[1280], "both, the old one not faded yet");
+
+        // A third patch, once the old hit is over: the first kick goes out
+        // with the update, off the audio thread.
+        for _ in 0..8 {
+            native.render(&[], &mut l, &mut r);
+        }
+        let mut again = instrument_update(&spec(&second), &spec(&first), rate).unwrap().unwrap();
+        assert!(native.apply_update(&mut again));
+        let built = again.downcast_ref::<Settings>().unwrap().built.as_ref().unwrap();
+        assert_eq!(crate::instruments::gabber_kick::retired_kicks(built), 1,
+                   "out: the first kick, no longer played; the second stays while its hit plays");
+    }
+
+    #[test]
+    fn a_wavetable_builds_a_table_only_when_its_source_changes() {
+        use crate::instruments::wavetable::port;
+        let choices = serde_json::json!({ "oscOn": [true, true], "voices": [1, 1], "warp": [0, 0], "lfoShape": [0, 0],
+            "lfoSync": [0, 0], "lfoRetrigger": [true, true], "subOn": false, "subShape": 0, "subOctave": -1,
+            "noiseOn": false, "filterType": 0, "polyphony": 8, "legato": false, "bendRange": 2,
+            "modSource": [0, 0, 0, 0, 0, 0, 0, 0], "modDest": [0, 0, 0, 0, 0, 0, 0, 0] });
+        // Two frames of 16-bit samples, little endian, in base64.
+        let bytes: Vec<u8> = (0..4096).flat_map(|i| (((i as f32 / 2048.0 * std::f32::consts::TAU).sin() * 20000.0) as i16).to_le_bytes()).collect();
+        let frames = base64(&bytes);
+        let patch = serde_json::json!({ "choices": choices, "tables": [ { "factory": 3 }, { "frames": frames } ] });
+        assert!(port::build(&patch, Some(&patch), 48000.0).unwrap().is_none(), "nothing new");
+        assert!(port::build(&patch, None, 48000.0).unwrap().is_some());
+        let mut moved = patch.clone();
+        moved["choices"]["filterType"] = serde_json::json!(2);
+        assert_eq!(port::tables_built(&moved, Some(&patch)), [false, false], "a choice alone builds no table");
+        moved["tables"][0] = serde_json::json!({ "factory": 4 });
+        assert_eq!(port::tables_built(&moved, Some(&patch)), [true, false], "osc A's alone");
+    }
+
+    fn base64(bytes: &[u8]) -> String {
+        const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+            for k in 0..=c.len() {
+                out.push(ABC[(n >> (18 - 6 * k) & 63) as usize] as char);
+            }
+        }
+        while out.len() % 4 != 0 {
+            out.push('=');
+        }
+        out
     }
 }

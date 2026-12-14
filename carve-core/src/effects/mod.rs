@@ -40,7 +40,7 @@ pub mod limiter;
 // Instruments ported the same way (src/instruments).
 use crate::instruments::{
     acoustic_drums, bass_model, break_slicer, drum_synth, electric_bass, gabber_kick, piano, sampler, slate, soundfont,
-    utau,
+    utau, wavetable,
 };
 
 /// What a ported kernel is: prepared off the audio thread, then fed blocks.
@@ -109,6 +109,12 @@ pub trait KernelEffect: Send {
     fn held(&self, _out: &mut [*const std::ffi::c_void]) -> usize {
         0
     }
+
+    /// What its port's `build` made, before the block that plays it: taken
+    /// in, and what it replaces left in `built` to be freed off the audio
+    /// thread (with anything a voice no longer plays). Must not allocate or
+    /// free. A type that builds nothing ignores it.
+    fn take_built(&mut self, _built: &mut Built) {}
 }
 
 /// One of a sampler's sounds, as the host hands it over
@@ -316,13 +322,27 @@ impl Context<'_> {
 /// this gives, so the picture cannot drift from the sound.
 pub type GraphFn = fn(params: &[f32], sample_rate: f64, xs: &[f32], ys: &mut [f32]);
 
+/// What a type builds off the audio thread from its patch -- the part of its
+/// settings that is neither a parameter nor automation (the Kick Designer's
+/// kick, rendered from its patch at the rate it plays at; the Wavetable's
+/// choices and tables) -- for `KernelEffect::take_built`.
+pub type Built = Box<dyn std::any::Any + Send>;
+
+/// Builds from a patch (a native spec's `"settings"."patch"`, see native.rs)
+/// at a sample rate. `old`: the patch the kernel already has what it built
+/// from, at that rate, if any; then only what changed need be built, and
+/// None means nothing did. May allocate and take its time.
+pub type BuildFn = fn(patch: &serde_json::Value, old: Option<&serde_json::Value>, sample_rate: f64) -> Result<Option<Built>, String>;
+
 /// One ported type: its name as the app's PLUGIN element has it, how to make
-/// one, its parameter count, and the graphs its editor can draw.
+/// one, its parameter count, the graphs its editor can draw, and, for a type
+/// with a patch, how to build what it plays from it.
 pub struct Port {
     pub type_name: &'static str,
     pub num_params: usize,
     pub make: fn() -> Box<dyn KernelEffect>,
     pub graphs: &'static [(&'static str, GraphFn)],
+    pub build: Option<BuildFn>,
 }
 
 /// Every ported type. A new port adds its line here.
@@ -332,12 +352,14 @@ pub const PORTS: &[Port] = &[
         num_params: bitcrusher::NUM_PARAMS,
         make: || Box::new(bitcrusher::Bitcrusher::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveFilter",
         num_params: filter::NUM_PARAMS,
         make: || Box::new(filter::Filter::default()),
         graphs: &[("response", filter::response_db)],
+        build: None,
     },
     // Tone.
     Port {
@@ -345,24 +367,28 @@ pub const PORTS: &[Port] = &[
         num_params: distortion::NUM_PARAMS,
         make: || Box::new(distortion::Distortion::default()),
         graphs: &[("curve", distortion::curve)],
+        build: None,
     },
     Port {
         type_name: "carveSaturation",
         num_params: saturation::NUM_PARAMS,
         make: || Box::new(saturation::Saturation::default()),
         graphs: &[("curve", saturation::curve)],
+        build: None,
     },
     Port {
         type_name: "carveOvertop",
         num_params: overtop::NUM_PARAMS,
         make: || Box::new(overtop::Overtop::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveStereoImager",
         num_params: stereo_imager::NUM_PARAMS,
         make: || Box::new(stereo_imager::StereoImager::default()),
         graphs: &[],
+        build: None,
     },
     // Time and modulation.
     Port {
@@ -370,30 +396,35 @@ pub const PORTS: &[Port] = &[
         num_params: delay::NUM_PARAMS,
         make: || Box::new(delay::Delay::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveChorus",
         num_params: chorus::NUM_PARAMS,
         make: || Box::new(chorus::Chorus::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carvePhaser",
         num_params: phaser::NUM_PARAMS,
         make: || Box::new(phaser::Phaser::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveReverb",
         num_params: reverb::NUM_PARAMS,
         make: || Box::new(reverb::Reverb::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carvePitchShifter",
         num_params: pitch_shifter::NUM_PARAMS,
         make: || Box::new(pitch_shifter::PitchShifter::default()),
         graphs: &[],
+        build: None,
     },
     // Dynamics and EQ.
     Port {
@@ -401,30 +432,35 @@ pub const PORTS: &[Port] = &[
         num_params: compressor::NUM_PARAMS,
         make: || Box::new(compressor::Compressor::default()),
         graphs: &[("transfer", compressor::transfer_db)],
+        build: None,
     },
     Port {
         type_name: "carveBusCompressor",
         num_params: bus_compressor::NUM_PARAMS,
         make: || Box::new(bus_compressor::BusCompressor::default()),
         graphs: &[("transfer", bus_compressor::transfer_db)],
+        build: None,
     },
     Port {
         type_name: "carveLimiter",
         num_params: limiter::NUM_PARAMS,
         make: || Box::new(limiter::Limiter::default()),
         graphs: &[("transfer", limiter::transfer_db)],
+        build: None,
     },
     Port {
         type_name: "carveEq",
         num_params: equaliser::NUM_PARAMS,
         make: || Box::new(equaliser::Equaliser::default()),
         graphs: &[("response", equaliser::response_db)],
+        build: None,
     },
     Port {
         type_name: "carveDucker",
         num_params: ducker::NUM_PARAMS,
         make: || Box::new(ducker::Ducker::default()),
         graphs: &[("shape", ducker::shape)],
+        build: None,
     },
     // Instruments: the same kind of port, fed notes through Context::midi.
     Port {
@@ -432,66 +468,84 @@ pub const PORTS: &[Port] = &[
         num_params: slate::NUM_PARAMS,
         make: || Box::new(slate::Slate::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveElectricBass",
         num_params: electric_bass::NUM_PARAMS,
         make: || Box::new(electric_bass::ElectricBass::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carvePiano",
         num_params: piano::NUM_PARAMS,
         make: || Box::new(piano::Piano::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveBassModel",
         num_params: bass_model::NUM_PARAMS,
         make: || Box::new(bass_model::BassModel::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveSampler",
         num_params: sampler::NUM_PARAMS,
         make: || Box::new(sampler::Sampler::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveAcousticDrums",
         num_params: acoustic_drums::NUM_PARAMS,
         make: || Box::new(acoustic_drums::AcousticDrums::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveBreak",
         num_params: break_slicer::NUM_PARAMS,
         make: || Box::new(break_slicer::BreakSlicer::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveUtau",
         num_params: utau::NUM_PARAMS,
         make: || Box::new(utau::Utau::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveDrumSynth",
         num_params: drum_synth::NUM_PARAMS,
         make: || Box::new(drum_synth::DrumSynth::default()),
         graphs: &[],
+        build: None,
     },
     Port {
         type_name: "carveGabberKick",
         num_params: gabber_kick::NUM_PARAMS,
         make: || Box::new(gabber_kick::GabberKickPort::default()),
         graphs: &[],
+        build: Some(gabber_kick::build_kick),
     },
     Port {
         type_name: "carveSoundFont",
         num_params: soundfont::NUM_PARAMS,
         make: || Box::new(soundfont::SoundFont::default()),
         graphs: &[],
+        build: None,
+    },
+    Port {
+        type_name: "carveWavetable",
+        num_params: wavetable::port::NUM_PARAMS,
+        make: || Box::new(wavetable::port::WavetablePort::default()),
+        graphs: &[],
+        build: Some(wavetable::port::build),
     },
 ];
 
@@ -562,6 +616,61 @@ pub(crate) fn decibels_to_gain(db: f32) -> f32 {
 #[inline]
 pub(crate) fn gain_to_decibels(gain: f32, minus_infinity_db: f32) -> f32 {
     if gain > 0.0 { jmax(minus_infinity_db, gain.log10() * 20.0) } else { minus_infinity_db }
+}
+
+/// juce::ScopedNoDenormals: denormals flushed to zero (FZ on ARM; FTZ and
+/// DAZ on x86) until dropped, then the mode as it was. For a port of a C++
+/// kernel that ran under one, whose sound depends on it.
+pub(crate) struct NoDenormals {
+    #[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
+    saved: u64,
+}
+
+impl NoDenormals {
+    #[inline]
+    pub(crate) fn new() -> NoDenormals {
+        #[cfg(target_arch = "aarch64")]
+        {
+            let fpcr: u64;
+            // SAFETY: reads and sets the floating-point control register's
+            // flush-to-zero bit, which only changes how denormals round.
+            unsafe {
+                std::arch::asm!("mrs {}, fpcr", out(reg) fpcr, options(nomem, nostack, preserves_flags));
+                std::arch::asm!("msr fpcr, {}", in(reg) fpcr | (1 << 24), options(nomem, nostack, preserves_flags));
+            }
+            NoDenormals { saved: fpcr }
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            let mut csr: u32 = 0;
+            // SAFETY: as above, MXCSR's FTZ and DAZ bits.
+            unsafe {
+                std::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack, preserves_flags));
+                let set = csr | 0x8040;
+                std::arch::asm!("ldmxcsr [{}]", in(reg) &set, options(nostack, preserves_flags));
+            }
+            NoDenormals { saved: u64::from(csr) }
+        }
+        #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+        NoDenormals { saved: 0 }
+    }
+}
+
+impl Drop for NoDenormals {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: puts back the register read in `new`.
+        unsafe {
+            std::arch::asm!("msr fpcr, {}", in(reg) self.saved, options(nomem, nostack, preserves_flags));
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            let csr = self.saved as u32;
+            // SAFETY: as above.
+            unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack, preserves_flags)) };
+        }
+    }
 }
 
 /// juce::roundToInt: through the 2^52 + 2^51 trick, so halves round to even

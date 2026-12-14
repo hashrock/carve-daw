@@ -360,7 +360,7 @@ pub extern "C" fn carve_wt_engine_set_settings(e: *mut CarveWtEngine, s: *const 
 /// A MIDI message as JUCE's `MidiMessage` tests it in `wt::Engine::handle`:
 /// note on (velocity 0 is off), note off, pitch wheel, CC 1 (mod wheel),
 /// CC 64 (sustain), CC 120 / 123 (all sound / notes off). Others are ignored.
-fn decode(m: &[u8]) -> Option<Event> {
+pub(crate) fn decode(m: &[u8]) -> Option<Event> {
     let (&status, data) = m.split_first()?;
     let (d1, d2) = (*data.first()?, data.get(1).copied().unwrap_or(0));
     match status & 0xf0 {

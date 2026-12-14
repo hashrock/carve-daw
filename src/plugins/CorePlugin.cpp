@@ -4,6 +4,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -44,8 +46,23 @@
 namespace carve::plugins
 {
 
+juce::var exactNumber (double value)
+{
+    char text[40];
+    std::snprintf (text, sizeof (text), "%.17g", value);
+    return juce::String (text);
+}
+
 namespace
 {
+    juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
+    {
+        auto* o = new juce::DynamicObject();
+        for (const auto& [name, value] : properties)
+            o->setProperty (name, value);
+        return juce::var (o);
+    }
+
     //==========================================================================
     // What a type's Shared needs beyond the kernel's parameters, and where it
     // comes from. The default: nothing.
@@ -75,8 +92,10 @@ namespace
 
     // Kernels whose Shared holds what only this app can fill stay hosted
     // (native = false): the singer's prepared notes, the break slicer's loop,
-    // the sampler's sounds, the SF2 font, the rendered kick. carve-core
-    // plays the rest of the ported instruments itself (nativeInstrument).
+    // the sampler's sounds, the SF2 font. carve-core plays the rest of the
+    // ported instruments itself (nativeInstrument); what a type builds from
+    // its tree before it plays (a kick, a wavetable) goes in the song as its
+    // patch (nativePatch).
     template <>
     struct CoreTraits<UtauPortKernel>
     {
@@ -144,10 +163,60 @@ namespace
     // The choices and the tables, as WavetablePlugin hands them over. Only
     // into a Shared of its own: the live one has them already, and handing
     // it the same tables again would build them again.
+    //
+    // carve-core plays it natively (carve-core/src/instruments/wavetable/
+    // port.rs, WavetableKernel line for line), the choices and the tables'
+    // sources in its patch: each a factory table by number, or the imported
+    // frames as the tree keeps them, which carve-core builds the table from
+    // as rust::loadTable has it built.
     template <>
     struct CoreTraits<wt::WavetableKernel>
     {
         static constexpr bool needsLiveShared = false;
+        static constexpr bool native = true;
+
+        static juce::var nativePatch (const juce::ValueTree& state)
+        {
+            const auto c = wt::readChoices (state);
+            auto ints = [] (const auto& values)
+            {
+                juce::Array<juce::var> out;
+                for (const auto v : values)
+                    out.add (v);
+                return juce::var (out);
+            };
+            const auto choices = object ({ { "oscOn", ints (c.oscOn) }, { "voices", ints (c.voices) },
+                                           { "warp", ints (c.warp) }, { "lfoShape", ints (c.lfoShape) },
+                                           { "lfoSync", ints (c.lfoSync) }, { "lfoRetrigger", ints (c.lfoRetrigger) },
+                                           { "subOn", c.subOn }, { "subShape", c.subShape }, { "subOctave", c.subOctave },
+                                           { "noiseOn", c.noiseOn }, { "filterType", c.filterType },
+                                           { "polyphony", c.polyphony }, { "legato", c.legato },
+                                           { "bendRange", c.bendRange }, { "modSource", ints (c.modSource) },
+                                           { "modDest", ints (c.modDest) } });
+
+            juce::Array<juce::var> tables;
+            for (int osc = 0; osc < 2; ++osc)
+            {
+                const auto samples = wt::loadImportedSamples (state, osc);
+                if (samples.empty())
+                {
+                    tables.add (object ({ { "factory", wt::rust::factoryIndexOf (state, osc) } }));
+                    continue;
+                }
+                // Little endian, whatever this machine is.
+                juce::MemoryBlock bytes (samples.size() * 2);
+                auto* out = static_cast<std::uint8_t*> (bytes.getData());
+                for (size_t i = 0; i < samples.size(); ++i)
+                {
+                    const auto u = static_cast<std::uint16_t> (samples[i]);
+                    out[2 * i] = (std::uint8_t) (u & 0xff);
+                    out[2 * i + 1] = (std::uint8_t) (u >> 8);
+                }
+                tables.add (object ({ { "frames", juce::Base64::toBase64 (bytes.getData(), bytes.getSize()) } }));
+            }
+            return object ({ { "choices", choices }, { "tables", tables } });
+        }
+
         static void fromState (const juce::ValueTree& state, wt::WavetableKernel::Shared& shared, bool borrowed)
         {
             if (borrowed)
@@ -169,12 +238,39 @@ namespace
     // plugin's own renderKick makes it (GabberKickPlugin). The live one is
     // left as it is if it is at that rate already (any rate plays,
     // resampled, but not as well).
+    //
+    // Played natively, carve-core renders it itself from the patch the tree
+    // holds (readPatch, every number as it is), with the same Rust renderKick
+    // calls, at the rate it plays at, off the audio thread
+    // (carve-core/src/instruments/gabber_kick, build_kick).
     template <>
     struct CoreTraits<GabberKickPortKernel>
     {
         static constexpr bool needsLiveShared = false;
-        static constexpr bool native = false;
         static void fromState (const juce::ValueTree&, GabberKickKernel::Shared&, bool) {}
+
+        static juce::var nativePatch (const juce::ValueTree& state)
+        {
+            const auto patch = GabberKickPlugin::readPatch (state);
+            juce::Array<juce::var> stages;
+            for (const auto& s : patch.stages)
+            {
+                juce::Array<juce::var> points;
+                for (const auto& p : s.points)
+                    points.add (juce::Array<juce::var> { exactNumber (p.x), exactNumber (p.y) });
+                stages.add (object ({ { "enabled", s.enabled }, { "startFreq", exactNumber (s.startFreq) },
+                                      { "endFreq", exactNumber (s.endFreq) }, { "startGain", exactNumber (s.startGain) },
+                                      { "endGain", exactNumber (s.endGain) }, { "q", exactNumber (s.q) },
+                                      { "drive", exactNumber (s.drive) }, { "mix", exactNumber (s.mix) },
+                                      { "output", exactNumber (s.output) }, { "shape", (int) s.shape },
+                                      { "points", points } }));
+            }
+            return object ({ { "base", exactNumber (patch.base) }, { "sweep", exactNumber (patch.sweep) },
+                             { "pitchDecay", exactNumber (patch.pitchDecay) }, { "attack", exactNumber (patch.attack) },
+                             { "duration", exactNumber (patch.duration) }, { "click", exactNumber (patch.click) },
+                             { "noise", exactNumber (patch.noise) }, { "gain", exactNumber (patch.gain) },
+                             { "normalize", patch.normalize }, { "stages", stages } });
+        }
         static void atRate (const juce::ValueTree& state, GabberKickKernel::Shared& shared, double sampleRate, bool borrowed)
         {
             const auto current = borrowed ? shared.kicks.get() : nullptr;
@@ -223,22 +319,27 @@ namespace
 
     //==========================================================================
     // Whether carve-core plays K natively: an effect or instrument ported to
-    // carve-core (kernels::RustPort) whose traits do not keep it hosted.
+    // carve-core (kernels::RustPort) whose traits do not keep it hosted, or
+    // one whose traits say carve-core has a port of its own (the Wavetable).
     // Natively, a plugin's Shared is only where its meters go: what the live
     // one holds for the hosted path (the ducker's triggers) reaches
     // carve-core in the song (CoreSong.cpp's settings).
     template <typename K>
     constexpr bool isNative()
     {
-        if constexpr (requires { typename K::Original; })
-        {
-            if constexpr (requires { CoreTraits<K>::native; })
-                return CoreTraits<K>::native;
-            else
-                return true;
-        }
+        if constexpr (requires { CoreTraits<K>::native; })
+            return CoreTraits<K>::native;
         else
-            return false;
+            return requires { typename K::Original; };
+    }
+
+    template <typename K>
+    constexpr auto nativePatchOf() -> juce::var (*) (const juce::ValueTree&)
+    {
+        if constexpr (requires (const juce::ValueTree& state) { CoreTraits<K>::nativePatch (state); })
+            return &CoreTraits<K>::nativePatch;
+        else
+            return nullptr;
     }
 
     template <typename K>
@@ -345,7 +446,8 @@ namespace
                 static_assert (kernels::DescriptionOf<K>::numMeters <= maxNativeMeters, "a report the meter ring cannot hold");
             return NativePlugin { .inputChannels = inputChannelsOf<K>(), .readsTempo = K::info.readsTempo,
                                   .hasMeters = kernels::hasShared<K>, .inputs = &nativeInputsOf<K>,
-                                  .liveInputs = liveInputsOf<K>(), .publish = &publishNativeMeters<K> };
+                                  .liveInputs = liveInputsOf<K>(), .publish = &publishNativeMeters<K>,
+                                  .patch = nativePatchOf<K>() };
         }
         else
             return std::nullopt;
