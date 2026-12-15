@@ -1169,10 +1169,11 @@ void SpectrumPreview::clear()
     output.clear();
     overlay.clear();
     after = {};
+    beside = {};
     shownWith.clear();
     shownGeneration = -1;
     shownFrom = -1.0;
-    afterStale = true;
+    afterStale = besideStale = true;
 }
 
 bool SpectrumPreview::update (std::span<const float> parameters)
@@ -1245,6 +1246,12 @@ bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals,
     binHz = rate / (2.0 * numBins);
     const auto from = (std::int64_t) std::llround (window.fromSeconds * rate) - signals.start;
     const auto to = (std::int64_t) std::llround (window.toSeconds * rate) - signals.start;
+    if (moved)
+    {
+        beside = signals.overlay.empty() ? plugins::Spectrogram()
+                                         : plugins::spectrogram (signals.overlay, from, to, spectrogramFrames, spectrogramWindow, numBins);
+        besideStale = true;
+    }
 
     // The EQ's output over the bar and the half frame either side its
     // frames reach into, run from the stored input with its warm-up.
@@ -1362,6 +1369,15 @@ namespace
         return table[(size_t) juce::jlimit (0, 255, (int) std::lround (proportion * 255.0f))];
     }
 
+    // The track beside it, laid over those: one colour none of them is,
+    // clearer the louder, and nothing at all where it is quiet, so what is
+    // under it still reads.
+    juce::Colour besideColour (float proportion)
+    {
+        const auto loud = juce::jlimit (0.0f, 1.0f, (proportion - 0.35f) / 0.6f);
+        return juce::Colour (0xff3fe0ff).withAlpha (0.8f * loud);
+    }
+
     // The levels the spectrogram's colours span.
     constexpr float spectrogramFloorDb = -84.0f, spectrogramTopDb = -12.0f;
 
@@ -1371,9 +1387,9 @@ namespace
     // low end, reads between the two bins about it, so the low end is
     // smooth rather than blocks.
     juce::Image spectrogramImage (const plugins::Spectrogram& s, double binHz, int width,
-                                  const std::function<float (float)>& hzOf)
+                                  const std::function<float (float)>& hzOf, juce::Colour (*colourOf) (float))
     {
-        juce::Image image (juce::Image::RGB, std::max (1, width), std::max (1, s.frames), false);
+        juce::Image image (juce::Image::ARGB, std::max (1, width), std::max (1, s.frames), true);
         if (s.frames == 0 || s.numBins == 0 || binHz <= 0.0)
             return image;
 
@@ -1403,7 +1419,7 @@ namespace
                     power /= std::max (1, b1 - b0 + 1);
                 }
                 const auto db = power > 1.0e-12 ? 10.0f * (float) std::log10 (power) : -120.0f;
-                pixels.setPixelColour (x, f, spectrogramColour ((db - spectrogramFloorDb) / (spectrogramTopDb - spectrogramFloorDb)));
+                pixels.setPixelColour (x, f, colourOf ((db - spectrogramFloorDb) / (spectrogramTopDb - spectrogramFloorDb)));
             }
         }
         return image;
@@ -1435,14 +1451,18 @@ void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float
     { return 20.0f * std::pow (1000.0f, (panel.getX() + column - x20) / std::max (1.0f, x20k - x20)); };
     const auto width = (int) std::ceil (panel.getWidth());
     if (afterStale || width != imageWidth)
-        afterImage = spectrogramImage (after, binHz, width, hzOf);
-    afterStale = false;
+        afterImage = spectrogramImage (after, binHz, width, hzOf, spectrogramColour);
+    if (beside.frames > 0 && (besideStale || width != imageWidth))
+        besideImage = spectrogramImage (beside, binHz, width, hzOf, besideColour);
+    afterStale = besideStale = false;
     imageWidth = width;
 
     g.setFont (uiFont (fonts::small));
     const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.drawImage (afterImage, panel, juce::RectanglePlacement::stretchToFit);
+    if (beside.frames > 0)
+        g.drawImage (besideImage, panel, juce::RectanglePlacement::stretchToFit);
 
     // The beats across it, down being later, named bar.beat at the right.
     const auto yOf = [&] (double seconds)
@@ -1466,6 +1486,19 @@ void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float
     {
         g.setColour (juce::Colours::white.withAlpha (0.8f));
         g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
+    }
+
+    // Which colour is which, in the top left corner, once there are two.
+    if (beside.frames > 0)
+    {
+        const auto widthOf = [&g] (const juce::String& name)
+        { return 13.0f + (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f; };
+        const auto outputName = TRANS ("Output"), overlayName = TRANS ("Overlay");
+        auto row = juce::Rectangle<float> (panel.getX() + 4.0f, panel.getY() + 3.0f, widthOf (outputName) + widthOf (overlayName), 14.0f);
+        g.setColour (background.withAlpha (0.75f));
+        g.fillRect (row.expanded (2.0f, 1.0f));
+        drawKey (g, row, spectrogramColour (0.75f), outputName);
+        drawKey (g, row, besideColour (1.0f).withAlpha (1.0f), overlayName);
     }
 }
 

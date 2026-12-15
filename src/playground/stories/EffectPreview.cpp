@@ -446,6 +446,8 @@ CARVE_STORY ("Effects", "Look-ahead preview")
                { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.7, "kick"), 90.0f); });
     story.add ("EQ spectrogram, a high-pass at 200 Hz on the bass", [song]
                { return spectra (std::make_shared<MadeUpFeed> (song, 2.3, ""), 200.0f, SpectrumPreview::Mode::spectrogram); });
+    story.add ("EQ spectrogram, the kick over the bass", [withKick]
+               { return spectra (std::make_shared<MadeUpFeed> (withKick, 2.3, "kick"), 60.0f, SpectrumPreview::Mode::spectrogram); });
     story.add ("Compressor detail, harder than the pinned settings", [song]
                { return detailed (std::make_shared<MadeUpFeed> (song, 2.0, ""), { -12.0f, 2.0f }, { -24.0f, 8.0f }); });
     story.add ("Compressor detail, zoomed in on a kick", []

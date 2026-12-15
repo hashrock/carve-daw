@@ -255,7 +255,8 @@ private:
 //   an analyser that needs no listening and lags nothing;
 // - spectrogram: the bar holding the playhead (plugins::beatWindowAt), time
 //   down and frequency across on the EQ's own axis, so a streak sits under
-//   the handle that would move it, as it comes out of the EQ.
+//   the handle that would move it, as it comes out of the EQ, with the
+//   track beside it over it in a colour of its own.
 class SpectrumPreview
 {
 public:
@@ -313,15 +314,15 @@ private:
     int shownGeneration = -1;
     double shownFrom = -1.0;
 
-    // The spectrogram of what comes out; the window it covers and where the
-    // playhead is in it.
-    plugins::Spectrogram after;
+    // The spectrogram of what comes out, and of the track beside it (empty
+    // without one); the window they cover and where the playhead is in it.
+    plugins::Spectrogram after, beside;
     plugins::BeatWindow window;
     double playhead = 0.0;
-    // Drawn once per change into an image a pixel column per column of the
-    // area it was drawn for.
-    mutable juce::Image afterImage;
-    mutable bool afterStale = true;
+    // Drawn once per change into images a pixel column per column of the
+    // area they were drawn for.
+    mutable juce::Image afterImage, besideImage;
+    mutable bool afterStale = true, besideStale = true;
     mutable int imageWidth = 0;
 };
 
