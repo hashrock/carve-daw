@@ -161,6 +161,7 @@ public:
         juce::String param;       // paramID; empty for volume and pan
         juce::String label;       // "Volume", "Cutoff (4OSC)", ...
         float minValue = 0.0f, maxValue = 1.0f, defaultValue = 0.0f;
+        bool reversed = false;    // minValue at the lane's top, as its knob has it
     };
 
     // Asked whenever a lane needs the parameters a generator offers. Unset --

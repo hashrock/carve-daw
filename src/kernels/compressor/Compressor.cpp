@@ -33,7 +33,8 @@ const std::array<ParameterInfo, 6> Compressor::parameters {{
       {
           const auto r = s.getFloatValue();
           return s.containsIgnoreCase ("inf") || r <= 0.0f ? 0.0f : juce::jlimit (0.0f, 0.95f, 1.0f / juce::jmax (1.0f, r));
-      } },
+      },
+      true },   // an inverse: turned up is a higher ratio
 
     { "attack", "attack", NEEDS_TRANS ("Attack"), 0.3f, 200.0f, 0.0f, 0.4f, 100.0f,
       [] (float v)               { return juce::String (v, 1) + " ms"; },

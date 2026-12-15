@@ -202,7 +202,8 @@ namespace
         {
             const auto* stored = ref.state.getPropertyPointer (juce::Identifier (p.property));
             result.push_back ({ target, p.id, TRANS (p.name) + suffix, p.start, p.end,
-                                stored != nullptr ? static_cast<float> (*stored) : p.defaultValue });
+                                stored != nullptr ? static_cast<float> (*stored) : p.defaultValue,
+                                p.reversed });
         }
     }
 

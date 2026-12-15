@@ -3592,7 +3592,7 @@ float PlaylistComponent::valueToLaneY (float value, const AutomatableParamInfo& 
     const auto proportion = juce::jlimit (0.0f, 1.0f, (value - info.minValue) / range);
     const auto top = curveArea.getY() + autoLaneValuePad;
     const auto bottom = curveArea.getBottom() - autoLaneValuePad;
-    return bottom - proportion * (bottom - top);
+    return bottom - (info.reversed ? 1.0f - proportion : proportion) * (bottom - top);
 }
 
 float PlaylistComponent::laneYToValue (float y, const AutomatableParamInfo& info,
@@ -3601,7 +3601,7 @@ float PlaylistComponent::laneYToValue (float y, const AutomatableParamInfo& info
     const auto top = curveArea.getY() + autoLaneValuePad;
     const auto bottom = curveArea.getBottom() - autoLaneValuePad;
     const auto proportion = juce::jlimit (0.0f, 1.0f, (bottom - y) / std::max (1.0f, bottom - top));
-    return info.minValue + proportion * (info.maxValue - info.minValue);
+    return info.minValue + (info.reversed ? 1.0f - proportion : proportion) * (info.maxValue - info.minValue);
 }
 
 std::optional<model::AutomationPoint> PlaylistComponent::autoPointAt (int row,

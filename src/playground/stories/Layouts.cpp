@@ -87,7 +87,7 @@ namespace
 
             juce::NormalisableRange<float> range() const
             {
-                return { info().start, info().end, info().interval, info().skew };
+                return kernels::knobRangeOf (info());
             }
 
             TableParameters& owner;

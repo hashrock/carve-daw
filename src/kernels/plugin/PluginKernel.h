@@ -73,7 +73,25 @@ struct ParameterInfo
 
     juce::String (*toText) (float);
     float (*fromText) (const juce::String&);
+
+    // Stored so that a smaller value does more (the Compressor's ratio, kept
+    // as its inverse): a knob and an automation lane run from `end` up to
+    // `start`, so that up is still more. What is stored does not change.
+    bool reversed = false;
 };
+
+// Where a value sits on a knob, 0 to 1, and back.
+inline juce::NormalisableRange<float> knobRangeOf (const ParameterInfo& info)
+{
+    const juce::NormalisableRange<float> range (info.start, info.end, info.interval, info.skew);
+    if (! info.reversed)
+        return range;
+
+    return { info.start, info.end,
+             [range] (float, float, float position) { return range.convertFrom0to1 (1.0f - position); },
+             [range] (float, float, float value) { return 1.0f - range.convertTo0to1 (value); },
+             [range] (float, float, float value) { return range.snapToLegalValue (value); } };
+}
 
 // What prepare() is told: the rate and the most samples one block will have,
 // and each parameter's value then (in the order of K::parameters), for a

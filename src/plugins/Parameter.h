@@ -52,7 +52,7 @@ public:
     // until the sync binds it to the song's tree.
     Parameter (const kernels::ParameterInfo& info, juce::ValueTree ownState)
         : property (info.property), paramID (info.id),
-          valueRange (info.start, info.end, info.interval, info.skew),
+          valueRange (kernels::knobRangeOf (info)),
           name (TRANS (info.name)), defaultValue (info.defaultValue),
           toText (info.toText), fromText (info.fromText), own (std::move (ownState))
     {

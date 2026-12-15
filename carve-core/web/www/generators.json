@@ -14535,6 +14535,7 @@
           "max": 0.949999988079071,
           "interval": 0.0,
           "skew": 1.0,
+          "reversed": true,
           "default": 0.5,
           "text": "2.00 : 1"
         },

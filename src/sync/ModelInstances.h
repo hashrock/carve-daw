@@ -109,6 +109,7 @@ struct AutomatableParameter
 {
     juce::String target, paramId, name;
     float minimum = 0.0f, maximum = 1.0f, current = 0.0f;
+    bool reversed = false;   // kernels::ParameterInfo::reversed
 };
 
 // The generator's instrument's, then each effect's, in chain order; each

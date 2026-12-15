@@ -47,6 +47,8 @@ namespace
             o.getDynamicObject()->setProperty ("max", p.end);
             o.getDynamicObject()->setProperty ("interval", p.interval);
             o.getDynamicObject()->setProperty ("skew", p.skew);
+            if (p.reversed)
+                o.getDynamicObject()->setProperty ("reversed", true);
             o.getDynamicObject()->setProperty ("default", p.defaultValue);
 
             // The value as the app's knob shows it, at the default: the page

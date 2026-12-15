@@ -280,7 +280,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
         result.push_back ({ model::AutomationLane::panTarget, {}, "Pan", -1.0f, 1.0f, 0.0f });
 
         for (const auto& p : sync::automatableParametersOf (song, *generator, " (inst)"))
-            result.push_back ({ p.target, p.paramId, p.name, p.minimum, p.maximum, p.current });
+            result.push_back ({ p.target, p.paramId, p.name, p.minimum, p.maximum, p.current, p.reversed });
 
         return result;
     };

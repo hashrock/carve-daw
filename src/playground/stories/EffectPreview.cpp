@@ -329,7 +329,7 @@ namespace
 
         private:
             const kernels::ParameterInfo& info() const  { return C::Compressor::parameters[index]; }
-            juce::NormalisableRange<float> range() const  { return { info().start, info().end, info().interval, info().skew }; }
+            juce::NormalisableRange<float> range() const  { return kernels::knobRangeOf (info()); }
             CompressorValues& owner;
             size_t index;
         };
