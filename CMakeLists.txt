@@ -421,6 +421,8 @@ set(CARVE_CORE_SOURCES
     src/voice/Arpasing.cpp
     src/voice/EnglishLyric.h
     src/voice/EnglishLyric.cpp
+    src/voice/Korean.h
+    src/voice/Korean.cpp
     src/model/Capture.h
     src/model/Capture.cpp
     src/model/VisualSampler.h
@@ -1582,6 +1584,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
         src/voice/EnglishLyric.cpp
+        src/voice/Korean.cpp
         src/voice/VoiceSynth.cpp
         src/plugins/BreakAnalysis.cpp
         src/plugins/GabberKickDsp.cpp
@@ -1615,6 +1618,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/VoiceSynthTests.cpp
         tests/ArpasingTests.cpp
         tests/EnglishLyricTests.cpp
+        tests/KoreanTests.cpp
         tests/VisualSamplerTests.cpp
         tests/VisualLayerTests.cpp
         tests/SongBundleTests.cpp
@@ -1827,6 +1831,7 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/voice/UtauLayout.cpp
         src/voice/Arpasing.cpp
         src/voice/EnglishLyric.cpp
+        src/voice/Korean.cpp
         src/voice/VocalScore.cpp)
     if(APPLE)
         target_sources(carve-playground PRIVATE src/app/SandboxAccess.mm src/app/SoundLibraryApple.mm)

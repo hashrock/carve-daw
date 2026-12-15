@@ -69,22 +69,23 @@ std::vector<WantedTrigger> wantedTriggersFor (plugins::UtauSinger& singer, const
         const auto links = model::singing::linksOf (placed.size(), [&] (size_t i) { return placed[i].start; },
                                                     [&] (size_t i) { return placed[i].length; });
 
-        // An English bank sings words a recording at a time, and where
-        // each goes depends on the notes around it: placed for the whole
-        // repeat at once (voice::arpasing).
+        // An English or Korean bank sings a note from several recordings,
+        // and where each goes depends on the notes around it: placed for
+        // the whole repeat at once (voice::utau::phonesFor).
         std::vector<voice::arpasing::NotePhones> phones;
 
-        if (const auto bank = singer.getVoicebank(); bank != nullptr && bank->isArpasing())
+        if (const auto bank = singer.getVoicebank(); bank != nullptr && bank->singsPhones())
         {
             std::vector<voice::arpasing::SungNote> sung;
 
             for (const auto& note : placed)
             {
                 const auto startMs = secondsAt (note.start) * 1000.0;
-                sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs, false });
+                sung.push_back ({ note.lyric, startMs, secondsAt (note.start + note.length) * 1000.0 - startMs, false,
+                                 note.pitch });
             }
 
-            phones = model::singing::arpasingPhonesFor (sung, links);
+            phones = model::singing::phonesFor (*bank, sung, links);
         }
 
         for (size_t i = 0; i < placed.size(); ++i)

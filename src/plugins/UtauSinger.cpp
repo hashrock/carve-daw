@@ -228,6 +228,7 @@ std::uint64_t UtauSinger::fingerprintOf (const NoteContext& c)
         {
             mix ((std::uint64_t) p.previous.hashCode64());
             mix ((std::uint64_t) p.symbol.hashCode64());
+            mix ((std::uint64_t) p.alias.hashCode64());
             mixTime (p.anchorMs / 1000.0);
             mix (p.holds ? 1u : 0u);
         };
@@ -415,7 +416,7 @@ UtauSinger::Prepared UtauSinger::prepareAfresh (const NoteContext& note)
             prepared.more.push_back ({ id, layout.vc->startMs() / 1000.0 });
     }
 
-    // An ARPAsing bank's further steps through the word, each on the
+    // An ARPAsing or Korean bank's further steps through the word, each on the
     // note's line where it falls.
     for (const auto& piece : layout.more)
     {

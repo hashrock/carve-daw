@@ -3,6 +3,8 @@
 // pattern is made here; the voicebank is an oto.ini written to a temporary
 // folder (no recordings: the band only reads the timings).
 
+#include <span>
+
 #include "app/PhonemeBand.h"
 #include "app/PianoRollComponent.h"
 #include "app/SingBar.h"
@@ -16,7 +18,9 @@ using app::SingBar;
 
 namespace
 {
+    using carve::playground::hangulLine;
     using carve::playground::makeBank;
+    using carve::playground::makeKoreanBank;
     using carve::playground::sakura;
 
     //==========================================================================
@@ -28,7 +32,7 @@ namespace
     public:
         struct Options
         {
-            bool notes = true, lyrics = false, sings = false, band = false, cvvc = false;
+            bool notes = true, lyrics = false, sings = false, band = false, cvvc = false, korean = false;
             bool selectAll = false, selectOne = false, drums = false;
             bool nudge = false;   // the selection then moved by the keys: Shift+Down, then Right twice
             int width = 900, height = 420;
@@ -54,7 +58,7 @@ namespace
                 }
                 else
                 {
-                    for (auto& n : sakura)
+                    for (auto& n : options.korean ? std::span<const carve::playground::SungNote> (hangulLine) : sakura)
                     {
                         auto note = pattern->addNote (n.start, n.length, n.pitch, 100, nullptr);
 
@@ -71,6 +75,9 @@ namespace
                                    { 46, { "Open Hat", false } }, { 49, { "Crash" } } });
 
             roll.setShowsLyrics (options.lyrics);
+
+            if (options.korean)
+                roll.setLyricReading (voice::lyrics::Reading::korean);
 
             if (options.sings)
                 roll.setSingingVoice ([] { return std::optional<PianoRollComponent::SingingVoice> (
@@ -96,7 +103,7 @@ namespace
 
             if (options.band)
             {
-                bank = makeBank (options.cvvc);
+                bank = options.korean ? makeKoreanBank() : makeBank (options.cvvc);
                 band.setBankSource ([b = bank] { return b; });
                 addAndMakeVisible (band);
             }
@@ -161,6 +168,7 @@ CARVE_STORY ("Singer", "PhonemeBand")
 {
     story.add ("CV bank", roll ({ .lyrics = true, .sings = true, .band = true, .height = 260 }));
     story.add ("CVVC bank", roll ({ .lyrics = true, .sings = true, .band = true, .cvvc = true, .height = 260 }));
+    story.add ("Korean bank", roll ({ .lyrics = true, .sings = true, .band = true, .korean = true, .height = 260 }));
     story.add ("One note selected", roll ({ .lyrics = true, .sings = true, .band = true, .selectOne = true, .height = 260 }));
     story.add ("No lyrics", roll ({ .band = true, .height = 260 }));
     story.add ("Narrow", roll ({ .lyrics = true, .sings = true, .band = true, .width = 360, .height = 260 }));

@@ -44,6 +44,11 @@ struct Phone
     double anchorMs = 0.0;
     bool holds = false;              // a "+~" note: the vowel before it, held on from its middle
 
+    // A Korean bank's (voice::korean): the recording by its name in the
+    // oto.ini, less the register's prefix and suffix. Empty for an English
+    // bank's, which is found by its two sounds.
+    juce::String alias = {};
+
     bool operator== (const Phone&) const = default;
 };
 
@@ -64,7 +69,20 @@ struct SungNote
     juce::String lyric;
     double startMs = 0.0, lengthMs = 0.0;
     bool followsOn = false;          // straight after the note before it (model::singing::followsOn)
+    int midiNote = 60;               // the register a bank with a prefix.map sings it from
 };
+
+// A recording on the timeline the notes are on, and the note it is part of.
+struct PlacedPhone
+{
+    Phone phone;                     // anchorMs is set by giveToNotes
+    size_t owner = 0;
+    double timeMs = 0.0;
+};
+
+// One phrase's recordings, in time order, each handed to its note with the
+// ones either side.
+void giveToNotes (const std::vector<PlacedPhone>&, const std::vector<SungNote>&, std::vector<NotePhones>&);
 
 // Every note's recordings, the notes in singing order.
 std::vector<NotePhones> phonesFor (const std::vector<SungNote>&);

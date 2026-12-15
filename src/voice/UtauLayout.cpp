@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "Korean.h"
 #include "LyricText.h"
 
 namespace carve::voice::utau
@@ -98,7 +99,8 @@ namespace
 
     const OtoEntry* entryFor (const Voicebank& bank, const arpasing::Phone& phone, int midi, OtoEntry& held)
     {
-        const auto* entry = bank.resolveDiphone (phone.previous, phone.symbol, midi);
+        const auto* entry = phone.alias.isNotEmpty() ? bank.lookupAt (phone.alias, midi)
+                                                     : bank.resolveDiphone (phone.previous, phone.symbol, midi);
 
         if (entry == nullptr || ! phone.holds)
             return entry;
@@ -107,7 +109,7 @@ namespace
         return &held;
     }
 
-    // An ARPAsing bank's note: each recording placed with its preutterance
+    // An ARPAsing or Korean bank's note: each recording placed with its preutterance
     // point on its phone's anchor, shortened by UTAU's rule against the one
     // before, and ending under the head of the one after.
     Layout layoutPhones (const Voicebank& bank, const NoteInput& note)
@@ -181,6 +183,11 @@ namespace
         layout.more.assign (parts.begin() + 1, parts.end());
         return layout;
     }
+}
+
+std::vector<arpasing::NotePhones> phonesFor (const Voicebank& bank, const std::vector<arpasing::SungNote>& notes)
+{
+    return bank.isKoreanCvvc() ? korean::phonesFor (bank, notes) : arpasing::phonesFor (notes);
 }
 
 Layout layoutNote (const Voicebank& bank, const NoteInput& note)

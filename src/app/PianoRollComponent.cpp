@@ -809,7 +809,7 @@ std::vector<juce::ValueTree> PianoRollComponent::findSilentNotes() const
 
     const auto ordered = model::singing::inSingingOrder (pattern->getNotes());
     const auto links = model::singing::linksOf (ordered);
-    const auto& defaultLyric = model::Note::getDefaultLyric();
+    const auto defaultLyric = voice::lyrics::getDefaultLyric (lyricReading);
 
     // model::singing::previousLyricOf's rule, over the lyrics as shown: a
     // preview's lyric is checked against the preview's lyric before it.
@@ -929,7 +929,7 @@ void PianoRollComponent::applyLyrics (const std::vector<juce::ValueTree>& notes,
 
         // A note with no lyric already sings the default: writing it in
         // would change the song for nothing.
-        if (lyric == note.getLyric() || (note.getLyric().isEmpty() && lyric == model::Note::getDefaultLyric()))
+        if (lyric == note.getLyric() || (note.getLyric().isEmpty() && lyric == voice::lyrics::getDefaultLyric (lyricReading)))
             continue;
 
         note.setLyric (lyric, &undoManager);
@@ -945,7 +945,7 @@ void PianoRollComponent::updateLyricEditorColour()
 
     const auto text = lyricEditor->getText().trim();
     const auto sings = ! lyricCheck
-                        || lyricCheck (text.isNotEmpty() ? text : model::Note::getDefaultLyric(),
+                        || lyricCheck (text.isNotEmpty() ? text : voice::lyrics::getDefaultLyric (lyricReading),
                                        lyricNotePrevious, model::Note (lyricNote).getPitch());
 
     lyricEditor->applyColourToAllText (sings ? juce::Colours::white : juce::Colour (0xffff8a7a));
@@ -984,7 +984,7 @@ void PianoRollComponent::beginLyricEdit (const model::Note& note)
     lyricEditor = std::make_unique<LyricEditor>();
     lyricEditor->setFont (uiFont (fonts::small));
     lyricEditor->setText (note.getLyric(), juce::dontSendNotification);
-    lyricEditor->setTextToShowWhenEmpty (model::Note::getDefaultLyric(), juce::Colour (0xff6e6e78));
+    lyricEditor->setTextToShowWhenEmpty (voice::lyrics::getDefaultLyric (lyricReading), juce::Colour (0xff6e6e78));
     lyricEditor->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1c1c20));
     lyricEditor->setColour (juce::TextEditor::outlineColourId, juce::Colours::white);
     lyricEditor->setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::white);
@@ -2184,7 +2184,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
                     g.setColour (juce::Colour (0xffff8a7a).withAlpha (lyric.isNotEmpty() ? 1.0f : 0.6f));
                 else
                     g.setColour (juce::Colours::black.withAlpha (lyric.isNotEmpty() ? 0.85f : 0.35f));
-                g.drawText (lyric.isNotEmpty() ? lyric : model::Note::getDefaultLyric(),
+                g.drawText (lyric.isNotEmpty() ? lyric : voice::lyrics::getDefaultLyric (lyricReading),
                             r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
             }
         }

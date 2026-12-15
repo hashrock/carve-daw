@@ -88,7 +88,9 @@ juce::StringArray lyricsToTry (const juce::String& otoText)
                                juce::String (juce::CharPointer_UTF8 ("\xe3\x81\x8b")),         // か
                                juce::String (juce::CharPointer_UTF8 ("- \xe3\x81\x8b")),       // - か
                                juce::String (juce::CharPointer_UTF8 ("a \xe3\x81\x8b")),       // a か
-                               "hh ah", "- hh", "hello", "+~" };
+                               "hh ah", "- hh", "hello", "+~",
+                               juce::String (juce::CharPointer_UTF8 ("\xea\xb0\x95")),         // 강
+                               juce::String (juce::CharPointer_UTF8 ("\xec\x9d\x98\xea\xb0\x80")) };   // 의가
 
     for (const auto& line : juce::StringArray::fromLines (otoText))
     {
@@ -168,9 +170,9 @@ extern "C" int LLVMFuzzerTestOneInput (const std::uint8_t* data, size_t size)
         note.nextPitch = 62;
         note.nextStartMs = note.lengthMs;
 
-        if (bank->isArpasing())
+        if (bank->singsPhones())
         {
-            const auto placed = voice::arpasing::phonesFor ({ { previous, 0.0, 200.0, false },
+            const auto placed = voice::utau::phonesFor (*bank, { { previous, 0.0, 200.0, false },
                                                               { lyric, 200.0, note.lengthMs, true },
                                                               { next, 200.0 + note.lengthMs, 300.0, true } });
 

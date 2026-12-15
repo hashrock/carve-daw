@@ -26,6 +26,9 @@
 //              (twin-kle). A "+" in the text is a note too, which holds
 //              the syllable before it on over one more; so are "+~" and "+*",
 //              which hold the vowel before them (voice::english::shareOut).
+//   korean     a note per Hangul syllable, as written. A "-" (or "+", "~", a
+//              long mark) is a note too, which holds the one before it on
+//              (see voice::korean). Letters are a note as typed, a word a note.
 //
 // Everywhere: spaces and punctuation separate but are not notes, and
 // [anything] is exactly one note with exactly that lyric -- a voicebank alias
@@ -43,8 +46,12 @@ enum class Reading
 {
     voicebank,
     modelled,
-    english
+    english,
+    korean
 };
+
+// The same, as it is written for who sings it: a Korean bank's 아.
+juce::String getDefaultLyric (Reading);
 
 // The text, cut into one lyric per note in singing order.
 std::vector<juce::String> split (const juce::String& text, Reading);
@@ -58,7 +65,7 @@ struct Sung
 };
 
 // The notes as text that split reads back as the same lyrics, a phrase a
-// line. A note with no lyric is written as what it sings: あ, or [] for the
+// line. A note with no lyric is written as what it sings: あ (아), or [] for the
 // English singer, whose default has no spelling.
 juce::String join (const std::vector<Sung>&, Reading);
 

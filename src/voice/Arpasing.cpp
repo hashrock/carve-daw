@@ -42,6 +42,30 @@ juce::StringArray symbolsOf (const juce::String& lyricIn)
     return symbols;
 }
 
+void giveToNotes (const std::vector<PlacedPhone>& placed, const std::vector<SungNote>& notes, std::vector<NotePhones>& result)
+{
+    for (size_t k = 0; k < placed.size(); ++k)
+    {
+        const auto owner = placed[k].owner;
+        auto relative = [&] (const PlacedPhone& item)
+        {
+            auto phone = item.phone;
+            phone.anchorMs = item.timeMs - notes[owner].startMs;
+            return phone;
+        };
+
+        auto& out = result[owner];
+
+        if (out.phones.empty() && k > 0)
+            out.before = relative (placed[k - 1]);
+
+        out.phones.push_back (relative (placed[k]));
+
+        if (k + 1 < placed.size() && placed[k + 1].owner != owner)
+            out.after = relative (placed[k + 1]);
+    }
+}
+
 std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
 {
     const auto count = notes.size();
@@ -228,26 +252,12 @@ std::vector<NotePhones> phonesFor (const std::vector<SungNote>& notes)
             r = b;
         }
 
-        for (size_t k = 0; k < items.size(); ++k)
-        {
-            const auto owner = (size_t) items[k].owner;
-            auto relative = [&] (const Item& item)
-            {
-                auto phone = item.phone;
-                phone.anchorMs = item.timeMs - notes[owner].startMs;
-                return phone;
-            };
+        std::vector<PlacedPhone> placed;
 
-            auto& out = result[owner];
+        for (const auto& item : items)
+            placed.push_back ({ item.phone, (size_t) item.owner, item.timeMs });
 
-            if (out.phones.empty() && k > 0)
-                out.before = relative (items[k - 1]);
-
-            out.phones.push_back (relative (items[k]));
-
-            if (k + 1 < items.size() && (size_t) items[k + 1].owner != owner)
-                out.after = relative (items[k + 1]);
-        }
+        giveToNotes (placed, notes, result);
     }
 
     return result;

@@ -16,4 +16,10 @@ namespace carve::test
 // nothing; 0 otherwise. Run by carve-render --sing-english.
 int runEnglishSinging (RenderSong render, const juce::File& wav, const juce::String& lyrics);
 
+// The same with a UTAU voicebank of any language, its lyrics cut as the
+// Lyrics box would for that bank, and the recordings each note is sung from
+// (voice::utau::layoutNote) in place of the sounds. Run by carve-render
+// --sing-utau.
+int runUtauSinging (RenderSong render, const juce::File& voicebank, const juce::File& wav, const juce::String& lyrics);
+
 }

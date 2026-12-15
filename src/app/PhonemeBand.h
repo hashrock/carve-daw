@@ -100,7 +100,7 @@ private:
     float originX() const;
     // The note whose sound is at a point, and where that sound is drawn.
     std::optional<std::pair<juce::ValueTree, juce::Rectangle<float>>> soundAt (juce::Point<float>) const;
-    // An English bank's recordings for every note (voice::arpasing), as
+    // An English or Korean bank's recordings for every note (voice::utau::phonesFor), as
     // the sync places them; empty for any other bank.
     std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank&, const std::vector<model::Note>& ordered,
                                                         const std::vector<model::singing::Link>& links) const;

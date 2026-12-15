@@ -140,8 +140,8 @@ public:
         // sung into a note higher than the one before.
         std::optional<int> pitchBefore, pitchAfter;
 
-        // An ARPAsing bank's recordings for the note (voice::arpasing),
-        // in place of the lyrics: the sync places them over the whole part.
+        // An ARPAsing or Korean bank's recordings for the note
+        // (voice::utau::phonesFor), in place of the lyrics: the sync places them over the whole part.
         std::optional<voice::arpasing::NotePhones> phones;
 
         // The pitch drawn by hand (Pattern::Controller::singPitch), in

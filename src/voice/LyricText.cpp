@@ -2,6 +2,7 @@
 
 #include "Voicebank.h"
 #include "EnglishLyric.h"
+#include "Korean.h"
 #include "VocalScore.h"
 
 namespace carve::voice::lyrics
@@ -102,6 +103,9 @@ namespace
                     continue;
                 }
 
+                if (reading == Reading::korean && hangul (text, i))
+                    continue;
+
                 if (isAsciiLetter (c))
                 {
                     romaji (text, i);
@@ -122,6 +126,30 @@ namespace
         }
 
     private:
+        // A syllable, its conjoining jamo composed (what macOS copies out of
+        // a file name), or a mark that holds one: a note each.
+        bool hangul (const juce::String& text, int& i)
+        {
+            const auto isJamo = [&] (int at) { return at < text.length() && text[at] >= 0x1100 && text[at] <= 0x11ff; };
+            const auto isLead = isJamo (i) && text[i] < 0x1160;
+            auto end = i + 1;
+
+            while (isJamo (end) && text[end] >= 0x1160)
+                ++end;
+
+            const auto written = text.substring (i, end);
+
+            if (korean::isExtender (written))
+                unit (written);
+            else if (const auto read = korean::syllablesOf (written); read.size() == 1 && (isLead || text[i] >= 0xac00))
+                unit (korean::toHangul (read));
+            else
+                return false;
+
+            i = end;
+            return true;
+        }
+
         void unit (const juce::String& s)
         {
             out.push_back (s);
@@ -176,6 +204,9 @@ namespace
                 run += juce::String::charToString (juce::CharacterFunctions::toLowerCase (c));
                 ++i;
             }
+
+            if (reading == Reading::korean)
+                return unit (run);   // a syllable romanised, or an alias
 
             const auto spelled = romajiToKana (run);
 
@@ -289,7 +320,7 @@ namespace
         if (trimmed.isNotEmpty() || reading == Reading::english)
             return trimmed;
 
-        return getDefaultLyric();
+        return getDefaultLyric (reading);
     }
 
     juce::String bracketed (const juce::String& lyric)  { return "[" + lyric + "]"; }
@@ -395,6 +426,11 @@ namespace
 
         return text;
     }
+}
+
+juce::String getDefaultLyric (Reading reading)
+{
+    return reading == Reading::korean ? u8 ("\xec\x95\x84") : getDefaultLyric();   // 아
 }
 
 std::vector<juce::String> split (const juce::String& text, Reading reading)

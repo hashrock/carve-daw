@@ -47,7 +47,7 @@ struct NoteInput
     double nextStartMs = 0.0;
     Timing nextTiming;
 
-    // For an ARPAsing bank, the note's recordings as arpasing::phonesFor
+    // For a bank that singsPhones(), the note's recordings as phonesFor
     // places them -- which takes the place of the lyrics above. The note's
     // own timing adjusts the first; the consonant's length, all of them.
     std::optional<arpasing::NotePhones> phones;
@@ -99,13 +99,17 @@ struct Layout
 {
     std::optional<Part> main;            // nothing: the bank cannot sing the lyric
     std::optional<Part> vc;              // a CVVC bank's VC into the next note's consonant
-    std::vector<Part> more;              // an ARPAsing bank's: the note's recordings after main
+    std::vector<Part> more;              // an ARPAsing or Korean bank's: the note's recordings after main
 };
 
 // The lyric a note sings: its own, or the default for one left blank.
 juce::String lyricOrDefault (const juce::String&);
 
 Layout layoutNote (const Voicebank&, const NoteInput&);
+
+// Every note's recordings for a bank that singsPhones(), the notes in singing
+// order: an English one's (voice::arpasing) or a Korean one's (voice::korean).
+std::vector<arpasing::NotePhones> phonesFor (const Voicebank&, const std::vector<arpasing::SungNote>&);
 
 // A note left to fade with nothing after it does so over this long, at most
 // half the note; one with nothing before it fades in over attackMs.

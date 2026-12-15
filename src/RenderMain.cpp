@@ -125,6 +125,9 @@ void printUsage()
                  "  carve-render --sing-english <out.wav> \"<lyrics>\"\n"
                  "        sing English lyrics with Modelled Voice (EN), print where each sound falls,\n"
                  "        and write the song beside the WAV as .carve (see tests/EnglishSinging.cpp)\n"
+                 "  carve-render --sing-utau <voicebank folder> <out.wav> \"<lyrics>\"\n"
+                 "        the same with a UTAU voicebank, Japanese, English or Korean, printing the\n"
+                 "        recordings each note is sung from (see tests/EnglishSinging.cpp)\n"
                  "  carve-render --analyse-wavetables <folder>\n"
                  "        measure how each factory wavetable changes along Position, and render a sweep\n"
                  "        and a velocity run of each, with report.html (see tests/WavetableAnalysis.cpp)\n"
@@ -658,6 +661,7 @@ int main (int argc, char* argv[])
                            : args[0] == "--plugin-demo" || args[0] == "--sample"     ? 3
                            : args[0] == "--check-utau-resynthesis"                  ? 2
                            : args[0] == "--sing-english"                            ? 3
+                           : args[0] == "--sing-utau"                               ? 4
                            : args[0] == "--analyse-wavetables"                      ? 2
                            : args[0] == "--dump-web-generators"                     ? 2
                            : args[0] == "--check-video"                             ? 2
@@ -811,6 +815,14 @@ int main (int argc, char* argv[])
             return renderSongToWav (song, file) == 0;
         });
     }
+
+    if (args[0] == "--sing-utau")
+        return carve::test::runUtauSinging ([] (const carve::model::Song& song, const juce::File& file,
+                                                       double sampleRate)
+        {
+            const juce::ScopedValueSetter<double> rate (renderSampleRate, sampleRate);
+            return renderSongToWav (song, file) == 0;
+        }, resolveFile (args[1]), resolveFile (args[2]), args[3]);
 
     if (args[0] == "--sing-english")
         return carve::test::runEnglishSinging ([] (const carve::model::Song& song, const juce::File& file,

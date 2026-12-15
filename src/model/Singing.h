@@ -11,6 +11,7 @@
 #include "SongModel.h"
 #include "voice/Arpasing.h"
 #include "voice/SungPitch.h"
+#include "voice/UtauLayout.h"
 
 // How a singing generator reads a pattern: in what order its notes are sung,
 // and which of them carry straight on from the one before. One definition,
@@ -128,12 +129,13 @@ inline juce::String previousLyricOf (const std::vector<Note>& ordered, size_t in
     return previousLyricOf (ordered, linksOf (ordered), index);
 }
 
-// What an English (ARPAsing) bank sings on each note, given `sung` in singing
-// order and `links` for the same notes. The line's words are placed together,
-// as voice::arpasing::phonesFor places a phrase; a note under the line is a
-// word on its own. Each note's followsOn is taken from `links`.
-inline std::vector<voice::arpasing::NotePhones> arpasingPhonesFor (const std::vector<voice::arpasing::SungNote>& sung,
-                                                                   const std::vector<Link>& links)
+// What each note sings, given `sung` in singing order, `links` for the same
+// notes, and `phonesOf`, which places a phrase's recordings. The line's words
+// are placed together; a note under the line is a word on its own. Each
+// note's followsOn is taken from `links`.
+template <typename PhonesOf>
+std::vector<voice::arpasing::NotePhones> placePhones (const std::vector<voice::arpasing::SungNote>& sung,
+                                                      const std::vector<Link>& links, PhonesOf&& phonesOf)
 {
     std::vector<voice::arpasing::NotePhones> phones (sung.size());
     std::vector<voice::arpasing::SungNote> line;
@@ -149,18 +151,34 @@ inline std::vector<voice::arpasing::NotePhones> arpasingPhonesFor (const std::ve
             line.push_back (note);
             where.push_back (i);
         }
-        else if (auto alone = voice::arpasing::phonesFor ({ note }); ! alone.empty())
+        else if (auto alone = phonesOf (std::vector<voice::arpasing::SungNote> { note }); ! alone.empty())
         {
             phones[i] = std::move (alone.front());
         }
     }
 
-    const auto placed = voice::arpasing::phonesFor (line);
+    const auto placed = phonesOf (line);
 
     for (size_t k = 0; k < where.size() && k < placed.size(); ++k)
         phones[where[k]] = placed[k];
 
     return phones;
+}
+
+// An English (ARPAsing) bank's, as voice::arpasing::phonesFor places them.
+inline std::vector<voice::arpasing::NotePhones> arpasingPhonesFor (const std::vector<voice::arpasing::SungNote>& sung,
+                                                                   const std::vector<Link>& links)
+{
+    return placePhones (sung, links, [] (const auto& notes) { return voice::arpasing::phonesFor (notes); });
+}
+
+// Whichever way the bank sings (voice::utau::phonesFor): for one that
+// singsPhones().
+inline std::vector<voice::arpasing::NotePhones> phonesFor (const voice::Voicebank& bank,
+                                                           const std::vector<voice::arpasing::SungNote>& sung,
+                                                           const std::vector<Link>& links)
+{
+    return placePhones (sung, links, [&bank] (const auto& notes) { return voice::utau::phonesFor (bank, notes); });
 }
 
 //==============================================================================

@@ -109,6 +109,9 @@ LyricsPanel::LyricsPanel (const juce::String& text, voice::lyrics::Reading readi
     hint.setText (reading == voice::lyrics::Reading::english
                       ? TRANS ("A note a syllable: a word, then + for each syllable after its first. "
                                "Hyphens count them by hand (twin-kle); [ ] puts anything on one note.")
+                      : reading == voice::lyrics::Reading::korean
+                          ? TRANS ("A note a syllable, in Hangul as it is written: sound changes between syllables are sung. "
+                                   "- holds the syllable before it; [ ] puts anything on one note.")
                       : reading == voice::lyrics::Reading::modelled
                           ? withKana (TRANS ("A note a mora; <tsu>, <nn> and <bar> stay on the note before "
                                              "unless a space parts them. [ ] puts anything on one note."))

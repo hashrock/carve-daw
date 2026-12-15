@@ -95,6 +95,7 @@ add_library(carve-fuzz-sources STATIC EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/src/voice/UtauLayout.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/Arpasing.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/EnglishLyric.cpp
+    ${CMAKE_SOURCE_DIR}/src/voice/Korean.cpp
     ${CMAKE_SOURCE_DIR}/src/voice/LyricText.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/GifDecoder.cpp
     ${CMAKE_SOURCE_DIR}/src/visual/Flipbook.cpp)

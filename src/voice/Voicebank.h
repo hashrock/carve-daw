@@ -110,6 +110,18 @@ public:
     // one without, whether it has the diphones.
     bool isArpasing() const   { return arpasing; }
 
+    // A Korean bank of romanised syllables and the steps between them ("geu",
+    // "eu g"), which sings Hangul through voice::korean. Known by its
+    // aliases: the vowels eo and eu are no other language's here.
+    bool isKoreanCvvc() const   { return korean; }
+
+    // Either: the notes are sung from recordings placed over the whole phrase
+    // (utau::phonesFor), not one found for each lyric.
+    bool singsPhones() const   { return arpasing || korean; }
+
+    // An alias in the note's register (prefix.map), or without one.
+    const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
+
     // The recording for the step from `previous` into `symbol` (ARPAbet;
     // "-" for silence either side): "previous symbol", then the same with a
     // vowel close to either one in its place, then "- symbol" -- for a step
@@ -117,11 +129,10 @@ public:
     const OtoEntry* resolveDiphone (const juce::String& previous, const juce::String& symbol, int midiNote) const;
 
     // The recording live notes (a keyboard, the piano roll's previews) are
-    // played from: the bank's plain "あ", or failing that its first alias.
+    // played from: the bank's plain "あ" (a Korean one's "a"), or failing that its first alias.
     const OtoEntry* getPreviewEntry() const;
 
 private:
-    const OtoEntry* lookupAt (const juce::String& alias, int midiNote) const;
     const OtoEntry* resolveAsWritten (const juce::String& lyric, const juce::String& previousLyric, int midiNote) const;
     void addOto (const juce::File& otoFile);
     void readPrefixMap (const juce::File&);
@@ -135,7 +146,7 @@ private:
     static juce::String signatureOf (const juce::Array<juce::File>& otoFiles);
 
     juce::String signature;   // every oto.ini's path and time, to tell a changed bank
-    bool arpasing = false;
+    bool arpasing = false, korean = false;
 };
 
 // Hiragana for a lyric typed in romaji ("ka" -> か, "kya" -> きゃ, "nn" ->

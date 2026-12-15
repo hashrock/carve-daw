@@ -659,6 +659,14 @@ std::shared_ptr<const Voicebank> Voicebank::load (const juce::File& folderToLoad
 
     if (bank->arpasing)
         bank->limitDiphonesToTheirSounds();
+    else
+        for (const auto midi : { 48, 55, 60, 67, 72 })
+        {
+            auto has = [&] (const char* alias) { return bank->lookupAt (alias, midi) != nullptr; };
+
+            if (has ("geu") && has ("geo") && has ("eu g") && has ("eo g"))
+                bank->korean = true;
+        }
 
     error = {};
     return bank;
@@ -878,6 +886,11 @@ const OtoEntry* Voicebank::resolveVC (const juce::String& lyricIn, const juce::S
 
 const OtoEntry* Voicebank::getPreviewEntry() const
 {
+    if (korean)
+        for (const auto* alias : { "a", "- a" })
+            if (auto* entry = lookupAt (alias, 60))
+                return entry;
+
     if (auto* entry = resolve (juce::String (juce::CharPointer_UTF8 ("\xe3\x81\x82")), {}, 60))   // あ
         return entry;
 

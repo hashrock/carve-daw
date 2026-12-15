@@ -12,6 +12,7 @@
 #include "plugins/InstrumentData.h"
 #include "plugins/InstrumentTargets.h"
 #include "voice/Arpasing.h"
+#include "voice/Korean.h"
 #include "voice/VocalScore.h"
 
 namespace carve::app
@@ -813,11 +814,13 @@ void GeneratorWindow::updatePatterns (const std::optional<model::Generator>& gen
     instrumentView.refresh (generator, selectedPatternId);
     rollContent.setDrumMap (buildDrumMap (generator));
     rollContent.setShowsLyrics (generator && generator->singsLyrics());
-    // A singer on an English (ARPAsing) bank reads lyrics as words too.
-    const auto englishBank = generator && generator->isUtau()
-                             && voicebankWithDictionary (generator->getVoicebankFolder()) != nullptr
-                             && voicebankAt (generator->getVoicebankFolder())->isArpasing();
+    // A singer on an English (ARPAsing) bank reads lyrics as words too, and
+    // one on a Korean bank as Hangul.
+    const auto bank = generator && generator->isUtau() ? voicebankWithDictionary (generator->getVoicebankFolder()) : nullptr;
+    const auto englishBank = bank != nullptr && bank->isArpasing();
+    const auto koreanBank = bank != nullptr && bank->isKoreanCvvc();
     rollContent.setLyricReading (generator && (generator->isEnglishVocalModel() || englishBank) ? voice::lyrics::Reading::english
+                                 : koreanBank                                  ? voice::lyrics::Reading::korean
                                  : generator && generator->isVocalModel()      ? voice::lyrics::Reading::modelled
                                                                                 : voice::lyrics::Reading::voicebank);
     rollContent.setShowsPlayModes (generator && generator->readsPlayModes());
@@ -896,6 +899,12 @@ PianoRollComponent::LyricCheck GeneratorWindow::lyricCheckFor (const std::option
         {
             const auto text = lyric == model::Note::getDefaultLyric() ? juce::String() : lyric;
             return voice::arpasing::isExtender (text) || ! voice::arpasing::symbolsOf (text).isEmpty();
+        };
+
+    if (bank != nullptr && bank->isKoreanCvvc())
+        return [bank] (const juce::String& lyric, const juce::String&, int pitch)
+        {
+            return voice::korean::sings (*bank, lyric, pitch);
         };
 
     return [bank] (const juce::String& lyric, const juce::String& previousLyric, int pitch)

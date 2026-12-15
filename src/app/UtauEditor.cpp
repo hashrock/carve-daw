@@ -384,15 +384,16 @@ int UtauEditor::countSilentNotes (const voice::Voicebank* bank) const
 
     // An English bank sings words, not recordings named by the lyric: a
     // note is silent when voice::arpasing gives it nothing to sing -- a
-    // word the dictionary lacks, or a "+" with no word before it.
-    if (bank->isArpasing())
+    // word the dictionary lacks, or a "+" with no word before it. A Korean
+    // one's Hangul goes the same way (voice::korean).
+    if (bank->singsPhones())
     {
         std::vector<voice::arpasing::SungNote> sung;
 
         for (const auto& note : ordered)
-            sung.push_back ({ note.getLyric(), note.getStart(), note.getLength(), false });
+            sung.push_back ({ note.getLyric(), note.getStart(), note.getLength(), false, note.getPitch() });
 
-        for (const auto& phones : model::singing::arpasingPhonesFor (sung, links))
+        for (const auto& phones : model::singing::phonesFor (*bank, sung, links))
             if (phones.phones.empty())
                 ++silent;
 

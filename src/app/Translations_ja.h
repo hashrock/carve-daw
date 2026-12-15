@@ -715,6 +715,7 @@ R"ja(
 "the <notes> selected" = "選択した <notes>"
 "<notes> from the selected one" = "選択したノートから <notes>"
 "all <notes>" = "全 <notes>"
+"A note a syllable, in Hangul as it is written: sound changes between syllables are sung. - holds the syllable before it; [ ] puts anything on one note." = "ハングル 1 文字で 1 ノート。つづりのまま書けば、前後の文字との音の変化もそのとおりに歌う。- は前の音を伸ばす。[ ] で囲むと 1 ノート。"
 "A note a syllable: a word, then + for each syllable after its first. Hyphens count them by hand (twin-kle); [ ] puts anything on one note." = "1 音節で 1 ノート。単語のあと、2 音節目から 1 つごとに + を付ける。ハイフンでも区切れる (twin-kle)。[ ] で囲むと 1 ノート。"
 "A note a mora; <tsu>, <nn> and <bar> stay on the note before unless a space parts them. [ ] puts anything on one note." = "1 モーラで 1 ノート。<tsu>・<nn>・<bar> はスペースで区切らない限り前のノートに付く。[ ] で囲むと 1 ノート。"
 "A note a mora, <tsu>, <nn> and <bar> each their own. Spaces part but are not notes; [ ] puts anything on one note." = "1 モーラで 1 ノート。<tsu>・<nn>・<bar> もそれぞれ 1 ノート。スペースは区切るだけ。[ ] で囲むと 1 ノート。"

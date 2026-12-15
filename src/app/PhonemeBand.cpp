@@ -59,16 +59,16 @@ std::vector<voice::arpasing::NotePhones> PhonemeBand::phonesFor (const voice::Vo
                                                                   const std::vector<model::Note>& ordered,
                                                                   const std::vector<model::singing::Link>& links) const
 {
-    if (! bank.isArpasing())
+    if (! bank.singsPhones())
         return {};
 
     const auto mpb = roll.getMsPerBeat();
     std::vector<voice::arpasing::SungNote> sung;
 
     for (const auto& note : ordered)
-        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb, false });
+        sung.push_back ({ note.getLyric(), note.getStart() * mpb, note.getLength() * mpb, false, note.getPitch() });
 
-    return model::singing::arpasingPhonesFor (sung, links);
+    return model::singing::phonesFor (bank, sung, links);
 }
 
 voice::utau::NoteInput PhonemeBand::inputFor (const std::vector<model::Note>& ordered,
@@ -135,13 +135,13 @@ std::vector<PhonemeBand::Shown> PhonemeBand::layOut() const
         const auto layout = voice::utau::layoutNote (*bank, inputFor (ordered, links, i, phones));
         const auto start = ordered[i].getStart();
 
-        // An English step's alias is its two sounds and the register's
+        // An English or Korean step's alias is its two sounds and the register's
         // suffix from prefix.map ("hh ahA3"): the sounds are what is shown.
-        auto labelOf = [english = bank->isArpasing()] (const voice::utau::Part& part)
+        auto labelOf = [steps = bank->singsPhones()] (const voice::utau::Part& part)
         {
             auto alias = part.entry.alias;
 
-            if (english)
+            if (steps)
                 for (int length = 3; length >= 2; --length)
                     if (alias.length() > length && juce::CharacterFunctions::isUpperCase (alias[alias.length() - length])
                          && voice::midiNoteFromName (alias.getLastCharacters (length)) >= 0)
