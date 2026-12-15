@@ -2762,6 +2762,9 @@ void MainComponent::timerCallback()
     const auto songBeat = sync::TempoMap (song).beatAt (position);
 
     playlist.setPlayheadBeats (songBeat);
+
+    const bool follow = transportBar->isFollowingPlayhead() && transportBar->getTransport().isPlaying();
+    playlist.followPlayhead (follow);
     updateReferencePlayer();
     updateUnsavedState();
 
@@ -2776,7 +2779,7 @@ void MainComponent::timerCallback()
     updateEmptyHint();
 
     if (generatorWindow != nullptr)
-        generatorWindow->setPlayheadPatternBeat (patternBeatOfPlayhead (songBeat));
+        generatorWindow->setPlayheadPatternBeat (patternBeatOfPlayhead (songBeat), follow);
 }
 
 void MainComponent::resized()

@@ -13,6 +13,7 @@
 #include "Fonts.h"
 #include "ActionBar.h"
 #include "IconButton.h"
+#include "PlayheadFollower.h"
 #include "PianoRollComponent.h"
 #include "PianoRollRuler.h"
 #include "PianoRollVelocityLane.h"
@@ -330,7 +331,9 @@ public:
 
     // Where in this pattern the transport currently is, worked out by the
     // owner from the playlist; nothing while it plays elsewhere.
-    void setPlayheadBeat (std::optional<double> beat);
+    // With `follow` (playing, with following on) the roll scrolls to keep it
+    // on screen.
+    void setPlayheadBeat (std::optional<double> beat, bool follow = false);
 
     // The roll knows nothing about the engine, so whoever does supplies this.
     void setPreviewNoteCallback (std::function<void (int, int)> callback);
@@ -568,6 +571,7 @@ private:
     TechniqueBar techniqueBar;
     SingBar singBar;
     std::unique_ptr<NoteActionBar> noteBar;   // the touch build only
+    PlayheadFollower playheadFollower;
     bool autoScrollPending = true;            // see scrollToContent
     std::optional<juce::Point<int>> autoScrolledTo;
 };

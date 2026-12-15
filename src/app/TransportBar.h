@@ -310,6 +310,12 @@ public:
 
     bool isPatternMode() const  { return playMode.isPatternMode(); }
 
+    // Whether the playlist and the piano roll scroll along with the playhead
+    // while the song plays: the Follow button, on unless it was switched off,
+    // and kept in the app's settings rather than the song -- it is how one
+    // likes to watch, not part of the music.
+    bool isFollowingPlayhead() const  { return followButton.getToggleState(); }
+
     // The switch thrown from elsewhere, telling onPlayModeChanged as a click
     // on it would.
     void setPatternMode (bool on)  { playMode.setPatternMode (on, juce::sendNotification); }
@@ -427,7 +433,8 @@ private:
                stopButton   { "", Icon::stop },
                recordButton { "", Icon::record },
                captureButton { "", Icon::capture },
-               forwardButton { "", Icon::fastForward };
+               forwardButton { "", Icon::fastForward },
+               followButton { "", Icon::followPlayhead };
     NumberDisplay barDisplay { 3 };
     juce::ToggleButton loopCheck { TRANS ("LOOP") };
     NumberDisplay loopStartDisplay { 3 }, loopLengthDisplay { 3 };

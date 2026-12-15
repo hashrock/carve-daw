@@ -262,6 +262,12 @@ void PlaylistComponent::setPlayheadBeats (double beats)
     }
 }
 
+void PlaylistComponent::followPlayhead (bool active)
+{
+    if (auto* viewport = getViewport())
+        followPlayheadIn (*viewport, playheadFollower, active, (int) beatToX (playheadBeats), labelWidth);
+}
+
 void PlaylistComponent::setRack (bool shouldShowRack, std::map<juce::String, juce::String> currentPatterns,
                                  double loopBeats)
 {

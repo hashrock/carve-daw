@@ -1,4 +1,5 @@
 #include "TransportBar.h"
+#include "AppSettings.h"
 #include "FaderTaper.h"
 #include "sync/TempoMap.h"
 #include "base/PerfProbe.h"
@@ -13,6 +14,8 @@ namespace carve::app
 
 namespace
 {
+    constexpr const char* followPlayheadKey = "followPlayhead";
+
     const juce::Colour barBackground (0xff26262c);
     const juce::Colour panelFill (0xff1e1e23);
     const juce::Colour panelEdge (0xff36363d);
@@ -448,6 +451,14 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
     masteringButton.setTooltip (TRANS ("Mastering mode is on: you are hearing the mastering chain. Click to turn it off (Shift+Cmd+M)"));
     masteringButton.onClick = [this] { if (onToggleMastering) onToggleMastering(); };
     addChildComponent (masteringButton);
+
+    followButton.setClickingTogglesState (true);
+    followButton.setToggleState (AppSettings::get().getBoolValue (followPlayheadKey, true), juce::dontSendNotification);
+    followButton.setTooltip (TRANS ("Scroll along with the playhead while playing"));
+    followButton.setTitle (TRANS ("Follow the playhead"));
+    followButton.setColour (juce::TextButton::textColourOnId, accent);
+    followButton.onClick = [this] { AppSettings::get().setValue (followPlayheadKey, followButton.getToggleState()); };
+
     rewindButton.setTooltip (TRANS ("Back a bar"));
     forwardButton.setTooltip (TRANS ("Forward a bar"));
     playButton.setTooltip (TRANS ("Play / pause (Space)"));
@@ -456,7 +467,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
 
     // The top bar's buttons too: next to the document name and each other,
     // a box round every one was more frame than content.
-    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton,
+    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton,
                      &undoButton, &redoButton, &saveButton, &keyboardButton, &propertiesButton,
                      &browserButton, &mixerButton, &videoButton })
         b->setFlat (true);
@@ -466,7 +477,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
 
     // The transport is what the hand goes to most: symbols to match, rather
     // than the toolbar size the button height would give them.
-    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton })
+    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton })
         b->setIconSize (13.5f);
 
     playButton.setIconSize (15.0f);
@@ -542,7 +553,7 @@ TransportBar::TransportBar (model::Song songModel, juce::UndoManager& um)
         addAndMakeVisible (c);
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &playMode, &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton,
+             &playMode, &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton,
              &barDisplay, &bpmDisplay, &loopCheck, &loopStartDisplay, &loopLengthDisplay })
         strip.addAndMakeVisible (c);
 
@@ -962,7 +973,7 @@ namespace
     constexpr int stripHeight = toolStrip::height;
     constexpr int stripButtonHeight = toolStrip::buttonHeight;
     constexpr int transportButtonWidth = forTouch (38, touchTarget::minimum);   // room for a finger: a stop pressed for a record is a lost take
-    constexpr int numTransportButtons = 6;
+    constexpr int numTransportButtons = 7;
     constexpr int stripGap = 10;
     constexpr int captionWidth = 34;    // "BPM", "BAR"
     constexpr int loopCheckWidth = 64;   // at the least: see loopCheckWidthFor
@@ -1147,7 +1158,7 @@ void TransportBar::layOutStrip()
     playMode.setBounds (centred (row (playModeWidth), playModeWidth, stripButtonHeight));
     area.removeFromLeft (stripGap);
 
-    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton })
+    for (auto* b : { &rewindButton, &playButton, &stopButton, &recordButton, &captureButton, &forwardButton, &followButton })
         b->setBounds (centred (row (transportButtonWidth), transportButtonWidth, stripButtonHeight + 2));
 
     if (folded)

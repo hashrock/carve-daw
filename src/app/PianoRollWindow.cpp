@@ -1,4 +1,5 @@
 #include "PianoRollWindow.h"
+#include "TimelineView.h"
 #include "AppSettings.h"
 #include "TextFit.h"
 
@@ -1097,9 +1098,13 @@ void PianoRollContent::setToolbarLead (juce::Component* lead, int width)
     resized();
 }
 
-void PianoRollContent::setPlayheadBeat (std::optional<double> beat)
+void PianoRollContent::setPlayheadBeat (std::optional<double> beat, bool follow)
 {
     pianoRoll.setPlayheadBeat (beat);
+
+    // The key column scrolls away with the notes, so nothing is pinned.
+    followPlayheadIn (viewport, playheadFollower, follow,
+                      beat ? std::optional<int> (pianoRoll.beatToViewX (*beat)) : std::nullopt, 0);
 }
 
 void PianoRollContent::setPreviewNoteCallback (std::function<void (int, int)> callback)

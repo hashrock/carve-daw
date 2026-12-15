@@ -10,6 +10,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "PlayheadFollower.h"
 #include "TouchUi.h"
 #include "ActionBar.h"
 #include "IconButton.h"
@@ -174,6 +175,10 @@ public:
     void setSong (model::Song newSong);
     void setSelection (const juce::String& generatorId, const juce::String& patternId);
     void setPlayheadBeats (double beats);
+
+    // After setPlayheadBeats, once a tick: scrolls to keep the playhead on
+    // screen while `active` (playing, with following on).
+    void followPlayhead (bool active);
 
     // Pattern mode's view: each generator's current pattern (by generator
     // id; a generator with none is absent), looping over loopBeats -- the
@@ -965,6 +970,7 @@ private:
 
     juce::String selectedGeneratorId, selectedPatternId;
     double playheadBeats = 0.0;
+    PlayheadFollower playheadFollower;
     double pixelsPerBeat = defaultPixelsPerBeat;
 
     Tool tool = Tool::paint;

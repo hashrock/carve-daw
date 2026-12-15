@@ -30,7 +30,8 @@ enum class Icon
     eraser, fill, onionSkin, eye, eyeClosed,
     fullScreen, sidePanel,
     paste, settings,
-    selectRectangle, lasso
+    selectRectangle, lasso,
+    followPlayhead
 };
 
 namespace icons
@@ -502,6 +503,18 @@ namespace icons
                 }
                 p = stroked (corners, 0.1f);
                 p.addEllipse (0.3f, 0.3f, 0.4f, 0.4f);
+                break;
+            }
+
+            case Icon::followPlayhead:
+            {
+                // The playhead, and the arrow of the view going after it.
+                p.addRectangle (0.1f, 0.04f, 0.11f, 0.92f);
+                juce::Path shaft;
+                shaft.startNewSubPath (0.36f, 0.5f);
+                shaft.lineTo (0.7f, 0.5f);
+                p.addPath (stroked (shaft, 0.11f));
+                p.addTriangle (0.64f, 0.24f, 0.98f, 0.5f, 0.64f, 0.76f);
                 break;
             }
 

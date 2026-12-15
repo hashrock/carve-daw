@@ -222,7 +222,8 @@ public:
 
     // Where in the edited pattern the transport currently is, or nothing
     // while it plays somewhere this pattern is not placed.
-    void setPlayheadPatternBeat (std::optional<double> beat);
+    // `follow`: the roll scrolls to keep it on screen.
+    void setPlayheadPatternBeat (std::optional<double> beat, bool follow = false);
 
     ~GeneratorWindow() override;
 

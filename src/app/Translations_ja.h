@@ -416,6 +416,8 @@ R"ja(
 "Record MIDI into the playing pattern (Cmd+R)" = "再生中の Pattern に MIDI を録音 (Cmd+R)"
 "Capture: make a pattern of what you just played, recording or not (Shift+Cmd+R)" = "キャプチャ：録音していなくても、今弾いたものから Pattern を作ります (Shift+Cmd+R)"
 "Stop and return to the start" = "停止して先頭に戻る"
+"Scroll along with the playhead while playing" = "再生中、再生位置に合わせて画面をスクロール"
+"Follow the playhead" = "再生位置を追う"
 "Loop the range below, or the whole song" = "下の範囲、または曲全体をループ"
 "Undo (cmd-Z)" = "取り消す (Cmd+Z)"
 "Redo (shift-cmd-Z)" = "やり直す (Shift+Cmd+Z)"

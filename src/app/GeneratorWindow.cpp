@@ -714,9 +714,9 @@ void GeneratorWindow::applySplitSetting()
         setView (GeneratorView::pianoRoll);   // the tab the window opens on
 }
 
-void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat)
+void GeneratorWindow::setPlayheadPatternBeat (std::optional<double> beat, bool follow)
 {
-    rollContent.setPlayheadBeat (beat);
+    rollContent.setPlayheadBeat (beat, follow);
 }
 
 void GeneratorWindow::showTab (Tab tab)

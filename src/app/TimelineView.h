@@ -2,6 +2,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "PlayheadFollower.h"
+
 // Machinery the playlist and the piano roll both need. They are different
 // enough to be separate components -- one shows generators against time, the
 // other pitches against time -- but they zoom identically, and were each
@@ -38,6 +40,24 @@ void zoomAroundAnchor (const juce::Component& view, float anchorX,
     if (viewport != nullptr)
         viewport->setViewPosition (juce::jmax (0, juce::roundToInt (xAtBeat (anchorBeat)) - anchorScreenX),
                                    viewport->getViewPositionY());
+}
+
+// One tick of following the playhead (see PlayheadFollower) for a view inside
+// a viewport. Only sideways: which rows are on show is the user's business.
+inline void followPlayheadIn (juce::Viewport& viewport, PlayheadFollower& follower, bool active,
+                              std::optional<int> playheadX, int pinnedLeft)
+{
+    const auto* content = viewport.getViewedComponent();
+
+    if (content == nullptr)
+        return;
+
+    const PlayheadFollower::View view { viewport.getViewPositionX(), viewport.getMaximumVisibleWidth(),
+                                        content->getWidth(), pinnedLeft };
+    const bool held = juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown();
+
+    if (const auto x = follower.update (active, playheadX, view, held))
+        viewport.setViewPosition (*x, viewport.getViewPositionY());
 }
 
 } // namespace carve::app
