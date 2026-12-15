@@ -20,9 +20,12 @@ namespace
     const juce::Colour reductionColour { 0xffd8584f };
     const juce::Colour overlayColour { 0xff6fb7c9 };
 
-    // What the level axis covers, and the gain reduction's (from the top).
-    constexpr float floorDb = -60.0f;
+    // The gain reduction the top half of the plot covers with all of the
+    // level axis (LevelRange) shown; zoomed in, less, in step with it.
     constexpr float maxReductionDb = 24.0f;
+    // A press of a zoom button, and the buttons' size.
+    constexpr float zoomStep = 1.5f;
+    constexpr int zoomButtonWidth = isTouchUi ? 40 : 24, zoomButtonHeight = isTouchUi ? 32 : 20;
 
     // The dynamics graph's legend, in a row of its own under the seconds.
     constexpr float legendHeight = 16.0f;
@@ -186,6 +189,18 @@ DynamicsPreviewGraph::DynamicsPreviewGraph (PreviewParameters values, std::share
     pinButton.onClick = [this] { pin (pinButton.getToggleState()); };
     addChildComponent (pinButton);
 
+    zoomOutButton.setButtonText (juce::String::charToString (0x2212));
+    zoomOutButton.setTooltip (TRANS ("Show more of the levels"));
+    zoomOutButton.onClick = [this] { zoomLevels (zoomStep); };
+    zoomOutButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    zoomInButton.setButtonText ("+");
+    zoomInButton.setTooltip (TRANS ("Zoom in on the levels"));
+    zoomInButton.onClick = [this] { zoomLevels (1.0f / zoomStep); };
+    zoomInButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    addAndMakeVisible (zoomOutButton);
+    addAndMakeVisible (zoomInButton);
+    updateZoomButtons();
+
     if (source != nullptr)
         source->addChangeListener (this);
     startTimerHz (30);
@@ -209,6 +224,7 @@ void DynamicsPreviewGraph::setPreviewMode (int mode)
     // Worked out again for the view now shown.
     shown = {};
     detail = {};
+    resized();
     recompute();
 }
 
@@ -396,19 +412,79 @@ void DynamicsPreviewGraph::resized()
     const auto area = plotArea();
     pinButton.setBounds (juce::Rectangle<float> (area.getRight() + 12.0f - 64.0f, area.getBottom() + 14.0f, 64.0f, legendHeight)
                              .toNearestInt());
+
+    // In the levels' bottom right corner; the bottom left is where a held
+    // handle is spelled out.
+    auto zoom = levelsArea().toNearestInt().reduced (4).removeFromBottom (zoomButtonHeight);
+    zoomInButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
+    zoomOutButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
+}
+
+juce::Rectangle<float> DynamicsPreviewGraph::levelsArea() const
+{
+    auto area = plotArea();
+    return detailed ? area.removeFromTop (std::round (area.getHeight() * 0.6f)) : area;
 }
 
 float DynamicsPreviewGraph::levelToY (float db) const
 {
-    const auto area = plotArea();
-    return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, area.getBottom(), area.getY());
+    const auto area = levelsArea();
+    // A level over the axis' top runs along it rather than out of sight.
+    return juce::jmap (std::min (LevelRange::topDb, db), levels.low, levels.high, area.getBottom(), area.getY());
+}
+
+float DynamicsPreviewGraph::yToLevel (float y) const
+{
+    const auto area = levelsArea();
+    return juce::jmap (y, area.getBottom(), area.getY(), levels.low, levels.high);
 }
 
 float DynamicsPreviewGraph::reductionToY (float db) const
 {
     const auto area = plotArea();
-    return juce::jmap (juce::jlimit (0.0f, maxReductionDb, db), 0.0f, maxReductionDb, area.getY(),
-                       area.getY() + area.getHeight() * 0.5f);
+    const auto shownDb = maxReductionDb * levels.span() / LevelRange::fullSpanDb;
+    return area.getY() + area.getHeight() * 0.5f * std::max (0.0f, db) / shownDb;
+}
+
+void DynamicsPreviewGraph::paintLevelGrid (juce::Graphics& g) const
+{
+    const auto area = levelsArea();
+    const auto step = levels.gridStep();
+    // Every other label where the window has cut the picture short and
+    // they would run into each other.
+    const auto crowded = area.getHeight() * step / levels.span() < 15.0f;
+    for (auto line = (int) std::floor (levels.high / step); (float) line * step > levels.low + 0.01f; --line)
+    {
+        const auto db = (float) line * step;
+        const auto y = levelToY (db);
+        g.setColour (grid);
+        g.drawHorizontalLine ((int) y, area.getX(), area.getRight());
+        if (crowded && line % 2 != 0)
+            continue;
+        g.setColour (text);
+        g.drawText (juce::String (juce::roundToInt (db)), juce::Rectangle<float> (area.getX() - 26.0f, y - 7.0f, 24.0f, 14.0f),
+                    juce::Justification::centredRight);
+    }
+}
+
+void DynamicsPreviewGraph::zoomLevelsAround (float db, float factor)
+{
+    levels.zoomAround (db, factor);
+    updateZoomButtons();
+    repaint();
+}
+
+void DynamicsPreviewGraph::zoomLevels (float factor)
+{
+    const auto available = handles.isAvailable == nullptr || handles.isAvailable();
+    const auto threshold = available && handles.threshold ? handles.threshold.value() : LevelRange::topDb;
+    zoomLevelsAround (levels.contains (threshold) ? threshold : levels.high, factor);
+}
+
+void DynamicsPreviewGraph::updateZoomButtons()
+{
+    zoomOutButton.setEnabled (! levels.isFull());
+    zoomInButton.setEnabled (! levels.isClosest());
 }
 
 float DynamicsPreviewGraph::timeToX (double seconds) const
@@ -451,20 +527,7 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     const auto area = plotArea();
     g.setFont (uiFont (fonts::small));
 
-    // Every other label where the window has cut the picture short and
-    // they would run into each other.
-    const auto crowded = levelToY (-12.0f) - levelToY (0.0f) < 15.0f;
-    for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
-    {
-        const auto y = levelToY (db);
-        g.setColour (grid);
-        g.drawHorizontalLine ((int) y, area.getX(), area.getRight());
-        if (crowded && juce::roundToInt (db) % 24 != 0)
-            continue;
-        g.setColour (text);
-        g.drawText (juce::String ((int) db), juce::Rectangle<float> (area.getX() - 26.0f, y - 7.0f, 24.0f, 14.0f),
-                    juce::Justification::centredRight);
-    }
+    paintLevelGrid (g);
 
     if (hasWindow && source != nullptr)
         paintBeats (g, *source, area, area, window.fromSeconds, window.toSeconds, window.fromBeat, window.toBeat,
@@ -494,7 +557,7 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         const auto mid = x + 0.5f;
         if (const auto db = peakOver (shown.inputDb, from, to))
         {
-            const auto y = levelToY (*db);
+            const auto y = juce::jlimit (area.getY(), area.getBottom(), levelToY (*db));
             input.addWithoutMerging ({ x, y, 1.0f, area.getBottom() - y });
         }
         // A path's first point starts it (Path::isEmpty stays true until a
@@ -519,6 +582,10 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         }
     }
 
+    // Zoomed in, the lines run out of the plot.
+    g.saveState();
+    g.reduceClipRegion (area.getSmallestIntegerContainer());
+
     // The input, filled up from the floor.
     g.setColour (inputColour);
     g.fillRectList (input);
@@ -536,6 +603,7 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         g.setColour (reductionColour.withAlpha (0.45f));
         g.fillPath (reduction);
     }
+    g.restoreState();
 
     // Where the song is now.
     const auto x = timeToX (playhead);
@@ -567,25 +635,17 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
     // The levels over the difference, the beats and the legend under both.
     const auto area = plotArea();
     auto plots = area;
-    auto levels = plots.removeFromTop (std::round (plots.getHeight() * 0.6f));
+    const auto levelPlot = levelsArea();
+    plots.removeFromTop (levelPlot.getHeight());
     plots.removeFromTop (14.0f);   // the difference's title
     const auto difference = plots;
-    const auto levelY = [levels] (float db)
-    { return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, levels.getBottom(), levels.getY()); };
     const auto differenceY = [difference] (float db)
     {
         return juce::jmap (juce::jlimit (differenceTopDb - differenceSpanDb, differenceTopDb, db),
                            differenceTopDb - differenceSpanDb, differenceTopDb, difference.getBottom(), difference.getY());
     };
 
-    for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
-    {
-        g.setColour (grid);
-        g.drawHorizontalLine ((int) levelY (db), levels.getX(), levels.getRight());
-        g.setColour (text);
-        g.drawText (juce::String ((int) db), juce::Rectangle<float> (levels.getX() - 26.0f, levelY (db) - 7.0f, 24.0f, 14.0f),
-                    juce::Justification::centredRight);
-    }
+    paintLevelGrid (g);
     for (float db : { 12.0f, 0.0f, -12.0f })
     {
         g.setColour (juce::exactlyEqual (db, 0.0f) ? grid.brighter (0.4f) : grid);
@@ -598,11 +658,11 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
     // How to zoom, where it fits beside the title.
     const auto title = TRANS ("Output minus input (dB)");
     g.setColour (text);
-    g.drawText (title, difference.withY (levels.getBottom()).withHeight (14.0f),
+    g.drawText (title, difference.withY (levelPlot.getBottom()).withHeight (14.0f),
                 juce::Justification::centredLeft);
     const auto hint = TRANS ("wheel: zoom, drag: scroll, double-click: reset");
     if (juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), title + "    " + hint) < (int) difference.getWidth())
-        g.drawText (hint, difference.withY (levels.getBottom()).withHeight (14.0f), juce::Justification::centredRight);
+        g.drawText (hint, difference.withY (levelPlot.getBottom()).withHeight (14.0f), juce::Justification::centredRight);
 
     if (source != nullptr)
         paintBeats (g, *source, area, area, viewFrom, viewTo, source->beatAt (viewFrom), source->beatAt (viewTo),
@@ -612,7 +672,7 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
     {
         g.setColour (text);
         const auto status = source != nullptr ? source->getStatus() : juce::String();
-        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), levels,
+        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), levelPlot,
                     juce::Justification::centred);
         return;
     }
@@ -690,7 +750,7 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
                 }
             return count > 0 ? std::optional<float> ((float) (sum / count)) : std::nullopt;
         };
-        const auto toLevel = [&] (std::optional<float> db) { return db ? std::optional<float> (levelY (*db)) : std::nullopt; };
+        const auto toLevel = [this] (std::optional<float> db) { return db ? std::optional<float> (levelToY (*db)) : std::nullopt; };
         const auto toChange = [&] (std::optional<float> db) { return db ? std::optional<float> (differenceY (*db)) : std::nullopt; };
         input.add (mid, toLevel (most (detail.input)));
         output.add (mid, toLevel (most (detail.output)));
@@ -704,7 +764,7 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
     }
 
     g.saveState();
-    g.reduceClipRegion (levels.toNearestInt());
+    g.reduceClipRegion (levelPlot.toNearestInt());
     g.setColour (inputColour.brighter (0.6f));
     g.strokePath (input.path, juce::PathStrokeType (1.2f));
     g.setColour (overlayColour.withAlpha (0.8f));
@@ -727,7 +787,7 @@ void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
     if (const auto x = timeToX (playhead); x >= area.getX() && x <= area.getRight())
     {
         g.setColour (juce::Colours::white.withAlpha (0.7f));
-        g.drawVerticalLine ((int) x, levels.getY(), levels.getBottom());
+        g.drawVerticalLine ((int) x, levelPlot.getY(), levelPlot.getBottom());
         g.drawVerticalLine ((int) x, difference.getY(), difference.getBottom());
     }
 
@@ -762,7 +822,10 @@ PreviewHandle* DynamicsPreviewGraph::handleFor (Grab grab)
 
 float DynamicsPreviewGraph::thresholdY() const
 {
-    return handles.threshold ? levelToY (handles.threshold.value()) : plotArea().getY();
+    // At the plot's edge while the axis is zoomed in elsewhere, to be
+    // dragged back from there.
+    const auto area = plotArea();
+    return handles.threshold ? juce::jlimit (area.getY(), area.getBottom(), levelToY (handles.threshold.value())) : area.getY();
 }
 
 std::pair<double, double> DynamicsPreviewGraph::timeAnchors() const
@@ -864,19 +927,20 @@ void DynamicsPreviewGraph::paintHandles (juce::Graphics& g)
         g.setColour (thresholdColour.withAlpha (on ? 1.0f : 0.8f));
         if (on)
             g.fillRect (juce::Rectangle<float> (area.getX(), y - 1.0f, area.getWidth(), 2.0f));
-        else
+        else if (levels.contains (handles.threshold.value()))
         {
             const float dashes[] { 6.0f, 4.0f };
             g.drawDashedLine ({ area.getX(), y, area.getRight(), y }, dashes, 2, 1.0f);
         }
         // A grip at the right, so the line looks like the thing it is to drag.
         g.fillRoundedRectangle (juce::Rectangle<float> (14.0f, on ? 8.0f : 6.0f).withCentre ({ area.getRight() + 2.0f, y }), 2.0f);
-        // Its value over it at the right, on a backing so the levels under
-        // it do not scramble it.
+        // Its value over it at the right (under it at the plot's top), on a
+        // backing so the levels under it do not scramble it.
         g.setFont (uiFont (fonts::small, juce::Font::bold));
         const auto value = handles.threshold.valueText != nullptr ? handles.threshold.valueText() : juce::String();
         const auto valueWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), value) + 8.0f;
-        const auto label = juce::Rectangle<float> (area.getRight() - 8.0f - valueWidth, y - 17.0f, valueWidth, 15.0f);
+        const auto label = juce::Rectangle<float> (area.getRight() - 8.0f - valueWidth,
+                                                   y - 17.0f >= area.getY() ? y - 17.0f : y + 2.0f, valueWidth, 15.0f);
         g.setColour (background.withAlpha (0.75f));
         g.fillRoundedRectangle (label, 2.0f);
         g.setColour (thresholdColour);
@@ -951,13 +1015,14 @@ void DynamicsPreviewGraph::zoomAround (float x, double factor)
 void DynamicsPreviewGraph::mouseDown (const juce::MouseEvent& e)
 {
     dragFromX = e.position.x;
+    dragFromY = e.position.y;
     dragViewFrom = viewFrom;
+    dragLevelsLow = levels.low;
 
     dragged = grabAt (e.position);
     if (auto* handle = handleFor (dragged))
     {
         dragStartValue = handle->value();
-        dragGrabOffset = dragged == Grab::threshold ? thresholdY() - e.position.y : 0.0f;
         if (handle->beginGesture != nullptr)
             handle->beginGesture();
         repaint();
@@ -971,10 +1036,9 @@ void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
         float value = 0.0f;
         if (dragged == Grab::threshold)
         {
-            // Where the pointer is, less where on the line it took hold, so
-            // a grab a few pixels off the line does not jump it there.
-            const auto area = plotArea();
-            value = juce::jmap (e.position.y + dragGrabOffset, area.getBottom(), area.getY(), floorDb, 0.0f);
+            // As far as the pointer has moved, so a grab a few pixels off
+            // the line, or of one past the plot's edge, does not jump it.
+            value = dragStartValue + yToLevel (e.position.y) - yToLevel (dragFromY);
         }
         else
         {
@@ -989,6 +1053,13 @@ void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
+    // The plot itself: the levels scroll with the pointer, and the detail's
+    // stretch of time.
+    if (! levels.isFull())
+    {
+        levels.scrollTo (dragLevelsLow + (e.position.y - dragFromY) * levels.span() / levelsArea().getHeight());
+        repaint();
+    }
     if (! detailed || detail.input.empty())
         return;
     const auto span = viewTo - viewFrom;
@@ -1049,6 +1120,9 @@ void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent& e)
         return;
     }
 
+    levels = {};
+    updateZoomButtons();
+    repaint();
     if (! detailed)
         return;
     viewHeld = false;
@@ -1057,18 +1131,21 @@ void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent& e)
 
 void DynamicsPreviewGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (! detailed)
-    {
-        Component::mouseWheelMove (e, wheel);
-        return;
-    }
-    zoomAround (e.position.x, std::pow (2.0, (double) -wheel.deltaY * 2.0));
+    const auto factor = std::pow (2.0, (double) -wheel.deltaY * 2.0);
+    if (! detailed || e.mods.isCommandDown())
+        zoomLevelsAround (yToLevel (e.position.y), (float) factor);
+    else
+        zoomAround (e.position.x, factor);
 }
 
 void DynamicsPreviewGraph::mouseMagnify (const juce::MouseEvent& e, float scale)
 {
-    if (detailed && scale > 0.0f)
+    if (scale <= 0.0f)
+        return;
+    if (detailed)
         zoomAround (e.position.x, 1.0 / (double) scale);
+    else
+        zoomLevelsAround (yToLevel (e.position.y), 1.0f / scale);
 }
 
 
@@ -1091,12 +1168,11 @@ void SpectrumPreview::clear()
     input.clear();
     output.clear();
     overlay.clear();
-    before = {};
     after = {};
     shownWith.clear();
     shownGeneration = -1;
     shownFrom = -1.0;
-    beforeStale = afterStale = true;
+    afterStale = true;
 }
 
 bool SpectrumPreview::update (std::span<const float> parameters)
@@ -1104,7 +1180,7 @@ bool SpectrumPreview::update (std::span<const float> parameters)
     const auto signals = source != nullptr ? source->getSignals() : nullptr;
     if (signals == nullptr || signals->input.empty() || previewer == nullptr)
     {
-        const auto had = ! input.empty() || before.frames > 0;
+        const auto had = ! input.empty() || after.frames > 0;
         clear();
         return had;
     }
@@ -1161,7 +1237,7 @@ bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals,
     // it (only the playhead's line moves) and jumps a bar at a time.
     const auto next = plugins::beatWindowAt (*source, playhead, 1);
     const auto moved = generation != shownGeneration || ! juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
-                    || ! juce::exactlyEqual (next.toSeconds, window.toSeconds) || before.frames == 0;
+                    || ! juce::exactlyEqual (next.toSeconds, window.toSeconds) || after.frames == 0;
     if (! moved && values == shownWith)
         return true;   // the playhead's line moved
 
@@ -1169,11 +1245,6 @@ bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals,
     binHz = rate / (2.0 * numBins);
     const auto from = (std::int64_t) std::llround (window.fromSeconds * rate) - signals.start;
     const auto to = (std::int64_t) std::llround (window.toSeconds * rate) - signals.start;
-    if (moved)
-    {
-        before = plugins::spectrogram (signals.input, from, to, spectrogramFrames, spectrogramWindow, numBins);
-        beforeStale = true;
-    }
 
     // The EQ's output over the bar and the half frame either side its
     // frames reach into, run from the stored input with its warm-up.
@@ -1342,19 +1413,17 @@ namespace
 void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float> area,
                                         const std::function<float (float)>& hzToX) const
 {
-    area = area.withTrimmedTop (6.0f);
-    auto top = area.removeFromTop ((float) spectrogramPanelHeight);
-    area.removeFromTop (4.0f);
-    auto bottom = area.removeFromTop ((float) spectrogramPanelHeight);
+    const auto panel = area.withTrimmedTop (6.0f).withTrimmedBottom (6.0f);
+    if (panel.isEmpty())
+        return;
     g.setColour (background);
-    g.fillRect (top);
-    g.fillRect (bottom);
-    if (before.frames == 0 || source == nullptr)
+    g.fillRect (panel);
+    if (after.frames == 0 || source == nullptr)
     {
         g.setColour (text);
         g.setFont (uiFont (fonts::small));
         const auto status = source != nullptr ? source->getStatus() : juce::String();
-        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), top.getUnion (bottom),
+        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), panel,
                     juce::Justification::centred);
         return;
     }
@@ -1363,55 +1432,40 @@ void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float
     // from two of its points.
     const auto x20 = hzToX (20.0f), x20k = hzToX (20000.0f);
     const auto hzOf = [&] (float column)
-    { return 20.0f * std::pow (1000.0f, (top.getX() + column - x20) / std::max (1.0f, x20k - x20)); };
-    const auto width = (int) std::ceil (top.getWidth());
-    // A knob turned redraws only the after's.
-    if (beforeStale || width != imagesWidth)
-        beforeImage = spectrogramImage (before, binHz, width, hzOf);
-    if (afterStale || width != imagesWidth)
+    { return 20.0f * std::pow (1000.0f, (panel.getX() + column - x20) / std::max (1.0f, x20k - x20)); };
+    const auto width = (int) std::ceil (panel.getWidth());
+    if (afterStale || width != imageWidth)
         afterImage = spectrogramImage (after, binHz, width, hzOf);
-    beforeStale = afterStale = false;
-    imagesWidth = width;
+    afterStale = false;
+    imageWidth = width;
 
     g.setFont (uiFont (fonts::small));
     const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
-    for (const auto& [panel, image, name] : { std::tuple { top, &beforeImage, TRANS ("Input") },
-                                              std::tuple { bottom, &afterImage, TRANS ("Output") } })
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+    g.drawImage (afterImage, panel, juce::RectanglePlacement::stretchToFit);
+
+    // The beats across it, down being later, named bar.beat at the right.
+    const auto yOf = [&] (double seconds)
+    { return panel.getY() + panel.getHeight() * (float) ((seconds - window.fromSeconds) / span); };
+    for (auto beat = std::ceil (window.fromBeat - 1.0e-6); beat < window.toBeat - 1.0e-6; beat += 1.0)
     {
-        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (*image, panel, juce::RectanglePlacement::stretchToFit);
+        if (beat < 0.0)
+            continue;
+        const auto y = yOf (source->secondsAt (beat));
+        const auto bar = source->barAt (beat);
+        const auto downbeat = std::abs (beat - bar.startBeat) < 1.0e-6;
+        g.setColour (juce::Colours::white.withAlpha (downbeat ? 0.3f : 0.12f));
+        g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
+        g.setColour (text);
+        g.drawText (juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1),
+                    juce::Rectangle<float> (panel.getRight() - 34.0f, y, 32.0f, 12.0f), juce::Justification::centredRight);
+    }
 
-        // The beats across it, down being later, named bar.beat at the right.
-        const auto yOf = [&] (double seconds)
-        { return panel.getY() + panel.getHeight() * (float) ((seconds - window.fromSeconds) / span); };
-        for (auto beat = std::ceil (window.fromBeat - 1.0e-6); beat < window.toBeat - 1.0e-6; beat += 1.0)
-        {
-            if (beat < 0.0)
-                continue;
-            const auto y = yOf (source->secondsAt (beat));
-            const auto bar = source->barAt (beat);
-            const auto downbeat = std::abs (beat - bar.startBeat) < 1.0e-6;
-            g.setColour (juce::Colours::white.withAlpha (downbeat ? 0.3f : 0.12f));
-            g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
-            g.setColour (text);
-            g.drawText (juce::String (bar.index + 1) + "." + juce::String ((int) std::round (beat - bar.startBeat) + 1),
-                        juce::Rectangle<float> (panel.getRight() - 34.0f, y, 32.0f, 12.0f), juce::Justification::centredRight);
-        }
-
-        // Where the song is now.
-        if (const auto y = yOf (playhead); y >= panel.getY() && y <= panel.getBottom())
-        {
-            g.setColour (juce::Colours::white.withAlpha (0.8f));
-            g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
-        }
-
-        // What it is, in its top left corner.
-        const auto label = juce::Rectangle<float> (panel.getX() + 2.0f, panel.getY() + 2.0f,
-                                                   (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 8.0f, 13.0f);
-        g.setColour (background.withAlpha (0.75f));
-        g.fillRect (label);
-        g.setColour (text.brighter (0.4f));
-        g.drawText (name, label, juce::Justification::centred);
+    // Where the song is now.
+    if (const auto y = yOf (playhead); y >= panel.getY() && y <= panel.getBottom())
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
     }
 }
 

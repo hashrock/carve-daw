@@ -430,6 +430,24 @@ public:
         return alert;
     }
 
+    // The same windows' title bar, with a title of a set size: JUCE sizes it
+    // by the bar's height, and one as tall as a finger made it twice the size
+    // of anything else in the window.
+    void drawDocumentWindowTitleBar (juce::DocumentWindow& window, juce::Graphics& g, int width, int height,
+                                     int titleX, int titleWidth, const juce::Image*, bool onLeft) override
+    {
+        g.fillAll (getCurrentColourScheme().getUIColour (ColourScheme::widgetBackground));
+        g.setFont (uiFont (20.0f));
+        g.setColour (getCurrentColourScheme().getUIColour (ColourScheme::defaultText));
+
+        // Centred in the window where it fits beside the close button.
+        const auto space = juce::Rectangle<int> (titleX, 0, titleWidth, height);
+        const auto textWidth = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), window.getName()) + 2;
+        const auto centred = juce::Rectangle<int> (width, height).withSizeKeepingCentre (juce::jmin (textWidth, titleWidth), height);
+        g.drawText (window.getName(), onLeft ? space : centred.constrainedWithin (space),
+                    juce::Justification::centredLeft, true);
+    }
+
     // The close button of a window that draws its own title bar, which today
     // is every secondary window on the iPad. JUCE's is a dark red cross on a
     // dark bar, hard to find and harder to hit; this one is a bright cross

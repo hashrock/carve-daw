@@ -187,7 +187,7 @@ void EqualiserGraph::paint (juce::Graphics& g)
         if (spectrum->getMode() == SpectrumPreview::Mode::spectrum)
             spectrum->paint (g, area, hzToX);
         else
-            spectrum->paintSpectrogram (g, area.withY (area.getBottom() + 16.0f).withHeight ((float) SpectrumPreview::spectrogramHeight),
+            spectrum->paintSpectrogram (g, getLocalBounds().toFloat().withTrimmedTop ((float) preferredHeight - 6.0f).reduced (8.0f, 0.0f),
                                         hzToX);
     }
 

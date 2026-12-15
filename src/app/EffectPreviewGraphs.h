@@ -12,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "EffectPreviewFeed.h"
+#include "EffectWindowLayout.h"
 #include "../plugins/EffectPreview.h"
 
 // The pictures an effect's window draws from its look-ahead preview
@@ -93,6 +94,11 @@ struct DynamicsHandles
 // it, from a few milliseconds to all that is rendered, and a drag scrolls;
 // a double-click goes back to the half bar at the playhead.
 //
+// The level axis zooms too, in either view: with the buttons in the plot's
+// corner (all a touch screen has, as JUCE passes on no pinch there), the
+// wheel or a pinch in the graph, and the wheel with Cmd in the detail. Zoomed
+// in, a drag on the plot scrolls it, and a double-click shows it all again.
+//
 // With handles (setHandles), the graph view is also where the threshold and
 // the times are set: the threshold a line across the level axis, dragged up
 // and down; the attack a span from where the deepest gain reduction in the
@@ -111,8 +117,8 @@ public:
 
     // The plot, the beats under it, and a row for the legend below those,
     // where it covers nothing; the detail view's two plots, likewise.
-    static constexpr int preferredHeight = 186;
-    static constexpr int detailHeight = 290;
+    static constexpr int preferredHeight = 250;
+    static constexpr int detailHeight = 340;
 
     // PreviewModes: the graph, or the detail.
     std::vector<Mode> getPreviewModes() const override;
@@ -125,6 +131,10 @@ public:
     void pin (bool);
     // The detail view's stretch, song seconds; it then stays there.
     void showDetail (double fromSeconds, double toSeconds);
+
+    // Zooms the level axis about the threshold, or the top without one in
+    // view; below 1 is closer.
+    void zoomLevels (float factor);
 
     // The settings the graph view lets the user drag.
     void setHandles (DynamicsHandles);
@@ -154,9 +164,16 @@ private:
     void noteKnobs (const std::vector<float>& values);
     void paintDetail (juce::Graphics&);
     void zoomAround (float x, double factor);
+    void zoomLevelsAround (float db, float factor);
+    void updateZoomButtons();
 
     juce::Rectangle<float> plotArea() const;
+    // Where the levels are drawn: all of the plot, or the detail's upper one.
+    juce::Rectangle<float> levelsArea() const;
+    // On the part of the axis shown; past it, levelToY goes outside the plot.
     float levelToY (float db) const;
+    float yToLevel (float y) const;
+    void paintLevelGrid (juce::Graphics&) const;
     float reductionToY (float db) const;
     float timeToX (double seconds) const;
 
@@ -214,13 +231,17 @@ private:
     // (else it is the half bar at the playhead).
     bool viewHeld = false;
     double viewFrom = 0.0, viewTo = 0.0;
-    float dragFromX = 0.0f;
+    float dragFromX = 0.0f, dragFromY = 0.0f;
     double dragViewFrom = 0.0;
     juce::TextButton pinButton;
 
+    LevelRange levels;
+    float dragLevelsLow = 0.0f;
+    juce::TextButton zoomOutButton, zoomInButton;
+
     DynamicsHandles handles;
     Grab hovered = Grab::none, dragged = Grab::none;
-    float dragStartValue = 0.0f, dragGrabOffset = 0.0f;
+    float dragStartValue = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicsPreviewGraph)
 };
@@ -234,7 +255,7 @@ private:
 //   an analyser that needs no listening and lags nothing;
 // - spectrogram: the bar holding the playhead (plugins::beatWindowAt), time
 //   down and frequency across on the EQ's own axis, so a streak sits under
-//   the handle that would move it -- before the EQ, and after it under that.
+//   the handle that would move it, as it comes out of the EQ.
 class SpectrumPreview
 {
 public:
@@ -257,9 +278,8 @@ public:
     // (2048) parted the beats more sharply but merged 55 Hz and 82 Hz.
     static constexpr int spectrogramFrames = 128;
     static constexpr int spectrogramWindow = 4096;
-    // The spectrogram's two panels, with their gaps, below the EQ's plot.
-    static constexpr int spectrogramPanelHeight = 84;
-    static constexpr int spectrogramHeight = 2 * spectrogramPanelHeight + 14;
+    // The spectrogram with the gap over it, below the EQ's plot.
+    static constexpr int spectrogramHeight = 216;
 
     // Works them out again if the settings, the render or the playhead have
     // moved on. True when they changed.
@@ -270,8 +290,8 @@ public:
     // spells out the band under the pointer).
     void paint (juce::Graphics&, juce::Rectangle<float> area, const std::function<float (float)>& hzToX) const;
 
-    // The spectrogram view's two panels, stacked in `area` (spectrogramHeight
-    // tall), frequency across through `hzToX`, with the playhead's line.
+    // The spectrogram view, filling `area`, frequency across through `hzToX`,
+    // with the playhead's line.
     void paintSpectrogram (juce::Graphics&, juce::Rectangle<float> area, const std::function<float (float)>& hzToX) const;
 
     // The frequencies along the bottom of `area`, in the 16 pixels under it.
@@ -293,16 +313,16 @@ private:
     int shownGeneration = -1;
     double shownFrom = -1.0;
 
-    // The spectrogram, before and after; the window it covers and where the
+    // The spectrogram of what comes out; the window it covers and where the
     // playhead is in it.
-    plugins::Spectrogram before, after;
+    plugins::Spectrogram after;
     plugins::BeatWindow window;
     double playhead = 0.0;
-    // Drawn once per change into images a pixel column per column of the
-    // area they were drawn for.
-    mutable juce::Image beforeImage, afterImage;
-    mutable bool beforeStale = true, afterStale = true;
-    mutable int imagesWidth = 0;
+    // Drawn once per change into an image a pixel column per column of the
+    // area it was drawn for.
+    mutable juce::Image afterImage;
+    mutable bool afterStale = true;
+    mutable int imageWidth = 0;
 };
 
 //==============================================================================

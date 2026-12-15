@@ -229,7 +229,7 @@ namespace
             if (spectrum.getMode() == SpectrumPreview::Mode::spectrum)
                 spectrum.paint (g, area, hzToX);
             else
-                spectrum.paintSpectrogram (g, area.withY (area.getBottom() + 16.0f).withHeight ((float) SpectrumPreview::spectrogramHeight),
+                spectrum.paintSpectrogram (g, getLocalBounds().toFloat().withTrimmedTop ((float) plotHeight - 6.0f).reduced (8.0f, 0.0f),
                                            hzToX);
             // The EQ's curve, as the high-pass's would be: flat over its cutoff.
             juce::Path curve;
@@ -343,7 +343,7 @@ namespace
     {
     public:
         CompressorWindowBody (std::shared_ptr<EffectPreviewFeed> feed, float thresholdDb, int height,
-                              DynamicsPreviewGraph::Grab held)
+                              DynamicsPreviewGraph::Grab held, float levelZoom = 1.0f)
             : values (std::make_shared<CompressorValues>()),
               page (C::Compressor::editorLayout, values)
         {
@@ -359,6 +359,7 @@ namespace
             handles.release = values->handle (C::Compressor::release, false);
             graph->setHandles (std::move (handles));
             graph->showHover (held);
+            graph->zoomLevels (levelZoom);
             preview = std::make_unique<PreviewedGraph> (std::move (graph), feed);
             graphHeight = preview->getPreferredHeight (DynamicsPreviewGraph::preferredHeight);
 
@@ -419,6 +420,7 @@ CARVE_STORY ("Effects", "Compressor window")
     story.add ("Threshold held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::threshold); });
     story.add ("Attack held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::attack); });
     story.add ("Release held", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::release); });
+    story.add ("Levels zoomed in", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 0, G::none, 0.4f); });
     // A window the iPad's screen cut 120 px short: the preview gives way.
     story.add ("Cut short, the knobs whole", [feed] { return std::make_unique<CompressorWindowBody> (feed(), -24.0f, 330, G::none); });
 }

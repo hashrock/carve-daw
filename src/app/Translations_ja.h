@@ -1015,6 +1015,8 @@ R"ja(
 "Pinned" = "固定した設定"
 "Before the knob move" = "ツマミを動かす前"
 "Hold these settings to compare the next moves with" = "いまの設定を固定して、次に動かしたあとと比べる"
+"Zoom in on the levels" = "レベルの軸を拡大"
+"Show more of the levels" = "レベルの軸を縮小"
 "Output minus input (dB)" = "出力 − 入力 (dB)"
 "wheel: zoom, drag: scroll, double-click: reset" = "ホイール: 拡大、ドラッグ: スクロール、ダブルクリック: 元に戻す"
 "Could not analyse the song: <error>" = "曲を解析できませんでした: <error>"
