@@ -16,6 +16,9 @@ namespace carve::sync
 static double beatsIn (double seconds, const auto& section)  { return seconds * section.beatsPerSecond; }
 static double secondsIn (double beats, const auto& section)  { return section.secondsPerBeat * beats; }
 
+// A bar in quarter notes, as model::TimeSignature::getBeatsPerBar has it.
+static double beatsPerBar (const auto& section)  { return section.numerator * 4.0 / section.denominator; }
+
 TempoSequence::TempoSequence (const std::vector<TempoChange>& tempos, const std::vector<TimeSigChange>& timeSigs)
 {
     assert (! tempos.empty() && ! timeSigs.empty());
@@ -32,7 +35,6 @@ TempoSequence::TempoSequence (const std::vector<TempoChange>& tempos, const std:
 
     double time = 0.0;
     double beatNum = 0.0;
-    double ppq = 0.0;
     size_t tempoIdx = 0;
     size_t timeSigIdx = 0;
     auto currTempo = tempos[tempoIdx++];
@@ -45,7 +47,8 @@ TempoSequence::TempoSequence (const std::vector<TempoChange>& tempos, const std:
         while (tempoIdx < tempos.size() && tempos[tempoIdx].startBeat == currentBeat)
             currTempo = tempos[tempoIdx++];
 
-        if (timeSigIdx < timeSigs.size() && timeSigs[timeSigIdx].startBeat == currentBeat)
+        const bool newSignature = timeSigIdx < timeSigs.size() && timeSigs[timeSigIdx].startBeat == currentBeat;
+        if (newSignature)
             currTimeSig = timeSigs[timeSigIdx++];
 
         // A tempo that another follows went through tracktion's curve code,
@@ -62,21 +65,19 @@ TempoSequence::TempoSequence (const std::vector<TempoChange>& tempos, const std:
         it.denominator = currTimeSig.denominator;
         it.startTime = time;
         it.startBeat = beatNum;
-        it.secondsPerBeat = 240.0 / (bpm * it.denominator);
+        it.secondsPerBeat = 60.0 / bpm;
         it.beatsPerSecond = 1.0 / it.secondsPerBeat;
-        it.ppqAtStart = ppq;
-        ppq += 4 * numBeats / it.denominator;
+        it.timeOfFirstBar = time;
 
-        if (! sections.empty())
+        // A signature starts a bar where it starts, cutting the one before it
+        // short if it must (as Song::toBarsAndBeats counts). A tempo changes
+        // nothing about the bars: the next line is where it was going to be.
+        if (! sections.empty() && ! newSignature)
         {
             const auto& prev = sections.back();
-            const auto beatsSincePreviousBarUntilStart = (time - prev.timeOfFirstBar) * prev.beatsPerSecond;
-            const auto barsSincePrevBar = (int) std::ceil (beatsSincePreviousBarUntilStart / prev.numerator - 1.0e-5);
-            it.barNumberOfFirstBar = prev.barNumberOfFirstBar + barsSincePrevBar;
-
-            const auto beatNumInEditOfNextBar = (double) ((int) std::lround (prev.startBeat + prev.beatsUntilFirstBar)
-                                                          + (barsSincePrevBar * prev.numerator));
-            it.beatsUntilFirstBar = beatNumInEditOfNextBar - it.startBeat;
+            const auto lastKnownBar = prev.startBeat + prev.beatsUntilFirstBar;
+            const auto barsSince = std::ceil ((it.startBeat - lastKnownBar) / beatsPerBar (prev) - 1.0e-5);
+            it.beatsUntilFirstBar = lastKnownBar + barsSince * beatsPerBar (prev) - it.startBeat;
             const auto untilFirstBar = it.beatsUntilFirstBar * it.secondsPerBeat;
             it.timeOfFirstBar = time + untilFirstBar;
         }
@@ -175,7 +176,7 @@ double TempoSequence::Position::getPpqTime() const
 {
     const auto& it = sequence.sections[index];
     const auto beatsSinceStart = (time - it.startTime) * it.beatsPerSecond;
-    return it.ppqAtStart + 4.0 * beatsSinceStart / it.denominator;
+    return it.startBeat + beatsSinceStart;
 }
 
 double TempoSequence::Position::getPpqTimeOfBarStart() const
@@ -187,8 +188,8 @@ double TempoSequence::Position::getPpqTimeOfBarStart() const
 
         if (beatsSinceFirstBar >= -it.beatsUntilFirstBar || i == 0)
         {
-            const double beatNumberOfLastBarSinceFirstBar = it.numerator * std::floor (beatsSinceFirstBar / it.numerator);
-            return it.ppqAtStart + 4.0 * (it.beatsUntilFirstBar + beatNumberOfLastBarSinceFirstBar) / it.denominator;
+            const double lastBarSinceFirstBar = beatsPerBar (it) * std::floor (beatsSinceFirstBar / beatsPerBar (it));
+            return it.startBeat + (it.beatsUntilFirstBar + lastBarSinceFirstBar);
         }
     }
 

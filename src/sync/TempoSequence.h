@@ -10,7 +10,11 @@ namespace carve::sync
 
 // A song's tempo and time signature changes, laid out as sections that turn
 // beats into seconds and back. Tempo changes are steps (a new tempo starts on
-// its beat), and a beat is the time signature's denominator.
+// its beat), and a beat is a quarter note whatever the signature: what the
+// model counts in (Song::secondsFromBeats, TimeSignature::getBeatsPerBar) and
+// what carve-core plays by. A signature says only where the bar lines are.
+// (Under tracktion a beat was the signature's denominator, which left a song
+// in x/8 half its length in an export, and a singer's sounds out of place.)
 //
 // This replaced tracktion's tempo::Sequence, and does the same arithmetic in
 // the same order -- including the float its curve code rounded a tempo that
@@ -81,10 +85,8 @@ private:
         double startBeat = 0.0;
         double secondsPerBeat = 0.0;
         double beatsPerSecond = 0.0;
-        double ppqAtStart = 0.0;
         double timeOfFirstBar = 0.0;
         double beatsUntilFirstBar = 0.0;
-        int barNumberOfFirstBar = 0;
         int numerator = 4;
         int denominator = 4;
     };

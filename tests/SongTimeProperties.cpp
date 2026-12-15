@@ -2,7 +2,7 @@
 // back again.
 //
 // These four conversions (Song::secondsFromBeats, beatsFromSeconds,
-// toBarsAndBeats, beatOfBar) are the only place in the app that turns a
+// toBarsAndBeats, beatOfBar) are the only place in the model that turns a
 // musical position into a physical one, and every one of them is a walk over a
 // list of changes with a floating-point cursor. That shape is what property
 // testing is for: the interesting cases are combinations of tempo and time
@@ -20,6 +20,7 @@
 #include <rapidcheck.h>
 
 #include "PropertyGenerators.h"
+#include "sync/SongTempo.h"
 
 namespace
 {
@@ -316,4 +317,119 @@ TEST_CASE ("A beat past any song still has a bar number", "[song][bars]")
     CHECK (song.toBarsAndBeats (1.0e12).bar == 1000000000);
     CHECK (song.toBarsAndBeats (-1.0e12).bar == -1000000000);
     CHECK (song.toBarsAndBeats (8.0).bar == 2);
+}
+
+//==============================================================================
+// The song as it is played
+//
+// sync::tempoSequenceOf is a second walk over the same changes: what clips,
+// exports and hosted plugins are placed by. It counted a beat as the time
+// signature's denominator while the model, and carve-core, counted quarter
+// notes, so a song in 6/8 was exported at half its length. These hold the two
+// to one another, over every signature and tempo a song can have.
+
+namespace
+{
+
+// A tempo that another follows is kept as a float (see TempoSequence), so the
+// two walks part by a few parts in 1e8 of the time so far.
+double playedTolerance (double at)
+{
+    return tolerance + at * 1.0e-7;
+}
+
+// Tempo and signature changes both, the signatures in either shape.
+Song generatePlayedSong()
+{
+    return makeSong (*genBpm(), *genTempoChanges(), sigChanges (*genSigSteps(), *rc::gen::arbitrary<bool>()));
+}
+
+} // namespace
+
+TEST_CASE ("A song is played at the times the model gives", "[song][time][played]")
+{
+    REQUIRE (rc::check ("toSeconds and toBeats are the model's, whatever the signatures", [] {
+        const auto song = generatePlayedSong();
+        const auto played = carve::sync::tempoSequenceOf (song);
+        const auto beat = *genBeat();
+        const auto seconds = song.secondsFromBeats (beat);
+
+        RC_ASSERT (std::abs (played.toSeconds (beat) - seconds) < playedTolerance (seconds));
+
+        // The same slack in time, as the beats it is at the fastest tempo.
+        constexpr auto mostBeatsPerSecond = carve::model::TempoChange::maxBpm / 60.0;
+        RC_ASSERT (std::abs (played.toBeats (seconds) - beat) < playedTolerance (seconds) * mostBeatsPerSecond);
+    }));
+}
+
+TEST_CASE ("A time signature moves no note", "[song][time][played]")
+{
+    REQUIRE (rc::check ("the same tempos with and without signatures give the same times", [] {
+        const auto bpm = *genBpm();
+        const auto tempos = *genTempoChanges();
+        const auto changes = sigChanges (*genSigSteps(), *rc::gen::arbitrary<bool>());
+        const auto beat = *genBeat();
+
+        const auto plain = carve::sync::tempoSequenceOf (makeSong (bpm, tempos, {})).toSeconds (beat);
+        const auto signedSong = carve::sync::tempoSequenceOf (makeSong (bpm, tempos, changes)).toSeconds (beat);
+
+        RC_ASSERT (std::abs (signedSong - plain) < playedTolerance (plain));
+    }));
+}
+
+TEST_CASE ("The tempo played at a beat is the model's", "[song][time][played]")
+{
+    REQUIRE (rc::check ("bpmAt and beatsPerSecondAt are getTempoAt", [] {
+        const auto song = generatePlayedSong();
+        const auto played = carve::sync::tempoSequenceOf (song);
+
+        // Between grid lines, which is where changes are: on one, the last
+        // bit of its time decides which side it reads as.
+        const auto beat = *genBeat() + gridUnit * 0.5;
+        const auto seconds = played.toSeconds (beat);
+        const auto bpm = song.getTempoAt (beat);
+
+        RC_ASSERT (std::abs (played.bpmAt (seconds) - bpm) < bpm * 1.0e-6);
+        RC_ASSERT (std::abs (played.beatsPerSecondAt (seconds) * 60.0 - bpm) < bpm * 1.0e-6);
+    }));
+}
+
+TEST_CASE ("A hosted plugin is told the bar the ruler shows", "[song][bars][played]")
+{
+    REQUIRE (rc::check ("the play head's position, bar line and signature are the model's", [] {
+        const auto song = generatePlayedSong();
+        const auto played = carve::sync::tempoSequenceOf (song);
+        carve::sync::TempoSequence::Position position (played);
+
+        // Two places, in either order: a Position walks from where it was.
+        // Off every bar line for the reason above: the finest bar is 1/16,
+        // a grid line.
+        for (const auto beat : { *genBeat() + gridUnit * 0.5, *genBeat() + gridUnit * 0.5 })
+        {
+            position.set (played.toSeconds (beat));
+            const auto sig = song.getTimeSigAt (beat);
+
+            RC_ASSERT (std::abs (position.getPpqTime() - beat) < tolerance);
+            RC_ASSERT (std::abs (position.getPpqTimeOfBarStart() - (beat - song.toBarsAndBeats (beat).beat)) < tolerance);
+            RC_ASSERT (position.getTimeSignature().numerator == sig.numerator);
+            RC_ASSERT (position.getTimeSignature().denominator == sig.denominator);
+        }
+    }));
+}
+
+TEST_CASE ("A song in 9/8 lasts as long as its quarter notes", "[song][time][played]")
+{
+    // Sixteen bars of 4.5 beats at 126 bpm, which were exported as half that.
+    auto song = makeSong (126.0, {}, { { 0.0, { 9, 8 } } });
+    auto generator = song.addGenerator ("Lead", carve::model::Generator::synthType, nullptr);
+    auto pattern = generator.addPattern ("Line", 72.0, nullptr);
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+
+    CHECK (std::abs (carve::sync::songLengthSeconds (song) - 72.0 * 60.0 / 126.0) < tolerance);
+}
+
+TEST_CASE ("A song faster than 300 bpm is played at its tempo", "[song][time][played]")
+{
+    // The first tempo was held to 300 here and nowhere else.
+    CHECK (std::abs (carve::sync::tempoSequenceOf (makeSong (400.0, {}, {})).toSeconds (400.0) - 60.0) < tolerance);
 }

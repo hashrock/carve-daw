@@ -6,25 +6,16 @@
 namespace carve::sync
 {
 
-namespace
-{
-    // The range tracktion's tempo settings kept the song's first tempo in,
-    // which old songs were played by (a later change was never clamped).
-    double clampedBpm (double bpm)
-    {
-        return juce::jlimit (20.0, 300.0, bpm);
-    }
-}
-
 TempoSequence tempoSequenceOf (const model::Song& song)
 {
-    // The first tempo, which every other is inserted after.
-    std::vector<TempoSequence::TempoChange> tempos { { 0.0, clampedBpm (song.getTempo()) } };
+    // The first tempo, which every other is inserted after. As the model has
+    // it, which is what carve-core is handed (CoreSong.cpp).
+    std::vector<TempoSequence::TempoChange> tempos { { 0.0, song.getTempo() } };
     std::vector<TempoSequence::TempoChange> later;
     for (const auto& change : song.getTempoChanges())
     {
         if (change.getStartBeat() <= 0.0)
-            tempos.front().bpm = clampedBpm (change.getBpm());
+            tempos.front().bpm = change.getBpm();
         else
             later.push_back ({ change.getStartBeat(), change.getBpm() });
     }
@@ -39,24 +30,12 @@ TempoSequence tempoSequenceOf (const model::Song& song)
         if (change.getStartBeat() <= 0.0)
             continue;
 
-        // Through the time the sequence so far gives the beat, back to the
-        // nearest whole beat: where tracktion's Edit put a signature, which
-        // old songs were played by.
-        const TempoSequence sofar (tempos, signatures);
-        const auto beat = (double) juce::roundToInt (sofar.toBeats (sofar.toSeconds (change.getStartBeat())));
-
-        // The one in force there; a change on its very beat rewrites it.
-        auto at = signatures.size();
-        while (at > 1 && signatures[at - 1].startBeat > beat)
-            --at;
+        // On its own beat, which need not be a whole one: the second bar of
+        // 9/8 starts at 4.5. They come in order; two on one beat are the last.
         const auto signature = change.getSignature();
-        if (juce::exactlyEqual (signatures[at - 1].startBeat, beat))
-        {
-            signatures[at - 1].numerator = signature.numerator;
-            signatures[at - 1].denominator = signature.denominator;
-            continue;
-        }
-        signatures.insert (signatures.begin() + (std::ptrdiff_t) at, { beat, signature.numerator, signature.denominator });
+        if (juce::exactlyEqual (signatures.back().startBeat, change.getStartBeat()))
+            signatures.pop_back();
+        signatures.push_back ({ change.getStartBeat(), signature.numerator, signature.denominator });
     }
 
     return TempoSequence (tempos, signatures);

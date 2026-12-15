@@ -1596,6 +1596,8 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         src/voice/VocalModel.cpp
         src/voice/VocalScore.cpp
         src/sync/VorbisComments.cpp
+        src/sync/SongTempo.cpp
+        src/sync/TempoSequence.cpp
         src/export/FfmpegVideoPlan.cpp
         src/app/SoundLibraryPack.cpp
         src/app/UpdateFeed.cpp
