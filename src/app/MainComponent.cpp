@@ -377,9 +377,9 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     emptyHint.onOpenGuide = [this] { openGuide(); };
     addChildComponent (transientMessage);
     addChildComponent (activity);
+    addChildComponent (songDropOverlay);
     addActivitySources();
 
-    playlist.onMidiFileDropped = [this] (const juce::File& file) { importMidiSongFrom (file); };
     playlist.onNothingToPaste = [this]
     {
         showTransientMessage (TRANS ("Nothing to paste: copy clips first (Cmd+C)"));
@@ -2497,7 +2497,7 @@ void MainComponent::openSong()
             return;
 
         safe->fileChooser = std::make_shared<juce::FileChooser> (TRANS ("Open song"), safe->songBrowseDirectory(),
-                                                                 "*.carve;*.orion");
+                                                                 songWildcard);
         safe->fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                             | juce::FileBrowserComponent::canSelectFiles,
                                         [safe] (const juce::FileChooser& chooser)
@@ -2517,6 +2517,33 @@ void MainComponent::openSongFromSystem (const juce::File& file)
         if (safe != nullptr && goAhead)
             safe->openSongFile (file);
     });
+}
+
+bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return songdrop::kindOf (files) != songdrop::Kind::none;
+}
+
+void MainComponent::fileDragEnter (const juce::StringArray& files, int, int)
+{
+    songDropOverlay.show (songdrop::kindOf (files));
+}
+
+void MainComponent::fileDragExit (const juce::StringArray&)
+{
+    songDropOverlay.show (songdrop::Kind::none);
+}
+
+void MainComponent::filesDropped (const juce::StringArray& files, int, int)
+{
+    songDropOverlay.show (songdrop::Kind::none);
+
+    switch (songdrop::kindOf (files))
+    {
+        case songdrop::Kind::song:  openSongFromSystem (juce::File (files[0])); break;
+        case songdrop::Kind::midi:  importMidiSongFrom (juce::File (files[0])); break;
+        case songdrop::Kind::none:  break;
+    }
 }
 
 void MainComponent::openSongFile (const juce::File& file)
@@ -2787,6 +2814,8 @@ void MainComponent::resized()
     // The main window changes size when the iPad is turned; the others are
     // brought along.
     keepWindowsOnScreen();
+
+    songDropOverlay.setBounds (getLocalBounds());
 
     auto area = getLocalBounds();
     transportBar->setBounds (area.removeFromTop (transportBar->getHeightForWidth (area.getWidth())));

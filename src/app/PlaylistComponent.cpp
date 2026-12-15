@@ -5,7 +5,6 @@
 #include "Palette.h"
 #include "TimelineView.h"
 #include "TouchUi.h"
-#include "model/MidiPatternIO.h"
 #include "model/PatternSplit.h"
 #include "model/VisualSampler.h"
 #include "visual/MediaCache.h"
@@ -4140,23 +4139,11 @@ bool PlaylistComponent::isInterestedInFileDrag (const juce::StringArray& files)
     if (rackMode)
         return false;
 
-    if (isMidiDrop (files))
-        return onMidiFileDropped != nullptr;
-
     for (const auto& path : files)
         if (isAudioFile (path) || visual::MediaCache::isSupported (juce::File (path)))
             return true;
 
     return false;
-}
-
-bool PlaylistComponent::isMidiDrop (const juce::StringArray& files)
-{
-    // A MIDI file is a whole song coming in, not a clip landing at a place,
-    // so it is taken only on its own: mixed with audio it would be unclear
-    // which of the two the drop was for.
-    return files.size() == 1
-        && juce::File (files[0]).hasFileExtension (juce::String (model::midiio::fileWildcard).removeCharacters ("*"));
 }
 
 bool PlaylistComponent::isPictureDrop (const juce::StringArray& files)
@@ -4213,10 +4200,6 @@ void PlaylistComponent::fileDragEnter (const juce::StringArray& files, int x, in
 
 void PlaylistComponent::fileDragMove (const juce::StringArray& files, int x, int y)
 {
-    // A song import has no slot to show: it adds rows of its own.
-    if (isMidiDrop (files))
-        return;
-
     draggingPictures = isPictureDrop (files);
     const auto target = fileDropTargetFor ({ (float) x, (float) y }, draggingPictures);
 
@@ -4238,14 +4221,6 @@ void PlaylistComponent::fileDragExit (const juce::StringArray&)
 
 void PlaylistComponent::filesDropped (const juce::StringArray& files, int x, int y)
 {
-    if (isMidiDrop (files))
-    {
-        if (onMidiFileDropped)
-            onMidiFileDropped (juce::File (files[0]));
-
-        return;
-    }
-
     const auto target = fileDropTargetFor ({ (float) x, (float) y }, isPictureDrop (files));
 
     fileDropTarget.reset();

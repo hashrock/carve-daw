@@ -145,10 +145,6 @@ public:
     // host can say so rather than the key appearing to do nothing.
     std::function<void()> onNothingToPaste;
 
-    // A MIDI file dropped on the playlist: the host brings it in as a song
-    // (model/MidiSongImport.h). Left empty, such a drop is refused.
-    std::function<void (const juce::File&)> onMidiFileDropped;
-
     // Where the rows and the "+ Generator" band end: below it the viewport
     // shows nothing of this component, and the host's empty-state hint
     // (PlaylistEmptyHint.h) goes there.
@@ -956,7 +952,6 @@ private:
 
     // Pictures when the drag holds any and no audio: they go to a visual
     // sampler's row, on its finer grid.
-    static bool isMidiDrop (const juce::StringArray& files);
     static bool isPictureDrop (const juce::StringArray& files);
     std::optional<FileDropTarget> fileDropTargetFor (juce::Point<float> position, bool pictures) const;
     void dropPictures (const std::vector<juce::File>&, const FileDropTarget&);

@@ -25,6 +25,7 @@
 #include "PlaylistEmptyHint.h"
 #include "PluginWindows.h"
 #include "SampleBrowser.h"
+#include "SongDrop.h"
 #include "TransportBar.h"
 #include "OnScreenKeyboard.h"
 #include "model/SongModel.h"
@@ -43,6 +44,7 @@ namespace carve::app
 
 class MainComponent : public juce::Component,
                       public MainComponentActions,
+                      public juce::FileDragAndDropTarget,
                       private juce::Timer,
                       private juce::ValueTree::Listener
 {
@@ -53,6 +55,14 @@ public:
     void resized() override;
     void parentHierarchyChanged() override;
     bool keyPressed (const juce::KeyPress&) override;
+
+    // A song or a MIDI file from the Finder, let go anywhere on the window
+    // (SongDrop.h). JUCE asks the component under the pointer first and then
+    // its parents, so the playlist and the browser still get theirs.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
 
     // What the application asks of this component (MainComponentActions.h).
     void confirmDiscardChanges (std::function<void (bool goAhead)> onResolved) override;
@@ -170,7 +180,7 @@ private:
 
     // A MIDI file added to the song, a generator per part (see
     // model/MidiSongImport.h): from the File menu's chooser, or dropped on
-    // the playlist. One undo step. Read and built on a thread of its own
+    // the window. One undo step. Read and built on a thread of its own
     // (MidiImportThread); finishMidiImport puts it in the song.
     void importMidiSong();
 
@@ -374,6 +384,7 @@ private:
 
     // A shortcut's "nothing to do" and other passing news (TransientMessage.h).
     TransientMessage transientMessage;
+    SongDropOverlay songDropOverlay;
 
     // What is still being worked on in the background (ActivityIndicator.h).
     ActivityIndicator activity;

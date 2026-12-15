@@ -153,6 +153,8 @@ countries: jp
 "<name> has changes that have not been saved." = "<name> には保存されていない変更があります。"
 "Don't Save" = "保存しない"
 "Open song" = "曲を開く"
+"Drop to open the song" = "ドロップして曲を開く"
+"Drop to add the MIDI file to this song" = "ドロップして MIDI ファイルをこの曲に追加"
 "Open failed" = "開けませんでした"
 "Could not read <file>" = "<file> を読み込めませんでした。"
 "Nothing to capture: play something on a MIDI keyboard or the computer keyboard (Cmd+K) first" = "Capture するものがありません。先に MIDI キーボードか PC キーボード (Cmd+K) で弾いてください"

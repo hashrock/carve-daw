@@ -1636,6 +1636,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/NoteGestureProperties.cpp
         tests/GeneratorSplitTests.cpp
         tests/PlayheadFollowerTests.cpp
+        tests/SongDropTests.cpp
         tests/BrowserPlacesTests.cpp
         tests/SoundLibraryPackTests.cpp
         tests/UpdateFeedTests.cpp
