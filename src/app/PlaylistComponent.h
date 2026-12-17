@@ -647,14 +647,24 @@ private:
 
     juce::Rectangle<float> toolbarBounds() const  { return headerBounds().withHeight ((float) toolbarHeight); }
 
+    // The marker lane and the ruler are time, so they start where the rows'
+    // lanes start: right of the pinned labels. Above the labels is the header's
+    // corner, which nothing scrolls under and no gesture of theirs reaches.
     juce::Rectangle<float> markerLaneBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) toolbarHeight).withHeight ((float) laneHeight());
+        return headerBounds().withTrimmedTop ((float) toolbarHeight).withHeight ((float) laneHeight())
+                             .withLeft (labelBandRight());
     }
 
     juce::Rectangle<float> rulerBounds() const
     {
-        return headerBounds().withTrimmedTop ((float) (toolbarHeight + laneHeight()));
+        return headerBounds().withTrimmedTop ((float) (toolbarHeight + laneHeight())).withLeft (labelBandRight());
+    }
+
+    juce::Rectangle<float> headerCornerBounds() const
+    {
+        return headerBounds().withTrimmedTop ((float) toolbarHeight).withLeft (labelBandLeft())
+                             .withWidth ((float) labelWidth);
     }
 
     std::optional<model::Pattern> patternForRow (const model::Generator&) const;
@@ -880,6 +890,7 @@ private:
     static constexpr double maxRackPixelsPerBeat = 256.0;
     void fitRackToView();
     void paintRuler (juce::Graphics&);
+    void paintHeaderCorner (juce::Graphics&);
     void paintRowLabels (juce::Graphics&);
 
     // A row's label dragged up or down moves its generator, one undo step on

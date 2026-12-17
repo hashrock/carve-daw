@@ -1474,6 +1474,18 @@ void PlaylistComponent::paintRowLabels (juce::Graphics& g)
     const auto left = labelBandLeft();
     const int numRows = song.getNumGenerators();
 
+    // The column is opaque, not just its cells: the gaps between them and the
+    // space under the last row would otherwise show the grid lines and clips
+    // passing under it. The row lines are drawn again, since they are not
+    // time and belong to the labels as much as to the lanes.
+    const auto gridTop = (float) headerHeight();
+    g.setColour (juce::Colour (rackMode ? 0xff1f1f23 : 0xff232327));
+    g.fillRect (left, gridTop, (float) labelWidth, (float) contentHeight() - gridTop);
+
+    g.setColour (juce::Colour (0xff3a3a40));
+    for (int row = 0; row < numRows; ++row)
+        g.drawHorizontalLine ((int) rowY (row), left, left + (float) labelWidth);
+
     for (int row = 0; row < numRows; ++row)
     {
         auto generator = song.getGenerator (row);
@@ -1657,15 +1669,11 @@ void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
     g.setColour (juce::Colour (0xff1e1e23));
     g.fillRect (lane);
     g.setColour (juce::Colour (0xff2f2f36));
-    g.drawHorizontalLine ((int) lane.getBottom() - 1, 0.0f, (float) getWidth());
+    g.drawHorizontalLine ((int) lane.getBottom() - 1, lane.getX(), lane.getRight());
 
-    // The label cell says what the lane is: nothing else here names it, and an
-    // empty strip would otherwise read as padding.
-    g.setFont (uiFont (fonts::small));
-    g.setColour (juce::Colour (0xff6a6a74));
-    g.drawText (TRANS ("TEMPO / SIG"), (int) labelBandLeft() + 8, (int) lane.getY(),
-                labelWidth - 12, (int) lane.getHeight(),
-                juce::Justification::centredLeft);
+    // Markers scrolled left of the lane pass under the corner, not over it.
+    juce::Graphics::ScopedSaveState clipped (g);
+    g.reduceClipRegion (lane.toNearestInt());
 
     // What the song opens with, dim and untouchable, so the lane says what it
     // holds in a song that never changes either. Dropped as soon as a change
@@ -1700,11 +1708,42 @@ void PlaylistComponent::paintMarkerLane (juce::Graphics& g)
     }
 }
 
+void PlaylistComponent::paintHeaderCorner (juce::Graphics& g)
+{
+    // Over the labels, under the tool strip: the header's own cell, in the
+    // colours of the lane and the ruler beside it but with no time in it.
+    const auto corner = headerCornerBounds();
+    const auto lane = corner.withHeight ((float) laneHeight());
+
+    g.setColour (juce::Colour (0xff17171b));
+    g.fillRect (corner);
+
+    if (lane.isEmpty())
+        return;
+
+    g.setColour (juce::Colour (0xff1e1e23));
+    g.fillRect (lane);
+    g.setColour (juce::Colour (0xff2f2f36));
+    g.drawHorizontalLine ((int) lane.getBottom() - 1, lane.getX(), lane.getRight());
+
+    // The label cell says what the lane is: nothing else here names it, and an
+    // empty strip would otherwise read as padding.
+    g.setFont (uiFont (fonts::small));
+    g.setColour (juce::Colour (0xff6a6a74));
+    g.drawText (TRANS ("TEMPO / SIG"), (int) lane.getX() + 8, (int) lane.getY(),
+                labelWidth - 12, (int) lane.getHeight(),
+                juce::Justification::centredLeft);
+}
+
 void PlaylistComponent::paintRuler (juce::Graphics& g)
 {
     const auto ruler = rulerBounds();
     g.setColour (juce::Colour (0xff17171b));
     g.fillRect (ruler);
+
+    // Bars scrolled left of the ruler pass under the corner, not over it.
+    g.saveState();
+    g.reduceClipRegion (ruler.toNearestInt());
 
     // The loop range, as a bar with a grab handle at each end. An empty range
     // means "loop the whole song", so there is nothing to draw for it -- and
@@ -1749,8 +1788,15 @@ void PlaylistComponent::paintRuler (juce::Graphics& g)
     });
 
     // Playhead marker, so the ruler shows where playback is even when the rows
-    // are scrolled out of view.
+    // are scrolled out of view. Unclipped while its point is on the ruler, so
+    // at bar 1 the whole marker shows rather than half of it; once the point
+    // has scrolled under the corner, so has the marker.
+    g.restoreState();
     const auto playheadX = beatToX (playheadBeats);
+
+    if (playheadX < ruler.getX())
+        return;
+
     juce::Path marker;
     marker.addTriangle (playheadX - 4.0f, ruler.getBottom() - 6.0f,
                         playheadX + 4.0f, ruler.getBottom() - 6.0f,
@@ -2089,6 +2135,7 @@ void PlaylistComponent::paint (juce::Graphics& g)
     const auto header = headerBounds();
     g.setColour (juce::Colour (0xff1b1b1f));
     g.fillRect (toolbarBounds());
+    paintHeaderCorner (g);
     paintMarkerLane (g);
     paintRuler (g);
     g.setColour (juce::Colour (0xff3a3a40));
@@ -2268,6 +2315,7 @@ void PlaylistComponent::paintRack (juce::Graphics& g)
     g.setColour (juce::Colour (0xff1b1b1f));
     g.fillRect (toolbarBounds());
 
+    paintHeaderCorner (g);
     paintRuler (g);
     g.setColour (juce::Colour (0xff3a3a40));
     g.drawHorizontalLine ((int) header.getBottom() - 1, 0.0f, (float) getWidth());

@@ -87,6 +87,7 @@ namespace
         bool visualRow = false;      // a visual sampler's row under the others, for the flipbook range
         Gesture gesture;             // played in once the playlist is laid out
         double playhead = -1.0;
+        int scrollX = 0;             // the viewport scrolled this far right, as a song is after zooming in
         int width = 1100, height = 420;
     };
 
@@ -195,6 +196,9 @@ namespace
             playlist.setSize (juce::jmax (playlist.getWidth(), viewport.getMaximumVisibleWidth()),
                               juce::jmax (playlist.getHeight(), viewport.getMaximumVisibleHeight()));
             playlist.hostViewportResized();
+
+            if (options.scrollX > 0)
+                viewport.setViewPosition (options.scrollX, 0);
 
             // A click on the first row's first clip: the selection is the
             // playlist's own, reached only through the mouse.
@@ -453,6 +457,10 @@ CARVE_STORY ("Song", "Playlist")
     story.add ("Many generators", playlist ({ .generators = 16, .height = 600 }));
     story.add ("Long names", playlist ({ .longNames = true }));
     story.add ("Japanese names", playlist ({ .japanese = true }));
+    // Scrolled right: the first bars pass under the pinned names, and the
+    // marker lane and ruler must pass under the corner above them too.
+    story.add ("Scrolled right", playlist ({ .markers = true, .playhead = 10.0, .scrollX = 66 }));
+    story.add ("Scrolled right, loop", playlist ({ .markers = true, .scrollX = 250 }));
     story.add ("Narrow", playlist ({ .width = 480, .height = 360 }));
     story.add ("Wide", playlist ({ .generators = 8, .width = 1800, .height = 520 }));
 }
