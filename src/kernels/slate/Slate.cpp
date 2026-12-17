@@ -494,6 +494,16 @@ void Slate::startVoice (Voice& voice, int note, float velocity, bool glideFromCu
             for (auto& phase : phases)
                 phase = (double) nextBits (phaseNoise) / 4294967296.0;
 
+    // The LFO starts over with each note, as 4OSC's per-voice LFO did, but
+    // for a mono voice's next note while it still sounds (4OSC's legato).
+    // Running on through the song instead, a slow LFO on the pitch left
+    // every note wherever it had got to: up to half a semitone out.
+    if (! wasSounding || ! glideFromCurrent)
+    {
+        voice.lfoPhase = 0.0;
+        voice.lfoValue = lfoAt (voice, block);
+    }
+
     // From wherever the envelopes are: a stolen or retriggered voice picks
     // up where it was rather than clicking down to silence first.
     voice.amp.stage = Envelope::attack;
@@ -672,14 +682,10 @@ void Slate::handle (const juce::MidiMessage& m, const ProcessBlock& block) noexc
         releaseAll (m.isAllSoundOff(), block);
 }
 
-float Slate::advanceLfo (const ProcessBlock& block, int numSamples) noexcept
+float Slate::lfoAt (const Voice& voice, const ProcessBlock& block) const noexcept
 {
     const auto shape = juce::roundToInt (block.parameters[lfoWaveShape]);
-    const bool synced = block.parameters[lfoSync] >= 0.5f;
-    const auto hz = synced ? block.bpm / 60.0 / juce::jmax (0.0625, (double) block.parameters[lfoBeat])
-                           : (double) block.parameters[lfoRate];
-
-    const auto phase = (float) lfoPhase;
+    const auto phase = (float) voice.lfoPhase;
     float value = 0.0f;
 
     switch (shape)
@@ -689,18 +695,25 @@ float Slate::advanceLfo (const ProcessBlock& block, int numSamples) noexcept
         case lfoSawUp:     value = 2.0f * phase - 1.0f; break;
         case lfoSawDown:   value = 1.0f - 2.0f * phase; break;
         case lfoSquare:    value = phase < 0.5f ? 1.0f : -1.0f; break;
-        case lfoRandom:    value = lfoHeld; break;
+        case lfoRandom:    value = voice.lfoHeld; break;
         default:           break;
     }
 
-    lfoPhase += hz * numSamples / sampleRate;
-    if (lfoPhase >= 1.0)
-    {
-        lfoPhase -= std::floor (lfoPhase);
-        lfoHeld = nextNoise (lfoNoise);
-    }
-
     return value * block.parameters[lfoDepth];
+}
+
+void Slate::advanceLfo (Voice& voice, const ProcessBlock& block, int numSamples) noexcept
+{
+    const bool synced = block.parameters[lfoSync] >= 0.5f;
+    const auto hz = synced ? block.bpm / 60.0 / juce::jmax (0.0625, (double) block.parameters[lfoBeat])
+                           : (double) block.parameters[lfoRate];
+
+    voice.lfoPhase += hz * numSamples / sampleRate;
+    if (voice.lfoPhase >= 1.0)
+    {
+        voice.lfoPhase -= std::floor (voice.lfoPhase);
+        voice.lfoHeld = nextNoise (lfoNoise);
+    }
 }
 
 void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcept
@@ -791,20 +804,13 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
     int waves[numOscillators];
     float widths[numOscillators];
 
+    for (int o = 0; o < numOscillators; ++o)
+        waves[o] = juce::roundToInt (p[(size_t) oscillator (o, waveShape)]);
+
     for (int done = 0; done < numSamples;)
     {
         const auto n = juce::jmin (chunk - chunkPosition, numSamples - done);
         const bool chunkStarts = chunkPosition == 0;
-
-        if (chunkStarts)
-            lfoValue = advanceLfo (block, chunk);
-
-        for (int o = 0; o < numOscillators; ++o)
-        {
-            waves[o] = juce::roundToInt (p[(size_t) oscillator (o, waveShape)]);
-            widths[o] = juce::jlimit (0.01f, 0.99f, p[(size_t) oscillator (o, pulseWidth)]
-                                                       + (target == toWidth ? lfoValue * lfoWidth : 0.0f));
-        }
 
         for (auto& voice : voices)
         {
@@ -813,6 +819,9 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
 
             if (chunkStarts)
             {
+                voice.lfoValue = lfoAt (voice, block);
+                advanceLfo (voice, block, chunk);
+
                 if (voice.glideStep != 0.0f)
                 {
                     voice.pitch += voice.glideStep * (float) chunk;
@@ -827,9 +836,13 @@ void Slate::render (float* left, float* right, int numSamples, const ProcessBloc
 
             if (voice.stale)
             {
-                refresh (voice, block, lfoValue);
+                refresh (voice, block, voice.lfoValue);
                 voice.stale = false;
             }
+
+            for (int o = 0; o < numOscillators; ++o)
+                widths[o] = juce::jlimit (0.01f, 0.99f, p[(size_t) oscillator (o, pulseWidth)]
+                                                           + (target == toWidth ? voice.lfoValue * lfoWidth : 0.0f));
 
             const auto velocityGain = velocityToGain (voice.velocity, velocityShare);
 

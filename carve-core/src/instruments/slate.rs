@@ -263,6 +263,14 @@ struct Voice {
     a3: [f32; 2],
     k: [f32; 2],
     stale: bool,
+
+    /// LFO 1, the voice's own, as 4OSC's was: it starts over with each note
+    /// (see `start_voice`).
+    lfo_phase: f64,
+    /// The random wave's current step.
+    lfo_held: f32,
+    /// Where it was at the chunk's start, times Depth.
+    lfo_value: f32,
 }
 
 impl Default for Voice {
@@ -291,13 +299,15 @@ impl Default for Voice {
             a3: [0.0; 2],
             k: [2.0; 2],
             stale: true,
+            lfo_phase: 0.0,
+            lfo_held: 0.0,
+            lfo_value: 0.0,
         }
     }
 }
 
 pub struct Slate {
     chunk_position: usize,
-    lfo_value: f32,
 
     sample_rate: f64,
     voices: Box<[Voice; MAX_VOICES]>,
@@ -310,9 +320,6 @@ pub struct Slate {
     pedal_down: bool,
     bend_semitones: f32,
 
-    lfo_phase: f64,
-    /// The random wave's current step.
-    lfo_held: f32,
     lfo_noise: u32,
     /// Where each note's oscillators start.
     phase_noise: u32,
@@ -332,7 +339,6 @@ impl Default for Slate {
         }
         Slate {
             chunk_position: 0,
-            lfo_value: 0.0,
             sample_rate: 44100.0,
             voices,
             next_age: 1,
@@ -340,8 +346,6 @@ impl Default for Slate {
             num_held: 0,
             pedal_down: false,
             bend_semitones: 0.0,
-            lfo_phase: 0.0,
-            lfo_held: 0.0,
             lfo_noise: 0x2545_f491,
             phase_noise: 0x6c8e_9cf5,
             master_gain: -1.0,
@@ -506,6 +510,16 @@ impl Slate {
             }
         }
 
+        // The LFO starts over with each note, as 4OSC's per-voice LFO did,
+        // but for a mono voice's next note while it still sounds (4OSC's
+        // legato). Running on through the song instead, a slow LFO on the
+        // pitch left every note wherever it had got to: up to half a
+        // semitone out.
+        if !was_sounding || !glide_from_current {
+            voice.lfo_phase = 0.0;
+            voice.lfo_value = Self::lfo_at(voice, p);
+        }
+
         // From wherever the envelopes are: a stolen or retriggered voice
         // picks up where it was.
         voice.amp.stage = Stage::Attack;
@@ -660,12 +674,9 @@ impl Slate {
         }
     }
 
-    fn advance_lfo(&mut self, p: &[f32], bpm: f64, num_samples: usize) -> f32 {
+    fn lfo_at(voice: &Voice, p: &[f32]) -> f32 {
         let shape = round_f32(p[LFO_WAVE_SHAPE]);
-        let synced = p[LFO_SYNC] >= 0.5;
-        let hz = if synced { bpm / 60.0 / jmax(0.0625, f64::from(p[LFO_BEAT])) } else { f64::from(p[LFO_RATE]) };
-
-        let phase = self.lfo_phase as f32;
+        let phase = voice.lfo_phase as f32;
         let value = match shape {
             LFO_SINE => (TWO_PI * phase).sin(),
             LFO_TRIANGLE => 1.0 - 4.0 * (phase - 0.5).abs(),
@@ -678,17 +689,22 @@ impl Slate {
                     -1.0
                 }
             }
-            LFO_RANDOM => self.lfo_held,
+            LFO_RANDOM => voice.lfo_held,
             _ => 0.0,
         };
 
-        self.lfo_phase += hz * num_samples as f64 / self.sample_rate;
-        if self.lfo_phase >= 1.0 {
-            self.lfo_phase -= self.lfo_phase.floor();
-            self.lfo_held = next_noise(&mut self.lfo_noise);
-        }
-
         value * p[LFO_DEPTH]
+    }
+
+    fn advance_lfo(voice: &mut Voice, lfo_noise: &mut u32, p: &[f32], bpm: f64, sample_rate: f64, num_samples: usize) {
+        let synced = p[LFO_SYNC] >= 0.5;
+        let hz = if synced { bpm / 60.0 / jmax(0.0625, f64::from(p[LFO_BEAT])) } else { f64::from(p[LFO_RATE]) };
+
+        voice.lfo_phase += hz * num_samples as f64 / sample_rate;
+        if voice.lfo_phase >= 1.0 {
+            voice.lfo_phase -= voice.lfo_phase.floor();
+            voice.lfo_held = next_noise(lfo_noise);
+        }
     }
 
     fn refresh(voice: &mut Voice, p: &[f32], lfo: f32, bend_semitones: f32, sample_rate: f64) {
@@ -766,27 +782,18 @@ impl Slate {
         let mut waves = [0i32; NUM_OSCILLATORS];
         let mut widths = [0.0f32; NUM_OSCILLATORS];
 
+        for o in 0..NUM_OSCILLATORS {
+            waves[o] = round_f32(p[oscillator(o, WAVE_SHAPE)]);
+        }
+
         let mut done = 0;
         while done < num_samples {
             let n = jmin(CHUNK - self.chunk_position, num_samples - done);
             let chunk_starts = self.chunk_position == 0;
 
-            if chunk_starts {
-                self.lfo_value = self.advance_lfo(p, bpm, CHUNK);
-            }
-
-            for o in 0..NUM_OSCILLATORS {
-                waves[o] = round_f32(p[oscillator(o, WAVE_SHAPE)]);
-                widths[o] = jlimit(
-                    0.01f32,
-                    0.99,
-                    p[oscillator(o, PULSE_WIDTH)] + if target == TO_WIDTH { self.lfo_value * LFO_WIDTH } else { 0.0 },
-                );
-            }
-
-            let lfo_value = self.lfo_value;
             let bend = self.bend_semitones;
             let sample_rate = self.sample_rate;
+            let lfo_noise = &mut self.lfo_noise;
 
             for voice in self.voices.iter_mut() {
                 if !voice.active {
@@ -794,6 +801,9 @@ impl Slate {
                 }
 
                 if chunk_starts {
+                    voice.lfo_value = Self::lfo_at(voice, p);
+                    Self::advance_lfo(voice, lfo_noise, p, bpm, sample_rate, CHUNK);
+
                     if voice.glide_step != 0.0 {
                         voice.pitch += voice.glide_step * CHUNK as f32;
                         if if voice.glide_step > 0.0 { voice.pitch >= voice.target_pitch } else { voice.pitch <= voice.target_pitch } {
@@ -805,8 +815,16 @@ impl Slate {
                 }
 
                 if voice.stale {
-                    Self::refresh(voice, p, lfo_value, bend, sample_rate);
+                    Self::refresh(voice, p, voice.lfo_value, bend, sample_rate);
                     voice.stale = false;
+                }
+
+                for o in 0..NUM_OSCILLATORS {
+                    widths[o] = jlimit(
+                        0.01f32,
+                        0.99,
+                        p[oscillator(o, PULSE_WIDTH)] + if target == TO_WIDTH { voice.lfo_value * LFO_WIDTH } else { 0.0 },
+                    );
                 }
 
                 let velocity_gain = velocity_to_gain(voice.velocity, velocity_share);
@@ -1047,5 +1065,60 @@ mod tests {
         slate.process_with(&mut [&mut l, &mut r], &p, &ctx);
         // The cut release is 5 ms: well within the block.
         assert!(l[4000..].iter().all(|x| *x == 0.0));
+    }
+
+    /// The strongest frequency within 60 cents of `expected`, in cents from
+    /// it: a Hann-windowed DFT scanned half a cent at a time.
+    fn cents_off(x: &[f32], rate: f64, expected: f64) -> f64 {
+        let n = x.len() as f64;
+        let (mut best, mut best_power) = (0.0, -1.0);
+        for step in -120..=120 {
+            let cents = f64::from(step) * 0.5;
+            let w = std::f64::consts::TAU * expected * (cents / 1200.0).exp2() / rate;
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, s) in x.iter().enumerate() {
+                let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+                let (sin, cos) = (w * i as f64).sin_cos();
+                re += hann * f64::from(*s) * cos;
+                im += hann * f64::from(*s) * sin;
+            }
+            if re * re + im * im > best_power {
+                best_power = re * re + im * im;
+                best = cents;
+            }
+        }
+        best
+    }
+
+    /// A slow LFO on the pitch bends each note from where it starts, as
+    /// 4OSC's per-voice LFO did. It once ran on through the song instead, so
+    /// an old 4OSC patch's 0.016 Hz LFO had every chord up to half a
+    /// semitone sharp by the song's middle.
+    #[test]
+    fn a_slow_pitch_lfo_starts_over_with_each_note() {
+        let rate = 48000.0;
+        let mut p = defaults();
+        p[AMP_ATTACK] = 0.001;
+        p[AMP_SUSTAIN] = 100.0;
+        p[AMP_RELEASE] = 0.01;
+        p[LFO_DESTINATION] = TO_PITCH as f32;
+        p[LFO_RATE] = 0.05; // a quarter of a cycle by the second note: +50 cents, run on
+
+        let mut slate = Slate::default();
+        slate.prepare(rate, 4096);
+        let second = |s: f64| (s * rate) as usize;
+
+        let take = |slate: &mut Slate, midi: &[MidiMessage], seconds: f64| play(slate, &p, midi, second(seconds)).0;
+        let first = take(&mut slate, &[MidiMessage::short(0.0, [0x90, 69, 100])], 0.6);
+        take(&mut slate, &[MidiMessage::short(0.0, [0x80, 69, 0])], 4.4);
+        let again = take(&mut slate, &[MidiMessage::short(0.0, [0x90, 69, 100])], 0.6);
+
+        let window = second(0.1)..second(0.6);
+        let a = cents_off(&first[window.clone()], rate, 440.0);
+        let b = cents_off(&again[window], rate, 440.0);
+
+        // Over its first 0.6 s the LFO climbs to +9 cents.
+        assert!((0.0..10.0).contains(&a), "the first note is {a} cents off");
+        assert!((a - b).abs() <= 0.5, "the first note is {a} cents off, the same note 5 s on {b}");
     }
 }
