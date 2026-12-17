@@ -288,12 +288,31 @@ jobs:
           node-version: 22
 
       # The version mise.toml pins, so CI and a desk run the same quint.
-      # Its simulator (the Rust backend) is fetched on first use.
       - name: Install Quint
         run: |
           version=$(sed -n 's|^"npm:@informalsystems/quint" *= *"\(.*\)"|\1|p' mise.toml)
           npm install -g "@informalsystems/quint@${version:?no quint version in mise.toml}"
           quint --version
+
+      # Quint fetches its simulator (the Rust evaluator) on first use, asking
+      # api.github.com for the release with no token. On a hosted runner that
+      # is the shared per-IP limit of 60 an hour, and when it is used up every
+      # `quint run` and `quint test` fails with QNT516 "rate limit exceeded"
+      # (the push of 74b78fbe). So fetch it here with the job's token and put
+      # it where quint looks first (~/.quint/rust-evaluator-<version>/); quint
+      # then never goes to GitHub. The version is the one this quint pins.
+      - name: Fetch Quint's Rust evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manager="$(npm root -g)/@informalsystems/quint/dist/src/rust/binaryManager.js"
+          evaluator=$(sed -n "s|^exports.QUINT_EVALUATOR_VERSION = '\(.*\)';|\1|p" "$manager")
+          dir="$HOME/.quint/rust-evaluator-${evaluator:?no evaluator version in $manager}"
+          mkdir -p "$dir"
+          gh release download "evaluator/$evaluator" --repo quint-co/quint \
+            --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - \
+            | tar -xz -C "$dir"
+          test -x "$dir/quint_evaluator"
 
       - name: Check the specs
         run: scripts/check-specs.sh

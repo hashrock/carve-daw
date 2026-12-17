@@ -29,19 +29,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
 
-  deploy:
+  # Building and deploying are two jobs, as actions/deploy-pages documents
+  # them. In one job, deploy-pages asked for the run's artifacts a fraction of
+  # a second after upload-pages-artifact had finalized github-pages, was told
+  # there were none ("No artifacts named "github-pages" were found"), and
+  # failed the deploy: three pushes to main on 2026-12-14 and 15. Across a job
+  # boundary the artifact has long been listed by the time deploy asks.
+  build:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: true
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      # configure-pages reads the site's Pages settings.
+      pages: read
     steps:
       - uses: actions/checkout@v7
       # index.html is the English page. ja/index.html and sitemap.xml are
@@ -89,5 +89,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
