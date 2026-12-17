@@ -122,6 +122,13 @@ private:
         // Per filter stage: the second of a 24 dB pair has no resonance.
         float a1[2] {}, a2[2] {}, a3[2] {}, k[2] { 2.0f, 2.0f };
         bool stale = true;   // to be refreshed before its next sample
+
+        // LFO 1, the voice's own, as 4OSC's was: it starts over with each
+        // note, so a slow one bends each note from its pitch rather than
+        // drifting the whole song away from it (see startVoice).
+        double lfoPhase = 0.0;
+        float lfoHeld = 0.0f;    // the random wave's current step
+        float lfoValue = 0.0f;   // where it was at the chunk's start, times Depth
     };
 
     // Pitches, cutoffs and the LFO move every this many samples, on a grid
@@ -129,7 +136,6 @@ private:
     // blocks differently (as carve-core and tracktion did) hears the same sound.
     static constexpr int chunk = 16;
     int chunkPosition = 0;
-    float lfoValue = 0.0f;
 
     void handle (const juce::MidiMessage&, const ProcessBlock&) noexcept;
     void noteOn (int note, float velocity, const ProcessBlock&) noexcept;
@@ -139,7 +145,8 @@ private:
     void glideTo (Voice&, int note, bool slide, const ProcessBlock&) const noexcept;
     void render (float* left, float* right, int numSamples, const ProcessBlock&) noexcept;
     void refresh (Voice&, const ProcessBlock&, float lfo) noexcept;
-    float advanceLfo (const ProcessBlock&, int numSamples) noexcept;
+    float lfoAt (const Voice&, const ProcessBlock&) const noexcept;
+    void advanceLfo (Voice&, const ProcessBlock&, int numSamples) noexcept;
     AmpRates ampRatesFor (float attackSeconds, float decaySeconds, float sustainLevel,
                           float releaseSeconds, bool analog) const noexcept;
     FilterRates filterRatesFor (const ProcessBlock&) const noexcept;
@@ -160,8 +167,6 @@ private:
     bool pedalDown = false;
     float bendSemitones = 0.0f;
 
-    double lfoPhase = 0.0;
-    float lfoHeld = 0.0f;   // the random wave's current step
     std::uint32_t lfoNoise = 0x2545f491u;
     std::uint32_t phaseNoise = 0x6c8e9cf5u;   // where each note's oscillators start
 
