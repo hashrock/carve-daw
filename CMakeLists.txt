@@ -1341,6 +1341,7 @@ target_sources(carve PRIVATE
     src/app/EffectPreviewSource.cpp
     src/app/EffectPreviewGraphs.h
     src/app/EffectPreviewGraphs.cpp
+    src/app/EqualiserGraph.cpp
     src/app/AppFiles.h)
 # Security-scoped bookmarks are Foundation, so the real thing is Objective-C++.
 # The Mac's App Sandbox and the iPad, which keeps a file picked in Files
@@ -1700,6 +1701,10 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/LoopInfoTests.cpp
         tests/AudioDevicesTests.cpp
         tests/EffectPreviewTests.cpp
+        # The EQ's picture on its own, dragged (EqualiserGraphTests.cpp).
+        tests/EqualiserGraphTests.cpp
+        src/app/EqualiserGraph.cpp
+        src/app/EffectPreviewGraphs.cpp
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
         src/app/PianoRollComponent.cpp
@@ -1803,7 +1808,8 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/WavetableEditor.cpp
         src/app/MixCheckView.cpp
         src/app/LayoutPage.cpp
-        src/app/EffectPreviewGraphs.cpp   # the look-ahead preview's pictures
+        src/app/EffectPreviewGraphs.cpp   # Foresight's pictures
+        src/app/EqualiserGraph.cpp
         src/plugins/EffectPreview.cpp     # what they work out
         # The layout tables the layout stories draw.
         src/plugins/DrumSynthKernel.cpp

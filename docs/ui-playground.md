@@ -118,6 +118,16 @@ src/playground/
 - `BounceProgressWindow.h` の `Content`（ウィンドウの中身）を `private` から `public` に
   移した。ウィンドウを開かずに中身だけ表示するため。
 
+### Foresight のあるエフェクトのウィンドウ
+
+この先の音にどうかかるかを見せる 4 つのエフェクト (Foresight) は、ウィンドウの中身を丸ごと見られる:
+`Effects/Compressor window`、`Bus Compressor window`、`Limiter window`、`EQ window`。
+つまみや帯をつかんだ状態、描き出し中、無音、画面が低くて縮んだ状態がある。曲は作り物、エフェクトは C++ のカーネル。
+
+```sh
+$PG --story "EQ window" --variant "Edge held for Q" --lang ja --snapshot eq-q.png
+```
+
 ## ストーリーの足し方
 
 `src/playground/stories/` に `.cpp` を置く（既存のファイルに足してもよい）:

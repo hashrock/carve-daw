@@ -198,7 +198,7 @@ public:
 
         g.setColour (juce::Colour (0xffd8d8dc));
         g.setFont (uiFont (EditorRow::rowFontHeight));
-        g.drawText ("Reduction", area.removeFromLeft (nameWidth), juce::Justification::centredLeft);
+        g.drawText (TRANS ("Reduction"), area.removeFromLeft (nameWidth), juce::Justification::centredLeft);
 
         auto valueArea = area.removeFromRight (valueWidth);
         g.setColour (juce::Colour (0xff9a9aa4));
@@ -260,8 +260,8 @@ struct SidechainPicker
 
     // What the rows say: "<prefix><name>", and the row for none. The
     // compressor's are the defaults; the Ducker names its trigger instead.
-    juce::String prefix = "Sidechain: ";
-    juce::String noneText = "Sidechain: none";
+    juce::String prefix = TRANS ("Sidechain: ");
+    juce::String noneText = TRANS ("Sidechain: none");
 };
 
 // What an effect's window is opened on: the effect's tree in the song, its
@@ -313,46 +313,41 @@ private:
         setResizable (true, false);
 
         const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
-        content.setSize (content.getPanelWidth(), panelHeight + PresetBar::height + content.getExtraRowsHeight());
+        content.setSize (content.getWantedWidth(), panelHeight + PresetBar::height + content.getExtraRowsHeight());
 
         setContentNonOwned (&content, true);
         updateResizeLimits();
         centreWithSize (getWidth(), getHeight());
 
-        // The picture switched to a taller or shorter view: the window grows
-        // or shrinks by as much, the parameters below keeping their room.
-        content.onExtraRowsChanged = [this] (int delta)
+        // As tall as it wants, unless the screen is not: then the picture
+        // gives up the height (Content::resized), not the knobs.
+        if (auto area = usableScreenArea(); ! area.isEmpty())
         {
-            updateResizeLimits();
-            content.setSize (content.getWidth(), content.getHeight() + delta);
-
-            // Grown past the bottom of the iPad's screen, the window is
-            // pulled back on to it, shorter; the picture gives up the height
-            // (Content::resized), not the knobs.
-            if (isTouchUi)
-                if (const auto area = usableScreenArea(); ! area.isEmpty())
-                    setBounds (getBounds().constrainedWithin (area));
-        };
+            if (const auto* peer = getPeer())
+                if (const auto frame = peer->getFrameSizeIfPresent())
+                    frame->subtractFrom (area);
+            setBounds (getBounds().constrainedWithin (area));
+        }
         setVisible (true);
         toFront (true);
     }
 
     static constexpr int maxHeight = 620;
 
-    // In the window's own size, which counts its title bar and border: the
-    // content's fixed width, and up to its parameters' full height.
+    // In the window's own size, which counts its title bar and border: from
+    // its parameters' width to what its picture is given, and up to its
+    // parameters' full height.
     void updateResizeLimits()
     {
         const auto border = getContentComponentBorder();
-        const auto width = content.getPanelWidth() + border.getLeftAndRight();
+        const auto sides = border.getLeftAndRight();
         const auto chrome = PresetBar::height + border.getTopAndBottom();
-        setResizeLimits (width, 60 + chrome, width, maxHeight + chrome + content.getExtraRowsHeight());
+        setResizeLimits (content.getPanelWidth() + sides, 60 + chrome, content.getWantedWidth() + sides, maxHeight + chrome + content.getExtraRowsHeight());
     }
 
     // The preset strip has to stay put while the parameters scroll, so the
     // viewport is a child here rather than the window's content itself.
-    class Content : public juce::Component,
-                    private juce::ComponentListener
+    class Content : public juce::Component
     {
     public:
         Content (plugins::EffectTarget& target, EffectWindowSource source)
@@ -419,10 +414,7 @@ private:
             graph = createEffectGraph (source.ref, source.context);
 
             if (graph)
-            {
                 addAndMakeVisible (*graph.component);
-                graph.component->addComponentListener (this);
-            }
 
             if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
                 panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph);
@@ -441,6 +433,7 @@ private:
 
         int getPanelHeight() const  { return panelHeight; }
         int getPanelWidth() const   { return panelWidth; }
+        int getWantedWidth() const  { return graph.previews ? previewWindowWidth (panelWidth) : panelWidth; }
         int getExtraRowsHeight() const
         {
             return (sidechainBox != nullptr ? sidechainRowHeight : 0)
@@ -449,15 +442,6 @@ private:
         }
 
         static constexpr int sidechainRowHeight = 28;
-
-        // The picture's height changed by this much (it switched views).
-        std::function<void (int delta)> onExtraRowsChanged;
-
-        ~Content() override
-        {
-            if (graph)
-                graph.component->removeComponentListener (this);
-        }
 
         void resized() override
         {
@@ -475,7 +459,6 @@ private:
                 const auto meterHeight = meter != nullptr ? GainReductionMeter::height : 0;
                 const auto room = area.getHeight() - meterHeight - juce::jmin (panelHeight, maxHeight);
                 const auto shown = fittedGraphHeight (graph.height, room, minGraphHeight);
-                const juce::ScopedValueSetter<bool> placing (layingOut, true);
                 graph.component->setBounds (area.removeFromTop (shown));
             }
 
@@ -491,19 +474,6 @@ private:
         }
 
     private:
-        void componentMovedOrResized (juce::Component& child, bool, bool wasResized) override
-        {
-            // Only the picture's own changes of view: not the height
-            // resized() gives it.
-            if (layingOut || ! wasResized || ! graph || &child != graph.component.get() || child.getHeight() == graph.height)
-                return;
-            const auto delta = child.getHeight() - graph.height;
-            graph.height = child.getHeight();
-            if (onExtraRowsChanged != nullptr)
-                onExtraRowsChanged (delta);
-            resized();
-        }
-
         PresetBar presetBar;
         std::optional<SidechainPicker> sidechain;
         std::unique_ptr<juce::ComboBox> sidechainBox;
@@ -511,7 +481,6 @@ private:
         EffectGraph graph;
         juce::Viewport viewport;
         int panelHeight = 0, panelWidth = EffectParameterPanel::width;
-        bool layingOut = false;
 
         // The least a picture is cut down to: its plot still a plot.
         static constexpr int minGraphHeight = 120;

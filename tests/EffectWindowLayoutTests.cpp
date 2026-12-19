@@ -1,4 +1,5 @@
-// The level axis of a dynamics preview, zoomed and scrolled. See
+// The level axis of a dynamics preview, zoomed and scrolled, and how wide an
+// EQ band is drawn. See
 // src/app/EffectWindowLayout.h.
 
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <rapidcheck.h>
 
 #include "app/EffectWindowLayout.h"
+#include "kernels/effects/Equaliser.h"
 
 using carve::app::LevelRange;
 
@@ -48,4 +50,37 @@ TEST_CASE ("The levels never zoom or scroll past the axis", "[effect-window][pro
             RC_ASSERT (range.span() / range.gridStep() <= 6.01f);
         }
     }));
+}
+
+TEST_CASE ("An EQ band's edges are where a peak has half its dB", "[effect-window]")
+{
+    using Kernel = carve::kernels::effects::Equaliser;
+    constexpr double rate = 48000.0;
+
+    for (const auto hz : { 60.0f, 1000.0f, 12000.0f })
+        for (const auto q : { 0.5f, 1.0f, 4.0f })
+            for (const auto gain : { 12.0f, -12.0f })
+            {
+                std::vector<float> values;
+                for (const auto& p : Kernel::parameters)
+                    values.push_back (p.defaultValue);
+                values[Kernel::midFreq1] = hz;
+                values[Kernel::midGain1] = gain;
+                values[Kernel::midQ1] = q;
+
+                const auto [low, high] = carve::app::eqBandEdges (hz, q, rate);
+                CHECK (low < hz);
+                CHECK (high > hz);
+                for (const auto edge : { low, high })
+                    CHECK (std::abs (Kernel::responseDb (values, rate, (float) edge) - gain * 0.5f) < 0.1f);
+
+                // And back: the Q whose edge is there.
+                CHECK (std::abs (carve::app::eqBandQ (hz, high, rate, true, Kernel::maxQ) - q) < 0.001);
+                CHECK (std::abs (carve::app::eqBandQ (hz, low, rate, false, Kernel::maxQ) - q) < 0.001);
+            }
+
+    // An edge dragged on to the centre, or past it, is the narrowest there is.
+    CHECK (carve::app::eqBandQ (1000.0, 1000.0, rate, true, 4.0) == 4.0);
+    CHECK (carve::app::eqBandQ (1000.0, 800.0, rate, true, 4.0) == 4.0);
+    CHECK (carve::app::eqBandQ (1000.0, 1200.0, rate, false, 4.0) == 4.0);
 }

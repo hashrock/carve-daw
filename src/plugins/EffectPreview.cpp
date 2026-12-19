@@ -96,7 +96,6 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
     // the step (it publishes once a block, the block's most, and a block is
     // never longer than a step).
     float inPeak = 0.0f, outPeak = 0.0f, reduction = 0.0f;
-    double inPower = 0.0, outPower = 0.0;
     int filled = 0;
     runOver (previewer, parameters, sampleRate, input, sidechain, from, to, warmUp, preview.step,
              [&] (std::int64_t, std::span<const float> in, std::span<const float> left, std::span<const float> right,
@@ -107,17 +106,12 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
                      inPeak = std::max (inPeak, std::abs (in[i]));
                      outPeak = std::max ({ outPeak, std::abs (left[i]), std::abs (right[i]) });
                      reduction = std::max (reduction, std::abs (blockReduction));
-                     inPower += (double) in[i] * in[i];
-                     outPower += 0.5 * ((double) left[i] * left[i] + (double) right[i] * right[i]);
                      if (++filled == preview.step)
                      {
                          preview.inputDb.push_back (toDb (inPeak));
                          preview.outputDb.push_back (toDb (outPeak));
                          preview.reductionDb.push_back (reduction);
-                         preview.inputPower.push_back ((float) (inPower / preview.step));
-                         preview.outputPower.push_back ((float) (outPower / preview.step));
                          inPeak = outPeak = reduction = 0.0f;
-                         inPower = outPower = 0.0;
                          filled = 0;
                      }
                  }
@@ -195,39 +189,6 @@ PreviewSpan previewSpanLooping (const std::function<PreviewSpan (double)>& spanA
     return { spanAt (loop.from).from, spanAt (loop.to).to };
 }
 
-std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_t from, std::int64_t to, int numBins)
-{
-    const auto order = (int) std::round (std::log2 ((double) numBins)) + 1;
-    const auto size = 1 << order;
-    std::vector<float> power ((size_t) numBins, 0.0f);
-
-    to = std::clamp<std::int64_t> (to, 0, (std::int64_t) signal.size());
-    from = std::clamp<std::int64_t> (from, 0, to);
-
-    const auto& fft = fftOf (order);
-    const auto& window = hannOf (size);
-    std::vector<float> frame ((size_t) size * 2);
-    int frames = 0;
-    for (auto at = from; at + size <= to; at += size / 2)
-    {
-        std::fill (frame.begin(), frame.end(), 0.0f);
-        std::copy_n (signal.data() + at, size, frame.data());
-        window.multiplyWithWindowingTable (frame.data(), (size_t) size);
-        fft.performFrequencyOnlyForwardTransform (frame.data(), true);
-        for (int b = 0; b < numBins; ++b)
-            power[(size_t) b] += frame[(size_t) b] * frame[(size_t) b];
-        ++frames;
-    }
-
-    // As a sine's level: a full-scale sine reads about 0 dB in its bin
-    // (Hann's coherent gain is a half).
-    const auto scale = 1.0f / (0.25f * (float) size * (float) size * (float) std::max (1, frames));
-    std::vector<float> db ((size_t) numBins);
-    for (int b = 0; b < numBins; ++b)
-        db[(size_t) b] = 10.0f * std::log10 (std::max (power[(size_t) b] * scale * 4.0f, 1.0e-12f));
-    return db;
-}
-
 Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::int64_t to, int frames,
                          int windowSize, int numBins)
 {
@@ -245,8 +206,8 @@ Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::
     const auto& window = hannOf (windowSize);
     std::vector<float> frame ((size_t) size * 2);
     const auto length = (std::int64_t) signal.size();
-    // As averageSpectrumDb's: a full-scale sine about 0 dB in its bin, for
-    // the window's own length.
+    // As a sine's level: a full-scale sine reads about 0 dB in its bin
+    // (Hann's coherent gain is a half), for the window's own length.
     const auto scale = 16.0f / ((float) windowSize * (float) windowSize);
     for (int f = 0; f < out.frames; ++f)
     {

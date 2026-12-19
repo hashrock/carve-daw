@@ -29,6 +29,10 @@ struct EffectGraph
     // What the component reads, where it does not own that itself.
     std::shared_ptr<void> owned;
 
+    // It shows what is ahead (Foresight): the window is made wide for it
+    // (previewWindowWidth).
+    bool previews = false;
+
     explicit operator bool() const  { return component != nullptr; }
 };
 
@@ -44,7 +48,7 @@ struct EffectGraphContext
     std::function<juce::String()> triggerName;
     std::function<double()> secondsPerBeat;
 
-    // The effect's look-ahead preview, for a type that draws one
+    // The effect's preview of what is ahead, for a type that draws one
     // (plugins::EffectDescriptor::preview). Null: no preview.
     std::shared_ptr<EffectPreviewFeed> preview;
 };
@@ -66,80 +70,6 @@ public:
 
 private:
     std::unique_ptr<TargetT> target;
-};
-
-//==============================================================================
-// The EQ's response curve, with a handle per band.
-//
-// The curve is the plugin's own (Equaliser::responseDb, from the same filter
-// design the plugin runs), so what is drawn is what is being heard rather
-// than a second implementation that can drift from it.
-//
-// Drag a handle for frequency and gain, wheel over one for Q, double-click to
-// flatten that band. The frequency axis is logarithmic because hearing is: an
-// octave takes the same width whether it is the one under 40Hz or the one
-// under 10kHz.
-//
-// With a look-ahead preview it has two views (SpectrumPreview): the spectrum
-// at the playhead under the curve, or the curve alone with the bar's
-// spectrogram under it on the same frequency axis.
-class EqualiserGraph : public juce::Component,
-                       public PreviewModes,
-                       private juce::Timer
-{
-public:
-    explicit EqualiserGraph (plugins::PluginRef);
-
-    static constexpr int preferredHeight = 168;
-
-    // The spectra it is drawn over, from the effect's look-ahead preview.
-    void setSpectrum (std::unique_ptr<SpectrumPreview>);
-
-    // PreviewModes: the spectrum, or the spectrogram.
-    std::vector<Mode> getPreviewModes() const override;
-    juce::String getPreviewModeSetting() const override;
-    int getPreviewMode() const override;
-    void setPreviewMode (int) override;
-
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseMove (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
-
-private:
-    void timerCallback() override;
-
-    // One of the four bands, as the panel talks about it.
-    struct Band
-    {
-        const char* name;
-        plugins::ParameterPtr frequency, gain, q;
-    };
-
-    std::array<Band, 4> bands();
-
-    float frequencyToX (float hz) const;
-    float xToFrequency (float x) const;
-    float gainToY (float db) const;
-    float yToGain (float y) const;
-
-    // The band whose handle is within grabbing distance of a point, or -1.
-    int bandAt (juce::Point<float>) const;
-
-    juce::Rectangle<float> plotArea() const;
-    std::array<float, kernels::effects::Equaliser::parameters.size()> currentValues();
-
-    HeldTarget<plugins::EqualiserTarget> plugin;
-    std::unique_ptr<SpectrumPreview> spectrum;
-
-    int draggedBand = -1;
-    int hoveredBand = -1;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EqualiserGraph)
 };
 
 //==============================================================================

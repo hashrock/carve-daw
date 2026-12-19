@@ -401,7 +401,9 @@ private:
     void paintLevelGrid (juce::Graphics& g, juce::Rectangle<float> area) const
     {
         for (auto db = std::ceil (low / 12.0f) * 12.0f; db < high; db += 12.0f)
-            verticalLine (g, area, area.getX() + area.getWidth() * (db - low) / (high - low), juce::String (juce::roundToInt (db)));
+            // Not at the left edge, where the output's levels are written.
+            verticalLine (g, area, area.getX() + area.getWidth() * (db - low) / (high - low),
+                          db > low + 0.01f ? juce::String (juce::roundToInt (db)) : juce::String());
 
         horizontalLines (g, area, 12.0f, 0.0f, dbText);
 

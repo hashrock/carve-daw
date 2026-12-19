@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 #include <juce_core/juce_core.h>
 
 namespace carve::app
@@ -17,6 +21,42 @@ namespace carve::app
 inline int fittedGraphHeight (int wanted, int room, int minimum)
 {
     return juce::jmax (juce::jmin (wanted, minimum), juce::jmin (wanted, room));
+}
+
+// How wide an effect window with a preview is, for parameters `panelWidth`
+// wide: the picture is what the window is for, and the knobs under it keep
+// their size.
+inline int previewWindowWidth (int panelWidth)
+{
+    return juce::jmax (480, juce::roundToInt ((float) panelWidth * 1.45f));
+}
+
+// Where an EQ band at `hz` with this Q begins and ends, in Hz: the points a
+// peak has half its dB at, as the Audio EQ Cookbook (kernels/effects/
+// Equaliser.cpp) defines its Q; for a shelf, the same stretch, which its
+// slope takes up. Exact at any frequency: the filter is designed in
+// tan (pi hz / rate), where the two lie at equal ratios either side of the
+// centre, so near the top of the range they close up as the filter does.
+inline std::pair<double, double> eqBandEdges (double hz, double q, double sampleRate)
+{
+    const auto warped = [sampleRate] (double f)
+    { return std::tan (juce::MathConstants<double>::pi * std::min (f / sampleRate, 0.49)); };
+    const auto half = 0.5 / std::max (1.0e-3, q);
+    const auto ratio = half + std::sqrt (half * half + 1.0);
+    const auto back = [sampleRate] (double w) { return sampleRate * std::atan (w) / juce::MathConstants<double>::pi; };
+    const auto centre = warped (hz);
+    return { back (centre / ratio), back (centre * ratio) };
+}
+
+// The Q whose edge above (or below) `hz` is at `edgeHz`; `most` for an edge
+// at the centre or past it.
+inline double eqBandQ (double hz, double edgeHz, double sampleRate, bool above, double most)
+{
+    const auto warped = [sampleRate] (double f)
+    { return std::tan (juce::MathConstants<double>::pi * std::clamp (f / sampleRate, 1.0e-6, 0.4999)); };
+    const auto centre = std::tan (juce::MathConstants<double>::pi * std::min (hz / sampleRate, 0.49));
+    const auto ratio = above ? warped (edgeHz) / centre : centre / warped (edgeHz);
+    return ratio <= 1.0 ? most : std::min (most, 1.0 / (ratio - 1.0 / ratio));
 }
 
 // The stretch of the level axis a dynamics preview shows, zoomed and

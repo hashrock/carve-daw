@@ -32,7 +32,7 @@ enum class EffectPreviewKind
 {
     none,
     dynamics,   // levels in and out, and the gain reduction, over time
-    spectrum    // the spectra in and out, with an overlay track's
+    spectrum    // the spectrogram of what comes out, with an overlay track's
 };
 
 class EffectPreviewer
@@ -187,10 +187,6 @@ struct DynamicsPreview
     int step = 0;
     double startSeconds = 0.0;   // where its first step is in the song
     std::vector<float> inputDb, outputDb, reductionDb;
-    // Mean squares per step (linear), for a level smoothed over a few steps
-    // (a peak a millisecond wobbles with the waveform; DynamicsPreviewGraph's
-    // detail view).
-    std::vector<float> inputPower, outputPower;
 };
 
 // The effect over input[from, to) (mono, as many samples as the song), with
@@ -205,16 +201,11 @@ std::vector<float> previewOutput (EffectPreviewer&, std::span<const float> param
                                   std::span<const float> input, std::int64_t from, std::int64_t to,
                                   std::int64_t warmUp);
 
-// The average magnitude spectrum of signal[from, to), in dB, `numBins`
-// bins from 0 Hz to half the rate (a 2 * numBins point FFT, Hann
-// windowed, half overlapping). numBins a power of two.
-std::vector<float> averageSpectrumDb (std::span<const float> signal, std::int64_t from, std::int64_t to, int numBins);
-
 // Short spectra across signal[from, to): `frames` of them, centred evenly
 // across it (the first half a frame's spacing after `from`), each over
 // `windowSize` samples around its centre (Hann, zero padded to a 2 * numBins
 // point FFT; silence past the signal's ends). Power per bin, linear, scaled
-// as averageSpectrumDb's: frame f's bin b is power[f * numBins + b].
+// so that a full-scale sine is 1 in its bin: frame f's bin b is power[f * numBins + b].
 struct Spectrogram
 {
     int frames = 0, numBins = 0;

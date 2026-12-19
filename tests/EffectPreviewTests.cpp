@@ -1,4 +1,4 @@
-// The look-ahead preview (carve-core/docs/README.md, stage 4 item 14): when it
+// The preview of the song ahead, Foresight (carve-core/docs/README.md, stage 4 item 14): when it
 // renders again, and what it renders for an effect of the demo song.
 
 #include <catch2/catch_test_macros.hpp>

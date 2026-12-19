@@ -183,7 +183,8 @@ function drawGraph(canvas, w, h, item, ys) {
   const db = (v) => `${Math.round(v)} dB`;
 
   if (item.axes === "level") {
-    for (let v = Math.ceil(low / 12) * 12; v < high; v += 12) vertical(area.x + (area.w * (v - low)) / (high - low), String(v));
+    // Not at the left edge, where the output's levels are written.
+    for (let v = Math.ceil(low / 12) * 12; v < high; v += 12) vertical(area.x + (area.w * (v - low)) / (high - low), v > low ? String(v) : "");
     horizontal(12, 0, db);
     // The diagonal: what goes in comes out.
     g.strokeStyle = COLOURS.gridZero;

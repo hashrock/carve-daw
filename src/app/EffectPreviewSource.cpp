@@ -29,9 +29,8 @@ namespace
     constexpr double renderedAhead = 3.0;
     constexpr double neededAhead = 1.0;
 
-    // What the EQ's pictures read: the spectrum a moment either side of the
-    // playhead and the spectrogram's bar (SpectrumPreview), with the EQ's
-    // own warm-up before them. A render runs on this far past the bar, so
+    // What the EQ's picture reads: the spectrogram's bar (SpectrogramPreview),
+    // with the EQ's own warm-up before it. A render runs on this far past the bar, so
     // playback crosses a few bars before it has to render again, and renders
     // again while the bar still has neededAhead rendered after it.
     constexpr double spectrumRenderedAhead = 6.0;
@@ -184,8 +183,7 @@ EffectPreviewSource::Span EffectPreviewSource::neededHere (double playhead) cons
         return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds), window.toSeconds + neededAhead };
     }
     const auto bar = plugins::beatWindowAt (*this, playhead, 1);
-    return { std::max (0.0, std::min (playhead - SpectrumPreview::spectrumSeconds, bar.fromSeconds) - SpectrumPreview::warmUpSeconds),
-             std::max (playhead + SpectrumPreview::spectrumSeconds, bar.toSeconds) + neededAhead };
+    return { std::max (0.0, bar.fromSeconds - SpectrogramPreview::warmUpSeconds), bar.toSeconds + neededAhead };
 }
 
 EffectPreviewSource::Span EffectPreviewSource::renderedHere (double playhead) const

@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <tuple>
 
-#include "AppSettings.h"
 #include "Fonts.h"
 
 namespace carve::app
@@ -20,15 +18,17 @@ namespace
     const juce::Colour reductionColour { 0xffd8584f };
     const juce::Colour overlayColour { 0xff6fb7c9 };
 
+    // The Foresight badge's, and the level under which what is ahead is
+    // silence to it.
+    const juce::Colour foresightFrom { 0xff4f5fe8 }, foresightTo { 0xff9a4fe0 };
+    constexpr float silentDb = -90.0f;
+
     // The gain reduction the top half of the plot covers with all of the
     // level axis (LevelRange) shown; zoomed in, less, in step with it.
     constexpr float maxReductionDb = 24.0f;
     // A press of a zoom button, and the buttons' size.
     constexpr float zoomStep = 1.5f;
     constexpr int zoomButtonWidth = isTouchUi ? 40 : 24, zoomButtonHeight = isTouchUi ? 32 : 20;
-
-    // The dynamics graph's legend, in a row of its own under the seconds.
-    constexpr float legendHeight = 16.0f;
 
     // The graph view's handles (DynamicsPreviewGraph::setHandles): the
     // threshold's line, the attack's and release's spans and the round
@@ -47,91 +47,12 @@ namespace
     // times have nothing in the picture to be measured from.
     constexpr float minimumSwingDb = 0.5f;
 
-    // A key's coloured square and its name, left to right along `row`.
-    // `line`: drawn as a short line, for what the picture draws as one.
-    void drawKey (juce::Graphics& g, juce::Rectangle<float>& row, juce::Colour colour, const juce::String& name, bool line = false)
-    {
-        g.setColour (colour);
-        const auto swatch = row.removeFromLeft (10.0f);
-        if (line)
-            g.fillRect (swatch.withSizeKeepingCentre (10.0f, 2.0f));
-        else
-            g.fillRect (swatch.withSizeKeepingCentre (8.0f, 8.0f));
-        row.removeFromLeft (3.0f);
-        g.setColour (text);
-        const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
-        g.drawText (name, row.removeFromLeft (width), juce::Justification::centredLeft);
-    }
-
-    // The spectra's own scale, apart from the EQ's gain axis.
-    constexpr float spectrumTopDb = -6.0f;
-    constexpr float spectrumFloorDb = -96.0f;
-
     float peakDb (std::span<const float> x)
     {
         float peak = 0.0f;
         for (auto s : x)
             peak = std::max (peak, std::abs (s));
         return peak > 1.0e-6f ? 20.0f * std::log10 (peak) : -120.0f;
-    }
-
-    // A pixel's worth of bins, averaged as power: the spectrum at `x`.
-    float spectrumAt (const std::vector<float>& db, double binHz, float hzLow, float hzHigh)
-    {
-        if (db.empty() || binHz <= 0.0)
-            return spectrumFloorDb;
-        const auto last = (int) db.size() - 1;
-        auto first = juce::jlimit (1, last, (int) std::floor (hzLow / binHz));
-        auto end = juce::jlimit (first, last, (int) std::ceil (hzHigh / binHz));
-        double power = 0.0;
-        for (int b = first; b <= end; ++b)
-            power += std::pow (10.0, db[(size_t) b] / 10.0);
-        return (float) (10.0 * std::log10 (std::max (power / (end - first + 1), 1.0e-12)));
-    }
-    // The detail view's levels: a mean square over this long around each
-    // step. A millisecond's peak wobbles with the waveform; this follows the
-    // envelope, and after and before wobble alike, so their difference is
-    // what the effect did.
-    constexpr double detailSmoothingSeconds = 0.010;
-    // What the detail view's difference covers, from +12 down.
-    constexpr float differenceTopDb = 12.0f, differenceSpanDb = 36.0f;
-    // Below this, a level is silence, and the difference there means nothing.
-    constexpr float detailQuietDb = -70.0f;
-    // Knob moves this far apart are separate moves: the detail view
-    // compares with the settings before the latest.
-    constexpr std::uint32_t knobMoveGapMs = 700;
-    // The detail view's zoom: from this to all that is worked out.
-    constexpr double detailMinSpan = 0.02;
-    // A render's first second, before the instruments have settled
-    // (EffectPreviewSource), which the detail view leaves out.
-    constexpr double renderSettleSeconds = 1.0;
-
-    // Mean squares per step, smoothed over `width` steps, in dB.
-    std::vector<float> smoothedDb (const std::vector<float>& power, int width)
-    {
-        std::vector<float> out (power.size());
-        const auto half = std::max (0, width / 2);
-        double sum = 0.0;
-        int count = 0;
-        // A running sum over [i - half, i + half].
-        for (int i = 0; i < std::min ((int) power.size(), half); ++i, ++count)
-            sum += power[(size_t) i];
-        for (int i = 0; i < (int) power.size(); ++i)
-        {
-            if (const auto in = i + half; in < (int) power.size())
-            {
-                sum += power[(size_t) in];
-                ++count;
-            }
-            if (const auto outIndex = i - half - 1; outIndex >= 0)
-            {
-                sum -= power[(size_t) outIndex];
-                --count;
-            }
-            const auto mean = std::max (0.0, sum / std::max (1, count));
-            out[(size_t) i] = mean > 1.0e-12 ? (float) (10.0 * std::log10 (mean)) : -120.0f;
-        }
-        return out;
     }
 
     // The song's beats across [from, to) of `plot`: a line a 16th note when
@@ -183,12 +104,6 @@ DynamicsPreviewGraph::DynamicsPreviewGraph (PreviewParameters values, std::share
                                             std::unique_ptr<plugins::EffectPreviewer> p)
     : parameters (std::move (values)), source (std::move (s)), previewer (std::move (p))
 {
-    pinButton.setButtonText (TRANS ("Pin"));
-    pinButton.setClickingTogglesState (true);
-    pinButton.setTooltip (TRANS ("Hold these settings to compare the next moves with"));
-    pinButton.onClick = [this] { pin (pinButton.getToggleState()); };
-    addChildComponent (pinButton);
-
     zoomOutButton.setButtonText (juce::String::charToString (0x2212));
     zoomOutButton.setTooltip (TRANS ("Show more of the levels"));
     zoomOutButton.onClick = [this] { zoomLevels (zoomStep); };
@@ -212,59 +127,9 @@ DynamicsPreviewGraph::~DynamicsPreviewGraph()
         source->removeChangeListener (this);
 }
 
-std::vector<PreviewModes::Mode> DynamicsPreviewGraph::getPreviewModes() const
-{
-    return { { "graph", TRANS ("Graph"), preferredHeight }, { "detail", TRANS ("Detail"), detailHeight } };
-}
-
-void DynamicsPreviewGraph::setPreviewMode (int mode)
-{
-    detailed = mode == 1;
-    pinButton.setVisible (detailed);
-    // Worked out again for the view now shown.
-    shown = {};
-    detail = {};
-    resized();
-    recompute();
-}
-
-void DynamicsPreviewGraph::pin (bool on)
-{
-    pinned = on;
-    if (on)
-    {
-        compareTo = parameters != nullptr ? parameters() : std::vector<float>();
-        lastValues = compareTo;
-    }
-    pinButton.setToggleState (on, juce::dontSendNotification);
-    recompute();
-}
-
-void DynamicsPreviewGraph::showDetail (double fromSeconds, double toSeconds)
-{
-    viewHeld = true;
-    viewFrom = fromSeconds;
-    viewTo = std::max (fromSeconds + detailMinSpan, toSeconds);
-    repaint();
-}
-
 void DynamicsPreviewGraph::timerCallback()
 {
     recompute();
-}
-
-void DynamicsPreviewGraph::noteKnobs (const std::vector<float>& values)
-{
-    if (values == lastValues)
-        return;
-
-    // A move after a pause is a new one: what to compare with is where the
-    // knobs were before it, unless the Pin button holds that.
-    const auto now = juce::Time::getMillisecondCounter();
-    if (! pinned && ! lastValues.empty() && now - lastMoveMs > knobMoveGapMs)
-        compareTo = lastValues;
-    lastValues = values;
-    lastMoveMs = now;
 }
 
 void DynamicsPreviewGraph::recompute()
@@ -274,7 +139,6 @@ void DynamicsPreviewGraph::recompute()
     const auto generation = source != nullptr ? source->getGeneration() : 0;
     const auto overlay = source != nullptr ? source->getOverlay() : juce::String();
     auto values = parameters != nullptr ? parameters() : std::vector<float>();
-    noteKnobs (values);
 
     // The half bar holding the playhead. It stands while the playhead
     // crosses it, so playback redraws only the playhead's line until the
@@ -283,26 +147,11 @@ void DynamicsPreviewGraph::recompute()
     const auto sameWindow = hasWindow && juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
                          && juce::exactlyEqual (next.toSeconds, window.toSeconds);
     hasWindow = source != nullptr;
-    if (! viewHeld)
-    {
-        viewFrom = next.fromSeconds;
-        viewTo = next.toSeconds;
-    }
-
     if (signals == nullptr || previewer == nullptr || signals->input.empty())
     {
         window = next;
         shown = {};
         overlayDb.clear();
-        detail = {};
-        repaint();
-        return;
-    }
-
-    if (detailed)
-    {
-        window = next;
-        recomputeDetail (signals, generation, overlay, values);
         repaint();
         return;
     }
@@ -341,101 +190,33 @@ void DynamicsPreviewGraph::recompute()
     repaint();
 }
 
-void DynamicsPreviewGraph::recomputeDetail (const std::shared_ptr<const plugins::PreviewSignals>& signals, int generation,
-                                            const juce::String& overlay, const std::vector<float>& values)
-{
-    const auto heard = generation != detailGeneration || overlay != detailOverlay || detail.input.empty();
-    const auto turned = values != detailWith;
-    const auto compared = compareTo != comparedWith;
-    if (! heard && ! turned && ! compared)
-        return;
-
-    // All that is rendered, past the instruments' settling and the
-    // detector's warm-up (none at the song's start, where nothing came
-    // before): a few seconds either side of the playhead to zoom out over.
-    const auto rate = signals->sampleRate;
-    const auto step = std::max (1, (int) std::lround (plugins::dynamicsStepSeconds * rate));
-    const auto length = (std::int64_t) signals->input.size();
-    const auto warmUp = (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate);
-    const auto from = signals->start > 0 ? std::min (length, (std::int64_t) (renderSettleSeconds * rate) + warmUp) : 0;
-    const auto fedToSidechain = overlay.isNotEmpty() && overlay == source->getSidechainSource();
-    const auto side = fedToSidechain ? std::span<const float> (signals->overlay) : std::span<const float>();
-    const auto width = std::max (1, (int) std::lround (detailSmoothingSeconds / plugins::dynamicsStepSeconds));
-
-    if (heard || turned)
-    {
-        const auto now = plugins::previewDynamics (*previewer, values, rate, signals->input, side, from, length, warmUp, step);
-        detail.startSeconds = now.startSeconds + (double) signals->start / rate;
-        detail.stepSeconds = (double) step / rate;
-        detail.input = smoothedDb (now.inputPower, width);
-        detail.output = smoothedDb (now.outputPower, width);
-    }
-
-    if (heard || compared)
-    {
-        detail.compared.clear();
-        if (! compareTo.empty() && compareTo.size() == values.size())
-            detail.compared = smoothedDb (plugins::previewDynamics (*previewer, compareTo, rate, signals->input, side, from,
-                                                                    length, warmUp, step).outputPower, width);
-    }
-
-    if (heard)
-    {
-        std::vector<float> power;
-        if (! signals->overlay.empty())
-            for (auto at = from; at + step <= std::min (length, (std::int64_t) signals->overlay.size()); at += step)
-            {
-                double sum = 0.0;
-                for (auto i = at; i < at + step; ++i)
-                    sum += (double) signals->overlay[(size_t) i] * signals->overlay[(size_t) i];
-                power.push_back ((float) (sum / step));
-            }
-        detail.overlay = smoothedDb (power, width);
-    }
-
-    detailWith = values;
-    comparedWith = compareTo;
-    detailGeneration = generation;
-    detailOverlay = overlay;
-}
-
 juce::Rectangle<float> DynamicsPreviewGraph::plotArea() const
 {
     // Room on the left for the levels, on the right for the last beat's
-    // label, and under it for the beats and the legend.
+    // label, and under it for the beats.
     return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
-        .withTrimmedBottom (14.0f + legendHeight);
+        .withTrimmedBottom (14.0f);
 }
 
 void DynamicsPreviewGraph::resized()
 {
-    const auto area = plotArea();
-    pinButton.setBounds (juce::Rectangle<float> (area.getRight() + 12.0f - 64.0f, area.getBottom() + 14.0f, 64.0f, legendHeight)
-                             .toNearestInt());
-
     // In the levels' bottom right corner; the bottom left is where a held
     // handle is spelled out.
-    auto zoom = levelsArea().toNearestInt().reduced (4).removeFromBottom (zoomButtonHeight);
+    auto zoom = plotArea().toNearestInt().reduced (4).removeFromBottom (zoomButtonHeight);
     zoomInButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
     zoomOutButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
 }
 
-juce::Rectangle<float> DynamicsPreviewGraph::levelsArea() const
-{
-    auto area = plotArea();
-    return detailed ? area.removeFromTop (std::round (area.getHeight() * 0.6f)) : area;
-}
-
 float DynamicsPreviewGraph::levelToY (float db) const
 {
-    const auto area = levelsArea();
+    const auto area = plotArea();
     // A level over the axis' top runs along it rather than out of sight.
     return juce::jmap (std::min (LevelRange::topDb, db), levels.low, levels.high, area.getBottom(), area.getY());
 }
 
 float DynamicsPreviewGraph::yToLevel (float y) const
 {
-    const auto area = levelsArea();
+    const auto area = plotArea();
     return juce::jmap (y, area.getBottom(), area.getY(), levels.low, levels.high);
 }
 
@@ -448,7 +229,7 @@ float DynamicsPreviewGraph::reductionToY (float db) const
 
 void DynamicsPreviewGraph::paintLevelGrid (juce::Graphics& g) const
 {
-    const auto area = levelsArea();
+    const auto area = plotArea();
     const auto step = levels.gridStep();
     // Every other label where the window has cut the picture short and
     // they would run into each other.
@@ -490,10 +271,8 @@ void DynamicsPreviewGraph::updateZoomButtons()
 float DynamicsPreviewGraph::timeToX (double seconds) const
 {
     const auto area = plotArea();
-    const auto from = detailed ? viewFrom : window.fromSeconds;
-    const auto to = detailed ? viewTo : window.toSeconds;
-    const auto span = std::max (1.0e-6, to - from);
-    return area.getX() + area.getWidth() * (float) ((seconds - from) / span);
+    const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
+    return area.getX() + area.getWidth() * (float) ((seconds - window.fromSeconds) / span);
 }
 
 std::optional<float> DynamicsPreviewGraph::peakOver (const std::vector<float>& values, double from, double to) const
@@ -517,12 +296,6 @@ std::optional<float> DynamicsPreviewGraph::peakOver (const std::vector<float>& v
 
 void DynamicsPreviewGraph::paint (juce::Graphics& g)
 {
-    if (detailed)
-    {
-        paintDetail (g);
-        return;
-    }
-
     g.fillAll (background);
     const auto area = plotArea();
     g.setFont (uiFont (fonts::small));
@@ -613,191 +386,28 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
     }
 
-    // What each colour is, and the most it pulls in the window.
-    float most = 0.0f;
-    for (auto r : shown.reductionDb)
-        most = std::max (most, r);
-    auto legend = juce::Rectangle<float> (area.getX(), area.getBottom() + 14.0f, area.getWidth(), legendHeight);
-    drawKey (g, legend, inputColour.brighter (0.4f), TRANS ("Input"));
-    drawKey (g, legend, outputColour, TRANS ("Output"), true);
-    drawKey (g, legend, reductionColour, TRANS ("Gain reduction") + " " + juce::String (-most, 1) + " dB");
-    if (! overlayDb.empty())
-        drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
-
+    paintReduction (g);
     paintHandles (g);
 }
 
-void DynamicsPreviewGraph::paintDetail (juce::Graphics& g)
+// The most it pulls down in the window, small, beside the zoom buttons: the
+// one corner no handle, and no held handle's value, is drawn in.
+void DynamicsPreviewGraph::paintReduction (juce::Graphics& g) const
 {
-    g.fillAll (background);
+    float most = 0.0f;
+    for (auto r : shown.reductionDb)
+        most = std::max (most, r);
+
+    const auto reading = "GR " + juce::String (most < 0.05f ? 0.0f : -most, 1) + " dB";
     g.setFont (uiFont (fonts::small));
-
-    // The levels over the difference, the beats and the legend under both.
-    const auto area = plotArea();
-    auto plots = area;
-    const auto levelPlot = levelsArea();
-    plots.removeFromTop (levelPlot.getHeight());
-    plots.removeFromTop (14.0f);   // the difference's title
-    const auto difference = plots;
-    const auto differenceY = [difference] (float db)
-    {
-        return juce::jmap (juce::jlimit (differenceTopDb - differenceSpanDb, differenceTopDb, db),
-                           differenceTopDb - differenceSpanDb, differenceTopDb, difference.getBottom(), difference.getY());
-    };
-
-    paintLevelGrid (g);
-    for (float db : { 12.0f, 0.0f, -12.0f })
-    {
-        g.setColour (juce::exactlyEqual (db, 0.0f) ? grid.brighter (0.4f) : grid);
-        g.drawHorizontalLine ((int) differenceY (db), difference.getX(), difference.getRight());
-        g.setColour (text);
-        g.drawText ((db > 0.0f ? "+" : "") + juce::String ((int) db),
-                    juce::Rectangle<float> (difference.getX() - 26.0f, differenceY (db) - 7.0f, 24.0f, 14.0f),
-                    juce::Justification::centredRight);
-    }
-    // How to zoom, where it fits beside the title.
-    const auto title = TRANS ("Output minus input (dB)");
-    g.setColour (text);
-    g.drawText (title, difference.withY (levelPlot.getBottom()).withHeight (14.0f),
-                juce::Justification::centredLeft);
-    const auto hint = TRANS ("wheel: zoom, drag: scroll, double-click: reset");
-    if (juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), title + "    " + hint) < (int) difference.getWidth())
-        g.drawText (hint, difference.withY (levelPlot.getBottom()).withHeight (14.0f), juce::Justification::centredRight);
-
-    if (source != nullptr)
-        paintBeats (g, *source, area, area, viewFrom, viewTo, source->beatAt (viewFrom), source->beatAt (viewTo),
-                    [this] (double seconds) { return timeToX (seconds); });
-
-    if (detail.input.empty())
-    {
-        g.setColour (text);
-        const auto status = source != nullptr ? source->getStatus() : juce::String();
-        g.drawText (status.isNotEmpty() ? status : TRANS ("Nothing plays into this effect"), levelPlot,
-                    juce::Justification::centred);
-        return;
-    }
-
-    // A point a pixel: the loudest of the steps under it for a level (a
-    // transient keeps its height zoomed out), the mean for the difference.
-    const auto size = (std::int64_t) detail.input.size();
-    const auto stepsUnder = [this, size, &area] (float x)
-    {
-        const auto secondsOf = [&] (float px)
-        { return viewFrom + (viewTo - viewFrom) * (double) ((px - area.getX()) / area.getWidth()); };
-        const auto first = (std::int64_t) std::floor ((secondsOf (x) - detail.startSeconds) / detail.stepSeconds);
-        const auto end = std::max (first + 1, (std::int64_t) std::ceil ((secondsOf (x + 1.0f) - detail.startSeconds) / detail.stepSeconds));
-        return std::pair<std::int64_t, std::int64_t> { std::max<std::int64_t> (0, first), std::min (end, size) };
-    };
-    struct Line
-    {
-        juce::Path path;
-        bool started = false;
-        void add (float x, std::optional<float> y)
-        {
-            if (! y)
-            {
-                started = false;
-                return;
-            }
-            if (started)
-                path.lineTo (x, *y);
-            else
-                path.startNewSubPath (x, *y);
-            started = true;
-        }
-    };
-    Line input, output, compared, overlay, change, comparedChange;
-    const auto showCompared = detail.compared.size() == detail.output.size() && compareTo != detailWith;
-    for (auto x = std::floor (area.getX()); x < area.getRight(); x += 1.0f)
-    {
-        const auto [first, end] = stepsUnder (x);
-        const auto mid = x + 0.5f;
-        if (first >= end)
-        {
-            for (auto* line : { &input, &output, &compared, &overlay, &change, &comparedChange })
-                line->add (mid, std::nullopt);
-            continue;
-        }
-        // Zoomed in to less than a step a pixel, between the steps' centres
-        // rather than in stairs.
-        const auto midSeconds = viewFrom + (viewTo - viewFrom) * (double) ((mid - area.getX()) / area.getWidth());
-        const auto most = [&] (const std::vector<float>& v) -> std::optional<float>
-        {
-            if ((std::int64_t) v.size() < end)
-                return std::nullopt;
-            if (end - first == 1)
-            {
-                const auto at = (midSeconds - detail.startSeconds) / detail.stepSeconds - 0.5;
-                const auto i = std::clamp<std::int64_t> ((std::int64_t) std::floor (at), 0, (std::int64_t) v.size() - 1);
-                const auto j = std::min<std::int64_t> (i + 1, (std::int64_t) v.size() - 1);
-                const auto t = (float) std::clamp (at - (double) i, 0.0, 1.0);
-                return v[(size_t) i] + (v[(size_t) j] - v[(size_t) i]) * t;
-            }
-            return *std::max_element (v.begin() + first, v.begin() + end);
-        };
-        // What the effect did where something plays: the mean of the steps.
-        const auto meanChange = [&] (const std::vector<float>& after) -> std::optional<float>
-        {
-            if ((std::int64_t) after.size() < end)
-                return std::nullopt;
-            double sum = 0.0;
-            int count = 0;
-            for (auto i = first; i < end; ++i)
-                if (detail.input[(size_t) i] > detailQuietDb)
-                {
-                    sum += after[(size_t) i] - detail.input[(size_t) i];
-                    ++count;
-                }
-            return count > 0 ? std::optional<float> ((float) (sum / count)) : std::nullopt;
-        };
-        const auto toLevel = [this] (std::optional<float> db) { return db ? std::optional<float> (levelToY (*db)) : std::nullopt; };
-        const auto toChange = [&] (std::optional<float> db) { return db ? std::optional<float> (differenceY (*db)) : std::nullopt; };
-        input.add (mid, toLevel (most (detail.input)));
-        output.add (mid, toLevel (most (detail.output)));
-        overlay.add (mid, toLevel (most (detail.overlay)));
-        change.add (mid, toChange (meanChange (detail.output)));
-        if (showCompared)
-        {
-            compared.add (mid, toLevel (most (detail.compared)));
-            comparedChange.add (mid, toChange (meanChange (detail.compared)));
-        }
-    }
-
-    g.saveState();
-    g.reduceClipRegion (levelPlot.toNearestInt());
-    g.setColour (inputColour.brighter (0.6f));
-    g.strokePath (input.path, juce::PathStrokeType (1.2f));
-    g.setColour (overlayColour.withAlpha (0.8f));
-    g.strokePath (overlay.path, juce::PathStrokeType (1.0f));
-    g.setColour (outputColour.withAlpha (0.4f));
-    g.strokePath (compared.path, juce::PathStrokeType (1.0f));
-    g.setColour (outputColour);
-    g.strokePath (output.path, juce::PathStrokeType (1.6f));
-    g.restoreState();
-
-    g.saveState();
-    g.reduceClipRegion (difference.toNearestInt());
-    g.setColour (outputColour.withAlpha (0.4f));
-    g.strokePath (comparedChange.path, juce::PathStrokeType (1.0f));
-    g.setColour (outputColour);
-    g.strokePath (change.path, juce::PathStrokeType (1.4f));
-    g.restoreState();
-
-    // Where the song is now.
-    if (const auto x = timeToX (playhead); x >= area.getX() && x <= area.getRight())
-    {
-        g.setColour (juce::Colours::white.withAlpha (0.7f));
-        g.drawVerticalLine ((int) x, levelPlot.getY(), levelPlot.getBottom());
-        g.drawVerticalLine ((int) x, difference.getY(), difference.getBottom());
-    }
-
-    auto legend = juce::Rectangle<float> (area.getX(), area.getBottom() + 14.0f, area.getWidth() - 70.0f, legendHeight);
-    drawKey (g, legend, inputColour.brighter (0.6f), TRANS ("Input"), true);
-    drawKey (g, legend, outputColour, TRANS ("Output"), true);
-    if (showCompared)
-        drawKey (g, legend, outputColour.withAlpha (0.4f), pinned ? TRANS ("Pinned") : TRANS ("Before the knob move"), true);
-    if (! detail.overlay.empty())
-        drawKey (g, legend, overlayColour, TRANS ("Overlay"), true);
+    const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), reading) + 10.0f;
+    const auto box = juce::Rectangle<float> (width, 16.0f)
+                         .withRightX ((float) zoomOutButton.getX() - 6.0f)
+                         .withBottomY ((float) zoomOutButton.getBottom() - 2.0f);
+    g.setColour (background.withAlpha (0.75f));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (reductionColour.brighter (0.35f));
+    g.drawText (reading, box, juce::Justification::centred);
 }
 
 void DynamicsPreviewGraph::setHandles (DynamicsHandles h)
@@ -808,7 +418,7 @@ void DynamicsPreviewGraph::setHandles (DynamicsHandles h)
 
 bool DynamicsPreviewGraph::handlesUsable() const
 {
-    return ! detailed && (handles.isAvailable == nullptr || handles.isAvailable());
+    return handles.isAvailable == nullptr || handles.isAvailable();
 }
 
 PreviewHandle* DynamicsPreviewGraph::handleFor (Grab grab)
@@ -997,26 +607,10 @@ void DynamicsPreviewGraph::paintHandles (juce::Graphics& g)
     }
 }
 
-void DynamicsPreviewGraph::zoomAround (float x, double factor)
-{
-    if (detail.input.empty())
-        return;
-    const auto area = plotArea();
-    const auto dataFrom = detail.startSeconds, dataTo = detail.endSeconds();
-    const auto at = viewFrom + (viewTo - viewFrom) * (double) ((x - area.getX()) / area.getWidth());
-    const auto span = juce::jlimit (detailMinSpan, std::max (detailMinSpan, dataTo - dataFrom), (viewTo - viewFrom) * factor);
-    const auto ratio = (at - viewFrom) / std::max (1.0e-9, viewTo - viewFrom);
-    viewFrom = juce::jlimit (dataFrom, std::max (dataFrom, dataTo - span), at - span * ratio);
-    viewTo = viewFrom + span;
-    viewHeld = true;
-    repaint();
-}
-
 void DynamicsPreviewGraph::mouseDown (const juce::MouseEvent& e)
 {
     dragFromX = e.position.x;
     dragFromY = e.position.y;
-    dragViewFrom = viewFrom;
     dragLevelsLow = levels.low;
 
     dragged = grabAt (e.position);
@@ -1049,26 +643,17 @@ void DynamicsPreviewGraph::mouseDrag (const juce::MouseEvent& e)
             value = dragStartValue * std::exp2 ((e.position.x - dragFromX) / timeDragPixelsPerDoubling);
         }
         handle->setValue (juce::jlimit (handle->minimum, handle->maximum, value));
-        repaint();
+        // At once, not at the next tick: the picture follows the hand.
+        recompute();
         return;
     }
 
-    // The plot itself: the levels scroll with the pointer, and the detail's
-    // stretch of time.
+    // The plot itself: the levels scroll with the pointer.
     if (! levels.isFull())
     {
-        levels.scrollTo (dragLevelsLow + (e.position.y - dragFromY) * levels.span() / levelsArea().getHeight());
+        levels.scrollTo (dragLevelsLow + (e.position.y - dragFromY) * levels.span() / plotArea().getHeight());
         repaint();
     }
-    if (! detailed || detail.input.empty())
-        return;
-    const auto span = viewTo - viewFrom;
-    const auto dataFrom = detail.startSeconds, dataTo = detail.endSeconds();
-    viewFrom = juce::jlimit (dataFrom, std::max (dataFrom, dataTo - span),
-                             dragViewFrom - span * (double) ((e.position.x - dragFromX) / plotArea().getWidth()));
-    viewTo = viewFrom + span;
-    viewHeld = true;
-    repaint();
 }
 
 void DynamicsPreviewGraph::mouseUp (const juce::MouseEvent& e)
@@ -1123,113 +708,45 @@ void DynamicsPreviewGraph::mouseDoubleClick (const juce::MouseEvent& e)
     levels = {};
     updateZoomButtons();
     repaint();
-    if (! detailed)
-        return;
-    viewHeld = false;
-    recompute();
 }
 
 void DynamicsPreviewGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    const auto factor = std::pow (2.0, (double) -wheel.deltaY * 2.0);
-    if (! detailed || e.mods.isCommandDown())
-        zoomLevelsAround (yToLevel (e.position.y), (float) factor);
-    else
-        zoomAround (e.position.x, factor);
+    zoomLevelsAround (yToLevel (e.position.y), std::exp2 (-wheel.deltaY * 2.0f));
 }
 
 void DynamicsPreviewGraph::mouseMagnify (const juce::MouseEvent& e, float scale)
 {
-    if (scale <= 0.0f)
-        return;
-    if (detailed)
-        zoomAround (e.position.x, 1.0 / (double) scale);
-    else
+    if (scale > 0.0f)
         zoomLevelsAround (yToLevel (e.position.y), 1.0f / scale);
 }
 
-
 //==============================================================================
-SpectrumPreview::SpectrumPreview (std::shared_ptr<EffectPreviewFeed> s, std::unique_ptr<plugins::EffectPreviewer> p)
+SpectrogramPreview::SpectrogramPreview (std::shared_ptr<EffectPreviewFeed> s, std::unique_ptr<plugins::EffectPreviewer> p)
     : source (std::move (s)), previewer (std::move (p))
 {
 }
 
-void SpectrumPreview::setMode (Mode m)
+void SpectrogramPreview::clear()
 {
-    if (m == mode)
-        return;
-    mode = m;
-    clear();
-}
-
-void SpectrumPreview::clear()
-{
-    input.clear();
-    output.clear();
-    overlay.clear();
     after = {};
     beside = {};
     shownWith.clear();
     shownGeneration = -1;
-    shownFrom = -1.0;
     afterStale = besideStale = true;
 }
 
-bool SpectrumPreview::update (std::span<const float> parameters)
+void SpectrogramPreview::update (std::span<const float> parameters)
 {
-    const auto signals = source != nullptr ? source->getSignals() : nullptr;
-    if (signals == nullptr || signals->input.empty() || previewer == nullptr)
+    const auto held = source != nullptr ? source->getSignals() : nullptr;
+    if (held == nullptr || held->input.empty() || previewer == nullptr)
     {
-        const auto had = ! input.empty() || after.frames > 0;
         clear();
-        return had;
+        return;
     }
 
+    const auto& signals = *held;
     const std::vector<float> values (parameters.begin(), parameters.end());
-    return mode == Mode::spectrum ? updateSpectrum (*signals, values) : updateSpectrogram (*signals, values);
-}
-
-bool SpectrumPreview::updateSpectrum (const plugins::PreviewSignals& signals, const std::vector<float>& values)
-{
-    const auto generation = source->getGeneration();
-    const auto rate = signals.sampleRate;
-    // Around the playhead, or the render's ends when it is past them (the
-    // song's, when the render reaches its end); moved a frame of the
-    // screen's at a time, so playback redoes it as often as it is drawn.
-    const auto renderFrom = (double) signals.start / rate;
-    const auto renderTo = renderFrom + (double) signals.input.size() / rate;
-    const auto centre = std::clamp (source->getPlayheadSeconds(), renderFrom + spectrumSeconds,
-                                    std::max (renderFrom + spectrumSeconds, renderTo - spectrumSeconds));
-    const auto from = std::round ((centre - spectrumSeconds) * 60.0) / 60.0;
-
-    const auto moved = generation != shownGeneration || ! juce::exactlyEqual (from, shownFrom);
-    if (! moved && values == shownWith && ! input.empty())
-        return false;
-
-    const auto start = (std::int64_t) std::llround (from * rate) - signals.start;
-    const auto end = start + (std::int64_t) (2.0 * spectrumSeconds * rate);
-    binHz = rate / (2.0 * numBins);
-    if (moved || input.empty())
-    {
-        input = plugins::averageSpectrumDb (signals.input, start, end, numBins);
-        overlay = signals.overlay.empty() ? std::vector<float>()
-                                          : plugins::averageSpectrumDb (signals.overlay, start, end, numBins);
-    }
-    // The EQ over the same stretch, from the stored input: turning a knob
-    // runs only this, never the render.
-    const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, start, end,
-                                             (std::int64_t) (warmUpSeconds * rate));
-    output = plugins::averageSpectrumDb (out, 0, (std::int64_t) out.size(), numBins);
-
-    shownWith = values;
-    shownGeneration = generation;
-    shownFrom = from;
-    return true;
-}
-
-bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals, const std::vector<float>& values)
-{
     const auto generation = source->getGeneration();
     const auto rate = signals.sampleRate;
     playhead = source->getPlayheadSeconds();
@@ -1240,7 +757,7 @@ bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals,
     const auto moved = generation != shownGeneration || ! juce::exactlyEqual (next.fromSeconds, window.fromSeconds)
                     || ! juce::exactlyEqual (next.toSeconds, window.toSeconds) || after.frames == 0;
     if (! moved && values == shownWith)
-        return true;   // the playhead's line moved
+        return;   // only the playhead's line moved
 
     window = next;
     binHz = rate / (2.0 * numBins);
@@ -1264,78 +781,10 @@ bool SpectrumPreview::updateSpectrogram (const plugins::PreviewSignals& signals,
     shownWith = values;
     shownGeneration = generation;
     afterStale = true;
-    return true;
 }
 
-void SpectrumPreview::paint (juce::Graphics& g, juce::Rectangle<float> area, const std::function<float (float)>& hzToX) const
-{
-    if (input.empty())
-        return;
-
-    const auto toY = [&area] (float db)
-    { return juce::jmap (juce::jlimit (spectrumFloorDb, spectrumTopDb, db), spectrumFloorDb, spectrumTopDb, area.getBottom(), area.getY()); };
-
-    // A point a pixel, back from x to the bins it covers.
-    std::vector<float> hzOfPixel;
-    const auto lowHz = 20.0f, highHz = std::min (20000.0f, (float) (binHz * numBins));
-    for (auto x = area.getX(); x <= area.getRight(); x += 1.0f)
-        hzOfPixel.push_back (lowHz * std::pow (20000.0f / lowHz, (x - area.getX()) / area.getWidth()));
-
-    const auto pathOf = [&] (const std::vector<float>& db, bool closed)
-    {
-        juce::Path path;
-        for (size_t i = 0; i < hzOfPixel.size(); ++i)
-        {
-            const auto hz = hzOfPixel[i];
-            if (hz > highHz)
-                break;
-            const auto lo = i > 0 ? std::sqrt (hz * hzOfPixel[i - 1]) : hz;
-            const auto hi = i + 1 < hzOfPixel.size() ? std::sqrt (hz * hzOfPixel[i + 1]) : hz;
-            const juce::Point<float> p { hzToX (hz), toY (spectrumAt (db, binHz, lo, hi)) };
-            if (path.isEmpty())
-                path.startNewSubPath (closed ? juce::Point<float> (p.x, area.getBottom()) : p);
-            path.lineTo (p);
-        }
-        if (closed && ! path.isEmpty())
-        {
-            path.lineTo (path.getCurrentPosition().x, area.getBottom());
-            path.closeSubPath();
-        }
-        return path;
-    };
-
-    g.setColour (inputColour.withAlpha (0.8f));
-    g.fillPath (pathOf (input, true));
-    if (! overlay.empty())
-    {
-        g.setColour (overlayColour.withAlpha (0.15f));
-        g.fillPath (pathOf (overlay, true));
-        g.setColour (overlayColour.withAlpha (0.9f));
-        g.strokePath (pathOf (overlay, false), juce::PathStrokeType (1.0f));
-    }
-    g.setColour (juce::Colours::white.withAlpha (0.55f));
-    g.strokePath (pathOf (output, false), juce::PathStrokeType (1.0f));
-
-    // What each is, in the top right corner.
-    g.setFont (uiFont (fonts::small));
-    std::vector<std::tuple<juce::Colour, juce::String, bool>> keys {
-        { inputColour.brighter (0.4f), TRANS ("Input"), false },
-        { juce::Colours::white.withAlpha (0.7f), TRANS ("Output"), true } };
-    if (! overlay.empty())
-        keys.emplace_back (overlayColour, TRANS ("Overlay"), true);
-    float width = 0.0f;
-    for (const auto& [colour, name, line] : keys)
-        width += 13.0f + (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f;
-    auto row = area.reduced (4.0f, 2.0f).removeFromTop (14.0f);
-    row = row.removeFromRight (std::min (width, row.getWidth()));
-    g.setColour (background.withAlpha (0.75f));
-    g.fillRect (row.expanded (2.0f, 0.0f));
-    for (const auto& [colour, name, line] : keys)
-        drawKey (g, row, colour, name, line);
-}
-
-void SpectrumPreview::paintFrequencyLabels (juce::Graphics& g, juce::Rectangle<float> area,
-                                            const std::function<float (float)>& hzToX)
+void SpectrogramPreview::paintFrequencyLabels (juce::Graphics& g, juce::Rectangle<float> area,
+                                               const std::function<float (float)>& hzToX)
 {
     g.setFont (uiFont (fonts::small));
     g.setColour (text);
@@ -1426,10 +875,9 @@ namespace
     }
 } // namespace
 
-void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float> area,
-                                        const std::function<float (float)>& hzToX) const
+void SpectrogramPreview::paint (juce::Graphics& g, juce::Rectangle<float> panel,
+                                const std::function<float (float)>& hzToX) const
 {
-    const auto panel = area.withTrimmedTop (6.0f).withTrimmedBottom (6.0f);
     if (panel.isEmpty())
         return;
     g.setColour (background);
@@ -1488,58 +936,71 @@ void SpectrumPreview::paintSpectrogram (juce::Graphics& g, juce::Rectangle<float
         g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
     }
 
-    // Which colour is which, in the top left corner, once there are two.
-    if (beside.frames > 0)
+}
+
+//==============================================================================
+ForesightBadge::ForesightBadge (plugins::EffectPreviewKind k) : kind (k)
+{
+    setTitle (name);
+    setShowing (false);
+}
+
+void ForesightBadge::setShowing (bool now)
+{
+    showing = now;
+    setTooltip (! showing ? TRANS ("Nothing ahead to show yet: no sound reaches this effect here, or it is still being worked out.")
+                : kind == plugins::EffectPreviewKind::spectrum
+                    ? TRANS ("Shows what this effect will do to the sound ahead: the bar at the playhead, worked out before it plays.")
+                    : TRANS ("Shows what this effect will do to the sound ahead: the half bar at the playhead, worked out before it plays."));
+    repaint();
+}
+
+int ForesightBadge::getPreferredWidth() const
+{
+    return juce::GlyphArrangement::getStringWidthInt (uiFont (fonts::small, juce::Font::bold), name) + 38;
+}
+
+void ForesightBadge::paint (juce::Graphics& g)
+{
+    // A pill in indigo to violet: no control here is either, the ones that
+    // are on are amber, and they are all squarer. Only its outline, in grey,
+    // while there is nothing ahead to show.
+    const auto pill = getLocalBounds().toFloat().reduced (0.75f);
+    const auto radius = pill.getHeight() * 0.5f;
+    if (showing)
     {
-        const auto widthOf = [&g] (const juce::String& name)
-        { return 13.0f + (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 10.0f; };
-        const auto outputName = TRANS ("Output"), overlayName = TRANS ("Overlay");
-        auto row = juce::Rectangle<float> (panel.getX() + 4.0f, panel.getY() + 3.0f, widthOf (outputName) + widthOf (overlayName), 14.0f);
-        g.setColour (background.withAlpha (0.75f));
-        g.fillRect (row.expanded (2.0f, 1.0f));
-        drawKey (g, row, spectrogramColour (0.75f), outputName);
-        drawKey (g, row, besideColour (1.0f).withAlpha (1.0f), overlayName);
+        g.setGradientFill ({ foresightFrom, pill.getX(), 0.0f, foresightTo, pill.getRight(), 0.0f, false });
+        g.fillRoundedRectangle (pill, radius);
     }
+    else
+    {
+        g.setColour (text.withAlpha (0.5f));
+        g.drawRoundedRectangle (pill, radius, 1.0f);
+    }
+
+    // An eye looking ahead: its pupil to the right, the way the song goes.
+    const auto ink = showing ? juce::Colours::white : text;
+    const auto eye = juce::Rectangle<float> (15.0f, 9.0f).withCentre ({ pill.getX() + 17.0f, pill.getCentreY() });
+    juce::Path lids;
+    lids.startNewSubPath (eye.getX(), eye.getCentreY());
+    lids.quadraticTo (eye.getCentreX(), eye.getY() - 4.0f, eye.getRight(), eye.getCentreY());
+    lids.quadraticTo (eye.getCentreX(), eye.getBottom() + 4.0f, eye.getX(), eye.getCentreY());
+    lids.closeSubPath();
+    g.setColour (ink);
+    g.strokePath (lids, juce::PathStrokeType (1.4f));
+    g.fillEllipse (juce::Rectangle<float> (4.6f, 4.6f).withCentre ({ eye.getCentreX() + 2.4f, eye.getCentreY() }));
+
+    g.setFont (uiFont (fonts::small, juce::Font::bold));
+    g.drawText (name, pill.withTrimmedLeft (28.0f).withTrimmedRight (8.0f), juce::Justification::centredLeft);
 }
 
 //==============================================================================
 PreviewedGraph::PreviewedGraph (std::unique_ptr<juce::Component> g, std::shared_ptr<EffectPreviewFeed> s,
-                                bool rememberMode)
-    : graph (std::move (g)), source (std::move (s))
+                                plugins::EffectPreviewKind kind)
+    : graph (std::move (g)), source (std::move (s)), badge (kind)
 {
     addAndMakeVisible (*graph);
-
-    // A switch between the picture's views, the one kept in the settings
-    // chosen to begin with.
-    modes = dynamic_cast<PreviewModes*> (graph.get());
-    if (modes != nullptr)
-    {
-        if (rememberMode)
-            modeSetting = modes->getPreviewModeSetting();
-        const auto all = modes->getPreviewModes();
-        auto chosen = modes->getPreviewMode();
-        if (modeSetting.isNotEmpty())
-        {
-            const auto kept = AppSettings::get().getValue (modeSetting);
-            for (size_t i = 0; i < all.size(); ++i)
-                if (all[i].id == kept)
-                    chosen = (int) i;
-        }
-        for (size_t i = 0; i < all.size(); ++i)
-        {
-            auto* button = modeButtons.add (std::make_unique<juce::TextButton> (all[i].name));
-            button->setRadioGroupId (1);
-            button->setClickingTogglesState (true);
-            button->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
-                                       | (i + 1 < all.size() ? juce::Button::ConnectedOnRight : 0));
-            button->onClick = [this, i] { if (modeButtons[(int) i]->getToggleState()) choose ((int) i); };
-            addAndMakeVisible (button);
-        }
-        if (chosen != modes->getPreviewMode())
-            modes->setPreviewMode (chosen);
-        if (auto* button = modeButtons[chosen])
-            button->setToggleState (true, juce::dontSendNotification);
-    }
+    addAndMakeVisible (badge);
 
     overlayLabel.setText (TRANS ("Overlay"), juce::dontSendNotification);
     overlayLabel.setFont (uiFont (fonts::small));
@@ -1587,53 +1048,26 @@ void PreviewedGraph::refresh()
         overlay.setSelectedItemIndex (current != overlayIds.end() ? (int) (current - overlayIds.begin()) : 0,
                                       juce::dontSendNotification);
         status.setText (source->getStatus(), juce::dontSendNotification);
+        // The name in the colour the track is drawn in: the one thing here
+        // the picture does not label by itself.
+        overlayLabel.setColour (juce::Label::textColourId, source->getOverlay().isNotEmpty() ? overlayColour : text);
     }
-}
 
-int PreviewedGraph::getPreferredHeight (int graphHeight) const
-{
-    if (modes != nullptr)
-    {
-        const auto all = modes->getPreviewModes();
-        const auto mode = modes->getPreviewMode();
-        if (mode >= 0 && (size_t) mode < all.size())
-            graphHeight = all[(size_t) mode].height;
-    }
-    return headerHeight + graphHeight;
-}
-
-void PreviewedGraph::choose (int mode)
-{
-    if (modes == nullptr || mode == modes->getPreviewMode())
-        return;
-
-    modes->setPreviewMode (mode);
-    const auto all = modes->getPreviewModes();
-    if (modeSetting.isNotEmpty() && mode >= 0 && (size_t) mode < all.size())
-        AppSettings::get().setValue (modeSetting, all[(size_t) mode].id);
-
-    // Taller or shorter: the window holding it follows.
-    setSize (getWidth(), getPreferredHeight (graph->getHeight()));
-    resized();
+    // On while there is sound ahead in the picture; a song with nothing in
+    // it renders too, as silence, and shows nothing.
+    const auto signals = source != nullptr ? source->getSignals() : nullptr;
+    badge.setShowing (signals != nullptr && peakDb (signals->input) > silentDb);
 }
 
 void PreviewedGraph::resized()
 {
     auto area = getLocalBounds();
     auto header = area.removeFromTop (headerHeight).reduced (8, 3);
-    if (! modeButtons.isEmpty())
-    {
-        // The switch at the right, each button as wide as its name.
-        for (int i = modeButtons.size(); --i >= 0;)
-        {
-            auto* button = modeButtons[i];
-            button->setBounds (header.removeFromRight (
-                juce::GlyphArrangement::getStringWidthInt (uiFont (fonts::small), button->getButtonText()) + 20));
-        }
-        header.removeFromRight (6);
-    }
-    overlayLabel.setBounds (header.removeFromLeft (60));
+    badge.setBounds (header.removeFromRight (std::min (badge.getPreferredWidth(), header.getWidth())));
+    header.removeFromRight (8);
+    overlayLabel.setBounds (header.removeFromLeft (std::min (60, header.getWidth())));
     overlay.setBounds (header.removeFromLeft (std::min (180, header.getWidth())));
+    // What is left between them: the status is cut short before the badge is.
     status.setBounds (header);
     graph->setBounds (area);
 }

@@ -1284,6 +1284,11 @@ Compressor、Limiter、EQ の画面に、聞かなくても効き方が見える
   - **ズーム**: ホイール (トラックパッドのピンチも) でマウスの位置を中心に拡大・縮小、ドラッグでスクロール。狭いほうは 20 ms、広いほうは描き出した範囲全部 (楽器と検出器の助走を除いて、再生位置のまわり 4 秒ほど)。ズームやスクロールをすると、その範囲に留まる。ダブルクリックで、再生位置を含む半小節 (グラフと同じ窓) に戻る。1 ピクセルが 1 ms より細かいときは、段の真ん中どうしを線でつなぐ (階段にしない)。
   - **曲は描き出し直さない**: 使うのは、グラフと同じプレビューの描き出し。詳細の表示では、エフェクトを描き出した範囲全部 (約 4 秒) に 1 ms のブロックでかける。手元の Mac で 4 秒ぶん 1.9 ms (Compressor)。比べる相手の分も、相手か描き出しが変わったときだけもう 1 度。
   - UI Playground の `Effects/Look-ahead preview` に「Compressor detail, harder than the pinned settings」と「Compressor detail, zoomed in on a kick」。
+- (2026-12-19) 画面での名前を **Foresight** にした。上の「詳細」(2026-12-14) と EQ の「スペクトラム」(2026-12-14) はなくし、1 つのエフェクトに絵は 1 つ。切り替え、`eqPreviewMode` と `dynamicsPreviewMode` の設定、凡例も消した (古い設定が残っていても、読まないだけ)。
+  - **バッジ** (`ForesightBadge`): 絵の上の帯の右。この先の音が絵に出ている間は点き、描き出しが終わるまでと、音が入っていないとき (描き出しが無音のときも) は灰色の輪郭だけになる。画面とヘルプの文では「先読み」「look-ahead」と書かない (コンプやリミッターの look-ahead と取り違えるため)。
+  - **大きさ**: ウィンドウの幅はつまみの 1.45 倍 (`previewWindowWidth`。480 より狭くはしない)。絵の高さは 250 → 330、EQ は 384 → 500。画面に入らないときは絵が縮み、つまみは縮まない。
+  - **EQ の帯**: `EqualiserGraph` がスペクトログラムの上に 4 バンドを縦の帯で重ねる。帯の幅は、そのバンドのゲインが半分の dB になる 2 点 (`eqBandEdges`。Q の定義そのもの)。テストは `tests/EffectWindowLayoutTests.cpp` (幅とカーブが合うこと) と `tests/EqualiserGraphTests.cpp` (ドラッグと Undo)。
+  - UI Playground は `Effects/Compressor window`、`Bus Compressor window`、`Limiter window`、`EQ window` (ウィンドウの中身を丸ごと)。
 
 **C の口** (`include/carve_engine.h`): `carve_preview_new (song_json, effect_id, overlay_track_id, host, err)`、`carve_preview_run (from, to, cancel, err)` (曲のサンプルで [from, to)、両方 0 で曲の全体。`cancel` が 0 でなくなったらブロックの合間で止まる)、`carve_preview_signal (which, &data, &length, &rate, &start)` (0 が入力、1 が重ねるトラック。`start` は最初のサンプルが曲のどこか)、`carve_preview_free`。どれも、呼んだスレッドで動く。
 
