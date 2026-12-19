@@ -340,6 +340,34 @@ nav a:hover,
   grid-template-columns: 1.33fr 1.12fr;
 }
 
+.shot-grid-foresight {
+  grid-template-columns: 1fr 1.08fr;
+}
+
+.feat .feat-kicker {
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #6a4fd0;
+}
+
+.engine-note {
+  max-width: 44rem;
+  margin-top: 28px;
+}
+
+.engine-note h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.engine-note .try-note {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+}
+
 .shot-stage {
   position: relative;
   border-radius: 16px;
@@ -778,7 +806,8 @@ footer a:hover {
 
 @media (max-width: 820px) {
   .shot-grid-synths,
-  .shot-grid-mix {
+  .shot-grid-mix,
+  .shot-grid-foresight {
     grid-template-columns: 1fr;
     gap: 28px;
   }
@@ -879,6 +908,32 @@ footer a:hover {
 
 <main>
   <section class="features" aria-label="Screenshots">
+    <article class="feat" id="foresight">
+      <div class="feat-head">
+        <p class="feat-kicker">Foresight</p>
+        <h2 data-i18n="fForesightTitle">聴く前に、見える。</h2>
+        <p data-i18n="fForesightDesc">つまみを回すと、この先の音がどう変わるかがその場で見えます。波形を見ながらアタックとリリースを決め、倍音を見ながら EQ を当てる。あとは再生して、耳で確かめるだけです。</p>
+      </div>
+      <div class="shot-grid shot-grid-foresight">
+        <figure class="shot-card">
+          <div class="shot-stage compact">
+            <img src="../img/foresight-eq.webp" width="1294" height="1382" loading="lazy" alt="4-Band EQ with a band held over the harmonics of a bass line.">
+          </div>
+          <figcaption class="shot-subcap"><strong>4-Band EQ</strong><span data-i18n="capForesightEq">倍音の上で帯をつかむ。端をドラッグすると Q。</span></figcaption>
+        </figure>
+        <figure class="shot-card">
+          <div class="shot-stage compact flip-x">
+            <img src="../img/foresight-comp.webp" width="1104" height="1060" loading="lazy" alt="Compressor with its attack and release handles on the waveform.">
+          </div>
+          <figcaption class="shot-subcap"><strong>Compressor</strong><span data-i18n="capForesightComp">波形の上で A と R、スレッショルドの線をドラッグ。</span></figcaption>
+        </figure>
+      </div>
+      <div class="engine-note">
+        <h3>Titor Engine</h3>
+        <p data-i18n="engineDesc">Carve 1.0 は、音を鳴らす中身を Tracktion Engine から自作の Titor Engine に入れ替えました。この先の音をすばやく描くために作ったエンジンです。アプリには引き続き JUCE を使っています。</p>
+        <p class="try-note" data-i18n="engineNote">M2 Pro の Mac、3 トラックの曲で測ると、グラフをドラッグしてから絵が変わるまで平均約 13 ms です。</p>
+      </div>
+    </article>
     <article class="feat" id="try">
       <div class="feat-head">
         <h2 data-i18n="fTryTitle">ブラウザで触ってみる</h2>

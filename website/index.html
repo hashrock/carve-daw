@@ -339,6 +339,34 @@ nav a:hover,
   grid-template-columns: 1.33fr 1.12fr;
 }
 
+.shot-grid-foresight {
+  grid-template-columns: 1fr 1.08fr;
+}
+
+.feat .feat-kicker {
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #6a4fd0;
+}
+
+.engine-note {
+  max-width: 44rem;
+  margin-top: 28px;
+}
+
+.engine-note h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.engine-note .try-note {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+}
+
 .shot-stage {
   position: relative;
   border-radius: 16px;
@@ -777,7 +805,8 @@ footer a:hover {
 
 @media (max-width: 820px) {
   .shot-grid-synths,
-  .shot-grid-mix {
+  .shot-grid-mix,
+  .shot-grid-foresight {
     grid-template-columns: 1fr;
     gap: 28px;
   }
@@ -878,6 +907,32 @@ footer a:hover {
 
 <main>
   <section class="features" aria-label="Screenshots">
+    <article class="feat" id="foresight">
+      <div class="feat-head">
+        <p class="feat-kicker">Foresight</p>
+        <h2 data-i18n="fForesightTitle">Hear it after you see it.</h2>
+        <p data-i18n="fForesightDesc">Turn a knob and see at once how the sound ahead will change. Set attack and release on the waveform, and place EQ on the harmonics. Then press play and check it by ear.</p>
+      </div>
+      <div class="shot-grid shot-grid-foresight">
+        <figure class="shot-card">
+          <div class="shot-stage compact">
+            <img src="img/foresight-eq.webp" width="1294" height="1382" loading="lazy" alt="4-Band EQ with a band held over the harmonics of a bass line.">
+          </div>
+          <figcaption class="shot-subcap"><strong>4-Band EQ</strong><span data-i18n="capForesightEq">Grab a band on the harmonics. Drag its edges for Q.</span></figcaption>
+        </figure>
+        <figure class="shot-card">
+          <div class="shot-stage compact flip-x">
+            <img src="img/foresight-comp.webp" width="1104" height="1060" loading="lazy" alt="Compressor with its attack and release handles on the waveform.">
+          </div>
+          <figcaption class="shot-subcap"><strong>Compressor</strong><span data-i18n="capForesightComp">Drag A and R on the waveform, or the threshold line.</span></figcaption>
+        </figure>
+      </div>
+      <div class="engine-note">
+        <h3>Titor Engine</h3>
+        <p data-i18n="engineDesc">Carve 1.0 moved from Tracktion Engine to Titor Engine, an audio engine of its own, made to draw the sound ahead quickly. The app is still built with JUCE.</p>
+        <p class="try-note" data-i18n="engineNote">In a three-track song on an M2 Pro Mac, the picture follows a drag on the graph in about 13 ms on average.</p>
+      </div>
+    </article>
     <article class="feat" id="try">
       <div class="feat-head">
         <h2 data-i18n="fTryTitle">Try it in your browser</h2>
