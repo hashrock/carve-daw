@@ -138,6 +138,7 @@ private:
     int chunkPosition = 0;
 
     void handle (const juce::MidiMessage&, const ProcessBlock&) noexcept;
+    void followVoiceMode (const ProcessBlock&) noexcept;
     void noteOn (int note, float velocity, const ProcessBlock&) noexcept;
     void noteOff (int note, const ProcessBlock&) noexcept;
     void releaseAll (bool quickly, const ProcessBlock&) noexcept;
@@ -160,9 +161,15 @@ private:
     std::array<Voice, maxVoices> voices;
     std::uint32_t nextAge = 1;
 
-    // Mono and legato: the keys held, last pressed last.
+    // The keys held, last pressed last: what mono and legato go back to. Kept
+    // in poly too, for a switch of Voice mode with keys down.
     std::array<int, 32> heldNotes {};
     int numHeld = 0;
+
+    // The voice mode as of the last block, and the voice mono and legato
+    // play: the newest note's when they were switched to (followVoiceMode).
+    bool monophonic = false;
+    int monoVoice = 0;
 
     bool pedalDown = false;
     float bendSemitones = 0.0f;

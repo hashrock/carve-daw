@@ -313,9 +313,15 @@ pub struct Slate {
     voices: Box<[Voice; MAX_VOICES]>,
     next_age: u32,
 
-    /// Mono and legato: the keys held, last pressed last.
+    /// The keys held, last pressed last: what mono and legato go back to.
+    /// Kept in poly too, for a switch of Voice mode with keys down.
     held_notes: [i32; 32],
     num_held: usize,
+
+    /// The voice mode as of the last block, and the voice mono and legato
+    /// play: the newest note's when they were switched to (follow_voice_mode).
+    monophonic: bool,
+    mono_voice: usize,
 
     pedal_down: bool,
     bend_semitones: f32,
@@ -344,6 +350,8 @@ impl Default for Slate {
             next_age: 1,
             held_notes: [0; 32],
             num_held: 0,
+            monophonic: false,
+            mono_voice: 0,
             pedal_down: false,
             bend_semitones: 0.0,
             lfo_noise: 0x2545_f491,
@@ -528,18 +536,54 @@ impl Slate {
         voice.stale = true;
     }
 
-    fn note_on(&mut self, note: i32, velocity: f32, p: &[f32]) {
-        if Self::is_monophonic(p) {
-            if self.num_held == self.held_notes.len() {
-                self.held_notes.copy_within(1.., 0);
-                self.num_held -= 1;
-            }
-            self.held_notes[self.num_held] = note;
-            self.num_held += 1;
+    /// Voice mode turned with notes sounding. Into Mono or Legato, the newest
+    /// note (of those held, else on the pedal, else fading) is the one voice
+    /// from here on, and the rest are let go: no note-off would look for them
+    /// again. Into Poly there is nothing to do, the one voice ends with its key.
+    fn follow_voice_mode(&mut self, p: &[f32]) {
+        let monophonic = Self::is_monophonic(p);
+        if monophonic == self.monophonic {
+            return;
+        }
+        self.monophonic = monophonic;
+        if !monophonic {
+            return;
+        }
 
+        let rank = |v: &Voice| (v.held, v.sustained, v.age);
+        let mut newest: Option<usize> = None;
+        for (i, v) in self.voices.iter().enumerate() {
+            if v.active && newest.is_none_or(|n| rank(v) > rank(&self.voices[n])) {
+                newest = Some(i);
+            }
+        }
+
+        if let Some(newest) = newest {
+            self.mono_voice = newest;
+            let filter_rates = self.filter_rates_for(p);
+            for (i, voice) in self.voices.iter_mut().enumerate() {
+                if i != newest && voice.active && (voice.held || voice.sustained) {
+                    voice.held = false;
+                    voice.sustained = false;
+                    Self::stop_voice(voice, &filter_rates);
+                }
+            }
+        }
+    }
+
+    fn note_on(&mut self, note: i32, velocity: f32, p: &[f32]) {
+        // The keys held are kept in every mode, for a switch between them.
+        if self.num_held == self.held_notes.len() {
+            self.held_notes.copy_within(1.., 0);
+            self.num_held -= 1;
+        }
+        self.held_notes[self.num_held] = note;
+        self.num_held += 1;
+
+        if Self::is_monophonic(p) {
             // A new key: glide, and the envelopes again from where they are,
             // at the new velocity, as 4OSC's legato did.
-            self.start_voice(0, note, velocity, true, p);
+            self.start_voice(self.mono_voice, note, velocity, true, p);
             return;
         }
 
@@ -573,15 +617,15 @@ impl Slate {
     }
 
     fn note_off(&mut self, note: i32, p: &[f32]) {
-        if Self::is_monophonic(p) {
-            if let Some(found) = self.held_notes[..self.num_held].iter().position(|&n| n == note) {
-                self.held_notes.copy_within(found + 1..self.num_held, found);
-                self.num_held -= 1;
-            }
+        if let Some(found) = self.held_notes[..self.num_held].iter().position(|&n| n == note) {
+            self.held_notes.copy_within(found + 1..self.num_held, found);
+            self.num_held -= 1;
+        }
 
+        if Self::is_monophonic(p) {
             let still_held = self.held_notes[..self.num_held].contains(&note);
-            let voice = &self.voices[0];
-            if !voice.active || voice.note != note || still_held {
+            let voice = &self.voices[self.mono_voice];
+            if !voice.active || !voice.held || voice.note != note || still_held {
                 return;
             }
 
@@ -590,20 +634,20 @@ impl Slate {
                 let previous = self.held_notes[self.num_held - 1];
                 if round_f32(p[VOICE_MODE]) == LEGATO {
                     let sample_rate = self.sample_rate;
-                    let voice = &mut self.voices[0];
+                    let voice = &mut self.voices[self.mono_voice];
                     voice.note = previous;
                     Self::glide_to(voice, previous, true, p, sample_rate);
                     voice.stale = true;
                 } else {
-                    let velocity = self.voices[0].velocity;
-                    self.start_voice(0, previous, velocity, true, p);
+                    let velocity = self.voices[self.mono_voice].velocity;
+                    self.start_voice(self.mono_voice, previous, velocity, true, p);
                 }
                 return;
             }
 
             let pedal = self.pedal_down;
             let filter_rates = self.filter_rates_for(p);
-            let voice = &mut self.voices[0];
+            let voice = &mut self.voices[self.mono_voice];
             voice.held = false;
             if pedal {
                 voice.sustained = true;
@@ -958,6 +1002,7 @@ impl KernelEffect for Slate {
         if ctx.all_notes_off {
             self.release_all(true, p);
         }
+        self.follow_voice_mode(p);
 
         // Up to each event, then the event.
         let mut done = 0usize;
@@ -1120,5 +1165,148 @@ mod tests {
         // Over its first 0.6 s the LFO climbs to +9 cents.
         assert!((0.0..10.0).contains(&a), "the first note is {a} cents off");
         assert!((a - b).abs() <= 0.5, "the first note is {a} cents off, the same note 5 s on {b}");
+    }
+
+    const ON: u8 = 0x90;
+    const OFF: u8 = 0x80;
+    const PEDAL: [u8; 3] = [0xb0, 64, 127];
+    const PEDAL_UP: [u8; 3] = [0xb0, 64, 0];
+    const MONO: i32 = 0;
+    const MODES: [i32; 3] = [MONO, LEGATO, POLY];
+
+    /// A plain sine with short segments: a click or a left-over voice stands out.
+    fn sine_patch(mode: i32) -> Vec<f32> {
+        let mut p = defaults();
+        p[AMP_ATTACK] = 0.01;
+        p[AMP_SUSTAIN] = 100.0;
+        p[AMP_RELEASE] = 0.05;
+        p[LFO_DEPTH] = 0.0;
+        p[VOICE_MODE] = mode as f32;
+        p
+    }
+
+    /// Plays `steps` 0.1 s apart, each in its voice mode, then 0.5 s more.
+    /// All of the left channel.
+    fn play_steps(steps: &[(i32, &[[u8; 3]])]) -> Vec<f32> {
+        let mut slate = Slate::default();
+        slate.prepare(48000.0, 4800);
+        let mut out = Vec::new();
+        for (mode, messages) in steps {
+            let midi: Vec<_> = messages.iter().map(|m| MidiMessage::short(0.0, *m)).collect();
+            out.extend(play(&mut slate, &sine_patch(*mode), &midi, 4800).0);
+        }
+        let last = steps.last().unwrap().0;
+        out.extend(play(&mut slate, &sine_patch(last), &[], 24000).0);
+        out
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0.0, |a, b| a.max(b.abs()))
+    }
+
+    fn ends_silent(out: &[f32]) -> bool {
+        peak(&out[out.len() - 4800..]) == 0.0
+    }
+
+    /// The report: a chord held in Poly, Voice mode turned to Legato, the keys
+    /// let go. Only the first voice's note ended; the rest hung for good.
+    #[test]
+    fn a_chord_held_across_a_switch_to_legato_ends_with_its_keys() {
+        let out = play_steps(&[
+            (POLY, &[[ON, 60, 100], [ON, 64, 100], [ON, 67, 100]]),
+            (LEGATO, &[]),
+            (LEGATO, &[[OFF, 60, 0], [OFF, 64, 0], [OFF, 67, 0]]),
+        ]);
+        assert!(ends_silent(&out));
+    }
+
+    /// Every switch between two modes and back again, with the keys let go in
+    /// every order on either side of it, a key struck after it or not, and
+    /// the pedal up or down: once every key and the pedal are up, silence.
+    #[test]
+    fn no_switch_of_voice_mode_leaves_a_note_hanging() {
+        let orders = [[60, 64, 67], [60, 67, 64], [64, 60, 67], [64, 67, 60], [67, 60, 64], [67, 64, 60]];
+        let mut hung = Vec::new();
+
+        for from in MODES {
+            for to in MODES {
+                for back in MODES {
+                    for order in orders {
+                        for let_go_first in 0..=3 {
+                            for (pedal, strike) in [(false, false), (false, true), (true, false), (true, true)] {
+                                let offs = order.map(|n| [OFF, n, 0]);
+                                let mut first = vec![[ON, 60, 100], [ON, 64, 100], [ON, 67, 100]];
+                                if pedal {
+                                    first.insert(0, PEDAL);
+                                }
+                                let mut second = Vec::new();
+                                if strike {
+                                    second.extend([[ON, 72, 100], [OFF, 72, 0]]);
+                                }
+                                let rest = &offs[let_go_first..];
+                                let (one, others) = rest.split_at(rest.len().min(1));
+                                let mut end = others.to_vec();
+                                if pedal {
+                                    end.push(PEDAL_UP);
+                                }
+                                second.extend(one);
+
+                                let out =
+                                    play_steps(&[(from, &first), (from, &offs[..let_go_first]), (to, &second), (back, &end)]);
+                                if !ends_silent(&out) {
+                                    hung.push((from, to, back, order, let_go_first, pedal, strike));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hung.is_empty(), "{} hung, the first {:?}", hung.len(), hung[0]);
+    }
+
+    /// Turning a chord mono keeps its newest note, as if the keys had been
+    /// played in that mode: the others fade, and a key let go goes back.
+    #[test]
+    fn a_chord_turned_mono_keeps_its_newest_note() {
+        for mode in [MONO, LEGATO] {
+            let chord: &[[u8; 3]] = &[[ON, 57, 100], [ON, 64, 100], [ON, 69, 100]];
+            let held = play_steps(&[(POLY, chord), (mode, &[]), (mode, &[])]);
+            assert!(cents_off(&held[14400..19200], 48000.0, 440.0).abs() < 2.0);
+            let alone = play_steps(&[(mode, &[[ON, 69, 100]]), (mode, &[]), (mode, &[])]);
+            assert!(peak(&held[14400..19200]) < peak(&alone[14400..19200]) * 1.01);
+            let back = play_steps(&[(POLY, chord), (mode, &[[OFF, 69, 0], [OFF, 64, 0]]), (mode, &[])]);
+            assert!(cents_off(&back[14400..19200], 48000.0, 220.0).abs() < 2.0);
+            assert!(peak(&back[14400..19200]) > 0.05);
+        }
+    }
+
+    /// The switch itself is no louder a step than the notes' own: held,
+    /// on the pedal, or already fading.
+    #[test]
+    fn a_switch_of_voice_mode_does_not_click() {
+        let step = |x: &[f32]| x.windows(2).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+        let chord = [[ON, 60, 100], [ON, 64, 100], [ON, 67, 100]];
+        let offs = [[OFF, 60, 0], [OFF, 64, 0], [OFF, 67, 0]];
+        let pedalled = [PEDAL, chord[0], chord[1], chord[2]];
+        for from in MODES {
+            for to in MODES {
+                for (what, first, second) in
+                    [("held", &chord[..], &[][..]), ("pedal", &pedalled[..], &offs[..]), ("release", &chord[..], &offs[..])]
+                {
+                    // In release, the switch comes 20 ms into the fade.
+                    let mut slate = Slate::default();
+                    slate.prepare(48000.0, 4800);
+                    let midi = |m: &[[u8; 3]]| m.iter().map(|m| MidiMessage::short(0.0, *m)).collect::<Vec<_>>();
+                    let mut out = play(&mut slate, &sine_patch(from), &midi(first), 4800).0;
+                    out.extend(play(&mut slate, &sine_patch(from), &midi(second), 960).0);
+                    let before = step(&out[2400..4800]);
+                    let at = out.len();
+                    out.extend(play(&mut slate, &sine_patch(to), &[], 4800).0);
+                    let after = step(&out[at - 1..]);
+                    assert!(after <= before * 1.1, "{from} to {to}, {what}: {after} after {before}");
+                }
+            }
+        }
     }
 }

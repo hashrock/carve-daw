@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace carve::kernels::slate
 {
@@ -530,23 +531,55 @@ void Slate::glideTo (Voice& voice, int note, bool slide, const ProcessBlock& blo
     }
 }
 
+// Voice mode turned with notes sounding. Into Mono or Legato, the newest note
+// (of those held, else on the pedal, else fading) is the one voice from here
+// on, and the rest are let go: no note-off would look for them again. Into
+// Poly there is nothing to do, the one voice ends with its key.
+void Slate::followVoiceMode (const ProcessBlock& block) noexcept
+{
+    if (isMonophonic (block) == monophonic)
+        return;
+
+    monophonic = ! monophonic;
+    if (! monophonic)
+        return;
+
+    const auto rank = [] (const Voice& v) { return std::tuple (v.held, v.sustained, v.age); };
+    int newest = -1;
+    for (int i = 0; i < maxVoices; ++i)
+        if (const auto& v = voices[(size_t) i]; v.active && (newest < 0 || rank (v) > rank (voices[(size_t) newest])))
+            newest = i;
+
+    if (newest < 0)
+        return;
+
+    monoVoice = newest;
+    for (int i = 0; i < maxVoices; ++i)
+        if (auto& voice = voices[(size_t) i]; i != newest && voice.active && (voice.held || voice.sustained))
+        {
+            voice.held = voice.sustained = false;
+            stopVoice (voice, block);
+        }
+}
+
 void Slate::noteOn (int note, float velocity, const ProcessBlock& block) noexcept
 {
+    // The key goes on top of the stack: once per note-on, so a key struck
+    // again before its first note-off is still held after that note-off.
+    // In every mode, for a switch between them.
+    if (numHeld == (int) heldNotes.size())
+    {
+        std::copy (heldNotes.begin() + 1, heldNotes.end(), heldNotes.begin());
+        --numHeld;
+    }
+    heldNotes[(size_t) numHeld++] = note;
+
     if (isMonophonic (block))
     {
-        // The key goes on top of the stack: once per note-on, so a key struck
-        // again before its first note-off is still held after that note-off.
-        if (numHeld == (int) heldNotes.size())
-        {
-            std::copy (heldNotes.begin() + 1, heldNotes.end(), heldNotes.begin());
-            --numHeld;
-        }
-        heldNotes[(size_t) numHeld++] = note;
-
         // A new key, held over the last or not: the pitch glides from where
         // it is (as far as Glide says), and the envelopes start again from
         // where they are at the new velocity, as 4OSC's legato did.
-        startVoice (voices[0], note, velocity, true, block);
+        startVoice (voices[(size_t) monoVoice], note, velocity, true, block);
         return;
     }
 
@@ -582,17 +615,17 @@ void Slate::noteOn (int note, float velocity, const ProcessBlock& block) noexcep
 
 void Slate::noteOff (int note, const ProcessBlock& block) noexcept
 {
+    auto* end = heldNotes.data() + numHeld;
+    if (auto* found = std::find (heldNotes.data(), end, note); found != end)
+    {
+        std::copy (found + 1, end, found);
+        --numHeld;
+    }
+
     if (isMonophonic (block))
     {
-        auto* end = heldNotes.data() + numHeld;
-        if (auto* found = std::find (heldNotes.data(), end, note); found != end)
-        {
-            std::copy (found + 1, end, found);
-            --numHeld;
-        }
-
-        auto& voice = voices[0];
-        if (! voice.active || voice.note != note
+        auto& voice = voices[(size_t) monoVoice];
+        if (! voice.active || ! voice.held || voice.note != note
              || std::find (heldNotes.data(), heldNotes.data() + numHeld, note) != heldNotes.data() + numHeld)
             return;
 
@@ -940,6 +973,7 @@ void Slate::process (const ProcessBlock& block) noexcept
 
     if (block.allNotesOff)
         releaseAll (true, block);
+    followVoiceMode (block);
 
     // Up to each event, then the event.
     int done = 0;

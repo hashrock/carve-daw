@@ -137,6 +137,45 @@ TEST_CASE ("mono Slate goes back to the key still held", "[slate]")
     CHECK (peak (out, 50 * blockSize) == 0.0f);
 }
 
+// Every combination of modes, orders and the pedal is tried on the Rust port,
+// which --check-rust-ports holds to this kernel (carve-core's slate.rs).
+TEST_CASE ("a chord held while Slate's voice mode is turned ends with its keys", "[slate]")
+{
+    using S = kernels::slate::Slate;
+
+    for (const auto from : { S::mono, S::legato, S::poly })
+        for (const auto to : { S::mono, S::legato, S::poly })
+            for (const bool pedal : { false, true })
+            {
+                CAPTURE (from, to, pedal);
+                kernels::Instance<S> slate;
+                slate.prepare ({ rate, blockSize });
+
+                auto p = defaults<S>();
+                p[S::ampAttack] = 0.001f;
+                p[S::ampRelease] = 0.01f;
+
+                std::vector<std::vector<juce::MidiMessage>> before (20), after (40);
+                if (pedal)
+                    before[0].push_back (juce::MidiMessage::controllerEvent (1, 64, 127));
+                for (const int note : { 60, 64, 67 })
+                {
+                    before[1].push_back (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100));
+                    after[10].push_back (juce::MidiMessage::noteOff (1, note));
+                }
+                if (pedal)
+                    after[15].push_back (juce::MidiMessage::controllerEvent (1, 64, 0));
+
+                p[S::voiceMode] = (float) from;
+                run (slate, p, before);
+                p[S::voiceMode] = (float) to;
+                const auto out = run (slate, p, after);
+
+                CHECK (peak (out, 0, 10 * blockSize) > 0.05f);
+                CHECK (peak (out, 30 * blockSize) == 0.0f);
+            }
+}
+
 TEST_CASE ("the sampler plays a published sound at its root and repitched", "[sampler]")
 {
     using K = kernels::sampler::Sampler;
