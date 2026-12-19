@@ -85,12 +85,14 @@ Slate は、Carve のいちばん基本のシンセサイザーです。
 <p>
 <b>Unison</b> を上げると、1 つのオシレーターが、同じ音を何本も (最大 8 本) 重ねて鳴らします。
 <b>Detune</b> で 1 本ずつの高さを少しずつずらすと、何人かで同時に弾いたようなうなりが生まれ、<b>Spread</b> でそれを左右に広げます。
-本数を増やしても音量は大きくならず、幅が広がるだけです。
-トランスやEDMで使われる、きらびやかな「スーパーソウ」はこの音です。
+Detune の数字は、いちばん低い 1 本といちばん高い 1 本の開きで、1.00 が半音 1 つ分です。
+本数や Spread を変えても、聞こえる大きさはほとんど変わりません。
+トランスやEDMで使われる、きらびやかな「スーパーソウ」はこの音です。のこぎり波を 7 本、Detune を 0.3〜0.5、Spread を 80% 以上にするところから始めてみてください。
 </p>
 <p>
   <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":1,"detune1":0,"spread1":0,"filterType":0}' data-play="60" data-length="900">1 本だけ</button>
   <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":7,"detune1":0.18,"spread1":80,"filterType":0}' data-play="60" data-length="900">7 本を少しずつずらして広げる</button>
+  <button data-set='{"waveShape1":3,"waveShape2":0,"voices1":7,"detune1":0.45,"spread1":100,"filterType":0}' data-play="60" data-length="900">もっとずらして、厚いスーパーソウに</button>
 </p>
 
 <h2>FILTER (フィルター): 音色を削る</h2>

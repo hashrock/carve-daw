@@ -93,12 +93,13 @@ TEST_CASE ("Slate sounds while a note is held and goes quiet after it", "[slate]
         REQUIRE (std::isfinite (s));
 }
 
-TEST_CASE ("Slate's unison stack is no louder than one voice", "[slate]")
+TEST_CASE ("Slate's unison stack is as loud as one voice", "[slate]")
 {
     using S = kernels::slate::Slate;
     auto p = defaults<S>();
     p[S::oscillator (0, S::waveShape)] = S::waveSaw;
     p[S::ampAttack] = 0.001f;
+    p[S::ampSustain] = 100.0f;
 
     kernels::Instance<S> one, seven;
     one.prepare ({ rate, blockSize });
@@ -108,9 +109,18 @@ TEST_CASE ("Slate's unison stack is no louder than one voice", "[slate]")
     wide[S::oscillator (0, S::unison)] = 7.0f;
     wide[S::oscillator (0, S::detune)] = 0.3f;
 
-    const auto a = run (one, p, noteFor (48, 0, 30, 31));
-    const auto b = run (seven, wide, noteFor (48, 0, 30, 31));
-    CHECK (peak (b) <= peak (a) * 1.05f);
+    // Two seconds, for the voices to drift past one another.
+    const auto rmsDb = [] (const std::vector<float>& x)
+    {
+        double power = 0.0;
+        for (auto s : x)
+            power += (double) s * s;
+        return 10.0 * std::log10 (power / (double) x.size());
+    };
+    const auto a = rmsDb (run (one, p, noteFor (48, 0, 374, 375)));
+    const auto b = rmsDb (run (seven, wide, noteFor (48, 0, 374, 375)));
+    CAPTURE (a, b);
+    CHECK (std::abs (b - a) < 2.0);
 }
 
 TEST_CASE ("mono Slate goes back to the key still held", "[slate]")

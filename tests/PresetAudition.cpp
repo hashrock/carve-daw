@@ -710,7 +710,9 @@ namespace
         { "Sub Bass",       LevelCase::factory, -20.43 },
         { "Reese Bass",     LevelCase::factory, -21.56 },
         { "Acid Squelch",   LevelCase::factory, -26.81 },
-        { "Supersaw Lead",  LevelCase::factory, -27.71 },
+        // Not 4OSC's level (-27.71): made louder and wider on purpose when a
+        // unison stack became as loud as one voice. Slate's own since then.
+        { "Supersaw Lead",  LevelCase::factory, -23.29 },
         { "Square Lead",    LevelCase::factory, -19.75 },
         { "Chip Lead",      LevelCase::factory, -19.32 },
         { "Soft Pluck",     LevelCase::factory, -30.44 },

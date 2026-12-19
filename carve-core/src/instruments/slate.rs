@@ -306,6 +306,28 @@ impl Default for Voice {
     }
 }
 
+/// Where voice `u` of a unison stack of `count` sits: its pitch, -1 (lowest)
+/// to 1 (highest), and its side, -1 (left) to 1 (right).
+///
+/// The pitches are unevenly spaced, closer together around the middle:
+/// evenly spaced, every neighbouring pair beats at the same rate and the
+/// whole stack pulses with it. An odd stack keeps one voice on the note, in
+/// the middle. The rest sit on both sides in pairs, the two as far from the
+/// note on opposite sides, so neither side is louder or sharper.
+fn unison_place(u: usize, count: usize) -> (f32, f32) {
+    if count < 2 {
+        return (0.0, 0.0);
+    }
+    let t = 2.0 * u as f32 / (count - 1) as f32 - 1.0;
+    let within = 1.0 - t * t;
+    let pitch = t - 0.55 * t * within + 0.12 * t * t * within;
+
+    let pair = u.min(count - 1 - u);
+    let right = (pair % 2 == 0) == (t < 0.0);
+    let side = if t == 0.0 { 0.0 } else { 0.5 + 0.5 * t.abs() };
+    (pitch, if right { side } else { -side })
+}
+
 pub struct Slate {
     chunk_position: usize,
 
@@ -762,13 +784,18 @@ impl Slate {
             let detune_semis = p[oscillator(o, DETUNE)];
             let spread_amount = p[oscillator(o, SPREAD)] * 0.01;
             let centre = p[oscillator(o, PAN)];
-            // The stack shares the oscillator's level: wider, not louder.
-            let gain = db_to_level(p[oscillator(o, LEVEL)]) / count as f32;
 
-            // 4OSC's unison: Detune semitones from lowest to highest, the
-            // voices by turns right and left of the centre by Spread.
-            let lowest = base - detune_semis * 0.5;
-            let step_semis = if count > 1 { detune_semis / (count - 1) as f32 } else { 0.0 };
+            // The stack is as loud as one voice, however many it has and
+            // however far they are spread: detuned voices add up by their
+            // power, and the pan law below makes one `x` off the centre
+            // 1 + x^2 the power. 4OSC divided by the count, which left seven
+            // voices 8.5 dB down.
+            let mut power = 0.0f32;
+            for u in 0..count {
+                let side = spread_amount * unison_place(u, count).1;
+                power += 1.0 + side * side;
+            }
+            let gain = db_to_level(p[oscillator(o, LEVEL)]) / power.sqrt();
 
             for u in 0..MAX_UNISON {
                 if u >= count {
@@ -778,12 +805,13 @@ impl Slate {
                     continue;
                 }
 
-                let note = if count > 1 { lowest + step_semis * u as f32 } else { base };
+                // Detune semitones from the lowest voice to the highest.
+                let (pitch, side) = unison_place(u, count);
+                let note = base + detune_semis * 0.5 * pitch;
                 voice.increment[o][u] = jmin(0.45f32, note_to_hz(note) / sr);
 
                 // 4OSC's pan law: straight lines, unity in the middle.
-                let side = if count > 1 { jlimit(-1.0f32, 1.0, if u % 2 == 0 { spread_amount } else { -spread_amount }) } else { 0.0 };
-                let panned = jlimit(-1.0f32, 1.0, centre + side);
+                let panned = jlimit(-1.0f32, 1.0, centre + spread_amount * side);
                 voice.gain_left[o][u] = gain * (1.0 - panned);
                 voice.gain_right[o][u] = gain * (1.0 + panned);
             }
@@ -1306,6 +1334,69 @@ mod tests {
                     let after = step(&out[at - 1..]);
                     assert!(after <= before * 1.1, "{from} to {to}, {what}: {after} after {before}");
                 }
+            }
+        }
+    }
+
+    /// Stereo power a channel, the mono sum's power, and the peak, over
+    /// `notes` one-second notes of a saw stack.
+    fn stack(voices: i32, detune: f32, spread: f32, notes: usize) -> (f64, f64, f32) {
+        let mut p = sine_patch(POLY);
+        p[oscillator(0, WAVE_SHAPE)] = WAVE_SAW as f32;
+        p[oscillator(0, UNISON)] = voices as f32;
+        p[oscillator(0, DETUNE)] = detune;
+        p[oscillator(0, SPREAD)] = spread;
+        let mut slate = Slate::default();
+        slate.prepare(48000.0, 48000);
+        let (mut stereo, mut mono, mut top, mut n) = (0.0, 0.0, 0.0f32, 0.0);
+        for note in 0..notes {
+            let key = 45 + (note * 7 % 24) as u8;
+            let midi = [MidiMessage::short(0.0, [ON, key, 127]), MidiMessage::short(0.9, [OFF, key, 0])];
+            let (l, r) = play(&mut slate, &p, &midi, 48000);
+            top = top.max(peak(&l)).max(peak(&r));
+            for (l, r) in l[4800..43200].iter().zip(&r[4800..43200]) {
+                let (l, r) = (f64::from(*l), f64::from(*r));
+                stereo += (l * l + r * r) / 2.0;
+                mono += ((l + r) / 2.0).powi(2);
+                n += 1.0;
+            }
+        }
+        (10.0 * f64::log10(stereo / n), 10.0 * f64::log10(mono / n), top)
+    }
+
+    /// A unison stack was 8.5 dB quieter at seven voices than at one.
+    #[test]
+    fn a_unison_stack_is_as_loud_as_one_voice() {
+        let (one, _, _) = stack(1, 0.0, 0.0, 4);
+        for detune in [0.1, 0.4, 1.0] {
+            for spread in [0.0, 50.0, 100.0, -100.0] {
+                for voices in 2..=MAX_UNISON as i32 {
+                    let (stereo, mono, top) = stack(voices, detune, spread, 24);
+                    let what = format!("{voices} voices, detune {detune}, spread {spread}: {stereo:.2} dB, mono {mono:.2}, one {one:.2}");
+                    assert!((stereo - one).abs() < 1.0, "{what}");
+                    // All the way out, a stack gives up at most half its power in mono.
+                    assert!(mono > one - 3.5, "{what}");
+                    // No higher than every voice at its top at once.
+                    assert!(top <= (voices as f32).sqrt() * 1.45, "{what}, peak {top}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_unison_stack_is_balanced_and_unevenly_tuned() {
+        for count in 2..=MAX_UNISON {
+            let places: Vec<_> = (0..count).map(|u| unison_place(u, count)).collect();
+            assert_eq!((places[0].0, places[count - 1].0), (-1.0, 1.0));
+            assert!(places.iter().map(|p| p.1).sum::<f32>().abs() < 1e-6, "{places:?}");
+            if count % 2 == 1 {
+                assert_eq!(places[count / 2], (0.0, 0.0));
+            }
+            // No two neighbours the same distance apart: they would beat as one.
+            let gaps: Vec<_> = places.windows(2).map(|w| w[1].0 - w[0].0).collect();
+            for (i, a) in gaps.iter().enumerate() {
+                assert!(*a > 0.0);
+                assert!(count == 3 || gaps[i + 1..].iter().all(|b| (a - b).abs() > 0.01), "{count}: {gaps:?}");
             }
         }
     }

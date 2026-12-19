@@ -25,7 +25,7 @@ namespace carve::kernels::slate
 // series for 24 dB), an amp envelope of one-pole curves and a straight-line
 // filter envelope. What sets how loud a patch is follows 4OSC's laws, so a
 // song from before the switch plays at the level it had: the velocity curve,
-// the pan and unison law, the filter's Q, the envelopes' shapes, the filter
+// the pan law, the filter's Q, the envelopes' shapes, the filter
 // envelope's range and the noise level (each where it is used, in Slate.cpp).
 class Slate
 {

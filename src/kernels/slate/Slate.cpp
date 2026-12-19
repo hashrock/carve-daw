@@ -119,6 +119,34 @@ namespace
         }
     }
 
+    // Where voice u of a unison stack of count sits: its pitch, -1 (lowest)
+    // to 1 (highest), and its side, -1 (left) to 1 (right).
+    //
+    // The pitches are unevenly spaced, closer together around the middle:
+    // evenly spaced, every neighbouring pair beats at the same rate and the
+    // whole stack pulses with it. An odd stack keeps one voice on the note,
+    // in the middle. The rest sit on both sides in pairs, the two as far from
+    // the note on opposite sides, so neither side is louder or sharper.
+    struct UnisonPlace
+    {
+        float pitch = 0.0f, side = 0.0f;
+    };
+
+    UnisonPlace unisonPlace (int u, int count) noexcept
+    {
+        if (count < 2)
+            return {};
+
+        const auto t = 2.0f * (float) u / (float) (count - 1) - 1.0f;
+        const auto within = 1.0f - t * t;
+        const auto pitch = t - 0.55f * t * within + 0.12f * t * t * within;
+
+        const auto pair = juce::jmin (u, count - 1 - u);
+        const bool right = (pair % 2 == 0) == (t < 0.0f);
+        const auto side = juce::exactlyEqual (t, 0.0f) ? 0.0f : 0.5f + 0.5f * std::abs (t);
+        return { pitch, right ? side : -side };
+    }
+
     // Values as text.
     juce::String plain (float v)       { return juce::String (v, 2); }
     juce::String whole (float v)       { return juce::String (juce::roundToInt (v)); }
@@ -168,12 +196,14 @@ namespace
     { "level" #n, "level" #n, NEEDS_TRANS ("Level"), -100.0f, 0.0f, 0.0f, 4.0f, 0.0f, decibels, number }, \
     { "pulseWidth" #n, "pulseWidth" #n, NEEDS_TRANS ("Pulse Width"), 0.01f, 0.99f, 0.0f, 1.0f, 0.5f, plain, number }, \
     { "voices" #n, "voices" #n, NEEDS_TRANS ("Unison"), 1.0f, 8.0f, 1.0f, 1.0f, 1.0f, whole, number }, \
-    { "detune" #n, "detune" #n, NEEDS_TRANS ("Detune"), 0.0f, 0.5f, 0.0f, 1.0f, 0.0f, plain, number }, \
+    { "detune" #n, "detune" #n, NEEDS_TRANS ("Detune"), 0.0f, 1.0f, 0.0f, 0.5f, 0.0f, plain, number }, \
     { "spread" #n, "spread" #n, NEEDS_TRANS ("Spread"), -100.0f, 100.0f, 0.0f, 1.0f, 0.0f, percent, number }, \
     { "pan" #n, "pan" #n, NEEDS_TRANS ("Pan"), -1.0f, 1.0f, 0.0f, 1.0f, 0.0f, plain, number }
 
 // 4OSC's property names, ranges and defaults: a patch written for it reads
-// the same here.
+// the same here. But for Detune, which goes to twice 4OSC's half a semitone,
+// for a wide saw stack; its knob is finer at the bottom, and its middle is
+// still a quarter.
 const std::array<ParameterInfo, Slate::numParameters> Slate::parameters {{
     SLATE_OSC (1, 1.0f), SLATE_OSC (2, 0.0f), SLATE_OSC (3, 0.0f), SLATE_OSC (4, 0.0f),
 
@@ -763,14 +793,18 @@ void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcep
         const auto detuneSemis = p[(size_t) oscillator (o, detune)];
         const auto spreadAmount = p[(size_t) oscillator (o, spread)] * 0.01f;
         const auto centre = p[(size_t) oscillator (o, pan)];
-        // The stack shares the oscillator's level, as 4OSC's did: more voices
-        // make it wider, not louder.
-        const auto gain = dbToLevel (p[(size_t) oscillator (o, level)]) / (float) count;
 
-        // 4OSC's unison: the stack spans Detune semitones, lowest first, and
-        // its voices sit by turns right and left of the centre by Spread.
-        const auto lowest = base - detuneSemis * 0.5f;
-        const auto stepSemis = count > 1 ? detuneSemis / (float) (count - 1) : 0.0f;
+        // The stack is as loud as one voice, however many it has and however
+        // far they are spread: detuned voices add up by their power, and the
+        // pan law below makes one x off the centre 1 + x^2 the power. 4OSC
+        // divided by the count, which left seven voices 8.5 dB down.
+        float power = 0.0f;
+        for (int u = 0; u < count; ++u)
+        {
+            const auto side = spreadAmount * unisonPlace (u, count).side;
+            power += 1.0f + side * side;
+        }
+        const auto gain = dbToLevel (p[(size_t) oscillator (o, level)]) / std::sqrt (power);
 
         for (int u = 0; u < maxUnison; ++u)
         {
@@ -781,14 +815,14 @@ void Slate::refresh (Voice& voice, const ProcessBlock& block, float lfo) noexcep
                 continue;
             }
 
-            const auto note = count > 1 ? lowest + stepSemis * (float) u : base;
+            // Detune semitones from the lowest voice to the highest.
+            const auto place = unisonPlace (u, count);
+            const auto note = base + detuneSemis * 0.5f * place.pitch;
             voice.increment[(size_t) o][(size_t) u] = juce::jmin (0.45f, noteToHz (note) / (float) sampleRate);
 
             // 4OSC's pan law: each side's gain moves in a straight line, unity
-            // in the middle and twice that at the edge, so spreading a stack
-            // makes it louder as well as wider.
-            const auto side = count > 1 ? juce::jlimit (-1.0f, 1.0f, u % 2 == 0 ? spreadAmount : -spreadAmount) : 0.0f;
-            const auto panned = juce::jlimit (-1.0f, 1.0f, centre + side);
+            // in the middle and twice that at the edge.
+            const auto panned = juce::jlimit (-1.0f, 1.0f, centre + spreadAmount * place.side);
             voice.gainLeft[(size_t) o][(size_t) u] = gain * (1.0f - panned);
             voice.gainRight[(size_t) o][(size_t) u] = gain * (1.0f + panned);
         }
