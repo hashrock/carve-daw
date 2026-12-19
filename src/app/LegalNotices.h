@@ -156,6 +156,11 @@ public:
         styleNoticeLabel (copyright, noticeDimText, fonts::normal, juce::Justification::centred);
         copyright.setText ("Copyright (C) 2026 hashrock", juce::dontSendNotification);
 
+        // The engine by the name it goes by outside the code, where it is
+        // carve-core. Only the engine is Carve's own: the body names JUCE.
+        styleNoticeLabel (engine, noticeText, fonts::normal, juce::Justification::centred);
+        engine.setText (TRANS ("Powered by Titor Engine, Carve's own audio engine"), juce::dontSendNotification);
+
         styleNoticeEditor (body, noticeBackground);
         body.setText (aboutBody(), false);
 
@@ -174,6 +179,7 @@ public:
 
         addAndMakeVisible (title);
         addAndMakeVisible (copyright);
+        addAndMakeVisible (engine);
         addAndMakeVisible (body);
         addAndMakeVisible (noticesButton);
 
@@ -211,8 +217,8 @@ public:
 
         title.setBounds (area.removeFromTop (28));
         copyright.setBounds (area.removeFromTop (22));
+        engine.setBounds (area.removeFromTop (22));
         area.removeFromTop (12);
-
 
         auto buttons = area.removeFromBottom (30);
 
@@ -253,7 +259,7 @@ public:
 
 private:
     std::function<void()> onShowNotices, onShowSoundCredits;
-    juce::Label title, copyright;
+    juce::Label title, copyright, engine;
     std::unique_ptr<juce::Drawable> carveLogo = createCarveLogo (juce::Colour (0xffe6e6ea));
     juce::TextEditor body;
     juce::TextButton noticesButton, soundCreditsButton;

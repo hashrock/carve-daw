@@ -101,6 +101,7 @@ countries: jp
 
 // Main.cpp
 "About <name>" = "<name> について"
+"Powered by Titor Engine, Carve's own audio engine" = "Carve 自作のオーディオエンジン Titor Engine を搭載"
 "Third-Party Notices..." = "サードパーティの表記..."
 "Settings..." = "設定..."
 "File" = "ファイル"
