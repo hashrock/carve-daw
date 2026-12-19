@@ -13,6 +13,7 @@
 #include "Fonts.h"
 #include "IconButton.h"
 #include "LongPress.h"
+#include "PressHold.h"
 #include "TouchUi.h"
 #include "visual/Flipbook.h"
 
@@ -495,10 +496,6 @@ private:
     void canvasChanged();
 
     //==============================================================================
-    // A long press: the right-click a finger has.
-
-    void startLongPress (std::function<void()> action);
-
     struct CallbackTimer : juce::Timer
     {
         std::function<void()> callback;
@@ -605,9 +602,10 @@ private:
 
     juce::Rectangle<int> boundsBeforeFullScreen;
 
-    CallbackTimer saveLater, longPress;
-    std::function<void()> longPressAction;
-    juce::Point<int> longPressStart;
+    CallbackTimer saveLater;
+
+    // A press held: the right-click a finger or an Apple Pencil has.
+    PressHold pressHold;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FlipbookEditor)
 };

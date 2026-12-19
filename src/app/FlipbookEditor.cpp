@@ -115,7 +115,7 @@ FlipbookEditor::FlipbookEditor (Flipbook bookToEdit, juce::File fileToSave, doub
 
     // A pen held still on the paper is drawing a dot, not asking for a
     // menu, and the layer and frame lists time their own long press (see
-    // startLongPress): the app-wide one would end the stroke and open
+    // pressHold): the app-wide one would end the stroke and open
     // each menu a second time.
     optOutOfLongPress (*this);
 
@@ -309,6 +309,8 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
 {
     const auto pos = e.getPosition();
 
+    pressHold.cancel();
+
     // A second finger on the canvas: the two of them zoom and pan, and
     // what the first one just drew was the start of that, not a line.
     if (e.source.isTouch() && viewBounds.contains (pos) && touches.size() == 1
@@ -392,6 +394,8 @@ void FlipbookEditor::mouseDown (const juce::MouseEvent& e)
 
 void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    pressHold.dragged (e);
+
     if (e.source.isTouch())
         fingerTaps.fingerMoved (e.source.getIndex(), e.position.x, e.position.y);
 
@@ -430,7 +434,11 @@ void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
     }
     else if (dragKind == DragKind::frame)
     {
-        dragFrame (e.getPosition());
+        // A finger or a pen trembles as it holds: not yet a drag, which
+        // would move the frame and leave the hold without its menu.
+        if (frameDragged || e.source.getType() == juce::MouseInputSource::InputSourceType::mouse
+             || PressHold::hasMoved (e))
+            dragFrame (e.getPosition());
     }
     else if (dragKind == DragKind::layer)
     {
@@ -449,6 +457,7 @@ void FlipbookEditor::mouseDrag (const juce::MouseEvent& e)
 
 void FlipbookEditor::mouseUp (const juce::MouseEvent& e)
 {
+    pressHold.released (e);
     touches.erase (e.source.getIndex());
 
     const auto tapped = e.source.isTouch() ? fingerTaps.fingerUp (e.source.getIndex(), e.eventTime.toMilliseconds())
@@ -814,7 +823,7 @@ void FlipbookEditor::clickPalette (const juce::MouseEvent& e)
 
     // A double-click changes the colour (see mouseDoubleClick); held, the
     // same, for a finger.
-    startLongPress ([this, index = brush.colour] { showColourPicker (index); });
+    pressHold.begin (e, [this, index = brush.colour] { showColourPicker (index); });
 }
 
 void FlipbookEditor::showColourPicker (std::uint8_t index)
@@ -1121,7 +1130,7 @@ void FlipbookEditor::clickLayers (const juce::MouseEvent& e)
     draggedLayer = *layer;
     dragUndoPushed = false;
     dragKind = DragKind::layer;
-    startLongPress ([this, index = *layer] { showLayerMenu (index); });
+    pressHold.begin (e, [this, index = *layer] { showLayerMenu (index); });
 }
 
 void FlipbookEditor::showLayerMenu (int layer)
@@ -2171,7 +2180,7 @@ void FlipbookEditor::clickFrames (const juce::MouseEvent& e)
     {
         // A finger held on a frame picks it up, to be dragged to its new
         // place, or let go where it is for the menu (see mouseUp).
-        startLongPress ([this, index = *frame]
+        pressHold.begin (e, [this, index = *frame]
         {
             liftFrame (index);
             frameLiftedByHold = true;
@@ -2181,7 +2190,7 @@ void FlipbookEditor::clickFrames (const juce::MouseEvent& e)
     {
         // A mouse drags a frame straight away, and holds for the menu.
         liftFrame (*frame);
-        startLongPress ([this, index = *frame] { showFrameMenu (index); });
+        pressHold.begin (e, [this, index = *frame] { showFrameMenu (index); });
     }
 }
 
@@ -2412,21 +2421,6 @@ void FlipbookEditor::canvasChanged()
     saveLater.startTimer (600);
     keepCurrentFrameInView();
     repaint();
-}
-
-void FlipbookEditor::startLongPress (std::function<void()> action)
-{
-    longPressAction = std::move (action);
-    longPressStart = getMouseXYRelative();
-    longPress.callback = [this]
-    {
-        longPress.stopTimer();
-
-        if (juce::Desktop::getInstance().getMainMouseSource().isDragging()
-             && getMouseXYRelative().getDistanceFrom (longPressStart) < 8 && longPressAction)
-            longPressAction();
-    };
-    longPress.startTimer (500);
 }
 
 FlipbookWindow::FlipbookWindow (const juce::String& title, std::unique_ptr<FlipbookEditor> editorToShow,
