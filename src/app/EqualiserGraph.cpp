@@ -75,6 +75,13 @@ void EqualiserGraph::setSpectrogram (std::unique_ptr<SpectrogramPreview> preview
     refresh();
 }
 
+void EqualiserGraph::showSpectrogram (bool shouldShow)
+{
+    showsSpectrogram = shouldShow;
+    hovered = dragged = {};
+    refresh();
+}
+
 void EqualiserGraph::matchTracks()
 {
     if (settings.feed == nullptr || ! settings.feed->canHaveSidechain())
@@ -101,7 +108,7 @@ void EqualiserGraph::refresh()
 {
     if (isUsable())
         matchTracks();
-    if (spectrogram != nullptr && settings.values != nullptr)
+    if (shownSpectrogram() != nullptr && settings.values != nullptr)
         spectrogram->update (settings.values());
     repaint();
 }
@@ -128,14 +135,14 @@ juce::Rectangle<float> EqualiserGraph::plotArea() const
     // Given less than it wants (a window short of room), both pictures give
     // up their share. Room at the bottom for the frequencies.
     auto area = getLocalBounds().toFloat();
-    if (spectrogram != nullptr)
+    if (shownSpectrogram() != nullptr)
         area = area.withHeight (area.getHeight() * (float) curveHeight / (float) preferredHeight);
     return area.reduced (8.0f, 6.0f).withTrimmedBottom (16.0f);
 }
 
 juce::Rectangle<float> EqualiserGraph::spectrogramArea() const
 {
-    if (spectrogram == nullptr)
+    if (shownSpectrogram() == nullptr)
         return {};
     return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTop (plotArea().getBottom() + 18.0f);
 }
@@ -316,7 +323,7 @@ void EqualiserGraph::paint (juce::Graphics& g)
 
     paintCurve (g);
 
-    if (spectrogram != nullptr)
+    if (shownSpectrogram() != nullptr)
     {
         spectrogram->paint (g, spectrogramArea(), hzToX);
         paintStrips (g);
@@ -335,7 +342,7 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
     // the most they are down here, drawn under it.
     std::array<float, 4> now {}, deepest {};
     auto anyDown = false;
-    if (spectrogram != nullptr)
+    if (shownSpectrogram() != nullptr)
         for (int i = 0; i < (int) now.size(); ++i)
         {
             now[(size_t) i] = spectrogram->duckingNow (i);
@@ -571,7 +578,7 @@ void EqualiserGraph::paintReadout (juce::Graphics& g)
 
     g.setFont (uiFont (fonts::normal, juce::Font::bold));
     const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), description) + 16.0f;
-    const auto onStrip = shown.part != Part::handle && shown.part != Part::range && spectrogram != nullptr;
+    const auto onStrip = shown.part != Part::handle && shown.part != Part::range && shownSpectrogram() != nullptr;
     const auto within = onStrip ? spectrogramArea() : plotArea();
     auto box = juce::Rectangle<float> (width, 20.0f).withPosition (within.getX() + 4.0f, within.getY() + 2.0f);
     if (onStrip)

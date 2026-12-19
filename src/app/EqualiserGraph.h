@@ -83,6 +83,9 @@ public:
 
     // What it is drawn over, from the effect's preview.
     void setSpectrogram (std::unique_ptr<SpectrogramPreview>);
+    // Off, it is the curve alone (Foresight's badge).
+    void showSpectrogram (bool);
+    bool anyDucks() const;
 
     // A band, and how it is held: by its handle on the curve, or on the
     // spectrogram by its strip or an edge of it.
@@ -127,7 +130,7 @@ private:
     juce::Point<float> rangePosition (int band) const;
     juce::Rectangle<float> duckSwitchArea (int band) const;
     bool ducks (int band) const;
-    bool anyDucks() const;
+    SpectrogramPreview* shownSpectrogram() const  { return showsSpectrogram ? spectrogram.get() : nullptr; }
     // Keeps the track beside it and the one the song says it hears the same
     // while a band ducks.
     void matchTracks();
@@ -157,6 +160,7 @@ private:
 
     EqualiserSettings settings;
     std::unique_ptr<SpectrogramPreview> spectrogram;
+    bool showsSpectrogram = true;
 
     // As matchTracks last found them, to tell the user's pick from an undo.
     juce::String matchedOverlay;

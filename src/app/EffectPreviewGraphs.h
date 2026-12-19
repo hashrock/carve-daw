@@ -283,10 +283,11 @@ private:
 
 //==============================================================================
 // The Foresight badge: says the picture under it is of sound that has not
-// played yet. It names the feature in every language, and what is being shown
-// in its tooltip -- and, for a touch screen, which has none, in a call-out
-// when it is pressed, that a press anywhere else closes. Grey while there is
-// nothing ahead to show, so it never claims a picture that is not there.
+// played yet, and turns that picture on and off. It names the feature in
+// every language, and what is being shown in its tooltip -- and, for a touch
+// screen, which has none, in a call-out when it is held down (or right
+// clicked), that a press anywhere else closes. Dim while there is nothing
+// ahead to show, so it never claims a picture that is not there.
 class ForesightBadge : public juce::Component,
                        public juce::SettableTooltipClient
 {
@@ -295,10 +296,16 @@ public:
 
     static constexpr const char* name = "Foresight";
 
+    // On while the picture is there, and lit once there is sound ahead in it.
+    void setOn (bool);
+    bool isOn() const  { return on; }
     void setShowing (bool);
     int getPreferredWidth() const;
 
-    // Opens the call-out. The words follow what the badge shows while it is
+    // A press turns it over.
+    std::function<void()> onPress;
+
+    // Opens the call-out, on a right click or a press held. The words follow what the badge shows while it is
     // open: a render that ends under it turns the grey badge on.
     void explain();
 
@@ -311,6 +318,7 @@ private:
     class Explanation;
 
     const plugins::EffectPreviewKind kind;
+    bool on = true;
     bool showing = false;
     bool pressed = false;
     juce::Component::SafePointer<Explanation> explanation;
@@ -320,9 +328,13 @@ private:
 
 //==============================================================================
 // A preview's picture under a strip that says what it shows: the track to
-// show beside it, whether it is rendering, and the Foresight badge.
+// show beside it, whether it is rendering, and the Foresight badge, which
+// turns it on and off. Off, the strip is the badge alone, with the effect's
+// own picture under it if it has one without what is ahead (an EQ's curve),
+// and nothing is rendered.
 class PreviewedGraph : public juce::Component,
-                       private juce::ChangeListener
+                       private juce::ChangeListener,
+                       private juce::Timer
 {
 public:
     PreviewedGraph (std::unique_ptr<juce::Component> graph, std::shared_ptr<EffectPreviewFeed>,
@@ -330,6 +342,20 @@ public:
     ~PreviewedGraph() override;
 
     static constexpr int headerHeight = 26;
+
+    // How tall the picture is on and off; 0 for none. Tells the picture
+    // itself, when it stays.
+    void setHeights (int whenOn, int whenOff, std::function<void (bool)> tellPicture = nullptr);
+    int getWantedHeight() const  { return headerHeight + (isOn() ? heightOn : heightOff); }
+
+    bool isOn() const  { return badge.isOn(); }
+    void setOn (bool);
+    // The user turned it over: its height is another.
+    std::function<void (bool)> onTurned;
+
+    // Asked while off, whether to leave the track's picker there: it picks
+    // more than what is drawn (what an EQ's bands duck under).
+    std::function<bool()> needsTrack;
 
     // Opens the badge's call-out: for the playground's pictures of it.
     void explainBadge()  { badge.explain(); }
@@ -339,9 +365,13 @@ public:
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override  { refresh(); }
+    void timerCallback() override  { showControls(); }
     void refresh();
+    void showControls();
 
     const plugins::EffectPreviewKind kind;
+    int heightOn = 0, heightOff = 0;
+    std::function<void (bool)> pictureFollows;
     std::unique_ptr<juce::Component> graph;
     std::shared_ptr<EffectPreviewFeed> source;
     juce::Label overlayLabel;

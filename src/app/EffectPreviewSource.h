@@ -73,6 +73,7 @@ public:
     std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return signals; }
     int getGeneration() const override  { return generation; }
     double getPlayheadSeconds() const override  { return setup.playheadSeconds != nullptr ? setup.playheadSeconds() : 0.0; }
+    void setWanted (bool) override;
     juce::String getStatus() const override;
 
     // plugins::BeatGrid, from the song's tempo map as it is now.

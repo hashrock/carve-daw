@@ -204,6 +204,21 @@ namespace
             setSize (screen.x > 0 ? std::min (screen.x, width) : width, screen.y > 0 ? std::min (screen.y, height) : height);
         }
 
+        // Foresight turned off: the window as small as that leaves it.
+        void turnOff()
+        {
+            pictureHeight = 0;
+            for (auto& [picture, height] : pictures)
+            {
+                auto& strip = dynamic_cast<PreviewedGraph&> (*picture);
+                strip.setOn (false);
+                height = strip.getWantedHeight();
+                pictureHeight += height;
+            }
+            setSize (std::max (320, page.getPreferredWidth()) + (beside != nullptr ? compressorCurveWidth : 0),
+                     rowsHeight() + pictureHeight + page.getPreferredHeight());
+        }
+
         void paint (juce::Graphics& g) override
         {
             g.fillAll (juce::Colour (0xff232327));
@@ -257,8 +272,24 @@ namespace
     std::pair<std::unique_ptr<juce::Component>, int> previewed (std::unique_ptr<juce::Component> picture, int height, Feed feed,
                                                                 EffectPreviewKind kind)
     {
-        return { std::make_unique<PreviewedGraph> (std::move (picture), std::move (feed), kind),
-                 PreviewedGraph::headerHeight + height };
+        auto* eq = dynamic_cast<EqualiserGraph*> (picture.get());
+        auto strip = std::make_unique<PreviewedGraph> (std::move (picture), std::move (feed), kind);
+        if (eq != nullptr)
+        {
+            strip->setHeights (height, EqualiserGraph::curveHeight, [eq] (bool on) { eq->showSpectrogram (on); });
+            strip->needsTrack = [eq] { return eq->anyDucks(); };
+        }
+        else
+        {
+            strip->setHeights (height, 0);
+        }
+        return { std::move (strip), PreviewedGraph::headerHeight + height };
+    }
+
+    std::unique_ptr<juce::Component> off (std::unique_ptr<juce::Component> window)
+    {
+        dynamic_cast<WindowBody&> (*window).turnOff();
+        return window;
     }
 
     using Held = DynamicsPreviewGraph::Grab;
@@ -619,6 +650,7 @@ CARVE_STORY ("Effects", "Compressor window")
 CARVE_STORY ("Effects", "Bus Compressor window")
 {
     story.add ("As tall as it wants", [] { return busCompressor (song()); });
+    story.add ("Foresight off", [] { return off (busCompressor (song())); });
     story.add ("The badge explained", [] { return explained (busCompressor (song())); });
     story.add ("The badge explained, nothing to show yet", []
                { return explained (busCompressor (nothing (TRANS ("Rendering the preview...")))); });
@@ -629,11 +661,13 @@ CARVE_STORY ("Effects", "Limiter window")
 {
     story.add ("As tall as it wants", [] { return limiter (song(), 9.0f); });
     story.add ("Hardly touching", [] { return limiter (song (false), 0.0f); });
+    story.add ("Foresight off", [] { return off (limiter (song(), 9.0f)); });
     story.add ("Cut short, the knobs whole", [] { return limiter (song(), 9.0f, { 0, 360 }); });
 }
 
 CARVE_STORY ("Effects", "Multiband Compressor window")
 {
+    story.add ("Foresight off", [] { return off (multibandCompressor (song())); });
     story.add ("The kick ducking the low band", [] { return multibandCompressor (duckedByKick()); });
     story.add ("The mid band, hearing itself", [] { return multibandCompressor (duckedByKick(), 1); });
     story.add ("The high band, no sidechain", [] { return multibandCompressor (song (false), 2); });
@@ -656,6 +690,7 @@ CARVE_STORY ("Effects", "EQ window")
     story.add ("Edge held for Q", [] { return equaliser (song (false), { 1, P::highEdge }); });
     story.add ("Low shelf held", [] { return equaliser (song (false), { 0, P::strip }); });
     story.add ("High shelf's edge held", [] { return equaliser (song (false), { 3, P::lowEdge }); });
+    story.add ("Foresight off", [] { return off (equaliser (song())); });
     story.add ("The badge explained", [] { return explained (equaliser (song (false))); });
     story.add ("Handle on the curve held", [] { return equaliser (song (false), { 2, P::handle }); });
     story.add ("Rendering, nothing to show yet", [] { return equaliser (nothing (TRANS ("Rendering the preview..."))); });
@@ -667,6 +702,8 @@ CARVE_STORY ("Effects", "EQ window")
     story.add ("Clash, the kick and the bass", [] { return flatEqualiser (bassAndKick()); });
     story.add ("Clash, the low shelf ducks under the kick", [=]
                { return flatEqualiser (bassAndKick(), { { E::lowFreq, 100.0f }, { on (0), 1.0f }, { range (0), -12.0f } }, { 0, P::range }); });
+    story.add ("Foresight off, a band ducks", [=]
+               { return off (flatEqualiser (bassAndKick(), { { E::midFreq1, 58.0f }, { E::midQ1, 1.2f }, { on (1), 1.0f }, { range (1), -12.0f } })); });
     story.add ("Clash, a narrow band ducks under the kick", [=]
                { return flatEqualiser (bassAndKick(), { { E::midFreq1, 58.0f }, { E::midQ1, 1.2f }, { on (1), 1.0f }, { range (1), -12.0f } }, { 1, P::strip }); });
     story.add ("Clash, a voice over a pad", [] { return flatEqualiser (padAndVoice()); });

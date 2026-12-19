@@ -1017,6 +1017,8 @@ R"ja(
 "Shows what this effect will do to the sound ahead: the half bar at the playhead, worked out before it plays." = "この先の音に、どうかかるかを先に見せています。再生位置のある半小節ぶんを、鳴る前に計算しています。"
 "Shows what this effect will do to the sound ahead: the bar at the playhead, worked out before it plays." = "この先の音に、どうかかるかを先に見せています。再生位置のある 1 小節ぶんを、鳴る前に計算しています。"
 "Nothing ahead to show yet: no sound reaches this effect here, or it is still being worked out." = "この先の音は、まだ見せられません。このあたりで音が入っていないか、計算の途中です。"
+"Off. On, it shows what this effect will do to the sound ahead, before it plays." = "オフです。オンにすると、この先の音にどうかかるかを、鳴る前に見せます。"
+"Duck under" = "よける相手"
 "Zoom in on the levels" = "レベルの軸を拡大"
 "Show more of the levels" = "レベルの軸を縮小"
 "Could not analyse the song: <error>" = "曲を解析できませんでした: <error>"

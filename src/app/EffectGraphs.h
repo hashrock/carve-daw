@@ -29,9 +29,10 @@ struct EffectGraph
     // What the components read, where they do not own that themselves.
     std::shared_ptr<void> owned;
 
-    // It shows what is ahead (Foresight): the window is made wide for it
-    // (previewWindowWidth).
-    bool previews = false;
+    // It shows what is ahead (Foresight): `component` itself, null for one
+    // that does not. While that is on the window is made wide for it
+    // (previewWindowWidth); turned over, `height` is its getWantedHeight.
+    PreviewedGraph* previewed = nullptr;
 
     // A small picture to the left of the parameters, as tall as they are and
     // `besideWidth` wide: one to set a value on, where the picture above is
@@ -57,6 +58,10 @@ struct EffectGraphContext
     // The effect's preview of what is ahead, for a type that draws one
     // (plugins::EffectDescriptor::preview). Null: no preview.
     std::shared_ptr<EffectPreviewFeed> preview;
+
+    // Whether that starts on, and where the user's turning it over is kept.
+    bool foresight = true;
+    std::function<void (bool)> keepForesight {};
 };
 
 // The picture for the effect `ref` names, or none.

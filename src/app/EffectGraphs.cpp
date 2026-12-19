@@ -520,8 +520,23 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
 
     const auto previewed = [&context, effect] (std::unique_ptr<juce::Component> picture, int height, std::shared_ptr<void> owned)
     {
-        return EffectGraph { std::make_unique<PreviewedGraph> (std::move (picture), context.preview, effect->preview),
-                             PreviewedGraph::headerHeight + height, std::move (owned), true };
+        // An EQ's curve is there without what is ahead; a dynamics picture
+        // is nothing else.
+        auto* eq = dynamic_cast<EqualiserGraph*> (picture.get());
+        auto made = std::make_unique<PreviewedGraph> (std::move (picture), context.preview, effect->preview);
+        auto* strip = made.get();
+        if (eq != nullptr)
+        {
+            strip->setHeights (height, EqualiserGraph::curveHeight, [eq] (bool on) { eq->showSpectrogram (on); });
+            strip->needsTrack = [eq, feed = context.preview] { return feed->canHaveSidechain() && eq->anyDucks(); };
+        }
+        else
+        {
+            strip->setHeights (height, 0);
+        }
+        strip->setOn (context.foresight);
+        strip->onTurned = context.keepForesight;
+        return EffectGraph { std::move (made), strip->getWantedHeight(), std::move (owned), strip };
     };
 
     if (effect->preview != plugins::EffectPreviewKind::dynamics)

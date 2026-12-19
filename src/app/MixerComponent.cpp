@@ -1,4 +1,5 @@
 #include "MixerComponent.h"
+#include "AppSettings.h"
 #include "KeyNames.h"
 #include "FaderTaper.h"
 
@@ -1397,6 +1398,11 @@ EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId
                           return true;
                       }
                     : std::function<bool (const juce::String&, bool)>() });
+
+    // As it was last turned in any effect's window.
+    constexpr auto foresightKey = "effectForesight";
+    context.foresight = AppSettings::get().getBoolValue (foresightKey, true);
+    context.keepForesight = [foresightKey] (bool on) { AppSettings::get().setValue (foresightKey, on); };
 
     return context;
 }

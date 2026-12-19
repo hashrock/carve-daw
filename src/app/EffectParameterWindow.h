@@ -312,8 +312,7 @@ private:
         useSystemTitleBar (*this);
         setResizable (true, false);
 
-        const auto panelHeight = juce::jlimit (60, maxHeight, content.getPanelHeight());
-        content.setSize (content.getWantedWidth(), panelHeight + PresetBar::height + content.getExtraRowsHeight());
+        content.setSize (content.getWantedWidth(), getWantedContentHeight());
 
         setContentNonOwned (&content, true);
         updateResizeLimits();
@@ -321,18 +320,42 @@ private:
 
         // As tall as it wants, unless the screen is not: then the picture
         // gives up the height (Content::resized), not the knobs.
-        if (auto area = usableScreenArea(); ! area.isEmpty())
-        {
-            if (const auto* peer = getPeer())
-                if (const auto frame = peer->getFrameSizeIfPresent())
-                    frame->subtractFrom (area);
-            setBounds (getBounds().constrainedWithin (area));
-        }
+        setBounds (keptOnScreen (getBounds()));
         setVisible (true);
         toFront (true);
+
+        content.onWantsAnotherSize = [this] { fitToContent(); };
     }
 
     static constexpr int maxHeight = 620;
+
+    int getWantedContentHeight() const
+    {
+        return juce::jlimit (60, maxHeight, content.getPanelHeight()) + PresetBar::height + content.getExtraRowsHeight();
+    }
+
+    juce::Rectangle<int> keptOnScreen (juce::Rectangle<int> bounds) const
+    {
+        auto area = usableScreenArea();
+        if (area.isEmpty())
+            return bounds;
+        if (const auto* peer = getPeer())
+            if (const auto frame = peer->getFrameSizeIfPresent())
+                frame->subtractFrom (area);
+        return bounds.constrainedWithin (area);
+    }
+
+    // Foresight turned over: the size it would open at, its top right corner
+    // where it was, as the badge is there and the next press on it turns it
+    // back.
+    void fitToContent()
+    {
+        const auto border = getContentComponentBorder();
+        const auto old = getBounds();
+        const auto width = content.getWantedWidth() + border.getLeftAndRight();
+        updateResizeLimits();
+        setBounds (keptOnScreen ({ old.getRight() - width, old.getY(), width, getWantedContentHeight() + border.getTopAndBottom() }));
+    }
 
     // In the window's own size, which counts its title bar and border: from
     // its parameters' width to what its picture is given, and up to its
@@ -416,6 +439,16 @@ private:
             if (graph)
                 addAndMakeVisible (*graph.component);
 
+            if (graph.previewed != nullptr)
+                graph.previewed->onTurned = [this, keep = std::move (graph.previewed->onTurned)] (bool on)
+                {
+                    if (keep != nullptr)
+                        keep (on);
+                    graph.height = graph.previewed->getWantedHeight();
+                    if (onWantsAnotherSize != nullptr)
+                        onWantsAnotherSize();
+                };
+
             if (graph.beside != nullptr)
                 addAndMakeVisible (*graph.beside);
 
@@ -434,12 +467,14 @@ private:
             addAndMakeVisible (viewport);
         }
 
+        std::function<void()> onWantsAnotherSize;
+
         int getPanelHeight() const  { return panelHeight; }
         // The parameters' width, with the picture beside them.
         int getPanelWidth() const   { return panelWidth + graph.besideWidth; }
         int getWantedWidth() const
         {
-            return juce::jmax (getPanelWidth(), graph.previews ? previewWindowWidth (panelWidth) : 0);
+            return juce::jmax (getPanelWidth(), graph.previewed != nullptr && graph.previewed->isOn() ? previewWindowWidth (panelWidth) : 0);
         }
         int getExtraRowsHeight() const
         {

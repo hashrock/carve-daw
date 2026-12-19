@@ -143,6 +143,30 @@ juce::String EffectPreviewSource::getStatus() const
     return {};
 }
 
+void EffectPreviewSource::setWanted (bool wanted)
+{
+    if (wanted == isTimerRunning())
+        return;
+
+    if (wanted)
+    {
+        // What changed meanwhile was noted (changed()); the playhead and the
+        // audition are looked at on the first tick.
+        startTimer (100);
+        return;
+    }
+
+    stopTimer();
+    if (job != nullptr)
+    {
+        job->cancel = 1;
+        job.reset();
+        dirty = true;
+        changedAtMs = 0;
+    }
+    sendChangeMessage();
+}
+
 void EffectPreviewSource::changed()
 {
     tempoMap.reset();

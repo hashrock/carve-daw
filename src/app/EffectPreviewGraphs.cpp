@@ -1164,10 +1164,19 @@ ForesightBadge::ForesightBadge (plugins::EffectPreviewKind k) : kind (k)
     setShowing (false);
 }
 
+void ForesightBadge::setOn (bool now)
+{
+    on = now;
+    setShowing (showing);
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+}
+
 void ForesightBadge::setShowing (bool now)
 {
     showing = now;
-    setTooltip (! showing ? TRANS ("Nothing ahead to show yet: no sound reaches this effect here, or it is still being worked out.")
+    setTooltip (! on ? TRANS ("Off. On, it shows what this effect will do to the sound ahead, before it plays.")
+                : ! showing ? TRANS ("Nothing ahead to show yet: no sound reaches this effect here, or it is still being worked out.")
                 : kind == plugins::EffectPreviewKind::spectrum
                     ? TRANS ("Shows what this effect will do to the sound ahead: the bar at the playhead, worked out before it plays.")
                     : TRANS ("Shows what this effect will do to the sound ahead: the half bar at the playhead, worked out before it plays."));
@@ -1196,21 +1205,44 @@ void ForesightBadge::explain()
 void ForesightBadge::mouseDown (const juce::MouseEvent& e)
 {
     pressed = ! e.mods.isPopupMenu();
+    if (! pressed)
+        explain();
 }
 
 void ForesightBadge::mouseUp (const juce::MouseEvent& e)
 {
     // Only a press that began here: one on the badge while its call-out is
     // open goes to closing that, and its release arrives once it is closed.
-    if (std::exchange (pressed, false) && getLocalBounds().contains (e.getPosition()))
-        explain();
+    if (std::exchange (pressed, false) && getLocalBounds().contains (e.getPosition()) && onPress != nullptr)
+        onPress();
 }
 
 std::unique_ptr<juce::AccessibilityHandler> ForesightBadge::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler> (
-        *this, juce::AccessibilityRole::button,
-        juce::AccessibilityActions().addAction (juce::AccessibilityActionType::press, [this] { explain(); }));
+    struct Handler : juce::AccessibilityHandler
+    {
+        explicit Handler (ForesightBadge& b)
+            : juce::AccessibilityHandler (b, juce::AccessibilityRole::toggleButton, actionsOf (b)), badge (b)
+        {
+        }
+
+        static juce::AccessibilityActions actionsOf (ForesightBadge& b)
+        {
+            const auto press = [&b] { if (b.onPress != nullptr) b.onPress(); };
+            return juce::AccessibilityActions().addAction (juce::AccessibilityActionType::press, press)
+                                               .addAction (juce::AccessibilityActionType::toggle, press)
+                                               .addAction (juce::AccessibilityActionType::showMenu, [&b] { b.explain(); });
+        }
+
+        juce::AccessibleState getCurrentState() const override
+        {
+            const auto state = juce::AccessibilityHandler::getCurrentState().withCheckable();
+            return badge.isOn() ? state.withChecked() : state;
+        }
+
+        ForesightBadge& badge;
+    };
+    return std::make_unique<Handler> (*this);
 }
 
 int ForesightBadge::getPreferredWidth() const
@@ -1221,13 +1253,15 @@ int ForesightBadge::getPreferredWidth() const
 void ForesightBadge::paint (juce::Graphics& g)
 {
     // A pill in indigo to violet: no control here is either, the ones that
-    // are on are amber, and they are all squarer. Only its outline, in grey,
-    // while there is nothing ahead to show.
+    // are on are amber, and they are all squarer. Dim while there is nothing
+    // ahead to show; off, only its outline, in grey.
     const auto pill = getLocalBounds().toFloat().reduced (0.75f);
     const auto radius = pill.getHeight() * 0.5f;
-    if (showing)
+    if (on)
     {
-        g.setGradientFill ({ foresightFrom, pill.getX(), 0.0f, foresightTo, pill.getRight(), 0.0f, false });
+        const auto strength = showing ? 1.0f : 0.4f;
+        g.setGradientFill ({ foresightFrom.withMultipliedAlpha (strength), pill.getX(), 0.0f,
+                             foresightTo.withMultipliedAlpha (strength), pill.getRight(), 0.0f, false });
         g.fillRoundedRectangle (pill, radius);
     }
     else
@@ -1237,7 +1271,7 @@ void ForesightBadge::paint (juce::Graphics& g)
     }
 
     // An eye looking ahead: its pupil to the right, the way the song goes.
-    const auto ink = showing ? juce::Colours::white : text;
+    const auto ink = on && showing ? juce::Colours::white : text;
     const auto eye = juce::Rectangle<float> (15.0f, 9.0f).withCentre ({ pill.getX() + 17.0f, pill.getCentreY() });
     juce::Path lids;
     lids.startNewSubPath (eye.getX(), eye.getCentreY());
@@ -1259,6 +1293,12 @@ PreviewedGraph::PreviewedGraph (std::unique_ptr<juce::Component> g, std::shared_
 {
     addAndMakeVisible (*graph);
     addAndMakeVisible (badge);
+    badge.onPress = [this]
+    {
+        setOn (! isOn());
+        if (onTurned != nullptr)
+            onTurned (isOn());
+    };
 
     overlayLabel.setText (TRANS ("Overlay"), juce::dontSendNotification);
     overlayLabel.setFont (uiFont (fonts::small));
@@ -1287,6 +1327,40 @@ PreviewedGraph::~PreviewedGraph()
 {
     if (source != nullptr)
         source->removeChangeListener (this);
+}
+
+void PreviewedGraph::setHeights (int whenOn, int whenOff, std::function<void (bool)> tellPicture)
+{
+    heightOn = whenOn;
+    heightOff = whenOff;
+    pictureFollows = std::move (tellPicture);
+}
+
+void PreviewedGraph::setOn (bool now)
+{
+    badge.setOn (now);
+    graph->setVisible (now || heightOff > 0);
+    if (pictureFollows != nullptr)
+        pictureFollows (now);
+    if (source != nullptr)
+        source->setWanted (now);
+
+    // What needs the track turns with the parameters, which say nothing here.
+    if (! now && needsTrack != nullptr)
+        startTimerHz (10);
+    else
+        stopTimer();
+    showControls();
+    resized();
+}
+
+void PreviewedGraph::showControls()
+{
+    const auto picks = isOn() || (needsTrack != nullptr && needsTrack());
+    overlayLabel.setText (isOn() ? TRANS ("Overlay") : TRANS ("Duck under"), juce::dontSendNotification);
+    overlayLabel.setVisible (picks);
+    overlay.setVisible (picks);
+    status.setVisible (isOn());
 }
 
 void PreviewedGraph::refresh()
@@ -1335,7 +1409,7 @@ void PreviewedGraph::resized()
     auto header = area.removeFromTop (headerHeight).reduced (8, 3);
     badge.setBounds (header.removeFromRight (std::min (badge.getPreferredWidth(), header.getWidth())));
     header.removeFromRight (8);
-    overlayLabel.setBounds (header.removeFromLeft (std::min (60, header.getWidth())));
+    overlayLabel.setBounds (header.removeFromLeft (std::min (isOn() ? 60 : 80, header.getWidth())));
     overlay.setBounds (header.removeFromLeft (std::min (180, header.getWidth())));
     // What is left between them: the status is cut short before the badge is.
     status.setBounds (header);
