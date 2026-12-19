@@ -808,8 +808,8 @@ namespace
     class CompressorHarness : public juce::Component
     {
     public:
-        CompressorHarness (bool on, float threshold, float ratio, float level, bool graphsOnly, int width)
-            : compressor (on, threshold, ratio, level), panel (compressor, [] { return true; }, graphsOnly)
+        CompressorHarness (bool on, float threshold, float ratio, float level, int width)
+            : compressor (on, threshold, ratio, level), panel (compressor, [] { return true; })
         {
             addAndMakeVisible (panel);
             setSize (width, CompressorPanel<FakeCompressor>::preferredHeight);
@@ -825,9 +825,8 @@ namespace
 
 CARVE_STORY ("Instruments", "CompressorPanel")
 {
-    story.add ("Working", [] { return std::make_unique<CompressorHarness> (true, -24.0f, 4.0f, -6.0f, false, 900); });
-    story.add ("Off", [] { return std::make_unique<CompressorHarness> (false, -24.0f, 4.0f, -6.0f, false, 900); });
-    story.add ("Limiting", [] { return std::make_unique<CompressorHarness> (true, -40.0f, 20.0f, 0.0f, false, 900); });
-    story.add ("Graphs only", [] { return std::make_unique<CompressorHarness> (true, -18.0f, 3.0f, -10.0f, true, 600); });
-    story.add ("Narrow", [] { return std::make_unique<CompressorHarness> (true, -24.0f, 4.0f, -6.0f, false, 480); });
+    story.add ("Working", [] { return std::make_unique<CompressorHarness> (true, -24.0f, 4.0f, -6.0f, 900); });
+    story.add ("Off", [] { return std::make_unique<CompressorHarness> (false, -24.0f, 4.0f, -6.0f, 900); });
+    story.add ("Limiting", [] { return std::make_unique<CompressorHarness> (true, -40.0f, 20.0f, 0.0f, 900); });
+    story.add ("Narrow", [] { return std::make_unique<CompressorHarness> (true, -24.0f, 4.0f, -6.0f, 480); });
 }

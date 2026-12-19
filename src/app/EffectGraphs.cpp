@@ -478,13 +478,15 @@ namespace
             { plugins::OvertopTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext& context)
               { return EffectGraph { std::make_unique<OvertopGraph> (ref, context.isActive), OvertopGraph::preferredHeight }; } },
 
-            // The drum kit's compressor, drawn as it is in the kit's own panel.
+            // Only its curve: what it does over time is the preview's to show.
             { plugins::BusCompressorTarget::xmlTypeName, [] (const plugins::PluginRef& ref, const EffectGraphContext&)
               {
                   auto bus = std::make_shared<plugins::BusCompressorTarget> (ref);
-                  auto panel = std::make_unique<CompressorPanel<plugins::BusCompressorTarget>> (
-                      *bus, [bus] { return bus->isInSong(); }, true);
-                  return EffectGraph { std::move (panel), 150, std::move (bus) };
+                  EffectGraph graph;
+                  graph.beside = std::make_unique<CompressorCurve<plugins::BusCompressorTarget>> (
+                      *bus, [bus] { return bus->isInSong(); });
+                  graph.besideWidth = compressorCurveWidth;
+                  return graph;
               } },
 
             { plugins::DuckerTarget::xmlTypeName, duckerGraph },
@@ -492,37 +494,6 @@ namespace
 
         return table;
     }
-
-    // Pictures one above another, each at its own height.
-    class StackedGraphs : public juce::Component
-    {
-    public:
-        void add (std::unique_ptr<juce::Component> graph, int height)
-        {
-            addAndMakeVisible (*graph);
-            parts.push_back ({ std::move (graph), height });
-        }
-
-        void resized() override
-        {
-            // Given less than the pictures want (a window short of room),
-            // each gives up its share, so the lower one is not cut off.
-            int total = 0;
-            for (auto& part : parts)
-                total += part.second;
-            const auto scale = total > getHeight() && total > 0 ? (float) getHeight() / (float) total : 1.0f;
-
-            auto area = getLocalBounds();
-            for (size_t i = 0; i < parts.size(); ++i)
-            {
-                auto& [graph, height] = parts[i];
-                graph->setBounds (i + 1 == parts.size() ? area : area.removeFromTop (juce::roundToInt ((float) height * scale)));
-            }
-        }
-
-    private:
-        std::vector<std::pair<std::unique_ptr<juce::Component>, int>> parts;
-    };
 } // namespace
 
 EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext context)
@@ -555,18 +526,13 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
     auto dynamics = std::make_unique<DynamicsPreviewGraph> (valuesOf (target), context.preview, effect->makePreviewer());
     dynamics->setHandles (dynamicsHandles (target, effect->previewHandles));
     auto preview = previewed (std::move (dynamics), DynamicsPreviewGraph::preferredHeight, target);
-    if (! graph)
-        return preview;
 
-    // Its row's own picture (the Bus Compressor's panel), with the preview
-    // under it.
-    auto stack = std::make_unique<StackedGraphs>();
-    stack->add (std::move (graph.component), graph.height);
-    stack->add (std::move (preview.component), preview.height);
-    const auto height = graph.height + preview.height;
-    auto owned = std::make_shared<std::pair<std::shared_ptr<void>, std::shared_ptr<void>>> (std::move (graph.owned),
-                                                                                               std::move (preview.owned));
-    return { std::move (stack), height, std::move (owned), true };
+    // Its row draws nothing above the parameters (the Bus Compressor's curve
+    // is beside them), so the preview is the one picture there.
+    jassert (! graph);
+    preview.beside = std::move (graph.beside);
+    preview.besideWidth = graph.besideWidth;
+    return preview;
 }
 
 } // namespace carve::app

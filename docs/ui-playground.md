@@ -122,7 +122,7 @@ src/playground/
 
 この先の音にどうかかるかを見せる 4 つのエフェクト (Foresight) は、ウィンドウの中身を丸ごと見られる:
 `Effects/Compressor window`、`Bus Compressor window`、`Limiter window`、`EQ window`。
-つまみや帯をつかんだ状態、描き出し中、無音、画面が低くて縮んだ状態がある。曲は作り物、エフェクトは C++ のカーネル。
+つまみや帯をつかんだ状態、バッジの説明を開いた状態、描き出し中、無音、画面が低くて縮んだ状態がある。曲は作り物、エフェクトは C++ のカーネル。
 
 ```sh
 $PG --story "EQ window" --variant "Edge held for Q" --lang ja --snapshot eq-q.png
@@ -192,7 +192,7 @@ CARVE_STORY ("Bars", "ShortcutHelpBar")
 | Flipbook/FlipbookColourPicker | Palette colour |
 | Flipbook/FlipbookEditor | Empty / Drawn / Many frames and layers / Eraser thick / Pen after a thick eraser / Fill 50% tone / Pen at one pixel / Small window / Below the limit（リサイズ下限未満） / Backdrop checker / black / white / grey 10% / grey 50% / Paper and palette recoloured / Moving a frame / Rectangle selection / Lasso selection / Floating, scaled and moved / Panel on the right / Large window |
 | Flipbook/FlipbookSizePicker | Pen's size / Thickest |
-| Instruments/CompressorPanel | Working / Off / Limiting / Graphs only / Narrow（プラグイン型をストーリーのダミーで渡す） |
+| Instruments/CompressorPanel | Working / Off / Limiting / Narrow（プラグイン型をストーリーのダミーで渡す） |
 | Instruments/DrumPadGrid | Empty kit / Filled / Used by pattern / Pads playing（フェイクのノートモニタ） / Bank B / Long sample names / Narrow / Wide |
 | Mixer/FaderStrip | Kinds and states（track / bus / master、mute / solo、0 dB 超え、-inf。FaderLookAndFeel + LevelMeterView をストーリーで組んだ 1 ストリップ） |
 | Mixer/LevelMeter | Levels / Horizontal |

@@ -175,8 +175,8 @@ namespace
         using Pictures = std::vector<std::pair<std::unique_ptr<juce::Component>, int>>;
 
         WindowBody (std::shared_ptr<TableValues> v, const kernels::layout::EditorLayout& layout, Pictures p, Rows r,
-                    juce::Point<int> screen = {}, std::shared_ptr<void> held = {})
-            : owned (std::move (held)), values (std::move (v)), page (layout, values), pictures (std::move (p)), rows (r)
+                    juce::Point<int> screen = {}, std::shared_ptr<void> held = {}, std::unique_ptr<juce::Component> left = {})
+            : owned (std::move (held)), beside (std::move (left)), values (std::move (v)), page (layout, values), pictures (std::move (p)), rows (r)
         {
             for (auto& [picture, height] : pictures)
             {
@@ -184,6 +184,8 @@ namespace
                 pictureHeight += height;
             }
             addAndMakeVisible (page);
+            if (beside != nullptr)
+                addAndMakeVisible (*beside);
             if (rows.sidechain)
             {
                 sidechain.addItem (TRANS ("Sidechain: none"), 1);
@@ -220,6 +222,8 @@ namespace
                 picture->setBounds (shown.removeFromTop (juce::roundToInt ((float) height * scale)));
             if (rows.meter)
                 meterRow = area.removeFromTop (meterHeight);
+            if (beside != nullptr)
+                beside->setBounds (besideBounds (area.removeFromLeft (compressorCurveWidth), page.getPreferredHeight()));
             page.setBounds (area.withHeight (page.getPreferredHeight()));
         }
 
@@ -229,6 +233,7 @@ namespace
         int rowsHeight() const  { return presetHeight + (rows.sidechain ? sidechainHeight : 0) + (rows.meter ? meterHeight : 0); }
 
         std::shared_ptr<void> owned;
+        std::unique_ptr<juce::Component> beside;
         std::shared_ptr<TableValues> values;
         // Without graphs: getGraph says no, so the table's own are left out,
         // as the window leaves them.
@@ -295,14 +300,13 @@ namespace
         auto graph = dynamics<BusCompressor, &kernels::SharedType<BusCompressor>::reductionDb> (values, feed);
         graph->setHandles ({ values->handle (BusCompressor::threshold), values->handle (BusCompressor::attack),
                              values->handle (BusCompressor::release), nullptr });
-        // Its own panel over the preview, at the height createEffectGraph
-        // gives it.
+        // Its curve beside the knobs, as createEffectGraph puts it.
         auto bus = std::make_shared<playground::FakeCompressor> (true, -18.0f, 4.0f, -6.0f);
         WindowBody::Pictures pictures;
-        pictures.emplace_back (std::make_unique<CompressorPanel<playground::FakeCompressor>> (*bus, [] { return true; }, true), 150);
         pictures.push_back (previewed (std::move (graph), DynamicsPreviewGraph::preferredHeight, feed, EffectPreviewKind::dynamics));
         return std::make_unique<WindowBody> (values, BusCompressor::editorLayout, std::move (pictures),
-                                             WindowBody::Rows { false, true }, screen, bus);
+                                             WindowBody::Rows { false, true }, screen, bus,
+                                             std::make_unique<CompressorCurve<playground::FakeCompressor>> (*bus, [] { return true; }));
     }
 
     std::unique_ptr<juce::Component> limiter (Feed feed, float inputDb, juce::Point<int> screen = {})
@@ -345,6 +349,18 @@ namespace
         return std::make_unique<WindowBody> (values, Equaliser::editorLayout, std::move (pictures), WindowBody::Rows {}, screen);
     }
 
+    // With the badge's call-out open, as a press on it leaves the window.
+    std::unique_ptr<juce::Component> explained (std::unique_ptr<juce::Component> window)
+    {
+        for (auto* child : window->getChildren())
+            if (auto* picture = dynamic_cast<PreviewedGraph*> (child))
+            {
+                picture->explainBadge();
+                break;
+            }
+        return window;
+    }
+
     // The song with the playhead in its second bar, the kick beside it or not.
     Feed song (bool withKick = true, double at = 2.0)
     {
@@ -383,7 +399,10 @@ CARVE_STORY ("Effects", "Compressor window")
 CARVE_STORY ("Effects", "Bus Compressor window")
 {
     story.add ("As tall as it wants", [] { return busCompressor (song()); });
-    story.add ("Cut short, the knobs whole", [] { return busCompressor (song(), { 0, 520 }); });
+    story.add ("The badge explained", [] { return explained (busCompressor (song())); });
+    story.add ("The badge explained, nothing to show yet", []
+               { return explained (busCompressor (nothing (TRANS ("Rendering the preview...")))); });
+    story.add ("Cut short, the knobs whole", [] { return busCompressor (song(), { 0, 400 }); });
 }
 
 CARVE_STORY ("Effects", "Limiter window")
@@ -402,6 +421,7 @@ CARVE_STORY ("Effects", "EQ window")
     story.add ("Edge held for Q", [] { return equaliser (song (false), { 1, P::highEdge }); });
     story.add ("Low shelf held", [] { return equaliser (song (false), { 0, P::strip }); });
     story.add ("High shelf's edge held", [] { return equaliser (song (false), { 3, P::lowEdge }); });
+    story.add ("The badge explained", [] { return explained (equaliser (song (false))); });
     story.add ("Handle on the curve held", [] { return equaliser (song (false), { 2, P::handle }); });
     story.add ("Rendering, nothing to show yet", [] { return equaliser (nothing (TRANS ("Rendering the preview..."))); });
     story.add ("Cut short, the knobs whole", [] { return equaliser (song(), {}, { 0, 480 }); });

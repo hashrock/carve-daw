@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <juce_core/juce_core.h>
+#include <juce_graphics/juce_graphics.h>
 
 namespace carve::app
 {
@@ -29,6 +30,17 @@ inline int fittedGraphHeight (int wanted, int room, int minimum)
 inline int previewWindowWidth (int panelWidth)
 {
     return juce::jmax (480, juce::roundToInt ((float) panelWidth * 1.45f));
+}
+
+// The Bus Compressor's curve beside its knobs: about as wide as the knobs'
+// rows are tall, and within what previewWindowWidth leaves them.
+constexpr int compressorCurveWidth = 136;
+
+// Where a picture beside the parameters goes in the column left for it: level
+// with their panels, down to the last of them or the window's edge.
+inline juce::Rectangle<int> besideBounds (juce::Rectangle<int> column, int parametersHeight)
+{
+    return column.withHeight (juce::jmin (column.getHeight(), parametersHeight)).withTrimmedLeft (6).withTrimmedTop (6).withTrimmedBottom (12);
 }
 
 // Where an EQ band at `hz` with this Q begins and ends, in Hz: the points a

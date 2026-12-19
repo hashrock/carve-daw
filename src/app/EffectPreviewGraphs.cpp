@@ -939,9 +939,40 @@ void SpectrogramPreview::paint (juce::Graphics& g, juce::Rectangle<float> panel,
 }
 
 //==============================================================================
+// What the call-out holds: the tooltip's words, wrapped.
+class ForesightBadge::Explanation : public juce::Component
+{
+public:
+    explicit Explanation (const juce::String& words)  { setWords (words); }
+
+    void setWords (const juce::String& words)
+    {
+        if (words == getTitle())
+            return;
+
+        setTitle (words);
+        juce::AttributedString string;
+        string.append (words, uiFont (fonts::normal), juce::Colour (0xffd8d8dc));
+        string.setLineSpacing (3.0f);
+        layout.createLayout (string, (float) textWidth);
+        setSize (textWidth + 2 * margin, juce::roundToInt (std::ceil (layout.getHeight())) + 2 * margin);
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        layout.draw (g, getLocalBounds().reduced (margin).toFloat());
+    }
+
+private:
+    static constexpr int textWidth = 300, margin = 8;
+    juce::TextLayout layout;
+};
+
 ForesightBadge::ForesightBadge (plugins::EffectPreviewKind k) : kind (k)
 {
     setTitle (name);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setShowing (false);
 }
 
@@ -952,7 +983,46 @@ void ForesightBadge::setShowing (bool now)
                 : kind == plugins::EffectPreviewKind::spectrum
                     ? TRANS ("Shows what this effect will do to the sound ahead: the bar at the playhead, worked out before it plays.")
                     : TRANS ("Shows what this effect will do to the sound ahead: the half bar at the playhead, worked out before it plays."));
+    if (explanation != nullptr)
+        explanation->setWords (getTooltip());
     repaint();
+}
+
+void ForesightBadge::explain()
+{
+    if (explanation != nullptr)
+        return;
+
+    // In the window, not over the desktop: on the iPad these windows are
+    // views, and one of its own would not move with them.
+    auto* parent = getTopLevelComponent();
+    if (auto* window = dynamic_cast<juce::ResizableWindow*> (parent); window != nullptr && window->getContentComponent() != nullptr)
+        parent = window->getContentComponent();
+
+    auto words = std::make_unique<Explanation> (getTooltip());
+    explanation = words.get();
+    juce::CallOutBox::launchAsynchronously (std::move (words), parent->getLocalArea (this, getLocalBounds()), parent)
+        .setDismissalMouseClicksAreAlwaysConsumed (true);
+}
+
+void ForesightBadge::mouseDown (const juce::MouseEvent& e)
+{
+    pressed = ! e.mods.isPopupMenu();
+}
+
+void ForesightBadge::mouseUp (const juce::MouseEvent& e)
+{
+    // Only a press that began here: one on the badge while its call-out is
+    // open goes to closing that, and its release arrives once it is closed.
+    if (std::exchange (pressed, false) && getLocalBounds().contains (e.getPosition()))
+        explain();
+}
+
+std::unique_ptr<juce::AccessibilityHandler> ForesightBadge::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler> (
+        *this, juce::AccessibilityRole::button,
+        juce::AccessibilityActions().addAction (juce::AccessibilityActionType::press, [this] { explain(); }));
 }
 
 int ForesightBadge::getPreferredWidth() const

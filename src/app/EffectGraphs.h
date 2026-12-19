@@ -26,12 +26,18 @@ struct EffectGraph
     std::unique_ptr<juce::Component> component;
     int height = 0;
 
-    // What the component reads, where it does not own that itself.
+    // What the components read, where they do not own that themselves.
     std::shared_ptr<void> owned;
 
     // It shows what is ahead (Foresight): the window is made wide for it
     // (previewWindowWidth).
     bool previews = false;
+
+    // A small picture to the left of the parameters, as tall as they are and
+    // `besideWidth` wide: one to set a value on, where the picture above is
+    // what the window is for. The Bus Compressor's transfer curve.
+    std::unique_ptr<juce::Component> beside = nullptr;
+    int besideWidth = 0;
 
     explicit operator bool() const  { return component != nullptr; }
 };

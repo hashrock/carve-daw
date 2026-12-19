@@ -403,7 +403,7 @@ private:
 
             // A picture for the few that say what they do better as one: the
             // ones a user drags, or that show a live meter or history (the
-            // EQ's handles, the Bus Compressor's history, the Ducker's shape,
+            // EQ's handles, the Bus Compressor's curve, the Ducker's shape,
             // the Stereo Imager's and Overtop's meters), which a layout's
             // graphs do not do. Under it the editor a type's layout table
             // describes, or else a slider list. Where there is a picture, the
@@ -416,8 +416,11 @@ private:
             if (graph)
                 addAndMakeVisible (*graph.component);
 
+            if (graph.beside != nullptr)
+                addAndMakeVisible (*graph.beside);
+
             if (const auto* layout = plugins::findEditorLayout (target.getPluginType()))
-                panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph);
+                panel = std::make_unique<EffectLayoutPanel> (target, *layout, ! graph && graph.beside == nullptr);
             else
                 panel = std::make_unique<EffectParameterPanel> (target);
 
@@ -432,8 +435,12 @@ private:
         }
 
         int getPanelHeight() const  { return panelHeight; }
-        int getPanelWidth() const   { return panelWidth; }
-        int getWantedWidth() const  { return graph.previews ? previewWindowWidth (panelWidth) : panelWidth; }
+        // The parameters' width, with the picture beside them.
+        int getPanelWidth() const   { return panelWidth + graph.besideWidth; }
+        int getWantedWidth() const
+        {
+            return juce::jmax (getPanelWidth(), graph.previews ? previewWindowWidth (panelWidth) : 0);
+        }
         int getExtraRowsHeight() const
         {
             return (sidechainBox != nullptr ? sidechainRowHeight : 0)
@@ -464,6 +471,11 @@ private:
 
             if (meter != nullptr)
                 meter->setBounds (area.removeFromTop (GainReductionMeter::height));
+
+            // Beside the knobs, and no taller than they are. It stays put
+            // when they scroll.
+            if (graph.beside != nullptr)
+                graph.beside->setBounds (besideBounds (area.removeFromLeft (graph.besideWidth), panelHeight));
 
             viewport.setBounds (area);
 

@@ -226,8 +226,9 @@ private:
 //==============================================================================
 // The Foresight badge: says the picture under it is of sound that has not
 // played yet. It names the feature in every language, and what is being shown
-// in its tooltip. Grey while there is nothing ahead to show, so it never
-// claims a picture that is not there. Not a control: nothing to press.
+// in its tooltip -- and, for a touch screen, which has none, in a call-out
+// when it is pressed, that a press anywhere else closes. Grey while there is
+// nothing ahead to show, so it never claims a picture that is not there.
 class ForesightBadge : public juce::Component,
                        public juce::SettableTooltipClient
 {
@@ -238,11 +239,23 @@ public:
 
     void setShowing (bool);
     int getPreferredWidth() const;
+
+    // Opens the call-out. The words follow what the badge shows while it is
+    // open: a render that ends under it turns the grey badge on.
+    void explain();
+
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
+    class Explanation;
+
     const plugins::EffectPreviewKind kind;
     bool showing = false;
+    bool pressed = false;
+    juce::Component::SafePointer<Explanation> explanation;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ForesightBadge)
 };
@@ -259,6 +272,9 @@ public:
     ~PreviewedGraph() override;
 
     static constexpr int headerHeight = 26;
+
+    // Opens the badge's call-out: for the playground's pictures of it.
+    void explainBadge()  { badge.explain(); }
 
     void resized() override;
     void paint (juce::Graphics&) override;

@@ -79,6 +79,140 @@ namespace fxpanels
 } // namespace fxpanels
 
 //==============================================================================
+// The bus compressor's transfer curve: the knee's handle is the threshold
+// (drag along the diagonal), the handle at 0 dB in is the ratio (drag up or
+// down), and a dot is where the level is now. In the drum kit's panel below,
+// and beside the knobs in the effect's own window (createEffectGraph).
+template <typename Plugin>
+class CompressorCurve : public graphs::HandleGraph,
+                        private juce::Timer
+{
+public:
+    CompressorCurve (Plugin& p, std::function<bool()> isAliveTest)
+        : plugin (&p), alive (std::move (isAliveTest))
+    {
+        setTooltip (TRANS ("Drag the knee along the diagonal for the threshold, the right-hand end up or down for the ratio"));
+        startTimerHz (30);
+    }
+
+protected:
+    static constexpr float lowDb = -48.0f;
+
+    juce::Point<float> toScreen (float inDb, float outDb) const
+    {
+        const auto plot = getPlotArea().reduced (6.0f);
+        return { juce::jmap (inDb, lowDb, 0.0f, plot.getX(), plot.getRight()),
+                 juce::jmap (outDb, lowDb, 0.0f, plot.getBottom(), plot.getY()) };
+    }
+
+    void paintPlot (juce::Graphics& g, juce::Rectangle<float> plot) override
+    {
+        for (float db : { -12.0f, -24.0f, -36.0f })
+        {
+            graphs::drawGuide (g, { toScreen (db, lowDb).x, plot.getY(), toScreen (db, lowDb).x, plot.getBottom() });
+            graphs::drawGuide (g, { plot.getX(), toScreen (lowDb, db).y, plot.getRight(), toScreen (lowDb, db).y });
+        }
+
+        g.setColour (juce::Colour (graphs::colours::grid));
+        g.drawLine ({ toScreen (lowDb, lowDb), toScreen (0.0f, 0.0f) }, 1.0f);
+
+        auto* d = get();
+        if (d == nullptr)
+            return;
+
+        const auto s = d->getCompressorSettings();
+        juce::Path curve;
+
+        for (float in = lowDb; in <= 0.0f; in += 0.5f)
+        {
+            const auto p = toScreen (in, fx::BusCompressor::outputDb (in, s.thresholdDb, s.ratio));
+            if (in <= lowDb) curve.startNewSubPath (p); else curve.lineTo (p);
+        }
+
+        g.setColour (juce::Colour (graphs::colours::accent).withAlpha (d->isCompressorOn() ? 1.0f : 0.4f));
+        g.strokePath (curve, juce::PathStrokeType (2.0f));
+
+        // Where the kit is right now, on the curve.
+        const auto now = get()->getCompressorHistory().get (0).inputDb;
+        if (d->isCompressorOn() && now > lowDb)
+        {
+            g.setColour (juce::Colour (graphs::colours::text));
+            g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (toScreen (now, fx::BusCompressor::outputDb (now, s.thresholdDb, s.ratio))));
+        }
+    }
+
+    std::vector<Handle> getHandles() override
+    {
+        auto* d = get();
+        if (d == nullptr)
+            return {};
+
+        const auto s = d->getCompressorSettings();
+        return { { toScreen (s.thresholdDb, s.thresholdDb), juce::Colour (graphs::colours::accent), "Threshold",
+                   d->compThreshold->getCurrentValueAsStringWithLabel() },
+                 { toScreen (0.0f, fx::BusCompressor::outputDb (0.0f, s.thresholdDb, s.ratio)), juce::Colour (graphs::colours::rose),
+                   "Ratio", d->compRatio->getCurrentValueAsStringWithLabel() } };
+    }
+
+    void beginDrag (int h) override
+    {
+        if (auto* d = get())
+            drag.begin (h == 0 ? d->compThreshold : d->compRatio);
+    }
+
+    void dragHandle (int h, juce::Point<float> position, juce::Point<float>) override
+    {
+        auto* d = get();
+        if (d == nullptr)
+            return;
+
+        const auto plot = getPlotArea().reduced (6.0f);
+
+        if (h == 0)
+        {
+            // Along the diagonal: whichever of across and up is further.
+            const auto x = juce::jmap (position.x, plot.getX(), plot.getRight(), lowDb, 0.0f);
+            const auto y = juce::jmap (position.y, plot.getBottom(), plot.getY(), lowDb, 0.0f);
+            drag.set (std::round ((x + y) * 0.5f));
+        }
+        else
+        {
+            // The output level at 0 dB in, and the ratio that gives it.
+            const auto threshold = d->compThreshold->getCurrentValue();
+            const auto out = juce::jmap (position.y, plot.getBottom(), plot.getY(), lowDb, 0.0f);
+            const auto over = -threshold, rise = juce::jmax (0.05f, out - threshold);
+            drag.set (std::round (juce::jlimit (1.0f, 20.0f, over / rise) * 10.0f) / 10.0f);
+        }
+    }
+
+    void endDrag (int) override  { drag.end(); }
+
+    void resetHandle (int h) override
+    {
+        if (auto* d = get())
+            fxpanels::reset (h == 0 ? *d->compThreshold : *d->compRatio);
+    }
+
+private:
+    Plugin* get() const  { return alive() ? plugin : nullptr; }
+
+    void timerCallback() override
+    {
+        if (get() == nullptr)
+        {
+            setEnabled (false);
+            stopTimer();
+        }
+
+        repaint();
+    }
+
+    Plugin* plugin;
+    std::function<bool()> alive;
+    fxpanels::ParamDrag drag;
+};
+
+//==============================================================================
 // The drum kit's bus compressor. Left, the transfer curve: the knee's handle
 // is the threshold (drag along the diagonal), the handle at 0 dB in is the
 // ratio (drag up or down). Middle, the last few seconds scrolling past: the
@@ -92,18 +226,12 @@ class CompressorPanel : public juce::Component,
 public:
     static constexpr int preferredHeight = 168;
 
-    // As an effect's graph (see createEffectGraph) the window already has a
-    // slider per parameter and a reduction meter, so the panel is only the
-    // two drawings: no title, no switch, no knobs.
-    CompressorPanel (Plugin& p, std::function<bool()> isAliveTest, bool graphsOnly = false)
-        : plugin (&p), alive (std::move (isAliveTest)), transfer (*this), history (*this), drawingsOnly (graphsOnly)
+    CompressorPanel (Plugin& p, std::function<bool()> isAliveTest)
+        : plugin (&p), alive (std::move (isAliveTest)), transfer (p, alive), history (*this)
     {
         addAndMakeVisible (transfer);
         addAndMakeVisible (history);
         startTimerHz (30);
-
-        if (drawingsOnly)
-            return;
 
         fxpanels::styleSwitch (onButton);
         onButton.setTooltip (TRANS ("Compress the whole kit"));
@@ -127,9 +255,6 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        if (drawingsOnly)
-            return;
-
         graphs::drawPanel (g, getLocalBounds(), "Bus Compressor");
 
         if (auto* d = get(); d != nullptr && ! d->isCompressorOn())
@@ -143,15 +268,6 @@ public:
 
     void resized() override
     {
-        if (drawingsOnly)
-        {
-            auto area = getLocalBounds().reduced (6, 4);
-            transfer.setBounds (area.removeFromLeft (area.getHeight() + 10));
-            area.removeFromLeft (6);
-            history.setBounds (area);
-            return;
-        }
-
         auto area = getLocalBounds().reduced (8, 0);
         auto title = area.removeFromTop (graphs::panelTitleHeight);
         onButton.setBounds (title.withX (title.getX() + 130).withWidth (46).reduced (0, 2));
@@ -206,121 +322,8 @@ private:
         for (auto& k : knobs)
             k->refresh();
 
-        transfer.repaint();
         history.repaint();
     }
-
-    //==========================================================================
-    class Transfer : public graphs::HandleGraph
-    {
-    public:
-        explicit Transfer (CompressorPanel& o) : owner (o)
-        {
-            setTooltip (TRANS ("Drag the knee along the diagonal for the threshold, the right-hand end up or down for the ratio"));
-        }
-
-    protected:
-        static constexpr float lowDb = -48.0f;
-
-        juce::Point<float> toScreen (float inDb, float outDb) const
-        {
-            const auto plot = getPlotArea().reduced (6.0f);
-            return { juce::jmap (inDb, lowDb, 0.0f, plot.getX(), plot.getRight()),
-                     juce::jmap (outDb, lowDb, 0.0f, plot.getBottom(), plot.getY()) };
-        }
-
-        void paintPlot (juce::Graphics& g, juce::Rectangle<float> plot) override
-        {
-            for (float db : { -12.0f, -24.0f, -36.0f })
-            {
-                graphs::drawGuide (g, { toScreen (db, lowDb).x, plot.getY(), toScreen (db, lowDb).x, plot.getBottom() });
-                graphs::drawGuide (g, { plot.getX(), toScreen (lowDb, db).y, plot.getRight(), toScreen (lowDb, db).y });
-            }
-
-            g.setColour (juce::Colour (graphs::colours::grid));
-            g.drawLine ({ toScreen (lowDb, lowDb), toScreen (0.0f, 0.0f) }, 1.0f);
-
-            auto* d = owner.get();
-            if (d == nullptr)
-                return;
-
-            const auto s = d->getCompressorSettings();
-            juce::Path curve;
-
-            for (float in = lowDb; in <= 0.0f; in += 0.5f)
-            {
-                const auto p = toScreen (in, fx::BusCompressor::outputDb (in, s.thresholdDb, s.ratio));
-                if (in <= lowDb) curve.startNewSubPath (p); else curve.lineTo (p);
-            }
-
-            g.setColour (juce::Colour (graphs::colours::accent).withAlpha (d->isCompressorOn() ? 1.0f : 0.4f));
-            g.strokePath (curve, juce::PathStrokeType (2.0f));
-
-            // Where the kit is right now, on the curve.
-            const auto now = owner.get()->getCompressorHistory().get (0).inputDb;
-            if (d->isCompressorOn() && now > lowDb)
-            {
-                g.setColour (juce::Colour (graphs::colours::text));
-                g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (toScreen (now, fx::BusCompressor::outputDb (now, s.thresholdDb, s.ratio))));
-            }
-        }
-
-        std::vector<Handle> getHandles() override
-        {
-            auto* d = owner.get();
-            if (d == nullptr)
-                return {};
-
-            const auto s = d->getCompressorSettings();
-            return { { toScreen (s.thresholdDb, s.thresholdDb), juce::Colour (graphs::colours::accent), "Threshold",
-                       d->compThreshold->getCurrentValueAsStringWithLabel() },
-                     { toScreen (0.0f, fx::BusCompressor::outputDb (0.0f, s.thresholdDb, s.ratio)), juce::Colour (graphs::colours::rose),
-                       "Ratio", d->compRatio->getCurrentValueAsStringWithLabel() } };
-        }
-
-        void beginDrag (int h) override
-        {
-            if (auto* d = owner.get())
-                drag.begin (h == 0 ? d->compThreshold : d->compRatio);
-        }
-
-        void dragHandle (int h, juce::Point<float> position, juce::Point<float>) override
-        {
-            auto* d = owner.get();
-            if (d == nullptr)
-                return;
-
-            const auto plot = getPlotArea().reduced (6.0f);
-
-            if (h == 0)
-            {
-                // Along the diagonal: whichever of across and up is further.
-                const auto x = juce::jmap (position.x, plot.getX(), plot.getRight(), lowDb, 0.0f);
-                const auto y = juce::jmap (position.y, plot.getBottom(), plot.getY(), lowDb, 0.0f);
-                drag.set (std::round ((x + y) * 0.5f));
-            }
-            else
-            {
-                // The output level at 0 dB in, and the ratio that gives it.
-                const auto threshold = d->compThreshold->getCurrentValue();
-                const auto out = juce::jmap (position.y, plot.getBottom(), plot.getY(), lowDb, 0.0f);
-                const auto over = -threshold, rise = juce::jmax (0.05f, out - threshold);
-                drag.set (std::round (juce::jlimit (1.0f, 20.0f, over / rise) * 10.0f) / 10.0f);
-            }
-        }
-
-        void endDrag (int) override  { drag.end(); }
-
-        void resetHandle (int h) override
-        {
-            if (auto* d = owner.get())
-                fxpanels::reset (h == 0 ? *d->compThreshold : *d->compRatio);
-        }
-
-    private:
-        CompressorPanel& owner;
-        fxpanels::ParamDrag drag;
-    };
 
     //==========================================================================
     class History : public graphs::HandleGraph
@@ -428,9 +431,8 @@ private:
     Plugin* plugin;
     std::function<bool()> alive;
     juce::TextButton onButton { "On" };
-    Transfer transfer;
+    CompressorCurve<Plugin> transfer;
     History history;
-    bool drawingsOnly = false;
     std::vector<std::unique_ptr<ParameterKnob>> knobs;
 };
 
