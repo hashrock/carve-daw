@@ -2558,9 +2558,9 @@ Generator Song::duplicateGenerator (const Generator& source, juce::UndoManager* 
                 node.setProperty (ids::target, found->second, nullptr);
 
         if (node.hasType (ids::EFFECT))
-            for (const auto& source : { ids::sidechainSource, ids::duckSource })
-                if (node[source].toString() == sourceId)
-                    node.setProperty (source, copy[ids::id], nullptr);
+            for (const auto& kind : { ids::sidechainSource, ids::duckSource })
+                if (node[kind].toString() == sourceId)
+                    node.setProperty (kind, copy[ids::id], nullptr);
 
         for (auto child : node)
             repoint (child);
