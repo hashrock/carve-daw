@@ -862,6 +862,44 @@ void Synth::prepare (double newSampleRate)
     allNotesOff();
 }
 
+void Synth::setSettings (const Settings& s) noexcept
+{
+    const bool turnedMono = s.polyphony <= 1 && settings.polyphony > 1;
+    settings = s;
+
+    if (turnedMono)
+        keepNewest();
+}
+
+// Polyphony turned down to one with notes held: the newest is the one voice
+// from here on, and the rest are let go, or each key let go would send another
+// voice to the same note.
+void Synth::keepNewest() noexcept
+{
+    Voice* newest = nullptr;
+
+    for (auto& v : voices)
+        if (v->active && v->gate && ! v->killing && (newest == nullptr || v->order > newest->order))
+            newest = v.get();
+
+    if (newest == nullptr)
+        return;
+
+    for (auto& v : voices)
+    {
+        if (v.get() != newest && v->active && v->gate)
+        {
+            v->gate = false;
+            v->amp.gateOff();
+            v->env2.gateOff();
+            v->env3.gateOff();
+        }
+    }
+
+    // Newer than a note already fading: the next key takes this one over.
+    newest->order = ++noteCounter;
+}
+
 void Synth::allNotesOff()
 {
     for (auto& v : voices)
@@ -968,11 +1006,11 @@ void Synth::noteOn (int note, float velocity)
 {
     velocity = juce::jlimit (0.0f, 1.0f, velocity);
 
+    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
+    heldNotes.push_back (note);
+
     if (settings.polyphony <= 1)
     {
-        heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
-        heldNotes.push_back (note);
-
         Voice* current = nullptr;
 
         for (auto& v : voices)
@@ -1038,13 +1076,13 @@ void Synth::noteOn (int note, float velocity)
 
 void Synth::noteOff (int note)
 {
+    heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
+
     if (settings.polyphony <= 1)
     {
-        heldNotes.erase (std::remove (heldNotes.begin(), heldNotes.end(), note), heldNotes.end());
-
         for (auto& v : voices)
         {
-            if (! v->active || v->killing || v->note != note)
+            if (! v->active || ! v->gate || v->killing || v->note != note)
                 continue;
 
             if (! heldNotes.empty())

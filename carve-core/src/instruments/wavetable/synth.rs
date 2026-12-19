@@ -581,7 +581,9 @@ pub struct Synth {
     basic_shapes: Option<Arc<Table>>,
 
     voices: Vec<Voice>,
-    held_notes: Vec<i32>, // mono: in the order pressed
+    /// In the order pressed: what mono goes back to. Kept with many voices
+    /// too, for a turn of Polyphony with keys down.
+    held_notes: Vec<i32>,
     note_counter: u64,
     random_state: u32,
     last_pitch: f32,
@@ -637,7 +639,35 @@ impl Synth {
     }
 
     pub fn set_settings(&mut self, s: &Settings) {
+        let turned_mono = s.polyphony <= 1 && self.settings.polyphony > 1;
         self.settings = *s;
+        if turned_mono {
+            self.keep_newest();
+        }
+    }
+
+    /// Polyphony turned down to one with notes held: the newest is the one
+    /// voice from here on, and the rest are let go, or each key let go would
+    /// send another voice to the same note.
+    fn keep_newest(&mut self) {
+        let mut newest: Option<usize> = None;
+        for (i, v) in self.voices.iter().enumerate() {
+            if v.active && v.gate && !v.killing && newest.is_none_or(|n| v.order > self.voices[n].order) {
+                newest = Some(i);
+            }
+        }
+        let Some(newest) = newest else { return };
+        for (i, v) in self.voices.iter_mut().enumerate() {
+            if i != newest && v.active && v.gate {
+                v.gate = false;
+                v.amp.gate_off();
+                v.env2.gate_off();
+                v.env3.gate_off();
+            }
+        }
+        // Newer than a note already fading: the next key takes this one over.
+        self.note_counter += 1;
+        self.voices[newest].order = self.note_counter;
     }
 
     pub fn set_pitch_bend(&mut self, minus_one_to_one: f32) {
@@ -772,11 +802,11 @@ impl Synth {
         let velocity = jlimit(0.0, 1.0, velocity);
         let s = self.settings;
 
-        if s.polyphony <= 1 {
-            self.held_notes.retain(|&n| n != note);
-            // At most 128 distinct notes: never grows past its capacity.
-            self.held_notes.push(note);
+        self.held_notes.retain(|&n| n != note);
+        // At most 128 distinct notes: never grows past its capacity.
+        self.held_notes.push(note);
 
+        if s.polyphony <= 1 {
             let mut current: Option<usize> = None;
             for (i, v) in self.voices.iter().enumerate() {
                 if v.active && !v.killing && current.is_none_or(|c| v.order > self.voices[c].order) {
@@ -846,12 +876,13 @@ impl Synth {
     pub fn note_off(&mut self, note: i32) {
         let s = self.settings;
 
+        self.held_notes.retain(|&n| n != note);
+
         if s.polyphony <= 1 {
-            self.held_notes.retain(|&n| n != note);
             let back = self.held_notes.last().copied();
 
             for v in self.voices.iter_mut() {
-                if !v.active || v.killing || v.note != note {
+                if !v.active || !v.gate || v.killing || v.note != note {
                     continue;
                 }
                 if let Some(held) = back {

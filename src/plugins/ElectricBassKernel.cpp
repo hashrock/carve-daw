@@ -614,7 +614,15 @@ void ElectricBassKernel::noteOff (int note)
     if (lead != nullptr && lead->active && lead->note == note && ! lead->releasing
          && getTechnique() != Technique::pluck && numHeld > 0)
     {
-        if (auto* v = legato (*sounding (lead), held[(size_t) numHeld - 1], getTechnique()))
+        auto* from = sounding (lead);
+
+        // The same note on another string, plucked before Left Hand was
+        // turned: its key is up too, and nothing else would stop it.
+        for (auto& v : voices)
+            if (v.get() != lead && v.get() != from && v->active && ! v->tapOnly && v->note == note && ! v->releasing)
+                release (*v, releaseSeconds);
+
+        if (auto* v = legato (*from, held[(size_t) numHeld - 1], getTechnique()))
             lead = v;
 
         return;

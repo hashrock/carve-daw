@@ -206,7 +206,7 @@ public:
         jassert ((a == nullptr || a->canPlay()) && (b == nullptr || b->canPlay()));
         tables = { a, b };
     }
-    void setSettings (const Settings& s) noexcept              { settings = s; }
+    void setSettings (const Settings&) noexcept;
 
     void noteOn (int note, float velocity);
     void noteOff (int note);
@@ -227,6 +227,7 @@ public:
 
 private:
     Voice* startVoice (int note, float velocity);
+    void keepNewest() noexcept;
     void renderVoice (Voice&, float* left, float* right, int numSamples);
 
     double sampleRate = 44100.0;
@@ -235,7 +236,9 @@ private:
     std::shared_ptr<const Table> basicShapes;
 
     std::vector<std::unique_ptr<Voice>> voices;
-    std::vector<int> heldNotes;   // mono: in the order pressed
+    // In the order pressed: what mono goes back to. Kept with many voices
+    // too, for a turn of Polyphony with keys down.
+    std::vector<int> heldNotes;
     std::uint64_t noteCounter = 0;
     static constexpr std::uint32_t randomSeed = 0x9e3779b9u;
     std::uint32_t randomState = randomSeed;

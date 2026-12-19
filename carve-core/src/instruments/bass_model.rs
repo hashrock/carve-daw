@@ -1426,4 +1426,52 @@ mod tests {
             }
         }
     }
+
+    const MODES: [i32; 3] = [LEGATO_RETRIGGER, LEGATO_HAMMER, LEGATO_SLIDE];
+
+    fn turned(bass: &mut BassModel, mode: i32, midi: &[MidiMessage], samples: usize) {
+        let mut p = defaults();
+        p[LEGATO] = mode as f32;
+        play(bass, &p, midi, samples);
+    }
+
+    /// The Legato setting turned and turned back with keys held, the keys let go in
+    /// every order on either side of each turn: none is left sounding.
+    #[test]
+    fn no_turn_of_legato_leaves_a_note_held() {
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let mut hung = Vec::new();
+        let mut bass = BassModel::default();
+        bass.prepare(12000.0, 4096); // a low rate, for speed
+        // Far apart (a string each), and near (one string).
+        for keys in [[33u8, 45, 55], [45, 47, 49], [40, 40, 42]] {
+            for from in MODES {
+                for to in MODES {
+                    for back in MODES {
+                        for order in orders {
+                            for (first, second) in [(0, 0), (0, 1), (0, 2), (1, 2), (1, 3)] {
+                                let offs: Vec<_> = order.iter().map(|&i| [0x80, keys[i], 0]).collect();
+                                let mut step = |mode, events: &[[u8; 3]], samples| {
+                                    let midi: Vec<_> = events.iter().map(|m| MidiMessage::short(0.0, *m)).collect();
+                                    turned(&mut bass, mode, &midi, samples);
+                                };
+                                step(from, &[[0xb0, 120, 0]], 16);
+                                for key in keys {
+                                    step(from, &[[0x90, key, 100]], 300);
+                                }
+                                step(from, &offs[..first], 16);
+                                step(to, &offs[first..second], 16);
+                                step(back, &offs[second..], 16);
+                                step(back, &[], 750);
+                                if (0..NUM_STRINGS).any(|s| bass.meters()[s * METERS_PER_STRING + 1] >= 0.0) {
+                                    hung.push((keys, from, to, back, order, first, second));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hung.is_empty(), "{} hung, {:?}", hung.len(), &hung[..hung.len().min(6)]);
+    }
 }

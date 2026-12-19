@@ -122,3 +122,91 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::synth::EnvSettings;
+    use super::super::table::basic_shapes;
+    use super::*;
+
+    const KEYS: [u8; 3] = [60, 64, 67];
+
+    /// A held sine with short segments, and no filter, LFO or chance.
+    fn settings(polyphony: i32, legato: bool) -> Settings {
+        let mut s = Settings { polyphony, legato, ..Settings::default() };
+        s.amp = EnvSettings { attack: 0.005, decay: 0.01, sustain: 1.0, release: 0.02 };
+        s
+    }
+
+    fn play(e: &mut Engine, s: &Settings, events: &[Event], samples: usize) {
+        e.set_settings(s);
+        events.iter().for_each(|m| e.handle(m));
+        let (mut l, mut r) = (vec![0.0; samples], vec![0.0; samples]);
+        e.render(&mut l, &mut r);
+    }
+
+    fn engine() -> Engine {
+        let mut e = Engine::default();
+        e.prepare(48000.0);
+        e.set_tables(Some(basic_shapes()), None);
+        e
+    }
+
+    fn on(note: u8) -> Event {
+        Event::NoteOn { note, velocity: 0.8 }
+    }
+
+    fn off(note: u8) -> Event {
+        Event::NoteOff { note }
+    }
+
+    fn pedal(down: bool) -> Event {
+        Event::Controller { number: 64, value: if down { 127 } else { 0 } }
+    }
+
+    /// Polyphony turned between one and many and back, with the keys let go in
+    /// every order on either side of each turn, a key struck after it or not,
+    /// the pedal up or down: once every key and the pedal are up, silence.
+    #[test]
+    fn no_turn_of_polyphony_leaves_a_note_hanging() {
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let modes = [(1, false), (1, true), (8, false)];
+        let mut hung = Vec::new();
+
+        for from in modes {
+            for to in modes {
+                for back in modes {
+                    for order in orders {
+                        // How many keys are up by the first turn, and by the second.
+                        for (first, second) in [(0, 0), (0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)] {
+                            for (down, strike) in [(false, false), (false, true), (true, false), (true, true)] {
+                                let offs = order.map(|i| off(KEYS[i]));
+                                let struck: &[Event] = if strike { &[on(72), off(72)] } else { &[] };
+                                let mut e = engine();
+                                let steps: [(_, Vec<Event>); 5] = [
+                                    (from, std::iter::once(pedal(down)).chain(KEYS.map(on)).collect()),
+                                    (from, offs[..first].to_vec()),
+                                    (to, [struck, &offs[first..second]].concat()),
+                                    (back, [struck, &offs[second..]].concat()),
+                                    (back, vec![pedal(false)]),
+                                ];
+                                for ((polyphony, legato), events) in &steps {
+                                    play(&mut e, &settings(*polyphony, *legato), events, 256);
+                                }
+                                play(&mut e, &settings(back.0, back.1), &[], 12000);
+                                if e.voice_count() > 0 {
+                                    hung.push((from, to, back, order, first, second, down, strike));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut by_mode = std::collections::BTreeMap::new();
+        for h in &hung {
+            *by_mode.entry((h.0, h.1, h.2)).or_insert(0) += 1;
+        }
+        assert!(hung.is_empty(), "{} hung, {by_mode:?}, the first {:?}", hung.len(), hung[0]);
+    }
+}

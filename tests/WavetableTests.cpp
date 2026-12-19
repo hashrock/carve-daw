@@ -393,6 +393,59 @@ TEST_CASE ("Wavetable: mono and legato keep one voice; polyphony is a ceiling", 
     CHECK (synth.getVoiceCount() == 4);
 }
 
+// Every order and the pedal are tried on the Rust port (carve-core's
+// wavetable/engine.rs).
+TEST_CASE ("Wavetable: a note let go after Polyphony was turned does not come back", "[wavetable]")
+{
+    Synth synth;
+    synth.prepare (fs);
+    const auto table = getFactoryTable (0);
+    synth.setTables (table.get(), nullptr);
+    auto mono = sawSettings(), poly = sawSettings();
+    mono.polyphony = 1;
+    poly.polyphony = 8;
+    Stereo out (48000);
+
+    SECTION ("held in mono, let go in poly, and mono again")
+    {
+        synth.setSettings (mono);
+        synth.noteOn (48, 1.0f);
+        synth.noteOn (55, 1.0f);
+        render (synth, out, 0, 4000);
+        synth.setSettings (poly);
+        synth.noteOff (48);
+        synth.noteOff (55);
+        render (synth, out, 4000, 24000);
+        CHECK (synth.getVoiceCount() == 0);
+
+        synth.setSettings (mono);
+        synth.noteOn (60, 1.0f);
+        render (synth, out, 24000, 28000);
+        synth.noteOff (60);
+        render (synth, out, 28000, 48000);
+        CHECK (synth.getVoiceCount() == 0);
+    }
+
+    SECTION ("a chord turned mono keeps its newest note, and goes back to the rest")
+    {
+        synth.setSettings (poly);
+        for (int note : { 48, 52, 55 })
+            synth.noteOn (note, 1.0f);
+        render (synth, out, 0, 4000);
+        synth.setSettings (mono);
+        render (synth, out, 4000, 24000);
+        CHECK (synth.getVoiceCount() == 1);
+
+        synth.noteOff (55);
+        synth.noteOff (48);
+        render (synth, out, 24000, 28000);
+        CHECK (synth.getVoiceCount() == 1);
+        synth.noteOff (52);
+        render (synth, out, 28000, 48000);
+        CHECK (synth.getVoiceCount() == 0);
+    }
+}
+
 TEST_CASE ("Wavetable: imported audio comes apart into its cycles", "[wavetable]")
 {
     // WaveEdit's layout: 64 cycles of 256.

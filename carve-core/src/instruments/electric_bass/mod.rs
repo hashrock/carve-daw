@@ -780,6 +780,16 @@ impl ElectricBass {
             && self.num_held > 0
         {
             let from = self.sounding(l);
+
+            // The same note on another string, plucked before Left Hand was
+            // turned: its key is up too, and nothing else would stop it.
+            for i in 0..self.voices.len() {
+                let v = &self.voices[i];
+                if i != l && i != from && v.active && !v.tap_only && v.note == note && !v.releasing {
+                    self.release(i, RELEASE_SECONDS);
+                }
+            }
+
             let to = self.held[self.num_held - 1];
             let tech = self.technique;
             if let Some(v) = self.legato(from, to, tech, 0.0, p) {
@@ -1006,5 +1016,54 @@ mod tests {
         // (the voice it took over from has faded out).
         assert_eq!(bass.voices.iter().filter(|v| v.active).count(), 2);
         assert!(bass.voices.iter().any(|v| v.active && v.delay > 0 && v.slide_from.is_some()));
+    }
+
+    /// Left Hand (pluck, hammer, slide) and Mono.
+    const MODES: [(f32, f32); 4] = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (2.0, 0.0)];
+
+    fn turned(bass: &mut ElectricBass, (technique, mono): (f32, f32), midi: &[MidiMessage], samples: usize) {
+        let (mut l, mut r) = (vec![0.0f32; samples], vec![0.0f32; samples]);
+        let inputs = [technique, mono, 0.0, 0.0];
+        bass.process_with(&mut [&mut l, &mut r], &defaults(), &Context { midi, inputs: &inputs, ..Context::IDLE });
+    }
+
+    /// The Left Hand or Mono setting turned and turned back with keys held, the keys let go in
+    /// every order on either side of each turn: none is left sounding.
+    #[test]
+    fn no_turn_of_technique_leaves_a_note_held() {
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let mut hung = Vec::new();
+        let mut bass = ElectricBass::default();
+        bass.prepare(12000.0, 4096); // a low rate, for speed
+        // Far apart (a string each), and near (one string).
+        for keys in [[33u8, 45, 55], [45, 47, 49], [40, 40, 42]] {
+            for from in MODES {
+                for to in MODES {
+                    for back in MODES {
+                        for order in orders {
+                            for (first, second) in [(0, 0), (0, 1), (0, 2), (1, 2), (1, 3)] {
+                                let offs: Vec<_> = order.iter().map(|&i| [0x80, keys[i], 0]).collect();
+                                let mut step = |mode, events: &[[u8; 3]], samples| {
+                                    let midi: Vec<_> = events.iter().map(|m| MidiMessage::short(0.0, *m)).collect();
+                                    turned(&mut bass, mode, &midi, samples);
+                                };
+                                step(from, &[[0xb0, 120, 0]], 16);
+                                for key in keys {
+                                    step(from, &[[0x90, key, 100]], 16);
+                                }
+                                step(from, &offs[..first], 16);
+                                step(to, &offs[first..second], 16);
+                                step(back, &offs[second..], 16);
+                                step(back, &[], 750);
+                                if bass.voices.iter().any(|v| v.active && !v.releasing && !v.tap_only) {
+                                    hung.push((keys, from, to, back, order, first, second));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(hung.is_empty(), "{} hung, {:?}", hung.len(), &hung[..hung.len().min(6)]);
     }
 }
