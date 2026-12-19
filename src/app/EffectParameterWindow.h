@@ -202,7 +202,7 @@ public:
 
         auto valueArea = area.removeFromRight (valueWidth);
         g.setColour (juce::Colour (0xff9a9aa4));
-        g.drawText (juce::String (-shownDb, 1) + " dB", valueArea, juce::Justification::centredRight);
+        g.drawText (juce::String (shownDb < 0.05f ? 0.0f : -shownDb, 1) + " dB", valueArea, juce::Justification::centredRight);
 
         const auto track = area.reduced (4, 0).toFloat();
         auto bar = track.reduced (0.0f, 6.0f);
