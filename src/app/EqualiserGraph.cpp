@@ -32,10 +32,16 @@ namespace
     constexpr float edgeGrabDistance = isTouchUi ? 20.0f : 7.0f;
     constexpr float minimumGripOffset = isTouchUi ? 34.0f : 13.0f;
 
+    // The least the handle for how far a band ducks hangs under the band's.
+    constexpr float minimumRangeOffset = isTouchUi ? 40.0f : 22.0f;
+    constexpr float duckSwitchWidth = isTouchUi ? 44.0f : 34.0f, duckSwitchHeight = isTouchUi ? 24.0f : 16.0f;
+    constexpr float duckSwitchGrab = isTouchUi ? 10.0f : 2.0f;
+
     const juce::Colour background { 0xff1c1c20 };
     const juce::Colour grid { 0xff32323a };
     const juce::Colour gridZero { 0xff4a4a54 };
     const juce::Colour curveColour { 0xffe0a24f };
+    const juce::Colour duckColour { 0xffe0706a };   // what is taken off, as a gain reduction's
 
     // A colour per band, so a handle, its strip and the part of the curve it
     // is responsible for read as the same thing.
@@ -139,6 +145,28 @@ juce::Point<float> EqualiserGraph::handlePosition (int band) const
     return { frequencyToX (b.frequency.value()), gainToY (b.gain.value()) };
 }
 
+bool EqualiserGraph::ducks (int band) const
+{
+    const auto& duck = settings.bands[(size_t) band].duck;
+    return duck && duck.value() >= 0.5f;
+}
+
+juce::Point<float> EqualiserGraph::rangePosition (int band) const
+{
+    // Never so near the band's own handle that only that can be taken.
+    const auto& b = settings.bands[(size_t) band];
+    const auto handle = handlePosition (band);
+    const auto y = std::max (gainToY (b.gain.value() + b.range.value()), handle.y + minimumRangeOffset);
+    return { handle.x, std::min (y, std::max (handle.y + handleRadius, plotArea().getBottom() - 4.0f)) };
+}
+
+juce::Rectangle<float> EqualiserGraph::duckSwitchArea (int band) const
+{
+    return juce::Rectangle<float> (duckSwitchWidth, duckSwitchHeight)
+        .withCentre ({ frequencyToX (settings.bands[(size_t) band].frequency.value()),
+                       spectrogramArea().getY() + 22.0f + duckSwitchHeight * 0.5f });
+}
+
 EqualiserGraph::Strip EqualiserGraph::stripFor (int band) const
 {
     const auto& b = settings.bands[(size_t) band];
@@ -173,8 +201,29 @@ EqualiserGraph::Grab EqualiserGraph::grabAt (juce::Point<float> position) const
                 closest = { i, Part::handle };
                 closestDistance = distance;
             }
+        for (int i = 0; i < (int) settings.bands.size(); ++i)
+            if (ducks (i))
+                if (const auto distance = rangePosition (i).getDistanceFrom (position); distance < closestDistance)
+                {
+                    closest = { i, Part::range };
+                    closestDistance = distance;
+                }
         return closest;
     }
+
+    // The switches first: they lie on the strips. Of two that overlap, the
+    // nearer.
+    Grab pressed;
+    auto pressedDistance = std::numeric_limits<float>::max();
+    for (int i = 0; i < (int) settings.bands.size(); ++i)
+        if (const auto area = duckSwitchArea (i); settings.bands[(size_t) i].duck && area.expanded (duckSwitchGrab).contains (position))
+            if (const auto distance = area.getCentre().getDistanceFrom (position); distance < pressedDistance)
+            {
+                pressed = { i, Part::duckSwitch };
+                pressedDistance = distance;
+            }
+    if (pressed)
+        return pressed;
 
     // The strips lie over each other, so what is nearest has it: an edge
     // within reach, unless some band's centre is nearer still; then, of the
@@ -250,6 +299,18 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
     const auto values = settings.values();
     const auto sampleRate = rate();
 
+    // With the bands that duck down to where the playhead has them, and to
+    // the most they are down here, drawn under it.
+    std::array<float, 4> now {}, deepest {};
+    auto anyDown = false;
+    if (spectrogram != nullptr)
+        for (int i = 0; i < (int) now.size(); ++i)
+        {
+            now[(size_t) i] = spectrogram->duckingNow (i);
+            deepest[(size_t) i] = spectrogram->deepestDucking (i);
+            anyDown = anyDown || deepest[(size_t) i] > 0.05f;
+        }
+
     // A point a pixel, from carve-core's port where the build has it (the
     // code the sound runs), else from the C++ kernel's own design.
     std::vector<float> xs, ys;
@@ -262,14 +323,47 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
         for (size_t i = 0; i < xs.size(); ++i)
             ys[i] = Kernel::responseDb (values, sampleRate, xs[i]);
 
-    juce::Path path;
-    for (size_t i = 0; i < xs.size(); ++i)
+    const auto pathOf = [&] (const std::array<float, 4>& down)
     {
-        const juce::Point<float> p { area.getX() + (float) i, gainToY (ys[i]) };
-        if (i == 0)
-            path.startNewSubPath (p);
-        else
-            path.lineTo (p);
+        juce::Path line;
+        for (size_t i = 0; i < xs.size(); ++i)
+        {
+            auto db = ys[i];
+            for (int band = 0; band < (int) down.size(); ++band)
+                if (down[(size_t) band] > 0.0f)
+                    db += Kernel::duckResponseDb (values, band, -down[(size_t) band], sampleRate, xs[i]);
+            const juce::Point<float> p { area.getX() + (float) i, gainToY (db) };
+            if (i == 0)
+                line.startNewSubPath (p);
+            else
+                line.lineTo (p);
+        }
+        return line;
+    };
+
+    const auto path = pathOf (now);
+    if (anyDown)
+    {
+        // From where it rests to the deepest, the stretch it moves over.
+        const auto resting = pathOf ({}), lowest = pathOf (deepest);
+        auto over = resting;
+        for (auto i = xs.size(); i-- > 0;)
+        {
+            auto db = ys[i];
+            for (int band = 0; band < (int) deepest.size(); ++band)
+                db += Kernel::duckResponseDb (values, band, -deepest[(size_t) band], sampleRate, xs[i]);
+            over.lineTo (area.getX() + (float) i, gainToY (db));
+        }
+        over.closeSubPath();
+        g.setColour (duckColour.withAlpha (0.22f));
+        g.fillPath (over);
+        g.setColour (duckColour.withAlpha (0.8f));
+        const float dashes[] { 4.0f, 3.0f };
+        juce::Path dashed;
+        juce::PathStrokeType (1.2f).createDashedStroke (dashed, lowest, dashes, 2);
+        g.fillPath (dashed);
+        g.setColour (curveColour.withAlpha (0.4f));
+        g.strokePath (resting, juce::PathStrokeType (1.0f));
     }
 
     // Filled down to the zero line, which is what makes a cut read as a cut
@@ -289,8 +383,40 @@ void EqualiserGraph::paintCurve (juce::Graphics& g)
         const auto at = handlePosition (i);
         g.setColour (bandColours[i].withAlpha (i == shown.band ? 0.4f : 0.2f));
         g.fillEllipse (juce::Rectangle<float> (handleRadius * 3.0f, handleRadius * 3.0f).withCentre (at));
+        if (ducks (i))
+        {
+            // Hung from the band's handle: an arrowhead at how far down.
+            const auto low = rangePosition (i);
+            const auto held = i == shown.band && shown.part == Part::range;
+            g.setColour (bandColours[i].withAlpha (0.6f));
+            g.drawLine ({ at.translated (0.0f, handleRadius), low }, 1.2f);
+            juce::Path arrow;
+            const auto size = held ? 8.0f : 6.5f;
+            arrow.addTriangle (low.x - size, low.y - size * 0.7f, low.x + size, low.y - size * 0.7f, low.x, low.y + size * 0.7f);
+            g.setColour (background);
+            g.strokePath (arrow, juce::PathStrokeType (4.0f));
+            g.setColour (held ? bandColours[i].brighter (0.5f) : bandColours[i]);
+            g.fillPath (arrow);
+        }
         paintNumber (g, i, at, 1.0f);
     }
+}
+
+void EqualiserGraph::paintDuckSwitch (juce::Graphics& g, int band, bool held)
+{
+    if (! settings.bands[(size_t) band].duck)
+        return;
+
+    const auto area = duckSwitchArea (band);
+    const auto on = ducks (band);
+    const auto colour = bandColours[band];
+    g.setColour (on ? colour : background.withAlpha (0.85f));
+    g.fillRoundedRectangle (area, area.getHeight() * 0.5f);
+    g.setColour (colour.withAlpha (on ? 1.0f : held ? 1.0f : 0.6f));
+    g.drawRoundedRectangle (area.reduced (0.5f), area.getHeight() * 0.5f, held ? 1.6f : 1.0f);
+    g.setColour (on ? background : colour.withAlpha (held ? 1.0f : 0.8f));
+    g.setFont (uiFont (fonts::small, juce::Font::bold));
+    g.drawText (TRANS ("Duck"), area, juce::Justification::centred, false);
 }
 
 void EqualiserGraph::paintStrips (juce::Graphics& g)
@@ -324,6 +450,26 @@ void EqualiserGraph::paintStrips (juce::Graphics& g)
         }
         g.fillRect (strip);
 
+        // When it ducks, and how far: in from both sides, as the rows go down.
+        if (const auto down = spectrogram->duckingOf (i); ducks (i) && ! down.empty())
+        {
+            const auto range = std::max (1.0f, -settings.bands[(size_t) i].range.value());
+            const auto rowHeight = panel.getHeight() / (float) down.size();
+            const auto halfWidth = std::min (on ? 22.0f : 14.0f, 0.5f * strip.getWidth());
+            juce::Path shape;
+            shape.startNewSubPath (s.centre, panel.getY());
+            for (size_t f = 0; f < down.size(); ++f)
+                shape.lineTo (s.centre + halfWidth * std::min (1.0f, down[f] / range), panel.getY() + rowHeight * ((float) f + 0.5f));
+            shape.lineTo (s.centre, panel.getBottom());
+            for (size_t f = down.size(); f-- > 0;)
+                shape.lineTo (s.centre - halfWidth * std::min (1.0f, down[f] / range), panel.getY() + rowHeight * ((float) f + 0.5f));
+            shape.closeSubPath();
+            g.setColour (duckColour.withAlpha (on ? 0.22f : 0.14f));
+            g.fillPath (shape);
+            g.setColour (duckColour.withAlpha (on ? 1.0f : 0.8f));
+            g.strokePath (shape, juce::PathStrokeType (1.4f));
+        }
+
         const auto edgeLine = [&] (float x, float grip, Part part)
         {
             g.setColour (colour.withAlpha (on ? 0.9f : 0.22f));
@@ -352,6 +498,7 @@ void EqualiserGraph::paintStrips (juce::Graphics& g)
         const float dashes[] { 3.0f, 4.0f };
         g.drawDashedLine ({ s.centre, panel.getY() + 20.0f, s.centre, panel.getBottom() }, dashes, 2, 1.0f);
         paintNumber (g, i, { s.centre, panel.getY() + 11.0f }, on ? 1.0f : 0.6f);
+        paintDuckSwitch (g, i, on && shown.part == Part::duckSwitch);
     };
 
     for (int i = 0; i < (int) settings.bands.size(); ++i)
@@ -359,6 +506,22 @@ void EqualiserGraph::paintStrips (juce::Graphics& g)
             paintStrip (i, false);
     if (shown)
         paintStrip (shown.band, true);
+
+    // Ducking, with nothing to duck under.
+    auto any = false;
+    for (int i = 0; i < (int) settings.bands.size(); ++i)
+        any = any || ducks (i);
+    if (any && ! spectrogram->hasSidechain())
+    {
+        g.setFont (uiFont (fonts::small));
+        const auto words = TRANS ("Pick the track to duck under in Overlay");
+        const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), words) + 14.0f;
+        const auto box = juce::Rectangle<float> (width, 18.0f).withCentre ({ panel.getCentreX(), panel.getBottom() - 14.0f });
+        g.setColour (background.withAlpha (0.88f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (juce::Colour (0xffd8d8dc));
+        g.drawText (words, box, juce::Justification::centred);
+    }
 }
 
 void EqualiserGraph::paintReadout (juce::Graphics& g)
@@ -372,15 +535,16 @@ void EqualiserGraph::paintReadout (juce::Graphics& g)
     // spectrogram at its top, where a finger on the strip rarely is.
     const auto& band = settings.bands[(size_t) shown.band];
     const auto description = juce::String (bandNames[shown.band]) + "   " + band.frequency.valueText() + "   "
-                           + band.gain.valueText() + "   Q " + band.q.valueText();
+                           + band.gain.valueText() + "   Q " + band.q.valueText()
+                           + (ducks (shown.band) ? "   Duck " + band.range.valueText() : juce::String());
 
     g.setFont (uiFont (fonts::normal, juce::Font::bold));
     const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), description) + 16.0f;
-    const auto onStrip = shown.part != Part::handle && spectrogram != nullptr;
+    const auto onStrip = shown.part != Part::handle && shown.part != Part::range && spectrogram != nullptr;
     const auto within = onStrip ? spectrogramArea() : plotArea();
     auto box = juce::Rectangle<float> (width, 20.0f).withPosition (within.getX() + 4.0f, within.getY() + 2.0f);
     if (onStrip)
-        box = box.withCentre ({ stripFor (shown.band).centre, within.getY() + 34.0f });
+        box = box.withCentre ({ stripFor (shown.band).centre, within.getY() + 22.0f + duckSwitchHeight + 14.0f });
     box.setX (juce::jlimit (within.getX() + 2.0f, std::max (within.getX() + 2.0f, within.getRight() - width - 2.0f), box.getX()));
 
     g.setColour (background.withAlpha (0.88f));
@@ -402,7 +566,9 @@ void EqualiserGraph::beginDrag (Grab grab)
 
     // Both gestures of a move before either value: each starts an undo step,
     // and an empty one is none, so the drag is one.
-    if (grab.isEdge())
+    if (grab.part == Part::range)
+        begin (band.range);
+    else if (grab.isEdge())
         begin (band.q);
     else
     {
@@ -421,7 +587,9 @@ void EqualiserGraph::endDrag()
         if (h.endGesture != nullptr)
             h.endGesture();
     };
-    if (dragged.isEdge())
+    if (dragged.part == Part::range)
+        end (band.range);
+    else if (dragged.isEdge())
         end (band.q);
     else
     {
@@ -441,9 +609,23 @@ void EqualiserGraph::mouseDown (const juce::MouseEvent& e)
     if (! grab)
         return;
 
+    if (grab.part == Part::duckSwitch)
+    {
+        auto& duck = settings.bands[(size_t) grab.band].duck;
+        if (duck.beginGesture != nullptr)
+            duck.beginGesture();
+        duck.setValue (ducks (grab.band) ? 0.0f : 1.0f);
+        if (duck.endGesture != nullptr)
+            duck.endGesture();
+        refresh();
+        return;
+    }
+
     const auto& band = settings.bands[(size_t) grab.band];
     const auto hz = band.frequency.value();
     dragFrom = e.position;
+    if (grab.part == Part::range)
+        startRange = band.range.value();
     startX = frequencyToX (hz);
     startGain = band.gain.value();
     const auto edges = eqBandEdges (hz, band.q.value(), rate());
@@ -461,7 +643,9 @@ void EqualiserGraph::mouseDrag (const juce::MouseEvent& e)
     const auto set = [] (PreviewHandle& h, float v) { h.setValue (juce::jlimit (h.minimum, h.maximum, v)); };
     const auto moved = e.position - dragFrom;
 
-    if (dragged.isEdge())
+    if (dragged.part == Part::range)
+        set (band.range, startRange - moved.y / (plotArea().getHeight() * 0.5f) * gainRangeDb);
+    else if (dragged.isEdge())
         set (band.q, (float) eqBandQ (band.frequency.value(), unboundedHz (startEdgeX + moved.x), rate(),
                                       dragged.part == Part::highEdge, band.q.maximum));
     else
@@ -490,6 +674,8 @@ void EqualiserGraph::hover (Grab now)
         return;
     hovered = now;
     setMouseCursor (now.isEdge() ? juce::MouseCursor::LeftRightResizeCursor
+                    : now.part == Part::duckSwitch ? juce::MouseCursor::PointingHandCursor
+                    : now.part == Part::range      ? juce::MouseCursor::UpDownResizeCursor
                     : now        ? juce::MouseCursor::DraggingHandCursor
                                  : juce::MouseCursor::NormalCursor);
     repaint();
@@ -509,12 +695,26 @@ void EqualiserGraph::mouseDoubleClick (const juce::MouseEvent& e)
 {
     // Flat, which is the one gain nobody wants to hunt for with a mouse.
     const auto grab = dragged ? dragged : grabAt (e.position);
-    if (! grab || ! isUsable())
+    if (! grab || ! isUsable() || grab.part == Part::duckSwitch)
         return;
 
     // Let go first: the press that made this a double-click began a drag,
     // which would go on from the gain it found.
     endDrag();
+    if (grab.part == Part::range)
+    {
+        auto& range = settings.bands[(size_t) grab.band].range;
+        if (const auto usual = range.defaultValue != nullptr ? range.defaultValue() : std::nullopt)
+        {
+            if (range.beginGesture != nullptr)
+                range.beginGesture();
+            range.setValue (*usual);
+            if (range.endGesture != nullptr)
+                range.endGesture();
+        }
+        refresh();
+        return;
+    }
     auto& gain = settings.bands[(size_t) grab.band].gain;
     if (gain.beginGesture != nullptr)
         gain.beginGesture();

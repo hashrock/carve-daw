@@ -217,6 +217,16 @@ namespace
         static std::vector<float> nativeInputs (bool sidechain)  { return { sidechain ? 1.0f : 0.0f }; }
     };
 
+    // As the Compressor's.
+    template <>
+    struct CoreTraits<EqualiserKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static constexpr int inputChannels = 3;
+        static void fromState (const juce::ValueTree&, kernels::effects::Equaliser::Shared&, bool) {}
+        static std::vector<float> nativeInputs (bool sidechain)  { return { sidechain ? 1.0f : 0.0f }; }
+    };
+
     // As the Compressor's. Its other input, what a preview listens to, is
     // never set on one that plays.
     template <>
@@ -886,7 +896,8 @@ bool setSidechainTrigger (CorePlugin& plugin, bool trigger)
             compressor->getShared().useSidechain.store (trigger, std::memory_order_relaxed);
         return compressor != nullptr;
     };
-    return set (std::type_identity<CompressorKernel>()) || set (std::type_identity<MultibandCompressorKernel>());
+    return set (std::type_identity<CompressorKernel>()) || set (std::type_identity<MultibandCompressorKernel>())
+        || set (std::type_identity<EqualiserKernel>());
 }
 
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)

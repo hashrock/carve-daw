@@ -456,7 +456,9 @@ namespace
         {
             const auto first = (int) i * 3;   // each band's three in a row
             settings.bands[i] = { handleOn (target, first + K::lowFreq), handleOn (target, first + K::lowGain),
-                                  handleOn (target, first + K::lowQ) };
+                                  handleOn (target, first + K::lowQ),
+                                  handleOn (target, K::duckParameter ((int) i, K::duckOn)),
+                                  handleOn (target, K::duckParameter ((int) i, K::duckRange)) };
         }
         settings.values = valuesOf (target);
         settings.sampleRate = [] { return AudioDevices::currentSampleRate(); };

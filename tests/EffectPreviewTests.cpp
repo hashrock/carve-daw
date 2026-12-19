@@ -573,7 +573,7 @@ TEST_CASE ("An EQ's spectrogram puts a tone in its bin and its frames, and the E
         values.push_back (p.defaultValue);
     values[kernels::effects::Equaliser::lowFreq] = 200.0f;
     values[kernels::effects::Equaliser::lowGain] = -18.0f;
-    const auto out = plugins::previewOutput (*previewer, values, rate, input, 0, (std::int64_t) input.size(), 0);
+    const auto out = plugins::previewOutput (*previewer, values, rate, input, {}, 0, (std::int64_t) input.size(), 0);
     const auto after = plugins::spectrogram (out, 0, (std::int64_t) out.size(), 16, 4096, numBins);
     const auto cut = kernels::effects::Equaliser::responseDb (values, rate, 62.5f);
     REQUIRE (cut < -12.0f);

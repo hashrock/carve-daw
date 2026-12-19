@@ -58,6 +58,10 @@ public:
     // band alone and so on; `before` is that band as it comes in, with
     // nothing taken off. Others ignore it.
     virtual void listenTo (int band, bool before)  { juce::ignoreUnused (band, before); }
+
+    // How far a ducking EQ's band was taken down in the last block, in dB,
+    // zero or less; 0 for an effect without any.
+    virtual float bandReductionDb (int band) const  { juce::ignoreUnused (band); return 0.0f; }
 };
 
 // A previewer for kernel K. `reduction`: the member of K's Shared its gain
@@ -114,6 +118,14 @@ public:
                                    std::memory_order_relaxed);
         else
             juce::ignoreUnused (band, before);
+    }
+
+    float bandReductionDb (int band) const override
+    {
+        if constexpr (requires (kernels::SharedType<K>& s) { s.bandReductionDb[0].load(); })
+            return shared.bandReductionDb[band].load (std::memory_order_relaxed);
+        else
+            return EffectPreviewer::bandReductionDb (band);
     }
 
 private:
@@ -218,9 +230,13 @@ DynamicsPreview previewDynamics (EffectPreviewer&, std::span<const float> parame
                                  std::int64_t from, std::int64_t to, std::int64_t warmUp, int step);
 
 // The effect's output over input[from, to), mono (for its spectrum).
+// `sidechain` as previewDynamics takes it. `onBlock`, if any, is called after
+// each block of it with where the block starts and how long it is, to read
+// the previewer's meters.
 std::vector<float> previewOutput (EffectPreviewer&, std::span<const float> parameters, double sampleRate,
-                                  std::span<const float> input, std::int64_t from, std::int64_t to,
-                                  std::int64_t warmUp);
+                                  std::span<const float> input, std::span<const float> sidechain,
+                                  std::int64_t from, std::int64_t to, std::int64_t warmUp,
+                                  const std::function<void (std::int64_t at, int numSamples)>& onBlock = nullptr);
 
 // Short spectra across signal[from, to): `frames` of them, centred evenly
 // across it (the first half a frame's spacing after `from`), each over
@@ -234,5 +250,21 @@ struct Spectrogram
 };
 Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::int64_t to, int frames,
                          int windowSize, int numBins);
+
+// Where two sounds are likely to get in each other's way: at the same moment,
+// within the stretch of frequency the ear takes as one (an equivalent
+// rectangular band; Glasberg and Moore 1990), both are loud and neither is far
+// above the other. How much, 0 to 1, per frame and band: frame f's band b is
+// amount[f * hz.size() + b], the band centred on hz[b], half a band apart.
+//
+// A guide, not a verdict: it knows levels and nothing of what is wanted (a
+// kick and a bass meant to land as one light up too), takes no account of the
+// ear hearing the lows less, and hears both in mono.
+struct ClashMap
+{
+    int frames = 0;
+    std::vector<float> hz, amount;
+};
+ClashMap clashesOf (const Spectrogram&, const Spectrogram&, double binHz);
 
 } // namespace carve::plugins

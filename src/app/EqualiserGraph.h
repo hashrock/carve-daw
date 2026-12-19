@@ -21,6 +21,9 @@ struct EqualiserSettings
     struct Band
     {
         PreviewHandle frequency, gain, q;   // Hz, dB, and Q as it is
+        // Whether it ducks under the track on the sidechain, and how far, in
+        // dB, zero or less.
+        PreviewHandle duck, range;
     };
     std::array<Band, 4> bands;
 
@@ -51,6 +54,12 @@ struct EqualiserSettings
 // out over their slope, with one edge. The wheel over either is Q too, and a
 // double-click flattens the band.
 //
+// A band ducks under the track beside it once the switch under its number is
+// pressed. Then a second handle hangs under its first on the curve, at how far
+// down it goes: dragged up and down for that. The curve shows the band where
+// the playhead is, over the most it goes down here, shaded; the spectrogram,
+// in the strip, when it does.
+//
 // Without a preview (setSpectrogram) it is the curve alone.
 class EqualiserGraph : public juce::Component,
                        private juce::Timer
@@ -67,7 +76,7 @@ public:
 
     // A band, and how it is held: by its handle on the curve, or on the
     // spectrogram by its strip or an edge of it.
-    enum class Part { none, handle, strip, lowEdge, highEdge };
+    enum class Part { none, handle, strip, lowEdge, highEdge, duckSwitch, range };
     struct Grab
     {
         int band = -1;
@@ -105,6 +114,9 @@ private:
     bool isUsable() const  { return settings.isAvailable == nullptr || settings.isAvailable(); }
     double rate() const;
     juce::Point<float> handlePosition (int band) const;
+    juce::Point<float> rangePosition (int band) const;
+    juce::Rectangle<float> duckSwitchArea (int band) const;
+    bool ducks (int band) const;
 
     // A strip across the spectrogram, in pixels: where its centre and its two
     // edges are, and where those are taken hold of (the edges' apart from the
@@ -121,6 +133,7 @@ private:
     void hover (Grab);
 
     void paintCurve (juce::Graphics&);
+    void paintDuckSwitch (juce::Graphics&, int band, bool held);
     void paintStrips (juce::Graphics&);
     void paintReadout (juce::Graphics&);
 
@@ -135,7 +148,7 @@ private:
     // Where a drag started, and what it moves from: the pointer's way is
     // added to these, so taking hold never moves anything by itself.
     juce::Point<float> dragFrom;
-    float startX = 0.0f, startGain = 0.0f, startEdgeX = 0.0f;
+    float startX = 0.0f, startGain = 0.0f, startEdgeX = 0.0f, startRange = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EqualiserGraph)
 };

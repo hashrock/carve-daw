@@ -80,7 +80,7 @@ namespace
         double getPlayheadSeconds() const override  { return playhead; }
         std::vector<std::pair<juce::String, juce::String>> getTracks() const override
         {
-            return { { "bass", "Bass" }, { "kick", "Kick" }, { "pad", "Pad" } };
+            return { { "bass", "Bass" }, { "kick", "Kick" }, { "pad", "Pad" }, { "voice", "Voice" } };
         }
         juce::String getOverlay() const override  { return overlay; }
         void setOverlay (const juce::String& id) override  { overlay = id; sendChangeMessage(); }
@@ -373,6 +373,9 @@ namespace
         return multiband<K, &K::Shared::gainReductionDb> (feed, values, std::move (bands), band, false);
     }
 
+    std::unique_ptr<juce::Component> equaliserWith (Feed feed, std::shared_ptr<TableValues> values, EqualiserGraph::Grab held = {},
+                                                    juce::Point<int> screen = {});
+
     std::unique_ptr<juce::Component> equaliser (Feed feed, EqualiserGraph::Grab held = {}, juce::Point<int> screen = {})
     {
         auto values = std::make_shared<TableValues> (Equaliser::parameters);
@@ -384,12 +387,19 @@ namespace
         v[Equaliser::midFreq2] = 3000.0f;
         v[Equaliser::midGain2] = -4.0f;
         v[Equaliser::highFreq] = 9000.0f;
+        return equaliserWith (std::move (feed), std::move (values), held, screen);
+    }
 
+    std::unique_ptr<juce::Component> equaliserWith (Feed feed, std::shared_ptr<TableValues> values, EqualiserGraph::Grab held,
+                                                    juce::Point<int> screen)
+    {
         EqualiserSettings settings;
         for (size_t i = 0; i < settings.bands.size(); ++i)
         {
             const auto first = (int) i * 3;
-            settings.bands[i] = { values->handle (first), values->handle (first + 1), values->handle (first + 2) };
+            settings.bands[i] = { values->handle (first), values->handle (first + 1), values->handle (first + 2),
+                                  values->handle (Equaliser::duckParameter ((int) i, Equaliser::duckOn)),
+                                  values->handle (Equaliser::duckParameter ((int) i, Equaliser::duckRange)) };
         }
         settings.values = [values] { return values->values; };
         settings.sampleRate = [] { return 48000.0; };
@@ -400,6 +410,141 @@ namespace
         WindowBody::Pictures pictures;
         pictures.push_back (previewed (std::move (graph), EqualiserGraph::preferredHeight, feed, EffectPreviewKind::spectrum));
         return std::make_unique<WindowBody> (values, Equaliser::editorLayout, std::move (pictures), WindowBody::Rows {}, screen);
+    }
+
+    // A flat EQ but for what is set here, by the parameter's index.
+    std::unique_ptr<juce::Component> flatEqualiser (Feed feed, std::initializer_list<std::pair<int, float>> settings = {},
+                                                    EqualiserGraph::Grab held = {})
+    {
+        auto values = std::make_shared<TableValues> (Equaliser::parameters);
+        for (const auto& [index, value] : settings)
+            values->values[(size_t) index] = value;
+        return equaliserWith (std::move (feed), std::move (values), held);
+    }
+
+    // The bass with the kick beside it, which is what it ducks under.
+    Feed bassAndKick()
+    {
+        auto signals = std::make_shared<plugins::PreviewSignals> (*madeUpSong (12.0, true));
+        signals->sidechain = signals->overlay;
+        for (auto& x : signals->sidechain)
+            x *= 2.0f;
+        return std::make_shared<MadeUpFeed> (signals, 2.0, "kick", juce::String(), "kick");
+    }
+
+    // A pad held through the bar under a voice: syllables of a buzz through
+    // two formants that move, with a breath between them.
+    Feed padAndVoice()
+    {
+        auto signals = std::make_shared<plugins::PreviewSignals>();
+        signals->sampleRate = rate;
+        const auto length = (size_t) (6.0 * rate);
+        signals->input.resize (length);
+        signals->overlay.resize (length);
+        const double chord[] { 220.0, 261.63, 329.63, 440.0 };
+        double padPhase[4] {}, voicePhase = 0.0;
+        struct Resonator
+        {
+            double a = 0.0, b = 0.0;
+            double run (double x, double hz, double width)
+            {
+                const auto g = std::tan (juce::MathConstants<double>::pi * hz / rate), k = width / hz;
+                const auto v1 = (a + g * (x - b)) / (1.0 + g * (g + k)), v2 = b + g * v1;
+                a = 2.0 * v1 - a;
+                b = 2.0 * v2 - b;
+                return k * v1;
+            }
+        } first, second;
+        double padLow = 0.0;
+        const auto beat = 60.0 / bpm;
+        for (size_t i = 0; i < length; ++i)
+        {
+            const auto t = (double) i / rate;
+            double pad = 0.0;
+            for (int n = 0; n < 4; ++n)
+            {
+                padPhase[n] += chord[n] / rate;
+                pad += 2.0 * (padPhase[n] - std::floor (padPhase[n])) - 1.0;
+            }
+            padLow += 0.45 * (pad * 0.1 - padLow);
+            signals->input[i] = (float) padLow;
+
+            const auto syllable = std::floor (t / beat);
+            const auto into = std::fmod (t, beat) / beat;
+            const auto loud = std::min (1.0, into * 12.0) * std::min (1.0, std::max (0.0, 0.72 - into) * 10.0);
+            const double notes[] { 329.63, 392.0, 440.0, 392.0 };
+            voicePhase += notes[(int) syllable % 4] * (1.0 + 0.008 * std::sin (t * 34.0)) / rate;
+            const auto buzz = 2.0 * (voicePhase - std::floor (voicePhase)) - 1.0;
+            const auto open = (int) syllable % 2 == 0;
+            const auto voice = first.run (buzz, open ? 800.0 : 450.0, 120.0) + 0.6 * second.run (buzz, open ? 1400.0 : 2200.0, 180.0);
+            signals->overlay[i] = (float) (voice * loud * 0.9);
+        }
+        signals->sidechain = signals->overlay;
+        for (auto& x : signals->sidechain)
+            x *= 2.0f;
+        return std::make_shared<MadeUpFeed> (signals, 2.3, "voice", juce::String(), "voice");
+    }
+
+    // A sketch: the clash map over a multiband effect's bands, its crossovers
+    // laid over the spectrogram, and over each how much it clashes there.
+    class BandsOverSpectrogram : public juce::Component
+    {
+    public:
+        BandsOverSpectrogram (std::shared_ptr<TableValues> v, Feed feed)
+            : values (std::move (v)),
+              spectrogram (std::move (feed), std::make_unique<plugins::KernelPreviewer<kernels::multiband::MultibandCompressor>>())
+        {
+            spectrogram.update (values->values);
+        }
+
+        static constexpr int preferredHeight = 330;
+
+        void paint (juce::Graphics& g) override
+        {
+            using K = kernels::multiband::MultibandCompressor;
+            g.fillAll (juce::Colour (0xff1c1c20));
+            const auto panel = getLocalBounds().toFloat().reduced (8.0f, 4.0f).withTrimmedTop (24.0f).withTrimmedBottom (16.0f);
+            const auto xOf = [panel] (float hz) { return panel.getX() + panel.getWidth() * std::log (hz / 20.0f) / std::log (1000.0f); };
+            spectrogram.paint (g, panel, xOf);
+            SpectrogramPreview::paintFrequencyLabels (g, panel, xOf);
+
+            const float edges[] { 20.0f, values->values[K::lowMidHz], values->values[K::midHighHz], 20000.0f };
+            for (int band = 0; band < 3; ++band)
+            {
+                const auto over = juce::Rectangle<float>::leftTopRightBottom (xOf (edges[band]), panel.getY() - 24.0f, xOf (edges[band + 1]), panel.getY() - 3.0f)
+                                      .reduced (1.0f, 0.0f);
+                const auto clash = spectrogram.clashBetween (edges[band], edges[band + 1]);
+                g.setColour (juce::Colour (0xff32323a));
+                g.fillRoundedRectangle (over, 3.0f);
+                auto bar = over.reduced (4.0f, 0.0f).removeFromBottom (3.0f);
+                g.setColour (SpectrogramPreview::clashColour);
+                g.fillRect (bar.withWidth (bar.getWidth() * clash));
+                g.setColour (juce::Colour (0xffd8d8dc));
+                g.setFont (uiFont (fonts::small, juce::Font::bold));
+                g.drawText (juce::StringArray ("Low", "Mid", "High")[band], over, juce::Justification::centred);
+                if (band == 0)
+                    continue;
+                const auto x = xOf (edges[band]);
+                g.setColour (juce::Colours::white.withAlpha (0.8f));
+                g.fillRect (juce::Rectangle<float> (1.5f, panel.getHeight()).withCentre ({ x, panel.getCentreY() }));
+                g.fillRoundedRectangle (juce::Rectangle<float> (7.0f, 34.0f).withCentre ({ x, panel.getCentreY() }), 3.0f);
+            }
+        }
+
+    private:
+        std::shared_ptr<TableValues> values;
+        SpectrogramPreview spectrogram;
+    };
+
+    std::unique_ptr<juce::Component> multibandOverSpectrogram (Feed feed)
+    {
+        using K = kernels::multiband::MultibandCompressor;
+        auto values = std::make_shared<TableValues> (K::parameters);
+        values->values[(size_t) K::parameterOf (0, K::ratio)] = 1.0f;
+        WindowBody::Pictures pictures;
+        pictures.push_back (previewed (std::make_unique<BandsOverSpectrogram> (values, feed), BandsOverSpectrogram::preferredHeight,
+                                       feed, EffectPreviewKind::spectrum));
+        return std::make_unique<WindowBody> (values, K::editorLayout, std::move (pictures), WindowBody::Rows { true, true, "Kick" });
     }
 
     // With the badge's call-out open, as a press on it leaves the window.
@@ -490,6 +635,7 @@ CARVE_STORY ("Effects", "Multiband Compressor window")
     story.add ("The mid band, hearing itself", [] { return multibandCompressor (duckedByKick(), 1); });
     story.add ("The high band, no sidechain", [] { return multibandCompressor (song (false), 2); });
     story.add ("Cut short, the knobs whole", [] { return multibandCompressor (duckedByKick(), 0, { 0, 560 }); });
+    story.add ("Sketch: the bands over where they clash", [] { return multibandOverSpectrogram (bassAndKick()); });
 }
 
 CARVE_STORY ("Effects", "Multiband Limiter window")
@@ -511,4 +657,17 @@ CARVE_STORY ("Effects", "EQ window")
     story.add ("Handle on the curve held", [] { return equaliser (song (false), { 2, P::handle }); });
     story.add ("Rendering, nothing to show yet", [] { return equaliser (nothing (TRANS ("Rendering the preview..."))); });
     story.add ("Cut short, the knobs whole", [] { return equaliser (song(), {}, { 0, 480 }); });
+
+    using E = Equaliser;
+    const auto on = [] (int band) { return E::duckParameter (band, E::duckOn); };
+    const auto range = [] (int band) { return E::duckParameter (band, E::duckRange); };
+    story.add ("Clash, the kick and the bass", [] { return flatEqualiser (bassAndKick()); });
+    story.add ("Clash, the low shelf ducks under the kick", [=]
+               { return flatEqualiser (bassAndKick(), { { E::lowFreq, 100.0f }, { on (0), 1.0f }, { range (0), -12.0f } }, { 0, P::range }); });
+    story.add ("Clash, a narrow band ducks under the kick", [=]
+               { return flatEqualiser (bassAndKick(), { { E::midFreq1, 58.0f }, { E::midQ1, 1.2f }, { on (1), 1.0f }, { range (1), -12.0f } }, { 1, P::strip }); });
+    story.add ("Clash, a voice over a pad", [] { return flatEqualiser (padAndVoice()); });
+    story.add ("Clash, the pad ducks under the voice", [=]
+               { return flatEqualiser (padAndVoice(), { { E::midFreq1, 800.0f }, { E::midQ1, 0.7f }, { on (1), 1.0f }, { range (1), -12.0f } }); });
+    story.add ("Duck on, no track to duck under", [=] { return flatEqualiser (song (false), { { on (0), 1.0f } }); });
 }

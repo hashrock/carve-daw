@@ -177,7 +177,7 @@ void DynamicsPreviewGraph::recompute()
     if (band != nullptr && band->band > 0)
     {
         previewer->listenTo (band->band, true);
-        bandIn = plugins::previewOutput (*previewer, values, rate, signals->input, start, end, warmUp);
+        bandIn = plugins::previewOutput (*previewer, values, rate, signals->input, {}, start, end, warmUp);
     }
     if (band != nullptr)
         previewer->listenTo (band->band, false);
@@ -799,6 +799,9 @@ void SpectrogramPreview::clear()
 {
     after = {};
     beside = {};
+    clashes = {};
+    for (auto& d : ducking)
+        d.clear();
     shownWith.clear();
     shownGeneration = -1;
     afterStale = besideStale = true;
@@ -842,13 +845,63 @@ void SpectrogramPreview::update (std::span<const float> parameters)
     // frames reach into, run from the stored input with its warm-up.
     const auto margin = (std::int64_t) spectrogramWindow / 2;
     const auto outFrom = std::max<std::int64_t> (0, from - margin);
-    const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, outFrom, to + margin,
-                                             (std::int64_t) (warmUpSeconds * rate));
+    for (auto& d : ducking)
+        d.assign ((size_t) spectrogramFrames, 0.0f);
+    const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, signals.sidechain, outFrom, to + margin,
+                                             (std::int64_t) (warmUpSeconds * rate), [&] (std::int64_t at, int n)
+    {
+        // Each frame the block is in, or the one it is next to.
+        const auto frameOf = [&] (std::int64_t sample) { return (double) (sample - from) / (double) (to - from) * spectrogramFrames; };
+        const auto first = std::max (0, (int) std::floor (frameOf (at)));
+        const auto last = std::min (spectrogramFrames - 1, (int) std::floor (frameOf (at + n - 1)));
+        for (int band = 0; band < maxBands; ++band)
+            for (int f = first; f <= last; ++f)
+                ducking[(size_t) band][(size_t) f] = std::max (ducking[(size_t) band][(size_t) f], -previewer->bandReductionDb (band));
+    });
     after = plugins::spectrogram (out, from - outFrom, to - outFrom, spectrogramFrames, spectrogramWindow, numBins);
+    clashes = plugins::clashesOf (after, beside, binHz);
 
     shownWith = values;
     shownGeneration = generation;
     afterStale = true;
+}
+
+float SpectrogramPreview::clashBetween (double lowHz, double highHz) const
+{
+    auto sum = 0.0f;
+    const auto bands = clashes.hz.size();
+    for (size_t f = 0; f < (size_t) clashes.frames; ++f)
+    {
+        auto most = 0.0f;
+        for (size_t b = 0; b < bands; ++b)
+            if (clashes.hz[b] >= lowHz && clashes.hz[b] < highHz)
+                most = std::max (most, clashes.amount[f * bands + b]);
+        sum += most;
+    }
+    return sum / (float) std::max (1, clashes.frames);
+}
+
+std::span<const float> SpectrogramPreview::duckingOf (int band) const
+{
+    return ducking[(size_t) band];
+}
+
+float SpectrogramPreview::duckingNow (int band) const
+{
+    const auto& d = ducking[(size_t) band];
+    const auto at = (playhead - window.fromSeconds) / std::max (1.0e-6, window.toSeconds - window.fromSeconds) * (double) d.size();
+    return at >= 0.0 && at < (double) d.size() ? d[(size_t) at] : 0.0f;
+}
+
+float SpectrogramPreview::deepestDucking (int band) const
+{
+    const auto& d = ducking[(size_t) band];
+    return d.empty() ? 0.0f : *std::max_element (d.begin(), d.end());
+}
+
+bool SpectrogramPreview::hasSidechain() const
+{
+    return source != nullptr && source->getSidechainSource().isNotEmpty();
 }
 
 void SpectrogramPreview::paintFrequencyLabels (juce::Graphics& g, juce::Rectangle<float> area,
@@ -894,6 +947,9 @@ namespace
         const auto loud = juce::jlimit (0.0f, 1.0f, (proportion - 0.35f) / 0.6f);
         return juce::Colour (0xff3fe0ff).withAlpha (0.8f * loud);
     }
+
+    // The width the ear takes as one about `hz` (as plugins::clashesOf).
+    double erbHz (double hz)  { return 24.7 * (1.0 + 0.00437 * hz); }
 
     // The levels the spectrogram's colours span.
     constexpr float spectrogramFloorDb = -84.0f, spectrogramTopDb = -12.0f;
@@ -943,6 +999,64 @@ namespace
     }
 } // namespace
 
+const juce::Colour SpectrogramPreview::clashColour { 0xffb6ff3c };
+
+void SpectrogramPreview::paintClashes (juce::Graphics& g, juce::Rectangle<float> panel, int width,
+                                       const std::function<float (float)>& hzOf) const
+{
+    const auto bands = (int) clashes.hz.size();
+    if (bands < 2)
+        return;
+
+    if (afterStale || besideStale || clashImage.getWidth() != width)
+    {
+        clashImage = juce::Image (juce::Image::ARGB, width, clashes.frames, true);
+        juce::Image::BitmapData pixels (clashImage, juce::Image::BitmapData::writeOnly);
+        for (int x = 0; x < width; ++x)
+        {
+            const auto hz = hzOf ((float) x + 0.5f);
+            const auto above = std::upper_bound (clashes.hz.begin(), clashes.hz.end(), hz);
+            if (above == clashes.hz.begin() || above == clashes.hz.end())
+                continue;
+            const auto b = (int) (above - clashes.hz.begin()) - 1;
+            const auto between = (hz - clashes.hz[(size_t) b]) / (clashes.hz[(size_t) b + 1] - clashes.hz[(size_t) b]);
+            for (int f = 0; f < clashes.frames; ++f)
+            {
+                const auto* row = clashes.amount.data() + (size_t) f * (size_t) bands;
+                // Where in the band the sound is, not the whole width of it:
+                // in the lows a band is as wide as a string's whole octave.
+                const auto at = std::clamp ((double) hz / binHz, 0.0, (double) after.numBins - 1.001);
+                const auto peakNear = [&] (const plugins::Spectrogram& s2)
+                {
+                    const auto* bins = s2.power.data() + (size_t) f * (size_t) s2.numBins;
+                    const auto from = (int) std::max (0.0, at - 0.5 * erbHz (hz) / binHz);
+                    const auto to = (int) std::min ((double) s2.numBins - 1.0, at + 0.5 * erbHz (hz) / binHz);
+                    const auto most = *std::max_element (bins + from, bins + to + 1);
+                    const auto here = bins[(int) at] + (bins[(int) at + 1] - bins[(int) at]) * (float) (at - std::floor (at));
+                    return most > 0.0f ? here / most : 0.0f;
+                };
+                const auto presence = std::sqrt (std::max (peakNear (after), peakNear (beside)));
+                const auto amount = (row[b] + (row[b + 1] - row[b]) * between) * std::min (1.0f, presence * 1.6f);
+                // Nothing for a little: what is lit is worth a look.
+                pixels.setPixelColour (x, f, clashColour.withAlpha (0.85f * juce::jlimit (0.0f, 1.0f, (amount - 0.25f) / 0.6f)));
+            }
+        }
+    }
+    g.drawImage (clashImage, panel, juce::RectanglePlacement::stretchToFit);
+
+    // What the colour says, where the lows are seldom: the bottom right.
+    const auto words = TRANS ("Likely to clash");
+    g.setFont (uiFont (fonts::small));
+    const auto textWidth = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), words);
+    auto key = panel.reduced (4.0f).removeFromBottom (16.0f).removeFromRight (textWidth + 24.0f);
+    g.setColour (background.withAlpha (0.8f));
+    g.fillRoundedRectangle (key, 3.0f);
+    g.setColour (clashColour);
+    g.fillRoundedRectangle (key.removeFromLeft (18.0f).withSizeKeepingCentre (9.0f, 9.0f), 2.0f);
+    g.setColour (text);
+    g.drawText (words, key, juce::Justification::centredLeft);
+}
+
 void SpectrogramPreview::paint (juce::Graphics& g, juce::Rectangle<float> panel,
                                 const std::function<float (float)>& hzToX) const
 {
@@ -970,8 +1084,6 @@ void SpectrogramPreview::paint (juce::Graphics& g, juce::Rectangle<float> panel,
         afterImage = spectrogramImage (after, binHz, width, hzOf, spectrogramColour);
     if (beside.frames > 0 && (besideStale || width != imageWidth))
         besideImage = spectrogramImage (beside, binHz, width, hzOf, besideColour);
-    afterStale = besideStale = false;
-    imageWidth = width;
 
     g.setFont (uiFont (fonts::small));
     const auto span = std::max (1.0e-6, window.toSeconds - window.fromSeconds);
@@ -979,6 +1091,9 @@ void SpectrogramPreview::paint (juce::Graphics& g, juce::Rectangle<float> panel,
     g.drawImage (afterImage, panel, juce::RectanglePlacement::stretchToFit);
     if (beside.frames > 0)
         g.drawImage (besideImage, panel, juce::RectanglePlacement::stretchToFit);
+    paintClashes (g, panel, width, hzOf);
+    afterStale = besideStale = false;
+    imageWidth = width;
 
     // The beats across it, down being later, named bar.beat at the right.
     const auto yOf = [&] (double seconds)

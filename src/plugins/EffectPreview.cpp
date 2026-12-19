@@ -120,13 +120,16 @@ DynamicsPreview previewDynamics (EffectPreviewer& previewer, std::span<const flo
 }
 
 std::vector<float> previewOutput (EffectPreviewer& previewer, std::span<const float> parameters, double sampleRate,
-                                  std::span<const float> input, std::int64_t from, std::int64_t to,
-                                  std::int64_t warmUp)
+                                  std::span<const float> input, std::span<const float> sidechain,
+                                  std::int64_t from, std::int64_t to, std::int64_t warmUp,
+                                  const std::function<void (std::int64_t, int)>& onBlock)
 {
     std::vector<float> output;
-    runOver (previewer, parameters, sampleRate, input, {}, from, to, warmUp, maxBlockSize,
-             [&output] (std::int64_t, std::span<const float>, std::span<const float> left, std::span<const float> right, float)
+    runOver (previewer, parameters, sampleRate, input, sidechain, from, to, warmUp, maxBlockSize,
+             [&] (std::int64_t at, std::span<const float>, std::span<const float> left, std::span<const float> right, float)
              {
+                 if (onBlock != nullptr)
+                     onBlock (at, (int) left.size());
                  for (size_t i = 0; i < left.size(); ++i)
                      output.push_back (0.5f * (left[i] + right[i]));
              });
@@ -224,6 +227,77 @@ Spectrogram spectrogram (std::span<const float> signal, std::int64_t from, std::
             row[b] = frame[(size_t) b] * frame[(size_t) b] * scale;
     }
     return out;
+}
+
+namespace
+{
+    // What the clash map goes by. Quieter than this is no trouble to
+    // anything; nor is what is this far under the loudest its own sound has
+    // here, a tail or a faint harmonic.
+    constexpr float clashFloorDb = -50.0f, clashUnderLoudestDb = 24.0f;
+    // Over the floor by this, a sound counts in full.
+    constexpr float clashFadeDb = 12.0f;
+    // As near in level as this they clash in full; this far apart the louder
+    // simply covers the other, and not at all.
+    constexpr float clashNearDb = 3.0f, clashFarDb = 12.0f;
+
+    constexpr double clashLowestHz = 30.0, clashHighestHz = 14000.0, clashBandsPerErb = 2.0;
+
+    double erbNumberOf (double hz)  { return 21.4 * std::log10 (1.0 + 0.00437 * hz); }
+    double hzOfErbNumber (double n)  { return (std::pow (10.0, n / 21.4) - 1.0) / 0.00437; }
+
+    float smoothStep (float from, float to, float x)
+    {
+        const auto t = std::clamp ((x - from) / (to - from), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+} // namespace
+
+ClashMap clashesOf (const Spectrogram& one, const Spectrogram& other, double binHz)
+{
+    ClashMap map;
+    if (one.frames == 0 || one.frames != other.frames || one.numBins != other.numBins || one.numBins < 2 || binHz <= 0.0)
+        return map;
+
+    struct Band { int first = 0, last = 0; };
+    std::vector<Band> bands;
+    for (auto n = erbNumberOf (clashLowestHz); n <= erbNumberOf (clashHighestHz); n += 1.0 / clashBandsPerErb)
+    {
+        const auto bin = [&] (double hz) { return std::clamp ((int) std::lround (hz / binHz), 0, one.numBins - 1); };
+        if (hzOfErbNumber (n + 0.5) >= binHz * one.numBins)
+            break;
+        map.hz.push_back ((float) hzOfErbNumber (n));
+        bands.push_back ({ bin (hzOfErbNumber (n - 0.5)), bin (hzOfErbNumber (n + 0.5)) });
+    }
+    map.frames = one.frames;
+
+    // Each band's level, a sine's as its own (Hann's lobe spreads it over
+    // bins that add up to 1.5 of it).
+    const auto levelsOf = [&] (const Spectrogram& s)
+    {
+        std::vector<float> levels;
+        levels.reserve ((size_t) s.frames * bands.size());
+        for (int f = 0; f < s.frames; ++f)
+            for (const auto& band : bands)
+            {
+                const auto* row = s.power.data() + (size_t) f * (size_t) s.numBins;
+                double power = 0.0;
+                for (int b = band.first; b <= band.last; ++b)
+                    power += row[b];
+                levels.push_back (power > 1.0e-12 ? (float) (10.0 * std::log10 (power / 1.5)) : -120.0f);
+            }
+        return levels;
+    };
+    const auto a = levelsOf (one), b = levelsOf (other);
+    const auto floorOf = [] (const std::vector<float>& levels)
+    { return std::max (clashFloorDb, *std::max_element (levels.begin(), levels.end()) - clashUnderLoudestDb); };
+    const auto floorA = floorOf (a), floorB = floorOf (b);
+
+    map.amount.reserve (a.size());
+    for (size_t i = 0; i < a.size(); ++i)
+        map.amount.push_back (smoothStep (floorA, floorA + clashFadeDb, a[i]) * smoothStep (floorB, floorB + clashFadeDb, b[i])
+                              * (1.0f - smoothStep (clashNearDb, clashFarDb, std::abs (a[i] - b[i]))));
+    return map;
 }
 
 } // namespace carve::plugins

@@ -235,8 +235,29 @@ public:
     static void paintFrequencyLabels (juce::Graphics&, juce::Rectangle<float> area,
                                       const std::function<float (float)>& hzToX);
 
+    // Where it and the track beside it are likely to clash is lit up
+    // (plugins::ClashMap), in this colour: none the sounds themselves or a
+    // band is drawn in.
+    static const juce::Colour clashColour;
+
+    // How much they clash between two frequencies over what is shown, 0 to 1:
+    // the most at each moment, averaged.
+    float clashBetween (double lowHz, double highHz) const;
+
+    // How far a band of a ducking EQ is down, in dB, zero or more: at each
+    // frame (spectrogramFrames, the first at the top), at the playhead, and
+    // the deepest here.
+    static constexpr int maxBands = 4;
+    std::span<const float> duckingOf (int band) const;
+    float duckingNow (int band) const;
+    float deepestDucking (int band) const;
+
+    // Whether there is a track for it to duck under.
+    bool hasSidechain() const;
+
 private:
     void clear();
+    void paintClashes (juce::Graphics&, juce::Rectangle<float> panel, int width, const std::function<float (float)>& hzOf) const;
 
     std::shared_ptr<EffectPreviewFeed> source;
     std::unique_ptr<plugins::EffectPreviewer> previewer;
@@ -248,11 +269,13 @@ private:
     // What comes out, and the track beside it (empty without one); the
     // window they cover and where the playhead is in it.
     plugins::Spectrogram after, beside;
+    plugins::ClashMap clashes;
+    std::array<std::vector<float>, maxBands> ducking;
     plugins::BeatWindow window;
     double playhead = 0.0;
     // Drawn once per change into images a pixel column per column of the
     // area they were drawn for.
-    mutable juce::Image afterImage, besideImage;
+    mutable juce::Image afterImage, besideImage, clashImage;
     mutable bool afterStale = true, besideStale = true;
     mutable int imageWidth = 0;
 };
