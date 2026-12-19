@@ -120,11 +120,13 @@ countries: jp
 "Mixer" = "Mixer"
 "Piano Roll" = "Piano Roll"
 "Play from the Computer Keyboard" = "PC キーボードで演奏"
+"Reset Sound" = "発音をリセット"
 "Quick Start Guide" = "クイックスタート"
 "Sound Library..." = "Sound Library..."
 "Plugins..." = "プラグイン..."
 
 // MainComponent.cpp
+"Sound reset" = "発音をリセットしました"
 "Send to Drum Kit" = "ドラムキットに送る"
 "The kit has no empty pads." = "キットに空いているパッドがありません。"
 "<sent> of <total> slices sent - the kit ran out of empty pads." = "<total> 個のスライスのうち <sent> 個を送りました。キットの空きパッドが足りません。"

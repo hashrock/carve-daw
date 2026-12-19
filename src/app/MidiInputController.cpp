@@ -284,6 +284,23 @@ void MidiInputController::release (std::vector<Held>::iterator press, double end
     held.erase (press);
 }
 
+void MidiInputController::releaseAllKeys()
+{
+    // The states first: a key one of them still has down would light the
+    // on-screen keyboard, and its release would come from it later.
+    typing.releaseAll();
+    typing.state.allNotesOff (0);
+    for (auto& input : listeningTo)
+        input->keyboardState.allNotesOff (0);
+
+    // Then what is held here that no state knows of any more.
+    std::vector<const juce::MidiKeyboardState*> sources;
+    handleAsyncUpdate();
+    for (const auto& h : held)
+        sources.push_back (h.source);
+    releaseHeldFrom (sources);
+}
+
 void MidiInputController::releaseHeldFrom (const std::vector<const juce::MidiKeyboardState*>& sources)
 {
     // What those keyboards sent before they went comes first, so a press

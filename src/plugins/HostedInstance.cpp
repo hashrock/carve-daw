@@ -298,6 +298,26 @@ void HostedInstance::reset()
     fresh = false;   // reset alone is not what startOver does
 }
 
+void HostedInstance::clearSound()
+{
+    if (instance == nullptr)
+        return;
+
+    fresh = false;
+    instance->reset();
+
+    // JUCE's reset does nothing to an Audio Unit, and AudioUnitReset leaves
+    // some of them (Apple's AUMatrixReverb, DLSMusicDevice) with part of
+    // their tail: initialised again, they have none. JUCE's reset of a VST3
+    // plugin is that already, and releaseResources would close its MIDI
+    // input (initialise).
+    if (prepared && instance->getAudioUnitClient() != nullptr)
+    {
+        instance->releaseResources();
+        instance->prepareToPlay (preparedRate, preparedBlock);
+    }
+}
+
 void HostedInstance::startOver()
 {
     startOverPending = false;
@@ -350,11 +370,29 @@ void HostedInstance::prepareMidi (const Block& block)
 {
     if (panicNeeded.exchange (false))
     {
+        // Each in its own words, as a plugin may heed only some: the keys
+        // known to be down, then CC 64, 66, 123, 120 and the bend. CC 121
+        // is left out: some plugins take it for their own knobs.
         for (int channel = 1; channel <= 16; ++channel)
         {
-            midi.addEvent (juce::MidiMessage::allNotesOff (channel), 0);
+            auto& notes = activeNotes[(size_t) channel - 1];
+
+            for (int note = 0; note < 128; ++note)
+                if (notes[(size_t) note])
+                    midi.addEvent (juce::MidiMessage::noteOff (channel, note), 0);
+
+            notes.reset();
             midi.addEvent (juce::MidiMessage::controllerEvent (channel, 64, 0), 0);
+            midi.addEvent (juce::MidiMessage::controllerEvent (channel, 66, 0), 0);
+            midi.addEvent (juce::MidiMessage::allNotesOff (channel), 0);
+            midi.addEvent (juce::MidiMessage::allSoundOff (channel), 0);
+            midi.addEvent (juce::MidiMessage::pitchWheel (channel, 0x2000), 0);
         }
+
+        // As after an all-notes-off below: a reset may have forgotten it.
+        if (supportsMpe && ! block.allNotesOff)
+            for (const auto event : mpeLayout)
+                midi.addEvent (event.getMessage(), 0);
     }
 
     if (block.allNotesOff)

@@ -71,6 +71,8 @@ void printUsage()
                  "        render the demo song using the named (substring-matched) instrument plugin\n"
                  "  carve-render --check-note-offs         play a song with carve-core and delete what is\n"
                  "        sounding; exits with the number of notes left ringing (see tests/CorePlaybackCheck.cpp)\n"
+                 "  carve-render --check-reset-sound       keys stuck down in every instrument, then Reset\n"
+                 "        Sound; exits with the number of failed checks (see tests/CorePlaybackCheck.cpp)\n"
                  "  carve-render --check-utau-resynthesis <voicebank folder>\n"
                  "        edit a sung part note by note and count what is synthesised again;\n"
                  "        exits with the number of unexpected counts (see tests/UtauResynthesis.cpp)\n"
@@ -655,6 +657,7 @@ int main (int argc, char* argv[])
     const int expectedArgs = args[0] == "--scan" || args[0] == "--check-note-offs"
                               || args[0] == "--list-device-types"
                               || args[0] == "--check-signal-path"
+                              || args[0] == "--check-reset-sound"
                               || args[0] == "--check-reinitialise"
                               || args[0] == "--check-slate-level"
                               || args[0] == "--check-rust-ports"                    ? 1
@@ -728,6 +731,9 @@ int main (int argc, char* argv[])
 
     if (args[0] == "--check-note-offs")
         return carve::test::runNoteOffPlaybackChecks();
+
+    if (args[0] == "--check-reset-sound")
+        return carve::test::runResetSoundCheck();
 
     if (args[0] == "--check-reinitialise")
         return carve::test::runReinitialiseChecks();

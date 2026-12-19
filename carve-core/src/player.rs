@@ -110,6 +110,9 @@ pub struct Arrangement {
     temp: (Vec<f32>, Vec<f32>),
     /// What each track, bus and the master peaked at, for meters.
     peaks: Arc<Peaks>,
+    /// Prepared against nothing: it takes over nothing from a song playing,
+    /// whose sound is cut off mid-way (`Session::start_over`).
+    starts_over: bool,
 }
 
 /// The loudest sample (its magnitude) on each side of every track, bus and
@@ -995,6 +998,7 @@ impl Arrangement {
         layout.files = files;
         layout.peaks = Arc::new(Peaks::new(tracks.len() + busses.len() + 1));
         let arrangement = Arrangement {
+            starts_over: playing.is_none(),
             sample_rate,
             tempo,
             tracks,
@@ -1456,6 +1460,11 @@ pub struct Player {
     /// before it. Fixed size, the oldest dropped.
     marks: [(u64, u64); MARKS],
     mark_count: usize,
+    /// The last sample put out, and what is still to be added to the output
+    /// of a sound cut off mid-way (`Arrangement::starts_over`): it falls away
+    /// from where the sound was instead of clicking.
+    last_out: [f32; 2],
+    falling: [f32; 2],
     /// The next block playing starts where the last did not leave off: the
     /// notes held there are struck again (`strike_held`).
     jumped: bool,
@@ -1463,6 +1472,9 @@ pub struct Player {
 
 /// More than enough marks for a latency's worth of loop wraps.
 const MARKS: usize = 64;
+
+/// How fast a sound cut off falls away (`Player::falling`): its time constant.
+const FALL_SECONDS: f64 = 0.003;
 
 /// Any other thread's half: sends commands, frees what the player hands back.
 pub struct Controller {
@@ -1503,6 +1515,8 @@ pub(crate) fn with_capacity(max_block: usize, capacity: usize) -> (Controller, P
         elapsed: 0,
         marks: [(0, 0); MARKS],
         mark_count: 0,
+        last_out: [0.0; 2],
+        falling: [0.0; 2],
         jumped: false,
     };
     (Controller { commands: cp, garbage: gc, status, backlog: std::collections::VecDeque::new() }, player)
@@ -1700,6 +1714,17 @@ impl Player {
                         }
                     }
                     new.locate(self.position);
+                    if new.starts_over && old.is_some() {
+                        self.falling = self.last_out;
+                        // New instruments know nothing of the bend, the
+                        // controllers and the program the song set on its
+                        // way here. (After a jump they are sent anyway.)
+                        if self.playing && !self.jumped {
+                            for t in &mut new.tracks {
+                                resend_controllers(t, self.position, 0);
+                            }
+                        }
+                    }
                     self.arrangement = Some(new);
                     // Instruments not taken over stop mid-sound with it: a
                     // track that changed type, or a type that takes no updates.
@@ -1724,6 +1749,25 @@ impl Player {
     /// `x * gain`, added to the mix in the same order. Tracks past the
     /// stems' length are only mixed. Never allocates.
     pub fn process_with_stems(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32]) {
+        self.render(left, right, stems_l, stems_r);
+        if self.falling != [0.0; 2] {
+            let keep = self.arrangement.as_ref().map_or(0.0, |a| (-1.0 / (FALL_SECONDS * a.sample_rate)).exp() as f32);
+            for (out, level) in [&mut *left, &mut *right].into_iter().zip(&mut self.falling) {
+                for x in out.iter_mut() {
+                    *level *= keep;
+                    *x += *level;
+                }
+                if level.abs() < 1.0e-5 {
+                    *level = 0.0;
+                }
+            }
+        }
+        if let (Some(l), Some(r)) = (left.last(), right.last()) {
+            self.last_out = [*l, *r];
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], stems_l: &mut [f32], stems_r: &mut [f32]) {
         let n = left.len();
         debug_assert!(n <= self.max_block && right.len() == n);
         for t in self.arrangement.iter_mut().flat_map(|a| a.tracks.iter_mut()) {
@@ -2187,7 +2231,9 @@ impl Session {
     /// anew, and the ones playing now (with whatever they still sound, a key
     /// whose release never came included) go with the old song. For another
     /// document: its tracks may have the same ids (the same file opened
-    /// again, or a copy of it) without being the same tracks.
+    /// again, or a copy of it) without being the same tracks. And for the
+    /// same song loaded again while it plays: whatever was stuck sounding is
+    /// gone, and playing goes on (the app's Reset Sound).
     pub fn start_over(&mut self) {
         self.layout = None;
     }

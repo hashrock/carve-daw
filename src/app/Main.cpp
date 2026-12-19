@@ -386,6 +386,8 @@ private:
                 const auto main = owner.getMainComponent();
                 add (Action::toggleTypingKeyboard, TRANS ("Play from the Computer Keyboard"), "Cmd+K",
                      main != nullptr && main->isTypingKeyboardOn());
+                m.addSeparator();
+                add (Action::resetSound, TRANS ("Reset Sound"), "Cmd+.");
             }
             else if (index == 2)
             {

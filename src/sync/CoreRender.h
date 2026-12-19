@@ -313,6 +313,10 @@ public:
     // another document (MainComponent::loadSong), whose plugins may share
     // ids with this one's without being the same.
     void startOver();
+    // The next load silences everything that sounds, whatever it is stuck
+    // on: startOver, and the external plugins, which stay the same
+    // instances, reset and sent every kind of note-off. Playing plays on.
+    void resetSound();
     // What the last load left out, and why (as CoreRender::skipped).
     const juce::StringArray& getSkipped() const  { return skipped; }
     // Where the last load's time went, in ms: the song made from the model

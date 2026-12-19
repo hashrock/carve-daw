@@ -37,4 +37,10 @@ int runNoteOffPlaybackChecks();
 // after its renders. Returns the number of failed checks.
 int runNativeInstrumentsPlaybackCheck();
 
+// Reset Sound: each instrument (and, on a Mac, an Apple Audio Unit) with
+// keys stuck down and a delay and a reverb ringing, silent once reset, and
+// playing as before after. Part of --check-core-playback, and run by itself
+// by carve-render --check-reset-sound. Returns the number of failed checks.
+int runResetSoundCheck();
+
 }

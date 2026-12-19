@@ -142,3 +142,29 @@ TEST_CASE ("A key queued before the selection moved sounds and ends where it was
     CHECK (rig.sounding (0).empty());
     CHECK (rig.sounding (1).empty());
 }
+
+TEST_CASE ("every key let go at once (Reset Sound) leaves none down, and the next plays", "[live-input]")
+{
+    Rig rig;
+    rig.press (60);
+    rig.press (64);
+    rig.controller.setTarget (rig.idOf (1), rig.patternOf (1));
+    rig.press (67);
+    REQUIRE (rig.sounding (0) == std::set<int> { 60, 64 });
+    REQUIRE (rig.sounding (1) == std::set<int> { 67 });
+
+    rig.controller.releaseAllKeys();
+    CHECK (rig.sounding (0).empty());
+    CHECK (rig.sounding (1).empty());
+    for (const auto note : { 60, 64, 67 })
+        CHECK_FALSE (rig.keyboard().isNoteOn (1, note));
+
+    // The key still down in the player's hand comes up later: nothing.
+    rig.release (67);
+    CHECK (rig.sounding (1).empty());
+
+    rig.press (67);
+    CHECK (rig.sounding (1) == std::set<int> { 67 });
+    rig.release (67);
+    CHECK (rig.sounding (1).empty());
+}

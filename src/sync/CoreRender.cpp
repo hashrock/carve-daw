@@ -166,6 +166,9 @@ namespace
         // told whether the transport runs rather than that they render.
         bool playback = false;
         std::atomic<bool> playing { false };
+        // The song loaded next resets the sound (CorePlayback::resetSound).
+        bool resetHosted = false;
+        std::vector<std::shared_ptr<plugins::HostedInstance>> hostedToReset;   // the external plugins it has
 
         // Playback's native effects, whose meters CorePlayback hands their
         // windows (publishNativeMeters). Bound and let go of on the message
@@ -225,6 +228,7 @@ namespace
         // Made for playback, not an export or an analysis: what its host
         // was set up for when it was made.
         bool playback = false;
+        bool panicFirst = false;     // silences the external plugin before its first block (resetSound)
         bool initialised = false;    // counted as a user of the external plugin, undone by destroy
 
         // A plugin's parameters: one curve per automated one (null for the
@@ -426,6 +430,9 @@ namespace
         instance->primed = host.playback;   // playback starts where it is
         instance->host = &host;
         instance->playback = host.playback;
+        instance->panicFirst = host.resetHosted;
+        if (host.resetHosted && instance->hosted != nullptr)
+            host.hostedToReset.push_back (instance->hosted);
         return instance;
     }
 
@@ -565,6 +572,12 @@ namespace
     void processHosted (Instance& i, juce::AudioBuffer<float>& part, const std::vector<juce::MidiMessage>& midi, double time,
                         bool playing) noexcept
     {
+        // Here rather than as the song is handed over: the song before it may
+        // still strike a note until this one takes its place. Asked of a
+        // plugin switched off too, for when it is switched on.
+        if (std::exchange (i.panicFirst, false))
+            i.hosted->panic();
+
         if (! i.enabled || ! i.hosted->isLoaded())
             return;
 
@@ -1720,6 +1733,7 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     };
     LoadTimes times;
     const auto coreSong = toCoreSong (songToPlay, rate, listening, left, &clipCache);
+    host->host.hostedToReset.clear();   // of a load that failed
     pointHostAt (host->host, songToPlay, rate, true);
     times.convert = lap();
     const auto handed = handOver (coreSong, error);
@@ -1736,6 +1750,19 @@ bool CorePlayback::load (const model::Song& songToPlay, juce::String& error, con
     carve_engine_load_times (engine, nullptr, &times.prepare, &times.replace);
     loadTimes = times;
     skipped = left;
+    host->host.resetHosted = false;
+    if (! host->host.hostedToReset.empty())
+    {
+        // Off the device for the moment it takes: nothing may be processing
+        // a plugin as it is reset. The song is where it was when it is back.
+        if (! suspended)
+            devices.removeAudioCallback (this);
+        for (const auto& hosted : host->host.hostedToReset)
+            hosted->clearSound();
+        host->host.hostedToReset.clear();
+        if (! suspended)
+            devices.addAudioCallback (this);
+    }
     return true;
 }
 
@@ -1749,6 +1776,12 @@ void CorePlayback::startOver()
     clipCache.clear();
     if (engine != nullptr)
         carve_engine_start_over (engine);
+}
+
+void CorePlayback::resetSound()
+{
+    startOver();
+    host->host.resetHosted = true;
 }
 
 void CorePlayback::play()

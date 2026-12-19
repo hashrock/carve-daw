@@ -234,6 +234,11 @@ fn replay(name: &str, trace: &Value) {
                 c.set_loop((a >= 0).then(|| (a as u64 * UNIT as u64, b as u64 * UNIT as u64))).unwrap();
             }
             "load" => r.load(state),
+            // MainComponent::resetSound.
+            "resetSound" => {
+                r.session.start_over();
+                r.load(state);
+            }
             // MainComponent::loadSong.
             "openDocument" => {
                 c.stop().unwrap();

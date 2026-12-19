@@ -158,6 +158,7 @@ private:
     // looping before the hands are back on the keys.
     void capturePlayed();
     void toggleTypingKeyboard();
+    void resetSound();
     void openGuide();
 
     // Every undo and redo in the app, which first put the live instruments'

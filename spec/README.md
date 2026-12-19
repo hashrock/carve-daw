@@ -292,7 +292,7 @@ carve-core の再生を、UI スレッドとオーディオスレッドの 2 つ
 
 ## Rust へのリプレイ
 
-`tests/traces/transport/` に `transportFixed` のトレース（ITF）を置いてある。ランダムなもの 24 本（40 ステップ）と、名前つきのシナリオ 7 本。`cargo test --release`（carve-core/src/player/trace_tests.rs の `transport_traces_replay_step_for_step_on_the_player`）が、各トレースのコマンドを本物の `Session`・`Controller`（キューの大きさはモデルと同じ 2）に送り、本物の `Player` でブロックを鳴らし、各ステップのあとでモデルの状態と比べる: backlog とキューの長さ、再生中か、位置、`Status::missing`、トラックごとに、最後のブロックで送られたイベント、`active`、残している離鍵、どの楽器を鳴らしているか（どのトラックのために、どの種類で、どの文書で作ったか）。
+`tests/traces/transport/` に `transportFixed` のトレース（ITF）を置いてある。ランダムなもの 24 本（40 ステップ）と、名前つきのシナリオ 8 本。`cargo test --release`（carve-core/src/player/trace_tests.rs の `transport_traces_replay_step_for_step_on_the_player`）が、各トレースのコマンドを本物の `Session`・`Controller`（キューの大きさはモデルと同じ 2）に送り、本物の `Player` でブロックを鳴らし、各ステップのあとでモデルの状態と比べる: backlog とキューの長さ、再生中か、位置、`Status::missing`、トラックごとに、最後のブロックで送られたイベント、`active`、残している離鍵、どの楽器を鳴らしているか（どのトラックのために、どの種類で、どの文書で作ったか）。
 
 1 単位は 256 サンプル（8192 Hz、960 bpm で半拍）。synth は testTone、singer は wavetable（種類が違うので、種類を変えると楽器を作り直す）。synth の音符はアプリと同じく MIDI のバイト列で、singer の音符はトリガーの代わりの SysEx で送る。楽器の中（何が鳴っているか）は比べず、送られたイベントを比べる。モデルの楽器はイベントから決まる。
 

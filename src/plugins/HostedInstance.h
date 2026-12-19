@@ -111,8 +111,15 @@ public:
     // A render's first block starts it over (set by addUser when offline).
     bool takeStartOverPending()  { return startOverPending.exchange (false); }
 
-    // At the next block: all notes off and the sustain pedal up, on every
-    // channel.
+    // Its voices and tails cleared at once, if it heeds being asked. Unlike
+    // reset, an Audio Unit too, which JUCE's reset does nothing to. Its state
+    // and knobs stay. Message thread, with nothing processing it: the plugin
+    // is switched off and on again.
+    void clearSound();
+
+    // At the next block, before anything else it is sent: told on every
+    // channel to let every note go, pedals up, bend centred and all sound
+    // off. Any thread.
     void panic()  { panicNeeded = true; }
 
     //==============================================================================

@@ -88,6 +88,7 @@ MainComponent::MainComponent (AudioDevices& devicesToUse)
     transportBar->onClearRecent = [this] { clearRecentSongs(); };
     transportBar->onOpenSampleSong = [this] (int index) { openSampleSong (index); };
     transportBar->onSettings = [this] { openSettings(); };
+    transportBar->onResetSound = [this] { resetSound(); };
     transportBar->onSoundLibrary = [this] { openSoundLibrary(); };
     transportBar->onAbout = [this] { if (onShowAbout) onShowAbout(); };
     transportBar->onNotices = [this] { if (onShowNotices) onShowNotices(); };
@@ -1226,6 +1227,24 @@ void MainComponent::toggleTypingKeyboard()
 
     showTransientMessage (typing.isEnabled() ? TRANS ("The computer keyboard plays notes (Cmd+K to stop)")
                                              : TRANS ("The computer keyboard is back to shortcuts"));
+}
+
+void MainComponent::resetSound()
+{
+    // For when something is stuck, whatever it is: nothing here trusts the
+    // instruments to let go. They and the effects are made again, which takes
+    // every voice, tail, pedal and bend with it, and the song, its undo
+    // history and the transport are left as they are.
+    midiInput->releaseAllKeys();
+    browser.stopPreview();
+
+    if (corePlayback != nullptr)
+        corePlayback->resetSound();
+
+    // Now rather than at the message loop's next turn. Suspended (an export
+    // running), it is silent already, and the song loaded after is reset.
+    reloadCorePlayback();
+    showTransientMessage (TRANS ("Sound reset"));
 }
 
 bool MainComponent::isTypingKeyboardOn() const
@@ -2597,6 +2616,7 @@ void MainComponent::perform (Action action)
         case Action::openMixer:         openMixer(); break;
         case Action::openPatternEditor: openPatternEditor(); break;
         case Action::toggleTypingKeyboard: toggleTypingKeyboard(); break;
+        case Action::resetSound:        resetSound(); break;
         case Action::openGuide:         openGuide(); break;
         case Action::checkForUpdates:   checkForUpdates (true); break;
         case Action::pluginManager:     openPluginManager(); break;
@@ -2652,6 +2672,11 @@ bool MainComponent::handleGlobalKey (const juce::KeyPress& key)
     if (key == juce::KeyPress ('k', juce::ModifierKeys::commandModifier, 0))
     {
         toggleTypingKeyboard();
+        return true;
+    }
+    if (key == juce::KeyPress ('.', juce::ModifierKeys::commandModifier, 0))
+    {
+        resetSound();
         return true;
     }
     if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier

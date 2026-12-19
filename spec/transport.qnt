@@ -7,7 +7,8 @@
 //                (Session::load: prepared against the version before it,
 //                Controller::replace), another document opened
 //                (MainComponent::loadSong: stop, Session::start_over, seek
-//                to 0, load), keys played live (Session::live), keys whose
+//                to 0, load), the sound reset (MainComponent::resetSound:
+//                Session::start_over, load), keys played live (Session::live), keys whose
 //                release never comes, and the UI timer (collect_garbage)
 //   queue        rtrb, COMMAND_CAPACITY slots (QCAP here, so it fills), and
 //                the Controller's backlog behind it (send, wait, flush)
@@ -523,6 +524,17 @@ module transport {
     }
   }
 
+  // MainComponent::resetSound: every key let go of as far as the UI is
+  // concerned, then the song loaded again taking over nothing. Whatever was
+  // stuck is made good by this, so nothing is lost any more (liveHeld).
+  action resetSound = all {
+    send([cmd("replace").with("arr", prepare(song, doc, [], false))]),
+    layout' = keysOf(song), hasLayout' = true,
+    song' = song, doc' = doc, dirty' = false, uiPlaying' = uiPlaying, uiLoop' = uiLoop, down' = Set(), lost' = Set(),
+    unchangedPlayer,
+    lastAction' = "resetSound",
+  }
+
   // Session::live: the track's index in the layout, if it has the track.
   def liveTo(id: int, k: int, on: bool): List[Cmd] = {
     val i = if (hasLayout) indexWhere(layout, x => x.id == id) else -1
@@ -584,7 +596,7 @@ module transport {
   // Weighted towards playing and editing while it plays, where the
   // take-overs are; a document opened stops it all.
   action step = any {
-    play, play, stop, seek, setLoop, edit, edit, load, load, openDocument,
+    play, play, stop, seek, setLoop, edit, edit, load, load, openDocument, resetSound,
     keyDown, keyUp, loseKey, collect,
     render(1), render(2), render(1), render(2), render(1), render(2),
   }
@@ -736,6 +748,15 @@ module transport {
       .then(loseKeyOn(0, 0, 1))
       .then(reopen).then(load).then(render(1)).then(collect).then(render(1))
 
+  // Everything sounds -- the song's note, a singer, a key whose release
+  // never came -- and the sound is reset while it plays.
+  run resetSoundScenario =
+    scenarioInit
+      .then(play).then(keyDownOn(0, 1)).then(render(1))
+      .then(loseKeyOn(0, 0, 1))
+      .expect(arr.tracks[0].inst.live == Set(1) and arr.tracks[1].inst.sung.size() == 1)
+      .then(resetSound).then(render(1))
+
   // The singer sings; stop.
   run stopSingerScenario =
     scenarioInit
@@ -782,6 +803,9 @@ module transportFixed {
   run droppedReleaseTest = droppedReleaseScenario.then(collect).then(render(1)).expect(arr.tracks[0].inst.live == Set() and holds)
   run droppedStopTest = droppedStopScenario.then(collect).then(render(1)).expect(not(playing) and holds)
   run reopenedTest = reopenedScenario.expect(arr.tracks[0].inst.live == Set() and holds)
+  run resetSoundTest = resetSoundScenario.expect(
+    playing and pos == 2 and arr.tracks.foldl(true, (ok, t) =>
+      ok and t.inst.clip == Set() and t.inst.live == Set() and t.inst.sung == Set()) and holds)
   run stopSingerTest = stopSingerScenario.expect(arr.tracks[1].inst.sung == Set() and holds)
   run twoEditsTest = twoEditsScenario.expect(arr.tracks[0].inst.kind == "singer" and holds)
   run editWhileSoundingTest = editWhileSoundingScenario.expect(

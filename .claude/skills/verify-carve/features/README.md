@@ -36,6 +36,7 @@
 - [再生と停止](./transport-playback.md): transport の再生・停止と、小節カウンター。
 - [Generator の追加と undo](./add-generator.md): 「+ Generator」のメニュー、未保存の印、取り消す。
 - [Mixer](./mixer.md): Mixer ウィンドウ、ミュート。
+- [発音をリセット](./reset-sound.md): ロゴメニュー、編集メニュー、⌘.
 
 ## まだ地図にない入口
 

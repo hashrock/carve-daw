@@ -60,3 +60,36 @@ fn an_edit_of_the_same_document_still_plays_on() {
     // sounding. A held key carries on through a load without `start_over`.
     assert!(stuck_key_after_reopening(false) > 0.01);
 }
+
+/// The song's note and a stuck key sound while it plays; the sound is reset
+/// (the app's Reset Sound: `start_over`, then the same song loaded).
+#[test]
+fn a_reset_silences_what_sounds_without_a_click_and_plays_on() {
+    let song = Song::from_json(
+        r#"{ "bpm": 120, "tail": 0, "tracks": [ { "id": "lead", "instrument": { "type": "testTone", "release": 0.001 },
+              "clips": [ { "start": 0, "length": 64, "notes": [ { "beat": 0, "length": 3, "note": 69 }, { "beat": 4, "length": 1, "note": 69 } ] } ] } ] }"#,
+    )
+    .unwrap();
+    let (c, mut p) = player::new(BLOCK);
+    let mut s = Session::new(c, RATE, BLOCK);
+    s.load(&song).unwrap();
+    s.controller().play().unwrap();
+    s.live("lead", 60, Some(0.8)).unwrap();
+    let before = run(&mut s, &mut p, 60 * BLOCK);
+    let biggest_step = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+
+    s.start_over();
+    s.load(&song).unwrap();
+    let at = s.controller().status().position();
+    // To beat 4 (2 s), where the next note starts.
+    let after = run(&mut s, &mut p, 2 * RATE as usize - 60 * BLOCK);
+    assert!(rms(&before[40 * BLOCK..]) > 0.01);
+    assert!(after[4 * BLOCK..].iter().all(|x| *x == 0.0), "something sounds on");
+    let mut seam = before[before.len() - BLOCK..].to_vec();
+    seam.extend(&after[..BLOCK]);
+    assert!(biggest_step(&seam) < 1.2 * biggest_step(&before), "a click: {} against {}", biggest_step(&seam), biggest_step(&before));
+
+    assert!(s.controller().status().is_playing());
+    assert_eq!(s.controller().status().position(), at + after.len() as u64);
+    assert!(rms(&run(&mut s, &mut p, 8192)) > 0.01, "the next note did not sound");
+}

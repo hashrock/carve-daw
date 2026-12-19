@@ -23,6 +23,7 @@
 #include "plugins/LiveShared.h"
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/PianoKernel.h"
+#include "plugins/PluginHost.h"
 #include "plugins/MasterAnalyzerKernel.h"
 #include "plugins/ReferencePlayerKernel.h"
 #include "sync/CoreRender.h"
@@ -30,6 +31,7 @@
 #include "sync/InstrumentTypes.h"
 #include "sync/RenderFile.h"
 #include "sync/SongPlugins.h"
+#include "sync/TempoMap.h"
 #include "ManualAudioDevice.h"
 #include "NativeEffectsCheck.h"
 
@@ -1205,6 +1207,190 @@ namespace
     }
 }
 
+namespace
+{
+    // An Apple Audio Unit, on every Mac: an external plugin the checks can
+    // count on. `identifier` as JUCE writes one ("Synths/aumu,dls ,appl").
+    std::optional<juce::PluginDescription> appleUnit ([[maybe_unused]] const juce::String& identifier)
+    {
+       #if JUCE_MAC && CARVE_PLUGIN_HOSTING
+        plugins::PluginHost::Ptr host;
+        for (auto* format : host->formats.getFormats())
+        {
+            juce::OwnedArray<juce::PluginDescription> found;
+            if (format->getName() == "AudioUnit")
+                format->findAllTypesForFile (found, "AudioUnit:" + identifier);
+            if (! found.isEmpty())
+                return *found[0];
+        }
+       #endif
+        return std::nullopt;
+    }
+
+    // Reset Sound (CorePlayback::resetSound, then the song loaded, as
+    // MainComponent::resetSound does): keys struck and never let go, into
+    // each instrument through a delay and a reverb, must be silent at once
+    // and play as ever after; and playing must play on to the next note.
+    int checkResetSound (ManualAudioDevices& rig)
+    {
+        int failures = 0;
+        std::cout << "The sound reset with notes stuck\n";
+
+        using G = model::Generator;
+        auto all = buildNativeInstrumentsStressSong (false);
+        const auto synth = appleUnit ("Synths/aumu,dls ,appl");
+        const auto reverb = appleUnit ("Effects/aufx,mrev,appl");
+        auto addHosted = [&] (const char* name, const char* type, bool withReverb)
+        {
+            auto generator = all.addGenerator (name, type, nullptr);
+            if (juce::String (type) == G::pluginType)
+                generator.setPlugin (*synth, nullptr);
+            if (withReverb)
+                generator.getEffectChain().addEffect (model::Effect::externalType, nullptr, nullptr).setPlugin (*reverb, nullptr);
+            auto pattern = generator.addPattern ("P", 3.0, nullptr);
+            for (const auto beat : { 0.0, 1.0, 2.5 })
+                pattern.addNote (beat, 0.5, 60, 110, nullptr);
+            all.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+        };
+        if (synth)
+            addHosted ("Apple's DLSMusicDevice", G::pluginType, false);
+        if (reverb)
+            addHosted ("Slate through Apple's AUMatrixReverb", G::synthType, true);
+
+        double slowest = 0.0;
+        const auto reset = [&slowest] (sync::CorePlayback& p, model::Song& s)
+        {
+            const auto started = juce::Time::getMillisecondCounterHiRes();
+            juce::String e;
+            p.resetSound();
+            p.load (s, e);
+            jassert (e.isEmpty());
+            slowest = std::max (slowest, juce::Time::getMillisecondCounterHiRes() - started);
+        };
+
+        for (size_t g = 0; g < all.getGenerators().size(); ++g)
+        {
+            model::Song song (all.state.createCopy());
+            auto generators = song.getGenerators();
+            auto generator = generators[g];
+            // A break of a file that is not there plays nothing to reset.
+            if (generator.isBreak() && ! generator.getBreakFile().existsAsFile())
+                continue;
+            for (size_t other = 0; other < generators.size(); ++other)
+                generators[other].setMuted (other != g, nullptr);
+            // The song's own effects out: filters automated nearly shut.
+            const bool apple = generator.getName().contains ("Apple");
+            if (auto chain = generator.getEffectChain(); ! apple)
+            {
+                for (const auto& effect : chain.getEffects())
+                    chain.removeEffect (effect, nullptr);
+                for (const auto* effect : { "delay", "reverb" })
+                    chain.addEffect (effect, nullptr, nullptr);
+            }
+
+            const auto id = generator.getId();
+            std::vector<int> keys;
+            for (const auto& note : generator.getPatterns()[0].getNotes())
+                if (note.getStart() < 0.5)
+                    keys.push_back (note.getPitch());
+            // The next note after the reset, on a key known to sound (not
+            // every pad of a kit does).
+            for (auto note : generator.getPatterns()[0].getNotes())
+                if (note.getStart() > 2.4)
+                    note.setPitch (keys.front(), nullptr);
+            auto strike = [&] (sync::CorePlayback& p)
+            {
+                for (const auto key : keys)
+                    p.playLive (id, key, 110);
+            };
+
+            const auto report = [&] (const juce::String& what, bool ok)
+            {
+                std::cout << "  " << (ok ? "ok    " : "FAILED") << " " << generator.getName() << ": " << what << "\n";
+                failures += ok ? 0 : 1;
+            };
+            const auto level = [] (const Pass& pass, int from, int to)
+            {
+                return pass.audio.getMagnitude (from * blockSize, (to - from) * blockSize);
+            };
+            const auto db = [] (float x) { return juce::String (toDb (x), 1); };
+
+            // Stopped. Four blocks (43 ms) are left for what was cut off to
+            // fall away.
+            constexpr int struckAt = 4, resetAt = 24, quietAt = resetAt + 4, againAt = 70, blocks = 90;
+            auto stuck = [&] (bool resets)
+            {
+                return play (rig, song, blocks, [&, resets] (int b, sync::CorePlayback& p, model::Song& s)
+                {
+                    if (b == struckAt || (b == againAt && resets))
+                        strike (p);
+                    if (b == resetAt && resets)
+                        reset (p, s);
+                }, false, false, true);
+            };
+            const auto left = stuck (false);
+            const auto cut = stuck (true);
+            const auto before = level (cut, struckAt, resetAt), leftOn = level (left, quietAt, againAt);
+            const auto quiet = level (cut, quietAt, againAt), again = level (cut, againAt, againAt + resetAt - struckAt);
+            report ("silent once reset (" + db (before) + " dBFS before, " + db (quiet) + " after; left alone, " + db (leftOn) + ")",
+                    left.error.isEmpty() && cut.error.isEmpty() && before > 1.0e-3f && leftOn > 1.0e-4f && quiet < 1.0e-5f);
+            report ("the same keys play again (" + db (again) + " dBFS)", again > before * 0.5f && (apple || again < before * 2.0f));   // DLSMusicDevice starts quiet
+
+            // The cut itself: no bigger a step than the sound made of its own.
+            float step = 0.0f, ownStep = 0.0f;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = struckAt * blockSize; i <= resetAt * blockSize; ++i)
+                {
+                    const auto size = std::abs (cut.audio.getSample (ch, i) - cut.audio.getSample (ch, i - 1));
+                    auto& most = i == resetAt * blockSize ? step : ownStep;
+                    most = std::max (most, size);
+                }
+            report ("no click where it is cut (a step of " + db (step) + " dBFS; its own, up to " + db (ownStep) + ")",
+                    step <= ownStep);
+
+            // Playing, between the notes on beats 1 and 2.5, keys stuck too.
+            const sync::TempoMap tempo (song);
+            const auto blockOf = [&] (double beats) { return (int) (tempo.secondsAt (beats) * sampleRate / blockSize); };
+            double endedAt = 0.0, plainEndedAt = 0.0;
+            bool stillPlaying = false;
+            auto rolling = [&] (bool resets, double& ended)
+            {
+                return play (rig, song, blockOf (3.0), [&, resets] (int b, sync::CorePlayback& p, model::Song& s)
+                {
+                    if (b == blockOf (1.0) && resets)
+                        strike (p);
+                    if (b == blockOf (1.7) && resets)
+                        reset (p, s);
+                    ended = p.getPosition();
+                    stillPlaying = p.isPlaying();
+                }, true, false, true);
+            };
+            const auto plain = rolling (false, plainEndedAt);
+            const auto played = rolling (true, endedAt);
+            const auto between = level (played, blockOf (1.7) + 4, blockOf (1.95));
+            const auto next = level (played, blockOf (2.5), blockOf (2.95)), plainNext = level (plain, blockOf (2.5), blockOf (2.95));
+            report ("playing, silent until the next note (" + db (between) + " dBFS), which sounds (" + db (next) + "; never reset, "
+                        + db (plainNext) + "), and the playhead goes on",
+                    played.error.isEmpty() && between < 1.0e-5f && next > 1.0e-3f && next > plainNext * 0.5f && stillPlaying
+                        && juce::exactlyEqual (endedAt, plainEndedAt));
+        }
+
+        // A whole song's worth.
+        for (int i = 0; i < model::sampleSongNames().size(); ++i)
+            play (rig, model::buildSampleSong (i), 60, [&] (int b, sync::CorePlayback& p, model::Song& s) { if (b == 40) reset (p, s); });
+        std::cout << "  the slowest reset, the sample songs' included, took " << juce::String (slowest, 1) << " ms\n";
+        return failures;
+    }
+}
+
+int runResetSoundCheck()
+{
+    ManualAudioDevices rig (sampleRate, blockSize);
+    const int failures = checkResetSound (rig);
+    std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
+    return failures;
+}
+
 int runNativeInstrumentsPlaybackCheck()
 {
     ManualAudioDevices rig (sampleRate, blockSize);
@@ -1237,6 +1423,7 @@ int runCorePlaybackCheck (const juce::File& songFile)
         references::save();
         failures += checkDucker (rig);
         failures += checkNativeInstruments (rig);
+        failures += checkResetSound (rig);
     }
     std::cout << (failures == 0 ? "all passed" : juce::String (failures) + " failed") << "\n";
     return failures;

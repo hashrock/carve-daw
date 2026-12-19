@@ -228,6 +228,9 @@ public:
     // them.
     std::function<void()> onSettings, onAbout, onNotices, onSoundLibrary;
 
+    // Reset Sound, in the logo menu: the only menu there is on the iPad.
+    std::function<void()> onResetSound;
+
     // Open Recent, in the logo menu. The names are asked for as the menu is
     // built rather than pushed in when they change, so the submenu can never
     // be stale; the index picked is an index into that same list.

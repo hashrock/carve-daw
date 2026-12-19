@@ -46,12 +46,14 @@ public:
     // to a window, which forwards it to MainComponent's global keys.
     bool keyPressed (const juce::KeyPress&, juce::Component* originator) override;
 
+    // Every key let go, the ones still held down included.
+    void releaseAll();
+
 private:
     void globalFocusChanged (juce::Component* focused) override;
     void timerCallback() override;
 
     void attachTo (juce::Component*);
-    void releaseAll();
 
     bool enabled = false;
     int homeNote = 60;

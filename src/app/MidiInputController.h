@@ -74,6 +74,10 @@ public:
 
     void setPatternMode (bool);
 
+    // Every key on every keyboard let go, whether or not its release ever
+    // comes: a note being recorded ends here. Keys struck after play as ever.
+    void releaseAllKeys();
+
     // The engine playing the song (carve-core's playback): keys sound
     // through it, and a recording follows its playhead.
     class OtherEngine
