@@ -1023,6 +1023,12 @@ void SpectrogramPreview::paintClashes (juce::Graphics& g, juce::Rectangle<float>
             for (int f = 0; f < clashes.frames; ++f)
             {
                 const auto* row = clashes.amount.data() + (size_t) f * (size_t) bands;
+                // Nothing for a little: what is lit is worth a look.
+                constexpr auto least = 0.25f;
+                const auto most = row[b] + (row[b + 1] - row[b]) * between;
+                if (most <= least)
+                    continue;
+
                 // Where in the band the sound is, not the whole width of it:
                 // in the lows a band is as wide as a string's whole octave.
                 const auto at = std::clamp ((double) hz / binHz, 0.0, (double) after.numBins - 1.001);
@@ -1031,14 +1037,13 @@ void SpectrogramPreview::paintClashes (juce::Graphics& g, juce::Rectangle<float>
                     const auto* bins = s2.power.data() + (size_t) f * (size_t) s2.numBins;
                     const auto from = (int) std::max (0.0, at - 0.5 * erbHz (hz) / binHz);
                     const auto to = (int) std::min ((double) s2.numBins - 1.0, at + 0.5 * erbHz (hz) / binHz);
-                    const auto most = *std::max_element (bins + from, bins + to + 1);
+                    const auto peak = *std::max_element (bins + from, bins + to + 1);
                     const auto here = bins[(int) at] + (bins[(int) at + 1] - bins[(int) at]) * (float) (at - std::floor (at));
-                    return most > 0.0f ? here / most : 0.0f;
+                    return peak > 0.0f ? here / peak : 0.0f;
                 };
                 const auto presence = std::sqrt (std::max (peakNear (after), peakNear (beside)));
-                const auto amount = (row[b] + (row[b + 1] - row[b]) * between) * std::min (1.0f, presence * 1.6f);
-                // Nothing for a little: what is lit is worth a look.
-                pixels.setPixelColour (x, f, clashColour.withAlpha (0.85f * juce::jlimit (0.0f, 1.0f, (amount - 0.25f) / 0.6f)));
+                const auto amount = most * std::min (1.0f, presence * 1.6f);
+                pixels.setPixelColour (x, f, clashColour.withAlpha (0.85f * juce::jlimit (0.0f, 1.0f, (amount - least) / 0.6f)));
             }
         }
     }

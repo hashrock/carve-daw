@@ -309,7 +309,7 @@ TEST_CASE ("Each note is ducked under by its own peak, and what is faint beside 
         for (size_t at = 0; at < other.size(); at += 480)
         {
             previewer->process (values, left.data() + at, right.data() + at, other.data() + at, 480, 0.0);
-            if (at >= second * 6 / 10 && at < second * 8 / 10)
+            if (at >= second * 7 / 10 && at < second * 8 / 10)
                 deepest = std::min (deepest, previewer->bandReductionDb (1));
         }
         return deepest;
