@@ -213,7 +213,8 @@ public:
     SpectrogramPreview (std::shared_ptr<EffectPreviewFeed>, std::unique_ptr<plugins::EffectPreviewer>);
 
     // How long the EQ runs before what is drawn, so its filters have settled.
-    static constexpr double warmUpSeconds = 0.5;
+    // With a sidechain, also so a ducking band has heard how loud it gets.
+    static constexpr double warmUpSeconds = 0.5, sidechainWarmUpSeconds = 2.0;
     static constexpr int numBins = 2048;
     // The rows (frames across the bar) and each frame's window: 128 ms at
     // the preview's 32 kHz, so bins every 7.8 Hz and a bass's notes stand
@@ -340,6 +341,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override  { refresh(); }
     void refresh();
 
+    const plugins::EffectPreviewKind kind;
     std::unique_ptr<juce::Component> graph;
     std::shared_ptr<EffectPreviewFeed> source;
     juce::Label overlayLabel;

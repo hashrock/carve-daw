@@ -183,7 +183,8 @@ EffectPreviewSource::Span EffectPreviewSource::neededHere (double playhead) cons
         return { std::max (0.0, window.fromSeconds - plugins::dynamicsWarmUpSeconds), window.toSeconds + neededAhead };
     }
     const auto bar = plugins::beatWindowAt (*this, playhead, 1);
-    return { std::max (0.0, bar.fromSeconds - SpectrogramPreview::warmUpSeconds), bar.toSeconds + neededAhead };
+    const auto warmUp = getSidechainSource().isEmpty() ? SpectrogramPreview::warmUpSeconds : SpectrogramPreview::sidechainWarmUpSeconds;
+    return { std::max (0.0, bar.fromSeconds - warmUp), bar.toSeconds + neededAhead };
 }
 
 EffectPreviewSource::Span EffectPreviewSource::renderedHere (double playhead) const

@@ -109,7 +109,7 @@ namespace
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
               S::none },
             { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,
-              S::none, nullptr, nullptr, nullptr,
+              S::audio, nullptr, nullptr, nullptr,
               EffectPreviewKind::spectrum, &previewerOf<EqualiserKernel> },
             { StereoImagerPlugin::xmlTypeName, "Stereo Imager", "Imager", nullptr, nullptr,
               S::none },

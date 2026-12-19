@@ -58,9 +58,20 @@ public:
     static constexpr int numBands = 4;
     static constexpr float deepestRange = -24.0f;
 
-    // How far over the threshold the other track takes a band all the way to
-    // its range; less far over, less far down.
-    static constexpr float fullRangeOverDb = 12.0f;
+    // A band is down while a sound of the other track is near its own peak
+    // there: all the way within the first of these under that, not at all
+    // past the second. Against that rather than a fixed level, because a
+    // level that lets go of one kick's tail holds another's to the next beat
+    // and misses a third, and is another for every place a band is moved to.
+    static constexpr double fullWithinDb = 3.0, goneByDb = 12.0;
+    // A sound is a new one, with a peak of its own, once it has risen by this
+    // from where the last had sunk to: a quiet note after a loud one is
+    // ducked under as well.
+    static constexpr double newByDb = 6.0;
+    // But one whose peak is this far under the loudest there lately counts
+    // for less, and past the second for nothing: what little a hi-hat has in
+    // a kick's band. The threshold says what is too quiet to mind at all.
+    static constexpr double faintFromDb = 18.0, faintByDb = 30.0;
 
     struct Shared
     {
@@ -131,13 +142,15 @@ private:
     Coefficients bands[numBands];
     float z1[numBands][2] {}, z2[numBands][2] {};
 
-    // A band's ducking: the detector's filter and its envelope (a power),
+    // A band's ducking: the detector's filter, its envelope, the
+    // peak of the sound it is hearing and the lowest since, and the loudest
+    // there has lately been (powers),
     // how far down the band is (dB, zero or more), and the filter that takes
     // it there, a channel each.
     struct Duck
     {
         bool running = false;
-        double heard1 = 0.0, heard2 = 0.0, envelope = 0.0, reduction = 0.0;
+        double heard1[2] {}, heard2[2] {}, envelope = 0.0, peak = 0.0, lowest = 0.0, loudest = 0.0, reduction = 0.0;
         double s1[2] {}, s2[2] {};
     };
     Duck ducks[numBands];

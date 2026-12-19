@@ -75,8 +75,31 @@ void EqualiserGraph::setSpectrogram (std::unique_ptr<SpectrogramPreview> preview
     refresh();
 }
 
+void EqualiserGraph::matchTracks()
+{
+    if (settings.feed == nullptr || ! settings.feed->canHaveSidechain())
+        return;
+
+    auto& feed = *settings.feed;
+    const auto ducking = anyDucks();
+    const auto beside = feed.getOverlay(), heard = feed.getSidechainSource();
+    if (ducking && beside != heard)
+    {
+        // Picked by the user since, or a band switched on with a track there
+        // and none heard: that is the one. Otherwise the song has it (an
+        // undo, a window opened on a band that ducks).
+        const auto picked = matchedDucking && beside != matchedOverlay;
+        if (! ((picked || (heard.isEmpty() && beside.isNotEmpty())) && feed.setSidechainSource (beside, picked)))
+            feed.setOverlay (heard);
+    }
+    matchedDucking = ducking;
+    matchedOverlay = feed.getOverlay();
+}
+
 void EqualiserGraph::refresh()
 {
+    if (isUsable())
+        matchTracks();
     if (spectrogram != nullptr && settings.values != nullptr)
         spectrogram->update (settings.values());
     repaint();
@@ -149,6 +172,14 @@ bool EqualiserGraph::ducks (int band) const
 {
     const auto& duck = settings.bands[(size_t) band].duck;
     return duck && duck.value() >= 0.5f;
+}
+
+bool EqualiserGraph::anyDucks() const
+{
+    for (int i = 0; i < (int) settings.bands.size(); ++i)
+        if (ducks (i))
+            return true;
+    return false;
 }
 
 juce::Point<float> EqualiserGraph::rangePosition (int band) const
@@ -508,13 +539,12 @@ void EqualiserGraph::paintStrips (juce::Graphics& g)
         paintStrip (shown.band, true);
 
     // Ducking, with nothing to duck under.
-    auto any = false;
-    for (int i = 0; i < (int) settings.bands.size(); ++i)
-        any = any || ducks (i);
-    if (any && ! spectrogram->hasSidechain())
+    if (anyDucks() && ! spectrogram->hasSidechain())
     {
         g.setFont (uiFont (fonts::small));
-        const auto words = TRANS ("Pick the track to duck under in Overlay");
+        const auto words = settings.feed != nullptr && settings.feed->canHaveSidechain()
+                               ? TRANS ("Pick the track to duck under in Overlay")
+                               : TRANS ("Duck works on a track, not on a group, a return or the master");
         const auto width = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), words) + 14.0f;
         const auto box = juce::Rectangle<float> (width, 18.0f).withCentre ({ panel.getCentreX(), panel.getBottom() - 14.0f });
         g.setColour (background.withAlpha (0.88f));
@@ -614,9 +644,15 @@ void EqualiserGraph::mouseDown (const juce::MouseEvent& e)
         auto& duck = settings.bands[(size_t) grab.band].duck;
         if (duck.beginGesture != nullptr)
             duck.beginGesture();
+        const auto first = ! anyDucks();
         duck.setValue (ducks (grab.band) ? 0.0f : 1.0f);
         if (duck.endGesture != nullptr)
             duck.endGesture();
+        // The first to duck does so under the track beside it, in the one
+        // undo step with the switch.
+        if (first && settings.feed != nullptr && settings.feed->getOverlay().isNotEmpty()
+            && settings.feed->getOverlay() != settings.feed->getSidechainSource())
+            settings.feed->setSidechainSource (settings.feed->getOverlay(), false);
         refresh();
         return;
     }

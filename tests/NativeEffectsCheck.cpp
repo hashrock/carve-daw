@@ -14,6 +14,7 @@
 #include "model/DemoSong.h"
 #include "model/SampleSongs.h"
 #include "model/SongModel.h"
+#include "kernels/effects/Equaliser.h"
 #include "kernels/wavetable/WavetableParams.h"
 #include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/GabberKickPlugin.h"
@@ -103,7 +104,18 @@ namespace
                 auto effect = generators[g].getEffectChain().addEffect (type, nullptr, nullptr);
                 automate (generators[g], effect, salt++);
                 // The compressor hears another track (its trigger on).
-                if (plugins::findBuiltEffectDescriptor (type)->sidechain == plugins::EffectSidechain::audio)
+                if (const auto* row = plugins::findBuiltEffectDescriptor (type); row->picksSidechainOnPicture())
+                {
+                    // The EQ ducks under it, a shelf and a peak.
+                    using Eq = kernels::effects::Equaliser;
+                    auto state = plugins::newEffectState (type);
+                    for (const int band : { 0, 1 })
+                        state.setProperty (Eq::parameters[(size_t) Eq::duckParameter (band, Eq::duckOn)].property, 1.0f, nullptr);
+                    state.setProperty (Eq::parameters[Eq::midFreq1].property, 400.0f, nullptr);
+                    effect.setInternalState (state, nullptr);
+                    effect.setDuckSourceId (generators[1].getId(), nullptr);
+                }
+                else if (row->sidechain == plugins::EffectSidechain::audio)
                     effect.setSidechainSourceId (generators[1].getId(), nullptr);
             }
 

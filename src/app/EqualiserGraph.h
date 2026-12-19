@@ -8,6 +8,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "EffectPreviewFeed.h"
 #include "EffectPreviewGraphs.h"
 
 namespace carve::app
@@ -34,6 +35,9 @@ struct EqualiserSettings
     std::function<double()> sampleRate;
     // False once the effect has left the song: nothing above is called then.
     std::function<bool()> isAvailable;
+    // Where the track beside it, which is what the bands duck under, is
+    // picked. Null: nothing ducks.
+    std::shared_ptr<EffectPreviewFeed> feed;
 };
 
 //==============================================================================
@@ -59,6 +63,11 @@ struct EqualiserSettings
 // down it goes: dragged up and down for that. The curve shows the band where
 // the playhead is, over the most it goes down here, shaded; the spectrogram,
 // in the strip, when it does.
+//
+// The track they duck under is the one beside it, picked once: in the strip
+// over the picture. While no band ducks, picking one is only looking, and the
+// song is not touched; once one does, the track beside it is the effect's
+// sidechain in the song, and picking another moves that.
 //
 // Without a preview (setSpectrogram) it is the curve alone.
 class EqualiserGraph : public juce::Component,
@@ -117,6 +126,10 @@ private:
     juce::Point<float> rangePosition (int band) const;
     juce::Rectangle<float> duckSwitchArea (int band) const;
     bool ducks (int band) const;
+    bool anyDucks() const;
+    // Keeps the track beside it and the one the song says it hears the same
+    // while a band ducks.
+    void matchTracks();
 
     // A strip across the spectrogram, in pixels: where its centre and its two
     // edges are, and where those are taken hold of (the edges' apart from the
@@ -143,6 +156,10 @@ private:
 
     EqualiserSettings settings;
     std::unique_ptr<SpectrogramPreview> spectrogram;
+
+    // As matchTracks last found them, to tell the user's pick from an undo.
+    juce::String matchedOverlay;
+    bool matchedDucking = false;
 
     Grab hovered, dragged;
     // Where a drag started, and what it moves from: the pointer's way is

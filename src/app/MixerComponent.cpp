@@ -1383,7 +1383,20 @@ EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId
                 song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
                 effectId, juce::String(), row->preview,
                 [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); },
-                [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; } });
+                [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; },
+                row->picksSidechainOnPicture() && song.findGenerator (ownerId)
+                    ? [this, ownerId, effectId] (const juce::String& sourceId, bool ownUndoStep)
+                      {
+                          auto e = findEffect (effectId);
+                          const auto heard = song.findGenerator (sourceId);
+                          if (! e || (sourceId.isNotEmpty() && (sourceId == ownerId || ! heard || ! heard->makesSound())))
+                              return false;
+                          if (ownUndoStep)
+                              undoManager.beginNewTransaction();
+                          e->setDuckSourceId (sourceId, &undoManager);
+                          return true;
+                      }
+                    : std::function<bool (const juce::String&, bool)>() });
 
     return context;
 }
@@ -1440,7 +1453,7 @@ void MixerComponent::openEffectEditor (const juce::String& ownerId, const juce::
                                     makeGraphContext (ownerId, effectId), std::nullopt };
         const auto sidechain = row->sidechain;
 
-        if (sidechain == plugins::EffectSidechain::audio)
+        if (sidechain == plugins::EffectSidechain::audio && ! row->picksSidechainOnPicture())
         {
             if (auto generator = song.findGenerator (ownerId))
             {

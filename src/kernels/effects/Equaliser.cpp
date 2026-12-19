@@ -104,6 +104,13 @@ namespace
     // note's own waves.
     constexpr double holdMs = 20.0;
 
+    // How fast the loudest it has heard is forgotten: slowly beside a hit's
+    // own decay, yet a quieter verse is ducked under in a bar or so.
+    constexpr double forgetDbPerSecond = 12.0;
+
+    // Over the threshold by this, a sound counts in full.
+    constexpr double thresholdFadeDb = 6.0;
+
     // Less than this off a band on its way back is none.
     constexpr double restingDb = 1.0e-4;
 
@@ -118,13 +125,11 @@ namespace
     { gainId, gainProperty, gainName, minGain, maxGain, 0.0f, 1.0f, 0.0f, dbText, plainValue },                                    \
     { qId, qProperty, qName, minQ, maxQ, 0.0f, 0.5f, 0.5f, qText, plainValue }
 
-// A band's ducking, off until it is asked for. The thresholds go
-// down as music does towards the top, under what a kick has at the bottom and
-// a voice or a lead further up, so turning it on is heard.
-#define CARVE_EQ_DUCK(id, property, name, threshold)                                                                              \
+// A band's ducking, off until it is asked for.
+#define CARVE_EQ_DUCK(id, property, name)                                                                                         \
     { id " duck", property "Duck", NEEDS_TRANS (name " duck"), 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, onText, onValue },                     \
     { id " duck range", property "DuckRange", NEEDS_TRANS (name " duck range"), deepestRange, 0.0f, 0.0f, 1.0f, -9.0f, dbText, plainValue }, \
-    { id " duck threshold", property "DuckThreshold", NEEDS_TRANS (name " duck threshold"), -60.0f, 0.0f, 0.0f, 1.0f, threshold, dbText, plainValue }
+    { id " duck threshold", property "DuckThreshold", NEEDS_TRANS (name " duck threshold"), -60.0f, 0.0f, 0.0f, 1.0f, -48.0f, dbText, plainValue }
 
 // tracktion's ids (which automation lanes name), properties and defaults.
 const std::array<ParameterInfo, Equaliser::numParameters> Equaliser::parameters {{
@@ -136,12 +141,12 @@ const std::array<ParameterInfo, Equaliser::numParameters> Equaliser::parameters 
                    NEEDS_TRANS ("Mid freq 2"), NEEDS_TRANS ("Mid gain 2"), NEEDS_TRANS ("Mid Q 2"), 5000.0f),
     CARVE_EQ_BAND ("High-pass freq", "High-pass gain", "High-pass Q", "hiFreq", "hiGain", "hiQ",
                    NEEDS_TRANS ("High-shelf freq"), NEEDS_TRANS ("High-shelf gain"), NEEDS_TRANS ("High-shelf Q"), 17000.0f),
-    CARVE_EQ_DUCK ("Low", "lo", "Low", -24.0f),
-    CARVE_EQ_DUCK ("Mid 1", "mid1", "Mid 1", -36.0f),
-    CARVE_EQ_DUCK ("Mid 2", "mid2", "Mid 2", -36.0f),
-    CARVE_EQ_DUCK ("High", "hi", "High", -42.0f),
+    CARVE_EQ_DUCK ("Low", "lo", "Low"),
+    CARVE_EQ_DUCK ("Mid 1", "mid1", "Mid 1"),
+    CARVE_EQ_DUCK ("Mid 2", "mid2", "Mid 2"),
+    CARVE_EQ_DUCK ("High", "hi", "High"),
     { "Duck attack", "duckAttackMs", NEEDS_TRANS ("Duck attack"), 0.5f, 100.0f, 0.0f, 0.4f, 5.0f, msText, plainValue },
-    { "Duck release", "duckReleaseMs", NEEDS_TRANS ("Duck release"), 10.0f, 1000.0f, 0.0f, 0.4f, 120.0f, msText, plainValue },
+    { "Duck release", "duckReleaseMs", NEEDS_TRANS ("Duck release"), 10.0f, 1000.0f, 0.0f, 0.4f, 80.0f, msText, plainValue },
 }};
 
 #undef CARVE_EQ_BAND
@@ -280,6 +285,8 @@ void Equaliser::duck (int band, const ProcessBlock& block, const float* trigger)
     const auto thresholdDb = (double) p[(size_t) duckParameter (band, duckThreshold)];
     const auto thresholdPower = std::pow (10.0, thresholdDb * 0.1);
     const auto hold = perSample (holdMs, sampleRate);
+    const auto forget = std::pow (10.0, -0.1 * forgetDbPerSecond / sampleRate);
+    const auto isNew = std::pow (10.0, 0.1 * newByDb);
     const auto rise = perSample ((double) p[duckAttack], sampleRate);
     const auto fall = perSample ((double) p[duckRelease], sampleRate);
     const auto numChannels = juce::jmin (2, block.numChannels);
@@ -292,18 +299,36 @@ void Equaliser::duck (int band, const ProcessBlock& block, const float* trigger)
 
         if (on)
         {
-            const auto x = (double) trigger[i];
-            const auto v3 = x - d.heard2;
-            const auto v1 = heardA1 * d.heard1 + heardA2 * v3;
-            const auto v2 = d.heard2 + warped * v1;
-            d.heard1 = 2.0 * v1 - d.heard1;
-            d.heard2 = 2.0 * v2 - d.heard2;
-
-            const auto heard = shape == Shape::peak ? heardK * v1 : shape == Shape::lowShelf ? v2 : x - heardK * v1 - v2;
+            // Twice through: once would let in enough of what sounds far
+            // from the band to pass for something there.
+            auto heard = (double) trigger[i];
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                const auto v3 = heard - d.heard2[pass];
+                const auto v1 = heardA1 * d.heard1[pass] + heardA2 * v3;
+                const auto v2 = d.heard2[pass] + warped * v1;
+                d.heard1[pass] = 2.0 * v1 - d.heard1[pass];
+                d.heard2[pass] = 2.0 * v2 - d.heard2[pass];
+                heard = shape == Shape::peak ? heardK * v1 : shape == Shape::lowShelf ? v2 : heard - heardK * v1 - v2;
+            }
             d.envelope = juce::jmax (heard * heard, d.envelope * hold);
 
+            d.loudest = juce::jmax (d.envelope, d.loudest * forget);
+            if (d.envelope > d.lowest * isNew)
+                d.peak = d.lowest = d.envelope;
+            d.peak = juce::jmax (d.peak, d.envelope);
+            d.lowest = juce::jmin (d.lowest, d.envelope);
+
             if (d.envelope > thresholdPower)
-                target = depth * juce::jmin (1.0, (10.0 * std::log10 (d.envelope) - thresholdDb) / (double) fullRangeOverDb);
+            {
+                const auto level = 10.0 * std::log10 (d.envelope);
+                const auto peak = 10.0 * std::log10 (d.peak);
+                const auto under = peak - level;
+                const auto faint = 10.0 * std::log10 (d.loudest) - peak;
+                target = depth * juce::jlimit (0.0, 1.0, (goneByDb - under) / (goneByDb - fullWithinDb))
+                               * juce::jlimit (0.0, 1.0, (faintByDb - faint) / (faintByDb - faintFromDb))
+                               * juce::jmin (1.0, (level - thresholdDb) / thresholdFadeDb);
+            }
         }
 
         d.reduction = target + (target > d.reduction ? rise : fall) * (d.reduction - target);

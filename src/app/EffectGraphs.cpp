@@ -463,6 +463,7 @@ namespace
         settings.values = valuesOf (target);
         settings.sampleRate = [] { return AudioDevices::currentSampleRate(); };
         settings.isAvailable = [target] { return target->isInSong(); };
+        settings.feed = context.preview;
 
         auto graph = std::make_unique<EqualiserGraph> (std::move (settings));
         const auto* row = plugins::findBuiltEffectDescriptor (ref.state["type"].toString());

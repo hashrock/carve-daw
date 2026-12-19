@@ -1716,6 +1716,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/EffectPreviewTests.cpp
         # The EQ's picture on its own, dragged (EqualiserGraphTests.cpp).
         tests/EqualiserGraphTests.cpp tests/BusCompressorWindowTests.cpp
+        tests/EqualiserDuckTests.cpp
         tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
         src/app/EqualiserGraph.cpp

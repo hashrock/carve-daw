@@ -293,10 +293,23 @@ ClashMap clashesOf (const Spectrogram& one, const Spectrogram& other, double bin
     { return std::max (clashFloorDb, *std::max_element (levels.begin(), levels.end()) - clashUnderLoudestDb); };
     const auto floorA = floorOf (a), floorB = floorOf (b);
 
+    // Which is the louder is asked of the stretch around a band: on the edge
+    // of one, a sound that covers the other there looks as quiet as it.
+    const auto around = [&] (const std::vector<float>& levels, size_t i)
+    {
+        const auto at = i % bands.size();
+        auto most = levels[i];
+        if (at > 0)
+            most = std::max (most, levels[i - 1]);
+        if (at + 1 < bands.size())
+            most = std::max (most, levels[i + 1]);
+        return most;
+    };
+
     map.amount.reserve (a.size());
     for (size_t i = 0; i < a.size(); ++i)
         map.amount.push_back (smoothStep (floorA, floorA + clashFadeDb, a[i]) * smoothStep (floorB, floorB + clashFadeDb, b[i])
-                              * (1.0f - smoothStep (clashNearDb, clashFarDb, std::abs (a[i] - b[i]))));
+                              * (1.0f - smoothStep (clashNearDb, clashFarDb, std::abs (around (a, i) - around (b, i)))));
     return map;
 }
 

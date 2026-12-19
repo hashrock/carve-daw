@@ -554,15 +554,17 @@ public:
     // pumps to -- so that deleting or copying a generator treats both kinds of
     // key alike. Set a Ducker's through Song::setDuckerTrigger, which only
     // takes a Kick Designer.
-    juce::String getSidechainSourceId() const  { return state[ids::sidechainSource]; }
-
-    void setSidechainSourceId (const juce::String& generatorId, juce::UndoManager* um)
+    //
+    // What an EQ ducks under (setDuckSourceId) is one as well, kept under a
+    // name of its own: versions before it would wire a sidechainSource into
+    // the two inputs their EQ has, and play the other track through it.
+    juce::String getSidechainSourceId() const
     {
-        if (generatorId.isEmpty())
-            state.removeProperty (ids::sidechainSource, um);
-        else
-            state.setProperty (ids::sidechainSource, generatorId, um);
+        return state.hasProperty (ids::duckSource) ? state[ids::duckSource] : state[ids::sidechainSource];
     }
+
+    void setSidechainSourceId (const juce::String& generatorId, juce::UndoManager* um)  { setSource (ids::sidechainSource, generatorId, um); }
+    void setDuckSourceId (const juce::String& generatorId, juce::UndoManager* um)  { setSource (ids::duckSource, generatorId, um); }
 
     // For an external effect: which plugin, and its last captured state.
     void setPlugin (const juce::PluginDescription&, juce::UndoManager*);
@@ -577,6 +579,17 @@ public:
     void setInternalState (const juce::ValueTree& pluginState, juce::UndoManager*);
 
     juce::ValueTree state;
+
+private:
+    // One effect hears one track, so whichever name it was kept under goes.
+    void setSource (const juce::Identifier& kind, const juce::String& generatorId, juce::UndoManager* um)
+    {
+        for (const auto& name : { ids::sidechainSource, ids::duckSource })
+            if (name != kind || generatorId.isEmpty())
+                state.removeProperty (name, um);
+        if (generatorId.isNotEmpty())
+            state.setProperty (kind, generatorId, um);
+    }
 };
 
 // An insert chain: the EFFECTS list of whatever owns it. A generator, a group,

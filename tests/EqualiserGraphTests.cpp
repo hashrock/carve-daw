@@ -18,11 +18,49 @@ using Kernel = kernels::effects::Equaliser;
 
 namespace
 {
+    // Tracks to show beside it; the one it hears kept as the song keeps it.
+    class Feed : public app::EffectPreviewFeed
+    {
+    public:
+        Feed (juce::ValueTree s, juce::UndoManager& um) : state (std::move (s)), undo (um) {}
+
+        std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return nullptr; }
+        int getGeneration() const override  { return 0; }
+        double getPlayheadSeconds() const override  { return 0.0; }
+        std::vector<std::pair<juce::String, juce::String>> getTracks() const override  { return { { "kick", "Kick" }, { "pad", "Pad" }, { "self", "Self" } }; }
+        juce::String getOverlay() const override  { return overlay; }
+        void setOverlay (const juce::String& id) override  { overlay = id; }
+        juce::String getSidechainSource() const override  { return state["source"].toString(); }
+        bool canHaveSidechain() const override  { return true; }
+        bool setSidechainSource (const juce::String& id, bool ownUndoStep) override
+        {
+            if (id == "self")
+                return false;
+            if (ownUndoStep)
+                undo.beginNewTransaction();
+            if (id.isEmpty())
+                state.removeProperty ("source", &undo);
+            else
+                state.setProperty ("source", id, &undo);
+            return true;
+        }
+        juce::String getStatus() const override  { return {}; }
+        double beatAt (double s) const override  { return s * 2.0; }
+        double secondsAt (double b) const override  { return b * 0.5; }
+        Bar barAt (double b) const override  { return { (int) (b / 4.0), std::floor (b / 4.0) * 4.0, 4.0 }; }
+
+    private:
+        juce::ValueTree state;
+        juce::UndoManager& undo;
+        juce::String overlay;
+    };
+
     struct Window
     {
         juce::ValueTree state { "PLUGIN" };
         juce::UndoManager undo;
         std::vector<std::shared_ptr<plugins::Parameter>> parameters;
+        std::shared_ptr<Feed> feed = std::make_shared<Feed> (state, undo);
         std::unique_ptr<app::EqualiserGraph> graph;
 
         Window()
@@ -48,7 +86,10 @@ namespace
                 return h;
             };
             for (size_t i = 0; i < settings.bands.size(); ++i)
-                settings.bands[i] = { handle (i * 3), handle (i * 3 + 1), handle (i * 3 + 2) };
+                settings.bands[i] = { handle (i * 3), handle (i * 3 + 1), handle (i * 3 + 2),
+                                      handle ((size_t) Kernel::duckParameter ((int) i, Kernel::duckOn)),
+                                      handle ((size_t) Kernel::duckParameter ((int) i, Kernel::duckRange)) };
+            settings.feed = feed;
             settings.values = [this]
             {
                 std::vector<float> values;
@@ -160,4 +201,86 @@ TEST_CASE ("A double-click flattens an EQ band, and the hand still down does not
     CHECK (juce::exactlyEqual (w.get (Kernel::midGain1), 0.0f));
     CHECK (w.undo.undo());
     CHECK (juce::exactlyEqual (w.get (Kernel::midGain1), 9.0f));
+}
+
+namespace
+{
+    // The switch under the band's number, at the top of the spectrogram.
+    juce::Point<float> duckSwitchOf (const Window& w, int band)
+    {
+        return { w.xOf (w.get (band * 3)), 226.0f };
+    }
+
+    void press (Window& w, juce::Point<float> at)
+    {
+        w.graph->mouseDown (w.event (at, at));
+        w.graph->mouseUp (w.event (at, at));
+    }
+
+    // As the window's timer would.
+    void tick (Window& w)  { juce::ignoreUnused (w); juce::Thread::sleep (60); juce::Timer::callPendingTimersSynchronously(); }
+}
+
+TEST_CASE ("Duck pressed on an EQ band has it duck under the track beside it, as one undo", "[eq-graph]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    Window w;
+    const auto before = w.state.createCopy();
+    const auto on = Kernel::duckParameter (1, Kernel::duckOn);
+
+    // Only looking: the song is not touched.
+    w.feed->setOverlay ("kick");
+    tick (w);
+    CHECK (w.state.isEquivalentTo (before));
+    CHECK_FALSE (w.undo.canUndo());
+
+    press (w, duckSwitchOf (w, 1));
+    CHECK (w.get (on) >= 0.5f);
+    CHECK (w.feed->getSidechainSource() == "kick");
+    CHECK (juce::exactlyEqual (w.get (Kernel::midFreq1), 3000.0f));
+
+    CHECK (w.undo.undo());
+    CHECK (w.state.isEquivalentTo (before));
+    CHECK_FALSE (w.undo.canUndo());
+    CHECK (w.undo.redo());
+    CHECK (w.feed->getSidechainSource() == "kick");
+}
+
+TEST_CASE ("While an EQ band ducks, the track beside it and the one it hears are one", "[eq-graph]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    Window w;
+    w.feed->setOverlay ("kick");
+    press (w, duckSwitchOf (w, 1));
+    const auto tickUntil = [&w] (auto&& done) { for (int i = 0; i < 100 && ! done(); ++i) tick (w); return done(); };
+
+    w.feed->setOverlay ("pad");
+    CHECK (tickUntil ([&] { return w.feed->getSidechainSource() == "pad"; }));
+
+    // Undone, the picture goes back with the song rather than the other way.
+    CHECK (w.undo.undo());
+    CHECK (tickUntil ([&] { return w.feed->getOverlay() == "kick"; }));
+    CHECK (w.feed->getSidechainSource() == "kick");
+    CHECK (w.undo.canRedo());
+
+    // One it may not hear does not stay picked.
+    w.feed->setOverlay ("self");
+    CHECK (tickUntil ([&] { return w.feed->getOverlay() == "kick"; }));
+    CHECK (w.feed->getSidechainSource() == "kick");
+}
+
+TEST_CASE ("The handle under a ducking EQ band is how far down it goes", "[eq-graph]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    Window w;
+    press (w, duckSwitchOf (w, 1));
+    const auto range = Kernel::duckParameter (1, Kernel::duckRange);
+    const auto perDb = (Window::onZeroLine - 6.0f) / Kernel::maxGain;
+    const auto was = w.get (range);
+    w.drag ({ w.xOf (3000.0), Window::onZeroLine - was * perDb }, { 30.0f, 6.0f * perDb });
+    CHECK (std::abs (w.get (range) - (was - 6.0f)) < 0.6f);
+    CHECK (juce::exactlyEqual (w.get (Kernel::midFreq1), 3000.0f));
+    CHECK (juce::exactlyEqual (w.get (Kernel::midGain1), 0.0f));
+    CHECK (w.undo.undo());
+    CHECK (juce::exactlyEqual (w.get (range), was));
 }

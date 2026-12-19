@@ -36,6 +36,17 @@ public:
     virtual void setOverlay (const juce::String& generatorId) = 0;
     virtual juce::String getSidechainSource() const = 0;
 
+    // For a picture that picks that itself (an EQ's, EqualiserGraph): whether
+    // the effect is where one can be (a track's own chain), and the choice,
+    // as an undo step of its own or part of the last. False for a track it
+    // may not hear: its own, or one without a sound.
+    virtual bool canHaveSidechain() const  { return false; }
+    virtual bool setSidechainSource (const juce::String& generatorId, bool ownUndoStep)
+    {
+        juce::ignoreUnused (generatorId, ownUndoStep);
+        return false;
+    }
+
     // Rendering, or why the last render failed; empty when neither.
     virtual juce::String getStatus() const = 0;
 };

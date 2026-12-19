@@ -85,9 +85,10 @@
 // │     ├─ SENDS
 // │     │  └─ SEND {returnId, gainDb}       at most one per return
 // │     ├─ EFFECTS
-// │     │  └─ EFFECT {id, type, desc, state, enabled, sidechainSource}
+// │     │  └─ EFFECT {id, type, desc, state, enabled, sidechainSource, duckSource}
 // │     │        sidechainSource: id of the generator whose audio feeds the
 // │     │        effect's sidechain input (compressor). Absent = none.
+// │     │        duckSource: the same for what an EQ's bands duck under.
 // │     │        type: one of Carve's plugins' xmlTypeName, or "plugin"
 // │     │        for an external one (then desc/state describe it)
 // │     └─ PATTERNS
@@ -232,6 +233,7 @@ CARVE_DECLARE_ID (state)
 CARVE_DECLARE_ID (transpose)
 CARVE_DECLARE_ID (enabled)
 CARVE_DECLARE_ID (sidechainSource)
+CARVE_DECLARE_ID (duckSource)
 CARVE_DECLARE_ID (returnId)
 CARVE_DECLARE_ID (groupId)
 CARVE_DECLARE_ID (target)

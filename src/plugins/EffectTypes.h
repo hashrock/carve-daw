@@ -99,6 +99,13 @@ struct EffectDescriptor
     // For an effect that works band by band, the pictures its window offers,
     // the one it opens on first; previewHandles is not read then.
     std::vector<PreviewBand> previewBands {};
+
+    // An EQ's sidechain is the track shown beside it, picked on the picture
+    // (app/EqualiserGraph.h): its window has no picker of its own for it.
+    bool picksSidechainOnPicture() const
+    {
+        return sidechain == EffectSidechain::audio && preview == EffectPreviewKind::spectrum;
+    }
 };
 
 // Every internal insert, in the add menu's order.

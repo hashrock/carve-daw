@@ -848,7 +848,7 @@ void SpectrogramPreview::update (std::span<const float> parameters)
     for (auto& d : ducking)
         d.assign ((size_t) spectrogramFrames, 0.0f);
     const auto out = plugins::previewOutput (*previewer, values, rate, signals.input, signals.sidechain, outFrom, to + margin,
-                                             (std::int64_t) (warmUpSeconds * rate), [&] (std::int64_t at, int n)
+                                             (std::int64_t) ((signals.sidechain.empty() ? warmUpSeconds : sidechainWarmUpSeconds) * rate), [&] (std::int64_t at, int n)
     {
         // Each frame the block is in, or the one it is next to.
         const auto frameOf = [&] (std::int64_t sample) { return (double) (sample - from) / (double) (to - from) * spectrogramFrames; };
@@ -1249,8 +1249,8 @@ void ForesightBadge::paint (juce::Graphics& g)
 
 //==============================================================================
 PreviewedGraph::PreviewedGraph (std::unique_ptr<juce::Component> g, std::shared_ptr<EffectPreviewFeed> s,
-                                plugins::EffectPreviewKind kind)
-    : graph (std::move (g)), source (std::move (s)), badge (kind)
+                                plugins::EffectPreviewKind k)
+    : kind (k), graph (std::move (g)), source (std::move (s)), badge (k)
 {
     addAndMakeVisible (*graph);
     addAndMakeVisible (badge);
@@ -1307,11 +1307,12 @@ void PreviewedGraph::refresh()
         for (const auto& [id, name] : source->getTracks())
             if (id == heard)
                 heardName = name;
-        const auto showsHeard = source->getStatus().isEmpty() && heardName.isNotEmpty();
+        const auto showsHeard = source->getStatus().isEmpty() && heardName.isNotEmpty() && kind == plugins::EffectPreviewKind::dynamics;
         status.setText (showsHeard ? TRANS ("Sidechain: ") + heardName : source->getStatus(),
                         juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, showsHeard ? sidechainColour : text);
-        const auto drawsOverlay = source->getOverlay().isNotEmpty() && source->getOverlay() != source->getSidechainSource();
+        const auto drawsOverlay = source->getOverlay().isNotEmpty()
+                                  && (kind == plugins::EffectPreviewKind::spectrum || source->getOverlay() != source->getSidechainSource());
         // The name in the colour the track is drawn in: the one thing here
         // the picture does not label by itself.
         overlayLabel.setColour (juce::Label::textColourId, drawsOverlay ? overlayColour : text);

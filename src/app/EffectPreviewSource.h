@@ -52,6 +52,9 @@ public:
         // heard. Empty function: the playlist. Asked on every tick, as
         // picking another pattern changes it without touching the song.
         std::function<std::optional<sync::Audition>()> audition;
+        // Picks what its sidechain hears (EffectPreviewFeed::setSidechainSource),
+        // for an effect whose picture does; empty where there can be none.
+        std::function<bool (const juce::String& generatorId, bool ownUndoStep)> pickSidechain {};
     };
 
     explicit EffectPreviewSource (Setup);
@@ -62,6 +65,11 @@ public:
     juce::String getOverlay() const override  { return setup.overlayTrackId; }
     void setOverlay (const juce::String& generatorId) override;
     juce::String getSidechainSource() const override;
+    bool canHaveSidechain() const override  { return setup.pickSidechain != nullptr; }
+    bool setSidechainSource (const juce::String& generatorId, bool ownUndoStep) override
+    {
+        return setup.pickSidechain != nullptr && setup.pickSidechain (generatorId, ownUndoStep);
+    }
     std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return signals; }
     int getGeneration() const override  { return generation; }
     double getPlayheadSeconds() const override  { return setup.playheadSeconds != nullptr ? setup.playheadSeconds() : 0.0; }

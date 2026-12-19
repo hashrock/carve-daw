@@ -85,6 +85,8 @@ namespace
         juce::String getOverlay() const override  { return overlay; }
         void setOverlay (const juce::String& id) override  { overlay = id; sendChangeMessage(); }
         juce::String getSidechainSource() const override  { return sidechain; }
+        bool canHaveSidechain() const override  { return true; }
+        bool setSidechainSource (const juce::String& id, bool) override  { sidechain = id; return true; }
         juce::String getStatus() const override  { return status; }
 
         double beatAt (double seconds) const override  { return seconds * bpm / 60.0; }
@@ -403,6 +405,7 @@ namespace
         }
         settings.values = [values] { return values->values; };
         settings.sampleRate = [] { return 48000.0; };
+        settings.feed = feed;
 
         auto graph = std::make_unique<EqualiserGraph> (std::move (settings));
         graph->setSpectrogram (std::make_unique<SpectrogramPreview> (feed, std::make_unique<plugins::KernelPreviewer<Equaliser>>()));
@@ -668,6 +671,6 @@ CARVE_STORY ("Effects", "EQ window")
                { return flatEqualiser (bassAndKick(), { { E::midFreq1, 58.0f }, { E::midQ1, 1.2f }, { on (1), 1.0f }, { range (1), -12.0f } }, { 1, P::strip }); });
     story.add ("Clash, a voice over a pad", [] { return flatEqualiser (padAndVoice()); });
     story.add ("Clash, the pad ducks under the voice", [=]
-               { return flatEqualiser (padAndVoice(), { { E::midFreq1, 800.0f }, { E::midQ1, 0.7f }, { on (1), 1.0f }, { range (1), -12.0f } }); });
+               { return flatEqualiser (padAndVoice(), { { E::midFreq1, 440.0f }, { E::midQ1, 1.4f }, { on (1), 1.0f }, { range (1), -12.0f } }); });
     story.add ("Duck on, no track to duck under", [=] { return flatEqualiser (song (false), { { on (0), 1.0f } }); });
 }

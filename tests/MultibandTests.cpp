@@ -143,7 +143,7 @@ TEST_CASE ("A band listened to alone is that band, before and after", "[multiban
     const auto run = [&] (int band, bool before)
     {
         previewer->listenTo (band, before);
-        return plugins::previewOutput (*previewer, values, rate, input, 0, (std::int64_t) input.size(), 0);
+        return plugins::previewOutput (*previewer, values, rate, input, {}, 0, (std::int64_t) input.size(), 0);
     };
 
     const auto in = run (1, true), out = run (1, false), mid = run (2, false);

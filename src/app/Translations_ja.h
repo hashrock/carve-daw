@@ -1012,6 +1012,7 @@ R"ja(
 "Likely to clash" = "ぶつかりやすい所"
 "Pick the track to duck under in Overlay" = "「重ねる」で、よける相手のトラックを選んでください"
 "Duck" = "Duck"
+"Duck works on a track, not on a group, a return or the master" = "Duck はトラックに挿したときだけ働きます (Group・Return・Master では働きません)"
 "1/16 = <ms> ms" = "16分音符 = <ms> ms"
 "Shows what this effect will do to the sound ahead: the half bar at the playhead, worked out before it plays." = "この先の音に、どうかかるかを先に見せています。再生位置のある半小節ぶんを、鳴る前に計算しています。"
 "Shows what this effect will do to the sound ahead: the bar at the playhead, worked out before it plays." = "この先の音に、どうかかるかを先に見せています。再生位置のある 1 小節ぶんを、鳴る前に計算しています。"
