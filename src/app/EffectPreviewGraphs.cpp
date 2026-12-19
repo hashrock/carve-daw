@@ -17,6 +17,7 @@ namespace
     const juce::Colour outputColour { 0xffe0a24f };
     const juce::Colour reductionColour { 0xffd8584f };
     const juce::Colour overlayColour { 0xff6fb7c9 };
+    const juce::Colour sidechainColour { 0xfff0a8dc };
 
     // The Foresight badge's, and the level under which what is ahead is
     // silence to it.
@@ -137,7 +138,6 @@ void DynamicsPreviewGraph::recompute()
     playhead = source != nullptr ? source->getPlayheadSeconds() : 0.0;
     const auto signals = source != nullptr ? source->getSignals() : nullptr;
     const auto generation = source != nullptr ? source->getGeneration() : 0;
-    const auto overlay = source != nullptr ? source->getOverlay() : juce::String();
     auto values = parameters != nullptr ? parameters() : std::vector<float>();
 
     // The half bar holding the playhead. It stands while the playhead
@@ -152,11 +152,12 @@ void DynamicsPreviewGraph::recompute()
         window = next;
         shown = {};
         overlayDb.clear();
+        sidechainDb.clear();
         repaint();
         return;
     }
 
-    if (values == shownWith && generation == shownGeneration && sameWindow && overlay == shownOverlay
+    if (values == shownWith && generation == shownGeneration && sameWindow
         && ! shown.inputDb.empty())
     {
         repaint();
@@ -170,23 +171,26 @@ void DynamicsPreviewGraph::recompute()
     const auto step = std::max (1, (int) std::lround (plugins::dynamicsStepSeconds * rate));
     const auto start = (std::int64_t) std::llround (window.fromSeconds * rate) - signals->start;
     const auto end = (std::int64_t) std::llround (window.toSeconds * rate) - signals->start;
-    // The overlay is what the detector hears when it is the sidechain's source.
-    const auto fedToSidechain = overlay.isNotEmpty() && overlay == source->getSidechainSource();
-    const auto side = fedToSidechain ? std::span<const float> (signals->overlay) : std::span<const float>();
-
-    shown = plugins::previewDynamics (*previewer, values, rate, signals->input, side, start, end,
+    shown = plugins::previewDynamics (*previewer, values, rate, signals->input, signals->sidechain, start, end,
                                       (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate), step);
     shown.startSeconds += (double) signals->start / rate;
-    overlayDb.clear();
-    if (! signals->overlay.empty())
-        for (auto at = std::max<std::int64_t> (0, start); at < std::min<std::int64_t> (end, (std::int64_t) signals->overlay.size());
-             at += step)
-            overlayDb.push_back (peakDb (std::span<const float> (signals->overlay).subspan (
-                (size_t) at, (size_t) std::min<std::int64_t> (step, (std::int64_t) signals->overlay.size() - at))));
+
+    const auto peaksOf = [start, end, step] (std::span<const float> x)
+    {
+        std::vector<float> peaks;
+        const auto size = (std::int64_t) x.size();
+        for (auto at = std::max<std::int64_t> (0, start); at < std::min (end, size); at += step)
+            peaks.push_back (peakDb (x.subspan ((size_t) at, (size_t) std::min<std::int64_t> (step, size - at))));
+        return peaks;
+    };
+    // The same track twice would be two lines the detector's gain apart.
+    const auto overlay = source->getOverlay();
+    overlayDb = ! signals->sidechain.empty() && overlay == source->getSidechainSource() ? std::vector<float>()
+                                                                                          : peaksOf (signals->overlay);
+    sidechainDb = peaksOf (signals->sidechain);
 
     shownWith = std::move (values);
     shownGeneration = generation;
-    shownOverlay = overlay;
     repaint();
 }
 
@@ -321,8 +325,9 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
     // transient's first milliseconds stay as sharp as the screen can draw.
     const auto span = window.toSeconds - window.fromSeconds;
     const auto secondsOf = [&] (float x) { return window.fromSeconds + span * (double) ((x - area.getX()) / area.getWidth()); };
-    juce::Path output, overlayLine, reduction;
-    bool outputStarted = false, overlayStarted = false;
+    const auto detectorGain = handles.detectorGainDb != nullptr && handlesUsable() ? handles.detectorGainDb() : 0.0f;
+    juce::Path output, overlayLine, sidechainLine, reduction;
+    bool outputStarted = false, overlayStarted = false, sidechainStarted = false;
     juce::RectangleList<float> input;
     for (auto x = std::floor (area.getX()); x < area.getRight(); x += 1.0f)
     {
@@ -347,6 +352,8 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
             addTo (output, outputStarted, levelToY (*db));
         if (const auto db = peakOver (overlayDb, from, to))
             addTo (overlayLine, overlayStarted, levelToY (*db));
+        if (const auto db = peakOver (sidechainDb, from, to))
+            addTo (sidechainLine, sidechainStarted, levelToY (*db + detectorGain));
         if (const auto db = peakOver (shown.reductionDb, from, to))
         {
             if (reduction.isEmpty())
@@ -376,6 +383,10 @@ void DynamicsPreviewGraph::paint (juce::Graphics& g)
         g.setColour (reductionColour.withAlpha (0.45f));
         g.fillPath (reduction);
     }
+
+    // Over the reduction, as it is what the threshold is set against.
+    g.setColour (sidechainColour);
+    g.strokePath (sidechainLine, juce::PathStrokeType (1.2f));
     g.restoreState();
 
     // Where the song is now.
@@ -1117,10 +1128,21 @@ void PreviewedGraph::refresh()
         const auto current = std::find (overlayIds.begin(), overlayIds.end(), source->getOverlay());
         overlay.setSelectedItemIndex (current != overlayIds.end() ? (int) (current - overlayIds.begin()) : 0,
                                       juce::dontSendNotification);
-        status.setText (source->getStatus(), juce::dontSendNotification);
+        // With nothing to report, the strip names the track the detector hears
+        // in the colour of its line.
+        const auto heard = source->getSidechainSource();
+        juce::String heardName;
+        for (const auto& [id, name] : source->getTracks())
+            if (id == heard)
+                heardName = name;
+        const auto showsHeard = source->getStatus().isEmpty() && heardName.isNotEmpty();
+        status.setText (showsHeard ? TRANS ("Sidechain: ") + heardName : source->getStatus(),
+                        juce::dontSendNotification);
+        status.setColour (juce::Label::textColourId, showsHeard ? sidechainColour : text);
+        const auto drawsOverlay = source->getOverlay().isNotEmpty() && source->getOverlay() != source->getSidechainSource();
         // The name in the colour the track is drawn in: the one thing here
         // the picture does not label by itself.
-        overlayLabel.setColour (juce::Label::textColourId, source->getOverlay().isNotEmpty() ? overlayColour : text);
+        overlayLabel.setColour (juce::Label::textColourId, drawsOverlay ? overlayColour : text);
     }
 
     // On while there is sound ahead in the picture; a song with nothing in

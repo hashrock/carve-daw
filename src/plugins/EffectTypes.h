@@ -29,6 +29,7 @@ struct PreviewHandleIndices
     bool thresholdIsGain = false;
     int attack = -1;
     int release = -1;
+    int detectorGain = -1;   // in dB, on what the detector hears
 };
 
 // One internal insert effect: what the add menu, the slot row and the sync

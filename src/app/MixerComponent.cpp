@@ -1374,14 +1374,14 @@ EffectGraphContext MixerComponent::makeGraphContext (const juce::String& ownerId
         return 60.0 / juce::jmax (1.0, tempo.bpmAt (tempo.beatAt (juce::jmax (0.0, seconds))));
     };
 
-    // What it would do to what is ahead, for a type that draws that. A
-    // compressor on a sidechain starts with its source beside it.
+    // What it would do to what is ahead, for a type that draws that. No
+    // track beside it at first; a sidechain's source is drawn regardless.
     if (const auto effect = findEffect (effectId))
         if (const auto* row = plugins::findEffectDescriptor (effect->getType());
             row != nullptr && row->preview != plugins::EffectPreviewKind::none)
             context.preview = std::make_shared<EffectPreviewSource> (EffectPreviewSource::Setup {
                 song.state, [this] { return playheadSeconds != nullptr ? playheadSeconds() : 0.0; },
-                effectId, effect->getSidechainSourceId(), row->preview,
+                effectId, juce::String(), row->preview,
                 [this] { return loopSeconds != nullptr ? loopSeconds() : juce::Range<double>(); },
                 [this] { return auditionSource != nullptr ? auditionSource() : std::nullopt; } });
 

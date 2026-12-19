@@ -1529,7 +1529,8 @@ std::optional<CorePreview::Signals> CorePreview::run (juce::String& error, doubl
     }
 
     Signals signals;
-    for (int which = 0; which < 2; ++which)
+    std::vector<float>* const kept[] { &signals.input, &signals.overlay, &signals.sidechain };
+    for (int which = 0; which < (int) std::size (kept); ++which)
     {
         const float* data = nullptr;
         size_t length = 0;
@@ -1540,7 +1541,7 @@ std::optional<CorePreview::Signals> CorePreview::run (juce::String& error, doubl
             return std::nullopt;
         }
         signals.start = (std::int64_t) start;
-        (which == 0 ? signals.input : signals.overlay).assign (data, data + length);
+        kept[which]->assign (data, data + length);
     }
     return signals;
 }

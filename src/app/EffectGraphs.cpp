@@ -442,6 +442,8 @@ namespace
         made.threshold = handleOn (target, indices.threshold, indices.thresholdIsGain);
         made.attack = handleOn (target, indices.attack);
         made.release = handleOn (target, indices.release);
+        if (indices.detectorGain >= 0)
+            made.detectorGainDb = handleOn (target, indices.detectorGain).value;
         return made;
     }
 

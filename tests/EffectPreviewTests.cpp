@@ -100,6 +100,79 @@ TEST_CASE ("A preview hears what plays into the effect", "[sync][preview]")
     CHECK (*std::max_element (dynamics.reductionDb.begin(), dynamics.reductionDb.end()) > 3.0f);
 }
 
+TEST_CASE ("On a sidechain a preview ducks as the song does, whatever is shown beside it", "[sync][preview]")
+{
+    using K = kernels::compressor::Compressor;
+    auto song = model::Song::create ("Duck");
+    auto kick = song.addGenerator ("Kick", model::Generator::gabberKickType, nullptr);
+    auto kickPattern = kick.createPattern (nullptr, 4.0);
+    for (int beat = 0; beat < 4; ++beat)
+        kickPattern.addNote (beat, 0.5, 36, 110, nullptr);
+    auto bass = song.addGenerator ("Bass", "internal-synth", nullptr);
+    auto bassPattern = bass.createPattern (nullptr, 4.0);
+    bassPattern.addNote (0.0, 4.0, 36, 100, nullptr);
+    for (int bar = 0; bar < 2; ++bar)
+    {
+        song.getPlaylist().addClip (kick, kickPattern, bar * 4.0, nullptr);
+        song.getPlaylist().addClip (bass, bassPattern, bar * 4.0, nullptr);
+    }
+    auto compressor = bass.getEffectChain().addEffect ("compressor", nullptr, nullptr);
+    // What comes out of the compressor in the song is what this one hears.
+    auto after = bass.getEffectChain().addEffect ("4bandEq", nullptr, nullptr);
+    sync::storeMadeUpPluginStates (song);
+    const auto key = [&] { return sync::effectPreviewKey (song.state, compressor.getId(), {}, std::nullopt); };
+    const auto unchained = key();
+    compressor.setSidechainSourceId (kick.getId(), nullptr);
+    CHECK (key() != unchained);   // chosen with the window open, it renders again
+
+    std::vector<float> values;
+    for (const auto& p : K::parameters)
+        values.push_back (p.defaultValue);
+    values[K::threshold] = 0.1f;
+    values[K::ratio] = 0.25f;
+    values[K::attack] = 5.0f;
+    for (size_t i = 0; i < values.size(); ++i)
+        compressor.getInternalState().setProperty (K::parameters[i].property, values[i], nullptr);
+
+    const auto render = [&song] (const juce::String& effect, const juce::String& overlay)
+    {
+        juce::String error;
+        auto preview = sync::CorePreview::prepare (song, effect, overlay, std::nullopt, error);
+        INFO (error.toStdString());
+        REQUIRE (preview != nullptr);
+        auto signals = preview->run (error);
+        REQUIRE (signals.has_value());
+        return *signals;
+    };
+    const auto out = render (after.getId(), {});
+    CHECK (out.sidechain.empty());
+
+    for (const auto& overlay : { juce::String(), kick.getId(), bass.getId() })
+    {
+        const auto in = render (compressor.getId(), overlay);
+        REQUIRE (in.sidechain.size() == in.input.size());
+        auto previewer = plugins::findEffectDescriptor ("compressor")->makePreviewer();
+        const auto shown = plugins::previewDynamics (*previewer, values, in.sampleRate, in.input, in.sidechain,
+                                                     0, (std::int64_t) in.input.size(), 0, 32);
+        // 10 ms at a time from the second beat to the sixth.
+        constexpr size_t steps = 10, block = steps * 32;
+        double worst = 0.0, deepest = 0.0;
+        for (size_t at = 16000; at + block <= 96000; at += block)
+        {
+            const auto level = [at] (const std::vector<float>& x)
+            { return 20.0 * std::log10 (std::max (1.0e-9, rms ({ x.begin() + (std::ptrdiff_t) at, x.begin() + (std::ptrdiff_t) (at + block) }))); };
+            double reduction = 0.0;
+            for (size_t i = at / 32; i < at / 32 + steps; ++i)
+                reduction += shown.reductionDb[i] / (double) steps;
+            const auto heard = level (in.input) - level (out.input);
+            deepest = std::max (deepest, heard);
+            worst = std::max (worst, std::abs (heard - reduction));
+        }
+        CHECK (deepest > 6.0);
+        CHECK (worst < 0.5);
+    }
+}
+
 TEST_CASE ("In Pattern mode a preview hears the auditioned pattern, as playback does", "[sync][preview]")
 {
     // A pattern being worked on that is nowhere on the playlist: Pattern mode

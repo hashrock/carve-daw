@@ -69,8 +69,9 @@ namespace
     class MadeUpFeed : public EffectPreviewFeed
     {
     public:
-        MadeUpFeed (std::shared_ptr<const plugins::PreviewSignals> s, double at, juce::String overlayId, juce::String why = {})
-            : signals (std::move (s)), playhead (at), overlay (std::move (overlayId)), status (std::move (why)) {}
+        MadeUpFeed (std::shared_ptr<const plugins::PreviewSignals> s, double at, juce::String overlayId, juce::String why = {},
+                    juce::String sidechainId = {})
+            : signals (std::move (s)), playhead (at), overlay (std::move (overlayId)), status (std::move (why)), sidechain (std::move (sidechainId)) {}
 
         std::shared_ptr<const plugins::PreviewSignals> getSignals() const override  { return signals; }
         int getGeneration() const override  { return 1; }
@@ -81,7 +82,7 @@ namespace
         }
         juce::String getOverlay() const override  { return overlay; }
         void setOverlay (const juce::String& id) override  { overlay = id; sendChangeMessage(); }
-        juce::String getSidechainSource() const override  { return {}; }
+        juce::String getSidechainSource() const override  { return sidechain; }
         juce::String getStatus() const override  { return status; }
 
         double beatAt (double seconds) const override  { return seconds * bpm / 60.0; }
@@ -95,7 +96,7 @@ namespace
     private:
         std::shared_ptr<const plugins::PreviewSignals> signals;
         double playhead;
-        juce::String overlay, status;
+        juce::String overlay, status, sidechain;
     };
 
     using kernels::buscompressor::BusCompressor;
@@ -168,6 +169,7 @@ namespace
         struct Rows
         {
             bool sidechain = false, meter = false;
+            juce::String heard {};   // the track picked for the sidechain
         };
 
         // The settings turned, then the pictures top to bottom, each with its
@@ -188,7 +190,7 @@ namespace
                 addAndMakeVisible (*beside);
             if (rows.sidechain)
             {
-                sidechain.addItem (TRANS ("Sidechain: none"), 1);
+                sidechain.addItem (rows.heard.isEmpty() ? TRANS ("Sidechain: none") : TRANS ("Sidechain: ") + rows.heard, 1);
                 sidechain.setSelectedId (1);
                 addAndMakeVisible (sidechain);
             }
@@ -272,6 +274,7 @@ namespace
         float thresholdDb = -24.0f, ratio = 4.0f;
         Held held = Held::none;
         float levelZoom = 1.0f;
+        float sidechainDb = 0.0f;
         juce::Point<int> screen {};
     };
 
@@ -281,15 +284,17 @@ namespace
         values->values[Compressor::threshold] = juce::Decibels::decibelsToGain (look.thresholdDb);
         values->values[Compressor::ratio] = 1.0f / look.ratio;
         values->values[Compressor::attack] = 10.0f;
+        values->values[Compressor::detectorGain] = look.sidechainDb;
 
         auto graph = dynamics<Compressor, &kernels::SharedType<Compressor>::reductionDb> (values, feed, look.held);
         graph->setHandles ({ values->handle (Compressor::threshold, true), values->handle (Compressor::attack),
-                             values->handle (Compressor::release), nullptr });
+                             values->handle (Compressor::release), nullptr,
+                             [values] { return values->values[Compressor::detectorGain]; } });
         graph->zoomLevels (look.levelZoom);
         WindowBody::Pictures pictures;
         pictures.push_back (previewed (std::move (graph), DynamicsPreviewGraph::preferredHeight, feed, EffectPreviewKind::dynamics));
         return std::make_unique<WindowBody> (values, Compressor::editorLayout, std::move (pictures),
-                                             WindowBody::Rows { true, true }, look.screen);
+                                             WindowBody::Rows { true, true, feed->getSidechainSource().isNotEmpty() ? "Kick" : "" }, look.screen);
     }
 
     std::unique_ptr<juce::Component> busCompressor (Feed feed, juce::Point<int> screen = {})
@@ -299,7 +304,7 @@ namespace
 
         auto graph = dynamics<BusCompressor, &kernels::SharedType<BusCompressor>::reductionDb> (values, feed);
         graph->setHandles ({ values->handle (BusCompressor::threshold), values->handle (BusCompressor::attack),
-                             values->handle (BusCompressor::release), nullptr });
+                             values->handle (BusCompressor::release), nullptr, nullptr });
         // Its curve beside the knobs, as createEffectGraph puts it.
         auto bus = std::make_shared<playground::FakeCompressor> (true, -18.0f, 4.0f, -6.0f);
         WindowBody::Pictures pictures;
@@ -368,6 +373,20 @@ namespace
         return std::make_shared<MadeUpFeed> (withKick ? with : without, at, withKick ? "kick" : "");
     }
 
+    // The bass under a compressor the kick sets off, a track beside it or none.
+    Feed duckedByKick (bool padBeside = false)
+    {
+        auto signals = std::make_shared<plugins::PreviewSignals> (*madeUpSong (12.0, true));
+        signals->sidechain = signals->overlay;
+        for (auto& x : signals->sidechain)
+            x *= 2.0f;   // both its channels, as the wires sum them
+        signals->overlay.clear();
+        if (padBeside)
+            for (size_t i = 0; i < signals->input.size(); ++i)
+                signals->overlay.push_back (0.12f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * (double) i / rate));
+        return std::make_shared<MadeUpFeed> (signals, 2.0, padBeside ? "pad" : "", juce::String(), "kick");
+    }
+
     Feed nothing (const juce::String& why)  { return std::make_shared<MadeUpFeed> (nullptr, 0.0, "", why); }
     Feed silence()
     {
@@ -386,6 +405,11 @@ CARVE_STORY ("Effects", "Compressor window")
     story.add ("Release held", [] { return compressor (song(), { .held = Held::release }); });
     story.add ("Levels zoomed in", [] { return compressor (song(), { .levelZoom = 0.4f }); });
     story.add ("Evening out the bass", [] { return compressor (song (false), { .thresholdDb = -18.0f }); });
+    story.add ("The kick ducking it by sidechain", [] { return compressor (duckedByKick(), { .thresholdDb = -20.0f }); });
+    story.add ("The kick ducking it, Sidechain turned down", []
+               { return compressor (duckedByKick(), { .thresholdDb = -20.0f, .sidechainDb = -12.0f }); });
+    story.add ("The kick ducking it, another track beside", []
+               { return compressor (duckedByKick (true), { .thresholdDb = -20.0f }); });
     story.add ("On the kick, the attack letting the click through", []
                { return compressor (std::make_shared<MadeUpFeed> (kickAlone (12.0), 2.0, ""), { .thresholdDb = -20.0f, .ratio = 6.0f }); });
     story.add ("Rendering, nothing to show yet", [] { return compressor (nothing (TRANS ("Rendering the preview..."))); });

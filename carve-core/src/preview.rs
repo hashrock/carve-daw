@@ -44,6 +44,34 @@ pub struct Plan {
     /// The overlay track's index in the rewritten song, if it plays there
     /// (not muted).
     pub overlay: Option<usize>,
+    /// What its detector hears, when the effect is on a sidechain.
+    pub sidechain: Option<SidechainTap>,
+}
+
+/// A sidechain's source as the detector hears it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SidechainTap {
+    /// Its index in the rewritten song; None for a track the song does not
+    /// have, which is heard as silence (as the player does).
+    pub track: Option<usize>,
+    /// How much of its left and right reach the detector. Carve wires both
+    /// in at full level, so a centred kick is heard 6 dB over its mono mix.
+    pub gains: [f32; 2],
+}
+
+/// The detector's share of the source's two channels, from the wires into
+/// the effect's third channel on (0 and 1 are its audio). Without wires in
+/// the spec, as the host lays them for a compressor: both, summed.
+fn detector_gains(spec: &Value) -> [f32; 2] {
+    let Some(wires) = spec.get("wires").and_then(|w| w.as_array()) else { return [1.0, 1.0] };
+    let mut gains = [0.0, 0.0];
+    for wire in wires {
+        let end = |i: usize| wire.get(i).and_then(Value::as_u64);
+        if let (Some(from @ 2..=3), Some(2)) = (end(0), end(1)) {
+            gains[from as usize - 2] += 1.0;
+        }
+    }
+    gains
 }
 
 /// What `render` keeps: mono, at the song's rate, from sample `start` of
@@ -54,6 +82,8 @@ pub struct Preview {
     pub start: u64,
     pub input: Vec<f32>,
     pub overlay: Vec<f32>,
+    /// What the detector of an effect on a sidechain hears; empty without one.
+    pub sidechain: Vec<f32>,
 }
 
 /// What `render` gives back when told to stop part way.
@@ -128,7 +158,13 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
     };
 
     let tap;
+    // The sidechain's source, by id, and its share. Only a track's effects
+    // have one to choose.
+    let mut heard: Option<(String, [f32; 2])> = None;
     if let Some((target, k)) = in_track {
+        let spec = &array(&tracks[target], "effects")[k];
+        heard = effect::sidechain_source(spec).filter(|s| *s != track_id(&tracks[target])).map(|s| (s.to_string(), detector_gains(spec)));
+        let heard_at = heard.as_ref().and_then(|(s, _)| tracks.iter().position(|t| track_id(t) == s));
         // Cut first, so a sidechain only the cut-off effects hear is not kept.
         let mut tracks = tracks.clone();
         if let Some(e) = tracks[target].get_mut("effects").and_then(|e| e.as_array_mut()) {
@@ -136,6 +172,7 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
         }
         let mut start = vec![target];
         start.extend(overlay_at.filter(|&o| o != target));
+        start.extend(heard_at.filter(|&h| Some(h) != overlay_at));
         let mut keep = with_sidechain_sources(&tracks, start);
         keep.sort_unstable();
         let mut out = Vec::new();
@@ -144,7 +181,8 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
             alone(&mut t);
             if i == target {
                 neutral(&mut t);
-            } else if Some(i) == overlay_at {
+            } else if Some(i) == overlay_at || Some(i) == heard_at {
+                // For its stem. A sidechain hears a muted source too.
                 t["mute"] = json!(false);
             } else {
                 // Only a sidechain's source: run, not heard.
@@ -260,7 +298,8 @@ pub fn plan(song: &Value, effect: &str, overlay: Option<&str>) -> Result<Plan, S
     // As the arrangement orders them: the tracks that play, then the muted
     // ones a sidechain hears. A muted overlay has no stem to show.
     let overlay = overlay.and_then(|o| song.tracks.iter().position(|t| t.id() == o && !t.mute));
-    Ok(Plan { song, tap, overlay })
+    let sidechain = heard.map(|(source, gains)| SidechainTap { track: song.tracks.iter().position(|t| t.id() == source), gains });
+    Ok(Plan { song, tap, overlay, sidechain })
 }
 
 /// A plan prepared for `render`: its instruments made (the host's create
@@ -315,8 +354,9 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
         _ => None,
     };
     let overlay_stem = plan.overlay.and_then(stem_of);
+    let side_stem = plan.sidechain.and_then(|s| s.track).and_then(stem_of);
     // A return's input is the mix less every playing track's stem.
-    let stems = if plan.tap == Tap::Return { playing.len() } else { tap_stem.max(overlay_stem).map_or(0, |s| s + 1) };
+    let stems = if plan.tap == Tap::Return { playing.len() } else { tap_stem.max(overlay_stem).max(side_stem).map_or(0, |s| s + 1) };
 
     let (mut controller, mut player) = player::new(BLOCK_SIZE);
     controller.replace(arrangement)?;
@@ -329,6 +369,7 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
     let mut mix = vec![0.0f32; total];
     let mut tapped = if tap_stem.is_some() { vec![0.0f32; total] } else { Vec::new() };
     let mut overlay = if overlay_stem.is_some() { vec![0.0f32; total] } else { Vec::new() };
+    let mut sidechain = if plan.sidechain.is_some() { vec![0.0f32; total] } else { Vec::new() };
     let (mut l, mut r) = (vec![0.0f32; BLOCK_SIZE], vec![0.0f32; BLOCK_SIZE]);
     let (mut sl, mut sr) = (vec![0.0f32; BLOCK_SIZE * stems], vec![0.0f32; BLOCK_SIZE * stems]);
     let mono = |dst: &mut [f32], a: &[f32], b: &[f32]| {
@@ -353,6 +394,12 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
         if let Some(s) = overlay_stem {
             mono(&mut overlay[at..at + n], &stl[s * n..(s + 1) * n], &str_[s * n..(s + 1) * n]);
         }
+        if let (Some(s), Some(side)) = (side_stem, plan.sidechain) {
+            let (a, b) = (&stl[s * n..(s + 1) * n], &str_[s * n..(s + 1) * n]);
+            for ((d, x), y) in sidechain[at..at + n].iter_mut().zip(a).zip(b) {
+                *d = side.gains[0] * x + side.gains[1] * y;
+            }
+        }
         if !tracks_sum.is_empty() {
             let sum = &mut tracks_sum[at..at + n];
             for s in 0..stems {
@@ -376,6 +423,7 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
     };
     trim(&mut tapped);
     trim(&mut overlay);
+    trim(&mut sidechain);
     // The stems' sum lags as the mix does: it went into it.
     if !tracks_sum.is_empty() {
         tracks_sum.drain(..latency.min(tracks_sum.len()));
@@ -397,7 +445,7 @@ pub fn render_window_until(prepared: Prepared, window: Option<(u64, u64)>, cance
             mix
         }
     };
-    Ok((Preview { sample_rate: plan.song.sample_rate, start: from, input, overlay }, (controller, player)))
+    Ok((Preview { sample_rate: plan.song.sample_rate, start: from, input, overlay, sidechain }, (controller, player)))
 }
 
 #[cfg(test)]
@@ -452,6 +500,38 @@ mod tests {
         assert_eq!(names(&p), ["Bass", "808"]);
         assert_eq!(p.overlay, Some(1));
         assert!(!p.song.tracks[1].mute);
+    }
+
+    // Whatever track is shown beside it, or none: the detector hears the
+    // sidechain's source, muted or not, its two channels along the wires.
+    #[test]
+    fn a_sidechained_effects_detector_hears_its_source() {
+        let mut v = demo();
+        v["tracks"][3]["mute"] = json!(true);
+        // Nothing before it, which would need a host to render.
+        v["tracks"][1]["effects"] = json!([{ "type": "hosted", "effect": "bass-comp", "sidechain": "808" }, { "type": "hosted", "effect": "bass-eq" }]);
+        for overlay in [None, Some("808"), Some("Pad")] {
+            let p = plan(&v, "bass-comp", overlay).unwrap();
+            let side = p.sidechain.unwrap();
+            assert_eq!(p.song.tracks[side.track.unwrap()].id(), "808");
+            assert_eq!(side.gains, [1.0, 1.0]);
+        }
+        assert_eq!(plan(&v, "bass-eq", None).unwrap().sidechain, None);
+
+        let (alone, _a) = render(prepare(plan(&v, "bass-comp", None).unwrap()).unwrap()).unwrap();
+        let (beside, _b) = render(prepare(plan(&v, "bass-comp", Some("808")).unwrap()).unwrap()).unwrap();
+        assert!(alone.overlay.is_empty() && alone.sidechain.len() == alone.input.len());
+        assert!(rms(&alone.sidechain) > 1e-3, "the kick is heard");
+        // Both channels at full level: twice the mono mix shown beside it.
+        let diff: Vec<f32> = alone.sidechain.iter().zip(&beside.overlay).map(|(s, o)| s - 2.0 * o).collect();
+        assert!(rms(&diff) < 1e-4, "off by {}", rms(&diff));
+
+        // Only the left wired in; and a source that is not in the song is silence.
+        v["tracks"][1]["effects"][0]["wires"] = json!([[0, 0], [1, 1], [2, 2]]);
+        assert_eq!(plan(&v, "bass-comp", None).unwrap().sidechain.unwrap().gains, [1.0, 0.0]);
+        v["tracks"][1]["effects"][0]["sidechain"] = json!("gone");
+        let (gone, _c) = render(prepare(plan(&v, "bass-comp", None).unwrap()).unwrap()).unwrap();
+        assert!(gone.sidechain.len() == gone.input.len() && gone.sidechain.iter().all(|s| *s == 0.0));
     }
 
     #[test]

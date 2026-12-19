@@ -118,8 +118,8 @@ pub extern "C" fn carve_preview_run(p: *mut CarvePreview, from: u64, to: u64, ca
 }
 
 /// After carve_preview_run: signal `which` (0 what the effect hears, 1 the
-/// overlay track), mono from song sample `start` at `sample_rate`. Valid while
-/// the preview lives. An overlay there is none of is 0 samples long.
+/// overlay track, 2 what its detector hears on a sidechain), mono from song sample `start` at `sample_rate`. Valid while
+/// the preview lives. An overlay or a sidechain there is none of is 0 samples long.
 #[unsafe(no_mangle)]
 pub extern "C" fn carve_preview_signal(p: *const CarvePreview, which: i32, data: *mut *const f32, length: *mut usize, sample_rate: *mut f64, start: *mut u64) -> i32 {
     // SAFETY: a live preview, only read.
@@ -127,6 +127,7 @@ pub extern "C" fn carve_preview_signal(p: *const CarvePreview, which: i32, data:
     let signal = match which {
         0 => &result.input,
         1 => &result.overlay,
+        2 => &result.sidechain,
         _ => return -1,
     };
     if data.is_null() || length.is_null() || sample_rate.is_null() || start.is_null() {

@@ -24,6 +24,7 @@ struct PreviewSignals
     std::int64_t start = 0;
     std::vector<float> input;     // what the effect hears
     std::vector<float> overlay;   // the overlay track's, after its fader; empty for none
+    std::vector<float> sidechain; // what its detector hears on a sidechain; empty without one
 };
 
 // What an effect's window draws from a preview, decided by its type's row

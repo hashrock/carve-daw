@@ -51,6 +51,11 @@ struct DynamicsHandles
 
     // False once the effect has left the song: nothing above is called then.
     std::function<bool()> isAvailable;
+
+    // What the detector adds to what it hears, in dB, for a type with a knob
+    // for that: the sidechain is drawn that much up, where the threshold
+    // meets it.
+    std::function<float()> detectorGainDb;
 };
 
 //==============================================================================
@@ -58,9 +63,10 @@ struct DynamicsHandles
 // (plugins::dynamicsWindowAt), close enough to see one kick's transient and
 // the attack biting into it: the input's level (filled), the output's (a
 // line), and the gain reduction hanging from the top, each a pixel's peak
-// over millisecond steps. A track shown beside it is a thin line of its own;
-// when it is the compressor's sidechain source, it is also what the
-// compressor hears.
+// over millisecond steps. A track shown beside it is a thin line of its own.
+// On a sidechain, what the detector hears is always there too, at the level
+// it compares with the threshold: that, not the input, is what the line is
+// set against, whatever track is shown beside.
 //
 // The level axis zooms: with the buttons in the plot's corner (all a touch
 // screen has, as JUCE passes on no pinch there), the wheel or a pinch. Zoomed
@@ -146,12 +152,11 @@ private:
 
     // What is drawn, and what it was worked out from.
     plugins::DynamicsPreview shown;
-    std::vector<float> overlayDb;
+    std::vector<float> overlayDb, sidechainDb;
     std::vector<float> shownWith;
     int shownGeneration = -1;
     plugins::BeatWindow window;
     bool hasWindow = false;
-    juce::String shownOverlay;
     double playhead = 0.0;
 
     float dragFromX = 0.0f, dragFromY = 0.0f;

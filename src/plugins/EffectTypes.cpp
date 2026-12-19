@@ -56,7 +56,7 @@ namespace
               EffectPreviewKind::dynamics,
               &previewerOf<CompressorKernel, &kernels::SharedType<CompressorKernel>::reductionDb>,
               { kernels::compressor::Compressor::threshold, true, kernels::compressor::Compressor::attack,
-                kernels::compressor::Compressor::release } },
+                kernels::compressor::Compressor::release, kernels::compressor::Compressor::detectorGain } },
             { BusCompressorPlugin::xmlTypeName, "Bus Compressor (parallel)", "BusComp", nullptr, nullptr,
               S::none, nullptr, nullptr,
               &reductionOf<BusCompressorKernel, &kernels::SharedType<BusCompressorKernel>::reductionDb>,

@@ -351,8 +351,9 @@ size_t carve_dry_bytes (const CarveDry*);
 // [from, to) -- to 0 for the song's end -- on any thread (0, or -1 with err
 // filled); `cancel`, if not NULL, is read between blocks, and once non-zero
 // the render ends with -1 and err "cancelled". Then carve_preview_signal
-// hands out signal `which` -- 0 what the effect hears, 1 the track beside it
-// (0 samples long when there is none) -- mono from song sample `start`, at
+// hands out signal `which` -- 0 what the effect hears, 1 the track beside it, 2
+// what its detector hears on a sidechain, the source's channels summed along
+// the wires (1 and 2 are 0 samples long when there is none) -- mono from song sample `start`, at
 // the song's rate; valid until the preview is freed. `host` as for
 // carve_engine_new.
 typedef struct CarvePreview CarvePreview;
