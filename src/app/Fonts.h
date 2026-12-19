@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "MenuLevel.h"
 #include "Palette.h"
 #include "TouchMetrics.h"
 
@@ -322,6 +323,11 @@ public:
     juce::Font getPopupMenuFont() override
     {
         return atLeastMinimumHeight (juce::LookAndFeel_V4::getPopupMenuFont());
+    }
+
+    void preparePopupMenuWindow (juce::Component& menu) override
+    {
+        keepMenuAboveWindows (menu);
     }
 
     // A line of a walked menu that opens a submenu (showMenuForThisPlatform)

@@ -1399,9 +1399,10 @@ endfunction()
 
 carve_add_video_encoder(carve)
 
-# The long press's tap (see Haptics.h): UIKit, so the iPad only.
+# The long press's tap (Haptics.h) and the menus' window level (MenuLevel.h):
+# UIKit, so the iPad only.
 if(CARVE_IOS)
-    target_sources(carve PRIVATE src/app/Haptics.mm)
+    target_sources(carve PRIVATE src/app/Haptics.mm src/app/MenuLevel.mm)
 endif()
 carve_configure_target(carve)
 carve_precompile_engine(carve)
