@@ -4,6 +4,7 @@
 #include <atomic>
 #include <span>
 
+#include "../multiband/Crossover.h"
 #include "../plugin/EditorLayout.h"
 #include "../plugin/PluginKernel.h"
 
@@ -54,7 +55,7 @@ public:
     // Its editor, in the app and on the web (kernels/plugin/EditorLayout.h).
     static const layout::EditorLayout editorLayout;
 
-    static constexpr int numBands = 3;
+    static constexpr int numBands = multiband::numBands;
 
     // What each band is hearing and what it is doing about it, for the
     // editor's display: a threshold is the one control that cannot be set
@@ -98,54 +99,6 @@ public:
 private:
     static constexpr int maxChannels = 2;
 
-    // Transposed direct form II: one multiply-add per coefficient and no state
-    // shuffling, and it keeps its poise at the low corner frequencies the
-    // bottom crossover sits at.
-    struct BiquadCoefficients
-    {
-        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
-    };
-
-    struct BiquadState
-    {
-
-        double process (const BiquadCoefficients& c, double x) noexcept
-        {
-            const auto y = c.b0 * x + z1;
-            z1 = c.b1 * x - c.a1 * y + z2;
-            z2 = c.b2 * x - c.a2 * y;
-            return y;
-        }
-
-        double z1 = 0.0, z2 = 0.0;
-    };
-
-    // Linkwitz-Riley 4th order is two identical Butterworth sections in
-    // series, which is the whole reason it sums flat: each half of a crossover
-    // is the square of a filter whose -3dB points meet, so the pair adds up to
-    // -6dB in phase at the corner instead of a bump or a dip.
-    struct LinkwitzRiley
-    {
-
-        double process (const BiquadCoefficients& c, double x) noexcept
-        {
-            return second.process (c, first.process (c, x));
-        }
-
-        BiquadState first, second;
-    };
-
-    // Everything one channel needs to be split into three: the two crossovers,
-    // plus the pair that puts the high band through the low crossover's
-    // allpass so it arrives in step with the other two.
-    struct Splitter
-    {
-
-        LinkwitzRiley lowOfSplit, highOfSplit;   // at the mid/high corner
-        LinkwitzRiley lowOfBass, highOfBass;     // the low/mid corner, on what is left
-        LinkwitzRiley alignLow, alignHigh;       // the same corner, summed, as an allpass
-    };
-
     // The state a band's dynamics carry between blocks. The envelope moves
     // every sample so a transient is caught; the gain it implies is worked out
     // at a slower rate and slewed, which is what keeps the log and the
@@ -171,19 +124,13 @@ private:
     // Recomputed once a block from the parameters.
     struct BlockSettings
     {
-        BiquadCoefficients lowPassBass, highPassBass, lowPassSplit, highPassSplit;
+        multiband::Corners corners;
         float attackCoefficient = 1.0f, releaseCoefficient = 1.0f, gainSlew = 1.0f;
         float thresholdDb = -30.0f, downwardSlope = 0.05f, upwardSlope = 0.25f;
         float maxUpwardDb = 30.0f;
         std::array<float, numBands> bandGain { 1.0f, 1.0f, 1.0f };
         float depth = 0.25f, outputGain = 1.0f;
     };
-
-    // One Butterworth section; two in series make one half of an LR4
-    // crossover. Members rather than free functions only because the
-    // coefficient type is one.
-    static BiquadCoefficients butterworthLowPass (double hz, double rate);
-    static BiquadCoefficients butterworthHighPass (double hz, double rate);
 
     BlockSettings readSettings (std::span<const float> parameters);
 
@@ -205,7 +152,7 @@ private:
     bool started = false;
     double currentSampleRate = 44100.0;
 
-    Splitter splitters[maxChannels];
+    multiband::Splitter splitters[maxChannels];
     BandDynamics dynamics[numBands];
 };
 

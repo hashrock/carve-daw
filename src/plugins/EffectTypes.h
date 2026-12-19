@@ -32,6 +32,18 @@ struct PreviewHandleIndices
     int detectorGain = -1;   // in dB, on what the detector hears
 };
 
+// One picture of a multiband effect's preview: a band on its own, or the whole
+// sound, and the settings dragged on it.
+struct PreviewBand
+{
+    const char* name;        // on its button; English, as the knobs' sections are
+    int band = 0;            // 1 the lowest band on, 0 the whole sound (EffectPreviewer::listenTo)
+    PreviewHandleIndices handles {};
+    // The switch that has the band's detector hear the sidechain; -1 for an
+    // effect whose bands have none.
+    int sidechainSwitch = -1;
+};
+
 // One internal insert effect: what the add menu, the slot row and the sync
 // need to know about it, in one row, so adding an effect is
 // adding a row. External plugins (VST3 / AU) are not in here -- they
@@ -83,6 +95,10 @@ struct EffectDescriptor
     // The settings a dynamics preview lets the user drag on the picture, by
     // their index in the kernel's table; all -1 for none.
     PreviewHandleIndices previewHandles {};
+
+    // For an effect that works band by band, the pictures its window offers,
+    // the one it opens on first; previewHandles is not read then.
+    std::vector<PreviewBand> previewBands {};
 };
 
 // Every internal insert, in the add menu's order.

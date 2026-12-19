@@ -15041,6 +15041,710 @@
       }
     },
     {
+      "type": "carveMultibandComp",
+      "name": "Multiband Compressor",
+      "params": [
+        {
+          "property": "lowMidHz",
+          "name": "Low/Mid",
+          "min": 30.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 120.0,
+          "text": "120 Hz"
+        },
+        {
+          "property": "midHighHz",
+          "name": "Mid/High",
+          "min": 500.0,
+          "max": 12000.0,
+          "interval": 0.0,
+          "skew": 0.349999994039536,
+          "default": 2500.0,
+          "text": "2.50 kHz"
+        },
+        {
+          "property": "lowThresholdDb",
+          "name": "Low Threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -20.0,
+          "text": "-20.0 dB"
+        },
+        {
+          "property": "lowRatio",
+          "name": "Low Ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 2.0,
+          "text": "2.00 : 1"
+        },
+        {
+          "property": "lowAttackMs",
+          "name": "Low Attack",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 10.0,
+          "text": "10.0 ms"
+        },
+        {
+          "property": "lowReleaseMs",
+          "name": "Low Release",
+          "min": 10.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 120.0,
+          "text": "120.0 ms"
+        },
+        {
+          "property": "lowGainDb",
+          "name": "Low Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "lowSidechain",
+          "name": "Low Sidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 1.0,
+          "text": "On"
+        },
+        {
+          "property": "midThresholdDb",
+          "name": "Mid Threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -20.0,
+          "text": "-20.0 dB"
+        },
+        {
+          "property": "midRatio",
+          "name": "Mid Ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 2.0,
+          "text": "2.00 : 1"
+        },
+        {
+          "property": "midAttackMs",
+          "name": "Mid Attack",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 10.0,
+          "text": "10.0 ms"
+        },
+        {
+          "property": "midReleaseMs",
+          "name": "Mid Release",
+          "min": 10.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 100.0,
+          "text": "100.0 ms"
+        },
+        {
+          "property": "midGainDb",
+          "name": "Mid Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "midSidechain",
+          "name": "Mid Sidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "highThresholdDb",
+          "name": "High Threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -20.0,
+          "text": "-20.0 dB"
+        },
+        {
+          "property": "highRatio",
+          "name": "High Ratio",
+          "min": 1.0,
+          "max": 20.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 2.0,
+          "text": "2.00 : 1"
+        },
+        {
+          "property": "highAttackMs",
+          "name": "High Attack",
+          "min": 0.300000011920929,
+          "max": 200.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 5.0,
+          "text": "5.0 ms"
+        },
+        {
+          "property": "highReleaseMs",
+          "name": "High Release",
+          "min": 10.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.5,
+          "default": 80.0,
+          "text": "80.0 ms"
+        },
+        {
+          "property": "highGainDb",
+          "name": "High Gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "highSidechain",
+          "name": "High Sidechain",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "sidechainDb",
+          "name": "Sidechain gain",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "outputDb",
+          "name": "Output",
+          "min": -24.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "lowMidHz": 120.0,
+            "midHighHz": 2500.0,
+            "lowThresholdDb": -20.0,
+            "lowRatio": 2.0,
+            "lowAttackMs": 10.0,
+            "lowReleaseMs": 120.0,
+            "lowGainDb": 0.0,
+            "lowSidechain": 1.0,
+            "midThresholdDb": -20.0,
+            "midRatio": 2.0,
+            "midAttackMs": 10.0,
+            "midReleaseMs": 100.0,
+            "midGainDb": 0.0,
+            "midSidechain": 0.0,
+            "highThresholdDb": -20.0,
+            "highRatio": 2.0,
+            "highAttackMs": 5.0,
+            "highReleaseMs": 80.0,
+            "highGainDb": 0.0,
+            "highSidechain": 0.0,
+            "sidechainDb": 0.0,
+            "outputDb": 0.0
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Low",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "toggle",
+            "parameter": 7,
+            "property": "lowSidechain",
+            "text": "Sidechain"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "lowThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "lowRatio",
+            "text": "Ratio",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "lowAttackMs",
+            "text": "Attack",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "lowReleaseMs",
+            "text": "Release",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "lowGainDb",
+            "text": "Gain",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "Mid",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "toggle",
+            "parameter": 13,
+            "property": "midSidechain",
+            "text": "Sidechain"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "midThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "midRatio",
+            "text": "Ratio",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "midAttackMs",
+            "text": "Attack",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 11,
+            "property": "midReleaseMs",
+            "text": "Release",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 12,
+            "property": "midGainDb",
+            "text": "Gain",
+            "size": "small"
+          },
+          {
+            "kind": "section",
+            "text": "High",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "toggle",
+            "parameter": 19,
+            "property": "highSidechain",
+            "text": "Sidechain"
+          },
+          {
+            "kind": "knob",
+            "parameter": 14,
+            "property": "highThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 15,
+            "property": "highRatio",
+            "text": "Ratio",
+            "size": "large"
+          },
+          {
+            "kind": "row"
+          },
+          {
+            "kind": "knob",
+            "parameter": 16,
+            "property": "highAttackMs",
+            "text": "Attack",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 17,
+            "property": "highReleaseMs",
+            "text": "Release",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 18,
+            "property": "highGainDb",
+            "text": "Gain",
+            "size": "small"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Crossover",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "lowMidHz",
+            "text": "Low/Mid",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "midHighHz",
+            "text": "Mid/High",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Levels",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 20,
+            "property": "sidechainDb",
+            "text": "Sidechain",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 21,
+            "property": "outputDb",
+            "text": "Output",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "multiband-compressor"
+      }
+    },
+    {
+      "type": "carveMultibandLimiter",
+      "name": "Multiband Limiter",
+      "params": [
+        {
+          "property": "inputDb",
+          "name": "Input",
+          "min": -12.0,
+          "max": 24.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "ceilingDb",
+          "name": "Ceiling",
+          "min": -12.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -0.300000011920929,
+          "text": "-0.3 dB"
+        },
+        {
+          "property": "releaseMs",
+          "name": "Release",
+          "min": 10.0,
+          "max": 1000.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 100.0,
+          "text": "100 ms"
+        },
+        {
+          "property": "lowMidHz",
+          "name": "Low/Mid",
+          "min": 30.0,
+          "max": 500.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 120.0,
+          "text": "120 Hz"
+        },
+        {
+          "property": "midHighHz",
+          "name": "Mid/High",
+          "min": 500.0,
+          "max": 12000.0,
+          "interval": 0.0,
+          "skew": 0.349999994039536,
+          "default": 2500.0,
+          "text": "2.50 kHz"
+        },
+        {
+          "property": "lowThresholdDb",
+          "name": "Low Threshold",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -6.0,
+          "text": "-6.0 dB"
+        },
+        {
+          "property": "midThresholdDb",
+          "name": "Mid Threshold",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -6.0,
+          "text": "-6.0 dB"
+        },
+        {
+          "property": "highThresholdDb",
+          "name": "High Threshold",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -6.0,
+          "text": "-6.0 dB"
+        },
+        {
+          "property": "lowGainDb",
+          "name": "Low Gain",
+          "min": -12.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "midGainDb",
+          "name": "Mid Gain",
+          "min": -12.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        },
+        {
+          "property": "highGainDb",
+          "name": "High Gain",
+          "min": -12.0,
+          "max": 12.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "0.0 dB"
+        }
+      ],
+      "choices": [],
+      "presets": [
+        {
+          "name": "Init",
+          "settings": {
+            "inputDb": 0.0,
+            "ceilingDb": -0.300000011920929,
+            "releaseMs": 100.0,
+            "lowMidHz": 120.0,
+            "midHighHz": 2500.0,
+            "lowThresholdDb": -6.0,
+            "midThresholdDb": -6.0,
+            "highThresholdDb": -6.0,
+            "lowGainDb": 0.0,
+            "midGainDb": 0.0,
+            "highGainDb": 0.0
+          }
+        }
+      ],
+      "layout": {
+        "items": [
+          {
+            "kind": "section",
+            "text": "Low",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 5,
+            "property": "lowThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 8,
+            "property": "lowGainDb",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Mid",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 6,
+            "property": "midThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 9,
+            "property": "midGainDb",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "High",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 7,
+            "property": "highThresholdDb",
+            "text": "Threshold",
+            "size": "large"
+          },
+          {
+            "kind": "knob",
+            "parameter": 10,
+            "property": "highGainDb",
+            "text": "Gain",
+            "size": "medium"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Crossover",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 3,
+            "property": "lowMidHz",
+            "text": "Low/Mid",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 4,
+            "property": "midHighHz",
+            "text": "Mid/High",
+            "size": "medium"
+          },
+          {
+            "kind": "section",
+            "text": "Levels",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 0,
+            "property": "inputDb",
+            "text": "Input",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 1,
+            "property": "ceilingDb",
+            "text": "Ceiling",
+            "size": "medium"
+          },
+          {
+            "kind": "knob",
+            "parameter": 2,
+            "property": "releaseMs",
+            "text": "Release",
+            "size": "medium"
+          }
+        ],
+        "helpPage": "multiband-limiter"
+      }
+    },
+    {
       "type": "carveEq",
       "name": "4-Band EQ",
       "params": [

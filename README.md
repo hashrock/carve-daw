@@ -30,7 +30,7 @@ Linux 版で動画を書き出すには ffmpeg が要る (`sudo apt install ffmp
 - **作曲**: パターンとプレイリスト、ピアノロール、テンポ・拍子の変更、
   オートメーションと LFO
 - **ミキサー**: インサートエフェクト、センド / リターン、グループバス、
-  サイドチェイン。自前の Overtop (マルチバンドコンプ)・Bus Compressor (パラレル)・Stereo Imager・Delay・Limiter など。
+  サイドチェイン。自前の Overtop (マルチバンドの上下コンプ)・Multiband Compressor / Limiter・Bus Compressor (パラレル)・Stereo Imager・Delay・Limiter など。
   重い仕上げ用エフェクトはマスタリングチェーンに置き、マスタリングモードの
   間だけ鳴らす (書き出しには常に入る)
 - **マスタリング**: Analyzer (LUFS・LRA・True Peak・スペクトラム・ベクトル

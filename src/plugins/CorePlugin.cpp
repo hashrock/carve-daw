@@ -26,6 +26,8 @@
 #include "LimiterPlugin.h"
 #include "MasterAnalyzerKernel.h"
 #include "MeteredCompressorPlugin.h"
+#include "MultibandCompressorPlugin.h"
+#include "MultibandLimiterPlugin.h"
 #include "OvertopPlugin.h"
 #include "PianoPlugin.h"
 #include "PitchShifterPlugin.h"
@@ -213,6 +215,17 @@ namespace
         static constexpr int inputChannels = 3;
         static void fromState (const juce::ValueTree&, kernels::compressor::Compressor::Shared&, bool) {}
         static std::vector<float> nativeInputs (bool sidechain)  { return { sidechain ? 1.0f : 0.0f }; }
+    };
+
+    // As the Compressor's. Its other input, what a preview listens to, is
+    // never set on one that plays.
+    template <>
+    struct CoreTraits<MultibandCompressorKernel>
+    {
+        static constexpr bool needsLiveShared = false;
+        static constexpr int inputChannels = 3;
+        static void fromState (const juce::ValueTree&, kernels::multiband::MultibandCompressor::Shared&, bool) {}
+        static std::vector<float> nativeInputs (bool sidechain)  { return { sidechain ? 1.0f : 0.0f, 0.0f }; }
     };
 
     // The choices and the tables, as WavetablePlugin hands them over. Only
@@ -738,6 +751,8 @@ namespace
             add (std::type_identity<StereoImagerKernel>());
             add (std::type_identity<BusCompressorKernel>());
             add (std::type_identity<CompressorKernel>());
+            add (std::type_identity<MultibandCompressorKernel>());
+            add (std::type_identity<MultibandLimiterKernel>());
             add (std::type_identity<DuckerKernel>());
             add (std::type_identity<SlateKernel>());
             add (std::type_identity<SamplerPortKernel>());
@@ -864,11 +879,14 @@ std::vector<SidechainWire> guessSidechainWires (int numInputs)
 
 bool setSidechainTrigger (CorePlugin& plugin, bool trigger)
 {
-    auto* compressor = dynamic_cast<KernelCorePlugin<CompressorKernel>*> (&plugin);
-    if (compressor == nullptr)
-        return false;
-    compressor->getShared().useSidechain.store (trigger, std::memory_order_relaxed);
-    return true;
+    const auto set = [&plugin, trigger]<typename K> (std::type_identity<K>)
+    {
+        auto* compressor = dynamic_cast<KernelCorePlugin<K>*> (&plugin);
+        if (compressor != nullptr)
+            compressor->getShared().useSidechain.store (trigger, std::memory_order_relaxed);
+        return compressor != nullptr;
+    };
+    return set (std::type_identity<CompressorKernel>()) || set (std::type_identity<MultibandCompressorKernel>());
 }
 
 std::vector<SidechainWire> sidechainWiresOf (const juce::ValueTree& state)

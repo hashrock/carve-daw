@@ -171,8 +171,18 @@ void DynamicsPreviewGraph::recompute()
     const auto step = std::max (1, (int) std::lround (plugins::dynamicsStepSeconds * rate));
     const auto start = (std::int64_t) std::llround (window.fromSeconds * rate) - signals->start;
     const auto end = (std::int64_t) std::llround (window.toSeconds * rate) - signals->start;
-    shown = plugins::previewDynamics (*previewer, values, rate, signals->input, signals->sidechain, start, end,
-                                      (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate), step);
+    const auto warmUp = (std::int64_t) (plugins::dynamicsWarmUpSeconds * rate);
+    const auto* band = bands.empty() ? nullptr : &bands[(size_t) shownBand];
+    std::vector<float> bandIn;
+    if (band != nullptr && band->band > 0)
+    {
+        previewer->listenTo (band->band, true);
+        bandIn = plugins::previewOutput (*previewer, values, rate, signals->input, start, end, warmUp);
+    }
+    if (band != nullptr)
+        previewer->listenTo (band->band, false);
+
+    shown = plugins::previewDynamics (*previewer, values, rate, signals->input, signals->sidechain, start, end, warmUp, step);
     shown.startSeconds += (double) signals->start / rate;
 
     const auto peaksOf = [start, end, step] (std::span<const float> x)
@@ -183,11 +193,20 @@ void DynamicsPreviewGraph::recompute()
             peaks.push_back (peakDb (x.subspan ((size_t) at, (size_t) std::min<std::int64_t> (step, size - at))));
         return peaks;
     };
+    if (! bandIn.empty())
+    {
+        shown.inputDb.clear();
+        for (size_t at = 0; at < bandIn.size(); at += (size_t) step)
+            shown.inputDb.push_back (peakDb (std::span<const float> (bandIn).subspan (at, std::min ((size_t) step, bandIn.size() - at))));
+    }
+
     // The same track twice would be two lines the detector's gain apart.
     const auto overlay = source->getOverlay();
     overlayDb = ! signals->sidechain.empty() && overlay == source->getSidechainSource() ? std::vector<float>()
                                                                                           : peaksOf (signals->overlay);
-    sidechainDb = peaksOf (signals->sidechain);
+    // A band that hears itself has nothing to do with the sidechain.
+    const auto hears = band == nullptr || band->hearsSidechain == nullptr || band->hearsSidechain();
+    sidechainDb = hears ? peaksOf (signals->sidechain) : std::vector<float>();
 
     shownWith = std::move (values);
     shownGeneration = generation;
@@ -198,7 +217,7 @@ juce::Rectangle<float> DynamicsPreviewGraph::plotArea() const
 {
     // Room on the left for the levels, on the right for the last beat's
     // label, and under it for the beats.
-    return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
+    return getLocalBounds().withTrimmedTop (bands.empty() ? 0 : bandRowHeight).toFloat().reduced (8.0f, 6.0f).withTrimmedLeft (22.0f).withTrimmedRight (12.0f)
         .withTrimmedBottom (14.0f);
 }
 
@@ -209,6 +228,10 @@ void DynamicsPreviewGraph::resized()
     auto zoom = plotArea().toNearestInt().reduced (4).removeFromBottom (zoomButtonHeight);
     zoomInButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
     zoomOutButton.setBounds (zoom.removeFromRight (zoomButtonWidth));
+
+    auto row = getLocalBounds().removeFromTop (bandRowHeight).reduced (8, 3).withTrimmedLeft (22).withTrimmedRight (12);
+    for (size_t i = 0; i < bandButtons.size(); ++i)
+        bandButtons[i]->setBounds (row.removeFromLeft (row.getWidth() / (int) (bandButtons.size() - i)));
 }
 
 float DynamicsPreviewGraph::levelToY (float db) const
@@ -425,6 +448,40 @@ void DynamicsPreviewGraph::setHandles (DynamicsHandles h)
 {
     handles = std::move (h);
     repaint();
+}
+
+void DynamicsPreviewGraph::setBands (std::vector<DynamicsBand> b)
+{
+    bands = std::move (b);
+    bandButtons.clear();
+    for (size_t i = 0; i < bands.size(); ++i)
+    {
+        auto button = std::make_unique<juce::TextButton> (bands[i].name);
+        button->setColour (juce::TextButton::buttonOnColourId, inputColour.brighter (0.35f));
+        button->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        button->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                                   | (i + 1 < bands.size() ? juce::Button::ConnectedOnRight : 0));
+        button->onClick = [this, i] { showBand ((int) i); };
+        addAndMakeVisible (*button);
+        bandButtons.push_back (std::move (button));
+    }
+    resized();
+    showBand (0);
+}
+
+void DynamicsPreviewGraph::showBand (int index)
+{
+    if (index < 0 || (size_t) index >= bands.size())
+        return;
+
+    shownBand = index;
+    for (size_t i = 0; i < bandButtons.size(); ++i)
+        bandButtons[i]->setToggleState ((int) i == index, juce::dontSendNotification);
+    hovered = dragged = Grab::none;
+    setHandles (bands[(size_t) index].handles);
+    // The settings are the same; what is drawn from them is not.
+    shownWith.clear();
+    recompute();
 }
 
 bool DynamicsPreviewGraph::handlesUsable() const

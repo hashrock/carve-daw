@@ -11,6 +11,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "TouchMetrics.h"
 #include "EffectPreviewFeed.h"
 #include "EffectWindowLayout.h"
 #include "../plugins/EffectPreview.h"
@@ -58,6 +59,17 @@ struct DynamicsHandles
     std::function<float()> detectorGainDb;
 };
 
+// One band of a multiband effect, as a picture of its own: what its button
+// says, which band it is (plugins::EffectPreviewer::listenTo), what is
+// dragged on it, and whether its detector hears the sidechain now.
+struct DynamicsBand
+{
+    juce::String name;
+    int band = 0;
+    DynamicsHandles handles;
+    std::function<bool()> hearsSidechain;
+};
+
 //==============================================================================
 // A dynamics effect over the half bar holding the playhead
 // (plugins::dynamicsWindowAt), close enough to see one kick's transient and
@@ -71,6 +83,11 @@ struct DynamicsHandles
 // The level axis zooms: with the buttons in the plot's corner (all a touch
 // screen has, as JUCE passes on no pinch there), the wheel or a pinch. Zoomed
 // in, a drag on the plot scrolls it, and a double-click shows it all again.
+//
+// A multiband effect is shown a band at a time (setBands), picked with the
+// buttons over the plot: that band as it comes in and as it goes out, and what
+// is taken off it. All of the sound in one picture would say how loud the
+// lows are and little about the rest.
 //
 // With handles (setHandles), it is also where the threshold and
 // the times are set: the threshold a line across the level axis, dragged up
@@ -96,6 +113,14 @@ public:
 
     // The settings it lets the user drag.
     void setHandles (DynamicsHandles);
+
+    // For an effect with bands, in place of setHandles: the pictures to pick
+    // from, the first one picked.
+    void setBands (std::vector<DynamicsBand>);
+    void showBand (int index);
+
+    // The bands' buttons over the plot, besides preferredHeight.
+    static constexpr int bandRowHeight = isTouchUi ? 40 : 28;
 
     // Which handle is under the pointer: for the playground's pictures of
     // one held.
@@ -164,6 +189,10 @@ private:
     LevelRange levels;
     float dragLevelsLow = 0.0f;
     juce::TextButton zoomOutButton, zoomInButton;
+
+    std::vector<DynamicsBand> bands;
+    std::vector<std::unique_ptr<juce::TextButton>> bandButtons;
+    int shownBand = 0;
 
     DynamicsHandles handles;
     Grab hovered = Grab::none, dragged = Grab::none;

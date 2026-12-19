@@ -35,7 +35,7 @@ namespace
         "carveEq", "carveSaturation", "carveDelay", "carveCompressor", "carvePitchShifter",
         "carveFilter", "carveChorus", "carvePhaser", "carveBitcrusher", "carveDistortion",
         "carveStereoImager", "carveReverb", "carveLimiter", "carveOvertop", "carveBusCompressor",
-        "carveDucker",
+        "carveDucker", "carveMultibandComp", "carveMultibandLimiter",
     };
 
     // Two of the plugin's parameters automated, one curve each: straight
@@ -93,7 +93,8 @@ namespace
         const std::vector<std::vector<const char*>> chains {
             { "carveSaturation", "carveEq", "carveDelay", "carveCompressor" },
             { "carvePitchShifter", "carveFilter", "carveChorus", "carvePhaser" },
-            { "carveBitcrusher", "carveLimiter", "carveDistortion", "carveStereoImager", "carveReverb" },
+            { "carveBitcrusher", "carveLimiter", "carveDistortion", "carveStereoImager", "carveReverb", "carveMultibandLimiter",
+              "carveMultibandComp" },
         };
         int salt = 0;
         for (size_t g = 0; g < 3; ++g)
@@ -102,7 +103,7 @@ namespace
                 auto effect = generators[g].getEffectChain().addEffect (type, nullptr, nullptr);
                 automate (generators[g], effect, salt++);
                 // The compressor hears another track (its trigger on).
-                if (juce::String (type) == "carveCompressor")
+                if (plugins::findBuiltEffectDescriptor (type)->sidechain == plugins::EffectSidechain::audio)
                     effect.setSidechainSourceId (generators[1].getId(), nullptr);
             }
 

@@ -18,6 +18,8 @@
 #include "kernels/compressor/Compressor.h"
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
+#include "kernels/multiband/MultibandCompressor.h"
+#include "kernels/multiband/MultibandLimiter.h"
 #include "playground/StandInCompressor.h"
 #include "playground/Story.h"
 
@@ -325,6 +327,52 @@ namespace
                                              WindowBody::Rows { false, true }, screen);
     }
 
+    // A multiband effect's, a band at a time: `band` is the one picked.
+    template <typename K, auto reduction>
+    std::unique_ptr<juce::Component> multiband (Feed feed, std::shared_ptr<TableValues> values, std::vector<DynamicsBand> bands,
+                                                int band, bool hasSidechain, juce::Point<int> screen = {})
+    {
+        auto graph = dynamics<K, reduction> (values, feed);
+        graph->setBands (std::move (bands));
+        graph->showBand (band);
+        WindowBody::Pictures pictures;
+        pictures.push_back (previewed (std::move (graph), DynamicsPreviewGraph::preferredHeight + DynamicsPreviewGraph::bandRowHeight,
+                                       feed, EffectPreviewKind::dynamics));
+        return std::make_unique<WindowBody> (values, K::editorLayout, std::move (pictures),
+                                             WindowBody::Rows { hasSidechain, true, feed->getSidechainSource().isNotEmpty() ? "Kick" : "" },
+                                             screen);
+    }
+
+    std::unique_ptr<juce::Component> multibandCompressor (Feed feed, int band = 0, juce::Point<int> screen = {})
+    {
+        using K = kernels::multiband::MultibandCompressor;
+        auto values = std::make_shared<TableValues> (K::parameters);
+        std::vector<DynamicsBand> bands;
+        for (int i = 0; i < K::previewBands; ++i)
+        {
+            values->values[(size_t) K::parameterOf (i, K::ratio)] = 4.0f;
+            bands.push_back ({ juce::StringArray ("Low", "Mid", "High")[i], i + 1,
+                               { values->handle (K::parameterOf (i, K::thresholdDb)), values->handle (K::parameterOf (i, K::attackMs)),
+                                 values->handle (K::parameterOf (i, K::releaseMs)), nullptr,
+                                 [values] { return values->values[K::sidechainDb]; } },
+                               [values, i] { return values->values[(size_t) K::parameterOf (i, K::sidechainOn)] >= 0.5f; } });
+        }
+        return multiband<K, &K::Shared::reductionDb> (feed, values, std::move (bands), band, true, screen);
+    }
+
+    std::unique_ptr<juce::Component> multibandLimiter (Feed feed, int band)
+    {
+        using K = kernels::multiband::MultibandLimiter;
+        auto values = std::make_shared<TableValues> (K::parameters);
+        values->values[K::inputDb] = 9.0f;
+        std::vector<DynamicsBand> bands;
+        for (int i = 0; i < 4; ++i)
+            bands.push_back ({ juce::StringArray ("Low", "Mid", "High", "Output")[i], i < 3 ? i + 1 : 0,
+                               { values->handle (i < 3 ? K::lowThresholdDb + i : (int) K::ceilingDb), {},
+                                 values->handle (K::releaseMs), nullptr, nullptr }, nullptr });
+        return multiband<K, &K::Shared::gainReductionDb> (feed, values, std::move (bands), band, false);
+    }
+
     std::unique_ptr<juce::Component> equaliser (Feed feed, EqualiserGraph::Grab held = {}, juce::Point<int> screen = {})
     {
         auto values = std::make_shared<TableValues> (Equaliser::parameters);
@@ -434,6 +482,20 @@ CARVE_STORY ("Effects", "Limiter window")
     story.add ("As tall as it wants", [] { return limiter (song(), 9.0f); });
     story.add ("Hardly touching", [] { return limiter (song (false), 0.0f); });
     story.add ("Cut short, the knobs whole", [] { return limiter (song(), 9.0f, { 0, 360 }); });
+}
+
+CARVE_STORY ("Effects", "Multiband Compressor window")
+{
+    story.add ("The kick ducking the low band", [] { return multibandCompressor (duckedByKick()); });
+    story.add ("The mid band, hearing itself", [] { return multibandCompressor (duckedByKick(), 1); });
+    story.add ("The high band, no sidechain", [] { return multibandCompressor (song (false), 2); });
+    story.add ("Cut short, the knobs whole", [] { return multibandCompressor (duckedByKick(), 0, { 0, 560 }); });
+}
+
+CARVE_STORY ("Effects", "Multiband Limiter window")
+{
+    story.add ("The low band", [] { return multibandLimiter (song (false), 0); });
+    story.add ("What comes out", [] { return multibandLimiter (song (false), 3); });
 }
 
 CARVE_STORY ("Effects", "EQ window")

@@ -33,9 +33,12 @@ pub mod reverb;
 // Dynamics and EQ.
 pub mod bus_compressor;
 pub mod compressor;
+pub mod crossover;
 pub mod ducker;
 pub mod equaliser;
 pub mod limiter;
+pub mod multiband_compressor;
+pub mod multiband_limiter;
 
 // Instruments ported the same way (src/instruments).
 use crate::instruments::{
@@ -511,6 +514,20 @@ pub const PORTS: &[Port] = &[
         num_params: limiter::NUM_PARAMS,
         make: || Box::new(limiter::Limiter::default()),
         graphs: &[("transfer", limiter::transfer_db)],
+        build: None,
+    },
+    Port {
+        type_name: "carveMultibandComp",
+        num_params: multiband_compressor::NUM_PARAMS,
+        make: || Box::new(multiband_compressor::MultibandCompressor::default()),
+        graphs: &[],
+        build: None,
+    },
+    Port {
+        type_name: "carveMultibandLimiter",
+        num_params: multiband_limiter::NUM_PARAMS,
+        make: || Box::new(multiband_limiter::MultibandLimiter::default()),
+        graphs: &[],
         build: None,
     },
     Port {

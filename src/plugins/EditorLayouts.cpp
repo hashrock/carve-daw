@@ -17,6 +17,8 @@
 // Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
+#include "kernels/multiband/MultibandCompressor.h"
+#include "kernels/multiband/MultibandLimiter.h"
 #include "kernels/ducker/Ducker.h"
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
@@ -59,6 +61,8 @@ namespace
         &kernels::compressor::Compressor::editorLayout,
         &kernels::buscompressor::BusCompressor::editorLayout,
         &kernels::limiter::Limiter::editorLayout,
+        &kernels::multiband::MultibandCompressor::editorLayout,
+        &kernels::multiband::MultibandLimiter::editorLayout,
         &kernels::effects::Equaliser::editorLayout,
         &kernels::ducker::Ducker::editorLayout,
         // Instruments.

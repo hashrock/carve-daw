@@ -19,6 +19,8 @@
 // Dynamics and EQ.
 #include "kernels/buscompressor/BusCompressor.h"
 #include "kernels/compressor/Compressor.h"
+#include "kernels/multiband/MultibandCompressor.h"
+#include "kernels/multiband/MultibandLimiter.h"
 #include "kernels/ducker/Ducker.h"
 #include "kernels/effects/Equaliser.h"
 #include "kernels/limiter/Limiter.h"
@@ -288,6 +290,8 @@ CARVE_STORY ("Effects", "LayoutEffects")
         p.setValue (C::outputGain, 6.0f);
     }));
     story.add ("Bus Compressor", editor (BC::editorLayout));
+    story.add ("Multiband Compressor", editor (kernels::multiband::MultibandCompressor::editorLayout));
+    story.add ("Multiband Limiter", editor (kernels::multiband::MultibandLimiter::editorLayout));
     story.add ("Limiter", editor (L::editorLayout));
     story.add ("Limiter, pushed 9 dB", editor (L::editorLayout, [] (TableParameters& p)
     {

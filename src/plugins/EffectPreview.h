@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kernels/plugin/PluginKernel.h"
+#include "kernels/plugin/RustPort.h"
 
 // The look-ahead preview's other half (carve-core/docs/README.md, stage 4
 // item 14): carve-core renders what an effect hears (sync::CorePreview), and
@@ -51,6 +52,12 @@ public:
     // meter).
     virtual float process (std::span<const float> parameters, float* left, float* right, const float* sidechain,
                            int numSamples, double time) = 0;
+
+    // For an effect that works band by band: what process gives back from
+    // now on, and whose gain reduction. 0 is the whole sound, 1 the lowest
+    // band alone and so on; `before` is that band as it comes in, with
+    // nothing taken off. Others ignore it.
+    virtual void listenTo (int band, bool before)  { juce::ignoreUnused (band, before); }
 };
 
 // A previewer for kernel K. `reduction`: the member of K's Shared its gain
@@ -92,13 +99,26 @@ public:
         block.rendering = true;
         kernel->process (block);
 
-        if constexpr (reduction != nullptr)
+        if constexpr (hasBands)
+            return shared.heardReductionDb();
+        else if constexpr (reduction != nullptr)
             return (shared.*reduction).load (std::memory_order_relaxed);
         else
             return 0.0f;
     }
 
+    void listenTo (int band, bool before) override
+    {
+        if constexpr (hasBands)
+            shared.listenTo.store (band == 0 ? 0 : band + (before ? kernels::DescriptionOf<K>::previewBands : 0),
+                                   std::memory_order_relaxed);
+        else
+            juce::ignoreUnused (band, before);
+    }
+
 private:
+    static constexpr bool hasBands = requires (kernels::SharedType<K>& s) { s.listenTo.store (0); };
+
     [[no_unique_address]] kernels::SharedType<K> shared {};
     std::unique_ptr<K> kernel;
 };

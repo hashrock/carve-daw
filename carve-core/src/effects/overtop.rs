@@ -7,7 +7,8 @@
 //! sum of the same bands, so the mix crossfades rather than combs.
 
 use super::{KernelEffect, db_to_gain, gain_to_db, jlimit, jmax, jmin};
-use crate::libm::sin_cos_f64;
+use super::crossover::{Corners, Splitter};
+pub use super::crossover::NUM_BANDS;
 
 pub const NUM_PARAMS: usize = 13;
 const DEPTH: usize = 0;
@@ -24,7 +25,6 @@ const HIGH_GAIN_DB: usize = 10;
 const MAX_UPWARD_DB: usize = 11;
 const OUTPUT_DB: usize = 12;
 
-pub const NUM_BANDS: usize = 3;
 const MAX_CHANNELS: usize = 2;
 
 /// How often (in samples) a band's envelope is turned into a gain.
@@ -39,56 +39,6 @@ const ENVELOPE_EPSILON: f32 = 1.0e-7;
 #[inline]
 fn smoothing_coefficient(seconds: f64, sample_rate: f64) -> f32 {
     (1.0 - (-1.0 / jmax(1.0, seconds * sample_rate)).exp()) as f32
-}
-
-#[derive(Clone, Copy, Default)]
-struct Coefficients {
-    b0: f64,
-    b1: f64,
-    b2: f64,
-    a1: f64,
-    a2: f64,
-}
-
-#[derive(Clone, Copy, Default)]
-struct BiquadState {
-    z1: f64,
-    z2: f64,
-}
-
-impl BiquadState {
-    #[inline]
-    fn process(&mut self, c: &Coefficients, x: f64) -> f64 {
-        let y = c.b0 * x + self.z1;
-        self.z1 = c.b1 * x - c.a1 * y + self.z2;
-        self.z2 = c.b2 * x - c.a2 * y;
-        y
-    }
-}
-
-/// Two identical Butterworth sections in series.
-#[derive(Clone, Copy, Default)]
-struct LinkwitzRiley {
-    first: BiquadState,
-    second: BiquadState,
-}
-
-impl LinkwitzRiley {
-    #[inline]
-    fn process(&mut self, c: &Coefficients, x: f64) -> f64 {
-        let y = self.first.process(c, x);
-        self.second.process(c, y)
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Splitter {
-    low_of_split: LinkwitzRiley,
-    high_of_split: LinkwitzRiley,
-    low_of_bass: LinkwitzRiley,
-    high_of_bass: LinkwitzRiley,
-    align_low: LinkwitzRiley,
-    align_high: LinkwitzRiley,
 }
 
 #[derive(Clone, Copy)]
@@ -111,10 +61,7 @@ impl Default for BandDynamics {
 }
 
 struct BlockSettings {
-    low_pass_bass: Coefficients,
-    high_pass_bass: Coefficients,
-    low_pass_split: Coefficients,
-    high_pass_split: Coefficients,
+    corners: Corners,
     attack: f32,
     release: f32,
     gain_slew: f32,
@@ -125,27 +72,6 @@ struct BlockSettings {
     band_gain: [f32; NUM_BANDS],
     depth: f32,
     output_gain: f32,
-}
-
-fn butterworth(hz: f64, rate: f64, high: bool) -> Coefficients {
-    let w = std::f64::consts::TAU * jlimit(10.0, rate * 0.45, hz) / rate;
-    // One sincos, as the optimised C++ makes of its sin and cos.
-    let (sinw, cosw) = sin_cos_f64(w);
-    let alpha = sinw / std::f64::consts::SQRT_2;
-    let a0 = 1.0 + alpha;
-
-    let (b0, b1) = if high {
-        ((1.0 + cosw) * 0.5 / a0, -(1.0 + cosw) / a0)
-    } else {
-        ((1.0 - cosw) * 0.5 / a0, (1.0 - cosw) / a0)
-    };
-    Coefficients {
-        b0,
-        b1,
-        b2: b0,
-        a1: -2.0 * cosw / a0,
-        a2: (1.0 - alpha) / a0,
-    }
 }
 
 pub struct Overtop {
@@ -192,10 +118,7 @@ impl Overtop {
 
         let rate = self.sample_rate;
         BlockSettings {
-            low_pass_bass: butterworth(self.smoothed_low_mid_hz, rate, false),
-            high_pass_bass: butterworth(self.smoothed_low_mid_hz, rate, true),
-            low_pass_split: butterworth(self.smoothed_mid_high_hz, rate, false),
-            high_pass_split: butterworth(self.smoothed_mid_high_hz, rate, true),
+            corners: Corners::at(self.smoothed_low_mid_hz, self.smoothed_mid_high_hz, rate),
             attack: smoothing_coefficient(f64::from(p[ATTACK_MS]) * 0.001, rate),
             release: smoothing_coefficient(f64::from(p[RELEASE_MS]) * 0.001, rate),
             gain_slew: smoothing_coefficient(GAIN_SLEW_SECONDS, rate),
@@ -268,21 +191,7 @@ impl KernelEffect for Overtop {
             for (channel, split) in self.splitters.iter_mut().enumerate().take(num_channels) {
                 let x = f64::from(channels[channel][i]);
 
-                // Split the top off first, then the bottom out of what is left.
-                let low_mid = split.low_of_split.process(&settings.low_pass_split, x);
-                let high = split.high_of_split.process(&settings.high_pass_split, x);
-
-                let low = split.low_of_bass.process(&settings.low_pass_bass, low_mid);
-                let mid = split
-                    .high_of_bass
-                    .process(&settings.high_pass_bass, low_mid);
-
-                // The high band through the low crossover's allpass too, so
-                // the three add back up.
-                let aligned_high = split.align_low.process(&settings.low_pass_bass, high)
-                    + split.align_high.process(&settings.high_pass_bass, high);
-
-                bands[channel] = [low, mid, aligned_high];
+                bands[channel] = split.split(&settings.corners, x);
             }
 
             let update_gains = until_gain_update <= 0;

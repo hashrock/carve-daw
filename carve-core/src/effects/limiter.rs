@@ -24,7 +24,7 @@ const ATTACK_SECONDS: f64 = 0.0004;
 
 /// The running minimum of the target gain over the lookahead window.
 #[derive(Default)]
-struct MinWindow {
+pub(super) struct MinWindow {
     values: Vec<f32>,
     indices: Vec<i32>,
     head: usize,
@@ -34,7 +34,7 @@ struct MinWindow {
 }
 
 impl MinWindow {
-    fn resize(&mut self, window_length: i32) {
+    pub(super) fn resize(&mut self, window_length: i32) {
         self.length = jmax(1, window_length);
         self.values = vec![1.0; self.length as usize + 1];
         self.indices = vec![0; self.length as usize + 1];
@@ -44,7 +44,7 @@ impl MinWindow {
     }
 
     /// Pushes the newest value and returns the minimum over the window.
-    fn push(&mut self, value: f32) -> f32 {
+    pub(super) fn push(&mut self, value: f32) -> f32 {
         let capacity = self.values.len();
 
         // Anything at the back no smaller than the new value can never be
@@ -105,7 +105,7 @@ impl Default for Limiter {
     }
 }
 
-fn smoothing_coefficient(seconds: f64, sample_rate: f64) -> f32 {
+pub(super) fn smoothing_coefficient(seconds: f64, sample_rate: f64) -> f32 {
     (1.0 - (-1.0 / jmax(1.0, seconds * sample_rate)).exp()) as f32
 }
 

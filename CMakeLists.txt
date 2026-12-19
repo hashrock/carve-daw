@@ -383,6 +383,13 @@ set(CARVE_KERNEL_SOURCES
     src/kernels/buscompressor/BusCompressor.cpp
     src/kernels/overtop/Overtop.h
     src/kernels/overtop/Overtop.cpp
+    src/kernels/multiband/BandText.h
+    src/kernels/multiband/Crossover.h
+    src/kernels/multiband/Crossover.cpp
+    src/kernels/multiband/MultibandCompressor.h
+    src/kernels/multiband/MultibandCompressor.cpp
+    src/kernels/multiband/MultibandLimiter.h
+    src/kernels/multiband/MultibandLimiter.cpp
     src/kernels/pitchshifter/PitchShifter.h
     src/kernels/pitchshifter/PitchShifter.cpp
     src/kernels/ducker/DuckerDsp.h
@@ -476,6 +483,8 @@ set(CARVE_CORE_SOURCES
     src/plugins/MeteredCompressorPlugin.h
     src/plugins/DelayPlugin.h
     src/plugins/OvertopPlugin.h
+    src/plugins/MultibandCompressorPlugin.h
+    src/plugins/MultibandLimiterPlugin.h
     src/plugins/PitchShifterPlugin.h
     src/plugins/LimiterPlugin.h
     src/plugins/BusCompressorPlugin.h
@@ -979,6 +988,9 @@ set(CARVE_PORTED_KERNEL_SOURCES
     src/kernels/ducker/Ducker.cpp
     src/kernels/effects/Equaliser.cpp
     src/kernels/limiter/Limiter.cpp
+    src/kernels/multiband/Crossover.cpp
+    src/kernels/multiband/MultibandCompressor.cpp
+    src/kernels/multiband/MultibandLimiter.cpp
     # Instruments.
     src/kernels/slate/Slate.cpp
     src/kernels/sampler/Sampler.cpp
@@ -1704,6 +1716,7 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         tests/EffectPreviewTests.cpp
         # The EQ's picture on its own, dragged (EqualiserGraphTests.cpp).
         tests/EqualiserGraphTests.cpp tests/BusCompressorWindowTests.cpp
+        tests/MultibandTests.cpp
         tests/PressHoldTests.cpp
         src/app/EqualiserGraph.cpp
         src/app/EffectPreviewGraphs.cpp

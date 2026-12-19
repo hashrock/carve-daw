@@ -30,6 +30,8 @@
 #include "plugins/DuckerPlugin.h"
 #include "plugins/LimiterPlugin.h"
 #include "plugins/MeteredCompressorPlugin.h"
+#include "plugins/MultibandCompressorPlugin.h"
+#include "plugins/MultibandLimiterPlugin.h"
 // Instruments.
 #include "plugins/AcousticDrumsPlugin.h"
 #include "plugins/BreakPlugin.h"
@@ -798,7 +800,11 @@ namespace
     void configure (kernels::SharedType<K>& shared, juce::Random& random, double length,
                     const plugins::presets::banks::Preset* preset)
     {
-        if constexpr (std::is_same_v<K, kernels::compressor::Compressor>)
+        // What a preview's picture listens to, as well as the whole sound.
+        if constexpr (requires { shared.listenTo.store (0); })
+            shared.listenTo.store (random.nextBool() ? 0 : random.nextInt (2 * K::previewBands + 1), std::memory_order_relaxed);
+
+        if constexpr (requires { shared.useSidechain.store (true); })
         {
             shared.useSidechain.store (random.nextBool(), std::memory_order_relaxed);
         }
@@ -919,7 +925,7 @@ namespace
         constexpr int maxBlock = 512;
         constexpr int length = 48000;
 
-        constexpr int numChannels = std::is_same_v<K, kernels::compressor::Compressor> ? 3 : 2;
+        constexpr int numChannels = requires (kernels::SharedType<K>& s) { s.useSidechain.store (true); } ? 3 : 2;
 
         juce::Random random (seed);
         std::vector<float> input[3];
@@ -2637,6 +2643,8 @@ int runRustPortChecks()
     failed += checkPitchShifter() ? 0 : 1;
     // Dynamics and EQ.
     failed += check<plugins::CompressorKernel>() ? 0 : 1;
+    failed += check<plugins::MultibandCompressorKernel>() ? 0 : 1;
+    failed += check<plugins::MultibandLimiterKernel>() ? 0 : 1;
     failed += check<plugins::BusCompressorKernel>() ? 0 : 1;
     failed += check<plugins::LimiterKernel>() ? 0 : 1;
     failed += check<plugins::EqualiserKernel>() ? 0 : 1;

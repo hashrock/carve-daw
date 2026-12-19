@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Multiband Compressor のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveMultibandComp" data-source="carveDrumSynth" data-source-preset="808 Classic">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Multiband Compressor</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Multiband Compressor (マルチバンドコンプ)</h1>
+
+<p>
+Multiband Compressor は、音を<b>低・中・高の 3 つの帯域に分けて、それぞれに別のコンプレッサーをかける</b>エフェクトです。
+コンプレッサーそのもののしくみは <a href="../compressor/">Compressor</a> のページを見てください。
+</p>
+<p>
+右のパネルは、アプリの Multiband Compressor と同じものです。このページでは、ドラム (Drum Synth の 808 Classic) を通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、下のボタンで聞き比べてください。
+</p>
+
+<h2>なぜ分けるのか</h2>
+<p>
+ふつうのコンプレッサーは、いちばん大きい音に合わせて全体を下げます。低音が大きい曲では、キックが鳴るたびにハイハットまで小さくなります。
+帯域を分けると、<b>低音の大きさは低音だけ、高音の大きさは高音だけ</b>で整えられます。
+</p>
+<p>
+  <button data-set='{"lowThresholdDb":-30,"lowRatio":8,"midRatio":1,"highRatio":1}' data-play="loop">低域だけ押さえる</button>
+  <button data-set='{"lowRatio":1,"midRatio":1,"highThresholdDb":-40,"highRatio":8}' data-play="loop">高域だけ押さえる</button>
+  <button data-set='{"lowRatio":1,"midRatio":1,"highRatio":1}' data-play="loop">何もしない (Ratio がどれも 1)</button>
+</p>
+
+<h2>低音だけサイドチェイン</h2>
+<p>
+帯域ごとの <b>Sidechain</b> をオンにすると、その帯域は自分の音のかわりに、サイドチェインに選んだトラックの音を聞いて動きます。最初は Low だけがオンです。
+</p>
+<p>
+たとえばベースに挿して、サイドチェインにキックを選びます。すると<b>キックが鳴った瞬間に、ベースの低いところだけが引っ込みます</b>。
+メロディーが聞こえる中域はそのまま残るので、全体を下げるサイドチェインより、ベースの動きが途切れません。音全体を「ポンプ」させたいときは、3 つともオンにするか、Compressor や <a href="../ducker/">Ducker</a> を使います。
+</p>
+<ul>
+  <li><b>Low/Mid</b> で、どこから下を引っ込めるかを決めます。キックとぶつかるのは、だいたい 100〜150 Hz より下です。</li>
+  <li><b>Low の Threshold と Ratio</b> で引っ込む量、<b>Release</b> で戻る速さを決めます。次のキックまでに戻りきるくらいが目安です。</li>
+  <li><b>Levels の Sidechain</b> は、聞いている音の大きさを上げ下げします。</li>
+</ul>
+<p class="note">
+サイドチェインの音は、帯域に分けずに丸ごと聞いています。サイドチェインを選んでいないときは、スイッチがオンでも自分の音で動きます。このページで鳴るのはドラムだけなので、サイドチェインは試せません。
+</p>
+
+<h2>帯域ごとに見る</h2>
+<p>
+アプリのウィンドウには <b>Foresight</b> が付いていて、この先の半小節の音を、鳴る前に見せます。絵の上の <b>Low / Mid / High</b> を押すと、その帯域だけの入る音 (灰色)、出る音 (オレンジ)、押さえられる量 (赤) に切り替わります。Sidechain がオンの帯域では、聞いている音が桃色の線で出ます。
+</p>
+
+<h2>ほかのつまみ</h2>
+<ul>
+  <li><b>Mid/High</b>: 中域と高域の境目です。</li>
+  <li><b>Gain</b>: 押さえたあとの、その帯域の音量です。</li>
+  <li><b>Output</b>: 全体の音量です。</li>
+</ul>
+<p class="note">
+小さい音を持ち上げて派手にしたいときは <a href="../overtop/">Overtop</a>、決めた大きさを絶対に超えさせたくないときは <a href="../multiband-limiter/">Multiband Limiter</a> が向いています。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="110"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Drum Synth (808 Classic)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0,36,120],[4,38,110],[8,36,120],[10,36,90],[12,38,110],[0,42,80],[2,46,70],[4,42,80],[6,46,70],[8,42,80],[10,46,70],[12,42,80],[14,46,70]],
+  "Clap and toms": [[0,36,120],[4,39,110],[8,36,120],[12,39,110],[11,50,90],[13,45,90],[15,41,90],[6,56,70],[3,37,80]],
+  "Kick only": [[0,36,120],[4,36,120],[8,36,120],[12,36,120]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

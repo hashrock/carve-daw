@@ -1,5 +1,7 @@
 #include "EffectTypes.h"
 
+#include <cmath>
+
 #include "LiveShared.h"
 #include "PluginIds.h"
 
@@ -11,6 +13,8 @@
 #include "DuckerPlugin.h"
 #include "LimiterPlugin.h"
 #include "MeteredCompressorPlugin.h"
+#include "MultibandCompressorPlugin.h"
+#include "MultibandLimiterPlugin.h"
 #include "OvertopPlugin.h"
 #include "PitchShifterPlugin.h"
 #include "SaturationPlugin.h"
@@ -29,17 +33,36 @@ namespace
         state.setProperty (Kernel::parameters[Kernel::outputDb].property, Type::insertedOutputDb, nullptr);
     }
 
-    // A meter's reading, from the Shared kept for the effect's model id.
+    // A meter's reading, from the Shared kept for the effect's model id. Zero
+    // or less, as the window's meter takes it: the limiters publish how much
+    // they take off as a positive number, the compressors as a negative one.
     template <kernels::PluginKernel K, auto member>
     std::function<float()> reductionOf (const juce::String& key)
     {
-        return [shared = LiveShared::obtain<K> (key)] { return (shared.get()->*member).load (std::memory_order_relaxed); };
+        return [shared = LiveShared::obtain<K> (key)] { return -std::abs ((shared.get()->*member).load (std::memory_order_relaxed)); };
     }
 
     template <kernels::PluginKernel K, auto reduction = nullptr>
     std::unique_ptr<EffectPreviewer> previewerOf()
     {
         return std::make_unique<KernelPreviewer<K, reduction>>();
+    }
+
+    using MultibandComp = kernels::multiband::MultibandCompressor;
+    using MultibandLimit = kernels::multiband::MultibandLimiter;
+
+    PreviewBand compressorBand (const char* name, int band)
+    {
+        return { name, band + 1,
+                 { MultibandComp::parameterOf (band, MultibandComp::thresholdDb), false,
+                   MultibandComp::parameterOf (band, MultibandComp::attackMs),
+                   MultibandComp::parameterOf (band, MultibandComp::releaseMs), MultibandComp::sidechainDb },
+                 MultibandComp::parameterOf (band, MultibandComp::sidechainOn) };
+    }
+
+    PreviewBand limiterBand (const char* name, int band, int threshold)
+    {
+        return { name, band, { threshold, false, -1, MultibandLimit::releaseMs } };
     }
 
     std::vector<EffectDescriptor> makeDescriptors()
@@ -69,6 +92,20 @@ namespace
               &reductionOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb>,
               EffectPreviewKind::dynamics,
               &previewerOf<LimiterKernel, &kernels::SharedType<LimiterKernel>::gainReductionDb> },
+            { MultibandCompressorPlugin::xmlTypeName, "Multiband Compressor", "MB Comp", nullptr, nullptr,
+              S::audio, nullptr, nullptr,
+              &reductionOf<MultibandCompressorKernel, &MultibandComp::Shared::reductionDb>,
+              EffectPreviewKind::dynamics,
+              &previewerOf<MultibandCompressorKernel, &MultibandComp::Shared::reductionDb>, {},
+              { compressorBand ("Low", 0), compressorBand ("Mid", 1), compressorBand ("High", 2) } },
+            { MultibandLimiterPlugin::xmlTypeName, "Multiband Limiter", "MB Limit", nullptr, nullptr,
+              S::none, nullptr, nullptr,
+              &reductionOf<MultibandLimiterKernel, &MultibandLimit::Shared::gainReductionDb>,
+              EffectPreviewKind::dynamics,
+              &previewerOf<MultibandLimiterKernel, &MultibandLimit::Shared::gainReductionDb>, {},
+              { limiterBand ("Low", 1, MultibandLimit::lowThresholdDb), limiterBand ("Mid", 2, MultibandLimit::midThresholdDb),
+                limiterBand ("High", 3, MultibandLimit::highThresholdDb),
+                limiterBand ("Output", 0, MultibandLimit::ceilingDb) } },
             { OvertopPlugin::xmlTypeName, "Overtop (multiband)", "Overtop", nullptr, nullptr,
               S::none },
             { "4bandEq", "4-Band EQ", "EQ", EqualiserPlugin::xmlTypeName, nullptr,

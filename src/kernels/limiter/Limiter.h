@@ -83,7 +83,6 @@ public:
         void after (const ProcessBlock&) noexcept {}
     };
 
-private:
     // The running minimum of the target gain over the lookahead window. A
     // plain scan would be O(window) a sample; keeping the deque monotonic
     // makes it O(1) amortised, which is what lets the window be long enough
@@ -102,6 +101,7 @@ private:
         int length = 1;
     };
 
+private:
     static constexpr int maxChannels = 2;
 
     // Two milliseconds: long enough to get out of the way of a snare

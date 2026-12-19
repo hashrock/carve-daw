@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Multiband Limiter のしくみ — Carve DAW ヘルプ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../help.css">
+</head>
+<body class="help" data-type="carveMultibandLimiter" data-source="carveDrumSynth" data-source-preset="808 Classic">
+<header class="help-header">
+  <a href="../">Carve DAW ヘルプ</a>
+  <span>Multiband Limiter</span>
+</header>
+
+<div class="help-layout">
+<article>
+<h1>Multiband Limiter (マルチバンドリミッター)</h1>
+
+<p>
+Multiband Limiter は、音を<b>低・中・高の 3 つの帯域に分けて、それぞれの大きさに上限をつけ、最後に全体の上限もつける</b>エフェクトです。
+リミッターそのもののしくみは <a href="../limiter/">Limiter</a> のページを見てください。
+</p>
+<p>
+右のパネルは、アプリの Multiband Limiter と同じものです。このページでは、ドラム (Drum Synth の 808 Classic) を通して鳴らします。
+「音を出す」を押してから「Loop」をオンにし、下のボタンで聞き比べてください。
+</p>
+
+<h2>なぜ分けるのか</h2>
+<p>
+1 つのリミッターで曲を大きくしていくと、キックが上限に当たるたびに、歌もシンバルもいっしょに小さくなります。音がふらついて聞こえる原因です。
+帯域を分けると、<b>キックは低域の中だけで押さえられ、ほかの音は元の大きさのまま</b>残ります。そのぶん、自然に聞こえる範囲で大きくできます。
+</p>
+<p>
+  <button data-set='{"inputDb":0}' data-play="loop">そのまま</button>
+  <button data-set='{"inputDb":9}' data-play="loop">Input +9 dB: 大きくする</button>
+  <button data-set='{"inputDb":9,"lowThresholdDb":-12}' data-play="loop">低域を強めに押さえる</button>
+</p>
+
+<h2>つまみ</h2>
+<ul>
+  <li><b>Input</b>: 入ってくる音の大きさです。上げるほど、上限に当たって密度が上がります。</li>
+  <li><b>Low・Mid・High の Threshold</b>: その帯域が超えない大きさです。下げるほど強く押さえます。</li>
+  <li><b>Gain</b>: 押さえたあとの、その帯域の音量です。</li>
+  <li><b>Ceiling</b>: 最後に出ていく音の上限です。3 つの帯域を足した音がこれを超えることはありません。</li>
+  <li><b>Release</b>: 押さえた音量が戻る速さです。短いと大きく聞こえ、短すぎると低音がにごります。</li>
+  <li><b>Low/Mid</b> と <b>Mid/High</b>: 帯域の境目です。</li>
+</ul>
+<p>
+アプリのウィンドウの <b>Foresight</b> では、絵の上の <b>Low / Mid / High</b> で帯域ごとの、<b>Output</b> で最後の上限の効きぐあいが見られます。まず Output の赤がほとんど出ないように、帯域の Threshold を合わせるのがおすすめです。
+</p>
+<p class="note">
+音が鳴る前に大きさを調べるので、音は約 4 ミリ秒遅れます。アプリでは、ほかのトラックも自動でそろえます。
+</p>
+</article>
+
+<aside class="help-editor">
+  <div class="row">
+    <button id="start" class="primary">音を出す</button>
+    <label>Preset <select id="preset"></select></label>
+    <button id="reset">最初に戻す</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <select id="pattern"></select>
+    <label>BPM <input type="number" id="bpm" min="40" max="300" value="110"></label>
+    <label><input type="checkbox" id="bypass"> エフェクトを外す</label>
+    <button id="copy">.carvepreset をコピー</button>
+  </div>
+  <div id="editor"></div>
+  <p class="note small">音源: Drum Synth (808 Classic)</p>
+</aside>
+</div>
+
+<script type="application/json" id="patterns">
+{
+  "Beat": [[0,36,120],[4,38,110],[8,36,120],[10,36,90],[12,38,110],[0,42,80],[2,46,70],[4,42,80],[6,46,70],[8,42,80],[10,46,70],[12,42,80],[14,46,70]],
+  "Clap and toms": [[0,36,120],[4,39,110],[8,36,120],[12,39,110],[11,50,90],[13,45,90],[15,41,90],[6,56,70],[3,37,80]],
+  "Kick only": [[0,36,120],[4,36,120],[8,36,120],[12,36,120]]
+}
+</script>
+<script type="module" src="../help.js"></script>
+</body>
+</html>

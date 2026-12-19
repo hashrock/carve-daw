@@ -1,5 +1,7 @@
 #include "Overtop.h"
 
+#include <algorithm>
+
 namespace carve::kernels::overtop
 {
 
@@ -106,41 +108,6 @@ const layout::EditorLayout Overtop::editorLayout {
 };
 
 //==============================================================================
-Overtop::BiquadCoefficients Overtop::butterworthLowPass (double hz, double rate)
-{
-    const auto w = juce::MathConstants<double>::twoPi
-                    * juce::jlimit (10.0, rate * 0.45, hz) / rate;
-    const auto cosw = std::cos (w);
-    const auto alpha = std::sin (w) / juce::MathConstants<double>::sqrt2;
-    const auto a0 = 1.0 + alpha;
-
-    Overtop::BiquadCoefficients c;
-    c.b0 = (1.0 - cosw) * 0.5 / a0;
-    c.b1 = (1.0 - cosw) / a0;
-    c.b2 = c.b0;
-    c.a1 = -2.0 * cosw / a0;
-    c.a2 = (1.0 - alpha) / a0;
-    return c;
-}
-
-Overtop::BiquadCoefficients Overtop::butterworthHighPass (double hz, double rate)
-{
-    const auto w = juce::MathConstants<double>::twoPi
-                    * juce::jlimit (10.0, rate * 0.45, hz) / rate;
-    const auto cosw = std::cos (w);
-    const auto alpha = std::sin (w) / juce::MathConstants<double>::sqrt2;
-    const auto a0 = 1.0 + alpha;
-
-    Overtop::BiquadCoefficients c;
-    c.b0 = (1.0 + cosw) * 0.5 / a0;
-    c.b1 = -(1.0 + cosw) / a0;
-    c.b2 = c.b0;
-    c.a1 = -2.0 * cosw / a0;
-    c.a2 = (1.0 - alpha) / a0;
-    return c;
-}
-
-//==============================================================================
 void Overtop::prepare (const ProcessSpec& spec)
 {
     currentSampleRate = spec.sampleRate;
@@ -166,10 +133,7 @@ Overtop::BlockSettings Overtop::readSettings (std::span<const float> p)
     smoothedMidHighHz += (juce::jmax ((float) smoothedLowMidHz * 1.5f, p[midHighHz])
                            - smoothedMidHighHz) * glide;
 
-    s.lowPassBass  = butterworthLowPass (smoothedLowMidHz, currentSampleRate);
-    s.highPassBass = butterworthHighPass (smoothedLowMidHz, currentSampleRate);
-    s.lowPassSplit  = butterworthLowPass (smoothedMidHighHz, currentSampleRate);
-    s.highPassSplit = butterworthHighPass (smoothedMidHighHz, currentSampleRate);
+    s.corners = multiband::Corners::at (smoothedLowMidHz, smoothedMidHighHz, currentSampleRate);
 
     s.attackCoefficient = smoothingCoefficient ((double) p[attackMs] * 0.001, currentSampleRate);
     s.releaseCoefficient = smoothingCoefficient ((double) p[releaseMs] * 0.001, currentSampleRate);
@@ -250,27 +214,9 @@ void Overtop::process (const ProcessBlock& block) noexcept
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
-            auto& split = splitters[channel];
             const auto x = (double) (channel == 0 ? left[i] : right[i]);
-
-            // Split the top off first, then the bottom out of what is left.
-            const auto lowMid = split.lowOfSplit.process (settings.lowPassSplit, x);
-            const auto high = split.highOfSplit.process (settings.highPassSplit, x);
-
-            const auto low = split.lowOfBass.process (settings.lowPassBass, lowMid);
-            const auto mid = split.highOfBass.process (settings.highPassBass, lowMid);
-
-            // The high band has been through one crossover and the other two
-            // through both, so it goes through the low crossover as well --
-            // its two halves summed, which is an allpass. Without this the
-            // three do not add back up.
-            const auto alignedHigh = split.alignLow.process (settings.lowPassBass, high)
-                                      + split.alignHigh.process (settings.highPassBass, high);
-
-            auto* target = channel == 0 ? bandL : bandR;
-            target[0] = low;
-            target[1] = mid;
-            target[2] = alignedHigh;
+            const auto bands = splitters[channel].split (settings.corners, x);
+            std::copy (bands.begin(), bands.end(), channel == 0 ? bandL : bandR);
         }
 
         const auto updateGains = untilGainUpdate <= 0;

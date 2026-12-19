@@ -526,8 +526,24 @@ EffectGraph createEffectGraph (const plugins::PluginRef& ref, EffectGraphContext
 
     auto target = std::make_shared<plugins::EffectTarget> (ref);
     auto dynamics = std::make_unique<DynamicsPreviewGraph> (valuesOf (target), context.preview, effect->makePreviewer());
-    dynamics->setHandles (dynamicsHandles (target, effect->previewHandles));
-    auto preview = previewed (std::move (dynamics), DynamicsPreviewGraph::preferredHeight, target);
+    auto height = DynamicsPreviewGraph::preferredHeight;
+    if (effect->previewBands.empty())
+    {
+        dynamics->setHandles (dynamicsHandles (target, effect->previewHandles));
+    }
+    else
+    {
+        std::vector<DynamicsBand> bands;
+        for (const auto& band : effect->previewBands)
+        {
+            const auto sidechain = handleOn (target, band.sidechainSwitch).value;
+            bands.push_back ({ band.name, band.band, dynamicsHandles (target, band.handles),
+                               sidechain == nullptr ? std::function<bool()>() : [sidechain] { return sidechain() >= 0.5f; } });
+        }
+        dynamics->setBands (std::move (bands));
+        height += DynamicsPreviewGraph::bandRowHeight;
+    }
+    auto preview = previewed (std::move (dynamics), height, target);
 
     // Its row draws nothing above the parameters (the Bus Compressor's curve
     // is beside them), so the preview is the one picture there.
