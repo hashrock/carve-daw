@@ -63,7 +63,9 @@ namespace
         std::shared_ptr<Feed> feed = std::make_shared<Feed> (state, undo);
         std::unique_ptr<app::EqualiserGraph> graph;
 
-        Window()
+        // `ducking`: opened on a song where Mid 1 already ducks, under
+        // nothing, beside the kick.
+        explicit Window (bool ducking = false)
         {
             app::EqualiserSettings settings;
             for (const auto& info : Kernel::parameters)
@@ -99,6 +101,12 @@ namespace
             };
             settings.sampleRate = [] { return 48000.0; };
 
+            if (ducking)
+            {
+                parameters[(size_t) Kernel::duckParameter (1, Kernel::duckOn)]->setParameter (1.0f);
+                undo.clearUndoHistory();
+                feed->setOverlay ("kick");
+            }
             graph = std::make_unique<app::EqualiserGraph> (std::move (settings));
             // A spectrogram of nothing: its place, with the strips over it.
             graph->setSpectrogram (std::make_unique<app::SpectrogramPreview> (nullptr, nullptr));
@@ -283,4 +291,40 @@ TEST_CASE ("The handle under a ducking EQ band is how far down it goes", "[eq-gr
     CHECK (juce::exactlyEqual (w.get (Kernel::midGain1), 0.0f));
     CHECK (w.undo.undo());
     CHECK (juce::exactlyEqual (w.get (range), was));
+}
+
+TEST_CASE ("A track picked for an EQ band to duck under stays undone, and a window opened changes nothing", "[eq-graph]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    const auto ticks = [] (Window& w) { for (int i = 0; i < 10; ++i) tick (w); };
+    {
+        // Ducking first, the track after: two steps.
+        Window w;
+        press (w, duckSwitchOf (w, 1));
+        ticks (w);
+        w.feed->setOverlay ("kick");
+        ticks (w);
+        CHECK (w.feed->getSidechainSource() == "kick");
+        CHECK (w.undo.undo());
+        ticks (w);
+        CHECK (w.feed->getSidechainSource().isEmpty());
+        CHECK (w.feed->getOverlay().isEmpty());
+        CHECK (w.undo.canRedo());
+    }
+    {
+        // Opened beside a track on a band that ducks under none.
+        Window w (true);
+        ticks (w);
+        CHECK (w.feed->getSidechainSource().isEmpty());
+        CHECK_FALSE (w.undo.canUndo());
+    }
+    {
+        // Switched on from the knobs' side, with a track beside it.
+        Window w;
+        w.feed->setOverlay ("kick");
+        ticks (w);
+        w.parameters[(size_t) Kernel::duckParameter (1, Kernel::duckOn)]->setParameter (1.0f);
+        ticks (w);
+        CHECK (w.feed->getSidechainSource() == "kick");
+    }
 }

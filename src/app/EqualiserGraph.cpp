@@ -85,11 +85,12 @@ void EqualiserGraph::matchTracks()
     const auto beside = feed.getOverlay(), heard = feed.getSidechainSource();
     if (ducking && beside != heard)
     {
-        // Picked by the user since, or a band switched on with a track there
-        // and none heard: that is the one. Otherwise the song has it (an
-        // undo, a window opened on a band that ducks).
-        const auto picked = matchedDucking && beside != matchedOverlay;
-        if (! ((picked || (heard.isEmpty() && beside.isNotEmpty())) && feed.setSidechainSource (beside, picked)))
+        // Picked by the user since, or a band just switched on with a track
+        // there and none heard: that is the one. Otherwise the song has it
+        // (an undo, a window opened on a band that ducks).
+        const auto picked = matchedDucking == true && beside != matchedOverlay;
+        const auto switchedOn = matchedDucking == false && heard.isEmpty() && beside.isNotEmpty();
+        if (! ((picked || switchedOn) && feed.setSidechainSource (beside, picked)))
             feed.setOverlay (heard);
     }
     matchedDucking = ducking;

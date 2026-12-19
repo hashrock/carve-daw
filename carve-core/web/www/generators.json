@@ -15867,6 +15867,146 @@
           "skew": 0.5,
           "default": 0.5,
           "text": "0.50"
+        },
+        {
+          "property": "loDuck",
+          "name": "Low duck",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "loDuckRange",
+          "name": "Low duck range",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -9.0,
+          "text": "-9.0 dB"
+        },
+        {
+          "property": "loDuckThreshold",
+          "name": "Low duck threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -48.0,
+          "text": "-48.0 dB"
+        },
+        {
+          "property": "mid1Duck",
+          "name": "Mid 1 duck",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "mid1DuckRange",
+          "name": "Mid 1 duck range",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -9.0,
+          "text": "-9.0 dB"
+        },
+        {
+          "property": "mid1DuckThreshold",
+          "name": "Mid 1 duck threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -48.0,
+          "text": "-48.0 dB"
+        },
+        {
+          "property": "mid2Duck",
+          "name": "Mid 2 duck",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "mid2DuckRange",
+          "name": "Mid 2 duck range",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -9.0,
+          "text": "-9.0 dB"
+        },
+        {
+          "property": "mid2DuckThreshold",
+          "name": "Mid 2 duck threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -48.0,
+          "text": "-48.0 dB"
+        },
+        {
+          "property": "hiDuck",
+          "name": "High duck",
+          "min": 0.0,
+          "max": 1.0,
+          "interval": 1.0,
+          "skew": 1.0,
+          "default": 0.0,
+          "text": "Off"
+        },
+        {
+          "property": "hiDuckRange",
+          "name": "High duck range",
+          "min": -24.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -9.0,
+          "text": "-9.0 dB"
+        },
+        {
+          "property": "hiDuckThreshold",
+          "name": "High duck threshold",
+          "min": -60.0,
+          "max": 0.0,
+          "interval": 0.0,
+          "skew": 1.0,
+          "default": -48.0,
+          "text": "-48.0 dB"
+        },
+        {
+          "property": "duckAttackMs",
+          "name": "Duck attack",
+          "min": 0.5,
+          "max": 100.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 5.0,
+          "text": "5.0 ms"
+        },
+        {
+          "property": "duckReleaseMs",
+          "name": "Duck release",
+          "min": 10.0,
+          "max": 1000.0,
+          "interval": 0.0,
+          "skew": 0.400000005960464,
+          "default": 80.0,
+          "text": "80.0 ms"
         }
       ],
       "choices": [],
@@ -15885,7 +16025,21 @@
             "midQ2": 0.5,
             "hiFreq": 17000.0,
             "hiGain": 0.0,
-            "hiQ": 0.5
+            "hiQ": 0.5,
+            "loDuck": 0.0,
+            "loDuckRange": -9.0,
+            "loDuckThreshold": -48.0,
+            "mid1Duck": 0.0,
+            "mid1DuckRange": -9.0,
+            "mid1DuckThreshold": -48.0,
+            "mid2Duck": 0.0,
+            "mid2DuckRange": -9.0,
+            "mid2DuckThreshold": -48.0,
+            "hiDuck": 0.0,
+            "hiDuckRange": -9.0,
+            "hiDuckThreshold": -48.0,
+            "duckAttackMs": 5.0,
+            "duckReleaseMs": 80.0
           }
         }
       ],
@@ -15933,6 +16087,19 @@
             "size": "small"
           },
           {
+            "kind": "knob",
+            "parameter": 13,
+            "property": "loDuckRange",
+            "text": "Range",
+            "size": "small"
+          },
+          {
+            "kind": "toggle",
+            "parameter": 12,
+            "property": "loDuck",
+            "text": "Duck"
+          },
+          {
             "kind": "section",
             "text": "Mid 1",
             "columns": 0,
@@ -15961,6 +16128,19 @@
             "property": "midQ1",
             "text": "Q",
             "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 16,
+            "property": "mid1DuckRange",
+            "text": "Range",
+            "size": "small"
+          },
+          {
+            "kind": "toggle",
+            "parameter": 15,
+            "property": "mid1Duck",
+            "text": "Duck"
           },
           {
             "kind": "section",
@@ -15993,6 +16173,19 @@
             "size": "small"
           },
           {
+            "kind": "knob",
+            "parameter": 19,
+            "property": "mid2DuckRange",
+            "text": "Range",
+            "size": "small"
+          },
+          {
+            "kind": "toggle",
+            "parameter": 18,
+            "property": "mid2Duck",
+            "text": "Duck"
+          },
+          {
             "kind": "section",
             "text": "High",
             "columns": 0,
@@ -16020,6 +16213,70 @@
             "parameter": 11,
             "property": "hiQ",
             "text": "Q",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 22,
+            "property": "hiDuckRange",
+            "text": "Range",
+            "size": "small"
+          },
+          {
+            "kind": "toggle",
+            "parameter": 21,
+            "property": "hiDuck",
+            "text": "Duck"
+          },
+          {
+            "kind": "pageRow"
+          },
+          {
+            "kind": "section",
+            "text": "Duck",
+            "columns": 0,
+            "centred": true
+          },
+          {
+            "kind": "knob",
+            "parameter": 14,
+            "property": "loDuckThreshold",
+            "text": "Low Thr",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 17,
+            "property": "mid1DuckThreshold",
+            "text": "Mid 1 Thr",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 20,
+            "property": "mid2DuckThreshold",
+            "text": "Mid 2 Thr",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 23,
+            "property": "hiDuckThreshold",
+            "text": "High Thr",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 24,
+            "property": "duckAttackMs",
+            "text": "Attack",
+            "size": "small"
+          },
+          {
+            "kind": "knob",
+            "parameter": 25,
+            "property": "duckReleaseMs",
+            "text": "Release",
             "size": "small"
           }
         ],

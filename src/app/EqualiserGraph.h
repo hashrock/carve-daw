@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -159,7 +160,7 @@ private:
 
     // As matchTracks last found them, to tell the user's pick from an undo.
     juce::String matchedOverlay;
-    bool matchedDucking = false;
+    std::optional<bool> matchedDucking;   // empty before the first
 
     Grab hovered, dragged;
     // Where a drag started, and what it moves from: the pointer's way is
