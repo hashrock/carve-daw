@@ -1240,6 +1240,11 @@ target_sources(carve PRIVATE
     src/app/MainComponentActions.h
     src/app/MessageBoxes.h
     src/app/MainComponent.cpp
+    src/app/MainComponentFiles.cpp
+    src/app/MainComponentWindows.cpp
+    src/app/MainComponentBounce.cpp
+    src/app/MainComponentReference.cpp
+    src/app/MainComponentUpdates.cpp
     src/app/CoreSongBench.cpp
     src/app/TransportBar.h
     src/app/TransportBar.cpp
