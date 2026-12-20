@@ -406,7 +406,17 @@ set(CARVE_KERNEL_SOURCES
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
+    src/model/SongTree.h
     src/model/SongModel.cpp
+    src/model/SongLoad.cpp
+    src/model/MediaRefs.cpp
+    src/model/PatternModel.cpp
+    src/model/NoteModel.cpp
+    src/model/GeneratorModel.cpp
+    src/model/BreakModel.cpp
+    src/model/EffectModel.cpp
+    src/model/PlaylistModel.cpp
+    src/model/TempoModel.cpp
     src/model/ModelProblems.h
     src/model/ModelProblems.cpp
     src/model/LegacyInstruments.h
@@ -1586,6 +1596,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/SongLoad.cpp
+        src/model/MediaRefs.cpp
+        src/model/PatternModel.cpp
+        src/model/NoteModel.cpp
+        src/model/GeneratorModel.cpp
+        src/model/BreakModel.cpp
+        src/model/EffectModel.cpp
+        src/model/PlaylistModel.cpp
+        src/model/TempoModel.cpp
         src/model/LegacyInstruments.cpp
         src/model/ModelProblems.cpp
         src/model/SongBundle.cpp
@@ -1858,6 +1877,15 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
+        src/model/SongLoad.cpp
+        src/model/MediaRefs.cpp
+        src/model/PatternModel.cpp
+        src/model/NoteModel.cpp
+        src/model/GeneratorModel.cpp
+        src/model/BreakModel.cpp
+        src/model/EffectModel.cpp
+        src/model/PlaylistModel.cpp
+        src/model/TempoModel.cpp
         src/model/LegacyInstruments.cpp
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split
