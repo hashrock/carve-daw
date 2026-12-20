@@ -21,7 +21,7 @@ pub mod ffi_wavetable;
 pub mod instrument;
 pub mod instruments;
 pub mod kept;
-pub mod libm;
+pub use carve_dsp::libm;
 pub mod analysis;
 pub mod audio_clip;
 pub mod automation;

@@ -42,7 +42,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 
-use crate::effects::{
+use carve_dsp::{
     Context, KernelEffect, MidiMessage, SnippetHead, SnippetTable, SnippetView, decibels_to_gain, jlimit, jmax, jmin, round_to_int,
 };
 
@@ -788,7 +788,7 @@ mod tests {
     fn a_halt_fades_the_sung_notes_and_leaves_a_live_one() {
         let sung: Vec<f32> = (0..44100).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
         let ah: Vec<f32> = (0..44100).map(|i| (i as f32 * 0.01).sin()).collect();
-        let halt = MidiMessage::from_bytes(0.0, &crate::effects::HALT);
+        let halt = MidiMessage::from_bytes(0.0, &carve_dsp::HALT);
         assert!(halt.is_halt() && !create_trigger(0.0, 0, 0.0).is_halt());
 
         // A sung note, stopped: silent once its 5 ms fade is over.

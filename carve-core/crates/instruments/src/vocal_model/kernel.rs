@@ -13,12 +13,12 @@
 //! seconds later; where in it the next key is, is this kernel's own. No
 //! lock, allocation or free on the audio thread.
 
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::Ordering;
 
 use super::score::{self, EventList, Mora, PlanState, SungNote};
 use super::synth::Event;
 use super::{KnobVoice, param};
-use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
+use carve_dsp::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
 
 pub const NUM_PARAMS: usize = param::COUNT;
 
@@ -33,32 +33,9 @@ pub struct PlanHead {
     pub lead_sec: f64,
 }
 
-/// The live lyric (VocalModelKernel::LiveLyric): `count` moras, and a
-/// number the host makes new each time it replaces the lyric, so a key
-/// after a new one starts from its first mora.
-#[repr(C)]
-pub struct LiveLyric {
-    pub serial: u32,
-    pub count: i32,
-    pub moras: [Mora; LiveLyric::CAPACITY],
-}
-
-impl LiveLyric {
-    pub const CAPACITY: usize = 64;
-}
-
-/// Where the native kernel finds the host's plans and live lyric
-/// (include/carve_engine.h's CarvePlanTable): `count` atomic pointers by
-/// id, each `head_offset` bytes before its `PlanHead` (null for none), and
-/// an atomic pointer to the live lyric (null for none). The host's until
-/// unbind.
-#[repr(C)]
-pub struct PlanTable {
-    pub slots: *const AtomicPtr<u8>,
-    pub count: usize,
-    pub head_offset: usize,
-    pub live: *const AtomicPtr<LiveLyric>,
-}
+// Laid out in carve-dsp (KernelEffect::bind_plans takes a PlanTable); here
+// they are where they were.
+pub use carve_dsp::plans::{LiveLyric, PlanTable};
 
 /// The trigger's SysEx header (VocalModelKernel's triggerHeader): the
 /// non-commercial id, "CV".
@@ -360,6 +337,7 @@ impl KernelEffect for VocalModelPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicPtr;
 
     fn trigger(time: f64, id: i32, skip: f64) -> MidiMessage {
         let skip = ((skip * 10000.0).round() as i32).clamp(0, (1 << 21) - 1);
@@ -477,7 +455,7 @@ mod tests {
         let slots: Vec<AtomicPtr<u8>> = (0..8).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
         slots[5].store((&*plan as *const HostPlan).cast_mut().cast(), Ordering::SeqCst);
         let table = PlanTable { slots: slots.as_ptr(), count: slots.len(), head_offset: std::mem::offset_of!(HostPlan, head), live: std::ptr::null() };
-        let halt = MidiMessage::from_bytes(0.0, &crate::effects::HALT);
+        let halt = MidiMessage::from_bytes(0.0, &carve_dsp::HALT);
         let peak = |s: &[f32]| s.iter().fold(0.0f32, |p, v| p.max(v.abs()));
         let singer = || {
             let mut k = VocalModelPort::default();

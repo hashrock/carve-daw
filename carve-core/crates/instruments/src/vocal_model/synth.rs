@@ -11,7 +11,7 @@
 //! sections with a nasal branch; hiss and bursts come from the turbulence of
 //! air through a narrowing. Nothing here allocates after construction.
 
-use crate::libm::sin_cos_f64;
+use carve_dsp::libm::sin_cos_f64;
 
 pub const N: usize = 44;
 pub const NN: usize = 32;

@@ -1,0 +1,6 @@
+[package]
+name = "carve-dsp"
+version = "0.1.0"
+edition = "2024"
+description = "What carve-core's ported kernels are made of: the KernelEffect trait, JUCE's helpers, libm"
+publish = false

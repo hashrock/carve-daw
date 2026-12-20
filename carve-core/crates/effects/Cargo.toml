@@ -1,0 +1,9 @@
+[package]
+name = "carve-effects"
+version = "0.1.0"
+edition = "2024"
+description = "carve-core's built-in effects, ported from carve-daw's C++ kernels"
+publish = false
+
+[dependencies]
+carve-dsp = { path = "../dsp" }

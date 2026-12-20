@@ -4,9 +4,9 @@
 //! twice the rate, through the same polyphase IIR halfbands, with a blend back
 //! to the clean signal.
 
-use crate::effects::{decibels_to_gain, jmax, jmin};
-use crate::libm::sin_cos_f64;
-use crate::mixer::Smoothed;
+use carve_dsp::{decibels_to_gain, jmax, jmin};
+use carve_dsp::libm::sin_cos_f64;
+use carve_dsp::Smoothed;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {

@@ -11,7 +11,7 @@
 //! true, so RealFFT takes its split branch). The arithmetic is the C++'s,
 //! in the same order and in f32, so the spectra are the same to the bit.
 
-use crate::libm::sin_cos_f32;
+use carve_dsp::libm::sin_cos_f32;
 use std::f64::consts::PI;
 
 /// A complex f32 the way the C++ does arithmetic on std::complex<float>:
@@ -32,7 +32,7 @@ impl C32 {
     }
 
     /// std::polar(1.0f, theta): libc++'s rho * cos and rho * sin, which
-    /// clang turns into one sincos call (crate::libm::sin_cos_f32).
+    /// clang turns into one sincos call (carve_dsp::libm::sin_cos_f32).
     #[inline]
     pub fn polar(theta: f32) -> C32 {
         let (sin, cos) = sin_cos_f32(theta);

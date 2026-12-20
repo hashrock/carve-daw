@@ -11,7 +11,7 @@
 //! same precision, so `carve-render --check-rust-ports` finds the two equal
 //! to the bit (the C++ is compiled without fused multiply-add).
 
-use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
+use carve_dsp::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
 
 pub const NUM_OSCILLATORS: usize = 4;
 pub const MAX_UNISON: usize = 8;

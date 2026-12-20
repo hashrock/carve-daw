@@ -18,8 +18,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
-use crate::libm::sin_cos_f64;
+use carve_dsp::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
+use carve_dsp::libm::sin_cos_f64;
 
 // The parameters, in PianoKernel::Parameter's order.
 pub const HARDNESS: usize = 0;
