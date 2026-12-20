@@ -406,7 +406,17 @@ set(CARVE_KERNEL_SOURCES
 set(CARVE_CORE_SOURCES
     src/model/ModelIds.h
     src/model/SongModel.h
+    src/model/SongTree.h
     src/model/SongModel.cpp
+    src/model/SongLoad.cpp
+    src/model/MediaRefs.cpp
+    src/model/PatternModel.cpp
+    src/model/NoteModel.cpp
+    src/model/GeneratorModel.cpp
+    src/model/BreakModel.cpp
+    src/model/EffectModel.cpp
+    src/model/PlaylistModel.cpp
+    src/model/TempoModel.cpp
     src/model/ModelProblems.h
     src/model/ModelProblems.cpp
     src/model/LegacyInstruments.h
@@ -1230,6 +1240,11 @@ target_sources(carve PRIVATE
     src/app/MainComponentActions.h
     src/app/MessageBoxes.h
     src/app/MainComponent.cpp
+    src/app/MainComponentFiles.cpp
+    src/app/MainComponentWindows.cpp
+    src/app/MainComponentBounce.cpp
+    src/app/MainComponentReference.cpp
+    src/app/MainComponentUpdates.cpp
     src/app/CoreSongBench.cpp
     src/app/TransportBar.h
     src/app/TransportBar.cpp
@@ -1282,7 +1297,13 @@ target_sources(carve PRIVATE
     src/app/MixerWindow.h
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
+    src/app/PianoRollLyricEditor.h
     src/app/PianoRollComponent.cpp
+    src/app/PianoRollPaint.cpp
+    src/app/PianoRollMouse.cpp
+    src/app/PianoRollSelection.cpp
+    src/app/PianoRollNoteSettings.cpp
+    src/app/PianoRollSinging.cpp
     src/app/PianoRollDrawing.h
     src/app/PianoRollRuler.h
     src/app/PianoRollRuler.cpp
@@ -1304,8 +1325,16 @@ target_sources(carve PRIVATE
     src/app/SampleBrowser.h
     src/app/SampleBrowser.cpp
     src/app/PlaylistComponent.h
+    src/app/PlaylistText.h
     src/app/PlaylistComponent.cpp
     src/app/PlaylistDrags.cpp
+    src/app/PlaylistPaint.cpp
+    src/app/PlaylistEditing.cpp
+    src/app/PlaylistClipboard.cpp
+    src/app/PlaylistRack.cpp
+    src/app/PlaylistTempoLane.cpp
+    src/app/PlaylistAutomation.cpp
+    src/app/PlaylistFileDrop.cpp
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
@@ -1578,6 +1607,15 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
     juce_add_console_app(carve-tests PRODUCT_NAME "carve-tests")
     target_sources(carve-tests PRIVATE
         src/model/SongModel.cpp
+        src/model/SongLoad.cpp
+        src/model/MediaRefs.cpp
+        src/model/PatternModel.cpp
+        src/model/NoteModel.cpp
+        src/model/GeneratorModel.cpp
+        src/model/BreakModel.cpp
+        src/model/EffectModel.cpp
+        src/model/PlaylistModel.cpp
+        src/model/TempoModel.cpp
         src/model/LegacyInstruments.cpp
         src/model/ModelProblems.cpp
         src/model/SongBundle.cpp
@@ -1724,6 +1762,11 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollPaint.cpp
+        src/app/PianoRollMouse.cpp
+        src/app/PianoRollSelection.cpp
+        src/app/PianoRollNoteSettings.cpp
+        src/app/PianoRollSinging.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
@@ -1805,6 +1848,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollPaint.cpp
+        src/app/PianoRollMouse.cpp
+        src/app/PianoRollSelection.cpp
+        src/app/PianoRollNoteSettings.cpp
+        src/app/PianoRollSinging.cpp
         src/app/PianoRollRuler.cpp
         src/app/PianoRollVelocityLane.cpp
         src/app/PianoRollWindow.cpp
@@ -1816,6 +1864,13 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
         src/app/PlaylistDrags.cpp
+        src/app/PlaylistPaint.cpp
+        src/app/PlaylistEditing.cpp
+        src/app/PlaylistClipboard.cpp
+        src/app/PlaylistRack.cpp
+        src/app/PlaylistTempoLane.cpp
+        src/app/PlaylistAutomation.cpp
+        src/app/PlaylistFileDrop.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
@@ -1843,6 +1898,15 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/devhost/StandaloneWavetable.cpp
         # What those read: the song model and the singer's voicebank.
         src/model/SongModel.cpp
+        src/model/SongLoad.cpp
+        src/model/MediaRefs.cpp
+        src/model/PatternModel.cpp
+        src/model/NoteModel.cpp
+        src/model/GeneratorModel.cpp
+        src/model/BreakModel.cpp
+        src/model/EffectModel.cpp
+        src/model/PlaylistModel.cpp
+        src/model/TempoModel.cpp
         src/model/LegacyInstruments.cpp
         src/model/GeneratorTypes.cpp
         src/model/PatternSplit.cpp   # the playlist's Split

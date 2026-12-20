@@ -201,7 +201,7 @@ public:
     //   overlap      ms added to the overlap: the cross-fade with the note
     //                before is that much longer
     //
-    // Each one's property and range are a row of singParams in SongModel.cpp.
+    // Each one's property and range are a row of singParams in NoteModel.cpp.
     enum class SingParam { vibrato, portamento, consonant, preutter, overlap };
     static constexpr int numSingParams = 5;
 
@@ -1417,7 +1417,7 @@ class Song;
 // (a pattern, a file, seconds) stays on PlaylistClip, AudioClip and
 // VisualClip; this is what every kind answers, each in its own way.
 //
-// The switches over Kind in SongModel.cpp have no default on purpose: a
+// The switches over Kind in src/model have no default on purpose: a
 // fourth kind is a compiler warning at each place that has to learn of it.
 class PlaylistItem
 {

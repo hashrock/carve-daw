@@ -2,7 +2,7 @@
 // lane starts, what moving the pointer with the button held does to it, and
 // what letting go (or Esc) finishes. Each kind of drag keeps its own state in
 // one of the structs PlaylistComponent.h declares next to `drag`, so this file
-// reads one gesture at a time; drawing them stays in PlaylistComponent.cpp.
+// reads one gesture at a time; drawing them stays in PlaylistPaint.cpp.
 
 #include "PlaylistComponent.h"
 
