@@ -1297,7 +1297,13 @@ target_sources(carve PRIVATE
     src/app/MixerWindow.h
     src/app/ParameterRows.h
     src/app/PianoRollComponent.h
+    src/app/PianoRollLyricEditor.h
     src/app/PianoRollComponent.cpp
+    src/app/PianoRollPaint.cpp
+    src/app/PianoRollMouse.cpp
+    src/app/PianoRollSelection.cpp
+    src/app/PianoRollNoteSettings.cpp
+    src/app/PianoRollSinging.cpp
     src/app/PianoRollDrawing.h
     src/app/PianoRollRuler.h
     src/app/PianoRollRuler.cpp
@@ -1756,6 +1762,11 @@ if(CARVE_BUILD_TESTS AND NOT CARVE_IOS)
         # The piano roll on its own, told of a UST import (PianoRollRefreshTests.cpp).
         tests/PianoRollRefreshTests.cpp
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollPaint.cpp
+        src/app/PianoRollMouse.cpp
+        src/app/PianoRollSelection.cpp
+        src/app/PianoRollNoteSettings.cpp
+        src/app/PianoRollSinging.cpp
         # The live keyboard path, built again here: LiveInputNoteOffs.cpp
         # drives the app's own MidiInputController (spec/notes.qnt).
         src/app/MidiInputController.cpp
@@ -1837,6 +1848,11 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         ${CARVE_PLAYGROUND_STORIES}
         # The components the stories show, where they have a .cpp.
         src/app/PianoRollComponent.cpp
+        src/app/PianoRollPaint.cpp
+        src/app/PianoRollMouse.cpp
+        src/app/PianoRollSelection.cpp
+        src/app/PianoRollNoteSettings.cpp
+        src/app/PianoRollSinging.cpp
         src/app/PianoRollRuler.cpp
         src/app/PianoRollVelocityLane.cpp
         src/app/PianoRollWindow.cpp
