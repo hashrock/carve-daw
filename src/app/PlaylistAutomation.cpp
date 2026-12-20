@@ -1,0 +1,291 @@
+// The automation lanes: one under each expanded row, showing one parameter's
+// curve at a time. Their geometry, which parameter shows, mapping values to
+// heights and back, and hit-testing the points and the curve.
+
+#include "PlaylistComponent.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace carve::app
+{
+
+//==============================================================================
+// Automation lanes
+//
+// One lane per expanded generator row, showing one parameter's curve at a
+// time; the selector in the lane's label cell switches which. Points are the
+// model's own values against the parameter's own range -- the lane maps
+// linearly between the two and never has to know what the number means.
+
+bool PlaylistComponent::isGeneratorExpanded (const juce::String& generatorId) const
+{
+    return std::find (expandedGenerators.begin(), expandedGenerators.end(), generatorId)
+               != expandedGenerators.end();
+}
+
+bool PlaylistComponent::isRowExpanded (int row) const
+{
+    // Automation is the song's; the rack has no timeline to draw it against.
+    return ! rackMode && row >= 0 && row < song.getNumGenerators()
+               && isGeneratorExpanded (song.getGenerator (row).getId());
+}
+
+void PlaylistComponent::toggleRowExpanded (int row)
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return;
+
+    const auto id = song.getGenerator (row).getId();
+
+    if (isGeneratorExpanded (id))
+        std::erase (expandedGenerators, id);
+    else
+        expandedGenerators.push_back (id);
+
+    // Pure UI state, like the selection: expanding a lane must not dirty the
+    // document or touch the undo history.
+    updateSize();
+    repaint();
+}
+
+std::vector<std::pair<PlaylistComponent::RowSwitch, juce::Rectangle<float>>> PlaylistComponent::rowSwitches (int row) const
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return {};
+
+    const auto top = rowY (row) + (float) rowHeight - 17.0f;
+    juce::Rectangle<float> box (labelBandLeft() + 8.0f, top, 18.0f, 13.0f);
+
+    if (song.getGenerator (row).isReference())
+        return { { RowSwitch::solo, box }, { RowSwitch::match, box.translated (22.0f, 0.0f).withWidth (38.0f) } };
+
+    return { { RowSwitch::mute, box }, { RowSwitch::solo, box.translated (22.0f, 0.0f) } };
+}
+
+PlaylistComponent::RowSwitch PlaylistComponent::rowSwitchAt (int row, juce::Point<float> p) const
+{
+    for (const auto& [kind, box] : rowSwitches (row))
+        if (box.expanded (2.0f).contains (p))
+            return kind;
+
+    return RowSwitch::none;
+}
+
+void PlaylistComponent::toggleRowSwitch (int row, RowSwitch kind)
+{
+    auto generator = song.getGenerator (row);
+    undoManager.beginNewTransaction();
+
+    if (kind == RowSwitch::mute)
+        generator.setMuted (! generator.isMuted(), &undoManager);
+    else if (kind == RowSwitch::solo)
+        generator.setSoloed (! generator.isSoloed());   // not an edit: see Generator::setSoloed
+    else if (kind == RowSwitch::match)
+        generator.setReferenceLevelMatched (! generator.isReferenceLevelMatched(), &undoManager);
+
+    repaint();
+}
+
+juce::Rectangle<float> PlaylistComponent::disclosureBounds (int row) const
+{
+    // The right end of the row's label cell, where the pattern chevron sits on
+    // a clip: the same corner meaning "there is more here" in both places.
+    return { labelBandRight() - 20.0f, rowY (row) + (float) rowHeight * 0.5f - 7.0f,
+             14.0f, 14.0f };
+}
+
+juce::Rectangle<float> PlaylistComponent::automationLaneBounds (int row) const
+{
+    if (! isRowExpanded (row))
+        return {};
+
+    return { 0.0f, rowY (row) + (float) rowHeight, (float) getWidth(), (float) automationLaneHeight };
+}
+
+juce::Rectangle<float> PlaylistComponent::automationCurveBounds (int row) const
+{
+    return automationLaneBounds (row).withTrimmedLeft (labelBandRight());
+}
+
+juce::Rectangle<float> PlaylistComponent::laneSelectorBounds (int row) const
+{
+    const auto lane = automationLaneBounds (row);
+    if (lane.isEmpty())
+        return {};
+
+    return { labelBandLeft() + 6.0f, lane.getCentreY() - 9.0f, (float) labelWidth - 14.0f, 18.0f };
+}
+
+std::vector<PlaylistComponent::AutomatableParamInfo> PlaylistComponent::automatableParamsFor (const juce::String& generatorId) const
+{
+    if (getAutomatableParams)
+        if (auto params = getAutomatableParams (generatorId); ! params.empty())
+            return params;
+
+    // No host wired up, or nothing live to describe: volume and pan exist on
+    // every track no matter what it hosts. Volume is the fader position, which
+    // is why its default is 0.65 rather than a dB figure.
+    return { { model::AutomationLane::volumeTarget, {}, "Volume", 0.0f, 1.0f, 0.65f },
+             { model::AutomationLane::panTarget, {}, "Pan", -1.0f, 1.0f, 0.0f } };
+}
+
+PlaylistComponent::AutomatableParamInfo PlaylistComponent::displayedParamFor (const juce::String& generatorId) const
+{
+    const auto params = automatableParamsFor (generatorId);
+
+    if (const auto choice = laneParamChoices.find (generatorId); choice != laneParamChoices.end())
+        for (const auto& info : params)
+            if (info.target == choice->second.first && info.param == choice->second.second)
+                return info;
+
+    // No choice yet, or the chosen parameter's plugin has gone: the first
+    // offered parameter, which the fallback list makes volume.
+    return params.front();
+}
+
+std::optional<model::AutomationLane> PlaylistComponent::displayedLaneFor (const model::Generator& generator) const
+{
+    const auto info = displayedParamFor (generator.getId());
+    return generator.findAutomationLane (info.target, info.param);
+}
+
+float PlaylistComponent::valueToLaneY (float value, const AutomatableParamInfo& info,
+                                       juce::Rectangle<float> curveArea) const
+{
+    const auto range = std::max (1.0e-6f, info.maxValue - info.minValue);
+    const auto proportion = juce::jlimit (0.0f, 1.0f, (value - info.minValue) / range);
+    const auto top = curveArea.getY() + autoLaneValuePad;
+    const auto bottom = curveArea.getBottom() - autoLaneValuePad;
+    return bottom - (info.reversed ? 1.0f - proportion : proportion) * (bottom - top);
+}
+
+float PlaylistComponent::laneYToValue (float y, const AutomatableParamInfo& info,
+                                       juce::Rectangle<float> curveArea) const
+{
+    const auto top = curveArea.getY() + autoLaneValuePad;
+    const auto bottom = curveArea.getBottom() - autoLaneValuePad;
+    const auto proportion = juce::jlimit (0.0f, 1.0f, (bottom - y) / std::max (1.0f, bottom - top));
+    return info.minValue + (info.reversed ? 1.0f - proportion : proportion) * (info.maxValue - info.minValue);
+}
+
+std::optional<model::AutomationPoint> PlaylistComponent::autoPointAt (int row,
+                                                                     juce::Point<float> position) const
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return std::nullopt;
+
+    auto generator = song.getGenerator (row);
+    auto lane = displayedLaneFor (generator);
+    if (! lane)
+        return std::nullopt;
+
+    const auto info = displayedParamFor (generator.getId());
+    const auto curveArea = automationCurveBounds (row);
+    const auto points = lane->getPoints();
+
+    // In reverse, so of two points drawn on top of each other the one drawn
+    // last is also the one that gets grabbed -- same rule as clips and markers.
+    for (auto i = points.rbegin(); i != points.rend(); ++i)
+    {
+        const juce::Point<float> centre (beatToX (i->getBeat()),
+                                         valueToLaneY (i->getValue(), info, curveArea));
+        if (centre.getDistanceFrom (position) <= autoPointHitRadius)
+            return *i;
+    }
+
+    return std::nullopt;
+}
+
+float PlaylistComponent::curveValueAtBeat (const std::vector<model::AutomationPoint>& points, double beat)
+{
+    if (points.empty())
+        return 0.0f;
+
+    if (beat <= points.front().getBeat())
+        return points.front().getValue();
+
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        const auto b0 = points[i - 1].getBeat(), b1 = points[i].getBeat();
+
+        if (beat <= b1)
+        {
+            // Two points on one beat make a step; the later one wins from
+            // that beat on, which is what dividing by ~zero would not say.
+            if (b1 - b0 < beatTolerance)
+                return points[i].getValue();
+
+            const auto t = (beat - b0) / (b1 - b0);
+            return points[i - 1].getValue()
+                     + (float) t * (points[i].getValue() - points[i - 1].getValue());
+        }
+    }
+
+    return points.back().getValue();
+}
+
+bool PlaylistComponent::isNearCurveSegment (int row, juce::Point<float> position) const
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return false;
+
+    auto generator = song.getGenerator (row);
+    auto lane = displayedLaneFor (generator);
+    if (! lane || lane->getNumPoints() == 0)
+        return false;
+
+    const auto info = displayedParamFor (generator.getId());
+    const auto curveArea = automationCurveBounds (row);
+    const auto value = curveValueAtBeat (lane->getPoints(), xToBeat (position.x));
+
+    return std::abs (valueToLaneY (value, info, curveArea) - position.y) <= autoSegmentHitDistance;
+}
+
+void PlaylistComponent::showLaneParamMenu (int row)
+{
+    if (row < 0 || row >= song.getNumGenerators())
+        return;
+
+    auto generator = song.getGenerator (row);
+    const auto generatorId = generator.getId();
+    const auto params = automatableParamsFor (generatorId);
+    const auto current = displayedParamFor (generatorId);
+
+    juce::PopupMenu menu;
+    for (int i = 0; i < (int) params.size(); ++i)
+    {
+        const auto& info = params[(size_t) i];
+
+        // A star on whatever already has points, so the parameters with
+        // automation on them can be found without flipping through the list.
+        auto lane = generator.findAutomationLane (info.target, info.param);
+        const bool automated = lane && lane->getNumPoints() > 0;
+
+        menu.addItem (i + 1, info.label + (automated ? " *" : ""), true,
+                      info.target == current.target && info.param == current.param);
+    }
+
+    const auto options = juce::PopupMenu::Options()
+                             .withTargetComponent (this)
+                             .withTargetScreenArea (localAreaToGlobal (laneSelectorBounds (row).toNearestInt()));
+
+    // The menu is asynchronous, so nothing captured here may be dereferenced
+    // without checking that we are still around.
+    juce::Component::SafePointer<PlaylistComponent> safeThis (this);
+
+    menu.showMenuAsync (options, [safeThis, generatorId, params] (int result)
+    {
+        if (safeThis == nullptr || result <= 0 || result > (int) params.size())
+            return;
+
+        const auto& chosen = params[(size_t) (result - 1)];
+
+        // The choice is UI state: the AUTOCURVE itself is only made once a
+        // point lands on it, so browsing parameters leaves the song alone.
+        safeThis->laneParamChoices[generatorId] = { chosen.target, chosen.param };
+        safeThis->repaint();
+    });
+}
+
+} // namespace carve::app

@@ -1304,8 +1304,16 @@ target_sources(carve PRIVATE
     src/app/SampleBrowser.h
     src/app/SampleBrowser.cpp
     src/app/PlaylistComponent.h
+    src/app/PlaylistText.h
     src/app/PlaylistComponent.cpp
     src/app/PlaylistDrags.cpp
+    src/app/PlaylistPaint.cpp
+    src/app/PlaylistEditing.cpp
+    src/app/PlaylistClipboard.cpp
+    src/app/PlaylistRack.cpp
+    src/app/PlaylistTempoLane.cpp
+    src/app/PlaylistAutomation.cpp
+    src/app/PlaylistFileDrop.cpp
     src/app/ShortcutHelpBar.h
     src/app/TimelineView.h
     src/app/TypingKeyboard.h
@@ -1816,6 +1824,13 @@ if(CARVE_BUILD_PLAYGROUND AND NOT CARVE_IOS)
         src/app/TransportBar.cpp
         src/app/PlaylistComponent.cpp
         src/app/PlaylistDrags.cpp
+        src/app/PlaylistPaint.cpp
+        src/app/PlaylistEditing.cpp
+        src/app/PlaylistClipboard.cpp
+        src/app/PlaylistRack.cpp
+        src/app/PlaylistTempoLane.cpp
+        src/app/PlaylistAutomation.cpp
+        src/app/PlaylistFileDrop.cpp
         src/app/SoundLibrary.cpp
         src/app/SoundLibraryPack.cpp
         src/app/SoundLibraryWindow.cpp
