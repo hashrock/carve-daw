@@ -89,6 +89,11 @@ notarize_file()
 # (src/base/LiveTweaks.h). The development build in build/ stays off
 # afterwards; -DCARVE_LIVE_TWEAKS=ON brings it back.
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCARVE_LIVE_TWEAKS=OFF > /dev/null
+# carve-core without incremental compilation (on in its release profile for
+# quick rebuilds while developing): the shipped library built in one pass,
+# as CI builds it. Cargo then rebuilds it once, here and in the next
+# development build.
+export CARGO_INCREMENTAL=0
 # A job count: bare --parallel is an unlimited make -j (see run.sh).
 cmake --build build --target carve --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"
 

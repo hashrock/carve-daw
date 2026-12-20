@@ -117,6 +117,43 @@ src/ のモデル層のファイルが carve-engine / carve-core とは別フラ
 コンパイルを払わずに済む)。アプリだけ作るなら `cmake --build build --target carve`
 (run.sh はこれ)。
 
+## carve-core (Rust) は release でもインクリメンタルにする
+
+carve-core は 1 つのクレート (約 4.5 万行) なので、release の既定 (incremental なし) では
+どの `.rs` を変えてもクレート全体を型検査し直し、LLVM で最適化し直す。
+`carve-core/Cargo.toml` の `[profile.release]` で `incremental = true` にしている (2026-12-20)。
+
+計測 (`cargo build --lib --release --no-default-features`、CMake と同じ。Linux、4 コア):
+
+| | クリーン | 1 ファイル変更後 |
+|---|---|---|
+| incremental なし | 16.9 s | 13.2〜14.2 s |
+| incremental あり | 18.9 s | 1.5〜1.8 s |
+
+内訳 (`RUSTC_BOOTSTRAP=1 cargo rustc ... -- -Z time-passes`、incremental なし):
+型検査と借用検査で約 2 s、メタデータ 1.4 s、LLVM の最適化とローカル ThinLTO で約 8 s。
+incremental では変えた関数の属するコード生成単位だけがやり直しになる。
+
+- `songs/` の 3 曲を `carve-core-render` で書き出した WAV は、あり / なしでバイト単位で
+  同じ。書き出しの時間も同じ (`all-demo` 0.89 s)
+- 配布物は従来どおり: `scripts/release.sh` が `CARGO_INCREMENTAL=0` を付ける
+  (環境変数がプロファイルの設定に勝つ)。その代わり、同じ `build/` で開発用のビルドに
+  戻ると、carve-core を 1 回作り直す。CI のうち `Swatinem/rust-cache` を使うジョブも
+  `CARGO_INCREMENTAL=0` になる
+- `target/` に `incremental/` が増える (約 250 MB)
+
+試して採らなかったもの:
+
+- `debug = "line-tables-only"` / `debug = 0`: 変更後の再ビルドが 1〜2 s 縮むだけで、
+  incremental のあとでは誤差。`debug = 1` (スタックトレースの行番号) を残した
+- Song を `from_str` ではなく `Value` 経由で読み、serde の生成コードを `from_value` の 1 系統に
+  まとめる: LLVM IR が 4% 減るだけで、型の誤りの行・列がエラーメッセージから消える
+  (`cargo llvm-lines` で測った。IR の約 3 割が serde の生成コード)
+- クレートを分ける (DSP の基礎 / 楽器 / エフェクト / 再生と FFI): incremental で変更後の
+  再ビルドはすでに 2 s を切っており、クレートをまたぐと `#[inline]` のない小さな関数
+  (`libm` など、音声経路で毎サンプル呼ばれる) がインライン化されなくなる。
+  クリーンビルドの並列度は上がるが、得るものに対して変更が大きい
+
 ## 再計測の手順
 
 ```sh

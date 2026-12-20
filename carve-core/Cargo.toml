@@ -36,6 +36,14 @@ path = "src/bin/render.rs"
 
 [profile.release]
 debug = 1
+# Edit-and-rebuild of the library (the app's CMake build, cargo test
+# --release) goes from a whole-crate rebuild, ~14 s, to ~1.5 s: carve-core is
+# one crate, so without it any edit recompiles and re-optimises all of it.
+# The renders are byte-identical and as fast (docs/build-time-profile.md).
+# A clean build costs ~2 s more. scripts/release.sh sets CARGO_INCREMENTAL=0,
+# so what ships is built as before; so does rust-cache in the CI jobs that
+# use it.
+incremental = true
 
 [[bin]]
 name = "carve-core-play"
