@@ -130,12 +130,19 @@ carve-core は 1 つのクレート (約 4.5 万行) なので、release の既�
 | incremental なし | 16.9 s | 13.2〜14.2 s |
 | incremental あり | 18.9 s | 1.5〜1.8 s |
 
+Mac (Apple silicon、`--jobs 8`、`src/player.rs` の末尾に関数を足して 3 回。2026-12-21):
+
+| | クリーン | 1 ファイル変更後 |
+|---|---|---|
+| incremental なし | 11.0 s | 7.0〜7.5 s |
+| incremental あり | 11.0 s | 2.9〜3.2 s |
+
 内訳 (`RUSTC_BOOTSTRAP=1 cargo rustc ... -- -Z time-passes`、incremental なし):
 型検査と借用検査で約 2 s、メタデータ 1.4 s、LLVM の最適化とローカル ThinLTO で約 8 s。
 incremental では変えた関数の属するコード生成単位だけがやり直しになる。
 
 - `songs/` の 3 曲を `carve-core-render` で書き出した WAV は、あり / なしでバイト単位で
-  同じ。書き出しの時間も同じ (`all-demo` 0.89 s)
+  同じ。書き出しの時間も同じ (`all-demo` 0.89 s)。Mac でも `songs/` の 4 曲で同じだった
 - 配布物は従来どおり: `scripts/release.sh` が `CARGO_INCREMENTAL=0` を付ける
   (環境変数がプロファイルの設定に勝つ)。その代わり、同じ `build/` で開発用のビルドに
   戻ると、carve-core を 1 回作り直す。CI のうち `Swatinem/rust-cache` を使うジョブも
