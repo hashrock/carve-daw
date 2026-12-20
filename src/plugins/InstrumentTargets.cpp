@@ -252,6 +252,19 @@ int SoundFontTarget::getPlayingProgram() const
 }
 
 //==============================================================================
+const SfzLoad* SfzTarget::getLoad() const
+{
+    shownSource = getShared().source.get();
+    return shownSource != nullptr ? static_cast<const SfzLoad*> (shownSource->owner.get()) : nullptr;
+}
+
+juce::File SfzTarget::getLoadedFile() const
+{
+    const auto* load = getLoad();
+    return load != nullptr ? load->file : juce::File();
+}
+
+//==============================================================================
 UtauTarget::UtauTarget (PluginRef ref) : KernelTarget (std::move (ref))
 {
     singer = getKey().isNotEmpty()

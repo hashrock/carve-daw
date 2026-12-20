@@ -26,6 +26,7 @@
 #include "plugins/NoteMonitorKernel.h"
 #include "plugins/SamplerPlugin.h"
 #include "plugins/SoundFontPlugin.h"
+#include "plugins/SfzPlugin.h"
 #include "plugins/UtauSinger.h"
 #include "SongPlugins.h"
 #include "plugins/VocalModelSinger.h"
@@ -394,6 +395,7 @@ namespace
                         plugins::setSamplerSounds (*instance->core, samplerSoundsOf (*generator));
                         plugins::setSoundFontSource (*instance->core, generator->getSoundFontFile(),
                                                      generator->getSoundFontBank(), generator->getSoundFontProgram());
+                        plugins::setSfzSource (*instance->core, generator->getSfzFile());
                     }
             }
             else

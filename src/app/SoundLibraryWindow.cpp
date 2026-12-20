@@ -208,7 +208,9 @@ void SoundLibraryComponent::paintListBoxItem (int row, juce::Graphics& g, int wi
 
     g.fillAll (selected ? juce::Colour (0xff2c3a4e) : row % 2 == 1 ? juce::Colour (0xff202024) : panel);
 
-    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont") : TRANS ("Voicebank"))
+    auto line = (pack.kind == SoundLibrary::Kind::soundFont ? juce::String ("SoundFont")
+                 : pack.kind == SoundLibrary::Kind::sfz     ? juce::String ("SFZ")
+                                                            : TRANS ("Voicebank"))
                 + "  ·  v" + pack.version + "  ·  " + SoundLibrary::describeSize (pack.size);
 
     juce::Colour lineColour = dimText;

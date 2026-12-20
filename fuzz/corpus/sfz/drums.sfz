@@ -1,0 +1,5 @@
+<region> sample=kick.wav key=36 loop_mode=one_shot
+<region> sample=hat.wav key=42 group=2 off_by=3 loop_mode=one_shot lorand=0 hirand=0.5
+<region> sample=hat2.wav key=42 group=2 lorand=0.5 hirand=1
+<region> sample=open.wav key=46 group=3 off_by=2 off_mode=normal loop_mode=loop_continuous loop_start=4000 loop_end=10
+/* unterminated

@@ -836,6 +836,15 @@ public:
     // preset change is an ordinary model undo.
     static constexpr const char* soundFontType = "soundfont";
 
+    // An SFZ player: a text file naming the samples it plays and when, the
+    // format sample libraries come in. Kept as the SF2 player's file is (one
+    // SOUND node, with the relative-path and missing-media handling that comes
+    // with it); its samples are found beside the .sfz, as the file names
+    // them. Like the SF2 player, it keeps no INSTRUMENT state: the file is
+    // the whole of it. Keyswitched articulations are notes on the instrument's switch
+    // keys, which the player takes as switches rather than playing them.
+    static constexpr const char* sfzType = "sfz";
+
     // A singer: a UTAU voicebank, sung from the lyrics on its notes. Like the
     // SoundFont player, all it plays from is on disk and named by one SOUND
     // node -- here a folder -- and the plugin keeps nothing of its own.
@@ -1042,6 +1051,10 @@ public:
     int getSoundFontBank() const;
     int getSoundFontProgram() const;
     void setSoundFontPreset (int bank, int program, juce::UndoManager*);
+
+    // For type "sfz": the .sfz it plays (an empty File for none yet).
+    juce::File getSfzFile() const;
+    void setSfzFile (const juce::File&, juce::UndoManager*);
 
     void setName (const juce::String& n, juce::UndoManager* um)  { state.setProperty (ids::name, n, um); }
 

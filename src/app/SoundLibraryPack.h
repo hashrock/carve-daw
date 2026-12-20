@@ -17,14 +17,14 @@
 namespace carve::app
 {
 
-enum class LibraryKind { voicebank, soundFont };
+enum class LibraryKind { voicebank, soundFont, sfz };
 
 struct LibraryPack
 {
     juce::String id;
     LibraryKind kind = LibraryKind::voicebank;
     juce::String name, nameEn, version, author, homepage, description, licenseSummary, credit;
-    juce::String entry;      // the voicebank folder or .sf2, relative to the pack's folder
+    juce::String entry;      // the voicebank folder, .sf2 or .sfz, relative to the pack's folder
     juce::URL url, readmeUrl;
     juce::int64 size = 0, installedSize = 0;
     juce::String sha256;     // lower-case hex, 64 digits

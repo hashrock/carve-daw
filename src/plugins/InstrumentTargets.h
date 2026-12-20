@@ -13,6 +13,7 @@
 #include "GabberKickKernel.h"
 #include "PianoKernel.h"
 #include "PluginTarget.h"
+#include "SfzPlugin.h"
 #include "SoundFontKernel.h"
 #include "UtauKernel.h"
 #include "VocalModelKernel.h"
@@ -290,6 +291,28 @@ public:
 private:
     // The source the presets were last read from, held while they are shown.
     mutable std::shared_ptr<const soundfont::Source> shownSource;
+    std::shared_ptr<LoadReport> report { LoadReport::obtain (getKey()) };
+};
+
+// The SFZ player: the file the sync loaded, what it holds, and which of its
+// keyswitched articulations plays now.
+class SfzTarget final : public KernelTarget<kernels::sfz::SfzKernel>
+{
+public:
+    explicit SfzTarget (PluginRef ref) : KernelTarget (std::move (ref)) {}
+
+    // Null while nothing is loaded. Held, so what is shown stays while the
+    // next file loads.
+    const SfzLoad* getLoad() const;
+    juce::File getLoadedFile() const;
+
+    // The switch key in force, or -1.
+    int getCurrentSwitch() const  { return getShared().currentSwitch.load (std::memory_order_relaxed); }
+
+    juce::String getLoadError() const  { return report->error; }
+
+private:
+    mutable std::shared_ptr<const kernels::sfz::Source> shownSource;
     std::shared_ptr<LoadReport> report { LoadReport::obtain (getKey()) };
 };
 

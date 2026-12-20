@@ -1188,6 +1188,18 @@ R"ja(
 "Filter presets" = "プリセットを絞り込む"
 "Click a preset to hear it.  Drop an .sf2 anywhere here to load it." = "プリセットをクリックで試聴。.sf2 をここのどこかにドロップで読み込みます。"
 "No SF2 loaded" = "SF2 が読み込まれていません"
+"Choose an SFZ file" = "SFZ ファイルを選択"
+"sample library (.sfz)" = "サンプル音源 (.sfz)"
+"Load SFZ..." = "SFZ を読み込む..."
+"Get Instruments..." = "音源を入手..."
+"Download free SFZ instruments from the sound library" = "Sound Library から無料の SFZ 音源をダウンロードします"
+"No SFZ loaded" = "SFZ が読み込まれていません"
+"<regions> regions, <samples> samples" = "リージョン <regions> 個、サンプル <samples> 個"
+"Articulations" = "奏法"
+"Keyswitch" = "キースイッチ"
+"Not supported here, ignored:" = "未対応のため無視："
+"This instrument has no keyswitches.  Drop an .sfz here to load another." = "この音源にはキースイッチがありません。別の .sfz をここにドロップで読み込みます。"
+"Click an articulation to hear it.  Drop an .sfz anywhere here to load it." = "奏法をクリックで試聴。.sfz をここのどこかにドロップで読み込みます。"
 
 // UtauEditor.cpp, VocalModelEditor.cpp
 "A short phrase sung with the Expression knobs as they are set: the glides, the vibrato, Snap's steps." = "いまの Expression のつまみで歌う短いフレーズ：音程の移り、ビブラート、Snap の段。"

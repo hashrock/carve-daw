@@ -176,6 +176,11 @@ public:
     void soundFontDroppedOnSelected (const juce::File& soundFont) override;
     void setSoundFontPresetForSelected (int bank, int program) override;
 
+    // The SFZ player's Inst tab: its Load button and an .sfz dropped on it.
+    // Ignored unless the selected generator is an SFZ player.
+    void chooseSfzForSelected() override;
+    void sfzDroppedOnSelected (const juce::File& sfz) override;
+
     // The singer's Inst tab: its Load button and a voicebank folder dropped
     // on it. Ignored unless the selected generator is a UTAU one.
     void chooseVoicebankForSelected() override;
@@ -284,6 +289,12 @@ private:
     // samples rarely live together.
     void launchSoundFontChooser (std::function<void (const juce::File&)> onChosen);
     void addSoundFontGenerator (const juce::File& soundFont);
+
+    // The SFZ side: the same again, with a chooser of its own folder (an
+    // instrument's folder of samples is not where fonts are kept).
+    void launchSfzChooser (std::function<void (const juce::File&)> onChosen);
+    void addSfzGenerator (const juce::File& sfz);
+    void assignSfz (model::Generator, const juce::File& sfz);
 
     // The singer's: a folder chooser that starts in the last voicebank's
     // parent, or OpenUtau's singers folder the first time.

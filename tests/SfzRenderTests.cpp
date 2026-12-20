@@ -1,0 +1,158 @@
+// An SFZ generator through the whole way a song is heard: the model's file,
+// the sync's load, carve-core hosting the player, and the export. The
+// instrument is written here: a sine sample at middle C and a quieter copy
+// behind a keyswitch.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include "plugins/LiveShared.h"
+#include "plugins/SfzPlugin.h"
+#include "sync/CoreRender.h"
+#include "sync/LiveSync.h"
+
+using namespace carve;
+
+namespace
+{
+    constexpr double sampleRate = 48000.0;
+
+    // A second of a sine at middle C, at `level`.
+    void writeSine (const juce::File& file, float level)
+    {
+        juce::AudioBuffer<float> buffer (1, (int) sampleRate);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            buffer.setSample (0, i, level * (float) std::sin (juce::MathConstants<double>::twoPi * 261.6256 * i / sampleRate));
+
+        file.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> out (file.createOutputStream().release());
+        REQUIRE (out != nullptr);
+        auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions().withSampleRate (sampleRate)
+                                                                                .withNumChannels (1)
+                                                                                .withBitsPerSample (24));
+        REQUIRE (writer != nullptr);
+        writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+    }
+
+    struct Instrument
+    {
+        juce::TemporaryFile folder { "carve-sfz-test" };
+        juce::File sfz;
+
+        Instrument()
+        {
+            const auto dir = folder.getFile();
+            dir.createDirectory();
+            dir.getChildFile ("samples").createDirectory();
+            writeSine (dir.getChildFile ("samples/loud sine.wav"), 0.8f);
+            writeSine (dir.getChildFile ("samples/soft.wav"), 0.1f);
+
+            sfz = dir.getChildFile ("Test Sine.sfz");
+            sfz.replaceWithText ("<control> default_path=samples\\\n"
+                                 "<global> sw_lokey=c1 sw_hikey=d1 sw_default=c1 ampeg_release=0.05\n"
+                                 "<group> sw_last=c1 sw_label=Loud\n"
+                                 "<region> sample=loud sine.wav lokey=36 hikey=84 pitch_keycenter=60\n"
+                                 "<group> sw_last=d1 sw_label=Soft\n"
+                                 "<region> sample=soft.wav lokey=36 hikey=84 pitch_keycenter=60\n");
+        }
+
+        ~Instrument()  { folder.getFile().deleteRecursively(); }
+    };
+
+    // How often it crosses zero over [from, from + 0.2 s).
+    int crossings (const juce::AudioBuffer<float>& audio, double from)
+    {
+        int count = 0;
+        const auto* x = audio.getReadPointer (0);
+        const auto start = (int) (from * sampleRate) + 1, end = juce::jmin (audio.getNumSamples(), start + (int) (0.2 * sampleRate));
+        for (int i = start; i < end; ++i)
+            if ((x[i - 1] < 0.0f) != (x[i] < 0.0f))
+                ++count;
+        return count;
+    }
+
+    float peakOver (const juce::AudioBuffer<float>& audio, double from, double to)
+    {
+        const auto start = (int) (from * sampleRate);
+        return audio.getMagnitude (0, start, juce::jmin (audio.getNumSamples(), (int) (to * sampleRate)) - start);
+    }
+} // namespace
+
+TEST_CASE ("An SFZ generator plays its samples at the note's pitch, and its keyswitches switch", "[sync][sfz]")
+{
+    Instrument instrument;
+
+    auto song = model::Song::create ("SFZ");
+    auto generator = song.addGenerator ("Sine", model::Generator::sfzType, nullptr);
+    generator.setSfzFile (instrument.sfz, nullptr);
+    REQUIRE (generator.getSfzFile() == instrument.sfz);
+
+    // At 120 bpm a beat is half a second: C3 on beat 0 (the default
+    // articulation), the switch to Soft (D1) on beat 2, C3 again on beat 3.
+    auto pattern = generator.createPattern (nullptr, 8.0);
+    pattern.addNote (0.0, 1.0, 48, 127, nullptr);
+    pattern.addNote (2.0, 0.25, 26, 100, nullptr);
+    pattern.addNote (3.0, 1.0, 48, 127, nullptr);
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+    sync::storeMadeUpPluginStates (song);
+
+    juce::String error;
+    const auto rendered = sync::renderWithCore (song, sampleRate, 3.0, error);
+    INFO (error.toStdString());
+    REQUIRE (rendered.has_value());
+    const auto& audio = rendered->audio;
+
+    // An octave below the sample: 130.8 Hz, so about 52 crossings in 0.2 s.
+    const auto first = crossings (audio, 0.05);
+    INFO ("crossings " << first);
+    CHECK (std::abs (first - 52) <= 3);
+
+    const auto loud = peakOver (audio, 0.05, 0.4);
+    const auto soft = peakOver (audio, 1.55, 1.9);
+    INFO ("loud " << loud << ", soft " << soft);
+    CHECK (loud > 0.3f);
+    CHECK (soft > 0.01f);
+    CHECK (soft < loud * 0.3f);
+
+    // The switch key itself makes no sound.
+    CHECK (peakOver (audio, 1.1, 1.4) < 1.0e-4f);
+
+    // What playback and the editor read: the Shared the sync keeps for the
+    // generator, with the instrument's articulations and nothing to report.
+    sync::fillLiveShared (song, nullptr, sampleRate);
+    const auto key = plugins::LiveShared::instrumentKey (generator.getId());
+    const auto shared = plugins::LiveShared::find<kernels::sfz::SfzKernel> (key);
+    REQUIRE (shared != nullptr);
+    const auto source = shared->source.get();
+    REQUIRE (source != nullptr);
+    REQUIRE (source->instrument != nullptr);
+    REQUIRE (source->instrument->articulations.size() == 2);
+    CHECK (source->instrument->articulations[1].label == "Soft");
+    CHECK (plugins::LoadReport::obtain (key)->error.isEmpty());
+}
+
+TEST_CASE ("An SFZ generator whose file is missing plays silence and says why", "[sync][sfz]")
+{
+    auto song = model::Song::create ("Missing");
+    auto generator = song.addGenerator ("Gone", model::Generator::sfzType, nullptr);
+    generator.setSfzFile (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("no-such-instrument.sfz"),
+                          nullptr);
+    auto pattern = generator.createPattern (nullptr, 4.0);
+    pattern.addNote (0.0, 1.0, 60, 127, nullptr);
+    song.getPlaylist().addClip (generator, pattern, 0.0, nullptr);
+    sync::storeMadeUpPluginStates (song);
+
+    juce::String error;
+    const auto rendered = sync::renderWithCore (song, sampleRate, 1.0, error);
+    REQUIRE (rendered.has_value());
+    CHECK (rendered->audio.getMagnitude (0, rendered->audio.getNumSamples()) < 1.0e-6f);
+
+    sync::fillLiveShared (song, nullptr, sampleRate);
+    const auto report = plugins::LoadReport::obtain (plugins::LiveShared::instrumentKey (generator.getId()))->error;
+    INFO (report.toStdString());
+    CHECK (report.startsWith ("File not found"));
+}

@@ -33,6 +33,7 @@
 #include "PitchShifterPlugin.h"
 #include "ReferencePlayerKernel.h"
 #include "SamplerPlugin.h"
+#include "SfzPlugin.h"
 #include "SaturationPlugin.h"
 #include "SlatePlugin.h"
 #include "SoundFontPlugin.h"
@@ -777,6 +778,7 @@ namespace
             add (std::type_identity<VocalModelKernel>());
             add (std::type_identity<GabberKickPortKernel>());
             add (std::type_identity<SoundFontPortKernel>());
+            add (std::type_identity<kernels::sfz::SfzKernel>());
             add (std::type_identity<ReferencePlayerKernel>());
             add (std::type_identity<MasterAnalyzerKernel>());
             return t;
@@ -932,6 +934,16 @@ bool setSoundFontSource (CorePlugin& plugin, const juce::File& file, int bank, i
             source = soundfont::makeSource (nullptr, 0, 0, 44100.0, 1);
         shared.source.publish (std::move (source));
     });
+    return true;
+}
+
+bool setSfzSource (CorePlugin& plugin, const juce::File& file)
+{
+    auto* player = dynamic_cast<KernelCorePlugin<kernels::sfz::SfzKernel>*> (&plugin);
+    if (player == nullptr)
+        return false;
+
+    setSfzSource (player->getShared(), file);
     return true;
 }
 

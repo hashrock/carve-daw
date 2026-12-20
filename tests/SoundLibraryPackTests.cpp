@@ -66,6 +66,22 @@ TEST_CASE ("A well-formed entry is read, and written back the same", "[library]"
     CHECK (again->entry == pack->entry);
 }
 
+TEST_CASE ("An SFZ entry is read as one, and a kind this build does not know is dropped", "[library]")
+{
+    const auto sfz = with ("kind", "sfz");
+    REQUIRE (sfz.has_value());
+    CHECK (sfz->kind == LibraryKind::sfz);
+
+    const auto again = LibraryPack::fromVar (sfz->toVar());
+    REQUIRE (again.has_value());
+    CHECK (again->kind == LibraryKind::sfz);
+
+    // Not a voicebank by default: an entry of an unknown kind would install a
+    // file where a folder is looked for.
+    CHECK_FALSE (with ("kind", "kontakt").has_value());
+    CHECK_FALSE (without ("kind").has_value());
+}
+
 TEST_CASE ("An entry without a SHA-256 is dropped", "[library]")
 {
     CHECK_FALSE (without ("sha256").has_value());

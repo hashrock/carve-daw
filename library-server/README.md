@@ -23,6 +23,16 @@ version is a new path, and `library.json` (cached 5 minutes) points at it.
 | `passo` | Passo 3.0 (UTAU) | ZipZap Productions | Same |
 | `generaluser-gs` | GeneralUser GS 2.0.3 (SF2) | S. Christian Collins | Free to use and to include in software; host your own copy |
 
+`kind` is `voicebank` (the entry is the voicebank folder), `soundfont` (an
+`.sf2`) or `sfz` (an `.sfz`, its samples in the folders it names beside it).
+An app from now on drops an entry of a kind it does not know. Apps from
+before `sfz` read every kind but `soundfont` as a voicebank, so they would
+list an SFZ pack as a singer that does not load: when the first SFZ pack is
+published, either accept that for old apps or serve SFZ packs from a list of
+their own (a `v2/library.json` the new app reads). The SFZ packs
+planned (Emilyguitar, Fashionbass, Virtuosity Drums, all CC0, as lightened
+copies) are described in [docs/sfz.md](../docs/sfz.md).
+
 Each pack's entry in `packs.json` names where its terms are, and they are
 copied into its README in full.
 Terms an author keeps only on the web go in `termsUrl`, which the README

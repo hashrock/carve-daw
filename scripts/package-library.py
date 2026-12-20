@@ -36,6 +36,7 @@ DEFAULT_BASE_URL = "https://carve-library.hashrock.workers.dev"
 BUCKET = "carve-library"
 SKIP = {".DS_Store", "__MACOSX", "Thumbs.db", "desktop.ini"}
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
+KINDS = ("voicebank", "soundfont", "sfz")
 
 
 def decode(data: bytes) -> str:
@@ -167,6 +168,10 @@ def main():
     uploads = []
 
     for pack in spec["packs"]:
+        # The kinds the app knows (src/app/SoundLibraryPack.cpp); it drops an
+        # entry of any other, so a typo would publish a pack nobody sees.
+        if pack["kind"] not in KINDS:
+            sys.exit(f"{pack['id']}: kind must be one of {', '.join(KINDS)}, not {pack['kind']!r}")
         source = Path(os.path.expanduser(pack["source"]))
         files = collect(source, pack.get("include"))
         readme = readme_for(pack, source)

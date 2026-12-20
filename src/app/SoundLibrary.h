@@ -13,9 +13,9 @@
 namespace carve::app
 {
 
-// The sounds Carve offers to download: UTAU voicebanks and SoundFonts whose
-// authors allow them to be passed on, served from the carve-library Worker
-// (library-server/) out of R2.
+// The sounds Carve offers to download: UTAU voicebanks, SoundFonts and SFZ
+// instruments whose authors allow them to be passed on, served from the
+// carve-library Worker (library-server/) out of R2.
 //
 // The list of them is library.json, which names each pack's version, size,
 // URL and SHA-256. A pack is fetched to a .part file (resumed with a Range
@@ -24,7 +24,7 @@ namespace carve::app
 //
 //     <root>/<id>/pack.json          what was installed (its library.json entry)
 //     <root>/<id>/README-Carve.txt   credits and the author's terms, UTF-8
-//     <root>/<id>/<entry>            the voicebank folder or the .sf2
+//     <root>/<id>/<entry>            the voicebank folder, the .sf2 or the .sfz
 //
 // so an installed pack is always a whole one. The folder does not carry the
 // version: a song that used a pack still finds it after an update.
