@@ -12,9 +12,32 @@
 
 use super::synth::{ABD, AIR, C_LAB, Event, GAIN, KIND_CLOSE, KIND_OPEN, KIND_RAMP, KIND_VOWEL, PITCH, PS, VELUM, VIB};
 
-// Laid out in carve-dsp, as the live lyric that KernelEffect::bind_plans
-// hands over is made of them; here it is where it was.
-pub use carve_dsp::plans::Mora;
+/// One mora, as VocalScore.h's Mora lays it out (16 bytes, every field a
+/// byte; the bools as 0 or 1): the consonant (a `cons` value), a contracted
+/// sound, the vowel ('a' 'i' 'u' 'e' 'o', 'N' 'Q' '-', or an English vowel
+/// 1..=13), and an English syllable's clusters, diphthong and stress.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mora {
+    pub c: u8,
+    pub pal: u8,
+    pub v: u8,
+    pub en: u8,
+    pub n_pre: u8,
+    pub n_coda: u8,
+    pub pre: [u8; 3],
+    pub coda: [u8; 4],
+    pub v2: u8,
+    pub stress: u8,
+    pub cont: u8,
+}
+
+impl Default for Mora {
+    /// あ.
+    fn default() -> Mora {
+        Mora { c: cons::NONE, pal: 0, v: b'a', en: 0, n_pre: 0, n_coda: 0, pre: [0; 3], coda: [0; 4], v2: 0, stress: 1, cont: 0 }
+    }
+}
 
 /// VocalScore.h's Cons, by value.
 pub mod cons {

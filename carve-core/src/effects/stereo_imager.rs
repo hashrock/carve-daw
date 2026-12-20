@@ -7,7 +7,7 @@
 //! never touched, so a mono fold-down of the output is that of the input.
 
 use super::KernelEffect;
-use carve_dsp::libm::sin_cos_f64;
+use crate::libm::sin_cos_f64;
 
 pub const NUM_PARAMS: usize = 2;
 const WIDTH: usize = 0;

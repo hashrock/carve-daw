@@ -21,15 +21,15 @@ pub mod decoder;
 
 use std::sync::OnceLock;
 
-use carve_dsp::Lagrange;
-use carve_effects::bus_compressor::BusCompressor;
-use carve_dsp::{Context, KernelEffect, jlimit, round_to_int};
+use crate::audio_clip::Lagrange;
+use crate::effects::bus_compressor::BusCompressor;
+use crate::effects::{Context, KernelEffect, jlimit, round_to_int};
 use decoder::{Alias, HitVoice, Instrument, Kit, Quality, RenderOptions, with_alias};
 
 /// The analysis the app plays, built into the library (the app's own copy is
 /// in its BinaryData: assets/instruments/acoustic-drums.ctd).
 pub(crate) const KIT_BYTES: &[u8] =
-    include_bytes!("../../../../../assets/instruments/acoustic-drums.ctd");
+    include_bytes!("../../../../assets/instruments/acoustic-drums.ctd");
 
 /// The kit, parsed once, the first time a kit is made (off the audio thread).
 pub fn kit() -> Option<&'static Kit> {
@@ -761,7 +761,7 @@ impl KernelEffect for AcousticDrums {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use carve_dsp::MidiMessage;
+    use crate::effects::MidiMessage;
 
     #[test]
     fn the_kit_parses_with_every_pad() {

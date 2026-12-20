@@ -914,8 +914,7 @@ endif()
 # every .rs and the manifests, globbed again at each build so a new file
 # counts too. Cargo itself then decides how much to rebuild.
 file(GLOB_RECURSE _rust_sources CONFIGURE_DEPENDS
-    "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock"
-    "${CARVE_CORE_DIR}/crates/*.rs" "${CARVE_CORE_DIR}/crates/*/Cargo.toml")
+    "${CARVE_CORE_DIR}/src/*.rs" "${CARVE_CORE_DIR}/Cargo.toml" "${CARVE_CORE_DIR}/Cargo.lock")
 add_custom_command(OUTPUT "${CARVE_RUST_LIB}"
     ${_rust_commands}
     DEPENDS ${_rust_sources}

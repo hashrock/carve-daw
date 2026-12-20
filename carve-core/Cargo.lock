@@ -68,32 +68,9 @@ name = "carve-core"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
- "carve-dsp",
- "carve-effects",
- "carve-instruments",
  "cpal",
  "rtrb",
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "carve-dsp"
-version = "0.1.0"
-
-[[package]]
-name = "carve-effects"
-version = "0.1.0"
-dependencies = [
- "carve-dsp",
-]
-
-[[package]]
-name = "carve-instruments"
-version = "0.1.0"
-dependencies = [
- "carve-dsp",
- "carve-effects",
  "serde_json",
 ]
 

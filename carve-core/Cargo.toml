@@ -9,19 +9,7 @@ publish = false
 # staticlib: what an iOS app (ios/) or the JUCE app links against.
 crate-type = ["rlib", "staticlib"]
 
-# carve-core in four crates, so the parts compile in parallel and apart
-# (docs/build-time-profile.md): carve-dsp under carve-effects and
-# carve-instruments, all three under carve-core, which re-exports them where
-# they were. One Cargo.lock, one target directory, the profiles below.
-[workspace]
-members = ["crates/dsp", "crates/effects", "crates/instruments"]
-# cargo build / test in carve-core/ do all four.
-default-members = [".", "crates/dsp", "crates/effects", "crates/instruments"]
-
 [dependencies]
-carve-dsp = { path = "crates/dsp" }
-carve-effects = { path = "crates/effects" }
-carve-instruments = { path = "crates/instruments" }
 serde = { version = "1", features = ["derive"] }
 # raw_value: the Kick Designer reads its stages' numbers as juce::JSON does
 # (gabber_kick::dsp::juce_json_parse).

@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use carve_dsp::libm::sin_cos_f64;
+use crate::libm::sin_cos_f64;
 
 const PI: f64 = std::f64::consts::PI;
 

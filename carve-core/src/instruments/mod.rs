@@ -5,19 +5,21 @@
 use crate::instrument::{Instrument, Silence, Update};
 use hosted::CarveInstrumentHost;
 
+pub mod acoustic_drums;
+pub mod bass_model;
 pub mod break_slicer;
 pub mod drum_synth;
+pub mod electric_bass;
 pub mod gabber_kick;
 pub mod hosted;
+pub mod piano;
 pub mod sampler;
+pub mod slate;
 pub mod soundfont;
 pub mod test_tone;
+pub mod utau;
+pub mod vocal_model;
 pub mod wavetable;
-
-// The instruments that are ported kernels and need nothing of the host are a
-// crate of their own (crates/instruments), so they compile apart from the
-// rest of carve-core; here they are where they were.
-pub use carve_instruments::{acoustic_drums, bass_model, electric_bass, piano, slate, utau, vocal_model};
 
 /// The spec, and the instrument host of the engine it is made for (only
 /// "hosted" and "native" read it).

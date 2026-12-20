@@ -19,8 +19,8 @@
 
 use serde_json::Value;
 
-use carve_dsp::{jlimit, jmax, jmin};
-use carve_dsp::libm::sin_cos_f64;
+use crate::effects::{jlimit, jmax, jmin};
+use crate::libm::sin_cos_f64;
 
 pub const MAX_STRING_PARTIALS: usize = 512;
 pub const MAX_BUZZ_PARTIALS: usize = 512;

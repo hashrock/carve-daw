@@ -18,12 +18,12 @@ pub mod decoder;
 
 use std::sync::OnceLock;
 
-use carve_dsp::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
+use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, jmax, jmin, round_to_int};
 use decoder::{Bend, Kit, Options, Spec, Voice};
 
 /// The analysis the app plays, built into the library (the app's own copy
 /// is in its BinaryData: assets/instruments/electric-bass.bas).
-pub(crate) const KIT_BYTES: &[u8] = include_bytes!("../../../../../assets/instruments/electric-bass.bas");
+pub(crate) const KIT_BYTES: &[u8] = include_bytes!("../../../../assets/instruments/electric-bass.bas");
 
 /// The kit, parsed once, the first time a bass is made (off the audio thread).
 pub fn kit() -> Option<&'static Kit> {

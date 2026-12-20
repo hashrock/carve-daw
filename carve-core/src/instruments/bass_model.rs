@@ -18,8 +18,8 @@
 //! computes both with one sincos call; `libm::sin_cos_f64` makes the same call
 //! here.
 
-use carve_dsp::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
-use carve_dsp::libm::sin_cos_f64;
+use crate::effects::{Context, KernelEffect, MidiMessage, jlimit, round_to_int};
+use crate::libm::sin_cos_f64;
 
 // The parameters, in BassModelKernel::Parameter's order.
 pub const STYLE: usize = 0;

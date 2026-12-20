@@ -3,7 +3,7 @@
 //! Overtop, the Multiband Compressor and the Multiband Limiter stand on.
 
 use super::{jlimit, jmax};
-use carve_dsp::libm::sin_cos_f64;
+use crate::libm::sin_cos_f64;
 
 pub const NUM_BANDS: usize = 3;
 
